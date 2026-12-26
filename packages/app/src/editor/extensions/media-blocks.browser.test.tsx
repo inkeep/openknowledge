@@ -100,7 +100,11 @@ async function loadedImage(editor: Editor): Promise<HTMLImageElement> {
   return vi.waitFor(
     () => {
       const image = editor.view.dom.querySelector<HTMLImageElement>('img:not([hidden])');
-      assert(image?.complete && image.naturalWidth > 0, 'the image has not loaded');
+      assert(image, 'the image is not on the page yet');
+      assert(
+        image.parentElement?.querySelector('[data-image-viewer-expand]'),
+        'the image is not shown yet',
+      );
       return image;
     },
     { timeout: 5000 },

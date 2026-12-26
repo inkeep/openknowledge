@@ -125,6 +125,9 @@ function element<T extends Element>(container: HTMLElement, selector: string): T
 }
 
 async function viewerOpenedFrom(image: HTMLImageElement): Promise<HTMLElement> {
+  await waitFor(() => {
+    expect(image.parentElement?.querySelector('[data-image-viewer-expand]')).toBeInTheDocument();
+  });
   await userEvent.click(image);
   const dialog = await waitFor(() => screen.getByRole('dialog'));
   await waitFor(() => {

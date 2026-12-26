@@ -93,13 +93,6 @@ export function BareImg({ src, ...rest }: BareImgProps) {
   );
 }
 
-function openWhenShown(onExpand: (image: HTMLImageElement) => void) {
-  return (event: { currentTarget: HTMLImageElement }) => {
-    const image = event.currentTarget;
-    if (image.complete && image.naturalWidth > 0) onExpand(image);
-  };
-}
-
 const NO_FAILED_FALLBACKS: ReadonlySet<string> = new Set();
 
 function withoutCandidates(
@@ -179,7 +172,8 @@ function ReadyImg(
           : null,
       caption: props.caption,
     }),
-    onClick: openWhenShown(expandable.onExpand),
+    onClick: (event: { currentTarget: HTMLImageElement }) =>
+      expandable.onExpand(event.currentTarget),
     className: 'cursor-zoom-in',
     loadedOverlay: <ExpandImageButton alt={props.alt ?? ''} onExpand={expandable.onExpand} />,
     alt: props.alt ?? '',

@@ -36,7 +36,8 @@ const DOCUMENT = [
 async function loadedImage(alt: string): Promise<HTMLImageElement> {
   return vi.waitFor(() => {
     const image = document.querySelector<HTMLImageElement>(`.ProseMirror img[alt="${alt}"]`);
-    if (!(image?.complete && image.naturalWidth > 0)) throw new Error(`${alt} has not loaded`);
+    if (!image?.parentElement?.querySelector('[data-image-viewer-expand]'))
+      throw new Error(`${alt} is not shown yet`);
     return image;
   }, LOAD_BUDGET);
 }

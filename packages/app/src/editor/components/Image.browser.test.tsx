@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { commands, page } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -286,6 +287,49 @@ describe('Image — target-existence wiring', () => {
     expect(img?.getAttribute('src')).toBe(
       '/v1/workspaces/acme/brains/knowledge-base/assets/download?path=%2Fshot.png%20&etag=v1',
     );
+  });
+
+  describe('a click on a picture', () => {
+    const file = { pathname: '/images/cat.svg', contentType: 'image/svg+xml' };
+    const picture = page.getByAltText('Cat');
+    const viewer = page.getByRole('dialog', { name: 'cat.svg' });
+
+    function inVersion(version: string) {
+      currentPageList = pageListDouble({
+        assetPaths: new Set(['images/cat.svg']),
+        assetVersions: new Map([['images/cat.svg', version]]),
+      });
+      return <Image src={file.pathname} alt="Cat" width={80} height={80} />;
+    }
+
+    afterEach(() => commands.stopServingPathBytes());
+
+    test('that has yet to load opens nothing', async () => {
+      await commands.servePathBytes({ ...file, body: { pending: true } });
+      render(inVersion('1'));
+
+      await picture.click();
+
+      expect(viewer.query()).toBeNull();
+    });
+
+    test('that is on screen opens it, also while a newer version of it loads', async () => {
+      const body = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>';
+      await commands.servePathBytes({ ...file, body });
+      const { rerender } = render(inVersion('1'));
+      await expect.element(picture).toHaveStyle({ opacity: '1' });
+      await commands.servePathBytes({ ...file, body: { pending: true } });
+      rerender(inVersion('2'));
+      expect(picture.element()).toHaveProperty('complete', false);
+
+      await picture.click();
+
+      await expect.element(viewer).toBeVisible();
+      expect(viewer.element().querySelector('[data-image-viewer-stage] img')).toHaveAttribute(
+        'src',
+        `${location.origin}${file.pathname}?v=2`,
+      );
+    });
   });
 
   test('a cloud project host requests every srcset candidate by query under the project prefix, like src', () => {

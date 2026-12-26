@@ -63,6 +63,7 @@ export function LoadingImage({
   slotTestId = 'image-slot',
   slotClassName,
   className,
+  onClick,
   onLoad,
   onError,
   src,
@@ -224,6 +225,7 @@ export function LoadingImage({
         />
       )}
       {awaitingListing ? null : (
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- a picture that opens on a click brings its button for the keyboard as loadedOverlay
         <img
           {...imgProps}
           key={reloadNonce}
@@ -239,6 +241,7 @@ export function LoadingImage({
             loaded ? 'opacity-100' : 'opacity-0',
             className,
           )}
+          onClick={loaded ? onClick : undefined}
           onLoad={onLoad}
           onError={onError}
         />
