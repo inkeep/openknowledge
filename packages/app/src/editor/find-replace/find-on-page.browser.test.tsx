@@ -12,6 +12,7 @@ import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
 import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
 import { InteractionLayerView } from '@/editor/interaction-layer';
 import { getInteractionLayer } from '@/editor/interaction-layer-host';
+import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import {
   applyRemoteChange,
   buildSeededPatternDProvider,
@@ -346,6 +347,7 @@ test('closing Find leaves the match it stepped to selected, so typing replaces i
 });
 
 test('Escape closes Find and leaves the page where the person was reading, although the caret is elsewhere', async () => {
+  layOutEveryBlock();
   const lines = Array.from({ length: 80 }, (_, index) => `Paragraph ${index} needle`);
   const { editor, bar, query, paragraph, scroller } = await openPage(lines.join('\n\n'));
   await userEvent.click(paragraph('Paragraph 0 needle'));

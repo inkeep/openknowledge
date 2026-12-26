@@ -3555,17 +3555,9 @@ describe('brain child supervisor', () => {
       });
       expect(readServerLock(brain.lockDir)?.pid).toBe(process.pid);
       expect(child?.pid).not.toBe(process.pid);
-      const stopping = host.stop(brain.projectId);
-      await expect
-        .poll(
-          () =>
-            host.status()[0]?.serving === 'stopped' ||
-            (child !== undefined && (child.exitCode !== null || child.signalCode !== null)),
-        )
-        .toBe(true);
+      const outcome = await host.stop(brain.projectId);
       expect(readServerLock(brain.lockDir)).toBeNull();
       writeFileSync(releasePath, 'go');
-      const outcome = await stopping;
       expect(await starting).toBeInstanceOf(Error);
       const lock = readServerLock(brain.lockDir);
       const response = lock?.url ? await fetch(`${lock.url}/v1/brains/local/bootstrap`) : undefined;

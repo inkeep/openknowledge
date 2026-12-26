@@ -262,7 +262,9 @@ test('a local brain whose server exits before it is ready needs attention after 
   const notes = await createLocalBrain('notes');
   const rig = await runHost();
   await rig.openThenStop({ kind: 'folder', folder: notes.contentRoot }, 'notes');
-  const db = new DatabaseSync(join(brainsRoot(), notes.projectId, 'project.sqlite'));
+  const db = new DatabaseSync(join(brainsRoot(), notes.projectId, 'project.sqlite'), {
+    timeout: 5_000,
+  });
   try {
     db.exec('DROP TABLE local_byte_journal');
   } finally {
