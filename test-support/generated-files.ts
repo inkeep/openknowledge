@@ -6,8 +6,8 @@ export type GeneratedFiles = {
   readonly outputs: readonly string[];
 };
 
-// WARN: scripts/tests-by-name knows this function by its name and follows no path inside its call, so rename it there too.
-const namedNotOpened = <Table>(table: Table): Table => table;
+// WARN: scripts/tests-by-name knows this function by its name, so rename it there too. Inside its call, and in a test that calls it with import.meta, it follows an address (`new URL(…, import.meta.url)`, `require`) and no path that is only named. A test that makes that call takes each file it opens through an import or an address or declares its reads, because nothing turns red when it starts to open one that it only names.
+export const namedNotOpened = <Value>(value: Value): Value => value;
 
 export const GENERATED_FILES: readonly GeneratedFiles[] = namedNotOpened([
   {

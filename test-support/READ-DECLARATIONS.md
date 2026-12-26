@@ -1,6 +1,6 @@
 # Declaring test inputs (`ROUND_READS` and `READ_SCOPE`)
 
-Declare repository reads outside static imports so a change to an input selects the tests that read it. Use `ROUND_READS` for a single guard or `READ_SCOPE` for tests sharing inputs in one package. [Observed-read checking](#observed-read-checking) covers only some reads.
+Declare each repository read whose path the code doesn't write out, so a change to an input selects the tests that read it. A test that calls `namedNotOpened(import.meta)` also declares each file that it opens by a written path, except through `new URL(…, import.meta.url)` or `require`. Use `ROUND_READS` for a single guard or `READ_SCOPE` for tests sharing inputs in one package. [Observed-read checking](#observed-read-checking) covers only some reads.
 
 ## Per-test read declarations (`ROUND_READS`)
 
@@ -36,7 +36,7 @@ For an esbuild guard, declare the sources of every package the bundle holds in `
 
 A guard that only builds a Worker passes when the Worker can't start. So beside such a guard, one test that starts the Worker declares the same `include` and `exclude`.
 
-A Worker that loads parts only on first use can start and still hold a part that its runtime refuses to load. The guard of such a Worker also expects `partsThatCannotLoad` to find none. Keep that check while the package's tests are chosen by name, because no name leads to such a break.
+A Worker that loads parts only on first use can start and still hold a part that its runtime refuses to load. The guard of such a Worker also expects `partsThatCannotLoad` to find none. Keep that check, because tests are chosen by name and no name leads to such a break.
 
 - Use exact paths or `<dir>/**`. Only `exclude` also accepts `<dir>/**/*<suffix>`. Unsupported globs throw.
 - Set `judgedDir: 'packages'`. Without it, the helper judges only the files of `packageDir`.
@@ -67,7 +67,7 @@ export const READ_SCOPE = {
 The scope selects tests when the scope module changes or an input matches after exclusions, including an output [generated from a changed file](./generated-files.ts).
 
 - **Without `via`**, every matching test is selected. Its observed reads under `within/` outside `node_modules` must be covered by its own declaration (including derived `roots` reads) or any applicable bounding scope, after exclusions. The test itself and its declaration and bounding scope modules are exempt. Also register git-ignored generated inputs in `GENERATED_FILES` in [`generated-files.ts`](./generated-files.ts), or list the test in `except`.
-- **With `via`**, only matching tests whose module graphs reach a listed module are selected. This scope adds no runtime read bound. It cannot cover consumers outside the package’s collected test graphs, such as uncached-tier tests, Playwright specs or tests in another package.
+- **With `via`**, only matching tests that load a listed module are selected. This scope adds no runtime read bound. It cannot cover consumers outside the package’s own tests, such as uncached-tier tests, Playwright specs or tests in another package.
 
 **Worked example:** [`../packages/sqlite-storage/shipped-local-search.read-scope.ts`](../packages/sqlite-storage/shipped-local-search.read-scope.ts) is a bounding scope declaring the shipped local-search migration journal and SQL files read by three SQLite storage tests.
 
