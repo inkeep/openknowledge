@@ -2,7 +2,7 @@ import { docsUrl } from '../docs.mjs';
 
 const URL = docsUrl('no-raw-route-hash-construction');
 
-const MESSAGE = `Raw route-hash construction: this joins a name onto the \`#/\` prefix by hand, so a name containing \`#\`, \`?\` or \`%\` reaches the router unescaped and resolves to the wrong target (or to none, which opens a New Tab). Call \`hashFromDocPath\`, \`hashFromListedDoc\`, \`hashFromFolderPath\`, \`hashFromAssetPath\`, \`hashFromThreadId\` or \`encodeShareTargetForHash\` from \`@/lib/doc-hash\` instead — they percent-encode per segment so \`/\` stays a route separator. See ${URL}`;
+const MESSAGE = `Raw route-hash construction: this joins a name onto the \`#/\` prefix by hand, so a name containing \`#\`, \`?\` or \`%\` reaches the router unescaped and resolves to the wrong target (or to none, which opens a New Tab). Call \`hashFromDocPath\`, \`hashIfListed\`, \`hashFromFolderPath\`, \`hashFromAssetPath\`, \`hashFromThreadId\` or \`encodeShareTargetForHash\` from \`@/lib/doc-hash\` instead — they percent-encode per segment so \`/\` stays a route separator. See ${URL}`;
 
 const TEMPLATE_INTERPOLATION = /#\/(?:\?[^\s`'"$]*)?\$\{/;
 const HASH_PREFIX_LITERAL = /^['"`]#\/(?:\?[^\s`'"]*)?['"`]$/;

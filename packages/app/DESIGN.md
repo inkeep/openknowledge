@@ -35,7 +35,7 @@ Respect `prefers-reduced-motion: reduce` across CSS utilities, programmatic scro
 - **Programmatic scrolling:** pass `behavior: smoothScrollBehavior()` from [`src/hooks/use-reduced-motion.ts`](src/hooks/use-reduced-motion.ts) instead of literal `behavior: 'smooth'`, so scrolling jumps immediately when reduced motion is enabled.
 - **JS, canvas, timer, and stylesheet motion:** gate `requestAnimationFrame` loops, `Element.animate()`, rotating placeholder/hint timers, and canvas or graph camera/birth transitions (such as `GraphView`) with `useReducedMotion()` or `prefersReducedMotion()`, and wrap CSS `@keyframes` or non-essential transitions in `@media (prefers-reduced-motion: no-preference)` or `@media (prefers-reduced-motion: reduce)` overrides. Verify non-trivial motion with real Chromium browser tests using CDP `Emulation.setEmulatedMedia`.
 
-Gates: `ok/require-reduced-motion-guard` in all of `src/` (catches unconditional `behavior: 'smooth'`, unguarded `animate-pulse`/`animate-bounce`/`animate-ping`, and unguarded `scroll-smooth`) and `ok/no-hand-rolled-spinner` (catches `animate-spin`). JS/canvas/timer and stylesheet motion cannot be decided statically and are enforced by review and tests. Full reach: [`lint-plugins/ok-rules/README.md`](../../lint-plugins/ok-rules/README.md#require-reduced-motion-guard).
+Gates: `ok/require-reduced-motion-guard` in all of `src/` (catches unconditional `behavior: 'smooth'`, unguarded `animate-pulse`/`animate-bounce`/`animate-ping`, and unguarded `scroll-smooth`) and `ok/no-hand-rolled-spinner` (catches `animate-spin`). JS/canvas/timer and stylesheet motion cannot be decided statically and are enforced by review and tests. See the exceptions and review guidance in [`lint-plugins/ok-rules/README.md`](../../lint-plugins/ok-rules/README.md#require-reduced-motion-guard).
 
 ## Buttons beside a primary
 
@@ -43,7 +43,7 @@ A text button in the same row as a primary button takes the primary's monospace 
 
 Two kinds of row need no monospace variant. A dialog footer sets every button inside it in monospace capitals itself. A primary that sets regular type on purpose, with `normal-case font-sans` as the agent permission prompts do, keeps the buttons beside it in regular type.
 
-Gate: `ok/primary-sibling-variant` in all of `src/`. It cannot see a row built from props or a variant chosen at runtime, so those follow the rule by hand. Its full reach: [`lint-plugins/ok-rules/README.md`](../../lint-plugins/ok-rules/README.md#primary-sibling-variant).
+Gate: `ok/primary-sibling-variant` in all of `src/`. It cannot see a row built from props or a variant chosen at runtime, so those follow the rule by hand. See the exceptions and review guidance in [`lint-plugins/ok-rules/README.md`](../../lint-plugins/ok-rules/README.md#primary-sibling-variant).
 
 ## Links in settings pages and dialogs
 
