@@ -51,6 +51,7 @@ function compare(source: string): Array<{ text: string; shiki: string | null; cm
   const { tokens } = highlighter.codeToTokens(source, {
     lang: 'tsx',
     theme: OK_SYNTAX_THEME_NAME,
+    tokenizeTimeLimit: 0,
   });
   const rows: Array<{ text: string; shiki: string | null; cm: string | null }> = [];
   for (const line of tokens) {
@@ -101,6 +102,7 @@ test('no color in a rendered block is baked in, so every one follows the app the
   const { tokens, fg, bg } = highlighter.codeToTokens(SAMPLE, {
     lang: 'tsx',
     theme: OK_SYNTAX_THEME_NAME,
+    tokenizeTimeLimit: 0,
   });
   const colors = [fg, bg, ...tokens.flat().map((token) => token.color)];
   expect(colors.length).toBeGreaterThan(100);
