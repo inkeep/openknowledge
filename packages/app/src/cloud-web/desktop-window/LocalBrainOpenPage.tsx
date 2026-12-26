@@ -13,8 +13,8 @@ import { DeviceBrainSettingsHost } from '@/settings/root/DeviceBrainSettingsHost
 import { folderBrainSettingsPlace } from '@/settings/root/folder-brain-settings-place';
 import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
 import { BrainConnecting } from '../BrainConnecting';
+import { BrainEditorSurface } from '../BrainEditorSurface';
 import { BrainSkeleton } from '../BrainSkeleton';
-import { EditorActivityRoute } from '../EditorActivityRoute';
 import { LazyLocalBrainSettingsDialog } from '../LazyBrainSettingsDialogs';
 import { LocalBrainFirstImport } from '../LocalBrainFirstImport';
 import { LocalBrainFolderMissing } from '../LocalBrainFolderMissing';
@@ -92,7 +92,7 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
             />
             <LocalBrainSettingsOpener>
               <MoveStartAcceptedContext value={open.recordMoveStart}>
-                <EditorActivityRoute editorShown={editorShown} />
+                <BrainEditorSurface editorShown={editorShown} />
                 <Outlet />
                 <LocalBrainDeletionHold value={open.holdReopen}>
                   <LazyLocalBrainSettingsDialog brainId={brainId} />

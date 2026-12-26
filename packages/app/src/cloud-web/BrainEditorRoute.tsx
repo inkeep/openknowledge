@@ -10,9 +10,9 @@ import { useDocumentContext } from '@/editor/DocumentContext';
 import { brainSkillTabParts, tabParts } from '@/editor/editor-tabs';
 import { pageExtensionOf } from '@/lib/listed-entry';
 import { useUnresolvedPageAddress } from '@/lib/unresolved-page-address';
+import { BrainEditorSurface } from './BrainEditorSurface';
 import { BrainShown } from './BrainShown';
 import { registerBrainEditorRoute } from './brain-switch';
-import { EditorActivityRoute } from './EditorActivityRoute';
 import { useFileAccess } from './file-access';
 import { SetEditorTitleContext } from './ShellDocumentTitle';
 import { shellBrainPath } from './shell-paths';
@@ -49,7 +49,7 @@ export function BrainEditorRoute() {
   return (
     <>
       {showingBrainEditor && <BrainShown brainPath={brainPath} alias={brain} />}
-      <EditorActivityRoute editorShown={editorShown} />
+      <BrainEditorSurface editorShown={editorShown} />
     </>
   );
 }

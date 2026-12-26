@@ -112,6 +112,39 @@ test('a local brain terminal keeps running under Brain settings, output and inpu
   await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
 });
 
+test('a local brain terminal keeps running at an address the app does not recognize and takes input on Back', async () => {
+  const shells = liveTerminalPaneAnswers();
+  const desktop = await openPaneWindow({
+    terminal: {
+      ...shells.terminal,
+      getDockState: async () => ({
+        terminalVisible: true,
+        agentPanelVisible: false,
+        placement: 'bottom',
+      }),
+    },
+    members: SCREEN_READER,
+  });
+  await waitFor(() => expect(shells.requests.start).toEqual(['live-terminal-1']));
+  await runningTerminal();
+
+  const brainAddress = desktop.router.state.location.pathname;
+  const pageNotFound = page.getByRole('heading', { name: 'Page not found' });
+  await desktop.router.navigate({ href: `${brainAddress}absent-address` });
+  await expect.element(pageNotFound).toBeVisible();
+  shells.print('live-terminal-1', 'printed while away\r\n');
+
+  desktop.router.history.back();
+  await expect.element(pageNotFound).not.toBeInTheDocument();
+  await expect.poll(() => shells.requests.adopt).toEqual(['live-terminal-1']);
+  await expectTerminalTreeToContain('printed while away');
+  await runningTerminal();
+  await typeIntoTerminal('a');
+  await expect.poll(() => shells.requests.input).toEqual([['live-terminal-1', 'a']]);
+  expect(shells.requests.create).toHaveLength(1);
+  expect(shells.requests.kill).toEqual([]);
+});
+
 const CLOUD_BRAIN = {
   brainId: '0195ca00-0000-7000-8000-0000000000c1',
   name: 'Plans',

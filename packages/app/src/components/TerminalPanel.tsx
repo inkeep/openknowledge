@@ -24,9 +24,8 @@ import { useTheme } from 'next-themes';
 import { type RefObject, use, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { pushRoute } from '@/lib/app-route';
-import { brainScopeLeaving, registerBrainScopeReset } from '@/lib/brain-scope';
+import { brainScopeLeaving, getBrainScope, getBrainScopeSignal } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkPtyExit, OkPtyNotice } from '@/lib/desktop-bridge-types';
-import { EditorHiddenContext } from '@/lib/editor-hidden';
 import { asksForNewWindow, openInDesktop } from '@/lib/link-hand-off';
 import { revealEditor } from '@/lib/reveal-editor';
 import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
@@ -68,14 +67,8 @@ import { useLiveXtermTheme } from './use-live-xterm-theme';
 
 const PTY_RESIZE_THROTTLE_MS = 100;
 
-const hiddenSessionWatches = new Map<string, () => void>();
-// precedent #project-scope-as-one-unit app-wide: a shell Home keeps running belongs to the window, not a brain, so taking its output must outlive the switch that opening a brain from Home runs.
+// precedent #project-scope-as-one-unit app-wide: Home shells outlive brain switches. A brain releases its watchers on scope abort.
 const leftHostSessionWatches = new Map<string, () => void>();
-
-registerBrainScopeReset(() => {
-  for (const release of hiddenSessionWatches.values()) release();
-  hiddenSessionWatches.clear();
-});
 
 export interface TerminalRerunOffer {
   readonly name: string;
@@ -169,15 +162,6 @@ interface TerminalSessionProps {
   readonly rerun?: TerminalRerunOffer | null;
   readonly onPtyId?: (ptyId: string | null) => void;
 }
-
-type KeptSession =
-  | {
-      readonly kind: 'running';
-      readonly ptyId: string;
-      readonly folder: string;
-      readonly delivery: PendingDelivery | null;
-    }
-  | { readonly kind: 'ended'; readonly info: TerminalExitInfo | null };
 
 function exitInfoOf(msg: OkPtyExit): TerminalExitInfo {
   if (msg.neverStarted)
@@ -302,9 +286,7 @@ function TerminalSession({
   > | null>(null);
   const ptyIdRef = useRef<string | null>(null);
   const textDeliveredRef = useRef(false);
-  const editorHidden = use(EditorHiddenContext);
   const terminalHostLeaving = use(TerminalHostLeavingContext);
-  const keptSessionRef = useRef<KeptSession | null>(null);
   const terminalInputEnabledRef = useRef(false);
   const terminalInputRef = useRef<(data: string) => void>(() => undefined);
   const [cliNotice, setCliNotice] = useState<
@@ -324,16 +306,12 @@ function TerminalSession({
     const container = containerRef.current;
     if (!container) return;
 
-    const kept = keptSessionRef.current;
-    if (kept?.kind === 'running') hiddenSessionWatches.get(kept.ptyId)?.();
-    if (kept === null) {
-      setConnectionCli(null);
-      setCliNotice(null);
-      setManualSubmitNotice(false);
-      setSupportFileNotice(null);
-      setPathDropNotice(false);
-      setChosenShellNotice(null);
-    }
+    setConnectionCli(null);
+    setCliNotice(null);
+    setManualSubmitNotice(false);
+    setSupportFileNotice(null);
+    setPathDropNotice(false);
+    setChosenShellNotice(null);
     terminalInputEnabledRef.current = false;
 
     newestRunRef.current += 1;
@@ -344,7 +322,6 @@ function TerminalSession({
     let ptyId: string | null = null;
     let reattaching: string | null = null;
     let rootFolder = '';
-    let keptRunning = false;
     let delivery: PendingDelivery | null = null;
     let unacked = 0;
     let detached = false;
@@ -721,7 +698,6 @@ function TerminalSession({
     };
 
     const attachSession = (livePtyId: string): void => {
-      hiddenSessionWatches.get(livePtyId)?.();
       leftHostSessionWatches.get(livePtyId)?.();
       ptyId = livePtyId;
       ptyIdRef.current = livePtyId;
@@ -847,66 +823,46 @@ function TerminalSession({
       });
     };
 
-    const watchKept = (
-      keptPtyId: string,
-      watches: Map<string, () => void>,
-      onKeptExit: (msg: OkPtyExit) => void,
-    ): void => {
+    const drainUntilAdopted = (keptPtyId: string): void => {
+      const lifetime = getBrainScope().brainPath === null ? null : getBrainScopeSignal();
       const unsubscribeData = bridge.terminal.onData((msg) => {
         if (msg.ptyId === keptPtyId) bridge.terminal.drain(msg.ptyId, msg.data.length);
       });
       const unsubscribeExit = bridge.terminal.onExit((msg) => {
         if (msg.ptyId !== keptPtyId) return;
         release();
-        onKeptExit(msg);
       });
       const release = (): void => {
         unsubscribeData();
         unsubscribeExit();
-        if (watches.get(keptPtyId) === release) watches.delete(keptPtyId);
+        lifetime?.removeEventListener('abort', release);
+        leftHostSessionWatches.delete(keptPtyId);
       };
-      watches.get(keptPtyId)?.();
-      watches.set(keptPtyId, release);
+      leftHostSessionWatches.get(keptPtyId)?.();
+      leftHostSessionWatches.set(keptPtyId, release);
+      lifetime?.addEventListener('abort', release);
     };
 
-    const watchHidden = (keptPtyId: string): void =>
-      watchKept(keptPtyId, hiddenSessionWatches, (msg) => {
-        keptSessionRef.current = { kind: 'ended', info: exitInfoOf(msg) };
-        if (delivery !== null) answerSender(false);
-        if (!msg.neverStarted) onExitRef.current?.({ exitCode: msg.exitCode, signal: msg.signal });
-      });
-
     void (async () => {
-      if (kept?.kind === 'ended') {
-        endSession();
-        if (kept.info !== null) {
-          setExitInfo(kept.info);
-          setStatus('exited');
-        }
-        return;
-      }
-      const reattachPtyId = kept?.ptyId ?? adoptPtyId;
-      if (reattachPtyId !== null) {
-        reattaching = reattachPtyId;
+      if (adoptPtyId !== null) {
+        reattaching = adoptPtyId;
         let adopted: Awaited<ReturnType<typeof bridge.terminal.adopt>>;
         try {
-          adopted = await bridge.terminal.adopt(reattachPtyId);
+          adopted = await bridge.terminal.adopt(adoptPtyId);
         } catch (err) {
           console.error('[terminal] adopt() failed:', err);
           adopted = { ok: false, reason: 'unknown-session' };
         }
         if (cancelled) return;
         reattaching = null;
-        if (kept !== null) keptSessionRef.current = null;
         if (adopted.ok) {
           term.resize(adopted.cols, adopted.rows);
-          rootFolder = kept?.folder ?? adoptFolder ?? '';
+          rootFolder = adoptFolder ?? '';
           shellFamilyRef.current = adopted.shellFamily ?? null;
           const replay = adopted.replay;
           const hasReplay = replay !== '';
-          attachSession(reattachPtyId);
+          attachSession(adoptPtyId);
           shellLive = true;
-          if (kept?.delivery != null) armDelivery(kept.delivery);
           if (hasReplay) {
             markFirstOutput();
             term.write(replay, markInteractive);
@@ -914,12 +870,6 @@ function TerminalSession({
           } else {
             markInteractive();
           }
-          return;
-        }
-        if (kept !== null) {
-          endSession();
-          setExitInfo({ phase: 'exit', exitCode: null, signal: null });
-          setStatus('exited');
           return;
         }
       }
@@ -1058,33 +1008,15 @@ function TerminalSession({
       linksRetired = true;
       for (const failure of linkFailures) toast.clear(failure);
       cancelled = true;
-      keptRunning = brainScopeLeaving() || terminalHostLeaving.current;
+      const keptRunning = brainScopeLeaving() || terminalHostLeaving.current;
       const ownedPtyId = ptyId ?? reattaching;
-      if (editorHidden.current) {
-        keptSessionRef.current = sessionEnded
-          ? { kind: 'ended', info: null }
-          : ownedPtyId === null
-            ? null
-            : ptyId === null
-              ? {
-                  kind: 'running',
-                  ptyId: ownedPtyId,
-                  folder: kept?.kind === 'running' ? kept.folder : (adoptFolder ?? ''),
-                  delivery: kept?.kind === 'running' ? kept.delivery : null,
-                }
-              : { kind: 'running', ptyId, folder: rootFolder, delivery };
-      }
-      const runsOnHidden = editorHidden.current && keptSessionRef.current?.kind === 'running';
-      const runsPastHost = !runsOnHidden && terminalHostLeaving.current && !sessionEnded;
-      if ((runsOnHidden || runsPastHost) && ownedPtyId !== null) {
+      if (terminalHostLeaving.current && !sessionEnded && ownedPtyId !== null) {
         detached = true;
         if (ptyId !== null && unacked > 0) bridge.terminal.drain(ptyId, unacked);
         unacked = 0;
-        if (runsOnHidden) watchHidden(ownedPtyId);
-        else watchKept(ownedPtyId, leftHostSessionWatches, () => undefined);
+        drainUntilAdopted(ownedPtyId);
       }
-      const promptStillGoes =
-        editorHidden.current || (keptRunning && ptyId !== null && delivery === null);
+      const promptStillGoes = keptRunning && ptyId !== null && delivery === null;
       if (!promptStillGoes) {
         stopWatchingStart();
         queueMicrotask(() => {
@@ -1099,7 +1031,7 @@ function TerminalSession({
       startupDelivery?.cancel();
       unregisterPasteProbe();
       ptyIdRef.current = null;
-      if (!runsOnHidden) onPtyIdRef.current?.(null);
+      onPtyIdRef.current?.(null);
       termRef.current = null;
       observer?.disconnect();
       canvasPixelObserver?.disconnect();
@@ -1110,7 +1042,7 @@ function TerminalSession({
       titleDisposable?.dispose();
       linkProviderDisposable?.dispose();
       term.dispose();
-      if (ptyId && !documentUnloading && !keptRunning && !runsOnHidden)
+      if (ptyId && !documentUnloading && !keptRunning)
         void bridge.terminal
           .kill(ptyId)
           .catch((err) => console.warn('[terminal] kill on unmount failed:', err));
@@ -1123,7 +1055,6 @@ function TerminalSession({
     withoutPrompt,
     commandId,
     cwd,
-    editorHidden,
     terminalHostLeaving,
     newestRunRef,
   ]);
