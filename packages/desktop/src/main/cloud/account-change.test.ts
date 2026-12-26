@@ -166,7 +166,11 @@ function computer(bindings: readonly CloudFolderBinding[] = [ALICE_BINDING]) {
         webContents: {
           id,
           isDestroyed: () => false,
-          send: () => tell(id, event.state?.folder ?? null),
+          send: (channel: string, payload: CloudFolderStateEvent) => {
+            expect(channel).toBe('ok:cloud:folder-state');
+            expect(payload).toEqual(event);
+            tell(id, payload.state?.folder ?? null);
+          },
         },
       })),
       event,
