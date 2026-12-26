@@ -78,9 +78,6 @@ function pruneLogsDir(dir: string): void {
   } catch {}
 }
 
-const _isLauncher = !process.argv.some(
-  (a) => a.includes('--content-dir') || a.includes('contentDir'),
-);
 const loggerName = 'desktop';
 const logFileName = `${loggerName}.${todayDateString()}.log`;
 
@@ -108,7 +105,7 @@ function openLogDestination(): pino.DestinationStream {
 function getRootLogger(): pino.Logger {
   if (rootLogger) return rootLogger;
 
-  setTimeout(() => pruneLogsDir(desktopLogDirectory()), 5000);
+  setTimeout(() => pruneLogsDir(desktopLogDirectory()), 5000).unref();
 
   rootLogger = pino(
     {

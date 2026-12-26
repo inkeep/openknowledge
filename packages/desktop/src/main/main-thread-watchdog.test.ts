@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -939,10 +939,15 @@ describe('the worker witness', () => {
 
     const handle = watchdog.start('boot-y');
     handles.push(handle);
-    await delay(400);
-    handle.stop();
+    const failures = () => warnings.filter((w) => w.event === 'main-thread-watchdog.write-failed');
+    expect(await pollFor(() => failures()[0] ?? null)).not.toBeNull();
+    expect(await pollFor(() => failures()[1] ?? null, 400)).toBeNull();
+    unlinkSync(parentAsFile);
+    const recovered = await pollFor(() => witnessedPings(watchdog));
+    await handle.stop();
+    expect(recovered).toMatchObject({ bootId: 'boot-y', tickMs: 20 });
 
-    const writeFailures = warnings.filter((w) => w.event === 'main-thread-watchdog.write-failed');
+    const writeFailures = failures();
     const stalls = warnings.filter((w) => w.event === 'main-thread-watchdog.stall-captured');
     expect(writeFailures).toHaveLength(1);
     expect(warnings).toHaveLength(writeFailures.length + stalls.length);
