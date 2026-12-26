@@ -2,12 +2,14 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { renameSyncWithRetries } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 
 export function replaceBundleDir(
   sourceDir: string,
@@ -21,20 +23,37 @@ export function replaceBundleDir(
       `Refusing to replace ${targetDir}: it exists but holds no SKILL.md, so it is not a bundle OpenKnowledge wrote. Move it aside and try again.`,
     );
   }
-  rmSync(targetDir, { recursive: true, force: true });
-  mkdirSync(dirname(targetDir), { recursive: true });
+  const parent = dirname(targetDir);
+  mkdirSync(parent, { recursive: true });
+  const tempDir = mkdtempSync(join(parent, '.openknowledge-'));
+  const staged = join(tempDir, 'new');
+  const backup = join(tempDir, 'previous');
+  let movedAside = false;
   try {
-    copyBundleContents(sourceDir, targetDir);
-    const skillMd = join(targetDir, basename(skillPath));
+    copyBundleContents(sourceDir, staged);
+    const skillMd = join(staged, basename(skillPath));
     writeFileSync(
       skillMd,
       renderSkillMd(readFileSync(join(sourceDir, basename(skillPath)), 'utf8')),
     );
+    if (action === 'overwritten') {
+      renameSyncWithRetries(targetDir, backup);
+      movedAside = true;
+    }
+    renameSyncWithRetries(staged, targetDir);
   } catch (error) {
-    rmSync(targetDir, { recursive: true, force: true });
+    if (movedAside) renameSyncWithRetries(backup, targetDir);
+    removeTempDir(tempDir);
     throw error;
   }
+  removeTempDir(tempDir);
   return action;
+}
+
+function removeTempDir(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch {}
 }
 
 function copyBundleContents(sourceDir: string, targetDir: string): void {
