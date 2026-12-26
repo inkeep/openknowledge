@@ -1,5 +1,6 @@
 import type { BrainTransaction } from './contract.ts';
-import type { AgentConnectionType } from './writer-attribution-rescue.ts';
+
+type AgentConnectionType = 'cloud_mcp' | 'local_mcp';
 
 export const COMMENT_AUTHOR_CONVERSION_MIGRATION_MILLIS = 1797017646848;
 
