@@ -531,7 +531,7 @@ describe('WelcomeApp', () => {
     ['?error=SIGN_UP_FAILED&provider=github', "We couldn't create your account."],
     [
       '?error=SIGN_UP_CLOSED&provider=github',
-      'New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.',
+      'New accounts are paused right now. Please try again later.',
     ],
     [
       '?error=account_not_linked&provider=github',
@@ -1747,17 +1747,19 @@ describe('WelcomeApp email code', () => {
     });
   });
 
-  test('shows a generic account creation error and clears the used code', async () => {
-    emailCodeServer({
-      verify: () => Response.json({ code: 'SIGN_UP_FAILED' }, { status: 403 }),
-    });
+  test.each([
+    ['SIGN_UP_FAILED', "We couldn't create your account."],
+    ['SIGN_UP_CLOSED', 'New accounts are paused right now. Please try again later.'],
+  ])('explains the refused new account of %s and clears the used code', async (code, message) => {
+    emailCodeServer({ verify: () => Response.json({ code }, { status: 403 }) });
     visit('?method=email');
     renderWelcome();
     await sendCodeTo('ada@example.test');
     await pasteCode('123456');
     await userEvent.click(screen.getByTestId('welcome-verify'));
     const error = await screen.findByTestId('welcome-email-error');
-    expect(error.textContent).toBe("We couldn't create your account.");
+    expect(error.textContent).toBe(message);
+    expect(readPendingEmailCode()).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(error));
     const address = screen.getByLabelText('Email');
     expect(address.getAttribute('aria-invalid')).not.toBe('true');
@@ -1775,7 +1777,6 @@ describe('WelcomeApp email code', () => {
       Response.json({ code: 'OTP_EXPIRED' }, { status: 400 }),
       Response.json({ code: 'TOO_MANY_ATTEMPTS' }, { status: 403 }),
       Response.json({ message: 'Too many requests.' }, { status: 429 }),
-      Response.json({ code: 'SIGN_UP_CLOSED' }, { status: 403 }),
     ];
     const calls = emailCodeServer({
       verify: () => refusals.shift() ?? Response.json({ code: 'SURPRISE' }, { status: 500 }),
@@ -1814,9 +1815,6 @@ describe('WelcomeApp email code', () => {
     await attempt('Too many requests. Wait a minute, then try again.');
     await userEvent.fill(screen.getByTestId('welcome-code-5'), '2');
     expect(screen.queryByTestId('welcome-email-error')).toBeNull();
-    await attempt(
-      'New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.',
-    );
     await attempt('Sign-in did not finish. Please try again.');
     await resend();
     expect(readPendingEmailCode()?.address).toBe('ada@example.test');

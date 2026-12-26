@@ -10014,8 +10014,8 @@ msgstr "Obrolan baru dengan {agentName} dimulai dengan {summary}."
 msgid "New {agentName} chats will start with this too."
 msgstr "Chat {agentName} baru juga akan dimulai dengan ini."
 
-msgid "New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you."
-msgstr "Akun baru belum dibuka. Jika Anda diundang, masuk dengan alamat email tujuan undangan tersebut. Jika tidak, minta administrator ruang kerja untuk mengundang Anda."
+msgid "New accounts are paused right now. Please try again later."
+msgstr "Pembuatan akun baru sedang dijeda saat ini. Silakan coba lagi nanti."
 
 msgid "New activity"
 msgstr "Ada aktivitas baru"
