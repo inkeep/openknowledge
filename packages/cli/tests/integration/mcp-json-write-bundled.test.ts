@@ -5,12 +5,6 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const distIndex = join(import.meta.dirname, '..', '..', 'dist', 'index.mjs');
-const built = existsSync(distIndex);
-if (!built) {
-  console.warn(
-    '[mcp-json-write-bundled] dist/index.mjs not built — skipping bundled-load guard. Run `bun run build:cli`.',
-  );
-}
 
 interface BundledCli {
   writeEditorMcpConfig: (
@@ -22,7 +16,11 @@ interface BundledCli {
 }
 
 describe('surgical JSON write through the bundled CLI', () => {
-  it.skipIf(!built)('loads the bundled jsonc-parser and edits only our entry', async () => {
+  it('loads the bundled jsonc-parser and edits only our entry', async () => {
+    expect(
+      existsSync(distIndex),
+      'Build the CLI first with pnpm exec turbo run build --filter=@inkeep/openknowledge from the Open Knowledge root',
+    ).toBe(true);
     const mod = (await import(pathToFileURL(distIndex).href)) as unknown as BundledCli;
 
     const dir = mkdtempSync(join(tmpdir(), 'ok-bundled-'));

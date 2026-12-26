@@ -2,6 +2,8 @@
   "extends": ["//"],
   "tasks": {
     "typecheck": {
+      "command": ["pnpm", "run", "typecheck:prepared"],
+      "dependsOn": ["$TURBO_EXTENDS$", "generate:openapi-modules"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/test-support/**"]
     }
   }

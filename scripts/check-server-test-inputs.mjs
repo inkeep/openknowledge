@@ -115,10 +115,10 @@ export function uncoveredReads(okRoot = OK_ROOT) {
     const declaredGlobally = globalDependencies.some((entry) =>
       globalDependencyCovers(entry, target),
     );
-    const reachedByDependencyBuild = DEPENDENCY_CLOSURE_PREFIXES.some((prefix) =>
+    const reachedByDependency = DEPENDENCY_CLOSURE_PREFIXES.some((prefix) =>
       target.startsWith(prefix),
     );
-    if (!declaredAsInput && !declaredGlobally && !reachedByDependencyBuild) {
+    if (!declaredAsInput && !declaredGlobally && !reachedByDependency) {
       uncovered.push({ target, readers: [...readers] });
     }
   }
@@ -184,9 +184,9 @@ function main() {
     console.error(
       `\ncheck:server-test-inputs FAILED\n\n` +
         `${TASK} runs suites that read these paths from OUTSIDE packages/server, and\n` +
-        `none is matched by its \`inputs\`, by \`globalDependencies\`, or by the \`^build\`\n` +
+        `none is matched by its \`inputs\`, by \`globalDependencies\`, or by the \`^test-inputs\`\n` +
         `dependency closure. A change confined to one of them yields a cached PASS that\n` +
-        `executed nothing, and the remote cache shares that answer with every cell.\n\n` +
+        `executed nothing.\n\n` +
         `${detail}\n\n` +
         `Fix: a test that reads files outside its package's key takes the \`.uncached.test\`\n` +
         `suffix. Rename each reader to <name>.uncached.test.ts, and the uncached tier runs it\n` +

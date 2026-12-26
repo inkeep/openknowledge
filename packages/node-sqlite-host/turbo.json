@@ -6,7 +6,7 @@
     },
     "test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build", "@inkeep/openknowledge-native-config#build"],
+      "dependsOn": ["prepare-tests"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/test-support/**",
