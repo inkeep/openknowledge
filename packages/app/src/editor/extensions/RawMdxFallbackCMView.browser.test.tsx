@@ -7,7 +7,7 @@ import { NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { updateYFragment } from '@tiptap/y-tiptap';
 import { createElement, use } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { EditorContent } from '@/editor/EditorContent';
@@ -103,11 +103,12 @@ function Harness({ props, wordWrap }: { props: NodeViewProps; wordWrap: boolean 
   );
 }
 
-async function findCmContent(container: HTMLElement): Promise<HTMLElement> {
-  await waitFor(() => {
-    expect(container.querySelector('.cm-content')).toBeTruthy();
+function findCmContent(container: HTMLElement): Promise<HTMLElement> {
+  return waitFor(() => {
+    const content = container.querySelector('.cm-content');
+    assert(content instanceof HTMLElement, 'Expected the mounted CodeMirror content');
+    return content;
   });
-  return container.querySelector<HTMLElement>('.cm-content');
 }
 
 beforeEach(() => {

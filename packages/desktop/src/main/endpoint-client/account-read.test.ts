@@ -69,9 +69,16 @@ describe("main's read of who is signed in", () => {
 
   test('an unfamiliar account state clears the last known identity without signing out', async () => {
     const answering = await startAnsweringEndpoint(async () => SIGNED_IN);
-    const read = readThrough(heldEndpoint(answering.endpoint.value).source);
+    const held = heldEndpoint(answering.endpoint.value);
+    const client = createMainEndpointClient(held.source.current);
+    const read = readThrough(held.source, client);
     await signedIn(read);
-    answering.answer(async () => ({ kind: 'unknown', raw: { kind: 'switching' } }));
+    // @ts-expect-error A newer endpoint can report an account state this build does not know.
+    answering.answer(async () => ({ kind: 'switching' }));
+    await expect(client.account.get()).resolves.toEqual({
+      kind: 'unknown',
+      raw: { kind: 'switching' },
+    });
     const changed = Promise.withResolvers<void>();
     read.onChange(changed.resolve);
     read.readAgain();
@@ -502,7 +509,9 @@ describe('waiting for the account to be read', () => {
 describe('recovering an unavailable account read', () => {
   function unavailableRead() {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const held = heldEndpoint(AVAILABLE);
     const get = vi
       .fn<AccountReadDeps['client']['account']['get']>()

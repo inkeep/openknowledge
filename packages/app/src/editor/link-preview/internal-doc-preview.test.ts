@@ -171,10 +171,10 @@ function documentRequest(input: RequestInfo | URL): DocRequest | null {
   };
 }
 
-function documentContent(path: string, content: unknown) {
+function documentContent(path: string, content: string) {
   return {
     document: { ...documentMetadata(path), id: generateResourceId('document'), title: path },
-    ...(content === undefined ? {} : { content }),
+    content,
     etag: '"sha256-preview"',
   };
 }
@@ -317,12 +317,12 @@ describe('the preview text read: brain API read', () => {
 
 describe('the preview text read: an answer without readable text', () => {
   test.each([
-    ['text that is not a string', documentContent('x.md', 42)],
-    ['no text at all', documentContent('x.md', undefined)],
-  ])('%s has nothing to preview, and is reported as unreadable', async (_label, answer) => {
+    ['text that is not a string', 42],
+    ['no text at all', undefined],
+  ])('%s has nothing to preview, and is reported as unreadable', async (_label, content) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse(answer)),
+      vi.fn(async () => jsonResponse({ ...documentContent('x.md', ''), content })),
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(readPreviewText(uniqueDoc())).resolves.toBe(null);

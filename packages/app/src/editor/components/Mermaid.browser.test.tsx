@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
+import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 const renderGraph = (id: string, width = 100) => ({
@@ -284,7 +285,8 @@ describe('MermaidView controls', () => {
   test('keeps toolbar input made before replacement startup pan', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
-    const schedule = window.setTimeout.bind(window);
+    const browser: Window = window;
+    const schedule = browser.setTimeout.bind(browser);
     const startupTimers = new Set<number>();
     const heldStartups: Array<{ element: SVGElement; run: () => void }> = [];
     let completedStartup: SVGElement | undefined;
@@ -292,7 +294,7 @@ describe('MermaidView controls', () => {
     createPanzoom.mockImplementation((element, options) => {
       const hold = holdStartup;
       const timeout = vi
-        .spyOn(window, 'setTimeout')
+        .spyOn(browser, 'setTimeout')
         .mockImplementation((callback, delay, ...args) => {
           if (typeof callback !== 'function') throw new Error('Expected a startup callback');
           const run = () => callback(...args);
@@ -316,7 +318,7 @@ describe('MermaidView controls', () => {
     });
     onTestFinished(() => {
       createPanzoom.mockReset();
-      for (const timer of startupTimers) window.clearTimeout(timer);
+      for (const timer of startupTimers) browser.clearTimeout(timer);
     });
 
     const fonts = Promise.withResolvers<FontFaceSet>();
@@ -501,32 +503,20 @@ describe('MermaidView controls', () => {
   });
 
   test('honors prefers-reduced-motion by skipping the pan animation', async () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes('reduce'),
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
-    try {
-      renderMermaidView('graph TD; A-->B;');
-      const panzoom = await interactWithDisplayedPanzoom(
-        () => {
-          fireEvent.click(screen.getByRole('button', { name: 'Pan up' }));
-        },
-        () => screen.queryByRole('toolbar', { name: 'Mermaid diagram controls' }) !== null,
-      );
-      expect(panzoom.pan.mock.calls[0]?.[2]).toEqual({
-        animate: false,
-        duration: 200,
-        easing: 'ease-out',
-        relative: true,
-      });
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
+    await preferMotion('reduce');
+    renderMermaidView('graph TD; A-->B;');
+    const panzoom = await interactWithDisplayedPanzoom(
+      () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Pan up' }));
+      },
+      () => screen.queryByRole('toolbar', { name: 'Mermaid diagram controls' }) !== null,
+    );
+    expect(panzoom.pan.mock.calls[0]?.[2]).toEqual({
+      animate: false,
+      duration: 200,
+      easing: 'ease-out',
+      relative: true,
+    });
   });
 
   test('leaves the wheel, a drag and a swipe over an inline diagram to the page', async () => {
@@ -567,7 +557,9 @@ describe('MermaidView controls', () => {
 
   test('the controls are switched off when pan and zoom cannot start', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     createPanzoom.mockImplementationOnce(() => {
       throw new Error('panzoom unavailable');
     });

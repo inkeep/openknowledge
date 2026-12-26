@@ -98,7 +98,7 @@ export function withCallTrail(error: unknown, readTrail: () => string): unknown 
 export type BoundedSpawnSyncOptions = Omit<
   SpawnSyncOptionsWithStringEncoding,
   ReservedSpawnOption
-> & { readonly timeoutMs: number };
+> & { readonly timeoutMs: number; readonly detached?: boolean };
 
 export function spawnSyncBounded(
   file: string,

@@ -11,9 +11,10 @@ import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { type AppUpdater, NsisUpdater } from 'electron-updater';
 import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, type Mock, onTestFinished, test, vi } from 'vitest';
 import { expectKnownBug } from '../../../../test-support/known-bug.vitest.test-helper';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
 import type { UpdateHoldReply, UpdateHoldRequest } from '../../src/main/agents/agent-host.ts';
 import {
   bootAutoUpdater,
@@ -87,10 +88,11 @@ async function followDeviceSettings(
     changed: () => refresh(),
   });
   const account = {
-    read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-    change: async () => {
-      throw new Error('unexpected account write');
-    },
+    ...NO_SETTINGS_CALLS,
+    read: async () => ({
+      kind: 'settings' as const,
+      settings: { settings: {}, savedThemesInUse: [] },
+    }),
   };
   const { endpoint } = await startAnsweringEndpoint(async () => SIGNED_OUT, account, service);
   let serving: MainEndpoint | null = endpoint.value;
@@ -195,21 +197,42 @@ function manualCheckPhases(rig: TestRig): Array<'started' | 'settled'> {
     .map((entry) => (entry.payload as { phase: 'started' | 'settled' }).phase);
 }
 
+type UpdaterDeps = Parameters<typeof startAutoUpdater>[0];
+type UpdaterClock = NonNullable<UpdaterDeps['clock']>;
+type UpdaterLogger = NonNullable<UpdaterDeps['logger']>;
+type CheckNowObserver = NonNullable<UpdaterDeps['showCheckNowResult']>;
+type TimerHandle = ReturnType<UpdaterClock['setTimeout']>;
+
 interface FakeClock {
-  timers: Map<symbol, { cb: () => void; ms: number; state: 'live' | 'cleared' | 'fired' }>;
-  setTimeout: ReturnType<typeof vi.fn>;
-  clearTimeout: ReturnType<typeof vi.fn>;
+  timers: Map<TimerHandle, { cb: () => void; ms: number; state: 'live' | 'cleared' | 'fired' }>;
+  setTimeout: Mock<UpdaterClock['setTimeout']>;
+  clearTimeout: Mock<UpdaterClock['clearTimeout']>;
   fireLast: () => void;
   lastCallback: (() => void) | null;
-  lastHandle: symbol | null;
+  lastHandle: TimerHandle | null;
   lastMs: number | null;
 }
 
 function makeFakeClock(): FakeClock {
   const clock: FakeClock = {
     timers: new Map(),
-    setTimeout: vi.fn(() => Symbol('timer-handle')),
-    clearTimeout: vi.fn(() => {}),
+    setTimeout: vi.fn((cb: () => void, ms: number) => {
+      const handle = setTimeout(() => {}, 0);
+      clearTimeout(handle);
+      clock.lastCallback = cb;
+      clock.lastMs = ms;
+      clock.lastHandle = handle;
+      clock.timers.set(handle, { cb, ms, state: 'live' });
+      return handle;
+    }),
+    clearTimeout: vi.fn((handle: TimerHandle) => {
+      const timer = clock.timers.get(handle);
+      if (timer) timer.state = 'cleared';
+      if (handle === clock.lastHandle) {
+        clock.lastCallback = null;
+        clock.lastHandle = null;
+      }
+    }),
     fireLast: () => {
       for (const timer of [...clock.timers.values()].reverse()) {
         if (timer.state !== 'live') continue;
@@ -223,22 +246,6 @@ function makeFakeClock(): FakeClock {
     lastHandle: null,
     lastMs: null,
   };
-  clock.setTimeout = vi.fn((cb: () => void, ms: number) => {
-    clock.lastCallback = cb;
-    clock.lastMs = ms;
-    const handle = Symbol('timer-handle');
-    clock.timers.set(handle, { cb, ms, state: 'live' });
-    clock.lastHandle = handle;
-    return handle as unknown as ReturnType<typeof setTimeout>;
-  });
-  clock.clearTimeout = vi.fn((h: unknown) => {
-    const timer = typeof h === 'symbol' ? clock.timers.get(h) : undefined;
-    if (timer) timer.state = 'cleared';
-    if (h === clock.lastHandle) {
-      clock.lastCallback = null;
-      clock.lastHandle = null;
-    }
-  });
   return clock;
 }
 
@@ -256,10 +263,10 @@ interface TestRig {
   dispatches: DispatchKind[];
   now: Date;
   logger: {
-    info: ReturnType<typeof vi.fn>;
-    warn: ReturnType<typeof vi.fn>;
-    error: ReturnType<typeof vi.fn>;
-    debug: ReturnType<typeof vi.fn>;
+    info: Mock<UpdaterLogger['info']>;
+    warn: Mock<UpdaterLogger['warn']>;
+    error: Mock<UpdaterLogger['error']>;
+    debug: Mock<UpdaterLogger['debug']>;
   };
 }
 
@@ -355,10 +362,10 @@ function makeRig(
     dispatches: [],
     now: nowAt ?? new Date('2026-04-21T12:00:00.000Z'),
     logger: {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     },
   };
   const primaryWindow = makeFakeWindow(primaryCaptured);
@@ -781,7 +788,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
   });
 
   test('a Cloud check whose releases feed lists no Cloud prerelease says it cannot tell instead of reporting the build current', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.77.0-cloud.2',
       buildChannel: 'cloud',
@@ -1061,7 +1068,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
   });
 
   test('proxyFeed: beta recovers from offline and a later menu check reports the newer beta', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig, handle } = makeRig({
       appVersion: '0.68.0-beta.2',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['beta']) },
@@ -1201,7 +1208,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
   });
 
   test('proxyFeed: an overlapping check warns only after its deadline fires', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -1585,7 +1592,7 @@ describe('cross-channel veto on update-available', () => {
   });
 
   test('menu-driven check: cross-channel offer remaps to not-available + does not download', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ appVersion: '0.5.0-beta.5', showCheckNowResult });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     rig.updater.emit('update-available', { version: '0.5.0' });
@@ -1646,10 +1653,10 @@ describe('persist-before-emit ordering (Finding #2)', () => {
     const state: AppState = emptyState();
     const dispatches: DispatchKind[] = [];
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     startAutoUpdater({
       updater,
@@ -1701,10 +1708,10 @@ describe('persist-before-emit ordering (Finding #2)', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
 
@@ -2108,10 +2115,10 @@ describe('boot-time stale versionPendingInstall reconciliation', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(state.versionPendingInstall).toBe('0.4.0');
@@ -2182,10 +2189,10 @@ describe('boot-time failed-install detection', () => {
         now: () => new Date(),
         onDispatch: (k) => dispatches.push(k),
         logger: {
-          info: vi.fn(() => {}),
-          warn: vi.fn(() => {}),
-          error: vi.fn(() => {}),
-          debug: vi.fn(() => {}),
+          info: vi.fn<UpdaterLogger['info']>(),
+          warn: vi.fn<UpdaterLogger['warn']>(),
+          error: vi.fn<UpdaterLogger['error']>(),
+          debug: vi.fn<UpdaterLogger['debug']>(),
         },
       });
       return { captured, dispatches };
@@ -2327,10 +2334,10 @@ describe('boot-time failed-install detection', () => {
         now: () => new Date(),
         onDispatch: (k) => dispatches.push(k),
         logger: {
-          info: vi.fn(() => {}),
-          warn: vi.fn(() => {}),
-          error: vi.fn(() => {}),
-          debug: vi.fn(() => {}),
+          info: vi.fn<UpdaterLogger['info']>(),
+          warn: vi.fn<UpdaterLogger['warn']>(),
+          error: vi.fn<UpdaterLogger['error']>(),
+          debug: vi.fn<UpdaterLogger['debug']>(),
         },
       });
       return { captured, dispatches };
@@ -2403,10 +2410,10 @@ describe('boot-time failed-install detection', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(dispatches).not.toContain('attempted-install-cross-channel' as DispatchKind);
@@ -2438,10 +2445,10 @@ describe('boot-time failed-install detection', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
         warn,
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
 
@@ -2479,10 +2486,10 @@ describe('boot-time failed-install detection', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(dispatches).not.toContain('install-failed-giveup' as DispatchKind);
@@ -2518,10 +2525,10 @@ describe('boot-time failed-install detection', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(captured.filter((c) => c.channel === 'ok:update:relaunch-failed')).toHaveLength(0);
@@ -2552,10 +2559,10 @@ describe('boot-time failed-install detection', () => {
       now: () => new Date(),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(state.attemptedInstall).toBe('0.16.0-beta.3');
@@ -2980,10 +2987,10 @@ describe('boot-time failed-install detection — install still in flight', () =>
       now: () => new Date(HANDED_OFF_AT.getTime() + 62 * SECOND),
       onDispatch: (k) => dispatches.push(k),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
 
@@ -3497,10 +3504,10 @@ describe('periodic check singleton + jitter (AC10, D10)', () => {
     );
     const primaryWindow = makeFakeWindow(captured);
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     startAutoUpdater({
       updater,
@@ -3636,10 +3643,10 @@ describe('relaunch-now dispatch (AC18)', () => {
       clock: makeFakeClock(),
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     updater.emit('update-downloaded', { version: '0.3.2' });
@@ -4179,10 +4186,10 @@ describe('async relaunch failure — error event + no-quit watchdog', () => {
       clock,
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     updater.emit('update-downloaded', { version: '0.3.2' });
@@ -4287,7 +4294,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   test.each(['update-available', 'update-not-available'] as const)(
     'a verdict arriving after the deadline but before the watchdog still settles the manual check: %s',
     async (event) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const pending = Promise.withResolvers<undefined>();
       const { rig } = makeRig({
         appVersion: '0.4.0',
@@ -4329,7 +4336,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   test.each(['update-available', 'update-not-available'] as const)(
     'a verdict arriving after the watchdog neither re-dispatches a dialog nor blocks the download: %s',
     async (event) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const pending = Promise.withResolvers<undefined>();
       const { rig } = makeRig({
         appVersion: '0.4.0',
@@ -4420,7 +4427,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   );
 
   test('a Cloud build whose check hangs points its stuck hint and wedged verdict at the Cloud download', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.81.5-cloud.1343',
       buildChannel: 'cloud',
@@ -4451,7 +4458,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('a timed-out background proxy check settles later manual checks without redispatching', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -4512,7 +4519,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   test.each(['deadline', 'destroy'] as const)(
     'a pending initial proxy check handles %s',
     async (outcome) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const pending = Promise.withResolvers<undefined>();
       const { rig, handle } = makeRig({
         appVersion: '0.4.0',
@@ -4586,7 +4593,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   ])(
     'a beta proxy-class failure reports the manual check error without a GitHub retry ($code)',
     async ({ code, kind }) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.4.0-beta.7',
         proxyFeed: { base: PROXY_BASE, channels: new Set(['beta']) },
@@ -4621,7 +4628,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   ] as const)(
     'a stable manual check handles a GitHub retry with no verdict event: %s',
     async (outcome) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig, handle } = makeRig({
         appVersion: '0.4.0',
         proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -4814,7 +4821,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   test.each(['available', 'not-available', 'error'] as const)(
     'a stable proxy channel-file failure lets the GitHub retry report %s exactly once',
     async (outcome) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.4.0',
         proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -4883,7 +4890,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   );
 
   test('a synchronous GitHub feed switch failure reports the manual check error exactly once', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -4919,7 +4926,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   test.each(['update-available', 'update-not-available', 'error', 'resolve', 'reject'] as const)(
     '%s clears the manual watchdog and prevents a later timeout dialog',
     async (outcome) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({ showCheckNowResult, isPackaged: false });
       rig.updater.checkForUpdates = vi.fn(() =>
         outcome === 'reject'
@@ -4949,7 +4956,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   );
 
   test('destroy clears a pending manual watchdog without showing a dialog', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig, handle } = makeRig({ showCheckNowResult, isPackaged: false });
     rig.updater.checkForUpdates = vi.fn(() => new Promise(() => {}));
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
@@ -4982,12 +4989,13 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('an inactive updater shows the updater-inactive result and allows another manual check', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     await Promise.resolve();
     let phasesAtDialog: Array<'started' | 'settled'> = [];
     showCheckNowResult.mockImplementation(() => {
       phasesAtDialog = manualCheckPhases(rig);
+      return undefined;
     });
     rig.updater.checkForUpdates = vi.fn(() => Promise.resolve(null));
 
@@ -5012,7 +5020,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('a verdict-less check settles silently and allows another manual check', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     await Promise.resolve();
     rig.updater.checkForUpdates = vi.fn(() => Promise.resolve(undefined));
@@ -5033,11 +5041,12 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('update-not-available after menu-check fires not-available result', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ appVersion: '0.4.0-beta.13', showCheckNowResult });
     let phasesAtDialog: Array<'started' | 'settled'> = [];
     showCheckNowResult.mockImplementation(() => {
       phasesAtDialog = manualCheckPhases(rig);
+      return undefined;
     });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     expect(manualCheckPhases(rig)).toEqual(['started']);
@@ -5053,7 +5062,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('update-available after menu-check fires available result with versions', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0-beta.13',
       showCheckNowResult,
@@ -5061,6 +5070,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     let phasesAtDialog: Array<'started' | 'settled'> = [];
     showCheckNowResult.mockImplementation(() => {
       phasesAtDialog = manualCheckPhases(rig);
+      return undefined;
     });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     expect(manualCheckPhases(rig)).toEqual(['started']);
@@ -5078,11 +5088,12 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('error after menu-check fires error result with the message', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     let phasesAtDialog: Array<'started' | 'settled'> = [];
     showCheckNowResult.mockImplementation(() => {
       phasesAtDialog = manualCheckPhases(rig);
+      return undefined;
     });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     expect(manualCheckPhases(rig)).toEqual(['started']);
@@ -5099,7 +5110,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('ERR_UPDATER_CHANNEL_FILE_NOT_FOUND routes to not-available', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ appVersion: '0.5.0-beta.21', showCheckNowResult });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     const err = Object.assign(
@@ -5117,7 +5128,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('other classified updater errors still surface kind=error (channel-file-not-found and no-published-versions are the only narrow cases)', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     const err = Object.assign(new Error('zip missing'), {
@@ -5132,7 +5143,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('periodic check (NO menu-check) does NOT fire showCheckNowResult', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     rig.updater.emit('update-not-available', { version: '0.4.0-beta.13' });
     expect(showCheckNowResult).not.toHaveBeenCalled();
@@ -5140,7 +5151,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('subsequent events after dispatch do NOT re-fire (single-shot per check-now)', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     rig.updater.emit('update-not-available', { version: '0.4.0-beta.13' });
@@ -5150,13 +5161,14 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('checkForUpdates synchronous reject fires error result', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ showCheckNowResult });
     await Promise.resolve();
     rig.updater.checkForUpdates = vi.fn(() => Promise.reject(new Error('feed not reachable')));
     let phasesAtDialog: Array<'started' | 'settled'> = [];
     showCheckNowResult.mockImplementation(() => {
       phasesAtDialog = manualCheckPhases(rig);
+      return undefined;
     });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     expect(manualCheckPhases(rig)).toEqual(['started']);
@@ -5171,7 +5183,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
   });
 
   test('checkForUpdates synchronous reject with ERR_UPDATER_CHANNEL_FILE_NOT_FOUND routes to not-available', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({ appVersion: '0.5.0-beta.21', showCheckNowResult });
     await Promise.resolve();
     const err = Object.assign(new Error('Cannot find latest-mac.yml ...: HttpError: 404'), {
@@ -5209,7 +5221,7 @@ describe('a download that fails after the menu check said "available"', () => {
   test.each(['error-then-reject', 'reject-only'] as const)(
     'shows a download-failed dialog after the available dialog (%s)',
     async (failure) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.4.0',
         platform: 'linux',
@@ -5233,7 +5245,7 @@ describe('a download that fails after the menu check said "available"', () => {
   );
 
   test('a synchronous asset-not-found throw from downloadUpdate reports only the download failure', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       platform: 'linux',
@@ -5256,7 +5268,7 @@ describe('a download that fails after the menu check said "available"', () => {
   });
 
   test('two menu checks sharing one in-flight download report its failure once', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const download = Promise.withResolvers<never>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
@@ -5278,7 +5290,7 @@ describe('a download that fails after the menu check said "available"', () => {
   });
 
   test('a menu check that joins a background download in flight reports its failure once, naming the version that was downloading', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const download = Promise.withResolvers<never>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
@@ -5300,7 +5312,7 @@ describe('a download that fails after the menu check said "available"', () => {
   });
 
   test('a launch or periodic download failure stays log-only', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -5318,7 +5330,7 @@ describe('a download that fails after the menu check said "available"', () => {
   });
 
   test('a failed download never arms the ready card or a pending install', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.4.0',
       platform: 'linux',
@@ -5354,7 +5366,7 @@ describe('a download that fails after the menu check said "available"', () => {
   ] as const)(
     'a proxy download failure waits for the GitHub retry before reporting (retry $retry)',
     async ({ retry, dialogs }) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.4.0',
         proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
@@ -5405,7 +5417,7 @@ describe('a download that fails after the menu check said "available"', () => {
   );
 
   test('destroy before the download fails shows no dialog', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const download = Promise.withResolvers<never>();
     const { rig, handle } = makeRig({
       appVersion: '0.4.0',
@@ -5438,7 +5450,7 @@ describe('a manual check whose result goes to the page that asked', () => {
   }
 
   function pageRig(overrides: Parameters<typeof makeRig>[0] = {}) {
-    const dialog = vi.fn(() => {});
+    const dialog = vi.fn<CheckNowObserver>();
     const { rig, handle } = makeRig({
       appVersion: '0.4.0',
       showCheckNowResult: dialog,
@@ -5536,7 +5548,7 @@ describe('a manual check whose result goes to the page that asked', () => {
   test('the page hears that a copy that cannot update itself needs a manual download', async () => {
     const { rig, dialog } = pageRig();
     await settleAsyncWork();
-    rig.updater.checkForUpdates = vi.fn(() => Promise.resolve(null)) as never;
+    rig.updater.checkForUpdates = vi.fn(() => Promise.resolve(null));
     rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
     await settleAsyncWork();
     expect(settledOutcomes(rig)).toEqual([{ kind: 'manual-download', version: null }]);
@@ -6063,7 +6075,7 @@ describe('buildCheckNowResultFromError', () => {
 
 describe('handle.checkForUpdatesNow() routes the menu through runMenuDrivenCheck', () => {
   test('a menu click arms menuCheckPending so the result reaches showCheckNowResult', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig, handle } = makeRig({ appVersion: '0.4.0-beta.27', showCheckNowResult });
     void handle.checkForUpdatesNow();
     rig.updater.emit('update-not-available', { version: '0.4.0-beta.27' });
@@ -6124,10 +6136,10 @@ describe('dev-mode guard (isPackaged=false)', () => {
       clock,
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     await Promise.resolve();
@@ -6257,7 +6269,7 @@ describe('download-progress', () => {
 
 describe('destroy() teardown', () => {
   test('a manual check after destroy resolves without a new phase, timer, request, or dialog', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig, handle } = makeRig({
       isPackaged: false,
       showCheckNowResult,
@@ -6369,10 +6381,10 @@ describe('markCheckSucceeded routes through persistSafely (Critical #1)', () => 
     const primaryWindow = makeFakeWindow(captured);
     const state: AppState = emptyState();
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     startAutoUpdater({
       updater,
@@ -6415,10 +6427,10 @@ describe('markCheckSucceeded routes through persistSafely (Critical #1)', () => 
       clock,
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     expect(() => updater.emit('update-not-available', { version: '0.3.1' })).not.toThrow();
@@ -6448,10 +6460,10 @@ describe('Toast B persist-before-emit + whenRendererReady (Major #1)', () => {
       clock,
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     const whatsNew = captured.filter((c) => c.channel === 'ok:update:whats-new');
@@ -6466,7 +6478,7 @@ describe('Toast B persist-before-emit + whenRendererReady (Major #1)', () => {
     const captured: CapturedSend[] = [];
     const primaryWindow = makeFakeWindow(captured);
     let state: AppState = { ...emptyState(), lastSeenVersion: '0.3.0' };
-    let deferredFn: (() => void) | null = null;
+    const whenRendererReady = vi.fn<NonNullable<UpdaterDeps['whenRendererReady']>>();
     startAutoUpdater({
       updater,
       personalSettings: startCloudUpdateSettings().settings,
@@ -6478,17 +6490,17 @@ describe('Toast B persist-before-emit + whenRendererReady (Major #1)', () => {
       getPrimaryWindow: () => primaryWindow,
       getAppVersion: () => '0.3.1',
       isPackaged: true,
-      whenRendererReady: (fn) => {
-        deferredFn = fn;
-      },
+      whenRendererReady,
       clock,
       now: () => new Date(),
     });
     expect(state.lastSeenVersion).toBe('0.3.1');
     const beforeFire = captured.filter((c) => c.channel === 'ok:update:whats-new');
     expect(beforeFire).toHaveLength(0);
-    expect(deferredFn).not.toBeNull();
-    deferredFn?.();
+    const deferredFn = whenRendererReady.mock.lastCall?.[0];
+    if (deferredFn === undefined)
+      throw new Error('the renderer readiness callback was not registered');
+    deferredFn();
     const afterFire = captured.filter((c) => c.channel === 'ok:update:whats-new');
     expect(afterFire).toHaveLength(1);
   });
@@ -6556,10 +6568,10 @@ describe('relaunch-now idempotency (Major #2)', () => {
       clock,
       now: () => new Date(),
       logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
+        info: vi.fn<UpdaterLogger['info']>(),
+        warn: vi.fn<UpdaterLogger['warn']>(),
+        error: vi.fn<UpdaterLogger['error']>(),
+        debug: vi.fn<UpdaterLogger['debug']>(),
       },
     });
     updater.emit('update-downloaded', { version: '0.3.2' });
@@ -6574,10 +6586,10 @@ describe('relaunch-now idempotency (Major #2)', () => {
 describe('bootAutoUpdater catch-path (Major #5)', () => {
   test('dynamic-import failure → returns null + logs error, no throw', async () => {
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     const captured: CapturedSend[] = [];
     const primaryWindow = makeFakeWindow(captured);
@@ -6600,7 +6612,9 @@ describe('bootAutoUpdater catch-path (Major #5)', () => {
     expect(handle).toBeNull();
     expect(logger.error).toHaveBeenCalled();
     const errorCall = logger.error.mock.calls[0];
-    expect((errorCall?.[1] as { err?: Error })?.err?.message).toContain('Cannot find module');
+    expect(errorCall?.[1]).toMatchObject({
+      err: expect.objectContaining({ message: expect.stringContaining('Cannot find module') }),
+    });
   });
 
   test('successful import → returns a real handle with destroy', async () => {
@@ -6631,10 +6645,10 @@ describe('bootAutoUpdater catch-path (Major #5)', () => {
 
   test('startAutoUpdater synchronous throw during wire-up is caught', async () => {
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     const hostileUpdater = {
       autoDownload: false,
@@ -6709,10 +6723,10 @@ describe('bootAutoUpdater catch-path (Major #5)', () => {
 
   test('module exposes neither top-level nor .default.autoUpdater → logs + returns null', async () => {
     const logger = {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
-      error: vi.fn(() => {}),
-      debug: vi.fn(() => {}),
+      info: vi.fn<UpdaterLogger['info']>(),
+      warn: vi.fn<UpdaterLogger['warn']>(),
+      error: vi.fn<UpdaterLogger['error']>(),
+      debug: vi.fn<UpdaterLogger['debug']>(),
     };
     const handle = await bootAutoUpdater(
       () => Promise.resolve({ default: {} }) as unknown as Promise<{ autoUpdater: UpdaterLike }>,
@@ -6732,9 +6746,11 @@ describe('bootAutoUpdater catch-path (Major #5)', () => {
     expect(handle).toBeNull();
     expect(logger.error).toHaveBeenCalled();
     const errorCall = logger.error.mock.calls[0];
-    expect((errorCall?.[1] as { err?: Error })?.err?.message).toContain(
-      'electron-updater did not expose',
-    );
+    expect(errorCall?.[1]).toMatchObject({
+      err: expect.objectContaining({
+        message: expect.stringContaining('electron-updater did not expose'),
+      }),
+    });
   });
 });
 
@@ -7289,7 +7305,7 @@ describe('single-flight install handoff', () => {
   test.each(['darwin', 'win32', 'linux'] as const)(
     'on %s a manual check for a newer offer reports it as downloading',
     (platform) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.3.1',
         versionPendingInstall: null,
@@ -7325,7 +7341,7 @@ describe('single-flight install handoff', () => {
   );
 
   test('a manual check after the handoff names the build that will install, not the declined offer', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.3.1',
       versionPendingInstall: null,
@@ -7350,7 +7366,7 @@ describe('single-flight install handoff', () => {
   });
 
   test('a manual check that turns up the armed build reads as ready, not downloading', () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const { rig } = makeRig({
       appVersion: '0.3.1',
       versionPendingInstall: null,
@@ -7374,7 +7390,7 @@ describe('single-flight install handoff', () => {
   test.each(['win32', 'linux'] as const)(
     'on %s a manual check for the armed build still reads as ready',
     (platform) => {
-      const showCheckNowResult = vi.fn(() => {});
+      const showCheckNowResult = vi.fn<CheckNowObserver>();
       const { rig } = makeRig({
         appVersion: '0.3.1',
         versionPendingInstall: null,
@@ -8827,7 +8843,9 @@ describe('startAutoUpdater: open-knowledge-cloud update asks the running app', (
     'a $channel check whose releases feed lists none of its releases names that app and its download page',
     async ({ channel, appVersion, manualDownloadUrl, message }) => {
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const buildChannel = channel === 'cloud' ? 'cloud' : 'beta';
       const { rig, handle } = makeRig({ appVersion, buildChannel, manualDownloadUrl });
       await settleLaunchCheck();
@@ -8957,7 +8975,9 @@ describe('startAutoUpdater: open-knowledge-cloud update asks the running app', (
 
   test('a build that does not update itself says so, naming the running app', async () => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const { handle } = makeRig({ isPackaged: false });
     expect(await handle.updateFromCli(true)).toMatchObject({
       action: 'failed',
@@ -9084,7 +9104,7 @@ describe('device update setting', () => {
   });
 
   test('a manual check while paused does not say updates are paused when Squirrel already holds the build for quit', async () => {
-    const showCheckNowResult = vi.fn(() => Promise.resolve('later' as const));
+    const showCheckNowResult = vi.fn<CheckNowObserver>(() => Promise.resolve('dismiss'));
     const nativeUpdateRisk = createNativeUpdateRisk('darwin');
     const { rig } = makeRig({
       platform: 'darwin',
@@ -9835,7 +9855,9 @@ test.each(STOPPABLE)('Stay during %s voids the install; a retry prepares again',
       beforeQuit = cb;
     },
     canAsk: () => true,
+    holdsUnload: async () => true,
     signal: () => {},
+    bringForward: () => {},
     quit: () => {},
     onQuitCancelled: () => gate.cancel(),
   });
@@ -9932,7 +9954,7 @@ describe('relaunch waits for working agent chats', () => {
   });
 
   test('a manual check while the relaunch waits on a working chat says it is waiting for agents, not restarting', async () => {
-    const showCheckNowResult = vi.fn(() => {});
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
     const host = fakeAgentHost();
     const { rig } = makeRig({
       appVersion: '0.3.1',

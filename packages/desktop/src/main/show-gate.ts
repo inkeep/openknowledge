@@ -1,6 +1,11 @@
 import type { OkDesktopWindowKind } from '../shared/bridge-contract.ts';
 import type { BrowserWindowLike } from './window-manager.ts';
 
+type ShowWindow = Pick<
+  BrowserWindowLike,
+  'once' | 'focus' | 'show' | 'showInactive' | 'isVisible' | 'isDestroyed'
+>;
+
 interface ShowGateLogger {
   warn(obj: object, msg: string): void;
 }
@@ -10,21 +15,21 @@ interface ShowGateRegistryDeps {
   setTimeout: (cb: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   timeoutMs?: number;
-  onClaimForeground?: (window: BrowserWindowLike) => void;
+  onClaimForeground?: (window: ShowWindow) => void;
   onShown?: (kind: OkDesktopWindowKind) => void;
   shouldRevealInactive?: () => boolean;
 }
 
 export interface ShowGateRegistry {
   register(
-    window: BrowserWindowLike,
+    window: ShowWindow,
     opts: { kind: OkDesktopWindowKind; focusAllowed?: boolean },
   ): () => void;
-  fireThemeApplied(window: BrowserWindowLike): void;
+  fireThemeApplied(window: ShowWindow): void;
 }
 
 export interface ShowGateController extends ShowGateRegistry {
-  claimForeground(window: BrowserWindowLike): void;
+  claimForeground(window: ShowWindow): void;
 }
 
 interface PerWindowGateState {
@@ -37,7 +42,7 @@ interface PerWindowGateState {
 }
 
 export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateController {
-  const states = new Map<BrowserWindowLike, PerWindowGateState>();
+  const states = new Map<ShowWindow, PerWindowGateState>();
   const timeoutMs = deps.timeoutMs ?? 5_000;
 
   function clearTimer(state: PerWindowGateState): void {
@@ -46,7 +51,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     state.timerHandle = undefined;
   }
 
-  function revealWindow(window: BrowserWindowLike, state: PerWindowGateState): void {
+  function revealWindow(window: ShowWindow, state: PerWindowGateState): void {
     const { kind } = state;
     let inactive = !state.focusAllowed;
     try {
@@ -80,7 +85,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     }
   }
 
-  function safeShow(window: BrowserWindowLike, state: PerWindowGateState): void {
+  function safeShow(window: ShowWindow, state: PerWindowGateState): void {
     try {
       revealWindow(window, state);
       markShown(state);
@@ -96,7 +101,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     }
   }
 
-  function maybeShow(window: BrowserWindowLike, state: PerWindowGateState): void {
+  function maybeShow(window: ShowWindow, state: PerWindowGateState): void {
     if (state.shown) return;
     if (!(state.readyToShow && state.themeApplied)) return;
     if (window.isDestroyed?.() === true) {
@@ -115,7 +120,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     states.delete(window);
   }
 
-  function fireTimeout(window: BrowserWindowLike, state: PerWindowGateState): void {
+  function fireTimeout(window: ShowWindow, state: PerWindowGateState): void {
     state.timerHandle = undefined;
     if (state.shown) {
       states.delete(window);

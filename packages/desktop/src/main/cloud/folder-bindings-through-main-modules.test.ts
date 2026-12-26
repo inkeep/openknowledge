@@ -96,6 +96,7 @@ function realFolderHost(coordinator: object): ReturnType<FolderBindingManagerDep
   let toMain: ((message: unknown) => void) | null = null;
   let toHost: ((event: { data: unknown }) => void) | null = null;
   setupFolderHost({
+    backupsRoot: join(tmpdir(), 'ok-folder-host-backups'),
     parentPort: {
       on: (_event, handler) => {
         toHost = handler;

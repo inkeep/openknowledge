@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import type { HostAnswer } from '../background/client/host-client.ts';
 import { createSimulatedOfflineSwitch, simulateOfflineAvailable } from './simulated-offline.ts';
 
 describe('where Simulate Offline is offered', () => {
@@ -36,10 +37,10 @@ function backgroundProcess(initial: boolean) {
   return {
     requests,
     value: () => value,
-    ask: async (kind: string, params: { enabled?: boolean }) => {
+    ask: async (kind: string, params: { enabled?: boolean }): Promise<HostAnswer> => {
       requests.push({ kind, params });
       if (params.enabled !== undefined) value = params.enabled;
-      return { answered: true as const, reply: { enabled: value } };
+      return { answered: true, reply: { enabled: value } };
     },
   };
 }

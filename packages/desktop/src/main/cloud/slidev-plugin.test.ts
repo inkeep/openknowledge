@@ -36,7 +36,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const SILENT: InstallLog = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+const SILENT: InstallLog = { info: () => {}, warn: () => {} };
 
 interface Call {
   readonly file: string;
@@ -635,7 +635,10 @@ test('a damaged install found after an early compiler exit is removed once, so i
 test.each([
   ['passes', { verify: () => PASS }],
   ['crashes', { verify: () => ({ exitCode: 1, signal: null, stderr: 'TypeError: boom\n' }) }],
-  ['is killed', { verify: () => ({ exitCode: null, signal: 'SIGKILL', stderr: '' }) }],
+  [
+    'is killed',
+    { verify: (): CommandResult => ({ exitCode: null, signal: 'SIGKILL', stderr: '' }) },
+  ],
   ['runs out of time', { verify: untilAborted, suspectVerifyDeadlineMs: 20 }],
   [
     'cannot be started',

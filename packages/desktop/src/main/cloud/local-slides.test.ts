@@ -555,11 +555,11 @@ test.each(['revoke', 'rotate'] as const)(
     const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
     const { promise: held, resolve: finish } = Promise.withResolvers<void>();
     let process: SlidevProcess | undefined;
-    f.start.mockImplementationOnce(async () => {
+    f.start.mockImplementationOnce(async (...args) => {
       enter();
       await held;
       if (!start) throw new Error('Missing compiler fixture');
-      const result = await start();
+      const result = await start(...args);
       process = result.process;
       return result;
     });
@@ -1196,10 +1196,10 @@ test('credential loss closes the existing capability, socket and owned compiler 
     const url = new URL(opened.session.previewUrl);
     const response = await gatewayResponse(url);
     expect(response.statusCode).toBe(200);
+    const policy = response.headers['content-security-policy'];
     expect(
-      response.headers['content-security-policy']
-        ?.split('; ')
-        .filter((directive) => directive.startsWith('frame-ancestors')),
+      typeof policy === 'string' &&
+        policy.split('; ').filter((directive) => directive.startsWith('frame-ancestors')),
     ).toEqual(['frame-ancestors ok-app://localhost']);
     socket = new WebSocket(`ws://127.0.0.1:${url.port}/`, 'vite-hmr', {
       headers: { host: url.host, origin: url.origin },

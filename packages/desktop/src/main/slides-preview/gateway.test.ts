@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { createServer, request } from 'node:http';
 import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { expect, test, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { COMPILED_DECK_FILE } from '../cloud/local-deck.ts';
@@ -227,7 +228,7 @@ test.each([
   async (kind, sender) => {
     const compiler = createServer((_request, response) => response.end('alive'));
     const hmr = new WebSocketServer({ server: compiler });
-    let compilerWire: Socket | undefined;
+    let compilerWire: Duplex | undefined;
     compiler.on('upgrade', (_request, socket) => {
       compilerWire = socket;
     });

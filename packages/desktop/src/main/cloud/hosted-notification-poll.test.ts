@@ -1014,7 +1014,9 @@ describe('polling cadence', () => {
 
   test('a device-only Linux window detects unlock after a locked startup or resume without an unlock event', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const r = rig({ platform: 'linux', account: 'none', locked: true });
     const send = openWindow(r);
     r.state.systemIdleMs = 0;
@@ -1037,7 +1039,9 @@ describe('polling cadence', () => {
 
   test('checking for a Linux unlock leaves the next Cloud notification read on its existing timer', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const r = rig({ platform: 'linux', locked: true });
     await started(r);
     r.state.systemIdleMs = 0;

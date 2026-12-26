@@ -7,6 +7,7 @@ import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
 import { createDesktopPersonalSettings } from './desktop-personal-settings.ts';
 import {
   SIGNED_OUT,
@@ -60,10 +61,8 @@ describe('the icon setting the app reads from this computer', () => {
     const answering = await startAnsweringEndpoint(
       async () => SIGNED_OUT,
       {
-        read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-        change: async () => {
-          throw new Error('unexpected account write');
-        },
+        ...NO_SETTINGS_CALLS,
+        read: async () => ({ kind: 'settings', settings: { settings: {}, savedThemesInUse: [] } }),
       },
       createDeviceSettings({
         settings: DEVICE_SETTINGS,
@@ -178,21 +177,20 @@ test('a changed interface language is applied without touching the languages spe
   const answering = await startAnsweringEndpoint(
     async () => SIGNED_OUT,
     {
+      ...NO_SETTINGS_CALLS,
       read: async () => ({
-        kind: 'settings' as const,
+        kind: 'settings',
         settings: {
+          savedThemesInUse: [],
           settings: {
             'appearance.language': {
               value: language,
-              source: 'chosen' as const,
+              source: 'chosen',
               capabilities: { change: { allowed: true, reasons: [] } },
             },
           },
         },
       }),
-      change: async () => {
-        throw new Error('unexpected account write');
-      },
     },
     device,
   );

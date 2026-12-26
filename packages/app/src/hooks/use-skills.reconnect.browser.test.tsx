@@ -11,9 +11,9 @@ interface FakeProvider {
 let provider: FakeProvider | null = null;
 let refreshServerInfoHook: () => Promise<unknown> = async () => {};
 
-vi.doMock('@hocuspocus/provider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@hocuspocus/provider')>();
-  class FakeHocuspocusProvider {
+vi.doMock('@/lib/managed-collaboration-provider', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/managed-collaboration-provider')>();
+  class FakeSystemProvider {
     private readonly handlers = new Map<string, ProviderHandler[]>();
     synced = false;
     awareness = {
@@ -37,22 +37,15 @@ vi.doMock('@hocuspocus/provider', async (importOriginal) => {
 
     dropConnection() {
       this.synced = false;
+      for (const handler of this.handlers.get('disconnect') ?? []) handler();
     }
 
-    connect = async () => {};
-    disconnect = () => {};
     destroy() {}
   }
 
-  return { ...actual, HocuspocusProvider: FakeHocuspocusProvider };
-});
-
-vi.doMock('@/lib/managed-collaboration-provider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/managed-collaboration-provider')>();
-  const { HocuspocusProvider } = await import('@hocuspocus/provider');
   return {
     ...actual,
-    createCollaborationProvider: () => new HocuspocusProvider({ name: '__system__' }),
+    createCollaborationProvider: () => new FakeSystemProvider(),
     manageCollaborationProvider: () => {},
   };
 });

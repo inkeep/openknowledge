@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { UNKNOWN_BRANCH_SENTINEL } from '../../src/editor/client-persistence';
@@ -210,8 +211,8 @@ function crash(): void {
   vi.mocked(navigator.locks.request).mockRestore();
 }
 
-function besideName(documentPath: string): string {
-  return documentPath.replace(/\.md$/, '-2.md');
+function besideName(documentPath: string): DocumentPath {
+  return storedDocumentPath(documentPath.replace(/\.md$/, '-2.md'));
 }
 
 function resumeHeldPagesOf(pool: ProviderPool, documentPath: string): Promise<ResumedHeldPage> {
@@ -1430,7 +1431,7 @@ describe('a new page typed into before the server has created it', () => {
     let resumed = false;
     cleanups.push(
       next.resumeHeldPages({
-        freeName: (name) => name,
+        freeName: storedDocumentPath,
         keyStillRemembered: () => true,
         resumed: () => {
           resumed = true;
@@ -1474,7 +1475,7 @@ describe('a new page typed into before the server has created it', () => {
     const next = await openPool(server);
     let resumed = false;
     next.resumeHeldPages({
-      freeName: (name) => name,
+      freeName: storedDocumentPath,
       keyStillRemembered: () => true,
       resumed: () => {
         resumed = true;

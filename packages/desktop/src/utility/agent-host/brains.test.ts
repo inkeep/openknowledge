@@ -170,7 +170,7 @@ function fakeMcp(
 }
 
 function readThrough(mcp: ReturnType<typeof fakeMcp>) {
-  return (_brain: AgentBrain, skipped?: SkippedSkill, signal?: AbortSignal) =>
+  return (_brain: AgentBrain, skipped: SkippedSkill, signal?: AbortSignal) =>
     loadBrainSkillBundles(mcp, skipped, signal);
 }
 
@@ -1353,7 +1353,9 @@ async function registryHost(home: string, brain: AgentBrain, id: string, install
     else await writeFile(cmd, `#!/bin/sh\nexec "${registryNode}" "$@"\n`, { mode: 0o755 });
   }
   vi.stubGlobal('fetch', async () => Response.json({ agents: [agent] }));
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const host = createAgentBrains(openKnowledgeUserHomeDir(home));
   hosts.push(host);
   host.register(brain);
@@ -2395,6 +2397,7 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
     { setup: 'declined', location: 'home' },
   ] as const)(
     'matches the $location prompt to the delivered MCP with global setup $setup',
+    { timeout: 60000 },
     async ({ setup, location }) => {
       const home = agentHome('oss');
       vi.stubEnv(
@@ -2494,7 +2497,6 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
       }
       expect(existsSync(config) ? await readFile(config) : null).toEqual(before);
     },
-    60000,
   );
 });
 
@@ -4151,7 +4153,7 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
     const host = createAgentBrains(
       globalDir,
       undefined,
-      async () => ({ buildSha: null, minAppVersion }),
+      async () => ({ buildSha: null, minAppVersion, appMajor: null }),
       {
         requestToken,
         root: signInRoot,
@@ -4245,7 +4247,7 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
     const host = createAgentBrains(
       join(home, '.openknowledge-cloud'),
       undefined,
-      async () => ({ buildSha: null, minAppVersion: null }),
+      async () => ({ buildSha: null, minAppVersion: null, appMajor: null }),
       { requestToken, root: tmp(), appHosts: () => [] },
       testAgentsFile,
     );
@@ -4302,7 +4304,7 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
     const host = createAgentBrains(
       join(home, '.openknowledge-cloud'),
       (key) => signInsAsked.push(key),
-      async () => ({ buildSha: null, minAppVersion: null }),
+      async () => ({ buildSha: null, minAppVersion: null, appMajor: null }),
       {
         requestToken: async () => ({
           kind: 'token' as const,
@@ -4367,7 +4369,11 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
       },
     ]);
     const requestToken = vi.fn(async () => ({ kind: 'signed-out' as const }));
-    const getRelease = vi.fn(async () => ({ buildSha: null, minAppVersion: '99.0.0' }));
+    const getRelease = vi.fn(async () => ({
+      buildSha: null,
+      minAppVersion: '99.0.0',
+      appMajor: null,
+    }));
     const host = createAgentBrains(
       join(home, '.openknowledge-cloud'),
       undefined,
@@ -4505,7 +4511,7 @@ process.stdin.on('data', (chunk) => {
 `;
 
 describe('Cloud agent host chats across a restart', () => {
-  const noFloor = async () => ({ buildSha: null, minAppVersion: null });
+  const noFloor = async () => ({ buildSha: null, minAppVersion: null, appMajor: null });
 
   function chatBrain(
     home: string,

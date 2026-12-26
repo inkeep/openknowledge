@@ -1,8 +1,6 @@
 import type { RuleTester } from 'oxlint/plugins-dev';
 import { docsUrl } from '../docs.mjs';
-// @ts-expect-error untyped ESM lint-plugin module
 import { elementName, isClassNameAttribute } from '../jsx.mjs';
-// @ts-expect-error untyped ESM lint-plugin module
 import { findAttribute as findUntypedAttribute } from '../jsx-props.mjs';
 
 type Rule = Parameters<RuleTester['run']>[1];

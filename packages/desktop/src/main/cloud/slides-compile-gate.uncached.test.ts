@@ -9,7 +9,7 @@ import type { SlidePreviewSource } from '@inkeep/openknowledge-core/slides-previ
 import { createServer, resolveOptions } from '@inkeep/openknowledge-slidev-toolchain/payload.mjs';
 import { createSlideCompileGate } from '@inkeep/openknowledge-slidev-toolchain/runner/compile-gate.mjs';
 import { parseSync } from '@slidev/parser/core';
-import type { ResolvedConfig } from 'vite';
+import { DevEnvironment } from 'vite';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { resolveDetachedNodeExecutable } from '../resolve-detached-spawn-args.ts';
 import { admitDeck } from '../slides-preview/admission.ts';
@@ -157,20 +157,22 @@ describe('compiled slide admission', () => {
     for (const slide of options.data.slides) slide.source.filepath = filepath;
     const gate = createSlideCompileGate(options, () => undefined);
     vi.stubEnv('EDITOR', 'code');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const server = await createServer(options, {
       cacheDir: join(directory, '.vite'),
       slidev: { unocss: { inspector: false } },
       server: { middlewareMode: true, watch: null, ws: false, preTransformRequests: false },
-      plugins: [
-        {
-          name: 'windows-deck-root',
-          configResolved(config: ResolvedConfig) {
-            config.root = root;
+      environments: {
+        client: {
+          dev: {
+            createEnvironment: (name, config, context) =>
+              new DevEnvironment(name, { ...config, root }, { hot: true, transport: context.ws }),
           },
         },
-        gate.plugin,
-      ],
+      },
+      plugins: [gate.plugin],
     });
     onTestFinished(() => server.close());
     expect((await gate.check(server)).refusal).toBeNull();
@@ -511,8 +513,13 @@ const PARITY_DECKS: [string, SlidePreviewSource][] = [
         '![image][same]\n\n[same]: first.png\n[same]: second.png',
       ),
       [
-        { path: '/assets/image.png', mediaType: 'image/png', base64: PIXEL },
-        { path: '/assets/image.avif', mediaType: 'image/avif', base64: 'AAAAGGZ0eXBhdmlm' },
+        { path: '/assets/image.png', mediaType: 'image/png', base64: PIXEL, references: [] },
+        {
+          path: '/assets/image.avif',
+          mediaType: 'image/avif',
+          base64: 'AAAAGGZ0eXBhdmlm',
+          references: [],
+        },
         {
           path: '/assets/first.png',
           mediaType: 'image/png',

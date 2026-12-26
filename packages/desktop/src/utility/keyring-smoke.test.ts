@@ -1,3 +1,4 @@
+import type { Entry } from '@napi-rs/keyring';
 import { describe, expect, test, vi } from 'vitest';
 import { runKeyringSmoke } from './keyring-smoke.ts';
 
@@ -14,7 +15,7 @@ function makeFakeKeyring(
     throwOnConstruct?: boolean;
     throwOnSetPassword?: boolean;
   } = {},
-): { mod: typeof import('@napi-rs/keyring'); calls: FakeEntryCalls } {
+): { mod: Pick<typeof import('@napi-rs/keyring'), 'Entry'>; calls: FakeEntryCalls } {
   const calls: FakeEntryCalls = {
     constructed: [],
     setPassword: [],
@@ -23,7 +24,11 @@ function makeFakeKeyring(
   };
   let written: string | null = null;
 
-  class FakeEntry {
+  class FakeEntry implements Entry {
+    static withTarget(): Entry {
+      throw new Error('the smoke test does not select a keyring target');
+    }
+
     constructor(service: string, account: string) {
       calls.constructed.push({ service, account });
       if (opts.throwOnConstruct) throw new Error('entry construct failed');
@@ -39,14 +44,25 @@ function makeFakeKeyring(
       if (opts.readValue !== undefined) return opts.readValue;
       return written;
     }
-    deletePassword(): void {
+    setSecret(): void {
+      throw new Error('the smoke test does not store secret bytes');
+    }
+    getSecret(): number[] | null {
+      throw new Error('the smoke test does not fetch secret bytes');
+    }
+    deleteCredential(): boolean {
+      throw new Error('the smoke test deletes the password through its alias');
+    }
+    deletePassword(): boolean {
       calls.deletePassword++;
+      const existed = written !== null;
       written = null;
+      return existed;
     }
   }
 
   return {
-    mod: { Entry: FakeEntry as unknown as typeof import('@napi-rs/keyring').Entry },
+    mod: { Entry: FakeEntry },
     calls,
   };
 }

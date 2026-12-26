@@ -5,7 +5,10 @@ import {
   resetLinkValidationPolicyForTest,
 } from '@/editor/link-validation-policy';
 import { refreshChannelReads } from '@/lib/data/query-client';
-import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
+import {
+  deviceBrainIdentity,
+  mountSettingsSection,
+} from '@/lib/data/settings-section-harness.test-helper';
 import { BrainPreferencesSection } from '@/settings/sections/BrainPreferencesSection';
 import { LinkValidationVisibility } from './LinkValidationVisibility';
 
@@ -39,7 +42,7 @@ describe('device brain settings control and editor policy share the settings ser
           </>
         ),
         {
-          brain: { host: 'device', brainId: 'local' },
+          brain: deviceBrainIdentity('local'),
           brainSettings: { local: { stored: { 'validation.links': saved } } },
         },
       );

@@ -14,6 +14,8 @@ import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test } from 'vitest';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
+import type { LocalEndpointMySettings } from '../../../cli/src/background-host/endpoint/me-settings.ts';
 import { followOpenBrainTrust } from './agents/window-agent-brain.ts';
 import { describeDesktopLanguage, resolveDesktopLocaleForPushed } from './boot-locale.ts';
 import { createDesktopPersonalSettings } from './desktop-personal-settings.ts';
@@ -24,6 +26,11 @@ import {
 } from './endpoint-client/endpoint-client.test-helper.ts';
 import { createMainSettingsClient } from './endpoint-client/main-endpoint-client.ts';
 import { cloudBrainRef, localBrainRef } from './landing/references.test-helper.ts';
+
+const signedOutSettings: LocalEndpointMySettings = {
+  ...NO_SETTINGS_CALLS,
+  read: async () => ({ kind: 'settings', settings: { settings: {}, savedThemesInUse: [] } }),
+};
 
 test.each(['stable', 'beta', 'cloud', 'dev'] as const)(
   '%s starts with this computer’s theme and language from its own home',
@@ -156,13 +163,7 @@ test('a lost write reply holds Off until a fresh read from the replacement endpo
   });
   await service.change({ set: { 'spelling.checkWhileTyping': false } });
   const written = Promise.withResolvers<void>();
-  const account = {
-    read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-    change: async () => {
-      throw new Error('unexpected account write');
-    },
-  };
-  const first = await startAnsweringEndpoint(async () => SIGNED_OUT, account, {
+  const first = await startAnsweringEndpoint(async () => SIGNED_OUT, signedOutSettings, {
     ...service,
     change: async (input) => {
       const answer = await service.change(input);
@@ -172,7 +173,7 @@ test('a lost write reply holds Off until a fresh read from the replacement endpo
     },
   });
   let failRead = false;
-  const second = await startAnsweringEndpoint(async () => SIGNED_OUT, account, {
+  const second = await startAnsweringEndpoint(async () => SIGNED_OUT, signedOutSettings, {
     ...service,
     async read() {
       if (failRead) {
@@ -268,13 +269,11 @@ test('a spelling change answered 503 under a code this build does not know is un
     changed() {},
   });
   await service.change({ set: { 'spelling.checkWhileTyping': false } });
-  const account = {
-    read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-    change: async () => {
-      throw new Error('unexpected account write');
-    },
-  };
-  const answering = await startAnsweringEndpoint(async () => SIGNED_OUT, account, service);
+  const answering = await startAnsweringEndpoint(
+    async () => SIGNED_OUT,
+    signedOutSettings,
+    service,
+  );
   const laterOutage = await createContractClient(
     { device: localEndpointContract.device },
     {
@@ -318,6 +317,7 @@ test('a spelling change answered 503 under a code this build does not know is un
         startAtLogin: real.device.startAtLogin,
         brains: real.device.brains,
         skills: real.device.skills,
+        detectedSkills: real.device.detectedSkills,
       },
     },
     changes: { onPersonalSettingsChanged: () => () => {} },
@@ -351,16 +351,10 @@ test('an endpoint replacement applies its device answer while the previous read 
   await service.change({ set: { 'spelling.checkWhileTyping': false } });
   const read = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const account = {
-    read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-    change: async () => {
-      throw new Error('unexpected account write');
-    },
-  };
   const oldWrite = Promise.withResolvers<void>();
   const newWrite = Promise.withResolvers<void>();
   const finishNewWrite = Promise.withResolvers<void>();
-  const first = await startAnsweringEndpoint(async () => SIGNED_OUT, account, {
+  const first = await startAnsweringEndpoint(async () => SIGNED_OUT, signedOutSettings, {
     ...service,
     async change(input) {
       const answer = await service.change(input);
@@ -375,7 +369,7 @@ test('an endpoint replacement applies its device answer while the previous read 
       return answer;
     },
   });
-  const next = await startAnsweringEndpoint(async () => SIGNED_OUT, account, {
+  const next = await startAnsweringEndpoint(async () => SIGNED_OUT, signedOutSettings, {
     ...service,
     async change(input) {
       const answer = await service.change(input);
@@ -482,13 +476,11 @@ async function followedLinkSettings(
     changed() {},
   });
   await service.change({ set: { 'links.trustedComputers': saved } });
-  const account = {
-    read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-    change: async () => {
-      throw new Error('unexpected account write');
-    },
-  };
-  const answering = await startAnsweringEndpoint(async () => SIGNED_OUT, account, answer(service));
+  const answering = await startAnsweringEndpoint(
+    async () => SIGNED_OUT,
+    signedOutSettings,
+    answer(service),
+  );
   const settings = linkSettingsAt(paths);
   settings.start();
   expect(settings.trustedComputers.canRemember()).toBe(false);

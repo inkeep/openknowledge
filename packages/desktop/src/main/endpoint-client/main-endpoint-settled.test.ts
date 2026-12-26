@@ -15,13 +15,15 @@ function shellAt(status: BackgroundHostStatus, endpoint: MainEndpoint | null = n
   const listeners = { status: new Set<() => void>(), endpoint: new Set<() => void>() };
   const follow = (source: keyof typeof now) => (listener: () => void) => {
     listeners[source].add(listener);
-    return () => listeners[source].delete(listener);
+    return () => {
+      listeners[source].delete(listener);
+    };
   };
   const settled = vi.fn();
   void mainEndpointSettled({
     mainEndpoint: { current: () => now.endpoint, subscribe: follow('endpoint') },
     statusForWindows: () => now.status,
-    onStatusForWindows: follow('status'),
+    onStatusForWindows: (listener) => follow('status')(() => listener(now.status)),
   }).then(settled);
   return {
     settled,

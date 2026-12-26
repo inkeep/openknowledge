@@ -33,6 +33,7 @@ import {
   REFUSED_LOOPBACK_ORIGIN_ALT,
 } from '../../../../../test-support/refused-loopback.test-helper.ts';
 import { createDeviceSettings } from '../../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
 import { createDesktopPersonalSettings } from '../desktop-personal-settings.ts';
 import {
   SIGNED_OUT,
@@ -216,7 +217,13 @@ function makeBrainDir(): string {
 
 const TEST_BRAIN_KEY = 'local/brn_00000000-0000-4000-8000-000000000001';
 
-const DESKTOP_META = { version: '0.9.9-test.1', packaged: false, channel: 'beta' };
+const DESKTOP_META: BugReportCreateDeps['desktopMeta'] = {
+  version: '0.9.9-test.1',
+  packaged: false,
+  channel: 'beta',
+  buildSha: null,
+  cloudRelease: null,
+};
 
 function makeDeps(overrides: Partial<BugReportCreateDeps> = {}): BugReportCreateDeps {
   return {
@@ -653,7 +660,9 @@ describe('handleBugReportCreate — brain bundle', () => {
     const home = makeTmpDir();
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     writeAt(getLocalDir(brainDir), 'server.lock', '{"pid":1234}\n');
     writeAt(brainDir, '.openknowledge/local/logs/server-current.jsonl', '{"level":30}\n');
     const deps = makeDeps({ projectDir: brainDir, brainKey: TEST_BRAIN_KEY });
@@ -749,6 +758,8 @@ describe('handleBugReportCreate — brain bundle', () => {
       electronVersion: DESKTOP_META.version,
       packaged: false,
       channel: 'beta',
+      buildSha: null,
+      cloudRelease: null,
     });
   });
 
@@ -783,10 +794,8 @@ describe('handleBugReportCreate — brain bundle', () => {
     const { endpoint } = await startAnsweringEndpoint(
       async () => SIGNED_OUT,
       {
-        read: async () => ({ kind: 'settings', settings: { settings: {} } }),
-        change: async () => {
-          throw new Error('Unexpected account write');
-        },
+        ...NO_SETTINGS_CALLS,
+        read: async () => ({ kind: 'settings', settings: { settings: {}, savedThemesInUse: [] } }),
       },
       service,
     );
@@ -885,6 +894,8 @@ describe('handleBugReportCreate — brain bundle', () => {
       electronVersion: DESKTOP_META.version,
       packaged: false,
       channel: 'beta',
+      buildSha: null,
+      cloudRelease: null,
     };
     expect(JSON.parse(readZipEntry(result.zipPath, 'sysinfo.json')).desktop).toEqual(expected);
     expect(JSON.parse(readZipEntry(result.zipPath, 'MANIFEST.json')).sysinfo.desktop).toEqual(
@@ -2967,6 +2978,8 @@ describe('handleBugReportCrashAck', () => {
       ackStorePath: join(dir, 'crash-acks.json'),
       crashDumpsDir: join(dir, 'dumps'),
       appBundleRoot: join(dir, 'OpenKnowledge.app'),
+      appVersion: DESKTOP_META.version,
+      processId: process.pid,
       emit: () => true,
       now: () => {
         clockMs += 10_000;

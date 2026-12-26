@@ -51,8 +51,10 @@ async function terminalWindowPlace(windowId: number) {
     editorRoot: null,
     terminalWindow: getTerminalWindowContext(windowId),
     launchCli: undefined,
+    launchCommandRuns: false,
     savedCwd: async () => undefined,
     windowBrain: null,
+    brainRoot: () => null,
     sessions: {
       clearLeftovers: async () => {},
       open: async () => {
@@ -154,6 +156,7 @@ describe('terminal window ok:pty:create cwd resolution (seam 7 / D10)', () => {
     const a = createStartedTerminal(mgr, {
       windowId: WIN_A,
       webContents: makeWebContents(),
+      scope: null,
       ...(await terminalWindowPlace(WIN_A)),
       cols: 80,
       rows: 24,
@@ -161,6 +164,7 @@ describe('terminal window ok:pty:create cwd resolution (seam 7 / D10)', () => {
     const b = createStartedTerminal(mgr, {
       windowId: WIN_B,
       webContents: makeWebContents(),
+      scope: null,
       ...(await terminalWindowPlace(WIN_B)),
       cols: 80,
       rows: 24,

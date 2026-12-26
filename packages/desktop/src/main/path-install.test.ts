@@ -1,3 +1,4 @@
+import { copyFileSync, rmdirSync, rmSync } from 'node:fs';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { okManagedBinDirs } from '../shared/ok-child-env.ts';
 import { macAppBundle } from './mac-app-bundle.test-helper.ts';
@@ -787,8 +788,12 @@ describe('ensureCliOnPath', () => {
         await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
 
         expect(
-          computePathInstallDescriptor({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } })
-            .alreadyInstalled,
+          computePathInstallDescriptor({
+            executablePath: undefined,
+            home: h,
+            platform: 'darwin',
+            env: { SHELL: '/bin/zsh' },
+          }).alreadyInstalled,
         ).toBe(false);
       } finally {
         chmodSync(zshrc, 0o644);
@@ -1322,6 +1327,9 @@ describe('ensureCliOnPath', () => {
     symlinkSync(WRAPPER, retired);
     let refuseRetired = true;
     const fs: NonNullable<EnsureOpts['fs']> = {
+      copyFileSync,
+      rmdirSync,
+      rmSync,
       existsSync,
       readFileSync,
       writeFileSync,
@@ -1454,6 +1462,7 @@ describe('computePathInstallDescriptor', () => {
   test('fresh zsh machine: touchable rc files listed tildified, nothing installed yet', () => {
     const h = home();
     const descriptor = computePathInstallDescriptor({
+      executablePath: undefined,
       home: h,
       platform: 'darwin',
       env: { SHELL: '/bin/zsh' },
@@ -1470,6 +1479,7 @@ describe('computePathInstallDescriptor', () => {
     const freshHome = home();
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: freshHome,
         platform: 'darwin',
         env: { SHELL: '/bin/bash' },
@@ -1480,6 +1490,7 @@ describe('computePathInstallDescriptor', () => {
     writeFileSync(join(configuredHome, '.bash_profile'), 'export BAR=1\n');
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: configuredHome,
         platform: 'darwin',
         env: { SHELL: '/bin/sh' },
@@ -1497,8 +1508,12 @@ describe('computePathInstallDescriptor', () => {
       const h = home();
       writeFileSync(join(h, existing), 'export BAR=1\n');
       expect(
-        computePathInstallDescriptor({ home: h, platform, env: { SHELL: '/bin/bash' } })
-          .rcFilesToTouch,
+        computePathInstallDescriptor({
+          executablePath: undefined,
+          home: h,
+          platform,
+          env: { SHELL: '/bin/bash' },
+        }).rcFilesToTouch,
       ).toEqual([`~/${existing}`, '~/.bashrc']);
     },
   );
@@ -1506,8 +1521,12 @@ describe('computePathInstallDescriptor', () => {
   test('a fresh Linux Bash machine gets .profile and .bashrc', () => {
     const h = home();
     expect(
-      computePathInstallDescriptor({ home: h, platform: 'linux', env: { SHELL: '/bin/bash' } })
-        .rcFilesToTouch,
+      computePathInstallDescriptor({
+        executablePath: undefined,
+        home: h,
+        platform: 'linux',
+        env: { SHELL: '/bin/bash' },
+      }).rcFilesToTouch,
     ).toEqual(['~/.profile', '~/.bashrc']);
   });
 
@@ -1543,7 +1562,12 @@ describe('computePathInstallDescriptor', () => {
     const h = home();
     writeFileSync(join(h, '.bash_profile'), '');
     const descriptor = (platform: string) =>
-      computePathInstallDescriptor({ home: h, platform, env: { SHELL: '/usr/bin/bash' } });
+      computePathInstallDescriptor({
+        executablePath: undefined,
+        home: h,
+        platform,
+        env: { SHELL: '/usr/bin/bash' },
+      });
 
     expect(descriptor('darwin')).toMatchObject({ shellDetected: true, alreadyInstalled: false });
     expect(descriptor('win32')).toMatchObject({ shellDetected: false, alreadyInstalled: true });
@@ -1589,6 +1613,7 @@ describe('computePathInstallDescriptor', () => {
     const h = home();
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: h,
         platform: 'darwin',
         env: { SHELL: '/bin/nu' },
@@ -1605,6 +1630,7 @@ describe('computePathInstallDescriptor', () => {
     const loginShellHome = home();
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: loginShellHome,
         platform: 'darwin',
         env: { SHELL: '/opt/homebrew/bin/fish' },
@@ -1616,6 +1642,7 @@ describe('computePathInstallDescriptor', () => {
     writeFileSync(join(configuredHome, '.config', 'fish', 'config.fish'), '# user config\n');
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: configuredHome,
         platform: 'darwin',
         env: { SHELL: '/bin/zsh' },
@@ -1630,6 +1657,7 @@ describe('computePathInstallDescriptor', () => {
     );
     expect(
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: usedHome,
         platform: 'darwin',
         env: { SHELL: '/bin/zsh' },
@@ -1647,14 +1675,24 @@ describe('computePathInstallDescriptor', () => {
     const h = home();
     for (const file of existing) writeFileSync(join(h, file), '# mine\n');
     expect(
-      computePathInstallDescriptor({ home: h, platform: 'darwin', env: { SHELL: shell } }),
+      computePathInstallDescriptor({
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: shell },
+      }),
     ).toMatchObject({ shellDetected: true, rcFilesToTouch: targets });
   });
 
   test('a tcsh user whose command went into another shell alone is told it is outdated, and Update adds it to theirs', async () => {
     const h = home();
     writeFileSync(join(h, '.zshrc'), 'export FOO=1\n');
-    const probe = { home: h, platform: 'darwin', env: { HOME: h, SHELL: '/bin/tcsh' } };
+    const probe = {
+      executablePath: undefined,
+      home: h,
+      platform: 'darwin',
+      env: { HOME: h, SHELL: '/bin/tcsh' },
+    };
     await ensureCliOnPath(
       baseOpts(h, { env: { HOME: h, SHELL: '/bin/sh' }, consentDecision: GRANTED }),
     );
@@ -1676,6 +1714,7 @@ describe('computePathInstallDescriptor', () => {
     writeFileSync(fishConf, legacyBlock);
 
     const descriptor = computePathInstallDescriptor({
+      executablePath: undefined,
       home: h,
       platform: 'darwin',
       env: { SHELL: '/bin/zsh' },
@@ -1697,6 +1736,7 @@ describe('computePathInstallDescriptor', () => {
     const h = home();
     await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
     const descriptor = computePathInstallDescriptor({
+      executablePath: EXE,
       home: h,
       platform: 'darwin',
       env: { SHELL: '/bin/zsh' },
@@ -1716,6 +1756,7 @@ describe('computePathInstallDescriptor', () => {
     );
     expect(readFileSync(join(h, '.zshrc'), 'utf8')).toContain('# >>> openknowledge cli >>>');
     const descriptor = computePathInstallDescriptor({
+      executablePath: EXE,
       home: h,
       platform: 'darwin',
       env: { SHELL: '/bin/zsh' },
@@ -1732,6 +1773,7 @@ describe('computePathInstallDescriptor', () => {
       JSON.stringify({ ...readMarkerFile(h), rcOptOuts: [join(h, '.zshrc')] }),
     );
     const descriptor = computePathInstallDescriptor({
+      executablePath: undefined,
       home: h,
       platform: 'darwin',
       env: { SHELL: '/bin/zsh' },
@@ -1781,7 +1823,10 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     writeFileSync(join(h, '.config', 'fish', 'config.fish'), '# user fish config\n');
     await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
     const env = { SHELL: '/bin/zsh' };
-    expect(computePathInstallStatus({ platform: 'darwin', home: h, env }).state).toBe('installed');
+    expect(
+      computePathInstallStatus({ executablePath: undefined, platform: 'darwin', home: h, env })
+        .state,
+    ).toBe('installed');
 
     const result = removePathShimFromRcFiles({ platform: 'darwin', home: h, env });
     expect(result.status).toBe('removed');
@@ -1792,9 +1837,10 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     expect(marker.rcFiles).toEqual([]);
     expect((marker.consent as { status: string }).status).toBe('declined');
     expect(marker.rcOptOuts).toEqual([]);
-    expect(computePathInstallStatus({ platform: 'darwin', home: h, env }).state).toBe(
-      'not-installed',
-    );
+    expect(
+      computePathInstallStatus({ executablePath: undefined, platform: 'darwin', home: h, env })
+        .state,
+    ).toBe('not-installed');
   });
 
   test.each([
@@ -1902,7 +1948,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     expect(regrant.status).toBe('installed');
     expect(readFileSync(join(h, '.zshrc'), 'utf8')).toContain('# >>> openknowledge cli >>>');
     expect(
-      computePathInstallStatus({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } }).state,
+      computePathInstallStatus({
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: '/bin/zsh' },
+      }).state,
     ).toBe('installed');
   });
 
@@ -1927,7 +1978,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     expect(regrant.status).toBe('installed');
     expect(readFileSync(join(h, '.zshrc'), 'utf8')).toContain('# >>> openknowledge cli >>>');
     expect(
-      computePathInstallStatus({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } }).state,
+      computePathInstallStatus({
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: '/bin/zsh' },
+      }).state,
     ).toBe('installed');
   });
 
@@ -1945,7 +2001,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       pathInstallMarkerPath(h),
       JSON.stringify({ ...marker, rcFiles: [], consent: GRANTED }, null, 2),
     );
-    const probe = { home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } };
+    const probe = {
+      executablePath: undefined,
+      home: h,
+      platform: 'darwin',
+      env: { SHELL: '/bin/zsh' },
+    };
 
     expect(computePathInstallStatus(probe).state).toBe('not-installed');
     expect(computePathInstallDescriptor(probe).alreadyInstalled).toBe(false);
@@ -2043,7 +2104,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
         rcFiles: [bashProfile],
       });
       expect(
-        computePathInstallDescriptor({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } }),
+        computePathInstallDescriptor({
+          executablePath: undefined,
+          home: h,
+          platform: 'darwin',
+          env: { SHELL: '/bin/zsh' },
+        }),
       ).toMatchObject({ shellDetected: true, alreadyInstalled: false });
 
       await ensureCliOnPath(baseOpts(h));
@@ -2060,7 +2126,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       const bashProfile = join(h, '.bash_profile');
       writeFileSync(bashProfile, 'export BAR=1\n');
       chmodSync(bashProfile, 0o444);
-      const probe = { home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } };
+      const probe = {
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: '/bin/zsh' },
+      };
       try {
         await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
 
@@ -2095,7 +2166,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
         '# >>> open-knowledge cli >>>\n[ -f "$HOME/.ok/env.sh" ] && . "$HOME/.ok/env.sh"\n# <<< open-knowledge cli <<<\n',
       );
       chmodSync(zshrc, 0o444);
-      const probe = { home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } };
+      const probe = {
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: '/bin/zsh' },
+      };
       try {
         await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
 
@@ -2123,6 +2199,7 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       chmodSync(zshrc, 0o000);
       const events: Array<Record<string, unknown>> = [];
       const probe = {
+        executablePath: undefined,
         home: h,
         platform: 'darwin',
         env: { SHELL: '/bin/zsh' },
@@ -2212,7 +2289,12 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       const zshrc = join(h, '.zshrc');
       writeFileSync(zshrc, 'export FOO=1\n');
       chmodSync(zshrc, 0o444);
-      const probe = { home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } };
+      const probe = {
+        executablePath: undefined,
+        home: h,
+        platform: 'darwin',
+        env: { SHELL: '/bin/zsh' },
+      };
       try {
         await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
         expect(computePathInstallStatus(probe).state).toBe('pending');

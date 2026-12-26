@@ -992,8 +992,7 @@ describe('openFileLinkSafely against the real filesystem', () => {
         {
           openMarkdownFile: async () => ({ kind: 'opened' as const }),
           caller,
-          localFolderOf: (window) =>
-            window === 'device-brain' ? deviceBrainFolder(root) : undefined,
+          localFolderOf: () => undefined,
           platform: process.platform,
           openPath: async (canonical) => {
             touched.push(canonical);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, type Mock, test, vi } from 'vitest';
 import {
   type BundleReplaceDetectorInput,
   detectBundleReplace,
@@ -8,6 +8,7 @@ import {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function makeInput(
@@ -128,40 +129,43 @@ describe('extractShortVersionFromPlist', () => {
   });
 });
 
+type WatcherDeps = Parameters<typeof startBundleReplaceWatcher>[0];
+type DialogResult = Awaited<ReturnType<WatcherDeps['dialog']['showMessageBox']>>;
+type WatcherLogger = NonNullable<WatcherDeps['logger']>;
+
 interface WatcherFixtures {
-  showMessageBox: ReturnType<typeof vi.fn>;
-  relaunch: ReturnType<typeof vi.fn>;
-  quit: ReturnType<typeof vi.fn>;
-  setInterval: ReturnType<typeof vi.fn>;
-  clearInterval: ReturnType<typeof vi.fn>;
+  showMessageBox: Mock<() => Promise<DialogResult>>;
+  relaunch: Mock<WatcherDeps['app']['relaunch']>;
+  quit: Mock<WatcherDeps['app']['quit']>;
+  clearInterval: Mock<typeof clearInterval>;
   logger: {
-    info: ReturnType<typeof vi.fn>;
-    warn: ReturnType<typeof vi.fn>;
+    info: Mock<WatcherLogger['info']>;
+    warn: Mock<WatcherLogger['warn']>;
   };
   tickCallback: (() => void) | null;
-  intervalHandle: unknown;
+  intervalHandle: NodeJS.Timeout | undefined;
 }
 
 function makeFixtures(): WatcherFixtures {
-  const fixtures: WatcherFixtures = {
-    showMessageBox: vi.fn(() => Promise.resolve({ response: 0, checkboxChecked: false })),
-    relaunch: vi.fn(() => {}),
-    quit: vi.fn(() => {}),
-    setInterval: vi.fn(() => Symbol('interval')),
-    clearInterval: vi.fn(() => {}),
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const schedule = vi.spyOn(globalThis, 'setInterval');
+  return {
+    showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
+    relaunch: vi.fn<WatcherDeps['app']['relaunch']>(),
+    quit: vi.fn<WatcherDeps['app']['quit']>(),
+    clearInterval: vi.spyOn(globalThis, 'clearInterval'),
     logger: {
-      info: vi.fn(() => {}),
-      warn: vi.fn(() => {}),
+      info: vi.fn<WatcherLogger['info']>(),
+      warn: vi.fn<WatcherLogger['warn']>(),
     },
-    tickCallback: null,
-    intervalHandle: null,
+    get tickCallback() {
+      return schedule.mock.lastCall?.[0] ?? null;
+    },
+    get intervalHandle() {
+      const initial = schedule.mock.results[0];
+      return initial?.type === 'return' ? initial.value : undefined;
+    },
   };
-  fixtures.setInterval = vi.fn((cb: () => void, _ms: number) => {
-    fixtures.tickCallback = cb;
-    fixtures.intervalHandle = Symbol('interval');
-    return fixtures.intervalHandle as unknown as ReturnType<typeof setInterval>;
-  });
-  return fixtures;
 }
 
 describe('startBundleReplaceWatcher', () => {
@@ -170,10 +174,8 @@ describe('startBundleReplaceWatcher', () => {
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.5.0',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -190,10 +192,8 @@ describe('startBundleReplaceWatcher', () => {
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -211,22 +211,13 @@ describe('startBundleReplaceWatcher', () => {
 
   test('second tick while dialog is still pending does NOT fire a second prompt', async () => {
     const fx = makeFixtures();
-    let resolveDialog: ((v: { response: number; checkboxChecked: boolean }) => void) | null = null;
-    fx.showMessageBox = vi.fn(() => {
-      const { promise, resolve } = Promise.withResolvers<{
-        response: number;
-        checkboxChecked: boolean;
-      }>();
-      resolveDialog = resolve;
-      return promise;
-    });
+    const { promise, resolve: resolveDialog } = Promise.withResolvers<DialogResult>();
+    fx.showMessageBox = vi.fn(() => promise);
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -239,7 +230,7 @@ describe('startBundleReplaceWatcher', () => {
     fx.tickCallback?.();
     expect(fx.showMessageBox).toHaveBeenCalledTimes(1);
 
-    resolveDialog?.({ response: 1, checkboxChecked: false });
+    resolveDialog({ response: 1, checkboxChecked: false });
     await new Promise((r) => setImmediate(r));
     expect(fx.showMessageBox).toHaveBeenCalledTimes(1);
   });
@@ -250,10 +241,8 @@ describe('startBundleReplaceWatcher', () => {
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -274,22 +263,13 @@ describe('startBundleReplaceWatcher', () => {
 
   test('stop() while dialog is pending, then dialog rejection: does NOT re-arm', async () => {
     const fx = makeFixtures();
-    let rejectDialog: ((err: Error) => void) | null = null;
-    fx.showMessageBox = vi.fn(() => {
-      const { promise, reject } = Promise.withResolvers<{
-        response: number;
-        checkboxChecked: boolean;
-      }>();
-      rejectDialog = reject;
-      return promise;
-    });
+    const { promise, reject: rejectDialog } = Promise.withResolvers<DialogResult>();
+    fx.showMessageBox = vi.fn(() => promise);
     const handle = startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -301,7 +281,7 @@ describe('startBundleReplaceWatcher', () => {
 
     handle.stop();
 
-    rejectDialog?.(new Error('window destroyed'));
+    rejectDialog(new Error('window destroyed'));
     await new Promise((r) => setImmediate(r));
 
     fx.tickCallback?.();
@@ -311,22 +291,13 @@ describe('startBundleReplaceWatcher', () => {
 
   test('stop() during a pending dialog suppresses relaunch+quit on user response', async () => {
     const fx = makeFixtures();
-    let resolveDialog: ((v: { response: number; checkboxChecked: boolean }) => void) | null = null;
-    fx.showMessageBox = vi.fn(() => {
-      const { promise, resolve } = Promise.withResolvers<{
-        response: number;
-        checkboxChecked: boolean;
-      }>();
-      resolveDialog = resolve;
-      return promise;
-    });
+    const { promise, resolve: resolveDialog } = Promise.withResolvers<DialogResult>();
+    fx.showMessageBox = vi.fn(() => promise);
     const handle = startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -338,7 +309,7 @@ describe('startBundleReplaceWatcher', () => {
 
     handle.stop();
 
-    resolveDialog?.({ response: 0, checkboxChecked: false });
+    resolveDialog({ response: 0, checkboxChecked: false });
     await new Promise((r) => setImmediate(r));
     expect(fx.relaunch).not.toHaveBeenCalled();
     expect(fx.quit).not.toHaveBeenCalled();
@@ -357,10 +328,8 @@ describe('startBundleReplaceWatcher', () => {
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -380,10 +349,8 @@ describe('startBundleReplaceWatcher', () => {
     const handle = startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 2_000_000 }),
@@ -406,10 +373,8 @@ describe('startBundleReplaceWatcher', () => {
     startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: throwingStat as never,
@@ -426,10 +391,8 @@ describe('startBundleReplaceWatcher', () => {
     const handle = startBundleReplaceWatcher({
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
-      dialog: { showMessageBox: fx.showMessageBox as never },
-      app: { relaunch: fx.relaunch as never, quit: fx.quit as never },
-      setInterval: fx.setInterval as never,
-      clearInterval: fx.clearInterval as never,
+      dialog: { showMessageBox: fx.showMessageBox },
+      app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
       statSync: () => ({ mtimeMs: 500_000 }),

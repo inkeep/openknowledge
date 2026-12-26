@@ -412,7 +412,9 @@ test('a presentation logs an image refusal once per showing however often it re-
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   try {
     expect(
       await f.dispatch(f.main, { kind: 'cloud-open', documentId: 'deck', copy: presentationCopy }),
@@ -479,7 +481,9 @@ test('a presentation logs an outage once when its retries begin and once when th
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   try {
     await f.dispatch(f.main, { kind: 'cloud-open', documentId: 'deck', copy: presentationCopy });
     await vi.advanceTimersByTimeAsync(120_000);

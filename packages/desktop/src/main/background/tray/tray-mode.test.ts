@@ -11,6 +11,7 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import {
   type BackgroundHostPaths,
   backgroundHostPaths,
@@ -448,9 +449,13 @@ test('on Linux a change of the desktop color scheme redraws the tray menu with i
   await until(() => fake.FakeTray.created.length === 1 && fake.theme.listeners.length > 0);
   const [tray] = fake.FakeTray.created;
   const icons = () =>
-    (tray?.openMenu() ?? []).flatMap((item) =>
-      item.icon === undefined ? [] : [String((item.icon as { path: string }).path)],
-    );
+    (tray?.openMenu() ?? []).flatMap(({ icon }) => {
+      if (icon === undefined) return [];
+      if (typeof icon === 'string' || !('path' in icon)) {
+        throw new Error('Expected an image from the tray icon fixture');
+      }
+      return [String(icon.path)];
+    });
   expect(icons().length).toBeGreaterThan(2);
   for (const icon of icons()) expect(icon).toMatch(/-light\.png$/);
   fake.theme.dark = true;
@@ -621,8 +626,8 @@ test('the tray asks the background process to hold for it right after each greet
   const intervals = vi.spyOn(globalThis, 'setInterval');
   let firstViewRequested = false;
   const first = await serveHostAt(paths, {
-    hold: (params, connection) => {
-      handlers.hold?.(params, connection);
+    hold: (params, connection, peer) => {
+      handlers.hold?.(params, connection, peer);
       return new Promise<void>((resolve) => first.server.once('close', resolve));
     },
     'menu-view': () => {
@@ -796,6 +801,7 @@ test('a tray run from source watches the background process of the channel it st
     trayPresent: async () => true,
     argv: [],
     iconDir,
+    startLogger: { info: () => undefined, warn: () => undefined },
     log: (_fields, message) => {
       logged.push(message);
     },
@@ -1312,6 +1318,7 @@ test.each(['stable', 'beta'] as const)(
       argv: [],
       trayPresent: async () => true,
       iconDir,
+      startLogger: { info: () => undefined, warn: () => undefined },
       log: (_fields, message) => {
         logged.push(message);
       },
@@ -1329,7 +1336,10 @@ test.each(['configured', 'device'] as const)(
   async (mode) => {
     const { home } = trayHome();
     const paths = backgroundHostPaths(DESKTOP_PRODUCTS.oss, home);
-    const configured = { kind: 'configured', server: 'https://selected.test' } as const;
+    const configured = {
+      kind: 'configured',
+      server: CloudServerSchema.parse('https://selected.test'),
+    } as const;
     const device = { kind: 'device' } as const;
     const service = mode === 'device' ? device : configured;
     const holds: string[] = [];

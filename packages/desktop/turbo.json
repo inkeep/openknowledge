@@ -1,0 +1,14 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/test-support/**",
+        "$TURBO_ROOT$/.github/scripts/*dmg*.mjs",
+        "$TURBO_ROOT$/scripts/run-in-own-process-group.mjs",
+        "$TURBO_ROOT$/scripts/verify-*-in-packaged-dmg.mjs"
+      ]
+    }
+  }
+}

@@ -285,8 +285,8 @@ describe.each(PATH_RULES)('under $platform path rules', (rules) => {
   ] as const)(
     'an extensionless $kind link to $text, which exists without a Markdown extension, is refused rather than missing',
     async ({ text, kind, refused, ...existing }) => {
-      const files = 'files' in existing ? existing.files : [];
-      const folders = 'folders' in existing ? existing.folders : [];
+      const files = existing.files ?? [];
+      const folders = existing.folders ?? [];
       const rig = folderRig(rules, ['notes/trip-notes.md', ...files], folders);
 
       const { opened, handedToOs } = await rig.follow(text, kind);

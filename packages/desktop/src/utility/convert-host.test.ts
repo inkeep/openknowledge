@@ -34,6 +34,7 @@ import { resolveInstalledNativeBinding } from '@inkeep/openknowledge-sqlite-stor
 import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { z } from 'zod';
 import { classifyConvertError } from '../main/cloud/convert/coordinator.ts';
 import { readExportText } from '../shared/convert-files.ts';
 import type { ConvertExportSummary, ConvertHostOutgoing } from '../shared/convert-host-protocol.ts';
@@ -299,7 +300,7 @@ test('an export writes its batches as import records to files numbered from 1, i
     nativeBindingRoot: undefined,
   };
 
-  const summary = await handleConvertHostRequest(context, {
+  const result = await handleConvertHostRequest(context, {
     kind: 'export',
     ...move,
     localBrainId: exported.localBrainId,
@@ -315,7 +316,12 @@ test('an export writes its batches as import records to files numbered from 1, i
     maxFileBytes: CLOUD_UPLOAD_LIMITS.maxSize,
   });
 
-  if (!('batchFiles' in summary)) throw new Error('expected an export summary');
+  const summary = z
+    .object({
+      manifestFile: z.string(),
+      batchFiles: z.array(z.string()),
+    })
+    .parse(result);
   expect(summary.batchFiles).toEqual([
     join(outDir, 'batch-000001.json.zst'),
     join(outDir, 'batch-000002.json.zst'),
@@ -400,7 +406,7 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
   });
 
   const progress: number[][] = [];
-  const summary = await handleConvertHostRequest(
+  const result = await handleConvertHostRequest(
     {
       onProgress: (done, total) => progress.push([done, total]),
       modules: { local, daemon, receipt, records, binding, named },
@@ -419,12 +425,18 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
     },
   );
 
-  if (!('manifestFile' in summary)) throw new Error('expected an export summary');
+  const summary = z
+    .object({
+      manifestFile: z.string(),
+      attachments: z.array(z.object({ relPath: z.string(), size: z.number() })),
+      storageBytes: z.object({ documentStorage: z.number(), assetStorage: z.number() }),
+    })
+    .parse(result);
   expect(progress).toEqual([
     [1, 2],
     [2, 2],
   ]);
-  expect(summary.attachments.map(({ relPath, size }) => ({ relPath, size }))).toEqual([
+  expect(summary.attachments).toEqual([
     { relPath: 'media/copy.png', size: 70 },
     { relPath: 'media/first.png', size: 70 },
   ]);
@@ -494,15 +506,21 @@ test.each([true, false])(
       name: 'handbook',
     } as const;
     const maxFileBytes = CLOUD_UPLOAD_LIMITS.maxSize;
-    const inventory = await handleConvertHostRequest(context, {
-      kind: 'inventory',
-      project,
-      maxFileBytes,
-    });
-    if (!('latestSpaceBytes' in inventory)) throw new Error('expected an inventory');
+    const inventory = z
+      .object({
+        latestSpaceBytes: z.number(),
+        historySpaceBytes: z.number(),
+      })
+      .parse(
+        await handleConvertHostRequest(context, {
+          kind: 'inventory',
+          project,
+          maxFileBytes,
+        }),
+      );
     const owner = { stateRoot, localBrainId: runtime.project.projectId, ...destination };
     await local.markBrainConverting(folder, owner);
-    const exported = await handleConvertHostRequest(context, {
+    const exportResult = await handleConvertHostRequest(context, {
       kind: 'export',
       ...move,
       localBrainId: runtime.project.projectId,
@@ -512,7 +530,12 @@ test.each([true, false])(
       outDir,
       maxFileBytes,
     });
-    if (!('seedFile' in exported)) throw new Error('expected an export summary');
+    const exported = z
+      .object({
+        seedFile: z.string(),
+        batchFiles: z.array(z.string()),
+      })
+      .parse(exportResult);
     const uploading = await diskBytes(outDir);
     for (const file of exported.batchFiles) await rm(file);
     await local.markBrainConverted(folder, owner);
@@ -522,7 +545,7 @@ test.each([true, false])(
       ...owner,
       stateDir: syncDir,
       workspaceId: 'workspace',
-      seedFile: exported.seedFile ?? '',
+      seedFile: exported.seedFile,
       localOnly: [],
       keptAttachments: [],
       assets: [],

@@ -39,10 +39,14 @@ function makeWebContents(): SendableWebContents {
 class FakeWindow implements ClosableWindow {
   private readonly closedCbs: Array<() => void> = [];
   private destroyed = false;
-  constructor(private readonly _id: number) {}
+  private readonly windowId: number;
+
+  constructor(id: number) {
+    this.windowId = id;
+  }
   get id(): number {
     if (this.destroyed) throw new Error('Object has been destroyed');
-    return this._id;
+    return this.windowId;
   }
   on(event: 'closed', cb: () => void): void {
     if (event === 'closed') this.closedCbs.push(cb);

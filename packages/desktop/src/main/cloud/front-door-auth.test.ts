@@ -7,6 +7,7 @@ import {
   type CloudCredentialStore,
   createCloudCredentialStore,
   createNativeAccountAuth as createFrontDoorAuth,
+  type NativeAccountAuthDeps,
   type StoredCloudCredential,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import type { FederatedMcpPointer } from '@inkeep/openknowledge-core/server';
@@ -148,8 +149,8 @@ function harness(
   const activeTimers = new Set<unknown>();
   let clock = NOW;
   let pointer: FederatedMcpPointer | null = null;
-  const closeLoopback = vi.fn();
-  const startLoopback = vi.fn(() =>
+  const closeLoopback = vi.fn<() => void>();
+  const startLoopback = vi.fn<NonNullable<NativeAccountAuthDeps['startLoopback']>>(() =>
     Promise.resolve({
       port: 51234,
       redirectUri: 'http://127.0.0.1:51234/callback',
@@ -391,13 +392,15 @@ describe('whether the account is signed in', () => {
 
   it('reports signed out when the keyring cannot be loaded', async () => {
     const warnings: string[] = [];
-    const h = harness(keyringNeverLoaded(), 'ok', 'ok', undefined, {
+    const h = harness(memoryStore(), 'ok', 'ok', undefined, {
       ...silent,
       warn: (_data, message) => warnings.push(message),
     });
+    Object.assign(h.store, keyringNeverLoaded());
     expect(await h.auth.accountStatus(ORIGIN)).toBe('signed-out');
     expect(warnings).toContain('cloud.front-door.status-store-unreadable');
-    const offline = harness(keyringNeverLoaded());
+    const offline = harness();
+    Object.assign(offline.store, keyringNeverLoaded());
     offline.fetchImpl.mockImplementation(() => Promise.reject(new TypeError('fetch failed')));
     expect(await offline.auth.accountStatus(ORIGIN)).toBe('signed-out');
   });
@@ -790,7 +793,7 @@ describe('account auth interleavings', () => {
         .ensure(ORIGIN, { interactive: true, signal: controller.signal })
         .catch((err: unknown) => err);
       await held.started;
-      let cleanup: Promise<void> = Promise.resolve();
+      let cleanup: ReturnType<typeof h.auth.signOut> | Promise<void> = Promise.resolve();
       if (action === 'logout') cleanup = h.auth.signOut(ORIGIN);
       else if (action === 'close') cleanup = h.auth.close();
       else controller.abort();
@@ -825,7 +828,7 @@ describe('account auth interleavings', () => {
         .ensure(ORIGIN, { interactive: true, signal: controller.signal })
         .catch((err: unknown) => err);
       await held.started;
-      let cleanup: Promise<void> = Promise.resolve();
+      let cleanup: ReturnType<typeof h.auth.signOut> | Promise<void> = Promise.resolve();
       if (action === 'logout') cleanup = h.auth.signOut(ORIGIN);
       else if (action === 'close') cleanup = h.auth.close();
       else controller.abort();

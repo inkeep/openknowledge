@@ -191,7 +191,9 @@ describe('desktop uninstall handoff readiness', () => {
 
   test('detaches only after the helper reports readiness', async () => {
     const child = new Child();
-    const spawn = vi.fn(() => child);
+    const spawn = vi.fn<
+      NonNullable<NonNullable<Parameters<typeof launchDesktopUninstallHandoff>[1]>['spawn']>
+    >(() => child);
     const launched = launchDesktopUninstallHandoff(input, {
       spawn,
       readParentStartedAt: () => 'original process',

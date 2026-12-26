@@ -18,11 +18,13 @@ class StandInPage extends EventEmitter {
   closed = false;
   readonly frame = { url: () => this.address };
 
-  constructor(
-    private address: string,
-    private readonly answer: () => Promise<unknown>,
-  ) {
+  private address: string;
+  private readonly answer: () => Promise<unknown>;
+
+  constructor(address: string, answer: () => Promise<unknown>) {
     super();
+    this.address = address;
+    this.answer = answer;
   }
 
   navigate(address: string): void {
@@ -48,8 +50,11 @@ class StandInPage extends EventEmitter {
 }
 
 class StandInApp extends EventEmitter {
-  constructor(private readonly open: StandInPage[]) {
+  private readonly open: StandInPage[];
+
+  constructor(open: StandInPage[]) {
     super();
+    this.open = open;
   }
 
   windows(): StandInPage[] {

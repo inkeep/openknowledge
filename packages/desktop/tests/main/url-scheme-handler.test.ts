@@ -1,8 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { buildOpenInDesktopLink, DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { documentLinkHash } from '@inkeep/openknowledge-core/doc-route';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   brainId,
@@ -11,92 +11,72 @@ import {
 } from '../../src/main/landing/references.test-helper.ts';
 import {
   type AppLink,
+  type ExternalOpen,
   parseOpenKnowledgeFileUrl,
   registerProtocolHandler,
 } from '../../src/main/url-scheme.ts';
 
-// biome-ignore lint/suspicious/noExplicitAny: bun's `mock()` default was any-callable; the fakes below are assigned to precisely-typed SUT deps, which is where the checking happens.
-type AnyMock = Mock<(...args: any[]) => any>;
+type AppEvent = { preventDefault(): void };
+type AppEvents = {
+  'open-url': [event: AppEvent, url: string];
+  'open-file': [event: AppEvent, path: string];
+  'continue-activity': [
+    event: AppEvent,
+    type: string,
+    userInfo: object,
+    details: { readonly webpageURL?: string },
+  ];
+  'second-instance': [event: AppEvent, argv: readonly string[]];
+  'before-quit': [event: AppEvent];
+  'will-quit': [event: AppEvent];
+  quit: [event: AppEvent, exitCode: number];
+};
 
-type AppEvent = 'open-url' | 'open-file' | 'second-instance' | 'will-quit';
-type OpenUrlListener = (event: { preventDefault: () => void }, url: string) => void;
-type OpenFileListener = (event: { preventDefault: () => void }, path: string) => void;
-type SecondInstanceListener = (event: unknown, argv: readonly string[]) => void;
-type WillQuitListener = () => void;
-type AppListener = OpenUrlListener | OpenFileListener | SecondInstanceListener | WillQuitListener;
-
-interface FakeApp {
-  on: AnyMock;
-  whenReady: () => Promise<void>;
-  isPackaged: boolean;
-  setAsDefaultProtocolClient: AnyMock;
-  removeAsDefaultProtocolClient: AnyMock;
-  fireOpenUrl: (url: string) => void;
-  fireOpenFile: (path: string) => { preventDefault: AnyMock };
-  fireSecondInstance: (argv: readonly string[]) => void;
-  fireWillQuit: () => void;
-  resolveReady: () => void;
-}
-
-function makeFakeApp(opts?: { isPackaged?: boolean }): FakeApp {
-  const listeners = new Map<AppEvent, AppListener>();
+function makeFakeApp(opts?: { isPackaged?: boolean }) {
+  const app = new EventEmitter<AppEvents>();
+  vi.spyOn(app, 'on');
   let resolveReadyFn: (() => void) | null = null;
   const whenReady = () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     resolveReadyFn = resolve;
     return promise;
   };
-  const on = vi.fn((event: AppEvent, cb: AppListener) => {
-    listeners.set(event, cb);
-  });
-  return {
-    on,
+  return Object.assign(app, {
     whenReady,
     isPackaged: opts?.isPackaged ?? true,
-    setAsDefaultProtocolClient: vi.fn(() => true),
-    removeAsDefaultProtocolClient: vi.fn(() => true),
-    fireOpenUrl: (url) => {
-      const cb = listeners.get('open-url') as OpenUrlListener | undefined;
-      if (!cb) throw new Error('open-url listener not registered');
+    setAsDefaultProtocolClient: vi.fn((_scheme: string) => true),
+    removeAsDefaultProtocolClient: vi.fn((_scheme: string) => true),
+    fireOpenUrl: (url: string) => {
       const event = { preventDefault: vi.fn(() => {}) };
-      cb(event, url);
+      if (!app.emit('open-url', event, url)) throw new Error('open-url listener not registered');
     },
-    fireOpenFile: (path) => {
-      const cb = listeners.get('open-file') as OpenFileListener | undefined;
-      if (!cb) throw new Error('open-file listener not registered');
+    fireOpenFile: (path: string) => {
       const event = { preventDefault: vi.fn(() => {}) };
-      cb(event, path);
+      if (!app.emit('open-file', event, path)) throw new Error('open-file listener not registered');
       return event;
     },
-    fireSecondInstance: (argv) => {
-      const cb = listeners.get('second-instance') as SecondInstanceListener | undefined;
-      if (!cb) throw new Error('second-instance listener not registered');
-      cb({}, argv);
+    fireSecondInstance: (argv: readonly string[]) => {
+      if (!app.emit('second-instance', { preventDefault: vi.fn(() => {}) }, argv)) {
+        throw new Error('second-instance listener not registered');
+      }
     },
     fireWillQuit: () => {
-      const cb = listeners.get('will-quit') as WillQuitListener | undefined;
-      if (!cb) throw new Error('will-quit listener not registered');
-      cb();
+      if (!app.emit('will-quit', { preventDefault: vi.fn(() => {}) })) {
+        throw new Error('will-quit listener not registered');
+      }
     },
     resolveReady: () => {
       if (!resolveReadyFn) throw new Error('whenReady not awaited yet');
       resolveReadyFn();
     },
-  };
+  });
 }
 
-interface TestEnv {
-  app: FakeApp;
-  routeLink: AnyMock;
-  routed: AppLink[];
-  timers: Array<{ cb: () => void; ms: number }>;
-  log: NonNullable<Parameters<typeof registerProtocolHandler>[0]['log']>;
-  warnLog: Array<{ obj: Record<string, unknown>; msg: string }>;
-  infoLog: Array<{ obj: Record<string, unknown>; msg: string }>;
-  errorLog: Array<{ obj: Record<string, unknown>; msg: string }>;
-}
+type FakeApp = ReturnType<typeof makeFakeApp>;
+type TestEnv = ReturnType<typeof makeEnv>;
+type ProtocolDeps = Parameters<typeof registerProtocolHandler>[0];
 
-function makeEnv(opts?: { isPackaged?: boolean }): TestEnv {
+function makeEnv(opts?: { isPackaged?: boolean }) {
   const routed: AppLink[] = [];
   const timers: Array<{ cb: () => void; ms: number }> = [];
   const warnLog: Array<{ obj: Record<string, unknown>; msg: string }> = [];
@@ -104,7 +84,8 @@ function makeEnv(opts?: { isPackaged?: boolean }): TestEnv {
   const errorLog: Array<{ obj: Record<string, unknown>; msg: string }> = [];
   return {
     app: makeFakeApp(opts),
-    routeLink: vi.fn((link: AppLink) => {
+    confirmLinkDestination: vi.fn<ProtocolDeps['confirmLinkDestination']>(async () => true),
+    routeLink: vi.fn((link: AppLink, _externalOpen: ExternalOpen) => {
       routed.push(link);
     }),
     routed,
@@ -113,7 +94,7 @@ function makeEnv(opts?: { isPackaged?: boolean }): TestEnv {
       warn: (obj, msg) => warnLog.push({ obj, msg }),
       info: (obj, msg) => infoLog.push({ obj, msg }),
       error: (obj, msg) => errorLog.push({ obj, msg }),
-    },
+    } satisfies NonNullable<ProtocolDeps['log']>,
     warnLog,
     infoLog,
     errorLog,
@@ -133,6 +114,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
       const control = registerProtocolHandler({
         app: env.app,
         routeLink: env.routeLink,
+        confirmLinkDestination: env.confirmLinkDestination,
         protocolScheme: DESKTOP_PRODUCTS[product].protocolScheme,
         cloudProjects: DESKTOP_PRODUCTS[product].backgroundHost,
         getInitialArgv: () => [],
@@ -179,6 +161,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       protocolScheme: 'openknowledge',
       cloudProjects: true,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
@@ -198,6 +181,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
     registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       registerWithOperatingSystem: false,
       registerDevProtocol: true,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
@@ -213,6 +197,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
       log: env.log,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     expect(env.app.setAsDefaultProtocolClient).not.toHaveBeenCalled();
@@ -229,6 +214,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     expect(env.app.setAsDefaultProtocolClient).toHaveBeenCalledWith('openknowledge');
@@ -239,6 +225,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       protocolScheme: 'openknowledge-beta',
     });
@@ -257,6 +244,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
       registerProtocolHandler({
         app: env.app,
         routeLink: env.routeLink,
+        confirmLinkDestination: env.confirmLinkDestination,
         setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
         platform,
       });
@@ -272,6 +260,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
     });
@@ -285,6 +274,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
     registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
       platform: 'darwin',
@@ -302,6 +292,7 @@ describe('registerProtocolHandler — setAsDefaultProtocolClient', () => {
     registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
       platform: 'darwin',
@@ -319,6 +310,7 @@ describe('registerProtocolHandler — will-quit Launch Services cleanup', () => 
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     env.app.fireWillQuit();
@@ -330,6 +322,7 @@ describe('registerProtocolHandler — will-quit Launch Services cleanup', () => 
     registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     expect(() => env.app.fireWillQuit()).toThrow(/will-quit listener not registered/);
@@ -343,6 +336,7 @@ describe('registerProtocolHandler — will-quit Launch Services cleanup', () => 
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     expect(() => env.app.fireWillQuit()).toThrow(/will-quit listener not registered/);
@@ -358,6 +352,7 @@ describe('registerProtocolHandler — will-quit Launch Services cleanup', () => 
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
     });
@@ -369,13 +364,11 @@ describe('registerProtocolHandler — will-quit Launch Services cleanup', () => 
 });
 
 function quitApp(app: FakeApp, outcome: 'completes' | 'cancelled'): void {
-  const emit = (name: string) => {
-    for (const [event, listener] of app.on.mock.calls) if (event === name) listener();
-  };
-  emit('before-quit');
+  const event = { preventDefault: vi.fn(() => {}) };
+  app.emit('before-quit', event);
   if (outcome === 'cancelled') return;
-  emit('will-quit');
-  emit('quit');
+  app.emit('will-quit', event);
+  app.emit('quit', event, 0);
 }
 
 describe('registerProtocolHandler — the dev scheme across a quit a window cancels', () => {
@@ -384,6 +377,7 @@ describe('registerProtocolHandler — the dev scheme across a quit a window canc
       registerDevProtocol: true,
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
 
@@ -418,6 +412,7 @@ describe('registerProtocolHandler — queue-then-flush', () => {
     registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
 
@@ -431,6 +426,7 @@ describe('registerProtocolHandler — queue-then-flush', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
     });
@@ -457,6 +453,7 @@ describe('registerProtocolHandler — single-file launch control', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       platform: 'linux',
     });
@@ -478,6 +475,7 @@ describe('registerProtocolHandler — second-instance argv parsing', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -501,6 +499,7 @@ describe('registerProtocolHandler — second-instance argv parsing', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -517,6 +516,7 @@ describe('registerProtocolHandler — cold-start process.argv scan', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       getInitialArgv: () => [
         '/Applications/OpenKnowledge.app/Contents/MacOS/OpenKnowledge',
@@ -537,6 +537,7 @@ describe('registerProtocolHandler — cold-start process.argv scan', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       getInitialArgv: () => ['/path/to/electron', '/path/to/main.js', '--some-flag'],
     });
@@ -550,6 +551,7 @@ describe('registerProtocolHandler — cold-start process.argv scan', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -596,6 +598,7 @@ describe('registerProtocolHandler — single-file open (file=)', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -611,6 +614,7 @@ describe('registerProtocolHandler — single-file open (file=)', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -626,6 +630,7 @@ describe('registerProtocolHandler — single-file open (file=)', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -652,6 +657,7 @@ describe('registerProtocolHandler — single-file open (file=)', () => {
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
       log: env.log,
     });
@@ -679,6 +685,7 @@ describe('registerProtocolHandler — open-file Apple event (Finder Open With)',
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -693,6 +700,7 @@ describe('registerProtocolHandler — open-file Apple event (Finder Open With)',
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
     control.drainQueuedUrls();
@@ -707,6 +715,7 @@ describe('registerProtocolHandler — open-file Apple event (Finder Open With)',
     const control = registerProtocolHandler({
       app: env.app,
       routeLink: env.routeLink,
+      confirmLinkDestination: env.confirmLinkDestination,
       setTimeout: (cb, ms) => env.timers.push({ cb, ms }),
     });
 

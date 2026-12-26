@@ -137,6 +137,7 @@ describe('Cloud terminal command PATH block', () => {
     writeFileSync(join(userHome, '.bash_profile'), '');
     const descriptor = (platform: string) =>
       computePathInstallDescriptor({
+        executablePath: undefined,
         home: userHome,
         env: { SHELL: '/usr/bin/bash' },
         platform,
@@ -199,7 +200,12 @@ describe('Cloud terminal command PATH block', () => {
 
     expect(blockCount(zshrc)).toBe(1);
     expect(
-      computePathInstallStatus({ home: userHome, env: ZSH_ENV, platform: 'darwin' }).state,
+      computePathInstallStatus({
+        executablePath: undefined,
+        home: userHome,
+        env: ZSH_ENV,
+        platform: 'darwin',
+      }).state,
     ).toBe('installed');
     expect(isTerminalCommandOn({ home: userHome, env: ZSH_ENV, platform: 'darwin' })).toBe(false);
   });
@@ -234,8 +240,12 @@ describe('a broken consented Cloud terminal command', () => {
 
     expect(status(userHome)).toMatchObject({ state: 'installed', needsFix: true });
     expect(
-      computePathInstallDescriptor({ home: userHome, env: ZSH_ENV, platform: 'darwin' })
-        .alreadyInstalled,
+      computePathInstallDescriptor({
+        executablePath: cloudExecutablePath(userHome),
+        home: userHome,
+        env: ZSH_ENV,
+        platform: 'darwin',
+      }).alreadyInstalled,
     ).toBe(false);
     expect(treeSnapshot(userHome)).toEqual(before);
 
@@ -318,7 +328,12 @@ describe('a broken consented Cloud terminal command', () => {
 
 describe('adding the Cloud terminal command again after its blocks were removed by hand', () => {
   const status = (userHome: string) =>
-    computePathInstallStatus({ home: userHome, env: ZSH_ENV, platform: 'darwin' });
+    computePathInstallStatus({
+      executablePath: undefined,
+      home: userHome,
+      env: ZSH_ENV,
+      platform: 'darwin',
+    });
 
   function recordOptOuts(userHome: string, files: string[]): void {
     const markerPath = pathInstallMarkerPath(userHome);
@@ -366,7 +381,12 @@ describe.skipIf(process.getuid?.() === 0)('a partial Cloud terminal command inst
 
       expect(result.status).toBe('installed-partial');
       expect(
-        computePathInstallStatus({ home: userHome, env: ZSH_ENV, platform: 'darwin' }).state,
+        computePathInstallStatus({
+          executablePath: undefined,
+          home: userHome,
+          env: ZSH_ENV,
+          platform: 'darwin',
+        }).state,
       ).toBe('pending');
       if (result.status === 'installed-partial') expect(result.error).not.toMatch(/\bAdd\b/);
     } finally {

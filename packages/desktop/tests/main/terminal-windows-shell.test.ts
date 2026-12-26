@@ -7,6 +7,7 @@ import { DEVICE_SETTINGS, type WindowsTerminalShell } from '@inkeep/openknowledg
 import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
 import { createDesktopPersonalSettings } from '../../src/main/desktop-personal-settings.ts';
 import {
   SIGNED_OUT,
@@ -70,10 +71,11 @@ async function followHost(
   const answering = await startAnsweringEndpoint(
     async () => SIGNED_OUT,
     {
-      read: async () => ({ kind: 'settings' as const, settings: { settings: {} } }),
-      change: async () => {
-        throw new Error('unexpected account write');
-      },
+      ...NO_SETTINGS_CALLS,
+      read: async () => ({
+        kind: 'settings' as const,
+        settings: { settings: {}, savedThemesInUse: [] },
+      }),
     },
     createDeviceSettings({
       settings: DEVICE_SETTINGS,

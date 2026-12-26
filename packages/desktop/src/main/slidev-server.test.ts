@@ -370,6 +370,8 @@ describe('buildSlidevInvocation', () => {
           nodeExecutable: '/owned/electron',
           runnerScript: '/owned/runner/native-preview.mjs',
           payloadRoot: '/owned/toolchain',
+          compilerToken: 'a'.repeat(64),
+          previewPreset: 'default',
         },
         4300,
       ),
@@ -712,7 +714,9 @@ describe('realSpawnSlidev', () => {
     const runnerScript = join(root, 'native-preview.mjs');
     writeFileSync(runnerScript, RECORDING_RUNNER);
     vi.stubEnv('OK_SLIDEV_UNRELATED_FIXTURE', 'kept out');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const child = realSpawnSlidev(
       {
         projectRoot: root,

@@ -216,7 +216,7 @@ test('a View command reports the checked value again when the pending choice is 
   onTestFinished(() => release.resolve());
   fixture.endpoint.answerLocal('device.brains.settings.update', async () => {
     await release.promise;
-    return applied;
+    return Response.json(applied);
   });
   act(() => emitLocalMenuAction('toggle-show-hidden-files'));
   const checked = { showHiddenFiles: true, canChangeShowHiddenFiles: true };

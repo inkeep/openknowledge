@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { describe, expect, type Mock, test, vi } from 'vitest';
 
 import {
   applyReducedTransparency,
@@ -9,17 +10,17 @@ import {
 
 interface WindowFixture {
   win: BrowserWindowVibrancyTarget;
-  setVibrancy: ReturnType<typeof vi.fn>;
-  isDestroyed: ReturnType<typeof vi.fn>;
+  setVibrancy: Mock<BrowserWindowVibrancyTarget['setVibrancy']>;
+  isDestroyed: Mock<() => boolean>;
 }
 
 function makeWindow(opts?: { destroyed?: boolean }): WindowFixture {
-  const setVibrancy = vi.fn(() => {});
+  const setVibrancy = vi.fn<BrowserWindowVibrancyTarget['setVibrancy']>();
   const isDestroyed = vi.fn(() => opts?.destroyed === true);
   return {
     win: {
-      setVibrancy: setVibrancy as unknown as (mat: 'sidebar' | 'window' | null) => void,
-      isDestroyed: isDestroyed as unknown as () => boolean,
+      setVibrancy,
+      isDestroyed,
     },
     setVibrancy,
     isDestroyed,
@@ -59,7 +60,7 @@ describe('applyReducedTransparency — disable path (reduced=true)', () => {
   });
 
   test('a window stub without isDestroyed does not throw (optional-chain guard)', () => {
-    const setVibrancy = vi.fn(() => {});
+    const setVibrancy = vi.fn<BrowserWindowVibrancyTarget['setVibrancy']>();
     const win: BrowserWindowVibrancyTarget = {
       setVibrancy: setVibrancy as unknown as (mat: 'sidebar' | 'window' | null) => void,
     };
@@ -135,7 +136,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
   test('emits structured warn with event/reducedTransparency/vibrancy/windowCount on disable', () => {
     const a = makeWindow();
     const b = makeWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win, b.win],
       defaultVibrancy: 'sidebar',
@@ -145,8 +146,9 @@ describe('applyReducedTransparency — diagnostic logging', () => {
     applyReducedTransparency(deps, true);
 
     expect(warn).toHaveBeenCalledTimes(1);
-    const line = warn.mock.calls[0]?.[0] as unknown as string;
+    const line = warn.mock.calls[0]?.[0];
     expect(typeof line).toBe('string');
+    assert.ok(line);
     const parsed = JSON.parse(line);
     expect(parsed.event).toBe('reduced-transparency-applied');
     expect(parsed.reducedTransparency).toBe(true);
@@ -156,7 +158,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
 
   test('emits structured warn with vibrancy=defaultVibrancy on restore', () => {
     const a = makeWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win],
       defaultVibrancy: 'sidebar',
@@ -165,7 +167,8 @@ describe('applyReducedTransparency — diagnostic logging', () => {
 
     applyReducedTransparency(deps, false);
 
-    const line = warn.mock.calls[0]?.[0] as unknown as string;
+    const line = warn.mock.calls[0]?.[0];
+    assert.ok(line);
     const parsed = JSON.parse(line);
     expect(parsed.event).toBe('reduced-transparency-applied');
     expect(parsed.reducedTransparency).toBe(false);
@@ -177,7 +180,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
     const editor = makeWindow();
     const note = makeWindow();
     setPreferredWindowVibrancy(note.win, 'window');
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [editor.win, note.win],
       defaultVibrancy: 'sidebar',
@@ -186,7 +189,8 @@ describe('applyReducedTransparency — diagnostic logging', () => {
 
     applyReducedTransparency(deps, false);
 
-    const line = warn.mock.calls.at(-1)?.[0] as unknown as string;
+    const line = warn.mock.calls.at(-1)?.[0];
+    assert.ok(line);
     const parsed = JSON.parse(line);
     expect(parsed.vibrancyMaterials).toEqual({ sidebar: 1, window: 1 });
   });
@@ -194,7 +198,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
   test('windowCount counts only successfully-applied windows; destroyed windows go to destroyedCount', () => {
     const live = makeWindow();
     const dead = makeWindow({ destroyed: true });
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [live.win, dead.win],
       defaultVibrancy: 'sidebar',
@@ -203,7 +207,9 @@ describe('applyReducedTransparency — diagnostic logging', () => {
 
     applyReducedTransparency(deps, true);
 
-    const parsed = JSON.parse(warn.mock.calls[0]?.[0] as unknown as string);
+    const line = warn.mock.calls[0]?.[0];
+    assert.ok(line);
+    const parsed = JSON.parse(line);
     expect(parsed.windowCount).toBe(1);
     expect(parsed.destroyedCount).toBe(1);
   });
@@ -211,7 +217,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
   test('summary partition is complete: all counters sum to getAllWindows().length', () => {
     const a = makeWindow();
     const b = makeWindow({ destroyed: true });
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win, b.win],
       defaultVibrancy: 'sidebar',
@@ -220,7 +226,9 @@ describe('applyReducedTransparency — diagnostic logging', () => {
 
     applyReducedTransparency(deps, true);
 
-    const parsed = JSON.parse(warn.mock.calls[0]?.[0] as unknown as string);
+    const line = warn.mock.calls[0]?.[0];
+    assert.ok(line);
+    const parsed = JSON.parse(line);
     expect(
       parsed.windowCount + parsed.skippedCount + parsed.failedCount + parsed.destroyedCount,
     ).toBe(deps.getAllWindows().length);
@@ -237,7 +245,7 @@ describe('applyReducedTransparency — diagnostic logging', () => {
   });
 
   test('empty windows array still emits structured warn with windowCount=0', () => {
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [],
       defaultVibrancy: 'sidebar',
@@ -247,7 +255,9 @@ describe('applyReducedTransparency — diagnostic logging', () => {
     applyReducedTransparency(deps, true);
 
     expect(warn).toHaveBeenCalledTimes(1);
-    const parsed = JSON.parse(warn.mock.calls[0]?.[0] as unknown as string);
+    const line = warn.mock.calls[0]?.[0];
+    assert.ok(line);
+    const parsed = JSON.parse(line);
     expect(parsed.windowCount).toBe(0);
   });
 });
@@ -304,7 +314,7 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
   test('throw on one window emits a structured per-window warn', () => {
     const a = makeWindow();
     const b = makeThrowingWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win, b.win],
       defaultVibrancy: 'sidebar',
@@ -313,7 +323,7 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
 
     applyReducedTransparency(deps, true);
 
-    const lines = warn.mock.calls.map((call) => JSON.parse(call[0] as unknown as string));
+    const lines = warn.mock.calls.map((call) => JSON.parse(call[0]));
     const failed = lines.find((l) => l.event === 'reduced-transparency-window-failed');
     expect(failed).toBeDefined();
     expect(failed?.error).toContain('setVibrancy');
@@ -322,7 +332,7 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
   test('windowCount counts only successfully-toggled windows when one throws', () => {
     const a = makeWindow();
     const b = makeThrowingWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win, b.win],
       defaultVibrancy: 'sidebar',
@@ -331,7 +341,7 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
 
     applyReducedTransparency(deps, true);
 
-    const lines = warn.mock.calls.map((call) => JSON.parse(call[0] as unknown as string));
+    const lines = warn.mock.calls.map((call) => JSON.parse(call[0]));
     const summary = lines.find((l) => l.event === 'reduced-transparency-applied');
     expect(summary?.windowCount).toBe(1);
     expect(summary?.skippedCount).toBe(0);
@@ -348,7 +358,7 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
       isDestroyed: () => false,
       setVibrancy: setVibrancy as unknown as (mat: 'sidebar' | 'window' | null) => void,
     };
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win, b],
       defaultVibrancy: 'sidebar',
@@ -358,22 +368,22 @@ describe('applyReducedTransparency — per-window throw isolation', () => {
     applyReducedTransparency(deps, true);
 
     const failed = warn.mock.calls
-      .map((call) => JSON.parse(call[0] as unknown as string))
+      .map((call) => JSON.parse(call[0]))
       .find((l) => l.event === 'reduced-transparency-window-failed');
     expect(failed?.windowId).toBe(42);
   });
 });
 
 describe('applyReducedTransparency — per-window idempotence memo (flicker guard)', () => {
-  function summaries(warn: ReturnType<typeof vi.fn>) {
+  function summaries(warn: Mock<(line: string) => void>) {
     return warn.mock.calls
-      .map((call) => JSON.parse(call[0] as unknown as string))
+      .map((call) => JSON.parse(call[0]))
       .filter((l) => l.event === 'reduced-transparency-applied');
   }
 
   test('skips a window already at the target material on a repeat call (no redundant setVibrancy)', () => {
     const a = makeWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
     const deps: ReducedTransparencyDeps = {
       getAllWindows: () => [a.win],
       defaultVibrancy: 'sidebar',
@@ -409,7 +419,7 @@ describe('applyReducedTransparency — per-window idempotence memo (flicker guar
   test('applies once to a newly-opened window while skipping already-memoized windows', () => {
     const a = makeWindow();
     const b = makeWindow();
-    const warn = vi.fn(() => {});
+    const warn = vi.fn<(line: string) => void>();
 
     applyReducedTransparency(
       { getAllWindows: () => [a.win], defaultVibrancy: 'sidebar', warn },

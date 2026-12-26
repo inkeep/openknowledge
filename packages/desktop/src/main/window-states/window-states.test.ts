@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
   type BrainRef,
+  CloudServerSchema,
   parseCloudBrainId,
-  parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import type { WindowReport } from '@inkeep/openknowledge-core/shell-bridge';
@@ -17,14 +17,13 @@ function windowId(value: number): ShellWindowId {
   return value as ShellWindowId;
 }
 
-function deviceBrain(): BrainRef {
+function deviceBrain(): Extract<BrainRef, { host: 'device' }> {
   const brainId = parseDeviceBrainId(randomUUID());
   if (brainId === undefined) throw new Error('a fresh UUID is a brain id');
   return { host: 'device', brainId };
 }
 
-const server = parseCloudServer('https://cloud.example.test');
-if (server === undefined) throw new Error('an https origin is a Cloud server');
+const server = CloudServerSchema.parse('https://cloud.example.test');
 
 function cloudBrain(workspaceId: string): Extract<BrainRef, { readonly host: 'cloud' }> {
   const brainId = parseCloudBrainId(randomUUID());

@@ -1,3 +1,4 @@
+import { strict as assert } from 'node:assert';
 import {
   chmod,
   mkdir,
@@ -517,6 +518,7 @@ test.skipIf(process.platform === 'win32')(
       onIssue: (issue) => issues.push(issue),
     });
     const path = (await signIns.threadEnv('thread-1', 'account-a'))[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    assert.ok(signIns.threadAccount);
     expect(await signIns.threadAccount('thread-1')).toBe('account-a');
     expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
     expect(await savedRecord(path)).toEqual({ resource: RESOURCE, accountId: 'account-a' });
@@ -537,6 +539,7 @@ test.skipIf(process.platform === 'win32')(
       requestToken: async () => accountToken('account-b-token', 'account-b'),
     });
     await signIns.threadEnv('thread-1');
+    assert.ok(signIns.threadAccount);
     expect(await signIns.threadAccount('thread-1')).toBe('account-b');
     expect(await signIns.threadAccount('thread-2')).toBeUndefined();
     await signIns.end('thread-1');
@@ -560,6 +563,7 @@ test.skipIf(process.platform === 'win32')(
       onIssue: (issue) => issues.push(issue),
     });
     const path = (await signIns.threadEnv('thread-1'))[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    assert.ok(signIns.threadAccount);
     expect(await signIns.threadAccount('thread-1')).toBeUndefined();
     await vi.advanceTimersByTimeAsync(30_000);
     await until(() => issues.length === 2 || readCloudSignInFile(path, RESOURCE) !== undefined);
@@ -585,6 +589,7 @@ test.skipIf(process.platform === 'win32')(
     });
     onTestFinished(() => answer());
     await signIns.threadEnv('thread-1');
+    assert.ok(signIns.threadAccount);
     const account = signIns.threadAccount('thread-1');
     await signIns.end('thread-1');
     expect(await account).toBeUndefined();
@@ -660,6 +665,7 @@ test.skipIf(process.platform === 'win32')(
       },
     });
     const env = await signIns.threadEnv('thread-1');
+    assert.ok(signIns.threadAccount);
     expect(await signIns.threadAccount('thread-1')).toBe('account-a');
     expect(signIns.threadEmail('thread-1')).toBeUndefined();
     const record = await savedRecord(env[CLOUD_SIGN_IN_FILE_ENV] ?? '');
@@ -686,6 +692,7 @@ test.skipIf(process.platform === 'win32')(
     expect(await savedRecord(resumed[CLOUD_SIGN_IN_FILE_ENV] ?? '')).toEqual({
       accountId: 'account-a',
     });
+    assert.ok(signIns.threadAccount);
     expect(await signIns.threadAccount('thread-2')).toBeUndefined();
     expect(await requestCloudTokenResult(home, RESOURCE, { env: started })).toEqual({
       kind: 'no-chat-sign-in',

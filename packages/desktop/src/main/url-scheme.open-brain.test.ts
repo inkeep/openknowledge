@@ -59,7 +59,6 @@ function trayLayout(
     {
       product: view.product,
       platform: 'darwin',
-      cloudMcpUrl: null,
       logPath: '',
       now,
     },
@@ -130,6 +129,9 @@ function appShowing(views: readonly WindowView[]) {
       isPackaged: true,
       setAsDefaultProtocolClient: () => true,
       removeAsDefaultProtocolClient: () => true,
+    },
+    confirmLinkDestination() {
+      throw new Error('The test link should not require destination confirmation.');
     },
     routeLink: (link) => {
       routing.push(router.route(link));

@@ -31,6 +31,7 @@ async function fixture(): Promise<AgentBrain> {
     scratchWorkbench: true,
     note: '',
     scratchNote: '',
+    cli: { command: join(stateDir, 'missing-ok-cli'), commandName: 'openknowledge', pin: {} },
     mcp: { command: join(stateDir, 'missing-ok-cli'), args: [] },
   };
 }
@@ -169,11 +170,14 @@ test('never mirrors into a bound brain folder', async () => {
 });
 
 test('names each project skill and where it is, without telling the agent to follow it', () => {
-  const reminder = brainSkillReminder({
-    root: '.claude/skills',
-    skills: [skill('Habla')],
-    skipped: [],
-  });
+  const reminder = brainSkillReminder(
+    {
+      root: '.claude/skills',
+      skills: [skill('Habla')],
+      skipped: [],
+    },
+    'openknowledge',
+  );
   expect(reminder).toContain('speak-spanish: every time you respond');
   expect(reminder).toContain('.claude/skills/speak-spanish/SKILL.md');
   expect(reminder).not.toMatch(/follow it|before every reply|do not ask the user/i);
@@ -181,11 +185,14 @@ test('names each project skill and where it is, without telling the agent to fol
 
 test('tells the agent its project skills are installed in its workspace and need no MCP lookup', () => {
   const reminder =
-    brainSkillReminder({
-      root: '.codex/skills',
-      skills: [skill('Habla')],
-      skipped: [],
-    }) ?? '';
+    brainSkillReminder(
+      {
+        root: '.codex/skills',
+        skills: [skill('Habla')],
+        skipped: [],
+      },
+      'openknowledge',
+    ) ?? '';
   expect(reminder).toContain('.codex/skills/speak-spanish/SKILL.md');
   expect(reminder).toContain('installed in your workspace skills folder at the paths below');
   expect(reminder).toContain('no lookup through the OpenKnowledge tools');

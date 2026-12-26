@@ -42,7 +42,7 @@ export class FakeUpdater extends EventEmitter implements UpdaterLike {
   forceDevUpdateConfig = false;
   requestHeaders: OutgoingHttpHeaders | null = null;
   setFeedURL = vi.fn((_urlOrOptions: Parameters<UpdaterLike['setFeedURL']>[0]) => {});
-  checkForUpdates = vi.fn(() => Promise.resolve(undefined));
+  checkForUpdates = vi.fn<UpdaterLike['checkForUpdates']>(async () => undefined);
   downloadUpdate = vi.fn(() => Promise.resolve([] as unknown[]));
   quitAndInstall = vi.fn(() => {});
   override off(event: string, listener: (...args: never[]) => void): this {

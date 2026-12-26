@@ -2,7 +2,6 @@
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, inject } from 'vitest';
-// @ts-expect-error untyped ESM lint-plugin module
 import { RULE_SCOPES } from '../lint-plugins/ok-rules/scope.mjs';
 import type { OkRulesFixtureLint } from './ok-rules-fixture-lint.ts';
 import { UNCACHED_TIER_CONFIG } from './uncached-tier';

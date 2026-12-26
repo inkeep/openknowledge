@@ -1,4 +1,4 @@
-import type { BrowserWindow, MessageBoxOptions } from 'electron';
+import type { BaseWindow, BrowserWindow, MessageBoxOptions } from 'electron';
 import { describe, expect, test, vi } from 'vitest';
 import { createLinkDestinationPrompt } from './link-destination-dialog.ts';
 import { translateEnglish } from './menu-translator.ts';
@@ -29,13 +29,13 @@ interface PromptSetup {
 
 function promptWith(setup: PromptSetup = {}) {
   const trusted = setup.trusted ?? [];
-  const shown: { parent: BrowserWindow | undefined; options: MessageBoxOptions }[] = [];
+  const shown: { parent: BaseWindow | undefined; options: MessageBoxOptions }[] = [];
   const showMessageBox = vi.fn(
-    async (first: BrowserWindow | MessageBoxOptions, second?: MessageBoxOptions) => {
+    async (...args: [MessageBoxOptions] | [BaseWindow, MessageBoxOptions]) => {
       shown.push(
-        second === undefined
-          ? { parent: undefined, options: first as MessageBoxOptions }
-          : { parent: first as BrowserWindow, options: second },
+        args.length === 1
+          ? { parent: undefined, options: args[0] }
+          : { parent: args[0], options: args[1] },
       );
       return { response: setup.response ?? 1, checkboxChecked: setup.checked ?? false };
     },

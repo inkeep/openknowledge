@@ -6,6 +6,7 @@ import type {
   CloudFolderResolution,
   CloudFolderSafety,
   CloudFolderStageChoiceRequest,
+  CloudFolderStagedChoice,
   CloudFolderStageResult,
   CloudFolderState,
   CloudFolderStateEvent,
@@ -41,7 +42,7 @@ const stageCalls: (CloudFolderStageChoiceRequest & { projectUrl: string })[] = [
 const unstageCalls: (CloudFolderUnstageChoiceRequest & { projectUrl: string })[] = [];
 let resolveResults: CloudFolderCommandResult[] = [];
 let stageResults: CloudFolderStageResult[] = [];
-let daemonStaged: CloudFolderConflictContent['stagedChoice'] = null;
+let daemonStaged: CloudFolderStagedChoice | null = null;
 let stateListener: ((event: CloudFolderStateEvent) => void) | null = null;
 
 function safety(holds: CloudFolderSafety['holds']): CloudFolderSafety {

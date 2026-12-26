@@ -17,7 +17,9 @@ function paneChange(
   shown: boolean,
   intent: boolean,
 ): ViewMenuStateChangeInput['state'] {
-  return { [pane]: shown, wideIntent: { [pane]: intent } } as ViewMenuStateChangeInput['state'];
+  return pane === 'terminalVisible'
+    ? { terminalVisible: shown, wideIntent: { terminalVisible: intent } }
+    : { agentPanelVisible: shown, wideIntent: { agentPanelVisible: intent } };
 }
 
 function setup() {

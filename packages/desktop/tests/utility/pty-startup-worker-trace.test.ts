@@ -86,19 +86,21 @@ async function openWorkerFixture(
     ]);
     native = accepted;
     expect(message).toBe(1);
-    forwarded = connect(`${pipe}-worker`);
-    await once(forwarded, 'connect');
+    const forwardingSocket = connect(`${pipe}-worker`);
+    forwarded = forwardingSocket;
+    await once(forwardingSocket, 'connect');
+    const runningWorker = worker;
     return {
-      worker,
-      native,
-      forwarded,
+      worker: runningWorker,
+      native: accepted,
+      forwarded: forwardingSocket,
       pipe,
       server,
       dir,
       async close() {
-        forwarded.destroy();
-        native.destroy();
-        await worker.terminate();
+        forwardingSocket.destroy();
+        accepted.destroy();
+        await runningWorker.terminate();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         rmSync(dir, { recursive: true, force: true });
       },
@@ -176,7 +178,10 @@ function traceContext(outputFd?: number) {
   );
 }
 
-async function withWorkerContext<T>(value: unknown, run: () => Promise<T>): Promise<T> {
+async function withWorkerContext<T>(
+  value: ReturnType<typeof traceContext> | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
   const previous = getEnvironmentData(PTY_STARTUP_WORKER_CONTEXT);
   setEnvironmentData(PTY_STARTUP_WORKER_CONTEXT, value);
   try {
@@ -199,15 +204,18 @@ describe('startup trace on the installed ConPTY output worker', () => {
       let worker: Worker | undefined;
       try {
         await withWorkerContext(context, async () => {
-          worker = new Worker(workerFile, {
+          const runningWorker = new Worker(workerFile, {
             workerData: { conoutPipeName: pipe },
             execArgv: withPreload ? ['--import', preload] : [],
           });
+          worker = runningWorker;
           const errors: Error[] = [];
           const messages: unknown[] = [];
-          worker.on('error', (error) => errors.push(error));
-          worker.on('message', (message) => messages.push(message));
-          const exitCode = await new Promise<number>((resolve) => worker.once('exit', resolve));
+          runningWorker.on('error', (error) => errors.push(error));
+          runningWorker.on('message', (message) => messages.push(message));
+          const exitCode = await new Promise<number>((resolve) =>
+            runningWorker.once('exit', resolve),
+          );
           expect(errors).toHaveLength(1);
           expect(errors[0]).toMatchObject({ code: 'ENOENT' });
           expect(exitCode).toBe(1);
@@ -234,11 +242,10 @@ describe('startup trace on the installed ConPTY output worker', () => {
       const context = traceContext();
       let fixture: WorkerFixture | undefined;
       try {
-        await withWorkerContext(context, async () => {
-          fixture = await openWorkerFixture(withPreload, true);
-        });
+        fixture = await withWorkerContext(context, () => openWorkerFixture(withPreload, true));
         const payload = Buffer.from('output-error-control');
-        await receiveExact(fixture.forwarded, payload, () => fixture.native.write(payload));
+        const { forwarded, native } = fixture;
+        await receiveExact(forwarded, payload, () => native.write(payload));
         const worker = fixture.worker;
         const exited = new Promise<number>((resolve) => worker.once('exit', resolve));
         const outcome = new Promise<unknown>((resolve) => {
@@ -264,15 +271,12 @@ describe('startup trace on the installed ConPTY output worker', () => {
     const context = traceContext(fd);
     let fixture: WorkerFixture | undefined;
     try {
-      await withWorkerContext(context, async () => {
-        fixture = await openWorkerFixture(true);
-      });
+      fixture = await withWorkerContext(context, () => openWorkerFixture(true));
       const bytes = Buffer.from('AλB語C');
       const state = new BigInt64Array(context.counters);
       expect(Atomics.load(state, CAPTURE_INSTALLED)).toBe(1n);
-      const received = receiveExact(fixture.forwarded, bytes, () =>
-        fixture.native.write(bytes.subarray(0, 2)),
-      );
+      const { forwarded, native } = fixture;
+      const received = receiveExact(forwarded, bytes, () => native.write(bytes.subarray(0, 2)));
       await waitForCount(state, NATIVE_BYTES, 2n);
       fixture.native.write(bytes.subarray(2, 5));
       await waitForCount(state, NATIVE_BYTES, 5n);
@@ -284,7 +288,7 @@ describe('startup trace on the installed ConPTY output worker', () => {
       expect(Number(Atomics.load(state, SUBMITTED_BYTES))).toBe(bytes.length);
       const malformed = Buffer.from([0xff, 0x58]);
       const reencoded = Buffer.from('�X');
-      await receiveExact(fixture.forwarded, reencoded, () => fixture.native.write(malformed));
+      await receiveExact(forwarded, reencoded, () => native.write(malformed));
       await waitForCount(state, NATIVE_BYTES, BigInt(bytes.length + malformed.length));
       await waitForCount(state, SUBMITTED_BYTES, BigInt(bytes.length + reencoded.length));
       expect(Number(Atomics.load(state, NATIVE_BYTES))).toBe(bytes.length + malformed.length);
@@ -330,11 +334,10 @@ describe('startup trace on the installed ConPTY output worker', () => {
     const context = traceContext();
     let fixture: WorkerFixture | undefined;
     try {
-      await withWorkerContext(context, async () => {
-        fixture = await openWorkerFixture(false);
-      });
+      fixture = await withWorkerContext(context, () => openWorkerFixture(false));
       const payload = Buffer.from('worker-control-λ');
-      await receiveExact(fixture.forwarded, payload, () => fixture.native.write(payload));
+      const { forwarded, native } = fixture;
+      await receiveExact(forwarded, payload, () => native.write(payload));
       const state = new BigInt64Array(context.counters);
       expect(Atomics.load(state, CAPTURE_INSTALLED)).toBe(0n);
       expect(Atomics.load(state, NATIVE_BYTES)).toBe(0n);
@@ -348,17 +351,22 @@ describe('startup trace on the installed ConPTY output worker', () => {
     let fixture: WorkerFixture | undefined;
     let identityWorker: Worker | undefined;
     try {
-      await withWorkerContext(undefined, async () => {
-        fixture = await openWorkerFixture(true);
-      });
+      fixture = await withWorkerContext(undefined, () => openWorkerFixture(true));
       const payload = Buffer.from('worker-without-context');
-      await receiveExact(fixture.forwarded, payload, () => fixture.native.write(payload));
-      await withWorkerContext(undefined, async () => {
-        identityWorker = new Worker(
-          new URL('../support/pty-startup-trace-state.test-helper.mjs', import.meta.url),
-          { workerData: { conoutPipeName: fixture.pipe }, execArgv: [] },
-        );
-      });
+      const { forwarded, native } = fixture;
+      await receiveExact(forwarded, payload, () => native.write(payload));
+      const { pipe } = fixture;
+      identityWorker = await withWorkerContext(
+        undefined,
+        async () =>
+          new Worker(
+            new URL('../support/pty-startup-trace-state.test-helper.mjs', import.meta.url),
+            {
+              workerData: { conoutPipeName: pipe },
+              execArgv: [],
+            },
+          ),
+      );
       expect((await once(identityWorker, 'message'))[0]).toEqual({
         connectUnchanged: true,
         serverUnchanged: true,
@@ -403,11 +411,10 @@ describe('startup trace on the installed ConPTY output worker', () => {
     const context = traceContext(readonlyFd);
     let fixture: WorkerFixture | undefined;
     try {
-      await withWorkerContext(context, async () => {
-        fixture = await openWorkerFixture(true);
-      });
+      fixture = await withWorkerContext(context, () => openWorkerFixture(true));
       const payload = Buffer.from('read-only-log-λ');
-      await receiveExact(fixture.forwarded, payload, () => fixture.native.write(payload));
+      const { forwarded, native } = fixture;
+      await receiveExact(forwarded, payload, () => native.write(payload));
       const state = new BigInt64Array(context.counters);
       await waitForCount(state, SUBMITTED_BYTES, BigInt(payload.length));
       expect(Atomics.load(state, CAPTURE_INSTALLED)).toBe(1n);

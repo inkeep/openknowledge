@@ -30,11 +30,14 @@ const EXPORTED: ConvertExportSummary = {
   manifestFile: '/tmp/out/manifest.json',
   batchFiles: [],
   attachments: [],
+  folderSyncFiles: [],
   localOnlyAttachments: [],
   keptAttachments: [],
   seedFile: null,
   seedDocuments: 0,
   settings: {},
+  waiting: [],
+  storageBytes: { documentStorage: 0, assetStorage: 0 },
 };
 
 const LOCAL_HOLDS = ['serving', 'stopped', 'moving', 'moved'] as const satisfies ConvertLocalHold[];
@@ -67,15 +70,11 @@ function cleaningUp(
   };
 }
 
-function needsAttention(
-  outcome: ConvertOutcome,
-  local: ConvertLocalHold,
-  kept: boolean,
-): ConvertAttemptState {
+function needsAttention(outcome: ConvertOutcome, local: ConvertLocalHold): ConvertAttemptState {
   return {
     kind: 'needs-attention',
     outcome,
-    handoff: kept ? { kind: 'kept', exported: EXPORTED } : { kind: 'none' },
+    handoff: { kind: 'none' },
     holds: { local, cloud: 'sealed' },
   };
 }
@@ -104,8 +103,13 @@ const STATES = {
   ready: READY,
   stopped: STOPPED,
   failed: FAILED,
-  handoffKept: needsAttention(OPEN_FAILED, 'moved', true),
-  attentionMoving: needsAttention(OUTCOME, 'moving', false),
+  handoffKept: {
+    kind: 'needs-attention',
+    outcome: OPEN_FAILED,
+    handoff: { kind: 'kept', exported: EXPORTED },
+    holds: { local: 'moved', cloud: 'sealed' },
+  },
+  attentionMoving: needsAttention(OUTCOME, 'moving'),
 } satisfies Record<string, ConvertAttemptState>;
 
 type StateName = keyof typeof STATES;
@@ -144,7 +148,7 @@ const PHASE_MOVES: readonly (readonly [StateName, EventName, ConvertAttemptState
   ],
   ['checkingSealed', 'wrong', STATES.attentionMoving],
   ['connectingSealed', 'wrong', STATES.attentionMoving],
-  ['connectingMoved', 'wrong', needsAttention(OUTCOME, 'moved', false)],
+  ['connectingMoved', 'wrong', needsAttention(OUTCOME, 'moved')],
   ['creating', 'stoppedSignal', STATES.cleaningStopped],
   [
     'uploadingImport',
@@ -163,7 +167,7 @@ const PHASE_MOVES: readonly (readonly [StateName, EventName, ConvertAttemptState
   ],
   ['checkingSealed', 'stoppedSignal', STATES.attentionMoving],
   ['connectingSealed', 'stoppedSignal', STATES.attentionMoving],
-  ['connectingMoved', 'stoppedSignal', needsAttention(OUTCOME, 'moved', false)],
+  ['connectingMoved', 'stoppedSignal', needsAttention(OUTCOME, 'moved')],
   [
     'creating',
     'openFailed',
@@ -184,8 +188,8 @@ const PHASE_MOVES: readonly (readonly [StateName, EventName, ConvertAttemptState
     'openFailed',
     cleaningUp('checking', OPEN_FAILED, { local: 'moving', cloud: 'sealing' }),
   ],
-  ['checkingSealed', 'openFailed', needsAttention(OPEN_FAILED, 'moving', false)],
-  ['connectingSealed', 'openFailed', needsAttention(OPEN_FAILED, 'moving', false)],
+  ['checkingSealed', 'openFailed', needsAttention(OPEN_FAILED, 'moving')],
+  ['connectingSealed', 'openFailed', needsAttention(OPEN_FAILED, 'moving')],
   ['connectingMoved', 'openFailed', STATES.handoffKept],
   [
     'cleaningFailed',
@@ -194,7 +198,7 @@ const PHASE_MOVES: readonly (readonly [StateName, EventName, ConvertAttemptState
   ],
   ['cleaningStopped', 'cleanedUp', { kind: 'stopped', holds: { local: 'serving', cloud: 'none' } }],
   ['handoffKept', 'resumed', STATES.connectingMoved],
-  ['handoffKept', 'released', needsAttention(OPEN_FAILED, 'moved', false)],
+  ['handoffKept', 'released', needsAttention(OPEN_FAILED, 'moved')],
 ];
 
 function expectedPhaseMove(state: StateName, event: EventName): ConvertAttemptState | null {

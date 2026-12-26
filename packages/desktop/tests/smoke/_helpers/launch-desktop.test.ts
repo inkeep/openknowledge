@@ -511,7 +511,7 @@ describe('desktopLaunchOptions answers the first-run MCP consent when the launch
     vi.stubEnv(OK_TEST_STATE_ROOT_ENV, undefined);
     const launch = desktopLaunchOptions({
       target: unpackaged,
-      env: { HOME: undefined, OK_M6B_FORCE: '0' },
+      env: { HOME: '', OK_M6B_FORCE: '0' },
       platform: 'darwin',
     });
 
@@ -654,7 +654,7 @@ describe('desktopLaunchOptions puts a sandboxed launch inside a test sandbox', (
     const launch = desktopLaunchOptions({
       target: unpackaged,
       env: {
-        HOME: undefined,
+        HOME: '',
         OK_M6B_FORCE: '0',
         [OK_TEST_STATE_ROOT_ENV]: join(tempHome(), 'custom-state'),
       },
@@ -733,7 +733,7 @@ describe('desktopLaunchOptions puts a sandboxed launch inside a test sandbox', (
     const missingHome = join(tempHome(), 'not-created');
     const launch = desktopLaunchOptions({
       target: unpackaged,
-      env: { HOME: undefined, OK_M6B_FORCE: '0' },
+      env: { HOME: '', OK_M6B_FORCE: '0' },
       localHostSandbox: true,
       platform: 'darwin',
     });
@@ -795,7 +795,7 @@ describe('desktopLaunchOptions gives a Linux launch its config, data and cache f
     const configDir = join(tempHome(), 'custom-config');
     const launch = desktopLaunchOptions({
       target: packaged,
-      env: { HOME: undefined, XDG_CONFIG_HOME: configDir },
+      env: { HOME: '', XDG_CONFIG_HOME: configDir },
       platform: 'linux',
     });
     expect(folders(launch.env)).toEqual({ ...runnerFolders, XDG_CONFIG_HOME: configDir });
@@ -847,7 +847,7 @@ describe('desktopLaunchOptions gives a Linux launch its config, data and cache f
     const missingHome = join(tempHome(), 'not-created');
     const launch = desktopLaunchOptions({
       target: unpackaged,
-      env: { HOME: undefined, OK_M6B_FORCE: '0' },
+      env: { HOME: '', OK_M6B_FORCE: '0' },
       platform: 'linux',
     });
 
@@ -888,9 +888,10 @@ describe('desktopLaunchOptions gives a Windows launch home the folders of a Wind
 
   it('a Windows launch given its home late creates AppData\\Roaming and AppData\\Local there', () => {
     const home = tempHome();
+    vi.stubEnv('USERPROFILE', undefined);
     const launch = desktopLaunchOptions({
       target: packaged,
-      env: { HOME: undefined, USERPROFILE: undefined },
+      env: { HOME: '' },
       platform: 'win32',
     });
 
@@ -939,7 +940,7 @@ describe('desktopLaunchOptions gives a Windows launch home the folders of a Wind
     const missingHome = join(tempHome(), 'not-created');
     const launch = desktopLaunchOptions({
       target: unpackaged,
-      env: { HOME: undefined, USERPROFILE: undefined, OK_M6B_FORCE: '0' },
+      env: { HOME: '', OK_M6B_FORCE: '0' },
       platform: 'win32',
     });
 

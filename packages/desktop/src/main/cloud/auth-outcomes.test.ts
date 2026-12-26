@@ -77,10 +77,11 @@ async function connectedAccount(initiallyUnavailable = false) {
   const host = await serveControlSocket(paths, {
     hello: () => ({ pid: process.pid, port: 24819, version: '1.2.3', host: 'app' }),
     handlers: {
-      'front-door': (params, connection) =>
+      'front-door': (params, connection, progress) =>
         serveMethodRelay(relay.forConnection(connection.id), RELAYED_ACCOUNT_AUTH_METHODS)(
           params,
           connection,
+          progress,
         ),
     },
   });

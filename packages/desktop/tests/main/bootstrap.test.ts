@@ -230,7 +230,9 @@ describe('runBootstrap order-of-operations', () => {
   });
 
   test('publishes the loaded state with its persisted cloudFolders before IPC handlers register', async () => {
-    const cloudFolders = [{ projectUrl: 'https://cloud.example/projects/p', folder: '/tmp/wine' }];
+    const cloudFolders = [
+      { projectUrl: 'https://cloud.example/projects/p', folder: '/tmp/wine', principalId: null },
+    ];
     const { calls, deps } = makeTracingDeps({ appStateOverride: { cloudFolders } });
     await runBootstrap(deps);
 

@@ -1,9 +1,20 @@
 import type { Dialog, MenuItemConstructorOptions } from 'electron';
 import { describe, expect, test, vi } from 'vitest';
 import { buildAssetMenuTemplate } from '../../src/main/asset-menu.ts';
+import { localBrain } from '../../src/main/landing/references.test-helper.ts';
 import { buildMenuTemplate, type MenuDeps } from '../../src/main/menu.ts';
-import type { MenuTranslator } from '../../src/main/menu-translator.ts';
+import { type MenuTranslator, translateEnglish } from '../../src/main/menu-translator.ts';
 import { buildSpellcheckMenuTemplate } from '../../src/main/spellcheck-menu.ts';
+
+const spellcheckActions = {
+  replaceMisspelling() {},
+  addToDictionary() {},
+  setSpellCheckEnabled() {},
+  lookUp() {},
+  search() {},
+  viewInSource() {},
+  pasteWithoutFormatting() {},
+};
 
 function makeDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
   return {
@@ -14,10 +25,6 @@ function makeDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
     dialog: {} as Dialog,
     errorDialogParent: () => null,
     lastPickedFrom: { read: () => null, write: () => {} },
-
-    openProject: vi.fn(async () => {}),
-    getRecentProjects: () => [],
-    clearRecentProjects: vi.fn(),
     openExternalUrl: vi.fn(),
     onZoom: vi.fn(),
     ...overrides,
@@ -34,7 +41,7 @@ function walk(items: readonly MenuItemConstructorOptions[]): MenuItemConstructor
 }
 
 const MARKING_TRANSLATOR: MenuTranslator = (message, values) =>
-  `«${message.replace(/\{(\w+)\}/g, (whole, name: string) => values?.[name] ?? whole)}»`;
+  `«${translateEnglish(message, values)}»`;
 
 describe('every role item carries an explicit label', () => {
   test('no item in the application menu has a role without a label', () => {
@@ -69,14 +76,7 @@ describe('every role item carries an explicit label', () => {
       canChangeSpellCheck: true,
       spellCheckEnabled: true,
       canViewInSource: true,
-      actions: {
-        replaceMisspelling: vi.fn(),
-        addToDictionary: vi.fn(),
-        setSpellCheckEnabled: vi.fn(),
-        lookUp: vi.fn(),
-        search: vi.fn(),
-        viewInSource: vi.fn(),
-      },
+      actions: spellcheckActions,
     })
       .filter((item) => item.role !== undefined && item.label === undefined)
       .map((item) => item.role);
@@ -122,14 +122,7 @@ describe('builders render English when no translator is injected', () => {
       canChangeSpellCheck: true,
       spellCheckEnabled: true,
       canViewInSource: true,
-      actions: {
-        replaceMisspelling: vi.fn(),
-        addToDictionary: vi.fn(),
-        setSpellCheckEnabled: vi.fn(),
-        lookUp: vi.fn(),
-        search: vi.fn(),
-        viewInSource: vi.fn(),
-      },
+      actions: spellcheckActions,
     }).map((item) => item.label);
     expect(spellcheck).toContain('Add to Dictionary');
     expect(spellcheck).toContain('Disable Spell Check');
@@ -151,7 +144,7 @@ describe('an injected translator reaches every label', () => {
     const template = buildMenuTemplate(
       makeDeps({
         translate: MARKING_TRANSLATOR,
-        getRecentProjects: () => [{ path: '/tmp/Notes', name: 'Notes' }],
+        getRecentBrains: () => [{ brain: localBrain(1), name: 'Notes' }],
         getRecentFiles: () => [{ path: '/tmp/a.md', name: 'a.md' }],
         clearRecentFiles: vi.fn(),
         onCheckForUpdates: vi.fn(),
@@ -162,10 +155,13 @@ describe('an injected translator reaches every label', () => {
       }),
     );
     const userAuthored = new Set(['OpenKnowledge', 'Notes', 'a.md']);
-    const untranslated = walk(template)
+    const labels = walk(template)
       .map((item) => item.label)
-      .filter((label): label is string => label !== undefined)
-      .filter((label) => !label.startsWith('«') && !userAuthored.has(label));
+      .filter((label) => label !== undefined);
+    expect(labels).toContain('Notes');
+    const untranslated = labels.filter(
+      (label) => !label.startsWith('«') && !userAuthored.has(label),
+    );
     expect(untranslated).toEqual([]);
   });
 
@@ -198,14 +194,7 @@ describe('an injected translator reaches every label', () => {
       spellCheckEnabled: true,
       canViewInSource: true,
       translate: MARKING_TRANSLATOR,
-      actions: {
-        replaceMisspelling: vi.fn(),
-        addToDictionary: vi.fn(),
-        setSpellCheckEnabled: vi.fn(),
-        lookUp: vi.fn(),
-        search: vi.fn(),
-        viewInSource: vi.fn(),
-      },
+      actions: spellcheckActions,
     }).map((item) => item.label);
     expect(spellcheck).toContain('the');
     expect(spellcheck).toContain('«Add to Dictionary»');

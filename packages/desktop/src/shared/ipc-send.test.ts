@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import {
   deliverAfterMainFrameLoad,
@@ -35,13 +36,18 @@ function makeFakeWebContents() {
 describe('registerPendingDelivery', () => {
   test('registers a dom-ready listener and does NOT send until the event fires', () => {
     const fake = makeFakeWebContents();
-    registerPendingDelivery(fake.wc, 'ok:deep-link', { doc: 'a.md', kind: 'doc' });
+    registerPendingDelivery(fake.wc, 'ok:deep-link', {
+      path: storedDocumentPath('a.md'),
+      kind: 'doc',
+    });
 
     expect(fake.hasListener('dom-ready')).toBe(true);
     expect(fake.sent).toHaveLength(0);
 
     fake.fire('dom-ready');
-    expect(fake.sent).toEqual([{ channel: 'ok:deep-link', payload: { doc: 'a.md', kind: 'doc' } }]);
+    expect(fake.sent).toEqual([
+      { channel: 'ok:deep-link', payload: { path: storedDocumentPath('a.md'), kind: 'doc' } },
+    ]);
   });
 
   test('respects the did-finish-load opt for subscribers that mount after first paint', () => {
@@ -65,7 +71,10 @@ describe('registerPendingDelivery', () => {
 
   test('skips delivery when the window is destroyed before the readiness event fires', () => {
     const fake = makeFakeWebContents();
-    registerPendingDelivery(fake.wc, 'ok:deep-link', { doc: 'a.md', kind: 'doc' });
+    registerPendingDelivery(fake.wc, 'ok:deep-link', {
+      path: storedDocumentPath('a.md'),
+      kind: 'doc',
+    });
 
     fake.destroy();
     fake.fire('dom-ready');

@@ -106,6 +106,8 @@ function openerPicking(
       throw new Error('this test creates no brain');
     },
     furnishNewBrain: async () => undefined,
+    folderAnswered: unused,
+    createBrainFromFolder: unused,
     revealFolder: () => false,
     forgetBrain: () => undefined,
     logger: {

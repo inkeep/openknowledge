@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_SHELL_ORIGIN } from '@inkeep/openknowledge-core';
-import type { PrintToPDFOptions } from 'electron';
+import type { PrintToPDFOptions, WebFrameMain } from 'electron';
 import { expect, onTestFinished, test } from 'vitest';
 import { createPagePdfSaver } from './save-page-pdf.ts';
 
@@ -22,7 +22,7 @@ function pdfExport(country = 'US') {
   const prints: PrintToPDFOptions[] = [];
   const revealed: string[] = [];
   const warnings: Record<string, unknown>[] = [];
-  const frame = {
+  const frame: Pick<WebFrameMain, 'frameToken' | 'origin' | 'printToPDF'> = {
     frameToken: 'copy',
     origin: APP_SHELL_ORIGIN,
     printToPDF: async (options: PrintToPDFOptions) => {
@@ -100,7 +100,7 @@ test('only a print frame from the app window can open the dialog', async () => {
   expect(await exporter.save(undefined, 'Note', 'copy')).toEqual({ status: 'failed' });
   expect(await exporter.save(owner, null, 'copy')).toEqual({ status: 'failed' });
   expect(await exporter.save(owner, 'Note', 'other')).toEqual({ status: 'failed' });
-  frame.origin = 'https://example.com';
+  owner.webContents.mainFrame.frames[0] = { ...frame, origin: 'https://example.com' };
   expect(await exporter.save(owner, 'Note', 'copy')).toEqual({ status: 'failed' });
   expect(names).toEqual([]);
   expect(warnings).toEqual(

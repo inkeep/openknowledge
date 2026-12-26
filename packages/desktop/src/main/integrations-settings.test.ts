@@ -648,7 +648,9 @@ describe('ok:integrations:dispatch — gates and serialization', () => {
 
   test('a build with no batch writer wired refuses rather than crashing', async () => {
     const { applyBatch } = setup();
-    const result = await applyBatch([{ satisfierId: 'claude/mcp/user/config-entry' }]);
+    const result = await applyBatch([
+      { satisfierId: 'claude/mcp/user/config-entry', desired: 'present' },
+    ]);
     expect(result.ok).toBe(false);
     expect(result.report.actions).toEqual([]);
   });

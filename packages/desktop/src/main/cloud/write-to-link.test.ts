@@ -142,13 +142,17 @@ describe('write-to-link timing composed with the project-scoped relay', () => {
 
     await writer.write(BRAIN_A, {});
     vi.advanceTimersByTime(120);
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'shot.png',
-      reservedPath: 'shot-1.png',
-      uploadId: 'up-1',
-      deduped: false,
-    });
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'shot.png',
+        reservedPath: 'shot-1.png',
+        uploadId: 'up-1',
+        deduped: false,
+      },
+      'folder',
+    );
 
     expect(recorded).toEqual([{ startedAtMs: T0, endedAtMs: T0 + 120, outcome: 'created' }]);
   });

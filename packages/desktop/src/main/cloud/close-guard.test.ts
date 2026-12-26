@@ -10,20 +10,21 @@ import { type CloseGuardWindow, installCloudCloseGuard, pageHoldsUnload } from '
 type Listener = () => void;
 type QuitEvent = { defaultPrevented: boolean; preventDefault(): void };
 type QuitListener = (event: QuitEvent) => void;
-type FakeEvent = {
-  preventDefault(): void;
-  readonly isMainFrame?: boolean;
-  readonly isSameDocument?: boolean;
-};
-type UnloadListener = (event: FakeEvent, ...details: unknown[]) => void;
-type WebContentsEvent =
-  | 'will-prevent-unload'
-  | 'did-start-navigation'
-  | 'did-navigate'
-  | 'did-frame-navigate'
-  | 'did-navigate-in-page'
-  | 'did-fail-provisional-load'
-  | 'render-process-gone';
+interface WebContentsEvents {
+  'will-prevent-unload': [event: { preventDefault(): void }];
+  'did-start-navigation': [details: { isMainFrame: boolean; isSameDocument: boolean }];
+  'did-navigate': [];
+  'did-frame-navigate': [];
+  'did-navigate-in-page': [];
+  'did-fail-provisional-load': [
+    event: object,
+    errorCode: number,
+    errorDescription: string,
+    validatedURL: string,
+    isMainFrame: boolean,
+  ];
+  'render-process-gone': [];
+}
 
 class FakeWindow implements CloseGuardWindow {
   destroyed = false;
@@ -34,19 +35,19 @@ class FakeWindow implements CloseGuardWindow {
   private pending: number | null = null;
   private readonly closeListeners: Listener[] = [];
   private readonly closedListeners: Listener[] = [];
-  private readonly webContentsListeners = new Map<WebContentsEvent, UnloadListener[]>();
+  private readonly contentsEvents = new EventEmitter<WebContentsEvents>();
+  private readonly electron: FakeElectron;
+  readonly id: number;
+  guarded: boolean;
   readonly webContents: CloseGuardWindow['webContents'];
 
-  constructor(
-    private readonly electron: FakeElectron,
-    readonly id: number,
-    public guarded: boolean,
-  ) {
+  constructor(electron: FakeElectron, id: number, guarded: boolean) {
+    this.electron = electron;
+    this.id = id;
+    this.guarded = guarded;
     this.webContents = {
       id,
-      on: (event: WebContentsEvent, listener: UnloadListener) => {
-        this.webContentsListeners.set(event, [...this.listenersFor(event), listener]);
-      },
+      on: this.contentsEvents.on.bind(this.contentsEvents),
       reload: () => this.reload(),
       reloadIgnoringCache: () =>
         this.navigate('reload-ignoring-cache', this.committed, this.committed),
@@ -105,7 +106,7 @@ class FakeWindow implements CloseGuardWindow {
       this.startNavigation({ isMainFrame: false, isSameDocument: false });
       this.committed += 1;
       this.entries = this.committed + 1;
-      for (const listener of this.listenersFor('did-frame-navigate')) listener(noEvent);
+      this.contentsEvents.emit('did-frame-navigate');
     });
   }
 
@@ -118,12 +119,12 @@ class FakeWindow implements CloseGuardWindow {
       this.startNavigation({ isMainFrame: true, isSameDocument: true });
       this.committed += 1;
       this.entries = this.committed + 1;
-      for (const listener of this.listenersFor('did-navigate-in-page')) listener(noEvent);
+      this.contentsEvents.emit('did-navigate-in-page');
     });
   }
 
   crash(): void {
-    for (const listener of this.listenersFor('render-process-gone')) listener(noEvent);
+    this.contentsEvents.emit('render-process-gone');
   }
 
   reloadFails(): void {
@@ -150,13 +151,18 @@ class FakeWindow implements CloseGuardWindow {
   }
 
   private failLoad(isMainFrame: boolean, errorCode: number, errorDescription: string): void {
-    for (const listener of this.listenersFor('did-fail-provisional-load'))
-      listener(noEvent, errorCode, errorDescription, 'https://brain.example/page', isMainFrame);
+    this.contentsEvents.emit(
+      'did-fail-provisional-load',
+      {},
+      errorCode,
+      errorDescription,
+      'https://brain.example/page',
+      isMainFrame,
+    );
   }
 
   private startNavigation(details: { isMainFrame: boolean; isSameDocument: boolean }): void {
-    for (const listener of this.listenersFor('did-start-navigation'))
-      listener({ ...noEvent, ...details });
+    this.contentsEvents.emit('did-start-navigation', details);
   }
 
   private traverseTo(index: number): void {
@@ -175,24 +181,19 @@ class FakeWindow implements CloseGuardWindow {
       this.committed = target;
       this.navigations.push(kind);
       this.reloaded = kind === 'reload';
-      for (const listener of this.listenersFor('did-navigate')) listener(noEvent);
-      for (const listener of this.listenersFor('did-frame-navigate')) listener(noEvent);
+      this.contentsEvents.emit('did-navigate');
+      this.contentsEvents.emit('did-frame-navigate');
     });
-  }
-
-  private listenersFor(event: WebContentsEvent): UnloadListener[] {
-    return this.webContentsListeners.get(event) ?? [];
   }
 
   private unloadProceeds(): boolean {
     if (!this.guarded) return true;
     let proceed = false;
-    for (const listener of this.listenersFor('will-prevent-unload'))
-      listener({
-        preventDefault: () => {
-          proceed = true;
-        },
-      });
+    this.contentsEvents.emit('will-prevent-unload', {
+      preventDefault: () => {
+        proceed = true;
+      },
+    });
     return proceed;
   }
 
@@ -202,8 +203,6 @@ class FakeWindow implements CloseGuardWindow {
     this.electron.windowClosed();
   }
 }
-
-const noEvent = { preventDefault: () => {} };
 
 const QUIT_CLOSES = ['in one turn', 'each in its own later turn'] as const;
 type QuitCloses = (typeof QUIT_CLOSES)[number];
@@ -217,7 +216,11 @@ class FakeElectron {
   private readonly beforeQuit: QuitListener[] = [];
   private readonly created: Array<(window: FakeWindow) => void> = [];
 
-  constructor(private readonly quitCloses: QuitCloses) {}
+  private readonly quitCloses: QuitCloses;
+
+  constructor(quitCloses: QuitCloses) {
+    this.quitCloses = quitCloses;
+  }
 
   later(task: () => void): void {
     this.tasks.push(task);

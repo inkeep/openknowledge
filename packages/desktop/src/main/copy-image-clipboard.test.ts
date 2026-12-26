@@ -6,7 +6,10 @@ const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
 class FakeClipboardItem {
   readonly types: string[];
-  constructor(readonly items: Record<string, Blob>) {
+  readonly items: Record<string, Blob>;
+
+  constructor(items: Record<string, Blob>) {
+    this.items = items;
     this.types = Object.keys(items);
   }
 }

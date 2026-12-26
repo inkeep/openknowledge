@@ -2,10 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { applyThemeApplied } from '../../src/main/theme-applied-handler.ts';
 import type { OkChromeColors } from '../../src/shared/bridge-contract.ts';
 
-interface TraceEvent {
-  step: 'fireThemeApplied' | 'applyReducedTransparency' | 'applyChromeColors' | 'warn';
-  args?: unknown;
-}
+type TraceEvent =
+  | { step: 'fireThemeApplied'; args: { window: object } }
+  | { step: 'applyReducedTransparency'; args: { reduced: boolean } }
+  | { step: 'applyChromeColors'; args: { chrome: OkChromeColors } }
+  | { step: 'warn'; args: { line: string } };
 
 const CHROME: OkChromeColors = { bg: '#282a36', symbol: '#f8f8f2' };
 
@@ -51,8 +52,9 @@ describe('applyThemeApplied — show-gate dispatch', () => {
     applyThemeApplied(deps, null, undefined);
     const warns = trace.filter((t) => t.step === 'warn');
     expect(warns).toHaveLength(1);
-    const line = (warns[0]?.args as { line: string } | undefined)?.line;
-    expect(JSON.parse(line)).toEqual({
+    const [warn] = warns;
+    if (warn === undefined) throw new Error('no diagnostic warning was emitted');
+    expect(JSON.parse(warn.args.line)).toEqual({
       event: 'theme-applied-no-window-for-sender',
     });
   });

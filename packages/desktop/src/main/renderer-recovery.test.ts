@@ -1,15 +1,16 @@
 import { EventEmitter } from 'node:events';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, type Mock, test, vi } from 'vitest';
 import {
   createRendererRecovery,
   type RecoverableWebContents,
   type RecoveryAnswer,
   type RendererRecovery,
+  type RendererRecoveryDeps,
   type RenderProcessGoneDetails,
 } from './renderer-recovery.ts';
 
 interface MockContents extends RecoverableWebContents {
-  reload: ReturnType<typeof vi.fn>;
+  reload: Mock<RecoverableWebContents['reload']>;
   markDestroyed: () => void;
   showPageOfProcess: (pid: number) => void;
 }
@@ -41,7 +42,7 @@ interface LogLine {
 
 interface CapturedPrompt {
   contents: RecoverableWebContents;
-  info: Record<string, unknown>;
+  info: Parameters<RendererRecoveryDeps['promptManualRecovery']>[1];
 }
 
 interface Rig {
@@ -77,7 +78,7 @@ function makeRig(opts?: {
       deferred.push(fn);
     },
     promptManualRecovery: (contents, info) => {
-      prompts.push({ contents, info: info as unknown as Record<string, unknown> });
+      prompts.push({ contents, info });
       return new Promise<RecoveryAnswer>((resolve) => {
         pendingPrompts.push(resolve);
       });
@@ -116,7 +117,9 @@ const MOST_OF_THE_PAUSE_MS = 300;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  return () => vi.useRealTimers();
+  return () => {
+    vi.useRealTimers();
+  };
 });
 
 describe('renderer crash recovery', () => {

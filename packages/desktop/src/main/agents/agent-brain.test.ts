@@ -414,7 +414,9 @@ describe('agentBrainFor', () => {
 
 describe('agentCloudResources', () => {
   test('OSS agent sessions never inherit another saved server', ({ onTestFinished }) => {
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     vi.stubEnv(OK_CHANNEL_ENV, 'oss');
     vi.stubEnv('OK_CLOUD_ORIGIN', 'https://s.test');
     const previous = () => ({ resource: nativeMcpResource('https://b.test') });

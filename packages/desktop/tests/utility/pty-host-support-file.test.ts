@@ -43,14 +43,14 @@ interface WriterHarness {
 }
 
 function materialize(cwd: string, relativePath = SUPPORT_RELATIVE_PATH): WriterHarness {
-  let handler: ((event: { data: unknown }) => void) | null = null;
+  const handlers: ((event: { data: unknown }) => void)[] = [];
   const posted: PtyHostOutgoingMessage[] = [];
   const warnings: Record<string, unknown>[] = [];
   const spawnCalls: Array<string[] | string> = [];
   setupPtyHost({
     parentPort: {
       on(_event, h) {
-        handler = h;
+        handlers.push(h);
       },
       postMessage(value) {
         posted.push(value);
@@ -67,7 +67,9 @@ function materialize(cwd: string, relativePath = SUPPORT_RELATIVE_PATH): WriterH
     listDirectory: () => [],
     logger: { warn: (o) => warnings.push(o), info: () => {} },
   });
-  handler?.({
+  const [handler] = handlers;
+  if (handler === undefined) throw new Error('the PTY host did not register its message handler');
+  handler({
     data: {
       type: 'create',
       ptyId: 'p1',

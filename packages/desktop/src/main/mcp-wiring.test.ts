@@ -408,7 +408,9 @@ describe('editor consent', () => {
     const { cli } = buildFirstLaunchCli();
     const ipcMain = stubIpcMain();
     const sender = fakeWebContents(11);
-    const skills = stubSkills([{ id: 'discovery', name: 'Discovery', paths: ['skill'] }]);
+    const skills = stubSkills([
+      { id: 'discovery', name: 'Discovery', paths: ['skill'], installed: false, skipped: [] },
+    ]);
     const pathInstall = stubPathInstall();
     const choices: string[] = [];
     runMcpWiringOnFirstLaunch(
@@ -893,7 +895,7 @@ describe('runMcpWiringOnFirstLaunch — skills consent leg', () => {
       { sender: { id: 11 } },
       { editorIds: ['claude'], skills: ['discovery'] },
     );
-    expect(result?.ok).toBe(false);
+    expect(result).toHaveProperty('ok', false);
     expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
   });
 });

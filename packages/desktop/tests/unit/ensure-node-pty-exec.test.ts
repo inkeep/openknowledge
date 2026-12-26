@@ -169,9 +169,7 @@ describe('ensureNodePtySpawnHelperExecutableInNodeModulesSafe', () => {
     const nodePtyDir = makeNodeModulesFixture(['darwin-x64']);
     const result = ensureNodePtySpawnHelperExecutableInNodeModulesSafe(nodePtyDir);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.message).toMatch(/darwin-arm64 spawn-helper missing/);
-    }
+    expect(result.error?.message).toMatch(/darwin-arm64 spawn-helper missing/);
   });
 });
 

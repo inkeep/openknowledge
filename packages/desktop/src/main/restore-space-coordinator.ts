@@ -4,18 +4,18 @@ import type { WindowPlacementRequest } from './landing/landing.ts';
 import type { MacosSpacesBridge, MoveSpaceOutcome } from './macos-spaces.ts';
 import type { PersistedMacosWindowSpatial, WindowIdentity } from './state-store.ts';
 
+type RestoreEvent = 'show' | 'closed' | 'minimize' | 'will-move' | 'enter-full-screen';
 type RestoreWindow = Pick<
   BrowserWindow,
-  | 'once'
-  | 'off'
-  | 'webContents'
-  | 'isDestroyed'
-  | 'isVisible'
-  | 'isMinimized'
-  | 'focus'
-  | 'setFullScreen'
-  | 'getNativeWindowHandle'
->;
+  'isDestroyed' | 'isVisible' | 'isMinimized' | 'focus' | 'setFullScreen' | 'getNativeWindowHandle'
+> & {
+  once(event: RestoreEvent, listener: () => void): unknown;
+  off(event: RestoreEvent, listener: () => void): unknown;
+  readonly webContents: {
+    once(event: 'destroyed', listener: () => void): unknown;
+    off(event: 'destroyed', listener: () => void): unknown;
+  };
+};
 type Outcome = MoveSpaceOutcome['outcome'] | 'skipped' | 'timed-out' | 'cancelled';
 
 const ASSIGNMENT_POLL_MS = 15;

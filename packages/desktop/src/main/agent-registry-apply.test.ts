@@ -10,11 +10,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type {
-  ApplyReport,
-  HostSnapshot,
-  PlannedStep,
-  SurfaceState,
+import {
+  type ApplyReport,
+  type HostSnapshot,
+  type PlannedStep,
+  pathId,
+  type SurfaceState,
+  satisfierId,
 } from '@inkeep/openknowledge-core';
 import type { IpcMainInvokeEvent } from 'electron';
 import { describe, expect, test, vi } from 'vitest';
@@ -46,15 +48,20 @@ const PI_PROJECT_MCP = 'pi/mcp/project/managed-file';
 
 test('desktop CLI command dispatch has no MCP or skill fallback', async () => {
   const surfaces = makeSurfaces();
-  const step = {
-    satisfierId: 'claude/cli/user/cli-route',
+  const step: PlannedStep = {
+    satisfierId: satisfierId({ agent: 'claude', piece: 'cli', scope: 'user', kind: 'cli-route' }),
     agentId: 'claude',
     piece: 'cli',
     scope: 'user',
     kind: 'cli-route',
-    pathId: 'agent-cli-command:claude',
+    pathId: pathId('agent-cli-command:claude'),
     desired: 'present',
-  } as PlannedStep;
+    origin: 'requested',
+    dependsOn: [],
+    state: 'absent',
+    installability: 'installable',
+    alreadyInDesiredState: false,
+  };
   const options = { surfaces, projectDir: BRAIN, logger: { warn: vi.fn() } };
   expect(await createDesktopStepExecutor(options)(step)).toEqual({
     action: 'skipped_unsupported',
@@ -85,7 +92,7 @@ test('desktop CLI command dispatch has no MCP or skill fallback', async () => {
           throw new Error('CLI writer must not handle an MCP path');
         },
       },
-    })({ ...step, pathId: 'editor-user-config:claude' }),
+    })({ ...step, pathId: pathId('editor-user-config:claude') }),
   ).toEqual({ action: 'skipped_unsupported', errorId: 'no-writer' });
 });
 

@@ -65,7 +65,9 @@ function runLaunch(shell: string, launch: TerminalLaunchCommand) {
   const cwd = tempDir('ok-posix-launch-cwd-');
   const home = tempDir('ok-posix-launch-home-');
   writeProbeAliases(home);
-  const run = spawnSyncBounded(shell, buildShellArgs(process.platform, shell, launch, []), {
+  const args = buildShellArgs(process.platform, shell, launch, []);
+  if (typeof args === 'string') throw new Error('expected POSIX argv');
+  const run = spawnSyncBounded(shell, args, {
     cwd,
     input: '',
     env: {

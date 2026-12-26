@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs, { existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import type { BrowserWindow, MessageBoxOptions } from 'electron';
+import type { BaseWindow, MessageBoxOptions } from 'electron';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createLinkDestinationPrompt } from './link-destination-dialog.ts';
 import { translateEnglish } from './menu-translator.ts';
@@ -384,11 +384,8 @@ describe('a link from another app that points to another computer asks first', (
     const messages: (string | undefined)[] = [];
     const prompt = createLinkDestinationPrompt({
       dialog: {
-        showMessageBox: async (
-          first: BrowserWindow | MessageBoxOptions,
-          second?: MessageBoxOptions,
-        ) => {
-          messages.push((second ?? (first as MessageBoxOptions)).message);
+        showMessageBox: async (...args: [MessageBoxOptions] | [BaseWindow, MessageBoxOptions]) => {
+          messages.push((args.length === 1 ? args[0] : args[1]).message);
           return { response: 1, checkboxChecked: false };
         },
       },
@@ -432,10 +429,9 @@ describe('a link from another app that points to another computer asks first', (
       const prompt = createLinkDestinationPrompt({
         dialog: {
           showMessageBox: async (
-            first: BrowserWindow | MessageBoxOptions,
-            second?: MessageBoxOptions,
+            ...args: [MessageBoxOptions] | [BaseWindow, MessageBoxOptions]
           ) => {
-            messages.push((second ?? (first as MessageBoxOptions)).message);
+            messages.push((args.length === 1 ? args[0] : args[1]).message);
             return { response: 1, checkboxChecked: false };
           },
         },
@@ -462,11 +458,8 @@ describe('a link from another app that points to another computer asks first', (
     const shown: MessageBoxOptions[] = [];
     const prompt = createLinkDestinationPrompt({
       dialog: {
-        showMessageBox: async (
-          first: BrowserWindow | MessageBoxOptions,
-          second?: MessageBoxOptions,
-        ) => {
-          shown.push(second ?? (first as MessageBoxOptions));
+        showMessageBox: async (...args: [MessageBoxOptions] | [BaseWindow, MessageBoxOptions]) => {
+          shown.push(args.length === 1 ? args[0] : args[1]);
           return { response: 1, checkboxChecked: false };
         },
       },

@@ -319,7 +319,9 @@ describe('seedExistingBrain', () => {
 
   test.each(['stable', 'beta', 'cloud'])('%s seeds state outside the folder', (channel) => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const { root, home } = sandbox();
     for (const folder of [join(root, 'notes'), join(home, 'notes')]) {
       seedExistingBrain(folder, home);
@@ -345,7 +347,9 @@ describe('projectOpenLink', () => {
     vi.stubEnv('OK_DESKTOP_VARIANT', 'cloud');
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', '');
     vi.stubEnv('OK_DESKTOP_PACKAGED_APP', '');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     expect(brainOpenLink('/work/my project', storedDocumentPath('notes/meeting.md'))).toBe(
       'openknowledge-cloud://open?project=%2Fwork%2Fmy%20project&path=notes%2Fmeeting.md',
     );
@@ -356,7 +360,9 @@ describe('projectOpenLink', () => {
     vi.stubEnv('OK_DESKTOP_VARIANT', 'stable');
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', '');
     vi.stubEnv('OK_DESKTOP_PACKAGED_APP', '');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     expect(brainOpenLink('/work/p', storedDocumentPath('start.md'))).toBe(
       'openknowledge://open?project=%2Fwork%2Fp&path=start.md',
     );

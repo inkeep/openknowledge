@@ -268,9 +268,9 @@
     "//#typecheck:lint-plugins": {
       "env": ["TSRS_BINARY"],
       "inputs": [
-        "lint-plugins/ok-rules/**/*.ts",
-        "lint-plugins/ok-rules/tsconfig.json",
+        "lint-plugins/**/*.{ts,mts,mjs,json}",
         "test-support/*.ts",
+        "test-support/*.mts",
         "tsconfig.json"
       ]
     },

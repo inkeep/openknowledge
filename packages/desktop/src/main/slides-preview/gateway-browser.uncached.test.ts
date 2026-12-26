@@ -155,8 +155,6 @@ describe('real Slidev read-only gateway', () => {
     await cdp.send('Network.enable');
     await cdp.send('Network.setCookieControls', {
       enableThirdPartyCookieRestriction: true,
-      disableThirdPartyCookieMetadata: true,
-      disableThirdPartyCookieHeuristics: true,
     });
     const errors: string[] = [];
     let mermaidEntry: string | undefined;
@@ -328,8 +326,6 @@ describe('real Slidev read-only gateway', () => {
     await recoveredCdp.send('Network.enable');
     await recoveredCdp.send('Network.setCookieControls', {
       enableThirdPartyCookieRestriction: true,
-      disableThirdPartyCookieMetadata: true,
-      disableThirdPartyCookieHeuristics: true,
     });
     await a.goto(`http://app.test:${appPort}/a`);
     await browserExpect(
