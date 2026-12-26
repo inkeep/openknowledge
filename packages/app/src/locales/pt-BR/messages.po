@@ -335,6 +335,9 @@ msgstr "O {agent} só carrega extensões de projeto em pastas em que você confi
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "O {agent} lê a configuração MCP do espaço de trabalho que o OpenKnowledge grava para o {sourceAgent}; removê-la para um remove para os dois. O {agent} só a carrega depois que você confirma a confiança na pasta no primeiro início, e a ignora em silêncio em uma pasta que você não confiou, inclusive com copilot -p, que não consegue mostrar o pedido de confiança."
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} pergunta: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} não consegue retomar este chat. A transcrição é mantida, então comece um novo chat para continuar."
 
@@ -377,6 +380,12 @@ msgstr "{agentName} não aceita anexos de imagem."
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "A instalação de {agentName} falhou recentemente. Selecione “Tente de novo” para baixá-lo novamente."
 
+msgid "{agentName} finished"
+msgstr "{agentName} terminou"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} terminou. {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} já está em execução, então não há nada para tentar de novo."
 
@@ -407,6 +416,9 @@ msgstr "{agentName} precisava que você fizesse login. Retome este chat para ten
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} precisa que você faça login."
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName} precisa da sua aprovação para baixar {displayName} {version}."
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "{agentName} neste computador não conseguiu começar no modo {0}, então este chat começou em {1}."
 
@@ -425,8 +437,8 @@ msgstr "{agentName} neste computador não oferece {saved} para {0}, então este 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} neste computador não tem a configuração {0}, então este chat usa o padrão."
 
-msgid "{agentName} replied"
-msgstr "{agentName} respondeu"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} respondeu. {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} informou: {headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} parou inesperadamente."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} parou com um erro."
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} aguarda sua aprovação: {title}."
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} aguarda sua aprovação: {title}. Pressione Shift+Tab para ir até a solicitação."
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} não foi instalado porque o download estava danificado ou não correspondia ao arquivo publicado. Tente novamente ou, se continuar falhando, aguarde uma nova versão."
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, one {Mostrar mais # arquivo} many {Mostrar mais # arqui
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, one {# página restrita oculta} many {# páginas restritas ocultas} other {# páginas restritas ocultas}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: {agentName} terminou"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: {agentName} respondeu"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: {agentName} parou devido a um erro"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: {agentName} está esperando por você"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} está servindo este cérebro, então este app não vai pará-lo. Feche esta janela e abra o cérebro novamente para parar o servidor de {holder} e abrir o cérebro aqui."
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, one {# escolha de conflito em espera} many {# escolhas 
 
 msgid "{stageLabel} progress"
 msgstr "Progresso: {stageLabel}"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}. {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, one {# arquivo não pôde ser sincronizado} many {# arquivos não puderam ser sincronizados} other {# arquivos não puderam ser sincronizados}}"
@@ -15466,9 +15499,6 @@ msgstr "A assinatura <0>{plan}</0> de {workspace} termina hoje e não será reno
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "A conta que vinculou esta pasta não consegue acessar este cérebro agora. Entre com essa conta para continuar."
-
-msgid "The agent is working"
-msgstr "O agente está trabalhando"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "O agente não está parando. A parada forçada fecha este chat e encerra o agente."

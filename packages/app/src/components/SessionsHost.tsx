@@ -17,6 +17,7 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -155,7 +156,7 @@ import {
 } from '@/lib/unified-agent-store';
 import { cn } from '@/lib/utils';
 import { setViewMenuState } from '@/lib/view-menu-state-store';
-import { createLiveRegionQueue, type LiveRegionQueue } from './acp/live-region-queue';
+import { type Announcement, LiveRegion } from './LiveAnnouncement';
 
 const TERMINAL_HOST_MENU_ACTIONS = [
   'new-terminal',
@@ -1492,19 +1493,13 @@ export function SessionsHost({
   }
 
   const dragActiveRef = useRef(false);
-  const announcerRef = useRef<HTMLSpanElement>(null);
-  const dockAnnouncementsRef = useRef<LiveRegionQueue | null>(null);
-  useEffect(() => {
-    const queue = createLiveRegionQueue({
-      region: () => announcerRef.current,
-      spacingMs: DOCK_ANNOUNCE_SPACING_MS,
-    });
-    dockAnnouncementsRef.current = queue;
-    return () => {
-      queue.dispose();
-      dockAnnouncementsRef.current = null;
-    };
-  }, []);
+  const [dockAnnouncements, announceInDock] = useReducer(
+    (previous: Announcement[], text: string) => [
+      ...previous.slice(-2),
+      { id: (previous.at(-1)?.id ?? 0) + 1, text },
+    ],
+    [],
+  );
 
   function noteUserArrangement() {
     if (persistDeclineLoggedRef.current) {
@@ -1663,11 +1658,11 @@ export function SessionsHost({
   function announceSignInTerminal(threadId: string) {
     const name = threadInfoById.get(threadId)?.agent.name;
     const agentName = name === undefined ? undefined : agentDisplayName(name);
-    dockAnnouncementsRef.current?.announce([
+    announceInDock(
       agentName === undefined
         ? t`Opened a terminal to sign in`
         : t`Opened a terminal to sign in to ${agentName}`,
-    ]);
+    );
   }
   function notifySignInExitOnce(session: (typeof sessionsRef.current)[number] | undefined) {
     if (session == null || session.kind !== 'terminal') return;
@@ -2598,9 +2593,7 @@ export function SessionsHost({
         reorderAnnounceTimer = null;
         const place = placeOfSessionRef.current(movedId);
         if (place === null) return;
-        dockAnnouncementsRef.current?.announce([
-          t`Moved ${place.label} to position ${place.position} of ${place.total}`,
-        ]);
+        announceInDock(t`Moved ${place.label} to position ${place.position} of ${place.total}`);
       }, REORDER_QUIET_MS);
     }
     window.addEventListener('keydown', onKeyDown, { capture: true });
@@ -3308,13 +3301,17 @@ export function SessionsHost({
         ? createPortal(
             <>
               {sessionViews}
-              <span
-                ref={announcerRef}
-                aria-live="polite"
-                aria-atomic="true"
-                className="sr-only"
-                data-testid="terminal-reorder-announcer"
-              />
+              {dockAnnouncements.map(({ id, text }) => (
+                <LiveRegion
+                  key={id}
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="sr-only"
+                  data-testid="terminal-reorder-announcer"
+                >
+                  {text}
+                </LiveRegion>
+              ))}
             </>,
             attachedHostEl,
           )
@@ -3323,7 +3320,6 @@ export function SessionsHost({
   );
 }
 
-const DOCK_ANNOUNCE_SPACING_MS = 150;
 const REORDER_QUIET_MS = 60;
 
 function ThreadPanel({

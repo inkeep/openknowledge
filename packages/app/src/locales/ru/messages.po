@@ -337,6 +337,9 @@ msgstr "Агент {agent} загружает расширения проект�
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "Агент {agent} читает конфигурацию MCP рабочего пространства, которую OpenKnowledge записывает для {sourceAgent}; если удалить её для одного агента, она будет удалена и для другого. Агент {agent} загружает её только после того, как вы подтвердите доверие к папке при первом запуске, а в папке без доверия молча пропускает её, в том числе при запуске copilot -p, где запрос доверия показать невозможно."
 
+msgid "{agentName} asks: {question}"
+msgstr "Вопрос от агента {agentName}: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "Агент {agentName} не может вернуться к этому чату. Переписка сохранена — чтобы продолжить, начните новый чат."
 
@@ -379,6 +382,12 @@ msgstr "Агент {agentName} не принимает изображения в
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "Недавно не удалось установить агента {agentName}. Повторите попытку, чтобы скачать его снова."
 
+msgid "{agentName} finished"
+msgstr "Агент {agentName} завершил работу"
+
+msgid "{agentName} finished. {steps}"
+msgstr "Агент {agentName} завершил работу. {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "Агент {agentName} уже запущен, повторять попытку не нужно."
 
@@ -409,6 +418,9 @@ msgstr "Агент {agentName} запрашивал вход в аккаунт. 
 msgid "{agentName} needs you to sign in."
 msgstr "Агент {agentName} запрашивает вход в аккаунт."
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "Агенту {agentName} нужно ваше разрешение на скачивание {displayName} {version}."
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "{agentName} на этом компьютере не смог запуститься в режиме {0}, поэтому этот чат начался в режиме {1}."
 
@@ -427,8 +439,8 @@ msgstr "{agentName} на этом компьютере не предлагает
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "У {agentName} на этом компьютере нет настройки {0}, поэтому этот чат использует значение по умолчанию."
 
-msgid "{agentName} replied"
-msgstr "Получен ответ от агента {agentName}"
+msgid "{agentName} replied. {answer}"
+msgstr "Получен ответ от агента {agentName}. {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "Сообщение от агента {agentName}: {headline}"
@@ -441,6 +453,12 @@ msgstr "Агент {agentName} неожиданно остановился."
 
 msgid "{agentName} stopped with an error."
 msgstr "Агент {agentName} остановился из-за ошибки."
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "Агент {agentName} ждёт вашего одобрения: {title}."
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "Агент {agentName} ждёт вашего одобрения: {title}. Нажмите Shift+Tab, чтобы перейти к запросу."
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "Агент {agentName} не установлен: скачанный файл повреждён или не совпадает с опубликованным. Повторите попытку или, если ошибка не исчезнет, дождитесь новой версии."
@@ -927,6 +945,18 @@ msgstr "{hidden, plural, one {Показать ещё # файл} few {Пока�
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, one {Скрыта # страница с ограниченным доступом} few {Скрыто # страницы с ограниченным доступом} many {Скрыто # страниц с ограниченным доступом} other {Скрыто # страницы с ограниченным доступом}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: Агент {agentName} завершил работу"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: Получен ответ от агента {agentName}"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: Агент {agentName} остановился из-за ошибки"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: Агент {agentName} ждёт вас"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "Этот мозг обслуживает {holder}, поэтому данное приложение не будет останавливать сервер. Закройте это окно и снова откройте мозг, чтобы остановить сервер {holder} и открыть мозг здесь."
@@ -1671,6 +1701,9 @@ msgstr "{staged, plural, one {# выбранное решение конфлик
 
 msgid "{stageLabel} progress"
 msgstr "Ход выполнения: {stageLabel}"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}. {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, one {# файл не удалось синхронизировать} few {# файла не удалось синхронизировать} many {# файлов не удалось синхронизировать} other {# файла не удалось синхронизировать}}"
@@ -15468,9 +15501,6 @@ msgstr "Подписка <0>{plan}</0> рабочего пространства
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "Аккаунт, который связал эту папку, сейчас не имеет доступа к этому мозгу. Войдите в этот аккаунт, чтобы продолжить."
-
-msgid "The agent is working"
-msgstr "Агент работает"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "Агент не останавливается. Принудительная остановка закроет этот чат и завершит работу агента."

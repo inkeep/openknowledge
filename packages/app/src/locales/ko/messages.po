@@ -335,6 +335,9 @@ msgstr "{agent}은(는) 신뢰한 폴더에서만 프로젝트 확장을 불러�
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent}은(는) OpenKnowledge가 {sourceAgent}을(를) 위해 작성한 워크스페이스 MCP 설정을 읽습니다. 한쪽에서 제거하면 양쪽 모두에서 제거됩니다. {agent}은(는) 처음 실행할 때 폴더 신뢰를 확인한 뒤에만 이를 불러오며, 신뢰하지 않은 폴더에서는 조용히 건너뜁니다. 신뢰 요청을 표시할 수 없는 copilot -p에서도 마찬가지입니다."
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName}의 질문: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName}이(가) 이 채팅을 이어갈 수 없습니다. 대화 기록은 유지되므로 새 채팅을 시작하세요."
 
@@ -377,6 +380,12 @@ msgstr "{agentName}: 이미지 첨부 미지원"
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "최근 {agentName} 설치에 실패했습니다. 다시 받으려면 '다시 시도'를 선택하세요."
 
+msgid "{agentName} finished"
+msgstr "{agentName}의 작업이 끝났습니다"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName}의 작업이 끝났습니다. {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName}이(가) 이미 실행 중이므로 다시 시도할 것이 없습니다."
 
@@ -407,6 +416,9 @@ msgstr "{agentName}에 로그인이 필요했습니다. 다시 시도하려면 �
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName}에 로그인이 필요합니다."
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName}에서 {displayName} {version} 다운로드 승인을 요청합니다."
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "이 컴퓨터의 {agentName}이(가) {0} 모드로 시작하지 못해 이 채팅은 {1} 모드로 시작했습니다."
 
@@ -425,8 +437,8 @@ msgstr "이 컴퓨터의 {agentName}은(는) {0}에 대해 {saved}을(를) 제�
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "이 컴퓨터의 {agentName}에는 {0} 설정이 없어 이 채팅은 기본값을 사용합니다."
 
-msgid "{agentName} replied"
-msgstr "{agentName}의 답변이 도착했습니다"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName}의 답변이 도착했습니다. {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} 보고: {headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName}이(가) 예기치 않게 중지되었습니다."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName}이(가) 오류로 중지되었습니다."
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName}에서 승인을 기다리고 있습니다: {title}."
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName}에서 승인을 기다리고 있습니다: {title}. Shift+Tab을 누르면 요청으로 이동합니다."
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "다운로드한 파일이 손상되었거나 게시된 파일과 일치하지 않아 {agentName}을(를) 설치하지 않았습니다. 다시 시도하거나, 계속 실패하면 새 버전이 나올 때까지 기다리세요."
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, other {파일 #개 더 보기}}"
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, other {접근이 제한된 페이지 #개 숨김}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: {agentName}의 작업이 끝났습니다"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: {agentName}의 답변이 도착했습니다"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: 오류로 인해 {agentName}의 작업이 중단되었습니다"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: {agentName}에서 응답을 기다리고 있습니다"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder}이(가) 이 브레인을 서비스하고 있으므로 이 앱은 중지하지 않습니다. 이 창을 닫고 브레인을 다시 열면 {holder}의 서버를 중지하고 여기에서 브레인을 열 수 있습니다."
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, other {예약된 충돌 해결 선택 #개}}"
 
 msgid "{stageLabel} progress"
 msgstr "{stageLabel} 진행률"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}. {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, other {파일 #개를 동기화하지 못했습니다}}"
@@ -15466,9 +15499,6 @@ msgstr "{workspace}의 <0>{plan}</0> 구독이 오늘 종료되며 갱신되지 
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "이 폴더를 연결한 계정이 지금 이 브레인에 접근할 수 없습니다. 계속하려면 해당 계정으로 로그인하세요."
-
-msgid "The agent is working"
-msgstr "에이전트 작업 중"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "에이전트 중지 실패. 강제 중지 시 채팅 종료 및 에이전트 종료."

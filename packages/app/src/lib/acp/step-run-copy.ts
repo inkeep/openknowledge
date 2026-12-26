@@ -1,7 +1,8 @@
 import { identifyOpenKnowledgeToolCall } from '@inkeep/openknowledge-core/acp/tool-call-input';
-import { plural } from '@lingui/core/macro';
+import { plural, t } from '@lingui/core/macro';
+import { formatDuration } from '../time-display';
 import { formatToolList } from '../tool-list-format';
-import type { RenderedToolCall } from './thread-event-model';
+import type { EndedTurn, RenderedToolCall, TurnOutcome } from './thread-event-model';
 import {
   describeToolCall,
   reportedPaths,
@@ -117,4 +118,22 @@ export function stepRunFailures(failed: number): string {
 
 export function turnFailures(failed: number): string {
   return plural(failed, { one: '# tool call failed', other: '# tool calls failed' });
+}
+
+export function turnEndText(
+  turn: EndedTurn,
+  locale: string,
+  style: 'narrow' | 'long' = 'narrow',
+): string {
+  if (turn.outcome === 'stopped' && turn.unwatchedMs !== undefined) {
+    const minutes = Math.round(turn.unwatchedMs / 60_000);
+    return t`Stopped because this chat wasn't open in any window for ${plural(minutes, { one: '# minute', other: '# minutes' })}`;
+  }
+  const duration = formatDuration(turn.endedAt - turn.startedAt, locale, style);
+  const text = {
+    completed: t`Worked for ${duration}`,
+    stopped: t`Interrupted after ${duration}`,
+    failed: t`Failed after ${duration}`,
+  } satisfies Record<TurnOutcome, string>;
+  return text[turn.outcome];
 }

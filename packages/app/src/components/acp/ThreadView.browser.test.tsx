@@ -20,7 +20,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Activity, type ReactNode } from 'react';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { notifySignInTerminalExited } from '@/components/handoff/sign-in-terminal-events';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
@@ -40,6 +40,7 @@ import { publishListedDocuments } from '@/test-utils/listed-documents.test-helpe
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import type { ThreadAgentChoice } from './AgentChoiceSub';
+import { recordChatSpeech } from './chat-speech.test-helper';
 import { MockComposerMentionInput } from './composer-mention-input.test-helper';
 
 i18n.load('en', {});
@@ -287,6 +288,8 @@ async function observeToastWrites(title = 'Known thread error') {
   const baseline = writes().length;
   return () => writes().slice(baseline);
 }
+
+beforeEach(() => window.focus());
 
 afterEach(() => {
   act(() => toast.clearAll());
@@ -1364,7 +1367,7 @@ describe('ThreadView retry', () => {
     render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
 
     expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
-    expect(screen.getByTestId('agent-thread-auth-status')).toBeDefined();
+    expect(screen.getByTestId('agent-thread-notice')).toBeVisible();
   });
 
   test('only the last prompt failure carries the button, seeds from nearest, and hides only the reverted pair', async () => {
@@ -1599,7 +1602,7 @@ describe('ThreadView retry', () => {
     expect(screen.getByTestId('agent-thread-sign-in-output').textContent).toBe('Check your email');
   });
 
-  test('the sign-in transition is announced to assistive tech', () => {
+  test('the sign-in transition is announced to assistive tech', async () => {
     const authNotice: Extract<RenderedItem, { kind: 'notice' }> = {
       kind: 'notice',
       text: '',
@@ -1615,6 +1618,7 @@ describe('ThreadView retry', () => {
 
     rerender(<ThreadView info={makeInfo({ status: 'authenticating' })} />);
 
+    await waitFor(() => expect(chatSpeech()).toContain('Signing in to Claude'));
     const announcing = recordedWhileParked.filter(
       (region) => region.isConnected && region.textContent?.includes('Signing in to Claude'),
     );
@@ -1894,7 +1898,7 @@ describe('ThreadView warning announcements', () => {
   }
 
   function announcer(): HTMLElement {
-    return screen.getByTestId('agent-thread-warning-announcer');
+    return screen.getByTestId('chat-announcements');
   }
 
   function settled(seq: number) {
@@ -1942,7 +1946,7 @@ describe('ThreadView warning announcements', () => {
         }
       }
     });
-    observer.observe(announcer(), { childList: true });
+    observer.observe(announcer(), { childList: true, subtree: true });
 
     threadState = { info: undefined, events: [], lastSeq: -1, replayThroughSeq: 6 };
     model = makeModel({ turnActive: false, items: [] });
@@ -1965,7 +1969,7 @@ describe('ThreadView warning announcements', () => {
 
     threadState = { info: undefined, events: [], lastSeq: 6, replayThroughSeq: 5 };
     model = makeModel({ turnActive: true, items: [notice(FIRST, 6)] });
-    rerender(<ThreadView info={settled(5)} />);
+    rerender(<ThreadView info={makeInfo({ status: 'ready', agent: CODEX, lastSeq: 6 })} />);
 
     await waitFor(() => expect(announcer().textContent).not.toBe(''));
     expect(document.activeElement).toBe(composer);
@@ -2232,7 +2236,7 @@ describe('ThreadView auth-required dead ends', () => {
     );
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: true })} />);
-    const region = screen.getByTestId('agent-thread-resume-status');
+    const region = readyStatus();
     expect(region.getAttribute('role')).toBe('status');
     expect(region.getAttribute('aria-live')).toBe('polite');
     expect(region.textContent).toBe('');
@@ -2244,8 +2248,7 @@ describe('ThreadView auth-required dead ends', () => {
     await waitFor(() =>
       expect(screen.getByTestId('agent-thread-resume-failed').textContent).toContain(explained),
     );
-    expect(screen.getByTestId('agent-thread-resume-status')).toBe(region);
-    expect(region.textContent).toContain(explained);
+    await waitFor(() => expect(chatSpeech()).toContain(explained));
     expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBeTruthy();
     expect(offerButton().hasAttribute('disabled')).toBe(false);
     expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
@@ -2431,7 +2434,7 @@ describe('ThreadView auth-required dead ends', () => {
       await userEvent.click(offerButton());
       expect(offerButton().hasAttribute('disabled')).toBe(true);
       expect(offerButton().getAttribute('aria-busy')).toBe('true');
-      expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe(announcement);
+      await waitFor(() => expect(chatSpeech()).toContain(announcement));
 
       offerButton().click();
       expect(spy()).toHaveBeenCalledTimes(1);
@@ -2439,7 +2442,7 @@ describe('ThreadView auth-required dead ends', () => {
       await release();
       await waitFor(() => expect(offerButton().hasAttribute('disabled')).toBe(false));
       expect(offerButton().getAttribute('aria-busy')).toBe('false');
-      expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('');
+      expect(offerButton()).not.toHaveAttribute('disabled');
     },
   );
 
@@ -2455,9 +2458,18 @@ describe('ThreadView auth-required dead ends', () => {
       false,
     );
 
+    const releaseCreate = heldAnswer(createThread, undefined);
+    const heard = recordChatSpeech();
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
     await waitFor(() => expect(createThread.mock.calls).toEqual([launchedWith()]));
     expect(resumeThread).not.toHaveBeenCalled();
+    await waitFor(() => expect(heard()).toEqual(['Starting Claude…']));
+    await releaseCreate();
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBeEnabled(),
+    );
+    await framesPass();
+    expect(heard()).toEqual(['Starting Claude…']);
   });
 
   test('a transient resume failure keeps the offer and announces the action actually running', async () => {
@@ -2477,7 +2489,7 @@ describe('ThreadView auth-required dead ends', () => {
     expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
 
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
-    expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('Starting Claude…');
+    await waitFor(() => expect(chatSpeech()).toContain('Starting Claude…'));
     expect(offerButton().hasAttribute('disabled')).toBe(true);
     expect(offerButton().getAttribute('aria-busy')).toBe('false');
     expect(within(offerButton()).queryByRole('status')).toBeNull();
@@ -2919,7 +2931,7 @@ describe('ThreadView auth-required dead ends', () => {
     const view = render(
       <ThreadView info={makeInfo({ archived: false, status: 'auth_required', agent })} />,
     );
-    await screen.findByTestId('agent-thread-auth-status');
+    await screen.findByTestId('agent-thread-notice');
 
     act(() => {
       notifySignInTerminalExited('thread-1');
@@ -2950,7 +2962,7 @@ describe('ThreadView auth-required dead ends', () => {
     const view = render(
       <ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />,
     );
-    await screen.findByTestId('agent-thread-auth-status');
+    await screen.findByTestId('agent-thread-notice');
     act(() => {
       notifySignInTerminalExited('thread-2');
     });
@@ -3009,6 +3021,21 @@ describe('ThreadView auth-required dead ends', () => {
   });
 });
 
+function chatSpeech() {
+  return screen.getByTestId('chat-announcements').textContent;
+}
+
+async function framesPass() {
+  await act(async () => {
+    for (let frame = 0; frame < 4; frame += 1)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+}
+
+function readyStatus() {
+  return within(screen.getByTestId('chat-announcements')).getByRole('status');
+}
+
 describe('ThreadView start progress', () => {
   function transcriptItem(): RenderedItem {
     return { kind: 'message', role: 'user', text: 'summarise the standup', messageId: 'u1' };
@@ -3030,55 +3057,58 @@ describe('ThreadView start progress', () => {
 
         const transcript = screen.getByTestId('agent-thread-transcript').textContent ?? '';
         expect(messages.filter((candidate) => transcript.includes(candidate))).toEqual([message]);
-        expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(message);
+        const statuses = within(screen.getByTestId('chat-announcements')).getAllByRole('status');
+        expect(
+          statuses
+            .map((node) => node.textContent)
+            .filter(Boolean)
+            .at(-1),
+        ).toBe(message);
         expect(screen.queryByTestId('agent-thread-auth-action')).toBeNull();
         view.unmount();
       }
     }
   });
 
-  test('the start status is announced on the same region across the install probe', () => {
+  test('the start status is announced again after the install probe', () => {
     vi.useFakeTimers();
     model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-
-    const region = screen.getByTestId('agent-thread-start-status');
-    expect(region.getAttribute('role')).toBe('status');
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    expect(region.getAttribute('aria-atomic')).toBe('true');
-    expect(region.textContent).toBe('Starting Claude…');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'installing' })} />);
+    const { rerender } = render(<ThreadView info={makeInfo({ status: 'spawning' })} />);
+    const first = readyStatus();
+    expect(first).toHaveAttribute('aria-live', 'polite');
+    expect(first).toHaveAttribute('aria-atomic', 'true');
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(first).toHaveTextContent('Starting Claude…');
+    rerender(<ThreadView info={makeInfo({ status: 'installing' })} />);
     act(() => {
       vi.advanceTimersByTime(200);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Installing Claude…');
-    expect(screen.getByTestId('agent-thread-start-status')).toBe(region);
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />);
+    rerender(<ThreadView info={makeInfo({ status: 'spawning' })} />);
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
-    expect(screen.getByTestId('agent-thread-start-status')).toBe(region);
+    expect(chatSpeech()).toBe('Starting Claude…Installing Claude…Starting Claude…');
   });
 
   test.for([
     { end: 'ready', says: 'Claude is ready' },
     { end: 'error', says: "Claude couldn't start" },
-  ] as const)('a start that ends in $end announces $says, until a turn runs', ({ end, says }) => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(<ThreadView info={makeInfo({ status: 'spawning' })} />);
-    const region = screen.getByTestId('agent-thread-start-status');
+  ] as const)(
+    'a start that ends in $end announces $says, until a turn runs',
+    async ({ end, says }) => {
+      model = makeModel({ turnActive: false, items: [] });
+      const { rerender } = render(<ThreadView info={makeInfo({ status: 'spawning' })} />);
+      const region = readyStatus();
 
-    rerender(<ThreadView info={makeInfo({ status: end })} />);
-    expect(region.textContent).toBe(says);
+      rerender(<ThreadView info={makeInfo({ status: end })} />);
+      await waitFor(() => expect(region.textContent).toBe(says));
 
-    rerender(<ThreadView info={makeInfo({ status: 'running' })} />);
-    expect(region.textContent).toBe('');
-  });
+      rerender(<ThreadView info={makeInfo({ status: 'running' })} />);
+      expect(chatSpeech()).toBe(says);
+    },
+  );
 
   test('a crash after start shows a plain headline and summary, with the stderr behind Show details', async () => {
     model = makeModel({
@@ -3115,8 +3145,13 @@ describe('ThreadView start progress', () => {
     );
   });
 
-  const crashNotice = (exit: ThreadExitDiagnosis, machineDetail: string): RenderedItem => ({
+  const crashNotice = (
+    exit: ThreadExitDiagnosis,
+    machineDetail: string,
+    seq?: number,
+  ): RenderedItem => ({
     kind: 'notice',
+    seq,
     tone: 'error',
     attempts: 1,
     text: 'agent exited',
@@ -3128,7 +3163,7 @@ describe('ThreadView start progress', () => {
     const { rerender } = render(
       <ThreadView info={makeInfo({ archived: false, status: 'ready' })} />,
     );
-    const region = screen.getByTestId('agent-thread-crash-status');
+    const region = readyStatus();
     expect(region.getAttribute('role')).toBe('status');
     expect(region.getAttribute('aria-live')).toBe('polite');
     expect(region.textContent).toBe('');
@@ -3144,17 +3179,19 @@ describe('ThreadView start progress', () => {
     });
     rerender(<ThreadView info={makeInfo({ archived: false, status: 'exited' })} />);
 
-    expect(screen.getByTestId('agent-thread-crash-status')).toBe(region);
+    await waitFor(() => expect(region.textContent).toContain('Claude stopped unexpectedly.'));
     expect(region.textContent).toMatch(
       /^Claude stopped unexpectedly\. A command the agent needs was not found \(exit code 127\)\./,
     );
     const announced = region.textContent;
     await userEvent.click(screen.getByTestId('agent-thread-notice-details-toggle'));
-    expect(screen.getByTestId('agent-thread-notice-details').closest('[aria-live]')).toBeNull();
+    expect(
+      screen.getByTestId('agent-thread-notice-details').closest('[aria-live]'),
+    ).toHaveAttribute('aria-live', 'off');
     expect(region.textContent).toBe(announced);
   });
 
-  test('a crash that ends a start is announced once, by the start region', () => {
+  test('a crash that ends a start is announced once', async () => {
     model = makeModel({ turnActive: false, items: [] });
     const { rerender } = render(
       <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
@@ -3170,13 +3207,10 @@ describe('ThreadView start progress', () => {
     });
     rerender(<ThreadView info={makeInfo({ archived: false, status: 'exited' })} />);
 
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(
-      "Claude couldn't start",
-    );
-    expect(screen.getByTestId('agent-thread-crash-status').textContent).toBe('');
+    await waitFor(() => expect(chatSpeech()).toBe("Claude couldn't start"));
   });
 
-  test('a crash while waiting for sign-in leaves one card with an action and one announcement', () => {
+  test('a crash while waiting for sign-in leaves one card with an action and one announcement', async () => {
     const signIn: RenderedItem = {
       kind: 'notice',
       tone: 'info',
@@ -3207,21 +3241,19 @@ describe('ThreadView start progress', () => {
     expect(actions).toHaveLength(1);
     expect(crashCard?.contains(actions[0] ?? null)).toBe(true);
     expect(actions[0]?.getAttribute('data-auth-offer-kind')).toBe('new-chat');
-    const announcements = [
-      screen.getByTestId('agent-thread-start-status').textContent,
-      screen.getByTestId('agent-thread-crash-status').textContent,
-    ].filter((text) => text !== '');
-    expect(announcements).toHaveLength(1);
+    await waitFor(() => expect(chatSpeech()).toBe("Claude couldn't start"));
   });
 
-  test('a crash in a closed chat is not announced again', () => {
+  test('a crash in a closed chat is not announced again', async () => {
+    const heard = recordChatSpeech();
     model = makeModel({
       turnActive: false,
-      items: [crashNotice({ exitCode: 1, signal: null, cause: 'unknown' }, 'boom')],
+      items: [crashNotice({ exitCode: 1, signal: null, cause: 'unknown' }, 'boom', 5)],
     });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
     expect(screen.getByTestId('agent-thread-notice')).toBeDefined();
-    expect(screen.getByTestId('agent-thread-crash-status').textContent).toBe('');
+    await framesPass();
+    expect(heard()).toEqual([]);
   });
 
   test('the inline error line on a crash comes from the recent stderr the cause was read from', () => {
@@ -3265,14 +3297,14 @@ describe('ThreadView start progress', () => {
     act(() => {
       vi.advanceTimersByTime(100);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
+    expect(chatSpeech()).toMatch(/Starting Claude…$/);
     expect(screen.getByTestId('agent-thread-transcript').textContent).not.toContain('Installing');
 
     rerender(<ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />);
     act(() => {
       vi.advanceTimersByTime(1_000);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
+    expect(chatSpeech()).not.toContain('Installing');
     expect(screen.getByTestId('agent-thread-transcript').textContent).not.toContain('Installing');
   });
 
@@ -3287,12 +3319,12 @@ describe('ThreadView start progress', () => {
     act(() => {
       vi.advanceTimersByTime(199);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
+    expect(chatSpeech()).toMatch(/Starting Claude…$/);
     expect(screen.getByTestId('agent-thread-transcript').textContent).toContain('Starting Claude…');
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Installing Claude…');
+    expect(chatSpeech()).toMatch(/Installing Claude…$/);
 
     act(() => {
       vi.advanceTimersByTime(50);
@@ -3301,7 +3333,7 @@ describe('ThreadView start progress', () => {
     act(() => {
       vi.advanceTimersByTime(249);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Installing Claude…');
+    expect(chatSpeech()).toMatch(/Installing Claude…$/);
     expect(screen.getByTestId('agent-thread-transcript').textContent).toContain(
       'Installing Claude…',
     );
@@ -3309,46 +3341,16 @@ describe('ThreadView start progress', () => {
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
+    expect(chatSpeech()).toMatch(/Starting Claude…$/);
     expect(screen.getByTestId('agent-thread-transcript').textContent).toContain('Starting Claude…');
   });
 
   test('a brand-new thread commits the start-status region before its first label', async () => {
     model = makeModel({ turnActive: false, items: [] });
-    const steps: string[] = [];
-    const inRegion = (node: Node | null): boolean => {
-      const el = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
-      return el?.getAttribute('data-testid') === 'agent-thread-start-status';
-    };
-    let regionSeen = false;
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        if (inRegion(record.target)) {
-          steps.push('label');
-          continue;
-        }
-        for (const added of record.addedNodes) {
-          if (
-            !regionSeen &&
-            added instanceof HTMLElement &&
-            added.querySelector('[data-testid="agent-thread-start-status"]') !== null
-          ) {
-            regionSeen = true;
-            steps.push('region');
-          }
-        }
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-
-    try {
-      render(<ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />);
-      await waitFor(() => {
-        expect(steps).toEqual(['region', 'label']);
-      });
-    } finally {
-      observer.disconnect();
-    }
+    render(<ThreadView info={makeInfo({ status: 'spawning' })} />);
+    const region = readyStatus();
+    expect(region).toBeEmptyDOMElement();
+    await waitFor(() => expect(region).toHaveTextContent('Starting Claude…'));
   });
 });
 

@@ -1,4 +1,3 @@
-import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import type { ReactNode, Ref } from 'react';
 import { Badge } from '@/components/ui/base-badge';
@@ -10,24 +9,13 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace';
-import { turnFailures } from '@/lib/acp/step-run-copy';
-import type { EndedTurn, TurnOutcome } from '@/lib/acp/thread-event-model';
-import { formatDuration } from '@/lib/time-display';
+import { turnEndText, turnFailures } from '@/lib/acp/step-run-copy';
+import type { EndedTurn } from '@/lib/acp/thread-event-model';
 import { cn } from '@/lib/utils';
 
 function useTurnEndText(turn: EndedTurn): string {
-  const { t, i18n } = useLingui();
-  const duration = formatDuration(turn.endedAt - turn.startedAt, i18n.locale);
-  const text = {
-    completed: t`Worked for ${duration}`,
-    stopped: t`Interrupted after ${duration}`,
-    failed: t`Failed after ${duration}`,
-  } satisfies Record<TurnOutcome, string>;
-  if (turn.outcome === 'stopped' && turn.unwatchedMs !== undefined) {
-    const minutes = Math.round(turn.unwatchedMs / 60_000);
-    return t`Stopped because this chat wasn't open in any window for ${plural(minutes, { one: '# minute', other: '# minutes' })}`;
-  }
-  return text[turn.outcome];
+  const { i18n } = useLingui();
+  return turnEndText(turn, i18n.locale);
 }
 
 const TURN_STEPS_CLASS =

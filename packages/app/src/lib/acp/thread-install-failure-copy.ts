@@ -47,6 +47,12 @@ export function threadInstallFailureHeadline(
     : null;
 }
 
+export function promptFailureHeadline(agentExited: boolean, agentName: string): string {
+  return agentExited
+    ? t`${agentName} stopped unexpectedly.`
+    : t`Your message didn't reach ${agentName}.`;
+}
+
 export function startFailureExplanation(failure: ThreadFailureDetail | null): string | null {
   if (failure?.reason === 'connect' && failure.installReason === 'still-installing')
     return t`The installation continues in the background.`;

@@ -52,14 +52,6 @@ function signInInTerminal() {
   });
 }
 
-function dockAnnouncer(): HTMLElement {
-  const announcer = paneUnit('terminal').querySelector<HTMLElement>(
-    '[data-testid="terminal-reorder-announcer"]',
-  );
-  if (announcer === null) throw new Error('The terminal dock has no announcer');
-  return announcer;
-}
-
 function terminalTabs(): HTMLElement[] {
   return [...paneUnit('terminal').querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')];
 }
@@ -103,13 +95,14 @@ test('each terminal opened to sign in, and where the keyboard moved a tab, is an
   await expect.element(page.getByRole('tab', { name: /^Weekly notes\b/ })).toBeVisible();
   const regions = recordLiveRegions();
   const announced: string[] = [];
-  const announcements = () => {
-    const announcer = dockAnnouncer();
-    return regions()
-      .filter((event) => event.kind === 'write' && event.element === announcer)
-      .map((event) => event.state.text);
-  };
-  const spoken = () => announcements().filter((text) => text !== '');
+  const writes = () =>
+    regions().filter(
+      ({ kind, element, state }) =>
+        kind === 'write' &&
+        element.getAttribute('data-testid') === 'terminal-reorder-announcer' &&
+        state.text !== '',
+    );
+  const spoken = () => writes().map((event) => event.state.text);
   const expectAnnounced = async (...texts: readonly unknown[]) => {
     const before = announced.length;
     await expect
@@ -118,14 +111,18 @@ test('each terminal opened to sign in, and where the keyboard moved a tab, is an
     const heard = spoken();
     expect(heard.slice(0, before)).toEqual(announced);
     expect(heard.slice(before)).toEqual(texts);
-    expect(announcements()).toEqual(heard.flatMap((text) => ['', text]));
+    expect(new Set(writes().map((event) => event.element)).size).toBe(heard.length);
+    for (const { element, state } of writes().slice(before))
+      expect(arrivalOf(regions(), element, state.text)).toBe(AFTER_EMPTY_FRAME);
     announced.push(...heard.slice(before));
   };
   const expectHeardOutsideAgents = async (since = 0) => {
     await expect.poll(heardText, { timeout: ANNOUNCED_WITHIN_MS }).toContain(announcement);
-    const announcer = dockAnnouncer();
+    const announcer = writes().findLast(({ state }) => state.text === announcement)?.element;
+    if (!announcer) throw new Error('No terminal sign-in announcement');
     expect(arrivalOf(regions().slice(since), announcer, announcement)).toBe(AFTER_EMPTY_FRAME);
     expect(announcer.getAttribute('aria-live')).toBe('polite');
+    expect(paneUnit('terminal').contains(announcer)).toBe(true);
     expect(paneUnit('agents').contains(announcer)).toBe(false);
   };
 
@@ -165,7 +162,6 @@ test('each terminal opened to sign in, and where the keyboard moved a tab, is an
   const inEitherTurn = spoken().at(-1) === moved ? [announcement, moved] : [moved, announcement];
   await expectAnnounced(...inEitherTurn);
   expect(moved).toMatch(/to position 2 of \d$/);
-  expect(arrivalOf(regions(), dockAnnouncer(), moved)).toBe(AFTER_EMPTY_FRAME);
 
   signInInTerminal();
   await expectAnnounced(announcement);

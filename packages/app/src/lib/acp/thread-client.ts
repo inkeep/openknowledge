@@ -1390,8 +1390,8 @@ export class AgentThreadClient {
     threadId: string,
     requestId: string,
     outcome: { kind: 'selected'; optionId: string } | { kind: 'cancelled' },
-  ): void {
-    this.send({ op: 'permission_response', threadId, requestId, outcome });
+  ): boolean {
+    return this.send({ op: 'permission_response', threadId, requestId, outcome });
   }
 
   respondElicitation(threadId: string, requestId: string, outcome: ElicitationOutcome): boolean {
@@ -1410,24 +1410,24 @@ export class AgentThreadClient {
     threadId: string,
     requestId: string,
     outcome: { kind: 'granted' } | { kind: 'declined' },
-  ): void {
-    this.send({ op: 'runtime_consent_response', threadId, requestId, outcome });
+  ): boolean {
+    return this.send({ op: 'runtime_consent_response', threadId, requestId, outcome });
   }
 
   respondPiBridgeConsent(
     threadId: string,
     requestId: string,
     outcome: { kind: 'granted' } | { kind: 'declined' },
-  ): void {
-    this.send({ op: 'pi_bridge_consent_response', threadId, requestId, outcome });
+  ): boolean {
+    return this.send({ op: 'pi_bridge_consent_response', threadId, requestId, outcome });
   }
 
   respondProjectTrustConsent(
     threadId: string,
     requestId: string,
     outcome: { kind: 'granted' } | { kind: 'declined' },
-  ): void {
-    this.send({ op: 'project_trust_consent_response', threadId, requestId, outcome });
+  ): boolean {
+    return this.send({ op: 'project_trust_consent_response', threadId, requestId, outcome });
   }
 
   cancel(threadId: string): ThreadCancelOutcome {

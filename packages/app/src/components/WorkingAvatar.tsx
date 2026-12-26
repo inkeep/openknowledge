@@ -1,5 +1,4 @@
-import { useLingui } from '@lingui/react/macro';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { cn } from '@/lib/utils';
 import { subscribeToMorphClock } from './working-avatar-driver';
@@ -35,7 +34,6 @@ export function WorkingAvatar({
   testId,
   children,
 }: WorkingAvatarProps) {
-  const { t } = useLingui();
   const skinRef = useRef<SVGPathElement>(null);
   const eyesRef = useRef<SVGGElement>(null);
   const reducedMotion = useReducedMotion();
@@ -84,16 +82,8 @@ export function WorkingAvatar({
     });
   }, [reducedMotion]);
 
-  const [announced, setAnnounced] = useState('');
-  useEffect(() => {
-    setAnnounced(t`The agent is working`);
-  }, [t]);
-
   return (
     <div className={cn('ok-working-enter flex items-center gap-2', className)} data-testid={testId}>
-      <span aria-live="polite" className="sr-only" role="status">
-        {announced}
-      </span>
       <span className="grid shrink-0 place-items-center text-muted-foreground/80">
         <svg
           width={MARK_SIZE}

@@ -2,7 +2,17 @@ import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
+  AFTER_EMPTY_FRAME,
+  arrivalOf,
+  recordLiveRegions,
+} from '@/test-utils/live-region-frames.test-helper';
+import { REQUESTS_TOGETHER_MS } from './chat-speech';
+import { recordChatSpeech } from './chat-speech.test-helper';
+import {
+  connectThreads,
   echoThread,
   framesOf,
   mountThread,
@@ -126,184 +136,110 @@ function signInStop(ts = 2): ThreadEvent {
   } satisfies ThreadEvent;
 }
 
-function startStatus(): string {
-  return screen.getByTestId('agent-thread-start-status').textContent ?? '';
+function recordRequests() {
+  const spoken = recordChatSpeech();
+  const read = recordLiveRegions();
+  const requests = () =>
+    read().filter(
+      ({ kind, element, state }) =>
+        kind === 'write' && element.getAttribute('aria-live') === 'assertive' && state.text !== '',
+    );
+  return { read, requests, spoken, heard: () => requests().map(({ state }) => state.text) };
 }
-
-function recordStartStatus(): { readonly heard: string[]; readonly stop: () => void } {
-  const heard: string[] = [];
-  const sample = () => {
-    const region = document.querySelector('[data-testid="agent-thread-start-status"]');
-    if (region === null) return;
-    const text = region.closest('[hidden]') === null ? (region.textContent ?? '') : '(hidden)';
-    if (heard.at(-1) !== text) heard.push(text);
-  };
-  const observer = new MutationObserver(sample);
-  observer.observe(document.body, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['hidden'],
-  });
-  sample();
-  const stop = () => observer.disconnect();
-  onTestFinished(stop);
-  return { heard, stop };
-}
-
-const announced = (heard: readonly string[]) => heard.filter((text) => /sign in/i.test(text));
 
 function settleFrames(): Promise<void> {
-  return act(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        );
-      }),
-  );
+  return act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, REQUESTS_TOGETHER_MS));
+    for (let frame = 0; frame < 3; frame += 1)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
 }
 
 test('a start that stops for sign-in announces the sign-in card once its methods arrive, and only once', async () => {
   const info = echoThread({ status: 'spawning' });
+  const { heard } = recordRequests();
   mountThread(info);
-  await waitFor(() => expect(startStatus()).toBe('Starting Echo…'));
-  const record = recordStartStatus();
-
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  await waitFor(() =>
+    expect(screen.getByTestId('chat-announcements').textContent).toContain('Starting Echo…'),
+  );
   await receive({ op: 'info', info: { ...info, status: 'auth_required', lastSeq: 0 } });
-  expect(startStatus()).toBe('');
+  await settleFrames();
+  expect(heard()).toEqual([]);
   await receive({ op: 'events', threadId: info.threadId, fromSeq: 0, events: [signInStop()] });
-
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  record.stop();
-  expect(announced(record.heard)).toEqual([SIGN_IN_HEADLINE]);
+  await waitFor(() => expect(heard()).toEqual([SIGN_IN_HEADLINE]));
 });
 
 test('a chat already waiting for sign-in when its view opens announces into an empty region', async () => {
-  const record = recordStartStatus();
-  mountThread(echoThread({ status: 'auth_required', lastSeq: 0 }), [signInStop()]);
-
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  record.stop();
-  expect(record.heard).toEqual(['', SIGN_IN_HEADLINE]);
-});
-
-test('a chat waiting for sign-in behind another tab announces it once shown, and not again when reopened', async () => {
+  const { heard, requests, read } = recordRequests();
   const info = echoThread({ status: 'auth_required', lastSeq: 0 });
-  mountThread(info, [signInStop()], false);
-  await act(async () => {});
-  const record = recordStartStatus();
-
-  showThread(info.threadId, true);
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  record.stop();
-  expect(record.heard).toEqual(['(hidden)', '', SIGN_IN_HEADLINE]);
-
-  cleanup();
-  renderThread(info.threadId);
-  await screen.findByTestId('agent-thread-start-status');
-  await settleFrames();
-  expect(startStatus()).toBe('');
+  mountThread(info, [signInStop()]);
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  await waitFor(() => expect(heard()).toEqual([SIGN_IN_HEADLINE]));
+  expect(arrivalOf(read(), requests()[0].element, SIGN_IN_HEADLINE)).toBe(AFTER_EMPTY_FRAME);
 });
+
+test.each(['hidden', 'inert'])(
+  'a %s chat names the waiting chat once, even across a redraw and a rename',
+  async (mode) => {
+    const info = echoThread({ status: 'auth_required', lastSeq: 0 });
+    const { heard } = recordRequests();
+    mountThread(info, [signInStop()], mode !== 'hidden');
+    if (mode === 'inert') threadRoot().setAttribute('inert', '');
+    await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+    await waitFor(() => expect(heard()).toEqual(['Chat: Echo waits for you']));
+    threadRoot().removeAttribute('inert');
+    showThread(info.threadId, true);
+    await settleFrames();
+    await receive({ op: 'info', info: { ...info, title: 'Renamed', lastSeq: 1 } });
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: 1,
+      events: [{ kind: 'title_changed', title: 'Renamed', ts: 3 }],
+    });
+    await settleFrames();
+    cleanup();
+    renderThread(info.threadId);
+    await settleFrames();
+    expect(heard()).toEqual(['Chat: Echo waits for you']);
+  },
+);
 
 test('a retry that stops for sign-in again is announced again, and a reopen after it stays quiet', async () => {
   const info = echoThread({ status: 'auth_required', lastSeq: 0 });
+  const { heard } = recordRequests();
   mountThread(info, [signInStop()]);
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  const record = recordStartStatus();
-
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  await waitFor(() => expect(heard()).toEqual([SIGN_IN_HEADLINE]));
+  showThread(info.threadId, false);
+  await settleFrames();
+  showThread(info.threadId, true);
+  await settleFrames();
   await receive({ op: 'info', info: { ...info, status: 'spawning', lastSeq: 1 } });
   await receive({
     op: 'events',
     threadId: info.threadId,
     fromSeq: 1,
-    events: [{ kind: 'status', status: 'spawning', ts: 3 } satisfies ThreadEvent],
+    events: [{ kind: 'status', status: 'spawning', ts: 3 }],
   });
+  await waitFor(() =>
+    expect(screen.getByTestId('chat-announcements').textContent).toContain('Starting Echo…'),
+  );
   await receive({ op: 'info', info: { ...info, status: 'auth_required', lastSeq: 2 } });
-  expect(startStatus()).toBe('');
+  expect(heard()).toEqual([SIGN_IN_HEADLINE]);
   await receive({ op: 'events', threadId: info.threadId, fromSeq: 2, events: [signInStop(4)] });
-
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  record.stop();
-  expect(record.heard).toEqual([SIGN_IN_HEADLINE, 'Starting Echo…', '', SIGN_IN_HEADLINE]);
-
+  await waitFor(() => expect(heard()).toEqual([SIGN_IN_HEADLINE, SIGN_IN_HEADLINE]));
   cleanup();
   renderThread(info.threadId);
-  await screen.findByTestId('agent-thread-start-status');
   await settleFrames();
-  expect(startStatus()).toBe('');
-});
-
-test('a chat hidden and shown again writes nothing new into its status region', async () => {
-  const info = echoThread({ status: 'auth_required', lastSeq: 0 });
-  mountThread(info, [signInStop()]);
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  showThread(info.threadId, false);
-  await settleFrames();
-  const writes: MutationRecord[] = [];
-  const observer = new MutationObserver((records) => writes.push(...records));
-  observer.observe(screen.getByTestId('agent-thread-start-status'), {
-    childList: true,
-    characterData: true,
-    subtree: true,
-  });
-  onTestFinished(() => observer.disconnect());
-
-  showThread(info.threadId, true);
-  await settleFrames();
-  observer.disconnect();
-
-  expect(writes).toEqual([]);
-});
-
-test('a reconnect that replays a rename keeps an announced request quiet', async () => {
-  const info = echoThread({ status: 'auth_required', lastSeq: 0 });
-  mountThread(info, [signInStop()]);
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-  const record = recordStartStatus();
-
-  await receive({ op: 'info', info: { ...info, title: 'Renamed', lastSeq: 1 } });
-  await receive({
-    op: 'events',
-    threadId: info.threadId,
-    fromSeq: 1,
-    events: [{ kind: 'title_changed', title: 'Renamed', ts: 3 } satisfies ThreadEvent],
-  });
-  await settleFrames();
-  record.stop();
-
-  expect(record.heard).toEqual([SIGN_IN_HEADLINE, '']);
-});
-
-test('a chat in a page that turns inert before it can announce keeps the request for its next showing', async () => {
-  const info = echoThread({ status: 'auth_required', lastSeq: 0 });
-  mountThread(info, [signInStop()]);
-  threadRoot().setAttribute('inert', '');
-  await settleFrames();
-  expect(startStatus()).toBe('');
-
-  cleanup();
-  renderThread(info.threadId);
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
-});
-
-test('a chat whose page stops being inert announces without being shown again', async () => {
-  const info = echoThread({ status: 'auth_required', lastSeq: 0 });
-  mountThread(info, [signInStop()]);
-  threadRoot().setAttribute('inert', '');
-  await settleFrames();
-  expect(startStatus()).toBe('');
-
-  threadRoot().removeAttribute('inert');
-  await waitFor(() => expect(startStatus()).toBe(SIGN_IN_HEADLINE));
+  expect(heard()).toEqual([SIGN_IN_HEADLINE, SIGN_IN_HEADLINE]);
 });
 
 test('a chat whose replay passes an old sign-in stop stays quiet while replay catches up', async () => {
   const info = echoThread({ status: 'ready', lastSeq: 1 });
   mountThread(info);
-  await screen.findByTestId('agent-thread-start-status');
-  const record = recordStartStatus();
+  const { heard } = recordRequests();
 
   await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
   await receive({ op: 'events', threadId: info.threadId, fromSeq: 0, events: [signInStop()] });
@@ -317,22 +253,17 @@ test('a chat whose replay passes an old sign-in stop stays quiet while replay ca
   });
   await waitFor(() => expect(screen.queryByTestId('agent-thread-auth-method')).toBeNull());
   await settleFrames();
-  record.stop();
-
-  expect(announced(record.heard)).toEqual([]);
+  expect(heard()).toEqual([]);
 });
 
 test('a saved chat stays quiet when its old sign-in stop replays after it opens', async () => {
   const info = echoThread({ status: 'exited', archived: true, lastSeq: 0 });
   mountThread(info);
-  await screen.findByTestId('agent-thread-start-status');
-  const record = recordStartStatus();
+  const { heard } = recordRequests();
 
   await receive({ op: 'events', threadId: info.threadId, fromSeq: 0, events: [signInStop()] });
   await settleFrames();
-  record.stop();
-
-  expect(announced(record.heard)).toEqual([]);
+  expect(heard()).toEqual([]);
 });
 
 test('a retry refused for a named reason shows that reason as written copy behind the disclosure', async () => {
@@ -358,8 +289,10 @@ test('a retry refused for a named reason shows that reason as written copy behin
 });
 
 test('a retry still in flight stays busy when an earlier retry answers late', async () => {
+  const { spoken } = recordRequests();
   const info = echoThread({ status: 'auth_required' });
   mountThread(info);
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
   const retry = async () => {
     const offer = await screen.findByTestId('agent-thread-auth-action');
     expect(offer.getAttribute('data-auth-offer-kind')).toBe('retry');
@@ -368,6 +301,7 @@ test('a retry still in flight stays busy when an earlier retry answers late', as
 
   await userEvent.click(await retry());
   const first = await nextFrame('retry', 1);
+  await waitFor(() => expect(spoken()).toContain('Retrying'));
   await receive({ op: 'info', info: { ...info, status: 'spawning' } });
   await receive({ op: 'info', info: { ...info, status: 'auth_required' } });
   await waitFor(async () => expect((await retry()).hasAttribute('disabled')).toBe(false));
@@ -378,7 +312,7 @@ test('a retry still in flight stays busy when an earlier retry answers late', as
 
   expect((await retry()).hasAttribute('disabled')).toBe(true);
   expect((await retry()).getAttribute('aria-busy')).toBe('true');
-  expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('Retrying');
+  await waitFor(() => expect(spoken().filter((text) => text === 'Retrying')).toHaveLength(2));
   expect(threadRoot().getAttribute('data-thread-recovery-state')).toBe('retrying');
 
   await receive({ op: 'retried', reqId: second, info: { ...info, status: 'auth_required' } });
@@ -433,7 +367,9 @@ test('a message sent to a saved chat that cannot resume stays in the chat, which
   expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBe(newChat);
   expect(newChat.getAttribute('aria-busy')).toBe('true');
   expect(newChat.hasAttribute('disabled')).toBe(true);
-  expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('Starting Echo…');
+  await waitFor(() =>
+    expect(screen.getByTestId('chat-announcements').textContent).toContain('Starting Echo…'),
+  );
   expect(screen.getByRole('textbox', { name: 'Message Echo' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -445,6 +381,91 @@ test('a message sent to a saved chat that cannot resume stays in the chat, which
   );
   expect(threadRoot().getAttribute('data-thread-recovery-state')).toBe('idle');
   expect(framesOf('resume')).toHaveLength(1);
+});
+
+test('a resume that fails before the saved chat has loaded is still heard, and not again once it has', async () => {
+  const info = echoThread({ status: 'exited', archived: true, resumable: true, lastSeq: 2 });
+  const { spoken } = recordRequests();
+  connectThreads([info]);
+  getAgentThreadClient().openArchivedThread(info.threadId);
+  renderThread(info.threadId);
+  await typeDraft(info.threadId, 'carry on');
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  const resume = await nextFrame('resume', 1);
+  await receive({
+    op: 'error',
+    code: 'capacity',
+    message: 'maximum of 8 concurrent agent threads',
+    reqId: resume,
+    threadId: info.threadId,
+  });
+  const failure = "Couldn't resume this chat: maximum of 8 concurrent agent threads";
+  await waitFor(() => expect(spoken().at(-1)).toBe(failure));
+
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 0,
+    events: [
+      { kind: 'user_message', content: 'plan the migration', ts: 1 },
+      { kind: 'turn_started', ts: 1 },
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: 1 },
+    ],
+  });
+  await settleFrames();
+  expect(spoken().filter((text) => text !== 'Resuming the chat')).toEqual([failure]);
+});
+
+test('a reply that finished while another brain was open stays quiet on return, and the next one is heard', async () => {
+  const words = (text: string, ts: number): ThreadEvent =>
+    ({
+      kind: 'session_update',
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: `message-${ts}`,
+        content: { type: 'text', text },
+      },
+      ts,
+    }) as ThreadEvent;
+  const info = echoThread({ status: 'running', lastSeq: 0 });
+  const { spoken } = recordRequests();
+  mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  await settleFrames();
+  cleanup();
+
+  const client = getAgentThreadClient();
+  client.keepWhileUnfinished();
+  switchBrainScope({ brainPath: '/other' });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 1,
+    events: [
+      words('Finished meanwhile.', 2),
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: 3 },
+    ],
+  });
+  switchBrainScope({ brainPath: null });
+  client.showAt('ws://thread-view/collab/thread');
+  await receive({ op: 'threads', threads: [{ ...info, status: 'ready', lastSeq: 2 }] });
+  renderThread(info.threadId);
+  await settleFrames();
+  expect(spoken()).toEqual([]);
+
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 3,
+    events: [
+      { kind: 'turn_started', ts: 4 },
+      words('Here now.', 5),
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: 6 },
+    ],
+  });
+  await waitFor(() => expect(spoken()).toEqual(['Echo replied. Here now.']));
 });
 
 test('a launch message stranded by sign-in goes back to the agent whole while the chat shows the words typed', async () => {

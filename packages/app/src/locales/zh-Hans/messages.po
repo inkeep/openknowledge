@@ -335,6 +335,9 @@ msgstr "{agent} 只会在你信任过的文件夹中加载项目扩展；如果�
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent} 读取 OpenKnowledge 为 {sourceAgent} 写入的工作区 MCP 配置；为其中一方移除就等于为双方移除。{agent} 只有在你首次启动时确认文件夹信任之后才会加载它；在你未信任的文件夹中它会静默跳过，包括在 copilot -p 下，因为那里无法显示信任提示。"
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} 提问：{question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} 无法继续此对话。记录会保留，请开始新对话以继续。"
 
@@ -377,6 +380,12 @@ msgstr "{agentName} 不接受图像附件。"
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "{agentName} 最近安装失败。选择“重试”即可重新下载。"
 
+msgid "{agentName} finished"
+msgstr "{agentName} 已完成"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} 已完成。{steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} 已在运行，无需重试。"
 
@@ -407,6 +416,9 @@ msgstr "{agentName} 之前需要你登录。恢复此对话以重试。"
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} 需要你登录。"
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName} 需要您批准下载 {displayName} {version}。"
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "此电脑上的 {agentName} 无法以 {0} 模式启动，因此此对话以 {1} 模式开始。"
 
@@ -425,8 +437,8 @@ msgstr "此电脑上的 {agentName} 不为 {0} 提供 {saved}，因此此对话�
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "此电脑上的 {agentName} 没有 {0} 设置，因此此对话使用其默认值。"
 
-msgid "{agentName} replied"
-msgstr "{agentName} 已回复"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} 已回复。{answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} 报告：{headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} 意外停止了。"
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} 因错误已停止。"
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} 正等待您批准：{title}。"
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} 正等待您批准：{title}。按 Shift+Tab 转到请求。"
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} 未安装：下载的内容已损坏，或与发布的文件不一致。请重试；如果仍然失败，请等待新版本。"
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, other {再显示 # 个文件}}"
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, other {已隐藏 # 个受限页面}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}：{agentName} 已完成"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}：{agentName} 已回复"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}：{agentName} 因出错而停止"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}：{agentName} 正在等您"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} 正在为此大脑提供服务，因此此应用不会停止它。关闭此窗口并再次打开大脑，即可停止 {holder} 的服务器并在此处打开大脑。"
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, other {已暂存 # 个冲突选择}}"
 
 msgid "{stageLabel} progress"
 msgstr "{stageLabel}进度"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}。{plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, other {# 个文件无法同步}}"
@@ -15466,9 +15499,6 @@ msgstr "{workspace} 的 <0>{plan}</0> 订阅今天结束，不会续订。任何
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "链接此文件夹的账号目前无法访问此大脑。请使用该账号登录以继续。"
-
-msgid "The agent is working"
-msgstr "智能体正在工作"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "智能体没有停止。强制停止将关闭此对话并退出智能体。"
