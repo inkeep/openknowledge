@@ -20,7 +20,13 @@ import {
 import { getLogger } from '@inkeep/openknowledge-server';
 import type { DocMutationAttribution } from '@inkeep/openknowledge-server/storage-runtime';
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
-import { LIVE_FOLDER_PATHS } from './folder-projector.ts';
+import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
+import {
+  foldersAwaitingMove,
+  LIVE_FOLDER_PATHS,
+  pathCovers,
+  recordedContentUnder,
+} from './folder-projector.ts';
 import type { LocalFolderCreate } from './namespace-intake.ts';
 
 export const LIVE_LINK_ROWS = `${LIVE_FOLDER_PATHS}
@@ -160,10 +166,31 @@ function linkSnapshot({
     const workspaceId = `${bindingId}:${binding.generation}:${binding.binding_epoch}`;
     return {
       workspaceId,
+      brainId: binding.brain_id,
       rows: tx.query<LinkRow>(LIVE_LINK_ROWS, [binding.brain_id, binding.brain_id]).rows,
       custody: CustodyStore.fromTransaction(tx).symlinks.list(workspaceId),
     };
   });
+}
+
+interface UnwrittenLinks {
+  readonly absent: readonly string[];
+  readonly covered: readonly string[];
+}
+
+function linksAwaitingMove(
+  tx: BrainTransaction,
+  brainId: string,
+  { bindingId, folder }: Pick<LocalLinkProjection, 'bindingId' | 'folder'>,
+  { absent, covered }: UnwrittenLinks,
+): ReadonlySet<string> {
+  const moves = foldersAwaitingMove(tx, brainId, bindingId);
+  const ownFolderIsStillToCome = (path: string) =>
+    moves.some(({ to }) => pathCovers(to, path) && classifyDiskEntry(folder, to).kind === 'absent');
+  const contentMovesAway = (path: string) =>
+    moves.some(({ from }) => from === path) ||
+    recordedContentUnder(tx, brainId, bindingId, path).length > 0;
+  return new Set([...absent.filter(ownFolderIsStillToCome), ...covered.filter(contentMovesAway)]);
 }
 
 async function withLinks(
@@ -173,13 +200,28 @@ async function withLinks(
   const { transact, folder, trash, managedCopies } = projection;
   const snapshot = await linkSnapshot(projection);
   if (snapshot === undefined) return;
-  const { workspaceId, rows } = snapshot;
-  const covered = rows.filter((row) => classifyDiskEntry(folder, row.path).kind === 'not-link');
+  const { workspaceId, brainId, rows } = snapshot;
+  const buffer = bufferedLinkCustody(snapshot.custody);
+  const covered: string[] = [];
+  const absent: string[] = [];
+  for (const { path } of rows) {
+    const entry = classifyDiskEntry(folder, path);
+    if (entry.kind === 'absent') absent.push(path);
+    else if (
+      entry.kind === 'not-link' &&
+      !standsInForLink(buffer.custody.read(workspaceId, path), entry)
+    )
+      covered.push(path);
+  }
+  const awaitingMove =
+    absent.length === 0 && covered.length === 0
+      ? new Set<string>()
+      : await transact((tx) => linksAwaitingMove(tx, brainId, projection, { absent, covered }));
   const stored =
     trash === undefined || covered.length === 0
       ? []
       : await transact((tx) =>
-          covered.flatMap(({ path }) => {
+          covered.flatMap((path) => {
             const prefix = `${path}/`;
             return tx.query<StoredBytes>(STORED_UNDER, [
               workspaceId,
@@ -191,7 +233,6 @@ async function withLinks(
             ]).rows;
           }),
         );
-  const buffer = bufferedLinkCustody(snapshot.custody);
   try {
     await run(
       {
@@ -202,7 +243,7 @@ async function withLinks(
             ? buffer.custody
             : trackManagedCopies(buffer.custody, managedCopies),
         land: (relPath, effect) => {
-          if (projection.skip(relPath)) return undefined;
+          if (projection.skip(relPath) || awaitingMove.has(relPath)) return undefined;
           projection.assertLanding();
           return effect();
         },

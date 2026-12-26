@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   readlink,
@@ -13,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { DiskLinkFs } from '@inkeep/openknowledge-daemon';
@@ -23,7 +24,7 @@ import * as Y from 'yjs';
 import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { createManualClock, type ManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
-import { recordedContentUnder } from './folder-projector.ts';
+import { LocalFolderProjector, recordedContentUnder } from './folder-projector.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
 vi.mock('@parcel/watcher', async () => {
@@ -343,6 +344,171 @@ test('a file the brain still holds is moved to the sync trash before the link is
     'Content a link replaced was moved to the sync trash',
   );
 });
+
+async function moveFolder(runtime: Runtime, from: string, to: string): Promise<void> {
+  expect(
+    await runtime.storage.docRegistry.rename({
+      scope: 'subtree',
+      from: from as DocumentPath,
+      to: to as DocumentPath,
+      attribution,
+    }),
+  ).toMatchObject({ ok: true });
+}
+
+async function moveAndLinkBack(runtime: Runtime, from: string, to: string): Promise<void> {
+  await moveFolder(runtime, from, to);
+  await link(runtime, from, posix.relative(posix.dirname(from), to));
+}
+
+async function linkedFolder(folder: string, relPath: string): Promise<string | undefined> {
+  const path = join(folder, relPath);
+  if (!(await lstat(path)).isSymbolicLink()) return undefined;
+  return relative(folder, await realpath(path)).replaceAll('\\', '/');
+}
+
+async function reconcileOvertakenBy(runtime: Runtime, change: () => Promise<void>): Promise<void> {
+  const project = LocalFolderProjector.prototype.project;
+  let overtaken = false;
+  vi.spyOn(LocalFolderProjector.prototype, 'project').mockImplementationOnce(async function (
+    this: LocalFolderProjector,
+    holds,
+  ) {
+    const finish = await project.call(this, holds);
+    await change();
+    overtaken = true;
+    return finish;
+  });
+  await runtime.files.reconcile();
+  expect(overtaken).toBe(true);
+}
+
+test('a folder moved and linked back while a pass is under way keeps its files, and the link waits until it has moved', async () => {
+  const { folder, runtime } = await openBrain({
+    '.claude/skills/s/SKILL.md': SKILL,
+    '.claude/skills/s/pic.png': 'PNG',
+  });
+  await runtime.storage.docRegistry.createFolder({ path: 'empty' as DocumentPath, attribution });
+  await runtime.files.reconcile();
+
+  await reconcileOvertakenBy(runtime, async () => {
+    await moveAndLinkBack(runtime, '.claude/skills/s', '.agents/skills/s');
+    await moveAndLinkBack(runtime, 'empty', 'moved');
+  });
+  await runtime.files.reconcile();
+
+  expect(await linkedFolder(folder, '.claude/skills/s')).toBe('.agents/skills/s');
+  expect(await linkedFolder(folder, 'empty')).toBe('moved');
+  expect(await readFile(join(folder, '.agents/skills/s/SKILL.md'), 'utf8')).toBe(SKILL);
+  expect(await readFile(join(folder, '.agents/skills/s/pic.png'), 'utf8')).toBe('PNG');
+  expect(await present(runtime.project.stateDirectory, 'sync-trash')).toBe(false);
+});
+
+test('a page and a picture moved out one by one while a pass is under way keep their files when a link takes the place of their folder', async () => {
+  const { folder, runtime } = await openBrain({
+    'old/x.md': '# X\n',
+    'old/pic.png': 'PNG',
+    'new/a.md': '# A\n',
+  });
+  await runtime.files.reconcile();
+  const registry = runtime.storage.docRegistry;
+
+  await reconcileOvertakenBy(runtime, async () => {
+    expect(
+      await registry.rename({
+        scope: 'doc',
+        from: 'old/x.md' as DocumentPath,
+        to: 'new/x.md' as DocumentPath,
+        attribution,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await registry.renameAssetRecord?.({
+        fromPath: 'old/pic.png',
+        toPath: 'new/pic.png',
+        attribution,
+      }),
+    ).toMatchObject({ ok: true });
+    await subtreeDelete(runtime, 'old');
+    await link(runtime, 'old', 'new');
+  });
+  await runtime.files.reconcile();
+
+  expect(await linkedFolder(folder, 'old')).toBe('new');
+  expect((await readdir(join(folder, 'new'))).sort()).toEqual(['a.md', 'pic.png', 'x.md']);
+  expect(await readFile(join(folder, 'new/pic.png'), 'utf8')).toBe('PNG');
+  expect(await present(runtime.project.stateDirectory, 'sync-trash')).toBe(false);
+});
+
+test('a folder renamed while a pass is under way moves whole, with the link in it and a file the brain does not have', async () => {
+  const { folder, runtime } = await openBrain(
+    { 'docs/a.md': '# A\n', 'old/x.md': '# X\n', 'old/.DS_Store': 'finder' },
+    undefined,
+    { 'old/notes': '../docs' },
+  );
+  await runtime.files.reconcile();
+
+  await reconcileOvertakenBy(runtime, () => moveFolder(runtime, 'old', 'new'));
+  await runtime.files.reconcile();
+
+  expect((await readdir(join(folder, 'new'))).sort()).toEqual(['.DS_Store', 'notes', 'x.md']);
+  expect(await linkedFolder(folder, 'new/notes')).toBe('docs');
+  expect(await present(folder, 'old')).toBe(false);
+});
+
+test('a link made in a renamed folder reaches the disk while a file the brain does not have still keeps the old folder', async () => {
+  const { folder, runtime } = await openBrain({
+    'docs/a.md': '# A\n',
+    'old/x.md': '# X\n',
+    'old/.DS_Store': 'finder',
+  });
+  await runtime.files.reconcile();
+  await moveFolder(runtime, 'old', 'new');
+  await mkdir(join(folder, 'new'));
+  await runtime.files.reconcile();
+  expect(await readdir(join(folder, 'old'))).toEqual(['.DS_Store']);
+  expect(await readdir(join(folder, 'new'))).toEqual(['x.md']);
+
+  await link(runtime, 'new/notes', '../docs');
+  await runtime.files.reconcile();
+
+  expect(await linkedFolder(folder, 'new/notes')).toBe('docs');
+});
+
+async function keepFromMoving(folder: string, relPath: string): Promise<() => Promise<void>> {
+  if (process.platform === 'win32') {
+    const reader = await open(join(folder, relPath, 'pic.png'));
+    return () => reader.close();
+  }
+  const parent = dirname(join(folder, relPath));
+  await chmod(parent, 0o500);
+  return () => chmod(parent, 0o700);
+}
+
+test.skipIf(process.getuid?.() === 0)(
+  'a folder that cannot move yet keeps its files, and the link waits until it has moved',
+  async () => {
+    const { folder, runtime } = await openBrain({
+      'in/old/x.md': '# X\n',
+      'in/old/pic.png': 'PNG',
+    });
+    await runtime.files.reconcile();
+    const letGo = await keepFromMoving(folder, 'in/old');
+    cleanups.push(letGo);
+
+    await moveAndLinkBack(runtime, 'in/old', 'new');
+    await runtime.files.reconcile();
+    expect(await readFile(join(folder, 'in/old/x.md'), 'utf8')).toBe('# X\n');
+    expect(await present(folder, 'new')).toBe(false);
+    await letGo();
+    await runtime.files.reconcile();
+
+    expect(await linkedFolder(folder, 'in/old')).toBe('new');
+    expect(await readFile(join(folder, 'new/x.md'), 'utf8')).toBe('# X\n');
+    expect(await readFile(join(folder, 'new/pic.png'), 'utf8')).toBe('PNG');
+    expect(await present(runtime.project.stateDirectory, 'sync-trash')).toBe(false);
+  },
+);
 
 test('a file the brain does not have keeps the folder and holds the link, logged once', async () => {
   const { folder, runtime } = await openBrain({

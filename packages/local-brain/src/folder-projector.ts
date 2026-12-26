@@ -340,6 +340,22 @@ export function recordedContentUnder(
     }));
 }
 
+export function foldersAwaitingMove(
+  tx: BrainTransaction,
+  brainId: string,
+  bindingId: string,
+): readonly Pick<FolderMove, 'from' | 'to'>[] {
+  return tx.query<Pick<FolderMove, 'from' | 'to'>>(
+    `${LIVE_FOLDER_PATHS} SELECT f.rel_path AS "from", paths.path AS "to"
+    FROM local_projected_folders f
+    JOIN paths ON paths.folder_id = f.folder_id
+    JOIN local_projection_bindings b ON b.binding_id = f.binding_id
+      AND b.generation = f.generation AND b.binding_epoch = f.binding_epoch
+    WHERE f.binding_id = ? AND b.state = 'active' AND f.rel_path <> paths.path`,
+    [brainId, bindingId],
+  ).rows;
+}
+
 export function namesUnder(relPath: string, content: readonly RecordedContent[]): string[] {
   return content
     .map((entry) => `${entry.relPath.slice(relPath.length + 1)}${entry.folder ? '/' : ''}`)
