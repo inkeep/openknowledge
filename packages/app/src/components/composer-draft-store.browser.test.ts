@@ -4,6 +4,7 @@ import {
   __resetComposerDraftForTests,
   clearComposerDraft,
   getComposerDraft,
+  promptIsOnItsWay,
   sentComposerDraft,
   setComposerDismissed,
   setComposerDraftAgent,
@@ -18,6 +19,9 @@ function doc(...inline: JSONContent[]): JSONContent {
 }
 function text(value: string): JSONContent {
   return { type: 'text', text: value };
+}
+function paragraphs(...lines: string[]): JSONContent {
+  return { type: 'doc', content: lines.flatMap((line) => doc(text(line)).content ?? []) };
 }
 function mention(path: string, label = path): JSONContent {
   return { type: 'composerMention', attrs: { path, label } };
@@ -126,11 +130,117 @@ describe('the Ask AI draft while signed out', () => {
     one.load(() => setComposerDraftDoc(first));
     other.load(() => {
       setComposerDraftDoc(sent);
-      sentComposerDraft(sent).clear();
+      sentComposerDraft(sent).delivered();
     });
 
     expect(other.load(() => getComposerDraft().doc)).toBeNull();
     expect(one.load(() => getComposerDraft().doc)).toEqual(first);
+  });
+
+  test('a prompt on its way stays stored as the draft it was, with no sign of the send, so a reload brings it back unsent', () => {
+    const words = 'summarize the plan';
+    const window = openWindow();
+    window.load(() => {
+      setComposerDraftDoc(doc(text(words)));
+      const stores = () => [{ ...localStorage }, { ...sessionStorage }];
+      const before = stores();
+      sentComposerDraft(getComposerDraft().doc, { words });
+      expect(promptIsOnItsWay(words)).toBe(true);
+      expect(stores()).toEqual(before);
+    });
+
+    expect(window.load(() => getComposerDraft().doc)).toEqual(doc(text(words)));
+  });
+
+  test.each([
+    {
+      lines: ['test'],
+      typed: ['update the latest notes'],
+      left: ['test', 'update the latest notes'],
+    },
+    { lines: ['test'], typed: ['test the notes'], left: ['test', 'test the notes'] },
+    { lines: ['test'], typed: ['update the notes', 'test'], left: ['update the notes', 'test'] },
+    {
+      lines: ['if ready:', '    run()'],
+      typed: ['if ready:', 'run()'],
+      left: ['if ready:', '    run()', 'if ready:', 'run()'],
+    },
+  ])(
+    'a prompt that could not be sent comes back unless it still stands there as whole paragraphs: $left',
+    ({ lines, typed, left }) => {
+      const sent = paragraphs(...lines);
+      setComposerDraftDoc(sent);
+      const prompt = sentComposerDraft(sent, { words: lines.join('\n') });
+      setComposerDraftDoc(paragraphs(...typed));
+
+      prompt.failed();
+
+      expect(getComposerDraft().doc).toEqual(paragraphs(...left));
+    },
+  );
+
+  test('a prompt given back to a closed box is gone again once a second try has sent it', () => {
+    const [words, newer] = ['summarize the plan', 'compare the two budgets'];
+    setComposerDraftDoc(paragraphs(words));
+    const prompt = sentComposerDraft(paragraphs(words), { words });
+    setComposerDraftDoc(paragraphs(newer));
+    prompt.failed();
+    expect(getComposerDraft().doc).toEqual(paragraphs(words, newer));
+
+    prompt.delivered();
+
+    expect(getComposerDraft().doc).toEqual(paragraphs(newer));
+  });
+
+  test('a prompt still to be given back stays away once a second try has sent it', () => {
+    const [words, newer] = ['summarize the plan', 'compare the two budgets'];
+    setComposerDraftDoc(paragraphs(words));
+    const prompt = sentComposerDraft(paragraphs(words), { words });
+    setComposerDraftDoc(paragraphs(newer));
+    const later = sentComposerDraft(paragraphs(newer), { words: newer });
+    prompt.failed();
+
+    prompt.delivered(() => 'newer-send-pending');
+    later.failed();
+
+    expect(getComposerDraft().doc).toEqual(paragraphs(newer));
+  });
+
+  test('a prompt that waited for an agent stays back while the same words are on their way from its place', () => {
+    const words = 'summarize the plan';
+    const draft = doc(text(words));
+    setComposerDraftDoc(draft);
+    const { parked, resume } = sentComposerDraft(draft, { words }).parking(() => {});
+    parked();
+    const again = sentComposerDraft(draft, { words });
+
+    expect(resume()).toBe(false);
+    again.failed();
+    expect(resume()).toBe(true);
+  });
+
+  test('a prompt that comes back after it was deleted brings its agent, also to the next window, but not over what another window typed since', () => {
+    const sent = doc(text('summarize the plan'));
+    const newer = doc(text('compare the two budgets'));
+    const failAfterDeleting = (meanwhile = () => {}) => {
+      setComposerDraftDoc(sent);
+      setComposerDraftAgent('cursor');
+      const prompt = sentComposerDraft(sent, { words: 'summarize the plan' });
+      clearComposerDraft();
+      meanwhile();
+      prompt.failed();
+    };
+
+    const window = openWindow();
+    window.load(() => failAfterDeleting());
+    expect(window.load(getComposerDraft)).toMatchObject({ doc: sent, agent: 'cursor' });
+    expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: sent, agent: 'cursor' });
+
+    window.load(() =>
+      failAfterDeleting(() => localStorage.setItem(DRAFT_KEY, JSON.stringify(newer))),
+    );
+    expect(window.load(() => getComposerDraft().doc)).toEqual(sent);
+    expect(openWindow().load(() => getComposerDraft().doc)).toEqual(newer);
   });
 
   const stored = doc(text('summarize the plan'));
@@ -141,7 +251,7 @@ describe('the Ask AI draft while signed out', () => {
     {
       did: 'sent its prompt',
       stored,
-      work: () => sentComposerDraft(getComposerDraft().doc).clear(),
+      work: () => sentComposerDraft(getComposerDraft().doc).delivered(),
       keeps: null,
     },
   ])(
@@ -210,7 +320,7 @@ describe('the Ask AI draft while signed out', () => {
     const sent = doc(text('condense my AGENTS.md'));
     setComposerDraftDoc(sent);
     setComposerDraftAgent('cursor');
-    sentComposerDraft(sent).clear();
+    sentComposerDraft(sent).delivered();
     __resetComposerDraftForTests();
     expect(getComposerDraft()).toMatchObject({ doc: null, agent: null });
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
@@ -218,14 +328,14 @@ describe('the Ask AI draft while signed out', () => {
 
   test('a prompt sent without words takes its agent with it, unless words were typed since', () => {
     setComposerDraftAgent('cursor');
-    sentComposerDraft(doc()).clear();
+    sentComposerDraft(doc()).delivered();
     expect(getComposerDraft()).toMatchObject({ doc: null, agent: null });
 
     setComposerDraftAgent('cursor');
     const sent = sentComposerDraft(doc());
     const typed = doc(text('compare the two budgets'));
     setComposerDraftDoc(typed);
-    sent.clear();
+    sent.delivered();
     expect(getComposerDraft()).toMatchObject({ doc: typed, agent: 'cursor' });
   });
 

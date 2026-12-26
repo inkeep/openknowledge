@@ -15683,6 +15683,9 @@ msgstr "No se pudo cargar el texto comentado."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "Se perdió la conexión antes de que empezara el chat. Se conservó tu borrador. Si el chat no aparece, inténtalo de nuevo."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "Se perdió la conexión antes de que empezara el chat. Se conservó tu texto. Si el chat no aparece, vuelve a adjuntar los archivos y envía."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "Puede que se haya cortado la conexión o que se haya desplegado una versión más reciente de OpenKnowledge desde que se abrió esta pestaña."
 
@@ -16679,6 +16682,9 @@ msgstr "Este chat usa la configuración de agentes de {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Este chat se eliminó en otra ventana. Se conservó tu borrador."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "Este chat se eliminó en otra ventana. Se conservó tu texto. Vuelve a adjuntar los archivos."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "El historial de este chat no se guardó por completo, así que puede que tu mensaje ya se haya enviado."
@@ -19763,6 +19769,9 @@ msgstr "Tu suscripción termina hoy y no se renovará. Cualquier reembolso sigue
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Tu texto se conserva en una copia de recuperación en este dispositivo."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Se conservó tu texto. Vuelve a adjuntar los archivos."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "No se pudo guardar tu comentario sin terminar en este dispositivo. Quédate para conservarlo aquí, inténtalo de nuevo o sal sin él."

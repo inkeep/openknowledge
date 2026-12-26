@@ -72,9 +72,8 @@ const { noteAgentHostAnswer } = await import('@/lib/acp/agent-host');
 const { queryClient } = await import('@/lib/data/query-client');
 const { toast } = await import('@/lib/toast');
 const { DEVICE_SETTINGS_KEY } = await import('@/settings/root/device-settings');
-const { ThreadChannelUnavailableError, ThreadCreateError } = await import(
-  '@/lib/acp/thread-client'
-);
+const { ThreadAttachmentsUnavailableError, ThreadChannelUnavailableError, ThreadCreateError } =
+  await import('@/lib/acp/thread-client');
 
 let agentSeq = 0;
 function nextAgent(): { source: 'registry'; id: string } {
@@ -287,6 +286,36 @@ describe('createChatLaunches', () => {
     await vi.waitFor(() => expect(prompts()).toEqual(['waits for the menus']));
   });
 
+  test('of the chats that wait for an agent, one whose sender no longer wants it is dropped without a word once an agent is turned on, and the next one starts', async () => {
+    const launches = createChatLaunches({ queue: noSettings() });
+    const { host, prompts } = servingHost();
+    const stop = launches.serve(host);
+    onTestFinished(() => {
+      stop();
+      queryClient.removeQueries({ queryKey: DEVICE_SETTINGS_KEY });
+    });
+    const heard: string[] = [];
+    const sent = (prompt: string, wanted: boolean) => ({
+      ...sentLaunch(prompt, null),
+      parking: {
+        parked: () => heard.push(`${prompt} waits`),
+        resume: () => wanted,
+      },
+      onSettled: () => heard.push(`${prompt} settled`),
+    });
+    launches.request(sent('sent another way', false));
+    launches.request(sent('still wanted', true));
+    queryClient.setQueryData(DEVICE_SETTINGS_KEY, {});
+    expect(prompts()).toEqual([]);
+
+    agents.registered = [CLAUDE];
+    queryClient.setQueryData(DEVICE_SETTINGS_KEY, { read: 'again' });
+
+    await vi.waitFor(() => expect(prompts()).toEqual(['still wanted']));
+    expect(heard).toEqual(['sent another way waits', 'still wanted waits']);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   test('a chat that names no agent waits for the agent choices this computer is reading', async () => {
     agents.registered = [CLAUDE, OTHER];
     const read = Promise.withResolvers<object>();
@@ -458,6 +487,60 @@ describe('createChatLaunches', () => {
     );
     expect(openPlace).toHaveBeenCalledWith('home-of-an-unreadable-workspace');
     expect(toastError.mock.calls).toEqual([[NOT_SENT], [NOT_SENT]]);
+  });
+
+  test.each([
+    {
+      failure: 'its place cannot be reached',
+      error: () => new ThreadChannelUnavailableError(),
+      title: "Your message wasn't sent. Your text was kept. Attach the files again.",
+    },
+    {
+      failure: 'the agent service refuses it',
+      error: () => new ThreadCreateError('capacity', 'maximum of 8 agent threads', null),
+      title:
+        "Couldn't start the agent thread — please try again. Your text was kept. Attach the files again.",
+    },
+    {
+      failure: 'the connection drops',
+      error: () => new ThreadChannelUnavailableError('channel-dropped'),
+      title:
+        "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send.",
+    },
+    {
+      failure: 'it was deleted in another window',
+      error: () => new ThreadCreateError('unknown-thread', 'gone', null),
+      title: 'This chat was deleted in another window. Your text was kept. Attach the files again.',
+    },
+    {
+      failure: 'its files cannot be prepared',
+      error: () => new ThreadAttachmentsUnavailableError(),
+      title:
+        'Attachments could not be prepared. Try again. Your text was kept. Attach the files again.',
+    },
+  ])(
+    'a chat that could not start because $failure asks for its files again once their box has closed',
+    async ({ error, title }) => {
+      placeCannotBeReached();
+      createThread.mockRejectedValue(error());
+      const launches = createChatLaunches({ queue: noSettings() });
+      launches.request({ ...sentLaunch('with a file'), filesLost: () => true });
+
+      launches.leave();
+
+      await vi.waitFor(() => expect(toastError.mock.calls).toEqual([[title]]));
+    },
+  );
+
+  test('a chat that found no agent after its panel was left asks for its files again', () => {
+    const launches = createChatLaunches({ queue: noSettings() });
+    launches.request({ ...sentLaunch('with a file', null), filesLost: () => true });
+
+    launches.leave();
+
+    expect(toastError.mock.calls).toEqual([
+      ["Your message wasn't sent. No agents enabled. Your text was kept. Attach the files again."],
+    ]);
   });
 
   test.each([

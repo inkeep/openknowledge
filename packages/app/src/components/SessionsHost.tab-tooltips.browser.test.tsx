@@ -2,7 +2,16 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
 import { useState, useSyncExternalStore } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import type { RegisteredAgent } from '@/lib/acp/registered-agents';
@@ -260,24 +269,19 @@ describe('SessionsHost agent tab number keys', () => {
     ).toBeNull();
   });
 
-  test("closing a chat's tab drops the first message it was holding, and only that chat's", async () => {
-    const first = `refactor-${crypto.randomUUID()}`;
-    const second = `review-${crypto.randomUUID()}`;
-    setOpenThreads([
-      makeThread({ threadId: first, title: 'Refactor' }),
-      makeThread({ threadId: second, title: 'Review' }),
-    ]);
-    holdFirstMessage(first, { content: 'Summarize the notes' });
-    holdFirstMessage(second, { content: 'Draft a reply' });
-    expect(isFirstMessageHeld(first)).toBe(true);
+  test("closing a chat's tab keeps the first message it was holding, for when the chat is opened again", async () => {
+    const chat = `refactor-${crypto.randomUUID()}`;
+    setOpenThreads([makeThread({ threadId: chat, title: 'Refactor' })]);
+    holdFirstMessage(chat, { content: 'Summarize the notes' });
+    onTestFinished(() => dropFirstMessage(chat));
     renderWithI18n(<Harness />);
-    await screen.findByRole('tab', { name: /Refactor/ });
+    const tab = await screen.findByRole('tab', { name: /Refactor/ });
 
     await userEvent.click(screen.getByRole('button', { name: /Close Refactor/ }));
 
-    await waitFor(() => expect(isFirstMessageHeld(first)).toBe(false));
-    expect(isFirstMessageHeld(second)).toBe(true);
-    dropFirstMessage(second);
+    await waitFor(() => expect(tab.isConnected).toBe(false));
+    expect(openThreads).toEqual([]);
+    expect(isFirstMessageHeld(chat)).toBe(true);
   });
 
   test('with focus in the panel, a number key switches its chat, and one with no chat behind it stays in the panel', async () => {

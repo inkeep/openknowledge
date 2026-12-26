@@ -15683,6 +15683,9 @@ msgstr "মন্তব্য করা টেক্সট লোড করা �
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "চ্যাট শুরু হওয়ার আগেই সংযোগ বিচ্ছিন্ন হয়েছে। আপনার খসড়া রাখা হয়েছে। চ্যাটটি না দেখা গেলে আবার চেষ্টা করুন।"
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "চ্যাট শুরু হওয়ার আগেই সংযোগ বিচ্ছিন্ন হয়েছে। আপনার লেখা রাখা হয়েছে। চ্যাটটি না দেখা গেলে ফাইলগুলো আবার সংযুক্ত করে পাঠান।"
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "হয়তো সংযোগ বিচ্ছিন্ন হয়েছে, অথবা এই ট্যাব খোলার পর থেকে OpenKnowledge-এর নতুন কোনো সংস্করণ মোতায়েন হয়েছে।"
 
@@ -16679,6 +16682,9 @@ msgstr "এই চ্যাট {0}-এর এজেন্ট কনফিগা�
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "এই চ্যাটটি অন্য একটি উইন্ডোতে মুছে ফেলা হয়েছে। আপনার খসড়া রাখা হয়েছে।"
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "এই চ্যাটটি অন্য একটি উইন্ডোতে মুছে ফেলা হয়েছে। আপনার লেখা রাখা হয়েছে। ফাইলগুলো আবার সংযুক্ত করুন।"
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "এই চ্যাটের ইতিহাস পুরোপুরি সংরক্ষিত হয়নি, তাই আপনার বার্তা হয়তো ইতিমধ্যে পাঠানো হয়েছে।"
@@ -19763,6 +19769,9 @@ msgstr "আপনার সাবস্ক্রিপশন আজ শেষ �
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "আপনার লেখা এই ডিভাইসে একটি পুনরুদ্ধার কপিতে রাখা আছে।"
+
+msgid "Your text was kept. Attach the files again."
+msgstr "আপনার লেখা রাখা হয়েছে। ফাইলগুলো আবার সংযুক্ত করুন।"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "এই ডিভাইসে আপনার অসমাপ্ত মন্তব্য সংরক্ষণ করা যায়নি। এটি এখানে রাখতে থাকুন, আবার চেষ্টা করুন, অথবা এটি ছাড়াই চলে যান।"

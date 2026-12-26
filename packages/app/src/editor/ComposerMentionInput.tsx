@@ -6,9 +6,12 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { type DragEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { clearComposerDraft } from '@/components/composer-draft-store';
 import { isExternalFileDrag } from '@/components/file-tree-adapter';
-import { composerDocHasContent, composerDocOf } from '@/editor/composer-mention/composer-doc';
 import {
   type ComposerAttachmentPart,
+  composerDocHasContent,
+  composerDocOf,
+} from '@/editor/composer-mention/composer-doc';
+import {
   composerMentionExtensions,
   composerMentionSuggestionKey,
   EMPTY_MENTION_RECENCY,
@@ -61,6 +64,7 @@ export interface ComposerMentionInputHandle {
   appendText: (text: string) => boolean;
   getDoc: () => JSONContent | null;
   setDoc: (doc: JSONContent) => boolean;
+  prependDoc: (doc: JSONContent) => void;
   getContent: () => {
     instruction: string;
     mentions: string[];
@@ -317,6 +321,12 @@ export function ComposerMentionInput({
           notifyContentMutation();
         }
         return applied;
+      },
+      prependDoc: (doc: JSONContent) => {
+        if (!editor || editor.isDestroyed) return;
+        editor.commands.insertContentAt(0, doc.content ?? [], { updateSelection: false });
+        reconcileCommandNodes(editor);
+        notifyContentMutation();
       },
       getContent: () =>
         editor

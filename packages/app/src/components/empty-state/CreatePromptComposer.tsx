@@ -22,11 +22,14 @@ import { Composer } from '@/components/Composer';
 import {
   clearComposerDraft,
   getComposerDraft,
+  promptIsOnItsWay,
+  promptWaitsForAgent,
   sentComposerDraft,
   setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
-  useClearSentDraft,
+  useDraftSettlement,
+  useHoldsPromptOnItsWay,
 } from '@/components/composer-draft-store';
 import {
   type CreateScenario,
@@ -54,6 +57,7 @@ import type {
   ComposerAttachmentDropPolicy,
   ComposerMentionInputHandle,
 } from '@/editor/ComposerMentionInput';
+import { composerDocHasContent, readComposerDoc } from '@/editor/composer-mention/composer-doc';
 import {
   type MentionPageSource,
   OPEN_BRAIN_PAGES,
@@ -79,6 +83,7 @@ import { hasValidPromptInput } from '@/lib/has-valid-prompt-input';
 import {
   type ArrivalAsk,
   homeAskClickedAt,
+  peekHomeAsk,
   releaseHomeArrival,
   settleHomeAsk,
   takeArrivalPrompt,
@@ -145,6 +150,10 @@ interface AskedArrival {
 
 function isAskBox(target: EventTarget): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
+}
+
+function homeStillAsks(scenario: CreateScenario, words: string): boolean {
+  return scenario === 'home' && peekHomeAsk()?.prompt === words;
 }
 
 export function CreatePromptComposer({
@@ -237,7 +246,7 @@ export function CreatePromptComposer({
     transientDraft ? undefined : (getComposerDraft().doc ?? undefined),
   );
 
-  useClearSentDraft(inputRef);
+  useDraftSettlement(inputRef);
 
   const [launchError, setLaunchError] = useLaunchError();
   const threadClient = useAgentThreadClient();
@@ -250,6 +259,7 @@ export function CreatePromptComposer({
     fileOfRefused,
     prepareSubmission,
     getAttachments,
+    filesLost,
     filesOf,
     clearSent,
     ingestFiles,
@@ -261,6 +271,7 @@ export function CreatePromptComposer({
         : undefined,
     workspaceContentDir: workspace?.contentDir,
     pathSeparator: workspace?.pathSeparator,
+    keptElsewhere: (file) => peekHomeAsk()?.files.includes(file) === true,
     ...(startsEarly ? { newChatFolder: threadClient.newChat } : {}),
     onError: (message, phase) => {
       if (phase === 'preparation') setLaunchError(message);
@@ -352,19 +363,57 @@ export function CreatePromptComposer({
   const submissionPending = useRef(false);
   const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
   const [sendOwed, setSendOwed] = useState(false);
-  const showSubmissionPending = pendingRecipient !== null || sendOwed;
+  const [keepsWaitingPrompt, setKeepsWaitingPrompt] = useState(
+    () =>
+      !transientDraft &&
+      promptWaitsForAgent(
+        readComposerDoc(initialDraftDoc ?? null).instruction || (seedText?.trim() ?? ''),
+      ),
+  );
+  const holdsPromptOnItsWay = useHoldsPromptOnItsWay(inputRef);
+  const showSubmissionPending = pendingRecipient !== null || sendOwed || holdsPromptOnItsWay;
 
   function endArrival(arrival: string, sent: string) {
+    const input = inputRef.current;
     if (arrivalInInput.current === arrival) {
-      const doc = inputRef.current?.getDoc() ?? null;
-      if (doc !== null && JSON.stringify(inputRef.current?.getContent()) !== sent) {
-        setComposerDraftDoc(doc);
-        setComposerDraftAgent(unsavedPickByHand.current);
-      }
       arrivalInInput.current = null;
       setHeldArrival(null);
+      const savedDraft = getComposerDraft().doc;
+      const left = input?.getDoc() ?? null;
+      if (composerDocHasContent(left) && JSON.stringify(input?.getContent()) !== sent) {
+        if (savedDraft === null) setComposerDraftDoc(left);
+        else input?.prependDoc(savedDraft);
+        if (savedDraft === null || unsavedPickByHand.current !== null)
+          setComposerDraftAgent(unsavedPickByHand.current);
+      } else if (savedDraft !== null) input?.setDoc(savedDraft);
     }
     settleHomeAsk(arrival);
+  }
+
+  function sentPrompt() {
+    const doc = inputRef.current?.getDoc() ?? null;
+    const words = inputRef.current?.getContent().instruction ?? '';
+    const standsInBox = () => inputRef.current?.getContent().instruction === words;
+    if (transientDraft) return sentComposerDraft(null, { words, standsElsewhere: standsInBox });
+    const arrival = arrivalInInput.current;
+    if (arrival === null)
+      return sentComposerDraft(doc, {
+        words,
+        standsElsewhere: (left) =>
+          standsInBox() || (left === null && homeStillAsks(scenario, words)),
+      });
+    const ask = peekHomeAsk();
+    const written = ask?.id === arrival ? ask : { doc, prompt: words, agent: null };
+    return sentComposerDraft(written.doc ?? doc, {
+      words: written.prompt,
+      writtenOn: 'home',
+      agent: unsavedPickByHand.current ?? written.agent,
+      standsElsewhere: () => inputRef.current !== null || peekHomeAsk()?.id === arrival,
+      unchangedElsewhere: () =>
+        inputRef.current !== null && arrivalInInput.current === arrival
+          ? standsInBox()
+          : peekHomeAsk()?.id === arrival,
+    });
   }
 
   function clearSentPrompt() {
@@ -383,6 +432,21 @@ export function CreatePromptComposer({
     setHeldArrival(null);
   }
 
+  function clearSentBox(
+    sent: string,
+    arrival: string | null,
+    attached: ReturnType<typeof getAttachments>,
+    releaseSeed?: () => void,
+  ) {
+    const unedited = sent === JSON.stringify(inputRef.current?.getContent());
+    const unchanged = unedited && attached === getAttachments();
+    if (unchanged) clearSentPrompt();
+    if (unchanged || (unedited && window.okDesktop !== undefined)) clearSent(attached);
+    if (arrival !== null) endArrival(arrival, sent);
+    releaseSeed?.();
+    return unchanged || inputRef.current === null ? 'cleared' : 'holds-newer-draft';
+  }
+
   async function launchThread(
     agent: RegisteredAgent,
     home?: {
@@ -397,10 +461,10 @@ export function CreatePromptComposer({
     const named =
       home === undefined && pick === null && enabledOverridesOnTheirWay() ? null : agent;
     setPendingRecipient(named === null ? { kind: 'none' } : { kind: 'thread', agent: named });
+    const sentDraft = sentPrompt();
     const operation = async () => {
       const carriedArrival = arrivalInInput.current;
       const before = JSON.stringify(inputRef.current?.getContent());
-      const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
       const { instruction, mentions } = inputRef.current?.getContent() ?? {
         instruction: '',
         mentions: [],
@@ -409,6 +473,7 @@ export function CreatePromptComposer({
         setEmptySends((sends) => sends + 1);
         return;
       }
+      const releaseSeed = seedHeld.current ? onSeedReleased : undefined;
       const submission =
         window.okDesktop?.chatAttachments !== undefined ||
         window.okDesktop?.project?.checkTargetExists !== undefined
@@ -429,42 +494,47 @@ export function CreatePromptComposer({
       }
       const sequence = ++launchSequence.current;
       const attachedBefore = submission.attachments;
+      let ownTurn = true;
       await new Promise<void>((resolve) => {
         startAgentThreadForInput(input, {
           ...(named === null ? {} : { agent: { source: named.source, id: named.id } }),
           clickedAt,
           entryPoint: home === undefined ? 'empty-state' : 'home',
           sentFrom,
-          onSettled: (started, message) => {
+          filesLost: () => filesLost(attachedBefore),
+          parking: sentDraft.parking(() => {
+            ownTurn = false;
+            setKeepsWaitingPrompt(true);
             resolve();
-            if (sequence === launchSequence.current) {
-              if (!started) {
-                setLaunchError(
-                  message ?? t`Message not sent. Your draft was kept. Reconnect and try again.`,
-                );
-                return;
-              }
-              setLaunchError(null);
-              if (started === true) {
-                recordOnboardingUsedAgents();
-                onChatStarted?.();
-                if (inputRef.current === null) sentDraft.clear();
-              }
-              if (started === true && before === JSON.stringify(inputRef.current?.getContent())) {
-                if (attachedBefore !== getAttachments()) {
-                  if (window.okDesktop !== undefined) clearSent(attachedBefore);
-                } else {
-                  clearSentPrompt();
-                  clearSent();
-                }
-              }
-            }
-            if (started !== false && carriedArrival !== null) endArrival(carriedArrival, before);
+          }),
+          onSettled: (started, message) => {
+            const newerIsPending = !ownTurn && submissionPending.current;
+            ownTurn = false;
+            if (started === true) {
+              recordOnboardingUsedAgents();
+              onChatStarted?.();
+              sentDraft.delivered(() =>
+                newerIsPending
+                  ? 'newer-send-pending'
+                  : clearSentBox(before, carriedArrival, attachedBefore, releaseSeed),
+              );
+            } else if (started === 'forwarded') {
+              sentDraft.release();
+              if (carriedArrival !== null) endArrival(carriedArrival, before);
+            } else sentDraft.failed();
+            resolve();
+            if (sequence !== launchSequence.current) return;
+            setLaunchError(
+              started
+                ? null
+                : (message ?? t`Message not sent. Your draft was kept. Reconnect and try again.`),
+            );
           },
         });
       });
     };
     await operation().finally(() => {
+      sentDraft.failed();
       submissionPending.current = false;
       setPendingRecipient(null);
     });
@@ -501,8 +571,10 @@ export function CreatePromptComposer({
       return;
     }
     const carriedArrival = arrivalInInput.current;
+    const releaseSeed = seedHeld.current ? onSeedReleased : undefined;
     const sent = JSON.stringify(inputRef.current?.getContent());
-    const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
+    const attached = getAttachments();
+    const sentDraft = sentPrompt();
     const sequence = ++launchSequence.current;
     submissionPending.current = true;
     setPendingRecipient({ kind: 'cli', cli });
@@ -511,18 +583,18 @@ export function CreatePromptComposer({
       terminalLaunch.launchInTerminal(input, cli, (started) => {
         submissionPending.current = false;
         setPendingRecipient(null);
-        if (sequence !== launchSequence.current) return;
         if (!started) {
-          setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
+          sentDraft.failed();
+          if (sequence === launchSequence.current)
+            setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
           return;
         }
         recordOnboardingUsedAgents();
         onChatStarted?.();
-        if (inputRef.current === null) sentDraft.clear();
-        else if (sent === JSON.stringify(inputRef.current.getContent())) clearSentPrompt();
-        if (carriedArrival !== null) endArrival(carriedArrival, sent);
+        sentDraft.delivered(() => clearSentBox(sent, carriedArrival, attached, releaseSeed));
       });
     } catch (error) {
+      sentDraft.failed();
       submissionPending.current = false;
       setPendingRecipient(null);
       throw error;
@@ -552,12 +624,11 @@ export function CreatePromptComposer({
     }
     const carriedArrival = arrivalInInput.current;
     const before = JSON.stringify(inputRef.current?.getContent());
-    const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
+    const attached = getAttachments();
+    const sentDraft = sentPrompt();
     const opened = () => {
       recordOnboardingUsedAgents();
-      if (inputRef.current === null) sentDraft.clear();
-      else if (before === JSON.stringify(inputRef.current.getContent())) clearSentPrompt();
-      if (carriedArrival !== null) endArrival(carriedArrival, before);
+      sentDraft.delivered(() => clearSentBox(before, carriedArrival, attached));
     };
     const handoff = dispatch(targetId, input, {
       installState: states[targetId],
@@ -577,6 +648,7 @@ export function CreatePromptComposer({
       (outcome) => {
         settle();
         if (!outcome.ok) {
+          sentDraft.failed();
           if (carriedArrival !== null && outcome.reason !== 'not-installed')
             setLaunchError(t`Not sent: ${appName} didn't open. Send again when you're ready.`);
           return;
@@ -584,6 +656,7 @@ export function CreatePromptComposer({
         opened();
       },
       (error: unknown) => {
+        sentDraft.failed();
         settle();
         console.error('[handoff] hand-off threw before the app could open', {
           target: targetId,
@@ -661,6 +734,7 @@ export function CreatePromptComposer({
       launcher.showPicker(true);
       return;
     }
+    if (promptIsOnItsWay(instruction)) return;
     if (handedOff()) return;
     if (selection.kind === 'thread') {
       launchThread(selection.agent);
@@ -840,7 +914,7 @@ export function CreatePromptComposer({
       untouchedSeed.current = null;
       return;
     }
-    if (noAgentsInstalled) return;
+    if (noAgentsInstalled && !keepsWaitingPrompt) return;
     if (seedText === undefined || seedText === '') {
       if (untouchedSeed.current !== null) input.clear();
       untouchedSeed.current = null;
@@ -852,9 +926,10 @@ export function CreatePromptComposer({
     if (seedDoc === undefined || !input.setDoc(seedDoc)) input.setText(seedText);
     attachSeedFiles();
     if (transientDraft) input.focus();
-  }, [seedText, seedDoc, noAgentsInstalled, transientDraft]);
+  }, [seedText, seedDoc, noAgentsInstalled, keepsWaitingPrompt, transientDraft]);
 
-  const noticeOnly = noAgentsInstalled && pendingRecipient === null && heldArrival === null;
+  const noticeOnly =
+    noAgentsInstalled && pendingRecipient === null && heldArrival === null && !keepsWaitingPrompt;
   const notifyNoticeOnly = useEffectEvent(() => onNoticeOnly?.());
   useLayoutEffect(() => {
     if (noticeOnly) notifyNoticeOnly();

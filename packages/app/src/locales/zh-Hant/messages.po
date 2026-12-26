@@ -15683,6 +15683,9 @@ msgstr "無法載入留言所針對的文字。"
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "對話開始前連線已中斷。草稿已保留。如果對話沒有出現，請再試一次。"
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "對話開始前連線已中斷。你的文字已保留。如果對話沒有出現，請重新附加檔案後再傳送。"
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "可能是網路連線中斷，也可能自這個分頁開啟以來已經部署了更新版本的 OpenKnowledge。"
 
@@ -16679,6 +16682,9 @@ msgstr "此對話使用 {0} 的智慧代理設定。"
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "此對話已在另一個視窗中刪除。草稿已保留。"
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "此對話已在另一個視窗中刪除。你的文字已保留。請重新附加檔案。"
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "這個對話的歷史記錄沒有完整儲存，因此你的訊息可能已經傳送。"
@@ -19763,6 +19769,9 @@ msgstr "你的訂閱今天結束，不會續訂。任何退款均依照 <0>Self-
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "你的文字保留在此裝置上的復原副本中。"
+
+msgid "Your text was kept. Attach the files again."
+msgstr "你的文字已保留。請重新附加檔案。"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "無法在這部裝置上儲存你未完成的註解。留下以保留它，再試一次，或不儲存並離開。"

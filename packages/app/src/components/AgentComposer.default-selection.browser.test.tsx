@@ -848,9 +848,9 @@ describe('an agent picked for an unsent prompt', () => {
 
   test.each([
     { meanwhile: 'one is picked by hand', picked: 'Codex CLI', named: 'Ask Codex CLI' },
-    { meanwhile: 'none is picked', picked: null, named: 'Ask Codex' },
+    { meanwhile: 'none is picked', picked: null, named: 'Ask Claude CLI' },
   ])(
-    'goes with words that replaced a prompt from Home during its send only when picked by hand: $meanwhile',
+    'stays with the saved prompt above words that replaced one from Home during its send, unless another is picked by hand: $meanwhile',
     async ({ picked, named }) => {
       const started = Promise.withResolvers<boolean>();
       chatStarts = started.promise;
@@ -867,11 +867,14 @@ describe('an agent picked for an unsent prompt', () => {
       makeDefault(CODEX);
       await act(async () => started.resolve(true));
 
-      await expect.element(inputOf(newTabBox)).toHaveTextContent('Draft the agenda');
+      const lines = () =>
+        [...inputOf(newTabBox).element().querySelectorAll('p')].map((line) => line.textContent);
+      const both = [PROMPT, 'Draft the agenda'];
+      await expect.poll(lines).toEqual(both);
       await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
       reload();
       mountWithTerminals(newTabBox.composer);
-      await expect.element(inputOf(newTabBox)).toHaveTextContent('Draft the agenda');
+      await expect.poll(lines).toEqual(both);
       await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
     },
   );

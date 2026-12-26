@@ -15683,6 +15683,9 @@ msgstr "تعذر تحميل النص الذي عُلّق عليه."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "انقطع الاتصال قبل بدء المحادثة. تم الاحتفاظ بمسودتك. إذا لم تظهر المحادثة، فحاول مجددًا."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "انقطع الاتصال قبل بدء المحادثة. تم الاحتفاظ بنصك. إذا لم تظهر المحادثة، فأرفق الملفات مرة أخرى، ثم أرسل."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "ربما انقطع الاتصال، أو ربما نُشرت نسخة أحدث من OpenKnowledge منذ فتح هذا التبويب."
 
@@ -16679,6 +16682,9 @@ msgstr "تستخدم هذه المحادثة إعداد الوكيل في {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "تم حذف هذه المحادثة في نافذة أخرى. تم الاحتفاظ بمسودتك."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "تم حذف هذه المحادثة في نافذة أخرى. تم الاحتفاظ بنصك. أرفق الملفات مرة أخرى."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "لم يُحفظ سجل هذه المحادثة بالكامل، لذا ربما أُرسلت رسالتك بالفعل."
@@ -19763,6 +19769,9 @@ msgstr "ينتهي اشتراكك اليوم ولن يتجدد. يخضع أي ا
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "نصّك محفوظ في نسخة استرداد على هذا الجهاز."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "تم الاحتفاظ بنصك. أرفق الملفات مرة أخرى."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "تعذّر حفظ تعليقك غير المكتمل على هذا الجهاز. ابقَ للاحتفاظ به هنا، أو أعد المحاولة، أو غادر من دونه."

@@ -451,6 +451,8 @@ export function startAgentThreadForInput(
   input: HandoffDispatchInput,
   opts?: {
     agent?: { source: 'registry' | 'custom'; id: string };
+    filesLost?: AgentThreadLaunchDetail['filesLost'];
+    parking?: AgentThreadLaunchDetail['parking'];
     onSettled?: (started: boolean | 'forwarded', message?: string) => void;
     clickedAt?: number;
     entryPoint?: AgentThreadLaunchDetail['entryPoint'];
@@ -463,6 +465,8 @@ export function startAgentThreadForInput(
     documentPath: documentPathFromInput(input),
     titleHint: threadTitleHintFromInput(input),
     attachments: input.attachments ?? null,
+    ...(opts?.filesLost === undefined ? {} : { filesLost: opts.filesLost }),
+    ...(opts?.parking === undefined ? {} : { parking: opts.parking }),
     ...(opts?.onSettled === undefined ? {} : { onSettled: opts.onSettled }),
     ...(opts?.clickedAt === undefined ? {} : { clickedAt: opts.clickedAt }),
     ...(opts?.entryPoint === undefined ? {} : { entryPoint: opts.entryPoint }),

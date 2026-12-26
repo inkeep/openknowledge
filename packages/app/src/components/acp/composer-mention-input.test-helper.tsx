@@ -112,6 +112,7 @@ export function MockComposerMentionInput({
       notify();
       return true;
     },
+    prependDoc: () => {},
     getContent: () => ({
       instruction: localRef.current?.value ?? '',
       mentions: [],

@@ -15683,6 +15683,9 @@ msgstr "Teks yang dikomentari tidak dapat dimuat."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "Koneksi terputus sebelum obrolan dimulai. Draf Anda disimpan. Jika obrolan tidak muncul, coba lagi."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "Koneksi terputus sebelum obrolan dimulai. Teks Anda disimpan. Jika obrolan tidak muncul, lampirkan kembali filenya, lalu kirim."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "Koneksi mungkin terputus, atau versi OpenKnowledge yang lebih baru mungkin sudah dirilis sejak tab ini dibuka."
 
@@ -16679,6 +16682,9 @@ msgstr "Obrolan ini menggunakan konfigurasi agen {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Obrolan ini dihapus di jendela lain. Draf Anda disimpan."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "Obrolan ini dihapus di jendela lain. Teks Anda disimpan. Lampirkan kembali filenya."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "Riwayat obrolan ini tidak tersimpan sepenuhnya, jadi pesanmu mungkin sudah terkirim."
@@ -19687,7 +19693,7 @@ msgid "Your message may already have been sent. Check the chat before you send i
 msgstr "Pesanmu mungkin sudah terkirim. Periksa obrolan sebelum mengirimnya lagi."
 
 msgid "Your message wasn't sent."
-msgstr "Pesanmu tidak terkirim."
+msgstr "Pesan Anda tidak terkirim."
 
 msgid "Your message wasn't sent. You can send it once {agentName} is ready."
 msgstr "Pesanmu tidak terkirim. Kamu bisa mengirimnya setelah {agentName} siap."
@@ -19763,6 +19769,9 @@ msgstr "Langganan Anda berakhir hari ini dan tidak akan diperpanjang. Setiap pen
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Teks Anda disimpan dalam salinan pemulihan di perangkat ini."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Teks Anda disimpan. Lampirkan kembali filenya."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Komentar Anda yang belum selesai tidak dapat disimpan di perangkat ini. Tetap di sini untuk menyimpannya, coba lagi, atau keluar tanpa komentar ini."

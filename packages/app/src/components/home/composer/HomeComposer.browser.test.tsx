@@ -3,10 +3,12 @@ import type {
   OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { TerminalCli } from '@inkeep/openknowledge-core/handoff';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import {
   afterEach,
   beforeEach,
@@ -23,8 +25,16 @@ import {
   renderThisMacHome,
   thisMacHomeInputs,
 } from '@/cloud-web/this-mac-home.test-helper';
-import { __resetComposerDraftForTests } from '@/components/composer-draft-store';
+import {
+  __resetComposerDraftForTests,
+  getComposerDraft,
+  setComposerDraftAgent,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
+import { CreatePromptComposer } from '@/components/empty-state/CreatePromptComposer';
 import { HelpPopover } from '@/components/HelpPopover';
+import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
+import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
 import {
   subscribeToTerminalLaunchRequests,
   type TerminalLaunchRequest,
@@ -37,13 +47,17 @@ import { HomeComposer, type HomeComposerBrain } from '@/components/home/composer
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { DROP_TEST_FILE_NAME, makeImageFile } from '@/editor/composer-drop.test-helper';
+import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
+import { createChatLaunches } from '@/lib/acp/chat-launch';
 import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { MAX_EMBEDDED_FILE_BYTES } from '@/lib/acp/image-attachment';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { peekHomeAsk, rememberHomeAsk } from '@/lib/home-ask';
-import { saveStickyAgent } from '@/lib/unified-agent-store';
+import { peekHomeAsk, queueHomeArrival, rememberHomeAsk } from '@/lib/home-ask';
+import { saveStickyAgent, terminalCliId, threadAgentId } from '@/lib/unified-agent-store';
+import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { failedDeviceSettingsReadResponse } from '@/settings/root/device-settings-response.test-helper';
 
@@ -56,6 +70,12 @@ const BRAINS: readonly HomeComposerBrain[] = [
   { id: 'alpha', name: 'field-notes', path: '/acme/field-notes/' },
   { id: 'beta', name: 'launch-plan', path: '/acme/launch-plan/' },
 ];
+
+const DEVICE_BRAIN = {
+  host: 'device',
+  brainId:
+    parseDeviceBrainId('brn_01jcx3r7m8e9fq2v5w6yz0abce') ?? expect.unreachable('the id parses'),
+} as const;
 
 let query: QueryClient;
 let launches: AgentThreadLaunchDetail[];
@@ -308,6 +328,236 @@ describe('Home composer', () => {
     expect(launches[0]).toMatchObject({ agent: null, prompt: 'Sort my downloads' });
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  async function sendBeforeAgentChoicesAreRead({
+    installedCli,
+    write = () => askBox().fill('Sort my downloads'),
+  }: DesktopOptions & { write?: () => Promise<void> } = {}) {
+    installDesktop({ installedCli });
+    registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
+    const device = createDeviceSettingsFixture(queryClient);
+    const savedWithCodex = async (on: boolean) => {
+      const codex = inAppEnabledKey('registry', 'codex-acp');
+      await device.settings.update({ set: { 'agents.inMenus': { [codex]: on } } });
+      return device.settings.get(undefined);
+    };
+    const turnedOn = await savedWithCodex(true);
+    const turnedOff = await savedWithCodex(false);
+    const read = Promise.withResolvers<typeof turnedOff>();
+    device.endpoint.answerLocal('device.settings.get', () => read.promise);
+    const terminalSends: string[] = [];
+    const terminal: ComponentProps<typeof TerminalLaunchProvider>['value'] = {
+      installedClis: { claude: true },
+      launchInTerminal: (_input, cli, onSettled) => {
+        terminalSends.push(cli);
+        onSettled?.(true);
+      },
+    };
+    const openHome = () =>
+      render(
+        <I18nProvider i18n={i18n}>
+          <device.Wrapper>
+            <TerminalLaunchProvider value={installedCli === undefined ? null : terminal}>
+              <HomeComposer brains={[]} onOpen={() => {}} />
+            </TerminalLaunchProvider>
+          </device.Wrapper>
+        </I18nProvider>,
+      );
+    const started: (() => void)[] = [];
+    const prompts: unknown[] = [];
+    const openAgentSettings = vi.fn();
+    const agentsPanel = createChatLaunches();
+    const stopServing = agentsPanel.serve({
+      launch: ({ prompt }, onSettled) => {
+        prompts.push(prompt);
+        started.push(() => onSettled('started'));
+      },
+      openAgentSettings,
+    });
+    onTestFinished(stopServing);
+    stopListening();
+    stopListening = subscribeToAgentThreadLaunchRequests((sent) => agentsPanel.request(sent));
+    openHome();
+    await write();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => agentsPanel.waiting()?.prompt).toBe('Sort my downloads');
+    await expect.element(submission()).toHaveTextContent('Sending');
+    read.resolve(turnedOff);
+    await expect.poll(() => openAgentSettings.mock.calls.length).toBe(1);
+    return {
+      openHome,
+      prompts,
+      started,
+      terminalSends,
+      turnOnCodex: () => {
+        device.endpoint.answerLocal('device.settings.get', () => turnedOn);
+        return act(() => queryClient.invalidateQueries({ queryKey: DEVICE_SETTINGS_KEY }));
+      },
+    };
+  }
+
+  const submission = () => page.getByTestId('composer-submission-status');
+
+  test.each([
+    { meanwhile: 'nothing else happened', words: 'Sort my downloads', left: '', chats: 1 },
+    { meanwhile: 'its text went to a terminal agent', words: null, left: '', chats: 0 },
+    { meanwhile: 'its text was changed', words: 'Sort my desk', left: 'Sort my desk', chats: 0 },
+    { meanwhile: 'its text was deleted', words: '', left: '', chats: 0 },
+  ])(
+    'a prompt that led to the agent settings is shown as unsent, and starts $chats chat once an agent is turned on, when $meanwhile',
+    async ({ words, left, chats }) => {
+      const { openHome, started, terminalSends, turnOnCodex } = await sendBeforeAgentChoicesAreRead(
+        { installedCli: 'claude' },
+      );
+      cleanup();
+      openHome();
+      await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+      await expect.element(submission()).toHaveTextContent('');
+      if (words !== null) await askBox().fill(words);
+      else {
+        await expect.element(page.getByRole('button', { name: 'Ask Claude CLI' })).toBeVisible();
+        await askBox().click();
+        await userEvent.keyboard('{Enter}');
+        await expect.poll(() => terminalSends).toEqual(['claude']);
+        await expect.element(askBox()).toHaveTextContent('');
+      }
+
+      await turnOnCodex();
+
+      await expect.element(page.getByRole('button', { name: 'Choose agent' })).toBeVisible();
+      await page.getByRole('button', { name: 'Choose agent' }).click();
+      await expect
+        .element(page.getByRole('menuitem', { name: 'Codex', exact: true }))
+        .toBeVisible();
+      expect(started).toHaveLength(chats);
+      await expect.element(submission()).toHaveTextContent(chats === 1 ? 'Sending' : '');
+      act(() => started[0]?.());
+      await expect.element(askBox()).toHaveTextContent(left);
+      await expect.element(submission()).toHaveTextContent('');
+    },
+  );
+
+  test('a prompt sent with no agent turned on at all stays in its box as unsent, also after Home was left, and goes out from there once one is', async () => {
+    const { openHome, started, turnOnCodex } = await sendBeforeAgentChoicesAreRead();
+    await expect.element(page.getByText('Turn on an agent to create with AI')).toBeVisible();
+    await expect.element(submission()).toHaveTextContent('');
+    await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+
+    cleanup();
+    openHome();
+    await expect.element(page.getByText('Turn on an agent to create with AI')).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+
+    await turnOnCodex();
+
+    await expect.poll(() => started).toHaveLength(1);
+    await expect.element(submission()).toHaveTextContent('Sending');
+    act(() => started[0]?.());
+    await expect.element(askBox()).toHaveTextContent('');
+    await expect.element(submission()).toHaveTextContent('');
+  });
+
+  test('a draft that waits for no agent gives way to the notice, and is back once an agent is turned on', async () => {
+    setComposerDraftDoc(composerDocOf('Sort my downloads'));
+    installDesktop();
+    renderComposer([], () => {});
+    await expect.element(page.getByText('Turn on an agent to create with AI')).toBeVisible();
+    expect(askBox().query()).toBeNull();
+
+    act(registerCodex);
+
+    await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+  });
+
+  test.each([
+    { words: 'Sort my downloads', chats: ['Sort my downloads'], home: 'stayed open' },
+    { words: 'Sort my desk', chats: [], home: 'stayed open' },
+    { words: 'Sort my downloads', chats: ['Sort my downloads'], home: 'was left' },
+  ])(
+    'a recovered ask that waited for an agent and reads "$words" once one is turned on starts $chats, when Home $home',
+    async ({ words, chats, home }) => {
+      rememberHomeAsk({
+        brainPath: '/acme/gone/',
+        prompt: 'Sort my downloads',
+        agent: threadAgentId({ source: 'registry', id: 'codex-acp' }),
+        agentName: 'Codex',
+      });
+      const { openHome, prompts, turnOnCodex } = await sendBeforeAgentChoicesAreRead({
+        write: async () => {
+          await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+          await askBox().click();
+        },
+      });
+      await expect.element(submission()).toHaveTextContent('');
+      if (home === 'was left') {
+        cleanup();
+        openHome();
+        await expect.element(page.getByText('Turn on an agent to create with AI')).toBeVisible();
+        await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+      }
+      if (words !== 'Sort my downloads') await askBox().fill(words);
+
+      await turnOnCodex();
+
+      await expect.element(page.getByTestId('create-with-agent')).toHaveAccessibleName('Ask Codex');
+      expect(prompts).toEqual(chats);
+      await expect.element(askBox()).toHaveTextContent(words);
+    },
+  );
+
+  test.each([
+    { route: 'a chat', sent: 'as it was', keys: '{End}', button: 'Ask Codex' },
+    { route: 'a chat', sent: 'after an edit', keys: '{End} by type', button: 'Ask Codex' },
+    { route: 'a terminal agent', sent: 'as it was', keys: '{End}', button: 'Ask Claude CLI' },
+  ])(
+    'a recovered ask sent to $route $sent is let go once it has arrived, though Home was left before',
+    async ({ route, keys, button }) => {
+      const arrived: (() => void)[] = [];
+      stopListening();
+      stopListening = subscribeToAgentThreadLaunchRequests((detail) => {
+        arrived.push(() => detail.onSettled?.(true));
+      });
+      installDesktopWithCodex(route === 'a chat' ? {} : { installedCli: 'claude' });
+      saveStickyAgent(
+        route === 'a chat'
+          ? threadAgentId({ source: 'registry', id: 'codex-acp' })
+          : terminalCliId('claude'),
+      );
+      rememberHomeAsk({
+        brainPath: '/acme/gone/',
+        prompt: 'Sort my downloads',
+        agent: threadAgentId({ source: 'registry', id: 'codex-acp' }),
+        agentName: 'Codex',
+      });
+      render(
+        <I18nProvider i18n={i18n}>
+          <QueryClientProvider client={query}>
+            <TerminalLaunchProvider
+              value={{
+                installedClis: { claude: true },
+                launchInTerminal: (_input, _cli, onSettled) => {
+                  arrived.push(() => onSettled?.(true));
+                },
+              }}
+            >
+              <HomeComposer brains={[]} onOpen={() => {}} />
+            </TerminalLaunchProvider>
+          </QueryClientProvider>
+        </I18nProvider>,
+      );
+      await expect.element(askBox()).toHaveTextContent('Sort my downloads');
+      await expect.element(page.getByRole('button', { name: button })).toBeVisible();
+      await askBox().click();
+      await userEvent.keyboard(`${keys}{Enter}`);
+      await expect.poll(() => arrived.length).toBe(1);
+      cleanup();
+      expect(peekHomeAsk()).toMatchObject({ prompt: 'Sort my downloads' });
+
+      arrived[0]?.();
+
+      expect(peekHomeAsk()).toBeNull();
+    },
+  );
 
   test('with no brains there is no brain picker, and Enter starts a chat on Home', async () => {
     installDesktopWithCodex({ installedApp: 'cursor' });
@@ -853,6 +1103,71 @@ describe('Home composer', () => {
       files: ['notes.md'],
     });
   });
+
+  test.each([
+    { ending: 'started', started: true, deleted: false, left: '' },
+    { ending: 'could not start', started: false, deleted: false, left: 'Draft the launch post' },
+    {
+      ending: 'failed after it was deleted there',
+      started: false,
+      deleted: true,
+      left: 'Draft the launch post',
+    },
+  ])(
+    'an ask its brain is still sending is shown on Home as being sent, and not sent again; once its chat $ending the box holds "$left"',
+    async ({ started, deleted, left }) => {
+      installDesktopWithCodex();
+      const sends: AgentThreadLaunchDetail[] = [];
+      stopListening();
+      stopListening = subscribeToAgentThreadLaunchRequests((detail) => sends.push(detail));
+      const brain = { id: 'gamma', name: 'open-brain', path: window.location.pathname };
+      const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+      renderComposer([brain], onOpen);
+      await chooseBrain('Choose a brain', 'open-brain');
+      await askBox().fill('Draft the launch post');
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => onOpen.mock.calls.length).toBe(1);
+      cleanup();
+      enterBrain({ brain: DEVICE_BRAIN, server: 'http://127.0.0.1:4999' });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      setComposerDraftDoc({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ask about lunch' }] }],
+      });
+      setComposerDraftAgent('cursor');
+      queueHomeArrival();
+      render(
+        <I18nProvider i18n={i18n}>
+          <QueryClientProvider client={query}>
+            <ExternalHandoffGateProvider>
+              <CreatePromptComposer scenario="existing-repo" />
+            </ExternalHandoffGateProvider>
+          </QueryClientProvider>
+        </I18nProvider>,
+      );
+      await expect.poll(() => sends.length).toBe(1);
+
+      cleanup();
+      switchBrainScope({ brainPath: null });
+      renderComposer([brain], onOpen);
+      await expect.element(askBox()).toHaveTextContent('Draft the launch post');
+      await askBox().click();
+      await userEvent.keyboard('{Enter}');
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      await expect.element(sendButton()).toHaveAttribute('aria-busy', 'true');
+      if (deleted) await askBox().fill('');
+
+      await act(async () => sends[0]?.onSettled?.(started));
+
+      await expect.element(sendButton()).not.toHaveAttribute('aria-busy');
+      expect(askBox().element().textContent?.trim()).toBe(left);
+      expect(peekHomeAsk()?.prompt ?? '').toBe(deleted ? '' : left);
+      expect(getComposerDraft().agent).toBe(
+        deleted ? threadAgentId({ source: 'registry', id: 'codex-acp' }) : null,
+      );
+      expect(sends).toHaveLength(1);
+    },
+  );
 
   test('a recovered ask edited on Home keeps its words on the next visit, and asks for its files until they are attached again', async () => {
     installDesktopWithCodex();

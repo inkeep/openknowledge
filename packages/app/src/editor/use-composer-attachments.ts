@@ -21,6 +21,7 @@ import {
   rejectedPart,
   totalEmbeddedAttachmentBytes,
 } from '@/lib/acp/image-attachment';
+import { attachmentsUnpreparedCopy } from '@/lib/acp/launch-agent-thread';
 import { FolderUnavailableError, type NewChatDraft } from '@/lib/acp/new-chat-draft';
 import { stagedCopyPath, unsentFilesOwner } from '@/lib/acp/restage-attachments';
 import { attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
@@ -100,6 +101,7 @@ export type UseComposerAttachmentsOptions = {
   readonly pathSeparator?: '/' | '\\';
   readonly onError: (message: string, phase?: 'preparation') => void;
   readonly surface?: AttachmentSurface;
+  readonly keptElsewhere?: (file: File) => boolean;
   readonly newChatFolder?: Pick<NewChatDraft, 'composerFolder' | 'release'>;
 } & (
   | { readonly threadId?: undefined; readonly threadDraftId?: undefined }
@@ -152,6 +154,7 @@ export interface ComposerAttachments {
   ) => void;
   readonly draftImages: () => DraftImages;
   readonly getAttachments: () => readonly AttachmentPart[];
+  readonly filesLost: (parts: readonly AttachmentPart[]) => boolean;
   readonly filesOf: (parts: readonly AttachmentPart[]) => readonly File[];
 }
 
@@ -664,10 +667,17 @@ export function useComposerAttachments(
     return kept.length === current.length ? current : kept;
   };
 
+  const filesLost = (parts: readonly AttachmentPart[]): boolean =>
+    boxClosed.current &&
+    parts.some((part) => {
+      const file = sourceFiles.current.get(part);
+      return file === undefined || options.keptElsewhere?.(file) !== true;
+    });
+
   const reportUnprepared = (error: unknown, generation: number): null => {
     if (!(error instanceof AttachmentStagingRefusal)) throw error;
     if (generation !== generationRef.current) return null;
-    const message = t`Attachments could not be prepared. Your text was kept. Try again.`;
+    const message = attachmentsUnpreparedCopy(filesLost(attachmentsRef.current));
     if (boxClosed.current) toast.show({ title: message, tone: 'error' });
     else options.onError(message, 'preparation');
     return null;
@@ -900,6 +910,7 @@ export function useComposerAttachments(
     pendingUploads,
     ingestFiles,
     getAttachments: () => attachmentsRef.current,
+    filesLost,
     filesOf: (parts) =>
       parts.flatMap((part) => {
         const file = sourceFiles.current.get(part);

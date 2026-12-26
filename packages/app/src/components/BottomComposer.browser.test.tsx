@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { mentionRecencyAttribute } from '@/components/acp/composer-mention-input.test-helper';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
+import { __resetComposerDraftForTests } from '@/components/composer-draft-store';
 import type {
   HandoffDispatchOptions,
   startAgentThreadForInput,
@@ -86,6 +87,7 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
         appendText: () => true,
         getDoc: () => null,
         setDoc: () => false,
+        prependDoc: () => {},
         openMentionPicker: () => {},
         openSlashCommandPicker: () => {},
       }));
@@ -228,7 +230,10 @@ vi.doMock(import('@/lib/toast'), async (load) => {
 const { toast } = await import('@/lib/toast');
 
 const agentSetup = { offered: true, open: vi.fn() };
-beforeEach(() => agentSetup.open.mockClear());
+beforeEach(() => {
+  agentSetup.open.mockClear();
+  __resetComposerDraftForTests();
+});
 
 vi.doMock('@/components/settings/settings-page-opener', async (importOriginal) => {
   const actual =

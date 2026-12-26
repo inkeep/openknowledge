@@ -15683,6 +15683,9 @@ msgstr "Impossible de charger le texte commenté."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "La connexion a été interrompue avant le début du chat. Votre brouillon a été conservé. Si le chat n’apparaît pas, réessayez."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "La connexion a été interrompue avant le début du chat. Votre texte a été conservé. Si le chat n’apparaît pas, joignez de nouveau les fichiers, puis envoyez."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "La connexion a peut-être été interrompue, ou une version plus récente d’OpenKnowledge a peut-être été déployée depuis l’ouverture de cet onglet."
 
@@ -16679,6 +16682,9 @@ msgstr "Ce chat utilise la configuration des agents de {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Ce chat a été supprimé dans une autre fenêtre. Votre brouillon a été conservé."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "Ce chat a été supprimé dans une autre fenêtre. Votre texte a été conservé. Joignez de nouveau les fichiers."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "L’historique de ce chat n’a pas été entièrement enregistré : votre message a donc peut-être déjà été envoyé."
@@ -19763,6 +19769,9 @@ msgstr "Votre abonnement prend fin aujourd’hui et ne sera pas renouvelé. Tout
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Votre texte est conservé dans une copie de récupération sur cet appareil."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Votre texte a été conservé. Joignez de nouveau les fichiers."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Votre commentaire inachevé n’a pas pu être enregistré sur cet appareil. Restez pour le garder ici, réessayez, ou partez sans lui."

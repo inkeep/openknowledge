@@ -35,6 +35,7 @@ import { stagingBridge } from '@/editor/composer-drop.test-helper';
 import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
 import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { createThreadLaunchQueue } from '@/lib/acp/thread-launch-queue';
 import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { sessionItem } from '@/lib/browser-storage/web-storage';
@@ -1476,6 +1477,151 @@ describe('a prompt sent from Home', () => {
     expect(JSON.stringify(storedDraft())).toContain('Summarize this week in detail today');
   });
 
+  test.each([
+    {
+      meanwhile: 'more was typed',
+      keys: '{End} in detail',
+      left: ['Summarize this week in detail'],
+    },
+    {
+      meanwhile: 'the box was emptied',
+      keys: '{ControlOrMeta>}a{/ControlOrMeta}{Delete}',
+      left: [],
+    },
+  ])(
+    "keeps the brain's own unsent prompt above what is left in the box when $meanwhile while the chat starts",
+    async ({ keys, left }) => {
+      setComposerDraftDoc(SAVED_DRAFT);
+      arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+      renderComposer();
+      await expect.poll(() => launches.length).toBe(1);
+      await userEvent.click(screen.getByText('Summarize this week'));
+      await userEvent.keyboard(keys);
+      const box = screen.getByRole('textbox', { name: 'Ask an agent' });
+      const lines = () => [...box.querySelectorAll('p')].map((line) => line.textContent);
+      await expect.poll(lines).toEqual(left.length === 0 ? [''] : left);
+
+      act(() => launches[0]?.onSettled?.(true));
+
+      await expect.poll(lines).toEqual(['Finish the onboarding notes', ...left]);
+      await userEvent.keyboard('!');
+      expect(lines().at(-1)).toBe(`${left[0] ?? 'Finish the onboarding notes'}!`);
+      expect(storedDraft()?.content?.map((line) => line.content?.[0]?.text)).toEqual(lines());
+    },
+  );
+
+  test('goes out as it was sent though it is edited while it waits for its turn, and the edit stays in the box', async () => {
+    const queue = createThreadLaunchQueue(() => undefined);
+    stopListening();
+    stopListening = subscribeToAgentThreadLaunchRequests((detail) => queue.add(detail));
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => queue.current()?.prompt).toBe('Summarize this week');
+
+    await userEvent.click(screen.getByText('Summarize this week'));
+    await userEvent.keyboard('{End} in detail');
+
+    expect(queue.current()?.prompt).toBe('Summarize this week');
+    act(() => queue.current()?.onSettled?.(true));
+    expect(queue.current()).toBeNull();
+    await expect
+      .element(page.getByRole('textbox', { name: 'Ask an agent' }))
+      .toHaveTextContent('Summarize this week in detail');
+    expect(peekHomeAsk()).toBeNull();
+  });
+
+  test("goes out once, and so does the brain's own prompt that was waiting when it arrived", async () => {
+    const queue = createThreadLaunchQueue(() => undefined);
+    const sent: (string | null)[] = [];
+    stopListening();
+    stopListening = subscribeToAgentThreadLaunchRequests((detail) => {
+      sent.push(detail.prompt);
+      queue.add(detail);
+    });
+    setComposerDraftDoc(SAVED_DRAFT);
+    renderComposer();
+    await expect.element(page.getByTestId('create-with-agent')).toBeEnabled();
+    await userEvent.click(page.getByTestId('create-with-agent'));
+    await expect.poll(() => sent).toEqual(['Finish the onboarding notes']);
+    cleanup();
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => sent).toEqual(['Finish the onboarding notes', 'Summarize this week']);
+
+    expect(queue.current()?.prompt).toBe('Finish the onboarding notes');
+    act(() => queue.current()?.onSettled?.(true));
+    expect(queue.current()?.prompt).toBe('Summarize this week');
+    act(() => queue.current()?.onSettled?.(true));
+
+    expect(queue.current()).toBeNull();
+    expect(sent).toHaveLength(2);
+    await expect
+      .poll(() => page.getByRole('textbox', { name: 'Ask an agent' }).element().textContent)
+      .toBe('');
+    expect(storedDraft()).toBeNull();
+  });
+
+  test.each([
+    { files: 'only files Home still holds', attachedHere: false, lost: false },
+    { files: 'a file attached in the brain', attachedHere: true, lost: true },
+  ])('has lost $files once its box has closed: $lost', async ({ attachedHere, lost }) => {
+    const notes = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
+    arriveFromHome(
+      {
+        prompt: 'Summarize these notes',
+        agent: attachedHere ? threadAgentId({ source: 'registry', id: 'gone-acp' }) : CODEX,
+        agentName: 'Codex',
+      },
+      [notes],
+    );
+    renderComposer();
+    if (attachedHere) {
+      await expect.element(page.getByRole('alert')).toMatchTextContent('Not sent');
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['# Plan'], 'plan.md', { type: 'text/markdown' }));
+      const box = page.getByRole('textbox', { name: 'Ask an agent' });
+      act(() => {
+        for (const type of ['dragenter', 'dragover', 'drop'])
+          box
+            .element()
+            .dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      await expect.element(page.getByRole('button', { name: 'Remove plan.md' })).toBeVisible();
+      await userEvent.click(page.getByTestId('create-with-agent'));
+    }
+    await expect.poll(() => launches.length).toBe(1);
+    expect(launches[0]?.attachments).toHaveLength(attachedHere ? 2 : 1);
+    expect(launches[0]?.filesLost?.()).toBe(false);
+
+    cleanup();
+
+    expect(launches[0]?.filesLost?.()).toBe(lost);
+  });
+
+  test("a brain's own prompt is back above what took its place when handing it to an app throws", async () => {
+    installDesktopAppDetection();
+    saveStickyAgent('cursor');
+    const handOff = Promise.withResolvers<HandoffOutcome>();
+    dispatch.mockReturnValueOnce(handOff.promise);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => error.mockRestore());
+    setComposerDraftDoc(SAVED_DRAFT);
+    renderComposer();
+    const send = page.getByTestId('create-with-agent');
+    await expect.element(send).toHaveAccessibleName('Open Cursor Desktop');
+    await userEvent.click(send);
+    await expect.poll(() => dispatch.mock.calls.length).toBe(1);
+    await page.getByRole('textbox', { name: 'Ask an agent' }).fill('Ask about the budget');
+
+    await act(async () => handOff.reject(new Error('no bridge')));
+
+    await expect.element(page.getByRole('alert')).toHaveTextContent('Not sent');
+    expect(storedDraft()?.content?.map((line) => line.content?.[0]?.text)).toEqual([
+      'Finish the onboarding notes',
+      'Ask about the budget',
+    ]);
+  });
+
   test("a prompt from the brain's own draft still clears that draft once its chat starts", async () => {
     setComposerDraftDoc(SAVED_DRAFT);
     renderComposer();
@@ -1490,6 +1636,24 @@ describe('a prompt sent from Home', () => {
 
     expect(storedDraft()).toBeNull();
   });
+
+  test.each([
+    { text: 'is left alone', edit: async () => {}, goes: true },
+    { text: 'is left alone and its box closes', edit: async () => cleanup(), goes: true },
+    { text: 'is changed', edit: () => userEvent.keyboard('{End} in detail'), goes: false },
+  ])(
+    'once an agent is turned on for a prompt from Home that waited for one, it goes out if its text $text in the brain: $goes',
+    async ({ edit, goes }) => {
+      arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+      renderComposer();
+      await expect.poll(() => launches.length).toBe(1);
+      act(() => launches[0]?.parking?.parked());
+      await userEvent.click(screen.getByText('Summarize this week'));
+      await edit();
+
+      expect(launches[0]?.parking?.resume()).toBe(goes);
+    },
+  );
 
   async function draftSentFromHomeThenLeft() {
     setComposerDraftDoc(SAVED_DRAFT);
@@ -1528,6 +1692,39 @@ describe('a prompt sent from Home', () => {
 
     await expect.poll(() => box.element().textContent?.trim()).toBe('');
   });
+
+  test.each([
+    { ending: 'once its chat started', started: true, left: '', sends: 1 },
+    {
+      ending: 'when its chat could not start',
+      started: false,
+      left: 'Finish the onboarding notes',
+      sends: 2,
+    },
+  ])(
+    'a prompt on its way from a Home that was left is shown as being sent on another Home, and is not sent from there; $ending the box holds "$left"',
+    async ({ started, left, sends }) => {
+      await draftSentFromHomeThenLeft();
+      renderComposer(null, 'home');
+      const box = page.getByRole('textbox', { name: 'Ask an agent' });
+      const send = page.getByTestId('create-with-agent');
+      await expect.element(box).toHaveTextContent('Finish the onboarding notes');
+      await userEvent.click(box);
+      await userEvent.keyboard('{Enter}');
+      expect(launches).toHaveLength(1);
+      await expect.element(send).toHaveAttribute('aria-busy', 'true');
+      await expect
+        .element(page.getByTestId('composer-submission-status'))
+        .toHaveTextContent('Sending');
+
+      await act(async () => launches[0]?.onSettled?.(started));
+
+      await expect.element(send).not.toHaveAttribute('aria-busy');
+      expect(box.element().textContent?.trim()).toBe(left);
+      await userEvent.keyboard('{Enter}');
+      expect(launches).toHaveLength(sends);
+    },
+  );
 
   test('a prompt edited on Home before its chat starts keeps the edit when a brain is open by then', async () => {
     await draftSentFromHomeThenLeft();

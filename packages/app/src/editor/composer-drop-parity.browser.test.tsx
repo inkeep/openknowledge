@@ -3,7 +3,7 @@ import type {
   OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { MentionRecencyContext } from '@/components/acp/mention-recency-context';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
@@ -521,9 +521,58 @@ test('Create preserves the rich refused draft and releases ownership for an inte
   }
 });
 
+test('Create still sends a refused prompt again, with its file, when the first try succeeds while that file is checked', async () => {
+  const launches: AgentThreadLaunchDetail[] = [];
+  onTestFinished(subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail)));
+  let holdChecks = false;
+  const checks: Array<(result: 'exists') => void> = [];
+  installDesktop({
+    getPathForFile: (file: File) => `/Downloads/${file.name}`,
+    chatAttachments: stagingBridge(),
+    project: {
+      checkTargetExists: () =>
+        holdChecks
+          ? new Promise<'exists'>((resolve) => checks.push(resolve))
+          : Promise.resolve('exists'),
+    },
+  });
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  setComposerDraftDoc({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Read this draft' }] }],
+  });
+  renderCreateComposer();
+  const input = await createTextbox();
+  dropImageOn(input, new File(['original'], 'draft.pdf', { type: 'application/pdf' }));
+  await waitFor(() => expect(attachmentChipEvidence('draft.pdf')).not.toBeNull());
+  await userEvent.click(screen.getByTestId('create-with-agent'));
+  await waitFor(() => expect(launches).toHaveLength(1));
+  await act(async () => launches[0]?.onSettled?.(false, 'Draft refused'));
+  holdChecks = true;
+  await userEvent.click(screen.getByTestId('create-with-agent'));
+  await waitFor(() => expect(checks.length).toBeGreaterThan(0));
+
+  await act(async () => launches[0]?.onSettled?.(true));
+  await act(async () => {
+    for (const resolve of checks.splice(0)) resolve('exists');
+  });
+
+  await waitFor(() => expect(launches).toHaveLength(2));
+  expect(launches[1]?.prompt).toBe(launches[0]?.prompt);
+  expect(launches[1]?.attachments).toEqual(launches[0]?.attachments);
+  await act(async () => launches[1]?.onSettled?.(true));
+  expect(input.textContent).toBe('');
+  expect(attachmentChipEvidence('draft.pdf')).toBeNull();
+});
+
 test.each([
-  { settled: 'started', started: true, edit: null, next: 'Original draft' },
-  { settled: 'refused', started: false, edit: 'Newer draft', next: 'Newer draft' },
+  { settled: 'started', started: true, edit: null, next: ['Original draft'] },
+  {
+    settled: 'refused',
+    started: false,
+    edit: 'Newer draft',
+    next: ['Original draft', 'Newer draft'],
+  },
 ])(
   'Create keeps what was added while a chat was starting, once it has $settled, and sends it next',
   async ({ started, edit, next }) => {
@@ -547,11 +596,11 @@ test.each([
       dropImageOn(input, new File(['newer'], 'newer.pdf', { type: 'application/pdf' }));
       await waitFor(() => expect(attachmentChipEvidence('newer.pdf')).not.toBeNull());
       await act(async () => launches[0]?.onSettled?.(started, 'Test refusal'));
-      expect(input.textContent).toBe(next);
+      expect([...input.querySelectorAll('p')].map((line) => line.textContent)).toEqual(next);
       expect(attachmentChipEvidence('newer.pdf')).not.toBeNull();
       await userEvent.click(screen.getByTestId('create-with-agent'));
       await waitFor(() => expect(launches).toHaveLength(2));
-      expect(launches[1]?.prompt).toContain(next);
+      expect(launches[1]?.prompt).toContain(next.join('\n'));
       expect(launches[1]?.attachments).toMatchObject([{ name: 'newer.pdf' }]);
       await act(async () => launches[1]?.onSettled?.(true));
       expect(input.textContent).toBe('');
@@ -563,6 +612,54 @@ test.each([
     }
   },
 );
+
+test('Create gives a prompt back above what replaced it when preparing its files breaks off', async () => {
+  const launches: AgentThreadLaunchDetail[] = [];
+  onTestFinished(subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail)));
+  const broken: unknown[] = [];
+  const onRejection = (event: PromiseRejectionEvent) => {
+    event.preventDefault();
+    broken.push(event.reason);
+  };
+  window.addEventListener('unhandledrejection', onRejection);
+  onTestFinished(() => window.removeEventListener('unhandledrejection', onRejection));
+  const bridge = stagingBridge();
+  const folder = Promise.withResolvers<never>();
+  let folderNeverComes = false;
+  installDesktop({
+    getPathForFile: (file: File) => `/Downloads/${file.name}`,
+    chatAttachments: {
+      ...bridge,
+      dispatch: (request: ChatAttachmentRequest) =>
+        folderNeverComes && request.kind === 'create' ? folder.promise : bridge.dispatch(request),
+    },
+  });
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  setComposerDraftDoc({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original draft' }] }],
+  });
+  renderCreateComposer();
+  const input = await createTextbox();
+  dropImageOn(input, new File(['original'], 'draft.pdf', { type: 'application/pdf' }));
+  await waitFor(() => expect(attachmentChipEvidence('draft.pdf')).not.toBeNull());
+  await userEvent.click(screen.getByTestId('create-with-agent'));
+  await waitFor(() => expect(launches).toHaveLength(1));
+  await act(async () => launches[0]?.onSettled?.(false, 'Test refusal'));
+  folderNeverComes = true;
+  await userEvent.click(screen.getByTestId('create-with-agent'));
+  await userEvent.fill(input, 'Newer draft');
+
+  const failure = new Error('staging-unavailable');
+  await act(async () => folder.reject(failure));
+
+  await waitFor(() => expect(broken).toEqual([failure]));
+  expect(launches).toHaveLength(1);
+  expect([...input.querySelectorAll('p')].map((line) => line.textContent)).toEqual([
+    'Original draft',
+    'Newer draft',
+  ]);
+});
 
 test('Create preserves edits made during attachment preflight and keeps the accepted request consistent', async () => {
   const launches: AgentThreadLaunchDetail[] = [];

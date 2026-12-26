@@ -110,7 +110,6 @@ import {
   agentHostUnavailableCopy,
   threadChannelUnavailableCopy,
 } from '@/lib/acp/thread-refusal-copy';
-import { dropFirstMessage } from '@/lib/acp/unsent-first-message';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
 import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
@@ -1618,7 +1617,6 @@ export function SessionsHost({
       else if (!held) windowTabsRef.current?.selectNeighbourOf(id);
     }
     if (session.kind === 'thread') {
-      dropFirstMessage(session.threadId);
       threadClient.closeThread(session.threadId);
     } else {
       session.launch?.receipt?.settle(false);
