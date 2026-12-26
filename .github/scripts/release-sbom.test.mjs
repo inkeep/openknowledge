@@ -14,6 +14,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import { gitCleanEnv } from '../../scripts/git-clean-env.mjs';
+import { namedNotOpened } from '../../test-support/generated-files.ts';
 import { declares } from '../../test-support/read-declarations-match.ts';
 import { execFileSync } from './child-tripwire.test-helper.mjs';
 import { archive, checkShellLock, patchedShell } from './release-archive.mjs';
@@ -25,6 +26,8 @@ import {
   validateSbom,
 } from './release-sbom.mjs';
 import { ROUND_READS } from './release-sbom.reads.mjs';
+
+namedNotOpened(import.meta);
 
 const head = execFileSync('git', ['rev-parse', 'HEAD'], {
   encoding: 'utf8',
