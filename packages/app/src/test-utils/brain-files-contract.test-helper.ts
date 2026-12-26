@@ -203,6 +203,22 @@ export function describeBrainFiles(label: string, open: () => BrainFilesSubject)
       expect((await files.page(page.path)).id).not.toBe(page.id);
     });
 
+    test('a text file renamed to a page is listed as a page, and as text once it is renamed back', async () => {
+      const files = brainFiles(open());
+      const folder = await files.ownFolder();
+      const file = await files.page(`${folder.path}/ideas.py`);
+      expect(file).toMatchObject({ documentType: 'text' });
+
+      for (const [path, documentType] of [
+        [`${folder.path}/Ideas.md`, 'markdown'],
+        [`${folder.path}/ideas.py`, 'text'],
+      ] as const) {
+        const renamed = expect.objectContaining({ id: file.id, path, documentType });
+        expect(await files.move(file, path)).toMatchObject({ document: renamed });
+        expect((await files.list(folder.id)).items).toEqual([renamed]);
+      }
+    });
+
     test('a change sent again under its key is made once and answered the same', async () => {
       const files = brainFiles(open());
       const folder = await files.ownFolder();
