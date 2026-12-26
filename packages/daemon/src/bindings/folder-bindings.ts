@@ -564,12 +564,22 @@ const LOCAL_BRAIN_CHECK_UNFINISHED = {
   advice: 'retry',
 } as const satisfies CloudFolderBindResult;
 
-export function localBrainNotice({ name, movingToCloud }: FolderLocalBrain): string {
-  const brain = `The folder is already the local brain “${escapeNameForDisplay(name)}” on this computer`;
+function nameLocalBrain({ name, movingToCloud }: FolderLocalBrain): string {
+  const moving = movingToCloud ? ', which is moving to the cloud' : '';
+  return `The folder is already the local brain “${escapeNameForDisplay(name)}” on this computer${moving}.`;
+}
+
+export function localBrainNotice(found: FolderLocalBrain): string {
   const both = 'If a cloud brain syncs with it too, two brains write to the same files.';
-  return movingToCloud
-    ? `${brain}, which is moving to the cloud. ${both} Wait for the move to finish in the OpenKnowledge app, or stop the move there.`
-    : `${brain}. ${both} To put the local brain online instead, open it in the OpenKnowledge app and choose Move to cloud.`;
+  return `${nameLocalBrain(found)} ${both} ${
+    found.movingToCloud
+      ? 'Wait for the move to finish in the OpenKnowledge app, or stop the move there.'
+      : 'To put the local brain online instead, open it in the OpenKnowledge app and choose Move to cloud.'
+  }`;
+}
+
+export function linkedLocalBrainNotice(found: FolderLocalBrain): string {
+  return `${nameLocalBrain(found)} While a cloud brain syncs with it too, two brains write to the same files. To keep only one, stop syncing the folder.`;
 }
 
 export function localBrainRefusal(found: LocalBrainAt): BindRefusal | null {

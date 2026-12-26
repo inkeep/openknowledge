@@ -152,8 +152,10 @@ const ANSWERING: Answering = {
     if (place.kind === 'failed') return place;
     const owner = await lookupFolderOwner(place.projectRoot, discovery);
     if (owner.kind === 'unreadable') return { ...place, unreadable: true };
-    return owner.kind === 'local-brain' && owner.folder === owner.asked
-      ? { ...place, brainId: owner.projectId }
+    if (owner.kind === 'local-brain' && owner.folder === owner.asked)
+      return { ...place, brainId: owner.projectId };
+    return owner.kind === 'local-brain' || owner.kind === 'refused'
+      ? { ...place, insideBrain: true }
       : place;
   },
   'real-path': ({ path }) => {

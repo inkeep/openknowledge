@@ -134,6 +134,7 @@ export interface LocalBrainsOptions {
   readonly pinnedId?: string;
   readonly stateRoot?: string;
   readonly fetch?: typeof fetch;
+  readonly localBrainMayOwn?: (cwd: string) => Promise<boolean>;
   readonly discover?: () => LocalBrainEntry[] | Promise<LocalBrainEntry[]>;
   readonly aliasOwner?: (alias: string) => string | undefined;
   readonly startFolder?: (brain: ImportedLocalBrain) => Promise<string>;
@@ -190,6 +191,7 @@ export interface LocalBrains {
   list(purpose?: 'delete'): Promise<FederatedBrain[]>;
   notices(): string[];
   mayHide(name?: string): boolean;
+  mayHideNearer(cwd: string, synced: string): Promise<boolean>;
   complete(): boolean;
   owns(brain: FederatedBrain): boolean;
   hasLiveHost(brainId: string): boolean;
@@ -769,6 +771,22 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
               ? entry.projectId !== undefined && options.aliasOwner?.(name) === entry.projectId
               : entry.alias === name),
         )),
+    async mayHideNearer(cwd, synced) {
+      if (discoveryError !== undefined) return true;
+      if (cwd === synced) return false;
+      const suspected = entries.some(
+        (entry) =>
+          entry.kind === 'unavailable' &&
+          !movedToCloud(entry) &&
+          (entry.contentRoot === undefined ||
+            (entry.contentRoot.length > synced.length && within(cwd, entry.contentRoot))),
+      );
+      if (!suspected) return false;
+      if (options.localBrainMayOwn) return options.localBrainMayOwn(cwd);
+      const { lookupFolderOwner } = await import('@inkeep/openknowledge-local-brain');
+      const owner = await lookupFolderOwner(cwd, { stateRoot: options.stateRoot });
+      return owner.kind !== 'untied' && owner.kind !== 'cloud-folder';
+    },
     complete: () =>
       discoveryError === undefined &&
       entries.every((entry) => entry.kind !== 'unavailable' || movedToCloud(entry)),

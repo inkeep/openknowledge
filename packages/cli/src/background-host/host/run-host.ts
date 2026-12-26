@@ -152,7 +152,7 @@ import type { Logger } from 'pino';
 import { ossBuildFor, ossHostOrigin } from '../../brain/cli-install-kind.ts';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { catalogAccount } from '../../brain/token-subject.ts';
-import { createBrainChecks } from '../../brain-checks/ask.ts';
+import { createBrainChecks, mayBelongToLocalBrain } from '../../brain-checks/ask.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from '../../brain-checks/helper-command.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import { launchCloudLoginUrl } from '../../commands/browser.ts';
@@ -896,6 +896,10 @@ export async function runBackgroundHost(
   const local = createLocalBrains({
     stateRoot: localStateRoot,
     discover,
+    localBrainMayOwn: async (cwd) =>
+      mayBelongToLocalBrain(
+        await brainChecks.place(cwd, AbortSignal.timeout(FOLDER_CHECK_BOUND_MS)),
+      ),
     aliasOwner: (alias) =>
       localBrainModule.aliasClaimOwner(localBrainModule.localBrainsRoot(localStateRoot), alias),
     keepalive: 'caller',

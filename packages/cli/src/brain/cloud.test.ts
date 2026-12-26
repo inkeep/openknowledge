@@ -773,6 +773,31 @@ test('a short name that is both a local and a Cloud brain asks which, naming bot
   expect(f.requests.map((request) => request.name)).toEqual(['brains']);
 });
 
+test('a missing local folder does not hand its short name to Cloud', async () => {
+  const f = await fixture();
+  await f.serveToken();
+  const local = await createLocalFolderBrain('notes', {
+    stateRoot: join(f.home, '.openknowledge'),
+    channel: 'stable',
+  });
+  await rm(local.contentRoot, { recursive: true });
+  f.projects([
+    { id: 'cloud-id', qualifiedName: 'acme/notes' },
+    { id: 'other-id', qualifiedName: 'acme/other' },
+  ]);
+  const brains = createBrainRouting(f.options);
+  expect(await resolveFederated(brains, 'notes')).toMatchObject({
+    ok: false,
+    error: { code: 'ambiguous-brain', message: expect.stringContaining('Pass `acme/notes`') },
+  });
+  for (const selector of ['acme/notes', 'cloud-id', 'other']) {
+    expect(await resolveFederated(brains, selector)).toMatchObject({
+      ok: true,
+      project: { scope: 'acme', name: selector === 'other' ? 'other' : 'notes' },
+    });
+  }
+});
+
 test('Cloud ID and synced-folder pins retain their qualified identity and listing annotations', async () => {
   const f = await fixture();
   await f.serveToken();
@@ -823,6 +848,38 @@ test('an unpinned terminal resolves a synced folder from its cwd, nested or spel
     expect(await resolved(respelled)).toMatchObject({ ok: true, project: { name: 'notes' } });
   expect(await resolved(unbound)).toMatchObject({ ok: false });
   expect(existsSync(join(folder, '.openknowledge'))).toBe(false);
+});
+
+test('inside a synced folder, a local brain keeps its own tree in any spelling, also once it is unreadable', async () => {
+  const f = await fixture();
+  await f.serveToken();
+  f.projects([{ id: 'cloud-id', qualifiedName: 'acme/notes' }]);
+  const stateRoot = join(f.home, '.openknowledge');
+  const folder = join(f.home, 'work');
+  const local = await createLocalFolderBrain('drafts', {
+    stateRoot,
+    folder: join(folder, 'drafts'),
+    channel: 'stable',
+  });
+  const inside = join(local.contentRoot, 'nested');
+  const beside = join(folder, 'drafts-old');
+  await mkdir(inside);
+  await mkdir(beside);
+  writeSyncedFolderRegistry(stateRoot, [
+    { folder, projectUrl: 'https://cloud.invalid/projects/cloud-id' },
+  ]);
+  const resolve = (startupCwd: string, selector?: string) =>
+    resolveFederated(createBrainRouting({ ...f.options, startupCwd }), selector);
+  const respelled = join(f.home, 'WORK', 'DRAFTS', 'nested');
+  for (const start of existsSync(respelled) ? [inside, respelled] : [inside])
+    expect(await resolve(start)).toMatchObject({ ok: true, project: { name: 'drafts' } });
+  await writeFile(local.databasePath, 'damaged database');
+  expect(await resolve(inside)).toMatchObject({ ok: false, error: { code: 'brain-required' } });
+  expect(await resolve(beside)).toMatchObject({ ok: true, project: { name: 'notes' } });
+  expect(await resolve(inside, 'acme/notes')).toMatchObject({
+    ok: true,
+    project: { name: 'notes' },
+  });
 });
 
 test("a terminal the app pinned to a Cloud brain acts on that brain inside another brain's synced folder and in a folder of no brain, and the brain list says which", async () => {

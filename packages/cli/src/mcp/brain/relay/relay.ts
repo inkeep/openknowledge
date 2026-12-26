@@ -13,6 +13,7 @@ import {
   GATEWAY_BRAIN_HEADER,
   GATEWAY_BRAIN_ID_HEADER,
   GATEWAY_CLIENT_CWD_HEADER,
+  gatewayToolFetch,
   inspectLiveGateway,
   isHeaderRepresentable,
   normalizeAgentDisplayName,
@@ -234,13 +235,16 @@ export function runMcpRelay(options: RelayOptions): void {
   };
 
   const post = (gateway: Gateway, line: string, message: McpMessage, signal: AbortSignal) =>
-    fetch(new URL('/mcp', gateway.url), {
-      method: 'POST',
-      redirect: 'error',
-      headers: { ...sessionHeaders(gateway), ...protocolHeaders(message) },
-      body: line,
-      signal,
-    });
+    gatewayToolFetch(message.params?.name, message.params?.arguments)(
+      new URL('/mcp', gateway.url),
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: { ...sessionHeaders(gateway), ...protocolHeaders(message) },
+        body: line,
+        signal,
+      },
+    );
 
   const announce = async (gateway: Gateway) => {
     const response = await fetch(new URL(AGENT_HEARTBEAT_PATH, gateway.url), {

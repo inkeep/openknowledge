@@ -5,6 +5,7 @@ import {
   DESKTOP_PRODUCTS,
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core';
+import { gatewayToolFetch } from '@inkeep/openknowledge-core/background-host/relay-client';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -320,7 +321,7 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
     }
     const { forwardToolCall, toolError } = await loadFederatedTools();
     return forwardToolCall(
-      (request) => send(request),
+      options.fetch ?? gatewayToolFetch(call.tool, call.arguments),
       endpoint(gateway),
       headers(gateway),
       {

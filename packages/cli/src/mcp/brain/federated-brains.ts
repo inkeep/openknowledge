@@ -25,6 +25,7 @@ import {
   resolveBrain,
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { bindingOnServer } from '../../brain/folder-binding.ts';
+import { uncheckedCloudName } from '../../brain/unchecked-cloud-name.ts';
 import {
   detectEarlierVersionSignal,
   earlierVersionMigrationNotice,
@@ -433,7 +434,8 @@ export function createFederatedLocalBrains(
     const nearest = place === undefined ? undefined : await local.startupContextAt(place.cwd);
     const found = place?.synced;
     pinUnresolved =
-      found && localMayHide()
+      found &&
+      (discoveryUnavailable !== undefined || (await local.mayHideNearer(place.cwd, found.folder)))
         ? 'This folder is synced with a cloud brain, but local brains could not be checked for a nearer one, so no brain is the default; pass `brain` on each call.'
         : place === undefined && options.startupCwd !== undefined
           ? 'This folder could not be checked for a brain, so no brain is the default; pass `brain` on each call.'
@@ -613,13 +615,7 @@ export function createFederatedLocalBrains(
     ): BrainResolution<FederatedBrain> => {
       const resolved = resolveBrain(selector, found);
       if (!mayHide || !resolved.ok || resolved.project.name !== selector) return resolved;
-      return unchecked({
-        ok: false,
-        error: {
-          code: 'ambiguous-brain',
-          message: `\`${selector}\` is a cloud brain, but local brains could not be checked for the same name. Pass \`${qualified(resolved.project)}\` to use the cloud one.`,
-        },
-      });
+      return unchecked(uncheckedCloudName(resolved.project));
     };
     const exactLocal = allLocal.find(
       (brain) => brain.id === selector || brain.projectId === selector,

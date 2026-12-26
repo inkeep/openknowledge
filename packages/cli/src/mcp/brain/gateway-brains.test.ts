@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CreateLocalBrainRequest } from '@inkeep/openknowledge-core/server';
@@ -7,6 +7,10 @@ import * as localBrainModule from '@inkeep/openknowledge-local-brain';
 import { resolveFederated } from '@inkeep/openknowledge-server/brain-forwarding';
 import type { FederatedBrain } from '@inkeep/openknowledge-server/brain-mcp';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  createLocalFolderBrain,
+  refuseBrainRecords,
+} from '../../background-host/testing/local-folder-brain.test-helper.ts';
 import { createGatewayBrains } from './gateway-brains.ts';
 import { createLocalBrains } from './local-brains.ts';
 
@@ -213,7 +217,14 @@ const cloudPlans: FederatedBrain = { id: 'cloud-plans', scope: 'team', name: 'pl
 
 function unopened(
   entry: { readonly alias?: string } & (
-    | { readonly reason: 'not-answered' | 'folder-missing' | 'record-unreadable' }
+    | {
+        readonly reason:
+          | 'not-answered'
+          | 'database-busy'
+          | 'folder-changed'
+          | 'folder-missing'
+          | 'record-unreadable';
+      }
     | { readonly reason: 'converted'; readonly conversionState: 'converting' | 'converted' }
   ),
 ): LocalBrainEntry {
@@ -351,6 +362,79 @@ test.each(['a short name', 'a --brain pin'])(
     expect(discover).toHaveBeenCalledTimes(2);
   },
 );
+
+test('an unavailable local brain inside a synced folder only hides the default in its own tree', async () => {
+  const folder = join(root, 'drafts');
+  const discover = () => [
+    { ...unopened({ reason: 'not-answered' }), contentRoot: folder },
+    {
+      ...unopened({ reason: 'converted', conversionState: 'converted' }),
+      contentRoot: join(root, 'drafts-old'),
+    },
+  ];
+  const synced = {
+    folder: root,
+    projectId: 'cloud-plans',
+    projectUrl: 'https://cloud.example.test/projects/cloud-plans',
+  };
+  const brains = createGatewayBrains({
+    local: createLocalBrains({ discover, keepalive: false, log: () => undefined }),
+    discover,
+    stateRoot: root,
+    selectedServer: 'https://cloud.example.test',
+    startingPlace: { ask: async (cwd) => ({ cwd, synced }), generation: () => 'unchanged' },
+    cloud: { ...cloudCatalog(true, () => [cloudPlans]), bound: () => cloudPlans },
+  });
+  onTestFinished(() => brains.close());
+  const inside = brains.brainsFor({ cwd: join(folder, 'nested') });
+  expect(await resolveFederated(inside, undefined)).toMatchObject({
+    ok: false,
+    error: { code: 'brain-required' },
+  });
+  expect(inside.notices?.()).toContainEqual(expect.stringContaining('no brain is the default'));
+  expect((await brains.brainsFor({ cwd: join(root, 'drafts-old') }).current?.())?.id).toBe(
+    'cloud-plans',
+  );
+});
+
+test('inside a synced folder, a local brain keeps its own tree though it was busy when listed or its records are refused, and a folder that replaced one does not', async () => {
+  const stateRoot = join(root, 'state');
+  const folder = join(root, 'drafts');
+  const nested = join(folder, 'nested');
+  await createLocalFolderBrain('drafts', { stateRoot, folder, channel: 'stable' });
+  mkdirSync(nested);
+  const synced = {
+    folder: root,
+    projectId: 'cloud-plans',
+    projectUrl: 'https://cloud.example.test/projects/cloud-plans',
+  };
+  const defaultIn = async (listed: LocalBrainEntry, cwd: string) => {
+    const discover = () => [listed];
+    const brains = createGatewayBrains({
+      local: createLocalBrains({ discover, stateRoot, keepalive: false, log: () => undefined }),
+      discover,
+      stateRoot,
+      selectedServer: 'https://cloud.example.test',
+      startingPlace: { ask: async () => ({ cwd, synced }), generation: () => 'unchanged' },
+      cloud: { ...cloudCatalog(true, () => [cloudPlans]), bound: () => cloudPlans },
+    });
+    onTestFinished(() => brains.close());
+    return (await brains.brainsFor({ cwd }).current?.())?.id;
+  };
+  const busy = unopened({ reason: 'database-busy' });
+  expect(await defaultIn(busy, nested)).toBeUndefined();
+  expect(await defaultIn(busy, stateRoot)).toBe('cloud-plans');
+
+  renameSync(folder, join(root, 'drafts-moved'));
+  mkdirSync(nested, { recursive: true });
+  const changed = { ...unopened({ reason: 'folder-changed' }), contentRoot: folder };
+  expect(await defaultIn(changed, nested)).toBe('cloud-plans');
+
+  const older = join(root, 'older');
+  await createLocalFolderBrain('older', { stateRoot, folder: older, channel: 'stable' });
+  refuseBrainRecords(older, stateRoot);
+  expect(await defaultIn(busy, older)).toBeUndefined();
+});
 
 test('while the local brains cannot be listed, the folder a call starts in makes no Cloud brain the default, and does again once they can', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });

@@ -70,14 +70,16 @@ exec 5<>"$ok_stderr/fifo" 4>"$ok_stderr/fifo" 6<"$ok_stderr/fifo" 5>&-
 (
   trap '' HUP INT TERM
   exec /usr/bin/env -i /usr/bin/perl -e '
-my ($held, $mid) = ("", 0);
+my ($held, $mid, $gone) = ("", 0, 0);
+$SIG{PIPE} = "IGNORE";
 my $cert = "ERROR: failed to copy trust settings of system certificate";
 my $sign = "ERROR:electron/shell/common/mac/codesign_util.cc:";
 sub starts { my ($s, $whole) = @_; substr($whole, 0, length $s) eq $s }
 sub viable { my $h = shift; starts($h, $cert) || $h =~ /^\Q$cert\E-?[0-9]*\z/ || $h =~ m{^\[[0-9]*(?:/[0-9.]*)?\z} || ($h =~ m{^\[[0-9]+/[0-9.]+:(.*)\z}s && (starts($1, $sign) || $1 =~ /^\Q$sign\E[0-9]*(?:\] .*)?\z/s)) }
 sub noise { $_[0] =~ /^\Q$cert\E-?[0-9]+\n\z/ || $_[0] =~ m{^\[[0-9]+/[0-9.]+:\Q$sign\E[0-9]+\] } }
-sub emit { my $s = shift; while (length $s) { my $n = syswrite(STDOUT, $s); if (defined $n) { substr($s, 0, $n) = ""; next; } $!{EAGAIN} || $!{EINTR} or exit 0; my $w = ""; vec($w, 1, 1) = 1; select(undef, $w, undef, undef); } }
+sub emit { my $s = shift; while (length $s) { my $n = syswrite(STDOUT, $s); if (defined $n) { substr($s, 0, $n) = ""; next; } $!{EAGAIN} || $!{EINTR} or do { $gone = 1; return }; my $w = ""; vec($w, 1, 1) = 1; select(undef, $w, undef, undef); } }
 while (sysread(STDIN, my $chunk, 65536)) {
+  next if $gone;
   my $out = "";
   for my $part (split /(?<=\n)/, $chunk) {
     if ($mid) { $out .= $part; $mid = $part !~ /\n\z/; next; }
@@ -87,7 +89,7 @@ while (sysread(STDIN, my $chunk, 65536)) {
   }
   emit($out);
 }
-emit($held);
+emit($held) unless $gone;
 '
 ) <&6 6<&- 4>&- >&2 &
 exec 6<&- 2>&4 4>&-

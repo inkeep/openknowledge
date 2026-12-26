@@ -20,6 +20,7 @@ const appSrcDir = fileURLToPath(new URL('../app/src/', import.meta.url));
  * it stays out of this tier; it runs under `vitest.e2e.config.ts`.
  */
 export const CLI_ISOLATED_TEST_FILES: readonly string[] = [
+  'src/brain/gateway-wait.test.ts',
   'src/cli-logger.test.ts',
   'src/integrations/registry-apply.test.ts',
   'src/mcp/brain/stdio-http-bridge.test.ts',

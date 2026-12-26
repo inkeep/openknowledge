@@ -40,7 +40,9 @@ import {
   type CloudFolderBinding,
   type FolderPreflight,
   isPlainFolder,
+  type LocalBrainAt,
   type LocalFolderBindingManager,
+  linkedLocalBrainNotice,
   localBrainNotice,
   localBrainRefusal,
   settleFolderPass,
@@ -464,8 +466,12 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     );
   };
 
-  const consentRefusal = async (folder: string, uploadTo: string): Promise<FolderSyncRefusal> => {
-    const [size, found] = await Promise.all([folderSize(folder), manager.localBrainAt(folder)]);
+  const consentRefusal = async (
+    folder: string,
+    uploadTo: string,
+    owner: LocalBrainAt | Promise<LocalBrainAt>,
+  ): Promise<FolderSyncRefusal> => {
+    const [size, found] = await Promise.all([folderSize(folder), owner]);
     const localBrain = typeof found === 'string' ? undefined : localBrainNotice(found);
     return refused(
       'upload-consent-required',
@@ -548,10 +554,9 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         opening !== undefined && (await Promise.race([opening, null])) === 'gone'
           ? creationFailed(folder, created)
           : reply;
-      if (created) {
-        const refusal = await checkCreation();
-        if (refusal !== null) return notLinked(refusal);
-      }
+      const owner = answerOnceLinked ? 'none' : await manager.localBrainAt(folder);
+      const stopped = created ? await checkCreation() : canceledBeforeLink(folder, signal);
+      if (stopped !== null) return notLinked(stopped);
       let consentWithheld = false;
       let branchesBlockedText: string | null = null;
       const bound = await manager.bind(brain.projectUrl, brain.name, folder, {
@@ -575,7 +580,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         );
         if (!created) {
           if (failure.code === 'upload-consent-required')
-            return consentRefusal(folder, brain.uploadTo);
+            return consentRefusal(folder, brain.uploadTo, owner);
           return notLinked(
             refused(
               failure.code,
@@ -597,7 +602,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         );
         const consent =
           failure.code === 'upload-consent-required'
-            ? (await consentRefusal(folder, brain.uploadTo)).message
+            ? (await consentRefusal(folder, brain.uploadTo, owner)).message
             : null;
         return notLinked({
           kind: 'report',
@@ -617,7 +622,12 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       }
       if (answerOnceLinked)
         return { kind: 'report', report: await linkedReport(brain, bound.folder, created) };
-      return settleOnceOpen(opening, brain, bound.folder, created, deadline, signal);
+      const reply = await settleOnceOpen(opening, brain, bound.folder, created, deadline, signal);
+      if (reply.kind !== 'report' || typeof owner === 'string') return reply;
+      return {
+        kind: 'report',
+        report: { ...reply.report, next: `${linkedLocalBrainNotice(owner)} ${reply.report.next}` },
+      };
     });
 
   const signedInTo = async ({
@@ -718,12 +728,8 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       `The folder ${folder} is not an absolute path. Pass the full path to the folder.`,
     );
 
-  const canceledBeforeAnswer = async (
-    folder: string,
-    signal: AbortSignal,
-  ): Promise<FolderSyncRefusal | null> => {
-    await manager.folderAnswered(folder, signal);
-    return signal.aborted
+  const canceledBeforeLink = (folder: string, signal: AbortSignal): FolderSyncRefusal | null =>
+    signal.aborted
       ? refused(
           'cloud-unavailable',
           'The call was canceled before the folder could be read, so nothing was made or synced. Call again to retry.',
@@ -731,6 +737,13 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
           true,
         )
       : null;
+
+  const canceledBeforeAnswer = async (
+    folder: string,
+    signal: AbortSignal,
+  ): Promise<FolderSyncRefusal | null> => {
+    await manager.folderAnswered(folder, signal);
+    return canceledBeforeLink(folder, signal);
   };
 
   const checkedFolder = async (
@@ -1307,7 +1320,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     if (!cloud.accountId)
       return refused(signInCode, 'Sign in again to confirm which account will upload the folder.');
     const [question, free] = await Promise.all([
-      consentRefusal(folder, uploadTo),
+      consentRefusal(folder, uploadTo, manager.localBrainAt(folder)),
       pending === null && workspaceId === request.workspaceId ? findingFreeAlias : null,
     ]);
     if (signal.aborted)
@@ -1683,6 +1696,15 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         (!approval ||
           (purpose === 'upload' && deps.currentPrincipal(brain.projectUrl) === approval.accountId)),
       async () => {
+        if (signal.aborted)
+          return createdNotSynced(
+            {
+              code: 'cloud-unavailable',
+              message: 'The call was canceled before the folder was linked.',
+            },
+            retryOf(made.brainId, folder, false),
+            linkInstructions(folder, made.brainId),
+          );
         if (approval) {
           const active = await deps.cloud();
           if ('kind' in active) return askAgain(active);

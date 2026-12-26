@@ -23,6 +23,7 @@ import {
   recordImportedBrain,
 } from '@inkeep/openknowledge-local-brain';
 import { afterEach, beforeEach, expect, type MockInstance, onTestFinished, test, vi } from 'vitest';
+import { refuseBrainRecords } from '../background-host/testing/local-folder-brain.test-helper.ts';
 import { answerBrainQuestion } from './answer.ts';
 import {
   BRAIN_ANSWER_LIMIT_MS,
@@ -30,6 +31,7 @@ import {
   type BrainChecksEvent,
   BrainListUnreadError,
   createBrainChecks,
+  mayBelongToLocalBrain,
 } from './ask.ts';
 import {
   BUILT_HELPER,
@@ -297,6 +299,21 @@ test('repeated checks of a quiescent imported brain leave its WAL index untouche
     value: { kind: 'found', brainId: brain.brainId },
   });
   expect(indexModified()).toBe(before);
+});
+
+test('a folder may belong to a local brain when it is one, lies in one, or carries a record this version refuses', async () => {
+  const brain = await folderBrain('wiki');
+  const refused = await folderBrain('refused');
+  const { checks } = checksWith({}, { bound: neverEnds }, BUILT_HELPER);
+  const mayBelong = async (folder: string) => {
+    mkdirSync(folder, { recursive: true });
+    return mayBelongToLocalBrain(await checks.place(folder, new AbortController().signal));
+  };
+  expect(await mayBelong(brain.folder)).toBe(true);
+  expect(await mayBelong(join(brain.folder, 'nested'))).toBe(true);
+  expect(await mayBelong(join(home, 'elsewhere'))).toBe(false);
+  refuseBrainRecords(refused.folder, stateRoot);
+  expect(await mayBelong(join(refused.folder, 'nested'))).toBe(true);
 });
 
 test('a folder check answers when the local Cloud move cannot be read', async () => {
