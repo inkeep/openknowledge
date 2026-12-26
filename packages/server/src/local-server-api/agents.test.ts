@@ -58,6 +58,8 @@ const REGISTRY_CATALOG = JSON.stringify({
 
 const FIXTURE_PRINCIPAL = {
   id: 'principal-real',
+  displayName: 'Project User',
+  displayEmail: 'project@example.com',
   display_name: 'Project User',
   display_email: 'project@example.com',
   source: 'synthesized',
@@ -259,7 +261,9 @@ describe('local_agents_models_list through an installed command line tool', () =
         { mode: 0o755 },
       );
       vi.stubEnv('PATH', `${bin}:${process.env.PATH ?? ''}`);
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const { api } = rig({
         acpHarnessAvailability: async () => ({
           codex: { availability: 'present', credentials: 'unknown' },
@@ -301,7 +305,9 @@ describe('local_agents_models_list includeTotalCount', () => {
         { mode: 0o755 },
       );
       vi.stubEnv('PATH', `${bin}:${process.env.PATH ?? ''}`);
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const { api } = rig({
         acpHarnessAvailability: async () => ({
           codex: { availability: 'present', credentials: 'unknown' },
@@ -839,7 +845,10 @@ describe('agents under the store-backed runtime', () => {
     const { api } = rig(
       {
         acpRegistry: registry((async () => new Response(REGISTRY_CATALOG)) as typeof fetch),
-        installedAgentsCache: { probeAll: async () => ({}), probeWithCache: async () => false },
+        installedAgentsCache: {
+          probeAll: async () => ({ claude: false, codex: false, cursor: false }),
+          probeWithCache: async () => false,
+        },
         handoff: handoffDeps(),
       },
       {},

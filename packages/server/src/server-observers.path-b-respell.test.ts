@@ -1,9 +1,9 @@
 import {
-  type JSONContent,
   MarkdownManager,
   type SerializeCallOptions,
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
+import type { JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
 import { updateYFragment } from '@tiptap/y-tiptap';
 import { describe, expect, test, vi } from 'vitest';

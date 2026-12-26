@@ -3,7 +3,7 @@ import { MessageType } from '@hocuspocus/server';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, assert, expect, test } from 'vitest';
 import { createBrainRuntime } from './brain-runtime.ts';
 import { makeConformingProviderBundle } from './storage/conforming-provider-bundle.test-helper.ts';
 import { parseDocId } from './storage/doc-id.ts';
@@ -42,7 +42,8 @@ async function authenticate(
   const socket: WebSocketLike = {
     readyState: 1,
     send(data) {
-      const decoder = decoding.createDecoder(new Uint8Array(data));
+      assert(data instanceof Uint8Array);
+      const decoder = decoding.createDecoder(data);
       decoding.readVarString(decoder);
       if (decoding.readVarUint(decoder) !== MessageType.Auth) return;
       const kind = decoding.readVarUint(decoder);

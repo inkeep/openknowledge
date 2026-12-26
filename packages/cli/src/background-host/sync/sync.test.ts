@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync, fork, type SpawnOptions, spawn } from 'node:child_process';
 import {
   chmodSync,
@@ -21,6 +22,7 @@ import type { CloudAuthState } from '@inkeep/openknowledge-core/desktop-bridge';
 import { PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE } from '@inkeep/openknowledge-core/public-api';
 import {
   backgroundHostPaths,
+  type ControlConnection,
   type ControlServer,
   connectControlSocket,
   findCloudFolderBinding,
@@ -31,6 +33,7 @@ import {
   bindingStateDir,
   CustodyStore,
   IMPORT_STAMP_FILE,
+  type UploadNowHandoff,
 } from '@inkeep/openknowledge-daemon';
 import {
   createRemoteFolderBindingManager,
@@ -70,6 +73,17 @@ import {
 let home: string;
 let sync: HostSync | undefined;
 let ensured: string[];
+
+function cliConnection(id = 1): ControlConnection {
+  return {
+    id,
+    client: 'cli',
+    topics: new Set(),
+    ask: async (kind) => {
+      throw new Error(`Unexpected question for the CLI: ${kind}`);
+    },
+  };
+}
 
 const credentials: HostBrainCredentials = {
   currentCredential: () => null,
@@ -208,7 +222,7 @@ test('folder-state listings retain the saved brain policy root', async () => {
   mkdirSync(folder);
   seed([{ projectUrl: brainUrl, folder, projectDir: home }]);
   const { sync: started } = start();
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder, projectDir: home }),
   ]);
 });
@@ -232,7 +246,8 @@ test('binding a fresh folder creates no .openknowledge folder, and an old per-fo
         },
       ],
     },
-    undefined as never,
+    cliConnection(),
+    () => {},
   );
   expect(readRegistry(backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home)).bindings).toHaveLength(2);
   expect(readdirSync(fresh)).not.toContain('.openknowledge');
@@ -262,7 +277,9 @@ test('a selected server resumes and lists only its own sync state without deleti
   await sync.start();
   expect(ensured).toEqual([active.projectUrl]);
   expect(sync.bindings()).toMatchObject([active]);
-  expect(await sync.handlers['folder-states']?.({}, undefined as never)).toMatchObject([active]);
+  expect(await sync.handlers['folder-states']?.({}, cliConnection(), () => {})).toMatchObject([
+    active,
+  ]);
   expect(readRegistry(paths).bindings).toMatchObject([active, dormant]);
 });
 
@@ -272,11 +289,15 @@ test.each(['same', 'enclosing', 'nested'])(
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'oss');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     vi.stubGlobal('fetch', async () =>
       Response.json({ items: [], nextCursor: null, folderRevision: null }),
     );
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const paths = backgroundHostPaths(DESKTOP_PRODUCTS.oss, home);
     const parent = join(home, 'Projects');
     const folder = join(parent, 'Notes');
@@ -349,7 +370,7 @@ test('every persisted binding is resumed when folder sync starts', async () => {
   const { sync: started } = start();
   await started.start();
   expect(ensured).toEqual(['https://cloud.example.com/brains/p1']);
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: 'https://cloud.example.com/brains/p1', folder }),
   ]);
 });
@@ -369,11 +390,12 @@ test('shutdown preparation seals folder mutations until every owned host has sto
     await expect(
       started.handlers.folder?.(
         { method: 'unbind', args: ['https://cloud.example/brains/p1'] },
-        undefined as never,
+        cliConnection(),
+        () => {},
       ),
     ).rejects.toMatchObject({ code: 'busy' });
     await expect(
-      started.handlers['import-bindings']?.({}, undefined as never),
+      started.handlers['import-bindings']?.({}, cliConnection(), () => {}),
     ).rejects.toMatchObject({ code: 'busy' });
     await started.start();
     expect(ensured).toEqual([]);
@@ -399,18 +421,18 @@ test('canceling a completed shutdown preparation restores folder actions with cu
   principal = 'principal-b';
   await started.cancelClose();
   expect(ensured).toEqual([brainUrl, brainUrl]);
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder, principalId: 'principal-b' }),
   ]);
   await expect(
-    started.handlers['import-bindings']?.({ bindings: [] }, undefined as never),
+    started.handlers['import-bindings']?.({ bindings: [] }, cliConnection(), () => {}),
   ).resolves.toMatchObject({ imported: 0, carried: true });
   const second = started.prepareClose();
   expect(second).not.toBe(first);
   await second;
-  await expect(started.handlers['import-bindings']?.({}, undefined as never)).rejects.toMatchObject(
-    { code: 'busy' },
-  );
+  await expect(
+    started.handlers['import-bindings']?.({}, cliConnection(), () => {}),
+  ).rejects.toMatchObject({ code: 'busy' });
 });
 
 test('canceling shutdown waits for its drain and keeps signed-out bindings unclaimed', async () => {
@@ -426,19 +448,19 @@ test('canceling shutdown waits for its drain and keeps signed-out bindings uncla
   onTestFinished(() => stopAll.mockRestore());
   const closing = started.prepareClose();
   const canceling = started.cancelClose();
-  await expect(started.handlers['import-bindings']?.({}, undefined as never)).rejects.toMatchObject(
-    { code: 'busy' },
-  );
+  await expect(
+    started.handlers['import-bindings']?.({}, cliConnection(), () => {}),
+  ).rejects.toMatchObject({ code: 'busy' });
   expect(ensured).toEqual([brainUrl]);
   drained.resolve();
   await Promise.all([closing, canceling]);
   expect(ensured).toEqual([brainUrl, brainUrl]);
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder, principalId: null }),
   ]);
   expect(started.processes()).toEqual([]);
   await expect(
-    started.handlers['import-bindings']?.({ bindings: [] }, undefined as never),
+    started.handlers['import-bindings']?.({ bindings: [] }, cliConnection(), () => {}),
   ).resolves.toMatchObject({ imported: 0, carried: true });
 });
 
@@ -465,7 +487,7 @@ test('credential acquisition crossing shutdown preparation does not claim a pers
   await started.prepareClose();
   acquired.resolve();
   await resuming;
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder, principalId: null }),
   ]);
 });
@@ -482,11 +504,15 @@ test('a recovery refusal releases shutdown preparation so status and later folde
   onTestFinished(() => stopAll.mockRestore());
   await expect(started.prepareClose()).rejects.toBe(held);
   expect(ensured).toEqual([brainUrl, brainUrl]);
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder }),
   ]);
   expect(
-    await started.handlers.folder?.({ method: 'unbind', args: [brainUrl] }, undefined as never),
+    await started.handlers.folder?.(
+      { method: 'unbind', args: [brainUrl] },
+      cliConnection(),
+      () => {},
+    ),
   ).toEqual({ value: null });
   await started.prepareClose();
 });
@@ -527,7 +553,7 @@ test('folder calls share one lingering sync hold that each call re-arms, that en
 
   await sync.syncing(async () => undefined);
   expect(held).toBe(1);
-  await sync.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, { id: 7, client: 'cli' } as never);
+  await sync.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, cliConnection(7), () => {});
   expect(held).toBe(0);
   expect(releasedFor).toEqual([7]);
 });
@@ -547,7 +573,7 @@ test.each([
   try {
     let answered: unknown;
     const releasing = Promise.resolve(
-      started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, { id: 9, client: 'cli' } as never),
+      started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, cliConnection(9), () => {}),
     ).then((answer) => {
       answered = answer;
     });
@@ -587,14 +613,15 @@ test.each([
     await expect(
       sync.handlers.folder?.(
         { method: 'openFolder', args: ['https://cloud.example/brains/p1'] },
-        undefined as never,
+        cliConnection(),
+        () => {},
       ),
     ).rejects.toMatchObject({ code: 'busy', message });
   },
 );
 
 async function folderSyncRunning(started: HostSync): Promise<unknown> {
-  return started.handlers[FOLDER_SYNC_RUNNING_REQUEST]?.({}, undefined as never);
+  return started.handlers[FOLDER_SYNC_RUNNING_REQUEST]?.({}, cliConnection(), () => {});
 }
 
 test('a cancelled shutdown leaves folder sync stopped when nothing started it', async () => {
@@ -654,7 +681,9 @@ test('a refused shutdown leaves folder sync stopped when nothing started it', as
 
 test('a forked folder sync child is registered and unregistered once it exits', async () => {
   vi.stubEnv('HOME', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const folder = join(home, 'Wine');
   mkdirSync(folder);
   const brainUrl = 'https://cloud.example.com/brains/p1';
@@ -691,7 +720,9 @@ test('a forked folder sync child is registered and unregistered once it exits', 
 
 test('a binding whose folder has no saved sync state is not resumed and says why', async () => {
   vi.stubEnv('HOME', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const folder = join(home, 'Wine');
   mkdirSync(folder);
   const brainUrl = 'https://cloud.example.com/brains/p1';
@@ -707,7 +738,7 @@ test('a binding whose folder has no saved sync state is not resumed and says why
   );
   await started.start();
   await vi.waitFor(async () =>
-    expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+    expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
       expect.objectContaining({
         projectUrl: brainUrl,
         folder,
@@ -741,7 +772,9 @@ test.skipIf(process.platform === 'win32')(
     vi.stubEnv('HOME', home);
     vi.stubEnv('OK_RELEASE_VERSION', '0.9.0-cloud.1');
     vi.stubEnv('OK_DESKTOP_VERSION', '0.1.0-stale');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const folder = join(home, 'Wine');
     mkdirSync(folder);
     const brainUrl = 'https://cloud.example.com/brains/p1';
@@ -835,7 +868,7 @@ test('the app bindings are imported once into a fresh host registry and never tw
       },
     ],
   };
-  expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 1,
     carried: true,
   });
@@ -845,14 +878,14 @@ test('the app bindings are imported once into a fresh host registry and never tw
       { projectUrl: 'https://cloud.example.com/brains/p3', folder: beer, principalId: null },
     ],
   };
-  expect(await started.handlers['import-bindings']?.(again, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(again, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
   await started.close();
   sync = undefined;
   const { sync: restarted } = start();
-  expect(await restarted.handlers['import-bindings']?.(again, undefined as never)).toEqual({
+  expect(await restarted.handlers['import-bindings']?.(again, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
@@ -869,7 +902,7 @@ test('an existing host registry is never overwritten by an app import', async ()
   const offered = {
     bindings: [{ projectUrl: 'https://cloud.example.com/brains/p1', folder, principalId: null }],
   };
-  expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
@@ -943,6 +976,8 @@ test('a selected server relays local Git blockers and preflight without requesti
 
 test('a bind for a brain not yet synced loads its sign-in before binding', async () => {
   const fresh = 'https://cloud.example.com/brains/fresh';
+  const targetDir = join(home, 'Notes');
+  mkdirSync(targetDir);
   const { promise: signInLoaded, resolve: finishSignIn } = Promise.withResolvers<void>();
   const { sync: started } = start(undefined, {
     ...credentials,
@@ -953,15 +988,18 @@ test('a bind for a brain not yet synced loads its sign-in before binding', async
   });
   await started.start();
   const bindingTarget = vi.spyOn(started.manager, 'bindingTarget');
-  const request = started.handlers
-    .folder?.({ method: 'bindingTarget', args: [fresh] }, {} as never)
-    .catch(() => undefined);
+  onTestFinished(() => bindingTarget.mockRestore());
+  const folder = started.handlers.folder;
+  assert(folder);
+  const request = Promise.resolve(
+    folder({ method: 'bindingTarget', args: [fresh, targetDir] }, cliConnection(), () => {}),
+  );
   await vi.waitFor(() => expect(ensured).toContain(fresh));
   await Promise.resolve();
   expect(bindingTarget).not.toHaveBeenCalled();
   finishSignIn();
   await request;
-  expect(bindingTarget.mock.calls.map((call) => call[0])).toEqual([fresh]);
+  expect(bindingTarget.mock.calls).toEqual([[fresh, targetDir]]);
 });
 
 test('a missing brain keeps its binding and skips automatic folder reads until a manual retry', async () => {
@@ -1089,6 +1127,8 @@ test('a manual retry reads again after a failed renewal even while the old crede
 
 test('a folder request for a brain whose sign-in is already loaded fetches no new token', async () => {
   const signedIn = 'https://cloud.example.com/brains/signed-in';
+  const targetDir = join(home, 'Notes');
+  mkdirSync(targetDir);
   const original = credentials.currentCredential;
   credentials.currentCredential = (brainUrl) =>
     brainUrl === signedIn
@@ -1096,9 +1136,17 @@ test('a folder request for a brain whose sign-in is already loaded fetches no ne
       : null;
   try {
     const { sync: started } = start();
-    await started.handlers
-      .folder?.({ method: 'bindingTarget', args: [signedIn] }, {} as never)
-      .catch(() => undefined);
+    await started.start();
+    const bindingTarget = vi.spyOn(started.manager, 'bindingTarget');
+    onTestFinished(() => bindingTarget.mockRestore());
+    const folder = started.handlers.folder;
+    assert(folder);
+    await folder(
+      { method: 'bindingTarget', args: [signedIn, targetDir] },
+      cliConnection(),
+      () => {},
+    );
+    expect(bindingTarget.mock.calls).toEqual([[signedIn, targetDir]]);
     expect(ensured).not.toContain(signedIn);
   } finally {
     credentials.currentCredential = original;
@@ -1124,7 +1172,7 @@ test('a corrupt host registry is kept aside and logged, and the app bindings are
   const offered = {
     bindings: [{ projectUrl: 'https://cloud.example.com/brains/p1', folder, principalId: null }],
   };
-  expect(await sync.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await sync.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 1,
     carried: true,
   });
@@ -1232,7 +1280,8 @@ test('a registry that dropped an entry takes the app offer for it and keeps its 
           { projectUrl: 'https://cloud.example.com/brains/p2', folder: beer, principalId: null },
         ],
       },
-      undefined as never,
+      cliConnection(),
+      () => {},
     ),
   ).toEqual({ imported: 1, carried: true });
   expect(
@@ -1268,7 +1317,7 @@ test('a binding that fails to resume is logged with its brain and error code', a
 
 const P1 = 'https://cloud.example.com/brains/p1';
 const P2 = 'https://cloud.example.com/brains/p2';
-const HANDOFF_FILE = {
+const HANDOFF_FILE: Omit<UploadNowHandoff, 'pagePath'> = {
   relPath: 'a.png',
   sha256: 'a'.repeat(64),
   size: 1,
@@ -1528,7 +1577,9 @@ test('a Cloud brain a window report first lists is resumed as a folder call resu
   await started.start();
   ensured.length = 0;
 
-  await started.resumeBrains([1, 2, 3, 4, 5].map((n) => ({ origin, brainId: brain(n) })));
+  await started.resumeBrains(
+    [1, 2, 3, 4, 5].map((n) => ({ kind: 'cloud', origin, brainId: brain(n) })),
+  );
 
   expect(ensured.sort()).toEqual([current(1), current(2), current(3), current(4)]);
   expect(started.manager.getState(current(1))).toMatchObject({
@@ -1575,7 +1626,8 @@ test('an app import keeps bindings of one brain held by two accounts', async () 
         { projectUrl: P1, folder: beer, principalId: 'principal-b' },
       ],
     },
-    undefined as never,
+    cliConnection(),
+    () => {},
   );
   expect(readRegistry(paths).bindings).toEqual([
     { projectUrl: P1, folder: wine, principalId: 'principal-a', undrained: true },
@@ -1600,7 +1652,8 @@ test('the first app import carries the app staging roots and held hand-offs into
         [P2]: [{ root: 'folder', folder: wine, heldMs: 1, ...STORED_HANDOFF }],
       },
     },
-    undefined as never,
+    cliConnection(),
+    () => {},
   );
   const hostBase = join(paths.dataDir, STAGING_ROOTS_DIR);
   const hostRoot = stagingRootFor(hostBase, P1, 'principal-a');
@@ -1643,20 +1696,22 @@ test('an app carry whose staging move fails is not marked done, and the next con
   const accountDirectory = join(hostBase, appRoot.account);
   writeFileSync(accountDirectory, '');
   try {
-    expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
-      imported: 0,
-      carried: false,
-    });
+    expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual(
+      {
+        imported: 0,
+        carried: false,
+      },
+    );
   } finally {
     rmSync(accountDirectory);
   }
   expect(existsSync(appRoot.root)).toBe(true);
   expect(existsSync(join(paths.dataDir, 'asset-handoffs.json'))).toBe(false);
-  expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
-  expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
@@ -1693,13 +1748,13 @@ test('an app carry whose hand-offs were written but whose done mark failed carri
   rmSync(registryFile);
   mkdirSync(join(registryFile, 'blocker'), { recursive: true });
   try {
-    await started.handlers['import-bindings']?.(offered, undefined as never);
+    await started.handlers['import-bindings']?.(offered, cliConnection(), () => {});
   } finally {
     rmSync(registryFile, { recursive: true });
   }
   expect(existsSync(join(paths.dataDir, 'asset-handoffs.json'))).toBe(true);
   expect(existsSync(registryFile)).toBe(false);
-  expect(await started.handlers['import-bindings']?.(offered, undefined as never)).toEqual({
+  expect(await started.handlers['import-bindings']?.(offered, cliConnection(), () => {})).toEqual({
     imported: 0,
     carried: true,
   });
@@ -1860,7 +1915,9 @@ test('the host learns the Guest workspace from the brain with one authenticated 
       workspaceStanding: 'guest',
     });
   });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { sync: started } = start(undefined, {
     ...credentials,
     currentCredential: () => ({
@@ -1890,7 +1947,9 @@ test('a missing workspace name on the brain is a bounded unavailable lookup', as
   vi.stubGlobal('fetch', async () =>
     Response.json({ kind: 'cloud', workspaceId: 'missing-workspace' }),
   );
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { sync: started } = start(
     undefined,
     {
@@ -1920,7 +1979,9 @@ test('a missing workspace name on the brain is a bounded unavailable lookup', as
 
 test('turning a folder off keeps its sync state discoverable in the host registry, writes the off switch into that state, and a restarted host starts no sync for it', async () => {
   vi.stubEnv('HOME', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const folder = join(home, 'Wine');
   mkdirSync(folder);
   const brainUrl = 'https://cloud.example.com/brains/p1';
@@ -1945,7 +2006,11 @@ test('turning a folder off keeps its sync state discoverable in the host registr
   const registry = { add: (pid: number) => added.push(pid), remove: () => undefined };
   const { paths, sync: started } = start(registry);
 
-  await started.handlers.folder?.({ method: 'unbind', args: [brainUrl] }, {} as never);
+  await started.handlers.folder?.(
+    { method: 'unbind', args: [brainUrl] },
+    cliConnection(),
+    () => {},
+  );
 
   const stored = readRegistry(paths);
   expect(stored.bindings).toEqual([]);
@@ -1979,7 +2044,11 @@ test('turning a folder off keeps its sync state discoverable in the host registr
   expect(ensured).toContain(brainUrl);
   expect(added).toEqual([]);
   expect(
-    await restarted.handlers.folder?.({ method: 'retiredFolders', args: [brainUrl] }, {} as never),
+    await restarted.handlers.folder?.(
+      { method: 'retiredFolders', args: [brainUrl] },
+      cliConnection(),
+      () => {},
+    ),
   ).toEqual({
     value: [
       {
@@ -1997,7 +2066,9 @@ test('turning a folder off keeps its sync state discoverable in the host registr
 test('a turned-off entry recorded under the earlier home is read at the same place in the moved home', () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
   const record = {
     projectUrl: 'https://cloud.example.com/projects/p1',
@@ -2070,12 +2141,18 @@ test('the folder relay refuses a safety call with malformed arguments as a bad r
     { method: 'confirmRootReplacement', args: [brainUrl] },
     { method: 'safetyStatus', args: [] },
   ])
-    await expect(started.handlers.folder?.(params, {} as never)).rejects.toMatchObject({
+    await expect(
+      started.handlers.folder?.(params, cliConnection(), () => {}),
+    ).rejects.toMatchObject({
       code: 'bad-request',
     });
   expect(ensured).toEqual([]);
   expect(
-    await started.handlers.folder?.({ method: 'safetyStatus', args: [brainUrl] }, {} as never),
+    await started.handlers.folder?.(
+      { method: 'safetyStatus', args: [brainUrl] },
+      cliConnection(),
+      () => {},
+    ),
   ).toEqual({
     value: {
       ok: false,
@@ -2114,7 +2191,9 @@ test('a host registry, hand-offs and sync state an earlier build kept under the 
     }),
   );
   vi.stubEnv('HOME', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   mkdirSync(bindingStateDir(earlierAddress, folder), { recursive: true });
 
   const { sync: started } = start(undefined, {
@@ -2124,7 +2203,7 @@ test('a host registry, hand-offs and sync state an earlier build kept under the 
   await started.start();
 
   expect(ensured).toEqual([brainAddress]);
-  expect(await started.handlers['folder-states']?.({}, undefined as never)).toEqual([
+  expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainAddress, folder }),
   ]);
   expect(await started.manager.suggestFolder(brainAddress, 'Notes')).toEqual({
@@ -2165,7 +2244,8 @@ test('a folder request or query an older app sends under the /projects/ address 
   expect(
     await started.handlers.folder?.(
       { method: 'suggestFolder', args: [earlierAddress, 'Notes'] },
-      {} as never,
+      cliConnection(),
+      () => {},
     ),
   ).toEqual({ value: { ok: true, folder: previous, source: 'earlier' } });
   await started.handlers['folder-query']?.(
@@ -2173,7 +2253,8 @@ test('a folder request or query an older app sends under the /projects/ address 
       method: 'syncedLocation',
       args: [earlierAddress, { kind: 'document', docName: 'plan' }],
     },
-    {} as never,
+    cliConnection(),
+    () => {},
   );
 
   expect(ensured).toEqual([brainAddress]);
@@ -2247,7 +2328,9 @@ test.each([
     );
     const { sync: started } = start(undefined, credentials, (message) => logs.push(message));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     let resolved = false;
     const opened = started.manager.openFolder(brainUrl).then((result) => {
       resolved = true;
@@ -2333,7 +2416,9 @@ async function startLiveFolderSync(
 ) {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const cloud = createServer((_request, response) => response.writeHead(503).end());
   await new Promise<void>((resolve) => cloud.listen(0, '127.0.0.1', resolve));
   onTestFinished(
@@ -2548,7 +2633,9 @@ test.each(['original', 'replacement', 'absent'] as const)(
 test('a prepared folder whose sync process cannot be created is reported as not started, linked and waiting to retry, with the cause in the log', async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const workspaceId = '11111111-1111-4111-8111-111111111111';
   const brainUrl = `https://cloud.example.com/brains/${workspaceId}`;
   const folder = join(home, 'Notes');
@@ -2622,7 +2709,9 @@ test('a prepared folder whose sync process cannot be created is reported as not 
 test('a folder removal sent by a control client other than the connected app is refused as a bad request and never asks the app to move the folder', async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const workspaceId = '11111111-1111-4111-8111-111111111111';
   const brainUrl = `https://cloud.example.com/brains/${workspaceId}`;
   const folder = join(home, 'Notes');
@@ -2776,12 +2865,16 @@ function cloudAccount(answer: (brainId: string) => Response) {
 function isolateHome(): void {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
 }
 
 function controlTime(): void {
   vi.useFakeTimers({ now: 1_700_000_000_000 });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 }
 
 const turnedOff = (brainUrl: string, name: string, cause = 'turned-off') => ({
@@ -2871,7 +2964,11 @@ test('brains an earlier build left behind are each asked about once, and once Cl
   await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
   for (const id of brainIds)
     for (const method of ['resumeForBrain', 'retryFolder'])
-      await restarted.handlers.folder?.({ method, args: [cloudBrain(id)] }, {} as never);
+      await restarted.handlers.folder?.(
+        { method, args: [cloudBrain(id)] },
+        cliConnection(),
+        () => {},
+      );
   expect(cloud.asked).toHaveLength(4);
 });
 
@@ -2974,7 +3071,8 @@ test('a folder the app hands over for a brain already known to be deleted is tur
   expect(
     await started.handlers['import-bindings']?.(
       { bindings: [{ projectUrl: gone, folder, principalId: null }] },
-      undefined as never,
+      cliConnection(),
+      () => {},
     ),
   ).toEqual({ imported: 1, carried: true });
   expect(readRegistry(paths).bindings).toEqual([]);
@@ -3066,7 +3164,9 @@ process.on('message', (message) => {
 function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string[]) {
   isolateHome();
   vi.stubGlobal('fetch', async () => new Response(null));
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const cliEntry = join(home, 'fake-worker.mjs');
   writeFileSync(cliEntry, FAKE_WORKER);
   for (const name of names) {
@@ -3134,7 +3234,7 @@ test.each(['slow', 'held'])(
     const stopAll = vi.spyOn(started.manager, 'stopAll').mockReturnValueOnce(drained.promise);
     onTestFinished(() => stopAll.mockRestore());
     const release = async () =>
-      started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, { id: 9, client: 'cli' } as never);
+      started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, cliConnection(9), () => {});
     if (reason === 'held') await started.manager.retryDoc(cloudBrain('Notes'), 'hold-edit');
     const stopping = started.stop();
     const releasing = release();
@@ -3160,10 +3260,7 @@ test('a watcher releasing a slow stop sees that the app resumed sync', async () 
   const stopAll = vi.spyOn(started.manager, 'stopAll').mockReturnValueOnce(stopped.promise);
   onTestFinished(() => stopAll.mockRestore());
   const stopping = started.stop();
-  const releasing = started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, {
-    id: 9,
-    client: 'cli',
-  } as never);
+  const releasing = started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, cliConnection(9), () => {});
   await started.start();
   stopped.reject(new FolderShutdownTimeoutError());
   expect(await releasing).toEqual({ syncing: true, released: false });
@@ -3232,7 +3329,9 @@ test('repeated crashes isolate the failing folder and leave the others syncing',
   timeout: 150_000,
 }, async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const names = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
   const { started, syncing, running } = startWithFakeWorkers(
     cloudAccount(openBrain).signIn(),

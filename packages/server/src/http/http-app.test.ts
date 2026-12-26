@@ -7,7 +7,17 @@ import {
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
 import { Hono } from 'hono';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 import { honoPath } from '../api-contract.ts';
 import {
   HOST_NOT_ADMITTED_REMEDIATION,
@@ -138,6 +148,7 @@ async function serveBrainApi(opts: { peer?: string; respond?: () => Promise<Resp
     },
     child: () => log,
   } as never;
+  assert(filesOperations);
   const { requestListener } = createHttpApp({
     legacyDispatch: (_req, res) => {
       res.writeHead(404);

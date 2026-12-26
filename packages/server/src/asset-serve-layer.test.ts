@@ -9,7 +9,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type AssetByteSource,
   createStoreServeMiddleware,
@@ -329,12 +329,8 @@ describe('asset serve layer transfer failures', () => {
     const response = await fetch(`${baseUrl}/movie.bin`);
     expect(response.status).toBe(200);
     const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    await withTimeout(
-      reader?.read() ?? Promise.resolve(),
-      5_000,
-      'no bytes arrived before the source error',
-    );
+    assert(reader);
+    await withTimeout(reader.read(), 5_000, 'no bytes arrived before the source error');
     release();
     await withTimeout(handled, 5_000, 'the serve layer never settled');
 
@@ -385,12 +381,8 @@ describe('asset serve layer transfer failures', () => {
     const aborter = new AbortController();
     const response = await fetch(`${baseUrl}/movie.bin`, { signal: aborter.signal });
     const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    await withTimeout(
-      reader?.read() ?? Promise.resolve(),
-      5_000,
-      'no bytes arrived before the abort',
-    );
+    assert(reader);
+    await withTimeout(reader.read(), 5_000, 'no bytes arrived before the abort');
     aborter.abort();
     await withTimeout(handled, 5_000, 'the serve layer never settled after the client abort');
 
@@ -473,9 +465,9 @@ describe('asset serve layer transfer failures', () => {
 
     const response = await fetch(`${baseUrl}/movie.bin`);
     const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
+    assert(reader);
     const first = await withTimeout(
-      reader?.read() ?? Promise.resolve({ done: true, value: undefined }),
+      reader.read(),
       5_000,
       'the layer buffered: no bytes arrived while the source was still open',
     );
@@ -547,12 +539,8 @@ describe('asset serve layer transfer failures under an ended active span', () =>
     const aborter = new AbortController();
     const response = await fetch(`${baseUrl}/movie.bin`, { signal: aborter.signal });
     const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    await withTimeout(
-      reader?.read() ?? Promise.resolve(),
-      5_000,
-      'no bytes arrived before the abort',
-    );
+    assert(reader);
+    await withTimeout(reader.read(), 5_000, 'no bytes arrived before the abort');
     aborter.abort();
     await withTimeout(handled, 5_000, 'the serve layer never settled after the client abort');
 

@@ -51,7 +51,12 @@ test('a Beta npm host refuses folder sync with the npm CLI login and the edition
       bindings: () => [],
       syncing: (work) => work(),
     },
-    credentials: { ensure: async () => {}, currentPrincipal: () => null },
+    credentials: {
+      ensure: async () => {},
+      currentPrincipal: () => null,
+      whenOpen: async () => 'ready',
+      settingUpFor: () => null,
+    },
     frontDoor: { apiToken: async () => ({ kind: 'signed-out' }) },
     log: () => {},
   });
@@ -100,11 +105,22 @@ test("a chat on another account than the app's makes no Cloud brain from a folde
       bindings: () => [],
       syncing: (work) => work(),
     },
-    credentials: { ensure: async () => {}, currentPrincipal: () => null },
+    credentials: {
+      ensure: async () => {},
+      currentPrincipal: () => null,
+      whenOpen: async () => 'ready',
+      settingUpFor: () => null,
+    },
     frontDoor: {
       apiToken: async () => ({
         kind: 'token',
-        token: { accessToken: 'account-b-token', accountId: 'account-b' },
+        token: {
+          accessToken: 'account-b-token',
+          accountId: 'account-b',
+          expiresAt: Date.now() + 600_000,
+          issuer: 'https://cloud.example.com/auth',
+          clientId: 'client',
+        },
       }),
     },
     log: () => {},

@@ -744,7 +744,16 @@ const WRITES_OF_AN_AUTHORED_CALLOUT: ReadonlyArray<{
     written: AGENT_REWRITTEN_CALLOUT,
     write: ({ server }) =>
       server.transact(
-        () => applyAgentMarkdownWrite(asDocument(server), AGENT_REWRITTEN_CALLOUT, 'replace'),
+        () =>
+          applyAgentMarkdownWrite(
+            asDocument(server),
+            AGENT_REWRITTEN_CALLOUT,
+            'replace',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ),
         AGENT_WRITE_ORIGIN,
       ),
   },
@@ -943,7 +952,15 @@ describe('through the real observers a source block someone types in', () => {
       (_server: Y.Doc, staged: Y.Doc) =>
         captureTransactionUpdate(staged, () => {
           const next = staged.getText('source').toString().replace('Top', 'Top!');
-          applyAgentMarkdownWrite(asDocument(staged), next, 'replace');
+          applyAgentMarkdownWrite(
+            asDocument(staged),
+            next,
+            'replace',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          );
         }),
     ],
     [
@@ -1079,7 +1096,16 @@ describe('through the real observers a source block someone types in', () => {
     const document = asDocument(observed.server);
     const append = (line: string) =>
       observed.server.transact(
-        () => applyAgentMarkdownWrite(document, line, 'append'),
+        () =>
+          applyAgentMarkdownWrite(
+            document,
+            line,
+            'append',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ),
         AGENT_WRITE_ORIGIN,
       );
     observed.typeFromReplica(TAG, '\n\nmore');
@@ -1242,6 +1268,10 @@ describe('through the real observers a source block someone types in', () => {
               asDocument(observed.server),
               change(observed.source()),
               'replace',
+              undefined,
+              undefined,
+              undefined,
+              undefined,
             ),
           AGENT_WRITE_ORIGIN,
         ),
@@ -1518,7 +1548,7 @@ describe('a re-derive keeps an empty last cell the page shows and the Markdown l
       cost: '',
       days: ['Mon', 'Wed', 'Tue'],
     },
-  ])('a full row stays the same row when $change', ({ cost, days }) => {
+  ] as const)('a full row stays the same row when $change', ({ cost, days }) => {
     const rows = [
       ['Mon', '| Mon | Rome |\n'],
       ['Tue', `| Tue | Pisa | ${cost} |\n`],

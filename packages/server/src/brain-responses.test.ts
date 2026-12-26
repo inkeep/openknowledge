@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import { DocumentClosingError } from './agent-sessions.ts';
 import {
   agentAppendFailure,
@@ -250,8 +250,9 @@ test('a permanent cold page size refusal never advertises a capacity retry', () 
     status: 413,
     options: { extensions: { reason: 'document-open-too-large', limit: 512 * 1024 } },
   });
-  expect(problem?.options.extraHeaders?.['Retry-After']).toBeUndefined();
-  expect(problem?.options.detail).toBe(
+  assert(problem?.options);
+  expect(problem.options.extraHeaders?.['Retry-After']).toBeUndefined();
+  expect(problem.options.detail).toBe(
     'This page exceeds the 512 KiB open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version.',
   );
 });
@@ -268,8 +269,9 @@ test('an open refused after rebuild crashes keeps its problem type but explains 
     title: 'Document can no longer be opened.',
     options: { extensions: { reason: 'document-open-too-large' }, detail: QUARANTINE_DETAIL },
   });
-  expect(problem?.options.extensions).not.toHaveProperty('limit');
-  expect(problem?.options.extraHeaders?.['Retry-After']).toBeUndefined();
+  assert(problem?.options);
+  expect(problem.options.extensions).not.toHaveProperty('limit');
+  expect(problem.options.extraHeaders?.['Retry-After']).toBeUndefined();
 });
 
 test('a version refused after rebuild crashes explains the quarantine, not damaged history', () => {

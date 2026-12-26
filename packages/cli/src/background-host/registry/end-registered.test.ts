@@ -76,9 +76,9 @@ test('registers under the Cloud channel run dir with the OS start time', async (
 });
 
 test('a Linux start derived from boot time is recorded to the whole second, as ps lstart recorded it', () => {
-  expect(
-    registeredStartMs({ startedAtMs: 1_760_000_000_730, clock: 'boot-derived', startTicks: 73 }),
-  ).toBe(1_760_000_000_000);
+  expect(registeredStartMs({ startedAtMs: 1_760_000_000_730, clock: 'boot-derived' })).toBe(
+    1_760_000_000_000,
+  );
   expect(registeredStartMs({ startedAtMs: 1_760_000_000_730, clock: 'creation' })).toBe(
     1_760_000_000_730,
   );

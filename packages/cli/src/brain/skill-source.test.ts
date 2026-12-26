@@ -36,7 +36,12 @@ test('caller-local website acquisition reports the public-address refusal', asyn
 test('caller-local acquisition from a git address on a computer without Git says that Git is needed', async () => {
   const caller = await context();
   vi.stubEnv('PATH', caller.home);
-  vi.mocked(gitReadExecutables).mockImplementation(function* () {});
+  const actual = await vi.importActual<typeof import('../../../core/src/git/git-executable.ts')>(
+    '../../../core/src/git/git-executable.ts',
+  );
+  vi.mocked(gitReadExecutables).mockImplementation((env) =>
+    actual.gitReadExecutables(env, [], null),
+  );
   onTestFinished(() => {
     vi.mocked(gitReadExecutables).mockReset();
   });

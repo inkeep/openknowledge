@@ -888,10 +888,13 @@ exec "${process.execPath}" "$@"
         }
         return {
           project: 'ready',
+          cwd,
           canonicalCwd: cwd,
           bridgePath: join(cwd, '.pi', 'extensions', 'ok.ts'),
+          trustPath: join(cwd, '.pi', 'trust.json'),
+          trust: holdProbe ? 'untrusted' : 'trusted',
           bridgeLoadable: !holdProbe,
-          bridge: holdProbe ? 'missing' : 'present',
+          bridge: holdProbe ? 'absent' : 'own-current',
           otherExtensions: [],
         };
       },

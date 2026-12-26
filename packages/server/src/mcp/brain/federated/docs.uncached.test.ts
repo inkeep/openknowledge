@@ -29,11 +29,13 @@ const REGISTERED_STATUS = {
   SERVICE_UNAVAILABLE: 503,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
+  UNPROCESSABLE_CONTENT: 422,
   MISDIRECTED_REQUEST: 421,
   TOO_MANY_REQUESTS: 429,
   CLIENT_CLOSED_REQUEST: 499,
   INTERNAL_SERVER_ERROR: 500,
   GATEWAY_TIMEOUT: 504,
+  INSUFFICIENT_STORAGE: 507,
 } as const satisfies Record<RegisteredCode, number>;
 
 const SECTION_START = MCP_REFERENCE.indexOf('## Cloud API tools');
@@ -232,20 +234,14 @@ describe('the Cloud API tools section of the MCP reference', () => {
     const quoted = [...(row ?? '').matchAll(/`(\d{3})`/g)].map((match) => Number(match[1]));
     const answered = [...PUBLIC_API_ERROR_CODES, ...PUBLIC_API_TRANSPORT_ERROR_CODES]
       .map((code) => ({ code, status: REGISTERED_STATUS[code] }))
-      .filter(
-        ({ code, status }) =>
-          apiCallFailed(
-            federatedFailure({
-              api: {
-                source: 'api',
-                kind: classifyPublicApiError(new ORPCError(code, { status })).kind as never,
-                code,
-                status,
-              },
-            }),
-            true,
-          ).structuredContent?.error?.code === 'api-unavailable',
-      )
+      .filter(({ code, status }) => {
+        const api = classifyPublicApiError(new ORPCError(code));
+        return (
+          api.source === 'api' &&
+          apiCallFailed(federatedFailure({ api: { ...api, status } }), true).structuredContent
+            ?.error?.code === 'api-unavailable'
+        );
+      })
       .map(({ status }) => status);
     expect(quoted.sort()).toEqual(answered.sort());
   });

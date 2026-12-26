@@ -13,6 +13,7 @@ import {
   type RelPath,
   type Sha256Hex,
   type StatHints,
+  wholeFileEtag,
 } from './asset-model.ts';
 import {
   type AssetObservation,
@@ -513,7 +514,7 @@ describe('R7 cloud rename (rows 11 to 14)', () => {
     ]);
     expect(result.steps[1]?.action).toMatchObject({
       at: 'b.png',
-      ifMatch: etag(SHA_A),
+      ifMatch: wholeFileEtag(SHA_A),
       sha256: SHA_C,
     });
   });
@@ -1436,7 +1437,7 @@ describe('R16 and R18 local rename pairing (rows 20a to 20d)', () => {
             sha256: SHA_B,
             byteLength: 12,
             hints: H2,
-            ifMatch: etag(SHA_A),
+            ifMatch: wholeFileEtag(SHA_A),
           },
         },
       ]),
@@ -1460,7 +1461,7 @@ describe('R16 and R18 local rename pairing (rows 20a to 20d)', () => {
     expect(result.steps[0]?.action).toMatchObject({ from: 'A.png', to: 'c.png' });
     expect(result.steps[1]?.action).toMatchObject({
       at: 'c.png',
-      ifMatch: etag(SHA_A),
+      ifMatch: wholeFileEtag(SHA_A),
       sha256: SHA_B,
     });
   });
@@ -2750,7 +2751,7 @@ describe('fold ownership is identified, never guessed', () => {
               sha256: SHA_C,
               byteLength: 13,
               hints: HN,
-              ifMatch: etag(SHA_B),
+              ifMatch: wholeFileEtag(SHA_B),
             },
           },
         ]),
@@ -2869,7 +2870,7 @@ describe('fold ownership is identified, never guessed', () => {
             sha256: SHA_C,
             byteLength: 13,
             hints: HN,
-            ifMatch: etag(SHA_B),
+            ifMatch: wholeFileEtag(SHA_B),
           },
         },
       ]),
@@ -3337,7 +3338,7 @@ describe('a cloud-rejected rename hold', () => {
       sha256: SHA_B,
       byteLength: 12,
       hints: H2,
-      ifMatch: etag(SHA_A),
+      ifMatch: wholeFileEtag(SHA_A),
     },
   });
 

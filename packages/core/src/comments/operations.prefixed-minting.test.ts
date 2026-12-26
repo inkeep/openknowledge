@@ -3,7 +3,7 @@ import { type CommentOperation, commentOperationTarget } from './operations.ts';
 
 const operationId = '11111111-2222-4333-8444-555555555555';
 const payload = {
-  docId: 'doc',
+  documentId: 'doc_01jcx3r7m8e9fq2v5w6yz0abcd',
   target: { kind: 'document' },
   visibility: 'shared',
   body: 'hello',

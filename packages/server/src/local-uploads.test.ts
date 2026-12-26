@@ -82,6 +82,7 @@ function rig() {
       uploadStagingDir,
       getAssetStore: () => store,
       getAttachmentFolderPath: async () => '',
+      documentAt: () => false,
       isPathIgnored: () => false,
       isPathWithheldFromReads: () => false,
     }),
@@ -89,6 +90,7 @@ function rig() {
     assetIdFor: (path) =>
       indexed.yes && existsSync(join(contentDir, path)) ? `${ASSET_ID_PREFIX}${path}` : undefined,
     documentIdFor: () => undefined,
+    documentAt: () => false,
     assetPathFor: (assetId) =>
       assetId.startsWith(ASSET_ID_PREFIX) ? assetId.slice(ASSET_ID_PREFIX.length) : undefined,
     canonicalTargetIsReserved: () => false,

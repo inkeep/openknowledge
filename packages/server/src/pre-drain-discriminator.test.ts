@@ -6,6 +6,7 @@ import { createDiscriminatorRig, type DiscriminatorRig } from './pre-drain-corpu
 import {
   type BodySpan,
   classifyPreDrain,
+  type DiscriminatePreDrainInput,
   extractComposeTargetSpan,
   type PreDrainVerdict,
   planPreDrain,
@@ -239,8 +240,8 @@ describe('cost gate: cheap fail-closed guards short-circuit before the localizer
     fmPrefixLen: 0,
     mdManager: throwingMdManager,
     lineEnding: '\n',
-    op: { kind: 'agent-write', composedBody: 'x', writeKind: 'prepend' } as const,
-  };
+    op: { kind: 'agent-write', writeKind: 'prepend' },
+  } satisfies Omit<DiscriminatePreDrainInput, 'pendingDirty' | 'witnessMatched'>;
 
   it('skips a clean paired op without touching the localizer', () => {
     const { verdict } = planPreDrain({

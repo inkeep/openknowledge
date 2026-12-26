@@ -359,17 +359,21 @@ describe('document refresh', () => {
 
 describe('write semantics', () => {
   test('a dismissal and a re-read run through the mutation gate and a listing does not', async () => {
-    const runWithinWriteWaitBudget = vi.fn(<T>(fn: () => Promise<T>) => fn());
+    const enteredWriteWaitBudget = vi.fn();
+    function runWithinWriteWaitBudget<T>(fn: () => T): T {
+      enteredWriteWaitBudget();
+      return fn();
+    }
     const api = rig(
       { docNotices: ledger() },
       { semantics: { mutations: createMutationGate({ runWithinWriteWaitBudget }) } },
     );
 
     await callProcedure(api, NOTICES_PATH);
-    expect(runWithinWriteWaitBudget).not.toHaveBeenCalled();
+    expect(enteredWriteWaitBudget).not.toHaveBeenCalled();
     await callProcedure(api, DISMISS_PATH, { body: { path: 'notes.md', id: 'n-1' } });
     await callProcedure(api, REFRESH_PATH, { body: { paths: ['a'] } });
-    expect(runWithinWriteWaitBudget).toHaveBeenCalledTimes(2);
+    expect(enteredWriteWaitBudget).toHaveBeenCalledTimes(2);
   });
 
   test('a single-file preview lists notices but refuses a dismissal and a re-read', async () => {

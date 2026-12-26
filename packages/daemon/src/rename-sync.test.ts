@@ -8,7 +8,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,7 +60,7 @@ describe('RenameSync', () => {
 
   function seed(relPath: string, seq: number): void {
     writeFileSync(join(folder, relPath), 'seed body\n', 'utf-8');
-    const inode = Number(statSync(join(folder, relPath)).ino);
+    const { inode } = fileStatHints(join(folder, relPath));
     custody.commit({
       key: KEY,
       seq,
@@ -78,7 +77,7 @@ describe('RenameSync', () => {
 
     expect(lookup.byPath('foo.md')?.docId).toBe('doc-1');
     expect(lookup.byPath('missing.md')).toBeNull();
-    const inode = Number(statSync(join(folder, 'foo.md')).ino);
+    const { inode } = fileStatHints(join(folder, 'foo.md'));
     expect(lookup.byInode(inode).map((identity) => identity.relPath)).toEqual(['foo.md']);
     expect(lookup.byContentHash(contentHash('seed body\n')).map((i) => i.docId)).toEqual(['doc-1']);
     expect(lookup.byContentHash('hT')).toEqual([]);
@@ -510,10 +509,7 @@ describe('RenameSync containment invariant', () => {
     rmSync(dbDir, { recursive: true, force: true });
   });
 
-  const applyWith = (
-    fromAbsPath: string,
-    toAbsPath: string,
-  ): Promise<'applied' | 'stale' | 'held'> =>
+  const applyWith = (fromAbsPath: string, toAbsPath: string) =>
     new RenameSync({
       workspaceId: 'ws-1',
       boundFolder: folder,

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   chmodSync,
   existsSync,
@@ -22,6 +23,11 @@ import {
   planIntents,
   type SatisfierId,
 } from '@inkeep/openknowledge-core';
+import {
+  agentCliCommandPathId,
+  editorPathId,
+  satisfierId,
+} from '@inkeep/openknowledge-core/agent-registry';
 import { BUNDLE_SKILL_NAME, loggerFactory, logsCurrentPath } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { runningAsRoot } from '../../../../test-support/capabilities.test-helper.ts';
@@ -127,7 +133,10 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'logs the file and the cause when a user config cannot be written',
   async () => {
     loggerFactory.configure({
-      pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root } },
+      pinoConfig: {
+        options: { level: 'warn' },
+        fileSink: { projectDir: root, maxBytes: 1_000_000 },
+      },
     });
     const folder = join(root, 'home', '.codex');
     const path = join(folder, 'config.toml');
@@ -156,7 +165,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 
 it('names and logs an earlier file that a disconnect had to leave alone', async () => {
   loggerFactory.configure({
-    pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root } },
+    pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root, maxBytes: 1_000_000 } },
   });
   onTestFinished(() => loggerFactory.reset());
   const configured = join(root, 'home', 'claude-work');
@@ -195,20 +204,28 @@ it('still asks to fix a file whose tool accepts nothing but JSON', async () => {
 
 it('leaves a CLI command step unwritten', async () => {
   const step = {
-    satisfierId: 'claude/cli/user/cli-route',
+    satisfierId: satisfierId({ agent: 'claude', piece: 'cli', scope: 'user', kind: 'cli-route' }),
     agentId: 'claude',
     piece: 'cli',
     scope: 'user',
     kind: 'cli-route',
-    pathId: 'agent-cli-command:claude',
+    pathId: agentCliCommandPathId('claude'),
     desired: 'present',
-  } as PlannedStep;
+    origin: 'requested',
+    dependsOn: [],
+    state: 'missing',
+    installability: 'installable',
+    alreadyInDesiredState: false,
+  } satisfies PlannedStep;
   expect(await createCliStepExecutor(ctx)(step)).toEqual({
     action: 'skipped_unsupported',
     errorId: 'no-writer',
   });
   expect(
-    await createCliStepExecutor(ctx)({ ...step, pathId: 'editor-user-config:claude' }),
+    await createCliStepExecutor(ctx)({
+      ...step,
+      pathId: editorPathId('editor-user-config', 'claude'),
+    }),
   ).toEqual({ action: 'skipped_unsupported', errorId: 'no-writer' });
 });
 
@@ -216,7 +233,10 @@ it.each(['kept-shared', 'kept-unowned'] as const)(
   'logs why a successful Pi removal left %s trust',
   async (trust) => {
     loggerFactory.configure({
-      pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root } },
+      pinoConfig: {
+        options: { level: 'warn' },
+        fileSink: { projectDir: root, maxBytes: 1_000_000 },
+      },
     });
     const home = join(root, 'home');
     const trustPath = join(home, '.pi', 'agent', 'trust.json');
@@ -281,7 +301,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     loggerFactory.configure({
       pinoConfig: {
         options: { level: 'warn' },
-        fileSink: { projectDir: root },
+        fileSink: { projectDir: root, maxBytes: 1_000_000 },
       },
     });
     const extensions = join(ctx.cwd, '.pi', 'extensions');
@@ -310,7 +330,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       const retry = await run([{ satisfierId: 'pi/mcp/project/managed-file', desired: 'absent' }]);
       expect(actionFor(retry, 'pi/mcp/project/managed-file')?.action).toBe('removed');
       expect(existsSync(bridgePath)).toBe(false);
-      expect(probePiBridgeState(ctx.cwd, ctx.home).trust).toBe('untrusted');
+      expect(probePiBridgeState(ctx.cwd, ctx.home)).toHaveProperty('trust', 'untrusted');
     } finally {
       chmodSync(extensions, 0o755);
       loggerFactory.reset();
@@ -490,6 +510,7 @@ describe('a user-global MCP artifact', () => {
     const wrapper = useOss(onTestFinished);
     const home = join(root, 'home');
     const target = userMcpTarget('openclaw');
+    assert(target.format !== 'file');
     const path = target.configPath('', home);
     mkdirSync(dirname(path), { recursive: true });
     const install = () => writeUserMcpConfigs({ home, editors: ['openclaw'], replaceEntry: true });
@@ -704,7 +725,7 @@ describe('a user-global MCP artifact', () => {
       expect(file.startsWith(home + sep)).toBe(true);
       mkdirSync(dirname(file), { recursive: true });
       if (editor === 'claude') mkdirSync(join(home, '.claude'));
-      const satisfierId = editor + '/mcp/user/config-entry';
+      const satisfierId = `${editor}/mcp/user/config-entry`;
       const install = () => run([{ satisfierId, desired: 'present' }]);
       const read = () => readExistingMcpEntry(target, '', home);
       expect(actionFor(await install(), satisfierId)?.action).toBe('written');
@@ -731,7 +752,9 @@ describe('a user-global MCP artifact', () => {
   );
 
   it('refuses an OSS channel override without a bundled launcher', ({ onTestFinished }) => {
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'oss');
     expect(() => buildManagedServerEntry()).toThrow(/OpenKnowledge-OSS.*reconnect/i);
   });
@@ -824,7 +847,9 @@ describe('the user-global discovery bundle', () => {
       const names = { stable: 'openknowledge', oss: 'openknowledge-oss' };
       const file = (channel: keyof typeof names) =>
         join(home, '.claude', 'skills', names[channel], 'SKILL.md');
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       vi.stubEnv(
         'OK_BUNDLED_SKILLS_DIR',
         join(import.meta.dirname, '../../../server/assets/skills'),

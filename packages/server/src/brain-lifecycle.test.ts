@@ -46,6 +46,7 @@ function fixture() {
   const onDocumentsDeleted = vi.fn<NonNullable<BrainLifecycleOptions['onDocumentsDeleted']>>(
     async () => {},
   );
+  const recentlyRemovedDocs = new RecentlyRemovedDocs();
   const options: BrainLifecycleOptions = {
     hocuspocus: { documents, closeConnections, shouldUnloadDocument: () => true, unloadDocument },
     sessionManager: {
@@ -55,6 +56,7 @@ function fixture() {
     },
     docRegistry: {
       list: () => [...documents.keys()].map(storedDocumentPath),
+      folderGraph: () => [],
       rename,
       delete: remove,
       create,
@@ -63,13 +65,14 @@ function fixture() {
       pathForId: () => undefined,
       idForPath: () => undefined,
     },
-    recentlyRemovedDocs: new RecentlyRemovedDocs(),
+    recentlyRemovedDocs,
     signal,
     removeDerivedDocument,
     onDocumentsDeleted,
   };
   return {
     ...options,
+    recentlyRemovedDocs,
     rename,
     remove,
     create,
@@ -242,7 +245,12 @@ describe('brain lifecycle', () => {
           path: storedDocumentPath('notes/new.md'),
           state: 'created',
         });
-        await rig.lifecycle.swapAssetForDocument?.({ path: 'notes/new.md', attribution });
+        await rig.lifecycle.swapAssetForDocument?.({
+          path: 'notes/new.md',
+          attribution,
+          text: '# New\n',
+          expectedEtag: 'asset-etag',
+        });
       },
     },
     {
@@ -310,6 +318,8 @@ describe('brain lifecycle', () => {
         await rig.lifecycle.swapAssetForDocument?.({
           path: 'notes/a.md',
           restores: parseDocId('id-a'),
+          text: '# Restored\n',
+          expectedEtag: 'asset-etag',
           attribution,
         });
       },

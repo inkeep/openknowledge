@@ -1,4 +1,5 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { WarningsSchema } from '@inkeep/openknowledge-core/public-api';
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
@@ -27,7 +28,7 @@ type AnyHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
 interface Captured {
   cfg: {
     inputSchema?: Record<string, unknown>;
-    outputSchema?: Record<string, unknown>;
+    outputSchema?: Parameters<typeof normalizeObjectSchema>[0];
   };
   handler: AnyHandler;
 }
@@ -47,7 +48,9 @@ function captureRegistration<TServer, TDeps>(
   return captured;
 }
 
-function compileOutputSchemaForClient(rawShape: unknown): Record<string, unknown> {
+function compileOutputSchemaForClient(
+  rawShape: Parameters<typeof normalizeObjectSchema>[0],
+): Record<string, unknown> {
   const normalized = normalizeObjectSchema(rawShape);
   if (!normalized) {
     throw new Error('outputSchema did not normalize to an object schema');
@@ -404,14 +407,13 @@ describe('brain exec success and error payloads validate against the client sche
     expect(result.structuredContent).toMatchObject({
       wrote: [{ path: '/brain/a.md', op: 'update' }],
     });
-    expect(result.structuredContent?.warnings?.at(-1)).toStrictEqual({
+    const warnings = WarningsSchema.parse(result.structuredContent?.warnings);
+    expect(warnings.at(-1)).toStrictEqual({
       code: 'capacity_near_full',
       detail:
         'This brain is 90% full. Ask the user to free space by deleting pages and emptying the trash in the app, or move new work to another brain. It uses 860000 bytes; writes stop at 950000 bytes, and this warning clears once it uses less than 820000 bytes.',
     });
-    expect(
-      result.structuredContent?.warnings?.filter((warning) => warning.code.startsWith('capacity_')),
-    ).toHaveLength(1);
+    expect(warnings.filter((warning) => warning.code.startsWith('capacity_'))).toHaveLength(1);
     expect(result.structuredContent).not.toHaveProperty('capacity');
     expectClientValid(captured, result);
   });

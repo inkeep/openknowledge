@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { type AcpModelsBody, acpModelPage, acpModelPageStart } from './catalog-response.ts';
 
-function model(value: string) {
+function model(value: string): AcpModelsBody['candidates'][number] {
   return {
     value,
     label: value,
@@ -9,8 +9,8 @@ function model(value: string) {
     group: null,
     contextChoices: [],
     context: null,
-    selectability: 'selectable',
-    setPhase: 'pre-session',
+    selectability: 'advertised',
+    setPhase: 'launch-only',
   };
 }
 

@@ -59,6 +59,8 @@ import {
 import {
   changeMySettings,
   mySettingsOf,
+  NO_DEVICE_SETTINGS_CALLS,
+  NO_SETTINGS_CALLS,
   openSettingsStream,
   readMySettings,
   type SettingsStream,
@@ -938,7 +940,11 @@ describe('your custom themes on this computer, with nobody signed in and no Clou
       ]);
       expect(pages.map((listed) => listed.totalCount)).toEqual(pages.map(() => walked.length));
     }
-    for (const query of [{ limit: '2' }, { limit: '2', includeTotalCount: 'false' }])
+    const queries: Readonly<Record<string, string>>[] = [
+      { limit: '2' },
+      { limit: '2', includeTotalCount: 'false' },
+    ];
+    for (const query of queries)
       for (const listed of await walk(query)) expect(listed).not.toHaveProperty('totalCount');
   });
 
@@ -1274,6 +1280,8 @@ test('a PATCH to the local endpoint stores a Files tree sort order in its curren
   const brains = await startLocalEndpoint({
     event: () => {},
     listBrains: async () => [],
+    deviceSettings: NO_DEVICE_SETTINGS_CALLS,
+    mySettings: NO_SETTINGS_CALLS,
     deviceBrainSettings: createDeviceBrainSettings({
       settings: DEVICE_BRAIN_SETTINGS,
       file: thisComputersSettingsFile(paths),

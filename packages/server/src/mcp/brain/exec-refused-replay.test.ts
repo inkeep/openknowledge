@@ -30,7 +30,7 @@ describe('exec reading a page whose version the store will not replay for checks
         "Link and merged-content checks did not run for /brain/plan.md because the brain's history is temporarily unavailable. Read them again later to check them.",
     },
     ...(['gap', 'digest'] as const).map((cause) => ({
-      refusal: { ok: false, reason: 'version-unreadable', cause },
+      refusal: { ok: false, reason: 'version-unreadable', cause } satisfies HistoryReadRefusal,
       notice:
         'Link and merged-content checks did not run for /brain/plan.md because the version this command checked can no longer be read. Read them again to check them.',
     })),

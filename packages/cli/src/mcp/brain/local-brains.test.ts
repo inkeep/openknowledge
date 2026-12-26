@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -15,14 +16,21 @@ import {
   resolveLockDir,
   updateServerLockPort,
 } from '@inkeep/openknowledge-server';
-import { listFederatedBrains } from '@inkeep/openknowledge-server/brain-forwarding';
-import { BRAIN_MCP_CONTRACT } from '@inkeep/openknowledge-server/brain-mcp';
+import {
+  type FederatedBrain,
+  listFederatedBrains,
+} from '@inkeep/openknowledge-server/brain-forwarding';
+import {
+  BRAIN_MCP_CONTRACT,
+  federatedBrainsOutputSchema,
+} from '@inkeep/openknowledge-server/brain-mcp';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { printBrainResult } from '../../brain/output.ts';
 import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
 import {
   createFederatedLocalBrains,
   type FederatedLocalBrainsOptions,
+  type RemoteBrains,
 } from './federated-brains.ts';
 import { createLocalBrains, probeBrainHost } from './local-brains.ts';
 import { findStartupFolder } from './starting-place.ts';
@@ -149,6 +157,7 @@ test('a dropped view starts no starting-place question, even after the folder bi
     },
   });
   try {
+    assert(brains.current);
     await brains.current();
     const before = asked.length;
     await brains.close();
@@ -178,6 +187,7 @@ test('a starting-place question that did not answer is asked again, so the next 
     },
   });
   try {
+    assert(brains.current);
     expect(await brains.current()).toMatchObject({ id: 'notes-id', name: 'notes' });
   } finally {
     await brains.close();
@@ -186,7 +196,7 @@ test('a starting-place question that did not answer is asked again, so the next 
 });
 
 test('local brain listing does not wait for an unavailable Cloud catalog', async () => {
-  const refresh = Promise.withResolvers<readonly never[]>();
+  const refresh = Promise.withResolvers<FederatedBrain[]>();
   const refreshSettled = Promise.withResolvers<void>();
   const calls: { readonly signIn?: string }[] = [];
   const localReady = Promise.withResolvers<void>();
@@ -203,6 +213,7 @@ test('local brain listing does not wait for an unavailable Cloud catalog', async
         return refresh.promise.finally(() => refreshSettled.resolve()).then(() => []);
       },
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => undefined,
       outcomeId: () => 0,
@@ -214,7 +225,9 @@ test('local brain listing does not wait for an unavailable Cloud catalog', async
         origin: null,
         brains: [],
       }),
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -245,7 +258,7 @@ test('local brain listing does not wait for an unavailable Cloud catalog', async
 });
 
 test('deferred local listing does not expose cached Cloud brains after an unavailable refresh', async () => {
-  const refresh = Promise.withResolvers<readonly never[]>();
+  const refresh = Promise.withResolvers<FederatedBrain[]>();
   const localReady = Promise.withResolvers<void>();
   const brains = createFederatedLocalBrains({
     deferRemoteCatalog: true,
@@ -257,6 +270,7 @@ test('deferred local listing does not expose cached Cloud brains after an unavai
       owns: () => false,
       list: () => refresh.promise,
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => ({ reach: 'unavailable' as const, retryable: true }),
       outcomeId: () => 0,
@@ -264,11 +278,14 @@ test('deferred local listing does not expose cached Cloud brains after an unavai
       committed: () => [],
       snapshot: () => ({
         reach: 'unavailable' as const,
+        retryable: true,
         listedAt: 1,
         origin: null,
         brains: [{ backendId: 'cloud-notes', brain: cloudEntry() }],
       }),
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -284,7 +301,7 @@ test('deferred local listing does not expose cached Cloud brains after an unavai
 });
 
 test('deferred local listing uses Cloud committed names for an offline cache', async () => {
-  const refresh = Promise.withResolvers<readonly never[]>();
+  const refresh = Promise.withResolvers<FederatedBrain[]>();
   const localReady = Promise.withResolvers<void>();
   const brains = createFederatedLocalBrains({
     deferRemoteCatalog: true,
@@ -296,6 +313,7 @@ test('deferred local listing uses Cloud committed names for an offline cache', a
       owns: () => false,
       list: () => refresh.promise,
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       bound: () => undefined,
       settled: () => ({ reach: 'offline' as const }),
@@ -307,7 +325,9 @@ test('deferred local listing uses Cloud committed names for an offline cache', a
         origin: null,
         brains: [],
       }),
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -327,7 +347,7 @@ test('deferred local listing uses Cloud committed names for an offline cache', a
 });
 
 test('deferred catalog failures remain visible until a later refresh succeeds', async () => {
-  const retry = Promise.withResolvers<readonly never[]>();
+  const retry = Promise.withResolvers<FederatedBrain[]>();
   const localReady = Promise.withResolvers<void>();
   let attempts = 0;
   const brains = createFederatedLocalBrains({
@@ -343,6 +363,7 @@ test('deferred catalog failures remain visible until a later refresh succeeds', 
         return attempts === 1 ? Promise.reject(new Error('catalog unavailable')) : retry.promise;
       },
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => undefined,
       outcomeId: () => 0,
@@ -354,7 +375,9 @@ test('deferred catalog failures remain visible until a later refresh succeeds', 
         origin: null,
         brains: [],
       }),
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -387,7 +410,7 @@ test('deferred catalog failures remain visible until a later refresh succeeds', 
 
 test('deferred catalog failure is hidden after a later Cloud outcome replaces it', async () => {
   const localReady = Promise.withResolvers<void>();
-  const afterForget = Promise.withResolvers<readonly never[]>();
+  const afterForget = Promise.withResolvers<FederatedBrain[]>();
   let complete = false;
   let settled: { readonly reach: 'online' | 'offline' } | undefined;
   let outcomeId = 0;
@@ -398,7 +421,7 @@ test('deferred catalog failure is hidden after a later Cloud outcome replaces it
     settled = undefined;
     outcomeId++;
   };
-  const cloud = {
+  const cloud: RemoteBrains & { forget: typeof forget } = {
     forget,
     owns: () => false,
     list: () => {
@@ -421,12 +444,15 @@ test('deferred catalog failure is hidden after a later Cloud outcome replaces it
       });
     },
     notice: () => undefined,
+    signedOutHint: 'Sign in to Cloud.',
     complete: () => complete,
     settled: () => settled,
     outcomeId: () => outcomeId,
     committed: () => [],
     bound: () => undefined,
-    call: async () => undefined,
+    call: async () => {
+      throw new Error('This test does not forward Cloud tool calls');
+    },
   };
   const brains = createFederatedLocalBrains({
     deferRemoteCatalog: true,
@@ -481,8 +507,8 @@ test('deferred catalog failure is hidden after a later Cloud outcome replaces it
 });
 
 test('a fresh deferred listing queues ask-again behind an if-needed refresh', async () => {
-  const firstRefresh = Promise.withResolvers<readonly never[]>();
-  const secondRefresh = Promise.withResolvers<readonly never[]>();
+  const firstRefresh = Promise.withResolvers<FederatedBrain[]>();
+  const secondRefresh = Promise.withResolvers<FederatedBrain[]>();
   const localReady = Promise.withResolvers<void>();
   const calls: { readonly signIn?: string }[] = [];
   const brains = createFederatedLocalBrains({
@@ -498,6 +524,7 @@ test('a fresh deferred listing queues ask-again behind an if-needed refresh', as
         return calls.length === 1 ? firstRefresh.promise : secondRefresh.promise;
       },
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => undefined,
       outcomeId: () => 0,
@@ -509,7 +536,9 @@ test('a fresh deferred listing queues ask-again behind an if-needed refresh', as
         origin: null,
         brains: [],
       }),
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -535,7 +564,7 @@ test('a fresh deferred listing queues ask-again behind an if-needed refresh', as
 });
 
 test('a complete Cloud catalog remains on the synchronous listing path', async () => {
-  const refresh = Promise.withResolvers<readonly never[]>();
+  const refresh = Promise.withResolvers<FederatedBrain[]>();
   const localReady = Promise.withResolvers<void>();
   let settled = false;
   const brains = createFederatedLocalBrains({
@@ -548,12 +577,15 @@ test('a complete Cloud catalog remains on the synchronous listing path', async (
       owns: () => false,
       list: () => refresh.promise.then(() => [cloudEntry()]),
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => true,
       settled: () => ({ reach: 'online' as const }),
       outcomeId: () => 0,
       committed: () => [],
       bound: () => undefined,
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -666,6 +698,7 @@ describe('local brain errors', () => {
     try {
       expect(
         await local.call(target, {
+          client: undefined,
           tool: 'exec',
           readOnly: true,
           arguments: { command: 'pwd' },
@@ -855,7 +888,7 @@ describe('local brain errors', () => {
         ],
         startFolder: async () => base,
         fetch: async (request, init) => {
-          const url = typeof request === 'string' ? request : request.url;
+          const url = request instanceof Request ? request.url : request;
           dialed.push(new URL(url).pathname);
           if (
             new URL(url).pathname === '/brain-mcp' &&
@@ -1248,12 +1281,15 @@ test("a Cloud brain's notices leave out local folder notices, which other select
       owns: () => false,
       list: async () => [],
       notice: () => cloudNotice,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => ({ reach: 'unavailable' as const, retryable: false }),
       outcomeId: () => 0,
       bound: () => undefined,
       committed: () => [],
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -1350,9 +1386,11 @@ test('a local brain is listed with its stored display name, and one without a st
     log: () => undefined,
     discover: () => [imported('notes', 'My notes'), imported('drafts')],
   });
-  const listed = (await listFederatedBrains(brains)).structuredContent as {
-    readonly brains: readonly { readonly name: string; readonly displayName?: string }[];
-  };
+  const { structuredContent } = await listFederatedBrains(
+    createFederatedLocalBrains({ local: brains }),
+  );
+  const listed = federatedBrainsOutputSchema.parse(structuredContent);
+  assert(listed.brains);
   expect(listed.brains.map(({ name, displayName }) => ({ name, displayName }))).toEqual([
     { name: 'drafts', displayName: 'drafts' },
     { name: 'notes', displayName: 'My notes' },
@@ -1380,9 +1418,11 @@ test('a local brain with a description is listed with it, and one with an empty 
       imported('scratch'),
     ],
   });
-  const listed = (await listFederatedBrains(brains)).structuredContent as {
-    readonly brains: readonly { readonly name: string; readonly description?: string }[];
-  };
+  const { structuredContent } = await listFederatedBrains(
+    createFederatedLocalBrains({ local: brains }),
+  );
+  const listed = federatedBrainsOutputSchema.parse(structuredContent);
+  assert(listed.brains);
   expect(listed.brains.map(({ name, description }) => ({ name, description }))).toEqual([
     { name: 'drafts', description: undefined },
     { name: 'notes', description: 'Runbooks for the payments team' },

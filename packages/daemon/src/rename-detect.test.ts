@@ -393,7 +393,7 @@ describe('detectRenames pairs an add with a mapping whose path is vacated, whate
     async (source: PathIdentity): Promise<boolean> =>
       relPaths.includes(source.relPath);
 
-  test.each([
+  test.each<{ name: string; path: string; pages: Record<string, Recorded> }>([
     {
       name: 'a save under another letter case of the page name',
       path: 'Readme.md',
@@ -674,6 +674,7 @@ describe('detectRenames pairs an add with a mapping whose path is vacated, whate
       docId: relPath,
       relPath,
       inode: null,
+      fileBirth: null,
       contentHash: contentHash(BODY),
     });
     const ops = await detectRenames({
@@ -691,6 +692,7 @@ describe('detectRenames pairs an add with a mapping whose path is vacated, whate
       docId: relPath,
       relPath,
       inode: null,
+      fileBirth: null,
       contentHash: contentHash(BODY),
     });
     const ops = await detectRenames({

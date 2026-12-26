@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { z } from 'zod';
 import { publicApiContract } from './contract.ts';
 import {
@@ -62,7 +62,8 @@ test('the public remove route refuses the trusted service missing-target signal'
     targetMissing: true,
   };
   expect(DocumentAccessServiceChangeInputSchema.parse(remove)).toEqual(remove);
-  const schema = removeDocumentAccess['~orpc'].inputSchemas[0];
+  const schema = removeDocumentAccess['~orpc'].inputSchemas?.[0];
+  assert(schema);
   const request = {
     params: { brainId: target.documentId, documentId: target.documentId, userId: 'recipient' },
     query: { ifMatch: remove.ifMatch },
@@ -151,7 +152,8 @@ test('an add answers each person as a member or Guest entry with their account',
       },
     ],
   });
-  const schema = access.add['~orpc'].outputSchemas[0];
+  const schema = access.add['~orpc'].outputSchemas?.[0];
+  assert(schema);
   expect((await schema['~standard'].validate(added)).issues).toBeUndefined();
   const hiddenGuestEmail = {
     items: [{ ...added.items[1], user: { id: 'gail', name: 'Gail', image: null, email: null } }],
@@ -166,7 +168,8 @@ test('an add answers each person as a member or Guest entry with their account',
 test('a removal answers the one entry as it was, so inherited access stays readable', async () => {
   const removed = publicDocumentAccessRemoved({ ...change, entries: [member] });
   expect(removed).toMatchObject({ kind: 'member', accessFrom: 'brain', role: 'editor' });
-  const schema = access.remove['~orpc'].outputSchemas[0];
+  const schema = access.remove['~orpc'].outputSchemas?.[0];
+  assert(schema);
   expect((await schema['~standard'].validate(removed)).issues).toBeUndefined();
   expect(() => publicDocumentAccessRemoved({ ...change, entries: [] })).toThrow();
   expect(() => publicDocumentAccessRemoved({ ...change, entries: [member, guest] })).toThrow();

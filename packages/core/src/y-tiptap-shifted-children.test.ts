@@ -2,7 +2,7 @@ import { getSchema } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { sharedExtensions } from './extensions/shared.ts';
 import { MarkdownManager } from './markdown/index.ts';
@@ -10,10 +10,7 @@ import { MarkdownManager } from './markdown/index.ts';
 const schema = getSchema(sharedExtensions);
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-interface Binding {
-  readonly mapping: Map<Y.AbstractType<unknown>, PmNode | PmNode[]>;
-  readonly isOMark: Map<unknown, boolean>;
-}
+type Binding = Parameters<typeof updateYFragment>[3];
 
 const binding = (): Binding => ({ mapping: new Map(), isOMark: new Map() });
 
@@ -185,7 +182,9 @@ describe('updateYFragment child alignment properties', () => {
           expect(readBack(doc)).toEqual(target.toJSON());
           const children = doc.getXmlFragment('default').toArray();
           target.forEach((node, _offset, index) => {
-            expect(meta.mapping.get(children[index] as Y.XmlElement)).toBe(node);
+            const child = children[index];
+            assert(child instanceof Y.XmlElement);
+            expect(meta.mapping.get(child)).toBe(node);
           });
         },
       ),

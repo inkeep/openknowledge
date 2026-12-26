@@ -31,7 +31,7 @@ const NO_BACKLINKS_PAGE = { ...NO_BACKLINKS, nextCursor: null };
 function reads(overrides: Partial<LinkGraphReads> = {}): LinkGraphReads {
   return pagedFromWholeLists({
     backlinks: vi.fn(async () => NO_BACKLINKS),
-    backlinkCounts: vi.fn(async (documentPaths) => ({
+    backlinkCounts: vi.fn<LinkGraphReads['backlinkCounts']>(async (documentPaths) => ({
       counts: Object.fromEntries(documentPaths.map((name) => [name, 1])),
     })),
     forwardLinks: vi.fn(async () => ({ items: [] })),

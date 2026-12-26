@@ -3,8 +3,9 @@
   "compilerOptions": {
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["node"]
+    "types": ["node"],
+    "module": "ESNext",
+    "allowJs": true
   },
-  "include": ["src", "*.ts"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+  "include": ["src", "tests", "*.ts", "scripts/**/*.test.ts"]
 }

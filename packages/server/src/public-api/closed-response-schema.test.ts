@@ -225,7 +225,7 @@ function publishedShape(schema: AnySchema) {
     unrepresentable: 'any',
     metadata: z.registry(),
     override: ({ zodSchema, jsonSchema }) => {
-      const published = z.globalRegistry.get(zodSchema as z.ZodType)?.[OPEN_ENUM_KEY];
+      const published = z.core.globalRegistry.get(zodSchema)?.[OPEN_ENUM_KEY];
       if (Array.isArray(published) && !isPassthroughResponseEnum(zodSchema))
         jsonSchema.enum = published;
     },

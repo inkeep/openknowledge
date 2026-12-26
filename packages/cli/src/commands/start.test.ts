@@ -1,4 +1,3 @@
-import type { spawn as NativeSpawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -25,6 +24,7 @@ import { idleShutdownToMs } from '@inkeep/openknowledge-core';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { LocalBrainImport, LocalFileSync } from '@inkeep/openknowledge-local-brain';
+import * as server from '@inkeep/openknowledge-server';
 import {
   getLogger,
   lockServesV1BrainFamilies,
@@ -911,18 +911,22 @@ describe('bootStartServer (integration)', () => {
   });
 
   test('invokes repairLaunchJsonFn with the brain cwd before bootServer', async () => {
-    const captured: { brainDir: string }[] = [];
+    const captured: { brainDir: string; lock: server.ServerLockMetadata | null }[] = [];
     booted = await bootStartServer({
       diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
       cwd: tmpDir,
       host: TEST_HOST,
       skipAutoInit: true,
-      repairLaunchJsonFn: (opts) => {
-        captured.push(opts as { brainDir: string });
+      repairLaunchJsonFn: ({ brainDir }) => {
+        captured.push({ brainDir, lock: readServerLock(server.resolveLockDir(brainDir)) });
+        return {
+          outcome: { configPath: join(brainDir, '.claude', 'launch.json'), outcome: 'not-present' },
+          repairedCount: 0,
+        };
       },
     });
-    expect(captured).toHaveLength(1);
-    expect(captured[0].brainDir).toBe(tmpDir);
+    expect(captured).toEqual([{ brainDir: tmpDir, lock: null }]);
+    expect(readServerLock(booted.lockDir)?.port).toBe(booted.port);
   });
 
   const oldLaunchConfig = JSON.stringify({
@@ -1085,23 +1089,12 @@ describe('bootStartServer (integration)', () => {
     const shellHtml = '<!doctype html><html><body>react-shell-test-sentinel</body></html>';
     writeFileSync(join(shellDir, 'index.html'), shellHtml, 'utf-8');
 
-    const spawnCalls: Array<{ cmd: string }> = [];
-    const fakeSpawn: typeof NativeSpawn = ((cmd: string) => {
-      spawnCalls.push({ cmd });
-      return {
-        unref: () => {},
-        on: () => {},
-        kill: () => {},
-      } as unknown as ReturnType<typeof NativeSpawn>;
-    }) as never;
-
     try {
       booted = await bootStartServer({
         diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
         cwd: tmpDir,
         host: TEST_HOST,
         skipAutoInit: true,
-        spawn: fakeSpawn,
         reactShellDistDir: shellDir,
       });
 
@@ -1112,8 +1105,6 @@ describe('bootStartServer (integration)', () => {
       const deepRes = await fetchText(booted.port, '/some/deep/route');
       expect(deepRes.status).toBe(200);
       expect(deepRes.body).toContain('react-shell-test-sentinel');
-
-      expect(spawnCalls.length).toBe(0);
 
       const apiRes = await fetchText(booted.port, '/api/totally-nonexistent-xyz');
       expect(apiRes.status).toBe(404);
@@ -1734,24 +1725,31 @@ describe('tryDescribeLockCollision', () => {
       }
     },
   );
+  const lockPath = '/tmp/proj/.openknowledge/local/server.lock';
   const noLockFile = () => ({
     status: 'missing' as const,
-    lockPath: '/tmp/proj/.openknowledge/local/server.lock',
+    lockPath,
   });
+  const holder = {
+    pid: 42,
+    port: 3000,
+    hostname: 'host',
+    startedAt: '2026-04-16T00:00:00Z',
+    worktreeRoot: '/tmp/proj',
+  };
+  const collision = new server.ServerLockCollisionError(holder, lockPath);
 
   function fakeServerModule(opts: {
-    meta?: { kind?: string; pid?: number; port?: number; hostname?: string } | null;
+    meta?: Partial<server.ServerLockMetadata> | null;
     throwOnRead?: boolean;
   }) {
-    class ServerLockCollisionError extends Error {}
     return {
-      ServerLockCollisionError,
-      resolveLockDir: (brainDir: string) => join(brainDir, '.openknowledge', 'local'),
+      ...server,
       readServerLock: () => {
         if (opts.throwOnRead) throw new Error('synthetic read failure');
-        return opts.meta;
+        return opts.meta == null ? null : { ...holder, ...opts.meta };
       },
-    } as unknown as typeof import('@inkeep/openknowledge-server');
+    };
   }
 
   test('non-lock-collision error → null (caller falls back to generic)', () => {
@@ -1762,41 +1760,35 @@ describe('tryDescribeLockCollision', () => {
 
   test("kind='interactive' → generic message (covers terminal AND desktop holders)", () => {
     const fm = fakeServerModule({ meta: { kind: 'interactive', pid: 42, port: 3000 } });
-    const err = new fm.ServerLockCollisionError();
-    const result = tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile);
+    const result = tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile);
     expect(result).toContain('already running');
     expect(result).not.toContain('desktop');
   });
 
   test("kind='mcp-spawned' → idle shutdown, then confirm before ending the pid", () => {
     const fm = fakeServerModule({ meta: { kind: 'mcp-spawned', pid: 99, port: 3001 } });
-    const err = new fm.ServerLockCollisionError();
-    expect(tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile)).toBe(
+    expect(tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile)).toBe(
       `An MCP-spawned server (pid 99) holds this lock; it stops on its own 30 minutes after its last client disconnects. To free it now, end it. Before ending process 99 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(99)}\`.`,
     );
   });
 
   test('meta returned but kind absent → already running, with the stop command', () => {
     const fm = fakeServerModule({ meta: { pid: 4242, port: 3000 } });
-    const err = new fm.ServerLockCollisionError();
-    expect(tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile)).toBe(
+    expect(tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile)).toBe(
       `OpenKnowledge server is already running on this brain (pid 4242). To replace it, stop it and start again. Closing its window doesn't stop it. Run \`openknowledge stop <brain>\` for a brain the app runs, or press Ctrl+C where \`openknowledge start\` runs.`,
     );
   });
 
   test('meta=null → already running', () => {
     const fm = fakeServerModule({ meta: null });
-    const err = new fm.ServerLockCollisionError();
-    expect(tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile)).toBe(
+    expect(tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile)).toBe(
       'OpenKnowledge server is already running on this brain.',
     );
   });
 
   test('a holder whose identity is unconfirmed gets the confirm-first explanation, not a kill command', () => {
     const fm = fakeServerModule({ meta: { pid: 42, port: 3000 } });
-    const err = new fm.ServerLockCollisionError();
-    const lockPath = '/tmp/proj/.openknowledge/local/server.lock';
-    const result = tryDescribeLockCollision(err, '/tmp/proj', fm, () => ({
+    const result = tryDescribeLockCollision(collision, '/tmp/proj', fm, () => ({
       status: 'alive',
       lockPath,
       lock: {
@@ -1817,8 +1809,7 @@ describe('tryDescribeLockCollision', () => {
 
   test('a confirmed holder is described from the lock it inspected, not a second read', () => {
     const fm = fakeServerModule({ meta: { pid: 4242, port: 3000 } });
-    const err = new fm.ServerLockCollisionError();
-    const result = tryDescribeLockCollision(err, '/tmp/proj', fm, () => ({
+    const result = tryDescribeLockCollision(collision, '/tmp/proj', fm, () => ({
       status: 'alive',
       lockPath: '/tmp/proj/.openknowledge/local/server.lock',
       lock: {
@@ -1835,8 +1826,7 @@ describe('tryDescribeLockCollision', () => {
 
   test('a lock from another machine is explained without a kill command', () => {
     const fm = fakeServerModule({ meta: { pid: 42, port: 3000 } });
-    const err = new fm.ServerLockCollisionError();
-    const result = tryDescribeLockCollision(err, '/tmp/proj', fm, () => ({
+    const result = tryDescribeLockCollision(collision, '/tmp/proj', fm, () => ({
       status: 'foreign-host',
       lockPath: '/tmp/proj/.openknowledge/local/server.lock',
       lock: {
@@ -1855,8 +1845,7 @@ describe('tryDescribeLockCollision', () => {
 
   test('readServerLock throws → null (defense in depth)', () => {
     const fm = fakeServerModule({ throwOnRead: true });
-    const err = new fm.ServerLockCollisionError();
-    const result = tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile);
+    const result = tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile);
     expect(result).toBeNull();
   });
 
@@ -1922,11 +1911,13 @@ describe('isReapableEphemeralBrainDir', () => {
 
 describe('reapSingleFileSessionDir', () => {
   let sessionDir: string;
-  let log: { warn: ReturnType<typeof vi.fn> };
+  let log: {
+    warn: ReturnType<typeof vi.fn<Parameters<typeof reapSingleFileSessionDir>[1]['log']['warn']>>;
+  };
 
   beforeEach(() => {
     sessionDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-ephemeral-reap-')));
-    log = { warn: vi.fn() };
+    log = { warn: vi.fn<Parameters<typeof reapSingleFileSessionDir>[1]['log']['warn']>() };
   });
 
   afterEach(() => {
@@ -2611,7 +2602,13 @@ describe('bootStartServer — an existing brain in a place that cannot be one is
     return folder;
   };
 
-  const bootIn = (cwd: string) => bootStartServer({ cwd, host: TEST_HOST, skipAutoInit: false });
+  const bootIn = (cwd: string) =>
+    bootStartServer({
+      diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+      cwd,
+      host: TEST_HOST,
+      skipAutoInit: false,
+    });
 
   beforeEach(async () => {
     tmpDir = realpathSync(await mkdtemp(resolve(tmpdir(), 'ok-start-unsafe-brain-')));

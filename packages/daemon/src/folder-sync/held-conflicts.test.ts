@@ -65,7 +65,14 @@ function fixture(
   const snapshot = vi.fn<FolderSyncApi['snapshot']>(async (_identity, subjects) => ({
     entries: subjects.map((subject, index) =>
       !theirsPresent
-        ? { index, subject, kind: 'absent' as const, pathVersion: 'ofs1.path' }
+        ? {
+            index,
+            subject,
+            kind: 'absent' as const,
+            path: 'notes.md',
+            parent: { kind: 'root' as const },
+            pathVersion: 'ofs1.path',
+          }
         : {
             index,
             subject,

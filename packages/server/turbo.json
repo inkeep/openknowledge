@@ -1,6 +1,16 @@
 {
   "extends": ["//"],
   "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/test-support/**",
+        "$TURBO_ROOT$/.github/scripts/resolve-cloud-app-version.mjs",
+        "$TURBO_ROOT$/scripts/app-majors.mjs",
+        "$TURBO_ROOT$/scripts/changeset-versions.mjs",
+        "$TURBO_ROOT$/scripts/pre-move-path.mjs"
+      ]
+    },
     "build": {
       "inputs": [
         "$TURBO_DEFAULT$",

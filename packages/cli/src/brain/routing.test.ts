@@ -39,6 +39,7 @@ test('exec on a Cloud brain says that nothing ran where the installation works w
     brain: 'team/one',
   });
   const result = await dispatch({
+    readOnly: false,
     tool: 'exec',
     arguments: { command: 'ls' },
     client: undefined,

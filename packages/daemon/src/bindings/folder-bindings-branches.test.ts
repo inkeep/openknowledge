@@ -196,6 +196,16 @@ function makeHarness(
   let handoffs: AssetHandoffRecords = {};
   let clock = 1000;
   const deps: FolderBindingManagerDeps = {
+    folderCreation: {
+      create: (path) => {
+        const existed = createdDirs.has(path);
+        createdDirs.add(path);
+        return !existed;
+      },
+      removeEmpty: (path) => {
+        createdDirs.delete(path);
+      },
+    },
     promptFolder: async () => picks.shift() ?? NOTES,
     folderState: () => (folder.existing ? 'exists-nonempty' : 'exists-empty'),
     discoverBrainRoot: async () => 'outside-project',

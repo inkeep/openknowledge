@@ -510,7 +510,12 @@ describe.skipIf(process.platform === 'win32')('while Git is interrupted', () => 
 
   const spyOnOutcomes = () => {
     const warn = vi.spyOn(getLogger('content-filter'), 'warn');
-    return () => warn.mock.calls.map(([fields]) => fields.outcome);
+    return () =>
+      warn.mock.calls.map(([fields]) => {
+        if (typeof fields !== 'object' || fields === null || !('outcome' in fields))
+          throw new Error('Expected the Git probe outcome in the warning');
+        return fields.outcome;
+      });
   };
 
   beforeEach(() => {

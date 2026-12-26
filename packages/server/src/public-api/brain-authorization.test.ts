@@ -5,7 +5,7 @@ import {
   publicApiContract,
 } from '@inkeep/openknowledge-core/public-api';
 import { type AnyRouter, implement, ORPCError } from '@orpc/server';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import * as brainPublicApi from '../brain-public-api.ts';
 import { everyDocumentGranted } from '../document-grants.test-helper.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
@@ -73,7 +73,7 @@ function routerFor(name: RouterName, bare?: string, unowned?: string) {
   for (const { path, meta } of listPublicApiProcedures(contract)) {
     const key = path.join('.');
     const builder = at(key === bare ? os : key === unowned ? authorizedOnly : api, path) as {
-      handler(run: () => Promise<never>): unknown;
+      handler(run: (options: { readonly signal?: AbortSignal }) => Promise<never>): unknown;
     };
     const unused = async (): Promise<never> => {
       throw new Error('not called');
@@ -154,6 +154,7 @@ const shippedRoutes: Record<
     createBrainCommentsPublicApi({
       projectId: 'local',
       providers: untouchable(touched),
+      documents: untouchable(touched),
       registry: untouchable(touched),
       authorize,
     }),
@@ -185,12 +186,15 @@ const shippedRoutes: Record<
       documentItem: untouchable(touched),
       authorize,
     }),
-  files: (authorize, touched) =>
-    createBrainNamespacePublicApi({
+  files: (authorize, touched) => {
+    const files = createBrainNamespacePublicApi({
       projectId: 'local',
       files: { namespace: untouchable(touched), items: untouchable(touched) },
       authorize,
-    }),
+    });
+    assert(files);
+    return files;
+  },
   search: (authorize, touched) =>
     createBrainSearchPublicApi({ projectId: 'local', search: untouchable(touched), authorize }),
 };
@@ -558,6 +562,7 @@ describe('createBrainPublicApiHandler', () => {
           get: () => refuse('get'),
           change: (input) => refuse(input.kind),
           remove: (input) => refuse(input.kind),
+          setGeneralAccess: () => refuse('setGeneralAccess'),
         },
       }),
       registry: {

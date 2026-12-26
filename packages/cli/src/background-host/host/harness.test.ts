@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { OK_HOSTED_AGENT_ENV } from '@inkeep/openknowledge-core';
 import { readGatewayDiscovery } from '@inkeep/openknowledge-core/server';
-import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { ts as TypeScript } from 'ts-morph';
@@ -71,7 +70,7 @@ async function startHost() {
 
 import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 
-let notes: ImportedLocalBrain;
+let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
 
 const exec = { brain: 'projects/notes', command: 'ls' };
 

@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseSkillDir } from '@inkeep/openknowledge-core/skills-catalog';
 import { Bash, InMemoryFs } from 'just-bash/browser';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, test } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
-import type { ExecCallOutcome } from '../bash/exec-call.ts';
+import { successfulExec } from '../bash/crdt-fs.test-helper.ts';
 import { getLogger } from '../logger.ts';
 import { createSkillProvenance, skillsLockPath } from '../skill-provenance.ts';
 import { readSkillsLockFile } from '../skills-lock-store.ts';
@@ -125,7 +125,10 @@ function importStore(
       replaceMarkdown: () => Promise.reject(new Error('unexpected markdown write')),
     },
     exclusive: (write) => write(),
-    run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+    run: async (command) => ({
+      ...successfulExec,
+      run: { ...successfulExec.run, ...(await bash.exec(command)) },
+    }),
     ...(recordBaseline === undefined ? {} : { recordBaseline: recordBaseline(fs) }),
   };
   return {
@@ -288,7 +291,9 @@ test('a rename records the hash of the stored text while the catalog still serve
 });
 
 test('a rename whose stored copy cannot be hashed drops the old local hash, so the skill does not list as Modified', async () => {
-  writeLock(nodeHash());
+  const oldHash = nodeHash();
+  assert(oldHash);
+  writeLock(oldHash);
   const provenance = host().forStore({
     catalog: serving({ 'SKILL.md': skillMd, 'references/guide.md': guide }),
     readStoredHead: () => Promise.reject(new Error('store unavailable')),

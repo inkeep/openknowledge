@@ -50,9 +50,14 @@ async function deleteSkill(
   onWriter: (writer: { readonly id: string; readonly displayName?: string }) => void = () => {},
   localSkills?: LocalSkillHost,
 ) {
-  const deleteDocuments = vi.fn(async () => ({ ok: true }));
+  const deleteDocuments = vi.fn<NonNullable<BrainApplication['deleteDocuments']>>(async () => ({
+    ok: true,
+    deleted: [],
+    cleanupFailures: [],
+  }));
   const application = {
     skills: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills: async () => [writer],
       listServedSkillsWithRevision: async () => ({ skills: [writer], revision: undefined }),
       revision: async () => undefined,
@@ -96,20 +101,7 @@ async function deleteSkill(
     ),
   );
   expect(response?.status).toBe(200);
-  return deleteDocuments.mock.calls.map(
-    ([request]) =>
-      (
-        request as {
-          attribution: {
-            actor: string;
-            session: string;
-            onBehalfOf?: string;
-            summary?: string;
-            writer?: unknown;
-          };
-        }
-      ).attribution,
-  );
+  return deleteDocuments.mock.calls.map(([request]) => request.attribution);
 }
 
 function skillWriteApi(
@@ -865,6 +857,7 @@ describe('skill contract over /v1', () => {
       websiteTransport: { fetch: globalThis.fetch },
       projectId: 'local',
       catalog: {
+        ...createSkillCatalog(memoryStore({})),
         listServedSkills: async () => served,
         listServedSkillsWithRevision: async () => ({ skills: served, revision: 'r1' }),
         revision: async () => 'r1',
@@ -1041,6 +1034,7 @@ describe('skill contract over /v1', () => {
 
       projectId: 'local',
       catalog: {
+        ...createSkillCatalog(memoryStore({})),
         listServedSkills: async () => [writer],
         listServedSkillsWithRevision: async () => ({ skills: [writer], revision: undefined }),
         revision: async () => undefined,

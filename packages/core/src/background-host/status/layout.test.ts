@@ -90,7 +90,12 @@ const model = (overrides: Partial<MenuModel> = {}): MenuModel => {
   const brains = [cloud('Team KB', upToDate), cloud('Specs')];
   const base = {
     product: PRODUCT,
-    mcp: { state: 'ready' as const, localUrl: 'http://127.0.0.1:24819/mcp', port: 24819 },
+    mcp: {
+      state: 'ready' as const,
+      localUrl: 'http://127.0.0.1:24819/mcp',
+      port: 24819,
+      connections: 0,
+    },
     agents: [agent('Codex', now - 60_000), chat('OpenKnowledge chat', now - 20_000)],
     local: [local('notes', 'running'), local('research')],
     cloud: { reach: 'online' as const, projects: brains },

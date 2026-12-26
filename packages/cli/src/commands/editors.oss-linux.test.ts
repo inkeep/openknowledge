@@ -59,12 +59,16 @@ describe('the Linux OpenKnowledge-OSS MCP entry reclaim check', () => {
 
     const sideBySide = '/home/alice/other-oss/resources/cli/bin/ok.sh';
     installed.add(sideBySide);
-    onTestFinished(() => installed.delete(sideBySide));
+    onTestFinished(() => {
+      installed.delete(sideBySide);
+    });
     expect.soft(isReclaimableOwnEntry({ command: sideBySide, args: ['mcp'] })).toBe(false);
 
     const unreadable = '/home/alice/denied-oss/resources/cli/bin/ok.sh';
     denied.add(unreadable);
-    onTestFinished(() => denied.delete(unreadable));
+    onTestFinished(() => {
+      denied.delete(unreadable);
+    });
     expect.soft(isReclaimableOwnEntry({ command: unreadable, args: ['mcp'] })).toBe(false);
 
     for (const rejected of [

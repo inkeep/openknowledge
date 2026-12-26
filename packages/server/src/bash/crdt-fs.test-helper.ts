@@ -7,6 +7,7 @@ import {
 } from '../managed-rename-rewrite.ts';
 import { parseDocId } from '../storage/doc-id.ts';
 import type {
+  AssetGetResult,
   CappedStoredHeads,
   CatalogSnapshotEntry,
   FolderAssetNode,
@@ -24,7 +25,52 @@ import { QuarantinedDocumentError } from '../storage/providers.ts';
 import { storedTextReader } from '../storage/stored-text-reader.ts';
 import { stagedUpdate } from './commit-staged.ts';
 import type { StagedDocument, StoredFileDeps } from './crdt-fs.ts';
+import type { ExecCallOutcome } from './exec-call.ts';
 import { RefusalLog } from './refusals.ts';
+
+export const successfulExec = {
+  kind: 'ran',
+  run: {
+    stdout: '',
+    stderr: '',
+    exitCode: 0,
+    cwd: '/',
+    reads: [],
+    assetReads: [],
+    filesRead: [],
+    namesWithTagCharacters: [],
+    refusal: undefined,
+    changes: {
+      wrote: [],
+      unchanged: [],
+      documents: [],
+      files: [],
+      catalog: {
+        deletedDocs: [],
+        renamedDocs: [],
+        deletedFolders: [],
+        createdFolders: [],
+        renamedFolders: [],
+        renamedAssets: [],
+        deletedAssets: [],
+        createdAssets: [],
+      },
+      movedDocs: [],
+      movedAssets: [],
+      stagedBytes: 0,
+      assetLinkRewrites: 0,
+    },
+  },
+  report: {
+    enrichedPaths: [],
+    readPathCount: 0,
+    advisories: [],
+    unvalidatedPaths: [],
+    refusedReplays: [],
+    unsearchedMoves: [],
+    failedMoveChecks: [],
+  },
+} satisfies ExecCallOutcome;
 
 interface StoredFile {
   readonly content: string;
@@ -339,6 +385,19 @@ export function memoryStore(
       readStoredTextAt: storedTextReader(replayStoredState),
     },
     assets: {
+      get: async (storedLeaf: string): Promise<AssetGetResult> => {
+        calls.assetReads++;
+        const stored = assetBytes.get(storedLeaf);
+        if (!stored) return { ok: false, reason: 'not-found' };
+        if (failingAssets.has(stored.path) || failingBodies.has(stored.path))
+          return { ok: false, reason: 'storage-error' };
+        return {
+          ok: true,
+          path: stored.path,
+          byteLength: stored.bytes.byteLength,
+          stream: new Blob([new Uint8Array(stored.bytes)]).stream(),
+        };
+      },
       read: async (storedLeaf: string): Promise<Uint8Array> => {
         calls.assetReads++;
         const stored = assetBytes.get(storedLeaf);

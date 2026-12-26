@@ -1,6 +1,6 @@
 import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod';
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { publicApiContract } from './contract.ts';
 import { earlierAnswerOf } from './earlier-answers.ts';
 import { buildPublicApiDocument } from './openapi-document.ts';
@@ -30,13 +30,19 @@ test('account registry reads publish the API client credential and need no brain
 
 test('registry search, list and discover answer RegistrySkill items, and get answers a RegistrySkillListing', async () => {
   const document = await buildPublicApiDocument();
-  const reply = (path: string) =>
-    document.paths?.[path]?.get?.responses?.['200']?.content?.['application/json']?.schema;
-  for (const path of [
+  const reply = (path: `/${string}`) => {
+    const response = document.paths?.[path]?.get?.responses?.['200'];
+    assert(response && 'content' in response);
+    const json = response.content?.['application/json'];
+    assert(json && 'schema' in json);
+    return json.schema;
+  };
+  const paths: `/${string}`[] = [
     '/v1/skill-registry',
     '/v1/skill-registry/search',
     '/v1/skill-registry/discover',
-  ])
+  ];
+  for (const path of paths)
     expect(reply(path), path).toMatchObject({
       properties: { items: { items: { $ref: '#/components/schemas/RegistrySkill' } } },
     });

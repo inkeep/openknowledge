@@ -81,9 +81,9 @@ describe.skipIf(process.platform === 'win32')('the unified Unix launcher', () =>
   test('the Cloud chain runs the first installed Cloud app without a ready-check and has no npm fallback', () => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     const { args } = buildManagedServerEntry({ platformName: 'darwin' });
-    assert.isArray(args);
-    const chain: unknown = args[2];
-    assert.isString(chain);
+    assert(Array.isArray(args));
+    const chain = args[2];
+    assert(typeof chain === 'string');
     expect(chain.split('\n', 1)[0]).toBe('# ok-mcp-cloud-v7');
     expect(chain).not.toContain('npx');
     expect(chain).not.toContain('--ready-check');
@@ -154,9 +154,9 @@ describe('launcher selection', () => {
     expect(CHAIN_WIN_V7).not.toContain('--ready-check');
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     const { args } = buildManagedServerEntry({ platformName: 'win32' });
-    assert.isArray(args);
-    const cloud: unknown = args[3];
-    assert.isString(cloud);
+    assert(Array.isArray(args));
+    const cloud = args[3];
+    assert(typeof cloud === 'string');
     expect(cloud.split('\n', 1)[0]).toBe('# ok-mcp-cloud-win-v7');
     expect(cloud).not.toContain('--ready-check');
     expect(cloud).toContain("$env:PATHEXT -notmatch 'CMD'");

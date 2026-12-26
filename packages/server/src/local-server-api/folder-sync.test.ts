@@ -1,4 +1,3 @@
-import type { FolderSync } from '@inkeep/openknowledge-core/schemas/cc1';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import type { LocalFolderSyncApiDeps } from './folder-sync.ts';
@@ -13,14 +12,14 @@ function rig(folderSync?: LocalFolderSyncApiDeps) {
   });
 }
 
-const PAUSED: FolderSync = {
+const PAUSED: ReturnType<LocalFolderSyncApiDeps['read']> = {
   kind: 'paused',
   repositories: [{ path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
   pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
   action: 'switch',
 };
 
-const SYNCING_FEATURE: FolderSync = {
+const SYNCING_FEATURE: ReturnType<LocalFolderSyncApiDeps['read']> = {
   kind: 'syncing',
   repositories: [{ path: '', lockedBranch: 'feature', checkedOutBranch: 'feature' }],
 };

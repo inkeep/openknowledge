@@ -189,9 +189,11 @@ describe('classifyMarkdownHref', () => {
   });
 
   test('bundle overlay is narrow: non-skill source is unaffected', () => {
-    expect(classifyMarkdownHref('references/setup.md', 'docs/index')?.documentPath).not.toBe(
-      '.openknowledge/skills/docs/references/setup',
-    );
+    expect(classifyMarkdownHref('references/setup.md', 'docs/index')).toEqual({
+      kind: 'doc',
+      documentPath: 'docs/references/setup.md',
+      anchor: null,
+    });
   });
 });
 

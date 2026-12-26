@@ -230,6 +230,7 @@ async function fakeCloud(options: {
       cliAuth,
       ...(gateway ? { gateway } : {}),
     })({
+      readOnly: false,
       tool: 'exec',
       arguments: { command },
       client: { name: 'files-read-test' },
@@ -467,7 +468,6 @@ test('a download that stalls before or during its body times out for that file, 
       { path: '/brain/ok.png', type: 'image/png', size: PNG.byteLength },
     ]),
     {
-      linkPolicy: { message: 'No link expected in this version download', retryable: false },
       access: async () => ({
         ok: true,
         brain: { base: `${cloud.origin}/brains/${BRAIN_ID}`, brainId: BRAIN_ID },
@@ -513,7 +513,6 @@ test('a body cut off or stalled mid-stream leaves neither the file nor a partial
       { path: '/brain/ok.png', type: 'image/png', size: PNG.byteLength },
     ]),
     {
-      linkPolicy: { message: 'No link expected in this version download', retryable: false },
       access: async () => ({
         ok: true,
         brain: { base: `${cloud.origin}/brains/${BRAIN_ID}`, brainId: BRAIN_ID },
@@ -566,7 +565,6 @@ test('a body that differs from the file its ETag names is refused and leaves no 
       })),
     ),
     {
-      linkPolicy: { message: 'No link expected in this version download', retryable: false },
       access: async () => ({
         ok: true,
         brain: { base: `${cloud.origin}/brains/${BRAIN_ID}`, brainId: BRAIN_ID },
@@ -836,6 +834,7 @@ test.each([
       },
     });
     const result = await dispatch({
+      readOnly: true,
       tool: 'read_asset',
       arguments: {
         brain: BRAIN_ID,

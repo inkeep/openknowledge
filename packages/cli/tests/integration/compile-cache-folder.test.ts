@@ -11,6 +11,7 @@ test.runIf(process.platform === 'linux').for([
   { program: 'project/openknowledge.mjs', args: ['--help'] },
 ])(
   '$program keeps its compiled code in the home folder, not the temporary folder',
+  { timeout: 45_000 },
   ({ program, args }) => {
     const root = realpathSync(makeTempDir('ok-compile-cache-folder-'));
     const home = join(root, 'home');
@@ -43,5 +44,4 @@ test.runIf(process.platform === 'linux').for([
     expect(compiled).not.toEqual([]);
     expect(existsSync(join(temp, 'node-compile-cache'))).toBe(false);
   },
-  45_000,
 );

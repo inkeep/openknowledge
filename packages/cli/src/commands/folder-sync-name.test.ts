@@ -78,6 +78,9 @@ function cloud(home: string, accountOrigin: string) {
   const detail = () =>
     ({
       id: holder,
+      kind: 'cloud',
+      lastOpenedAt: null,
+      owners: [],
       workspaceId: workspace.id,
       workspaceName: workspace.name,
       workspaceAlias: workspace.alias,

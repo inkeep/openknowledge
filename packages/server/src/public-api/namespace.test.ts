@@ -1,25 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { generateResourceId } from '@inkeep/openknowledge-core';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { fileTreeOf } from '../storage/file-tree.test-helper.ts';
 import {
   DirectoryNotFoundError,
   type NamespaceRepository,
   type StoredFileListing,
-  type StoredFileRow,
+  type StoredListedFileRow,
 } from '../storage/providers.ts';
-import type { BrainPublicAuthorizer } from './comments.ts';
 import { createBrainFileActionsPublicApi } from './file-actions.ts';
 import { createKeyedChanges } from './keyed-changes.ts';
 import { type BrainNamespacePublicApiOptions, createBrainNamespacePublicApi } from './namespace.ts';
 
-function namespaceApi({
-  authorize,
-  ...options
-}: BrainNamespacePublicApiOptions & { authorize: BrainPublicAuthorizer }) {
+function namespaceApi(options: BrainNamespacePublicApiOptions) {
   const handle = createBrainNamespacePublicApi(options);
-  return (request: Request) => handle(request, authorize);
+  assert(handle);
+  return handle;
 }
 
 const SENTINEL = 'SENTINEL-namespace /var/lib/ok/project.sqlite password=hunter2';
@@ -46,7 +43,7 @@ beforeEach(() => {
 
 const GUIDES = generateResourceId('folder');
 
-function folderRow(path: string, hasChildren: boolean): StoredFileRow {
+function folderRow(path: string, hasChildren: boolean): StoredListedFileRow {
   return {
     kind: 'folder',
     id: path === 'guides' ? GUIDES : generateResourceId('folder'),
@@ -84,8 +81,10 @@ function repository(
   };
 }
 
-function filesOption(namespace: NamespaceRepository): BrainNamespacePublicApiOptions['files'] {
-  return { namespace, items: { pageExists: () => false } };
+function filesOption(
+  namespace: NamespaceRepository,
+): NonNullable<BrainNamespacePublicApiOptions['files']> {
+  return { namespace, items: {} };
 }
 
 function request(query = '', brainId = 'local', init?: RequestInit): Request {
@@ -277,11 +276,12 @@ describe('brain files public API', () => {
 
   test('authorizes each request exactly once', async () => {
     const authorize = vi.fn(resolved);
-    const api = createBrainNamespacePublicApi({
+    const api = namespaceApi({
       projectId: 'local',
       files: filesOption(repository()),
+      authorize,
     });
-    expect((await api(request(), authorize)).status).toBe(200);
+    expect((await api(request())).status).toBe(200);
     expect(authorize).toHaveBeenCalledTimes(1);
   });
 
@@ -406,6 +406,7 @@ describe('keyed namespace changes', () => {
     const api = createBrainFileActionsPublicApi({
       projectId: 'local',
       keyedChanges: createKeyedChanges({ answerBudgetPerCaller: 1 }),
+      authorize: resolved,
     });
     const duplicate = () =>
       api(
@@ -414,7 +415,6 @@ describe('keyed namespace changes', () => {
           headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
           body: JSON.stringify({ idempotencyKey: '6f1c1a52-58f5-4f0f-9a43-2f1a3c0e9b11' }),
         }),
-        resolved,
       );
 
     const first = await duplicate();

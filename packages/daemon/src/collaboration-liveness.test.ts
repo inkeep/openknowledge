@@ -1,4 +1,8 @@
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import {
+  type HocusPocusWebSocket,
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+} from '@hocuspocus/provider';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   createDaemonLiveness,
@@ -172,13 +176,36 @@ function quietProvider() {
   provider.attach();
   const close = vi.fn();
   const sent: Uint8Array[] = [];
-  socket.webSocket = {
-    identifier: 'quiet',
-    readyState: 1,
-    send: (data: Uint8Array) => sent.push(data),
-    close,
-    removeEventListener: () => {},
-  } as unknown as WebSocket;
+  class QuietSocket extends EventTarget implements HocusPocusWebSocket {
+    readonly CONNECTING = WebSocket.CONNECTING;
+    readonly OPEN = WebSocket.OPEN;
+    readonly CLOSING = WebSocket.CLOSING;
+    readonly CLOSED = WebSocket.CLOSED;
+    readonly identifier = 'quiet';
+    readonly readyState = this.OPEN;
+    readonly bufferedAmount = 0;
+    readonly extensions = '';
+    readonly protocol = '';
+    readonly url = 'ws://localhost';
+    binaryType: BinaryType = 'arraybuffer';
+    onopen = null;
+    onmessage = null;
+    onerror = null;
+    onclose = null;
+
+    readonly close: () => void;
+
+    constructor(closeSocket: () => void) {
+      super();
+      this.close = closeSocket;
+    }
+
+    send(data: Parameters<WebSocket['send']>[0]): void {
+      if (!(data instanceof Uint8Array)) throw new Error('expected a Hocuspocus binary frame');
+      sent.push(data);
+    }
+  }
+  socket.webSocket = new QuietSocket(close);
   socket.webSocketHandlers.quiet = {};
   socket.lastMessageReceived = Date.now() - 20_000;
   provider.synced = true;
@@ -191,7 +218,7 @@ function quietProvider() {
     provider.document.destroy();
   };
   const sentTypes = (): number[] => sent.map((frame) => frame[1 + (frame[0] ?? 0)] ?? -1);
-  return { provider, socket, close, sentTypes, emitSocket, destroy };
+  return { provider, socket, close, sentTypes, emitSocket, destroy, QuietSocket };
 }
 
 const SYNC_MESSAGE = 0;
@@ -282,12 +309,12 @@ test('an authenticated provider answers a hibernation rejoin on the same socket'
 
 test('a refusal on a socket the provider never authenticated on still reconnects', () => {
   const liveness = createDaemonLiveness();
-  const { provider, socket, close, sentTypes, destroy } = quietProvider();
+  const { provider, socket, close, sentTypes, destroy, QuietSocket } = quietProvider();
   trackDaemonProvider(liveness, provider);
   try {
     provider.authenticatedHandler('read-write');
     const replacement = vi.fn();
-    socket.webSocket = { ...socket.webSocket, close: replacement } as unknown as WebSocket;
+    socket.webSocket = new QuietSocket(replacement);
     provider.permissionDeniedHandler('temporarily-unavailable');
     expect(replacement).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();

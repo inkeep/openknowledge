@@ -39,7 +39,7 @@ test.each([
         operation: 'import',
         arguments: args,
         context: { cwd: home, stdin: false },
-        json: false,
+        format: 'text',
       },
       { home, startupCwd: home, env: {} },
       { out: () => {}, err: () => {} },

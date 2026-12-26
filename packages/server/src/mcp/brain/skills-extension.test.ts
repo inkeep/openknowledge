@@ -3,7 +3,6 @@ import { expect, test } from 'vitest';
 import { memoryStore } from '../../bash/crdt-fs.test-helper.ts';
 import type { ExecCallDeps } from '../../bash/exec-call.ts';
 import { createSkillCatalog } from '../../skills-served/catalog.ts';
-import type { HistoryStore } from '../../storage/providers.ts';
 import { createBrainMcpFetch } from './server.ts';
 import { brainCaller } from './shared/caller.ts';
 
@@ -27,7 +26,6 @@ async function rpc(store: ReturnType<typeof memoryStore>, method: string, params
     {
       exec: { store } as unknown as ExecCallDeps,
       caller: brainCaller('principal-skills-test', {}),
-      history: {} as HistoryStore,
       version: '0.0.0',
       skills: { projectId: brainId, catalog: createSkillCatalog(store) },
     },

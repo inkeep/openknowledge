@@ -2753,7 +2753,8 @@ describe('link target identity across canonically equivalent spellings', () => {
     expect(
       index
         .getLinkGraph()
-        .nodes.filter((node) => node.documentPath.normalize('NFC') === page(RENE_NFC))
+        .nodes.filter((node) => node.kind === 'doc')
+        .filter((node) => node.documentPath.normalize('NFC') === page(RENE_NFC))
         .map((node) => node.documentPath),
     ).toEqual([page(RENE_NFD)]);
   });

@@ -28,13 +28,14 @@ const agent = (id: string, lastSeen: number): Agent => ({
 
 const model = (overrides: Partial<MenuModel> = {}): MenuModel => ({
   product: 'OpenKnowledge Cloud',
-  mcp: { state: 'ready', localUrl: 'http://127.0.0.1:4100/mcp', port: 4100 },
+  mcp: { state: 'ready', localUrl: 'http://127.0.0.1:4100/mcp', port: 4100, connections: 0 },
   agents: [],
   local: [
     { id: 'p-notes', name: 'notes', path: '/work/notes', serving: 'idle', lastTouched: null },
   ],
   cloud: { reach: 'online', projects: [] },
   folders: [],
+  attention: { tone: 'green' },
   ...overrides,
 });
 

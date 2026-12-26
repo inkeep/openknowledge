@@ -2,14 +2,16 @@ import { publicApiContract } from '@inkeep/openknowledge-core/public-api';
 import { openapi } from '@orpc/openapi';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { os } from '@orpc/server';
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 
 test('workspace invitation creation refuses unknown and mixed-in fields before admission', async () => {
   const brain = { brainId: '00000000-0000-4000-8000-000000000001', role: 'viewer' };
   let admitted = 0;
+  const input = publicApiContract.workspaces.invitations.create['~orpc'].inputSchemas?.[0];
+  assert(input);
   const endpoint = os
     .meta(openapi({ method: 'POST', path: '/v1/workspaces/{workspaceId}/invitations' }))
-    .input(publicApiContract.workspaces.invitations.create['~orpc'].inputSchemas[0])
+    .input(input)
     .handler(() => {
       admitted++;
       return { accepted: true };

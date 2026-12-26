@@ -44,10 +44,16 @@ function brainWithPlan() {
   return { id, names, documentItem, registry };
 }
 
-function fileActionsApi(options: Omit<BrainFileActionsPublicApiOptions, 'projectId'>) {
-  const handle = createBrainFileActionsPublicApi({ projectId: 'local', ...options });
+function fileActionsApi(
+  options: Omit<BrainFileActionsPublicApiOptions, 'projectId' | 'authorize'>,
+) {
+  const handle = createBrainFileActionsPublicApi({
+    projectId: 'local',
+    authorize: resolved,
+    ...options,
+  });
   return (path: string, init: RequestInit) =>
-    handle(new Request(`https://project.example/v1/brains/local/${path}`, init), resolved);
+    handle(new Request(`https://project.example/v1/brains/local/${path}`, init));
 }
 
 const json = (method: string, body: unknown): RequestInit => ({

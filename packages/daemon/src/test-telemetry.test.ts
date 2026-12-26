@@ -31,10 +31,9 @@ for (const outcome of ['completed', 'unacquired', 'rejected'] as const) {
     before.end();
     const calls: string[] = [];
     const error = new Error('Recorded non-delivering cleanup refusal');
-    const missing: Record<string, unknown> = {};
     const result = await restoreTestTelemetryAfter(async () => {
       calls.push(outcome);
-      if (outcome === 'unacquired') await Reflect.get(missing, 'server').cleanup();
+      if (outcome === 'unacquired') throw new TypeError('test server was never acquired');
       if (outcome === 'rejected') throw error;
     }, unregister).then(
       () => ({ kind: 'completed' as const }),

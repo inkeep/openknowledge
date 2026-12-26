@@ -342,6 +342,15 @@ export function isClean({ unexpected, missing, surfaceViolations, unreadable = n
   );
 }
 
+/**
+ * @param {object} options
+ * @param {string} options.declarationText
+ * @param {{ status: number | null, signal: string | null, stdout: string, stderr: string }} options.run
+ * @param {{ origin: string, mechanism: string, file: string, code: string, message: string, count?: number }[]} options.pins
+ * @param {{ exportedSymbols: string[], anyCeiling: number, unknownCeiling: number, capturedFrom?: string }} options.baseline
+ * @param {string} options.root
+ * @param {typeof PACKAGE_ROOT_SOURCE} [options.rootSource]
+ */
 export function evaluate({ declarationText, run, pins, baseline, root, rootSource = null }) {
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   const target = resolve(root, PUBLISHED_DECLARATION_NAME);

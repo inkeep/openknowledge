@@ -152,21 +152,21 @@ describe('openPluginBaselines', () => {
     expect(next.isModified('project', 'analyze', 'a-EDITED', 'a-up')).toBe(true);
   });
 
-  it.each([
-    ['first', 'second'],
-    ['second', 'first'],
-  ] as const)('the first observation of a copy wins whichever pass flushes %s', (firstFlush) => {
-    dir = mkdtempSync(join(tmpdir(), 'ok-baseline-'));
-    const list = openPluginBaselines(dir);
-    const get = openPluginBaselines(dir);
-    list.isModified('project', 'analyze', 'original', 'up');
-    get.isModified('project', 'analyze', 'edited', 'up');
-    const passes = { first: list, second: get };
-    passes[firstFlush].flush();
-    passes[firstFlush === 'first' ? 'second' : 'first'].flush();
+  it.each([['first'], ['second']] as const)(
+    'the first observation of a copy wins whichever pass flushes %s',
+    (firstFlush) => {
+      dir = mkdtempSync(join(tmpdir(), 'ok-baseline-'));
+      const list = openPluginBaselines(dir);
+      const get = openPluginBaselines(dir);
+      list.isModified('project', 'analyze', 'original', 'up');
+      get.isModified('project', 'analyze', 'edited', 'up');
+      const passes = { first: list, second: get };
+      passes[firstFlush].flush();
+      passes[firstFlush === 'first' ? 'second' : 'first'].flush();
 
-    expect(openPluginBaselines(dir).isModified('project', 'analyze', 'edited', 'up')).toBe(true);
-  });
+      expect(openPluginBaselines(dir).isModified('project', 'analyze', 'edited', 'up')).toBe(true);
+    },
+  );
 
   it('a clean pass writes nothing', () => {
     dir = mkdtempSync(join(tmpdir(), 'ok-baseline-'));

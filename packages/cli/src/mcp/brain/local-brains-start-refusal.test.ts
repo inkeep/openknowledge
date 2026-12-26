@@ -3,6 +3,7 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStartErrorMarker } from '@inkeep/openknowledge-core';
+import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import { getMachineId } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
@@ -13,8 +14,8 @@ async function callWithStart(fixture: 'linked-lock' | { serverScript: string }) 
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'gateway-start-refusal-')));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const id = 'c1345678-1234-4234-8234-123456789012';
-  const descriptor = {
-    kind: 'imported' as const,
+  const descriptor: ImportedLocalBrain = {
+    kind: 'imported',
     scope: 'this-device',
     alias: 'notes',
     projectId: id,

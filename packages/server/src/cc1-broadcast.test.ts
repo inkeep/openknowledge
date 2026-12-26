@@ -24,6 +24,7 @@ import {
   isStoredFileSessionDoc,
   isSystemDoc,
   isTextOnlyDoc,
+  type ServerInfoFields,
 } from './cc1-broadcast.ts';
 import { getMetrics, resetMetrics } from './metrics.ts';
 
@@ -339,12 +340,12 @@ describe('CC1Broadcaster', () => {
   });
 
   test('emitServerInfo carries a paused folderSync', () => {
-    const folderSync = {
+    const folderSync: ServerInfoFields['folderSync'] = {
       kind: 'paused',
       repositories: [{ path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
       pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
       action: 'switch',
-    } as const;
+    };
     broadcaster.emitServerInfo('server-instance', { folderSync });
     const payload = CC1ServerInfoPayloadSchema.parse(JSON.parse(broadcasts[0]));
     expect(payload.folderSync).toEqual(folderSync);

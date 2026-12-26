@@ -141,7 +141,11 @@ async function connectMcp(name: string): Promise<Client> {
     command: NODE,
     args: [H.cliPath, 'mcp'],
     cwd: H.contentDir,
-    env: { ...process.env, ...HERMETIC_ENV } as Record<string, string>,
+    env: Object.fromEntries(
+      Object.entries({ ...process.env, ...HERMETIC_ENV }).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    ),
   });
   const client = new Client({ name, version: '0.0.0' });
   await client.connect(transport);

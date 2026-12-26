@@ -11,10 +11,11 @@ import {
   inspectLock,
 } from './lock-state.ts';
 
-const startedBeforeFixtureLocks = (): ProcessStart => ({
-  startedAtMs: Date.parse('2026-04-15T00:00:00Z'),
-  clock: 'creation',
-});
+const startedBeforeFixtureLocks = () =>
+  ({
+    startedAtMs: Date.parse('2026-04-15T00:00:00Z'),
+    clock: 'creation',
+  }) satisfies ProcessStart;
 const bootedBeforeFixtureLocks = () => Date.parse('2026-04-15T00:00:00Z');
 
 const tempDir = createTempDirFactory(afterEach);
@@ -322,7 +323,7 @@ describe('inspectLock', () => {
       startedBeforeFixtureLocks,
       'writer-identity-unrecorded',
     ],
-    ['cannot be identified', () => null, 'process-start-unreadable'],
+    ['cannot be identified', (): null => null, 'process-start-unreadable'],
   ] as const)(
     'a live pid whose holder %s stays alive with the reason it is unconfirmed',
     (_case, readProcessStart, identityCause) => {

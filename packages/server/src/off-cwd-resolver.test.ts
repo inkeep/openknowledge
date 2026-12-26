@@ -120,7 +120,9 @@ function useCloudHome(root: string): void {
   vi.stubEnv('HOME', join(root, 'home'));
   vi.stubEnv('USERPROFILE', join(root, 'home'));
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
 }
 
 describe('createOffCwdResolverDeps', () => {

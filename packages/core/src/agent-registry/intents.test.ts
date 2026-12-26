@@ -386,6 +386,9 @@ function cyclicView(a: SatisfierId, b: SatisfierId): ConnectionsView {
     enabled: true,
     disabledReason: null,
     sharedWith: [],
+    sharedFolderWith: [],
+    alsoLoads: [],
+    troubleshooting: [],
     prerequisites: [prerequisite],
     unmetPrerequisites: [prerequisite],
     consentClass: 'none',
@@ -396,11 +399,10 @@ function cyclicView(a: SatisfierId, b: SatisfierId): ConnectionsView {
     rows: [
       {
         agentId: 'claude',
-        status: 'not-configured',
         detected: null,
         folded: false,
         setupDocSlug: null,
-        scopes: [{ scope: 'project', summary: 'none', cells: [cell(a, b), cell(b, a)] }],
+        scopes: [{ scope: 'project', cells: [cell(a, b), cell(b, a)] }],
       },
     ],
   };

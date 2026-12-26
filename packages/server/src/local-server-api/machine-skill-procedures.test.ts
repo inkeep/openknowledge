@@ -18,14 +18,14 @@ import {
 import { parseSkillDir } from '@inkeep/openknowledge-core/skills-catalog';
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ExecCallOutcome } from '../bash/exec-call.ts';
+import { memoryStore, successfulExec } from '../bash/crdt-fs.test-helper.ts';
 import { refusalOf } from '../bash/refusals.ts';
 import { BrainOperationError } from '../brain-operation-error.ts';
 import { getLogger } from '../logger.ts';
 import { createMachineSkillCatalog } from '../machine-skill-catalog.ts';
 import { SkillMoveScopeFailure } from '../skill-operation-refusal.ts';
 import type { SkillImportRecord } from '../skill-provenance.ts';
-import type { ServedSkill } from '../skills-served/catalog.ts';
+import { createSkillCatalog, type ServedSkill } from '../skills-served/catalog.ts';
 import { skillStoreRefusal } from '../skills-served/skill-store-refusals.ts';
 import type { StudioSkillStoreFor } from '../skills-served/studio-store.ts';
 import type { StudioSkillStore } from '../skills-served/studio-writes.ts';
@@ -99,7 +99,9 @@ function identityProbe() {
     getPrincipal: () => ({
       id: 'local-pat',
       displayName: 'Pat',
+      display_name: 'Pat',
       displayEmail: 'pat@example.test',
+      display_email: 'pat@example.test',
       source: 'git_config',
       createdAt: '2026-10-20T00:00:00.000Z',
     }),
@@ -234,13 +236,7 @@ function copyingStore(imported: SkillImportRecord[]): StudioSkillStoreFor {
   const bash = new Bash({ fs: new InMemoryFs(), cwd: '/' });
   const unexpected = () => Promise.reject(new Error('the copy writes through the shell'));
   const store: StudioSkillStore = {
-    catalog: {
-      listServedSkills: async () => [],
-      listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
-      revision: async () => undefined,
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
-    },
+    catalog: createSkillCatalog(memoryStore({})),
     paths: () => [],
     documentPaths: () => [],
     readStoredHead: unexpected,
@@ -253,10 +249,13 @@ function copyingStore(imported: SkillImportRecord[]): StudioSkillStoreFor {
       replaceMarkdown: unexpected,
     },
     exclusive: (write) => write(),
-    run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+    run: async (command) => ({
+      ...successfulExec,
+      run: { ...successfulExec.run, ...(await bash.exec(command)) },
+    }),
     provenance: {
       bundleHash: () => 'bundle-hash',
-      importedByHash: () => undefined,
+      importedByHash: async () => undefined,
       imported: async (record) => {
         imported.push(record);
       },

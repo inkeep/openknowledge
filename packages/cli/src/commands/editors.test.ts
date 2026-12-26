@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve, sep } from 'node:path';
@@ -507,7 +508,7 @@ describe('EDITOR_TARGETS.copilot', () => {
   const t = EDITOR_TARGETS.copilot;
 
   it('writes the managed launcher into Copilot CLI’s user-global mcpServers file', () => {
-    expect(t.format).toBe('json');
+    assert.equal(t.format, 'json');
     expect(t.topLevelKey).toBe('mcpServers');
     expect(t.scope).toBe('global');
     expect(t.configPath('', '/Users/alice')).toBe(
@@ -540,7 +541,7 @@ describe('EDITOR_TARGETS.openclaw', () => {
     const t = EDITOR_TARGETS.openclaw;
     expect(t.topLevelKey).toBe('mcp');
     expect(t.serverMapSubKey).toBe('servers');
-    expect(t.format).toBe('json');
+    assert.equal(t.format, 'json');
     expect(t.scope).toBe('global');
     expect(t.configPath('', '/Users/alice')).toBe(
       join('/Users/alice', '.openclaw', 'openclaw.json'),
@@ -552,7 +553,7 @@ describe('EDITOR_TARGETS.openclaw', () => {
 describe('EDITOR_TARGETS.antigravity', () => {
   it('writes the managed launcher to the shared ~/.gemini/config MCP file, detection-gated', () => {
     const t = EDITOR_TARGETS.antigravity;
-    expect(t.format).toBe('json');
+    assert.equal(t.format, 'json');
     expect(t.topLevelKey).toBe('mcpServers');
     expect(t.scope).toBe('global');
     expect(t.offerOnlyWhenDetected).toBe(true);
@@ -630,6 +631,7 @@ describe('buildManagedServerEntry', () => {
     const baseline = buildManagedServerEntry({ mode: 'published' });
     for (const id of editors) {
       const target = resolveEditorTargets([id])[0];
+      assert(target?.format !== undefined && target.format !== 'file');
       const built = target.buildEntry('', { mode: 'published' });
       expect(built).toEqual(baseline);
     }
@@ -889,9 +891,11 @@ describe('buildManagedServerEntry (win32)', () => {
     expect(buildManagedServerEntry({ mode: 'published', platformName: 'win32' }).command).toBe(
       moved,
     );
-    expect(
-      (EDITOR_TARGETS.opencode.buildEntry('', { platformName: 'win32' }).command as string[])[0],
-    ).toBe(moved);
+    const target = EDITOR_TARGETS.opencode;
+    assert(target.format !== 'file');
+    const { command } = target.buildEntry('', { platformName: 'win32' });
+    assert(Array.isArray(command));
+    expect(command[0]).toBe(moved);
   });
 
   it('produces the Unix chain shape for any non-win32 platformName', () => {
@@ -922,6 +926,7 @@ describe('buildManagedServerEntry (win32)', () => {
     ];
     for (const id of editors) {
       const target = resolveEditorTargets([id])[0];
+      assert(target?.format !== undefined && target.format !== 'file');
       const built = target.buildEntry('', { mode: 'published', platformName: 'win32' });
       expect(built).toEqual(WIN_CANONICAL);
     }
@@ -929,6 +934,7 @@ describe('buildManagedServerEntry (win32)', () => {
 
   it('opencode target produces the argv-array Windows envelope', () => {
     const target = resolveEditorTargets(['opencode'])[0];
+    assert(target?.format !== undefined && target.format !== 'file');
     expect(target.buildEntry('', { mode: 'published', platformName: 'win32' })).toEqual({
       type: 'local',
       enabled: true,
@@ -1213,7 +1219,10 @@ describe('editorConfigPathDisplay', () => {
     const home = resolve('/home/u');
     expect(
       editorConfigPathDisplay(
-        fakeTarget((_cwd, dir) => join(dir, '.foo', 'config.json')),
+        fakeTarget((_cwd, dir) => {
+          assert(dir);
+          return join(dir, '.foo', 'config.json');
+        }),
         home,
       ),
     ).toBe('~/.foo/config.json');
@@ -1491,6 +1500,7 @@ describe('entryCarriesDroppedManagedKey', () => {
     expect(entryCarriesDroppedManagedKey({ ...canonical, env: {} }, canonical)).toBe(true);
     expect(entryCarriesDroppedManagedKey({ ...canonical, env: null }, canonical)).toBe(true);
     expect(entryCarriesDroppedManagedKey(canonical, canonical)).toBe(false);
+    // @ts-expect-error The runtime rejects non-object entries.
     expect(entryCarriesDroppedManagedKey('nope', canonical)).toBe(false);
   });
 

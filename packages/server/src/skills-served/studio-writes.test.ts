@@ -18,7 +18,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
-import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
+import { memoryStore, successfulExec } from '../bash/crdt-fs.test-helper.ts';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
 import {
   BrainOperationError,
@@ -80,6 +80,8 @@ import {
 
 const direct: StudioSkillStore['exclusive'] = (write) => write();
 
+const emptyCatalog = createSkillCatalog(memoryStore({}));
+
 const unexpected = (what: string) => () => Promise.reject(new Error(`unexpected ${what}`));
 
 const noDocuments: StudioSkillDocuments = {
@@ -102,7 +104,10 @@ function recordingDocuments(
     if (fail?.step === name) throw fail.error;
   };
   return {
-    renameFolder: (from, to, summary) => step(`rename ${from} -> ${to} (${summary})`),
+    renameFolder: async (from, to, summary) => {
+      await step(`rename ${from} -> ${to} (${summary})`);
+      return undefined;
+    },
     renameFile: async (from, to, summary) => {
       await step(`rename file ${from} -> ${to} (${summary})`);
       return undefined;
@@ -152,15 +157,18 @@ function duplicateRig(skillMd: string) {
   const ran: string[] = [];
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async (filter) =>
         filter?.name === undefined || filter.name === 'pdf' ? [source] : [],
       readServedSkill: async (path) => (path === source.path ? bundle : undefined),
       readServedSkillFile: async () => undefined,
     },
     paths: () => bundle.files.map((file) => file.path),
+    documentPaths: () => bundle.files.map((file) => file.path),
+    readStoredHead: unexpected('stored head read'),
     run: async (command) => {
       ran.push(command);
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
     documents: noDocuments,
     exclusive: direct,
@@ -203,7 +211,8 @@ test('a duplicate whose source frontmatter cannot be parsed names the reason and
   }).catch((error: unknown) => error);
 
   expect(refusal).toBeInstanceOf(BrainOperationError);
-  const problem = (refusal as BrainOperationError).problem;
+  assert(refusal instanceof BrainOperationError);
+  const problem = refusal.problem;
   expect(problem).toMatchObject({
     status: 400,
     type: 'urn:openknowledge:error:invalid-request',
@@ -227,7 +236,8 @@ test('a duplicate whose renamed frontmatter would be too large names the cause a
   }).catch((error: unknown) => error);
 
   expect(refusal).toBeInstanceOf(BrainOperationError);
-  const problem = (refusal as BrainOperationError).problem;
+  assert(refusal instanceof BrainOperationError);
+  const problem = refusal.problem;
   expect(problem.status).toBe(400);
   expect(problem.title).toBe(
     'The frontmatter of pdf could not take the new name, so no copy was written.',
@@ -283,7 +293,8 @@ describe.each([
       }).catch((error: unknown) => error);
 
       expect(refusal).toBeInstanceOf(BrainOperationError);
-      expect((refusal as BrainOperationError).problem).toMatchObject({
+      assert(refusal instanceof BrainOperationError);
+      expect(refusal.problem).toMatchObject({
         status: 413,
         title: 'The skill exceeds the serving limits.',
       });
@@ -319,6 +330,7 @@ test('install refuses a failed bundle write without reporting the copy as instal
     ],
   };
   const catalog: SkillCatalog = {
+    ...emptyCatalog,
     listServedSkills: async () => [source],
     listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
     revision: async () => undefined,
@@ -335,7 +347,12 @@ test('install refuses a failed bundle write without reporting the copy as instal
       {
         catalog,
         paths: () => [],
-        run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+        documentPaths: () => [],
+        readStoredHead: unexpected('stored head read'),
+        run: async (command) => ({
+          ...successfulExec,
+          run: { ...successfulExec.run, ...(await bash.exec(command)) },
+        }),
         documents: noDocuments,
         exclusive: direct,
       },
@@ -361,6 +378,7 @@ test('a link install refused for pointing outside the brain names the refusal th
     files: [],
   };
   const catalog: SkillCatalog = {
+    ...emptyCatalog,
     listServedSkills: async () => [source],
     listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
     revision: async () => undefined,
@@ -379,7 +397,12 @@ test('a link install refused for pointing outside the brain names the refusal th
     {
       catalog,
       paths: () => ['.agents/skills/pdf', '.agents/skills/pdf/SKILL.md'],
-      run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+      documentPaths: () => [storedDocumentPath('.agents/skills/pdf/SKILL.md')],
+      readStoredHead: unexpected('stored head read'),
+      run: async (command) => ({
+        ...successfulExec,
+        run: { ...successfulExec.run, ...(await bash.exec(command)) },
+      }),
       documents: noDocuments,
       exclusive: direct,
       links: {
@@ -395,7 +418,8 @@ test('a link install refused for pointing outside the brain names the refusal th
   ).catch((error: unknown) => error);
 
   expect(refusal).toBeInstanceOf(BrainOperationError);
-  expect((refusal as BrainOperationError).problem).toMatchObject({
+  assert(refusal instanceof BrainOperationError);
+  expect(refusal.problem).toMatchObject({
     status: 400,
     type: 'urn:openknowledge:error:path-escape',
   });
@@ -418,6 +442,7 @@ test('a link install whose tool folder is a file is refused as a blocked parent 
     files: [],
   };
   const catalog: SkillCatalog = {
+    ...emptyCatalog,
     listServedSkills: async () => [source],
     listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
     revision: async () => undefined,
@@ -441,8 +466,13 @@ test('a link install whose tool folder is a file is refused as a blocked parent 
         '.claude',
         '.claude/skills',
       ],
+      documentPaths: () => [storedDocumentPath('.agents/skills/pdf/SKILL.md')],
+      readStoredHead: unexpected('stored head read'),
       folderPaths: () => ['.agents', '.agents/skills', '.agents/skills/pdf', '.claude'],
-      run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+      run: async (command) => ({
+        ...successfulExec,
+        run: { ...successfulExec.run, ...(await bash.exec(command)) },
+      }),
       documents: noDocuments,
       exclusive: direct,
       links: {
@@ -458,7 +488,8 @@ test('a link install whose tool folder is a file is refused as a blocked parent 
   ).catch((error: unknown) => error);
 
   expect(refusal).toBeInstanceOf(BrainOperationError);
-  const { problem } = refusal as BrainOperationError;
+  assert(refusal instanceof BrainOperationError);
+  const { problem } = refusal;
   expect(problem).toMatchObject({
     status: 409,
     type: 'urn:openknowledge:error:not-a-folder',
@@ -480,6 +511,7 @@ test('a move into .agents/skills while .agents/skills is a file is refused as a 
   const refusal = await installStudioSkill(
     {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [source],
         listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
         revision: async () => undefined,
@@ -494,6 +526,8 @@ test('a move into .agents/skills while .agents/skills is a file is refused as a 
         '.claude/skills/pdf',
         '.claude/skills/pdf/SKILL.md',
       ],
+      documentPaths: () => [storedDocumentPath('.claude/skills/pdf/SKILL.md')],
+      readStoredHead: unexpected('stored head read'),
       folderPaths: () => ['.agents', '.claude', '.claude/skills', '.claude/skills/pdf'],
       run: unexpected('run'),
       documents: noDocuments,
@@ -511,7 +545,8 @@ test('a move into .agents/skills while .agents/skills is a file is refused as a 
   ).catch((error: unknown) => error);
 
   expect(refusal).toBeInstanceOf(BrainOperationError);
-  const { problem } = refusal as BrainOperationError;
+  assert(refusal instanceof BrainOperationError);
+  const { problem } = refusal;
   expect(problem).toMatchObject({ status: 409, type: 'urn:openknowledge:error:not-a-folder' });
   expect(problem.title).toContain('.agents/skills is a file');
 });
@@ -538,6 +573,7 @@ test('host-qualified writes and installs select the named fork', async () => {
     files: [{ path: `${path}/SKILL.md`, size: 1, digest: 'sha256:test' }],
   }));
   const catalog: SkillCatalog = {
+    ...emptyCatalog,
     listServedSkills: async () => skills,
     listServedSkillsWithRevision: async () => ({ skills, revision: undefined }),
     revision: async () => undefined,
@@ -564,8 +600,15 @@ test('host-qualified writes and installs select the named fork', async () => {
   const store = {
     catalog,
     paths: () => ['.agents/skills/pdf/SKILL.md', '.codex/skills/pdf/SKILL.md'],
-    run: async (command: string) =>
-      ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+    documentPaths: () => [
+      storedDocumentPath('.agents/skills/pdf/SKILL.md'),
+      storedDocumentPath('.codex/skills/pdf/SKILL.md'),
+    ],
+    readStoredHead: unexpected('stored head read'),
+    run: async (command: string) => ({
+      ...successfulExec,
+      run: { ...successfulExec.run, ...(await bash.exec(command)) },
+    }),
     documents: recordingDocuments(edits),
     exclusive: direct,
   };
@@ -750,6 +793,7 @@ function reservedNameRig() {
   const ran: string[] = [];
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async (filter) =>
         skills.filter((skill) => filter?.name === undefined || skill.name === filter.name),
       readServedSkill: async (path) => {
@@ -767,9 +811,14 @@ function reservedNameRig() {
       readServedSkillFile: async () => undefined,
     },
     paths: () => skills.flatMap((skill) => skill.files.map((file) => file.path)),
+    documentPaths: () =>
+      skills.flatMap((skill) => skill.files.map((file) => storedDocumentPath(file.path))),
+    readStoredHead: unexpected('stored head read'),
+    documents: noDocuments,
+    exclusive: direct,
     run: async (command) => {
       ran.push(command);
-      return { kind: 'ran', run: { exitCode: 0, stdout: '', stderr: '' } } as ExecCallOutcome;
+      return successfulExec;
     },
   };
   return { store, ran };
@@ -800,22 +849,27 @@ function documentRig(
       turn = false;
     });
   };
+  const catalog: SkillCatalog = {
+    ...emptyCatalog,
+    listServedSkills: async (filter?: { readonly name: string }) =>
+      filter === undefined || filter.name === skill.name ? [skill] : [],
+    listServedSkillsWithRevision: async () => ({ skills: [skill], revision: undefined }),
+    revision: async () => undefined,
+    readServedSkill: async () => undefined,
+    readServedSkillFile: async () => undefined,
+  };
+  const documentPaths = () => [
+    ...copies.map((folder) => storedDocumentPath(`${folder}/SKILL.md`)),
+    storedDocumentPath('.agents/skills/pdf/references/a.md'),
+  ];
   const store = {
-    catalog: {
-      listServedSkills: async (filter?: { readonly name: string }) =>
-        filter === undefined || filter.name === skill.name ? [skill] : [],
-      listServedSkillsWithRevision: async () => ({ skills: [skill], revision: undefined }),
-      revision: async () => undefined,
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
-    },
-    paths: () => [
-      ...copies.map((folder) => `${folder}/SKILL.md`),
-      '.agents/skills/pdf/references/a.md',
-    ],
+    catalog,
+    paths: (): readonly string[] => documentPaths(),
+    documentPaths,
+    readStoredHead: unexpected('stored head read'),
     run: async (_command: string, summary: string): Promise<ExecCallOutcome> => {
       steps.push(turn ? `exec inside a queue turn (${summary})` : `exec (${summary})`);
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     documents: recordingDocuments(steps, fail, () => turn, unreadable),
     exclusive,
@@ -1083,7 +1137,8 @@ test('a copy that cannot move after another moved reports a partial rename', asy
     toName: 'pdf-forms',
   }).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(BrainOperationError);
-  expect((error as BrainOperationError).problem).toEqual({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toEqual({
     status: 500,
     type: 'urn:openknowledge:error:internal',
     title:
@@ -1107,7 +1162,8 @@ test('a frontmatter update that fails after every folder moved names the mismatc
     fromName: 'pdf',
     toName: 'pdf-forms',
   }).catch((caught: unknown) => caught);
-  expect((error as BrainOperationError).problem).toMatchObject({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toMatchObject({
     status: 500,
     title:
       'Skill renamed to "pdf-forms", but updating its SKILL.md failed — its name frontmatter may not match the new directory.',
@@ -1336,7 +1392,8 @@ test.each([
     const error = await resolveStudioSkillFork(store, { name: 'pdf', keep: 'claude' }).catch(
       (caught: unknown) => caught,
     );
-    expect((error as ProjectOperationError).problem).toMatchObject({ status: 409, ...refused });
+    assert(error instanceof BrainOperationError);
+    expect(error.problem).toMatchObject({ status: 409, ...refused });
     expect([steps, linked]).toEqual([[], []]);
   },
 );
@@ -1361,7 +1418,8 @@ test('a fork whose kept copy cannot move after the other copy was trashed report
     committed: true,
     trashEntryIds: ['trash:.cursor/skills/pdf'],
   });
-  const { problem } = failure.cause as BrainOperationError;
+  assert(failure.cause instanceof BrainOperationError);
+  const { problem } = failure.cause;
   expect(problem).toMatchObject({ status: 409, options: { extensions: { committed: true } } });
   expect(problem.title).toContain('trash:.cursor/skills/pdf');
   expect(problem.title).toContain('still in .claude/skills/pdf');
@@ -1393,7 +1451,8 @@ test('a fork whose copy records cannot be cleared after the other copy was trash
     committed: true,
     trashEntryIds: ['trash:.claude/skills/pdf'],
   });
-  const { title } = (failure.cause as BrainOperationError).problem;
+  assert(failure.cause instanceof BrainOperationError);
+  const { title } = failure.cause.problem;
   expect(title).toContain('.claude/skills/pdf still needs a link to .agents/skills/pdf');
   expect(title).toContain('brains_trash_restore');
   expect(title).not.toContain('brains_skills_moveToAgents');
@@ -1420,7 +1479,8 @@ test('a fork whose second losing copy cannot be trashed reports the trash entry 
     (caught: unknown) => caught,
   );
   expect(steps).toEqual(['delete .claude/skills/pdf (skill-resolve-fork: pdf keeps agents)']);
-  expect((error as BrainOperationError).problem.options?.extensions).toMatchObject({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem.options?.extensions).toMatchObject({
     committed: true,
     deleted: ['.claude/skills/pdf'],
     trashEntryIds: ['trash:.claude/skills/pdf'],
@@ -1444,7 +1504,7 @@ test('resolving a fork keeps a copy when .agents/skills/pdf is a link to the cop
     readStoredHead: unexpected('stored head read'),
     run: async (command: string) => {
       commands.push(command);
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     links: {
       ...links,
@@ -1486,7 +1546,8 @@ test.each([
       withForks(held.flatMap((index) => forks[index] ?? [])),
       { name: 'pdf', keep },
     ).catch((caught: unknown) => caught);
-    expect((error as ProjectOperationError).problem).toMatchObject({
+    assert(error instanceof BrainOperationError);
+    expect(error.problem).toMatchObject({
       status,
       ...(type === undefined ? {} : { type }),
     });
@@ -1510,7 +1571,8 @@ test('a copy that cannot be deleted after another was reports a partial delete',
   const error = await deleteStudioSkill(store, { scope: 'project', name: 'pdf' }).catch(
     (caught: unknown) => caught,
   );
-  expect((error as BrainOperationError).problem).toEqual({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toEqual({
     status: 500,
     type: 'urn:openknowledge:error:internal',
     title:
@@ -1600,7 +1662,8 @@ test('a delete that fails after removing links restores every removed link and n
   ).catch((caught: unknown) => caught);
   expect(created).toEqual(['.codex/skills/pdf', '.gemini/skills/pdf', '.windsurf/skills/pdf']);
   expect(held).toEqual(['.windsurf/skills/pdf']);
-  expect((error as BrainOperationError).problem).toEqual({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toEqual({
     status: 500,
     type: 'urn:openknowledge:error:internal',
     title:
@@ -1708,7 +1771,9 @@ test('install removes a copy through the document store and copies new ones with
   const { store, steps, placements } = documentRig();
   store.catalog.readServedSkill = async () => ({
     skill: (await store.catalog.listServedSkills())[0] as ServedSkill,
-    files: [{ path: '.agents/skills/pdf/SKILL.md', text: '---\nname: pdf\n---\n' }],
+    files: [
+      { path: storedDocumentPath('.agents/skills/pdf/SKILL.md'), text: '---\nname: pdf\n---\n' },
+    ],
   });
   await installStudioSkill(store, { scope: 'project', name: 'pdf', targets: ['agents', 'codex'] });
   expect(steps).toEqual([
@@ -1728,7 +1793,9 @@ test('a Studio install refuses a host folder that already holds files that are n
   store.paths = () => [...paths(), '.codex/skills/pdf/SKILL.md'];
   store.catalog.readServedSkill = async () => ({
     skill: (await store.catalog.listServedSkills())[0] as ServedSkill,
-    files: [{ path: '.agents/skills/pdf/SKILL.md', text: '---\nname: pdf\n---\n' }],
+    files: [
+      { path: storedDocumentPath('.agents/skills/pdf/SKILL.md'), text: '---\nname: pdf\n---\n' },
+    ],
   });
   await expect(
     installStudioSkill(store, { scope: 'project', name: 'pdf', add: ['codex'] }),
@@ -1749,14 +1816,17 @@ test('an install whose removal fails after the new copy landed reports both', as
   });
   store.catalog.readServedSkill = async () => ({
     skill: (await store.catalog.listServedSkills())[0] as ServedSkill,
-    files: [{ path: '.agents/skills/pdf/SKILL.md', text: '---\nname: pdf\n---\n' }],
+    files: [
+      { path: storedDocumentPath('.agents/skills/pdf/SKILL.md'), text: '---\nname: pdf\n---\n' },
+    ],
   });
   const error = await installStudioSkill(store, {
     scope: 'project',
     name: 'pdf',
     targets: ['agents', 'codex'],
   }).catch((caught: unknown) => caught);
-  expect((error as BrainOperationError).problem).toEqual({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toEqual({
     status: 500,
     type: 'urn:openknowledge:error:internal',
     title:
@@ -1795,11 +1865,13 @@ test('a document write the brain queue refuses is a retryable 503 and changes no
       }),
     ].map((write) => write.catch((caught: unknown) => caught)),
   );
-  for (const refusal of refusals)
-    expect((refusal as BrainOperationError).problem).toMatchObject({
+  for (const refusal of refusals) {
+    assert(refusal instanceof BrainOperationError);
+    expect(refusal.problem).toMatchObject({
       status: 503,
       type: 'urn:openknowledge:error:concurrent-operation',
     });
+  }
   expect(steps).toEqual([]);
   expect(placements).toEqual([]);
 });
@@ -1808,14 +1880,17 @@ test('an install whose removal finds the queue full after the new copy landed re
   const { store, steps, placements } = documentRig(undefined, 'full');
   store.catalog.readServedSkill = async () => ({
     skill: (await store.catalog.listServedSkills())[0] as ServedSkill,
-    files: [{ path: '.agents/skills/pdf/SKILL.md', text: '---\nname: pdf\n---\n' }],
+    files: [
+      { path: storedDocumentPath('.agents/skills/pdf/SKILL.md'), text: '---\nname: pdf\n---\n' },
+    ],
   });
   const error = await installStudioSkill(store, {
     scope: 'project',
     name: 'pdf',
     targets: ['agents', 'codex'],
   }).catch((caught: unknown) => caught);
-  expect((error as BrainOperationError).problem).toMatchObject({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toMatchObject({
     status: 500,
     options: {
       detail: 'Too many writes are queued on this brain. Retry shortly.',
@@ -1861,7 +1936,8 @@ test('an edit that omits body on a SKILL.md whose frontmatter cannot be read is 
     name: 'pdf',
     frontmatter: { name: 'pdf', description: 'PDF.' },
   }).catch((caught: unknown) => caught);
-  expect((error as BrainOperationError).problem).toMatchObject({
+  assert(error instanceof BrainOperationError);
+  expect(error.problem).toMatchObject({
     status: 400,
     type: 'urn:openknowledge:error:frontmatter-malformed',
     title: expect.stringMatching(/frontmatter.*brains_skills_replace/),
@@ -1885,6 +1961,7 @@ test.each(['../escape.md', '/etc/escape.md', 'references/../../escape.md'])(
       )) as typeof fetch;
     const store: StudioSkillStore = {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [],
         readServedSkill: async () => undefined,
         readServedSkillFile: async () => undefined,
@@ -1894,7 +1971,7 @@ test.each(['../escape.md', '/etc/escape.md', 'references/../../escape.md'])(
       readStoredHead: unexpected('stored head read'),
       run: async (command) => {
         ran.push(command);
-        return { kind: 'ran', run: { exitCode: 0, stdout: '', stderr: '' } } as ExecCallOutcome;
+        return successfulExec;
       },
       documents: noDocuments,
       exclusive: direct,
@@ -1946,6 +2023,7 @@ test('a new skill named with a host is created in that host folder', async () =>
   const commands: { command: string; summary: string }[] = [];
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => [],
       listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
       revision: async () => undefined,
@@ -1957,7 +2035,7 @@ test('a new skill named with a host is created in that host folder', async () =>
     readStoredHead: async () => ({ ok: false }) as never,
     run: async (command, summary) => {
       commands.push({ command, summary });
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     documents: noDocuments,
     exclusive: direct,
@@ -2037,6 +2115,7 @@ test('import stores a script as a document without running it, and binary compan
     })) as typeof fetch;
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => [],
       listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
       revision: async () => undefined,
@@ -2050,7 +2129,7 @@ test('import stores a script as a document without running it, and binary compan
     exclusive: direct,
     run: async (command) => {
       commands.push(command);
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
     writeSkillAsset: async (path, bytes) => {
       const folder = path.split('/').slice(0, 3).join('/');
@@ -2102,6 +2181,7 @@ test('an import with stored companions names the nonempty pages it staged on the
     })) as typeof fetch;
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => [],
       listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
       revision: async () => undefined,
@@ -2122,7 +2202,7 @@ test('an import with stored companions names the nonempty pages it staged on the
         step: command.includes('mv ') ? 'publish' : 'stage',
         publishedPages: preconditions?.publishedPages,
       });
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
     writeSkillAsset: async (path, bytes) => {
       await fs.writeFile(`/${path}`, bytes);
@@ -2171,6 +2251,7 @@ test('install copies companion bytes without decoding them as text', async () =>
   };
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => [source],
       listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
       revision: async () => undefined,
@@ -2182,7 +2263,10 @@ test('install copies companion bytes without decoding them as text', async () =>
     readStoredHead: unexpected('head'),
     documents: noDocuments,
     exclusive: direct,
-    run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+    run: async (command) => ({
+      ...successfulExec,
+      run: { ...successfulExec.run, ...(await bash.exec(command)) },
+    }),
   };
   await installStudioSkill(store, { scope: 'project', name: 'pdf', add: ['cursor'] });
   expect(await fs.readFileBuffer('/.cursor/skills/pdf/assets/raw.bin')).toEqual(bytes);
@@ -2281,6 +2365,7 @@ test.each(['put', 'rename', 'delete'] as const)(
     };
     const store: StudioSkillStore = {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [source],
         listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
         revision: async () => undefined,
@@ -2292,7 +2377,10 @@ test.each(['put', 'rename', 'delete'] as const)(
       readStoredHead: unexpected('head'),
       documents: noDocuments,
       exclusive: direct,
-      run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+      run: async (command) => ({
+        ...successfulExec,
+        run: { ...successfulExec.run, ...(await bash.exec(command)) },
+      }),
       writeSkillAsset: (target, content) => fs.writeFile(`/${target}`, content),
     };
     if (action === 'put') {
@@ -2340,6 +2428,7 @@ describe('a save to a stored companion', () => {
     };
     const store: StudioSkillStore = {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [source],
         listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
         revision: async () => undefined,
@@ -2407,6 +2496,7 @@ test.each([false, true])(
     };
     const store: StudioSkillStore = {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [source],
         listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
         revision: async () => undefined,
@@ -2421,7 +2511,10 @@ test.each([false, true])(
       readStoredHead: unexpected('head'),
       documents: noDocuments,
       exclusive: direct,
-      run: async (command) => ({ kind: 'ran', run: await bash.exec(command) }) as ExecCallOutcome,
+      run: async (command) => ({
+        ...successfulExec,
+        run: { ...successfulExec.run, ...(await bash.exec(command)) },
+      }),
       writeSkillAsset: async (path, bytes) => {
         expect(await fs.readFile(`/${folder}/SKILL.md`)).toBe(oldManifest);
         expect(await fs.readFileBuffer(`/${folder}/assets/raw.bin`)).toEqual(oldBytes);
@@ -2517,6 +2610,7 @@ async function folderHostImport(
   await refresh();
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => (existing ? [source] : []),
       listServedSkillsWithRevision: async () => ({
         skills: existing ? [source] : [],
@@ -2552,7 +2646,7 @@ async function folderHostImport(
         throw new Error('rm refused');
       const run = await bash.exec(command);
       await refresh();
-      return { kind: 'ran', run } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...run } };
     },
     writeSkillAsset: async (path, bytes) => {
       await fs.writeFile(`/${path}`, bytes);
@@ -2799,7 +2893,7 @@ function folderHostRig(
         files: [{ path: storedDocumentPath('.agents/skills/pdf/SKILL.md'), text: skillMd }],
       }),
       readServedSkillFile: async (path: string) =>
-        path === '.agents/skills/pdf/SKILL.md' ? { text: skillMd, skill } : undefined,
+        path === '.agents/skills/pdf/SKILL.md' ? { path, text: skillMd, skill } : undefined,
     },
     local: localHost(options.configured, options.disk),
   };
@@ -3052,13 +3146,14 @@ describe('saving a brain skill file against the text it was opened with', () => 
     const store: StudioSkillStore = {
       ...rig.store,
       paths: () => [...rig.store.paths(), script],
+      documentPaths: () => [...rig.store.documentPaths(), storedDocumentPath(script)],
       readStoredHead: async (name) =>
         name === script
           ? { ok: true, content: current, version }
           : { ok: false, reason: 'not-found' },
       run: async (command, _summary, preconditions) => {
         ran.push({ command, preconditions });
-        return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+        return successfulExec;
       },
     };
     return { store, ran };
@@ -3276,6 +3371,7 @@ async function sourceImportRig(
   };
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async (filter) =>
         (await served()).filter(
           (skill) => filter?.name === undefined || skill.name === filter.name,
@@ -3314,7 +3410,7 @@ async function sourceImportRig(
       if (hooks.failRun?.(command)) throw new Error('the store stopped');
       const run = await bash.exec(command);
       await refresh();
-      return { kind: 'ran', run } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...run } };
     },
     localImports,
     ...(hooks.writeSkillAsset === undefined ? {} : { writeSkillAsset: hooks.writeSkillAsset }),
@@ -3392,7 +3488,8 @@ test('a brain source import refuses a taken name, writes nothing, and only a rep
     created: true,
   });
   expect(taken).toBeInstanceOf(BrainOperationError);
-  expect((taken as BrainOperationError).problem).toMatchObject({
+  assert(taken instanceof BrainOperationError);
+  expect(taken.problem).toMatchObject({
     status: 409,
     title: expect.stringContaining('writer'),
   });
@@ -3680,7 +3777,8 @@ test('a project source import refuses a name whose folder holds files that are n
     skill: 'writer',
   }).catch((error: unknown) => error);
 
-  expect((refusal as BrainOperationError).problem).toMatchObject({
+  assert(refusal instanceof BrainOperationError);
+  expect(refusal.problem).toMatchObject({
     status: 409,
     title: expect.stringContaining('the name writer is taken'),
   });
@@ -4556,7 +4654,7 @@ async function preferredUpdateRig(
   const rig = await reimportRig(upstream, brainDir, undefined, options.beforeRun);
   const { provenance } = rig.store;
   assert.isDefined(provenance);
-  await importStudioSkill(rig.store, fetch, {
+  await importStudioSkill(rig.store, publicSkillFetchTransports(fetch), {
     scope: 'project',
     source: 'acme/tools',
     skill: 'writer',
@@ -4879,7 +4977,7 @@ async function forkUpdateRig(brainDir: string) {
   const rig = await reimportRig(upstream, brainDir);
   const baselines = recordingBaselines(rig.read, { ok: true });
   const store = { ...rig.store, recordBaseline: baselines.recordBaseline };
-  await importStudioSkill(store, fetch, {
+  await importStudioSkill(store, publicSkillFetchTransports(fetch), {
     scope: 'project',
     source: 'acme/tools',
     skill: 'writer',
@@ -5695,7 +5793,7 @@ test('a brain skill update records the updated version as its revert baseline, i
     const rig = await reimportRig(upstream, brainDir);
     const baselines = recordingBaselines(rig.read, { ok: true });
     const store = { ...rig.store, recordBaseline: baselines.recordBaseline };
-    await importStudioSkill(store, fetch, {
+    await importStudioSkill(store, publicSkillFetchTransports(fetch), {
       scope: 'project',
       source: 'acme/tools',
       skill: 'writer',
@@ -5728,7 +5826,11 @@ test("a bulk brain skill update records each updated skill's version as its reve
     const baselines = recordingBaselines(rig.read, { ok: true });
     const store = { ...rig.store, recordBaseline: baselines.recordBaseline };
     for (const skill of ['writer', 'reader'])
-      await importStudioSkill(store, fetch, { scope: 'project', source: 'acme/tools', skill });
+      await importStudioSkill(store, publicSkillFetchTransports(fetch), {
+        scope: 'project',
+        source: 'acme/tools',
+        skill,
+      });
     upstream[0] = writerV2();
 
     const result = await reimportStudioSkillsBulk(store, {
@@ -5755,7 +5857,7 @@ test('a project skill update whose version is not recorded still updates, keeps 
       recordBaseline: recordingBaselines(rig.read, { ok: false, reason: 'storage-failed' })
         .recordBaseline,
     };
-    await importStudioSkill(store, fetch, {
+    await importStudioSkill(store, publicSkillFetchTransports(fetch), {
       scope: 'project',
       source: 'acme/tools',
       skill: 'writer',
@@ -5791,7 +5893,11 @@ test('a brain skill update whose version is not recorded names a private reposit
         .recordBaseline,
     };
     const imported = 'https://fixture:synthetic-secret@git.example.com/acme/tools.git';
-    await importStudioSkill(store, fetch, { scope: 'project', source: imported, skill: 'writer' });
+    await importStudioSkill(store, publicSkillFetchTransports(fetch), {
+      scope: 'project',
+      source: imported,
+      skill: 'writer',
+    });
     upstream[0] = writerV2();
 
     const result = await reimportStudioSkill(store, { scope: 'project', name: 'writer' });
@@ -5816,7 +5922,7 @@ test('a brain skill update whose version is too large to record says updating ag
       recordBaseline: recordingBaselines(rig.read, { ok: false, reason: 'too-large' })
         .recordBaseline,
     };
-    await importStudioSkill(store, fetch, {
+    await importStudioSkill(store, publicSkillFetchTransports(fetch), {
       scope: 'project',
       source: 'acme/tools',
       skill: 'writer',
@@ -5846,7 +5952,7 @@ test('a project skill update whose version is not recorded, of a skill with no e
         { ok: false, reason: 'too-large' },
       ).recordBaseline,
     };
-    await importStudioSkill(store, fetch, {
+    await importStudioSkill(store, publicSkillFetchTransports(fetch), {
       scope: 'project',
       source: 'acme/tools',
       skill: 'writer',
@@ -5874,7 +5980,7 @@ test('a brain skill update that records neither its version nor its lock record 
     const rig = await reimportRig(upstream, brainDir);
     const baselines = recordingBaselines(rig.read, { ok: false, reason: 'storage-failed' });
     const base = { ...rig.store, recordBaseline: baselines.recordBaseline };
-    await importStudioSkill(base, fetch, {
+    await importStudioSkill(base, publicSkillFetchTransports(fetch), {
       scope: 'project',
       source: 'acme/tools',
       skill: 'writer',
@@ -6205,6 +6311,7 @@ test('a create-only write to a skill file that already exists is refused and lea
   let present: string[] = [`${folder}/SKILL.md`];
   const store: StudioSkillStore = {
     catalog: {
+      ...emptyCatalog,
       listServedSkills: async () => [source],
       listServedSkillsWithRevision: async () => ({ skills: [source], revision: undefined }),
       revision: async () => undefined,
@@ -6212,12 +6319,14 @@ test('a create-only write to a skill file that already exists is refused and lea
       readServedSkillFile: async () => undefined,
     },
     paths: () => present,
+    documentPaths: () => present.map(storedDocumentPath),
+    readStoredHead: unexpected('stored head read'),
     documents: noDocuments,
     exclusive: direct,
     run: async (command) => {
       const run = await bash.exec(command);
       present = fs.getAllPaths().map((path) => path.slice(1));
-      return { kind: 'ran', run } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...run } };
     },
   };
   const create = (content: string) =>
@@ -6254,8 +6363,7 @@ describe('moving a brain skill to .agents', () => {
   function moveRig(
     source: { readonly path: string; readonly copies: readonly string[] },
     documents: Readonly<Record<string, string>>,
-    run: StudioSkillStore['run'] = async () =>
-      ({ kind: 'ran', run: { exitCode: 0 } }) as ExecCallOutcome,
+    run: StudioSkillStore['run'] = async () => successfulExec,
     copies?: StudioSkillStore['copies'],
     assetDigests: Readonly<Record<string, string>> = {},
   ) {
@@ -6272,6 +6380,7 @@ describe('moving a brain skill to .agents', () => {
     const ran: { readonly command: string; readonly preconditions: unknown }[] = [];
     const store: StudioSkillStore = {
       catalog: {
+        ...emptyCatalog,
         listServedSkills: async () => [skill],
         listServedSkillsWithRevision: async () => ({ skills: [skill], revision: undefined }),
         revision: async () => undefined,

@@ -49,7 +49,7 @@ const EMPTY_SNAPSHOT: HostSnapshot = {
   detection: EMPTY_DETECTION_SNAPSHOT,
 };
 
-function makeManager(extra?: Partial<AcpThreadManagerOptions>): {
+function makeManager(extra?: Pick<AcpThreadManagerOptions, 'hostSnapshot'>): {
   manager: AcpThreadManager;
   localDir: string;
   info: ReturnType<typeof vi.fn>;

@@ -3,7 +3,9 @@ import {
   brainCapabilities,
   brainMemberCapabilities,
 } from '@inkeep/openknowledge-core/public-api/capabilities';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { createORPCErrorFromJson } from '@orpc/client';
 import { ORPCError } from '@orpc/server';
 import { afterEach, describe, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -66,9 +68,12 @@ function branch(
   return op?.oneOf?.find((entry) => entry.properties?.kind?.const === kind);
 }
 
-function decodedText(result: CallToolResult): unknown {
-  expect(result.content).toHaveLength(1);
-  const [block] = result.content;
+function decodedText(
+  result: Awaited<ReturnType<Awaited<ReturnType<typeof connect>>['callTool']>>,
+): unknown {
+  const { content } = CallToolResultSchema.parse(result);
+  expect(content).toHaveLength(1);
+  const [block] = content;
   if (block?.type !== 'text') throw new Error('Expected one text block');
   return JSON.parse(block.text);
 }
@@ -343,9 +348,8 @@ describe('federated API tools', () => {
     expect(withBrain.isError).toBe(true);
     expect(invitationWithBrain.isError).toBe(true);
     expect(withEarlierName.isError).toBe(true);
-    const refusalOf = (result: { structuredContent?: unknown }) =>
-      (result.structuredContent as { error: { message: string } }).error.message;
-    expect(refusalOf(withBrain)).toContain('remove `brain`');
+    const refusal = z.object({ error: z.object({ message: z.string() }) });
+    expect(refusal.parse(withBrain.structuredContent).error.message).toContain('remove `brain`');
     expect(JSON.stringify(withEarlierName.content)).toContain(
       '`brains` does not take `project`, the earlier name of `brain`.',
     );
@@ -912,15 +916,22 @@ describe('federated API tools', () => {
     ],
     [
       'a key reused with a different request',
-      new ORPCError('CONFLICT', {
+      createORPCErrorFromJson({
+        code: 'CONFLICT',
         defined: true,
         message: 'This key was used for another request.',
+        data: undefined,
       }),
       false,
     ],
     [
       'a missing permission',
-      new ORPCError('FORBIDDEN', { defined: true, message: 'Brain creation is not allowed.' }),
+      createORPCErrorFromJson({
+        code: 'FORBIDDEN',
+        defined: true,
+        message: 'Brain creation is not allowed.',
+        data: undefined,
+      }),
       false,
     ],
   ])(
@@ -997,7 +1008,8 @@ describe('federated API tools', () => {
     );
     const error = await timedOutEdit(
       { kind: 'write_content', documentId: editedDocument, content: 'Added.', mode: 'append' },
-      new ORPCError('GATEWAY_TIMEOUT', {
+      createORPCErrorFromJson({
+        code: 'GATEWAY_TIMEOUT',
         defined: true,
         message: 'Write outcome unknown.',
         data: { reason: 'write_outcome_unknown', type: 'urn:openknowledge:error:api-timeout' },
@@ -1065,9 +1077,11 @@ describe('federated API tools', () => {
       tool: 'members',
       op: { kind: 'add', members: [{ userId: 'user_2', role: 'editor' }] },
       brain: 'acme/wine',
-      answer: new ORPCError('CONFLICT', {
+      answer: createORPCErrorFromJson({
+        code: 'CONFLICT',
         defined: true,
         message: 'An access change is pending.',
+        data: undefined,
       }),
       code: 'conflict',
     },
@@ -1997,11 +2011,12 @@ test('scoped read_asset reports the documented asset-not-found code', async () =
       throw new Error('No brain fallback');
     },
     callApi: async () => {
-      const error = new ORPCError('NOT_FOUND', {
+      throw createORPCErrorFromJson({
+        code: 'NOT_FOUND',
+        defined: true,
+        message: 'Not found',
         data: { type: 'urn:openknowledge:error:asset-not-found' },
       });
-      error.defined = true;
-      throw error;
     },
   });
   expect(

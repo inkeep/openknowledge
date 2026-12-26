@@ -174,7 +174,9 @@ describe('resolveOnPath', () => {
     const windows = process.platform === 'win32';
     if (windows) {
       vi.stubEnv('PATHEXT', '.CMD');
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
     }
     for (const name of ['cmd.v2', 'sub-command', 'sub_command']) {
       const path = join(bin, windows ? `${name}.cmd` : name);

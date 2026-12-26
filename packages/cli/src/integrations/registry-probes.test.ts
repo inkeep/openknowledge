@@ -471,6 +471,9 @@ describe('an MCP entry', () => {
     removeEntryKey: () => {
       throw new Error('stub');
     },
+    renameEntry: () => {
+      throw new Error('stub');
+    },
   };
 
   it('offers the overwrite for every format whose writer can replace an entry whole', () => {

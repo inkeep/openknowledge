@@ -6,6 +6,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { metrics } from '@opentelemetry/api';
 import {
   AggregationTemporality,
+  DataPointType,
   InMemoryMetricExporter,
   MeterProvider,
   PeriodicExportingMetricReader,
@@ -37,7 +38,6 @@ function createMockHocuspocus() {
   const awarenessCalls: Array<{ method: string; args: unknown[] }> = [];
 
   function makeDC(documentPath: string): AgentDirectConnection {
-    let disconnected = false;
     let ydoc = ydocs.get(documentPath);
     if (!ydoc) {
       ydoc = new Y.Doc();
@@ -63,10 +63,7 @@ function createMockHocuspocus() {
     } as unknown as Document;
     return {
       document: doc,
-      disconnect: async () => {
-        disconnected = true;
-      },
-      isDisconnected: () => disconnected,
+      disconnect: async () => {},
       transact: () => {},
     } as unknown as AgentDirectConnection;
   }
@@ -538,7 +535,9 @@ describe('closeAllForAgent', () => {
     mockHocuspocus.openDirectConnection = async (name) => {
       entered();
       await held;
-      return open(name);
+      const connection = await open(name);
+      vi.spyOn(connection, 'disconnect');
+      return connection;
     };
     const pending = manager.getSession('doc.md', 'agent-alice');
     await opening;
@@ -549,7 +548,7 @@ describe('closeAllForAgent', () => {
     const session = await pending;
     await closing;
     expect(manager.hasSession('doc.md', 'agent-alice')).toBe(true);
-    expect(session.dc.isDisconnected()).toBe(false);
+    expect(session.dc.disconnect).not.toHaveBeenCalled();
   });
 
   test('closes all docs for an agent, leaving others intact', async () => {
@@ -602,7 +601,8 @@ describe('per-session origin — US-007', () => {
     expect(Object.isFrozen(session.origin)).toBe(true);
     expect(Object.isFrozen(session.origin.context)).toBe(true);
     expect(() => {
-      (session.origin as Record<string, unknown>).source = 'remote';
+      // @ts-expect-error Intentional invalid write to the local transaction origin to exercise runtime freezing.
+      session.origin.source = 'remote';
     }).toThrow(TypeError);
   });
 
@@ -1117,12 +1117,28 @@ describe('applyAgentUndo — step drain semantics (V0-14)', () => {
     };
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '![[photo.png]]\n', 'replace', embedResolver);
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '![[photo.png]]\n',
+        'replace',
+        embedResolver,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Heading\n', 'replace', embedResolver);
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Heading\n',
+        'replace',
+        embedResolver,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toContain('# Heading');
@@ -1148,14 +1164,30 @@ describe('applyAgentUndo — Y.Text-is-truth contract (FR-40)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '__foo__\r\nLine 2.\r\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '__foo__\r\nLine 2.\r\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe('__foo__\r\nLine 2.\r\n');
 
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Heading\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Heading\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     const undone = applyAgentUndo(session, 1).undone;
@@ -1169,14 +1201,30 @@ describe('applyAgentUndo — Y.Text-is-truth contract (FR-40)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '---\n# H\n\nBody.\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '---\n# H\n\nBody.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe('---\n# H\n\nBody.\n');
 
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Other\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Other\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     const undone = applyAgentUndo(session, 1).undone;
@@ -1192,12 +1240,28 @@ describe('applyAgentUndo — Y.Text-is-truth contract (FR-40)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '__bold__ and _italic_\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '__bold__ and _italic_\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Heading\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Heading\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     const undone = applyAgentUndo(session, 1).undone;
@@ -1213,17 +1277,41 @@ describe('applyAgentUndo — Y.Text-is-truth contract (FR-40)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '__a__\r\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '__a__\r\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '---\n# B\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '---\n# B\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '## H ##\nC\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '## H ##\nC\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(session.um.undoStack.length).toBe(3);
@@ -1245,12 +1333,24 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
         session.dc.document,
         '---\ntitle: Keep Me\ntags: [a, b]\n---\n# Heading\n\nbody text\n',
         'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
       );
     }, session.origin);
     expect(ytext.toString()).toContain('# Heading');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     const after = ytext.toString();
@@ -1266,12 +1366,28 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Hello\n\nworld\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Hello\n\nworld\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toContain('# Hello');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe('');
@@ -1288,12 +1404,28 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Notes\n\nalpha\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Notes\n\nalpha\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     const before = ytext.toString();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'append');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'append',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe(before);
@@ -1304,12 +1436,28 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Notes\n\nalpha\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Notes\n\nalpha\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     const before = ytext.toString();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'prepend');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'prepend',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe(before);
@@ -1320,12 +1468,28 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Notes\n\nalpha\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Notes\n\nalpha\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     const before = ytext.toString();
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '---\nx: 1\n---\n', 'append');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '---\nx: 1\n---\n',
+        'append',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe(before);
@@ -1340,7 +1504,15 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     }, session.origin);
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, 'beta line', 'append');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        'beta line',
+        'append',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe('alpha line\n\nbeta line');
@@ -1356,7 +1528,15 @@ describe('empty / whitespace content writes (PRD-6835)', () => {
     }, session.origin);
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, 'beta line\n', 'prepend');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        'beta line\n',
+        'prepend',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe('beta line\n\nalpha line');
@@ -1412,7 +1592,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
 
     const seed = 'aaaa bbbb cccc\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, seed, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        seed,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe(seed);
 
@@ -1430,7 +1618,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
 
     const replacePayload = 'aaaa bbbb cccc and extra\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, replacePayload, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        replacePayload,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     ytext.unobserve(observer);
 
@@ -1444,7 +1640,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
 
     const seed = 'head line\n\naaaa bbbb cccc\n\ntail line\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, seed, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        seed,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe(seed);
 
@@ -1461,7 +1665,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     ytext.observe(observer);
     const patchedBody = 'head line\n\naaaa XXXX cccc\n\ntail line\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, patchedBody, 'patch');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        patchedBody,
+        'patch',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     ytext.unobserve(observer);
 
@@ -1472,15 +1684,39 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     expect(insertCharCount).toBeLessThanOrEqual('aaaa XXXX cccc\n'.length);
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'patch');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'patch',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe('');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, 'restored\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        'restored\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '', 'append');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '',
+        'append',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe('restored\n');
   });
@@ -1490,12 +1726,28 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Heading\n\nOld body text.\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Heading\n\nOld body text.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     const payload = '# Heading\n\nCompletely different body text.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, payload, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        payload,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe(payload);
@@ -1506,13 +1758,29 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     const ytext = session.dc.document.getText('source');
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '---\ntitle: Old\n---\nOld body.\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '---\ntitle: Old\n---\nOld body.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toContain('title: Old');
 
     const payload = '---\ntitle: New\n---\nNew body.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, payload, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        payload,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toBe(payload);
@@ -1529,12 +1797,24 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
         session.dc.document,
         '---\ntitle: Existing\n---\nOriginal body.\n',
         'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
       );
     }, session.origin);
 
     const bodyOnly = 'Body-only replacement, no FM.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, bodyOnly, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        bodyOnly,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     expect(ytext.toString()).toContain('title: Existing');
@@ -1548,7 +1828,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
 
     const content = '# Heading\n\nBody paragraph.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, content, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        content,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
 
     let mutationCount = 0;
@@ -1558,7 +1846,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     ytext.observe(observer);
 
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, content, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        content,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     ytext.unobserve(observer);
 
@@ -1570,7 +1866,15 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     const session = await manager.getSession('doc-gate-negative.md', 'agent-gate-negative');
     let divergence: unknown;
     session.dc.document.transact(() => {
-      divergence = applyAgentMarkdownWrite(session.dc.document, '# Heading\n\nBody.\n', 'replace');
+      divergence = applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Heading\n\nBody.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(divergence).toBeUndefined();
   });
@@ -1581,13 +1885,29 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
 
     const seed = '# Seed Heading\n\nSeed body text.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, seed, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        seed,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
 
     const replacement = '# Replacement Heading\n\nDifferent body content.\n';
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, replacement, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        replacement,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     expect(ytext.toString()).toBe(replacement);
 
@@ -1738,9 +2058,12 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
         .flatMap((rm) => rm.scopeMetrics)
         .flatMap((sm) => sm.metrics)
         .filter((m) => m.descriptor.name === 'ok.frontmatter.edit_surface_total')
-        .flatMap((m) => m.dataPoints)
+        .flatMap((m) => {
+          assert(m.dataPointType === DataPointType.SUM);
+          return m.dataPoints;
+        })
         .filter((dp) => dp.attributes.source === 'mcp-write')
-        .reduce((total, dp) => total + (dp.value as number), 0);
+        .reduce((total, dp) => total + dp.value, 0);
     };
 
     const session = await manager.getSession('refused-fm-telemetry.md', 'agent-a');

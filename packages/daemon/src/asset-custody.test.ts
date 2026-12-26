@@ -11,6 +11,7 @@ import {
   DEFAULT_CHURN_ATTEMPTS,
   movedInCloud,
   type PathFold,
+  pathFold,
   type RelPath,
   type Sha256Hex,
   type StatHints,
@@ -110,7 +111,7 @@ describe('AssetCustody', () => {
       relPath: NFD_PATH,
       sha256: SHA_A,
       byteLength: 9,
-      hints: { ino: '5', size: 9, mtimeMs: 10 },
+      hints: { ino: '5', size: 9, mtimeMs: 10 } satisfies StatHints,
     };
 
     expect(assets.settle(WS, row)).toEqual({ ...row, relPathFold: NFC_PATH, seq: 1 });
@@ -345,7 +346,7 @@ describe('AssetCustody', () => {
 
   test('a stored-spelling hold preserves its recovery fingerprint across a reopen', () => {
     const hold = {
-      subject: { kind: 'path', fold: NFC_PATH as PathFold },
+      subject: { kind: 'path', fold: pathFold(NFC_PATH) },
       relPath: NFC_PATH,
       reason: 'permission',
       fingerprint: { kind: 'spelling' },
@@ -496,7 +497,7 @@ describe('AssetCustody', () => {
 
   test('landing an asset closes every divergence it opened, and nothing else', () => {
     const assets = store.assets;
-    const hints = { ino: '5', size: 10, mtimeMs: 500 };
+    const hints: StatHints = { ino: '5', size: 10, mtimeMs: 500 };
     const open = (assetId: AssetId, localSha256: Sha256Hex, sibling: string) =>
       assets.openDivergence(WS, {
         assetId,
@@ -537,7 +538,7 @@ describe('AssetCustody', () => {
 
   test('a settlement write that carries stat hints closes the asset divergences, and forget closes them too', () => {
     const assets = store.assets;
-    const hints = { ino: '5', size: 10, mtimeMs: 500 };
+    const hints: StatHints = { ino: '5', size: 10, mtimeMs: 500 };
     const open = (assetId: AssetId, localSha256: Sha256Hex, sibling: string) =>
       assets.openDivergence(WS, {
         assetId,
@@ -633,7 +634,7 @@ describe('AssetCustody', () => {
   test('a settlement keeps the cloud ETag it settled on, and a byte settlement without one falls back to the whole-file form', () => {
     const assets = store.assets;
     const partsEtag = `"sha256-parts-8388608-${SHA_B}"` as CloudEtag;
-    const hints = { ino: '5', size: 42, mtimeMs: 1 };
+    const hints: StatHints = { ino: '5', size: 42, mtimeMs: 1 };
     assets.settle(WS, {
       assetId: LOGO,
       relPath: NFC_PATH,
@@ -655,7 +656,7 @@ describe('AssetCustody', () => {
   });
 
   test('an upload row holds its key before the cloud answers, its plan after, and the part digests it acknowledged, across a reopen', () => {
-    const hints = { ino: '9', size: 20, mtimeMs: 3 };
+    const hints: StatHints = { ino: '9', size: 20, mtimeMs: 3 };
     const opened = store.assets.openUpload(WS, {
       relPath: NFD_PATH,
       cloudName: NFD_PATH,

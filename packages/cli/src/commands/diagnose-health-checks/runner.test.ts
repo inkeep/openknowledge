@@ -63,7 +63,7 @@ describe('runCheck', () => {
 
     try {
       const def: CheckDefinition = {
-        name: 'slow-then-throws',
+        name: 'bun',
         run: () =>
           new Promise((_resolve, reject) => {
             setTimeout(() => reject(new Error('post-timeout failure')), 100);

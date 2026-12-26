@@ -252,7 +252,8 @@ describe('resolveDesktopProductName', () => {
       ...p.retiredSignInKeyringServices,
       p.hostSignInKeyringService,
     ]);
-    expect(cliServices.filter((service) => signInServices.includes(service))).toEqual([]);
+    const signInServiceNames: ReadonlySet<string> = new Set(signInServices);
+    expect(cliServices.filter((service) => signInServiceNames.has(service))).toEqual([]);
     const all = [...cliServices, ...signInServices];
     expect(new Set(all).size).toBe(all.length);
   });

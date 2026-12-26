@@ -71,7 +71,7 @@ function thread(
   };
 }
 
-function unusedThreadOperation(): Promise<CommentThreadOutcome> {
+function unusedThreadOperation(): Promise<Extract<CommentThreadOutcome, { ok: false }>> {
   return Promise.resolve({ ok: false, reason: 'thread-not-found' });
 }
 
@@ -91,7 +91,8 @@ function storeWith(threads: readonly StoredCommentThread[]): CommentsService & {
       return this;
     },
     create: vi.fn(unusedThreadOperation),
-    list: vi.fn(async () => ({ ok: true, threads })),
+    listMentionCandidates: async () => ({ ok: true, candidates: [] }),
+    list: vi.fn<CommentsService['list']>(async () => ({ ok: true, threads })),
     async countByDocument({ viewer, documentId, status }) {
       const visible = threads.filter(
         (candidate) =>
@@ -113,7 +114,10 @@ function storeWith(threads: readonly StoredCommentThread[]): CommentsService & {
     deleteMessage: vi.fn(unusedThreadOperation),
     resolve: vi.fn(unusedStatusOperation),
     reopen: vi.fn(unusedStatusOperation),
-    deleteThread: vi.fn(async () => ({ ok: false, reason: 'thread-not-found' })),
+    deleteThread: vi.fn<CommentsService['deleteThread']>(async () => ({
+      ok: false,
+      reason: 'thread-not-found',
+    })),
   };
 }
 
@@ -269,7 +273,7 @@ describe('comment mutation invalidations', () => {
   test('shared mutations invalidate the workspace without comment content', async () => {
     const shared = thread('shared', 'doc-readable', 'shared', context.actor.id);
     const store = storeWith([shared]);
-    store.read = vi.fn(async () => ({ ok: true, thread: shared }));
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: shared }));
     store.applyOperation = vi.fn(async () => ({ state: 'applied' as const, thread: shared }));
     const onMutationCommitted = vi.fn();
     const providers = createAuthorizedCommentsProviders({
@@ -303,14 +307,17 @@ describe('comment mutation invalidations', () => {
   test('private mutations target only the creator principal, including deletion', async () => {
     const ownPrivate = thread('private', 'doc-readable', 'private', context.actor.id);
     const store = storeWith([ownPrivate]);
-    store.read = vi.fn(async () => ({ ok: true, thread: ownPrivate }));
-    store.resolve = vi.fn(async () => ({
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: ownPrivate }));
+    store.resolve = vi.fn<CommentsService['resolve']>(async () => ({
       ok: true as const,
       thread: { ...ownPrivate, status: 'resolved' as const },
       from: 'open' as const,
       step: { kind: 'move' as const, to: 'resolved' as const },
     }));
-    store.deleteThread = vi.fn(async () => ({ ok: true, thread: ownPrivate }));
+    store.deleteThread = vi.fn<CommentsService['deleteThread']>(async () => ({
+      ok: true,
+      thread: ownPrivate,
+    }));
     const onMutationCommitted = vi.fn();
     const providers = createAuthorizedCommentsProviders({
       store,
@@ -342,16 +349,23 @@ describe('comment mutation invalidations', () => {
       id: 'reply',
       threadId: own.id,
       createdBy: 'principal-other',
+      credit: personCredit('principal-other'),
       body: 'reply',
-      createdAt: 2,
+      resolvedDocuments: [],
+      resolvedMentions: [],
+      createdAt: new Date(2).toISOString(),
+      updatedAt: null,
     });
     const other = thread('other', 'doc-readable', 'shared');
     const store = storeWith([own, other]);
-    store.read = vi.fn(async ({ threadId }) => ({
+    store.read = vi.fn<CommentsService['read']>(async ({ threadId }) => ({
       ok: true,
       thread: threadId === own.id ? own : other,
     }));
-    store.deleteThread = vi.fn(async () => ({ ok: true, thread: own }));
+    store.deleteThread = vi.fn<CommentsService['deleteThread']>(async () => ({
+      ok: true,
+      thread: own,
+    }));
     const providers = createAuthorizedCommentsProviders({
       store,
       documents: { resolve: () => ({ outcome: 'edit' }) },
@@ -374,8 +388,8 @@ describe('comment mutation invalidations', () => {
     const resolved = { ...shared, status: 'resolved' as const };
     const store = storeWith([shared]);
     let current: StoredCommentThread = shared;
-    store.read = vi.fn(async () => ({ ok: true, thread: current }));
-    store.resolve = vi.fn(async () => {
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: current }));
+    store.resolve = vi.fn<CommentsService['resolve']>(async () => {
       const from = current.status;
       current = resolved;
       return {
@@ -423,13 +437,15 @@ describe('comment mutation invalidations', () => {
           createdBy: context.actor.id,
           credit: personCredit(context.actor.id),
           body: 'once',
-          createdAt: 2,
+          resolvedDocuments: [],
+          resolvedMentions: [],
+          createdAt: new Date(2).toISOString(),
           updatedAt: null,
         },
       ],
     };
     const store = storeWith([shared]);
-    store.read = vi.fn(async () => ({ ok: true, thread: shared }));
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: shared }));
     store.applyOperation = vi
       .fn<NonNullable<CommentsService['applyOperation']>>()
       .mockResolvedValueOnce({ state: 'applied', thread: replied })
@@ -470,7 +486,7 @@ describe('comment mutation invalidations', () => {
   test('failed mutations publish no invalidation', async () => {
     const shared = thread('shared', 'doc-readable', 'shared', context.actor.id);
     const store = storeWith([shared]);
-    store.read = vi.fn(async () => ({ ok: true, thread: shared }));
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: shared }));
     store.applyOperation = vi.fn(async () => ({
       ok: false as const,
       reason: 'authority-unavailable' as const,
@@ -499,7 +515,7 @@ test('missing bound comment capabilities refuse before acquiring authority', asy
   const bound = { ...context, actionAccess: commentLease({ require }) };
   const owned = thread('owned', 'doc', 'shared', context.actor.id);
   const { withActionAuthority: _factory, ...store } = storeWith([owned]);
-  store.read = vi.fn(async () => ({ ok: true, thread: owned }));
+  store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: owned }));
   const providers = createAuthorizedCommentsProviders({
     store,
     documents: { resolve: () => ({ outcome: 'view' }) },
@@ -554,16 +570,22 @@ describe('one author rule for people and their agents', () => {
         createdBy,
         credit: personCredit(createdBy),
         body: 'text',
-        createdAt: index + 1,
+        resolvedDocuments: [],
+        resolvedMentions: [],
+        createdAt: new Date(index + 1).toISOString(),
+        updatedAt: null,
       })),
     };
   }
 
   function providersFor(current: StoredCommentThread) {
     const store = storeWith([current]);
-    store.read = vi.fn(async () => ({ ok: true, thread: current }));
-    store.editMessage = vi.fn(async () => ({ ok: true, thread: current }));
-    store.deleteMessage = vi.fn(async (_actor, { messageId }) => {
+    store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: current }));
+    store.editMessage = vi.fn<CommentsService['editMessage']>(async () => ({
+      ok: true,
+      thread: current,
+    }));
+    store.deleteMessage = vi.fn<CommentsService['deleteMessage']>(async (_actor, { messageId }) => {
       const message = current.messages.find(({ id }) => id === messageId);
       if (message === undefined) return { ok: false, reason: 'message-not-found' };
       return {
@@ -665,7 +687,10 @@ describe('one author rule for people and their agents', () => {
           createdBy: context.actor.id,
           credit: personCredit(context.actor.id),
           body: 'reply',
-          createdAt: 9,
+          resolvedDocuments: [],
+          resolvedMentions: [],
+          createdAt: new Date(9).toISOString(),
+          updatedAt: null,
         },
       ],
     };
@@ -795,7 +820,7 @@ test('a listing page asks the store for one row past the limit and returns a cur
 
 function pagingStore(threads: readonly StoredCommentThread[]) {
   const store = storeWith(threads);
-  store.list = vi.fn(async ({ after, limit }) => {
+  store.list = vi.fn<CommentsService['list']>(async ({ after, limit }) => {
     const ordered = [...threads]
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
       .filter(
@@ -1047,7 +1072,7 @@ test('a listing stops reading once its request is abandoned', async () => {
     datedThread(1, 'doc-readable'),
   ]);
   const scan = store.list;
-  store.list = vi.fn(async (command) => {
+  store.list = vi.fn<CommentsService['list']>(async (command) => {
     abandoned.abort(new Error('request abandoned'));
     return scan(command);
   });
@@ -1096,7 +1121,7 @@ test('credential-bound Viewers cannot read comment metadata, passages or counts'
   const bound = { ...context, actionAccess: commentLease({ require }) };
   const shared = thread('shared', 'doc', 'shared');
   const store = storeWith([shared]);
-  store.read = vi.fn(async () => ({ ok: true, thread: shared }));
+  store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: shared }));
   const readPersistedPassages = vi.fn(async () => new Map());
   const resolve = vi.fn(() => ({ outcome: 'view' as const }));
   const providers = createAuthorizedCommentsProviders({
@@ -1123,7 +1148,7 @@ test('comment reads acquire one authority and verify it after each read', async 
   const bound = { ...context, actionAccess: commentLease({ require: requireCommentAuthority }) };
   const shared = thread('shared', 'doc', 'shared');
   const store = storeWith([shared]);
-  store.read = vi.fn(async () => ({ ok: true, thread: shared }));
+  store.read = vi.fn<CommentsService['read']>(async () => ({ ok: true, thread: shared }));
   const providers = createAuthorizedCommentsProviders({
     store,
     documents: { resolve: () => ({ outcome: 'view' }) },
@@ -1159,7 +1184,7 @@ test('comment reads refuse an authority invalidated while storage was loading', 
   };
   const shared = thread('shared', 'doc', 'shared');
   const store = storeWith([shared]);
-  store.read = vi.fn(async () => {
+  store.read = vi.fn<CommentsService['read']>(async () => {
     current = false;
     return { ok: true, thread: shared };
   });
@@ -1194,8 +1219,6 @@ test('MCP exec lets a Viewer read a document without exposing comment counts', a
         providers,
         context: { ...context, actionAccess: commentLease({ require }) },
         resolveDocPath: () => 'doc',
-        verifyPassage: async () => 'found',
-        ensureAgentAuthor: async () => 'viewer',
       },
     ),
   );
@@ -1375,7 +1398,7 @@ describe('document-scoped comment authority', () => {
       thread('unshared', 'sibling-doc', 'shared'),
     ];
     const store = storeWith(threads);
-    store.read = vi.fn(async ({ threadId }: { threadId: string }) => {
+    store.read = vi.fn<CommentsService['read']>(async ({ threadId }: { threadId: string }) => {
       const found = threads.find((candidate) => candidate.id === threadId);
       return found
         ? { ok: true as const, thread: found }
@@ -1426,7 +1449,7 @@ describe('document-scoped comment authority', () => {
   test('revocation during the storage read prevents returning acquired comment content', async () => {
     let revoked = false;
     const store = storeWith([]);
-    store.list = vi.fn(async () => {
+    store.list = vi.fn<CommentsService['list']>(async () => {
       revoked = true;
       return { ok: true, threads: [] };
     });
@@ -1508,7 +1531,7 @@ test('brain-scoped comment readers inherit brain authority and recheck it after 
   });
   expect(requireDocument).not.toHaveBeenCalled();
   expect(assertCurrent).toHaveBeenCalled();
-  store.list = vi.fn(async () => {
+  store.list = vi.fn<CommentsService['list']>(async () => {
     revoked = true;
     return { ok: true, threads: [] };
   });

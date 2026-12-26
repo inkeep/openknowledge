@@ -1,3 +1,4 @@
+import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import type { AppChat } from '@inkeep/openknowledge-core/server';
 import { expect, test } from 'vitest';
 import { type AppChatsCloud, createAppChats } from './app-chats.ts';
@@ -88,7 +89,7 @@ test('a closed connection takes its chats with it and says whether it had any', 
 test('signing out of Cloud hides a Cloud chat and keeps a folder chat', () => {
   const chats = createAppChats();
   chats.report(1, [chat('t-cloud', { brain: cloudBrain }), chat('t-folder')]);
-  expect(chats.agents({ signedOut: true, listed: null }).map((agent) => agent.threadId)).toEqual([
+  expect(chats.agents({ ...signedIn, signedOut: true }).map((agent) => agent.threadId)).toEqual([
     't-folder',
   ]);
 });
@@ -98,12 +99,12 @@ test('a reached Cloud list without the chat brain hides the chat', () => {
   chats.report(1, [chat('t-cloud', { brain: cloudBrain }), chat('t-folder')]);
   expect(
     chats
-      .agents({ signedOut: false, listed: new Set(['another-account-brain']) })
+      .agents({ ...signedIn, listed: new Set(['another-account-brain']) })
       .map((agent) => agent.threadId),
   ).toEqual(['t-folder']);
   expect(
     chats
-      .agents({ signedOut: false, listed: new Set([cloudBrain.brainId]) })
+      .agents({ ...signedIn, listed: new Set([cloudBrain.brainId]) })
       .map((agent) => agent.threadId)
       .sort(),
   ).toEqual(['t-cloud', 't-folder']);
@@ -116,7 +117,7 @@ test('an unreached Cloud list keeps a Cloud chat', () => {
 });
 
 const thisMacHome = { kind: 'home', place: { host: 'device' } } as const;
-const server = 'https://app.example';
+const server = CloudServerSchema.parse('https://app.example');
 const workspaceHome = (accountId: string, workspaceId: string) =>
   ({
     kind: 'home',
@@ -204,7 +205,7 @@ test('a Cloud workspace Home chat is listed only for its signed-in account; a Th
     threads({
       signedOut: false,
       listed: null,
-      account: { server: 'https://other.example', accountId: 'acct-1' },
+      account: { server: CloudServerSchema.parse('https://other.example'), accountId: 'acct-1' },
     }),
   ).toEqual(['t-mac']);
   expect(

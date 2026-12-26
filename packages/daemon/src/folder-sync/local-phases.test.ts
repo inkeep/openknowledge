@@ -82,6 +82,7 @@ function host(refused: string): LocalPhaseHost {
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     nextSeq: () => 2,
     noteAssetCloudChange: unexpected('noteAssetCloudChange'),
+    settleRecoveredAsset: unexpected('settleRecoveredAsset'),
     dropBinding: () => undefined,
     clearStuck: unexpected('clearStuck'),
     relocateStuck: () => undefined,

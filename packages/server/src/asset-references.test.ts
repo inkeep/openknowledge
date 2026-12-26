@@ -316,6 +316,7 @@ describe('asset reference extraction', () => {
             canonicalPath: join(dir, 'docs/guide.md'),
             inode: '0:1',
             aliases: [],
+            kind: 'markdown',
           },
         ],
         [
@@ -326,6 +327,7 @@ describe('asset reference extraction', () => {
             canonicalPath: join(dir, 'docs/second.md'),
             inode: '0:2',
             aliases: [],
+            kind: 'markdown',
           },
         ],
       ]);
@@ -402,6 +404,7 @@ describe('asset reference extraction', () => {
             canonicalPath: join(dir, 'fishing-log/log.md'),
             inode: '0:1',
             aliases: [],
+            kind: 'markdown',
           },
         ],
       ]);

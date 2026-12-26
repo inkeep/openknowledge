@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BASE16_SLOTS } from '@inkeep/openknowledge-core';
+import { savedThemeSchemeToSave } from '@inkeep/openknowledge-core/schemas/api';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { savedThemesInFolder } from './saved-themes-answers.ts';
 import { savedThemesDir } from './saved-themes-store.ts';
@@ -77,7 +78,7 @@ test('a repeated delete with the etag of a deleted theme leaves an unchanged the
   const restored = await themes.create({
     schemaVersion: before.value.schemaVersion,
     name: scheme.name,
-    scheme,
+    scheme: savedThemeSchemeToSave(scheme),
   });
   if (!restored.ok) throw new Error('the theme was not created again');
   expect(restored.value).toMatchObject({ id, scheme });

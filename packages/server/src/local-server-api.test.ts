@@ -109,8 +109,6 @@ function buildApi(
     agents: {
       log,
       contentDir: fixtureRoot,
-      projectDir: undefined,
-      homeDirOverride: fixtureRoot,
       getPrincipal: undefined,
       acpRegistry: undefined,
       acpHarnessAvailability: async () => ({}),

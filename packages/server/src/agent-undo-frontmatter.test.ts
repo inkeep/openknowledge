@@ -35,6 +35,10 @@ describe('agent-undo round-trip across FM-touching writes', () => {
           document,
           '---\ntitle: Original\nstatus: draft\n---\n# Body\n',
           'replace',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
         );
       }, session.origin);
       session.um.stopCapturing();
@@ -44,6 +48,10 @@ describe('agent-undo round-trip across FM-touching writes', () => {
           document,
           '---\ntitle: Updated\nstatus: draft\n---\n# Body\n',
           'replace',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
         );
       }, session.origin);
 

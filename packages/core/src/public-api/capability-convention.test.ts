@@ -27,7 +27,7 @@ const ENTRY_REQUIRED = ['allowed', 'reasons'];
 function entryOf(
   properties: Readonly<Record<string, unknown>> = {},
   required: readonly string[] = ENTRY_REQUIRED,
-): Readonly<Record<string, unknown>> {
+) {
   return { type: 'object', properties: { allowed, reasons, ...properties }, required };
 }
 
@@ -209,7 +209,7 @@ describe('capability convention rules', () => {
   });
 
   it.each(ENTRY_REQUIRED)('report an entry with no %s, and one with it optional', (field) => {
-    const properties = { ...entryOf().properties } as Record<string, unknown>;
+    const properties: Record<string, unknown> = { ...entryOf().properties };
     delete properties[field];
     const missing = report(
       withEntry({

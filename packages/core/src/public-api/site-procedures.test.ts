@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
+import * as z from 'zod';
 import { createPublicApiClient } from './client.ts';
 import { ERROR_STATUSES } from './errors/causes/index.ts';
 import { publishBrainPage } from './site-procedures.ts';
@@ -43,8 +44,9 @@ test('a rejected preview card is its own cause and malformed inputs still report
   const { BAD_REQUEST } = errors;
   const malformed = { issues: [{ path: ['card'], message: 'Expected base64' }] };
   expect(Object.keys(errors)).toContain('CARD_REFUSED');
-  expect(errors.CARD_REFUSED.data).toBeUndefined();
+  expect(errors.CARD_REFUSED).not.toHaveProperty('data');
   expect(ERROR_STATUSES.CARD_REFUSED).toBe(400);
+  assert(BAD_REQUEST && 'data' in BAD_REQUEST && BAD_REQUEST.data instanceof z.ZodType);
   expect(BAD_REQUEST.data.parse(malformed)).toEqual(malformed);
   expect(BAD_REQUEST.data.safeParse({ reason: 'card_refused', retryable: false }).success).toBe(
     false,

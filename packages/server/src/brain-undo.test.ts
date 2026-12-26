@@ -1,8 +1,7 @@
-import { type Document, Hocuspocus } from '@hocuspocus/server';
+import { Hocuspocus } from '@hocuspocus/server';
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { expect, onTestFinished, test } from 'vitest';
-import * as Y from 'yjs';
-import { type AgentDirectConnection, AgentSessionManager } from './agent-sessions.ts';
+import { AgentSessionManager } from './agent-sessions.ts';
 import { withBrainActionScope } from './brain-action-authority.ts';
 import { admitResidentDocument } from './brain-admission.ts';
 import { undoBrainDocument, undoRefusedBeforeStarting } from './brain-undo.ts';
@@ -27,7 +26,7 @@ test('a bound undo without authority is refused on a provider without undo captu
       undoBrainDocument(
         { sessionManager, persistence: {} },
         { documentPath: 'notes', sessionId: 'agent-1', steps: 1 },
-        { actor: 'viewer', session: 'session' },
+        { actor: 'viewer', session: 'session', summary: undefined },
       ),
     ),
   ).rejects.toThrow('Bound project mutation is missing action authority');
@@ -70,7 +69,7 @@ test('undo retains its session through persistence and releases it after complet
       },
     },
     { documentPath: name, sessionId: agentId, steps: 1 },
-    { actor: agentId, session: 'session' },
+    { actor: agentId, session: 'session', summary: undefined },
   );
   try {
     await entered.promise;
@@ -93,21 +92,16 @@ test('undo retains its session through persistence and releases it after complet
 
 test('a text document undo that would take it past 512 KiB is refused through document admission, which it releases', async () => {
   const name = 'qa/big.ts';
-  const document = Object.assign(new Y.Doc(), {
-    name,
-    awareness: { setLocalState() {}, setLocalStateField() {} },
+  const hocuspocus = new Hocuspocus({ quiet: true });
+  const sessionManager = new AgentSessionManager(hocuspocus);
+  onTestFinished(async () => {
+    await sessionManager.closeAll();
+    await Promise.all(
+      [...hocuspocus.documents.values()].map((doc) => hocuspocus.unloadDocument(doc)),
+    );
   });
-  const connection = {
-    document,
-    disconnect: async () => {},
-    isDisconnected: () => false,
-    transact: () => {},
-  } as unknown as AgentDirectConnection;
-  const sessionManager = new AgentSessionManager({
-    openDirectConnection: async () => connection,
-  } as never);
-  onTestFinished(() => sessionManager.closeAll());
   const session = await sessionManager.getSession(name, 'agent-grower');
+  const { document } = session.dc;
   const source = document.getText('source');
   const member = { source: 'member' };
   document.transact(() => source.insert(0, 'a'.repeat(DOCUMENT_OPEN_BYTE_LIMIT - 100)), member);
@@ -134,9 +128,10 @@ test('a text document undo that would take it past 512 KiB is refused through do
       admitDocument: async (admitted, resident) => {
         const owner = await admitResidentDocument(
           admission,
-          { documents: new Map([[admitted, resident as Document]]) },
+          hocuspocus,
           admitted,
           resident,
+          async (_name, stale) => hocuspocus.unloadDocument(stale),
         );
         owners.push(owner);
         return owner;

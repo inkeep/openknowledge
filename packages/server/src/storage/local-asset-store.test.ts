@@ -126,7 +126,7 @@ vi.mock('../logger.ts', async (importOriginal) => {
     getLogger: (name: string) => {
       const real = actual.getLogger(name);
       return Object.assign(Object.create(real) as typeof real, {
-        warn: (data: Record<string, unknown>, message?: string) => {
+        warn: (data: Record<string, unknown>, message: string) => {
           injected.warnings.push(data);
           real.warn(data, message);
         },
@@ -786,7 +786,7 @@ describe('LocalAssetStore', () => {
   });
 
   describe('boundary defense with no policy in front', () => {
-    const escapingPaths: ReadonlyArray<[string, () => string]> = [
+    const escapingPaths: readonly (readonly [string, () => string])[] = [
       ['a parent-relative traversal', () => '../escaped.png'],
       ['an absolute path', () => join(outsideDir, 'secret.png')],
       ['a path carrying a NUL byte', () => 'nul\u0000name.png'],

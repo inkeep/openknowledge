@@ -22,6 +22,7 @@ import {
 } from '../../app/tests/integration/test-harness.ts';
 import { CreateCollisionResolver, connectionCollisionClient } from './create-collision.ts';
 import { CustodyStore } from './custody-store.ts';
+import { fileIdOf } from './file-id.ts';
 import { createDaemonLogger } from './logger.ts';
 import { NoticeRecorder } from './notices.ts';
 
@@ -88,7 +89,7 @@ describe('create-collision against the real server', () => {
 
     const relPath = documentPath;
     writeFileSync(join(folder, relPath), body, 'utf-8');
-    const inode = Number(statSync(join(folder, relPath)).ino);
+    const inode = fileIdOf(statSync(join(folder, relPath), { bigint: true }));
 
     const resolution = await makeResolver(workspaceId).resolve(
       { relPath, content: body, inode },

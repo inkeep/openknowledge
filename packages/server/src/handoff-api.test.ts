@@ -248,15 +248,12 @@ describe('GET /v1/local/agents/installed (integration: real HTTP through the loc
   beforeEach(async () => {
     tmpDir = await mkdtemp(join(tmpdir(), 'installed-agents-'));
     const contentDir = join(tmpDir, 'content');
-    const skillsHome = join(tmpDir, 'home');
     await mkdir(contentDir, { recursive: true });
-    await mkdir(skillsHome, { recursive: true });
 
     probeCalls = {};
 
     served = await serveProcedureRig({
       contentDir,
-      skillsHome,
       agents: {
         installedAgentsCache: createInstalledAgentsProbe({
           probe: async (scheme) => {

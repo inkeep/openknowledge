@@ -28,6 +28,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { LINK_FIX_TRIGGERS, SYNC_MODES, UPLOAD_END_MODES } from './asset-model.ts';
 import { CustodyStore, type DocKey, type Settlement } from './custody-store.ts';
 import { bindGuardedDoc, DocNotFoundError } from './doc-connection.ts';
+import { fileIdOf } from './file-id.ts';
 import { createLaneRouter, nameRouter, ROUTE_OUTCOMES, routeOutcomeOf } from './lane.ts';
 import { createDaemonLogger } from './logger.ts';
 import { StagingCopies } from './staging-copies.ts';
@@ -298,7 +299,11 @@ describe('staging asset metrics on an in-memory metrics SDK', () => {
       store.recordStagingCopy(workspaceId, { relPath, runId: 'killed-run', recordedMs: 1 });
       writeFileSync(join(folder, relPath), content);
       if (inode === 'recorded') {
-        store.identifyStagingCopy(workspaceId, relPath, lstatSync(join(folder, relPath)).ino);
+        store.identifyStagingCopy(
+          workspaceId,
+          relPath,
+          fileIdOf(lstatSync(join(folder, relPath), { bigint: true })),
+        );
       }
     };
     try {
@@ -318,7 +323,7 @@ describe('staging asset metrics on an in-memory metrics SDK', () => {
         boundFolder: folder,
         logger: createDaemonLogger('telemetry-staging', { level: 'silent' }),
         fs: {
-          lstat,
+          lstat: (path) => lstat(path, { bigint: true }),
           unlink: async (absPath) => {
             if (absPath.endsWith('locked.png.tmp.d')) {
               throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });

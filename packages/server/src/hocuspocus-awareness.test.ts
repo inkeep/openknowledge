@@ -1,6 +1,6 @@
 import { Document, IncomingMessage, MessageReceiver, MessageType } from '@hocuspocus/server';
 import * as encoding from 'lib0/encoding';
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 
 async function send(
   document: Document,
@@ -49,15 +49,17 @@ check('awaits hook and forwards nested mutation and state replacement', async (d
   document.callbacks.beforeHandleAwareness = async (_document, states) => {
     expect([...states.keys()]).toStrictEqual([101, 102]);
     await Promise.resolve();
-    states.get(101).user.name = 'Authorized A';
+    const state = states.get(101);
+    assert(state);
+    state.user.name = 'Authorized A';
     states.set(102, { user: { name: 'Authorized B' } });
   };
   await send(document, [
     [101, 3, { user: { name: 'A' } }],
     [102, 4, { user: { name: 'B' } }],
   ]);
-  expect(document.awareness.getStates().get(101).user.name).toBe('Authorized A');
-  expect(document.awareness.getStates().get(102).user.name).toBe('Authorized B');
+  expect(document.awareness.getStates().get(101)).toMatchObject({ user: { name: 'Authorized A' } });
+  expect(document.awareness.getStates().get(102)).toMatchObject({ user: { name: 'Authorized B' } });
   expect(document.awareness.meta.get(101)?.clock).toBe(3);
   expect(document.awareness.meta.get(102)?.clock).toBe(4);
 });
@@ -100,19 +102,19 @@ check('unchanged hook preserves duplicate entries and clock ordering', async (do
     [101, 8, { user: { name: 'new' } }],
     [101, 4, { user: { name: 'old' } }],
   ]);
-  expect(document.awareness.getStates().get(101).user.name).toBe('new');
+  expect(document.awareness.getStates().get(101)).toMatchObject({ user: { name: 'new' } });
   expect(document.awareness.meta.get(101)?.clock).toBe(8);
   await send(document, [
     [101, 9, { user: { name: 'newer' } }],
     [101, 5, null],
   ]);
-  expect(document.awareness.getStates().get(101).user.name).toBe('newer');
+  expect(document.awareness.getStates().get(101)).toMatchObject({ user: { name: 'newer' } });
   expect(document.awareness.meta.get(101)?.clock).toBe(9);
   await send(document, [
     [101, 10, null],
     [101, 11, { user: { name: 'back' } }],
   ]);
-  expect(document.awareness.getStates().get(101).user.name).toBe('back');
+  expect(document.awareness.getStates().get(101)).toMatchObject({ user: { name: 'back' } });
   expect(document.awareness.meta.get(101)?.clock).toBe(11);
 });
 check(
@@ -125,12 +127,16 @@ check(
       [101, 10, { user: { name: 'spoof', principalId: 'someone-else' } }],
       [101, 5, null],
     ]);
-    expect(document.awareness.getStates().get(101).user.principalId).toBe('stamped');
+    expect(document.awareness.getStates().get(101)).toMatchObject({
+      user: { principalId: 'stamped' },
+    });
     await send(document, [
       [102, 4, { user: { name: 'early', principalId: 'someone-else' } }],
       [102, 9, { user: { name: 'late', principalId: 'someone-else' } }],
     ]);
-    expect(document.awareness.getStates().get(102).user).toStrictEqual({
+    const state = document.awareness.getStates().get(102);
+    assert(state);
+    expect(state.user).toStrictEqual({
       name: 'late',
       principalId: 'stamped',
     });

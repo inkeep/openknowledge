@@ -851,7 +851,9 @@ describe('start-up steps passed over at start', () => {
     'the sign-in listener held by another program at start is served once that program lets go, with no new start',
     async ({ onTestFinished }) => {
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const holder = await serveCloudTokens(hostHome.home, async () => null);
       let held = true;
       const letGo = () =>

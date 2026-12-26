@@ -586,11 +586,12 @@ test.each(['skills', 'versions'])(
             reads: [],
             assetReads: [],
             filesRead: [],
+            namesWithTagCharacters: [],
             changes: undefined,
           },
         },
         'Writing note.md',
-        'write-failed',
+        'exec-failed',
       );
       expect(error?.retryable, `${tool} ${code}`).toBe(retryable);
       expect(result(tool, { error }).code, `${tool} ${code}`).toBe(retryable ? 75 : 65);

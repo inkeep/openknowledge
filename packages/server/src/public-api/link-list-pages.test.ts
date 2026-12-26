@@ -63,6 +63,7 @@ function fixture(links: LinkGraphReads, projectId = 'local') {
     projectId,
     links,
     registry: {
+      idForPath: (path) => (ids.has(path) ? parseDocId(idOf(path)) : undefined),
       resolvePath: (path: string) =>
         path.endsWith('.md')
           ? { ok: true as const, id: parseDocId(idOf(path)), path: storedDocumentPath(path) }

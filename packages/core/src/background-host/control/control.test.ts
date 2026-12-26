@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { CloudAuthError } from '../../cloud-auth/errors.ts';
 import { DESKTOP_PRODUCTS } from '../../constants/product.ts';
+import { CloudServerSchema } from '../../names/schemas.ts';
 import {
   answerGatewayOwnerProof,
   type BackgroundHostPaths,
@@ -16,6 +17,7 @@ import {
   CONTROL_MAX_FRAME_BYTES,
   CONTROL_PROTOCOL_VERSION,
   ControlError,
+  type ControlHello,
   type ControlProgress,
   type ControlServer,
   confirmGatewayOwner,
@@ -1460,9 +1462,9 @@ describe.runIf(process.platform !== 'win32')('gateway owner confirmation', () =>
       const proof = {
         slot: 'oss',
         buildId: 'a'.repeat(64),
-        service: { kind: 'configured', server: 'https://a.example' },
+        service: { kind: 'configured', server: CloudServerSchema.parse('https://a.example') },
         instance: 'one',
-      };
+      } satisfies Pick<ControlHello, 'slot' | 'buildId' | 'service' | 'instance'>;
       const http = createHttpServer((req, res) => {
         const answer = answerGatewayOwnerProof(req.url ?? '', {
           ...hello(),

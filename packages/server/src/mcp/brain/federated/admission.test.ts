@@ -312,7 +312,9 @@ test('a retired skills argument is refused as one the tool no longer takes, nami
 
 test('a retired tool name answers with its replacement and a directive to update the running app, and nothing runs', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const activity: string[] = [];
   const handler = createMcpHandler(() => {
     const mcp = admitRawArguments(

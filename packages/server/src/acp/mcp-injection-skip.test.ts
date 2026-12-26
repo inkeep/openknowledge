@@ -54,6 +54,9 @@ type BuildMcpServersSeam = {
       cwd: string;
       info: { threadId: string };
       launchTicket: SeamLaunchTicket;
+      cloudAccountId?: string;
+      chatAccount?: Promise<string | null>;
+      signInEnv?: Readonly<Record<string, string>>;
       cloudMcp?: {
         name: string;
         command: string;

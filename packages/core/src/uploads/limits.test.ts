@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import {
   CLOUD_UPLOAD_CONCURRENT_PARTS_CEILING,
   CLOUD_UPLOAD_MIN_PART_BYTES,
@@ -171,6 +171,7 @@ describe('normalizeUploadLimits', () => {
     const before = structuredClone(input);
     const result = normalizeUploadLimits(input);
     expect(result).toStrictEqual({ ...PARTS, singlePartMaxSize: 64 * MIB });
+    assert(result);
     expect(Object.keys(result).sort()).toEqual([
       'maxConcurrentParts',
       'maxSize',

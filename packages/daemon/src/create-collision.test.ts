@@ -28,6 +28,7 @@ import {
 } from './create-collision.ts';
 import { CustodyStore } from './custody-store.ts';
 import { fileIdOf } from './file-id.ts';
+import { fileStatHints } from './fs-identity.ts';
 import { createDaemonLogger } from './logger.ts';
 import { NoticeRecorder } from './notices.ts';
 import { readPublicationFile } from './publication.ts';
@@ -154,6 +155,7 @@ describe('CreateCollisionResolver', () => {
       gate.finishChecking();
       const resolver = new CreateCollisionResolver({
         workspaceId: 'ws-1',
+        actor: ACTOR,
         boundFolder: folder,
         custody,
         safety: gate,
@@ -284,7 +286,11 @@ describe('CreateCollisionResolver', () => {
     if (moved === null) throw new Error('Lost moved collision source');
     expect(moved.fileIdentity).toBe(source.fileIdentity);
     expect(
-      custody.recoverySubjectForFile({ ...scope, fileIdentity: moved.fileIdentity }),
+      custody.recoverySubjectForFile({
+        ...scope,
+        fileIdentity: moved.fileIdentity,
+        fileBirth: fileStatHints(join(folder, copyOf('notes.md'))).fileBirth,
+      }),
     ).toMatchObject({
       docId: 'notes',
       incidentId: 'original-incident',
@@ -302,6 +308,7 @@ describe('CreateCollisionResolver', () => {
         ...scope,
         accountId: 'different-account',
         fileIdentity: moved.fileIdentity,
+        fileBirth: fileStatHints(join(folder, copyOf('notes.md'))).fileBirth,
       }),
     ).toBeNull();
   });
@@ -409,10 +416,12 @@ describe('CreateCollisionResolver', () => {
     expect(fileRouteOfName(copyOf('todo.txt'))).toBe('file');
   });
 
-  test.runIf(CASE_INSENSITIVE_TMP).each([
-    { cloud: 'has no document', docs: {} },
-    { cloud: 'returns the same document', docs: { 'Config.yaml': snapshot('port: 8080\n') } },
-  ])(
+  test
+    .runIf(CASE_INSENSITIVE_TMP)
+    .each<{ cloud: string; docs: Record<string, ServerDocSnapshot> }>([
+      { cloud: 'has no document', docs: {} },
+      { cloud: 'returns the same document', docs: { 'Config.yaml': snapshot('port: 8080\n') } },
+    ])(
     'a create naming a bound file by an older letter case of its name leaves that file in place when the cloud $cloud under that case',
     async ({ docs }) => {
       const body = 'port: 8080\n';

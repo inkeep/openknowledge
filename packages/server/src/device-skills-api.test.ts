@@ -358,20 +358,19 @@ test.each([
 
 test.each([
   {
-    refusal: new ORPCError('BRAIN_BUSY', { status: 429, message: 'The brain is busy.' }),
+    refusal: new ORPCError('BRAIN_BUSY', { message: 'The brain is busy.' }),
     status: 429,
     code: 'BRAIN_BUSY',
     retryAfter: true,
   },
   {
-    refusal: new ORPCError('STORAGE_FULL', { status: 507, message: 'The brain is full.' }),
+    refusal: new ORPCError('STORAGE_FULL', { message: 'The brain is full.' }),
     status: 507,
     code: 'STORAGE_FULL',
     retryAfter: false,
   },
   {
     refusal: new ORPCError('PAYLOAD_TOO_LARGE', {
-      status: 413,
       message: 'The skill is too large.',
       data: { committed: false, type: 'urn:openknowledge:error:document-too-large' },
     }),
@@ -389,7 +388,7 @@ test.each([
       join(home, '.agents/skills/pdf/SKILL.md'),
       '---\nname: pdf\ndescription: PDF.\n---\n# PDF\n',
     );
-    const missing = new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+    const missing = new ORPCError('NOT_FOUND', { message: 'No skill pdf.' });
     const refusing = (name?: string | symbol): unknown =>
       new Proxy(() => {}, {
         get: (_target, next) => refusing(next),
@@ -430,8 +429,7 @@ test('a temporary file that appears in the Global folder a brain skill moves int
   const skillMd = '---\nname: pdf\ndescription: PDF.\n---\n# PDF\n';
   const happened = { backup: false, deleted: false };
   const brainSkill = async () => {
-    if (happened.deleted)
-      throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+    if (happened.deleted) throw new ORPCError('NOT_FOUND', { message: 'No skill pdf.' });
     if (!happened.backup && existsSync(join(target, 'SKILL.md'))) {
       writeFileSync(join(target, 'notes.md~'), 'unsaved text');
       happened.backup = true;
@@ -510,15 +508,14 @@ function fakeBrain(
         get: async ({ includeContent }: { includeContent?: boolean }) => {
           if (state.imported === undefined) beforeImport();
           if (state.imported === undefined || state.deleted || state.unlisted)
-            throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+            throw new ORPCError('NOT_FOUND', { message: 'No skill pdf.' });
           if (includeContent === true) {
             state.copyReads += 1;
             if (state.copyReads === 2) onUndoRead?.();
             const read = state.copyReads === 1 ? onFirstCopyRead() : { gone: false };
             if (read.listed === false) state.unlisted = true;
             if (read.fail !== undefined) throw read.fail;
-            if (read.gone)
-              throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+            if (read.gone) throw new ORPCError('NOT_FOUND', { message: 'No skill pdf.' });
           }
           return { name: 'pdf', path: 'skills/pdf/SKILL.md', files: state.imported };
         },
@@ -1121,7 +1118,7 @@ test('a temporary file that turns up while the brain copy cannot be read keeps t
     writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
     return {
       gone: false,
-      fail: new ORPCError('UNAUTHORIZED', { status: 401, message: 'Sign in to reach this brain.' }),
+      fail: new ORPCError('UNAUTHORIZED', { message: 'Sign in to reach this brain.' }),
     };
   });
   const { handle } = createDeviceSkillsApi({ home, brain });
@@ -1395,7 +1392,8 @@ test.each([
   ['link', 'POST', 'writer/duplicate', { toName: 'draft' }],
 ] as const)(
   'a vanished %s stops %s %s before it can change another folder (case %#)',
-  async (kind, method, path, body, status = 404) => {
+  async (kind, method, path, body, expectedStatus?: 412) => {
+    const status = expectedStatus ?? 404;
     const { home, request, read, exists } = forkedDeviceSkill();
     const original = read('.agents/skills');
     const target = join(home, '.claude/skills/writer');

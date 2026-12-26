@@ -48,7 +48,9 @@ function writeExecutable(path: string, body: string): void {
 }
 
 function stampedCli({ onTestFinished }: Pick<TestContext, 'onTestFinished'>): string {
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   vi.stubEnv('OK_RELEASE_VERSION', undefined);
   vi.stubEnv('OK_LOCAL_DEV_PROFILE', undefined);
   const token = randomUUID();

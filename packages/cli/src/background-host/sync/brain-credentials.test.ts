@@ -444,7 +444,9 @@ test('a route-level 404 backs off and retries after a minute', async () => {
   expect(reads).toBe(3);
 });
 
-function withAndWithoutRole<T extends { readonly role: string | null }>(cases: readonly T[]) {
+function withAndWithoutRole<T extends { readonly role: string | null; readonly fields: object }>(
+  cases: readonly T[],
+) {
   return cases.flatMap(({ role, ...read }) => [
     { ...read, sent: 'with', fields: { ...read.fields, role } },
     { ...read, sent: 'without', fields: read.fields },
@@ -552,7 +554,10 @@ test('signing out drops the cached token at once, and signing in as another acco
   account = { token: tokenFor('b') };
   notify?.(ORIGIN, true);
   await settle();
-  expect(credentials.currentCredential(BRAIN)?.accessToken).toBe(tokenFor('b'));
+  expect(credentials.currentCredential(BRAIN)).toMatchObject({
+    mode: 'bearer',
+    accessToken: tokenFor('b'),
+  });
   expect(credentials.currentPrincipal(BRAIN)).toBe('b');
   const revisions = states.map((state) => state.collaboration.revision);
   expect(revisions).toEqual([...revisions].sort((x, y) => x - y));
@@ -715,7 +720,10 @@ test('a rejected credential is dropped at once and a new one is fetched', async 
   credentials.rejected(BRAIN);
   expect(credentials.currentCredential(BRAIN)).toBeNull();
   await credentials.ensure(BRAIN);
-  expect(credentials.currentCredential(BRAIN)?.accessToken).toBe(tokenFor('principal-2'));
+  expect(credentials.currentCredential(BRAIN)).toMatchObject({
+    mode: 'bearer',
+    accessToken: tokenFor('principal-2'),
+  });
   expect(states).toEqual(['refreshing', 'authenticated']);
 });
 
@@ -803,25 +811,25 @@ function tokenUntil(expiresAt: number, principal = 'principal-a') {
 
 function firstReadHeld(requested: string[] = []) {
   const holds: (() => void)[] = [];
-  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetch: typeof globalThis.fetch = async (input, init) => {
     if (holds.length === 0) {
       const { promise, resolve } = Promise.withResolvers<void>();
       holds.push(resolve);
       await promise;
     }
     return brainReadFetch(requested)(input, init);
-  }) as typeof fetch;
+  };
   return { fetch, holds };
 }
 
 function everyReadHeld(requested: string[] = []) {
   const holds: (() => void)[] = [];
-  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetch: typeof globalThis.fetch = async (input, init) => {
     const { promise, resolve } = Promise.withResolvers<void>();
     holds.push(resolve);
     await promise;
     return brainReadFetch(requested)(input, init);
-  }) as typeof fetch;
+  };
   return { fetch, holds };
 }
 

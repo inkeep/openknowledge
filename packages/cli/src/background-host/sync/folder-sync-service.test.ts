@@ -1990,8 +1990,9 @@ describe('a brain Cloud accepted and is still setting up', () => {
   test('is reported failed, not unapproved, when that is why its folder could not be linked', async () => {
     const { r, service } = accepting();
     r.opening = Promise.resolve('gone');
-    r.bindAnswers = [{ ok: false, reason: 'account-changed', message: 'The account changed.' }];
+    r.bindAnswers = [ACCOUNT_CHANGED_REFUSAL];
     expect(await service(create(true), signal)).toMatchObject(CREATION_FAILED);
+    expect(r.binds).toEqual([`${BRAIN_URL} ${folder}`]);
   });
 
   test('is reported failed, not unapproved, when that ended its sign-in before the folder was linked', async () => {
@@ -2724,6 +2725,8 @@ test('the retry for a brain still being made from a folder whose name has surrou
   );
   if (notReady.result !== 'created-not-synced') throw new Error('unreachable');
   const { op } = notReady.retry;
+  expect(op.kind).toBe('create_from_folder');
+  if (op.kind !== 'create_from_folder') throw new Error('Expected a creation retry');
 
   expect(
     await service({ ...op, name: NameSchema.parse(op.name), waitMs: 5_000 }, signal),
@@ -3646,7 +3649,9 @@ test('a late refusal for an earlier creation keeps the pending creation a newer 
   release.resolve();
   expect(await first).toMatchObject({ kind: 'refused', code: 'cloud-unavailable' });
 
-  expect(await service({ ...newer.retry.op, waitMs: 5_000 }, signal)).toMatchObject({
+  const { op } = newer.retry;
+  if (op.kind !== 'create_from_folder') throw new Error('Expected a creation retry');
+  expect(await service({ ...op, waitMs: 5_000 }, signal)).toMatchObject({
     kind: 'report',
     report: { result: 'synced' },
   });

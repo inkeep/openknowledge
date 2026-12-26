@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import { problemTypeName } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
-import { UPLOAD_PROBLEM_TYPES } from '@inkeep/openknowledge-core/uploads';
+import { isRetryableUploadProblem, UPLOAD_PROBLEM_TYPES } from '@inkeep/openknowledge-core/uploads';
 import { CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { ExecCallDeps } from '../../../bash/exec-call.ts';
@@ -764,6 +765,13 @@ describe('every upload problem type maps to one tool error', () => {
     expect(
       Object.fromEntries(
         UPLOAD_PROBLEM_TYPES.map((type) => {
+          if (
+            type === 'urn:openknowledge:error:brain-action-credential' ||
+            type === 'urn:openknowledge:error:brain-action-permission' ||
+            type === 'urn:openknowledge:error:brain-action-stale' ||
+            type === 'urn:openknowledge:error:brain-action-superseded'
+          )
+            return [problemTypeName(type), isRetryableUploadProblem(type)];
           const { code, retryable } = uploadToolError({ kind: 'refused', type });
           return [code, retryable];
         }),
@@ -823,7 +831,6 @@ describe('every upload problem type maps to one tool error', () => {
       uploadToolError({
         kind: 'refused',
         type: 'urn:openknowledge:error:upload-not-found',
-        reason: 'discarded',
         retryAfterSeconds: 3,
       }),
     ).toMatchObject({ code: 'upload-not-found', retryable: true });
@@ -831,7 +838,6 @@ describe('every upload problem type maps to one tool error', () => {
       uploadToolError({
         kind: 'refused',
         type: 'urn:openknowledge:error:upload-not-found',
-        reason: 'discarded',
       }),
     ).toMatchObject({ code: 'upload-not-found', retryable: false });
   });
@@ -1072,7 +1078,9 @@ describe('every upload problem type maps to one tool error', () => {
 describe('the doors without a route answer on the host', () => {
   test('a file path is never read here: the call is refused, names the running app, its command and the other doors, and runs nothing', async () => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const calls: string[] = [];
     const record = (name: string) => async (): Promise<never> => {
       calls.push(name);
@@ -1197,7 +1205,7 @@ describe('the doors without a route answer on the host', () => {
   test('file fields beside a request op are told to go inside the op, not a create target', async () => {
     const pages: unknown[] = [];
     const { uploads: inlineOnly, calls } = recordingUploads(UPLOADED);
-    const uploads: ProjectUploadTools = {
+    const uploads: BrainUploadTools = {
       ...inlineOnly,
       ops: () => ({
         request: async (page) => {
@@ -1356,7 +1364,7 @@ describe('a folder-host profile governs the refusals its agent can reach', () =>
     };
     const bytes = new Uint8Array(8);
     const result = await callUpload(
-      { profile, upload: async () => UPLOADED },
+      { ...recordingUploads(UPLOADED).uploads, profile },
       {
         name: 'big.png',
         content: base64(bytes),

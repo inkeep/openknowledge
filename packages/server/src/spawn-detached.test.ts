@@ -115,7 +115,9 @@ describe('spawnDetached — the app it starts belongs to the person', () => {
     ]) {
       vi.stubEnv(name, value);
     }
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
 
     const { env } = await launchedReport();
 
@@ -126,7 +128,9 @@ describe('spawnDetached — the app it starts belongs to the person', () => {
 
   test("leaves out the launching server's release, so a CLI the person's app runs reports its own", async () => {
     vi.stubEnv('OK_RELEASE_VERSION', '0.89.21-cloud.22363');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
 
     const { env } = await launchedReport();
 

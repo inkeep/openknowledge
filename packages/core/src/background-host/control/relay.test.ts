@@ -2,7 +2,14 @@ import { expect, test } from 'vitest';
 import type { ControlConnection } from './control.ts';
 import { relayMethod, serveMethodRelay } from './relay.ts';
 
-const connection = {} as ControlConnection;
+const connection: ControlConnection = {
+  id: 1,
+  client: 'pipe',
+  topics: new Set(),
+  ask: async () => {
+    throw new Error('Unexpected callback to the client');
+  },
+};
 
 test('a relayed call runs the named method and returns its value, even undefined', async () => {
   const target = {
@@ -10,7 +17,7 @@ test('a relayed call runs the named method and returns its value, even undefined
     nothing: () => undefined,
   };
   const handler = serveMethodRelay(target, ['add', 'nothing']);
-  const call = relayMethod(async (_kind, params) => handler(params, connection), 'calc');
+  const call = relayMethod(async (_kind, params) => handler(params, connection, () => {}), 'calc');
   expect(await call('add', 2, 3)).toBe(5);
   expect(await call('nothing')).toBeNull();
 });
@@ -19,11 +26,13 @@ test('a method outside the allowed list is refused, even when the target has it'
   const target = { secret: () => 'leaked', close: () => 'closed' };
   const handler = serveMethodRelay(target, ['close']);
   await expect(
-    Promise.resolve(handler({ method: 'secret', args: [] }, connection)),
+    Promise.resolve(handler({ method: 'secret', args: [] }, connection, () => {})),
   ).rejects.toMatchObject({
     code: 'unsupported',
   });
-  await expect(Promise.resolve(handler({ method: 'toString' }, connection))).rejects.toMatchObject({
+  await expect(
+    Promise.resolve(handler({ method: 'toString' }, connection, () => {})),
+  ).rejects.toMatchObject({
     code: 'unsupported',
   });
 });
@@ -31,7 +40,7 @@ test('a method outside the allowed list is refused, even when the target has it'
 test('JSON relay preserves omitted trailing arguments without trimming null or interior positions', async () => {
   const handler = serveMethodRelay({ args: (...args: unknown[]) => args }, ['args']);
   const call = relayMethod(
-    async (_kind, params) => handler(JSON.parse(JSON.stringify(params)), connection),
+    async (_kind, params) => handler(JSON.parse(JSON.stringify(params)), connection, () => {}),
     'args',
   );
   expect(await call('args', 'project', undefined, undefined)).toEqual(['project']);

@@ -3104,15 +3104,16 @@ describe('AcpThreadManager persistence + resume', () => {
   );
 
   test.for([
-    { reported: 'its modes', onResume: {}, current: 'ask', notice: { nowUsing: /^ask/i } },
+    { reported: 'its modes', onResume: '1', current: 'ask', notice: { nowUsing: /^ask/i } },
     {
       reported: 'no modes',
-      onResume: { FAKE_CONFIG_ON_RESUME: '0' },
+      onResume: '0',
       current: '',
       notice: { nowUsing: undefined },
     },
   ])(
     'a reopened chat whose agent refuses its mode and reports $reported says so and does not show that mode',
+    { timeout: 45_000 },
     async ({ onResume, current, notice }) => {
       const localDir = tmp();
       const agent = { FAKE_CAPS: 'resume', FAKE_MODES: 'ask,plan' };
@@ -3125,7 +3126,7 @@ describe('AcpThreadManager persistence + resume', () => {
 
       writeResumableAgentEntry(localDir, 'fake-resume', {
         ...agent,
-        ...onResume,
+        FAKE_CONFIG_ON_RESUME: onResume,
         FAKE_REFUSED_MODE: 'plan',
       });
       const reopened = await manager.resumeThread(threadId);
@@ -3138,7 +3139,6 @@ describe('AcpThreadManager persistence + resume', () => {
       if (notice.nowUsing === undefined) expect(nowUsing).toBeUndefined();
       else expect(nowUsing).toMatch(notice.nowUsing);
     },
-    45_000,
   );
 
   test('a mode pick on an archived thread is kept and applied by the resume', async () => {
@@ -3917,7 +3917,7 @@ describe('AcpThreadManager persistence + resume', () => {
     await manager.closeThread(threadId);
   }, 60_000);
 
-  test.each([
+  test.each<{ code: string; env: Record<string, string>; note: string | undefined }>([
     { code: 'client-outdated', env: {}, note: 'so that route is not usable right now' },
     { code: 'cloud-sign-in-required', env: {}, note: undefined },
     { code: 'api-timeout', env: { FAKE_TOOL_RETRYABLE: 'false' }, note: 'Read the target' },
@@ -4194,6 +4194,7 @@ describe('AcpThreadManager persistence + resume', () => {
 
   test.for(['meta.json', 'ndjson'] as const)(
     'a chat whose .%s file cannot be removed is not deleted: it stays listed whole and can be deleted later',
+    { timeout: 45_000 },
     async (stuck) => {
       const contentDir = tmp();
       const localDir = tmp();
@@ -4234,7 +4235,6 @@ describe('AcpThreadManager persistence + resume', () => {
       expect(manager.listThreads()).toEqual([]);
       expect(existsSync(fileOf('meta.json')) || existsSync(fileOf('ndjson'))).toBe(false);
     },
-    45_000,
   );
 
   test('a window that closes during a delete that fails is not brought back as a viewer', async () => {
@@ -6567,6 +6567,7 @@ const brainCli = {
 describe('AcpThreadManager initial mode apply', () => {
   test.for(['the closed chat', 'the open chat'] as const)(
     'a chat reopens in the mode picked in %s, for an agent that offers its modes in both forms',
+    { timeout: 45_000 },
     async (pickedIn) => {
       const localDir = tmp();
       writeCodexModeAgent(localDir, undefined, [], 'both');
@@ -6589,7 +6590,6 @@ describe('AcpThreadManager initial mode apply', () => {
       expect(reopened.modes?.currentModeId).toBe('read-only');
       expect(reopened.configOptions?.[0]?.currentValue).toBe('read-only');
     },
-    45_000,
   );
 
   test.for([
@@ -6597,6 +6597,7 @@ describe('AcpThreadManager initial mode apply', () => {
     { reopens: 'without its modes', current: '', nowUsing: {} },
   ] as const)(
     'a chat reopened $reopens, a config option, says that its mode was refused and does not show it',
+    { timeout: 45_000 },
     async ({ reopens, current, nowUsing }) => {
       const localDir = tmp();
       writeCodexModeAgent(localDir, undefined, [], 'a config option');
@@ -6619,7 +6620,6 @@ describe('AcpThreadManager initial mode apply', () => {
         { kind: 'mode', saved: 'read-only', ...nowUsing },
       ]);
     },
-    45_000,
   );
 
   test('the missing-default-mode warning lists modes offered as config options', async () => {
@@ -10856,6 +10856,7 @@ describe('a chat whose sign-in ended in the middle', () => {
     ['resume after a relaunch', CAN_RESUME, 'sees-the-sign-in-after-a-relaunch'],
   ] as const)(
     'goes on in its session after Sign in: %s',
+    { timeout: 60_000 },
     async ([, capabilities, fault]) => {
       const chat = await signedOutInTheMiddle(capabilities, fault);
       expect((await chat.manager.authenticateThread(chat.threadId, 'test_login')).status).toBe(
@@ -10864,7 +10865,6 @@ describe('a chat whose sign-in ended in the middle', () => {
       expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
       expect(chat.startedOver()).toBe(0);
     },
-    60_000,
   );
 
   test.for([
@@ -10872,6 +10872,7 @@ describe('a chat whose sign-in ended in the middle', () => {
     ['load', CAN_LOAD],
   ] as const)(
     'goes on in its session after Try again: %s',
+    { timeout: 60_000 },
     async ([, capabilities]) => {
       const chat = await signedOutInTheMiddle(capabilities);
       chat.signInElsewhere();
@@ -10879,7 +10880,6 @@ describe('a chat whose sign-in ended in the middle', () => {
       expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
       expect(chat.startedOver()).toBe(0);
     },
-    60_000,
   );
 
   test('keeps its session when Try again comes before the sign-in', async () => {
@@ -10907,6 +10907,7 @@ describe('a chat whose sign-in ended in the middle', () => {
     ['leaves the mode unanswered', 'ignores-modes-on-reopen', /didn't answer/],
   ] as const)(
     'keeps the session after the first Try again and starts over at the second, in the same mode, when reopening %s',
+    { timeout: 60_000 },
     async ([, fault, shown]) => {
       const lines: { obj: Record<string, unknown>; msg: string }[] = [];
       const chat = await signedOutInTheMiddle(
@@ -10939,7 +10940,6 @@ describe('a chat whose sign-in ended in the middle', () => {
       expect(await chat.ask('now the second')).toBe('heard: now the second');
       expect(chat.startedOver()).toBe(1);
     },
-    60_000,
   );
 
   test('says after Sign in that the agent never took the mode back, and Try again then works', async () => {
@@ -10966,6 +10966,7 @@ describe('a chat whose sign-in ended in the middle', () => {
 
   test.for(['Sign in', 'Try again'] as const)(
     'starts over at once when the agent no longer knows the session, and logs its answer: %s',
+    { timeout: 60_000 },
     async (way) => {
       const lines: { obj: Record<string, unknown>; msg: string }[] = [];
       const chat = await signedOutInTheMiddle(CAN_RESUME, 'none', { log: capturingLog(lines) });
@@ -10986,7 +10987,6 @@ describe('a chat whose sign-in ended in the middle', () => {
         msg: expect.stringContaining('it starts over'),
       });
     },
-    60_000,
   );
 
   test('keeps its session when Try again replaces a sign-in whose reopening is not answered', async () => {
@@ -11128,6 +11128,7 @@ describe('a chat whose sign-in ended in the middle', () => {
     ],
   ] as const)(
     'asks for the picked mode after starting over, before a queued message goes out, when the agent %s',
+    { timeout: 60_000 },
     async ([, fault, current, stale]) => {
       const chat = await signedOutInTheMiddle(
         {},
@@ -11148,7 +11149,6 @@ describe('a chat whose sign-in ended in the middle', () => {
       expect(info?.newChatSettingsStale).toEqual(stale);
       expect(chat.startedOver()).toBe(1);
     },
-    60_000,
   );
 
   test('says that the picked mode is gone when the agent reports no modes after starting over', async () => {
@@ -11184,6 +11184,7 @@ describe('a chat whose sign-in ended in the middle', () => {
 
   test.for(['Sign in', 'Try again'] as const)(
     'says that the agent started over when it cannot open the session again: %s',
+    { timeout: 60_000 },
     async (way) => {
       const chat = await signedOutInTheMiddle({});
       if (way === 'Sign in') {
@@ -11195,7 +11196,6 @@ describe('a chat whose sign-in ended in the middle', () => {
       expect(await chat.ask('now the second')).toBe('heard: now the second');
       expect(chat.startedOver()).toBe(1);
     },
-    60_000,
   );
 });
 
@@ -11470,13 +11470,13 @@ describe('AcpThreadManager agent presence', () => {
     );
     const published: RecordedPresence[] = [];
     const steps: string[][] = [];
+    const sessionManager = stubSessionManager(new Map());
+    vi.spyOn(sessionManager, 'linkPresence').mockImplementation((presenceKey, sessionAgentId) => {
+      steps.push(['link', presenceKey, sessionAgentId]);
+    });
     const manager = makeManager(contentDir, localDir, {
       agentPresenceBroadcaster: recordingBroadcaster(published),
-      sessionManager: {
-        ...stubSessionManager(new Map()),
-        linkPresence: (presenceKey: string, sessionAgentId: string) =>
-          steps.push(['link', presenceKey, sessionAgentId]),
-      } as AgentSessionManager,
+      sessionManager,
       presenceOwner: owner,
       localApi: async () => {
         steps.push(['write']);
@@ -14370,7 +14370,10 @@ if (${mode === 'always' ? 'true' : 'existsSync(entry)'}) {
 `;
 }
 
-function logCount(warn: ReturnType<typeof vi.spyOn>, message: string): number {
+function logCount(
+  warn: { readonly mock: { readonly calls: readonly Parameters<PinoLogger['warn']>[] } },
+  message: string,
+): number {
   return warn.mock.calls.filter((call) => call[1] === message).length;
 }
 
@@ -14671,7 +14674,7 @@ describe('launch failure diagnostics and npx cache recovery', () => {
     writeSessionFailingAgentEntry(
       localDir,
       'broken-agent',
-      { code: -32603, message: 'Failed to initialize session services' },
+      { code: -32603, message: 'Failed to initialize session services', data: undefined },
       'boot: loading services',
     );
     const manager = makeManager(tmp(), localDir);
@@ -16965,6 +16968,7 @@ describe('AcpThreadManager update hold', () => {
 
     test.for(['kept', 'discarded'] as const)(
       'a closed chat waiting for room sends its held messages once the user closes a live chat that is %s',
+      { timeout: 60_000 },
       async (closing) => {
         const rig = await heldRig({ maxThreads: 2 });
         const owing = await rig.readyChat();
@@ -17007,7 +17011,6 @@ describe('AcpThreadManager update hold', () => {
         if (closing === 'kept') expect(rig.manager.getInfo(other)?.archived).toBe(true);
         else expect(rig.manager.getInfo(other)).toBeUndefined();
       },
-      60_000,
     );
 
     test('a cut-off chat carries on in place when the relaunch is called off', async () => {

@@ -1,5 +1,4 @@
-import type { OpenAPIV3_1 } from '@orpc/openapi';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import publishedJson from '../../openapi/public-api.v1.json' with { type: 'json' };
 import {
   CLOUD_UPLOAD_PART_BYTES,
@@ -22,6 +21,7 @@ import {
 } from './naming-convention.ts';
 import { assemblePublicApiDocument, guardedOperationAnswers } from './openapi-document.ts';
 import { errorCodeComponentName } from './openapi-document-builders.ts';
+import { isRecord } from './openapi-error-lists.ts';
 import { listPublicApiProcedures } from './procedures.ts';
 
 const MIB = 1024 * 1024;
@@ -58,16 +58,22 @@ describe('the file-transfer guides state the size limits the server enforces', (
 
 const assembled = await assemblePublicApiDocument('served');
 
-function assembledOperation(path: string, method: string) {
-  const item = assembled.paths?.[path] as Record<string, OpenAPIV3_1.OperationObject> | undefined;
+function assembledOperation(path: `/${string}`, method: 'get' | 'post' | 'put' | 'delete') {
+  const item = assembled.paths?.[path];
   const found = item?.[method];
   if (found === undefined) throw new Error(`Missing ${method} ${path}`);
   return found;
 }
 
-function assembledResponse(path: string, method: string, status: string) {
-  const found = assembledOperation(path, method).responses?.[status];
-  if (found === undefined || '$ref' in found) throw new Error(`Missing inline ${status} response`);
+function assembledResponse(
+  path: `/${string}`,
+  method: 'get' | 'post' | 'put' | 'delete',
+  status: string,
+) {
+  const responses = assembledOperation(path, method).responses;
+  const found = Object.entries(responses ?? {}).find(([code]) => code === status)?.[1];
+  assert(isRecord(found) && !('$ref' in found), `Missing inline ${status} response`);
+  assert(found.headers === undefined || isRecord(found.headers));
   return found;
 }
 
@@ -179,8 +185,18 @@ describe('the import refusals', () => {
   });
 
   test('the batch number is a path segment numbered from 1 and never a body field', () => {
-    const batch = fileTransferOpenApi.components.schemas.FileTransferImportBatch;
-    expect(Object.keys(batch?.properties ?? {})).not.toContain('seq');
+    const { schemas } = publishedJson.components;
+    const { oneOf: branches } = schemas.FileTransferImportBatch;
+    expect(branches.length).toBeGreaterThan(0);
+    expect(schemas.FileTransferImportBatch).not.toHaveProperty('properties.seq');
+    expect(schemas.FileTransferImportBatchRequest.properties).not.toHaveProperty('seq');
+    for (const { $ref } of branches) {
+      const model = Object.entries(schemas).find(
+        ([name]) => $ref === `#/components/schemas/${name}`,
+      )?.[1];
+      assert(model && 'properties' in model, `Missing the published batch branch ${$ref}`);
+      expect(model.properties).not.toHaveProperty('seq');
+    }
     const parameter = fileTransferOpenApi.paths[
       FILE_TRANSFER_IMPORT_ROUTES.batch.path
     ]?.put?.parameters?.find((entry) => 'name' in entry && entry.name === 'batchNumber');
@@ -190,11 +206,13 @@ describe('the import refusals', () => {
 
 const TRANSFERS_AND_DOWNLOADS = [
   ...FILE_TRANSFER_OPERATIONS,
-  ...(Object.keys(ASSET_DOWNLOAD_ROUTES) as (keyof typeof ASSET_DOWNLOAD_ROUTES)[]).map((form) => ({
-    operationId: ASSET_DOWNLOAD_ROUTES[form].operationId,
-    method: 'get',
-    path: assetDownloadPath(form),
-  })),
+  ...(Object.keys(ASSET_DOWNLOAD_ROUTES) as (keyof typeof ASSET_DOWNLOAD_ROUTES)[]).map(
+    (form): { operationId: string; method: 'get'; path: `/${string}` } => ({
+      operationId: ASSET_DOWNLOAD_ROUTES[form].operationId,
+      method: 'get',
+      path: assetDownloadPath(form),
+    }),
+  ),
 ];
 
 describe('the error answers of the file transfers and downloads', () => {

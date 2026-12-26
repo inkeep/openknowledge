@@ -102,7 +102,7 @@ describe('effect capture across a real pre-drain flush', () => {
         rig.session.origin,
       );
       document.transact(() => {
-        applyAgentMarkdownWrite(document, '', 'append');
+        applyAgentMarkdownWrite(document, '', 'append', undefined, undefined, undefined, undefined);
       }, rig.session.origin);
       disposeNoop();
       expect(effectRows(rig.doc).length).toBe(0);

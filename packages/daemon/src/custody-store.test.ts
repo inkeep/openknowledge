@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AssetId, PathFold, RelPath, Sha256Hex } from './asset-model.ts';
+import type { AssetId, PathFold, RelPath, Sha256Hex, StatHints } from './asset-model.ts';
 import type { DocKey, OrderedCommitStep, PendingOp, Settlement } from './custody-store.ts';
 import {
   CustodyStore,
@@ -1358,7 +1358,7 @@ describe('asset custody ownership, page links, drain marks and owed ends', () =>
     intent: { kind: 'mint', supersedes: null } as const,
     idempotencyKey: `key-${relPath}`,
     sha256: SHA_A,
-    hints: { ino: '7', size: 42, mtimeMs: 1000 },
+    hints: { ino: '7', size: 42, mtimeMs: 1000 } satisfies StatHints,
     createdMs: 5,
     ...(owner === undefined ? {} : { owner }),
   });
@@ -1527,8 +1527,8 @@ describe('asset custody ownership, page links, drain marks and owed ends', () =>
   });
 
   test('a drain mark keeps its first path, identity and time, is listed only for its workspace across a reopen, and clears by path', () => {
-    const shot = { ino: '7', size: 42, mtimeMs: 1_700.5 };
-    const later = { ino: '8', size: 43, mtimeMs: 1_800 };
+    const shot: StatHints = { ino: '7', size: 42, mtimeMs: 1_700.5 };
+    const later: StatHints = { ino: '8', size: 43, mtimeMs: 1_800 };
     const first = { relPath: SHOT, relPathFold: SHOT_FOLD, hints: shot, markedMs: 10 };
     expect(store.assets.markDrain(WS, { relPath: SHOT, hints: shot, markedMs: 10 })).toEqual(first);
     expect(store.assets.markDrain(WS, { relPath: SHOT, hints: later, markedMs: 20 })).toEqual(

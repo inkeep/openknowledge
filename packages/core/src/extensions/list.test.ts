@@ -81,7 +81,7 @@ describe('list + listItem DOM rendering', () => {
     const spec = schema.nodes.list.spec.toDOM?.(node);
     expect(spec).toBeDefined();
     expect(Array.isArray(spec)).toBe(true);
-    expect((spec as unknown[])[0]).toBe('ul');
+    expect(spec).toHaveProperty('0', 'ul');
   });
 
   test('ordered list renders as <ol>', () => {
@@ -90,7 +90,7 @@ describe('list + listItem DOM rendering', () => {
     const spec = schema.nodes.list.spec.toDOM?.(node);
     expect(spec).toBeDefined();
     expect(Array.isArray(spec)).toBe(true);
-    expect((spec as unknown[])[0]).toBe('ol');
+    expect(spec).toHaveProperty('0', 'ol');
   });
 
   test('ordered list with start renders start attr', () => {
@@ -98,8 +98,7 @@ describe('list + listItem DOM rendering', () => {
     if (!node) throw new Error('createAndFill returned null');
     const spec = schema.nodes.list.spec.toDOM?.(node);
     expect(spec).toBeDefined();
-    const attrs = (spec as unknown[])[1] as Record<string, unknown>;
-    expect(attrs.start).toBe(5);
+    expect(spec).toHaveProperty('1.start', 5);
   });
 
   test('listItem renders as <li>', () => {
@@ -108,7 +107,7 @@ describe('list + listItem DOM rendering', () => {
     const spec = schema.nodes.listItem.spec.toDOM?.(node);
     expect(spec).toBeDefined();
     expect(Array.isArray(spec)).toBe(true);
-    expect((spec as unknown[])[0]).toBe('li');
+    expect(spec).toHaveProperty('0', 'li');
   });
 });
 
@@ -149,36 +148,36 @@ describe('list pipeline round-trip (via new MarkdownManager)', () => {
     const md = '- item one\n- item two\n';
     const json = mdManager.parse(md);
     expect(json.content).toBeDefined();
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
+    const listNode = json.content?.find((n) => n.type === 'list');
     expect(listNode).toBeDefined();
-    expect(listNode.attrs.ordered).toBe(false);
+    expect(listNode?.attrs?.ordered).toBe(false);
   });
 
   test('ordered list round-trips', () => {
     const md = '1. first\n2. second\n';
     const json = mdManager.parse(md);
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
+    const listNode = json.content?.find((n) => n.type === 'list');
     expect(listNode).toBeDefined();
-    expect(listNode.attrs.ordered).toBe(true);
-    expect(listNode.attrs.start).toBe(1);
+    expect(listNode?.attrs?.ordered).toBe(true);
+    expect(listNode?.attrs?.start).toBe(1);
   });
 
   test('nested list round-trips', () => {
     const md = '- outer\n  - inner\n';
     const json = mdManager.parse(md);
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
+    const listNode = json.content?.find((n) => n.type === 'list');
     expect(listNode).toBeDefined();
     const firstItem = listNode?.content?.[0];
     expect(firstItem?.type).toBe('listItem');
-    const hasNestedList = firstItem?.content?.some((n: { type: string }) => n.type === 'list');
+    const hasNestedList = firstItem?.content?.some((n) => n.type === 'list');
     expect(hasNestedList).toBe(true);
   });
 
   test('bullet marker preserved via fidelity attr', () => {
     const md = '* item\n';
     const json = mdManager.parse(md);
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
-    expect(listNode?.attrs.bulletMarker).toBe('*');
+    const listNode = json.content?.find((n) => n.type === 'list');
+    expect(listNode?.attrs?.bulletMarker).toBe('*');
 
     const serialized = mdManager.serialize(json);
     expect(serialized).toContain('* item');
@@ -187,8 +186,8 @@ describe('list pipeline round-trip (via new MarkdownManager)', () => {
   test('plus bullet marker preserved', () => {
     const md = '+ item\n';
     const json = mdManager.parse(md);
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
-    expect(listNode?.attrs.bulletMarker).toBe('+');
+    const listNode = json.content?.find((n) => n.type === 'list');
+    expect(listNode?.attrs?.bulletMarker).toBe('+');
   });
 
   test.each([
@@ -218,9 +217,9 @@ describe('list pipeline round-trip (via new MarkdownManager)', () => {
   test('ordered list delimiter preserved', () => {
     const md = '1) first\n';
     const json = mdManager.parse(md);
-    const listNode = json.content?.find((n: { type: string }) => n.type === 'list');
-    expect(listNode?.attrs.ordered).toBe(true);
-    expect(listNode?.attrs.listMarkerDelimiter).toBe(')');
+    const listNode = json.content?.find((n) => n.type === 'list');
+    expect(listNode?.attrs?.ordered).toBe(true);
+    expect(listNode?.attrs?.listMarkerDelimiter).toBe(')');
   });
 });
 

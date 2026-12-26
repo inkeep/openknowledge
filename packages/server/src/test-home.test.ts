@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { assert, expect, inject, test } from 'vitest';
 import { testAuthorityRegistryPath } from '../../../test-support/server-authority-registry.test-helper.ts';
+import type {} from '../../../test-support/test-home.ts';
 import { acquireServerAuthority } from './server-authority.ts';
 
 test("a server test resolves the user folder in the run's temporary home, never the launching user's", () => {

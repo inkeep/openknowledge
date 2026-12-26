@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { mkdirSync, mkdtempSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -163,7 +163,7 @@ async function startWorker(scope: ContentScope) {
   const child = spawn(
     process.execPath,
     ['--input-type=module', '-e', driver],
-    withHiddenWindowsConsole({
+    withHiddenWindowsConsole<SpawnOptions>({
       cwd: fileURLToPath(new URL('..', import.meta.url)),
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       env: {

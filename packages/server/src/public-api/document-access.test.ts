@@ -5,7 +5,7 @@ import {
   createPublicApiClient,
 } from '@inkeep/openknowledge-core/public-api';
 import { ORPCError, os } from '@orpc/server';
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import type { DocumentRequestAccess } from '../brain-action-authority.ts';
 import { asCli } from '../connection-type.test-helper.ts';
 import { apiCallFailed } from '../mcp/brain/federated/relay.ts';
@@ -125,6 +125,7 @@ it('answers one person with the row the list gives them, and not found for anyon
     userId: 'owner',
   });
   expect(entry).toEqual(page.items[0]);
+  assert(entry.kind === 'member');
   expect(entry.accessFrom).toBe('brain');
   expect(f.get).toHaveBeenCalledWith({ documentId, userId: 'owner' });
   const response = await f.serve(
@@ -222,7 +223,7 @@ it('answers a file guest the missing-brain body for sharing of a file it does no
 it('serves typed list and both grant mutation shapes through the same document ID', async () => {
   const f = fixture();
   const page = await f.api.brains.documents.access.list({ brainId: projectId, documentId });
-  expect(page.items[0]?.role).toBe('owner');
+  expect(page.items[0]).toMatchObject({ kind: 'member', role: 'owner' });
   expect(f.list).toHaveBeenCalledWith({ documentId, limit: 50, includeTotalCount: false });
   expect(page).not.toHaveProperty('revision');
   const added = await f.api.brains.documents.access.add({
@@ -481,9 +482,12 @@ it('serializes a stale general access change as a typed 412 with the current eta
 });
 
 it('honors the shared runtime guard before invoking access mutations', async () => {
-  const semantics = os.errors({ FORBIDDEN: {} }).middleware(({ errors }) => {
-    throw errors.FORBIDDEN({ message: 'Runtime writes disabled' });
-  });
+  const semantics = os
+    .$context<{ request: Request }>()
+    .errors({ BAD_REQUEST: {}, FORBIDDEN: {}, SERVICE_UNAVAILABLE: {} })
+    .middleware(({ errors }) => {
+      throw errors.FORBIDDEN({ message: 'Runtime writes disabled' });
+    });
   const f = fixture(semantics);
   await expect(
     f.api.brains.documents.access.add({

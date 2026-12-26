@@ -1,6 +1,6 @@
-import type { CloudFolderSafety } from '@inkeep/openknowledge-core/desktop-bridge';
-import { serveMethodRelay } from '@inkeep/openknowledge-core/server';
+import { type ControlConnection, serveMethodRelay } from '@inkeep/openknowledge-core/server';
 import { describe, expect, test, vi } from 'vitest';
+import type { SafetyStatus } from '../binding-safety/safety-model.ts';
 import { createAssetHandoffQueue } from './asset-handoffs.ts';
 import type { RetiredCloudFolderBinding } from './binding-retirement.ts';
 import type { CloudCredential } from './credential.ts';
@@ -56,11 +56,15 @@ class FakeHost {
   }
 }
 
-function safety(generation: number, holds: CloudFolderSafety['holds'] = []): CloudFolderSafety {
+function safety(generation: number, holds: SafetyStatus['holds'] = []): SafetyStatus {
   return { bindingId: 'binding-1', generation, phase: 'paused', holds, rescanRequired: false };
 }
 
-const REVIEW_HOLD = { kind: 'bulk-review-required', since: 1, detail: {} };
+const REVIEW_HOLD: SafetyStatus['holds'][number] = {
+  kind: 'bulk-review-required',
+  since: 1,
+  detail: {},
+};
 
 const COUNTS = {
   affected: 2,
@@ -98,6 +102,16 @@ function makeManager(overrides: Partial<FolderBindingManagerDeps> = {}) {
   const createdDirs = new Set<string>();
   let clock = 1000;
   const deps: FolderBindingManagerDeps = {
+    folderCreation: {
+      create: (folder) => {
+        const existed = createdDirs.has(folder);
+        createdDirs.add(folder);
+        return !existed;
+      },
+      removeEmpty: (folder) => {
+        createdDirs.delete(folder);
+      },
+    },
     promptFolder: async () => NOTES,
     folderState: () => 'exists-empty',
     discoverBrainRoot: async () => 'outside-project',
@@ -490,19 +504,23 @@ describe('the Desktop relay path to the binding manager', () => {
   test('a remote manager reaches the real manager through the host relay and its argument check, and the folder host answers in contract shape', async () => {
     const { manager, host } = await bound();
     const relay = serveMethodRelay(manager, RELAYED_FOLDER_METHODS);
-    const connection = { client: 'app' } as never;
+    const connection: ControlConnection = {
+      id: 1,
+      client: 'app',
+      topics: new Set(),
+      ask: async () => null,
+    };
     const remote = createRemoteFolderBindingManager({
       request: async (kind, params) => {
         expect(kind).toBe('folder');
         if (!folderRelayArgsValid(params.method, params.args))
           throw Object.assign(new Error('invalid arguments'), { code: 'bad-request' });
-        return relay(params, connection);
+        return relay(params, connection, () => {});
       },
       subscribe: () => () => {},
       roots: {
         loadBindings: () => [],
         currentPrincipal: () => null,
-        currentCredential: () => null,
         stagingRoots: {
           locate: (brainUrl, principalId) => stagingRootFor('/staging', brainUrl, principalId),
           record: () => {},
@@ -511,7 +529,7 @@ describe('the Desktop relay path to the binding manager', () => {
           list: () => [],
         },
         realpath: (folder) => folder,
-        logger: { info: () => {}, warn: () => {}, error: () => {} },
+        logger: { error: () => {} },
       },
     });
 

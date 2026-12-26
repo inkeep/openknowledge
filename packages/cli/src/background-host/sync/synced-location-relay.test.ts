@@ -89,7 +89,11 @@ async function startHostWithSilentCloud(options: { readonly firstSignInFails: bo
     publish: () => undefined,
   });
   sync = hostSync;
-  const socket = { home, controlSocketPath: join(home, 'control.sock') };
+  const socket = {
+    home,
+    controlSocketPath: join(home, 'control.sock'),
+    tokenPath: join(home, 'control.token'),
+  };
   control = await serveControlSocket(socket, {
     hello: () => ({ pid: process.pid, port: 0, version: 'test', host: 'app' }),
     handlers: hostSync.handlers,

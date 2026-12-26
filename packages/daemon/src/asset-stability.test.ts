@@ -4,7 +4,7 @@ import { observeSettling, type SettlingState } from './asset-stability.ts';
 
 const STABILITY_MS = 100;
 
-function stat(size: number, mtimeMs: number, ino = 7): StatHints {
+function stat(size: number, mtimeMs: number, ino: StatHints['ino'] = '7'): StatHints {
   return { ino, size, mtimeMs };
 }
 
@@ -51,7 +51,7 @@ describe('observeSettling', () => {
   test.each([
     ['size', stat(11, 500)],
     ['mtime', stat(10, 501)],
-    ['inode', stat(10, 500, 8)],
+    ['inode', stat(10, 500, '8')],
   ])('a stat that disagrees on %s restarts the window from now', (_field, next) => {
     const clock = new FakeClock();
     const first = observeSettling(null, stat(10, 500), clock.nowMs, STABILITY_MS);

@@ -45,6 +45,12 @@ function created(text: string): Entry {
       kind: 'document_create',
       operationId: 'op-1',
       path,
+      destination: {
+        resource: { kind: 'path', path, parent: { kind: 'root' } },
+        predicate: 'absent',
+        expected: { kind: 'snapshot', version: 'ofs1.destination' },
+      },
+      effects: { createsFolders: [] },
       guards: [],
       dependsOn: [],
       content: { digest: `sha256:${digest(text)}`, length: Buffer.byteLength(text) },

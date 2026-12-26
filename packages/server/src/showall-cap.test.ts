@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DocumentListEntry } from '@inkeep/openknowledge-core';
+import type { KnownDocumentListEntry } from '@inkeep/openknowledge-core';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
 import { createTempDirFactory } from '../../../test-support/temp-dir.test-helper.ts';
 import { createContentFilter } from './content-filter.ts';
@@ -24,7 +24,7 @@ function makeFlatFixture(fileCount: number): string {
 }
 
 async function walkFixture(dir: string, maxEntries: number) {
-  const documents: DocumentListEntry[] = [];
+  const documents: KnownDocumentListEntry[] = [];
   const { truncated } = await walkContentDirForShowAll({
     contentDir: dir,
     contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),
@@ -126,7 +126,7 @@ describe('walkContentDirForShowAll — entry-cap boundary honesty', () => {
 
 describe('walkContentDirForShowAll — abort-on-disconnect (PRD-6854)', () => {
   async function walkWithSignal(dir: string, signal: AbortSignal) {
-    const documents: DocumentListEntry[] = [];
+    const documents: KnownDocumentListEntry[] = [];
     const { truncated } = await walkContentDirForShowAll({
       contentDir: dir,
       contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),
@@ -155,7 +155,7 @@ describe('walkContentDirForShowAll — abort-on-disconnect (PRD-6854)', () => {
     const TOTAL = 20;
     const controller = new AbortController();
     const dir = makeFlatFixture(TOTAL);
-    const documents: DocumentListEntry[] = [];
+    const documents: KnownDocumentListEntry[] = [];
     const generator = streamShowAllEntries({
       contentDir: dir,
       contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),
@@ -193,7 +193,7 @@ describe('walkContentDirForShowAll — start directory containment', () => {
     writeFileSync(join(outside, 'secret.md'), '# Secret\n');
     const dir = makeFlatFixture(1);
     symlinkSync(outside, join(dir, 'escape'));
-    const documents: DocumentListEntry[] = [];
+    const documents: KnownDocumentListEntry[] = [];
     const { truncated } = await walkContentDirForShowAll({
       contentDir: dir,
       contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),
@@ -210,7 +210,7 @@ describe('walkContentDirForShowAll — start directory containment', () => {
     mkdirSync(join(dir, 'real'));
     writeFileSync(join(dir, 'real', 'note.md'), '# Note\n');
     symlinkSync(join(dir, 'real'), join(dir, 'alias'));
-    const documents: DocumentListEntry[] = [];
+    const documents: KnownDocumentListEntry[] = [];
     await walkContentDirForShowAll({
       contentDir: dir,
       contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),
@@ -223,7 +223,7 @@ describe('walkContentDirForShowAll — start directory containment', () => {
 
   test('a path that does not exist lists nothing', async () => {
     const dir = makeFlatFixture(1);
-    const documents: DocumentListEntry[] = [];
+    const documents: KnownDocumentListEntry[] = [];
     await walkContentDirForShowAll({
       contentDir: dir,
       contentFilter: createContentFilter({ projectDir: dir, contentDir: dir }),

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
 const runCloudPipe = vi.fn(async () => {});
 
@@ -7,7 +7,7 @@ vi.mock('../mcp/brain/pipe.ts', () => ({ runCloudPipe }));
 const { mcpCommand } = await import('./mcp.ts');
 
 describe('the Cloud open-knowledge mcp without --port warns about retired OK_ env vars', () => {
-  let stderr: ReturnType<typeof vi.spyOn>;
+  let stderr: MockInstance<typeof process.stderr.write>;
   beforeEach(() => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     vi.stubEnv('OK_MCP_AUTOSTART', undefined);

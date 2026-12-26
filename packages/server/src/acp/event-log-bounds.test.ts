@@ -9,9 +9,15 @@ import { boundSessionUpdateForLog, coalesceChunkInto } from './event-log-bounds.
 
 const big = 'x'.repeat(50_000);
 
-const CODEX: CodexLegacyAgentIdentity = fixture.agents.codexRegistry;
-const CODEX_CUSTOM: CodexLegacyAgentIdentity = fixture.agents.codexCustom;
-const OTHER_AGENT: CodexLegacyAgentIdentity = fixture.agents.claudeRegistry;
+const CODEX: CodexLegacyAgentIdentity = { source: 'registry', id: fixture.agents.codexRegistry.id };
+const CODEX_CUSTOM: CodexLegacyAgentIdentity = {
+  source: 'custom',
+  id: fixture.agents.codexCustom.id,
+};
+const OTHER_AGENT: CodexLegacyAgentIdentity = {
+  source: 'registry',
+  id: fixture.agents.claudeRegistry.id,
+};
 
 function chunk(
   sessionUpdate: string,

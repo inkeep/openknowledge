@@ -1,18 +1,15 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "module": "esnext",
+    "module": "ESNext",
     "lib": ["ES2024", "DOM"],
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["../app/src/*"]
+    }
   },
-  "include": [
-    "src",
-    "scripts/build-skill-assets.ts",
-    "tests/support",
-    "tests/released-cli/released-cli.test-helper.ts",
-    "tests/released-cli/prepare-released-cli.ts",
-    "*.ts"
-  ],
-  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+  "include": ["src", "tests", "*.ts", "scripts/**/*.test.ts", "scripts/build-skill-assets.ts"]
 }

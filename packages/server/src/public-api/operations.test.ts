@@ -241,7 +241,9 @@ describe('operationError', () => {
   it('logs stranded pages when a refusal cause cannot carry them', () => {
     const error = vi.fn();
     const previous = setRuntimeLoggerFactory(() => ({ error, info() {}, warn() {}, debug() {} }));
-    onTestFinished(() => setRuntimeLoggerFactory(previous));
+    onTestFinished(() => {
+      setRuntimeLoggerFactory(previous);
+    });
     const cause = new Error('Unexpected storage fault');
     const refusal = new StrandedAssetRenameRefusal(
       cause,
@@ -324,7 +326,7 @@ describe('operationError', () => {
     [500, 'storage-error'],
     [403, 'forbidden'],
     [413, 'payload-too-large'],
-  ])(
+  ] as const)(
     'reports a stopped skill import whose cause is a %s with its title, which names where each copy is',
     (status, type) => {
       const title =
@@ -743,7 +745,9 @@ describe('operationError fallback problem types', () => {
 
   it('emits FORBIDDEN over HTTP with outside-brain when OUTSIDE_BRAIN is not declared', async () => {
     const auth = bareOs.$context<{ request: Request }>().middleware(({ next }) => next());
-    const os = implement(publicApiContract.workspaces.companyDomains.approve);
+    const os = implement(publicApiContract.workspaces.companyDomains.approve).$context<{
+      request: Request;
+    }>();
     const handler = createPublicApiPolicyHandler(
       {
         approve: os.use(auth).handler(

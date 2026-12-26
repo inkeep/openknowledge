@@ -75,7 +75,14 @@ export async function createInstallFixture(optionalParent = false) {
   const packDest = join(root, 'pack');
   const installPrefix = join(root, 'install');
   const archives = new Map<string, Buffer>();
-  const metadata = new Map<string, { readonly versions: Record<string, unknown> }>();
+  const metadata = new Map<
+    string,
+    {
+      readonly name: string;
+      readonly 'dist-tags': { latest: string };
+      readonly versions: Record<string, unknown>;
+    }
+  >();
   const responses = new Map<string, number | 'reset' | 'timeout'>();
   const oneShotResponses = new Map<string, number[]>();
   const requests: string[] = [];
@@ -112,6 +119,7 @@ export async function createInstallFixture(optionalParent = false) {
     npm_config_registry: registryUrl,
     npm_config_fetch_retries: '0',
     pnpm_config_registry: registryUrl,
+    pnpm_config_store_dir: join(root, 'store'),
     pnpm_config_cache_dir: join(root, 'pnpm-cache'),
     pnpm_config_fetch_retries: '0',
   };
@@ -164,7 +172,6 @@ export async function createInstallFixture(optionalParent = false) {
       join(root, 'pnpm-workspace.yaml'),
       YAML.stringify({
         packages: ['packages/*'],
-        storeDir: join(root, 'store'),
         pmOnFail: 'ignore',
       }),
     );

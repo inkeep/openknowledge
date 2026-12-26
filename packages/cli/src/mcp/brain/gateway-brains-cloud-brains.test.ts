@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import { resolveFederated } from '@inkeep/openknowledge-server/brain-forwarding'
 import {
   type FederatedBrain,
   type FederatedBrains,
+  federatedBrainsOutputSchema,
   loadFederatedMcpFetch,
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
@@ -404,33 +406,26 @@ test.each([0, 1])(
     const catalog = count === 0 ? [] : [{ id: 'cloud-wine', scope: 'acme', name: 'wine' }];
     const { agent, cloud, settle } = await upgradingGateway(true, catalog);
     const first = await agent.callTool(listBrains);
+    const firstPage = federatedBrainsOutputSchema.parse(first.structuredContent);
     expect(cloud.settled()).toBeUndefined();
     expect(first.structuredContent).toMatchObject({
       complete: false,
       nextCursor: expect.any(String),
     });
-    expect(first.structuredContent?.notices).toContainEqual(
-      expect.stringContaining('still loading'),
-    );
-    expect(first.structuredContent?.notices).not.toContainEqual(
-      expect.stringContaining(migrationGuide),
-    );
+    expect(firstPage.notices).toContainEqual(expect.stringContaining('still loading'));
+    expect(firstPage.notices).not.toContainEqual(expect.stringContaining(migrationGuide));
     await settle();
     expect(cloud.settled()?.reach).toBe('online');
     const next = await agent.callTool({
       name: 'brains',
-      arguments: { op: { kind: 'list', cursor: first.structuredContent?.nextCursor } },
+      arguments: { op: { kind: 'list', cursor: firstPage.nextCursor } },
     });
     expect(next.structuredContent).toMatchObject({ complete: true, nextCursor: null });
-    expect(next.structuredContent?.brains).toHaveLength(count);
+    const nextPage = federatedBrainsOutputSchema.parse(next.structuredContent);
+    expect(nextPage.brains).toHaveLength(count);
     if (count === 0)
-      expect(next.structuredContent?.notices).toContainEqual(
-        expect.stringContaining(migrationGuide),
-      );
-    else
-      expect(next.structuredContent?.notices ?? []).not.toContainEqual(
-        expect.stringContaining(migrationGuide),
-      );
+      expect(nextPage.notices).toContainEqual(expect.stringContaining(migrationGuide));
+    else expect(nextPage.notices ?? []).not.toContainEqual(expect.stringContaining(migrationGuide));
   },
 );
 
@@ -439,12 +434,14 @@ test.each(['offline', 'unavailable'] as const)(
   async (reach) => {
     const { agent, cloud, settle, view } = await upgradingGateway(true, reach);
     const first = await agent.callTool(listBrains);
+    const firstPage = federatedBrainsOutputSchema.parse(first.structuredContent);
     await settle();
     expect(cloud.settled()?.reach).toBe(reach);
     expect(view.notices?.()).not.toContainEqual(expect.stringContaining(migrationGuide));
+    assert(typeof firstPage.nextCursor === 'string');
     const rest = await agent.callTool({
       name: 'brains',
-      arguments: { op: { kind: 'list', cursor: first.structuredContent?.nextCursor } },
+      arguments: { op: { kind: 'list', cursor: firstPage.nextCursor } },
     });
     expect(rest.structuredContent).toMatchObject({
       complete: false,
@@ -465,11 +462,10 @@ test.each([
     await settle();
     expect(cloud.settled()?.reach).toBe('signed-out');
     const reply = await agent.callTool(listBrains);
+    const replyPage = federatedBrainsOutputSchema.parse(reply.structuredContent);
     expect(reply.structuredContent).toMatchObject({ complete: false, nextCursor: null });
-    expect(reply.structuredContent?.notices).toContainEqual(expect.stringContaining(notice));
-    expect(reply.structuredContent?.notices).not.toContainEqual(
-      expect.stringContaining(migrationGuide),
-    );
+    expect(replyPage.notices).toContainEqual(expect.stringContaining(notice));
+    expect(replyPage.notices).not.toContainEqual(expect.stringContaining(migrationGuide));
   },
 );
 
@@ -581,12 +577,15 @@ test('when the cloud list fails, a former short name goes to a cloud brain known
     }),
     discover: () => [renamedNotes],
     cloud: {
+      owns: (brain) => brain.scope === 'acme',
       list: async () => [],
       committed: () => committed,
       complete: () => false,
-      settled: () => ({ reach: 'unavailable', notice: 'down' }),
+      settled: () => ({ reach: 'unavailable', retryable: true }),
+      signedOutHint: 'Sign in to Cloud.',
+      outcomeId: () => 0,
       bound: () => undefined,
-      notices: () => ['down'],
+      notice: () => 'down',
       findById: async () => undefined,
       call: async () => ({ content: [] }),
     },

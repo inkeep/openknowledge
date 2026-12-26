@@ -4,6 +4,7 @@ import {
   FolderSyncReceiptSchema,
 } from '@inkeep/openknowledge-core/public-api';
 import { expect, test } from 'vitest';
+import { parseDocId } from '../storage/doc-id.ts';
 import type { FolderSyncDocumentObservation } from '../storage/folder-sync-store.ts';
 import type { ExecCatalogRequest } from '../storage/providers.ts';
 import { MODE_FOLDER_SYNC_EXECUTORS } from './mode-operations.ts';
@@ -59,7 +60,9 @@ test.each([
         return commit({ ok: false, reason: 'not-found', subject: missing.name });
       return commit({
         ok: true,
-        docIds: new Map([[storedDocumentPath(observed.path), { id: PAGE, epoch: 'epoch' }]]),
+        docIds: new Map([
+          [storedDocumentPath(observed.path), { id: parseDocId(PAGE), epoch: 'epoch' }],
+        ]),
         sql: () => {
           for (const { id, name, executable } of modes) catalogBits.set(name, { id, executable });
         },
@@ -70,6 +73,7 @@ test.each([
           discardedUploads: [],
           movedDocs: [],
         }),
+        createdPaths: new Map(),
         executableChanges: modes.map(({ name, executable }) => ({ name, executable })),
       });
     };

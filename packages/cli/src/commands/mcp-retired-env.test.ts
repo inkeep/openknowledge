@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
 const runBrainMcp = vi.fn(async () => {});
 
@@ -7,7 +7,7 @@ vi.mock('../mcp/brain/run.ts', () => ({ runBrainMcp }));
 const { mcpCommand } = await import('./mcp.ts');
 
 describe('open-knowledge mcp warns about retired OK_ env vars', () => {
-  let stderr: ReturnType<typeof vi.spyOn>;
+  let stderr: MockInstance<typeof process.stderr.write>;
   const saved: Record<string, string | undefined> = {};
   const names = [
     'OK_MCP_AUTOSTART',

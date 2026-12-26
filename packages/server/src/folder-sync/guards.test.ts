@@ -31,7 +31,7 @@ const rootPath = (itemId: string | null) => ({
 
 function context(
   observed = document(),
-  occupant = observed.docId,
+  occupant: string | null = observed.docId,
   additional: readonly FolderSyncDocumentObservation[] = [],
 ): FolderSyncGuardContext {
   const documents = new Map(
@@ -42,6 +42,7 @@ function context(
     asset: () => undefined,
     path: () => rootPath(occupant),
     ancestors: () => [],
+    folderHolds: () => false,
   };
   const fence: FolderSyncFence = {
     assertOperationExecutable: () => {
@@ -323,14 +324,14 @@ describe('a document stored under the decomposed (NFD) spelling of its name', ()
 
 describe('a page stored under one page extension', () => {
   test('is not matched by its path with the other page extension', () => {
-    const stored = document({ name: 'Guide', path: 'Guide.mdx' });
+    const stored = document({ path: 'Guide.mdx' });
     expect(checkFolderSyncGuards(context(stored), undefined, deleteAt('Guide.md', stored))).toBe(
       'stale_version',
     );
   });
 
   test('is not matched by the text file path its name spells', () => {
-    const stored = document({ name: 'notes.txt', path: 'notes.txt.md' });
+    const stored = document({ path: 'notes.txt.md' });
     expect(checkFolderSyncGuards(context(stored), undefined, deleteAt('notes.txt', stored))).toBe(
       'stale_version',
     );

@@ -17,7 +17,9 @@ it('repairs a moved OSS launcher only on explicit reconnect, leaving startup rea
   mkdirSync(join(home, '.claude'), { recursive: true });
   mkdirSync(join(cwd, '.openknowledge'), { recursive: true });
   writeFileSync(join(cwd, '.openknowledge', 'config.yml'), '');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('APPDATA', join(home, 'AppData', 'Roaming'));

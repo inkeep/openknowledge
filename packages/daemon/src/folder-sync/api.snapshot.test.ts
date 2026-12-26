@@ -101,7 +101,9 @@ test('a page of documents is read without turning its text back into bytes', asy
   const encoded = vi.spyOn(TextEncoder.prototype, 'encode');
   onTestFinished(() => encoded.mockRestore());
 
-  expect(await Array.fromAsync(api.documentPages(IDENTITY, ['known.md']))).toEqual([[]]);
+  expect(
+    await Array.fromAsync(api.documentPages(IDENTITY, ['known.md'], new AbortController().signal)),
+  ).toEqual([[]]);
 
   expect(encoded.mock.calls.filter(([text]) => text?.includes(SNAPSHOT_ID))).toEqual([]);
 });

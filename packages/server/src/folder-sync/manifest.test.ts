@@ -8,7 +8,7 @@ import {
   FolderSyncOperationSchema,
   folderSyncCanonicalJson,
 } from '@inkeep/openknowledge-core/public-api';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { folderSyncDigest } from './digest.ts';
 import {
   folderSyncPageHash,
@@ -29,7 +29,7 @@ function operation(input: unknown): FolderSyncOperation {
 }
 
 function rename(operationId: string, fromPath: string, toPath: string, itemId = ITEM) {
-  return operation({
+  const renamed = operation({
     operationId,
     kind: 'document_rename',
     dependsOn: [],
@@ -44,6 +44,8 @@ function rename(operationId: string, fromPath: string, toPath: string, itemId = 
     },
     effects: { createsFolders: [] },
   });
+  assert(renamed.kind === 'document_rename');
+  return renamed;
 }
 
 function update(operationId: string, expected: unknown, dependsOn: string[] = [], itemId = ITEM) {
@@ -59,7 +61,7 @@ function update(operationId: string, expected: unknown, dependsOn: string[] = []
 }
 
 function create(operationId: string, path: string, overrides: Record<string, unknown> = {}) {
-  return operation({
+  const created = operation({
     operationId,
     kind: 'document_create',
     dependsOn: [],
@@ -74,6 +76,8 @@ function create(operationId: string, path: string, overrides: Record<string, unk
     content: { digest: DIGEST, length: 4 },
     ...overrides,
   });
+  assert(created.kind === 'document_create');
+  return created;
 }
 
 function rules(operations: FolderSyncOperation[]): string[] {
@@ -146,6 +150,7 @@ describe('prepareFolderSyncManifest', () => {
       },
     });
     for (const candidate of [onlyItem, wrongPath, nonPage]) {
+      assert(candidate.kind === 'document_create');
       const ordinary = prepareFolderSyncManifest([candidate]);
       expect(ordinary.ok).toBe(true);
       if (!ordinary.ok) continue;

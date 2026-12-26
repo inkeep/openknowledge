@@ -1,4 +1,4 @@
-import type { Document } from '@hocuspocus/server';
+import { Document } from '@hocuspocus/server';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -16,7 +16,7 @@ const CALLOUT_FRONTMATTER = '---\ntitle: All hands\n---\n\n';
 const CALLOUT_SEED = `${CALLOUT_FRONTMATTER}<Callout type="info">\n\n- Bob: started\n- Carol: started\n\n</Callout>\n\nWrap up\n`;
 
 interface Rig {
-  readonly server: Y.Doc;
+  readonly server: Document;
   readonly bob: Y.Doc;
   replica(): Y.Doc;
   pushFrom(replica: Y.Doc, who: string): void;
@@ -25,7 +25,7 @@ interface Rig {
 }
 
 function createRig(seed = SEED): Rig {
-  const server = new Y.Doc();
+  const server = new Document('all-hands/rederive-untouched-line.md');
   server.transact(() => applyDiskContentToDoc(server, seed), FILE_WATCHER_ORIGIN);
   const detach = setupServerObservers({
     doc: server,
@@ -52,19 +52,6 @@ function createRig(seed = SEED): Rig {
     pullInto: (doc) => Y.applyUpdate(doc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc))),
     dispose: detach,
   };
-}
-
-function asDocument(ydoc: Y.Doc): Document {
-  return {
-    name: 'all-hands/rederive-untouched-line.md',
-    awareness: undefined,
-    getText: (n: string) => ydoc.getText(n),
-    getMap: (n: string) => ydoc.getMap(n),
-    getXmlFragment: (n: string) => ydoc.getXmlFragment(n),
-    transact: (fn: () => void, origin?: unknown) => ydoc.transact(fn, origin),
-    on: ydoc.on.bind(ydoc),
-    off: ydoc.off.bind(ydoc),
-  } as unknown as Document;
 }
 
 function bobsItem(doc: Y.Doc): string {
@@ -100,7 +87,16 @@ function editSourceFromReplica(rig: Rig, who: string, edit: (text: Y.Text) => vo
 
 function writeAsAgent(rig: Rig, markdown: string, position: 'append' | 'replace'): void {
   rig.server.transact(
-    () => applyAgentMarkdownWrite(asDocument(rig.server), markdown, position),
+    () =>
+      applyAgentMarkdownWrite(
+        rig.server,
+        markdown,
+        position,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ),
     AGENT_WRITE_ORIGIN,
   );
 }

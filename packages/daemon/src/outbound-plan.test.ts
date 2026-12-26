@@ -298,7 +298,7 @@ describe('classifyOutboundPlan', () => {
   });
 
   it('counts a document edited by hand as edited even when a rename also updated its links', () => {
-    const plan = many(50, (i) => [
+    const plan = Array.from({ length: 50 }, (_, i) => [
       update(`doc${i}`, `doc${i}.md`, 'v0', 'v1'),
       related(`doc${i}`, `doc${i}.md`, false, 'v1', 'v2'),
     ]).flat();

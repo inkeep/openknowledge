@@ -24,7 +24,7 @@ function doc(
     itemId: documentItemId(relPath),
     relPath,
     digest,
-    inode,
+    inode: `${BigInt(inode)}`,
     fileBirth,
   };
 }
@@ -35,7 +35,14 @@ function present(
   inode: number,
   fileBirth: string | null = null,
 ): LocalEntry {
-  return { kind: 'present', lane: 'document', relPath, digest, inode, fileBirth };
+  return {
+    kind: 'present',
+    lane: 'document',
+    relPath,
+    digest,
+    inode: `${BigInt(inode)}`,
+    fileBirth,
+  };
 }
 
 function absent(relPath: string): LocalEntry {

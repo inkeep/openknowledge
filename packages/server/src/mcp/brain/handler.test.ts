@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { BrainApplication } from '../../brain-application.ts';
+import { brainAuthorization } from '../../public-api/brain-authorization.test-helper.ts';
 import * as runtimeLogger from '../../runtime-logger.ts';
 import { parseDocId } from '../../storage/doc-id.ts';
 import {
@@ -21,6 +22,7 @@ test('brain MCP requests are logged under /mcp and their problems name the MCP h
     versionFloor: null,
     origin,
     principalResolver: {
+      name: 'anonymous-test',
       resolve: async () => ({ outcome: 'anonymous', reason: 'no-credential' }),
     },
   });
@@ -72,6 +74,7 @@ test.each(['revoked', 'stale', 'unknown'] as const)(
         version: '0.0.0-test',
         versionFloor: null,
         uploads: {
+          attachmentFolderPath: async () => '',
           upload: async (actor, _input, passedAccess) => {
             expect(passedAccess?.permission).toBe('can_edit');
             expect(requireEdit).toHaveBeenCalledWith('can_edit');
@@ -120,10 +123,11 @@ test.each(['revoked', 'stale', 'unknown'] as const)(
       {
         principal: { id: 'upload-owner', source: 'okcloud' },
         actionAccess,
+        getAuthorization: brainAuthorization('editor'),
         mapActionRefusal: (error) =>
           kind !== 'unknown' && error === revoked
             ? {
-                code: kind === 'stale' ? 'project-action-stale' : 'membership-unavailable',
+                code: kind === 'stale' ? 'brain-action-stale' : 'membership-unavailable',
                 message: 'Project access changed',
                 retryable: kind === 'stale',
               }
@@ -143,7 +147,7 @@ test.each(['revoked', 'stale', 'unknown'] as const)(
       kind === 'unknown'
         ? 'internal'
         : kind === 'stale'
-          ? 'project-action-stale'
+          ? 'brain-action-stale'
           : 'membership-unavailable',
     );
     expect(requireEdit).toHaveBeenCalledWith('can_edit');
@@ -281,7 +285,11 @@ test.each(['made-up', 'cloud_mcp', 'system', 'browser'])(
     const upload = vi.fn();
     const mcp = createBrainMcpServicesHandler(
       { exec: {} as never },
-      { version: '0.0.0-test', versionFloor: null, uploads: { upload } },
+      {
+        version: '0.0.0-test',
+        versionFloor: null,
+        uploads: { upload, attachmentFolderPath: async () => '' },
+      },
     );
     const response = await mcp(
       new Request(`${origin}/mcp`, {

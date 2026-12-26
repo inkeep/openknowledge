@@ -84,7 +84,7 @@ test.each([
       },
       deleteDocuments: async (request) => {
         requests.push(request);
-        return { ok: true, deleted: [] };
+        return { ok: true, deleted: [], cleanupFailures: [] };
       },
       editDocument: async () => {
         throw new Error('a delete edits no document');

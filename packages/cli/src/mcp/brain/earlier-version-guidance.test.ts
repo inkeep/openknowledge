@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -85,7 +86,9 @@ test('neither the real home nor the configured home is a project, including thro
   symlinkSync(actual, link, 'junction');
   vi.stubEnv('HOME', link);
   vi.stubEnv('USERPROFILE', link);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   expect(detectEarlierVersionSignal({ home, startupCwd: actual })).toBeUndefined();
   expect(detectEarlierVersionSignal({ home, startupCwd: 'relative' })).toBeUndefined();
 });
@@ -189,6 +192,7 @@ test('a folder that did not answer which brain it belongs to is not looked at fo
   onTestFinished(() => view.close());
   const noticesNow = async () => {
     expect(await view.list({ fresh: true })).toEqual([]);
+    assert(view.current);
     expect(await view.current()).toBeUndefined();
     return view.notices?.();
   };
@@ -360,7 +364,9 @@ test('synced folder instructions take precedence over v0 state', () => {
 test('the shared host never takes the retired channel from its own environment', async () => {
   const { stateRoot } = fixture();
   vi.stubEnv('OK_CHANNEL', 'beta');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const view = createFederatedLocalBrains({ stateRoot, discover: () => [] });
   onTestFinished(() => view.close());
   expect(await view.list({ fresh: true })).toEqual([]);

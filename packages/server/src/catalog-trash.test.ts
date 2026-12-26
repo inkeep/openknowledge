@@ -4,7 +4,7 @@ import { publicApiContract } from '@inkeep/openknowledge-core/public-api';
 import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api/brain-action-denied';
 import type { BrainActionPermission } from '@inkeep/openknowledge-core/public-api/brain-permissions';
 import { ORPCError } from '@orpc/server';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import type { BrainApplication } from './brain-application.ts';
 import { BrainOperationError } from './brain-operation-error.ts';
 import { createCatalogTrashOperations } from './catalog-trash.ts';
@@ -90,7 +90,8 @@ async function problemOf(run: Promise<unknown>): Promise<BrainOperationError['pr
     (cause: unknown) => cause,
   );
   expect(error).toBeInstanceOf(BrainOperationError);
-  return (error as BrainOperationError).problem;
+  assert(error instanceof BrainOperationError);
+  return error.problem;
 }
 
 describe('Cloud trash operations', () => {

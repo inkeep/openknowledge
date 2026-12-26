@@ -419,9 +419,12 @@ describe.each([
   });
 
   test('a reason about the person themselves is given alone', () => {
-    for (const row of rows)
-      for (const { reasons: given } of Object.values(row))
-        if (given.some((reason) => givenAlone.includes(reason))) expect(given).toHaveLength(1);
+    const standaloneReasons: ReadonlySet<string> = new Set(givenAlone);
+    for (const row of rows) {
+      const entries: ReadonlyArray<{ reasons: readonly string[] }> = Object.values(row);
+      for (const { reasons: given } of entries)
+        if (given.some((reason) => standaloneReasons.has(reason))) expect(given).toHaveLength(1);
+    }
   });
 
   test('every reason a row can give is published as a known value', () => {

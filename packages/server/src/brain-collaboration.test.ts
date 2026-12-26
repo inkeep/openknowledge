@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { createBrainCollaboration } from './brain-collaboration.ts';
 
 test('direct connections use the supplied persistence extension', async () => {
@@ -6,7 +6,7 @@ test('direct connections use the supplied persistence extension', async () => {
   const server = createBrainCollaboration({
     persistence: {
       extension: {
-        onLoadDocument({ documentName, document }) {
+        async onLoadDocument({ documentName, document }) {
           loaded.push(documentName);
           document.getText('source').insert(0, 'Stored content');
         },
@@ -16,6 +16,7 @@ test('direct connections use the supplied persistence extension', async () => {
   });
   try {
     const connection = await server.openDirectConnection('notes.md');
+    assert(connection.document);
     expect(loaded).toEqual(['notes.md']);
     expect(connection.document.getText('source').toString()).toBe('Stored content');
     await connection.disconnect();

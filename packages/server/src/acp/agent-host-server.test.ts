@@ -4,14 +4,13 @@ import { Server as HttpServer } from 'node:http';
 import { Socket } from 'node:net';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
-import type { PinoLogger } from '../logger.ts';
+import { createTestLogger, type PinoLogger } from '../logger.ts';
 import {
   APP_PAGE_ORIGIN,
   OTHER_PORT_PAGE_ORIGINS,
   REFUSED_PAGE_ORIGINS,
 } from '../page-origin-cases.test-helper.ts';
 import { requestTargetStatus } from '../request-target.test-helper.ts';
-import { getLogger } from '../runtime-logger.ts';
 import { type AgentHostServer, startAgentHostServer } from './agent-host-server.ts';
 import type { AcpThreadManager } from './thread-manager.ts';
 
@@ -34,7 +33,7 @@ async function start(
 ): Promise<AgentHostServer> {
   host = await startAgentHostServer({
     token: 'secret',
-    log: log ?? getLogger('agent-host-test'),
+    log: log ?? createTestLogger('agent-host-test'),
     manager: async () => manager,
     catalog: async () => ({ agents: [], stale: false, registryUnreachable: false, maxThreads: 8 }),
     models: async (agentId) => ({ agentId, candidates: [], reason: 'unsupported' }),
@@ -93,7 +92,7 @@ describe('startAgentHostServer', () => {
     const catalog = Promise.withResolvers<typeof expected>();
     const server = await startAgentHostServer({
       token: 'secret',
-      log: getLogger('agent-host-test'),
+      log: createTestLogger('agent-host-test'),
       manager: async () => undefined,
       catalog: () => {
         requestStarted.resolve();
@@ -192,7 +191,7 @@ describe('startAgentHostServer', () => {
   test('a catalog that cannot be read answers 503 with a wait the app window can read', async () => {
     host = await startAgentHostServer({
       token: 'secret',
-      log: getLogger('agent-host-test'),
+      log: createTestLogger('agent-host-test'),
       manager: async () => undefined,
       catalog: () => Promise.reject(new Error('registry offline')),
       models: async (agentId) => ({ agentId, candidates: [], reason: 'unsupported' }),

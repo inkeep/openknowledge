@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Document, type Hocuspocus as HocuspocusServer } from '@hocuspocus/server';
+import { Document, Hocuspocus, type Hocuspocus as HocuspocusServer } from '@hocuspocus/server';
 import { COMMENT_THREAD_MARK_NAME, DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -69,12 +69,12 @@ import { ResidentLimitError } from '../resident-limit.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { setupServerObservers } from '../server-observers.ts';
 import { studioSkillDocuments } from '../skills-served/studio-documents.ts';
-import { parseDocId } from '../storage/doc-id.ts';
+import { type DocId, parseDocId } from '../storage/doc-id.ts';
 import {
   createDocumentReadService,
   type DocumentReadService,
 } from '../storage/document-read-service.ts';
-import type { DocRegistry, FolderNode, RecordedTimes } from '../storage/providers.ts';
+import type { FolderNode, RecordedTimes } from '../storage/providers.ts';
 import {
   AgentWriteRefusedError,
   QUARANTINED_PAGE_DETAIL,
@@ -84,7 +84,11 @@ import { documentEtag } from '../version-hash.ts';
 import { createWriteAdvisoryGate, type WriteAdvisoryGate } from '../write-advisory-gate.ts';
 import { WRITE_TIMEOUT_MS } from './boundary.ts';
 import { brainAuthorization } from './brain-authorization.test-helper.ts';
-import { type BrainPublicAuthorization, localBrainAuthorizer } from './brain-authorization.ts';
+import {
+  type BrainPublicAuthorization,
+  type BrainPublicAuthorizer,
+  localBrainAuthorizer,
+} from './brain-authorization.ts';
 import { createDocumentEditIdempotency } from './document-edits.ts';
 import { type BrainDocumentsPublicApiOptions, createBrainDocumentsPublicApi } from './documents.ts';
 import { createKeyedChangeLedger } from './keyed-changes.ts';
@@ -112,23 +116,23 @@ const ORIGIN = 'https://project.example';
 const NAMES = ['notes/two.md', 'notes/one.md', '__system__', 'alpha.md'].map(storedDocumentPath);
 const ID_STEM = 'doc_01jcx3r7m8e9fq2v5w6yz0';
 const NAME_IDS = new Map([
-  [storedDocumentPath('notes/two.md'), `${ID_STEM}aaa2`],
-  [storedDocumentPath('notes/one.md'), `${ID_STEM}aaa1`],
-  [storedDocumentPath('alpha.md'), `${ID_STEM}aaa3`],
+  [storedDocumentPath('notes/two.md'), parseDocId(`${ID_STEM}aaa2`)],
+  [storedDocumentPath('notes/one.md'), parseDocId(`${ID_STEM}aaa1`)],
+  [storedDocumentPath('alpha.md'), parseDocId(`${ID_STEM}aaa3`)],
 ]);
 const BRAIN_ID = 'brn_01jcx3r7m8e9fq2v5w6yz0brn1';
-const ONE_ID = `${ID_STEM}aaa1`;
-const ALPHA_FIXTURE_ID = `${ID_STEM}aaa3`;
+const ONE_ID = parseDocId(`${ID_STEM}aaa1`);
+const ALPHA_FIXTURE_ID = parseDocId(`${ID_STEM}aaa3`);
 const FIXTURE_IDS = new Map(NAME_IDS);
 
-function fixtureIdOf(name: DocumentPath): string {
+function fixtureIdOf(name: DocumentPath): DocId {
   const known = FIXTURE_IDS.get(name);
   if (known !== undefined) return known;
-  const id = `${ID_STEM}n${String(FIXTURE_IDS.size).padStart(3, '0')}`;
+  const id = parseDocId(`${ID_STEM}n${String(FIXTURE_IDS.size).padStart(3, '0')}`);
   FIXTURE_IDS.set(name, id);
   return id;
 }
-const NO_SUCH_ID = `${ID_STEM}zzzz`;
+const NO_SUCH_ID = parseDocId(`${ID_STEM}zzzz`);
 
 const logged: { level: string; data: unknown }[] = [];
 
@@ -147,10 +151,10 @@ beforeEach(() => {
 
 function fixture(
   readDoc?: DocumentReadService['readDoc'],
-  idForPath: (name: DocumentPath) => string | undefined = (name) => NAME_IDS.get(name),
+  idForPath: (name: DocumentPath) => DocId | undefined = (name) => NAME_IDS.get(name),
   resolveLinkedPath?: (path: string) => string | undefined,
 ) {
-  const authorize = vi.fn(
+  const authorize = vi.fn<BrainPublicAuthorizer>(
     async (): Promise<BrainPublicAuthorization> => ({
       outcome: 'resolved',
       context: { workspaceId: 'local', actor: { kind: 'principal', id: 'local' } },
@@ -753,7 +757,7 @@ describe('document content etag', () => {
       brainId: 'local',
       path: 'alpha.md',
     });
-    occupant = `${ID_STEM}aaa9`;
+    occupant = parseDocId(`${ID_STEM}aaa9`);
     const after = await api.brains.documents.content.lookup({ brainId: 'local', path: 'alpha.md' });
     expect(after.content).toBe(before.content);
     expect(after.document.id).not.toBe(before.document.id);
@@ -819,7 +823,7 @@ const SCOPED_IDS = new Map([
 
 function singleDocumentFixture(options: {
   readonly name: DocumentPath;
-  readonly id: string;
+  readonly id: DocId;
   readonly source: () => string;
 }) {
   const handler = createBrainDocumentsPublicApi({
@@ -846,7 +850,7 @@ function singleDocumentFixture(options: {
 
 describe('document extensions', () => {
   test('headings never interpret editable text source as Markdown', async () => {
-    const id = `${ID_STEM}aaa5`;
+    const id = parseDocId(`${ID_STEM}aaa5`);
     const { api } = singleDocumentFixture({
       name: storedDocumentPath('script.py'),
       id,
@@ -860,8 +864,8 @@ describe('document extensions', () => {
   });
 
   test('headings page in document order, keep a cursor across an edit that leaves them, and refuse one from another document or after they change', async () => {
-    const longId = `${ID_STEM}aaa6`;
-    const otherId = `${ID_STEM}aaa7`;
+    const longId = parseDocId(`${ID_STEM}aaa6`);
+    const otherId = parseDocId(`${ID_STEM}aaa7`);
     const long = storedDocumentPath('long.md');
     const other = storedDocumentPath('other.md');
     const sources = new Map([
@@ -938,7 +942,7 @@ describe('document extensions', () => {
   });
 
   test('a heading list asked for includeTotalCount counts on every page, at limits 1 and 2, the headings a full walk returns, and carries no count otherwise', async () => {
-    const countedId = `${ID_STEM}aab1`;
+    const countedId = parseDocId(`${ID_STEM}aab1`);
     const source = [
       '# One',
       'A paragraph.',
@@ -1001,7 +1005,7 @@ describe('document extensions', () => {
   });
 
   test('reads report the path the catalog stores, and the other extension names no document', async () => {
-    const id = `${ID_STEM}aaa8`;
+    const id = parseDocId(`${ID_STEM}aaa8`);
     const { api } = singleDocumentFixture({
       name: storedDocumentPath('deck.mdx'),
       id,
@@ -1019,7 +1023,7 @@ describe('document extensions', () => {
   });
 
   test('reads of a text document answer its full name as its path', async () => {
-    const id = `${ID_STEM}aaa4`;
+    const id = parseDocId(`${ID_STEM}aaa4`);
     const { api } = singleDocumentFixture({
       name: storedDocumentPath('config.yaml'),
       id,
@@ -1228,7 +1232,7 @@ describe('document edits through the public API', () => {
   ) {
     const requests: BrainEditRequest[] = [];
     const ids = new Map(NAME_IDS);
-    const idOf = (name: DocumentPath): string => {
+    const idOf = (name: DocumentPath): DocId => {
       const id = fixtureIdOf(name);
       ids.set(name, id);
       return id;
@@ -1282,7 +1286,12 @@ describe('document edits through the public API', () => {
 
   function kernelOver(
     live: Document,
-    overrides: Partial<BrainEditingDependencies> = {},
+    {
+      docRegistry,
+      ...overrides
+    }: Omit<Partial<BrainEditingDependencies>, 'docRegistry'> & {
+      docRegistry?: Partial<BrainEditingDependencies['docRegistry']>;
+    } = {},
   ): BrainEditingDependencies {
     const origin = { source: 'agent' };
     return {
@@ -1297,7 +1306,11 @@ describe('document edits through the public API', () => {
           operation(async () => ({ dc: { document: live }, origin, agentId: 'agent-a' })),
       } as unknown as AgentSessionManager,
       documentReadService: { exists: () => true },
-      docRegistry: { admittedNames: async () => ['alpha.md'], idForPath: fixtureIdOf },
+      docRegistry: {
+        admittedNames: async () => [storedDocumentPath('alpha.md')],
+        idForPath: fixtureIdOf,
+        ...docRegistry,
+      },
       writeAdvisoryTargets: () => ({
         fileExists: null,
         folderExists: null,
@@ -1318,7 +1331,15 @@ describe('document edits through the public API', () => {
 
   test('writing and patching an existing page keep its legacy name', async () => {
     const live = new Document('CON.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const kernel = kernelOver(live);
     const { api, idOf } = editingFixture((request) => editBrainDocumentWithSource(kernel, request));
     const page = { brainId: 'local', documentId: idOf(storedDocumentPath('CON.md')) };
@@ -1355,7 +1376,7 @@ describe('document edits through the public API', () => {
   test('an in-app agent write under a __template__/ name that is not a valid name is refused as an invalid request', async () => {
     const kernel = kernelOver(new Document('alpha.md'));
     await expect(
-      writeDocumentThroughEdit((request) => editBrainDocument(kernel, request), {
+      writeDocumentThroughEdit((request) => editBrainDocumentWithSource(kernel, request), {
         documentPath: '__template__/notes/../daily',
         file: 'notes/daily.md',
         markdown: '# Daily\n',
@@ -1540,7 +1561,15 @@ describe('document edits through the public API', () => {
 
   test('an edit whose caller lost access before it applied answers the refusal and leaves the content as it was', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const kernel = kernelOver(live);
     const { api } = editingFixture(
       (request) => editBrainDocumentWithSource(kernel, request),
@@ -1567,7 +1596,15 @@ describe('document edits through the public API', () => {
 
   test('an edit whose caller loses access after it applied answers the edited document with what the caller could do before', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const kernel = kernelOver(live);
     const { api } = editingFixture(
       (request) => editBrainDocumentWithSource(kernel, request),
@@ -1718,14 +1755,21 @@ describe('document edits through the public API', () => {
     'renamed',
   ] as const)('a spine %s before writing does not consume the idempotency key', async (code) => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     let inSpine = false;
     let refused = true;
     const kernel = kernelOver(live, {
       docRegistry: {
-        idForPath: () =>
-          inSpine && refused && code === 'renamed' ? 'replacement' : ALPHA_FIXTURE_ID,
-      } as BrainEditingDependencies['docRegistry'],
+        idForPath: () => (inSpine && refused && code === 'renamed' ? NO_SUCH_ID : ALPHA_FIXTURE_ID),
+      },
       documentReadService: { exists: () => !(inSpine && refused && code === 'deleted') },
     });
     const rig = editingFixture(
@@ -1799,13 +1843,21 @@ describe('document edits through the public API', () => {
 
   test('document-only writes never expand sibling embeds or prepare brain-wide edits', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const prepareEdit = vi.fn(async () => {
       throw new Error('Sibling preparation must not run');
     });
     const resolveEmbed = vi.fn(() => 'SIBLING SECRET');
     const kernel = kernelOver(live, {
-      docRegistry: { idForPath: () => ALPHA_FIXTURE_ID } as BrainEditingDependencies['docRegistry'],
+      docRegistry: { idForPath: () => ALPHA_FIXTURE_ID },
       prepareEdit,
       resolveEmbed,
     });
@@ -1842,7 +1894,15 @@ describe('document edits through the public API', () => {
     'an agent write records $entries agent effects when recordAgentEffects is $recordAgentEffects',
     async ({ recordAgentEffects, entries }) => {
       const live = new Document('alpha.md');
-      applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+      applyAgentMarkdownWrite(
+        live,
+        '# Alpha\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
       const kernel = kernelOver(
         live,
         recordAgentEffects === undefined ? {} : { recordAgentEffects },
@@ -1868,7 +1928,15 @@ describe('document edits through the public API', () => {
 
   test('If-Match checks the live source and never overrides a body condition', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const before = live.getText('source').toString();
     const tag = documentEtag(ALPHA_FIXTURE_ID, before);
     const kernel = kernelOver(live);
@@ -1914,7 +1982,15 @@ describe('document edits through the public API', () => {
 
   test('only a write with the current version changes the document and records an effect', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const before = live.getText('source').toString();
     const read = documentEtag(ALPHA_FIXTURE_ID, before);
     const kernel = kernelOver(live, { recordAgentEffects: true });
@@ -1969,7 +2045,15 @@ describe('document edits through the public API', () => {
 
   test('an agent frontmatter patch records no agent effects even when recordAgentEffects is true', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const kernel = kernelOver(live, { recordAgentEffects: true });
     const { api } = editingFixture((request) => editBrainDocumentWithSource(kernel, request));
     await api.brains.documents.content.frontmatter.patch({
@@ -2054,13 +2138,21 @@ describe('document edits through the public API', () => {
 
   test('the persistence authority rejects a path rebound after admission', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     let id = ALPHA_FIXTURE_ID;
     const persisted = vi.fn();
     const kernel = kernelOver(live, {
-      docRegistry: { idForPath: () => id } as BrainEditingDependencies['docRegistry'],
+      docRegistry: { idForPath: () => id },
       writeContent: async (_session, _name, _attribution, _mutate, authority) => {
-        id = 'other-file';
+        id = NO_SUCH_ID;
         assertBrainMutationAuthority(authority);
         persisted();
       },
@@ -2092,7 +2184,15 @@ describe('document edits through the public API', () => {
 
   test('a Brain Viewer file grant never authorizes recreation after the file disappears', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     let exists = true;
     let acquisitions = 0;
     const createDocumentWithContent = vi.fn();
@@ -2101,7 +2201,7 @@ describe('document edits through the public API', () => {
       docRegistry: {
         admittedNames: async () => [],
         idForPath: () => ALPHA_FIXTURE_ID,
-      } as BrainEditingDependencies['docRegistry'],
+      },
       createDocumentWithContent,
     });
     const { api } = editingFixture(
@@ -2144,13 +2244,23 @@ describe('document edits through the public API', () => {
     'a $scope-scoped edit answers its broken links, checked against the brain inventory only for the brain',
     async ({ scope, brokenLinks }) => {
       const live = new Document('alpha.md');
-      applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
-      const admittedNames = vi.fn(async () => ['alpha.md', 'secret-sibling.md']);
+      applyAgentMarkdownWrite(
+        live,
+        '# Alpha\n\nFirst.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+      const admittedNames = vi.fn(async () =>
+        ['alpha.md', 'secret-sibling.md'].map(storedDocumentPath),
+      );
       const kernel = kernelOver(live, {
         docRegistry: {
           admittedNames,
           idForPath: () => ALPHA_FIXTURE_ID,
-        } as BrainEditingDependencies['docRegistry'],
+        },
         writeAdvisoryTargets: () => ({
           fileExists: () => false,
           folderExists: () => false,
@@ -2191,12 +2301,20 @@ describe('document edits through the public API', () => {
     '%s answers patch and frontmatter patch with its own broken-link projection',
     async (documentPath, brokenLinks, suppression) => {
       const live = new Document(documentPath);
-      applyAgentMarkdownWrite(live, '# Log\n\nFirst [old](gone.md).\n', 'replace');
+      applyAgentMarkdownWrite(
+        live,
+        '# Log\n\nFirst [old](gone.md).\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
       const kernel = kernelOver(live, {
         docRegistry: {
-          admittedNames: async () => ['alpha.md', 'log.md'],
+          admittedNames: async () => ['alpha.md', 'log.md'].map(storedDocumentPath),
           idForPath: fixtureIdOf,
-        } as BrainEditingDependencies['docRegistry'],
+        },
         writeAdvisoryTargets: () => ({
           fileExists: () => false,
           folderExists: () => false,
@@ -2237,7 +2355,15 @@ describe('document edits through the public API', () => {
     'a document receipt with %s access authorizes edits and loses replay access on revocation',
     async (scope) => {
       const live = new Document('alpha.md');
-      applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+      applyAgentMarkdownWrite(
+        live,
+        '# Alpha\n\nFirst.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
       let current = true;
       const documentAccess = {
         assertRequestCurrent() {},
@@ -2251,12 +2377,14 @@ describe('document edits through the public API', () => {
           };
         }),
       };
-      const admittedNames = vi.fn(async () => ['alpha.md', 'secret-sibling.md']);
+      const admittedNames = vi.fn(async () =>
+        ['alpha.md', 'secret-sibling.md'].map(storedDocumentPath),
+      );
       const kernel = kernelOver(live, {
         docRegistry: {
           admittedNames,
           idForPath: () => ALPHA_FIXTURE_ID,
-        } as BrainEditingDependencies['docRegistry'],
+        },
       });
       const brainRequire = vi.fn(async () => {
         throw new ORPCError('FORBIDDEN');
@@ -2300,13 +2428,21 @@ describe('document edits through the public API', () => {
 
   test('revocation after writing withholds the answer and reports the committed edit', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n\nFirst.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     let current = true;
     const kernel = kernelOver(live, {
       docRegistry: {
         admittedNames: async () => [],
         idForPath: () => ALPHA_FIXTURE_ID,
-      } as BrainEditingDependencies['docRegistry'],
+      },
       onWritten: () => {
         current = false;
       },
@@ -2349,7 +2485,15 @@ describe('document edits through the public API', () => {
 
   test('a keyed edit that fails after it saved answers committed and replays the failure to a retry', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n\nFirst.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const kernel = kernelOver(live, {
       onWritten: (source) => {
         z.literal('# Alpha').parse(source);
@@ -2460,7 +2604,15 @@ describe('document edits through the public API', () => {
     'a keyed edit refused for %s before it wrote anything applies once a retry is let through',
     async (_, refusal, answered) => {
       const live = new Document('alpha.md');
-      applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+      applyAgentMarkdownWrite(
+        live,
+        '# Alpha\n\nFirst.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
       const kernel = kernelOver(live, { sessionManager: refusingFirstSession(live, refusal) });
       const { api, requests } = editingFixture((request) =>
         editBrainDocumentWithSource(kernel, request),
@@ -2485,7 +2637,15 @@ describe('document edits through the public API', () => {
 
   test('a keyed edit to a cold document refused for a full session table applies once a slot frees', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n\nFirst.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const { sessionManager } = kernelOver(live);
     let reservations = 0;
     const kernel = kernelOver(live, {
@@ -2521,7 +2681,15 @@ describe('document edits through the public API', () => {
 
   test('an edit to a document the store no longer admits is refused as busy before it changes anything', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n\nFirst.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const consulted: string[] = [];
     const kernel = kernelOver(live, {
       admitsWrite: (document, name) => {
@@ -2558,7 +2726,7 @@ describe('document edits through the public API', () => {
       readonly documentCapabilityInputs?: () => Promise<DocumentCapabilityInputs>;
     } = {},
   ) {
-    const ids = new Map<DocumentPath, string>();
+    const ids = new Map<DocumentPath, DocId>();
     const created: { path: DocumentPath; source: string }[] = [];
     const create = async (path: DocumentPath, _by: unknown, source = '') => {
       options.beforeCreate?.();
@@ -2569,7 +2737,7 @@ describe('document edits through the public API', () => {
           limit: options.maxDocBytes,
         });
       created.push({ path, source });
-      const id = `${ID_STEM}c${String(ids.size).padStart(3, '0')}`;
+      const id = parseDocId(`${ID_STEM}c${String(ids.size).padStart(3, '0')}`);
       ids.set(path, id);
       return { ok: true, path, id };
     };
@@ -3053,7 +3221,15 @@ describe('document edits through the public API', () => {
 
   test('the etag an edit answers leaves out a peer change saved while the edit was stored', async () => {
     const live = new Document('alpha.md');
-    applyAgentMarkdownWrite(live, '# Alpha\n\nFirst.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      '# Alpha\n\nFirst.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const produced: string[] = [];
     let peerEdits = 1;
     const kernel = kernelOver(live, {
@@ -3428,9 +3604,9 @@ describe('document edits through the public API', () => {
     const before = Y.encodeStateVector(live);
     const kernel = kernelOver(live, {
       docRegistry: {
-        admittedNames: async () => ['a.ts'],
+        admittedNames: async () => [storedDocumentPath('a.ts')],
         idForPath: () => NO_SUCH_ID,
-      } as BrainEditingDependencies['docRegistry'],
+      },
     });
     const { handler, idOf } = editingFixture((request) =>
       editBrainDocumentWithSource(kernel, request),
@@ -3574,7 +3750,12 @@ describe('document edits through the public API', () => {
   }
 
   describe('agent presence', () => {
-    type Stamp = { agentId: string; mode: string; currentDoc?: string; displayName?: string };
+    type Stamp = {
+      agentId: string;
+      mode: string;
+      currentDoc?: string | null;
+      displayName?: string;
+    };
 
     function presenceRig(authorizeContext: Record<string, unknown> = {}) {
       const stamps: Stamp[] = [];
@@ -3709,8 +3890,11 @@ describe('document edits through the public API', () => {
     test('an identified write stamps its flash in the same transaction as the content', async () => {
       const { handler, live, flashes } = flashRig();
       const flashTransactions: boolean[] = [];
+      const source = live.getText('source');
       live.getMap('agent-flash').observe((event) => {
-        flashTransactions.push(event.transaction.changed.has(live.getText('source')));
+        flashTransactions.push(
+          [...event.transaction.changed.keys()].some((type) => Object.is(type, source)),
+        );
       });
       const response = await handler(
         new Request(`${ORIGIN}/v1/brains/local/documents/${ALPHA_FIXTURE_ID}/content/write`, {
@@ -4454,7 +4638,7 @@ describe('document-scoped request authority', () => {
 
   function scoped(
     readDoc?: DocumentReadService['readDoc'],
-    idForPath?: (name: DocumentPath) => string | undefined,
+    idForPath?: (name: DocumentPath) => DocId | undefined,
     resolveLinkedPath?: (path: string) => string | undefined,
   ) {
     const rig = fixture(readDoc, idForPath, resolveLinkedPath);
@@ -4571,7 +4755,7 @@ describe('document-scoped request authority', () => {
 
   test('a file guest hears the brain is not found for anything it cannot open, and a member hears the document is not found', async () => {
     const KEY = '6f1c1a52-58f5-4f0f-9a43-2f1a3c0e9b11';
-    const GONE_ID = `${ID_STEM}aaa9`;
+    const GONE_ID = parseDocId(`${ID_STEM}aaa9`);
     const idForPath = (name: DocumentPath) =>
       name === 'notes/gone.md' ? GONE_ID : NAME_IDS.get(name);
     const linkedTo = (path: string) =>
@@ -4637,7 +4821,7 @@ describe('document-scoped request authority', () => {
       },
     };
     const targets = [
-      { target: 'a sibling', path: 'notes/two.md', id: `${ID_STEM}aaa2` },
+      { target: 'a sibling', path: 'notes/two.md', id: parseDocId(`${ID_STEM}aaa2`) },
       { target: 'a missing path', path: 'missing.md', id: NO_SUCH_ID },
       { target: 'a deleted document', path: 'notes/gone.md', id: GONE_ID },
       { target: 'a link to an unshared file', path: 'alias/two.md', id: NO_SUCH_ID },
@@ -4674,7 +4858,7 @@ describe('document-scoped request authority', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(requireDocument.mock.calls).toEqual([
       ...Array.from({ length: 3 }, () => [ONE_ID, 'can_view']),
-      [`${ID_STEM}aaa2`, 'can_view'],
+      [parseDocId(`${ID_STEM}aaa2`), 'can_view'],
     ]);
   });
 
@@ -4682,7 +4866,15 @@ describe('document-scoped request authority', () => {
     const threadId = '1ba0b1b7-6dc8-4ef9-9b75-46720e8c4567';
     const live = new Document('notes/one.md');
     onTestFinished(() => live.destroy());
-    applyAgentMarkdownWrite(live, 'Shared passage.\n', 'replace');
+    applyAgentMarkdownWrite(
+      live,
+      'Shared passage.\n',
+      'replace',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     const detach = setupServerObservers({
       doc: live,
       xmlFragment: live.getXmlFragment('default'),
@@ -4705,9 +4897,23 @@ describe('document-scoped request authority', () => {
       });
     });
     expect(live.getXmlFragment('default').toString()).toContain(threadId);
+    const path = storedDocumentPath('notes/one.md');
+    const hocuspocus = new Hocuspocus({ quiet: true });
+    hocuspocus.documents.set(path, live);
     const reads = createDocumentReadService({
-      hocuspocus: { documents: new Map([['notes/one.md', live]]) } as HocuspocusServer,
-      docRegistry: { idForPath: () => 'doc-one' } as DocRegistry,
+      hocuspocus,
+      docRegistry: {
+        capabilities: { symlinkInodeAliasing: false },
+        recordedTimes: () => recordedAt([path]),
+        resolvePath: (name) =>
+          name === path ? { ok: true, id: ONE_ID, path } : { ok: false, reason: 'not-found' },
+        pathForId: (id) => (id === ONE_ID ? path : undefined),
+        idForPath: (name) => (name === path ? ONE_ID : undefined),
+        list: () => [path],
+        enumerate: async () => [path],
+        admittedNames: async () => [path],
+        folderGraph: () => [],
+      },
       collaborationPersistence: {} as Parameters<
         typeof createDocumentReadService
       >[0]['collaborationPersistence'],
@@ -4776,7 +4982,7 @@ describe('document-scoped request authority', () => {
         );
         return { status: response.status, body: await response.json() };
       };
-      const unshared = await answer(`${ID_STEM}aaa2`);
+      const unshared = await answer(parseDocId(`${ID_STEM}aaa2`));
       expect(unshared.status, route).toBe(404);
       expect(unshared, route).toEqual(await answer(NO_SUCH_ID));
     }
@@ -4786,7 +4992,7 @@ describe('document-scoped request authority', () => {
     let id = ONE_ID;
     const rig = scoped(
       async () => {
-        id = `${ID_STEM}aaa2`;
+        id = parseDocId(`${ID_STEM}aaa2`);
         return { ok: true, content: 'unshared replacement', docExt: '.md', lifecycle: null };
       },
       () => id,
@@ -4909,9 +5115,9 @@ describe('document-scoped request authority', () => {
 
 describe('orphan hints on a document write', () => {
   const HINT_IDS = new Map([
-    [storedDocumentPath('notes/README.md'), `${ID_STEM}h001`],
-    [storedDocumentPath('notes/orphan.md'), `${ID_STEM}h002`],
-    [storedDocumentPath('notes/linked.md'), `${ID_STEM}h003`],
+    [storedDocumentPath('notes/README.md'), parseDocId(`${ID_STEM}h001`)],
+    [storedDocumentPath('notes/orphan.md'), parseDocId(`${ID_STEM}h002`)],
+    [storedDocumentPath('notes/linked.md'), parseDocId(`${ID_STEM}h003`)],
   ]);
   const idOf = (name: string): string => HINT_IDS.get(storedDocumentPath(name)) ?? NO_SUCH_ID;
   const keyedAppend = {

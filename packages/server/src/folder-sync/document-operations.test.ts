@@ -8,6 +8,7 @@ import {
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
+import { personActor } from '../identity/resolve-actor.ts';
 import { stageFileContentInto } from '../staged-file-content.ts';
 import { type DocId, parseDocId } from '../storage/doc-id.ts';
 import type {
@@ -26,7 +27,7 @@ import {
 } from './operations.ts';
 import { documentVersion, pathVersion } from './versions.ts';
 
-const OLD_DOCUMENT = '0b8f6a4e-2a51-4a37-9a5e-0c9b1f1d2a01';
+const OLD_DOCUMENT = parseDocId('0b8f6a4e-2a51-4a37-9a5e-0c9b1f1d2a01');
 
 const BRAIN = 'project';
 const REF = {
@@ -99,6 +100,8 @@ async function runSourceOnlyTransition(input: {
   const runExecCommit: FolderSyncHost['registry']['runExecCommit'] = async (commit, request) =>
     commit({
       ok: true,
+      createdPaths: new Map(),
+      executableChanges: [],
       docIds: new Map([
         [
           request.renamedDocs[0]?.to ?? storedDocumentPath(observed.path),
@@ -388,6 +391,8 @@ function cloud(existingSource: string | undefined, limits: Limits, existingPath 
         }));
         return commit({
           ok: true,
+          createdPaths: new Map(created.map(({ path }) => [path, path])),
+          executableChanges: [],
           docIds: new Map(created.map(({ path, id }) => [path, { id, epoch: 'epoch' }])),
           sql: () => {
             for (const { path, id } of created)
@@ -404,7 +409,13 @@ function cloud(existingSource: string | undefined, limits: Limits, existingPath 
                 state: sourceState(''),
               });
           },
-          settle: () => ({}) as never,
+          settle: () => ({
+            removedDocs: [],
+            deletedDocs: [],
+            deletedAssets: [],
+            discardedUploads: [],
+            movedDocs: [],
+          }),
         });
       },
     },
@@ -471,6 +482,7 @@ function cloud(existingSource: string | undefined, limits: Limits, existingPath 
     outcome = undefined;
     return operations.execute({
       principalId: 'owner',
+      writer: personActor('owner'),
       ref,
       content: { kind: 'document', source },
     });

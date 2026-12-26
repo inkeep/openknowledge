@@ -455,7 +455,7 @@
     "build": "tsdown && pnpm run build:skill-bundles",
     "build:skill-bundles": "node --import tsx scripts/build-skill-bundles.ts",
     "generate:default-components": "node --conditions=@inkeep/source --import tsx scripts/generate-default-components.ts",
-    "typecheck": "pnpm run typecheck:bash && pnpm run typecheck:test-helper-callers && tsrs",
+    "typecheck": "tsrs --noEmit",
     "cloud-contract:check": "node --import tsx --conditions=development scripts/cloud-tool-contract.ts --check --freshness-only",
     "cloud-contract:write": "node --import tsx --conditions=development scripts/cloud-tool-contract.ts",
     "test": "vitest run",
@@ -465,12 +465,11 @@
     "test:shard3": "vitest run --shard=3/4",
     "test:shard4": "vitest run --shard=4/4",
     "test:network": "vitest run --config vitest.network.config.ts",
-    "measure:observer-a-drain": "node --import tsx --conditions=development measure-observer-a-drain.ts",
-    "typecheck:bash": "tsrs -p tsconfig.bash.json",
-    "typecheck:test-helper-callers": "tsrs --noEmit -p tsconfig.test-helper-callers.json"
+    "measure:observer-a-drain": "node --import tsx --conditions=development measure-observer-a-drain.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.3.0",
+    "@types/js-yaml": "^4.0.9",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.7.0",
     "@types/range-parser": "^1.2.7",

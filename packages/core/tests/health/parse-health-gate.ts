@@ -104,7 +104,6 @@ export function harvestParseHealth(options: HarvestOptions): ParseHealthSample {
 }
 
 export async function loadFidelityCorpus(): Promise<readonly string[]> {
-  // @ts-expect-error — commonmark.json ships without types; it's a raw JSON module.
   const mod = (await import('commonmark.json')) as {
     commonmark: Array<{ section: string; markdown: string }>;
   };

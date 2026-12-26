@@ -1,9 +1,10 @@
-import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test, vi } from 'vitest';
 import type { BrainApplication } from '../brain-application.ts';
 import { uploadedAsset } from '../mcp/brain/tools/uploaded-asset.test-helper.ts';
 import { operationError } from '../public-api/operations.ts';
-import { parseDocId } from '../storage/doc-id.ts';
+import { type DocId, parseDocId } from '../storage/doc-id.ts';
+import type { DocumentReadService } from '../storage/document-read-service.ts';
 import type { PageWrite } from './context.ts';
 import { createBrainDocument, createBrainFolder } from './create.ts';
 import { deleteBrainPath } from './delete.ts';
@@ -15,6 +16,37 @@ function page(application: Partial<BrainApplication>): PageWrite {
     attribution: { actor: 'person', session: 's', summary: undefined },
     writerKey: 'person',
     requestId: 'request-1',
+  };
+}
+
+const plan = storedDocumentPath('plan.md');
+
+function planRegistry(id: () => DocId): BrainApplication['docRegistry'] {
+  return {
+    capabilities: { symlinkInodeAliasing: false },
+    recordedTimes: () => ({
+      documents: new Map(),
+      folders: new Map(),
+      files: new Map(),
+      links: new Map(),
+    }),
+    resolvePath: (path) =>
+      path === plan ? { ok: true, id: id(), path: plan } : { ok: false, reason: 'not-found' },
+    idForPath: (path) => (path === plan ? id() : undefined),
+    pathForId: (documentId) => (documentId === id() ? plan : undefined),
+    list: () => [plan],
+    enumerate: async () => [plan],
+    admittedNames: async () => [plan],
+    folderGraph: () => [],
+  };
+}
+
+function planReads(readDoc: DocumentReadService['readDoc']): DocumentReadService {
+  return {
+    readDoc,
+    exists: (path) => path === plan,
+    admit: async () => {},
+    counts: () => ({ hitLoaded: 0, hitStored: 0, notFound: 0, profile: 'local' }),
   };
 }
 
@@ -146,13 +178,11 @@ describe('page write refusals', () => {
       page({
         createDocumentWithContent: async (path) =>
           path === 'plan.md' ? { ok: false, reason: 'duplicate' } : { ok: true, path, id: next },
-        docRegistry: { idForPath: () => current } as BrainApplication['docRegistry'],
-        documentReadService: {
-          readDoc: async () => {
-            current = parseDocId('replacement');
-            return { ok: true, content: 'Plan', docExt: '.md', lifecycle: null };
-          },
-        } as BrainApplication['documentReadService'],
+        docRegistry: planRegistry(() => current),
+        documentReadService: planReads(async () => {
+          current = parseDocId('replacement');
+          return { ok: true, content: 'Plan', lifecycle: null };
+        }),
       }),
       { path: 'plan.md', bytes: new TextEncoder().encode('Plan') },
       undefined,
@@ -166,10 +196,12 @@ describe('page write refusals', () => {
     const result = await importBrainDocument(
       page({
         createDocumentWithContent: async () => ({ ok: false, reason: 'duplicate' }),
-        docRegistry: { idForPath: () => current } as BrainApplication['docRegistry'],
-        documentReadService: {
-          readDoc: async () => ({ ok: true, content: 'Plan', docExt: '.md', lifecycle: null }),
-        } as BrainApplication['documentReadService'],
+        docRegistry: planRegistry(() => current),
+        documentReadService: planReads(async () => ({
+          ok: true,
+          content: 'Plan',
+          lifecycle: null,
+        })),
       }),
       { path: 'plan.md', bytes: new TextEncoder().encode('Plan'), request: { requestId: 'req' } },
       undefined,
@@ -252,7 +284,11 @@ describe('page write refusals', () => {
   });
 
   test('a dotted markdown path creates the document under its full path', async () => {
-    const createDocument = vi.fn(async () => ({ ok: true as const }));
+    const createDocument = vi.fn<NonNullable<BrainApplication['createDocument']>>(async (path) => ({
+      ok: true,
+      path,
+      id: parseDocId('new-document'),
+    }));
     const created = await createBrainDocument(page({ createDocument }), {
       content: '',
       path: 'notes/beta.md.md',
@@ -262,7 +298,11 @@ describe('page write refusals', () => {
   });
 
   test('initial content on an unsupported backend is refused without creating an empty page', async () => {
-    const createDocument = vi.fn(async () => ({ ok: true as const }));
+    const createDocument = vi.fn<NonNullable<BrainApplication['createDocument']>>(async (path) => ({
+      ok: true,
+      path,
+      id: parseDocId('new-document'),
+    }));
     const refusal = await createBrainDocument(page({ createDocument }), {
       path: 'notes/a',
       content: '# ignored',
@@ -290,12 +330,16 @@ describe('page write refusals', () => {
   });
 
   test('a page with initial content is created only after can_edit is granted, under that authority', async () => {
-    const createDocumentWithContent = vi.fn(async () => ({ ok: true as const }));
+    const createDocumentWithContent = vi.fn<
+      NonNullable<BrainApplication['createDocumentWithContent']>
+    >(async (path) => ({ ok: true, path, id: parseDocId('new-document') }));
     const denial = new Error('This action requires can_edit.');
     const refused = await createBrainDocument(
       {
         ...page({ createDocumentWithContent }),
         actionAccess: {
+          permission: 'can_edit',
+          requireView: async () => ({ assertCurrent() {} }),
           require: async () => {
             throw denial;
           },
@@ -308,7 +352,14 @@ describe('page write refusals', () => {
 
     const authority = { assertCurrent() {} };
     await createBrainDocument(
-      { ...page({ createDocumentWithContent }), actionAccess: { require: async () => authority } },
+      {
+        ...page({ createDocumentWithContent }),
+        actionAccess: {
+          permission: 'can_edit',
+          require: async () => authority,
+          requireView: async () => authority,
+        },
+      },
       { path: 'notes/a', content: '# Initial\n' },
     );
     expect(createDocumentWithContent).toHaveBeenCalledWith(

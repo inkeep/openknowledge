@@ -7,7 +7,7 @@ import {
   swapStoredFileForDocument,
 } from './stored-file-to-document.ts';
 
-const ATTRIBUTION = { actor: 'migration', session: 'migration-test' };
+const ATTRIBUTION = { actor: 'migration', session: 'migration-test', summary: undefined };
 
 function storedFile(path: string, byteLength: number): StoredFileToDocumentDeps {
   const graph: FolderNode[] = [
@@ -35,7 +35,7 @@ function storedFile(path: string, byteLength: number): StoredFileToDocumentDeps 
       folderGraph: () => graph,
       resolvePath: () => ({ ok: false, reason: 'not-found' }),
       pathForId: () => undefined,
-    } as StoredFileToDocumentDeps['registry'],
+    },
     assetStore: { get: async () => ({ ok: false, reason: 'not-found' }) },
     swap: async () => {
       throw new Error('a refused swap reached the catalog');

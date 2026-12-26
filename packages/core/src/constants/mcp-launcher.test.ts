@@ -51,6 +51,7 @@ const TEST_CATALOG_BEFORE_WINDOWS_V2 = {
   'windows-chain': {
     1: ['windows-global-cli', 'npx-fallback'],
   },
+  'cloud-chain': {},
 } as const satisfies McpLauncherRevisionCatalog;
 
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -191,6 +192,7 @@ describe('classifyMcpLauncherEntry', () => {
     const unixV1Build = {
       'unix-chain': { 1: ['macos-bundle', 'npx-fallback'] },
       'windows-chain': { 1: ['windows-global-cli', 'npx-fallback'] },
+      'cloud-chain': {},
     } as const satisfies McpLauncherRevisionCatalog;
 
     expect(

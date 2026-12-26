@@ -129,9 +129,11 @@ function links(
     registry: {
       resolvePath: (path) =>
         path === 'guides/setup.md'
-          ? { ok: true, id: 'doc-setup', path: storedDocumentPath('guides/setup.md') }
+          ? { ok: true, id: parseDocId('doc-setup'), path: storedDocumentPath('guides/setup.md') }
           : { ok: false, reason: 'not-found' },
       pathForId: (id) => (id === 'doc-setup' ? storedDocumentPath('guides/setup.md') : undefined),
+      idForPath: (path) => (path === 'guides/setup.md' ? parseDocId('doc-setup') : undefined),
+      resolveLinkedPath: () => undefined,
     },
     authorize: async () => ({
       outcome: 'resolved',
@@ -214,7 +216,11 @@ function comments(
     projectId: 'local',
     providers,
     registry: {
-      resolvePath: () => ({ ok: true, id: 'document-1', path: storedDocumentPath('notes/a.md') }),
+      resolvePath: () => ({
+        ok: true,
+        id: parseDocId('document-1'),
+        path: storedDocumentPath('notes/a.md'),
+      }),
       pathForId: () => storedDocumentPath('notes/a.md'),
     },
     documents: {
@@ -323,6 +329,12 @@ function versions(op: Record<string, unknown>, history: BrainVersionHistory) {
       idForPath: (name) => (name === 'notes/a.md' ? parseDocId(NOTES_ID) : undefined),
       pathForId: (id) => (id === NOTES_ID ? storedDocumentPath('notes/a.md') : undefined),
       folderGraph: () => [],
+      recordedTimes: () => ({
+        folders: new Map(),
+        documents: new Map(),
+        files: new Map(),
+        links: new Map(),
+      }),
     },
     history,
     authorize: async () => ({

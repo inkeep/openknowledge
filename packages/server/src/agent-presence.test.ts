@@ -210,7 +210,7 @@ describe('AgentPresenceBroadcaster', () => {
   test('mutation failures increment agentPresenceMutationErrors counter (regression: silent-drop observability)', () => {
     resetMetrics();
     const throwingAwareness = {
-      getLocalState: () => null,
+      getLocalState: (): { agentPresence: Record<string, AgentPresenceEntry> } | null => null,
       setLocalState: () => {
         throw new Error('simulated awareness teardown');
       },

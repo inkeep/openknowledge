@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { CloudFolderPhase } from '../../desktop-bridge.ts';
-import { type MenuFolderSync, type MenuModel, menuFolderSync } from './model.ts';
+import { type MenuAgent, type MenuFolderSync, type MenuModel, menuFolderSync } from './model.ts';
 import {
   agentRecency,
   localStartProblem,
@@ -127,10 +127,13 @@ test('serving wording and relative times', () => {
 test('the summary counts what agents can reach, and only local brains when offline', () => {
   const model: MenuModel = {
     product: 'OpenKnowledge Cloud',
+    attention: { tone: 'green' },
     agents: [
       {
+        id: 'claude',
         name: 'Claude',
         clientName: null,
+        chatState: null,
         lastSeen: now,
         cwd: null,
         pid: null,
@@ -158,7 +161,8 @@ test('the summary counts what agents can reach, and only local brains when offli
 test('the summary leads with the MCP server state when the host reports it', () => {
   const model: MenuModel = {
     product: 'OpenKnowledge Cloud',
-    mcp: { state: 'ready', localUrl: 'http://127.0.0.1:24819/mcp', port: 24819 },
+    attention: { tone: 'green' },
+    mcp: { state: 'ready', localUrl: 'http://127.0.0.1:24819/mcp', port: 24819, connections: 0 },
     agents: [],
     local: [{ id: 'l', name: 'test', path: '/p', serving: 'idle', lastTouched: null }],
     cloud: { reach: 'online', projects: [] },
@@ -168,7 +172,7 @@ test('the summary leads with the MCP server state when the host reports it', () 
   expect(
     reachSummary({
       ...model,
-      mcp: { state: 'port-in-use', localUrl: null, port: 24819 },
+      mcp: { state: 'port-in-use', localUrl: null, port: 24819, connections: 0 },
       cloud: { reach: 'offline', projects: [] },
     }),
   ).toBe('MCP port in use · offline · brains on this Mac still work · no active agents');
@@ -244,10 +248,13 @@ test('a menu view names where each project lives and what agents can do with it'
   const { menuView } = await import('./view.ts');
   const model: MenuModel = {
     product: 'OpenKnowledge Cloud',
+    attention: { tone: 'green' },
     agents: [
       {
+        id: 'claude',
         name: 'Claude',
         clientName: null,
+        chatState: null,
         lastSeen: now - 10_000,
         cwd: '/Users/me/code/site',
         pid: 9,
@@ -315,8 +322,10 @@ test('a menu view names where each project lives and what agents can do with it'
   ]);
   expect(view.agents).toEqual([
     {
+      id: 'claude',
       name: 'Claude',
       clientName: null,
+      chatState: null,
       seen: 'active now',
       folder: '~/code/site',
       pid: 9,
@@ -339,8 +348,10 @@ test('a menu view names where each project lives and what agents can do with it'
 test('an agent in an app chat links to that chat in its project, local or Cloud', async () => {
   const { buildMenuModel } = await import('./model.ts');
   const { menuView } = await import('./view.ts');
-  const agent = (brainSelector: string | null, brainId: string | null) => ({
+  const agent = (brainSelector: string | null, brainId: string | null): MenuAgent => ({
+    id: brainId ?? brainSelector ?? 'claude',
     name: 'Claude',
+    chatState: 'ready',
     clientName: null,
     lastSeen: now,
     cwd: null,
@@ -387,6 +398,7 @@ test('a paused folder says why, and a reason the user has to fix reads as a warn
   const view = menuView(
     {
       product: 'OpenKnowledge Cloud',
+      attention: { tone: 'green' },
       agents: [],
       local: [],
       cloud: {
@@ -428,6 +440,7 @@ test('only an up-to-date folder says it is synced; every other phase names the f
     menuView(
       {
         product: 'OpenKnowledge Cloud',
+        attention: { tone: 'green' },
         agents: [],
         local: [],
         cloud: {
@@ -500,6 +513,7 @@ test('offline keeps a folder conflict or a paused reason visible', async () => {
   ];
   const model = (reach: MenuModel['cloud']['reach']): MenuModel => ({
     product: 'OpenKnowledge Cloud',
+    attention: { tone: 'green' },
     agents: [],
     local: [],
     cloud: { reach, projects: brains },
@@ -525,6 +539,7 @@ test('an unsettled Cloud reads as checking, a failed listing or signed-out Cloud
   const options = { home: '/h', now, platform: 'darwin', scheme: 'okc' };
   const model = (reach: MenuModel['cloud']['reach']): MenuModel => ({
     product: 'OpenKnowledge Cloud',
+    attention: { tone: 'green' },
     agents: [],
     local: [{ id: 'l', name: 'test', path: '/p', serving: 'idle', lastTouched: null }],
     cloud: { reach, projects: [] },
@@ -554,6 +569,7 @@ test('menu rows carry the raw serving and sync state behind their wording', asyn
   const view = menuView(
     {
       product: 'OpenKnowledge Cloud',
+      attention: { tone: 'green' },
       agents: [],
       local: [{ id: 'l', name: 'l', path: '/p', serving: 'running', lastTouched: null }],
       cloud: {
@@ -635,6 +651,7 @@ test('agent rows carry when the agent last called and the project it was matched
   const agent = {
     id: 'client:a',
     name: 'Codex',
+    chatState: null,
     clientName: null,
     lastSeen: now - 4 * 60_000,
     cwd: '/Users/me/research',
@@ -667,6 +684,7 @@ test('agent rows carry when the agent last called and the project it was matched
       id: 'client:a',
       name: 'Codex',
       clientName: null,
+      chatState: null,
       seen: '4 min ago',
       folder: '~/research',
       pid: 7,

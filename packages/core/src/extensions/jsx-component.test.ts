@@ -28,7 +28,7 @@ describe('jsxComponent via native MDX', () => {
     const json = mdManager.parse(md);
     const jsxNode = json.content?.find((n) => n.type === 'jsxComponent');
     expect(jsxNode).toBeDefined();
-    expect(jsxNode?.attrs.sourceRaw).toContain('Button');
+    expect(jsxNode?.attrs?.sourceRaw).toContain('Button');
   });
 
   test('self-closing MDX component round-trips', () => {

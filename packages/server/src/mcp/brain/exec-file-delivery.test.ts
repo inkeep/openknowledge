@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { memoryStore, type StoredAsset } from '../../bash/crdt-fs.test-helper.ts';
 import type { ExecAssetLinks } from '../../bash/exec-call.ts';
 import { clientValidator } from '../strict-client.test-helper.ts';
+import { execToolConfig } from './definitions/exec.ts';
 import { registeredExec } from './exec-tool.test-helper.ts';
 
 const KIB = 1024;
@@ -56,7 +57,9 @@ describe('a read-only cat of a small image returns the picture', () => {
       type: 'text',
       text: 'Image /img/a\\u000ab.png (image/png, 16 bytes).',
     });
-    expect(result.structuredContent?.filesRead?.[0]?.path).toBe('/brain/img/a\nb.png');
+    expect(execToolConfig.outputSchema.parse(result.structuredContent).filesRead?.[0]?.path).toBe(
+      '/brain/img/a\nb.png',
+    );
   });
 
   test('a binary file named with a bidi override is named escaped in the binary warning', async () => {
@@ -68,7 +71,8 @@ describe('a read-only cat of a small image returns the picture', () => {
 
     const result = await exec.handler({ command: "cat 'docs/\u202Ebrief.pdf'" });
 
-    const warning = result.structuredContent?.warnings?.[0]?.detail;
+    const warning = execToolConfig.outputSchema.parse(result.structuredContent).warnings?.[0]
+      ?.detail;
     expect(warning).toContain('File /docs/\\u202ebrief.pdf is binary');
     expect(warning).not.toContain('\u202E');
   });
@@ -132,10 +136,11 @@ describe('a read-only cat of a small image returns the picture', () => {
       const result = await exec.handler({ command });
 
       expect(result.structuredContent?.stdout).not.toContain('aaaa');
-      expect(result.structuredContent?.filesRead).toEqual([
+      expect(execToolConfig.outputSchema.parse(result.structuredContent).filesRead).toEqual([
         expect.objectContaining({ path: '/brain/data/latin1.csv', type: 'text/csv' }),
       ]);
-      const warning = result.structuredContent?.warnings?.[0]?.detail;
+      const warning = execToolConfig.outputSchema.parse(result.structuredContent).warnings?.[0]
+        ?.detail;
       expect(warning).toContain(
         'File /data/latin1.csv starts as text but is not valid UTF-8 throughout',
       );
@@ -176,7 +181,7 @@ describe('a read-only cat of a small image returns the picture', () => {
     expect(blocksOf(result).filter((block) => block.type === 'image')).toEqual([
       { type: 'image', data: base64(imageBytes(100 * KIB, 3)), mimeType: 'image/png' },
     ]);
-    expect(result.structuredContent?.filesRead).toEqual([
+    expect(result.structuredContent).toHaveProperty('filesRead', [
       { path: '/brain/img/edge.png', type: 'image/png', size: 100 * KIB },
       { path: '/brain/img/over.png', type: 'image/png', size: 100 * KIB + 1 },
     ]);
@@ -197,7 +202,7 @@ describe('a read-only cat of a small image returns the picture', () => {
         .filter((block) => block.type === 'text')
         .map((block) => block.text),
     ).toEqual(names.slice(0, 4).map((name) => `Image /${name} (image/png, 16 bytes).`));
-    expect(result.structuredContent?.filesRead).toHaveLength(5);
+    expect(execToolConfig.outputSchema.parse(result.structuredContent).filesRead).toHaveLength(5);
   });
 
   test('a PDF, an svg read as text and a file reached by a glob attach nothing', async () => {
@@ -238,7 +243,7 @@ describe('a read-only cat of a small image returns the picture', () => {
     const result = await exec.handler({ command: 'cat img/logo.png', attachImages: false });
 
     expect(result.content).toHaveLength(1);
-    expect(result.structuredContent?.filesRead).toEqual([
+    expect(result.structuredContent).toHaveProperty('filesRead', [
       { path: '/brain/img/logo.png', type: 'image/png', size: 16 },
     ]);
   });
@@ -257,7 +262,7 @@ describe('a read-only cat of a small image returns the picture', () => {
       { type: 'text', text: 'Image /img/ok.png (image/png, 8 bytes).' },
       { type: 'image', data: base64(imageBytes(8, 10)), mimeType: 'image/png' },
     ]);
-    expect(result.structuredContent?.filesRead).toHaveLength(2);
+    expect(execToolConfig.outputSchema.parse(result.structuredContent).filesRead).toHaveLength(2);
     expect(result.structuredContent?.error).toBeUndefined();
     expect(result.structuredContent).toMatchObject({
       warnings: [
@@ -289,7 +294,7 @@ describe('every binary file a command names carries a download link', () => {
       command: 'cat img/logo.png docs/brief.pdf; echo x > x.md',
     });
 
-    expect(result.structuredContent?.filesRead).toEqual([
+    expect(result.structuredContent).toHaveProperty('filesRead', [
       {
         path: '/brain/img/logo.png',
         type: 'image/png',
@@ -318,16 +323,17 @@ describe('every binary file a command names carries a download link', () => {
 
     const result = await exec.handler({ command: 'cat img/logo.png' });
 
-    expect(result.structuredContent?.filesRead).toEqual([
+    expect(result.structuredContent).toHaveProperty('filesRead', [
       { path: '/brain/img/logo.png', type: 'image/png', size: 16 },
     ]);
     expect(result.content.filter((block) => block.type === 'image')).toHaveLength(1);
     expect(result.structuredContent?.error).toBeUndefined();
-    expect(result.structuredContent?.warnings?.map((warning) => warning.code)).toEqual([
-      'file_binary_not_read',
-      'file_not_delivered',
-    ]);
-    expect(result.structuredContent?.warnings?.[1]?.detail).toBe(
+    expect(
+      execToolConfig.outputSchema
+        .parse(result.structuredContent)
+        .warnings?.map((warning) => warning.code),
+    ).toEqual(['file_binary_not_read', 'file_not_delivered']);
+    expect(execToolConfig.outputSchema.parse(result.structuredContent).warnings?.[1]?.detail).toBe(
       'Delivering /img/logo.png failed, so its entry is missing a download link or an attached image. Run `cat` on it again to retry.',
     );
   });
@@ -346,16 +352,18 @@ describe('every binary file a command names carries a download link', () => {
 
     const result = await exec.handler({ command: 'cat img/logo.png docs/brief.pdf' });
 
-    expect(result.structuredContent?.filesRead).toEqual([
+    expect(result.structuredContent).toHaveProperty('filesRead', [
       { path: '/brain/img/logo.png', type: 'image/png', size: 16 },
       { path: '/brain/docs/brief.pdf', type: 'application/pdf', size: 10 },
     ]);
     expect(result.content.filter((block) => block.type === 'image')).toHaveLength(1);
-    expect(result.structuredContent?.warnings?.map((warning) => warning.code)).toEqual([
-      'file_binary_not_read',
-      'file_not_delivered',
-    ]);
-    const declined = result.structuredContent?.warnings?.[1]?.detail;
+    expect(
+      execToolConfig.outputSchema
+        .parse(result.structuredContent)
+        .warnings?.map((warning) => warning.code),
+    ).toEqual(['file_binary_not_read', 'file_not_delivered']);
+    const declined = execToolConfig.outputSchema.parse(result.structuredContent).warnings?.[1]
+      ?.detail;
     expect(declined).toBe(
       'No download links could be made for /img/logo.png, /docs/brief.pdf, so their entries have none. Running the command again will not change that.',
     );
@@ -382,16 +390,17 @@ describe('every binary file a command names carries a download link', () => {
 
     const result = await exec.handler({ command: `cat ${names.join(' ')}` });
 
-    const filesRead = result.structuredContent?.filesRead ?? [];
+    const filesRead = execToolConfig.outputSchema.parse(result.structuredContent).filesRead ?? [];
     expect(filesRead.map((entry) => entry.path)).toEqual(
       names.slice(0, 50).map((name) => `/brain/${name}`),
     );
     expect(minted).toEqual(names.slice(0, 50));
-    expect(result.structuredContent?.warnings?.map((warning) => warning.code)).toEqual([
-      'file_binary_not_read',
-      'files_read_omitted',
-    ]);
-    expect(result.structuredContent?.warnings?.[1]?.detail).toBe(
+    expect(
+      execToolConfig.outputSchema
+        .parse(result.structuredContent)
+        .warnings?.map((warning) => warning.code),
+    ).toEqual(['file_binary_not_read', 'files_read_omitted']);
+    expect(execToolConfig.outputSchema.parse(result.structuredContent).warnings?.[1]?.detail).toBe(
       'This command named 51 binary files, and filesRead lists the first 50. Name the rest in another command.',
     );
   });

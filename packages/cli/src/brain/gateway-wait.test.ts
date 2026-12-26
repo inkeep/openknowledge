@@ -47,6 +47,7 @@ async function pendingSyncs(
       gateway,
       {
         tool: 'brains',
+        readOnly: false,
         arguments: { op: { kind, folder: process.cwd(), waitSeconds: 240 } },
         signal: controller.signal,
         client: undefined,

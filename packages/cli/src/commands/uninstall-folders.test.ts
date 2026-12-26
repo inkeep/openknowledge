@@ -82,6 +82,8 @@ function seedBrain(home: string, dir = mkdtempSync(join(home, 'ok-cleanup-'))): 
 }
 
 function cleanFolder(opts: UninstallOptions & { home: string; cwd: string }) {
+  const removal = opts.deps?.runRemovalDeps ?? {};
+  const { scanProcesses, ...overrides } = removal;
   return runUninstall({
     brainPaths: [opts.cwd],
     env: {},
@@ -95,8 +97,15 @@ function cleanFolder(opts: UninstallOptions & { home: string; cwd: string }) {
         stopBackgroundHost: async () => ({ kind: 'not-running' }),
         clearToken: async () => ({ touched: [] }),
         clearHostSignIn: async () => ({ removed: 0 }),
-        stopServer: async () => ({ stopped: 0, failed: [] }),
-        ...opts.deps?.runRemovalDeps,
+        ...overrides,
+        ...(scanProcesses
+          ? { scanProcesses, stopServer: undefined }
+          : {
+              stopServer:
+                'stopServer' in overrides
+                  ? overrides.stopServer
+                  : async () => ({ stopped: 0, failed: [] }),
+            }),
       },
     },
   });

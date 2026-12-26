@@ -95,7 +95,7 @@ describe('open-knowledge migrate notion inline images', () => {
 
     const targets = Object.entries(pages).map(([name, png]) => {
       const target = /^!\[photo\]\(([^)]+)\)$/m.exec(read(root, name))?.[1];
-      assert.isString(target);
+      assert(typeof target === 'string');
       expect(readFileSync(join(root, target))).toEqual(Buffer.from(png, 'base64'));
       return target;
     });
@@ -151,7 +151,7 @@ describe('open-knowledge migrate notion inline images', () => {
     expect(readFileSync(join(root, preferred))).toEqual(existing);
     for (const path of [page, alias]) {
       const target = /^!\[photo\]\(([^)]+)\)$/m.exec(read(root, path))?.[1];
-      assert.isString(target, path);
+      assert(typeof target === 'string', path);
       expect(target, path).not.toBe(preferred);
       expect(readFileSync(join(root, target)), path).toEqual(Buffer.from(redPng, 'base64'));
     }
@@ -527,7 +527,9 @@ test('explains a repeat preview after stripping the last export marker', async (
 
 test('refuses ID stripping in a subfolder of a local brain even with the Cloud CLI', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const root = makeTree({ '.openknowledge/config.yml': '{}', [`sub/Note ${ID}.md`]: '# Note' });
   expect((await run([join(root, 'sub'), '--apply', '--strip-ids'])).code).toBe(4);
   expect(read(root, `sub/Note ${ID}.md`)).toBe('# Note');
@@ -538,7 +540,9 @@ test('detects a brain with state outside its content folder', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const root = makeTree({ [`Note ${ID}.md`]: '# Note' });
   const state = brainStateRoot(root);
   expect(state.startsWith(home)).toBe(true);

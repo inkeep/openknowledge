@@ -7,7 +7,9 @@ import { type AddressInfo, createServer as createNetServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import {
+  type ControlHello,
   connectControlSocket,
   ensurePrivateRunDir,
   GATEWAY_CONFLICT,
@@ -441,7 +443,9 @@ test('a caller that stops waiting for a launch is answered at once, and another 
 
 test('a start asked for after the only caller of a launch stopped waiting launches no other process and hears why that one failed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   let failure: string | undefined;
   const launch = vi.fn(
     (): LaunchedHost => ({ failure: () => failure, logWriteError: () => undefined }),
@@ -794,7 +798,9 @@ function writeUnreadableDiscovery() {
 
 test('an OSS start waits out a discovery record that is still being written instead of refusing it as a conflict', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   writeUnreadableDiscovery();
   const launch = vi.fn((): LaunchedHost => ({ refused: 'the launch was reached' }) as LaunchedHost);
   const started = ossClient(launch, 6_000).start();
@@ -812,7 +818,9 @@ test('an OSS start waits out a discovery record that is still being written inst
 
 test('an OSS start whose discovery record stays unreadable past its wait is refused with the conflict message and launches nothing', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   writeUnreadableDiscovery();
   const launch = vi.fn((): LaunchedHost | undefined => undefined);
   const started = ossClient(launch, 2_000).start();
@@ -830,7 +838,9 @@ test('an OSS start whose discovery record stays unreadable past its wait is refu
 
 test('an OSS start asked for while this client’s own launch cannot be verified yet waits as long as that launch does and launches nothing', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const launch = vi.fn((): LaunchedHost => {
     writeUnreadableDiscovery();
     return { failure: () => undefined, logWriteError: () => undefined };
@@ -851,7 +861,9 @@ test('an OSS start asked for while this client’s own launch cannot be verified
 
 test('an OSS live check whose discovery record stays unreadable past its wait refuses with the same discovery cause a start gives', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   writeUnreadableDiscovery();
   const launch = vi.fn((): LaunchedHost | undefined => undefined);
   const gateways = ossClient(launch, 2_000);
@@ -868,7 +880,9 @@ test('an OSS live check whose discovery record stays unreadable past its wait re
 
 test('an OSS live check waits out a discovery record that is still being written instead of throwing it as a conflict', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   writeUnreadableDiscovery();
   const launch = vi.fn((): LaunchedHost | undefined => undefined);
   const observed = ossClient(launch, 6_000).live();
@@ -884,7 +898,9 @@ test('an OSS live check waits out a discovery record that is still being written
 
 test('an OSS start cancelled while it waits out an unreadable discovery record launches nothing', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   writeUnreadableDiscovery();
   const launch = vi.fn((): LaunchedHost | undefined => undefined);
   const cancel = new AbortController();
@@ -923,7 +939,7 @@ test('an in-flight OSS inspection started before the client pinned refuses a hos
   let deviceHelloSent = false;
   const serveSocket = async (
     controlSocketPath: string,
-    service: { kind: 'device' } | { kind: 'configured'; server: string },
+    service: NonNullable<ControlHello['service']>,
   ) => {
     const control = await serveControlSocket(
       { ...paths, controlSocketPath },
@@ -949,7 +965,10 @@ test('an in-flight OSS inspection started before the client pinned refuses a hos
     });
   };
   await serveSocket(deviceReal, { kind: 'device' });
-  await serveSocket(cloudReal, { kind: 'configured', server: 'https://cloud.example' });
+  await serveSocket(cloudReal, {
+    kind: 'configured',
+    server: CloudServerSchema.parse('https://cloud.example'),
+  });
   let count = 0;
   const proxySockets = new Set<import('node:net').Socket>();
   const proxy = createNetServer((incoming) => {

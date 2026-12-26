@@ -267,6 +267,8 @@ describe('prepareAgentMarkdownParse end-to-end', () => {
           'replace',
           undefined,
           inlinePreparation,
+          undefined,
+          undefined,
         );
       }, TEST_ORIGIN);
       const offloadPreparation = await prepareAgentMarkdownParse(
@@ -284,6 +286,8 @@ describe('prepareAgentMarkdownParse end-to-end', () => {
           'replace',
           undefined,
           offloadPreparation,
+          undefined,
+          undefined,
         );
       }, TEST_ORIGIN);
       expect(inline.getText('source').toString()).toBe(markdown);
@@ -307,13 +311,29 @@ describe('prepareAgentMarkdownParse end-to-end', () => {
     );
     expect(precomputed).toBeDefined();
     prepared.transact(() => {
-      applyAgentMarkdownWrite(preparedDoc, md, 'replace', undefined, precomputed);
+      applyAgentMarkdownWrite(
+        preparedDoc,
+        md,
+        'replace',
+        undefined,
+        precomputed,
+        undefined,
+        undefined,
+      );
     }, TEST_ORIGIN);
 
     const control = new Y.Doc();
     const controlDoc = asDocument(control);
     control.transact(() => {
-      applyAgentMarkdownWrite(controlDoc, md, 'replace');
+      applyAgentMarkdownWrite(
+        controlDoc,
+        md,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, TEST_ORIGIN);
 
     expect(prepared.getText('source').toString()).toBe(control.getText('source').toString());
@@ -336,7 +356,7 @@ describe('prepareAgentMarkdownParse end-to-end', () => {
       ydoc.getText('source').insert(0, '# Raced-in heading\n\n');
     }, TEST_ORIGIN);
     ydoc.transact(() => {
-      applyAgentMarkdownWrite(doc, md, 'append', undefined, precomputed);
+      applyAgentMarkdownWrite(doc, md, 'append', undefined, precomputed, undefined, undefined);
     }, TEST_ORIGIN);
 
     const control = new Y.Doc();
@@ -345,7 +365,7 @@ describe('prepareAgentMarkdownParse end-to-end', () => {
       control.getText('source').insert(0, '# Raced-in heading\n\n');
     }, TEST_ORIGIN);
     control.transact(() => {
-      applyAgentMarkdownWrite(controlDoc, md, 'append');
+      applyAgentMarkdownWrite(controlDoc, md, 'append', undefined, undefined, undefined, undefined);
     }, TEST_ORIGIN);
 
     expect(ydoc.getText('source').toString()).toBe(control.getText('source').toString());

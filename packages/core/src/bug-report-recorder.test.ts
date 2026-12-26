@@ -18,7 +18,10 @@ class FakeTrack {
   onended: (() => void) | null = null;
   stops = 0;
   displaySurface: string | undefined = 'browser';
-  constructor(readonly kind: 'video' | 'audio') {}
+  readonly kind: 'video' | 'audio';
+  constructor(kind: 'video' | 'audio') {
+    this.kind = kind;
+  }
   getSettings() {
     return this.displaySurface === undefined ? {} : { displaySurface: this.displaySurface };
   }
@@ -64,10 +67,11 @@ function fakeRecorderClass(behaviour: RecorderBehaviour) {
     onstop: (() => void) | null = null;
     onerror: (() => void) | null = null;
     timeslice: number | undefined;
-    constructor(
-      readonly stream: FakeStream,
-      readonly options: { mimeType: string; videoBitsPerSecond: number },
-    ) {
+    readonly stream: FakeStream;
+    readonly options: { mimeType: string; videoBitsPerSecond: number };
+    constructor(stream: FakeStream, options: { mimeType: string; videoBitsPerSecond: number }) {
+      this.stream = stream;
+      this.options = options;
       if (behaviour.throwOnConstruct) throw new Error('NotSupportedError');
       created.push(this);
     }

@@ -414,9 +414,9 @@ describe('the file-read builder on the files ref backend', () => {
     rmSync(join(sub, '.git'), { recursive: true, force: true });
     expect(await record()).toEqual([]);
     expect(
-      await spawnsDuring(() =>
-        switchBranchLock(lock, observeGitCoverageFromFiles(folder, ['sub'])),
-      ),
+      await spawnsDuring(() => {
+        switchBranchLock(lock, observeGitCoverageFromFiles(folder, ['sub']));
+      }),
     ).toEqual([]);
     expect(kinds).toEqual(['sync', 'sync', 'pause', 'pause', 'pause']);
     expect(lockedBranches(lock)).toEqual({ '': 'renamed', sub: 'main' });

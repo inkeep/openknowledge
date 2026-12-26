@@ -125,5 +125,7 @@ it('a fully validating client keeps a document share role this version does not 
 
   const page = await api.brains.documentShares.list({ brainId: BRAIN_ID });
 
-  expect([page.items[0]?.kind, page.items[0]?.role]).toEqual(['guest', 'commenter']);
+  const [first] = page.items;
+  expect(first?.kind).toBe('guest');
+  expect(first?.kind === 'guest' ? first.role : undefined).toBe('commenter');
 });

@@ -33,6 +33,7 @@ const runtimes = (reachable: boolean) =>
                   hostReady,
                   scanSettled,
                   pending,
+                  heldPending: 0,
                   reachable,
                   stuck,
                 })),

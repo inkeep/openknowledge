@@ -20,7 +20,7 @@ import {
   knownBrainRole,
 } from './brain-permissions.ts';
 
-const viewer: BrainCapabilities = {
+const viewer = {
   canView: true,
   canEdit: false,
   canComment: true,
@@ -31,7 +31,7 @@ const viewer: BrainCapabilities = {
   canManageExistingAccess: false,
   canManageOwners: false,
   canDelete: false,
-};
+} satisfies BrainCapabilities;
 
 test('project roles and action permissions are separate closed vocabularies', () => {
   expectTypeOf<BrainRole>().toEqualTypeOf<'owner' | 'editor' | 'viewer'>();

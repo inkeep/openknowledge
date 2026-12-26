@@ -4,7 +4,9 @@ export const statx = { refused: false };
 
 export const unreadable = new Set<string>();
 
-export function statsAsLibuvAfterStatxRefusal(original: typeof fs) {
+export function statsAsLibuvAfterStatxRefusal(
+  original: typeof fs,
+): typeof fs & { default: typeof fs } {
   const asLibuvReportsWithoutStatx = <Stat>(path: unknown, read: () => Stat): Stat => {
     if (typeof path === 'string' && unreadable.has(path))
       throw Object.assign(new Error(`EACCES: permission denied, stat '${path}'`), {

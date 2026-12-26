@@ -18,6 +18,11 @@ const NOOP_REMOVE: NativeTomlBinding['removeMcpServer'] = () => ({
   existed: false,
 });
 
+const otherEdits = {
+  removeMcpServerKey: NOOP_REMOVE,
+  renameMcpServer: NOOP_REMOVE,
+} satisfies Pick<NativeTomlBinding, 'removeMcpServerKey' | 'renameMcpServer'>;
+
 describe('createTomlConfigEngine', () => {
   test('exposes the native server composition seam when the addon is available', () => {
     const editor = getNativeTomlMcpEditor();
@@ -48,6 +53,7 @@ describe('createTomlConfigEngine', () => {
 
   test('a binding that loads but fails its probe degrades to the fallback', () => {
     const abiMismatch: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: () => {
         throw new Error('symbol not found');
       },
@@ -60,6 +66,7 @@ describe('createTomlConfigEngine', () => {
 
   test('a binding whose probe returns garbage degrades to the fallback', () => {
     const wrongOutput: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: () => 'not json at all',
       upsertMcpServer: NOOP_UPSERT,
       removeMcpServer: NOOP_REMOVE,
@@ -69,6 +76,7 @@ describe('createTomlConfigEngine', () => {
 
   test('a healthy injected binding drives the native engine', () => {
     const fake: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: (raw) => (raw.includes('probe') ? '{"probe":1}' : '{"injected":true}'),
       upsertMcpServer: NOOP_UPSERT,
       removeMcpServer: NOOP_REMOVE,
@@ -81,6 +89,7 @@ describe('createTomlConfigEngine', () => {
   test('upsertEntry forwards to the binding and maps text + existed', () => {
     let captured: { toml: string; name: string; json: string } | undefined;
     const fake: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: (raw) => (raw.includes('probe') ? '{"probe":1}' : '{}'),
       upsertMcpServer: (toml, name, json) => {
         captured = { toml, name, json };
@@ -102,6 +111,7 @@ describe('createTomlConfigEngine', () => {
   test('removeEntry forwards to the binding and maps text + existed', () => {
     let captured: { toml: string; name: string } | undefined;
     const fake: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: (raw) => (raw.includes('probe') ? '{"probe":1}' : '{}'),
       upsertMcpServer: NOOP_UPSERT,
       removeMcpServer: (toml, name) => {
@@ -159,6 +169,7 @@ describe('createTomlConfigEngine', () => {
 
   test('both backends reject a non-table root', () => {
     const arrayRoot: NativeTomlBinding = {
+      ...otherEdits,
       parseTomlToJson: (raw) => (raw.includes('probe') ? '{"probe":1}' : '[1,2,3]'),
       upsertMcpServer: NOOP_UPSERT,
       removeMcpServer: NOOP_REMOVE,

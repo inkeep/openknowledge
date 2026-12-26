@@ -1,11 +1,12 @@
 import { metrics } from '@opentelemetry/api';
 import {
   AggregationTemporality,
+  DataPointType,
   InMemoryMetricExporter,
   MeterProvider,
   PeriodicExportingMetricReader,
 } from '@opentelemetry/sdk-metrics';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, test } from 'vitest';
 import { recordContentDivergenceGate } from './brain-responses.ts';
 
 let exporter: InMemoryMetricExporter;
@@ -30,7 +31,10 @@ function counterPoints(name: string) {
     .flatMap((resource) => resource.scopeMetrics)
     .flatMap((scope) => scope.metrics)
     .filter((metric) => metric.descriptor.name === name)
-    .flatMap((metric) => metric.dataPoints);
+    .flatMap((metric) => {
+      assert(metric.dataPointType === DataPointType.SUM);
+      return metric.dataPoints;
+    });
 }
 
 describe('recordContentDivergenceGate', () => {

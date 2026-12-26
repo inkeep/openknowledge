@@ -1,4 +1,3 @@
-import type { Document } from '@hocuspocus/server';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -8,7 +7,6 @@ import { assetReferenceNeedles } from '../asset-reference-candidates.ts';
 import { MissingBrainActionAuthorityError } from '../brain-action-authority.ts';
 import { DocumentAdmissionRefusedError } from '../document-admission.ts';
 import { createWikiRenameContext } from '../managed-rename-rewrite.ts';
-import { parseDocId } from '../storage/doc-id.ts';
 import {
   AgentWriteRefusedError,
   type CappedStoredHeads,
@@ -27,6 +25,7 @@ import {
   classifyPageFailure,
   LINK_REWRITE_CHUNK_PAGES,
   previewStoreRenameReferences,
+  type RenameCandidateSources,
   referenceRewriter,
   rewriteStoreRenameReferences,
   type StoreRenameReferenceDeps,
@@ -73,8 +72,15 @@ function storeDeps(options: {
   const fullReads: number[] = [];
   const replayed: string[] = [];
   const commits: StagedWritesCommit[] = [];
+  const candidates: RenameCandidateSources =
+    options.cap === 'uncapped'
+      ? {}
+      : {
+          readStoredHeadsCapped: corpus.readStoredHeadsCapped,
+          linkCandidateCap: options.cap ?? 100,
+        };
   const deps: StoreRenameReferenceDeps = {
-    documents: (options.resident ?? new Map()) as unknown as ReadonlyMap<string, Document>,
+    documents: options.resident ?? new Map(),
     documentNames: () => (options.names ?? Object.keys(options.pages)).map(storedDocumentPath),
     filePaths: () => [CARRIED_ASSET.fromPath, CARRIED_ASSET.toPath],
     textDocumentNames: () => [],
@@ -82,12 +88,7 @@ function storeDeps(options: {
       fullReads.push(heads.length);
       return heads;
     },
-    ...(options.cap === 'uncapped'
-      ? {}
-      : {
-          readStoredHeadsCapped: corpus.readStoredHeadsCapped,
-          linkCandidateCap: options.cap ?? 100,
-        }),
+    ...candidates,
     replayStoredState: async (name, into) => {
       replayed.push(name);
       const page = options.pages[name];
@@ -181,7 +182,6 @@ describe('store rename reference discovery', () => {
       deps,
       [
         {
-          id: parseDocId(RENAMED_DOCUMENT.from),
           from: RENAMED_DOCUMENT.from as DocumentPath,
           to: RENAMED_DOCUMENT.to as DocumentPath,
         },
@@ -249,7 +249,6 @@ describe('store rename reference discovery', () => {
       deps,
       [
         {
-          id: parseDocId('guides/cafe-notes.md'),
           from: 'guides/cafe-notes.md' as DocumentPath,
           to: 'handbook/cafe-notes.md' as DocumentPath,
         },
@@ -299,7 +298,6 @@ describe('store rename reference discovery', () => {
       rewrite.deps,
       [
         {
-          id: parseDocId('guides/cafe-notes.md'),
           from: 'guides/cafe-notes.md' as DocumentPath,
           to: 'handbook/cafe-notes.md' as DocumentPath,
         },
@@ -497,7 +495,8 @@ describe('rewriting links after a rename in the store', () => {
 
     const rewritten = await rewriteStoreRenameReferences(
       {
-        documents: new Map([[name, live as unknown as Document]]),
+        documents: new Map([[name, live]]),
+        unloadResidents: async () => {},
         documentNames: () => [name, storedDocumentPath('new-name.md')],
         filePaths: () => [],
         textDocumentNames: () => [],
@@ -513,7 +512,6 @@ describe('rewriting links after a rename in the store', () => {
       },
       [
         {
-          id: parseDocId('old-name.md'),
           from: 'old-name.md' as DocumentPath,
           to: 'new-name.md' as DocumentPath,
         },
@@ -595,7 +593,6 @@ describe('rewriting links after a rename in the store', () => {
       },
       [
         {
-          id: parseDocId('old-name.md'),
           from: 'old-name.md' as DocumentPath,
           to: 'new-name.md' as DocumentPath,
         },
@@ -628,7 +625,8 @@ describe('rewriting links after a rename in the store', () => {
 
       const rewritten = await rewriteStoreRenameReferences(
         {
-          documents: new Map([['a/note.md', stillOpen as unknown as Document]]),
+          documents: new Map([['a/note.md', stillOpen]]),
+          unloadResidents: async () => {},
           documentNames: () => [storedDocumentPath('b/note.md')],
           filePaths: () => ['b/pic.png'],
           textDocumentNames: () => [],
@@ -646,7 +644,6 @@ describe('rewriting links after a rename in the store', () => {
         },
         [
           {
-            id: parseDocId('a/note.md'),
             from: 'a/note.md' as DocumentPath,
             to: 'b/note.md' as DocumentPath,
           },
@@ -1875,7 +1872,6 @@ describe('pages that link to a page that became a text document', () => {
       { ...deps, textDocumentNames: () => [storedDocumentPath('notes/page.txt')] },
       [
         {
-          id: parseDocId('notes/page.md'),
           from: storedDocumentPath('notes/page.md'),
           to: storedDocumentPath('notes/page.txt'),
         },
@@ -1906,7 +1902,6 @@ describe('a skill entry page moved out of its bundle', () => {
       deps,
       [
         {
-          id: parseDocId('.agents/skills/writer/SKILL.md'),
           from: storedDocumentPath('.agents/skills/writer/SKILL.md'),
           to: storedDocumentPath('notes/writer.md'),
         },

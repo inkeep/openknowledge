@@ -31,8 +31,8 @@ afterEach(() => {
 
 const discovery = () => ({ stateRoot: join(root, 'state') });
 
-async function asked<Kind extends 'prepare-folder' | 'undo-folder'>(
-  question: Extract<BrainQuestion, { readonly kind: Kind }>,
+async function asked(
+  question: Extract<BrainQuestion, { readonly kind: 'prepare-folder' | 'undo-folder' }>,
 ) {
   return BRAIN_ANSWER_SCHEMAS[question.kind].parse(await answerBrainQuestion(question));
 }
@@ -51,7 +51,8 @@ test('the helper makes and sets up a new folder, and undoing removes all of it',
     made: { firstMade: join(root, 'made'), setUp: brainStateRoot(folder) },
   });
   expect(existsSync(join(brainStateRoot(folder), '.openknowledge'))).toBe(true);
-  if (prepared.kind !== 'ready') throw new Error('Expected a ready folder');
+  if (!('kind' in prepared) || prepared.kind !== 'ready')
+    throw new Error('Expected a ready folder');
   expect(await asked({ kind: 'undo-folder', folder, made: prepared.made })).toEqual({
     undone: true,
   });
@@ -102,7 +103,8 @@ test('in the Cloud app, undoing removes the set-up kept outside the folder as we
     source: 'new',
     discovery: discovery(),
   });
-  if (prepared.kind !== 'ready') throw new Error('Expected a ready folder');
+  if (!('kind' in prepared) || prepared.kind !== 'ready')
+    throw new Error('Expected a ready folder');
   expect(readdirSync(folders)).toHaveLength(1);
   expect(existsSync(join(folder, '.openknowledge'))).toBe(false);
   expect(await asked({ kind: 'undo-folder', folder, made: prepared.made })).toEqual({
@@ -126,7 +128,7 @@ test('in the Cloud app, a folder whose set-up is already kept outside it records
     source: 'new',
     discovery: discovery(),
   });
-  if (first.kind !== 'ready') throw new Error('Expected a ready folder');
+  if (!('kind' in first) || first.kind !== 'ready') throw new Error('Expected a ready folder');
   const again = await asked({
     kind: 'prepare-folder',
     folder,
@@ -169,7 +171,8 @@ test('in the Cloud app, undo leaves set-up that a server now holds, and says it 
     source: 'new',
     discovery: discovery(),
   });
-  if (prepared.kind !== 'ready') throw new Error('Expected a ready folder');
+  if (!('kind' in prepared) || prepared.kind !== 'ready')
+    throw new Error('Expected a ready folder');
   mkdirSync(brainLockDir(folder), { recursive: true });
   writeFileSync(join(brainLockDir(folder), 'server.lock'), '{}');
   expect(await asked({ kind: 'undo-folder', folder, made: prepared.made })).toEqual({

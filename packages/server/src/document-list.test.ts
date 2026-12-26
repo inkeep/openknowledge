@@ -20,15 +20,36 @@ describe('document listing from file index', () => {
   const sampleIndex = new Map<string, FileIndexEntry>([
     [
       'README',
-      { size: 50, modified: now, canonicalPath: '/test/README.md', inode: '', aliases: [] },
+      {
+        size: 50,
+        modified: now,
+        canonicalPath: '/test/README.md',
+        inode: '',
+        aliases: [],
+        kind: 'markdown',
+      },
     ],
     [
       'docs/guide',
-      { size: 200, modified: now, canonicalPath: '/test/docs/guide.md', inode: '', aliases: [] },
+      {
+        size: 200,
+        modified: now,
+        canonicalPath: '/test/docs/guide.md',
+        inode: '',
+        aliases: [],
+        kind: 'markdown',
+      },
     ],
     [
       'docs/setup',
-      { size: 150, modified: now, canonicalPath: '/test/docs/setup.md', inode: '', aliases: [] },
+      {
+        size: 150,
+        modified: now,
+        canonicalPath: '/test/docs/setup.md',
+        inode: '',
+        aliases: [],
+        kind: 'markdown',
+      },
     ],
     [
       'articles/intro',
@@ -38,6 +59,7 @@ describe('document listing from file index', () => {
         canonicalPath: '/test/articles/intro.md',
         inode: '',
         aliases: [],
+        kind: 'markdown',
       },
     ],
     [
@@ -48,6 +70,7 @@ describe('document listing from file index', () => {
         canonicalPath: '/test/articles/nested/deep.md',
         inode: '',
         aliases: [],
+        kind: 'markdown',
       },
     ],
   ]);

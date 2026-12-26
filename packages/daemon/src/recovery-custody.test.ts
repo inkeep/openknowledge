@@ -620,6 +620,7 @@ test('a rearmed legacy hold takes the scope of its first admitted start and hold
         accountId: 'account',
         bindingId: 'binding',
         fileIdentity: 'inode-1',
+        fileBirth: null,
       })?.incidentId,
     ).toBe('incident');
     incidents.mark({

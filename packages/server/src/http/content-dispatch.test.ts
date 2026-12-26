@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { loggerFactory } from '../logger.ts';
 import { listenOnLoopback } from '../loopback-rig-test-helpers.ts';
@@ -75,7 +75,7 @@ describe('native content fallback ownership and middleware failures', () => {
     '%s failure after headers ends only the original bytes',
     async (key) => {
       const { port, legacy } = await start({
-        [key]: (_req, res) => {
+        [key]: (_req: IncomingMessage, res: ServerResponse) => {
           res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
           res.write('partial bytes');
           readFileSync('/nonexistent-ok-middleware-failure');

@@ -44,10 +44,7 @@ function withTemporaryEnv<T>(
   });
 }
 
-export async function createLocalFolderBrain(
-  alias: string,
-  options: CreateFolderBrainOptions,
-): Promise<ImportedLocalBrain> {
+export async function createLocalFolderBrain(alias: string, options: CreateFolderBrainOptions) {
   mkdirSync(options.stateRoot, { recursive: true });
   const stateRoot = realpathSync.native(options.stateRoot);
   const channel =
@@ -94,7 +91,10 @@ export async function createLocalFolderBrain(
       if (found === undefined) {
         throw new Error(`Created local folder brain ${alias} (${brainId}) was not discovered`);
       }
-      return found;
+      if (found.projectRoot === undefined || found.lockDir === undefined) {
+        throw new Error(`Created local folder brain ${alias} (${brainId}) has no resolved root`);
+      }
+      return { ...found, projectRoot: found.projectRoot, lockDir: found.lockDir };
     },
   );
 }

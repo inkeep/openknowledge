@@ -7,14 +7,14 @@ const brain = { kind: 'folder', projectId: 'project-1' } as const;
 function thread(status: ThreadStatus, archived?: boolean): ThreadInfo {
   return {
     threadId: 'thread-1',
-    agent: { id: 'claude', name: 'Claude Code' },
+    agent: { source: 'registry', id: 'claude', name: 'Claude Code' },
     title: 'Plan the Q3 launch',
     status,
     createdAt: 1,
     lastActivityAt: 2,
     lastSeq: 0,
     ...(archived === undefined ? {} : { archived }),
-  } as ThreadInfo;
+  };
 }
 
 describe('appChat', () => {
@@ -45,10 +45,11 @@ describe('appChat', () => {
   });
 
   test('a chat whose agent name or title is too long for a report is shortened, so the report is still accepted', () => {
-    const long = {
-      ...thread('ready'),
+    const ready = thread('ready');
+    const long: ThreadInfo = {
+      ...ready,
       title: 't'.repeat(900),
-      agent: { id: 'a'.repeat(300), name: 'n'.repeat(300) },
+      agent: { ...ready.agent, id: 'a'.repeat(300), name: 'n'.repeat(300) },
     };
     const chat = appChat(long, brain);
     expect(AppChatsRequestSchema.safeParse({ chats: [chat] }).success).toBe(true);

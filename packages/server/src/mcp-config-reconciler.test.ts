@@ -159,7 +159,9 @@ describe('reconcileTrackedMcpConfig', () => {
     onTestFinished,
   }) => {
     vi.stubEnv('SystemRoot', 'C:\\Windows');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const flags = ['-NoProfile', '-NonInteractive', '-Command'];
     const bare = { command: 'powershell', args: [...flags, '# ok-mcp-win-v6\nexit 127'] };
     const elsewhere = {

@@ -8,7 +8,7 @@ import { uploadReadAnswer, uploadReadCall } from './read-asset.ts';
 
 const notFound = toolResult({
   error: {
-    code: 'NOT_FOUND',
+    code: 'asset-not-found',
     message: 'Asset not found.',
     data: { type: 'urn:openknowledge:error:asset-not-found' },
   },

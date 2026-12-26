@@ -2,6 +2,7 @@ import {
   type afterHandleMessagePayload,
   type afterLoadDocumentPayload,
   type beforeSyncPayload,
+  Connection,
   Document,
 } from '@hocuspocus/server';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -24,13 +25,24 @@ afterEach(() => {
 });
 
 function frame(document: Document, payload: Uint8Array): beforeSyncPayload {
+  const context = {};
+  const connection = new Connection(
+    { readyState: 1, send() {}, close() {} },
+    new Request('http://localhost/collab'),
+    document,
+    'test',
+    context,
+  );
+  document.removeConnection(connection);
   return {
+    clientsCount: 0,
+    context,
     documentName: document.name,
     document,
     payload,
     type: 2,
-    connection: { readOnly: false, messageAddress: document.name, send() {} },
-  } as beforeSyncPayload;
+    connection,
+  };
 }
 
 function largePage(): Document {

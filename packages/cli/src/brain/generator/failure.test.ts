@@ -117,7 +117,7 @@ test.each(FAILURES)(
   async (_name, fetchImpl, readExit, writeExit) => {
     for (const [name, effect, read, expected] of [
       ['me_invitations_get', 'read', true, readExit],
-      ['me_invitations_decline', 'write', false, writeExit],
+      ['me_invitations_decline', 'action', false, writeExit],
     ] as const) {
       const error = await apiError(fetchImpl(), name);
       const operation = operationFailure(error, { effect });
@@ -153,7 +153,7 @@ test.each([
   expect(read.message).toBe(`${what} ${wait}`);
   expect(read.detail?.data).toEqual(data);
   const change = await apiError(fetchImpl, 'me_invitations_decline');
-  expect(operationFailure(change, { effect: 'write' }).message).toBe(
+  expect(operationFailure(change, { effect: 'update' }).message).toBe(
     `${what} ${wait} The change may already have been applied. Check the current state before running the command again.`,
   );
 });
@@ -161,7 +161,7 @@ test.each([
 test('a refusal naming another brain exits 64 with its own name, and so does a 421 without its code', async () => {
   for (const [name, effect, read] of [
     ['me_invitations_get', 'read', true],
-    ['me_invitations_decline', 'write', false],
+    ['me_invitations_decline', 'action', false],
   ] as const) {
     const error = await apiError(
       reply(421, {
@@ -186,7 +186,7 @@ test.each([
   'a change %s is either retryable or warned about as one that may have applied',
   async (_name, status, code, exit, mayHaveApplied) => {
     const error = await apiError(answered(status, code), 'me_invitations_decline');
-    const failure = operationFailure(error, { effect: 'write' });
+    const failure = operationFailure(error, { effect: 'update' });
     expect(failure.exit).toBe(exit);
     expect(failure.message.includes('may already have been applied'), failure.message).toBe(
       mayHaveApplied,
@@ -207,7 +207,7 @@ test.each([
     reply(503, { code: 'SERVICE_UNAVAILABLE', message, data }),
     'me_invitations_decline',
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.exit).toBe(1);
   expect(failure.detail).toMatchObject({ retryable: false, data });
   expect(failure.message).toContain(message);
@@ -244,7 +244,7 @@ test('a sharing change whose outcome is unknown is not retried and keeps the API
       grants: [{ userId: 'usr_recipient01', role: 'viewer' }],
     },
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure).toMatchObject({ exit: 69, detail: { retryable: false, status: 504 } });
   expect(failure.message).toContain('Check the current state before running the command again.');
   expect(toolExit(error, false)).toBe(69);
@@ -281,7 +281,7 @@ test('an unexpected server failure reads as internal with the request ID the ser
     ),
     'me_invitations_decline',
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure).toMatchObject({ code: 'internal', detail: { status: 500, reference } });
   expect(failure.message).toContain(`Reference: ${reference}.`);
 });
@@ -295,7 +295,7 @@ test('a storage failure that committed nothing stays busy or retryable', async (
     }),
     'me_invitations_decline',
   );
-  expect(operationFailure(error, { effect: 'write' })).toMatchObject({
+  expect(operationFailure(error, { effect: 'update' })).toMatchObject({
     exit: 75,
     detail: { retryable: true },
   });
@@ -317,7 +317,7 @@ test('a 503 write with a code this build does not know exits 1 and warns it may 
     reply(503, { code: 'A_CODE_THIS_BUILD_DOES_NOT_KNOW', message: 'Try again later.' }),
     'me_invitations_decline',
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure).toMatchObject({ exit: 1, detail: { status: 503, retryable: false } });
   expect(failure.message).toMatch(/may already have been applied/i);
 });
@@ -329,7 +329,7 @@ test('a client version refusal exits 78 with upgrade advice and no suggestion th
     'me_invitations_decline',
   );
 
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure).toEqual({
     code: 'client-outdated',
     exit: 78,
@@ -363,7 +363,7 @@ test('in OSS, a version refusal advises a source rebuild and other Cloud failure
     reply(409, { code: 'CONFLICT', message: 'Update OpenKnowledge', data }),
     'me_invitations_decline',
   );
-  expect(operationFailure(refusal, { effect: 'write' })).toMatchObject({
+  expect(operationFailure(refusal, { effect: 'update' })).toMatchObject({
     code: 'client-outdated',
     exit: 78,
     message:
@@ -400,7 +400,7 @@ test('upload prints neither a gateway body nor data the contract does not declar
 test('a write whose answer timed out warns that it may already have been applied', async () => {
   const failure = operationFailure(
     await apiError(thrown(new DOMException('slow', 'TimeoutError')), 'me_invitations_decline'),
-    { effect: 'write' },
+    { effect: 'update' },
   );
   expect(failure.message).toContain(
     'The change may already have been applied. Check the current state before running the command again.',
@@ -415,7 +415,7 @@ test.each([
   'a write whose request was %s says to check the current state, never to run it again first',
   async (_case, cause, what) => {
     const error = await apiError(thrown(cause), 'me_invitations_decline');
-    const failure = operationFailure(error, { effect: 'write' });
+    const failure = operationFailure(error, { effect: 'update' });
     expect(failure.message).toContain(what);
     expect(failure.message).toMatch(
       /The change may already have been applied\. Check the current state before running the command again\.$/,
@@ -464,7 +464,7 @@ test('a seat billing outage on an accept exits as try again', async () => {
     }),
     'me_invitations_accept',
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.exit).toBe(75);
   expect(failure.detail).toMatchObject({ retryable: true });
 });
@@ -494,7 +494,7 @@ test('a full brain exits 65 and asks the user to free space, without sending any
       idempotencyKey: '7f3b2c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e',
     },
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.message).toBe(`${capacity.message} Nothing was saved.`);
   expect(failure.exit).toBe(65);
   expect(failure.detail).toMatchObject({
@@ -535,7 +535,7 @@ test.each([
       idempotencyKey: '7f3b2c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e',
     },
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.exit).toBe(1);
   expect(failure.detail).toMatchObject({
     retryable: false,
@@ -603,7 +603,7 @@ test.each([
   async (_name, operation, input, status, code, data) => {
     const message = 'Editing stopped after changing some pages.';
     const error = await apiError(reply(status, { code, message, data }), operation, input);
-    const failure = operationFailure(error, { effect: 'write' });
+    const failure = operationFailure(error, { effect: 'update' });
     expect(failure.exit).toBe(1);
     expect(failure.detail).toMatchObject({ status, data });
     expect(failure.message).toContain(message);
@@ -621,7 +621,7 @@ test('an asset link removal stopped for space before changing any page exits 65 
     'brains_assetLinks_remove',
     REMOVE_LINKS,
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.exit).toBe(65);
   expect(failure.message).toBe(`${FULL_CAPACITY.message} Nothing was saved.`);
 });
@@ -645,7 +645,7 @@ test('an upload over the storage quota exits 65 without the full-brain advice', 
       contentType: 'image/png',
     },
   );
-  const failure = operationFailure(error, { effect: 'write' });
+  const failure = operationFailure(error, { effect: 'update' });
   expect(failure.exit).toBe(65);
   expect(failure.message).toBe(
     'This OpenKnowledge Cloud brain has run out of storage space, so nothing was saved. Contact support@openknowledge.com for help before trying again.',

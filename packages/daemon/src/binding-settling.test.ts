@@ -229,7 +229,7 @@ describe('BindingSettling over a real gate and custody', () => {
 
   test('staged-choice revisions change on each choice mutation and restart but stay stable for unrelated status', () => {
     const first = safetyStatusWith(gate.status, settling).stagedChoicesRevision;
-    settling.signal({ scope: 'path', relPath: 'notes.md' }, 'echo');
+    settling.signal({ scope: 'path', relPath: 'notes.md' }, 'pending');
     expect(safetyStatusWith(gate.status, settling).stagedChoicesRevision).toBe(first);
     settling.stagingChanged();
     const staged = safetyStatusWith(gate.status, settling).stagedChoicesRevision;
@@ -681,7 +681,7 @@ describe('BindingSettling over a real gate and custody', () => {
   );
 
   test.each([
-    [new DaemonAuthenticationError(401), 'authentication-required'],
+    [new DaemonAuthenticationError(), 'authentication-required'],
     [new DocumentAdmissionRefused(), 'admission-changed'],
     [Object.assign(new Error('file unreadable'), { code: 'EACCES' }), 'local-unreadable'],
     [new Error('failed to inspect review'), 'check-failed'],
@@ -735,6 +735,10 @@ describe('BindingSettling over a real gate and custody', () => {
             document: [],
             asset: [],
             entryFailures: [],
+            links: [],
+            folders: [],
+            emptyFolders: [],
+            skipped: [],
             outOfScope: 0,
             unlisted: [
               {

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
-import type { Lane, RelPath } from './asset-model.ts';
+import { type Lane, parseRelPath, type RelPath } from './asset-model.ts';
 import {
   createFolderRouter,
   createFolderScope,
@@ -305,7 +305,9 @@ describe('folder scope', () => {
     for (const name of Object.keys(process.env)) {
       if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
     }
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     execFileSync('git', ['init', '-q'], { cwd: folder });
     configureTestGitRepository(folder);
     const global = join(folder, '.git', 'synthetic-global-ignore');
@@ -650,7 +652,7 @@ describe('folder scope', () => {
     mkdirSync(join(folder, 'generated'), { recursive: true });
     writeFileSync(join(folder, '.gitignore'), 'ignored.md\ngenerated/\n');
     const scope = createFolderScope(folder);
-    const admits = (lane: Lane, relPath: string) =>
+    const admits = (lane: Exclude<Lane, 'out-of-scope'>, relPath: string) =>
       scope.admits({ lane, relPath: relPath as RelPath });
 
     expect(admits('asset', 'images/photo.png')).toBe(true);
@@ -666,7 +668,9 @@ describe('folder scope', () => {
     expect(admits('document', 'notes/todo.txt')).toBe(true);
     expect(admits('document', 'generated/todo.txt')).toBe(false);
     expect(admits('document', 'images/photo.png')).toBe(false);
-    expect(admits('out-of-scope', 'LICENSE')).toBe(false);
+    const license = parseRelPath('LICENSE');
+    if (license === null) throw new Error('invalid fixture path');
+    expect(scope.admits({ lane: 'out-of-scope', reason: 'name', relPath: license })).toBe(false);
   });
 
   test('a .key file is admitted only when its bytes on disk are a ZIP container', () => {
@@ -765,7 +769,7 @@ describe('folder scope', () => {
       writeFileSync(join(folder, `.agents/skills/${name}/references/setup.md`), '# Setup\n');
     }
     const scope = createFolderScope(folder);
-    const admits = (lane: Lane, relPath: string) =>
+    const admits = (lane: Exclude<Lane, 'out-of-scope'>, relPath: string) =>
       scope.admits({ lane, relPath: relPath as RelPath });
 
     expect(admits('document', '.agents/skills/open-knowledge/SKILL.md')).toBe(true);
@@ -784,7 +788,7 @@ describe('folder scope', () => {
 
   test('an attachment the move kept on this computer stays out of sync, and only that file', () => {
     const scope = createFolderScope(folder, (relPath) => relPath === 'media/private.png');
-    const admits = (lane: Lane, relPath: string) =>
+    const admits = (lane: Exclude<Lane, 'out-of-scope'>, relPath: string) =>
       scope.admits({ lane, relPath: relPath as RelPath });
 
     expect(admits('asset', 'media/private.png')).toBe(false);
@@ -794,7 +798,7 @@ describe('folder scope', () => {
 
   test('a page the move kept on this computer stays out of sync on either lane, and only that page', () => {
     const scope = createFolderScope(folder, (relPath) => relPath === 'notes/huge.md');
-    const admits = (lane: Lane, relPath: string) =>
+    const admits = (lane: Exclude<Lane, 'out-of-scope'>, relPath: string) =>
       scope.admits({ lane, relPath: relPath as RelPath });
 
     expect(admits('document', 'notes/huge.md')).toBe(false);
@@ -1159,7 +1163,7 @@ describe('folder scope', () => {
 
   test('the .openknowledge state the cloud refuses, former folder templates included, stays out of both lanes', () => {
     const scope = createFolderScope(folder);
-    const admits = (lane: Lane, relPath: string) =>
+    const admits = (lane: Exclude<Lane, 'out-of-scope'>, relPath: string) =>
       scope.admits({ lane, relPath: relPath as RelPath });
 
     expect(admits('document', 'blogs/post.md')).toBe(true);

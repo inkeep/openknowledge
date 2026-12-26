@@ -36,6 +36,8 @@ vi.mock('../git-coverage/file-discovery.ts', async (importOriginal) => {
   };
 });
 
+import type { TrustedGitResolution } from '../git-coverage/git-read.ts';
+
 const silent = createDaemonLogger('git-coverage-guard-test', { level: 'silent' });
 const WORKSPACE = 'ws-git';
 const WAIT = { timeout: 15_000, interval: 25 };
@@ -48,7 +50,7 @@ interface Bound {
 
 describe('GitCoverageGuard against real Git, custody and gate', () => {
   let fixture: GitFixture;
-  let available: DiscoverGitCoverageOptions['git'];
+  let available: TrustedGitResolution;
   const bound: Bound[] = [];
 
   beforeEach(async () => {

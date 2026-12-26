@@ -1,7 +1,7 @@
 import type { Document } from '@hocuspocus/server';
 import { expect, test } from 'vitest';
 import type * as Y from 'yjs';
-import type { BrainActionAccess } from '../brain-action-authority.ts';
+import type { BrainPermissionAccess } from '../brain-action-authority.ts';
 import type { BrainApplication } from '../brain-application.ts';
 import { liveDocument } from '../brain-asset-reference.test-helper.ts';
 import { ConcurrentOverwriteRefusedError } from '../concurrent-overwrite-refused-error.ts';
@@ -20,7 +20,7 @@ import { brainAuthorization } from './brain-authorization.test-helper.ts';
 const LINKED = '![x](/notes/beach.png)\n';
 const RELINKED = '![x](/notes/dusk.png)\n';
 
-const editor: BrainActionAccess = { require: async () => ({ assertCurrent: () => {} }) };
+const editor: BrainPermissionAccess = { require: async () => ({ assertCurrent: () => {} }) };
 
 function brainWithReplacedPage(
   replaced: string,

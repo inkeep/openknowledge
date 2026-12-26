@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { isDefinedError, MalformedResponseError, ORPCError, ResponseError } from '@orpc/client';
 import { ValidationError } from '@orpc/contract';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 import { ProblemTypeSchema, problemType } from '../schemas/api/_envelope.ts';
 import { createPublicApiClient, type PublicApiClient } from './client.ts';
 import { PUBLIC_API_ERROR_STATUS_MAP } from './error-codes.ts';
@@ -685,6 +685,7 @@ describe('classifyPublicApiError for a cause code', () => {
         type: 'urn:openknowledge:error:plan-limit',
       },
     });
+    assert(failure.source === 'api');
     expect(PlanLimitSchema.safeParse(failure.data).success).toBe(true);
     expect(decodeRefusal(failure.data)).toMatchObject({ reason: 'plan_limit', maximum: 3 });
     expect(agentErrorCode(failure)).toBe('plan-limit');
@@ -1752,14 +1753,22 @@ describe('publicApiContentControlAdmission', () => {
     [
       'a refusal the client raised from a control issue',
       new ORPCError('BAD_REQUEST', {
-        cause: new ValidationError({ message: 'Input validation failed', issues: [controlIssue] }),
+        cause: new ValidationError({
+          message: 'Input validation failed',
+          issues: [controlIssue],
+          invalidData: {},
+        }),
       }),
       true,
     ],
     [
       'a refusal the client raised from another issue',
       new ORPCError('BAD_REQUEST', {
-        cause: new ValidationError({ message: 'Input validation failed', issues: [typeIssue] }),
+        cause: new ValidationError({
+          message: 'Input validation failed',
+          issues: [typeIssue],
+          invalidData: {},
+        }),
       }),
       false,
     ],
@@ -1794,6 +1803,7 @@ describe('publicApiCallMayHaveApplied', () => {
     'rate-limited': false,
     unavailable: false,
     'brain-mismatch': false,
+    'storage-full': false,
   };
 
   it.each(Object.entries(apiAnswers))(

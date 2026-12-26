@@ -1,8 +1,14 @@
 import { publicApiContract } from '@inkeep/openknowledge-core/public-api';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
-import { UploadCreateAnswerSchema } from '@inkeep/openknowledge-core/uploads';
+import type { AssetSchema } from '@inkeep/openknowledge-core/schemas/api';
+import {
+  type AssetVersionHandlerOutput,
+  UploadCreateAnswerSchema,
+} from '@inkeep/openknowledge-core/uploads';
+import { createORPCErrorFromJson } from '@orpc/client';
 import { implement, ORPCError } from '@orpc/server';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
+import type { z } from 'zod';
 import { brainOwnership } from '../../../../public-api/brain-ownership.ts';
 import { createPublicApiPolicyHandler } from '../../../../public-api/handler.ts';
 import { type RuntimeLoggerFactory, setRuntimeLoggerFactory } from '../../../../runtime-logger.ts';
@@ -50,7 +56,7 @@ const fileRead = {
   assetReason: null,
   link: asset.link,
   expiresAt: asset.expiresAt,
-};
+} satisfies z.input<typeof AssetSchema>;
 
 interface ContractProcedure {
   readonly '~orpc': { readonly inputSchemas?: StandardSchema | readonly StandardSchema[] };
@@ -379,7 +385,7 @@ const olderVersion = {
   createdAt: new Date(0).toISOString(),
   current: false,
   restoredFrom: null,
-};
+} satisfies AssetVersionHandlerOutput;
 const olderLink = {
   link: 'https://files.example.test/a-older',
   expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -694,9 +700,7 @@ function declaredError(
   code: 'NOT_FOUND',
   data: Record<string, unknown>,
 ): ORPCError<string, unknown> {
-  const error = new ORPCError(code, { message: 'Refused', data });
-  error.defined = true;
-  return error;
+  return createORPCErrorFromJson({ code, defined: true, message: 'Refused', data });
 }
 
 const unfinishedFile = {
@@ -998,7 +1002,7 @@ const existingAssetAnswer = {
 
 function servingUploadCreate() {
   const { calls, bound } = host(() => existingAssetAnswer);
-  const served: ProjectHostBinding = {
+  const served: BrainHostBinding = {
     ...bound,
     binding: {
       ...bound.binding,

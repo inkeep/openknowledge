@@ -1,4 +1,8 @@
-import { agentUploadKeyGenerations, type UploadClient } from '@inkeep/openknowledge-core/uploads';
+import {
+  agentUploadKeyGenerations,
+  type UploadAssetResult,
+  type UploadClient,
+} from '@inkeep/openknowledge-core/uploads';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { convergingClient, discardEarly, endEarly } from './upload-ending.ts';
 
@@ -26,6 +30,15 @@ const LANDED_ASSET = {
   assetReason: null,
 };
 
+const LANDED_RESULT: UploadAssetResult = {
+  kind: 'asset',
+  asset: LANDED_ASSET,
+  digest: { kind: 'sha256', value: 'a'.repeat(64) },
+  storedEtag: ETAG,
+  deduped: false,
+  storedAssetReason: null,
+};
+
 function uploadAnswer(
   uploadId: string,
   state: 'complete' | 'uploading' | 'incomplete',
@@ -43,21 +56,12 @@ function uploadAnswer(
     partSize: 1,
     partCount: 1,
     partsReceived: state === 'complete' ? [1] : [],
+    maxConcurrentParts: 1,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     requestId: null,
     createdBy: { id: 'usr-1', name: '', image: null, email: '' },
     createdAt: new Date().toISOString(),
-    result:
-      state === 'complete'
-        ? {
-            kind: 'asset' as const,
-            asset,
-            digest: { kind: 'sha256' as const, value: 'a'.repeat(64) },
-            storedEtag: ETAG,
-            deduped: false,
-            storedAssetReason: null,
-          }
-        : null,
+    result: state === 'complete' ? { ...LANDED_RESULT, asset } : null,
   };
 }
 
@@ -321,17 +325,20 @@ function replayingClient(
   const keys: (string | undefined)[] = [];
   const stateOf = (uploadId: string) =>
     generations[Math.min(Number(uploadId.slice(2)) - 1, generations.length - 1)] ?? 'not-found';
-  const replaying = {
+  const replaying: Pick<UploadClient, 'create' | 'get' | 'complete'> = {
     create: async (_request, options) => {
       calls.push('create');
       keys.push(options?.idempotencyKey);
       return {
-        ok: true as const,
+        ok: true,
         status: 201,
         value: {
           ...uploadAnswer(`u-${keys.length}`, 'uploading'),
-          kind: 'upload' as const,
-          maxConcurrentParts: 1,
+          kind: 'upload',
+          status: 'uploading',
+          reason: null,
+          result: null,
+          pageUrl: null,
         },
       };
     },
@@ -374,10 +381,15 @@ function replayingClient(
       return {
         ok: true as const,
         status: 200,
-        value: { ...uploadAnswer(uploadId, 'complete'), status: 'complete' as const },
+        value: {
+          ...uploadAnswer(uploadId, 'complete'),
+          status: 'complete',
+          reason: null,
+          result: LANDED_RESULT,
+        },
       };
     },
-  } satisfies Pick<UploadClient, 'create' | 'get' | 'complete'>;
+  };
   return {
     client: convergingClient(
       replaying as Pick<UploadClient, 'create' | 'get' | 'complete'> as UploadClient,

@@ -243,7 +243,12 @@ describe('createPublicApiNodeHandler route labels', () => {
     const linkGraph = createBrainLinkGraphPublicApi({
       ...project,
       links: undefined,
-      registry: { resolvePath: () => ({ ok: false, reason: 'not-found' }) },
+      registry: {
+        resolvePath: () => ({ ok: false, reason: 'not-found' }),
+        resolveLinkedPath: () => undefined,
+        pathForId: () => undefined,
+        idForPath: () => undefined,
+      },
     });
     const namespace = createBrainNamespacePublicApi({
       ...project,
@@ -296,6 +301,18 @@ describe('createPublicApiNodeHandler route labels', () => {
           }),
           server: createBrainServerPublicApi({
             ...project,
+            serverStatus: async () => ({
+              localFiles: true,
+              currentBranch: null,
+              folderSync: null,
+              skillsRevision: null,
+              collaborationConnections: null,
+              savedStateVectors: {},
+              legacyConflictRecords: false,
+              rebuildBackup: null,
+              setAsideBrainDatabase: null,
+              earlierBrainDatabases: [],
+            }),
             server: brainServerOf({
               serverInstanceId: 'route-label-server',
               runtimeVersion: '0.0.0-unknown',
@@ -354,6 +371,9 @@ describe('createPublicApiNodeHandler route labels', () => {
             ...project,
             providers: {} as never,
             registry: {} as never,
+            documents: {
+              readDoc: async () => ({ ok: false, reason: 'not-found' }),
+            },
           }),
           files: composePublicApiOperations(namespaceAndActions, documents),
           folders: namespaceAndActions,

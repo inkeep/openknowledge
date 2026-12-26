@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { localEndpointContract } from './contract.ts';
 
 const { get, update } = localEndpointContract.device.brains.settings;
@@ -42,24 +42,34 @@ test.each([
     false,
   ],
   ['a missing action', answer({ ...chosen, capabilities: {} }), false],
-] as const)('device brain reads and updates validate %s', (_case, value, valid) => {
+] as const)('device brain reads and updates validate %s', async (_case, value, valid) => {
   for (const procedure of [get, update]) {
-    expect(procedure['~orpc'].outputSchemas[0].safeParse(value).success).toBe(valid);
+    const schema = procedure['~orpc'].outputSchemas?.[0];
+    assert(schema);
+    const result = await schema['~standard'].validate(value);
+    expect(result.issues === undefined).toBe(valid);
   }
 });
 
-test('only reads can give defaults with a single whole-file error', () => {
-  const read = get['~orpc'].outputSchemas[0];
-  const change = update['~orpc'].outputSchemas[0];
+test('only reads can give defaults with a single whole-file error', async () => {
+  const read = get['~orpc'].outputSchemas?.[0];
+  const change = update['~orpc'].outputSchemas?.[0];
+  assert(read && change);
   for (const settings of [{}, answer(fallback).settings]) {
-    expect(read.safeParse({ settings, unreadable: problem }).success).toBe(true);
-    expect(change.safeParse({ settings, unreadable: problem }).success).toBe(false);
+    expect(
+      (await read['~standard'].validate({ settings, unreadable: problem })).issues,
+    ).toBeUndefined();
+    expect(
+      (await change['~standard'].validate({ settings, unreadable: problem })).issues,
+    ).toBeDefined();
   }
   for (const row of [
     { ...fallback, problem },
     { ...fallback, source: 'default' },
     { ...fallback, capabilities: chosen.capabilities },
   ]) {
-    expect(read.safeParse({ ...answer(row), unreadable: problem }).success).toBe(false);
+    expect(
+      (await read['~standard'].validate({ ...answer(row), unreadable: problem })).issues,
+    ).toBeDefined();
   }
 });

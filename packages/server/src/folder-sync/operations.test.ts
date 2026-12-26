@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { personActor } from '../identity/resolve-actor.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { FolderSyncFenceError } from '../storage/folder-sync-store.ts';
 import {
@@ -58,7 +59,10 @@ function fixture(readAfterCleanup: () => FolderSyncTerminalRecord) {
       },
     },
   );
-  return { execute: () => operations.execute({ principalId: 'owner', ref }), retryCleanup };
+  return {
+    execute: () => operations.execute({ principalId: 'owner', writer: personActor('owner'), ref }),
+    retryCleanup,
+  };
 }
 
 test.each(['Error', 'ProjectDbBusyError', 'FenceTokenChangedError'])(
@@ -73,7 +77,9 @@ test.each(['Error', 'ProjectDbBusyError', 'FenceTokenChangedError'])(
       info: () => {},
       debug: () => {},
     }));
-    onTestFinished(() => setRuntimeLoggerFactory(previous));
+    onTestFinished(() => {
+      setRuntimeLoggerFactory(previous);
+    });
     const cause = Object.assign(new Error('outcome storage failed'), { name });
     const failed = fixture(() => {
       throw cause;

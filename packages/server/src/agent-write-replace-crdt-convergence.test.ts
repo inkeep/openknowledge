@@ -1,20 +1,7 @@
-import type { Document } from '@hocuspocus/server';
+import { Document } from '@hocuspocus/server';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN, applyAgentMarkdownWrite } from './agent-sessions.ts';
-
-function asDocument(ydoc: Y.Doc, name = 'doc.md'): Document {
-  return {
-    name,
-    awareness: undefined,
-    getText: (n: string) => ydoc.getText(n),
-    getMap: (n: string) => ydoc.getMap(n),
-    getXmlFragment: (n: string) => ydoc.getXmlFragment(n),
-    transact: (fn: () => void, origin?: unknown) => ydoc.transact(fn, origin),
-    on: ydoc.on.bind(ydoc),
-    off: ydoc.off.bind(ydoc),
-  } as unknown as Document;
-}
 
 function exchangeUpdates(a: Y.Doc, b: Y.Doc): void {
   const aState = Y.encodeStateVector(a);
@@ -27,9 +14,17 @@ function exchangeUpdates(a: Y.Doc, b: Y.Doc): void {
 
 describe('applyAgentMarkdownWrite(replace) — CRDT-level convergence', () => {
   test('single-writer convergence: peer fully synced before replace, converged Y.Text equals agent payload', () => {
-    const server = new Y.Doc();
+    const server = new Document('doc.md');
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), '# Initial\n\nInitial body.\n', 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        '# Initial\n\nInitial body.\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
 
     const peer = new Y.Doc();
@@ -38,7 +33,15 @@ describe('applyAgentMarkdownWrite(replace) — CRDT-level convergence', () => {
 
     const payload = '# Replaced\n\nCompletely new body content.\n';
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), payload, 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        payload,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
 
     expect(server.getText('source').toString()).toBe(payload);
@@ -49,12 +52,20 @@ describe('applyAgentMarkdownWrite(replace) — CRDT-level convergence', () => {
   });
 
   test('concurrent peer typing during replace: agent payload survives as a contiguous substring (atomic primitive shape)', () => {
-    const server = new Y.Doc();
+    const server = new Document('doc.md');
     const peer = new Y.Doc();
 
     const initial = '# Original\n\nOriginal body that the peer cares about.\n';
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), initial, 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        initial,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(server));
     expect(peer.getText('source').toString()).toBe(initial);
@@ -69,7 +80,15 @@ describe('applyAgentMarkdownWrite(replace) — CRDT-level convergence', () => {
 
     const agentPayload = '# Replaced By Agent\n\nAll original content should be gone.\n';
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), agentPayload, 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        agentPayload,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
     expect(server.getText('source').toString()).toBe(agentPayload);
 

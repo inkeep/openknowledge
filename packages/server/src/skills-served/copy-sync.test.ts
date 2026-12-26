@@ -4,6 +4,7 @@ import { skillFileDigest } from '@inkeep/openknowledge-core';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { expect, test, vi } from 'vitest';
+import { successfulExec } from '../bash/crdt-fs.test-helper.ts';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
 import type { RefusalCode } from '../bash/refusals.ts';
 import { refusalOf } from '../bash/refusals.ts';
@@ -12,7 +13,7 @@ import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { parseDocId } from '../storage/doc-id.ts';
 import type { CatalogSnapshotEntry, SkillCopyPlacement } from '../storage/providers.ts';
 import { StaleStagedWriteError } from '../storage/providers.ts';
-import { createSkillCopySync } from './copy-sync.ts';
+import { createSkillCopySync, type SkillCopyConversionDeps } from './copy-sync.ts';
 
 const skillMd = (text: string, name = 'pdf') =>
   `---\nname: ${name}\ndescription: PDF.\n---\n${text}\n`;
@@ -30,7 +31,7 @@ async function setup(
   execute?: (
     command: string,
     bash: Bash,
-    expectedHeads: readonly { readonly name: DocumentPath }[],
+    expectedHeads: Parameters<SkillCopyConversionDeps['run']>[2],
   ) => Promise<ExecCallOutcome>,
   onRead?: (name: DocumentPath) => void,
   guardWrites = false,
@@ -124,7 +125,7 @@ async function setup(
         guard();
         return execute
           ? execute(command, bash, expectedHeads)
-          : bash.exec(command).then((run) => ({ kind: 'ran', run }) as ExecCallOutcome);
+          : { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
       },
     });
   let sync = open();
@@ -189,15 +190,15 @@ async function conversionHarness(
     async (command, bash, expectedHeads) => {
       const copyPath = linkedBy(command);
       if (copyPath === undefined)
-        return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+        return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
       links.push({ copyPath, heads: expectedHeads.map((head) => head.name).sort() });
       const outcome = link(copyPath);
       if (outcome === 'stale') throw new StaleStagedWriteError();
       if (outcome === 'busy')
-        return { kind: 'busy', error: { code: 'project-busy', message: 'busy', retryable: true } };
+        return { kind: 'busy', error: { code: 'brain-busy', message: 'busy', retryable: true } };
       for (const path of state.paths ?? [])
         if (path.startsWith(`${copyPath}/`)) state.paths?.delete(path);
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     undefined,
     false,
@@ -291,7 +292,7 @@ test('a busy refresh retries without another file event', async () => {
       calls++;
       if (calls === 1)
         return { kind: 'busy', error: { code: 'brain-busy', message: 'busy', retryable: true } };
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
   );
   try {
@@ -333,7 +334,7 @@ test('a refresh refused while an upload is in progress in the copy retries until
     async (command, bash) => {
       calls++;
       if (calls === 1) return refusedBy('asset-uploading', `${copy}/references/scan.png`);
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
   );
   try {
@@ -400,7 +401,7 @@ test('copy refresh processes one skill before reading the next skill', async () 
     ],
     async (command, bash) => {
       events.push('refresh');
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
     (name) => events.push(`read:${name}`),
   );
@@ -498,7 +499,7 @@ test('the pass links a copy to its source by a relative path in one guarded comm
     [{ skillName: 'pdf', copyPath: '.claude/skills/pdf', syncedHash: 'recorded' }],
     async (command) => {
       commands.push(command);
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     undefined,
     false,
@@ -586,7 +587,7 @@ test('a brain whose pass finished runs no copy sync and records no copies', asyn
     ],
     async (command) => {
       commands.push(command);
-      return { kind: 'ran', run: { exitCode: 0 } } as ExecCallOutcome;
+      return successfulExec;
     },
     undefined,
     false,

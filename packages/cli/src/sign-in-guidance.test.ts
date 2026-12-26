@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadFederatedMcpFetch } from '@inkeep/openknowledge-server/brain-mcp';
+import {
+  federatedBrainsOutputSchema,
+  loadFederatedMcpFetch,
+} from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { signInAvailable, terminalSignInAdvice } from './brain/sign-in-advice.ts';
@@ -43,9 +46,9 @@ async function signedOutBrainList(home: string) {
   const result = await client.callTool({ name: 'brains', arguments: { op: { kind: 'list' } } });
   expect(result.isError).not.toBe(true);
   expect(result.structuredContent).toMatchObject({ brains: [] });
-  const notices = result.structuredContent?.notices;
+  const { notices = [] } = federatedBrainsOutputSchema.parse(result.structuredContent);
   expect(notices).toContainEqual(expect.stringContaining('not signed in to OpenKnowledge Cloud'));
-  const cloudNotices = (notices as string[]).filter((notice) =>
+  const cloudNotices = notices.filter((notice) =>
     notice.includes('not signed in to OpenKnowledge Cloud'),
   );
   expect(cloudNotices).toHaveLength(1);

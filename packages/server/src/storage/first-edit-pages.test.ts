@@ -3,6 +3,7 @@ import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { personActor } from '../identity/resolve-actor.ts';
 import {
   createPagesOnFirstEdit,
   type FirstEditCreateResult,
@@ -10,7 +11,11 @@ import {
 } from './first-edit-pages.ts';
 import { UnregisteredDocumentEditError } from './providers.ts';
 
-const writer = { actor: 'principal-person', session: 'tab-1' };
+const writer = {
+  actor: 'principal-person',
+  session: 'tab-1',
+  writer: { ...personActor('principal-person'), sessionId: 'tab-1' },
+};
 
 function typedFrame(readOnly: boolean, lineageEpoch?: string): beforeSyncPayload {
   const doc = new Y.Doc();

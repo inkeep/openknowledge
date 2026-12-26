@@ -6,7 +6,10 @@ import { describe, expect, test } from 'vitest';
 import { createPublicApiNodeHandler } from '../http/public-api-node.ts';
 import { type LocalServerApiOptions, STORE_BACKED_OPERATIONS } from '../local-server-api.ts';
 import { loggerFactory } from '../logger.ts';
-import { SkillMoveScopeFailure } from '../skill-operation-refusal.ts';
+import {
+  SkillMoveScopeFailure,
+  type SkillMoveScopeFailureData,
+} from '../skill-operation-refusal.ts';
 import { MACHINE_STORE_BACKED_OPERATIONS_WITH_SKILL_STORES } from './machine-services.ts';
 import { buildProcedureRig } from './procedure-rig.test-helper.ts';
 import type { LocalSkillsApiDeps, SkillScopeMove } from './skills.ts';
@@ -295,7 +298,7 @@ describe('moveScope', () => {
       moveState: 'destination_retained',
       droppedLocations: ['agents'],
       sourceState: 'lossy',
-    } as const;
+    } satisfies Pick<SkillMoveScopeFailureData, 'moveState' | 'droppedLocations' | 'sourceState'>;
     const api = buildApi({
       moveScope: () =>
         Promise.reject(
@@ -385,7 +388,7 @@ describe('moveScope', () => {
       moveState: 'nothing_written',
       droppedLocations: [],
       retentionLedger: 'unreadable',
-    } as const;
+    } satisfies SkillMoveScopeFailureData;
     const api = buildApi({
       moveScope: () =>
         Promise.reject(

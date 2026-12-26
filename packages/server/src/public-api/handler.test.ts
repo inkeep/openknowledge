@@ -82,13 +82,25 @@ const DELETED_THEME = {
   scheme: {
     name: 'Ocean',
     author: null,
-    variant: 'dark',
-    palette: Object.fromEntries(
-      Array.from({ length: 16 }, (_, index) => [
-        `base${index.toString(16).padStart(2, '0').toUpperCase()}`,
-        '#112233',
-      ]),
-    ),
+    variant: 'dark' as const,
+    palette: {
+      base00: '#112233',
+      base01: '#112233',
+      base02: '#112233',
+      base03: '#112233',
+      base04: '#112233',
+      base05: '#112233',
+      base06: '#112233',
+      base07: '#112233',
+      base08: '#112233',
+      base09: '#112233',
+      base0A: '#112233',
+      base0B: '#112233',
+      base0C: '#112233',
+      base0D: '#112233',
+      base0E: '#112233',
+      base0F: '#112233',
+    },
   },
   createdAt: '2026-12-14T00:00:00.000Z',
   updatedAt: '2026-12-14T00:00:00.000Z',
@@ -269,8 +281,15 @@ const router = os.router({
         })),
         get: authorizedDocuments.brains.documents.versions.get.handler(({ input }) => ({
           version: input.version,
+          brainId: input.brainId,
+          documentId: input.documentId,
+          previousVersion: null,
+          startedAt: '2026-11-06T00:00:00.000Z',
+          endedAt: '2026-11-06T00:00:00.000Z',
+          rename: null,
+          contributors: [],
+          summaries: [],
           content: '',
-          createdAt: '2026-11-06T00:00:00.000Z',
         })),
         restore: authorizedDocuments.brains.documents.versions.restore.handler(() => ({
           document: documentMetadata('a.md'),
@@ -822,13 +841,13 @@ describe('createPublicApiPolicyHandler over a real listener', () => {
     {
       framing: 'a declared Content-Length',
       id: 'length',
-      body: (bytes: Uint8Array): BodyInit => bytes,
+      body: (bytes: Uint8Array<ArrayBuffer>): BodyInit => bytes,
       seen: (size: number) => ({ contentLength: String(size), transferEncoding: null }),
     },
     {
       framing: 'a chunked body',
       id: 'chunked',
-      body: (bytes: Uint8Array): BodyInit => new Blob([bytes]).stream(),
+      body: (bytes: Uint8Array<ArrayBuffer>): BodyInit => new Blob([bytes]).stream(),
       seen: () => ({ contentLength: null, transferEncoding: 'chunked' }),
     },
   ];
@@ -2508,7 +2527,8 @@ describe('conformance vectors against faulty hosts', () => {
 });
 
 describe('middleware duplication', () => {
-  const documentsContract = { brains: { documents: publicApiContract.brains.documents } };
+  const { get, lookup } = publicApiContract.brains.documents;
+  const documentsContract = { brains: { documents: { get, lookup } } };
 
   function documentsRouters() {
     let runs = 0;
@@ -2564,7 +2584,9 @@ describe('middleware duplication', () => {
     const implementer = implement(documentsContract).$context<{ request: Request }>();
     expect(() =>
       assertNoDuplicateMiddleware({
-        brains: implementer.lazy(async () => ({ default: documentsRouters().single })),
+        brains: implementer.brains.lazy(async () => ({
+          default: documentsRouters().single.brains,
+        })),
       }),
     ).toThrow(TypeError);
   });
@@ -2657,7 +2679,9 @@ describe('string format input validation', () => {
   });
 
   test('keeps message-only and structured non-issue BAD_REQUEST refusals defined', async () => {
-    const os = implement(publicApiContract.workspaces.companyDomains.approve);
+    const os = implement(publicApiContract.workspaces.companyDomains.approve).$context<{
+      request: Request;
+    }>();
     const auth = bareOs.$context<{ request: Request }>().middleware(async ({ next }) => next());
     const handler = createPublicApiPolicyHandler(
       {
@@ -2717,7 +2741,9 @@ describe('string format input validation', () => {
   });
 
   test('keeps a listed specific data.type on an HTTP-kind fallback and sanitizes an unlisted one', async () => {
-    const os = implement(publicApiContract.workspaces.companyDomains.approve);
+    const os = implement(publicApiContract.workspaces.companyDomains.approve).$context<{
+      request: Request;
+    }>();
     const auth = bareOs.$context<{ request: Request }>().middleware(async ({ next }) => next());
     const handler = createPublicApiPolicyHandler(
       {

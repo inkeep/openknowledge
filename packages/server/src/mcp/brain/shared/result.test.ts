@@ -17,21 +17,21 @@ test('a throwing tool handler returns its declared error through MCP', async () 
       'throwing-probe',
       {
         description: 'Exercise a tool failure.',
-        inputSchema: z.object({}),
+        inputSchema: z.object({ brain: z.string().optional() }),
         outputSchema: z.object({ error: toolErrorSchema.optional() }),
         annotations: { title: 'Probe', readOnlyHint: true },
       },
       async () => {
         throw new Error('The operation failed.');
       },
-      (error) => ({ error: { code: 'probe-failed', message: failureMessage(error) } }),
+      (error) => ({ error: { code: 'internal', message: failureMessage(error) } }),
     );
   });
   opened.push(connection);
   const result = await connection.client.callTool({ name: 'throwing-probe', arguments: {} });
   expect(result.isError).toBe(true);
   expect(result.structuredContent).toEqual({
-    error: { code: 'probe-failed', message: 'The operation failed.' },
+    error: { code: 'internal', message: 'The operation failed.' },
   });
   expect(result.content).toEqual([
     { type: 'text', text: JSON.stringify(result.structuredContent) },

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { SkillRegistryUnreachableError } from '@inkeep/openknowledge-core';
 import * as coreServer from '@inkeep/openknowledge-core/server';
 import { parseSkillDir, WebsiteSkillPolicyError } from '@inkeep/openknowledge-core/skills-catalog';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import { gitReadExecutables } from '../../../core/src/git/git-executable.ts';
 import { BrainOperationError } from '../brain-operation-error.ts';
@@ -107,7 +107,8 @@ describe('openSkillSource on a local folder', () => {
     const refused = await openSkillSource(root, [], offline).catch((error: unknown) => error);
 
     expect(refused).toBeInstanceOf(BrainOperationError);
-    expect((refused as BrainOperationError).problem).toMatchObject({
+    assert(refused instanceof BrainOperationError);
+    expect(refused.problem).toMatchObject({
       status: 400,
       options: { detail: 'alpha, beta' },
     });
@@ -530,7 +531,10 @@ describe('a GitHub source the marketplace does not serve', () => {
 
   function withoutGit(): void {
     vi.stubEnv('PATH', root);
-    vi.mocked(gitReadExecutables).mockImplementation(function* () {});
+    vi.mocked(gitReadExecutables).mockImplementation(function* () {
+      yield* [];
+      return undefined;
+    });
     onTestFinished(() => {
       vi.mocked(gitReadExecutables).mockReset();
     });
@@ -799,6 +803,7 @@ describe('a GitHub source the marketplace does not serve', () => {
     writeFileSync(git, `#!/bin/sh\necho > '${started}'\nexit 1\n`, { mode: 0o755 });
     vi.mocked(gitReadExecutables).mockImplementation(function* () {
       yield git;
+      return undefined;
     });
     onTestFinished(() => {
       vi.mocked(gitReadExecutables).mockReset();

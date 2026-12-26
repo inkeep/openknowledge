@@ -188,11 +188,11 @@ function startRequest(waiterId: string, target: BrainServerTarget) {
   return { mode: 'start-or-reuse', waiterId, target, serverOptions: SERVER_OPTIONS };
 }
 
-async function folderBrain(alias: string): Promise<ImportedLocalBrain> {
+async function folderBrain(alias: string) {
   return createLocalFolderBrain(alias, { stateRoot: stateRoot(), channel: 'stable' });
 }
 
-function folderTarget(brain: ImportedLocalBrain): BrainServerTargetSpec {
+function folderTarget(brain: Awaited<ReturnType<typeof folderBrain>>): BrainServerTargetSpec {
   return {
     kind: 'folder',
     brainRoot: brain.projectRoot,
@@ -597,7 +597,11 @@ describe('the start-brain-server operation', () => {
     renameSync(brain.contentRoot, moved);
 
     expect(
-      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+      await deletion.deleteUnavailableBrain({
+        brainId,
+        expectedCause: 'folder-missing',
+        requestId: 'delete-notes',
+      }),
     ).toEqual({ kind: 'refused', reason: 'stale-target' });
     expect(receipts).toEqual([]);
     expect(await deletion.checkBrainDeletion({ brainId })).toEqual({ kind: 'recovered' });
@@ -634,7 +638,11 @@ describe('the start-brain-server operation', () => {
     renameSync(brain.contentRoot, moved);
 
     expect(
-      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+      await deletion.deleteUnavailableBrain({
+        brainId,
+        expectedCause: 'folder-missing',
+        requestId: 'delete-notes',
+      }),
     ).toEqual({ kind: 'refused', reason: 'stale-target' });
     expect(reads).toBe(2);
     expect(receipts).toEqual([]);
@@ -680,7 +688,11 @@ describe('the start-brain-server operation', () => {
     renameSync(brain.contentRoot, `${brain.contentRoot}-moved`);
 
     expect(
-      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+      await deletion.deleteUnavailableBrain({
+        brainId,
+        expectedCause: 'folder-missing',
+        requestId: 'delete-notes',
+      }),
     ).toEqual({ kind: 'refused', reason: 'unanswered' });
     expect(heldChecks).toBe(1);
     expect(receipts).toEqual([]);
@@ -701,6 +713,7 @@ describe('the start-brain-server operation', () => {
             kind: 'unavailable',
             directory: join(home, 'store'),
             reason: 'corrupt-database',
+            message: 'The brain database is damaged.',
             projectId: brainId,
             name: 'notes',
           },
@@ -1868,7 +1881,8 @@ describe('the start-brain-server operation', () => {
     );
     expect(ready).toMatchObject({ kind: 'ready', projectId: published.id });
     expect(frames.length).toBeGreaterThan(0);
-    expect(frames.every((frame) => frame.projectId === published.id)).toBe(true);
+    const publishedId = published.id;
+    expect(frames.every((frame) => frame.projectId === publishedId)).toBe(true);
     expect(next.spawned[0]?.spawnargs.some((arg) => arg.startsWith('--import-attempt-file='))).toBe(
       false,
     );
@@ -1884,8 +1898,7 @@ describe('the start-brain-server operation', () => {
       spawn: held.start,
       onFirstImportChange: () => told.push({ recordThere: existsSync(record()) }),
     });
-    const entryOf = () =>
-      discover().find((entry) => entry.kind !== 'named' && entry.contentRoot === folder);
+    const entryOf = () => discover().find((entry) => entry.contentRoot === folder);
     try {
       const reply = operation.start(startRequest('window-1', { kind: 'folder', folder }), APP);
       await expect

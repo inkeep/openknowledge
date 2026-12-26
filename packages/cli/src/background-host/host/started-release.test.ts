@@ -50,6 +50,7 @@ test('a background process started with no version in its environment tells the 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
     client: 'app',
     version: 'test',
+    unprovenForTest: true,
   });
   onTestFinished(() => control.close());
   const page = await openPageSession(

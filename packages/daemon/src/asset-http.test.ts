@@ -3,8 +3,8 @@ import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { type KnownUploadedAsset, partsDigest } from '@inkeep/openknowledge-core/uploads';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
+  type AssetBaseHttp,
   type AssetBodyReceiver,
-  type AssetHttp,
   createAssetHttp,
   parseAssetListingRow,
   parseListedUpload,
@@ -44,7 +44,7 @@ interface Sent {
 }
 
 interface Logged {
-  readonly level: 'info' | 'warn' | 'error';
+  readonly level: 'debug' | 'info' | 'warn' | 'error';
   readonly entry: object;
 }
 
@@ -52,6 +52,7 @@ function cloud(respond: () => Response | Promise<Response>) {
   const sent: Sent[] = [];
   const logged: Logged[] = [];
   const log: DaemonLogger = {
+    debug: (entry) => logged.push({ level: 'debug', entry }),
     info: (entry) => logged.push({ level: 'info', entry }),
     warn: (entry) => logged.push({ level: 'warn', entry }),
     error: (entry) => logged.push({ level: 'error', entry }),
@@ -1181,11 +1182,14 @@ describe('createUpload', () => {
       () => apiError(404, 'NOT_FOUND', { resource: 'brain' }),
       { kind: 'transient' },
     ],
-  ])('maps %s', async (_label, respond, expected) => {
-    const { http } = cloud(respond);
+  ] satisfies readonly (readonly [string, () => Response, object])[])(
+    'maps %s',
+    async (_label, respond, expected) => {
+      const { http } = cloud(respond);
 
-    expect(await http.createUpload(mint)).toEqual(expected);
-  });
+      expect(await http.createUpload(mint)).toEqual(expected);
+    },
+  );
 
   test('a refusal the daemon has no outcome for is logged with its problem type', async () => {
     const { http, logged } = cloud(() => uploadRefusal(503, 'STORAGE_ERROR'));
@@ -1482,12 +1486,15 @@ describe('uploadStatus', () => {
           { kind: 'ended', reason: 'discarded' },
         ] as const,
     ),
-  ])('maps %s', async (_label, respond, expected) => {
-    const { http, sent } = cloud(respond);
+  ] satisfies readonly (readonly [string, () => Response, object])[])(
+    'maps %s',
+    async (_label, respond, expected) => {
+      const { http, sent } = cloud(respond);
 
-    expect(await http.uploadStatus(UPLOAD_ID)).toStrictEqual(expected);
-    expect(`${sent[0]?.method} ${sent[0]?.url}`).toBe(`GET ${UPLOADS}/${UPLOAD_ID}`);
-  });
+      expect(await http.uploadStatus(UPLOAD_ID)).toStrictEqual(expected);
+      expect(`${sent[0]?.method} ${sent[0]?.url}`).toBe(`GET ${UPLOADS}/${UPLOAD_ID}`);
+    },
+  );
 
   test('reads the 404 of a Worker without the /v1 uploads family as unserved and logs it', async () => {
     const { http, logged } = cloud(routeAbsent);
@@ -1724,15 +1731,15 @@ describe('the uploader guard on upload calls', () => {
   const callerOf = (expectedPrincipal?: string) =>
     expectedPrincipal === undefined ? {} : { expectedPrincipal };
   const calls = {
-    create: (http: AssetHttp, expectedPrincipal?: string) =>
+    create: (http: AssetBaseHttp, expectedPrincipal?: string) =>
       http.createUpload(mint, callerOf(expectedPrincipal)),
-    part: (http: AssetHttp, expectedPrincipal?: string) =>
+    part: (http: AssetBaseHttp, expectedPrincipal?: string) =>
       http.sendPart(UPLOAD_ID, 1, new Uint8Array(BODY), BODY_SHA, callerOf(expectedPrincipal)),
-    status: (http: AssetHttp, expectedPrincipal?: string) =>
+    status: (http: AssetBaseHttp, expectedPrincipal?: string) =>
       http.uploadStatus(UPLOAD_ID, callerOf(expectedPrincipal)),
-    complete: (http: AssetHttp, expectedPrincipal?: string) =>
+    complete: (http: AssetBaseHttp, expectedPrincipal?: string) =>
       http.completeUpload(UPLOAD_ID, callerOf(expectedPrincipal)),
-    end: (http: AssetHttp, expectedPrincipal?: string) =>
+    end: (http: AssetBaseHttp, expectedPrincipal?: string) =>
       http.endUpload(UPLOAD_ID, 'discard', callerOf(expectedPrincipal)),
   } as const;
   test.each(Object.entries(calls))(

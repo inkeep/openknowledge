@@ -42,7 +42,6 @@ test('holder identity normalizes valid UUIDs without including private context',
         documentName: 'private-document',
       },
       id,
-      'page',
     ),
   ).toEqual({
     principal_id: 'usr_abcdef123456',
@@ -55,7 +54,7 @@ test('holder identity normalizes valid UUIDs without including private context',
 
 test('holder identity retains a canonical local principal', () => {
   const principalId = 'local-abcdefab-1234-4567-89ab-abcdefabcdef';
-  expect(residentHolderIdentity({ principalId }, undefined, 'page').principal_id).toBe(principalId);
+  expect(residentHolderIdentity({ principalId }, undefined).principal_id).toBe(principalId);
 });
 
 test.each([
@@ -69,7 +68,7 @@ test.each([
     token: 'private-token',
   },
 ])('holder identity excludes malformed identity and private context: %j', (context) => {
-  expect(residentHolderIdentity(context, 'private-socket', 'page')).toEqual({
+  expect(residentHolderIdentity(context, 'private-socket')).toEqual({
     principal_id: undefined,
     tab_id: undefined,
     tab_trace_id: undefined,
@@ -81,7 +80,7 @@ test.each([
 test.each(['page', 'live-embed'] as const)(
   'holder identity retains the bounded %s role',
   (role) => {
-    expect(residentHolderIdentity({ collaborationRoleHint: role }, undefined, 'page').role).toBe(
+    expect(residentHolderIdentity({ collaborationRoleHint: role }, undefined).role).toBe(
       role === 'live-embed' ? 'live_embed' : role,
     );
   },
@@ -94,7 +93,7 @@ test.each(
     }),
   ),
 )('legacy or malformed role hints become unknown: %j', ({ collaborationRoleHint }) => {
-  expect(residentHolderIdentity({ collaborationRoleHint }, undefined, 'page').role).toBe('unknown');
+  expect(residentHolderIdentity({ collaborationRoleHint }, undefined).role).toBe('unknown');
 });
 
 test.each([

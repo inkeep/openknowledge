@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,16 +12,17 @@ import {
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { readChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
 import { compile } from '@inkeep/openknowledge-core/desktop-build';
+import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-core/public-api';
 import {
   backgroundHostPaths,
+  type ControlHello,
   ensureGatewayToken,
   GATEWAY_CONFLICT,
   GATEWAY_DISCOVERY_VERSION,
   serveControlSocket,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import { RUNTIME_VERSION } from '@inkeep/openknowledge-server';
 import {
   type FederatedBrains,
@@ -58,7 +60,7 @@ let hostHome: HostHome;
 let hosts: HostProcess[];
 let port: number;
 let pipes: CloudPipe[];
-let notes: ImportedLocalBrain;
+let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
 let fallbackHosts: { close(): Promise<void> }[];
 let inProcessHosts: { close(): Promise<void> }[];
 
@@ -946,10 +948,13 @@ test.skipIf(process.platform === 'win32')(
     const listed = await created.relay.call(
       call('exec', { brain: 'projects/notes', command: 'ls' }),
     );
+    assert(listed);
     expect(listed.isError).not.toBe(true);
     expect(bearers.length).toBeGreaterThan(0);
+    const token = host.token();
+    assert(token);
     for (const bearer of bearers)
-      expect(readChatGatewayToken(bearer.replace(/^Bearer /, ''), host.token())).toEqual({
+      expect(readChatGatewayToken(bearer.replace(/^Bearer /, ''), token)).toEqual({
         threadId: 'thread-1',
         accountId: 'a',
       });
@@ -1598,7 +1603,7 @@ test('a different explicit OSS origin blocks both a direct local fallback and a 
       discoveryVersion: GATEWAY_DISCOVERY_VERSION,
       pid: process.pid,
       port,
-      url: 'http://127.0.0.1:' + port,
+      url: `http://127.0.0.1:${port}`,
       startedAt: new Date().toISOString(),
       host: 'app',
       tokenPath: paths.tokenPath,
@@ -1646,8 +1651,8 @@ function ossInstall() {
 }
 
 async function serveOssHost(
-  install: ReturnType<typeof ossInstall>,
-  service: { readonly kind: 'device' } | { readonly kind: 'configured'; readonly server: string },
+  install: Pick<ReturnType<typeof ossInstall>, 'paths'>,
+  service: NonNullable<ControlHello['service']>,
 ) {
   const build = compile('self', {
     command: 'build',
@@ -1704,13 +1709,21 @@ function forwardedCalls() {
 }
 
 test.each([
-  ['the device', { kind: 'device' }, { kind: 'configured', server: 'https://cloud.example' }],
+  [
+    'the device',
+    { kind: 'device' },
+    { kind: 'configured', server: CloudServerSchema.parse('https://cloud.example') },
+  ],
   [
     'one Cloud server',
-    { kind: 'configured', server: 'https://one.example' },
-    { kind: 'configured', server: 'https://two.example' },
+    { kind: 'configured', server: CloudServerSchema.parse('https://one.example') },
+    { kind: 'configured', server: CloudServerSchema.parse('https://two.example') },
   ],
-  ['a Cloud server', { kind: 'configured', server: 'https://cloud.example' }, { kind: 'device' }],
+  [
+    'a Cloud server',
+    { kind: 'configured', server: CloudServerSchema.parse('https://cloud.example') },
+    { kind: 'device' },
+  ],
 ] as const)(
   'an OSS pipe with no explicit origin that first reached %s refuses a restarted host on another service',
   async (_, first, second) => {
@@ -1737,7 +1750,10 @@ test('an OSS pipe with no explicit origin adopts a restarted host on the service
   const install = ossInstall();
   const { sent, fetch } = forwardedCalls();
   const { pipe: created } = pipe({ ...install, fetch });
-  const service = { kind: 'configured', server: 'https://cloud.example' } as const;
+  const service: NonNullable<ControlHello['service']> = {
+    kind: 'configured',
+    server: CloudServerSchema.parse('https://cloud.example'),
+  };
   const firstHost = await serveOssHost(install, service);
   let firstClosed = false;
   onTestFinished(async () => {
@@ -1800,8 +1816,11 @@ test('an OSS pipe that first reached a Cloud server launches a replacement with 
     createFallback: fallbacks.create,
   });
   pipes.push(created);
-  const service = { kind: 'configured', server: 'https://cloud.example' } as const;
-  const firstHost = await serveOssHost({ cliEntry, paths, env: childEnv }, service);
+  const service: NonNullable<ControlHello['service']> = {
+    kind: 'configured',
+    server: CloudServerSchema.parse('https://cloud.example'),
+  };
+  const firstHost = await serveOssHost({ paths }, service);
   let firstClosed = false;
   onTestFinished(async () => {
     if (!firstClosed) await firstHost.close();

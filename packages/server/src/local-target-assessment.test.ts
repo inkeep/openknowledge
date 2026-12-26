@@ -263,6 +263,7 @@ describe('repeated occurrences share existence work while each keeps its range',
         return documentPath === 'notes/x.md' ? documentPath : undefined;
       },
       resolveFile: () => undefined,
+      resolveFileByBasename: () => undefined,
     };
     const assessments = assessLocalTargetOccurrences(
       extractLocalTargetOccurrences(md),

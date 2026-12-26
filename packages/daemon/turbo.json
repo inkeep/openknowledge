@@ -1,6 +1,16 @@
 {
   "extends": ["//"],
   "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/test-support/**",
+        "../app/src/**/*.ts",
+        "../app/tests/**/*.ts",
+        "../{local-brain,node-sqlite-host}/src/**/*.ts",
+        "../*/package.json"
+      ]
+    },
     "build": {
       "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "!README.md", "!CHANGELOG.md"]
     },

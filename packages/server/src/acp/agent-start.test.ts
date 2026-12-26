@@ -154,6 +154,7 @@ function startHost({
         sessions.push(session);
         session.connect({
           requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+          createElicitation: async () => ({ action: 'decline' }),
           files: null,
           sessionUpdate() {},
           activity() {},

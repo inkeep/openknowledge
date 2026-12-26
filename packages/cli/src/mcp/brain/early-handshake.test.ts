@@ -1,7 +1,7 @@
-import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import {
   type FederatedBrains,
   type FederatedRelay,
@@ -100,7 +100,7 @@ function early(
   const served: { projects?: FederatedBrains; options?: FederatedServeOptions; closed: number } = {
     closed: 0,
   };
-  const input = new EventEmitter();
+  const input = new PassThrough();
   const exits: (number | string)[] = [];
   const session = openEarlyStdio(
     (brains, options) => {
@@ -248,7 +248,9 @@ test('early Cloud requests keep one fallback from resolution through an append d
   const home = createHostHome();
   vi.stubEnv('HOME', home.home);
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const notes = await createLocalFolderBrain('notes', { stateRoot: home.paths.stateRoot });
   const resolving = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -328,9 +330,10 @@ test('early Cloud requests keep one fallback from resolution through an append d
       for (const fallbackHost of fallbackHosts.splice(0).reverse()) {
         await run(() => fallbackHost.close());
       }
-      if (host) {
-        host.sigkill();
-        await run(() => host.exited);
+      const launched = host;
+      if (launched) {
+        launched.sigkill();
+        await run(() => launched.exited);
       }
       const failuresBeforeStop = failures.length;
       await run(() => stopHostAndServers(home.paths, [notes.lockDir]));

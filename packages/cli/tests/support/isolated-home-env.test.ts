@@ -256,7 +256,7 @@ describe('the CLI test process runs in an isolated home environment', () => {
       mkdirSync(dirname(opencode.configPath), { recursive: true });
       writeFileSync(opencode.configPath, raw);
 
-      const outcome = await runRemoval({ scope: 'uninstall', ops: [opencode] });
+      const outcome = await runRemoval({ ops: [opencode] });
 
       expect(outcome.removed).toEqual([]);
       expect(outcome.failed.map((result) => result.detail)).toEqual([

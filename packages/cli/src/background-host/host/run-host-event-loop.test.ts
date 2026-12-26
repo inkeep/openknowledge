@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -135,6 +136,7 @@ function startContender(signal: AbortSignal, hold?: { at: Hold; releasePath: str
     },
   );
   let stderr = '';
+  assert(child.stderr);
   child.stderr.on('data', (chunk) => {
     stderr += chunk;
   });
@@ -359,6 +361,7 @@ test.skipIf(process.platform !== 'linux')(
       },
     );
     let stderr = '';
+    assert(child.stderr);
     child.stderr.on('data', (chunk) => {
       stderr += String(chunk);
     });

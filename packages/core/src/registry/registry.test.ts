@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { emitMdxJsx } from '../markdown/serialize-helpers.ts';
 import { builtInComponents, createRegistry, wildcardMeta } from './index.ts';
 import type { JsxComponentMeta } from './types.ts';
@@ -167,10 +167,10 @@ describe('builtInComponents manifest', () => {
     expect(tab?.emptyChildName).toBeUndefined();
     expect(tab?.props.map((p) => p.name).sort()).toEqual(['id', 'label']);
     const labelProp = tab?.props.find((p) => p.name === 'label');
-    expect(labelProp?.type).toBe('string');
-    expect(labelProp?.required).toBe(true);
-    expect(labelProp?.autoFocus).toBe(true);
-    expect(labelProp?.defaultValue).toBe('Tab');
+    assert(labelProp?.type === 'string');
+    expect(labelProp.required).toBe(true);
+    expect(labelProp.autoFocus).toBe(true);
+    expect(labelProp.defaultValue).toBe('Tab');
     const idProp = tab?.props.find((p) => p.name === 'id');
     expect(idProp?.advanced).toBe(true);
   });

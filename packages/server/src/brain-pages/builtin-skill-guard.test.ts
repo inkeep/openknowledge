@@ -61,8 +61,8 @@ test('deleting a built-in skill attachment directly is refused and deletes nothi
 
 test('duplicating a built-in skill attachment is refused and copies nothing', async () => {
   const { page, docRegistry } = write(false);
-  await expect(duplicateBrainPath(page, { kind: 'asset', path: LOGO })).rejects.toMatchObject(
-    refused,
-  );
+  await expect(
+    duplicateBrainPath(page, { kind: 'asset', path: LOGO, suppliedWriterId: undefined }),
+  ).rejects.toMatchObject(refused);
   expect(docRegistry.duplicateAssetRecord).not.toHaveBeenCalled();
 });

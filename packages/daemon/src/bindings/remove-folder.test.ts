@@ -16,6 +16,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { probeCaseInsensitiveTmp } from '../case-insensitive-tmp.test-helper.ts';
 import { CustodyStore } from '../custody-store.ts';
 import { directoryIdentity, encodeFsIdentity } from '../fs-identity.ts';
+import type { UploadNowHandoff } from '../sync-coordinator.ts';
 import type { FolderBindingManagerDeps, FolderTrashAnswer } from './folder-bindings.ts';
 import {
   answerCommand,
@@ -102,7 +103,9 @@ test('an exited folder is moved before its binding is retired and its sync state
   const host = h.hosts[0];
   if (!host) throw new Error('sync did not start');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const removing = h.manager.remove(URL_A, 'request', folder);
   await vi.advanceTimersByTimeAsync(0);
   expect(host.received).toContainEqual({ type: 'shutdown' });
@@ -117,8 +120,8 @@ test('an exited folder is moved before its binding is retired and its sync state
     { folder, cause: 'removed', sync: 'off' },
   ]);
   renameSync(join(root, 'moved'), folder);
-  h.deps.promptFolder = async () => folder;
-  h.deps.folderState = () => 'exists-nonempty';
+  vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => folder);
+  vi.spyOn(h.deps, 'folderState').mockImplementation(() => 'exists-nonempty');
   expect(await h.manager.bind(URL_A, 'Notes')).toEqual({ ok: true, folder });
   expect(h.reenabledCustody).toEqual([
     { stateDir: root, workspaceId: 'ws-1', principalId: PRINCIPAL_A },
@@ -128,7 +131,9 @@ test('an exited folder is moved before its binding is retired and its sync state
 
 function controlStopTime() {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 }
 
 test.each(['absent', 'file', 'replaced', 'identity unavailable'] as const)(
@@ -696,13 +701,13 @@ test.each(['turnOff', 'unbind'] as const)(
     const { h, folder, root } = boundFolder();
     const registry = join(root, 'folder-bindings.json');
     mkdirSync(registry);
-    h.deps.forgetBinding = (brainUrl, retiredFolder) => {
+    vi.spyOn(h.deps, 'forgetBinding').mockImplementation((brainUrl, retiredFolder) => {
       const remaining = h.bindings.filter(
         (b) => b.projectUrl !== brainUrl || b.folder !== retiredFolder,
       );
       atomicWriteFileSync(registry, JSON.stringify(remaining), { mode: 0o600 });
       h.bindings.splice(0, h.bindings.length, ...remaining);
-    };
+    });
     await h.manager.resumeForBrain(URL_A);
     expect(h.events.at(-1)?.state?.folder).toBe(folder);
     controlStopTime();
@@ -724,7 +729,7 @@ test.each(['turnOff', 'unbind'] as const)(
       principalId: PRINCIPAL_A,
     });
     expect(await h.manager.turnOff(URL_A)).toEqual({ ok: true });
-    h.deps.promptFolder = async () => folder;
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => folder);
     expect(await h.manager.bind(URL_A, 'Notes')).toEqual({ ok: true, folder });
     expect(h.retired).toEqual([]);
     expect(h.hosts).toHaveLength(2);
@@ -761,7 +766,7 @@ test('confirming a previous folder leaves the currently synced folder running', 
 });
 
 const PRINCIPAL_B = 'principal-b';
-const STAGED_FILE = {
+const STAGED_FILE: UploadNowHandoff = {
   relPath: 'photo.png',
   sha256: 'a'.repeat(64),
   size: 1,

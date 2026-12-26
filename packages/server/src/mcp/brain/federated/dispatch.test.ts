@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { brainsListOnThisComputer } from '../generated/extras/brains-list.ts';
 import { parseCloudBrains, readCloudBrainPages, requestCloudBrainList } from './cloud.ts';
 import { dispatchFederatedTool, listFederatedBrains } from './dispatch.ts';
@@ -38,7 +38,9 @@ test('a cloud brain listed through a gateway keeps its real id across a rename',
         current: async () => projects[0],
         call: vi.fn(),
       });
-      return result.structuredContent?.brains;
+      const { structuredContent } = result;
+      assert(structuredContent && 'brains' in structuredContent);
+      return structuredContent.brains;
     }),
   );
 
@@ -112,7 +114,9 @@ test('a relayed Cloud brain list keeps each brain description it carries and lea
   });
   const result = await listFederatedBrains({ list: async () => projects, call: vi.fn() });
 
-  expect(result.structuredContent?.brains).toEqual([
+  const { structuredContent } = result;
+  assert(structuredContent && 'brains' in structuredContent);
+  expect(structuredContent.brains).toEqual([
     { id: 'brain-2', name: 'notes', displayName: 'notes', qualifiedName: 'acme/notes' },
     {
       id: 'brain-1',
@@ -157,6 +161,7 @@ test('fills a brain-wide comment page from a project server on the previous code
     tool: 'comments',
     arguments: { brain: 'acme/wine', op: { kind: 'list' } },
     signal: new AbortController().signal,
+    client: undefined,
   });
 
   const filled = {
@@ -213,6 +218,7 @@ test.each([
       tool: 'versions',
       arguments: { brain: 'acme/wine', op },
       signal: new AbortController().signal,
+      client: undefined,
     });
 
     expect(result.structuredContent).toEqual(advertised);
@@ -258,6 +264,7 @@ test('reads a relayed thread from a project server on the previous code as the l
       tool: 'comments',
       arguments: { brain: 'acme/wine', op },
       signal: new AbortController().signal,
+      client: undefined,
     });
   const filled = {
     ...answeredById(thread),
@@ -355,6 +362,7 @@ test.each([
         tool,
         arguments: { brain: 'acme/wine', ...(op === undefined ? {} : { op }) },
         signal: new AbortController().signal,
+        client: undefined,
       },
     );
 
@@ -496,7 +504,9 @@ test('a listed Cloud brain carries the browser link that opens it', async () => 
     },
   });
   const result = await listFederatedBrains({ list: async () => projects, call: vi.fn() });
-  expect(result.structuredContent?.brains).toEqual([
+  const { structuredContent } = result;
+  assert(structuredContent && 'brains' in structuredContent);
+  expect(structuredContent.brains).toEqual([
     {
       id: 'project-1',
       name: 'wine',
@@ -527,7 +537,9 @@ test('every listed brain carries its display name beside the alias it is selecte
     list: async () => [...projects, local],
     call: vi.fn(),
   });
-  expect(result.structuredContent?.brains).toEqual([
+  const { structuredContent } = result;
+  assert(structuredContent && 'brains' in structuredContent);
+  expect(structuredContent.brains).toEqual([
     { id: 'project-2', name: 'beer', displayName: 'beer', qualifiedName: 'acme/beer' },
     { id: 'project-1', name: 'wine', displayName: 'Wine cellar', qualifiedName: 'acme/wine' },
     { id: 'brn_local', name: 'notes', displayName: 'My notes', qualifiedName: 'projects/notes' },
@@ -606,7 +618,9 @@ test('a bare name that could not be looked up carries its own notice in the erro
 
 test('Cloud refusing this computer’s sign-in tells the agent to open the running app and sign in', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const detail = refusedListing(
     await requestCloudBrainList(
       async () => new Response(null, { status: 401 }),
@@ -636,13 +650,16 @@ test('continues a local and Cloud list without repeating the first page and keep
     complete: false,
     nextCursor: expect.any(String),
   });
-  const cursor = first.structuredContent?.nextCursor;
+  const { structuredContent } = first;
+  assert(structuredContent && 'nextCursor' in structuredContent);
+  const cursor = structuredContent.nextCursor;
   if (typeof cursor !== 'string') throw new Error('Missing continuation');
   const next = await listFederatedBrains(projects, cursor);
   expect(next.structuredContent).toMatchObject({ complete: true, nextCursor: null });
-  const rows = [first, next].flatMap((reply) =>
-    Array.isArray(reply.structuredContent?.brains) ? reply.structuredContent.brains : [],
-  );
+  const rows = [first, next].flatMap(({ structuredContent }) => {
+    assert(structuredContent && 'brains' in structuredContent);
+    return structuredContent.brains;
+  });
   expect(rows).toHaveLength(501);
   expect(new Set(rows.map((row) => row.id)).size).toBe(501);
   expect(rows.find((row) => row.id === 'id-500')).toMatchObject({ workspaceStanding: 'guest' });
@@ -658,7 +675,9 @@ test.each(['renamed to sort last', 'removed'] as const)(
     }));
     const projects = { list: async () => brains, call: vi.fn() };
     const first = await listFederatedBrains(projects);
-    const cursor = first.structuredContent?.nextCursor;
+    const { structuredContent } = first;
+    assert(structuredContent && 'nextCursor' in structuredContent);
+    const cursor = structuredContent.nextCursor;
     if (typeof cursor !== 'string') throw new Error('Missing continuation');
     brains =
       change === 'removed'
@@ -682,7 +701,9 @@ test('the list accepts the cursor it gives after the longest names a brain can h
     return { id: `cloud:${scope}/${name}`, projectId: randomUUID(), scope, name };
   });
   const projects = { list: async () => brains, call: vi.fn() };
-  const cursor = (await listFederatedBrains(projects)).structuredContent?.nextCursor;
+  const { structuredContent } = await listFederatedBrains(projects);
+  assert(structuredContent && 'nextCursor' in structuredContent);
+  const cursor = structuredContent.nextCursor;
   if (typeof cursor !== 'string') throw new Error('Missing continuation');
   expect(brainsListOnThisComputer.branch.safeParse({ kind: 'list', cursor }).error).toBeUndefined();
   const next = await listFederatedBrains(projects, cursor);
@@ -696,7 +717,9 @@ test.each(['id-499', 'all:not-a-cursor', 'local:this-device/notes:id-499'])(
   'the malformed cursor %s is refused with how to restart',
   async (cursor) => {
     const refused = await listFederatedBrains({ list: async () => [], call: vi.fn() }, cursor);
-    expect(refused.structuredContent?.error).toEqual({
+    const { structuredContent } = refused;
+    assert(structuredContent && 'error' in structuredContent);
+    expect(structuredContent.error).toEqual({
       code: 'invalid-request',
       message: 'The cursor is invalid. List again without a cursor.',
       retryable: false,

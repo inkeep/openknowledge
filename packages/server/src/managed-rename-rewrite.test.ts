@@ -951,6 +951,7 @@ describe('rewriteAssetReferencesForRename', () => {
         'docs/guide',
         'docs/media/diagram.png',
         'docs/assets/hero.png',
+        ['docs/media/diagram.png'],
       ),
     ).toEqual({
       markdown: '<img src="./assets/hero.png"> and <a href="./assets/hero.png">get</a>\n',
@@ -999,6 +1000,7 @@ describe('rewriteAssetReferencesForRename', () => {
         'notes',
         String.raw`a\.png`,
         'b.png',
+        [String.raw`a\.png`],
       ),
     ).toEqual({ markdown: '![a](b.png) [a](<b.png>)\n', rewrites: 2 });
     expect(
@@ -1007,10 +1009,13 @@ describe('rewriteAssetReferencesForRename', () => {
         'notes',
         'shot\\',
         'shot.png',
+        ['shot\\'],
       ),
     ).toEqual({ markdown: '![s](shot.png)\n', rewrites: 1 });
     expect(
-      rewriteAssetReferencesForRename(`${String.raw`![a](a\.png)`}\n`, 'notes', 'a.png', 'b.png'),
+      rewriteAssetReferencesForRename(`${String.raw`![a](a\.png)`}\n`, 'notes', 'a.png', 'b.png', [
+        'a.png',
+      ]),
     ).toEqual({ markdown: '![a](b.png)\n', rewrites: 1 });
   });
 
@@ -1021,6 +1026,7 @@ describe('rewriteAssetReferencesForRename', () => {
         'notes',
         String.raw`a\.png`,
         String.raw`media/a\.png`,
+        [String.raw`a\.png`],
       ),
     ).toEqual({
       markdown: `${String.raw`![a](media/a\\.png) <img src="media/a\.png">`}\n`,
