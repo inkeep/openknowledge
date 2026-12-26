@@ -10565,6 +10565,15 @@ export class SyncCoordinator {
       this.#custody.dropIncomingRename(key);
       return;
     }
+    const elsewhere = await this.#pageFileElsewhere(key, mapping, rename.toRelPath);
+    if (this.#stopRequested() || this.#holdClosed()) throw new OriginalAdmissionGated();
+    if (elsewhere !== null) {
+      this.#landInterruptedRename(key, rename);
+      const { diskRelPath: relPath, absPath, text: content } = elsewhere;
+      this.#clearLandedRename(key.docId, relPath, 'local');
+      if (this.#activated()) await this.#processBatch([{ kind: 'add', relPath, absPath, content }]);
+      return;
+    }
     if (source !== null) await this.#saveRenameReplacement(key.docId, source);
     if (landed !== null && landed.contentHash === mapping.contentHash) {
       this.#landInterruptedRename(key, rename);
@@ -10572,6 +10581,7 @@ export class SyncCoordinator {
     }
     this.#clearIfSettled(key.docId, 'local');
     this.#forgetPage(key.docId);
+    this.#inventoryCarried.clear();
   }
 
   #clearLandedRename(docId: string, toPath: string, how: UnstuckHow): void {
@@ -10583,6 +10593,36 @@ export class SyncCoordinator {
   #landInterruptedRename(key: DocKey, rename: IncomingRename): void {
     this.#clearLandedRename(key.docId, rename.toRelPath, 'local');
     this.#custody.landIncomingRename(key);
+  }
+
+  async #pageFileElsewhere(
+    key: DocKey,
+    mapping: DocMapping,
+    newPath: string,
+  ): Promise<FoundDoc | null> {
+    if ((await this.#movedPageFile(mapping, newPath)) === null) return null;
+    const pageAtNewPath = await this.#remoteCloudIdentity(newPath);
+    if (pageAtNewPath === null || pageAtNewPath !== this.#savedCloudIdentity(key)) return null;
+    return this.#movedPageFile(mapping, newPath);
+  }
+
+  async #movedPageFile(mapping: DocMapping, newPath: string): Promise<FoundDoc | null> {
+    const occupant = await resolveDiskSpelling(this.#boundFolder, newPath);
+    if (occupant.kind !== 'absent') return null;
+    const { router, scope } = this.#discovery();
+    const walk = await walkFolder(this.#boundFolder, router, scope);
+    this.#reportWalkFailures(walk);
+    const relPath = walk.document.find((path) => {
+      const { inode, fileBirth } = this.#hints(path);
+      return (
+        inode === mapping.inode &&
+        bornTogether(fileBirth, mapping.fileBirth) &&
+        this.#mappingAt(path) === null
+      );
+    });
+    if (relPath === undefined) return null;
+    const admission = await this.#admitDocument(relPath);
+    return admission.kind === 'admitted' ? this.#readPage(admission.path) : null;
   }
 
   #closeInterruptedOriginals(docId: string): void {
