@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrainCreateCheckAnswer } from '@inkeep/openknowledge-core/shell-bridge';
@@ -36,12 +36,13 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
 
+const lookupFolderOwner = createFolderQuestion({
+  env: process.env,
+  onStateRootIgnored: () => undefined,
+  onNativeBindingError: () => undefined,
+});
+
 function installed(): InstalledStandIns {
-  const lookupFolderOwner = createFolderQuestion({
-    env: process.env,
-    onStateRootIgnored: () => undefined,
-    onNativeBindingError: () => undefined,
-  });
   const main = installWithStandIns({
     lookupFolderOwner,
     newBrainFolders: createNewBrainFolders({
@@ -117,6 +118,27 @@ function create(
     editors: [],
   });
 }
+
+test('opening a synced folder while signed out leaves its files unchanged', async () => {
+  const folder = join(documents, 'Synced');
+  await syncedFolderAt(folder);
+  const note = join(folder, 'note.md');
+  await writeFile(note, '# Unsynced edits\n');
+  const names = readdirSync(folder);
+  const contents = await readFile(note);
+  const main = installWithStandIns({
+    lookupFolderOwner,
+    dialogs: { pickFolder: async () => folder, confirmReimport: async () => false },
+    signedIn: async () => 'signed-out',
+  });
+  main.registry.open(1);
+
+  expect(await dispatch(main, { kind: 'open-folder', waiterId: 'open' })).toMatchObject({
+    result: { kind: 'needs-sign-in', folder },
+  });
+  expect(readdirSync(folder)).toEqual(names);
+  expect(await readFile(note)).toEqual(contents);
+});
 
 describe('the check New brain asks before Create, asked about the same folders as Create', () => {
   test('a free location: the check answers free and makes nothing, and Create makes the folder and starts a brain there', async () => {

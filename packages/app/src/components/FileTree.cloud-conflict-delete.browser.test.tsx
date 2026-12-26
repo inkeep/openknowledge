@@ -26,6 +26,7 @@ import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import {
+  fileDeletedAnswer,
   fixtureId,
   namespaceListingResponse,
   parseNamespaceRequest,
@@ -79,6 +80,7 @@ const FIRST_LISTING_TIMEOUT_MS = 10_000;
 
 const DOCUMENTS: FileEntry[] = [
   { kind: 'folder', path: 'notes', size: 0, modified: '2026-11-04T00:00:00.000Z' },
+  { kind: 'folder', path: 'drafts', size: 0, modified: '2026-11-04T00:00:00.000Z' },
   {
     kind: 'document',
     documentPath: 'notes/source.md',
@@ -244,6 +246,9 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Response {
   requests.push({ method, route, body });
   const listing = parseNamespaceRequest(url, init);
   if (listing) return namespaceListingResponse(listing, listingOf(DOCUMENTS).entries);
+  const drafts = { kind: 'folder', id: fixtureId('folder', 'drafts'), path: 'drafts' } as const;
+  if (method === 'DELETE' && route === `folders/${drafts.id}`)
+    return fileDeletedAnswer(drafts, null);
   const deletedId = /^documents\/([^/]+)$/.exec(route)?.[1];
   if (deletedId !== undefined && method === 'DELETE') {
     const id = decodeURIComponent(deletedId);
@@ -355,6 +360,8 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
       reconcileLocalRename: async () => {},
       setSkillsSidebar: () => {},
       poolEntries: [],
+      openTabs: [],
+      providerPool: null,
     }),
   };
 });
@@ -496,6 +503,12 @@ const page = (path: string): ResolvedNavigationTarget => ({
   documentPath: path,
 });
 
+const folder = (path: string): ResolvedNavigationTarget => ({
+  kind: 'folder',
+  target: path,
+  folderPath: path,
+});
+
 async function deleteThroughTheMenu(target: ResolvedNavigationTarget) {
   act(() => emitFileTreeMenuActionDelete(target));
   await waitFor(() => expect(deleteConfirmation?.onDelete).toBeDefined());
@@ -534,10 +547,7 @@ afterEach(() => {
 describe('deleting from the file tree of a cloud folder with a conflict', () => {
   test.each<{ what: string; target: ResolvedNavigationTarget }>([
     { what: 'a page in conflict', target: page('notes/source.md') },
-    {
-      what: 'a folder with a page in conflict inside',
-      target: { kind: 'folder', target: 'notes', folderPath: 'notes' },
-    },
+    { what: 'a folder with a page in conflict inside', target: folder('notes') },
   ])('$what is refused before any delete request', async ({ target }) => {
     await renderTreeWithConflicts();
 
@@ -557,15 +567,29 @@ describe('deleting from the file tree of a cloud folder with a conflict', () => 
     expect(shownNotices()).toEqual([]);
   });
 
-  test('a page without a conflict is still deleted while another page is in conflict', async () => {
-    await renderTreeWithConflicts();
+  test.each<{ what: string; target: ResolvedNavigationTarget; route: string }>([
+    {
+      what: 'a page',
+      target: page('notes/other.md'),
+      route: `documents/${fixtureId('document', 'notes/other.md')}`,
+    },
+    {
+      what: 'a folder',
+      target: folder('drafts'),
+      route: `folders/${fixtureId('folder', 'drafts')}`,
+    },
+  ])(
+    '$what without a conflict is still deleted while another page is in conflict',
+    async ({ target, route }) => {
+      await renderTreeWithConflicts();
 
-    await deleteThroughTheMenu(page('notes/other.md'));
+      await deleteThroughTheMenu(target);
 
-    await waitFor(() => expect(deleteRequests()).toHaveLength(1));
-    expect(deleteRequests()[0]?.route).toBe(`documents/${fixtureId('document', 'notes/other.md')}`);
-    expect(shownNotices().filter((notice) => notice.type === 'error')).toEqual([]);
-  });
+      await waitFor(() => expect(deleteRequests()).toHaveLength(1));
+      expect(deleteRequests()[0]?.route).toBe(route);
+      expect(shownNotices().filter((notice) => notice.type === 'error')).toEqual([]);
+    },
+  );
 });
 
 expectPageListDoublesToConform('usePageList');

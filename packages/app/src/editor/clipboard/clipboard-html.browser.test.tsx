@@ -298,6 +298,8 @@ describe('what another app receives for something it could not load or draw', ()
               type: 'wikiLinkEmbed',
               attrs: { target: 'report.pdf', anchor: 'page=3', alias: 'Page 3' },
             },
+            { type: 'text', text: ' and ' },
+            { type: 'wikiLinkEmbed', attrs: { target: 'plan.pdf' } },
             { type: 'text', text: ' first.' },
           ],
         },
@@ -305,7 +307,9 @@ describe('what another app receives for something it could not load or draw', ()
     });
     editor.commands.selectAll();
 
-    expect(pageOf(take(editor)).textContent).toBe('See ![[report.pdf#page=3|Page 3]] first.');
+    expect(pageOf(take(editor)).textContent).toBe(
+      'See ![[report.pdf#page=3|Page 3]] and ![[plan.pdf]] first.',
+    );
   });
 
   test('an image from the web stays an image, though it does not load here', async () => {
