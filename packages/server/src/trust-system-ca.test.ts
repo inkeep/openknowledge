@@ -66,20 +66,51 @@ describe('trustSystemCertificates', () => {
   });
 
   test('on a runtime with the CA APIs, it installs a superset of the default bundle', () => {
-    _resetTrustSystemCertificatesForTest();
-    const api = tls as unknown as {
-      getCACertificates?: (type?: string) => string[];
-      setDefaultCACertificates?: (c: readonly string[]) => void;
-    };
-    if (
-      typeof api.getCACertificates !== 'function' ||
-      typeof api.setDefaultCACertificates !== 'function'
-    ) {
-      return;
-    }
-    const bundledCount = api.getCACertificates('default').length;
-    trustSystemCertificates();
-    expect(api.getCACertificates('default').length).toBeGreaterThanOrEqual(bundledCount);
+    const folder = mkdtempSync(join(tmpdir(), 'ok-trust-system-ca-'));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    const extra = join(folder, 'extra.pem');
+    const system = join(folder, 'system.pem');
+    writeFileSync(extra, makeLocalEndpointCertificate().certificatePem);
+    writeFileSync(system, makeLocalEndpointCertificate().certificatePem);
+    const module = pathToFileURL(join(import.meta.dirname, 'trust-system-ca.ts')).href;
+    const child = spawnSync(
+      process.execPath,
+      [
+        '--conditions=@inkeep/source',
+        '--input-type=module',
+        '-e',
+        `import assert from 'node:assert/strict';
+         import { X509Certificate } from 'node:crypto';
+         import { readFileSync } from 'node:fs';
+         import tls from 'node:tls';
+         import { trustSystemCertificates } from ${JSON.stringify(module)};
+         assert(typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function');
+         const fingerprint = pem => new X509Certificate(pem).fingerprint256;
+         const defaults = () => new Set(tls.getCACertificates('default').map(fingerprint));
+         const extraFingerprint = fingerprint(readFileSync(process.env.NODE_EXTRA_CA_CERTS));
+         const before = defaults();
+         assert(before.has(extraFingerprint), 'Node did not load the extra CA');
+         trustSystemCertificates();
+         const after = defaults();
+         assert.deepEqual([...before.difference(after)], [], 'Missing default CA fingerprints');
+         assert(after.size >= before.size);
+         process.stdout.write('verified');`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_EXTRA_CA_CERTS: extra,
+          SSL_CERT_FILE: system,
+          SSL_CERT_DIR: '',
+        },
+        timeout: 20_000,
+        killSignal: 'SIGKILL',
+      },
+    );
+    expect(child.error).toBeUndefined();
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toBe('verified');
   });
 });
 

@@ -117,12 +117,14 @@ test('backspacing on a page with large metadata keeps the shared charge cached',
   const meter = createResidentHeapMeter();
   const text = document.getText('source');
   text.insert(0, 'note');
-  document.getMap('metadata').set('saved', new Uint8Array(1_000_000));
-  meter(document);
+  const saved = new Uint8Array(1_000_000);
+  document.getMap('metadata').set('saved', saved);
+  expect(meter(document).heapBytes).toBeGreaterThanOrEqual(saved.byteLength);
+  expect(encodeStateAsUpdate).toHaveBeenCalledWith(document);
   encodeStateAsUpdate.mockClear();
   while (text.length > 0) {
     text.delete(text.length - 1, 1);
-    meter(document);
+    expect(meter(document).heapBytes).toBeGreaterThanOrEqual(saved.byteLength);
   }
   expect(encodeStateAsUpdate).not.toHaveBeenCalled();
   document.destroy();
