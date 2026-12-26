@@ -121,6 +121,7 @@ async function runInOneWorker(testNamePattern: string): Promise<FixtureResult> {
     config: SHARED_WORKER_FIXTURE_CONFIG,
     env: { OK_FIXTURE_WORKER_LOG: workerLog },
   });
+  assertLaunched(result);
   const [first, ...others] = readFileSync(workerLog, 'utf8').trim().split('\n');
   expect(others, 'the process of the second fixture file').toEqual([first]);
   return result;

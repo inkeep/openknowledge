@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { CollaborationLiveness } from '@inkeep/openknowledge-core/collaboration-liveness';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import {
   awaitFileWatcherIndexed,
@@ -9,12 +10,14 @@ import {
   HARNESS_BOOT_TIMEOUT_MS,
   pollUntil,
   type TestServer,
-  wait,
 } from '../../app/tests/integration/test-harness.ts';
 import { createDaemonLiveness } from './collaboration-liveness.ts';
 import { bindGuardedDoc } from './doc-connection.ts';
 
+const INDEX_WAIT_MS = 45_000;
+
 let server: TestServer;
+let documentPath: string;
 
 beforeAll(async () => {
   server = await createTestServer();
@@ -22,30 +25,31 @@ beforeAll(async () => {
 afterAll(async () => {
   await server.cleanup();
 });
+beforeEach(async () => {
+  documentPath = `heartbeat-${crypto.randomUUID()}.md`;
+  writeFileSync(join(server.contentDir, documentPath), '# Quiet\n');
+  await awaitFileWatcherIndexed(server, documentPath, INDEX_WAIT_MS);
+}, 2 * INDEX_WAIT_MS);
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-async function seedDoc(): Promise<string> {
-  const documentPath = `heartbeat-${crypto.randomUUID()}.md`;
-  writeFileSync(join(server.contentDir, documentPath), '# Quiet\n');
-  await awaitFileWatcherIndexed(server, documentPath);
-  return documentPath;
-}
+const QUIET_SECONDS = 125;
 
-test('a quiet direct daemon binding stays on one real socket past two timeout windows', async () => {
-  const documentPath = await seedDoc();
+async function bindQuietDoc(liveness: CollaborationLiveness) {
   const sockets: WebSocket[] = [];
   const closed: number[] = [];
-  const liveness = createDaemonLiveness();
   const tracked = vi.spyOn(liveness, 'track');
+  const accepted = vi.spyOn(server.hocuspocus, 'handleConnection');
   class Socket extends WebSocket {
     constructor(url: string) {
       super(url);
       sockets.push(this);
-      this.addEventListener('close', () => closed.push(Date.now()));
+      this.addEventListener('close', ({ code }) => closed.push(code));
     }
   }
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const connection = await bindGuardedDoc({
     serverUrl: server.baseUrl,
     documentPath,
@@ -54,13 +58,32 @@ test('a quiet direct daemon binding stays on one real socket past two timeout wi
     transport: { fetch, WebSocketPolyfill: Socket },
   });
   const provider = tracked.mock.calls[0]?.[0];
-  if (!provider) throw new Error('Expected the daemon provider');
+  const serverConnection = accepted.mock.results[0]?.value;
+  if (!provider || !serverConnection) throw new Error('Expected both ends of the connection');
+  const clientSocket = provider.configuration.websocketProvider;
+  const age = {
+    provider: (ms: number) => {
+      clientSocket.lastMessageReceived -= ms;
+    },
+    server: (ms: number) => {
+      serverConnection.lastMessageReceivedAt -= ms;
+    },
+  };
+  return { connection, provider, sockets, closed, age };
+}
+
+test('a quiet direct daemon binding stays on one real socket past two timeout windows', async () => {
+  const { connection, provider, sockets, closed, age } = await bindQuietDoc(createDaemonLiveness());
   const counts: number[] = [];
   connection.onUnsyncedChanges((count) => counts.push(count));
   try {
     await connection.waitForIdle(5_000);
-    await wait(65_000);
-    await connection.waitForIdle(5_000);
+    for (let second = 0; second < QUIET_SECONDS; second += 1) {
+      age.provider(1_000);
+      age.server(1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await connection.waitForIdle(5_000);
+    }
     expect(sockets).toHaveLength(1);
     expect(closed).toEqual([]);
     expect(provider.awareness).toBeNull();
@@ -71,12 +94,30 @@ test('a quiet direct daemon binding stays on one real socket past two timeout wi
   } finally {
     connection.destroy();
   }
-}, 90_000);
+});
+
+test.each(['provider', 'server'] as const)(
+  'without probes, the %s gives a binding up in the same quiet time',
+  async (side) => {
+    const { connection, closed, age } = await bindQuietDoc(
+      new CollaborationLiveness({ start() {}, stop() {} }),
+    );
+    try {
+      await connection.waitForIdle(5_000);
+      for (let second = 0; second < QUIET_SECONDS; second += 1) {
+        age[side](1_000);
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      await expect.poll(() => closed, { timeout: 5_000 }).not.toEqual([]);
+    } finally {
+      connection.destroy();
+    }
+  },
+);
 
 test('a fallback acknowledgement cannot clear a source write still awaiting its own acknowledgement', async () => {
   const liveness = createDaemonLiveness();
   const tracked = vi.spyOn(liveness, 'track');
-  const documentPath = await seedDoc();
   const connection = await bindGuardedDoc({
     serverUrl: server.baseUrl,
     documentPath,
@@ -146,7 +187,6 @@ test('an unanswered fallback still reconnects a broken socket and sends later wr
       sockets.push(this);
     }
   }
-  const documentPath = await seedDoc();
   const connection = await bindGuardedDoc({
     serverUrl: server.baseUrl,
     documentPath,
@@ -164,6 +204,7 @@ test('an unanswered fallback still reconnects a broken socket and sends later wr
     provider.configuration.websocketProvider.lastMessageReceived = Date.now() - 15_000;
     liveness.tick();
     expect(connection.hasUnsyncedChanges).toBe(true);
+    provider.configuration.websocketProvider.lastMessageReceived -= 15_000;
     await pollUntil(() => sockets.length === 2, 40_000);
     await connection.waitForIdle(10_000);
     connection.transactSource((source) => source.insert(source.length, '\nRecovered\n'));
