@@ -625,12 +625,12 @@
       "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
     },
     "test:browser": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^test-inputs"],
       "cache": false,
       "passThroughEnv": ["DEBUG"]
     },
     "@inkeep/openknowledge-app#test:browser": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^test-inputs"],
       "cache": false,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -662,7 +662,7 @@
       "passThroughEnv": ["DEBUG"]
     },
     "@inkeep/openknowledge-app#test:browser:share": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^test-inputs"],
       "cache": false,
       "env": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WORKERS"],
       "passThroughEnv": ["DEBUG"]

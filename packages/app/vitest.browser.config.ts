@@ -6,7 +6,6 @@ import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { durationSequence } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase } from '../../test-support/vitest.base.ts';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
-import { agentThreadHosts } from './tests/foundation/agent-thread-hosts.test-helper.ts';
 import { dependencyReloadGuard } from './tests/foundation/browser-dependency-optimizer.ts';
 import { collectGarbageEveryFiftyFiles } from './tests/foundation/browser-garbage-collection.ts';
 import { lazyLoadTargets } from './tests/foundation/browser-lazy-warmup.ts';
@@ -33,9 +32,7 @@ import {
   writeSystemClipboard,
 } from './tests/foundation/browser-system-clipboard.ts';
 import { buildAppStylesheet } from './tests/foundation/build-app-stylesheet.ts';
-import { chatAttachmentStore } from './tests/foundation/chat-attachment-store.test-helper.ts';
 import { launcherStartup } from './tests/foundation/launcher-startup.ts';
-import { nativeMenuTemplate } from './tests/foundation/native-menu-template.test-helper.ts';
 import { sentryPageLoad } from './tests/foundation/sentry-page-load-command.ts';
 import { RENDERER_DEDUPE } from './vite.dedupe.ts';
 import { devDomFreeParserAliasPlugin } from './vite.parser.ts';
@@ -210,6 +207,7 @@ const browserOptions = {
           }),
         })),
       ],
+      // WARN: write each command out here. The test plan follows a command from a test to its helper by this name, and a spread hides it.
       commands: {
         parkPointerOutsideViewport: ({ page }) => page.mouse.move(-1, -1),
         sentryPageLoad,
@@ -223,11 +221,38 @@ const browserOptions = {
         endPageOverrides,
         buildAppStylesheet,
         launcherStartup,
-        agentThreadHosts,
-        chatAttachmentStore,
+        async agentThreadHosts(context, request) {
+          const url = new URL(
+            './tests/foundation/agent-thread-hosts.test-helper.ts',
+            import.meta.url,
+          );
+          const helper = await context.project.import<
+            typeof import('./tests/foundation/agent-thread-hosts.test-helper.ts')
+          >(fileURLToPath(url));
+          return helper.agentThreadHosts(context, request);
+        },
+        async chatAttachmentStore(context, request) {
+          const url = new URL(
+            './tests/foundation/chat-attachment-store.test-helper.ts',
+            import.meta.url,
+          );
+          const helper = await context.project.import<
+            typeof import('./tests/foundation/chat-attachment-store.test-helper.ts')
+          >(fileURLToPath(url));
+          return helper.chatAttachmentStore(context, request);
+        },
+        async nativeMenuTemplate(context, window) {
+          const url = new URL(
+            './tests/foundation/native-menu-template.test-helper.ts',
+            import.meta.url,
+          );
+          const helper = await context.project.import<
+            typeof import('./tests/foundation/native-menu-template.test-helper.ts')
+          >(fileURLToPath(url));
+          return helper.nativeMenuTemplate(context, window);
+        },
         readSystemClipboard,
         writeSystemClipboard,
-        nativeMenuTemplate,
       },
     },
   },
