@@ -24,9 +24,11 @@ import { isErrno, isMissingEntry } from './errno.ts';
 import { createFolderFailureReporter, type FolderFailureReporter } from './folder-diagnostics.ts';
 import { toPosix } from './folder-escape.ts';
 import { createLaneRouter, type LaneRouter, type RoutedPath } from './lane.ts';
+import type { LocalOnlyFiles } from './local-only-files.ts';
 import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 
 export interface FolderScope {
+  readonly beginIgnoreScan?: LocalOnlyFiles['beginScan'];
   readonly isDirExcluded: (relDir: string) => boolean;
   readonly isIgnoredByRules: (relPath: string, kind: FolderEntryKind) => boolean;
   readonly admits: (routed: RoutedPath) => boolean;
@@ -88,6 +90,7 @@ export function scopedRouter(router: LaneRouter, scope: FolderScope): LaneRouter
 }
 
 interface FolderPolicyContext {
+  readonly localOnly?: LocalOnlyFiles;
   readonly projectDir?: string;
   readonly withheld?: (relPath: string) => boolean;
   readonly listedSkillFiles?: () => Iterable<string>;
@@ -121,6 +124,7 @@ export function createFolderScope(
   const inCredentialFolder = pathHasSecretBearingDirSegment(toPosix(nativeFolder));
   const routeScope = createFolderRouteScope(nativeFolder, {
     keepsLocal: keptLocal,
+    retainedIgnoreFile: (directory) => options.localOnly?.ignoreFile(nativeFolder, directory),
     liveIgnoreFiles: true,
     projectDir: options.projectDir ?? resolveBrainPolicyRoot(nativeFolder),
     ...(options.listedSkillFiles !== undefined && { listedSkillFiles: options.listedSkillFiles }),
@@ -189,9 +193,11 @@ export function createFolderScope(
     scope.readPolicyOnce(() => storedAssetAdmission(relPath));
   return {
     ...scope,
+    ...(options.localOnly && { beginIgnoreScan: options.localOnly.beginScan }),
     createDiscoverySnapshot() {
       const candidate = scope.createDiscoveryRouteScope();
       return {
+        ...(options.localOnly && { beginIgnoreScan: options.localOnly.beginScan }),
         isDirExcluded: (relDir) => failOpen(() => candidate.isDirExcluded(relDir), false),
         isIgnoredByRules: (relPath, kind) =>
           failOpen(() => candidate.isIgnoredByRules(relPath, kind), false),

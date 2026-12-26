@@ -52,6 +52,10 @@ If you already sync a `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.mozilla` o
 
 Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude`, creating or replacing the Git repository, and choosing another global ignore file in the `.gitconfig` in your user folder or in the repository's own Git config apply immediately. If you choose it in any other Git config file, such as a system-wide one or one your `.gitconfig` includes, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
 
+When a folder is renamed, moved or deleted in the cloud, the files its `.gitignore` excludes stay in the folder's original location on each computer. Those rules still apply there until the last excluded item is gone or the folder gets a new `.gitignore`. Deleting or moving only a `.gitignore` in the cloud, including the one at the top of the synced folder, doesn't upload what it excludes either.
+
+To share files that a `.gitignore` excludes, delete it on the computer that has them, not in the cloud. If it's already gone, move the files to a folder whose rules allow them. A new `.gitignore` in the original folder, even an empty one, ends the old rules too, but on every computer that syncs the folder. Other people's excluded files there can then upload as well.
+
 If the folder is inside a larger Git repository, that repository's rules match from its top, as in Git. For example, `/notes/private.md` in its `.git/info/exclude` or top `.gitignore` keeps that page local when you sync `notes`. If the repository's own Git config sets `core.excludesFile`, that file replaces your global ignore file, also as in Git.
 
 On Windows, OpenKnowledge refuses to follow a repository to a network path such as `\\server\share`. It checks the paths that the `.git`, `commondir` and `alternates` files and the repository's own Git settings name, and links in place of those files or `.git/info/exclude`. It doesn't check every file Git itself opens, such as `.git/index`. When it refuses a path, sync pauses because the repository's branch can't be checked:
@@ -102,6 +106,8 @@ Click the folder button in the window header and open **Folder settings** to see
 <Accordions>
   <Accordion id="when-a-file-doesnt-sync" title="A file won't sync or folder sync won't start">
     Other files keep syncing when one file fails. Check the file row in **Brain settings > Folder sync** for the reason and action (**Check again**, **Try again**, **Download again** or **Upload again**). Dismissed warnings live under **Dismissed** (**Show again** restores them).
+
+    If a file has no row there, an ignore rule may exclude it. Check the [ignore rules](#ignore-rules-and-limits), including those of a folder that was moved or deleted in the cloud.
 
     If the row says the cloud won't accept a file or folder name, click **Copy details** to see what to rename. If an earlier version blocked a new page over an accent, the page stays on this computer until you edit it or correct the name, which shares it with collaborators. Deleting the file clears the warning.
 

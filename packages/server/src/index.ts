@@ -204,6 +204,7 @@ export {
   type ContentDiscoverySnapshot,
   type ContentFilter,
   type ContentFilterOptions,
+  compileIgnoreFile,
   createContentFilter,
   createContentFilterAsync,
   GIT_EXCLUDE_PROBES_ALLOWANCE_MS,
@@ -222,6 +223,7 @@ export {
   NonRegularIgnoreFileError,
   pathHasBuiltinSkipSegment,
   type RebuildResult as ContentFilterRebuildResult,
+  readFolderIgnoreFile,
   secretFileHeadAt,
 } from './content-filter.ts';
 export { safeContentPath } from './content-path.ts';

@@ -244,7 +244,12 @@ import {
 } from './custody-store.ts';
 import { DeleteSync, type LocalDeleteOutcome } from './delete-sync.ts';
 import { DiskFullHold, type HeldDownload, measureVolume } from './disk-full-hold.ts';
-import { classifyDiskEntry, type DiskEntry, type DiskLinkFs } from './disk-links.ts';
+import {
+  classifyDiskEntry,
+  type DiskEntry,
+  type DiskLinkFs,
+  resolvedTarget,
+} from './disk-links.ts';
 import { resolveDiskSpelling } from './disk-spelling.ts';
 import {
   bindGuardedDoc,
@@ -451,7 +456,12 @@ import {
   trackManagedCopies,
   unbackedInFolder,
 } from './link-projection.ts';
-import { type LocalOnlyFiles, readLocalOnlyFiles } from './local-only-files.ts';
+import {
+  isIgnoreFile,
+  isWithin,
+  type LocalOnlyFiles,
+  readLocalOnlyFiles,
+} from './local-only-files.ts';
 import {
   inboundFloorSubject,
   isInboundRefusalSubject,
@@ -1956,7 +1966,7 @@ export class SyncCoordinator {
     this.#onEvent = config.onEvent ?? null;
 
     this.#diskFull = new DiskFullHold([boundFolder, config.stateDir]);
-    this.#localOnly = readLocalOnlyFiles(config.stateDir);
+    this.#localOnly = readLocalOnlyFiles(config.stateDir, this.#log);
     this.#scope = this.#buildScope();
     this.#laneRouter = createFolderRouter(
       boundFolder,
@@ -2126,7 +2136,11 @@ export class SyncCoordinator {
       onStaged: (relPath, file, capturePath) => this.#noteOwnLanding(relPath, file, capturePath),
       safety: gate,
     });
-    this.#trash = new Trash({ boundFolder, trashDir: syncTrashDir(config.stateDir) });
+    this.#trash = new Trash({
+      boundFolder,
+      trashDir: syncTrashDir(config.stateDir),
+      beforeRemoval: (relPath) => this.#keepIgnoreRules(relPath),
+    });
     this.#renameSync = new RenameSync({
       workspaceId: config.workspaceId,
       boundFolder,
@@ -2366,6 +2380,7 @@ export class SyncCoordinator {
         this.#folderDiagnostics,
         {
           ...(this.#config.projectDir !== undefined && { projectDir: this.#config.projectDir }),
+          localOnly: this.#localOnly,
           withheld: (relPath) => this.#managedCopies.covers(relPath),
           listedSkillFiles: () => this.#listedSkillFiles,
         },
@@ -5960,6 +5975,8 @@ export class SyncCoordinator {
 
   readonly #ownAssetEffects: OwnAssetEffects = {
     landing: (target, source) => {
+      const from = this.#rootRelative(source);
+      if (from !== null) this.#keepIgnoreRules(from);
       const relPath = this.#rootRelative(target);
       const file = relPath === null ? null : observeFileSync(source);
       if (relPath === null || file === null) return;
@@ -6033,6 +6050,20 @@ export class SyncCoordinator {
     const fromRoot = relative(root, absPath);
     if (fromRoot === '' || fromRoot === '..' || fromRoot.startsWith(`..${sep}`)) return null;
     return isAbsolute(fromRoot) ? null : toPosix(fromRoot);
+  }
+
+  #keepIgnoreRules(relPath: string): void {
+    this.#localOnly.retainIgnoreFile(this.#boundFolder, relPath);
+    const links = this.#custody.symlinks.list(this.#workspaceId);
+    const placeOf = (path: string): string => {
+      const link = links.find((each) => each.relPath === path);
+      const place = link && resolvedTarget(this.#boundFolder, link.relPath, link.target);
+      return cloudNameFold(place?.relPath ?? path);
+    };
+    const leaving = placeOf(relPath);
+    for (const { relPath: link } of links)
+      if (link !== relPath && isIgnoreFile(link) && isWithin(leaving, placeOf(link)))
+        this.#localOnly.retainIgnoreFile(this.#boundFolder, link);
   }
 
   #noteOwnRemoval(relPath: string): void {
@@ -9112,6 +9143,7 @@ export class SyncCoordinator {
               this.#noteOwnDirectory(dirname(join(this.#boundFolder, relPath)));
               return effect();
             }),
+          removing: (relPath) => this.#keepIgnoreRules(relPath),
           removed: (relPath) => this.#noteOwnRemoval(relPath),
           failed: (relPath, error) =>
             isLocalReadUnavailable(error)
@@ -10716,6 +10748,7 @@ export class SyncCoordinator {
           assertAdmitted: (relPath: string) =>
             this.#assertDocumentAdmitted(relPath, routing.unread),
         }),
+        beforeMove: () => this.#keepIgnoreRules(fromRelPath),
       } satisfies ServerRename;
       let outcome = await this.#renameSync.applyServerRename(intent);
       if (

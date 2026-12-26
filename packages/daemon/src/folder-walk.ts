@@ -9,7 +9,7 @@ import {
   isSecretInFolder,
   pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
-import type { FolderEntryKind } from '@inkeep/openknowledge-server';
+import { type FolderEntryKind, pathHasBuiltinSkipSegment } from '@inkeep/openknowledge-server';
 import { isLinkOnInboundFloor, type RelPath } from './asset-model.ts';
 import { classifyDiskEntry } from './disk-links.ts';
 import { resolveWithinFolder, toPosix } from './folder-escape.ts';
@@ -98,6 +98,7 @@ export async function walkFolder(
   listDir: ListDir = listDirEntries,
   from: string = root,
 ): Promise<FolderWalk> {
+  const scan = from === root ? scope.beginIgnoreScan?.(root) : undefined;
   const document: string[] = [];
   const asset: RelPath[] = [];
   const links: RelPath[] = [];
@@ -121,6 +122,7 @@ export async function walkFolder(
     let entries: Dirent[];
     try {
       entries = await listDir(dir);
+      scan?.observe(toPosix(relative(root, dir)), entries);
     } catch (err) {
       unlisted.push({ dir, err: err instanceof Error ? err : new Error(String(err)) });
       return;
@@ -141,8 +143,10 @@ export async function walkFolder(
       try {
         if (entry.isDirectory()) {
           if (!scope.isDirExcluded(ownRelPath)) await visit(abs);
-          else if (pathHasSecretBearingDirSegment(ownRelPath))
-            skip(ownRelPath, 'secret-floor', 'dir');
+          else {
+            if (!pathHasBuiltinSkipSegment(ownRelPath)) scan?.skipped(ownRelPath);
+            if (pathHasSecretBearingDirSegment(ownRelPath)) skip(ownRelPath, 'secret-floor', 'dir');
+          }
           continue;
         }
         if (entry.isSymbolicLink()) {
@@ -200,6 +204,7 @@ export async function walkFolder(
     }
   }
   await visit(from);
+  if (!unlisted.length && !entryFailures.length) scan?.finish();
   if (from === root) {
     const listed = new Set<string>([...links, ...skipped.map(({ relPath }) => relPath)]);
     for (const relPath of await toolRootLinks(root, listDir))

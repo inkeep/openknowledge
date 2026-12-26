@@ -342,6 +342,7 @@ function folderView(
     logger,
     reportFailure,
     {
+      localOnly,
       ...(policy.projectDir === undefined ? {} : { projectDir: policy.projectDir }),
       listedSkillFiles: () => [...pagePaths].filter((relPath) => relPath.endsWith('/SKILL.md')),
     },

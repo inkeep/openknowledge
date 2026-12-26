@@ -95,6 +95,7 @@ export interface FolderRouteScope extends FolderDiscoveryRouteScope {
 }
 
 export interface FolderRouteScopeOptions {
+  readonly retainedIgnoreFile?: (directory: string) => string | undefined;
   readonly keepsLocal?: (relPath: string) => boolean;
   readonly secretFileHead?: (relPath: string) => ReadFileHead;
   readonly liveIgnoreFiles?: boolean;
@@ -172,6 +173,7 @@ export function createFolderRouteScope(
   };
   const filterOptions = {
     projectDir: options.projectDir,
+    ...(options.retainedIgnoreFile && { retainedIgnoreFile: options.retainedIgnoreFile }),
     contentDir: folder,
     includeAssets: false,
     textOnlyDocuments: true,

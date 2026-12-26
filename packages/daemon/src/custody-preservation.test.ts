@@ -39,6 +39,7 @@ import {
 import { CustodyStore, discardCustody } from './custody-store.ts';
 import { FolderLock, FolderLockedError } from './folder-lock.ts';
 import { negotiatedFolderSync } from './folder-sync/negotiated.test-helper.ts';
+import { readLocalOnlyFiles } from './local-only-files.ts';
 import { createDaemonLogger } from './logger.ts';
 import { SyncCoordinator } from './sync-coordinator.ts';
 
@@ -429,6 +430,19 @@ test('a link folder sync never sends does not stop the records from being rebuil
   expect(await rebuildAgainst(cloudHolding(theFolder()))).toEqual({ kind: 'records-rebuilt' });
 
   expect(readlinkSync(join(folder, 'node_modules'))).toBe('docs');
+});
+
+test('a file that kept ignore rules hold on this computer does not stop the records from being rebuilt', async () => {
+  olderBetaCustody();
+  mkdirSync(join(folder, 'old'));
+  writeFileSync(join(folder, 'old/.gitignore'), '*.pdf\n');
+  writeFileSync(join(folder, 'old/plan.pdf'), '%PDF-1.4');
+  readLocalOnlyFiles(stateDir).retainIgnoreFile(folder, 'old/.gitignore');
+  rmSync(join(folder, 'old/.gitignore'));
+
+  expect(await rebuildAgainst(cloudHolding(theFolder()))).toEqual({ kind: 'records-rebuilt' });
+
+  expect(readLocalOnlyFiles(stateDir).ignoreFile(folder, join(folder, 'old'))).toBe('*.pdf\n');
 });
 
 test.skipIf(process.platform === 'win32')(

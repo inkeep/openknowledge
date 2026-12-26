@@ -37,6 +37,7 @@ export interface LinkProjectionDeps {
   readonly workspaceId: string;
   readonly custody: LinkCustody;
   readonly land: <T>(relPath: string, effect: () => T) => T | undefined;
+  readonly removing?: (relPath: string) => void;
   readonly removed: (relPath: string) => void;
   readonly failed: (relPath: string, error: unknown) => void;
   readonly backedUp: (relPath: string, bytes: Uint8Array) => boolean;
@@ -169,6 +170,7 @@ export async function projectLinkRows(
   const attempt = attempting(deps);
   const isolated = isolating(deps);
   const retire = (held: SymlinkCustodyRecord): void => {
+    deps.removing?.(held.relPath);
     removeDiskLink(root, held.relPath, fs);
     deps.removed(held.relPath);
     custody.forget(workspaceId, held.relPath);
@@ -188,7 +190,10 @@ export async function projectLinkRows(
   };
   const write = (row: LinkRow, held: SymlinkCustodyRecord | null, replacing = false): void => {
     refuseEscapingTarget(row);
-    if (replacing) removeDiskLink(root, row.path, fs);
+    if (replacing) {
+      deps.removing?.(row.path);
+      removeDiskLink(root, row.path, fs);
+    }
     for (const other of custody.list(workspaceId))
       if (
         other.diskForm !== 'managed-copy' &&
@@ -269,6 +274,7 @@ export async function projectLinkRows(
         refuseEscapingTarget(row);
         for (const path of clearing.disposable) tracedUnlinkSync(join(root, path));
         for (const path of clearing.ownLinks) {
+          deps.removing?.(path);
           removeDiskLink(root, path, fs);
           deps.removed(path);
           custody.forget(workspaceId, path);
@@ -310,6 +316,7 @@ export async function retireUnlistedLinks(
         custody.forget(workspaceId, held.relPath);
       else
         await attempt(held.relPath, () => {
+          deps.removing?.(held.relPath);
           removeContent(root, held.relPath);
           deps.removed(held.relPath);
           custody.forget(workspaceId, held.relPath);
@@ -317,6 +324,7 @@ export async function retireUnlistedLinks(
         });
     } else if (unchangedSince(held, entry))
       await attempt(held.relPath, () => {
+        deps.removing?.(held.relPath);
         removeDiskLink(root, held.relPath, fs);
         deps.removed(held.relPath);
         custody.forget(workspaceId, held.relPath);
