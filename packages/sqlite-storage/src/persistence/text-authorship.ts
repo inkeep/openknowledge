@@ -39,13 +39,17 @@ interface ReadableLog {
   readonly rows: readonly LogRow[];
 }
 
-function readableLog(tx: BrainTransaction, docId: DocId, epoch: string): ReadableLog | undefined {
-  const head = readLogHead(tx, docId, epoch);
+function readableLog(
+  tx: BrainTransaction,
+  docId: DocId,
+  epoch: string,
+  head: number,
+): ReadableLog | undefined {
   if (head === EMPTY_LOG_HEAD) return undefined;
   const newestFirst = tx.query<LogRow>(
     `SELECT seq, session, total_bytes FROM doc_updates
-      WHERE doc_id = ? AND epoch = ? ORDER BY seq DESC LIMIT ?`,
-    [docId, epoch, MOST_ROWS + 1],
+      WHERE doc_id = ? AND epoch = ? AND seq <= ? ORDER BY seq DESC LIMIT ?`,
+    [docId, epoch, head, MOST_ROWS + 1],
   ).rows;
   let bytes = 0;
   const past = newestFirst.findIndex((row, at) => {
@@ -58,8 +62,8 @@ function readableLog(tx: BrainTransaction, docId: DocId, epoch: string): Readabl
   }
   const keyframe = tx.query<{ upto_seq: number | null }>(
     `SELECT MIN(upto_seq) AS upto_seq FROM doc_keyframes
-      WHERE doc_id = ? AND epoch = ? AND upto_seq >= ?`,
-    [docId, epoch, newestFirst[past].seq],
+      WHERE doc_id = ? AND epoch = ? AND upto_seq >= ? AND upto_seq <= ?`,
+    [docId, epoch, newestFirst[past].seq, head],
   ).rows[0];
   const start = keyframe?.upto_seq ?? undefined;
   const size = tx.query<{ rows: number; bytes: number }>(
@@ -96,8 +100,9 @@ export function readTextAuthorshipInTransaction(
   tx: BrainTransaction,
   docId: DocId,
   epoch: string,
+  throughSeq = readLogHead(tx, docId, epoch),
 ): TextAuthorship | undefined {
-  const readable = readableLog(tx, docId, epoch);
+  const readable = readableLog(tx, docId, epoch, throughSeq);
   if (readable === undefined) return undefined;
   try {
     return followLog(tx, docId, epoch, readable);

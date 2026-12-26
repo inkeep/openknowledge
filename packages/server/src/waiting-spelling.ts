@@ -18,6 +18,9 @@ export function shareWaitingSpelling(live: Y.Doc, copy: Y.Doc): void {
   if (waiting !== undefined) waitingSpelling.set(copy, waiting);
 }
 
+export const waitingForms = (doc: Y.Doc): readonly NewForm[] =>
+  waitingSpelling.get(doc)?.forms ?? [];
+
 export function awaitsSpelling(doc: Y.Doc): boolean {
   return waitingSpelling.has(doc);
 }
