@@ -631,11 +631,13 @@ export function createSlidevPlugin(options: SlidevPluginOptions): SlidevPlugin {
   return {
     status,
     async size() {
-      const declared = await declaredSize(options.manifest.packageJson);
       if (flight) flightRuntimeMB ??= options.runtimeDownloadMB();
-      const runtimeMB = flightRuntimeMB ?? options.runtimeDownloadMB();
+      const [runtimeMB, declared] = await Promise.all([
+        flightRuntimeMB ?? options.runtimeDownloadMB(),
+        declaredSize(options.manifest.packageJson),
+      ]);
       return {
-        downloadMB: declared.downloadMB + (await runtimeMB),
+        downloadMB: declared.downloadMB + runtimeMB,
         installedMB: declared.installedMB,
       };
     },
