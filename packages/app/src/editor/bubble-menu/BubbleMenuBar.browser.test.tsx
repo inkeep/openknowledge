@@ -283,10 +283,12 @@ test('opens Link URL after a pending update from a replaced toolbar', async ({
   });
   await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
   expect(window.getSelection()?.toString()).toBe(selectedText.slice(0, -1));
+  await expect.poll(() => vi.getTimerCount()).toBe(1);
 
   result.rerender(<DocumentWithToolbar showToolbar={false} />);
   expect(oldToolbar.isConnected).toBe(false);
   result.rerender(<DocumentWithToolbar />);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   expect(editor.element()).toBe(editorElement);
 
   await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
