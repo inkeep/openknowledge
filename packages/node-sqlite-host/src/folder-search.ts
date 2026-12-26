@@ -111,6 +111,7 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
     timer.unref?.();
   };
 
+  const scheduleNow = (): void => schedule(db.now());
   const arm = (due: number): void => schedule(due <= db.now() ? due : due + DUE_GRACE_MS);
 
   const retryLater = (): void => {
@@ -186,7 +187,11 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
   const run = (): void => {
     timer = undefined;
     timerAt = Number.POSITIVE_INFINITY;
-    if (closed || !started || pass) return;
+    if (closed || !started) return;
+    if (pass !== undefined) {
+      void pass.then(scheduleNow);
+      return;
+    }
     if (db.now() < retryAt) {
       schedule(retryAt);
       return;
@@ -252,7 +257,7 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
         log.warn({ err: error }, 'The search index could not queue pages that had no index entry');
       },
     )
-    .finally(() => schedule(db.now()));
+    .finally(scheduleNow);
 
   return {
     service: {

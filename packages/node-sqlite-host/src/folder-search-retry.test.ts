@@ -1,5 +1,13 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { stageFileContent } from '@inkeep/openknowledge-server';
+import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import { BULK_WRITE_CHECKPOINT_PAGES } from '@inkeep/openknowledge-sqlite-storage/db/wal-checkpoints';
-import type { NodeBrainDb } from '@inkeep/openknowledge-sqlite-storage/node-storage';
+import {
+  applyLocalBrainMigrations,
+  createBrainStorageProviders,
+  type NodeBrainDb,
+  openNodeSqliteDb,
+} from '@inkeep/openknowledge-sqlite-storage/node-storage';
 import { DEFAULT_SEARCH_DEBOUNCE } from '@inkeep/openknowledge-sqlite-storage/search-projection';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DUE_GRACE_MS, type FolderSearch, startFolderSearch } from './folder-search.ts';
@@ -179,7 +187,7 @@ async function passes(times: number[], stepMs = 1): Promise<void> {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: START });
+  vi.useFakeTimers({ now: START, toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
   queue = {
     jobs: [],
     claimFails: false,
@@ -403,6 +411,55 @@ test('a quarantined job arms the loop at its next availability instead of retry-
   start();
 
   await passes([0, SEARCH_JOB_QUARANTINE_MS + DUE_GRACE_MS], 1_000);
+});
+
+test('a page becomes searchable when its indexing timer fires during a link read', async ({
+  onTestFinished,
+}) => {
+  const db = openNodeSqliteDb(':memory:');
+  onTestFinished(() => db.close());
+  await applyLocalBrainMigrations(db);
+  const brainId = 'birds';
+  const storage = await createBrainStorageProviders({
+    archive: ARCHIVE_OFF,
+    db,
+    brainId,
+    holderId: 'reader',
+  });
+  const lease = await storage.lease.acquire();
+  onTestFinished(() => lease.release());
+  search = startFolderSearch({ db, brainId, storage });
+  await vi.runAllTimersAsync();
+
+  const path = storedDocumentPath('heron.md');
+  const created = await storage.docRegistry.createSeeded(
+    path,
+    { actor: 'agent-exec', session: 'writer', summary: undefined },
+    stageFileContent(undefined, 'Nests in a rookery.'),
+  );
+  expect(created.ok).toBe(true);
+  await vi.advanceTimersByTimeAsync(DEFAULT_SEARCH_DEBOUNCE.trailingMs + DUE_GRACE_MS - 1);
+  expect(vi.getTimerCount()).toBe(1);
+
+  const connection = await db.connect();
+  const settling = search.settleLinks();
+  try {
+    expect(db.laneDepth).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+  } finally {
+    connection.release();
+  }
+  await vi.runAllTimersAsync();
+  await settling;
+
+  const result = await search.service.buildSearchResponse({
+    query: 'rookery',
+    intent: 'full_text',
+    ranking: undefined,
+    scopes: undefined,
+    limit: undefined,
+  });
+  expect(result.items.map((item) => item.path)).toEqual([path]);
 });
 
 test('a failing link pass backs its due work off and stops once it drains', async () => {
