@@ -552,6 +552,27 @@ describe('a staged write over a pending keystroke', () => {
     expect(rig.ytext.toString()).toBe(before.replace(line, marked));
   });
 
+  test('a word typed before a shell write leaves the rest of a file with Windows line ends as it was written', ({
+    onTestFinished,
+  }) => {
+    const rig = createBridgeRaceRig({ documentPath: 'pending' });
+    onTestFinished(rig.cleanup);
+    const inWindows = (text: string) => text.replaceAll('\n', '\r\n');
+    const base = inWindows(
+      'Sail out\nthen back.\n\nCosts ~5 a day.\n\n<Tabs>\n\n<Tab>\n\nSay this\n\n</Tab>\n\n</Tabs>\n',
+    );
+    rig.seedSource(base);
+    const tail = inWindows('\nTail.\n');
+    rig.externalYtextEdit('recent source write', (source) => source.insert(source.length, tail));
+    const before = base + tail;
+    rig.echoFragmentEdit(before, 'Say this', 'Say that', { advanceFreshness: false });
+    expect(rig.ytext.toString()).toBe(before);
+
+    expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
+
+    expect(rig.ytext.toString()).toBe(before.replace('Say this', 'Say that'));
+  });
+
   test('a saved trailing space on a paragraph leaves the page ready for a shell write', ({
     onTestFinished,
   }) => {

@@ -242,6 +242,15 @@ describe('CRLF bodies keep their line endings through the splice (PRD-9139)', ()
     expect(applySplice(oldBody, splice)).toBe('Alpha.\r\n\r\nBeta edited.\r\n\r\nGamma.\n');
   });
 
+  test('a blank line written as a doubled carriage return stays beside an edit in its code block', () => {
+    const oldBody = '```\r\nalpha\r\r\nbeta\r\n```\r\n';
+    const newBody = oldBody.replace('alpha', 'alpha edited');
+
+    const splice = computeMapDrivenBodySplice(oldBody, pmFromMd(newBody), mdManager);
+
+    expect(splice && applySplice(oldBody, splice)).toBe(newBody);
+  });
+
   test('consecutive CRLF keystrokes still parse each body once', () => {
     const { manager: counted, parses } = createCountingManager();
     const memo = createEditorMdastMemo();

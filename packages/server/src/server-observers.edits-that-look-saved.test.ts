@@ -335,6 +335,21 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
     expect(server.getText('source').toString()).toBe(`Costs ~5 a day.\n\n${after}`);
   });
 
+  test.for([
+    { above: 'a paragraph over two lines', lines: 'Sail out\nthen back.' },
+    { above: 'a list item over two lines', lines: '- Sail out\n  then back.' },
+    { above: 'signs with their backslash', lines: 'Sail \\*out\\*\nthen \\~back\\~.' },
+  ])(
+    'a word below $above with Windows line ends leaves the rest of the file as it was written',
+    ({ lines }) => {
+      const page = `${lines}\n\nCosts ~5 a day.\n\nSay this\n`.replaceAll('\n', '\r\n');
+      const server = open(page);
+      editIn(server, replace('this', 'that'));
+
+      expect(server.getText('source').toString()).toBe(page.replace('this', 'that'));
+    },
+  );
+
   test('a change that arrives late stays in its line beside a typed star', () => {
     const page = 'Costs ~5 a day.\n\nOpen at noon\n\nSay this\n';
     const server = open(page);
