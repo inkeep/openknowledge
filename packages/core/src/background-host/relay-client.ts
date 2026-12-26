@@ -1,3 +1,4 @@
+import type { Dispatcher } from 'undici';
 import { recordOf } from '../cloud-token-protocol.ts';
 
 export { agentConnectionType, CONNECTION_TYPE_HEADER } from '../client-version.ts';
@@ -33,11 +34,14 @@ export function gatewayToolFetch(tool: unknown, args: unknown): typeof fetch {
   if (kind !== 'create_from_folder' && kind !== 'bind_folder' && kind !== 'sync_folder')
     return fetch;
   return async (input, init) => {
-    const { getGlobalDispatcher } = await import('undici');
-    const dispatcher = getGlobalDispatcher().compose(
-      (dispatch) => (options, handler) => dispatch({ ...options, headersTimeout: 0 }, handler),
-    );
-    const request = { ...init, dispatcher };
-    return fetch(input, request);
+    const request = new Request(input, init);
+    const upstream: Dispatcher = Reflect.get(globalThis, Symbol.for('undici.globalDispatcher.1'));
+    const options: RequestInit & { dispatcher: Dispatcher } = {
+      signal: init?.signal ?? (input instanceof Request ? input.signal : null),
+      dispatcher: upstream.compose(
+        (dispatch) => (options, handler) => dispatch({ ...options, headersTimeout: 0 }, handler),
+      ),
+    };
+    return fetch(request, options);
   };
 }
