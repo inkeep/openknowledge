@@ -27,6 +27,7 @@ import {
   startLocalDiagnosticRecordingForPage,
   withConsoleUnrecorded,
 } from './recorder';
+import { recordRenderLoops } from './render-loop-recorder';
 
 const CONSOLE_LEVELS: readonly ConsoleLevel[] = ['debug', 'log', 'info', 'warn', 'error'];
 const INPUT_DURATION_THRESHOLD_MS = 16;
@@ -233,6 +234,7 @@ export function installLocalDiagnosticRecorder(follow: FollowRecording): () => v
     recordPageLifecycle(),
     flushWhenHidden(),
     recordInteractions(),
+    recordRenderLoops(),
   ];
   return () => {
     for (const stop of stops.reverse()) stop();

@@ -1,5 +1,7 @@
 import '@/lib/older-browsers';
 import '@/lib/zod-jitless';
+// STOP: react-commit-hook must be imported above react-dom/client, which looks for the hook once, as it loads.
+import '@/lib/react-commit-hook';
 import { sentryRootOptions } from './sentry';
 
 import '@/lib/perf/scheduler-polyfill-shim';
