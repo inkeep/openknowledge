@@ -359,6 +359,155 @@ function withPreservedEmptyLastCells(
   );
 }
 
+const UNFINISHED_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'rawMdxFallback', 'list']);
+const SOURCE_BLOCK_TYPING_PAUSE_MS = 60_000;
+const MAX_BLOCKS_BEING_TYPED_IN = 16;
+const sourceBlockTypedAt = new Map<string, number>();
+
+function idInEveryCopy(block: Y.XmlElement): string {
+  return `${block._item?.id.client}:${block._item?.id.clock}`;
+}
+
+function wasJustNow(typedAt: number | undefined): boolean {
+  return typedAt !== undefined && Date.now() - typedAt < SOURCE_BLOCK_TYPING_PAUSE_MS;
+}
+
+export function noteTypingInSourceBlocks(events: readonly Y.YEvent<Y.XmlFragment>[]): void {
+  const blocks = events
+    .map(({ target }) => (target instanceof Y.XmlText ? target.parent : target))
+    .filter((block) => block instanceof Y.XmlElement)
+    .filter((block) => block.nodeName === 'rawMdxFallback');
+  if (blocks.length === 0) return;
+  for (const [id, typedAt] of sourceBlockTypedAt) {
+    if (!wasJustNow(typedAt)) sourceBlockTypedAt.delete(id);
+  }
+  for (const block of blocks) sourceBlockTypedAt.set(idInEveryCopy(block), Date.now());
+}
+
+function isBeingTypedIn(node: Y.XmlElement | Y.XmlText | Y.XmlHook): boolean {
+  if (!(node instanceof Y.XmlElement)) return false;
+  return (
+    wasJustNow(sourceBlockTypedAt.get(idInEveryCopy(node))) || node.toArray().some(isBeingTypedIn)
+  );
+}
+
+function holdsSourceBlock(node: PMNode): boolean {
+  return node.type.name === 'rawMdxFallback' || childrenOf(node).some(holdsSourceBlock);
+}
+
+function finishedBlocks(
+  nodes: readonly PMNode[],
+  counts = new Map<string, number>(),
+): ReadonlyMap<string, number> {
+  for (const node of nodes) {
+    const { name } = node.type;
+    if (node.isBlock && !UNFINISHED_BLOCKS.has(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (node.isBlock) finishedBlocks(childrenOf(node), counts);
+  }
+  return counts;
+}
+
+function finishesNothing(read: readonly PMNode[], block: PMNode): boolean {
+  const before = finishedBlocks([block]);
+  return (
+    read.some(holdsSourceBlock) &&
+    [...finishedBlocks(read)].every(([name, count]) => count <= (before.get(name) ?? 0))
+  );
+}
+
+const comparable = (text: string): string => text.replaceAll('\r\n', '\n').trimEnd();
+
+function placesOf<T>(whole: ArrayLike<T>, part: ArrayLike<T>): number[] {
+  const borders = new Uint32Array(part.length);
+  const matched = (sign: T, met: number): number => {
+    let length = met;
+    while (length > 0 && part[length] !== sign) length = borders[length - 1];
+    return part[length] === sign ? length + 1 : length;
+  };
+  for (let at = 1; at < part.length; at += 1) borders[at] = matched(part[at], borders[at - 1]);
+  const places: number[] = [];
+  let met = 0;
+  for (let at = 0; at < whole.length; at += 1) {
+    met = matched(whole[at], met);
+    if (met < part.length) continue;
+    places.push(at + 1 - met);
+    met = borders[met - 1];
+  }
+  return places;
+}
+
+function withoutLastLineBreaks(text: string): string {
+  let end = text.length;
+  while (text[end - 1] === '\n') end -= 1;
+  return text.slice(0, end);
+}
+
+function readingOf(block: PMNode): string {
+  return JSON.stringify(block.toJSON(), (key, value) => {
+    if (key === 'position') return undefined;
+    if (typeof value === 'string') return withoutLastLineBreaks(value.replaceAll('\r\n', '\n'));
+    return value?.type === 'rawMdxFallback' ? { ...value, attrs: undefined } : value;
+  });
+}
+
+function recordSourceBlocks(kept: number, readAnew: number): void {
+  setActiveSpanAttributes({
+    'derive.source_block.kept': kept,
+    'derive.source_block.read_anew': readAnew,
+  });
+}
+
+export function withSourceBlocksBeingTypedIn(
+  xmlFragment: Y.XmlFragment,
+  schema: Schema,
+  derived: PMNode,
+  source: string,
+  parseOpts: Parameters<typeof mdManager.parseWithFallback>[1],
+): PMNode {
+  const beingTypedIn = xmlFragment.toArray().map(isBeingTypedIn);
+  const count = beingTypedIn.filter(Boolean).length;
+  if (count === 0) return derived;
+  if (count > MAX_BLOCKS_BEING_TYPED_IN) {
+    recordSourceBlocks(0, count);
+    return derived;
+  }
+  const text = comparable(source);
+  const shown = childrenOf(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema));
+  const readings = new Map<PMNode, string>();
+  const readingInPage = (block: PMNode): string => {
+    const reading = readings.get(block) ?? readingOf(block);
+    readings.set(block, reading);
+    return reading;
+  };
+  let page = derived;
+  let kept = 0;
+  let readAnew = 0;
+  for (const block of shown.filter((_, i) => beingTypedIn[i])) {
+    const own = comparable(serializeBlock(block));
+    const read = childrenOf(schema.nodeFromJSON(mdManager.parseWithFallback(own, parseOpts)));
+    if (read.length === 1 && read[0].eq(block)) continue;
+    const blocks = childrenOf(page);
+    const types = new Set(read.map(({ type }) => type));
+    const places =
+      !block.textContent.endsWith('\n') &&
+      finishesNothing(read, block) &&
+      placesOf(text, own).length > 0
+        ? placesOf(
+            blocks.map((other) => (types.has(other.type) ? readingInPage(other) : undefined)),
+            read.map(readingOf),
+          )
+        : [];
+    if (places.length === 1) {
+      kept += 1;
+      page = page.copy(Fragment.from(blocks.toSpliced(places[0], read.length, block)));
+    } else {
+      readAnew += 1;
+    }
+  }
+  if (kept + readAnew > 0) recordSourceBlocks(kept, readAnew);
+  return page;
+}
+
 export function withPreservedFragmentOnlyState(
   xmlFragment: Y.XmlFragment,
   schema: Schema,

@@ -3,11 +3,21 @@ import { COMMENT_THREAD_MARK_NAME, findCommentThreadRange } from '@inkeep/openkn
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN, applyAgentMarkdownWrite } from './agent-sessions.ts';
+import { withDerivedFragment } from './bash/commit-staged.ts';
 import { withPreservedFragmentOnlyState } from './bridge-fragment-only-state.ts';
+import {
+  composeAndWriteRawBody,
+  deriveFragmentFromYtext,
+  observeAppliedDeriveLoss,
+  replaceRawBody,
+} from './bridge-intake.ts';
+import { type DeriveLossDetectOptions, detectPairedIntakeLoss } from './bridge-loss-detector.ts';
+import { newFormsFor } from './changed-lines.ts';
 import { fragmentHasCommentThreadMark } from './comments/mark-bridge.ts';
+import { applyCommittedPublication } from './committed-publication.ts';
 import { applyDiskContentToDoc, FILE_WATCHER_ORIGIN } from './disk-content-intake.ts';
 import {
   findXmlTextContaining,
@@ -15,7 +25,11 @@ import {
   plainTextsContaining,
 } from './fragment-text.test-helper.ts';
 import { mdManager, schema } from './md-manager.ts';
+import { getMetrics } from './metrics.ts';
 import { setupServerObservers } from './server-observers.ts';
+import { stageFileContentInto } from './staged-file-content.ts';
+import { captureTransactionUpdate } from './transaction-update.ts';
+import { letSpellingWait } from './waiting-spelling.ts';
 
 const BOB = 'Bob:';
 const CANONICAL_CALLOUT =
@@ -642,11 +656,15 @@ describe('at a raw-preserving container a re-derive keeps the typist space only 
 interface ObservedServer {
   readonly server: Y.Doc;
   source(): string;
+  editFromReplica(needle: string, edit: (text: Y.XmlText) => void): void;
   typeFromReplica(needle: string, typed: string): void;
   dispose(): void;
 }
 
-function observedServer(seed: string): ObservedServer {
+function observedServer(
+  seed: string,
+  resolveEmbed?: (basename: string) => string | null,
+): ObservedServer {
   const server = new Y.Doc();
   server.transact(() => applyDiskContentToDoc(server, seed), FILE_WATCHER_ORIGIN);
   const dispose = setupServerObservers({
@@ -656,21 +674,29 @@ function observedServer(seed: string): ObservedServer {
     mdManager,
     schema,
     documentPath: 'all-hands/raw-container-controls',
+    resolveEmbed,
   });
-  const typeFromReplica = (needle: string, typed: string): void => {
+  const editFromReplica = (needle: string, edit: (text: Y.XmlText) => void): void => {
     const replica = new Y.Doc();
     Y.applyUpdate(replica, Y.encodeStateAsUpdate(server));
     replica.transact(() => {
       const text = findXmlTextContaining(replica.getXmlFragment('default'), needle);
       if (!text) throw new Error(`no fragment text holds ${JSON.stringify(needle)}`);
-      text.insert(text.length, typed);
+      edit(text);
     });
     Y.applyUpdate(server, Y.encodeStateAsUpdate(replica, Y.encodeStateVector(server)), {
       source: 'connection',
       context: { origin: `wysiwyg-${needle}` },
     });
   };
-  return { server, source: () => server.getText('source').toString(), typeFromReplica, dispose };
+  return {
+    server,
+    source: () => server.getText('source').toString(),
+    editFromReplica,
+    typeFromReplica: (needle, typed) =>
+      editFromReplica(needle, (text) => text.insert(text.length, typed)),
+    dispose,
+  };
 }
 
 function asDocument(ydoc: Y.Doc): Document {
@@ -767,6 +793,605 @@ describe('through the real observers a written Callout keeps its bytes while a t
       }
     },
   );
+});
+
+describe('through the real observers a source block someone types in', () => {
+  const TAG = '</CustomWidget>';
+  const BLOCK = `<CustomWidget>\n\nAAA\n\n${TAG}`;
+  const PAGE = `Top.\n\n${BLOCK}\n\n| A | B |\n| --- | --- |\n| x |\n`;
+  const FULL = PAGE.replace('| x |', '| x | y |');
+  const PICTURES = {
+    resolveEmbed: (basename: string) => `pictures/${basename}`,
+    sourcePath: 'page',
+  };
+  const LIST = `- item\n\n  ${BLOCK.replace(/\n(?=.)/g, '\n  ')}`;
+
+  const open = (page: string, resolveEmbed?: (basename: string) => string): ObservedServer => {
+    const observed = observedServer(page, resolveEmbed);
+    onTestFinished(observed.dispose);
+    return observed;
+  };
+  const sourceBlocks = ({ server }: ObservedServer): string[] =>
+    plainTextsContaining(server.getXmlFragment('default'), TAG);
+  const inMarkdown = ({ server, source }: ObservedServer, change: (source: string) => string) =>
+    server.transact(() => {
+      const text = server.getText('source');
+      const next = change(source());
+      text.delete(0, text.length);
+      text.insert(0, next);
+    }, 'source');
+  const someoneElse = (observed: ObservedServer) =>
+    observed.server.transact(() => observed.server.getText('source').insert(3, '!'), 'source');
+
+  const openAgainLacking = (observed: ObservedServer, onPage: string, inFile: string): void => {
+    const { server, source } = observed;
+    const mended = source();
+    observed.dispose();
+    server.transact(() => {
+      const text = server.getText('source');
+      const at = mended.indexOf(onPage);
+      text.delete(at, onPage.length);
+      text.insert(at, inFile);
+    });
+    letSpellingWait(server, source(), newFormsFor(source(), source(), mended, () => true).forms);
+    onTestFinished(
+      setupServerObservers({
+        doc: server,
+        xmlFragment: server.getXmlFragment('default'),
+        ytext: server.getText('source'),
+        mdManager,
+        schema,
+        documentPath: 'all-hands/raw-container-controls',
+      }),
+    );
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    ['letters', FULL, [...'zebra']],
+    ['two words', FULL, ['see ', 'n', 'ote']],
+    ['words after a space', FULL, [...' and']],
+    ['words after a space at the end of the page', `Top.\n\n${BLOCK}\n`, [...' and']],
+    ['a space that waits for the next word', FULL, [...'see ']],
+    ['paragraphs', FULL, ['one\n\nt', 'wo']],
+    ['letters in a list', FULL.replace(BLOCK, LIST), [...'zebra']],
+    [
+      'letters in a list with an item after it',
+      FULL.replace(BLOCK, `${LIST}\n\n- next`),
+      [...'zebra'],
+    ],
+    ['a paragraph after an empty line', PAGE, ['\n\nt', 'wo']],
+  ])(
+    'keeps %s behind its closing tag, and the rest of the page, when someone else edits the page after each of them',
+    (_label, page, typed) => {
+      const observed = open(page);
+
+      for (const letters of typed) {
+        for (const letter of letters) observed.typeFromReplica(TAG, letter);
+        someoneElse(observed);
+      }
+
+      const written = `${TAG}${typed.join('')}`;
+      expect(sourceBlocks(observed).map((text) => text.slice(text.indexOf(TAG)))).toEqual([
+        written,
+      ]);
+      expect(observed.source()).toBe(
+        page.replace('Top', `Top${'!'.repeat(typed.length)}`).replace(TAG, written),
+      );
+    },
+  );
+
+  test.each([
+    ['letters in the middle', [...'zebra'], '\n\nEnd.\n'],
+    ['letters at the end', [...'zebra'], '\n'],
+    ['a paragraph in the middle', ['\n\nz', 'ebra'], '\n\nEnd.\n'],
+  ])(
+    'keeps %s of the page, and the component around it, when someone else edits the page after each of them',
+    (_label, typed, rest) => {
+      const observed = open(`Top.\n\n<Callout type="note">\n\n${BLOCK}\n\n</Callout>${rest}`);
+
+      for (const letters of typed) {
+        observed.editFromReplica(TAG, (text) => {
+          text.insert(text.length, letters);
+          const component = text.parent?.parent;
+          if (!(component instanceof Y.XmlElement)) throw new Error('no component around it');
+          component.setAttribute('sourceDirty', true);
+        });
+        someoneElse(observed);
+      }
+
+      const written = `${BLOCK}${typed.join('')}`;
+      expect(sourceBlocks(observed)).toEqual([written]);
+      expect(observed.source()).toBe(
+        `Top${'!'.repeat(typed.length)}.\n\n<Callout type="note">\n${written}\n</Callout>${rest}`,
+      );
+    },
+  );
+
+  test('keeps the lines typed on a page with Windows line endings, and its line endings', () => {
+    const page = `Top.\r\n\r\n${BLOCK.replaceAll('\n', '\r\n')}\r\n\r\nEnd.\r\n`;
+    const observed = open(page);
+
+    observed.typeFromReplica(TAG, 'one\n\nt');
+    someoneElse(observed);
+    observed.typeFromReplica(TAG, 'wo');
+
+    expect(observed.source()).toBe(
+      page.replace('Top', 'Top!').replace(TAG, `${TAG}one\r\n\r\ntwo`),
+    );
+  });
+
+  describe.each([
+    [
+      'an agent runs a command',
+      (server: Y.Doc, staged: Y.Doc) =>
+        withDerivedFragment(
+          server,
+          captureTransactionUpdate(staged, () => staged.getText('source').insert(3, '!')),
+          undefined,
+        ),
+    ],
+    [
+      'an agent writes the whole page',
+      (_server: Y.Doc, staged: Y.Doc) =>
+        captureTransactionUpdate(staged, () => {
+          const next = staged.getText('source').toString().replace('Top', 'Top!');
+          applyAgentMarkdownWrite(asDocument(staged), next, 'replace');
+        }),
+    ],
+    [
+      'a program saves the file',
+      (_server: Y.Doc, staged: Y.Doc) =>
+        stageFileContentInto(staged, staged.getText('source').toString().replace('Top', 'Top!')),
+    ],
+  ])('when %s after each of them', (_label, stage) => {
+    test.each([
+      ['letters', `Top.\n\n${BLOCK}\n\nEnd.\n`, ['z', 'e', 'b', 'ra']],
+      ['a paragraph after an empty line', PAGE, ['\n\no', 'n', 'l', 'y']],
+    ])('keeps %s, and the rest of the file as it was', (_typed, page, typed) => {
+      const observed = open(page);
+
+      for (const letters of typed) {
+        observed.typeFromReplica(TAG, letters);
+        const staged = new Y.Doc();
+        onTestFinished(() => staged.destroy());
+        Y.applyUpdate(staged, Y.encodeStateAsUpdate(observed.server));
+        applyCommittedPublication(
+          observed.server,
+          'page',
+          stage(observed.server, staged),
+          undefined,
+        );
+      }
+
+      const written = `${BLOCK}${typed.join('')}`;
+      expect(observed.source()).toBe(page.replace('Top', 'Top!!!!').replace(BLOCK, written));
+      expect(sourceBlocks(observed)).toEqual([written]);
+    });
+  });
+
+  test.each([
+    ['corrects', 'horse'],
+    ['deletes', ''],
+  ])(
+    'shows it when someone else %s the word in the Markdown while the page is being typed in',
+    (_label, word) => {
+      const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`);
+      observed.typeFromReplica(TAG, 'zebra');
+      someoneElse(observed);
+      observed.typeFromReplica('End.', 'x');
+
+      inMarkdown(observed, (source) => source.replace('zebra', word));
+
+      expect(
+        yXmlFragmentToProseMirrorRootNode(observed.server.getXmlFragment('default'), schema)
+          .textContent,
+      ).toBe(`Top!.${BLOCK}${word}End.x`);
+    },
+  );
+
+  test('keeps a sentence with an embedded picture behind it', () => {
+    const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`, PICTURES.resolveEmbed);
+    observed.typeFromReplica(TAG, 'see ![[a.png]] an');
+
+    someoneElse(observed);
+    observed.typeFromReplica(TAG, 'd');
+
+    expect(observed.source()).toBe(`Top!.\n\n${BLOCK}see ![[a.png]] and\n\nEnd.\n`);
+  });
+
+  test('stays when someone else changes another block that was typed in just now', () => {
+    const other = BLOCK.replaceAll('CustomWidget', 'Other').replace('AAA', 'BBB');
+    const page = `Top.\n\n${BLOCK}\n\n${other}\n\nEnd.\n`;
+    const observed = open(page);
+    observed.typeFromReplica(TAG, 'zebra');
+    observed.typeFromReplica('</Other>', 'horse');
+
+    inMarkdown(observed, (source) => source.replace('BBB', 'BBBB'));
+
+    expect(sourceBlocks(observed)).toEqual([`${BLOCK}zebra`]);
+    expect(observed.source()).toBe(
+      page.replace(TAG, `${TAG}zebra`).replace('BBB', 'BBBB').replace('</Other>', '</Other>horse'),
+    );
+  });
+
+  test('is read anew when more than 16 blocks were typed in at once', () => {
+    const block = (at: number) => BLOCK.replaceAll('CustomWidget', `Widget${at}`);
+    const written = [16, 17].map((count) => {
+      const observed = open(
+        `Top.\n\n${Array.from({ length: count }, (_, i) => block(i)).join('\n\n')}\n`,
+      );
+      for (let at = 0; at < count; at++) observed.typeFromReplica(`</Widget${at}>`, '\n\nmore');
+      someoneElse(observed);
+      return plainTextsContaining(observed.server.getXmlFragment('default'), '\n\nmore').length;
+    });
+
+    expect(written).toEqual([16, 0]);
+  });
+
+  test('gives the letters back to Undo one by one after someone else edits the page', () => {
+    const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`);
+    const typist = new Y.Doc();
+    onTestFinished(() => typist.destroy());
+    const sync = () => {
+      Y.applyUpdate(typist, Y.encodeStateAsUpdate(observed.server, Y.encodeStateVector(typist)));
+      Y.applyUpdate(
+        observed.server,
+        Y.encodeStateAsUpdate(typist, Y.encodeStateVector(observed.server)),
+        { source: 'connection' },
+      );
+    };
+    sync();
+    const undo = new Y.UndoManager(typist.getXmlFragment('default'), {
+      captureTimeout: 0,
+      trackedOrigins: new Set(['typist']),
+    });
+    for (const letter of 'zeb') {
+      typist.transact(() => {
+        const text = findXmlTextContaining(typist.getXmlFragment('default'), TAG);
+        text?.insert(text.length, letter);
+      }, 'typist');
+      sync();
+      someoneElse(observed);
+      sync();
+    }
+
+    const left = ['ze', 'z', ''].map(() => {
+      undo.undo();
+      sync();
+      return observed.source();
+    });
+
+    expect(left).toEqual(
+      ['ze', 'z', ''].map((letters) => `Top!!!.\n\n${BLOCK}${letters}\n\nEnd.\n`),
+    );
+  });
+
+  test('is read anew at an append by an agent after the minute, however often it appended before', () => {
+    const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`);
+    const document = asDocument(observed.server);
+    const append = (line: string) =>
+      observed.server.transact(
+        () => applyAgentMarkdownWrite(document, line, 'append'),
+        AGENT_WRITE_ORIGIN,
+      );
+    observed.typeFromReplica(TAG, '\n\nmore');
+    append('One.');
+    append('Two.');
+    expect(sourceBlocks(observed)).toEqual([`${BLOCK}\n\nmore`]);
+
+    vi.setSystemTime(Date.now() + 60_000);
+    append('Three.');
+
+    expect(sourceBlocks(observed)).toEqual([BLOCK]);
+    expect(observed.source()).toBe(`Top.\n\n${BLOCK}\n\nmore\n\nEnd.\n\nOne.\n\nTwo.\n\nThree.`);
+  });
+
+  test.each([
+    [
+      'writes into the page',
+      (server: Y.Doc, next: string, detect: DeriveLossDetectOptions) =>
+        composeAndWriteRawBody(server, next, 'agent', PICTURES, undefined, detect),
+    ],
+    [
+      'writes the whole page',
+      (server: Y.Doc, next: string, detect: DeriveLossDetectOptions) =>
+        replaceRawBody(server, next, PICTURES, undefined, detect),
+    ],
+    [
+      'takes back what it wrote',
+      (server: Y.Doc, next: string, detect: DeriveLossDetectOptions) => {
+        const text = server.getText('source');
+        text.delete(0, text.length);
+        text.insert(0, next);
+        deriveFragmentFromYtext(server, PICTURES, detect);
+      },
+    ],
+  ])(
+    'stays with an embedded picture, and is not reported as lost, when an agent %s',
+    (_label, write) => {
+      const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`, PICTURES.resolveEmbed);
+      observed.typeFromReplica(TAG, 'see ![[a.png]] an');
+      const reports: string[][] = [];
+
+      observed.server.transact(
+        () =>
+          write(observed.server, observed.source().replace('Top', 'Top!'), {
+            report: (seen) => reports.push(detectPairedIntakeLoss(seen)),
+            baselineFullMd: observed.source(),
+          }),
+        AGENT_WRITE_ORIGIN,
+      );
+      observed.typeFromReplica(TAG, 'd');
+
+      expect(reports).toEqual([[]]);
+      expect(observed.source()).toBe(`Top!.\n\n${BLOCK}see ![[a.png]] and\n\nEnd.\n`);
+    },
+  );
+
+  test.each([
+    [
+      'an agent',
+      (server: Y.Doc, change: (source: string) => string) =>
+        server.transact(
+          () =>
+            composeAndWriteRawBody(server, change(server.getText('source').toString()), 'agent'),
+          AGENT_WRITE_ORIGIN,
+        ),
+    ],
+    [
+      'an agent that writes the whole page',
+      (server: Y.Doc, change: (source: string) => string) =>
+        server.transact(
+          () => replaceRawBody(server, change(server.getText('source').toString())),
+          AGENT_WRITE_ORIGIN,
+        ),
+    ],
+    [
+      'a command',
+      (server: Y.Doc) => {
+        const staged = new Y.Doc();
+        Y.applyUpdate(staged, Y.encodeStateAsUpdate(server));
+        const update = captureTransactionUpdate(staged, () =>
+          staged.getText('source').insert(3, '!'),
+        );
+        applyCommittedPublication(
+          server,
+          'page',
+          withDerivedFragment(server, update, undefined),
+          undefined,
+        );
+        staged.destroy();
+      },
+    ],
+    [
+      'a person in the Markdown',
+      (server: Y.Doc) => server.transact(() => server.getText('source').insert(3, '!'), 'source'),
+    ],
+  ])(
+    'stays, and so does what the file lacks, when %s edits a page that was closed and opened again meanwhile',
+    (_label, edit) => {
+      const observed = open(`Top.\n\n${LIST}\n\n- **next**\n\nEnd.\n`);
+      observed.typeFromReplica(TAG, 'zebr');
+      const mended = observed.source();
+      openAgainLacking(observed, '**next**', 'next');
+
+      edit(observed.server, (source) => source.replace('Top', 'Top!'));
+      expect(observed.source()).toBe(mended.replace('Top', 'Top!').replace('**next**', 'next'));
+      expect(sourceBlocks(observed)).toEqual([`${BLOCK}zebr`]);
+      observed.typeFromReplica(TAG, 'a');
+
+      expect(observed.source()).toBe(mended.replace('Top', 'Top!').replace('zebr', 'zebra'));
+      expect(sourceBlocks(observed)).toEqual([`${BLOCK}zebra`]);
+    },
+  );
+
+  test('is not reported as lost beside a word the file lacks', () => {
+    const observed = open(`Top.\n\n${LIST}\n\n- next **week**\n\nEnd.\n`);
+    observed.typeFromReplica(TAG, 'zebra');
+    openAgainLacking(observed, 'next **week**', 'next');
+    const reports: string[][] = [];
+
+    observeAppliedDeriveLoss(
+      'page',
+      observed.server,
+      (seen) => reports.push(detectPairedIntakeLoss(seen)),
+      undefined,
+      () =>
+        observed.server.transact(
+          () =>
+            composeAndWriteRawBody(
+              observed.server,
+              observed.source().replace('Top', 'Top!'),
+              'agent',
+            ),
+          AGENT_WRITE_ORIGIN,
+        ),
+    );
+
+    expect(reports).toEqual([[]]);
+    expect(sourceBlocks(observed)).toEqual([`${BLOCK}zebra`]);
+  });
+
+  test('costs no merge when the next letter follows an edit by someone else', () => {
+    const observed = open(`Top.\n\n${BLOCK}\n\nEnd.\n`);
+    observed.typeFromReplica(TAG, 'z');
+    someoneElse(observed);
+    const merges = getMetrics().observerAResidualMergeRuns;
+
+    observed.typeFromReplica(TAG, 'e');
+
+    expect(getMetrics().observerAResidualMergeRuns).toBe(merges);
+    expect(observed.source()).toBe(`Top!.\n\n${BLOCK}ze\n\nEnd.\n`);
+  });
+
+  describe.each([
+    [
+      'an agent',
+      (observed: ObservedServer, change: (source: string) => string) =>
+        observed.server.transact(
+          () =>
+            applyAgentMarkdownWrite(
+              asDocument(observed.server),
+              change(observed.source()),
+              'replace',
+            ),
+          AGENT_WRITE_ORIGIN,
+        ),
+    ],
+    ['a person in the Markdown', inMarkdown],
+  ])('while someone types in it, %s', (_label, edit) => {
+    const inList = (marker: string, next: string): string => {
+      const indent = ' '.repeat(marker.length + 1);
+      return `Top.\n\n${marker} item\n\n${indent}${BLOCK.replace(/\n(?=.)/g, `\n${indent}`)}\n\n${next}\n\nEnd.\n`;
+    };
+    const inComponent = `Top.\n\n<Callout type="note">\n\n${BLOCK}\n\n</Callout>\n\nEnd.\n`;
+
+    test.each([
+      [
+        'adds a wiki link as an item',
+        inList('-', '- next'),
+        '- next',
+        '- next\n\n- [[Other page]]',
+      ],
+      ['adds a picture as an item', inList('-', '- next'), '- next', '- next\n\n- ![](pic.png)'],
+      ['adds a wiki link to an item', inList('-', '- next'), '- next', '- next [[Other page]]'],
+      ['adds a wiki link in front', inList('-', '- next'), '- item', '- [[Other page]]\n\n- item'],
+      ['adds an empty item', inList('-', '- next'), '- next', '- next\n\n- '],
+      ['changes the first number', inList('1.', '2. next'), '1. item', '11. item'],
+      ['ticks an item', inList('-', '- [ ] next'), '[ ]', '[x]'],
+      ['changes an address', inList('-', '- [next](a.md)'), '(a.md)', '(b.md)'],
+      ['makes an item bold', inList('-', '- next'), '- next', '- **next**'],
+      ['changes a property', inComponent, 'type="note"', 'type="tip"'],
+    ])('%s, and it stays in the file and on the page', (_change, page, from, to) => {
+      for (const [at, typed] of [
+        ['AAA', 'zebra'],
+        [TAG, 'zebra'],
+        [TAG, '\n\nzebra'],
+      ]) {
+        const observed = open(page);
+        const type = (letters: string) =>
+          observed.editFromReplica(TAG, (text) => {
+            const shown = plainText(text);
+            const after = shown.includes('zebra') ? 'zebra' : at;
+            text.insert(shown.lastIndexOf(after) + after.length, letters);
+          });
+        type(typed);
+
+        edit(observed, (source) => source.replace(from, to));
+        type('s');
+
+        const shown = yXmlFragmentToProseMirrorRootNode(
+          observed.server.getXmlFragment('default'),
+          schema,
+        );
+        expect(observed.source()).toContain(to);
+        expect(mdManager.serialize(shown.toJSON())).toContain(to);
+      }
+    });
+  });
+
+  test.each([
+    ['puts the word on a line of its own', `${BLOCK}\n\nzebra`, [BLOCK]],
+    ['changes the word', `${BLOCK}zebras`, [BLOCK]],
+    ['changes the block', `${BLOCK.replace('AAA', 'AAAB')}zebra`, [BLOCK.replace('AAA', 'AAAB')]],
+    ['adds a copy of both', `${BLOCK}zebra\n\n${BLOCK}zebra`, [BLOCK, BLOCK]],
+  ])('is read anew when someone else %s in the Markdown', (_label, blocks, shown) => {
+    const observed = open(PAGE);
+    observed.typeFromReplica(TAG, 'zebra');
+
+    inMarkdown(observed, (source) => source.replace(`${BLOCK}zebra`, blocks));
+
+    expect(sourceBlocks(observed)).toEqual(shown);
+  });
+
+  test.each([
+    ['on its own', BLOCK],
+    ['in a list with an item after it', `${LIST}\n\n- next`],
+  ])(
+    'adds no empty lines when a line break waits behind it %s while others edit the page',
+    (_label, place) => {
+      const observed = open(`Top.\n\n${place}\n\nEnd.\n`);
+      observed.typeFromReplica(TAG, 'one\n');
+      const saved = observed.source();
+
+      someoneElse(observed);
+      someoneElse(observed);
+      observed.typeFromReplica('End.', 'x');
+
+      expect(observed.source()).toBe(saved.replace('Top', 'Top!!').replace('End.', 'End.x'));
+    },
+  );
+
+  test('stays for a minute after the last letter, and is read anew at the next edit by someone else after that', () => {
+    const observed = open(PAGE);
+    observed.typeFromReplica(TAG, 'zebr');
+    vi.setSystemTime(Date.now() + 59_999);
+    observed.typeFromReplica(TAG, 'a');
+    vi.setSystemTime(Date.now() + 59_999);
+    someoneElse(observed);
+    expect(sourceBlocks(observed)).toEqual([`${BLOCK}zebra`]);
+
+    vi.setSystemTime(Date.now() + 1);
+    someoneElse(observed);
+
+    expect(sourceBlocks(observed)).toEqual([BLOCK]);
+    expect(observed.source()).toContain(`${BLOCK}zebra\n`);
+  });
+
+  test.each([
+    ['its finished component', '<Callout type="note">\n\nAAA\n\n</Callout>', ['jsxComponent']],
+    ['the paragraphs it holds', 'One.\n\nTwo.', ['paragraph', 'paragraph']],
+    ['a table behind it', `${BLOCK}\n\n| C |\n| --- |\n| y |`, ['rawMdxFallback', 'table']],
+    ['a heading behind it', `${BLOCK}\n\n# Now`, ['rawMdxFallback', 'heading']],
+    ['a callout around it', `<Callout type="note">\n\n${BLOCK}\n\n</Callout>`, ['jsxComponent']],
+  ])('turns into %s at the next edit by someone else', (_label, typed, blocks) => {
+    const observed = open(PAGE);
+    observed.editFromReplica(TAG, (text) => {
+      text.delete(0, text.length);
+      text.insert(0, typed);
+    });
+
+    someoneElse(observed);
+
+    expect(
+      yXmlFragmentToProseMirrorRootNode(
+        observed.server.getXmlFragment('default'),
+        schema,
+      ).children.map((node) => node.type.name),
+    ).toEqual(['paragraph', ...blocks, 'table']);
+  });
+
+  test('shows a list item typed behind it in a list at the next edit by someone else', () => {
+    const observed = open(PAGE.replace(BLOCK, LIST));
+    observed.typeFromReplica(TAG, '\n\n- next');
+
+    someoneElse(observed);
+
+    expect(sourceBlocks(observed)).toEqual([BLOCK]);
+    expect(plainTextsContaining(observed.server.getXmlFragment('default'), 'next')).toEqual([
+      'next',
+    ]);
+  });
+
+  test('does not hold back an edit in the paragraph right behind it', () => {
+    const observed = open(
+      `Top.\n\n${BLOCK}\n\nSee [**Guide**](guide.md) and [**Setup**](setup.md) now\n\n  - one\n  - two\n`,
+    );
+    observed.typeFromReplica(TAG, 'z');
+    someoneElse(observed);
+
+    observed.editFromReplica('See Guide', (text) => text.delete(4, 'Guide and '.length));
+
+    expect(observed.source()).toContain(`${TAG}z\n\nSee **[Setup](setup.md)** now\n\n`);
+  });
 });
 
 describe('a re-derive keeps an empty last cell the page shows and the Markdown leaves out', () => {
