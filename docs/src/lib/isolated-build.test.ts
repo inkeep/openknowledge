@@ -182,7 +182,7 @@ test('isolated release routes stop before resolving assets or redirecting', asyn
     ),
     (await import('../app/download/stable/route')).GET(request),
     await (await import('../app/download/beta/route')).GET(request),
-    await (await import('../app/download/cloud/route')).GET(request),
+    (await import('../app/download/cloud/route')).GET(request),
     await (await import('../app/updates/[channel]/[...path]/route')).GET(request, {
       params: Promise.resolve({ channel: 'stable', path: ['latest.yml'] }),
     }),
@@ -204,34 +204,22 @@ test('isolated stable and Cloud downloads reject valid installer selectors witho
     headers: { 'sec-purpose': 'prefetch' },
   });
   const stableRequest = new Request(`${build.site}/download/stable?${query}`);
-  const tag = 'v0.89.16-cloud.19223';
-  const assetName = 'OpenKnowledge-Cloud-arm64.dmg';
-  const assetUrl = `https://github.com/inkeep/openknowledge/releases/download/${tag}/${assetName}`;
-  const fetch = vi.fn(async () =>
-    Response.json([
-      {
-        tag_name: tag,
-        draft: false,
-        prerelease: true,
-        assets: [{ name: assetName, browser_download_url: assetUrl }],
-      },
-    ]),
-  );
+  const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   vi.stubEnv('OK_DOCS_BUILD_PROFILE', undefined);
 
   const normalCloud = await import('../app/download/cloud/route');
-  const normalResponse = await normalCloud.GET(cloudRequest);
-  expect(fetch).toHaveBeenCalled();
+  const normalResponse = normalCloud.GET(cloudRequest);
   expect(normalResponse.status).toBe(302);
-  expect(normalResponse.headers.get('location')).toBe(assetUrl);
+  expect(normalResponse.headers.get('location')).toBe(
+    'https://github.com/inkeep/openknowledge/releases/latest/download/OpenKnowledge-arm64.dmg',
+  );
 
-  fetch.mockClear();
   vi.resetModules();
   enable();
   const stable = await import('../app/download/stable/route');
   const cloud = await import('../app/download/cloud/route');
-  const responses = [stable.GET(stableRequest), await cloud.GET(cloudRequest)];
+  const responses = [stable.GET(stableRequest), cloud.GET(cloudRequest)];
 
   expect(fetch).not.toHaveBeenCalled();
   for (const response of responses) {
