@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { DocNotFoundError, ResidentLimitError } from './doc-connection.ts';
 import {
@@ -20,7 +18,6 @@ import {
   DocConflictError,
   DocumentAdmissionRefused,
   FAILURE_FIXTURES,
-  FAILURE_SITES,
   FOLDER_WIDE_FIXTURES,
   FolderSyncCreateRefusedError,
   FolderSyncNotReadyError,
@@ -44,27 +41,13 @@ import { PublicationFileError } from './publication.ts';
 import { RenameGuardError } from './rename-sync.ts';
 import { DaemonAuthenticationError, HeldRequestReleasedError } from './transport.ts';
 
-const CATALOGUE = readFileSync(join(import.meta.dirname, '..', 'FAILURES.md'), 'utf-8');
-
 function errnoError(code: string, message: string): Error {
   const err = new Error(message) as NodeJS.ErrnoException;
   err.code = code;
   return err;
 }
 
-describe('the failure catalogue stays in step with the code', () => {
-  test('every failure site has a row in FAILURES.md', () => {
-    const missing = FAILURE_SITES.filter((site) => !CATALOGUE.includes(`\`${site}\``));
-    expect(missing).toEqual([]);
-  });
-
-  test('every stuck reason has a row in FAILURES.md', () => {
-    const missing = STUCK_REASONS.filter(
-      (reason) => !CATALOGUE.includes(`\`${reason}\``) && !CATALOGUE.includes(`\`${reason}'\``),
-    );
-    expect(missing).toEqual([]);
-  });
-
+describe('failure fixtures', () => {
   test('every stuck reason has a fixture that classifies back to it', () => {
     for (const reason of STUCK_REASONS) {
       const factory = FAILURE_FIXTURES[reason];

@@ -165,7 +165,6 @@ export {
   DISK_FULL,
   DocConflictError,
   FAILURE_FIXTURES,
-  FAILURE_SITES,
   type FailureClassification,
   type FailureContext,
   type FailureInjector,

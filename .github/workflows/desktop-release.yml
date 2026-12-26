@@ -326,7 +326,7 @@ jobs:
             # with a targeted message rather than letting it fall through
             # to the generic catch-all below — Changesets prerelease mode
             # always emits `-beta.N`, but a hand-edited tag could land here.
-            echo "::error::Tag $RELEASE_TAG is missing the .N suffix — beta releases must be tagged -beta.N (e.g. -beta.0, -beta.1) so electron-updater's cascade walk can order them. See packages/desktop/README.md beta-channel runbook."
+            echo "::error::Tag $RELEASE_TAG is missing the .N suffix — beta releases must be tagged -beta.N (e.g. -beta.0, -beta.1) so electron-updater's cascade walk can order them."
             exit 1
           elif [[ "$VERSION" == *-* ]]; then
             echo "::error::Unsupported prerelease ID in tag $RELEASE_TAG — this public publisher accepts only -beta.N. Cloud prereleases are built and published here by agents-private's ok-cloud workflow."

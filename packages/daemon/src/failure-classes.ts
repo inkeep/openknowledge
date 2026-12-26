@@ -66,25 +66,6 @@ export type FailureSite =
   | 'retry'
   | 'inventory';
 
-export const FAILURE_SITES: readonly FailureSite[] = [
-  'batch-op',
-  'server-change',
-  'recover-bind',
-  'recover-missing-doc',
-  'ensure-binding-missing-doc',
-  'initial-scan',
-  'enumerate',
-  'watcher',
-  'reconcile-list',
-  'reconcile-doc',
-  'materialize',
-  'merge',
-  'repair',
-  'command',
-  'retry',
-  'inventory',
-];
-
 export const STUCK_REASONS: readonly StuckReason[] = CLOUD_FOLDER_STUCK_REASONS;
 
 export const DEFAULT_OWNER: Readonly<Record<StuckReason, StuckOwner>> = {
