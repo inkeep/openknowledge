@@ -200,13 +200,14 @@ describe('no-comments oxlint plugin', () => {
     ).toStrictEqual(['1:prose', '4:prose', '12:prose']);
   });
 
-  test('is registered in the repo oxlint config as a JS plugin with a staged severity', async () => {
-    const { default: config } = (await import(
-      /* @vite-ignore */ pathToFileURL(join(REPO_ROOT, 'oxlint.config.ts')).href
-    )) as { default: { jsPlugins?: string[]; rules?: Record<string, unknown> } };
-    expect(config.jsPlugins).toContain(PLUGIN_REL);
-    expect(Object.keys(config.rules ?? {})).toContain(RULE_ID);
-    expect(['off', 'error']).toContain(config.rules?.[RULE_ID]);
+  test('is registered in the repo oxlint config as a JS plugin with error severity', () => {
+    const [config] = Object.values(
+      import.meta.glob('../../../../oxlint.config.ts', { eager: true, import: 'default' }),
+    );
+    expect(config).toMatchObject({
+      jsPlugins: expect.arrayContaining([PLUGIN_REL]),
+      rules: { [RULE_ID]: 'error' },
+    });
   });
 
   test('loads from the path the shipped config names, not just the one the fixtures name', () => {
@@ -224,6 +225,13 @@ describe('no-comments oxlint plugin', () => {
     expect(output).not.toContain('Failed to load config');
     expect(output).not.toContain('Failed to parse');
     expect(result.status).toBe(0);
+
+    const rootConfig = spawnSync(OXLINT_BIN, ['--print-config'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    });
+    expect(rootConfig.status, rootConfig.stderr).toBe(0);
+    expect(JSON.parse(rootConfig.stdout).rules[RULE_ID]).toBe('deny');
   });
 
   test('resolves a real repo path into declared scope, so the rule cannot go silently inert', async () => {

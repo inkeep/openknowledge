@@ -96,11 +96,31 @@ function raiseFrom(run: () => void): unknown {
   return undefined;
 }
 
-function compileInChild(appRoot: string): Promise<void> {
-  const program = `const { compileI18nCatalogs } = await import(${JSON.stringify(pathToFileURL(COMPILE_SCRIPT).href)}); compileI18nCatalogs(${JSON.stringify(appRoot)});`;
+function compileInChild(appRoot: string, sample: () => void): Promise<void> {
+  const program = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { basename } from 'node:path';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (basename(to) !== 'messages.json') return;
+      fs.renameSync = rename;
+      syncBuiltinESMExports();
+      fs.writeSync(1, '+');
+      fs.readSync(0, Buffer.alloc(1));
+    };
+    syncBuiltinESMExports();
+    const { compileI18nCatalogs } = await import(${JSON.stringify(pathToFileURL(COMPILE_SCRIPT).href)});
+    compileI18nCatalogs(${JSON.stringify(appRoot)});
+  `;
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', program], {
-      stdio: ['ignore', 'ignore', 'pipe'],
+      timeout: COMPILE_TIMEOUT_MS + 15_000,
+    });
+    child.stdout.once('data', (chunk: Buffer) => {
+      if (chunk.toString() === '+') sample();
+      child.stdin.end();
     });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
@@ -280,36 +300,55 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
       const appRoot = buildAppPackageFixture(join(fixtureRoot, 'shared'));
 
-      const unreadable: string[] = [];
+      const expected = compiledBytes(compiledTemplate);
+      for (const bytes of expected.values()) JSON.parse(bytes);
+      const unreadable = new Set<string>();
+      const seen = new Set<string>();
+      let witnessed = false;
+      function sample() {
+        let read = false;
+        for (const [locale, bytes] of expected) {
+          try {
+            if (readFileSync(compiledPath(appRoot, locale), 'utf-8') !== bytes) {
+              unreadable.add(locale);
+            }
+            seen.add(locale);
+            read = true;
+          } catch (error) {
+            if (
+              !seen.has(locale) &&
+              error instanceof Error &&
+              'code' in error &&
+              error.code === 'ENOENT'
+            )
+              continue;
+            unreadable.add(`${locale}: ${String(error)}`);
+          }
+        }
+        return read;
+      }
       let settled = false;
-      const runs = Promise.all(
-        Array.from({ length: CONCURRENT_RUNS }, () => compileInChild(appRoot)),
+      const runs = Promise.allSettled(
+        Array.from({ length: CONCURRENT_RUNS }, () =>
+          compileInChild(appRoot, () => {
+            if (sample()) witnessed = true;
+          }),
+        ),
       ).finally(() => {
         settled = true;
       });
       while (!settled) {
-        for (const locale of CONFIGURED_LOCALES) {
-          let text: string;
-          try {
-            text = readFileSync(compiledPath(appRoot, locale), 'utf-8');
-          } catch {
-            continue;
-          }
-          try {
-            JSON.parse(text);
-          } catch {
-            unreadable.push(locale);
-          }
-        }
+        sample();
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      await runs;
+      for (const run of await runs) if (run.status === 'rejected') throw run.reason;
 
+      expect(witnessed, 'read a catalog while its publisher was still compiling').toBe(true);
       expect(
-        unreadable,
+        [...unreadable],
         'the build, typecheck and every test tier compile concurrently under one task runner, so any reader that can catch a catalog mid-write fails at random',
       ).toEqual([]);
-      expect(compiledBytes(appRoot)).toEqual(compiledBytes(compiledTemplate));
+      expect(compiledBytes(appRoot)).toEqual(expected);
     });
   });
 });
