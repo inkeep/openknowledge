@@ -876,8 +876,8 @@ describe('buildThreadRenderModel', () => {
     const model = buildThreadRenderModel(events, null);
     const notices = model.items.filter((i) => i.kind === 'notice');
     expect(notices).toEqual([
-      { kind: 'notice', text: 'boom', tone: 'error', failure: null, attempts: 1 },
-      { kind: 'notice', text: 'sign in', tone: 'info', failure: null, attempts: 1 },
+      { kind: 'notice', text: 'boom', tone: 'error', failure: null, attempts: 1, seq: 0 },
+      { kind: 'notice', text: 'sign in', tone: 'info', failure: null, attempts: 1, seq: 1 },
     ]);
   });
 
@@ -894,7 +894,7 @@ describe('buildThreadRenderModel', () => {
     ];
     const notices = buildThreadRenderModel(events, null).items.filter((i) => i.kind === 'notice');
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ attempts: 3, failure });
+    expect(notices[0]).toMatchObject({ attempts: 3, failure, seq: 2 });
   });
 
   test('a live failure after `ready` does NOT merge into the retired notice', () => {

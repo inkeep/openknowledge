@@ -99,17 +99,9 @@ describe('WorkingAvatar', () => {
     expect(screen.getByText('Sharpening a sentence').getAttribute('aria-hidden')).toBeNull();
   });
 
-  test('announces the working state to screen readers', () => {
-    renderAvatar('Thinking…');
-    const region = screen.getByRole('status');
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    expect(region.textContent).toBe('The agent is working');
-    expect(region.getBoundingClientRect().width).toBeLessThanOrEqual(1);
-  });
-
   test('does not announce the rotating line itself', () => {
     renderAvatar('Thinking…');
-    expect(screen.getByRole('status').textContent).toBe('The agent is working');
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByText('Thinking…').closest('[role="status"]')).toBeNull();
   });
 

@@ -200,10 +200,12 @@ export function ElicitationPrompt({
   item,
   threadId,
   actionable,
+  onAnswered,
 }: {
   item: RenderedElicitation;
   threadId: string;
   actionable: boolean;
+  onAnswered?: () => void;
 }): ReactNode {
   const { t } = useLingui();
   const client = useAgentThreadClient();
@@ -215,10 +217,11 @@ export function ElicitationPrompt({
   const live = pending && actionable;
   const content = acceptedElicitationContent(item.fields, answers(item.fields, draft));
   const submit = (answer: ElicitationContent) => {
-    client.respondElicitation(threadId, item.requestId, { action: 'accept', content: answer });
+    if (client.respondElicitation(threadId, item.requestId, { action: 'accept', content: answer }))
+      onAnswered?.();
   };
   const respond = (action: 'decline' | 'cancel') => {
-    client.respondElicitation(threadId, item.requestId, { action });
+    if (client.respondElicitation(threadId, item.requestId, { action })) onAnswered?.();
   };
   const answered = item.resolved?.action === 'accept' ? item.resolved.content : null;
   const outcome =

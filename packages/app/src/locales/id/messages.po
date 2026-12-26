@@ -335,6 +335,9 @@ msgstr "{agent} hanya memuat ekstensi proyek di folder yang Anda percayai; perca
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent} membaca konfigurasi MCP ruang kerja yang ditulis OpenKnowledge untuk {sourceAgent}; menghapusnya untuk satu berarti menghapusnya untuk keduanya. {agent} memuatnya hanya setelah Anda mengonfirmasi kepercayaan folder saat peluncuran pertama, dan melewatinya diam-diam di folder yang belum Anda percayai, termasuk di bawah copilot -p, yang tidak bisa menampilkan permintaan kepercayaan."
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} bertanya: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} tidak dapat melanjutkan obrolan ini. Transkrip tetap tersimpan, jadi mulai obrolan baru untuk melanjutkan."
 
@@ -377,6 +380,12 @@ msgstr "{agentName} tidak menerima lampiran gambar."
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "{agentName} baru-baru ini gagal dipasang. Pilih “Coba lagi” untuk mengunduhnya lagi."
 
+msgid "{agentName} finished"
+msgstr "{agentName} selesai"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} selesai. {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} sudah berjalan, jadi tidak ada yang perlu dicoba lagi."
 
@@ -407,6 +416,9 @@ msgstr "{agentName} tadi memerlukan Anda untuk masuk. Lanjutkan obrolan ini untu
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} memerlukan Anda untuk masuk."
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName} memerlukan persetujuan Anda untuk mengunduh {displayName} {version}."
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "{agentName} di komputer ini tidak bisa dimulai dalam mode {0}, jadi obrolan ini dimulai dalam {1}."
 
@@ -425,8 +437,8 @@ msgstr "{agentName} di komputer ini tidak menawarkan {saved} untuk {0}, jadi obr
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} di komputer ini tidak memiliki pengaturan {0}, jadi obrolan ini memakai default-nya."
 
-msgid "{agentName} replied"
-msgstr "{agentName} membalas"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} membalas. {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} melaporkan: {headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} berhenti secara tak terduga."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} berhenti dengan galat."
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} menunggu persetujuan Anda: {title}."
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} menunggu persetujuan Anda: {title}. Tekan Shift+Tab untuk membuka permintaan."
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} tidak dipasang karena unduhannya rusak atau tidak cocok dengan file yang diterbitkan. Coba lagi, atau tunggu versi baru jika terus gagal."
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, other {Tampilkan # berkas lagi}}"
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, other {# halaman terbatas disembunyikan}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: {agentName} selesai"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: {agentName} membalas"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: {agentName} berhenti karena kesalahan"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: {agentName} menunggu Anda"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} sedang melayani otak ini, jadi aplikasi ini tidak akan menghentikannya. Tutup jendela ini lalu buka otak lagi untuk menghentikan server {holder} dan membuka otak di sini."
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, other {# pilihan konflik disimpan untuk nanti}}"
 
 msgid "{stageLabel} progress"
 msgstr "Progres: {stageLabel}"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}. {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, other {# berkas tidak dapat disinkronkan}}"
@@ -15466,9 +15499,6 @@ msgstr "Langganan <0>{plan}</0> {workspace} berakhir hari ini dan tidak akan dip
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "Akun yang menautkan folder ini tidak dapat menjangkau otak ini saat ini. Masuk dengan akun itu untuk melanjutkan."
-
-msgid "The agent is working"
-msgstr "Agennya sedang bekerja"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "Agen tidak berhenti. Hentikan paksa menutup obrolan ini dan keluar dari agen."

@@ -93,7 +93,11 @@ export function timeBefore(
   return absoluteTime(at, locale, absolute, now);
 }
 
-export function formatDuration(ms: number, locale: string): string {
+export function formatDuration(
+  ms: number,
+  locale: string,
+  style: 'narrow' | 'long' = 'narrow',
+): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -102,12 +106,12 @@ export function formatDuration(ms: number, locale: string): string {
   if (hours > 0) parts.push(['hour', hours]);
   if (hours > 0 || minutes > 0) parts.push(['minute', minutes]);
   parts.push(['second', seconds]);
-  return new Intl.ListFormat(localeOf(locale), { type: 'unit', style: 'narrow' }).format(
+  return new Intl.ListFormat(localeOf(locale), { type: 'unit', style }).format(
     parts.map(([unit, value]) =>
       new Intl.NumberFormat(localeOf(locale), {
         style: 'unit',
         unit,
-        unitDisplay: 'narrow',
+        unitDisplay: style,
       }).format(value),
     ),
   );

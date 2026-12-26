@@ -139,7 +139,7 @@ describe('serializeComposerContent / isComposerEmpty', () => {
 });
 
 describe('ComposerMentionInput (component)', () => {
-  test('Enter calls onSubmit; Shift+Enter does not', () => {
+  test('Enter submits once, including when held, and Shift+Enter does not', () => {
     const onSubmit = vi.fn(() => {});
     render(
       <ComposerMentionInput
@@ -155,6 +155,7 @@ describe('ComposerMentionInput (component)', () => {
     expect(onSubmit).toHaveBeenCalledTimes(0);
 
     fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 'Enter', repeat: true });
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 

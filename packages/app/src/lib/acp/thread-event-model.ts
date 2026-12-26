@@ -81,6 +81,7 @@ export interface RenderedPermission {
 }
 
 interface RenderedNotice {
+  seq?: number;
   kind: 'notice';
   text: string;
   tone: 'info' | 'error';
@@ -282,6 +283,19 @@ function renderCurrentTurn(turn: CurrentTurn, itemsBefore: number): RenderedTurn
   };
 }
 
+interface SpokenItems {
+  seq: number;
+  from: number;
+  until: number;
+}
+
+type ThreadReply = SpokenItems & { kind: 'reply' };
+
+export type ThreadOutput =
+  | ThreadReply
+  | (SpokenItems & { kind: 'message' })
+  | { kind: 'stopped'; seq: number; turn: EndedTurn };
+
 export interface ThreadRenderModel {
   items: RenderedItem[];
   plan: PlanEntry[];
@@ -289,7 +303,8 @@ export interface ThreadRenderModel {
   turns: RenderedTurn[];
   supersededAttemptEnds?: number[];
   openTurn?: number;
-  repliedAtSeq?: number;
+  lastOutput?: ThreadOutput;
+  lastReply?: ThreadReply;
   tokenUsage: { used?: number; size?: number } | null;
   terminals: Record<string, RenderedTerminal>;
   permissionsByToolCall: Record<string, RenderedPermission>;
@@ -350,7 +365,9 @@ export class ThreadRenderModelBuilder {
   private supersededAttemptEnds: number[] = [];
   private currentTurn: CurrentTurn | null = null;
   private turn = 0;
-  private repliedAtSeq: number | null = null;
+  private turnFrom = 0;
+  private lastOutput: ThreadOutput | undefined;
+  private lastReply: ThreadReply | undefined;
   private tokenUsage: ThreadRenderModel['tokenUsage'] = null;
   private terminals: Record<string, RenderedTerminal> = {};
   private toolCallIndex = new Map<string, number>();
@@ -399,7 +416,8 @@ export class ThreadRenderModelBuilder {
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
         supersededAttemptEnds: [...this.supersededAttemptEnds],
         ...(this.currentTurn?.phase === 'running' ? { openTurn: this.turn } : {}),
-        ...(this.repliedAtSeq === null ? {} : { repliedAtSeq: this.repliedAtSeq }),
+        lastOutput: this.lastOutput,
+        lastReply: this.lastReply,
         tokenUsage: this.tokenUsage,
         terminals: { ...this.terminals },
         permissionsByToolCall: { ...this.permissionsByToolCall },
@@ -418,7 +436,9 @@ export class ThreadRenderModelBuilder {
     this.supersededAttemptEnds = [];
     this.currentTurn = null;
     this.turn = 0;
-    this.repliedAtSeq = null;
+    this.lastOutput = undefined;
+    this.lastReply = undefined;
+    this.turnFrom = 0;
     this.tokenUsage = null;
     this.terminals = {};
     this.toolCallIndex = new Map();
@@ -468,6 +488,13 @@ export class ThreadRenderModelBuilder {
         this.items[index] = { ...item, resolved: { action: 'cancel', content: null, auto: true } };
       } else if (item.kind === 'permission' && item.resolved === null) {
         this.resolvePermission(index, item, { optionId: null, auto: true });
+      } else if (item.kind === 'runtime_consent' && item.resolved === null) {
+        this.items[index] = { ...item, resolved: 'closed' };
+      } else if (
+        (item.kind === 'project_trust' || (item.kind === 'pi_bridge' && item.row === 'prompted')) &&
+        item.decision === null
+      ) {
+        this.items[index] = { ...item, decision: 'closed' };
       }
     }
   }
@@ -496,6 +523,12 @@ export class ThreadRenderModelBuilder {
     this.settleFirstMessage(event, seq);
     const itemCount = this.items.length;
     this.applyEventToItems(event, seq);
+    if (this.currentTurn?.phase === 'running' && this.items.length > itemCount) {
+      const before = this.items[itemCount - 1];
+      if (before?.kind === 'message' && before.role === 'agent') {
+        this.lastOutput = { kind: 'message', seq, from: this.turnFrom, until: itemCount };
+      }
+    }
     this.timeItems(event, itemCount);
   }
 
@@ -544,7 +577,7 @@ export class ThreadRenderModelBuilder {
     switch (event.kind) {
       case 'user_message': {
         if (this.currentTurn?.phase !== 'running') this.turn += 1;
-        this.endTurnBeforeMessage();
+        this.endTurnBeforeMessage(seq);
         const shownAt =
           event.resendOfSeq === undefined
             ? undefined
@@ -594,8 +627,9 @@ export class ThreadRenderModelBuilder {
         });
         break;
       case 'turn_started':
+        this.turnFrom = this.items.length;
         if (this.currentTurn?.phase !== 'running') this.turn += 1;
-        this.closeTurn();
+        this.closeTurn(seq);
         this.stopUnfinishedToolCalls();
         this.currentTurn = {
           phase: 'running',
@@ -604,7 +638,10 @@ export class ThreadRenderModelBuilder {
         };
         break;
       case 'turn_ended':
-        if (event.stopReason !== 'cancelled') this.repliedAtSeq = seq;
+        if (this.currentTurn?.phase === 'running' && event.stopReason !== 'cancelled') {
+          this.lastReply = { kind: 'reply', seq, from: this.turnFrom, until: this.items.length };
+          this.lastOutput = this.lastReply;
+        }
         this.endRunningTurn(event);
         this.messageIndex.clear();
         this.stopUnfinishedToolCalls();
@@ -657,6 +694,7 @@ export class ThreadRenderModelBuilder {
         ) {
           if (event.failure !== undefined || (event.detail ?? '') !== '') {
             const next: RenderedNotice = {
+              seq,
               kind: 'notice',
               text: event.detail ?? '',
               tone: event.status === 'auth_required' ? 'info' : 'error',
@@ -671,6 +709,7 @@ export class ThreadRenderModelBuilder {
             if (last?.kind === 'notice' && last.superseded !== true && isSameFailure(last, next)) {
               const merged: RenderedNotice = {
                 ...last,
+                seq,
                 failure: event.status === 'auth_required' ? next.failure : last.failure,
                 attempts: last.attempts + 1,
               };
@@ -684,7 +723,12 @@ export class ThreadRenderModelBuilder {
           }
         }
         if (event.status === 'exited') this.exitTurn(event.ts);
-        if (decidesEndedTurn(event)) this.settleEndedTurn(event.failure !== undefined, noticeIndex);
+        if (decidesEndedTurn(event))
+          this.settleEndedTurn(
+            event.status === 'spawning' ? null : seq,
+            event.failure !== undefined,
+            noticeIndex,
+          );
         break;
       }
       case 'permission_request': {
@@ -1011,39 +1055,47 @@ export class ThreadRenderModelBuilder {
     }
   }
 
-  private settleEndedTurn(failed: boolean, noticeIndex: number | null): void {
+  private settleEndedTurn(
+    stoppedAtSeq: number | null,
+    failed: boolean,
+    noticeIndex: number | null,
+  ): void {
     const turn = this.currentTurn;
     if (turn === null || turn.phase === 'running' || turn.phase === 'settled') return;
     const shown = turn.phase === 'cancelled' ? 'stopped' : turn.outcome;
+    const outcome = failed && shown === 'stopped' ? 'failed' : shown;
     const heldAt = turn.phase === 'ended' ? null : turn.itemsBefore;
+    const ended: EndedTurn = {
+      startedAt: turn.startedAt,
+      endedAt: turn.endedAt,
+      outcome,
+      itemsBefore: heldAt ?? this.items.length,
+      ...(turn.phase !== 'ended' && turn.unwatchedMs !== undefined
+        ? { unwatchedMs: turn.unwatchedMs }
+        : {}),
+      ...(noticeIndex === null ? {} : { noticeIndex }),
+    };
+    if (outcome === 'stopped' && stoppedAtSeq !== null)
+      this.lastOutput = { kind: 'stopped', seq: stoppedAtSeq, turn: ended };
     this.currentTurn = {
       phase: 'settled',
-      turn: {
-        startedAt: turn.startedAt,
-        endedAt: turn.endedAt,
-        outcome: failed && shown === 'stopped' ? 'failed' : shown,
-        itemsBefore: heldAt ?? this.items.length,
-        ...(turn.phase !== 'ended' && turn.unwatchedMs !== undefined
-          ? { unwatchedMs: turn.unwatchedMs }
-          : {}),
-        ...(noticeIndex === null ? {} : { noticeIndex }),
-      },
+      turn: ended,
       openedBy: turn.openedBy,
       movesWithLateOutput: heldAt === null,
     };
   }
 
-  private endTurnBeforeMessage(): void {
+  private endTurnBeforeMessage(seq: number): void {
     const turn = this.currentTurn;
     if (turn?.phase !== 'cancelled' && turn?.phase !== 'exited') {
-      this.closeTurn();
+      this.closeTurn(seq);
       return;
     }
     if (turn.itemsBefore === null) this.currentTurn = { ...turn, itemsBefore: this.items.length };
   }
 
-  private closeTurn(): void {
-    this.settleEndedTurn(false, null);
+  private closeTurn(seq: number): void {
+    this.settleEndedTurn(seq, false, null);
     const turn = this.currentTurn;
     if (turn?.phase !== 'settled') return;
     this.settledTurns.push({ turn: turn.turn, openedBy: turn.openedBy });

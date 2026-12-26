@@ -1,7 +1,7 @@
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
@@ -691,6 +691,39 @@ test('an unanswered permission and the call it waits on stay visible as their ow
   });
   expect(runLabels()).toEqual(['Ran 2 commands and read 1 file']);
   expect(screen.queryByTestId('agent-thread-permission')).toBeNull();
+  await vi.waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Message Echo' })).toHaveFocus(),
+  );
+});
+
+test('Shift+Tab reaches an approval from the draft and Enter returns to that draft', async () => {
+  const info = echoThread({ status: 'running' });
+  const events = turnStarted(NOW - 10000);
+  mountThread(info, events);
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+  const box = screen.getByRole('textbox', { name: 'Message Echo' });
+  await userEvent.click(box);
+  await userEvent.keyboard('Not ready to send');
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [approvalAsked('lint', NOW - 7000)],
+  });
+  expect(box).toHaveFocus();
+  const prompt = screen.getByTestId('agent-thread-permission');
+  await expect
+    .element(
+      page.getByText('Echo waits for your approval: Permission required. Shift+Tab reaches it.'),
+    )
+    .toHaveAttribute('aria-live', 'assertive');
+  for (let n = 0; n < 3 && !prompt.contains(document.activeElement); n++)
+    await userEvent.tab({ shift: true });
+  expect(prompt.contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard('{Enter}');
+  expect(framesOf('permission_response')).toHaveLength(1);
+  await vi.waitFor(() => expect(box).toHaveFocus());
+  expect(box.textContent).toBe('Not ready to send');
 });
 
 function approvalAsked(toolCallId: string, ts: number): ThreadEvent {

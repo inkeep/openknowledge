@@ -335,6 +335,9 @@ msgstr "{agent} प्रोजेक्ट एक्सटेंशन के�
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent} वही वर्कस्पेस MCP कॉन्फ़िग पढ़ता है जो OpenKnowledge {sourceAgent} के लिए लिखता है; एक के लिए हटाने पर यह दोनों के लिए हट जाता है। {agent} इसे तभी लोड करता है जब आप पहली बार शुरू करते समय फ़ोल्डर पर भरोसे की पुष्टि करते हैं, और जिस फ़ोल्डर पर आपने भरोसा नहीं किया उसमें इसे चुपचाप छोड़ देता है, copilot -p में भी, जहाँ भरोसे का संकेत दिखाया ही नहीं जा सकता।"
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} का सवाल है: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} इस चैट को आगे नहीं बढ़ा सकता। ट्रांसक्रिप्ट सुरक्षित है, इसलिए जारी रखने के लिए नई चैट शुरू करें।"
 
@@ -377,6 +380,12 @@ msgstr "{agentName} छवि अनुलग्नक स्वीकार न
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "{agentName} हाल ही में इंस्टॉल नहीं हो सका। इसे फिर से डाउनलोड करने के लिए “फिर कोशिश करें” चुनें।"
 
+msgid "{agentName} finished"
+msgstr "{agentName} ने काम पूरा कर लिया"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} ने काम पूरा कर लिया। {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} पहले से चल रहा है, इसलिए फिर कोशिश करने को कुछ नहीं है।"
 
@@ -407,6 +416,9 @@ msgstr "{agentName} को आपके साइन इन करने की 
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} को आपके साइन इन करने की ज़रूरत है।"
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{displayName} {version} डाउनलोड करने के लिए {agentName} को आपकी अनुमति चाहिए।"
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "इस कंप्यूटर पर {agentName} {0} मोड में शुरू नहीं हो सका, इसलिए यह चैट {1} में शुरू हुई।"
 
@@ -425,8 +437,8 @@ msgstr "इस कंप्यूटर पर {agentName} {0} के लिए 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "इस कंप्यूटर पर {agentName} में {0} सेटिंग नहीं है, इसलिए यह चैट उसके डिफ़ॉल्ट का उपयोग करती है।"
 
-msgid "{agentName} replied"
-msgstr "{agentName} ने जवाब दिया"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} ने जवाब दिया। {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} ने बताया: {headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} अप्रत्याशित रूप से रुक
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} एक त्रुटि के साथ रुक गया।"
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} को आपकी अनुमति का इंतज़ार है: {title}।"
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} को आपकी अनुमति का इंतज़ार है: {title}। अनुरोध पर जाने के लिए Shift+Tab दबाएँ।"
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} इंस्टॉल नहीं किया गया क्योंकि उसका डाउनलोड खराब था या प्रकाशित फ़ाइल से मेल नहीं खाता था। फिर से कोशिश करें, या अगर यह बार-बार विफल हो तो नए संस्करण का इंतज़ार करें।"
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, one {# और फ़ाइल दिखाएँ} other
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, one {# प्रतिबंधित पेज छिपा है} other {# प्रतिबंधित पेज छिपे हैं}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: {agentName} ने काम पूरा कर लिया"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: {agentName} ने जवाब दिया"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: गड़बड़ी के कारण {agentName} रुक गया"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: {agentName} को आपका इंतज़ार है"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} इस ब्रेन को सर्व कर रहा है, इसलिए यह ऐप उसे नहीं रोकेगा। यह विंडो बंद करें और {holder} का सर्वर रोककर ब्रेन यहाँ खोलने के लिए ब्रेन फिर से खोलें।"
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, one {टकराव का # विकल्प बा
 
 msgid "{stageLabel} progress"
 msgstr "{stageLabel} की प्रगति"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}। {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, one {# फ़ाइल सिंक नहीं हो सकी} other {# फ़ाइलें सिंक नहीं हो सकीं}}"
@@ -15466,9 +15499,6 @@ msgstr "{workspace} की <0>{plan}</0> सदस्यता आज खत्�
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "जिस खाते ने यह फ़ोल्डर लिंक किया था, वह अभी इस ब्रेन तक नहीं पहुँच सकता। जारी रखने के लिए उस खाते से साइन इन करें।"
-
-msgid "The agent is working"
-msgstr "एजेंट काम कर रहा है"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "एजेंट रुक नहीं रहा है। फ़ोर्स स्टॉप इस चैट को बंद कर देगा और एजेंट से बाहर निकल जाएगा।"

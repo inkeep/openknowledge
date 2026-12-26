@@ -335,6 +335,9 @@ msgstr "{agent} loads project extensions only in folders you have trusted; trust
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent} reads the workspace MCP config OpenKnowledge writes for {sourceAgent}; removing it for one removes it for both. {agent} loads it only after you confirm folder trust on first launch, and skips it silently in a folder you have not trusted, including under copilot -p, which cannot show the trust prompt."
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} asks: {question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 
@@ -377,6 +380,12 @@ msgstr "{agentName} doesn't accept image attachments."
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "{agentName} failed to install recently. Select Try again to download it again."
 
+msgid "{agentName} finished"
+msgstr "{agentName} finished"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} finished. {steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} is already running, so there's nothing to retry."
 
@@ -407,6 +416,9 @@ msgstr "{agentName} needed you to sign in. Resume this chat to try again."
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} needs you to sign in."
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName} needs your approval to download {displayName} {version}."
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 
@@ -425,8 +437,8 @@ msgstr "{agentName} on this computer doesn't offer {saved} for {0}, so this chat
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 
-msgid "{agentName} replied"
-msgstr "{agentName} replied"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} replied. {answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} reported: {headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} stopped unexpectedly."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} stopped with an error."
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} waits for your approval: {title}."
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, one {Show # more file} other {Show # more files}}"
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}: {agentName} finished"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}: {agentName} replied"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}: {agentName} stopped with an error"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}: {agentName} waits for you"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, one {# conflict choice staged} other {# conflict choice
 
 msgid "{stageLabel} progress"
 msgstr "{stageLabel} progress"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}. {plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
@@ -15466,9 +15499,6 @@ msgstr "The <0>{plan}</0> subscription of {workspace} ends today and won't renew
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
-
-msgid "The agent is working"
-msgstr "The agent is working"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "The agent isn't stopping. Force stop closes this chat and quits the agent."

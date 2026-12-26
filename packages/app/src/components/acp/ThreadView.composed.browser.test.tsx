@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { KEYS_AT_REST_MS } from './AgentNoticeAnnouncer';
+import { KEYS_AT_REST_MS } from './chat-speech';
 import { ThreadView } from './ThreadView';
 
 const SOCKET_URL = 'ws://localhost:5173/collab/thread';
@@ -66,6 +66,7 @@ let threadId: string;
 let threadCounter = 0;
 
 beforeEach(() => {
+  window.focus();
   vi.stubGlobal('WebSocket', FakeSocket);
   FakeSocket.last = null;
   act(() => {
@@ -369,13 +370,13 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
   test('warnings replayed in several frames draw their cards in silence, and the next live one is the first announced', async () => {
     const [shortened, live, summaryOnly] = fixture.candidates;
     render(<ThreadView info={openThread({ lastSeq: 1 })} />);
-    const announcer = screen.getByTestId('agent-thread-warning-announcer');
+    const announcer = screen.getByTestId('chat-announcements');
     const spoken: string[] = [];
     const observer = new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.addedNodes) spoken.push(node.textContent ?? '');
     });
-    observer.observe(announcer, { childList: true });
+    observer.observe(announcer, { childList: true, subtree: true });
     onTestFinished(() => observer.disconnect());
 
     pushEvents([su(shortened.update)], 0);
@@ -412,7 +413,7 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     ts: 3,
   });
   const warning = () => su(fixture.candidates[0].update);
-  const announcer = () => screen.getByTestId('agent-thread-warning-announcer');
+  const announcer = () => within(screen.getByTestId('chat-announcements')).getByRole('status');
 
   function OpenChat() {
     const chat = useAgentThread(threadId);
@@ -421,14 +422,421 @@ describe('composed transcript: a screen reader hears that the agent answered', (
 
   function recordAnnouncements(): string[] {
     const heard: string[] = [];
-    const observer = new MutationObserver(() => {
-      const text = announcer().textContent ?? '';
-      if (text !== '') heard.push(text);
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (
+          record.target instanceof Element &&
+          record.target.matches('[role="status"], [aria-live="assertive"]') &&
+          record.target.textContent
+        )
+          heard.push(record.target.textContent);
+      }
     });
-    observer.observe(announcer(), { childList: true, characterData: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true });
     onTestFinished(() => observer.disconnect());
+
     return heard;
   }
+
+  const command = (toolCallId: string) =>
+    su({
+      sessionUpdate: 'tool_call',
+      toolCallId,
+      title: 'List files',
+      kind: 'execute',
+      status: 'completed',
+    });
+  const promptFailed = (agentMessage: string): ThreadEvent => ({
+    kind: 'status',
+    status: 'error',
+    failure: { reason: 'prompt', agentMessage },
+    ts: 10,
+  });
+
+  async function framesPass(): Promise<void> {
+    await act(async () => {
+      for (let frame = 0; frame < 4; frame += 1)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+  }
+
+  function focusOutside(): HTMLElement {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    onTestFinished(() => outside.remove());
+    outside.focus();
+    return outside;
+  }
+
+  function fakeSpeechClock(): void {
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'performance',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+      ],
+    });
+  }
+
+  test('each identical reply fills a fresh empty status only when complete', async () => {
+    render(<ThreadView info={openThread()} />);
+    const composer = screen.getByTestId('agent-thread-composer');
+    composer.focus();
+    expect(composer).toHaveFocus();
+    const message = 'Codex replied. All set. Both lists match.';
+    const used = new Set<HTMLElement>();
+    const heard = recordAnnouncements();
+    for (const seq of [0, 4]) {
+      pushEvents([started, chunk('All set. ', 'a')], seq);
+      await framesPass();
+      pushEvent(chunk('Both lists match.', 'a'), seq + 2);
+      await framesPass();
+      const empty = screen.getAllByRole('status').filter((node) => node.textContent === '');
+      expect(screen.queryAllByText(message).every((node) => used.has(node))).toBe(true);
+      pushEvent(ended('end_turn'), seq + 3);
+      const spoken = await waitFor(() => {
+        const region = empty.find((node) => node.textContent === message);
+        if (region === undefined)
+          throw new Error('Missing completed reply in a pre-existing status');
+        return region;
+      });
+      expect(used.has(spoken)).toBe(false);
+      used.add(spoken);
+      expect(screen.getByRole('log')).toHaveAttribute('aria-live', 'off');
+    }
+    expect(heard).toEqual([message, message]);
+  });
+
+  test('away from the chat only the newest first sentence is announced after typing, once across redraws', async () => {
+    fakeSpeechClock();
+    const info = openThread();
+    const view = render(<ThreadView info={info} />);
+    const outside = focusOutside();
+    const heard = recordAnnouncements();
+    fireEvent.keyDown(outside, { key: 'a' });
+    pushEvents([started, chunk('First answer.', 'a1'), ended('end_turn')], 0);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    fireEvent.keyDown(outside, { key: 'b' });
+    pushEvents([started, chunk('**Done.** More here.', 'a2'), ended('end_turn')], 3);
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(heard).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(heard).toEqual(['Codex replied. Done.']);
+    view.unmount();
+    render(<ThreadView info={info} />);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(heard).toEqual(['Codex replied. Done.']);
+  });
+
+  test('a finished step run and its message are heard in the chat, and a turn without an answer finishes with its own steps', async () => {
+    render(<ThreadView info={openThread()} />);
+    const composer = screen.getByTestId('agent-thread-composer');
+    composer.focus();
+    expect(composer).toHaveFocus();
+    const heard = recordAnnouncements();
+    pushEvents([started, command('a'), command('b'), chunk('I found **two** lists.', 'a1')], 0);
+    pushEvent(command('c'), 4);
+    await waitFor(() => expect(heard).toEqual(['Ran 2 commands. I found two lists.']));
+    pushEvents([chunk('Both lists match.', 'a2'), ended('end_turn')], 5);
+    await waitFor(() => expect(heard.at(-1)).toBe('Codex replied. Both lists match.'));
+    pushEvents([started, command('d'), ended('end_turn')], 7);
+    await waitFor(() => expect(heard.at(-1)).toBe('Codex finished. Ran 1 command'));
+    pushEvents(
+      [
+        started,
+        { ...ended('cancelled'), ts: 12001 },
+        { kind: 'status', status: 'ready', ts: 12002 },
+      ],
+      10,
+    );
+    await waitFor(() => expect(heard.at(-1)).toBe('Interrupted after 12 seconds'));
+    expect(heard).toHaveLength(4);
+  });
+
+  test.for(['in the chat', 'elsewhere'])(
+    'an answer the agent follows with one more step is still heard, with focus %s',
+    async (place) => {
+      render(<ThreadView info={openThread()} />);
+      if (place === 'elsewhere') focusOutside();
+      else screen.getByTestId('agent-thread-composer').focus();
+      const heard = recordAnnouncements();
+      pushEvents(
+        [started, chunk('All set. Both lists match.', 'a'), command('a'), ended('end_turn')],
+        0,
+      );
+      await waitFor(() =>
+        expect(heard).toEqual([
+          place === 'elsewhere'
+            ? 'Codex replied. All set.'
+            : 'Codex replied. All set. Both lists match.',
+        ]),
+      );
+    },
+  );
+
+  test('a message already heard is not read again when a step ends its turn', async () => {
+    render(<ThreadView info={openThread()} />);
+    screen.getByTestId('agent-thread-composer').focus();
+    const heard = recordAnnouncements();
+    pushEvents([started, chunk('All set.', 'a'), command('a')], 0);
+    await waitFor(() => expect(heard).toEqual(['All set.']));
+    pushEvent(ended('end_turn'), 3);
+    await waitFor(() => expect(heard).toEqual(['All set.', 'Codex finished. Ran 1 command']));
+  });
+
+  test('a reply that waits for typing elsewhere is kept when a queued message starts the next turn', async () => {
+    fakeSpeechClock();
+    render(<ThreadView info={openThread()} />);
+    const heard = recordAnnouncements();
+    fireEvent.keyDown(focusOutside(), { key: 'a' });
+    pushEvents(
+      [
+        started,
+        chunk('First answer.', 'a1'),
+        ended('end_turn'),
+        started,
+        chunk('Looking.', 'a2'),
+        command('a'),
+      ],
+      0,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(KEYS_AT_REST_MS * 2));
+    expect(heard).toEqual(['Codex replied. First answer.']);
+  });
+
+  test('a warning right after a message is heard once the message is', async () => {
+    render(<ThreadView info={openThread()} />);
+    screen.getByTestId('agent-thread-composer').focus();
+    const heard = recordAnnouncements();
+    pushEvents([started, chunk('Looking.', 'a'), warning()], 0);
+    await waitFor(() =>
+      expect(heard).toEqual(['Looking.', expect.stringContaining('Codex reported:')]),
+    );
+  });
+
+  test('news that piled up around a failed message is all heard, in the order it came', async () => {
+    fakeSpeechClock();
+    render(<ThreadView info={openThread()} />);
+    const heard = recordAnnouncements();
+    fireEvent.keyDown(focusOutside(), { key: 'a' });
+    pushEvents(
+      [
+        warning(),
+        promptFailed('Rate limit reached'),
+        started,
+        chunk('It worked this time.', 'a'),
+        ended('end_turn'),
+        promptFailed('Usage limit reached'),
+      ],
+      0,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(KEYS_AT_REST_MS * 2));
+    expect(heard).toEqual([
+      expect.stringContaining('Codex reported:'),
+      "Your message didn't reach Codex. Rate limit reached",
+      'Codex replied. It worked this time.',
+      "Your message didn't reach Codex. Usage limit reached",
+    ]);
+  });
+
+  test('a reply and a failed message that wait for typing are heard before the crash that followed them', async () => {
+    fakeSpeechClock();
+    openThread();
+    render(<OpenChat />);
+    const heard = recordAnnouncements();
+    fireEvent.keyDown(focusOutside(), { key: 'a' });
+    pushEvents(
+      [
+        started,
+        chunk('All set.', 'a'),
+        ended('end_turn'),
+        promptFailed('Rate limit reached'),
+        started,
+        ended('cancelled'),
+        { kind: 'status', status: 'ready', ts: 10 },
+        {
+          kind: 'status',
+          status: 'exited',
+          failure: {
+            reason: 'exited',
+            exit: { exitCode: 134, signal: null, cause: 'out-of-memory' },
+          },
+          ts: 10,
+        },
+      ],
+      0,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(KEYS_AT_REST_MS * 2));
+    expect(heard).toEqual([
+      'Codex replied. All set.',
+      "Your message didn't reach Codex. Rate limit reached",
+      expect.stringMatching(/^Codex stopped unexpectedly\. .*memory/),
+    ]);
+  });
+
+  test('an agent that dies mid-turn is heard to stop, not to miss a message or be interrupted', async () => {
+    render(<ThreadView info={openThread()} />);
+    screen.getByTestId('agent-thread-composer').focus();
+    const heard = recordAnnouncements();
+    pushEvents(
+      [started, ended('cancelled'), { kind: 'status', status: 'exited', detail: 'gone', ts: 9 }],
+      0,
+    );
+    await framesPass();
+    pushEvent(promptFailed('Connection closed'), 3);
+    await waitFor(() => expect(heard).toEqual(['Codex stopped unexpectedly. Connection closed']));
+  });
+
+  test.for([
+    ['focus', 'visibilitychange'],
+    ['visibilitychange', 'focus'],
+  ] as const)(
+    'a reply waits until the window is both visible and focused and has drawn again: %s, then %s',
+    async (order) => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+      let visible = false;
+      const visibility = vi
+        .spyOn(document, 'visibilityState', 'get')
+        .mockImplementation(() => (visible ? 'visible' : 'hidden'));
+      onTestFinished(() => {
+        visibility.mockRestore();
+        window.focus();
+      });
+      window.parent.focus();
+      await vi.waitFor(() => expect(document.hasFocus()).toBe(false));
+      pushEvents([started, chunk('Done.', 'a'), ended('end_turn')], 0);
+      const heardOnceInFront: string[][] = [];
+      (order[1] === 'focus' ? window : document).addEventListener(
+        order[1],
+        () => queueMicrotask(() => heardOnceInFront.push([...heard])),
+        { once: true },
+      );
+
+      for (const [index, signal] of order.entries()) {
+        if (signal === 'focus') {
+          window.focus();
+          await vi.waitFor(() => expect(document.hasFocus()).toBe(true));
+        } else {
+          visible = true;
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+        if (index === 0) {
+          await framesPass();
+          expect(heard).toEqual([]);
+        }
+      }
+      await waitFor(() => expect(heard).toEqual(['Codex replied. Done.']));
+      expect(heardOnceInFront).toEqual([[]]);
+      window.dispatchEvent(new Event('focus'));
+      await framesPass();
+      expect(heard).toHaveLength(1);
+    },
+  );
+
+  test('a reply completed offline waits for the whole replay and the foreground, then comes once', async () => {
+    const info = openThread({ lastSeq: 2 });
+    render(<ThreadView info={info} />);
+    const heard = recordAnnouncements();
+    pushEvents([started, chunk('History.', 'old'), ended('end_turn'), started], 0);
+    const dropped = socket;
+    act(() => dropped.close());
+    await waitFor(() => expect(FakeSocket.last).not.toBe(dropped), { timeout: 5_000 });
+    if (FakeSocket.last === null) throw new Error('the client did not reconnect');
+    socket = FakeSocket.last;
+    act(() => {
+      socket.openFromServer();
+      socket.deliver({ op: 'subscribed', threadId, fromSeq: 4, info: { ...info, lastSeq: 6 } });
+    });
+    pushEvents([chunk('Back online.', 'missed'), ended('end_turn')], 4);
+    expect(heard).toEqual([]);
+    onTestFinished(() => window.focus());
+    window.parent.focus();
+    await vi.waitFor(() => expect(document.hasFocus()).toBe(false));
+    pushEvent({ kind: 'status', status: 'ready', ts: 10 }, 6);
+    await act(async () => {});
+    expect(heard).toEqual([]);
+    window.focus();
+    await waitFor(() => expect(heard).toEqual(['Codex replied. Back online.']));
+    pushEvent(warning(), 7);
+    await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
+    expect(heard).toHaveLength(2);
+  });
+
+  test('a hidden chat gives its title without exposing its messages, requests or failure details', async () => {
+    const info = openThread();
+    render(
+      <div hidden>
+        <ThreadView info={info} active={false} />
+      </div>,
+    );
+    const heard = recordAnnouncements();
+    pushEvents([started, chunk('Private answer.', 'reply'), ended('end_turn')], 0);
+    await waitFor(() => expect(heard).toEqual(['Composed thread: Codex replied']));
+    pushEvents(
+      [started, asked('request', 'Private request'), asked('another', 'Another private request')],
+      3,
+    );
+    await waitFor(() => expect(heard.at(-1)).toBe('Composed thread: Codex waits for you'));
+    await framesPass();
+    pushEvents(
+      [
+        answered('request'),
+        answered('another'),
+        {
+          kind: 'status',
+          status: 'error',
+          failure: { reason: 'prompt', agentMessage: 'Rate limit reached' },
+          ts: 7,
+        },
+      ],
+      6,
+    );
+    await waitFor(() => expect(heard.at(-1)).toBe('Composed thread: Codex stopped with an error'));
+    expect(heard).toHaveLength(3);
+  });
+
+  test('a question interrupts, then a failed message says what went wrong on screen', async () => {
+    openThread();
+    render(<OpenChat />);
+    const heard = recordAnnouncements();
+    pushEvents(
+      [
+        started,
+        {
+          kind: 'elicitation_request',
+          requestId: 'which',
+          message: 'Which list?',
+          fields: [],
+          ts: 2,
+        },
+      ],
+      0,
+    );
+    await waitFor(() => expect(heard).toEqual(['Codex asks: Which list?']));
+    expect(screen.getByText(heard[0])).toHaveAttribute('aria-live', 'assertive');
+    pushEvents(
+      [
+        { kind: 'elicitation_resolved', requestId: 'which', action: 'decline', auto: false, ts: 3 },
+        {
+          kind: 'status',
+          status: 'error',
+          failure: { reason: 'prompt', agentMessage: 'Rate limit reached' },
+          ts: 4,
+        },
+      ],
+      2,
+    );
+    await waitFor(() =>
+      expect(heard.at(-1)).toBe("Your message didn't reach Codex. Rate limit reached"),
+    );
+    expect(
+      within(screen.getByTestId('agent-thread-notice')).getByText('Rate limit reached'),
+    ).toBeVisible();
+    expect(heard).toHaveLength(2);
+  });
 
   test('once for each turn that ends while the chat is open, after its warnings in the order they came', async () => {
     render(<ThreadView info={openThread()} />);
@@ -446,14 +854,14 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     expect(heard[1]).toBe(
       'Codex reported: Config warning: Ignored 2 invalid entries in config.toml.',
     );
-    expect(heard[2]).toBe('Codex replied');
+    expect(heard[2]).toBe('Codex replied. First answer.');
 
     heard.length = 0;
     pushEvents([started, chunk('Second answer.', 'a2'), ended('end_turn')], 6);
-    await waitFor(() => expect(heard).toEqual(['Codex replied']));
+    await waitFor(() => expect(heard).toEqual(['Codex replied. Second answer.']));
   });
 
-  test('that the agent waits for approval, once for each request and with what it is about', async () => {
+  test('that the agent waits for approval, in one piece for requests that come together', async () => {
     render(<ThreadView info={openThread()} />);
     const heard = recordAnnouncements();
 
@@ -463,19 +871,19 @@ describe('composed transcript: a screen reader hears that the agent answered', (
 
     await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
     expect(heard.slice(0, -1)).toEqual([
-      'Waiting for your approval. Remove the old menu',
-      'Waiting for your approval. Remove the old menu',
+      'Codex waits for your approval: Remove the old menu. Codex waits for your approval: Remove the old menu.',
     ]);
   });
 
   describe('that the agent waits, only once the person has stopped typing', () => {
     const pressKey = () => fireEvent.keyDown(document.body, { key: 'a' });
-    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const pass = (ms: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(ms);
+      });
     const almostAtRest = KEYS_AT_REST_MS - 50;
 
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
+    beforeEach(fakeSpeechClock);
 
     test('a request that comes while they type is said once, after the pause', async () => {
       render(<ThreadView info={openThread()} />);
@@ -489,13 +897,20 @@ describe('composed transcript: a screen reader hears that the agent answered', (
       pushEvent(warning(), 2);
       await pass(almostAtRest);
       pushEvent(chunk('Still looking.', 'a1'), 3);
-      expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+      expect(heard).toEqual([]);
 
       await pass(KEYS_AT_REST_MS);
-      expect(heard.slice(1)).toEqual(['Waiting for your approval. Remove the old menu']);
+      expect(heard).toEqual([
+        'Codex waits for your approval: Remove the old menu.',
+        expect.stringContaining('Codex reported:'),
+      ]);
       pressKey();
       await pass(KEYS_AT_REST_MS * 3);
       expect(heard).toHaveLength(2);
+      await pass(60000);
+      expect(heard.slice(2)).toEqual(['Codex waits for your approval: Remove the old menu.']);
+      await pass(60000);
+      expect(heard).toHaveLength(3);
     });
 
     test('a request answered before the pause is not said', async () => {
@@ -520,7 +935,31 @@ describe('composed transcript: a screen reader hears that the agent answered', (
       pushEvents([started, asked('menu', 'Remove the old menu')], 0);
       await pass(KEYS_AT_REST_MS / 2);
 
-      expect(heard).toEqual(['Waiting for your approval. Remove the old menu']);
+      expect(heard).toEqual(['Codex waits for your approval: Remove the old menu.']);
+      expect(screen.getByText(heard[0])).toHaveAttribute('aria-live', 'assertive');
+    });
+
+    test('requests a moment apart are said and repeated together, and a later one on its own', async () => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+      const together =
+        'Codex waits for your approval: Remove the old menu. Codex waits for your approval: Clear the cache.';
+      const later = 'Codex waits for your approval: Rename the page.';
+
+      pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+      await pass(40);
+      pushEvent(asked('cache', 'Clear the cache'), 2);
+      await pass(500);
+      expect(heard).toEqual([together]);
+
+      pushEvent(asked('page', 'Rename the page'), 3);
+      await pass(500);
+      expect(heard).toEqual([together, later]);
+
+      await pass(61_000);
+      expect(heard).toEqual([together, later, together, later]);
+      await pass(120_000);
+      expect(heard).toHaveLength(4);
     });
   });
 
@@ -533,7 +972,7 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     pushEvent(warning(), 4);
 
     await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
-    expect(heard.slice(0, -1)).toEqual(['Waiting for your approval. Remove the old menu']);
+    expect(heard.slice(0, -1)).toEqual(['Codex waits for your approval: Remove the old menu.']);
   });
 
   test('that a request from while the connection was down still waits, but not one answered by then', async () => {
@@ -562,7 +1001,7 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     pushEvent(warning(), 4);
 
     await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
-    expect(heard.slice(0, -1)).toEqual(['Waiting for your approval. Remove the old menu']);
+    expect(heard.slice(0, -1)).toEqual(['Codex waits for your approval: Remove the old menu.']);
   });
 
   test('not that an agent which has stopped still waits', async () => {
@@ -592,9 +1031,52 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     pushEvent({ kind: 'status', status: 'spawning', ts: 10 }, 3);
     pushEvent(warning(), 4);
 
-    await waitFor(() => expect(heard).not.toEqual([]));
-    expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+    await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
+    expect(heard).toEqual(['Starting Codex…', expect.stringContaining('Codex reported:')]);
     expect(screen.getByTestId('agent-thread-permission-outcome')).toHaveTextContent('Not answered');
+  });
+
+  test.for([
+    ['closing the chat', 1],
+    ['the server going away', 0],
+  ] as const)(
+    'an old turn cut off by %s is not heard as interrupted when the chat is resumed',
+    async ([, lastSeq]) => {
+      render(<ThreadView info={openThread({ lastSeq })} />);
+      screen.getByTestId('agent-thread-composer').focus();
+      const heard = recordAnnouncements();
+      pushEvents([started, ended('cancelled')].slice(0, lastSeq + 1), 0);
+      const resumed: ThreadEvent[] = [
+        ...(lastSeq === 0 ? [ended('cancelled')] : []),
+        { kind: 'user_message', content: 'go on', ts: 10 },
+        { kind: 'status', status: 'spawning', ts: 11 },
+        { kind: 'status', status: 'ready', ts: 12 },
+      ];
+      pushEvents(resumed, lastSeq + 1);
+      await framesPass();
+      pushEvents(
+        [started, chunk('All set.', 'a'), ended('end_turn')],
+        lastSeq + 1 + resumed.length,
+      );
+      await waitFor(() => expect(heard).toContain('Codex replied. All set.'));
+      expect(heard).toEqual(['Codex replied. All set.']);
+    },
+  );
+
+  test('a turn stopped because the chat was open in no window gives that reason', async () => {
+    render(<ThreadView info={openThread()} />);
+    screen.getByTestId('agent-thread-composer').focus();
+    const heard = recordAnnouncements();
+    pushEvents(
+      [
+        started,
+        { kind: 'turn_ended', stopReason: 'cancelled', unwatchedMs: 600_000, ts: 840_001 },
+        { kind: 'status', status: 'ready', ts: 840_002 },
+      ],
+      0,
+    );
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard).toEqual(["Stopped because this chat wasn't open in any window for 10 minutes"]);
   });
 
   test('not for a turn that was stopped, nor for one read back from history', async () => {

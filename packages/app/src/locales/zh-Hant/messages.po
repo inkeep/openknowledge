@@ -335,6 +335,9 @@ msgstr "{agent} 只會在你信任過的資料夾中載入專案擴充功能；�
 msgid "troubleshooting.copilot.shared-workspace-config"
 msgstr "{agent} 讀取 OpenKnowledge 為 {sourceAgent} 寫入的工作區 MCP 設定；為其中一方移除就等於為雙方移除。{agent} 只有在你首次啟動時確認資料夾信任之後才會載入它；在你未信任的資料夾中它會靜默略過，包括在 copilot -p 下，因為那裡無法顯示信任提示。"
 
+msgid "{agentName} asks: {question}"
+msgstr "{agentName} 詢問：{question}"
+
 msgid "{agentName} can't pick this chat back up. The transcript is kept, so start a new chat to continue."
 msgstr "{agentName} 無法繼續此對話。記錄會保留，請開始新的對話以繼續。"
 
@@ -377,6 +380,12 @@ msgstr "{agentName} 不接受圖片附件。"
 msgid "{agentName} failed to install recently. Select Try again to download it again."
 msgstr "{agentName} 最近安裝失敗。選擇「再試一次」即可重新下載。"
 
+msgid "{agentName} finished"
+msgstr "{agentName} 已完成"
+
+msgid "{agentName} finished. {steps}"
+msgstr "{agentName} 已完成。{steps}"
+
 msgid "{agentName} is already running, so there's nothing to retry."
 msgstr "{agentName} 已在執行，無需重試。"
 
@@ -407,6 +416,9 @@ msgstr "{agentName} 之前需要你登入。恢復此對話以重試。"
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} 需要你登入。"
 
+msgid "{agentName} needs your approval to download {displayName} {version}."
+msgstr "{agentName} 需要您核准下載 {displayName} {version}。"
+
 msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
 msgstr "此電腦上的 {agentName} 無法以 {0} 模式啟動，因此此對話以 {1} 模式開始。"
 
@@ -425,8 +437,8 @@ msgstr "此電腦上的 {agentName} 不為 {0} 提供 {saved}，因此此對話�
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "此電腦上的 {agentName} 沒有 {0} 設定，因此此對話使用其預設值。"
 
-msgid "{agentName} replied"
-msgstr "{agentName} 已回覆"
+msgid "{agentName} replied. {answer}"
+msgstr "{agentName} 已回覆。{answer}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} 回報：{headline}"
@@ -439,6 +451,12 @@ msgstr "{agentName} 已意外停止。"
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} 因錯誤已停止。"
+
+msgid "{agentName} waits for your approval: {title}."
+msgstr "{agentName} 正在等候您核准：{title}。"
+
+msgid "{agentName} waits for your approval: {title}. Shift+Tab reaches it."
+msgstr "{agentName} 正在等候您核准：{title}。按 Shift+Tab 前往要求。"
 
 msgid "{agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing."
 msgstr "{agentName} 未安裝：下載的內容已損毀，或與發布的檔案不符。請再試一次；如果仍然失敗，請等待新版本。"
@@ -925,6 +943,18 @@ msgstr "{hidden, plural, other {再顯示 # 個檔案}}"
 
 msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
 msgstr "{hiddenPages, plural, other {已隱藏 # 個受限的頁面}}"
+
+msgid "{hiddenTitle}: {agentName} finished"
+msgstr "{hiddenTitle}：{agentName} 已完成"
+
+msgid "{hiddenTitle}: {agentName} replied"
+msgstr "{hiddenTitle}：{agentName} 已回覆"
+
+msgid "{hiddenTitle}: {agentName} stopped with an error"
+msgstr "{hiddenTitle}：{agentName} 因發生錯誤而停止"
+
+msgid "{hiddenTitle}: {agentName} waits for you"
+msgstr "{hiddenTitle}：{agentName} 正在等您"
 
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} 正在為此大腦提供服務，因此此應用程式不會停止它。關閉此視窗並再次開啟大腦，即可停止 {holder} 的伺服器並在此處開啟大腦。"
@@ -1669,6 +1699,9 @@ msgstr "{staged, plural, other {已暫存 # 個衝突選擇}}"
 
 msgid "{stageLabel} progress"
 msgstr "{stageLabel}進度"
+
+msgid "{steps}. {plain}"
+msgstr "{steps}。{plain}"
 
 msgid "{stopped, plural, one {# file couldn't sync} other {# files couldn't sync}}"
 msgstr "{stopped, plural, other {# 個檔案無法同步}}"
@@ -15466,9 +15499,6 @@ msgstr "{workspace} 的 <0>{plan}</0> 訂閱今天結束，不會續訂。任何
 
 msgid "The account that linked this folder can't reach this brain right now. Sign in with that account to continue."
 msgstr "連結這個資料夾的帳號目前無法存取這個大腦。請使用該帳號登入以繼續。"
-
-msgid "The agent is working"
-msgstr "代理正在工作"
 
 msgid "The agent isn't stopping. Force stop closes this chat and quits the agent."
 msgstr "智慧代理沒有停止。強制停止將關閉此對話並結束智慧代理。"

@@ -217,6 +217,7 @@ import {
   threadHasUserMessage,
 } from '@/lib/acp/thread-event-model';
 import {
+  promptFailureHeadline,
   startFailureExplanation,
   threadInstallFailureCopy,
   threadInstallFailureHeadline,
@@ -275,6 +276,7 @@ import {
   pushPreviewHash,
 } from '@/lib/doc-hash';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
+import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
 import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry';
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
@@ -297,11 +299,11 @@ import { showSettingNotSaved } from '@/settings/kit/setting-not-saved-toast';
 import { useSetting } from '@/settings/root/use-setting';
 import { AgentChoiceSub, ThreadAgentChoiceContext } from './AgentChoiceSub';
 import { AgentMarkdown } from './AgentMarkdown';
-import { AgentNoticeAnnouncer } from './AgentNoticeAnnouncer';
 import { AgentReplyActions } from './AgentReplyActions';
 import { type AgentTurnCopy, agentTurnCopies } from './agent-turn-copy';
 import { BinaryConsentPrompt } from './BinaryConsentPrompt';
 import { setChatFileLinkScope } from './chat-file-links';
+import { useChatSpeech } from './chat-speech';
 import { CHAT_COLUMN_CLASS, CHAT_WIDTHS, useChatWidth } from './chat-width';
 import {
   COMPOSER_SEND_MACHINE,
@@ -363,7 +365,6 @@ import {
   runningRecoveryAction,
   THREAD_RECOVERY_MACHINE,
 } from './thread-recovery-state';
-import { claimSignInAnnouncement } from './thread-sign-in-announcement';
 import {
   isSignInWaitingStatus,
   threadStartState,
@@ -627,18 +628,6 @@ function strandedMessageBeforeSignIn(items: readonly RenderedItem[]): StrandedMe
   };
 }
 
-function latestSignInRequest(items: readonly RenderedItem[]): {
-  readonly index: number;
-  readonly attempts: number;
-  readonly authMethods: readonly ThreadAuthMethod[];
-} | null {
-  const index = latestSignInNoticeIndex(items);
-  const notice = items[index];
-  return notice?.kind === 'notice'
-    ? { index, attempts: notice.attempts, authMethods: notice.failure?.authMethods ?? [] }
-    : null;
-}
-
 function latestTurnStart(events: readonly ThreadEvent[]): number {
   for (let seq = events.length - 1; seq >= 0; seq -= 1) {
     if (events[seq]?.kind === 'turn_started') return seq;
@@ -689,6 +678,7 @@ export function ThreadView({
   const draftBrain = useShownBrain();
   const workspace = useBrain();
   const composerRef = useRef<ComposerMentionInputHandle>(null);
+  useEffect(trackInputModality, []);
   const rootRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -1190,11 +1180,6 @@ export function ThreadView({
             ? (latestStartFailureHeadline(model?.items ?? [], agentName) ??
               t`${agentName} couldn't start`)
             : '';
-  const [startRegionMounted, setStartRegionMounted] = useState(false);
-  useEffect(() => {
-    setStartRegionMounted(true);
-  }, []);
-  const announcedStartStatus = startRegionMounted ? startStatusMessage : '';
   const hasRecoverablePromptFailure =
     !archived &&
     status === 'error' &&
@@ -1212,40 +1197,6 @@ export function ThreadView({
   const terminalCli = useHarnessTerminalCli(info.agent.id);
   const terminalAvailable = terminalLaunchAvailable();
   const transcriptCaughtUp = state !== null && state.lastSeq >= info.lastSeq;
-  const signInRequest =
-    archived || status !== 'auth_required' || !transcriptCaughtUp
-      ? null
-      : latestSignInRequest(model?.items ?? []);
-  const signInRequestKey =
-    signInRequest === null
-      ? null
-      : `${info.threadId}:${signInRequest.index}:${signInRequest.attempts}`;
-  const [announcedSignInKey, setAnnouncedSignInKey] = useState<string | null>(null);
-  if (signInRequestKey === null && announcedSignInKey !== null) setAnnouncedSignInKey(null);
-  const startStatusRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!active || signInRequestKey === null) return;
-    const announceOnceExposed = () => {
-      if (startStatusRef.current?.closest('[inert], [hidden]') !== null) {
-        frame = requestAnimationFrame(announceOnceExposed);
-        return;
-      }
-      if (claimSignInAnnouncement(signInRequestKey)) setAnnouncedSignInKey(signInRequestKey);
-    };
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(announceOnceExposed);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [active, signInRequestKey]);
-  const signInAnnouncement =
-    signInRequest !== null && announcedSignInKey === signInRequestKey
-      ? threadAuthOffer({
-          authMethods: signInRequest.authMethods,
-          agentName,
-          terminalCli,
-          terminalAvailable,
-        }).headline
-      : '';
   const [revertedModelIndices, setRevertedModelIndices] = useState<ReadonlySet<number>>(new Set());
   const canQueue = !archived && turnActive;
   const pageList = useOptionalPageList();
@@ -2093,12 +2044,6 @@ export function ThreadView({
       }
     });
   };
-  const agentNotices =
-    model === null
-      ? []
-      : model.items.flatMap((item) =>
-          item.kind === 'agent_notice' ? [{ seq: item.seq, text: item.text }] : [],
-        );
   let retryNoticeIndex = -1;
   if (canRetry) {
     for (let index = visibleItems.length - 1; index >= 0; index -= 1) {
@@ -2154,14 +2099,6 @@ export function ThreadView({
 
   const replayPending = state === null || state.lastSeq < state.replayThroughSeq;
   const canAnswerRequests = !archived && status !== 'exited' && status !== 'error';
-  const openRequests =
-    model === null || replayPending || !transcriptCaughtUp || !canAnswerRequests
-      ? []
-      : model.items.flatMap((item) =>
-          item.kind === 'permission' && item.resolved === null
-            ? [{ seq: item.seq, title: item.title }]
-            : [],
-        );
   const turnCopies = agentTurnCopies(
     visibleItems,
     archived && !replayPending ? undefined : model?.openTurn,
@@ -2188,6 +2125,10 @@ export function ThreadView({
         threadId={info.threadId}
         agent={info.agent}
         actionable={canAnswerRequests}
+        onAnswered={() => {
+          if (!lastInputWasTouch()) composerRef.current?.focus();
+        }}
+        onTrustAsked={setAskedTrust}
         displayed={active}
         streaming={turnActive && index === visibleItems.length - 1}
         turnCopy={turnCopies.get(index)}
@@ -2340,6 +2281,9 @@ export function ThreadView({
   const crashExit = archived || startOutcome === 'failed' ? null : latestCrashExit(visibleItems);
   const crashHeadline = t`${agentName} stopped unexpectedly.`;
   const crashAnnouncement = crashExit === null ? '' : `${crashHeadline} ${exitSummary(crashExit)}`;
+  const failureMessage =
+    resumeFailureMessage || crashAnnouncement || (startOutcome === 'failed' && startStatusMessage);
+  const [askedTrust, setAskedTrust] = useState<string | null>(null);
 
   const items = visibleItems;
   const mentionRecency: MentionRecency = {
@@ -2350,6 +2294,38 @@ export function ThreadView({
   const signInNotice = signInNoticeIndex === -1 ? undefined : items[signInNoticeIndex];
   const authPrompt: ThreadFailureDetail | null =
     signInNotice?.kind === 'notice' ? signInNotice.failure : null;
+  const signInOffer =
+    authPrompt === null
+      ? null
+      : threadAuthOffer({
+          authMethods: authPrompt.authMethods ?? [],
+          agentName,
+          terminalCli,
+          terminalAvailable,
+        });
+  const progress =
+    runningAuthAction !== null
+      ? authActionAnnouncement(runningAuthAction)
+      : signingIn
+        ? t`Signing in to ${agentName}`
+        : failureMessage || startStatusMessage;
+  useChatSpeech({
+    root: rootRef,
+    state,
+    model,
+    agentName,
+    segments,
+    info,
+    canAnswerRequests,
+    progress,
+    failed: progress === failureMessage,
+    recovery: recovery.kind,
+    askedTrust,
+    signIn:
+      status === 'auth_required' && signInOffer !== null
+        ? { notice: signInNotice, headline: signInOffer.headline }
+        : null,
+  });
   const switchesInPlace =
     !archived &&
     model !== null &&
@@ -2408,13 +2384,6 @@ export function ThreadView({
         >
           <DocPathResolverContext value={docPathResolver}>
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
-            <AgentNoticeAnnouncer
-              notices={agentNotices}
-              openRequests={openRequests}
-              repliedAtSeq={model?.repliedAtSeq}
-              agentName={agentName}
-              replayThroughSeq={state?.replayThroughSeq ?? Number.POSITIVE_INFINITY}
-            />
             {model !== null && model.plan.length > 0 ? (
               <div className={CHAT_COLUMN_CLASS}>
                 <PlanChecklist
@@ -2458,16 +2427,11 @@ export function ThreadView({
                 data-testid="agent-thread-transcript"
               >
                 <div className={cn(CHAT_COLUMN_CLASS, 'flex-1 px-5')}>
-                  {authPrompt !== null ? (
+                  {authPrompt !== null && signInOffer !== null ? (
                     <div className="flex min-h-full items-center justify-center">
                       <ThreadAuthPrompt
                         failure={authPrompt}
-                        offer={threadAuthOffer({
-                          authMethods: authPrompt.authMethods ?? [],
-                          agentName,
-                          terminalCli,
-                          terminalAvailable,
-                        })}
+                        offer={signInOffer}
                         agent={info.agent}
                         agentName={agentName}
                         signingIn={signingIn}
@@ -2507,6 +2471,7 @@ export function ThreadView({
                     data-testid="agent-thread-transcript"
                   >
                     <MessageScrollerContent
+                      aria-live="off"
                       className={cn(
                         CHAT_COLUMN_CLASS,
                         'gap-4 px-5 [&>[data-tool-call]+[data-tool-call]]:-mt-1',
@@ -2804,41 +2769,6 @@ export function ThreadView({
                   </Button>
                 </div>
               ) : null}
-              <span
-                className="sr-only"
-                role="status"
-                aria-live="polite"
-                data-testid="agent-thread-auth-status"
-              >
-                {runningAuthAction === null ? '' : authActionAnnouncement(runningAuthAction)}
-              </span>
-              <span
-                className="sr-only"
-                role="status"
-                aria-live="polite"
-                data-testid="agent-thread-resume-status"
-              >
-                {resumeFailureMessage}
-              </span>
-              <span
-                className="sr-only"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                data-testid="agent-thread-start-status"
-                ref={startStatusRef}
-              >
-                {signInAnnouncement === '' ? announcedStartStatus : signInAnnouncement}
-              </span>
-              <span
-                className="sr-only"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                data-testid="agent-thread-crash-status"
-              >
-                {crashAnnouncement}
-              </span>
               {recovery.kind === 'retry-failed' && canRetry ? (
                 <RetryFailedNotice
                   key={recovery.attempt}
@@ -3381,6 +3311,8 @@ function ThreadItem({
   cloudPageFilenames,
   item,
   threadId,
+  onAnswered,
+  onTrustAsked,
   agent,
   actionable,
   displayed,
@@ -3410,6 +3342,8 @@ function ThreadItem({
   cloudPageFilenames?: ListedPageFilenames;
   item: RenderedItem;
   threadId: string;
+  onAnswered: () => void;
+  onTrustAsked: (requestId: string | null) => void;
   agent: ThreadInfo['agent'];
   actionable: boolean;
   displayed: boolean;
@@ -3476,9 +3410,23 @@ function ThreadItem({
         />
       );
     case 'permission':
-      return <PermissionPrompt item={item} threadId={threadId} actionable={actionable} />;
+      return (
+        <PermissionPrompt
+          onAnswered={onAnswered}
+          item={item}
+          threadId={threadId}
+          actionable={actionable}
+        />
+      );
     case 'elicitation':
-      return <ElicitationPrompt item={item} threadId={threadId} actionable={actionable} />;
+      return (
+        <ElicitationPrompt
+          onAnswered={onAnswered}
+          item={item}
+          threadId={threadId}
+          actionable={actionable}
+        />
+      );
     case 'binary_consent':
       return (
         <BinaryConsentPrompt
@@ -3491,6 +3439,7 @@ function ThreadItem({
     case 'runtime_consent':
       return (
         <RuntimeConsentPrompt
+          onAnswered={onAnswered}
           item={actionable || item.resolved !== null ? item : { ...item, resolved: 'closed' }}
           threadId={threadId}
         />
@@ -3498,6 +3447,8 @@ function ThreadItem({
     case 'project_trust':
       return (
         <ProjectTrustPrompt
+          onAnswered={onAnswered}
+          onAsked={onTrustAsked}
           item={actionable || item.decision !== null ? item : { ...item, decision: 'closed' }}
           threadId={threadId}
         />
@@ -3507,6 +3458,7 @@ function ThreadItem({
     case 'pi_bridge':
       return (
         <PiBridgeConsentPrompt
+          onAnswered={onAnswered}
           item={actionable || item.decision !== null ? item : { ...item, decision: 'closed' }}
           threadId={threadId}
         />
@@ -3794,9 +3746,6 @@ function ThreadAuthPrompt({
       data-testid="agent-thread-notice"
     >
       <RegisteredAgentIcon agentId={agent.id} iconUrl={agent.iconUrl} className="size-12" />
-      <div className="sr-only" role="status" aria-live="polite">
-        {signingIn ? t`Signing in to ${agentName}` : ''}
-      </div>
       <div className="flex flex-col gap-1">
         {signingIn ? (
           <>
@@ -3984,9 +3933,7 @@ function ThreadNotice({
       case 'session-setup':
         return t`${agentName} couldn't start a conversation.`;
       case 'prompt':
-        return item.agentExited === true
-          ? t`${agentName} stopped unexpectedly.`
-          : t`Your message didn't reach ${agentName}.`;
+        return promptFailureHeadline(item.agentExited === true, agentName);
       case 'exited':
         return t`${agentName} stopped unexpectedly.`;
       default:
@@ -5283,10 +5230,12 @@ function ShellCommandBlock({ id, command }: { id: string; command: string }): Re
 function PermissionPrompt({
   item,
   threadId,
+  onAnswered,
   actionable,
 }: {
   item: Extract<RenderedItem, { kind: 'permission' }>;
   threadId: string;
+  onAnswered: () => void;
   actionable: boolean;
 }): ReactNode {
   const { t } = useLingui();
@@ -5295,8 +5244,13 @@ function PermissionPrompt({
   const outcome = resolvePermissionOutcome(item);
   const pending = outcome === null;
 
-  const selectOption = (optionId: string): void => {
-    client.respondPermission(threadId, item.requestId, { kind: 'selected', optionId });
+  const selectOption = (optionId: string | null): void => {
+    const sent = client.respondPermission(
+      threadId,
+      item.requestId,
+      optionId === null ? { kind: 'cancelled' } : { kind: 'selected', optionId },
+    );
+    if (sent) onAnswered();
   };
 
   const allowOptions = item.options.filter((option) => option.kind.startsWith('allow'));
@@ -5390,9 +5344,7 @@ function PermissionPrompt({
                 size="sm"
                 variant="outline"
                 className="h-auto w-full justify-start whitespace-normal py-1.5 text-start text-xs normal-case font-sans text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  client.respondPermission(threadId, item.requestId, { kind: 'cancelled' })
-                }
+                onClick={() => selectOption(null)}
                 data-testid="agent-thread-permission-deny"
               >
                 {t`Deny`}
@@ -5428,9 +5380,7 @@ function PermissionPrompt({
               size="sm"
               variant="outline"
               className="text-xs"
-              onClick={() =>
-                client.respondPermission(threadId, item.requestId, { kind: 'cancelled' })
-              }
+              onClick={() => selectOption(null)}
               data-testid="agent-thread-permission-deny"
             >
               {t`Deny`}
@@ -5461,9 +5411,11 @@ type RefusedConsent = Exclude<ThreadConsentDecision, 'granted'>;
 function RuntimeConsentPrompt({
   item,
   threadId,
+  onAnswered,
 }: {
   item: Extract<RenderedItem, { kind: 'runtime_consent' }>;
   threadId: string;
+  onAnswered: () => void;
 }): ReactNode {
   const { t } = useLingui();
   const client = useAgentThreadClient();
@@ -5558,9 +5510,10 @@ function RuntimeConsentPrompt({
           type="button"
           size="sm"
           className="h-7 text-xs"
-          onClick={() =>
-            client.respondRuntimeConsent(threadId, item.requestId, { kind: 'granted' })
-          }
+          onClick={() => {
+            if (client.respondRuntimeConsent(threadId, item.requestId, { kind: 'granted' }))
+              onAnswered();
+          }}
           data-testid="agent-thread-runtime-consent-allow"
         >
           {t`Download ${item.displayName}`}
@@ -5570,9 +5523,10 @@ function RuntimeConsentPrompt({
           size="sm"
           variant="outline-mono"
           className="h-7 text-xs"
-          onClick={() =>
-            client.respondRuntimeConsent(threadId, item.requestId, { kind: 'declined' })
-          }
+          onClick={() => {
+            if (client.respondRuntimeConsent(threadId, item.requestId, { kind: 'declined' }))
+              onAnswered();
+          }}
           data-testid="agent-thread-runtime-consent-decline"
         >
           {t`Not now`}
@@ -5624,9 +5578,13 @@ function PiBridgeOutcomeRow({
 function ProjectTrustPrompt({
   item,
   threadId,
+  onAnswered,
+  onAsked,
 }: {
   item: Extract<RenderedItem, { kind: 'project_trust' }>;
   threadId: string;
+  onAnswered: () => void;
+  onAsked: (requestId: string | null) => void;
 }): ReactNode {
   const { t } = useLingui();
   const client = useAgentThreadClient();
@@ -5641,6 +5599,14 @@ function ProjectTrustPrompt({
   useEffect(() => {
     if (item.decision === null && saved !== undefined) respond(saved);
   });
+  const asking = saved === undefined && (trust.placeAnswered || trust.readFailed);
+  const { requestId } = item;
+  const reportAsked = useEffectEvent(onAsked);
+  useEffect(() => {
+    if (!asking) return;
+    reportAsked(requestId);
+    return () => reportAsked(null);
+  }, [asking, requestId]);
 
   if (item.decision !== null) {
     const declined =
@@ -5668,13 +5634,13 @@ function ProjectTrustPrompt({
       </div>
     );
   }
-  if (saved !== undefined || (!trust.placeAnswered && !trust.readFailed)) return null;
+  if (!asking) return null;
 
   const answer = (choice: BrainTrustAnswer) => {
     trust.set((answers) => ({ ...answers, [item.brainId]: choice }), {
       onFailed: (error) => showSettingNotSaved(setting, trust, error, { kind: 'until-closed' }),
     });
-    respond(choice);
+    if (respond(choice) || trust.canChange) onAnswered();
   };
   const groups = groupAgentConfig(item.found, item.agentId);
   const count = item.found.length;
@@ -5794,9 +5760,11 @@ function ProjectConfigChangeLine({
 function PiBridgeConsentPrompt({
   item,
   threadId,
+  onAnswered,
 }: {
   item: Extract<RenderedItem, { kind: 'pi_bridge' }>;
   threadId: string;
+  onAnswered: () => void;
 }): ReactNode {
   const { t } = useLingui();
   const client = useAgentThreadClient();
@@ -5863,9 +5831,10 @@ function PiBridgeConsentPrompt({
           type="button"
           size="sm"
           className="h-7 text-xs"
-          onClick={() =>
-            client.respondPiBridgeConsent(threadId, prompt.requestId, { kind: 'granted' })
-          }
+          onClick={() => {
+            if (client.respondPiBridgeConsent(threadId, prompt.requestId, { kind: 'granted' }))
+              onAnswered();
+          }}
           data-testid="agent-thread-pi-bridge-allow"
         >
           {t`Approve`}
@@ -5875,9 +5844,10 @@ function PiBridgeConsentPrompt({
           size="sm"
           variant="outline-mono"
           className="h-7 text-xs"
-          onClick={() =>
-            client.respondPiBridgeConsent(threadId, prompt.requestId, { kind: 'declined' })
-          }
+          onClick={() => {
+            if (client.respondPiBridgeConsent(threadId, prompt.requestId, { kind: 'declined' }))
+              onAnswered();
+          }}
           data-testid="agent-thread-pi-bridge-decline"
         >
           {t`Not now`}

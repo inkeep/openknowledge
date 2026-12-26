@@ -77,7 +77,9 @@ test.each([
   'a start that fails with %s announces everything the notice says about it',
   async (installReason, said) => {
     const info = echoThread({ status: 'installing' });
+    window.focus();
     mountThread(info);
+    await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
     await receive({
       op: 'events',
       threadId: info.threadId,
@@ -89,7 +91,7 @@ test.each([
     const notice = await screen.findByTestId('agent-thread-notice');
     for (const sentence of said) expect(notice.textContent).toContain(sentence);
     await waitFor(() =>
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(said.join(' ')),
+      expect(screen.getByTestId('chat-announcements').textContent).toContain(said.join(' ')),
     );
   },
 );
@@ -116,7 +118,9 @@ test('a confirmed Windows runtime omission explains recovery and keeps the techn
     status: 'spawning',
     agent: { id: 'claude-acp', name: 'Claude', source: 'registry' },
   });
+  window.focus();
   mountThread(info);
+  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
   const detail = 'Claude native binary not found for win32-x64.';
   await receive({
     op: 'events',
@@ -143,7 +147,7 @@ test('a confirmed Windows runtime omission explains recovery and keeps the techn
   );
   expect(notice.textContent).not.toContain(detail);
   await waitFor(() =>
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toContain(
+    expect(screen.getByTestId('chat-announcements').textContent).toContain(
       'Allow optional packages in npm',
     ),
   );

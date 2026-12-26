@@ -1,7 +1,7 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { I18nProvider } from '@lingui/react';
-import { render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
@@ -10,6 +10,8 @@ import { i18n } from '@/lib/i18n';
 import { isolatePath } from '@/lib/path-utils';
 import { toast } from '@/lib/toast';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
+import { REQUESTS_TOGETHER_MS } from './chat-speech';
 import { ThreadView } from './ThreadView';
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -19,14 +21,16 @@ vi.mock('@/editor/DocumentContext', () => ({
 
 class Socket {
   static OPEN = 1;
-  readyState = 1;
-  send(): void {}
-  close(): void {
-    this.readyState = 3;
+  static open = true;
+  get readyState() {
+    return Socket.open ? 1 : 3;
   }
+  send(): void {}
+  close(): void {}
 }
 
 afterEach(() => {
+  Socket.open = true;
   toast.clearAll();
   getAgentThreadClient().setUrl(null);
   vi.unstubAllGlobals();
@@ -94,16 +98,39 @@ async function savedAnswers(device: ReturnType<typeof createDeviceSettingsFixtur
   return (await device.settings.get(undefined)).settings['agents.trustedBrains']?.value;
 }
 
+function heardRequests() {
+  window.focus();
+  const regions = recordLiveRegions();
+  return () =>
+    regions()
+      .filter(
+        ({ kind, element, state }) =>
+          kind === 'write' &&
+          element.getAttribute('aria-live') === 'assertive' &&
+          state.text !== '',
+      )
+      .map(({ state }) => state.text);
+}
+
+async function framesPass() {
+  for (let frame = 0; frame < 4; frame += 1)
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
 test('the first chat asks, then saves the answer for this brain on this computer', async () => {
   const { device, respond, show } = mountThread([request]);
+  const heard = heardRequests();
   show();
+  await waitFor(() => expect(heard()).toEqual(["Allow this brain's agent config?"]));
   await userEvent.click(await screen.findByTestId('agent-thread-project-trust-decline'));
   expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'declined' });
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Message Claude Code' })).toHaveFocus(),
+  );
   await waitFor(async () => expect(await savedAnswers(device)).toEqual({ [BRAIN_ID]: 'declined' }));
 });
 
-test('an answer that cannot be saved still answers the chat, and says why it was not saved', async () => {
-  const { device, respond, show } = mountThread([request]);
+function refuseToSave(device: ReturnType<typeof createDeviceSettingsFixture>) {
   device.endpoint.answerLocal('device.settings.get', () =>
     Response.json({
       settings: {
@@ -116,6 +143,43 @@ test('an answer that cannot be saved still answers the chat, and says why it was
       },
     }),
   );
+}
+
+test('an answer that can be neither saved nor sent leaves focus on the question', async () => {
+  const { device, respond, show } = mountThread([request]);
+  refuseToSave(device);
+  show();
+  const allow = await screen.findByTestId('agent-thread-project-trust-allow');
+  Socket.open = false;
+  await userEvent.click(allow);
+  expect(respond).toHaveReturnedWith(false);
+  expect(allow).toBeVisible();
+  expect(allow).toHaveFocus();
+});
+
+test('a question answered while the chat is offline is not asked again a minute later', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { respond, show } = mountThread([request]);
+  const heard = heardRequests();
+  show();
+  await vi.waitFor(() => expect(heard()).toEqual(["Allow this brain's agent config?"]));
+  Socket.open = false;
+  act(() => screen.getByTestId('agent-thread-project-trust-decline').click());
+  expect(respond).toHaveReturnedWith(false);
+  await vi.waitFor(() =>
+    expect(screen.queryByTestId('agent-thread-project-trust-decline')).toBeNull(),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  await framesPass();
+  expect(heard()).toEqual(["Allow this brain's agent config?"]);
+});
+
+test('an answer that cannot be saved still answers the chat, and says why it was not saved', async () => {
+  const { device, respond, show } = mountThread([request]);
+  refuseToSave(device);
   show();
   await userEvent.click(await screen.findByTestId('agent-thread-project-trust-allow'));
   expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'granted' });
@@ -177,12 +241,16 @@ test.each([
 test('a brain answered before is answered again without asking', async () => {
   const { device, respond, show } = mountThread([request]);
   await device.settings.update({ set: { 'agents.trustedBrains': { [BRAIN_ID]: 'trusted' } } });
+  const heard = heardRequests();
   show();
   await waitFor(() =>
     expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'granted' }),
   );
   expect(respond).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId('agent-thread-project-trust-allow')).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, REQUESTS_TOGETHER_MS));
+  await framesPass();
+  expect(heard()).toEqual([]);
 });
 
 test('a decline reads back as a scratch folder for an agent that cannot skip the files', async () => {
