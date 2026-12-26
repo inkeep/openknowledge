@@ -431,21 +431,27 @@ describe('file operations undo and redo in order', () => {
     ]);
   });
 
-  test('an undo pressed while an operation is still saving waits for it and undoes that operation', async () => {
-    recordFileOp(rename('a.md', 'b.md'));
-    const { promise, resolve: finish } = Promise.withResolvers<void>();
-    const saving = promise.then(() => recordFileOp(rename('c.md', 'd.md')));
-    finishBeforeUndo(saving);
-    const undone = undoOrRedoFileOp('undo');
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(performer.move).not.toHaveBeenCalled();
-    finish();
-    expect(await undone).toBe(true);
-    expect(performer.move.mock.calls.map(([moves]) => moves)).toEqual([
-      [{ from: 'd.md', to: 'c.md' }],
-    ]);
-  });
+  test.each([
+    { before: 'also when nothing was done before it', earlier: [] },
+    { before: 'not the one before it', earlier: [rename('a.md', 'b.md')] },
+  ])(
+    'an undo pressed while an operation is still saving waits for it and undoes that operation, $before',
+    async ({ earlier }) => {
+      for (const step of earlier) recordFileOp(step);
+      const { promise, resolve: finish } = Promise.withResolvers<void>();
+      const saving = promise.then(() => recordFileOp(rename('c.md', 'd.md')));
+      finishBeforeUndo(saving);
+      const undone = undoOrRedoFileOp('undo');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(performer.move).not.toHaveBeenCalled();
+      finish();
+      expect(await undone).toBe(true);
+      expect(performer.move.mock.calls.map(([moves]) => moves)).toEqual([
+        [{ from: 'd.md', to: 'c.md' }],
+      ]);
+    },
+  );
 
   test('an operation that fails leaves nothing to undo once it settles', async () => {
     const failed = finishBeforeUndo(Promise.reject(new Error('offline')));

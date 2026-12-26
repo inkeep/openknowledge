@@ -196,6 +196,27 @@ test('in the Markdown editor too, your typing is activity and what a peer types 
   expect(brainActivity(opened)).toBeGreaterThan(idleSince);
 });
 
+test("letters typed while the page marks an agent's edit all stay", async () => {
+  const { editor, ydoc, scroller } = await openPage(THREE_LINES);
+  await userEvent.click(page.getByText('Bravo line.'));
+  editor.commands.setTextSelection(editor.state.selection.$head.end());
+  useActivityClock();
+
+  applyRemoteChange(ydoc, (remote) => {
+    appendToParagraph(remote.getXmlFragment('default'), 0, ' Added by the agent.');
+    remote.getMap<AgentFlashEntry>('agent-flash').set('write-1', {
+      agentId: 'agent-1',
+      timestamp: Date.now() + 1,
+      type: 'insert',
+    });
+  });
+  expect(scroller.querySelector('[data-agent-flash-state="editing"]')).not.toBeNull();
+  await userEvent.keyboard(' Still typing.');
+
+  await expect.element(page.getByText('Bravo line. Still typing.')).toBeVisible();
+  await expect.element(page.getByText('Alpha line. Added by the agent.')).toBeVisible();
+});
+
 test('looking into a broken block and leaving it writes nothing to the page everyone shares', async () => {
   const { ydoc, scroller } = await openPage(
     'Before.\n\n<Foo>\nfirst\nsecond\nthird\n</Bar>\n\nAfter.\n',
