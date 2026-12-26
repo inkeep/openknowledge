@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,25 +14,13 @@ import { fileURLToPath } from 'node:url';
 import { copyLintInputs } from './lint-inputs.mjs';
 
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const MONOREPO_ROOT = join(OK_ROOT, '..', '..');
 const OK_PREFIX = join('public', 'openknowledge');
 
-export function lintAtProductionPaths(
-  fixtures,
-  { monorepoFiles = [], monorepoFixtures = {}, lintInputs = {}, env = {} } = {},
-) {
+export function lintAtProductionPaths(fixtures, { lintInputs = {}, env = {} } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-production-path-lint-')));
   try {
     const okRoot = join(root, OK_PREFIX);
     copyLintInputs(okRoot);
-    for (const file of monorepoFiles) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      cpSync(join(MONOREPO_ROOT, file), join(root, file));
-    }
-    for (const [file, source] of Object.entries(monorepoFixtures)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), source);
-    }
     for (const [file, source] of Object.entries(lintInputs)) {
       writeFileSync(join(okRoot, file), source);
     }
