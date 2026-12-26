@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as realDelay } from 'node:timers/promises';
 import type {
   ThreadEvent,
   ThreadServerFrame,
@@ -13,11 +14,35 @@ import {
   internals,
   log,
   makeManager,
+  realNow,
+  testDeadline,
   tmp,
   waitUntil,
 } from './thread-manager.test-helper.ts';
 
 cleanUpAfterEachTest();
+
+async function withRetryClock<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const remaining = testDeadline - realNow();
+  if (remaining <= 0) throw new Error('the test deadline was spent before retry started');
+  const stop = new AbortController();
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    return await Promise.race([
+      run(stop.signal),
+      realDelay(remaining, undefined, { signal: stop.signal }).then(() => {
+        throw new Error('the test deadline was spent while driving the retry clock');
+      }),
+    ]);
+  } finally {
+    stop.abort();
+    vi.useRealTimers();
+  }
+}
+
+async function waitForRetryMarker(path: string, signal: AbortSignal): Promise<void> {
+  while (!existsSync(path)) await realDelay(25, undefined, { signal });
+}
 
 describe('AcpThreadManager handshake time limits', () => {
   type StatusEvent = Extract<ThreadEvent, { kind: 'status' }>;
@@ -53,7 +78,6 @@ describe('AcpThreadManager handshake time limits', () => {
       unblockPrefix?: string;
       receivedFile?: string;
       receivedPrefix?: string;
-      initDelayMs?: number;
       sigtermReceivedFile?: string;
       releaseExitFile?: string;
     },
@@ -84,7 +108,6 @@ const unblockFile = ${JSON.stringify(opts.unblockFile ?? null)};
 const unblockPrefix = ${JSON.stringify(opts.unblockPrefix ?? null)};
 const receivedFile = ${JSON.stringify(opts.receivedFile ?? null)};
 const receivedPrefix = ${JSON.stringify(opts.receivedPrefix ?? null)};
-const initDelayMs = ${JSON.stringify(opts.initDelayMs ?? 0)};
 const methodSlug = (method) => method.replace(/\\//g, '-');
 const isUnblocked = (method) => {
   if (unblockPrefix !== null) return existsSync(unblockPrefix + methodSlug(method));
@@ -95,12 +118,10 @@ let buffer = '';
 const answer = (msg) => {
   const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
   if (msg.method === 'initialize') {
-    const payload = {
+    reply({
       protocolVersion: 1,
       agentCapabilities: { sessionCapabilities: { resume: {} } },
-    };
-    if (initDelayMs > 0) setTimeout(() => reply(payload), initDelayMs);
-    else reply(payload);
+    });
   } else if (msg.method === 'session/new') {
     reply({ sessionId: 'sess-handshake' });
   } else if (msg.method === 'session/resume') {
@@ -269,13 +290,17 @@ process.stdin.on('data', (chunk) => {
     const contentDir = tmp();
     const localDir = tmp();
     const pidFile = join(localDir, 'pids.txt');
-    const receivedFile = join(localDir, 'received');
+    const receivedPrefix = join(localDir, 'received-');
+    const initializeRelease = join(localDir, 'release-initialize');
+    const receivedInitialize = `${receivedPrefix}initialize`;
+    const receivedSessionNew = `${receivedPrefix}session-new`;
     const scriptPath = writeHandshakeAgentScript(localDir, 'retry-window', {
       pidFile,
-      hangOn: 'session/new',
-      receivedFile,
-      initDelayMs: 900,
+      holdMethods: ['initialize', 'session/new'],
+      receivedPrefix,
+      unblockPrefix: join(localDir, 'release-'),
     });
+    writeFileSync(initializeRelease, 'go');
     writeFileSync(
       join(localDir, 'acp-agents.json'),
       JSON.stringify([
@@ -287,46 +312,42 @@ process.stdin.on('data', (chunk) => {
         },
       ]),
     );
+    const replyWithinMs = 2_000;
     const manager = makeManager(contentDir, localDir, {
       handshakeTimeoutMs: 5_000,
-      retryReplyWithinMs: 2_000,
+      retryReplyWithinMs: replyWithinMs,
     });
     const statuses: StatusEvent[] = [];
-    let retryErrorAt: number | null = null;
-    let watchingRetryError = false;
     const info = await manager.createThread({ agent: { source: 'custom', id: 'retry-window' } });
-    await manager.subscribe(info.threadId, 0, (frame) => {
-      collectStatuses(statuses)(frame);
-      if (!watchingRetryError || retryErrorAt !== null) return;
-      if (frame.op === 'info' && frame.info.status === 'error') {
-        retryErrorAt = Date.now();
-      }
-    });
+    await manager.subscribe(info.threadId, 0, collectStatuses(statuses));
 
     await waitUntil(() => withStatus(statuses, 'error') !== undefined, 15_000, 'initial timeout');
     const firstPid = readPids(pidFile)[0];
     if (firstPid === undefined) throw new Error('expected first spawned agent pid');
     await waitUntil(() => !processAlive(firstPid), 10_000, 'first process stopped');
 
-    rmSync(receivedFile, { force: true });
-    watchingRetryError = true;
-    const retryPromise = manager.retryThread(info.threadId).then(
-      () => null,
-      (err: unknown) => err,
-    );
-    await waitUntil(() => existsSync(receivedFile), 10_000, 'retried agent received session/new');
-    const sessionReceivedAt = statSync(receivedFile).mtimeMs;
-
-    const retryErr = await retryPromise;
+    rmSync(receivedSessionNew, { force: true });
+    rmSync(initializeRelease);
+    const retryErr = await withRetryClock(async (signal) => {
+      const retry = manager.retryThread(info.threadId).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await waitForRetryMarker(receivedInitialize, signal);
+      const initializeTime = 900;
+      await vi.advanceTimersByTimeAsync(initializeTime);
+      writeFileSync(initializeRelease, 'go');
+      await waitForRetryMarker(receivedSessionNew, signal);
+      await vi.advanceTimersByTimeAsync(replyWithinMs - initializeTime - 1);
+      expect(manager.getInfo(info.threadId)?.status).not.toBe('error');
+      await vi.advanceTimersByTimeAsync(1);
+      return retry;
+    });
     expect(retryErr).toMatchObject({
       code: 'spawn-failed',
       message: expect.stringMatching(/ran out of time/),
     });
-    expect(retryErrorAt).not.toBeNull();
-    const elapsedUntilError = (retryErrorAt ?? Date.now()) - sessionReceivedAt;
-    expect(elapsedUntilError).toBeGreaterThanOrEqual(100);
-    expect(elapsedUntilError).toBeLessThan(1_600);
-
+    expect(manager.getInfo(info.threadId)?.status).toBe('error');
     const secondPid = readPids(pidFile)[1];
     if (secondPid === undefined) throw new Error('expected retried agent pid');
     await waitUntil(() => !processAlive(secondPid), 10_000, 'retried process stopped');
@@ -686,7 +707,6 @@ process.stdin.on('data', (chunk) => {
     const pidFile = join(localDir, 'pids.txt');
     const holdProbeFile = join(localDir, 'hold-probe');
     const probeStartedFile = join(localDir, 'probe-started');
-    const probeReleaseFile = join(localDir, 'probe-release');
     const hangScript = writeHandshakeAgentScript(localDir, 'prelaunch-hang', {
       pidFile,
       hangOn: 'initialize',
@@ -699,21 +719,16 @@ process.stdin.on('data', (chunk) => {
 import { existsSync, writeFileSync } from 'node:fs';
 const hold = ${JSON.stringify(holdProbeFile)};
 const started = ${JSON.stringify(probeStartedFile)};
-const release = ${JSON.stringify(probeReleaseFile)};
-if (existsSync(hold)) {
-  writeFileSync(started, 'started');
-  const wait = () => {
-    if (existsSync(release)) {
-      process.stdout.write('10.0.0\\n');
-      process.exit(0);
-    }
-    setTimeout(wait, 20);
-  };
-  wait();
-} else {
+if (existsSync(hold)) writeFileSync(started, 'started');
+const answerOnceReleased = () => {
+  if (existsSync(hold)) {
+    setTimeout(answerOnceReleased, 20);
+    return;
+  }
   process.stdout.write('10.0.0\\n');
   process.exit(0);
-}
+};
+answerOnceReleased();
 `,
     );
     const writeNpxShim = (scriptPath: string): void => {
@@ -756,10 +771,11 @@ exec "${process.execPath}" "$@"
           { status: 200, headers: { 'content-type': 'application/json' } },
         )) as typeof fetch,
     });
+    const replyWithinMs = 600;
     const manager = makeManager(contentDir, localDir, {
       registry,
       handshakeTimeoutMs: 1_000,
-      retryReplyWithinMs: 600,
+      retryReplyWithinMs: replyWithinMs,
     });
     const statuses: StatusEvent[] = [];
     const info = await manager.createThread({
@@ -769,13 +785,18 @@ exec "${process.execPath}" "$@"
     await waitUntil(() => withStatus(statuses, 'error') !== undefined, 15_000, 'initial timeout');
 
     writeFileSync(holdProbeFile, 'hold');
-    const retryPromise = manager.retryThread(info.threadId).then(
-      () => null,
-      (err: unknown) => err,
-    );
-    await waitUntil(() => existsSync(probeStartedFile), 10_000, 'retry probe started');
-
-    const retryErr = await retryPromise;
+    statuses.length = 0;
+    const retryErr = await withRetryClock(async (signal) => {
+      const retry = manager.retryThread(info.threadId).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await waitForRetryMarker(probeStartedFile, signal);
+      await vi.advanceTimersByTimeAsync(replyWithinMs);
+      const outcome = await retry;
+      await vi.waitFor(() => expect(withStatus(statuses, 'error')).toBeDefined());
+      return outcome;
+    });
     expect(retryErr).toMatchObject({
       code: 'spawn-failed',
       message: expect.stringMatching(/ran out of time before the agent started/),
@@ -783,16 +804,15 @@ exec "${process.execPath}" "$@"
     expect(manager.getInfo(info.threadId)?.status).toBe('error');
 
     const statusCountAfterFailure = statuses.length;
-    writeFileSync(probeReleaseFile, 'release');
+    rmSync(holdProbeFile);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(manager.getInfo(info.threadId)?.status).toBe('error');
     expect(
       statuses.slice(statusCountAfterFailure).some((event) => event.status === 'installing'),
     ).toBe(false);
 
-    rmSync(holdProbeFile, { force: true });
     writeNpxShim(okScript);
-    const recovered = await manager.retryThread(info.threadId);
+    const recovered = await withRetryClock(() => manager.retryThread(info.threadId));
     expect(recovered.status).toBe('ready');
     await manager.closeThread(info.threadId);
   }, 30_000);
@@ -849,18 +869,21 @@ exec "${process.execPath}" "$@"
     });
     let holdProbe = false;
     const probeGate = Promise.withResolvers<void>();
+    const probeStarted = Promise.withResolvers<void>();
     const ensurePiAcpBridge = vi.fn(async () => ({
       ok: true as const,
       bridge: 'written' as const,
       trust: 'already-trusted' as const,
       bridgePath: join(contentDir, '.pi', 'extensions', 'ok.ts'),
     }));
+    const replyWithinMs = 800;
     const manager = makeManager(contentDir, localDir, {
       registry,
       handshakeTimeoutMs: 1_000,
-      retryReplyWithinMs: 800,
+      retryReplyWithinMs: replyWithinMs,
       probePiAcpBridge: async (cwd) => {
         if (holdProbe) {
+          probeStarted.resolve();
           await probeGate.promise;
         }
         return {
@@ -886,10 +909,18 @@ exec "${process.execPath}" "$@"
 
     writeShim(okScript);
     holdProbe = true;
-    const retryErr = await manager.retryThread(info.threadId).then(
-      () => null,
-      (err: unknown) => err,
-    );
+    statuses.length = 0;
+    const retryErr = await withRetryClock(async () => {
+      const retry = manager.retryThread(info.threadId).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await probeStarted.promise;
+      await vi.advanceTimersByTimeAsync(replyWithinMs);
+      const outcome = await retry;
+      await vi.waitFor(() => expect(withStatus(statuses, 'error')).toBeDefined());
+      return outcome;
+    });
     expect(retryErr).toMatchObject({
       code: 'spawn-failed',
       message: expect.stringMatching(/ran out of time while preparing the session/),

@@ -159,6 +159,7 @@ test('New skill, Add to brain, Move to .agents and Duplicate create .agents and 
     expect(added(homeBefore, entriesOf(home))).toEqual([]);
     expect(added(claudeBefore, entriesOf(join(content, '.claude/skills')))).toEqual([]);
 
+    await expect(skillRow(page, 'Brain/new-skill-copy/')).toBeVisible();
     await skillRow(page, 'Brain/new-skill/').click();
     await expect.poll(() => address(page)).toMatch(/skills\/new-skill\/SKILL\.md$/);
     await skillRow(page, 'Brain/new-skill/').click({ button: 'right' });

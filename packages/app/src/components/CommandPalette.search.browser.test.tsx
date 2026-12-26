@@ -1,6 +1,7 @@
 import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup } from '@testing-library/react';
 import { type ComponentType, useEffect, useState } from 'react';
+import type { RootOptions } from 'react-dom/client';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { setCommentsAvailable } from '@/comments/provider';
@@ -141,6 +142,7 @@ async function searchPalette(
   results: { kind: 'document'; path: string; title: string }[] = [],
   brainSwitch: PaletteBrainSwitch | null = null,
   settings: ComponentType<PaletteSettingsProps> | null = null,
+  onRecoverableError?: RootOptions['onRecoverableError'],
 ) {
   const response = Response.json({ items: results });
   const search = vi
@@ -165,6 +167,7 @@ async function searchPalette(
         <CommandPalette open onOpenChange={() => {}} />
       </PaletteSettingsContext>
     </PaletteBrainSwitchContext>,
+    { onRecoverableError },
   );
 
   const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
@@ -455,14 +458,17 @@ test('a matching setting has no empty footer when file search settles', async ()
   expect(dialog.getByText(EMPTY_FOOTER).query()).toBeNull();
 });
 
+const settingsChunkError = new TypeError(
+  'Failed to fetch dynamically imported module: /assets/palette-settings.js',
+);
 const SettingsChunkThatFails = lazyWithPreload<ComponentType<PaletteSettingsProps>>(() =>
-  Promise.reject(
-    new TypeError('Failed to fetch dynamically imported module: /assets/palette-settings.js'),
-  ),
+  Promise.reject(settingsChunkError),
 );
 
 test('a Settings chunk that fails to load leaves file search and commands working', async () => {
-  const dialog = await searchPalette('hidden files', [], null, SettingsChunkThatFails);
+  const dialog = await searchPalette('hidden files', [], null, SettingsChunkThatFails, (error) => {
+    if (!(error instanceof Error) || error.cause !== settingsChunkError) throw error;
+  });
 
   await expect.element(dialog.getByRole('option', { name: COMMAND })).toBeVisible();
   expect(dialog.getByRole('group', { name: 'Settings' }).query()).toBeNull();

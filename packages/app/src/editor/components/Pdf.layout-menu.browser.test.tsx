@@ -1,11 +1,12 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core';
 import { screen } from '@testing-library/react';
-import { getSchema } from '@tiptap/core';
+import { Editor, getSchema } from '@tiptap/core';
 import type { NodeViewProps } from '@tiptap/react';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
+import { SelectionStatePlugin } from '../extensions/selection-state-plugin';
 
 const pdfPage = {
   getViewport: ({ scale }: { scale: number }) => ({ width: 200 * scale, height: 300 * scale }),
@@ -93,14 +94,14 @@ test('choosing a layout in a selected PDF block leaves its Properties closed', a
     attributes: [{ type: 'mdxJsxAttribute', name: 'src', value: src }],
     props: { src },
   });
+  const editor = new Editor({
+    extensions: [...sharedExtensions, SelectionStatePlugin],
+    content: nodes.doc.create(null, [node]).toJSON(),
+  });
+  onTestFinished(() => editor.destroy());
+  expect(editor.commands.setNodeSelection(0)).toBe(true);
   const props = {
-    editor: {
-      isEditable: true,
-      isDestroyed: false,
-      state: { doc: nodes.doc.create(null, [node]), selection: { from: 0, to: node.nodeSize } },
-      on: () => {},
-      off: () => {},
-    },
+    editor,
     node,
     getPos: () => 0,
     selected: true,
