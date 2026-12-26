@@ -133,7 +133,7 @@ export function isBelowFolder(folder: string, path: string): boolean {
   return below !== '' && !isRelativePathOutsideRoot(below, 'native');
 }
 
-function resolveFolderTarget(root: string, relPath: string): string {
+export function resolveFolderTarget(root: string, relPath: string): string {
   portablePathKey(relPath);
   if (!projectablePath(relPath)) throw new Error('Invalid folder projection path');
   const parts = relPath.split('/');
@@ -344,9 +344,10 @@ export function foldersAwaitingMove(
   tx: BrainTransaction,
   brainId: string,
   bindingId: string,
-): readonly Pick<FolderMove, 'from' | 'to'>[] {
-  return tx.query<Pick<FolderMove, 'from' | 'to'>>(
-    `${LIVE_FOLDER_PATHS} SELECT f.rel_path AS "from", paths.path AS "to"
+): readonly (FolderMove & FolderIdentity)[] {
+  return tx.query<FolderMove & FolderIdentity>(
+    `${LIVE_FOLDER_PATHS} SELECT f.folder_id AS folderId, f.rel_path AS "from", paths.path AS "to",
+      f.device, f.inode, f.birth
     FROM local_projected_folders f
     JOIN paths ON paths.folder_id = f.folder_id
     JOIN local_projection_bindings b ON b.binding_id = f.binding_id

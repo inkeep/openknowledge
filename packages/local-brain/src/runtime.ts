@@ -33,6 +33,7 @@ import * as Y from 'yjs';
 import { LocalAssetLane } from './asset-lane.ts';
 import { BrainSettingsCopy, isBrainSettingsFile } from './brain-settings-copy.ts';
 import { LocalByteJournal } from './byte-journal.ts';
+import { layBackClearedFolders } from './cleared-folders.ts';
 import { type LocalBrainComments, openLocalBrainComments } from './comments.ts';
 import { diskIntakeWriter } from './disk-intake-writer.ts';
 import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
@@ -452,6 +453,17 @@ export async function openLocalBrainRuntime(
     const activeEraser = eraser;
     const stopEraseWakes = activeStorage.docRegistry.onChange(() => activeEraser.wake());
     const startSync = async (unchanged: readonly UnchangedLocalFile[] | undefined) => {
+      const git = gitFence.observe();
+      if (git.kind !== 'busy') {
+        gitFence.accept(git);
+        await layBackClearedFolders({
+          transact: activeStorage.transactCanonical,
+          bindingId: brain.bindingId,
+          folder: brain.folder,
+          trashDir: localSyncTrashDir(brain.stateDirectory),
+          assertLanding: () => gitFence.assertUnchanged(),
+        });
+      }
       await activeFiles.start(options.onError, unchanged === undefined ? {} : { unchanged });
       await activeJournal.start();
       activeEraser.start();
