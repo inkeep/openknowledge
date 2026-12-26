@@ -55,7 +55,11 @@ import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
-import { withPreservedFragmentOnlyState } from './bridge-fragment-only-state.ts';
+import {
+  noteTypingInSourceBlocks,
+  withPreservedFragmentOnlyState,
+  withSourceBlocksBeingTypedIn,
+} from './bridge-fragment-only-state.ts';
 import { detectApplyArmDrop } from './bridge-loss-detector.ts';
 import { attachQuiescenceTracker } from './bridge-quiescence.ts';
 import {
@@ -1362,7 +1366,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         withPreservedFragmentOnlyState(
           xmlFragment,
           schema,
-          schema.nodeFromJSON(mdManager.parse(body, observerParseOpts)),
+          withSourceBlocksBeingTypedIn(
+            xmlFragment,
+            schema,
+            schema.nodeFromJSON(mdManager.parse(body, observerParseOpts)),
+            body,
+            observerParseOpts,
+          ),
         );
       const ordinarySplice = residualMergeEligible
         ? null
@@ -1640,7 +1650,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const edit = paragraphTextEdit(events[0]);
       if (edit) textEdits.set(transaction, edit);
     }
-    if (isConnectionOrigin(transaction.origin)) lastExternalEditorChangeMs = Date.now();
+    if (isConnectionOrigin(transaction.origin)) {
+      lastExternalEditorChangeMs = Date.now();
+      noteTypingInSourceBlocks(events);
+    }
 
     xmlDirty = true;
     fragmentMutatedSinceConverge = true;
@@ -1733,7 +1746,14 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       const pmNode = schema.nodeFromJSON(parsedJson);
 
-      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
+      const shownNode = withSourceBlocksBeingTypedIn(
+        xmlFragment,
+        schema,
+        pmNode,
+        md,
+        observerParseOpts,
+      );
+      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode);
 
       doc.transact(() => {
         const meta = { mapping: new Map(), isOMark: new Map() };
@@ -1751,18 +1771,19 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       telemetry.effect(() => incrementServerObserverFire('b'));
 
       try {
-        const canonicalBody = mdManager.serialize(parsedJson);
-        const canonicalYText = prependFrontmatter(frontmatter, fmBoundarySlot + canonicalBody);
-        assertBridgeInvariant(md, canonicalYText, {
+        const shownBody = mdManager.serialize(
+          shownNode === pmNode ? parsedJson : shownNode.toJSON(),
+        );
+        const shownYText = prependFrontmatter(frontmatter, fmBoundarySlot + shownBody);
+        assertBridgeInvariant(md, shownYText, {
           site: 'observer-b',
           telemetry: telemetry.enabled,
           documentPath: opts.documentPath,
-          canonicalizeBody: (b) =>
-            b === body ? fmBoundarySlot + canonicalBody : canonicalizeBody(b),
+          canonicalizeBody: (b) => (b === body ? fmBoundarySlot + shownBody : canonicalizeBody(b)),
           readRespelledMarkup,
         });
-        recordSettledBaselines(canonicalYText);
-        lastConvergedFragmentMd = canonicalYText;
+        recordSettledBaselines(shownYText);
+        lastConvergedFragmentMd = shownYText;
         fragmentMutatedSinceConverge = false;
         consecutiveDeriveTimingDefers = 0;
       } catch (reserializeErr) {

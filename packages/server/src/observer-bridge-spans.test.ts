@@ -45,6 +45,8 @@ const ALLOWED_BRIDGE_ATTRIBUTE_KEYS = new Set([
   'merge.bytes_changed',
   'derive.whitespace.carried',
   'derive.whitespace.drop_reason',
+  'derive.source_block.kept',
+  'derive.source_block.read_anew',
 ]);
 
 function numberedLines(from: number, mark: string): string {
@@ -119,6 +121,46 @@ describe('FR6 / AC10 — server bridge spans', () => {
       const runB = spansByName('observer.runBSync')[0];
       expect(runB).toBeDefined();
       expect(runB?.attributes['doc.name']).toBe('README');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['keeps both source blocks people type in', 2, 'End.', { kept: 2, readAnew: 0 }],
+    ['reads one of two source blocks anew', 2, 'word1', { kept: 1, readAnew: 1 }],
+    ['reads all of 17 source blocks anew', 17, 'End.', { kept: 0, readAnew: 17 }],
+  ])('marks bridge.composeAndWriteRawBody when its derive %s', (_label, blocks, changed, by) => {
+    const doc = new Y.Doc();
+    doc.gc = false;
+    const names = Array.from({ length: blocks }, (_, at) => `Widget${at}`);
+    const page = names.map((name) => `<${name}>\n\nAAA\n\n</${name}>\n\n`).join('');
+    composeAndWriteRawBody(doc, `${page}End.\n`, 'agent');
+    const fragment = doc.getXmlFragment('default');
+    const cleanup = setupServerObservers({
+      doc,
+      xmlFragment: fragment,
+      ytext: doc.getText('source'),
+      mdManager,
+      schema,
+      documentPath: 'README',
+    });
+    try {
+      for (const [at, name] of names.entries()) {
+        const typist = xmlTextContaining(fragment, `</${name}>`);
+        doc.transact(() => typist.insert(typist.length, `word${at}`), { source: 'connection' });
+      }
+      exporter.reset();
+      composeAndWriteRawBody(
+        doc,
+        doc.getText('source').toString().replace(changed, 'other'),
+        'agent',
+      );
+      const attributes = spansByName('bridge.composeAndWriteRawBody')[0]?.attributes;
+      expect({
+        kept: attributes?.['derive.source_block.kept'],
+        readAnew: attributes?.['derive.source_block.read_anew'],
+      }).toEqual(by);
     } finally {
       cleanup();
     }
