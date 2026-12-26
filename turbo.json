@@ -261,8 +261,7 @@
       "inputs": ["index.d.ts"]
     },
     "typecheck": {
-      "dependsOn": ["^types", "//#typecheck:no-net-connect", "//#typecheck:lint-plugins"],
-      "passThroughEnv": ["GOMAXPROCS", "GOMEMLIMIT"]
+      "dependsOn": ["^types", "//#typecheck:no-net-connect", "//#typecheck:lint-plugins"]
     },
     "//#typecheck:lint-plugins": {
       "inputs": [
