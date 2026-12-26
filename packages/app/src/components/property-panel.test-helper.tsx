@@ -2,7 +2,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider';
 import { applyByPrefixSuffix, readFmMap } from '@inkeep/openknowledge-core';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { expect, onTestFinished } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { type Locator, locators, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
@@ -80,6 +80,14 @@ function centerOf(target: Locator): { x: number; y: number } {
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 }
 
+/* UPSTREAM(@dnd-kit/core@6.3.1): PointerSensor keeps clearing the text selection for 50 ms
+   after a drop, and what a fill inserts in that time can be lost. */
+async function pointerSensorLetsGo(drop: () => Promise<void>) {
+  using removed = vi.spyOn(document, 'removeEventListener');
+  await drop();
+  await expect.poll(() => removed.mock.calls.map(([type]) => type)).toContain('selectionchange');
+}
+
 export async function dragOnto(handle: Locator, moved: Locator, target: Locator, over: RegExp) {
   for (const row of [moved, target]) await atRest(row);
   const start = centerOf(handle);
@@ -98,7 +106,7 @@ export async function dragOnto(handle: Locator, moved: Locator, target: Locator,
   await expect.element(handle).toHaveAttribute('aria-pressed', 'true');
   await userEvent.pointer({ coords: { x: start.x, y: start.y + travel } });
   await announced(over);
-  await letGo();
+  await pointerSensorLetsGo(letGo);
 }
 
 export async function announced(text: RegExp) {
