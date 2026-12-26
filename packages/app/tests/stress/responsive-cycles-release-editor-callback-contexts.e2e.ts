@@ -187,24 +187,26 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
   );
   expect(appMainEffectCallbacks).toHaveLength(1);
 
-  const headingsQueryPath = (hash: string | undefined): string | undefined =>
-    hash?.includes('"documents","headings","list"')
-      ? documentPaths.find((path) => hash.includes(`"path":${JSON.stringify(path)}`))
-      : undefined;
   const queryRoots = new Map<string, number[]>();
   for (let index = 0; index < nodeCount; index++) {
     if (nodeType(index) !== 'object') continue;
     const edges = outgoing(index);
     const queryHash = edges.find((edge) => edge.type === 'property' && edge.name === 'queryHash');
     if (!queryHash) continue;
-    const documentPath = headingsQueryPath(nodeName(queryHash.target));
+    const hash = nodeName(queryHash.target);
+    const documentPath = documentPaths.find((path) => hash?.includes(JSON.stringify(path)));
     if (!documentPath) continue;
     const options = edges.find((edge) => edge.type === 'property' && edge.name === 'options');
     const observers = edges.find((edge) => edge.type === 'property' && edge.name === 'observers');
     if (!options || !observers) continue;
-    const queryFn = outgoing(options.target).find(
-      (edge) => edge.type === 'property' && edge.name === 'queryFn',
+    const fields = outgoing(options.target);
+    const meta = fields.find((edge) => edge.type === 'property' && edge.name === 'meta');
+    if (!meta) continue;
+    const diagnostic = outgoing(meta.target).find(
+      (edge) => edge.type === 'property' && edge.name === 'diagnostic',
     );
+    if (!diagnostic || nodeName(diagnostic.target) !== 'page-headings') continue;
+    const queryFn = fields.find((edge) => edge.type === 'property' && edge.name === 'queryFn');
     if (!queryFn || nodeType(queryFn.target) !== 'closure') continue;
     const roots = queryRoots.get(documentPath) ?? [];
     roots.push(queryFn.target);
