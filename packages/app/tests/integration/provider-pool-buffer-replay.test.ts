@@ -19,6 +19,18 @@ Base paragraph.
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
+function openWithStoredCopy(pool: ProviderPool, timeoutMs: number): Promise<void> {
+  return pollUntil(
+    () => {
+      const entry = pool.getActive();
+      return entry?.provider.isSynced === true && entry.persistence !== null;
+    },
+    timeoutMs,
+    50,
+    'the page to sync and attach its stored copy',
+  );
+}
+
 afterEach(async () => {
   while (cleanups.length > 0) {
     await cleanups.pop()?.();
@@ -67,7 +79,7 @@ describe('T12: buffer-and-replay across server-instance-mismatch', () => {
     writeFileSync(join(server.contentDir, 'test-doc.md'), SEED_MD, 'utf-8');
     pool.open('test-doc.md');
     pool.setActive('test-doc.md');
-    await pollUntil(() => pool.getActive()?.provider.isSynced === true, 10_000, 50);
+    await openWithStoredCopy(pool, 10_000);
 
     const preRestartEntry = pool.getActive();
     if (!preRestartEntry?.persistence) throw new Error('expected pre-restart persistence');
@@ -84,7 +96,7 @@ describe('T12: buffer-and-replay across server-instance-mismatch', () => {
       server.killAndRestartOnSamePort({ downtimeMs: 400 }),
     );
     cleanups.unshift(() => server.shutdown());
-    await pollUntil(() => pool.getActive()?.provider.isSynced === true, 15_000, 50);
+    await openWithStoredCopy(pool, 15_000);
 
     expect(clearDataCalled).toBe(false);
 
