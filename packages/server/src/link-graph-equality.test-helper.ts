@@ -216,7 +216,7 @@ export function withoutStoreAssignedIds(answer: unknown): unknown {
 export async function runLinkGraphEquality(options: {
   readonly corpus: LinkCorpus;
   readonly candidate: LinkGraphEngine;
-  readonly methods?: ReadonlySet<string>;
+  readonly stopOnFirstMismatch?: boolean;
 }): Promise<EqualityReport> {
   const state: CorpusState = { pages: new Map(), files: new Set(), nextSeq: 0 };
   const reference = new ReferenceLinkStore();
@@ -224,29 +224,24 @@ export async function runLinkGraphEquality(options: {
   const mismatches: EqualityMismatch[] = [];
   let checks = 0;
   let checkpoints = 0;
-  const checkpoint = async (step: string) => {
+  const { seed, steps } = options.corpus;
+  for (const { label: step, mutations } of [{ label: 'seed', mutations: seed }, ...steps]) {
+    applyToState(state, mutations);
+    reference.apply(mutations);
+    await options.candidate.apply(mutations);
     checkpoints++;
     const pages = [...state.pages.keys()].sort(compareSpellings);
     const deadTargets = (await oracle.deadLinks(undefined)).items.map((entry) => entry.target);
     const tags = (await oracle.tags()).items.map((tag) => tag.name);
     for (const call of readCalls(pages, deadTargets, tags)) {
-      if (options.methods !== undefined && !options.methods.has(call.method)) continue;
       checks++;
       const expected = storeIdlessJson(await call.read(oracle));
       const actual = storeIdlessJson(await call.read(options.candidate.reads));
-      if (expected !== actual)
+      if (expected !== actual) {
         mismatches.push({ step, method: call.method, args: call.args, expected, actual });
+        if (options.stopOnFirstMismatch) return { checkpoints, checks, mismatches };
+      }
     }
-  };
-  applyToState(state, options.corpus.seed);
-  reference.apply(options.corpus.seed);
-  await options.candidate.apply(options.corpus.seed);
-  await checkpoint('seed');
-  for (const step of options.corpus.steps) {
-    applyToState(state, step.mutations);
-    reference.apply(step.mutations);
-    await options.candidate.apply(step.mutations);
-    await checkpoint(step.label);
   }
   return { checkpoints, checks, mismatches };
 }
