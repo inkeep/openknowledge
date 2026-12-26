@@ -127,6 +127,20 @@ function handOverDraftLeftInUnsentChat(
     });
 }
 
+export function attachFilesAgainCopy(): string {
+  return t`Your text was kept. Attach the files again.`;
+}
+
+function notSentWithoutFilesCopy(): string {
+  return `${t`Your message wasn't sent.`} ${attachFilesAgainCopy()}`;
+}
+
+export function attachmentsUnpreparedCopy(filesLost: boolean): string {
+  return filesLost
+    ? `${t`Attachments could not be prepared. Try again.`} ${attachFilesAgainCopy()}`
+    : t`Attachments could not be prepared. Your text was kept. Try again.`;
+}
+
 export type AgentThreadLaunchRequest = {
   readonly agent: { source: 'registry' | 'custom'; id: string };
   readonly owner?: { readonly brain: ShownBrain | null; readonly client: AgentThreadClient };
@@ -136,6 +150,7 @@ export type AgentThreadLaunchRequest = {
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
   readonly newChatSettings?: ResolvedNewChatSettings | null;
+  readonly filesLost?: () => boolean;
   readonly clickedAt?: number;
   readonly entryPoint?: ChatEntryPoint;
   readonly onFailure?: (message: string, failure: ThreadLaunchFailure) => void;
@@ -169,6 +184,7 @@ export function launchAgentThread({
   attachments,
   attachmentDraftId,
   newChatSettings,
+  filesLost = () => false,
   clickedAt,
   entryPoint,
   onFailure,
@@ -193,11 +209,16 @@ export function launchAgentThread({
   let closedWhileStarting = false;
   inFlight.set(launchKey, scope);
   const firstMessage = launchFirstMessage({ prompt, titleHint, attachments });
-  const fail = (message: string, failure: ThreadLaunchFailure, toastCopy = message) => {
+  const fail = (
+    message: string,
+    failure: ThreadLaunchFailure,
+    toastCopy = message,
+    toastCopyWithoutFiles = `${toastCopy} ${attachFilesAgainCopy()}`,
+  ) => {
     onFailure?.(message, failure);
     if (toastOnFailure)
       toast.show({
-        title: toastCopy,
+        title: filesLost() ? toastCopyWithoutFiles : toastCopy,
         tone: 'error',
         ...(agentHostUnavailable()
           ? { actions: { main: { kind: 'retry' as const, onSelect: retryAgentHost } } }
@@ -270,24 +291,30 @@ export function launchAgentThread({
       }
       if (err instanceof ThreadAttachmentsUnavailableError) {
         console.error('[agent-threads] launch failed', { kind: 'attachments-unavailable' });
-        return fail(t`Attachments could not be prepared. Your text was kept. Try again.`, {
-          kind: 'attachments-unavailable',
-        });
+        return fail(
+          attachmentsUnpreparedCopy(false),
+          { kind: 'attachments-unavailable' },
+          undefined,
+          attachmentsUnpreparedCopy(true),
+        );
       }
       if (err instanceof ThreadChannelUnavailableError && err.code === 'channel-dropped') {
         console.error('[agent-threads] launch failed', { kind: 'channel-dropped' });
         return fail(
           t`The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again.`,
           { kind: 'unconfirmed' },
+          undefined,
+          t`The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send.`,
         );
       }
       if (err instanceof ThreadCreateError && err.code === 'unknown-thread') {
         console.error('[agent-threads] launch failed', { kind: 'chat-deleted' });
-        return fail(t`This chat was deleted in another window. Your draft was kept.`, {
-          kind: 'refused',
-          message: err.message,
-          installReason: null,
-        });
+        return fail(
+          t`This chat was deleted in another window. Your draft was kept.`,
+          { kind: 'refused', message: err.message, installReason: null },
+          undefined,
+          t`This chat was deleted in another window. Your text was kept. Attach the files again.`,
+        );
       }
       const installReason = threadInstallFailureOf(err);
       const agentName =
@@ -299,6 +326,10 @@ export function launchAgentThread({
         installReason === null || agentName === undefined
           ? null
           : threadInstallFailureCopy(installReason, agentDisplayName(agentName));
+      const placeGone =
+        err instanceof ThreadChannelUnavailableError &&
+        (placeUnreached || scope.aborted) &&
+        !agentHostUnavailable();
       console.error('[agent-threads] launch failed', { kind: 'thread-launch-failed' });
       return fail(
         err instanceof ThreadCreateError
@@ -313,11 +344,12 @@ export function launchAgentThread({
           : err instanceof ThreadChannelUnavailableError
             ? { kind: 'not-sent' }
             : { kind: 'unconfirmed' },
-        err instanceof ThreadChannelUnavailableError
-          ? (placeUnreached || scope.aborted) && !agentHostUnavailable()
-            ? undefined
-            : threadChannelUnavailableCopy()
-          : (installCopy ?? t`Couldn't start the agent thread — please try again.`),
+        placeGone
+          ? undefined
+          : err instanceof ThreadChannelUnavailableError
+            ? threadChannelUnavailableCopy()
+            : (installCopy ?? t`Couldn't start the agent thread — please try again.`),
+        placeGone ? notSentWithoutFilesCopy() : undefined,
       );
     })
     .finally(() => {

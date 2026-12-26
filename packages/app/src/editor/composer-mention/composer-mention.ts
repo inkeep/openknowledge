@@ -1,4 +1,3 @@
-import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { t } from '@lingui/core/macro';
 import { type Editor, Extension, mergeAttributes, Node } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -23,6 +22,7 @@ import { lucideIconToSvgString } from '../registry/lucide-svg';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { ComposerMentionMenu } from './ComposerMentionMenu';
+import { readComposerDoc } from './composer-doc';
 import {
   ComposerCommand,
   ComposerSlashCommand,
@@ -476,48 +476,8 @@ function configureComposerMentionSuggestion(editor: Editor) {
   });
 }
 
-export type ComposerAttachmentPart = Extract<AttachmentPart, { kind: 'project-file' | 'folder' }>;
-
-export function serializeComposerContent(editor: Editor): {
-  instruction: string;
-  mentions: string[];
-  attachments: ComposerAttachmentPart[];
-} {
-  const mentions: string[] = [];
-  const attachments: ComposerAttachmentPart[] = [];
-  const seen = new Set<string>();
-  const lines: string[] = [];
-
-  editor.state.doc.forEach((block) => {
-    let line = '';
-    block.forEach((inline) => {
-      if (inline.type.name === 'composerMention') {
-        const path = String(inline.attrs.path ?? '');
-        if (path !== '') {
-          line += `@${path}`;
-          if (!seen.has(path)) {
-            seen.add(path);
-            mentions.push(path);
-            const label = String(inline.attrs.label ?? '');
-            const kind =
-              inline.attrs.mentionKind === 'folder'
-                ? ('folder' as const)
-                : ('project-file' as const);
-            attachments.push({ kind, path, name: label !== '' ? label : path });
-          }
-        }
-      } else if (inline.type.name === 'composerCommand') {
-        line += `/${String(inline.attrs.name ?? '')}`;
-      } else if (inline.isText) {
-        line += inline.text ?? '';
-      } else if (inline.type.name === 'hardBreak') {
-        line += '\n';
-      }
-    });
-    lines.push(line);
-  });
-
-  return { instruction: lines.join('\n').trim(), mentions, attachments };
+export function serializeComposerContent(editor: Editor): ReturnType<typeof readComposerDoc> {
+  return readComposerDoc(editor.getJSON());
 }
 
 export function isComposerEmpty(editor: Editor): boolean {

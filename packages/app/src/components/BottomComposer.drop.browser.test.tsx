@@ -734,9 +734,51 @@ test('Ask AI preserves the rich refused draft and releases ownership for an inte
   }
 });
 
-test.each([true, false])(
-  'Ask AI keeps newer edits and attachments after settlement %s and can send the new draft',
-  async (started) => {
+test('Ask AI still sends a refused prompt again, with its file, when the first try succeeds while that file is checked', async () => {
+  confirmLaunches = false;
+  let holdChecks = false;
+  const checks: Array<(result: 'exists') => void> = [];
+  installDesktop({
+    getPathForFile: (file: File) => `/Downloads/${file.name}`,
+    chatAttachments: stagingBridge(),
+    project: {
+      checkTargetExists: () =>
+        holdChecks
+          ? new Promise<'exists'>((resolve) => checks.push(resolve))
+          : Promise.resolve('exists'),
+    },
+  });
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  seedInstructionDraft();
+  await renderComposer();
+  dropImageOn(getInput(), new File(['original'], 'draft.pdf', { type: 'application/pdf' }));
+  await waitFor(() => expect(attachmentChipEvidence('draft.pdf')).not.toBeNull());
+  await userEvent.click(screen.getByTestId('ask-ai-send'));
+  await waitFor(() => expect(launches).toHaveLength(1));
+  await act(async () => launches[0]?.onSettled?.(false, 'Draft refused'));
+  holdChecks = true;
+  await userEvent.click(screen.getByTestId('ask-ai-send'));
+  await waitFor(() => expect(checks.length).toBeGreaterThan(0));
+
+  await act(async () => launches[0]?.onSettled?.(true));
+  await act(async () => {
+    for (const resolve of checks.splice(0)) resolve('exists');
+  });
+
+  await waitFor(() => expect(launches).toHaveLength(2));
+  expect(launches[1]?.prompt).toBe(launches[0]?.prompt);
+  expect(launches[1]?.attachments).toEqual(launches[0]?.attachments);
+  await act(async () => launches[1]?.onSettled?.(true));
+  expect(getInput().textContent).toBe('');
+  expect(attachmentChipEvidence('draft.pdf')).toBeNull();
+});
+
+test.each([
+  { started: true, left: ['Newer draft'] },
+  { started: false, left: ['Original draft', 'Newer draft'] },
+])(
+  'Ask AI keeps newer edits and attachments after settlement $started, below a prompt that was not sent, and can send $left',
+  async ({ started, left }) => {
     confirmLaunches = false;
     installDesktop({
       getPathForFile: (file: File) => `/Downloads/${file.name}`,
@@ -756,11 +798,11 @@ test.each([true, false])(
       dropImageOn(input, new File(['newer'], 'newer.pdf', { type: 'application/pdf' }));
       await waitFor(() => expect(attachmentChipEvidence('newer.pdf')).not.toBeNull());
       await act(async () => launches[0]?.onSettled?.(started, 'Test refusal'));
-      expect(input.textContent).toBe('Newer draft');
+      expect([...input.querySelectorAll('p')].map((line) => line.textContent)).toEqual(left);
       expect(attachmentChipEvidence('newer.pdf')).not.toBeNull();
       await userEvent.click(screen.getByTestId('ask-ai-send'));
       await waitFor(() => expect(launches).toHaveLength(2));
-      expect(launches[1]?.prompt).toContain('Newer draft');
+      for (const line of left) expect(launches[1]?.prompt).toContain(line);
       expect(launches[1]?.attachments).toMatchObject([{ name: 'newer.pdf' }]);
       await act(async () => launches[1]?.onSettled?.(true));
       expect(input.textContent).toBe('');

@@ -15683,6 +15683,9 @@ msgstr "Nie udało się wczytać komentowanego tekstu."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "Połączenie zostało zerwane przed rozpoczęciem czatu. Szkic został zachowany. Jeśli czat się nie pojawi, spróbuj jeszcze raz."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "Połączenie zostało zerwane przed rozpoczęciem czatu. Twój tekst został zachowany. Jeśli czat się nie pojawi, dołącz pliki ponownie, a potem wyślij."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "Połączenie mogło zostać przerwane albo od otwarcia tej karty mogła zostać wdrożona nowsza wersja OpenKnowledge."
 
@@ -16679,6 +16682,9 @@ msgstr "Ten czat używa konfiguracji agentów w {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Ten czat został usunięty w innym oknie. Szkic został zachowany."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "Ten czat został usunięty w innym oknie. Twój tekst został zachowany. Dołącz pliki ponownie."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "Historia tego czatu nie została w pełni zapisana, więc Twoja wiadomość mogła już zostać wysłana."
@@ -19763,6 +19769,9 @@ msgstr "Twoja subskrypcja kończy się dziś i nie zostanie odnowiona. Ewentualn
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Twój tekst jest przechowywany w kopii odzyskiwania na tym urządzeniu."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Twój tekst został zachowany. Dołącz pliki ponownie."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Nie udało się zapisać Twojego niedokończonego komentarza na tym urządzeniu. Zostań, aby go tu zachować, spróbuj ponownie lub wyjdź bez niego."

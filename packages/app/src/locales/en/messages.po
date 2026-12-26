@@ -15683,6 +15683,9 @@ msgstr "The commented text couldn't be loaded."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 
@@ -16679,6 +16682,9 @@ msgstr "This chat uses {0}'s agent config."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "This chat was deleted in another window. Your draft was kept."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "This chat was deleted in another window. Your text was kept. Attach the files again."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "This chat's history wasn't fully saved, so your message may already have been sent."
@@ -19763,6 +19769,9 @@ msgstr "Your subscription ends today and won't renew. Any refund follows §7 of 
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Your text is kept in a recovery copy on this device."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Your text was kept. Attach the files again."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."

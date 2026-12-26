@@ -15683,6 +15683,9 @@ msgstr "جس متن پر تبصرہ کیا گیا وہ لوڈ نہیں ہو سک
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "چیٹ شروع ہونے سے پہلے کنکشن منقطع ہو گیا۔ آپ کا مسودہ محفوظ ہے۔ اگر چیٹ نظر نہ آئے تو دوبارہ کوشش کریں۔"
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "چیٹ شروع ہونے سے پہلے کنکشن منقطع ہو گیا۔ آپ کا متن محفوظ ہے۔ اگر چیٹ نظر نہ آئے تو فائلیں دوبارہ منسلک کریں، پھر بھیجیں۔"
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "ہو سکتا ہے کنکشن ٹوٹ گیا ہو، یا اس ٹیب کے کھلنے کے بعد OpenKnowledge کا کوئی نیا ورژن تعینات ہوا ہو۔"
 
@@ -16679,6 +16682,9 @@ msgstr "یہ چیٹ {0} کی ایجنٹ کنفیگریشن استعمال کرت
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "یہ چیٹ کسی دوسری ونڈو میں حذف کر دی گئی۔ آپ کا مسودہ محفوظ ہے۔"
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "یہ چیٹ کسی دوسری ونڈو میں حذف کر دی گئی۔ آپ کا متن محفوظ ہے۔ فائلیں دوبارہ منسلک کریں۔"
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "اس چیٹ کی ہسٹری پوری طرح محفوظ نہیں ہوئی، اس لیے ہو سکتا ہے آپ کا پیغام پہلے ہی بھیجا جا چکا ہو۔"
@@ -19763,6 +19769,9 @@ msgstr "آپ کی سبسکرپشن آج ختم ہو جائے گی اور تجد�
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "آپ کا متن اس آلے پر بحالی کی کاپی میں رکھا گیا ہے۔"
+
+msgid "Your text was kept. Attach the files again."
+msgstr "آپ کا متن محفوظ ہے۔ فائلیں دوبارہ منسلک کریں۔"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "اس ڈیوائس پر آپ کا نامکمل تبصرہ محفوظ نہیں کیا جا سکا۔ اسے یہاں رکھنے کے لیے رکیں، دوبارہ کوشش کریں، یا اس کے بغیر جائیں۔"

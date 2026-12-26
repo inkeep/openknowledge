@@ -106,13 +106,14 @@ import { cn } from '@/lib/utils';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-composer-events';
 import {
-  clearComposerDraft,
   getComposerDraft,
+  promptIsOnItsWay,
   sentComposerDraft,
   setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
-  useClearSentDraft,
+  useDraftSettlement,
+  useHoldsPromptOnItsWay,
 } from './composer-draft-store';
 import { nextTouchedFiles } from './composer-touched-files';
 import { useDocumentEditorKind } from './use-document-editor-kind';
@@ -185,7 +186,7 @@ export function BottomComposer({
   const returnFocus = useRegionFocusReturn(() => cardRef.current);
   const clampRef = useRef<(() => void) | null>(null);
 
-  useClearSentDraft(inputRef);
+  useDraftSettlement(inputRef);
   const { doc: savedDraftDoc, agent: pick } = useSyncExternalStore(
     subscribeComposerDraft,
     getComposerDraft,
@@ -200,6 +201,7 @@ export function BottomComposer({
     removeRefused,
     prepareSubmission,
     getAttachments,
+    filesLost,
     clearSent,
     ingestFiles,
     removeAt: removePendingAttachment,
@@ -447,7 +449,9 @@ export function BottomComposer({
     readonly place: string;
     readonly quoted: SelectionSnapshot | null;
   } | null>(null);
-  const showSubmissionPending = pendingRecipient !== null || owedSend !== null;
+  const holdsPromptOnItsWay = useHoldsPromptOnItsWay(inputRef);
+  const showSubmissionPending =
+    pendingRecipient !== null || owedSend !== null || holdsPromptOnItsWay;
   const canSend =
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
@@ -553,17 +557,12 @@ export function BottomComposer({
   const launchSequence = useRef(0);
   const submissionPending = useRef(false);
   const primarySelection = pendingRecipient ?? selection;
-  const clearSentContext = (attachments?: ReturnType<typeof getAttachments>) => {
+  const clearSentContext = (attachments: ReturnType<typeof getAttachments>) => {
     setPinnedSelection((quoted) => (quoted === pinnedSelection ? null : quoted));
     setSelectionExpanded(false);
     setTouchedFiles([]);
     setDismissedFiles(new Set());
     clearSent(attachments);
-  };
-  const clearComposer = () => {
-    inputRef.current?.clear();
-    clearSentContext();
-    clearComposerDraft();
   };
 
   const dispatchComposed = async (
@@ -574,9 +573,24 @@ export function BottomComposer({
     clickedAt: number,
     sentFrom: ChatPlace,
   ): Promise<AgentSendOutcome> => {
-    const clearCollapsed = () => {
-      if (sentDraft.unedited()) clearSentContext(attachedBefore);
-      sentDraft.clear();
+    const delivered = (newerIsPending = false) => {
+      recordOnboardingUsedAgents();
+      sentDraft.delivered(() => {
+        if (newerIsPending) return 'newer-send-pending';
+        const input = inputRef.current;
+        if (input === null) {
+          if (sentDraft.unedited()) clearSentContext(attachedBefore);
+          return 'cleared';
+        }
+        if (before !== JSON.stringify(input.getContent())) return 'holds-newer-draft';
+        if (attachedBefore !== getAttachments()) {
+          if (window.okDesktop !== undefined) clearSent(attachedBefore);
+          return 'holds-newer-draft';
+        }
+        input.clear();
+        clearSentContext(attachedBefore);
+        return 'cleared';
+      });
     };
     if (input === null) {
       toast.show({ title: t`Couldn't send your prompt — please try again.`, tone: 'error' });
@@ -591,6 +605,7 @@ export function BottomComposer({
     }
     if (isThreadSelected) {
       const sequence = ++launchSequence.current;
+      let ownTurn = true;
       return new Promise<AgentSendOutcome>((resolve) => {
         startAgentThreadForInput(input, {
           ...(pick === null && enabledOverridesOnTheirWay()
@@ -599,23 +614,23 @@ export function BottomComposer({
           clickedAt,
           entryPoint: 'composer',
           sentFrom,
+          filesLost: () => filesLost(attachedBefore),
+          parking: sentDraft.parking(() => {
+            ownTurn = false;
+            resolve('held');
+          }),
           onSettled: (started, message) => {
+            const newerIsPending = !ownTurn && submissionPending.current;
+            ownTurn = false;
+            if (started === true) delivered(newerIsPending);
+            else if (started === false) sentDraft.failed();
             resolve(started === true ? 'sent' : started === 'forwarded' ? 'forwarded' : 'not-sent');
-            if (sequence === launchSequence.current) {
-              if (started === true) {
-                setLaunchError(null);
-                recordOnboardingUsedAgents();
-                if (inputRef.current === null) clearCollapsed();
-                else if (before === JSON.stringify(inputRef.current?.getContent())) {
-                  if (attachedBefore === getAttachments()) clearComposer();
-                  else if (window.okDesktop !== undefined) clearSent(attachedBefore);
-                }
-              } else if (started === 'forwarded') setLaunchError(null);
-              else
-                setLaunchError(
-                  message ?? t`Message not sent. Your draft was kept. Reconnect and try again.`,
-                );
-            }
+            if (sequence !== launchSequence.current) return;
+            setLaunchError(
+              started
+                ? null
+                : (message ?? t`Message not sent. Your draft was kept. Reconnect and try again.`),
+            );
           },
         });
       });
@@ -626,15 +641,10 @@ export function BottomComposer({
       return new Promise<AgentSendOutcome>((resolve) => {
         try {
           terminalLaunch.launchInTerminal(input, selectedCli, (started) => {
+            if (started) delivered();
             resolve(started ? 'sent' : 'not-sent');
-            if (sequence !== launchSequence.current) return;
-            if (!started) {
+            if (!started && sequence === launchSequence.current)
               setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
-              return;
-            }
-            recordOnboardingUsedAgents();
-            if (inputRef.current === null) clearCollapsed();
-            else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
           });
         } catch {
           toast.show({ title: t`Couldn't open the terminal — please try again.`, tone: 'error' });
@@ -649,18 +659,13 @@ export function BottomComposer({
       });
       return 'not-sent';
     }
-    const opened = () => {
-      recordOnboardingUsedAgents();
-      if (inputRef.current === null) clearCollapsed();
-      else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
-    };
     return dispatch(resolvedTarget.id, input, {
       installState: states[resolvedTarget.id],
       checkInstalled: refreshInstalledAgents,
-      onRetryOpened: opened,
+      onRetryOpened: () => delivered(),
     }).then((outcome): AgentSendOutcome => {
       if (!outcome.ok) return 'not-sent';
-      opened();
+      delivered();
       return 'sent';
     });
   };
@@ -725,12 +730,15 @@ export function BottomComposer({
     if (!canSend) return record('unavailable');
     if (submissionPending.current) return record('duplicate');
     if (pickUnsure) return setOwedSend({ place: shownPlace, quoted: pinnedSelection });
+    const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
+    if (promptIsOnItsWay(content.instruction)) return record('duplicate');
     submissionPending.current = true;
     setPendingRecipient(selection);
+    const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null, {
+      words: content.instruction,
+    });
     const operation = async (): Promise<AgentSendOutcome> => {
-      const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
       const before = JSON.stringify(inputRef.current?.getContent());
-      const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
       const brainShown = getBrainScopeSignal();
       const brain =
         isThreadSelected || composerBrain(workspace) !== null
@@ -758,10 +766,18 @@ export function BottomComposer({
       );
     };
     await operation()
-      .then(record, (error: unknown) => {
-        record('failed');
-        throw error;
-      })
+      .then(
+        (outcome) => {
+          if (outcome === 'forwarded') sentDraft.release();
+          else sentDraft.failed();
+          record(outcome);
+        },
+        (error: unknown) => {
+          sentDraft.failed();
+          record('failed');
+          throw error;
+        },
+      )
       .finally(() => {
         submissionPending.current = false;
         setPendingRecipient(null);

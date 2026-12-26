@@ -15683,6 +15683,9 @@ msgstr "댓글이 달린 텍스트를 불러올 수 없습니다."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "채팅이 시작되기 전에 연결이 끊겼습니다. 초안은 유지되었습니다. 채팅이 나타나지 않으면 다시 시도하세요."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "채팅이 시작되기 전에 연결이 끊겼습니다. 작성한 텍스트는 유지되었습니다. 채팅이 나타나지 않으면 파일을 다시 첨부한 뒤 보내세요."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "연결이 끊겼거나, 이 탭을 연 후 OpenKnowledge의 새 버전이 배포되었을 수 있습니다."
 
@@ -16679,6 +16682,9 @@ msgstr "이 채팅은 {0}의 에이전트 설정을 사용합니다."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "이 채팅은 다른 창에서 삭제되었습니다. 초안은 유지되었습니다."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "이 채팅은 다른 창에서 삭제되었습니다. 작성한 텍스트는 유지되었습니다. 파일을 다시 첨부하세요."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "이 채팅의 기록이 모두 저장되지 않아 메시지가 이미 전송되었을 수 있습니다."
@@ -19763,6 +19769,9 @@ msgstr "구독이 오늘 종료되며 갱신되지 않습니다. 환불은 <0>Se
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "텍스트는 이 기기의 복구 사본에 보관되어 있습니다."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "작성한 텍스트는 유지되었습니다. 파일을 다시 첨부하세요."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "이 기기에서 작성 중인 댓글을 저장하지 못했습니다. 머무르면 댓글이 그대로 남고, 다시 시도하거나 저장하지 않고 나갈 수도 있습니다."

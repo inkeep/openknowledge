@@ -15683,6 +15683,9 @@ msgstr "Não foi possível carregar o texto comentado."
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "A conexão caiu antes de o chat começar. Seu rascunho foi mantido. Se o chat não aparecer, tente novamente."
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "A conexão caiu antes de o chat começar. Seu texto foi mantido. Se o chat não aparecer, anexe os arquivos novamente e envie."
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "A conexão pode ter caído, ou pode ter sido publicada uma versão mais recente do OpenKnowledge desde que esta aba foi aberta."
 
@@ -16679,6 +16682,9 @@ msgstr "Este chat usa a configuração de agentes de {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Este chat foi excluído em outra janela. Seu rascunho foi mantido."
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "Este chat foi excluído em outra janela. Seu texto foi mantido. Anexe os arquivos novamente."
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "O histórico deste chat não foi totalmente salvo, então sua mensagem pode já ter sido enviada."
@@ -19763,6 +19769,9 @@ msgstr "Sua assinatura termina hoje e não será renovada. Qualquer reembolso se
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Seu texto está guardado em uma cópia de recuperação neste dispositivo."
+
+msgid "Your text was kept. Attach the files again."
+msgstr "Seu texto foi mantido. Anexe os arquivos novamente."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Não foi possível salvar seu comentário inacabado neste dispositivo. Fique para mantê-lo aqui, tente de novo ou saia sem ele."

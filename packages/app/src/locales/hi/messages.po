@@ -15683,6 +15683,9 @@ msgstr "टिप्पणी वाला टेक्स्ट लोड न�
 msgid "The connection dropped before the chat started. Your draft was kept. If the chat doesn't appear, try again."
 msgstr "चैट शुरू होने से पहले कनेक्शन टूट गया। आपका ड्राफ़्ट सुरक्षित रखा गया है। अगर चैट नहीं दिखती, तो फिर कोशिश करें।"
 
+msgid "The connection dropped before the chat started. Your text was kept. If the chat doesn't appear, attach the files again, then send."
+msgstr "चैट शुरू होने से पहले कनेक्शन टूट गया। आपका लिखा हुआ पाठ सुरक्षित रखा गया है। अगर चैट नहीं दिखती, तो फ़ाइलें फिर से अटैच करें, फिर भेजें।"
+
 msgid "The connection may have dropped, or a newer version of OpenKnowledge may have been deployed since this tab opened."
 msgstr "हो सकता है कनेक्शन टूट गया हो, या इस टैब के खुलने के बाद से OpenKnowledge का कोई नया संस्करण तैनात हुआ हो।"
 
@@ -16679,6 +16682,9 @@ msgstr "यह चैट {0} के एजेंट कॉन्फ़िगर�
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "यह चैट किसी दूसरी विंडो में हटा दी गई थी। आपका ड्राफ़्ट सुरक्षित रखा गया है।"
+
+msgid "This chat was deleted in another window. Your text was kept. Attach the files again."
+msgstr "यह चैट किसी दूसरी विंडो में हटा दी गई थी। आपका लिखा हुआ पाठ सुरक्षित रखा गया है। फ़ाइलें फिर से अटैच करें।"
 
 msgid "This chat's history wasn't fully saved, so your message may already have been sent."
 msgstr "इस चैट का इतिहास पूरी तरह सेव नहीं हुआ, इसलिए हो सकता है आपका संदेश पहले ही भेजा जा चुका हो।"
@@ -19763,6 +19769,9 @@ msgstr "आपकी सदस्यता आज खत्म हो जाए�
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "आपका टेक्स्ट इस डिवाइस पर पुनर्प्राप्ति कॉपी में रखा गया है।"
+
+msgid "Your text was kept. Attach the files again."
+msgstr "आपका लिखा हुआ पाठ सुरक्षित रखा गया है। फ़ाइलें फिर से अटैच करें।"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "इस डिवाइस पर आपकी अधूरी टिप्पणी सहेजी नहीं जा सकी। इसे यहीं रखने के लिए रुकें, फिर कोशिश करें, या इसके बिना जाएं।"

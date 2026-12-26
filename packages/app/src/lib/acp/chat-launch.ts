@@ -11,6 +11,7 @@ import { changeChatOfPlace } from '@/lib/acp/chat-places';
 import { type EnabledOverrides, getEnabledOverrides } from '@/lib/acp/enabled-agents';
 import {
   type AgentThreadLaunchRequest,
+  attachFilesAgainCopy,
   launchAgentThread,
   type ThreadLaunchFailure,
 } from '@/lib/acp/launch-agent-thread';
@@ -205,7 +206,7 @@ export function createChatLaunches({
     }
     begunNonce = intent.nonce;
     settingsShown.delete(intent.nonce);
-    intent.begin?.();
+    if (intent.begin?.() === false) return;
     notify();
     let failureMessage: string | undefined;
     served.launch(
@@ -220,6 +221,7 @@ export function createChatLaunches({
         attachments: intent.attachments ?? undefined,
         attachmentDraftId: intent.attachmentDraftId,
         newChatSettings: intent.newChatSettings,
+        filesLost: intent.filesLost,
         clickedAt: intent.clickedAt,
         entryPoint: intent.entryPoint ?? 'launch-request',
       },
@@ -306,9 +308,14 @@ export function createChatLaunches({
           void launching.then(({ kind }) => onSettled(kind));
         },
         openAgentSettings: () => {
-          const title = `${t`Your message wasn't sent.`} ${t`No agents enabled.`}`;
+          const unsent = waiting();
+          const title = [
+            t`Your message wasn't sent.`,
+            t`No agents enabled.`,
+            ...(unsent?.filesLost?.() === true ? [attachFilesAgainCopy()] : []),
+          ].join(' ');
           toast.show({ title, tone: 'error' });
-          waiting()?.onSettled?.(false, title);
+          unsent?.onSettled?.(false, title);
         },
       };
       drain();

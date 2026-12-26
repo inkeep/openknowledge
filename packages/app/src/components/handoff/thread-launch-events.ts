@@ -17,6 +17,11 @@ export interface AgentThreadLaunchDetail {
   readonly newChatSettings?: ResolvedNewChatSettings | null;
   readonly clickedAt?: number;
   readonly entryPoint?: ChatEntryPoint;
+  readonly filesLost?: () => boolean;
+  readonly parking?: {
+    readonly parked: () => void;
+    readonly resume: () => boolean;
+  };
   readonly onSettled?: (started: boolean | 'forwarded', message?: string) => void;
 }
 
@@ -38,6 +43,8 @@ function toNoteWindowAgentThreadAction(
 }
 
 const OPENING_WINDOW_ONLY_KEYS: ReadonlySet<string> = new Set([
+  'filesLost',
+  'parking',
   'onSettled',
   'clickedAt',
   'entryPoint',

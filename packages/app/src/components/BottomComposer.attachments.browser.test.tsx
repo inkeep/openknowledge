@@ -632,7 +632,7 @@ describe('a prompt whose place is left while its files are checked', () => {
     { refused: 'the brain cannot be reached any more', refuses: 'openPlace' },
     { refused: 'a file cannot be copied', refuses: 'stage' },
   ] as const)(
-    'when $refused after the box has closed, no chat starts and a notice says that the text was kept',
+    'when $refused after the box has closed, no chat starts and a notice says that the text was kept and asks for the files again',
     async ({ refuses }) => {
       const { answers, created, sendAndLeave } = await openBox('ask');
       await ONE_REMOVED.attachFiles();
@@ -648,7 +648,9 @@ describe('a prompt whose place is left while its files are checked', () => {
 
       await expect
         .poll(() => shownNotices().map(({ title }) => title), { timeout: 5_000 })
-        .toEqual(['Attachments could not be prepared. Your text was kept. Try again.']);
+        .toEqual([
+          'Attachments could not be prepared. Try again. Your text was kept. Attach the files again.',
+        ]);
       expect(created).not.toHaveBeenCalled();
       expect(launches).toEqual([]);
     },

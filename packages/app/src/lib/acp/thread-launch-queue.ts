@@ -17,8 +17,9 @@ export interface ThreadLaunchIntent {
   readonly settingsPending?: boolean;
   readonly clickedAt?: number;
   readonly entryPoint?: AgentThreadLaunchDetail['entryPoint'];
+  readonly filesLost?: AgentThreadLaunchDetail['filesLost'];
   readonly onSettled?: AgentThreadLaunchDetail['onSettled'];
-  readonly begin?: () => void;
+  readonly begin?: () => boolean;
   readonly park?: () => void;
   readonly nonce: number;
 }
@@ -62,6 +63,11 @@ export function createThreadLaunchQueue(
     add(detail) {
       lastNonce += 1;
       const nonce = lastNonce;
+      const leaveQueue = (): void =>
+        change(() => {
+          queued = queued.filter((other) => other !== launch);
+          parked.delete(nonce);
+        });
       const clickedAt = detail.clickedAt ?? now();
       const intentWith = (
         settings: Pick<ThreadLaunchIntent, 'newChatSettings' | 'settingsPending'>,
@@ -74,19 +80,25 @@ export function createThreadLaunchQueue(
         attachmentDraftId: detail.attachmentDraftId,
         clickedAt,
         ...(detail.entryPoint === undefined ? {} : { entryPoint: detail.entryPoint }),
+        filesLost: detail.filesLost,
         settingsPending: false,
         ...settings,
         nonce,
-        begin: () => change(() => parked.delete(nonce)),
-        park: () =>
-          change(() => {
-            if (queued.includes(launch)) parked.add(nonce);
-          }),
+        begin: () => {
+          if (parked.has(nonce) && detail.parking?.resume() === false) {
+            leaveQueue();
+            return false;
+          }
+          change(() => parked.delete(nonce));
+          return true;
+        },
+        park: () => {
+          if (parked.has(nonce) || !queued.includes(launch)) return;
+          change(() => parked.add(nonce));
+          detail.parking?.parked();
+        },
         onSettled: (started, message) => {
-          change(() => {
-            queued = queued.filter((other) => other !== launch);
-            parked.delete(nonce);
-          });
+          leaveQueue();
           detail.onSettled?.(started, message);
         },
       });
