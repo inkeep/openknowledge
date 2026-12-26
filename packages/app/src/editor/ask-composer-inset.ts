@@ -8,6 +8,8 @@ import {
 
 export const ASK_COMPOSER_HEIGHT_VAR = '--ask-composer-height';
 
+export const ASK_COMPOSER_HEIGHT_RESERVE_PX = 56;
+
 export const ASK_COMPOSER_INSET_SELECTORS = [
   DOCUMENT_SCROLL_HOST_SELECTOR,
   `${DOCUMENT_SCROLL_HOST_SELECTOR} :is(.ProseMirror, .cm-content)`,

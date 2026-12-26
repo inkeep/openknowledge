@@ -9,9 +9,10 @@ import { CollaborationSessionContext } from '@/lib/collaboration-session-context
 import { withEmptyFileList } from '../../../tests/browser/editor-files.test-helper';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { publishAskComposerHeight } from '../ask-composer-inset';
+import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
+import { ASK_COMPOSER_HEIGHT_RESERVE_PX, publishAskComposerHeight } from '../ask-composer-inset';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
-import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
+import { DOCUMENT_SCROLL_HOST_CLASS, DOCUMENT_SCROLL_HOST_SELECTOR } from '../document-scrollports';
 import { textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from '../extensions/shared';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
@@ -69,7 +70,7 @@ function DocumentWithToolbar({
   return (
     <CollaborationSessionContext value={null}>
       <PageListProvider enabled={false}>
-        <div className="p-12">
+        <div className={`${DOCUMENT_SCROLL_HOST_CLASS} h-dvh overflow-y-auto p-12`}>
           <EditorContent editor={editor} />
         </div>
         {mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
@@ -728,6 +729,8 @@ describe('the key to the end of a page longer than two screens', () => {
   });
 
   const longList = LINES.map((_line, index) => paragraph(`${index}`));
+  const screenshotUrl = new URL(realShotUrl, window.location.href).href;
+  const screenshot = component('img', { src: screenshotUrl, alt: 'Screenshot', loading: 'eager' });
   const listOf = (...items: object[]) => ({
     type: 'list',
     content: items.map((item) => ({ type: 'listItem', content: [paragraph(''), item] })),
@@ -736,19 +739,25 @@ describe('the key to the end of a page longer than two screens', () => {
   test.each([
     ['the last text', longList, TO_END],
     ['the last text with Shift', longList, EXTEND_TO_END],
-    ['a picture that ends the last block', [...longList, picture], TO_END],
+    ['a picture that ends the last block', [...longList, screenshot], TO_END],
   ])('scrolls %s clear of the composer', async (_, items, key) => {
+    const loadedPicture = new Image();
+    loadedPicture.src = screenshotUrl;
+    await loadedPicture.decode();
     const composerHeight = 100;
-    publishAskComposerHeight(composerHeight);
+    publishAskComposerHeight(composerHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX);
     onTestFinished(() => publishAskComposerHeight(null));
     const editor = await openBlocks(...LINES, listOf(...items));
-    const pane = editor.view.dom.closest<HTMLElement>('.p-12');
-    pane?.classList.add(DOCUMENT_SCROLL_HOST_CLASS);
-    pane?.style.setProperty('height', '100vh');
-    pane?.style.setProperty('overflow-y', 'auto');
     const insideLastBlock = editor.view.dom.lastElementChild?.firstElementChild;
     const isLastBlockDrawn = () =>
       insideLastBlock?.checkVisibility({ contentVisibilityAuto: true });
+    const shownPictures = () =>
+      Array.from(editor.view.dom.querySelectorAll('.ok-image-slot')).filter(
+        (slot) =>
+          slot.querySelector('[aria-busy="true"]') === null &&
+          slot.querySelector('img')?.naturalWidth,
+      );
+    await expect.poll(shownPictures).toHaveLength(items.length - longList.length);
     await putCaretIn(editor, 'Line 1.', 'end');
     expect(isLastBlockDrawn()).toBe(false);
 
@@ -756,6 +765,7 @@ describe('the key to the end of a page longer than two screens', () => {
     await expect.poll(isLastBlockDrawn).toBe(true);
 
     const caretBottom = () => editor.view.coordsAtPos(editor.state.selection.head).bottom;
+    const pane = editor.view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR);
     const paneBottom = pane?.getBoundingClientRect().bottom ?? 0;
     await expect.poll(caretBottom).toBeLessThan(paneBottom - composerHeight + 1);
     expect(caretBottom()).toBeGreaterThan(0);

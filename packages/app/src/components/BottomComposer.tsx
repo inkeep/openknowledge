@@ -33,7 +33,10 @@ import { RotatingComposerPlaceholder } from '@/components/RotatingComposerPlaceh
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
-import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
+import {
+  ASK_COMPOSER_HEIGHT_RESERVE_PX,
+  publishAskComposerHeight,
+} from '@/editor/ask-composer-inset';
 import type {
   ComposerAttachmentDropPolicy,
   ComposerMentionInputHandle,
@@ -132,7 +135,6 @@ export const COMPOSER_SUGGESTION_POPUP_LABELS = [
   'composer-mention',
   'composer-slash',
 ] as const satisfies readonly SuggestionPopupLabel[];
-const ASK_COMPOSER_HEIGHT_RESERVE_PX = 56;
 
 const COMPOSER_PORTAL_SELECTOR = [
   ...COMPOSER_SUGGESTION_POPUP_LABELS.map((label) => `[data-suggestion-popup="${label}"]`),
