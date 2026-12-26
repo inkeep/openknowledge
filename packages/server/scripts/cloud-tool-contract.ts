@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, relative } from 'node:path';
-import { argv } from 'node:process';
+import { argv as processArgs } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import {
@@ -157,14 +157,6 @@ function operationOutputsOf(outputs: Readonly<Record<string, unknown>>): Record<
   );
 }
 
-const OPERATION_OUTPUTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
-  Object.fromEntries(
-    [cloudMcpTool(brainsTool.name), ...cloudMcpApiTools()].map((tool) => [
-      tool.name,
-      tool.outputs(),
-    ]),
-  );
-
 export function wordingDigest(...described: readonly unknown[]): string {
   const found: string[] = [];
   const visit = (value: unknown, wording: boolean): void => {
@@ -230,24 +222,22 @@ export function buildLocalToolContract(): DescribedToolContract {
 
 export function buildCloudToolContract(): CloudToolContract {
   const tools: Record<string, ToolContract> = {};
-  const withOperations = (name: string, contract: ToolContract): ToolContract => {
-    const outputs = OPERATION_OUTPUTS[name];
-    return outputs === undefined
-      ? contract
-      : { ...contract, operationOutputs: operationOutputsOf(outputs) };
-  };
   for (const tool of cloudMcpToolJsonSchemas())
-    tools[tool.name] = withOperations(tool.name, {
+    tools[tool.name] = {
       inputSchema: normalize(tool.inputSchema) as Schema,
       outputSchema: normalize(tool.outputSchema) as Schema,
       annotations: annotationsOf(tool.annotations),
-    });
+      ...(tool.name === brainsTool.name && {
+        operationOutputs: operationOutputsOf(cloudMcpTool(tool.name).outputs()),
+      }),
+    };
   for (const tool of cloudMcpApiTools())
-    tools[tool.name] = withOperations(tool.name, {
+    tools[tool.name] = {
       inputSchema: normalize(advertisedInputJsonSchema(tool.config.inputSchema)) as Schema,
       outputSchema: normalize(advertisedOutputJsonSchema(tool.config.outputSchema)) as Schema,
       annotations: annotationsOf(tool.config.annotations),
-    });
+      operationOutputs: operationOutputsOf(tool.outputs()),
+    };
   return {
     tools: Object.fromEntries(
       Object.keys(tools)
@@ -2660,7 +2650,7 @@ export function resolveServedFragmentFormat(inputs: FragmentFormatInputs = {}): 
   return format;
 }
 
-function printCloudReleaseBaseline(remote: string): void {
+function printCloudReleaseBaseline(remote: string, streams: OutputStreams): void {
   const release = readLatestCloudRelease(remote);
   if (release.kind === 'none')
     throw new ContractReadError(
@@ -2681,10 +2671,10 @@ function printCloudReleaseBaseline(remote: string): void {
     throw new ContractReadError(
       `Could not resolve the commit for the OpenKnowledge Cloud release baseline ${release.tag}: ${resolved.stderr || 'git returned no commit'}`,
     );
-  process.stdout.write(`tag=${release.tag}\ncommit=${commit}\n`);
+  streams.stdout(`tag=${release.tag}\ncommit=${commit}\n`);
 }
 
-function printServedCloudReleaseBaseline(remote: string): void {
+function printServedCloudReleaseBaseline(remote: string, streams: OutputStreams): void {
   const release = readServedToolContract(remote);
   if (release.kind === 'none')
     throw new ContractReadError(
@@ -2705,10 +2695,38 @@ function printServedCloudReleaseBaseline(remote: string): void {
     throw new ContractReadError(
       `Could not resolve the commit for the OpenKnowledge Cloud served baseline ${release.tag}: ${resolved.stderr || 'git returned no commit'}`,
     );
-  process.stdout.write(`tag=${release.tag}\ncommit=${commit}\n`);
+  streams.stdout(`tag=${release.tag}\ncommit=${commit}\n`);
 }
 
-function main(): 0 | 1 {
+export function checkStableTools(
+  stable: { readonly tag: string; readonly toolSnapshot: string },
+  base: { readonly ref: string; readonly snapshot: string },
+  current: CloudToolContract,
+  readMajors: ReadAppMajors,
+  streams: OutputStreams,
+): string | undefined {
+  const { inherited, introduced } = toolBreaksSinceStable(
+    parseToolSnapshot(stable.toolSnapshot, `${CLOUD_SNAPSHOT.file} at ${stable.tag}`),
+    parseToolSnapshot(base.snapshot, `${CLOUD_SNAPSHOT.file} at ${base.ref}`),
+    current,
+  );
+  if (inherited.length > 0)
+    writeReport(
+      streams,
+      `${inherited.length} Cloud tool changes already on ${base.ref} break ${stable.tag}:\n${bullet(inherited)}`,
+    );
+  if (introduced.length > 0) {
+    const { baseMajor, declaresBreak } = readMajors();
+    const breaking = `these Cloud tool changes since ${base.ref} break ${stable.tag}`;
+    if (declaresBreak)
+      writeReport(streams, `Declared by this change: ${breaking}:\n${bullet(introduced)}`);
+    else
+      return `Refused: ${breaking}, and this change declares no break:\n${bullet(introduced)}\n${toolBreakAdvice(baseMajor, CLOUD_SNAPSHOT)}`;
+  }
+  return undefined;
+}
+
+function main(argv: readonly string[], streams: OutputStreams, snapshotPath: string): 0 | 1 {
   const checking = argv.includes('--check');
   const freshnessOnly = argv.includes('--freshness-only');
   if (
@@ -2722,37 +2740,37 @@ function main(): 0 | 1 {
           arg.startsWith('--print-'),
       ))
   ) {
-    process.stderr.write(
+    streams.stderr(
       'Usage: --check --freshness-only\n--freshness-only requires --check and cannot be combined with --base or --print-*.\n',
     );
     return 1;
   }
   if (argv.includes('--print-floor')) {
-    const floor = resolveCloudAppFloor({ note: (line) => process.stderr.write(`${line}\n`) });
-    process.stdout.write(floor ?? '');
+    const floor = resolveCloudAppFloor({ note: (line) => streams.stderr(`${line}\n`) });
+    streams.stdout(floor ?? '');
     return 0;
   }
   timeLeftFor('cloud-tool-contract', argv.slice(2));
   if (argv.includes('--print-fragment-format')) {
     const format = resolveServedFragmentFormat({
-      note: (line) => process.stderr.write(`${line}\n`),
+      note: (line) => streams.stderr(`${line}\n`),
     });
-    process.stdout.write(String(format));
+    streams.stdout(String(format));
     return 0;
   }
   if (argv.includes('--print-release-baseline')) {
-    printCloudReleaseBaseline(process.env.OK_CLOUD_RELEASE_REMOTE || 'origin');
+    printCloudReleaseBaseline(process.env.OK_CLOUD_RELEASE_REMOTE || 'origin', streams);
     return 0;
   }
   if (argv.includes('--print-served-release-baseline')) {
-    printServedCloudReleaseBaseline(process.env.OK_CLOUD_RELEASE_REMOTE || 'origin');
+    printServedCloudReleaseBaseline(process.env.OK_CLOUD_RELEASE_REMOTE || 'origin', streams);
     return 0;
   }
-  const committed = existsSync(SNAPSHOT) ? readFileSync(SNAPSHOT, 'utf8') : undefined;
+  const committed = existsSync(snapshotPath) ? readFileSync(snapshotPath, 'utf8') : undefined;
   const current = buildCloudToolContract();
   const closed = closedOutputs(current);
   if (closed.length > 0) {
-    process.stderr.write(
+    streams.stderr(
       `These advertised tool outputs are closed, so a field or value added later breaks clients that validate them:\n${bullet(closed)}\nWrap the output schema in openedOutput() (src/mcp/brain/shared/open-output.ts).` +
         '\n',
     );
@@ -2765,10 +2783,10 @@ function main(): 0 | 1 {
         committed === undefined
           ? `${CLOUD_SNAPSHOT.file} is missing. Run: ${CLOUD_SNAPSHOT.regenerate}`
           : staleSnapshot(CLOUD_SNAPSHOT);
-      process.stderr.write(`${message}\n`);
+      streams.stderr(`${message}\n`);
       return 1;
     }
-    process.stdout.write(
+    streams.stdout(
       'Cloud tool snapshot freshness checked; Cloud release compatibility omitted (--freshness-only).\n',
     );
     return 0;
@@ -2778,11 +2796,6 @@ function main(): 0 | 1 {
     readFile: (path) => readFileSync(path, 'utf8'),
     git: runGit,
   });
-  const streams: OutputStreams = {
-    stdout: (text) => process.stdout.write(text),
-    stderr: (text) => process.stderr.write(text),
-    githubActions: process.env.GITHUB_ACTIONS === 'true',
-  };
   const ref = comparisonBase(argv, policy.mode, process.env, runGit);
   const base = ref ? { ref, snapshot: readBaseSnapshot(ref) } : undefined;
   const remote = process.env.OK_CLOUD_RELEASE_REMOTE || 'origin';
@@ -2806,9 +2819,9 @@ function main(): 0 | 1 {
   const accepted =
     release === undefined ? undefined : parseAcceptedBreaks(readFileSync(ACCEPTED_BREAKS, 'utf8'));
   if (release?.kind === 'found')
-    process.stdout.write(`Breaks against ${release.tag} are checked because ${policy.because}.\n`);
+    streams.stdout(`Breaks against ${release.tag} are checked because ${policy.because}.\n`);
   else if (release === undefined && checking)
-    process.stdout.write(
+    streams.stdout(
       `Breaks against the /v1 baseline release are not checked because ${policy.because}.\n`,
     );
   const stable = release?.kind === 'found' && release.baseline === 'stable' ? release : undefined;
@@ -2841,31 +2854,20 @@ function main(): 0 | 1 {
     };
     return majors;
   };
-  let stableRefusal: string | undefined;
-  if (stable && base?.snapshot !== undefined && stable.toolSnapshot !== base.snapshot) {
-    const { inherited, introduced } = toolBreaksSinceStable(
-      parseToolSnapshot(stable.toolSnapshot, `${CLOUD_SNAPSHOT.file} at ${stable.tag}`),
-      parseToolSnapshot(base.snapshot, `${CLOUD_SNAPSHOT.file} at ${base.ref}`),
-      current,
-    );
-    if (inherited.length > 0)
-      writeReport(
-        streams,
-        `${inherited.length} Cloud tool changes already on ${base.ref} break ${stable.tag}:\n${bullet(inherited)}`,
-      );
-    if (introduced.length > 0) {
-      const { baseMajor, declaresBreak } = readMajors();
-      const breaking = `these Cloud tool changes since ${base.ref} break ${stable.tag}`;
-      if (declaresBreak)
-        writeReport(streams, `Declared by this change: ${breaking}:\n${bullet(introduced)}`);
-      else
-        stableRefusal = `Refused: ${breaking}, and this change declares no break:\n${bullet(introduced)}\n${toolBreakAdvice(baseMajor, CLOUD_SNAPSHOT)}`;
-    }
-  }
+  const stableRefusal =
+    stable && base?.snapshot !== undefined && stable.toolSnapshot !== base.snapshot
+      ? checkStableTools(
+          stable,
+          { ref: base.ref, snapshot: base.snapshot },
+          current,
+          readMajors,
+          streams,
+        )
+      : undefined;
   const toolBase = base ?? (stable && { ref: stable.tag, snapshot: stable.toolSnapshot });
   const { result, report } = gateResult(committed, current, readMajors, toolBase, policy.mode);
   if (report?.status === 'reported' || (report && !base)) writeReport(streams, report.message);
-  else if (report !== null) process.stdout.write(`${report.message}\n`);
+  else if (report !== null) streams.stdout(`${report.message}\n`);
   const api =
     release === undefined || currentApi === undefined || accepted === undefined
       ? undefined
@@ -2884,11 +2886,11 @@ function main(): 0 | 1 {
   }
   if (result.status === 'reported') writeReport(streams, result.message);
   if (result.status === 'breaking') {
-    process.stderr.write(`${result.message}\n`);
+    streams.stderr(`${result.message}\n`);
     return 1;
   }
-  writeFileSync(SNAPSHOT, serializeContract(current));
-  process.stdout.write(`Wrote ${SNAPSHOT}\n`);
+  writeFileSync(snapshotPath, serializeContract(current));
+  streams.stdout(`Wrote ${snapshotPath}\n`);
   return 0;
 }
 
@@ -2896,10 +2898,14 @@ export function workflowCommandData(text: string): string {
   return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 }
 
-if (fileURLToPath(import.meta.url) === argv[1]) {
+export function runCloudToolCommand(
+  argv: readonly string[],
+  streams: OutputStreams,
+  snapshotPath = SNAPSHOT,
+): 0 | 1 {
   try {
     callerDeadline = readCallerDeadline(process.env.OK_STEP_DEADLINE_EPOCH_MS);
-    process.exitCode = main();
+    return main(argv, streams, snapshotPath);
   } catch (failure) {
     const message = failure instanceof Error ? failure.message : String(failure);
     const stack =
@@ -2907,7 +2913,18 @@ if (fileURLToPath(import.meta.url) === argv[1]) {
       !(failure instanceof ContractReadError || failure instanceof AppMajorReadError)
         ? `${failure.stack}\n`
         : '';
-    process.stderr.write(`::error::${workflowCommandData(message)}\n${stack}`);
-    process.exitCode = 1;
+    streams.stderr(`::error::${workflowCommandData(message)}\n${stack}`);
+    return 1;
+  } finally {
+    callerDeadline = Number.POSITIVE_INFINITY;
   }
+}
+
+if (fileURLToPath(import.meta.url) === processArgs[1]) {
+  const streams: OutputStreams = {
+    stdout: (text) => process.stdout.write(text),
+    stderr: (text) => process.stderr.write(text),
+    githubActions: process.env.GITHUB_ACTIONS === 'true',
+  };
+  process.exitCode = runCloudToolCommand(processArgs, streams);
 }

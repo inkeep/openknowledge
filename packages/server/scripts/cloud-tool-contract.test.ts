@@ -19,7 +19,7 @@ import { afterAll, describe, expect, onTestFinished, type TestContext, test, vi 
 import { z } from 'zod';
 import { preMovePath } from '../../../scripts/pre-move-path.mjs';
 import { spawnUnderOwnerLifeline } from '../../../test-support/owner-lifeline';
-import { advertisedInputJsonSchema } from '../src/mcp/brain/shared/open-output.ts';
+import { advertisedInputJsonSchema, lazily } from '../src/mcp/brain/shared/open-output.ts';
 import {
   buildCloudToolContract,
   type CloudToolContract,
@@ -27,6 +27,7 @@ import {
   checkContract,
   checkerGit,
   checkPublicApi,
+  checkStableTools,
   closedOutputs,
   contractBreaks,
   fragmentFormatIn,
@@ -52,6 +53,7 @@ import {
   releasesOnUpdateFeed,
   resolveCloudAppFloor,
   resolveServedFragmentFormat,
+  runCloudToolCommand,
   serializeContract,
   showAtRevision,
   writeCheckOutcomes,
@@ -526,12 +528,16 @@ describe('a Cloud tool contract change', () => {
     let reads = 0;
     const counted: ReadAppMajors = () => {
       reads += 1;
-      return { baseMajor: 0, declaresBreak: false, countsCommittedChangesets: true };
+      return { baseMajor: 0, declaresBreak: true, countsCommittedChangesets: true };
     };
-    gateResult(serializeContract(baseline), broken, counted, {
+    const { result, report } = gateResult(serializeContract(baseline), broken, counted, {
       ref: 'base-sha',
       snapshot: serializeContract(baseline),
     });
+    expect(report?.status).toBe('allowed');
+    expect(report?.message).toContain('Since base-sha:');
+    expect(result.status).toBe('allowed');
+    expect(result.message).toContain('brains: tool removed or renamed');
     expect(reads).toBe(1);
   });
 
@@ -629,6 +635,23 @@ test('a /v1-backed tool compares each operation output, and adding an operation 
   added.tools.invitations.outputSchema.anyOf.push({ type: 'object' });
   expect(contractBreaks(current, added)).toEqual([]);
 });
+
+const currentSnapshot = lazily(() => serializeContract(buildCloudToolContract()));
+
+function runInProcess(args: string[], snapshotPath: string) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const status = runCloudToolCommand(
+    [process.execPath, CHECK_SCRIPT, ...args],
+    {
+      stdout: (text) => stdout.push(text),
+      stderr: (text) => stderr.push(text),
+      githubActions: false,
+    },
+    snapshotPath,
+  );
+  return { status, stdout: stdout.join(''), stderr: stderr.join('') };
+}
 
 const CHECKER_OUTPUT_LIMIT = 1024 * 1024;
 
@@ -1067,6 +1090,18 @@ describe('the Cloud tool snapshot without a waiver ledger', () => {
   const run = async (context: TestContext, args: string[], snapshot: string | undefined) => {
     const directory = mkdtempSync(join(tmpdir(), 'ok-contract-freshness-'));
     context.onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, 'cloud-tool-contract.json');
+    if (args.some((arg) => arg.startsWith('--print-') && arg !== '--print-floor')) {
+      vi.stubEnv('PATH', directory);
+      vi.stubEnv('OK_STEP_DEADLINE_EPOCH_MS', undefined);
+      try {
+        const result = runInProcess(args, path);
+        expect(existsSync(path)).toBe(false);
+        return result;
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
     const preload = writeToolSnapshotPreload(directory, snapshot, 'missing');
     const result = await runCloudChecker(
       args,
@@ -1079,16 +1114,13 @@ describe('the Cloud tool snapshot without a waiver ledger', () => {
       CHECK_SCRIPT,
       preload,
     );
-    const path = join(directory, 'cloud-tool-contract.json');
     if (snapshot === undefined) expect(existsSync(path)).toBe(false);
     else expect(readFileSync(path, 'utf8')).toBe(snapshot);
     return result;
   };
 
-  const fresh = () => serializeContract(buildCloudToolContract());
-
   test('--check --freshness-only reports the omitted release check on a fresh snapshot', async (context) => {
-    const result = await run(context, ['--check', '--freshness-only'], fresh());
+    const result = await run(context, ['--check', '--freshness-only'], currentSnapshot());
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(
       'Cloud tool snapshot freshness checked; Cloud release compatibility omitted (--freshness-only).\n',
@@ -1098,7 +1130,7 @@ describe('the Cloud tool snapshot without a waiver ledger', () => {
   test.for(['stale', 'missing'])(
     '--check --freshness-only refuses a %s snapshot',
     async (state, context) => {
-      const snapshot = state === 'stale' ? fresh().trimEnd() : undefined;
+      const snapshot = state === 'stale' ? currentSnapshot().trimEnd() : undefined;
       const result = await run(context, ['--check', '--freshness-only'], snapshot);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
@@ -1163,10 +1195,7 @@ describe('the snapshot read at --base', () => {
 
   test('a base commit without the snapshot leaves only the committed snapshot to check', async (context) => {
     const run = await inScratchRepo((gitDir) => {
-      const preload = writeToolSnapshotPreload(
-        join(gitDir, '..'),
-        serializeContract(buildCloudToolContract()),
-      );
+      const preload = writeToolSnapshotPreload(join(gitDir, '..'), currentSnapshot());
       return check(
         context,
         '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
@@ -1191,7 +1220,7 @@ describe('the snapshot read at --base', () => {
         context,
         base,
         { ...gitEnv, GIT_DIR: gitDir, OK_CLOUD_RELEASE_REMOTE: gitDir },
-        writeToolSnapshotPreload(join(gitDir, '..'), serializeContract(buildCloudToolContract())),
+        writeToolSnapshotPreload(join(gitDir, '..'), currentSnapshot()),
       );
     });
     expect(run.stderr).toContain(
@@ -1288,13 +1317,33 @@ describe('the deploy-time Cloud app floor', () => {
     };
   };
   const clockOrigin = Date.UTC(2026, 0, 1);
+  function runListingInProcess(path: string, callLog: string, env: NodeJS.ProcessEnv) {
+    const wait = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out');
+    try {
+      vi.stubEnv('PATH', path);
+      vi.stubEnv('OK_TEST_GH_CALL_LOG', callLog);
+      vi.stubEnv(
+        'OK_STEP_DEADLINE_EPOCH_MS',
+        env.OK_STEP_DEADLINE_EPOCH_MS ?? String(Date.now() + 15_000),
+      );
+      vi.stubEnv('OK_CLOUD_CHECKER_TRACE_FILE', undefined);
+      for (const key of ['OK_TEST_STATUS', 'OK_TEST_GH_ERROR', 'PERSISTENT', 'BAD_PAGE'])
+        vi.stubEnv(key, env[key]);
+      return runInProcess(['--print-floor'], join(callLog, '..', 'cloud-tool-contract.json'));
+    } finally {
+      wait.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }
+
   const printFloorWithGh = async (
     context: TestContext,
     ghScript: string,
     env: NodeJS.ProcessEnv = outsidePullRequest(),
-    readElapsedMs?: readonly number[],
+    execution?: readonly number[] | 'in-process',
     args: readonly string[] = ['--print-floor'],
   ) => {
+    const readElapsedMs = execution === 'in-process' ? undefined : execution;
     const bin = mkdtempSync(join(tmpdir(), 'ok-gh-stub-'));
     try {
       const callLog = join(bin, 'calls');
@@ -1306,9 +1355,10 @@ describe('the deploy-time Cloud app floor', () => {
       );
       const timeouts = join(bin, 'timeouts');
       const preload = join(bin, 'retry-clock.mjs');
-      if (readElapsedMs) writeFileSync(timeouts, '');
-      const clock = readElapsedMs
-        ? `
+      if (execution !== 'in-process') {
+        if (readElapsedMs) writeFileSync(timeouts, '');
+        const clock = readElapsedMs
+          ? `
 import childProcess from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -1327,10 +1377,10 @@ childProcess.spawnSync = (command, args, options) => {
 };
 syncBuiltinESMExports();
 `
-        : '';
-      writeFileSync(
-        preload,
-        `
+          : '';
+        writeFileSync(
+          preload,
+          `
 let elapsed = 0;
 const nativeWait = Atomics.wait;
 Atomics.wait = (array, index, value, timeout) => {
@@ -1340,18 +1390,19 @@ Atomics.wait = (array, index, value, timeout) => {
 };
 ${clock}
 `,
-      );
-      const run = await runCloudChecker(
-        [...args],
-        {
-          ...env,
-          PATH: `${bin}${delimiter}${env.PATH ?? ''}`,
-          OK_TEST_GH_CALL_LOG: callLog,
-        },
-        context,
-        CHECK_SCRIPT,
-        preload,
-      );
+        );
+      }
+      const path = `${bin}${delimiter}${env.PATH ?? ''}`;
+      const run =
+        execution === 'in-process'
+          ? runListingInProcess(path, callLog, env)
+          : await runCloudChecker(
+              [...args],
+              { ...env, PATH: path, OK_TEST_GH_CALL_LOG: callLog },
+              context,
+              CHECK_SCRIPT,
+              preload,
+            );
       const ghArgs = readFileSync(callLog, 'utf8').split('\n').filter(Boolean);
       return {
         ...run,
@@ -1378,6 +1429,7 @@ ${clock}
       context,
       'printf "HTTP/2.0 %s\\r\\n\\r\\n" "$OK_TEST_STATUS"\nprintf "%s\\n" "$OK_TEST_GH_ERROR" >&2\nexit 1',
       { ...isolatedEnv, OK_TEST_STATUS: String(status), OK_TEST_GH_ERROR: error },
+      status !== 401 ? 'in-process' : undefined,
     );
     expect(run.ghCalls).toBe(1);
     expect(run.status).toBe(1);
@@ -1600,6 +1652,7 @@ ${clock}
             listing,
           ].join('\n'),
           { ...isolatedEnv, BAD_PAGE: response, PERSISTENT: String(persistent) },
+          cause !== 'HTTP/2.0 204' ? 'in-process' : undefined,
         );
         const pages = run.ghArgs.map((args) => args.split(' ')[2]);
         if (persistent) {
@@ -2003,6 +2056,7 @@ ${clock}
           answeredBy([[version, '2001-01-01T00:00:00Z']]),
         ].join('\n'),
         env,
+        error !== 'unexpected EOF' ? 'in-process' : undefined,
       );
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toBe(version);
@@ -2529,7 +2583,7 @@ describe('a Cloud API change against the latest released app', () => {
         d.paths['/v1/workspaces/{workspaceId}'] = { get: { responses: {} } };
         d.paths['/v1/workspaces'].get.parameters.push({
           in: 'query',
-          name: 'q',
+          name: 'region',
           schema: { type: 'string' },
         });
         d.components.schemas.Workspace.properties.alias = { type: 'string' };
@@ -2853,7 +2907,7 @@ describe('reading the latest Cloud release', () => {
   }
 
   test('both release readers read a release from before the folder move at the folder name it has', () => {
-    const contract = serializeContract(buildCloudToolContract());
+    const contract = currentSnapshot();
     const run = preMoveRelease({
       'packages/core/openapi/public-api.v1.json': '{"openapi":"3.1.0"}',
       'packages/server/cloud-tool-contract.json': contract,
@@ -2870,7 +2924,7 @@ describe('reading the latest Cloud release', () => {
   });
 
   test('the pull request base check reads a base from before the folder move, and only an absent snapshot reads as none', () => {
-    const contract = serializeContract(buildCloudToolContract());
+    const contract = currentSnapshot();
     const earlier = preMovePath('public/openknowledge/packages/server/cloud-tool-contract.json');
     const done = (status: number, stdout = '', stderr = '') =>
       ({ kind: 'completed', status, stdout, stderr }) as const;
@@ -3691,6 +3745,7 @@ const isolatedEnv: NodeJS.ProcessEnv = {
       ([key]) =>
         !key.startsWith('GIT_') &&
         !key.startsWith('GITHUB_') &&
+        key !== 'OK_STEP_DEADLINE_EPOCH_MS' &&
         key !== 'OK_CLOUD_RELEASE_REMOTE' &&
         key !== 'OK_CLOUD_LANDING_BRANCH' &&
         key !== 'OK_CLOUD_RELEASE_BASELINE_TAG',
@@ -3748,7 +3803,7 @@ async function withScratchRepo<T>(
     };
     const tree = (...entries: string[]) => git(['mktree'], `${entries.join('\n')}\n`);
     const openapi = tree(`100644 blob ${blob(releasedApi)}\tpublic-api.v1.json`);
-    const snapshot = serializeContract(buildCloudToolContract());
+    const snapshot = currentSnapshot();
     const snapshotPreload = writeToolSnapshotPreload(dir, snapshot, ledger);
     const server = tree(`100644 blob ${blob(snapshot)}\tcloud-tool-contract.json`);
     const packages = tree(
@@ -5039,6 +5094,11 @@ describe('the check where a change lands', () => {
         ...publicStable(repo, 'v0.9.0'),
         OK_CLOUD_RELEASE_BASELINE_TAG: RELEASE_TAG,
       });
+      expect(compared.status, compared.stderr).toBe(0);
+      expect(compared.stdout).toContain(breakLine);
+      expect(compared.stdout).toContain(
+        'Reported, not refused: the newest public stable tag is v0.9.0',
+      );
       expect(compared.stdout).toContain(`Breaks against ${RELEASE_TAG} are checked`);
       expect(compared.stderr).not.toContain('Could not list the OpenKnowledge Cloud release tags');
     });
@@ -5205,36 +5265,41 @@ describe('the check where a change lands', () => {
   const withoutExec = ({ tools }: CloudToolContract) => {
     delete tools.exec;
   };
-  const execBreak =
-    /break v1\.0\.0.*:\n {2}- (?:exec.*(?:shell|summary|minLength|readOnlyHint|wrote\.items\.(?:path|bytes)|base\.additionalProperties)|account.*schemaVersion: constant changed from 2 to 1)/;
-
   test.for([
     {
       name: 'brings a removed tool back in a shape that breaks Stable, undeclared',
+      finding: 'exec input.shell: removed',
+      cli: true,
       editStable: withExecInput({ shell: { type: 'string' } }),
       editBase: withoutExec,
       outcome: 'refused',
     },
     {
       name: 'brings a removed tool back in a shape that breaks Stable, declared',
+      finding: 'exec input.shell: removed',
+      cli: true,
       editStable: withExecInput({ shell: { type: 'string' } }),
       editBase: withoutExec,
       outcome: 'declared',
     },
     {
       name: 'brings a removed input back with another type, undeclared',
+      finding: 'exec input.summary: type no longer allows number',
       editStable: withExecInput({ summary: { type: 'number' } }),
       editBase: withExecInput({ summary: undefined }),
       outcome: 'refused',
     },
     {
       name: 'only relaxes a limit its base tightened, undeclared',
+      finding: 'exec input.command: minLength tightened to 1 (was unbounded)',
+      cli: true,
       editStable: withExecInput({ command: { type: 'string' } }),
       editBase: withExecInput({ command: { type: 'string', minLength: 5 } }),
       outcome: 'inherited',
     },
     {
       name: 'brings a removed required output field back with another type, undeclared',
+      finding: 'exec output.wrote.items.path: type no longer allows number',
       editStable: withExecWroteItem((_items, properties) => {
         properties.path = { type: 'number' };
       }),
@@ -5246,6 +5311,7 @@ describe('the check where a change lands', () => {
     },
     {
       name: 'brings a removed required output field back as optional, undeclared',
+      finding: 'exec output.wrote.items.bytes: no longer always returned',
       editStable: withExecWroteItem((items) => {
         items.required = [...(items.required as string[]), 'bytes'];
       }),
@@ -5256,6 +5322,7 @@ describe('the check where a change lands', () => {
     },
     {
       name: 'brings an additionalProperties schema back after base set it to false with another type, undeclared',
+      finding: 'exec input.base.additionalProperties: type no longer allows number',
       editStable: withExecInput({
         base: {
           additionalProperties: { type: 'number' },
@@ -5274,6 +5341,7 @@ describe('the check where a change lands', () => {
     },
     {
       name: 'brings a removed tool back with a less safe readOnlyHint, undeclared',
+      finding: 'exec: readOnlyHint changed to false',
       editStable: ({ tools }: CloudToolContract) => {
         tools.exec = {
           ...tools.exec,
@@ -5285,32 +5353,62 @@ describe('the check where a change lands', () => {
     },
     {
       name: 'brings a dropped output constant back with another value, undeclared',
+      finding: 'account get_my_theme output.schemaVersion: constant changed from 2 to 1',
+      cli: true,
       editStable: withAccountSchemaVersionConst(2),
       editBase: withAccountSchemaVersionConst(undefined),
       outcome: 'refused',
     },
-  ] as const)('a PR that $name is $outcome', async ({ editStable, editBase, outcome }, context) => {
-    await withScratchRepo(currentApi, async (repo) => {
-      const scenario = { ...pullRequestInto('main'), ...publicStable(repo, 'v1.0.0') };
-      const stable = revision(repo, currentApi, [], [], editStable);
-      repo.git(['update-ref', 'refs/tags/v1.0.0', stable]);
-      const files = ['breaking-earlier.md'];
-      const base = revision(repo, currentApi, files, [repo.commits.main], editBase);
-      if (outcome === 'declared') files.push(note);
-      const merge = revision(repo, currentApi, files, [base, repo.commits.cloud]);
-      repo.checkout('pull-9-merge', merge);
-      const run = await check(context, repo, scenario);
-      expect(run.status, run.stderr).toBe(outcome === 'refused' ? 1 : 0);
-      expect(outcome === 'refused' ? run.stderr : run.stdout).toMatch(execBreak);
+  ] as const)('a PR that $name is $outcome', async (row, context) => {
+    const { editStable, editBase, finding, outcome } = row;
+    const verify = (status: number, output: string, base: string) => {
+      expect(status, output).toBe(outcome === 'refused' ? 1 : 0);
+      expect(output).toContain('break v1.0.0');
+      expect(output).toContain(`  - ${finding}\n`);
       if (outcome === 'refused') {
-        expect(run.stderr).toContain('Refused: ');
-        expect(run.stderr).toContain('Keep the old shape working');
-        expect(run.stderr).toContain("'@inkeep/openknowledge': minor");
-        expect(run.stderr).toContain('pnpm --dir packages/server run cloud-contract:write');
-        expect(run.stderr).toContain('pnpm --dir packages/server run cloud-contract:check');
-      }
-      if (outcome === 'inherited') expect(run.stdout).toContain(`already on ${base}`);
-    });
+        expect(output).toContain('Refused: ');
+        expect(output).toContain('Keep the old shape working');
+        expect(output).toContain("'@inkeep/openknowledge': minor");
+        expect(output).toContain('pnpm --dir packages/server run cloud-contract:write');
+        expect(output).toContain('pnpm --dir packages/server run cloud-contract:check');
+      } else if (outcome === 'inherited') expect(output).toContain(`already on ${base}`);
+      else expect(output).toContain('Declared by this change:');
+    };
+    if ('cli' in row) {
+      await withScratchRepo(currentApi, async (repo) => {
+        const scenario = { ...pullRequestInto('main'), ...publicStable(repo, 'v1.0.0') };
+        const stable = revision(repo, currentApi, [], [], editStable);
+        repo.git(['update-ref', 'refs/tags/v1.0.0', stable]);
+        const files = ['breaking-earlier.md'];
+        const base = revision(repo, currentApi, files, [repo.commits.main], editBase);
+        if (outcome === 'declared') files.push(note);
+        const merge = revision(repo, currentApi, files, [base, repo.commits.cloud]);
+        repo.checkout('pull-9-merge', merge);
+        const run = await check(context, repo, scenario);
+        verify(run.status, outcome === 'refused' ? run.stderr : run.stdout, base);
+      });
+      return;
+    }
+    const snapshot = (edit: (contract: CloudToolContract) => void) => {
+      const contract: CloudToolContract = JSON.parse(currentSnapshot());
+      edit(contract);
+      return serializeContract(contract);
+    };
+    const output: string[] = [];
+    const refused = checkStableTools(
+      { tag: 'v1.0.0', toolSnapshot: snapshot(editStable) },
+      { ref: 'base', snapshot: snapshot(editBase) },
+      JSON.parse(currentSnapshot()),
+      releasedMajor(1),
+      {
+        stdout: (text) => output.push(text),
+        stderr: (text) => {
+          throw new Error(text);
+        },
+        githubActions: true,
+      },
+    );
+    verify(refused === undefined ? 0 : 1, refused ?? output.join(''), 'base');
   });
 
   test.for(['pending', 'shipped', 'unreadable', 'current', 'self'] as const)(
