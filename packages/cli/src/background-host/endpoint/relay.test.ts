@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 import {
   LOCAL_ENDPOINT_EVENTS_PATH,
@@ -163,10 +164,11 @@ function simulateOffline(enabled: boolean): void {
   endpointCloud.setSimulatedOffline(enabled);
 }
 
-async function relayedSocket(path: string): Promise<CloudSocket> {
+async function relayedSocket(path: string, heldPings?: Buffer[]): Promise<CloudSocket> {
   if (endpoint === undefined) throw new Error('the endpoint is not started');
-  const opened = await openPageSocket(endpoint.value, { path });
+  const opened = await openPageSocket(endpoint.value, { path, autoPong: heldPings === undefined });
   if (opened.kind !== 'open') throw new Error(`the relayed socket was refused (${opened.status})`);
+  if (heldPings !== undefined) opened.socket.on('ping', (data) => heldPings.push(data));
   const page = recordedSocket(opened.socket);
   sockets.push(page);
   return page;
@@ -200,9 +202,9 @@ interface JoinedSocket {
   readonly cloud: CloudSocket;
 }
 
-async function joinedSocket(path: string): Promise<JoinedSocket> {
+async function joinedSocket(path: string, heldPings?: Buffer[]): Promise<JoinedSocket> {
   const arriving = nextUpgrade();
-  const page = await relayedSocket(path);
+  const page = await relayedSocket(path, heldPings);
   const upstream = (await arriving).accept();
   page.socket.send('joined?');
   await messagesArrive(upstream.socket, upstream.received, 1);
@@ -1178,6 +1180,187 @@ describe('what is on its way to the Cloud when a stop begins', () => {
     await ends(change);
 
     await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test.each(['in the same read', 'still unread'])(
+    'the first answer cannot end the wait with the next change %s',
+    async (where) => {
+      const opened = await endpointWith();
+      if (endpointCloud === undefined) throw new Error('the endpoint has no Cloud part');
+      const relay = vi.spyOn(endpointCloud, 'relay');
+      const joined = await joinedSocket(BRAIN_PATH);
+      const [{ socket }] = relay.mock.calls[0];
+      relay.mockRestore();
+      const { page, cloud: upstream } = joined;
+      const { cloudSays } = sessionOn(joined, '');
+      const first = onPage('', SYNC, AN_UPDATE, 7);
+      const second = onPage('', SYNC, AN_UPDATE, 8);
+      const start = second.subarray(0, 3);
+
+      const partial = where === 'in the same read';
+      const maskedHeader = 6;
+      const bytes = maskedHeader + first.length + (partial ? maskedHeader + start.length : 0);
+      const { promise: ready, resolve } = Promise.withResolvers<void>();
+      let firstRead = false;
+      const read = () => {
+        if (!firstRead) firstRead = socket.read(bytes) !== null;
+        if (firstRead && (partial || socket.readableLength > 0)) resolve();
+      };
+      socket.on('readable', read);
+      page.socket.send(first);
+      page.socket.send(partial ? start : second, { fin: !partial });
+      await ready;
+      await messagesArrive(upstream.socket, upstream.received, 2);
+      expect(upstream.received[1]).toEqual({ data: first, binary: true });
+      if (!partial) expect(socket.readableLength).toBeGreaterThan(0);
+
+      fakeTime();
+      const wait = waiting(opened);
+      await cloudSays(ANSWERED, 1);
+      socket.off('readable', read);
+      socket.resume();
+      expect(upstream.received).toHaveLength(2);
+      expect(wait.state.done).toBe(false);
+      if (partial) {
+        page.socket.ping();
+        await once(page.socket, 'pong');
+        expect(wait.state.done).toBe(false);
+        page.socket.send(second.subarray(start.length));
+      }
+      await messagesArrive(upstream.socket, upstream.received, 3);
+      expect(upstream.received[2]).toEqual({ data: second, binary: true });
+      expect(wait.state.done).toBe(false);
+      await cloudSays(ANSWERED, 1);
+      await wait.over;
+    },
+  );
+
+  test('a window that stops answering holds the wait only until the stop deadline', async () => {
+    const opened = await endpointWith();
+    const { page } = await joinedSocket(BRAIN_PATH);
+    page.socket.pause();
+    fakeTime();
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(wait.state.done).toBe(false);
+    vi.advanceTimersByTime(1);
+    await wait.over;
+
+    page.socket.resume();
+    await waiting(opened).over;
+  });
+
+  async function windowHoldingItsAnswers() {
+    const checks: Buffer[] = [];
+    const joined = await joinedSocket(BRAIN_PATH, checks);
+    const { socket } = joined.page;
+    const relayHasReadAll = async () => {
+      const read = once(socket, 'pong');
+      socket.ping();
+      await read;
+    };
+    return {
+      ...sessionOn(joined, ''),
+      checks,
+      checked: async (count: number) => {
+        while (checks.length < count) await once(socket, 'ping');
+      },
+      answersCheck: async (index: number) => {
+        socket.pong(checks[index]);
+        await relayHasReadAll();
+      },
+      sendsPart: async (bytes: Buffer, fin: boolean) => {
+        socket.send(bytes, { binary: true, fin });
+        await relayHasReadAll();
+      },
+    };
+  }
+
+  test('a late answer to a check made before a change does not end the wait', async () => {
+    const opened = await endpointWith();
+    const page = await windowHoldingItsAnswers();
+    fakeTime();
+
+    const wait = waiting(opened);
+    await page.checked(1);
+    await page.pageSays(SYNC, AN_UPDATE, 7);
+    await page.cloudSays(ANSWERED, 1);
+    expect(page.checks).toHaveLength(2);
+    await page.answersCheck(0);
+    await page.pageSays(SYNC, AN_UPDATE, 8);
+    expect(wait.state.done).toBe(false);
+    await page.cloudSays(ANSWERED, 1);
+    expect(wait.state.done).toBe(false);
+    await page.answersCheck(2);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test('a window that starts a change after its own answer is waited for when another window answers last', async () => {
+    const opened = await endpointWith();
+    const typing = await windowHoldingItsAnswers();
+    const slow = await windowHoldingItsAnswers();
+    fakeTime();
+    const change = onPage('', SYNC, AN_UPDATE, 7);
+
+    const wait = waiting(opened);
+    await Promise.all([typing.checked(1), slow.checked(1)]);
+    await typing.answersCheck(0);
+    await typing.sendsPart(change.subarray(0, 3), false);
+    await slow.answersCheck(0);
+    expect(wait.state.done).toBe(false);
+    await typing.sendsPart(change.subarray(3), true);
+    await typing.cloudSays(ANSWERED, 1);
+    await Promise.all([typing.checked(2), slow.checked(2)]);
+    await Promise.all([typing.answersCheck(1), slow.answersCheck(1)]);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test('a window that joins while another is being checked is checked before the wait ends', async () => {
+    const opened = await endpointWith();
+    const first = await windowHoldingItsAnswers();
+    fakeTime();
+
+    const wait = waiting(opened);
+    await first.checked(1);
+    const joining = await windowHoldingItsAnswers();
+    await first.answersCheck(0);
+    expect(wait.state.done).toBe(false);
+    await joining.checked(1);
+    await joining.answersCheck(0);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test('a change received only in part at the limit counts its window as cut off, though the window has not answered the check', async () => {
+    const opened = await endpointWith();
+    const page = await windowHoldingItsAnswers();
+    lines = [];
+    fakeTime();
+
+    const wait = waiting(opened);
+    await page.checked(1);
+    await page.sendsPart(onPage('', SYNC, AN_UPDATE, 7).subarray(0, 3), false);
+    vi.advanceTimersByTime(WAIT_MS);
+    await wait.over;
+
+    expect(lines).toEqual([ONE_WINDOW_CUT_OFF]);
+  });
+
+  test('a window that the Cloud disconnected and that reads nothing more does not hold the wait', async () => {
+    const opened = await endpointWith();
+    const { page, cloud: upstream } = await joinedSocket(BRAIN_PATH);
+    page.socket.pause();
+    fakeTime();
+    upstream.socket.close(1012, 'Service restart');
+    await lineArrives(closedBy('cloud', 1012));
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+
+    expect(wait.state.done).toBe(true);
   });
 
   test('a change the page has handed over only in part is waited for', async () => {

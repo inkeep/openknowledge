@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { Writable } from 'node:stream';
 import type { NativeAccountHolder } from '@inkeep/openknowledge-core/cloud-auth';
 import { CLOUD_REQUEST_MAX_BYTES } from '@inkeep/openknowledge-core/cloud-constants';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
@@ -69,8 +71,19 @@ type RelayState =
 
 interface Relayed {
   end(close: EndpointClose): void;
+  checkPage(): void;
+  pageChecked(): boolean;
   sendsChanges(): boolean;
   readonly closed: Promise<void>;
+}
+
+function betweenMessages(page: WebSocket): boolean {
+  return (
+    '_receiver' in page &&
+    page._receiver instanceof Writable &&
+    '_fragmented' in page._receiver &&
+    page._receiver._fragmented === 0
+  );
 }
 
 function closeLike(socket: WebSocket, code: number, reason: Buffer): void {
@@ -161,7 +174,7 @@ export function createCloudRelay(options: {
     const { href } = upgrade.address;
     const unanswered = reconnecting.get(href) ?? createUnansweredChanges(SENT_AGAIN_WITHIN_MS);
     reconnecting.delete(href);
-    let messageArriving = false;
+    let awaitedPong: Buffer | undefined;
     const { promise: closed, resolve: pageClosed } = Promise.withResolvers<void>();
     const opening = () => state.kind === 'opening';
 
@@ -201,8 +214,13 @@ export function createCloudRelay(options: {
 
     const entry: Relayed = {
       end,
+      checkPage: () => {
+        awaitedPong = randomBytes(16);
+        page.ping(awaitedPong);
+      },
+      pageChecked: () => state.kind === 'ended' || awaitedPong === undefined,
       sendsChanges: () =>
-        messageArriving || (state.kind === 'ended' ? unanswered.owed() : unanswered.any()),
+        state.kind === 'ended' ? unanswered.owed() : !betweenMessages(page) || unanswered.any(),
       closed,
     };
     relayed.add(entry);
@@ -210,19 +228,17 @@ export function createCloudRelay(options: {
     page.on('error', (error) => {
       pageFailure = failureCode(error);
     });
-    upgrade.socket.prependListener('data', () => {
-      messageArriving = true;
-    });
-    const messageOver = () => {
-      messageArriving = false;
+    page.on('pong', (data) => {
+      if (!awaitedPong?.equals(data)) return;
+      awaitedPong = undefined;
       recheckArrivals();
-    };
-    void closed.then(messageOver);
+    });
+    void closed.then(recheckArrivals);
     page.on('message', (data, binary) => {
       if (state.kind !== 'ended' && binary && Buffer.isBuffer(data)) unanswered.sent(data);
       if (state.kind === 'opening') held.push([data, binary]);
       else if (state.kind === 'joined') state.toCloud(data, binary);
-      messageOver();
+      recheckArrivals();
     });
     page.on('close', (code, reason) => {
       relayed.delete(entry);
@@ -341,8 +357,18 @@ export function createCloudRelay(options: {
           waiting.delete(check);
           resolve(windowsWithChanges() + endedWithChanges - endedBefore);
         };
+        const checked = new Set<Relayed>();
         const check = () => {
-          if (windowsWithChanges() === 0) settle();
+          if (windowsWithChanges() > 0) {
+            checked.clear();
+            return;
+          }
+          for (const entry of relayed) {
+            if (checked.has(entry)) continue;
+            checked.add(entry);
+            entry.checkPage();
+          }
+          if ([...relayed].every((entry) => entry.pageChecked())) settle();
         };
         const limit = setTimeout(settle, Math.max(0, until - performance.now()));
         waiting.add(check);
