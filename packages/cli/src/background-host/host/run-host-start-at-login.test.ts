@@ -1003,8 +1003,15 @@ test('a change sends the endpoint’s settings event', async () => {
     types.push(LocalEndpointEventSchema.parse(JSON.parse(String(data))).type),
   );
 
-  await startAtLogin.choose('background');
+  expect(await startAtLogin.choose('background')).toEqual({
+    status: 200,
+    body: { chosen: 'background', system: 'registered' },
+  });
   await expect.poll(() => types, SEEN_WITHIN).toContain('settings');
+  expect(await startAtLogin.read()).toEqual({
+    status: 200,
+    body: { chosen: 'background', system: 'registered' },
+  });
 }, 60_000);
 
 test('the command reaches the same operation over the control connection, in text and json, with refusals as the command line’s refusal', async () => {

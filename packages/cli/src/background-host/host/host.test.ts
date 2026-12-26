@@ -19,6 +19,7 @@ import {
   backgroundHostPaths,
   type ControlClient,
   connectControlSocket,
+  ensureGatewayToken,
   readClientInfo,
   readGatewayDiscovery,
   readStartBrainServerReply,
@@ -106,6 +107,24 @@ afterEach(async () => {
   hostHome.remove();
 }, STOP_HOST_AND_SERVERS_HOOK_MS);
 
+async function heldPort(onTestFinished: (cleanup: () => Promise<void>) => void) {
+  const holder = createServer();
+  const listening = once(holder, 'listening');
+  holder.listen(0, '127.0.0.1');
+  await listening;
+  const address = holder.address();
+  assert(address !== null && typeof address !== 'string');
+  let held = true;
+  const letGo = () =>
+    new Promise<void>((resolve) => {
+      if (!held) return resolve();
+      held = false;
+      holder.close(() => resolve());
+    });
+  onTestFinished(letGo);
+  return { port: address.port, letGo };
+}
+
 describe('headless background host', () => {
   test('starts, owns the discovery file and reports status over the control socket', async () => {
     const explicitPort = await freePort();
@@ -136,18 +155,14 @@ describe('headless background host', () => {
   test('a held fixed port moves the gateway to a dynamic port, rotates the token and disables direct URLs', async ({
     onTestFinished,
   }) => {
-    const squatter = createServer();
-    const listening = once(squatter, 'listening');
-    squatter.listen(0, '127.0.0.1');
-    onTestFinished(() => new Promise<void>((resolve) => squatter.close(() => resolve())));
-    await listening;
-    const address = squatter.address();
-    assert(address !== null && typeof address !== 'string');
-    const requestedPort = address.port;
+    const { port: requestedPort } = await heldPort(onTestFinished);
+    const prior = ensureGatewayToken(hostHome.paths);
     const host = start(requestedPort);
     const { discovery, control } = await host.confirmed();
     expect(discovery.pid).toBe(host.child.pid);
     expect(discovery.port).not.toBe(requestedPort);
+    const current = host.token();
+    expect(current !== null && current !== prior).toBe(true);
     expect(await control.request('status')).toMatchObject({
       portFallback: true,
       directUrls: 'disabled',
@@ -820,24 +835,6 @@ describe('start-up steps passed over at start', () => {
     });
     brain.close();
     return { projectId: brain.projectId, folder };
-  }
-
-  async function heldPort(onTestFinished: (cleanup: () => Promise<void>) => void) {
-    const holder = createServer();
-    const listening = once(holder, 'listening');
-    holder.listen(0, '127.0.0.1');
-    await listening;
-    const address = holder.address();
-    assert(address !== null && typeof address !== 'string');
-    let held = true;
-    const letGo = () =>
-      new Promise<void>((resolve) => {
-        if (!held) return resolve();
-        held = false;
-        holder.close(() => resolve());
-      });
-    onTestFinished(letGo);
-    return { port: address.port, letGo };
   }
 
   async function sameHost(host: HostProcess) {

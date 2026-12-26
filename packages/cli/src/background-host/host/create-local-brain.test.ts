@@ -70,7 +70,7 @@ function lockDirOf(folder: string): string {
   }
 }
 
-async function brainsCreateLocal(host = startHostProcess(hostHome)) {
+async function brainsCreateLocal(host = startHostProcess(hostHome), startupCwd = hostHome.home) {
   hosts.push(host);
   (await host.confirmed()).control.close();
   const client = createGatewayClient({
@@ -81,13 +81,13 @@ async function brainsCreateLocal(host = startHostProcess(hostHome)) {
     launch: () => undefined,
   });
   const dispatch = createBrainDispatcher({
-    startupCwd: hostHome.home,
+    startupCwd,
     home: hostHome.home,
     env: {},
     gateway: async () =>
       createGatewayRoute({
         client,
-        startupCwd: hostHome.home,
+        startupCwd,
         clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
         brainHeader: GATEWAY_BRAIN_HEADER,
         callerHeaders: { 'openknowledge-connection-type': 'cli' },
@@ -176,8 +176,10 @@ test('brains create_local through the CLI and the background process makes a new
 }, 120_000);
 
 test("brains create_local imports an existing folder named relative to the CLI's working folder", async () => {
-  const create = await brainsCreateLocal();
-  const folder = join(hostHome.home, 'notes');
+  const cwd = join(hostHome.home, 'work');
+  mkdirSync(cwd);
+  const create = await brainsCreateLocal(startHostProcess(hostHome), cwd);
+  const folder = join(cwd, 'notes');
   mkdirSync(folder);
   writeFileSync(join(folder, 'hello.md'), '# Hello\n');
   lockDirs.push(lockDirOf(folder));

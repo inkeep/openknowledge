@@ -43,7 +43,7 @@ const { runBrainCliProcess } = brainCliSubprocesses();
 let hostHome: HostHome;
 let hosts: HostProcess[];
 let port: number;
-let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
+let lockDirs: string[];
 
 function startHost() {
   const host = startHostProcess(hostHome, ['--port', String(port)]);
@@ -85,13 +85,27 @@ const exec = (command: string): ForwardedToolCall => ({
 });
 
 beforeEach(async () => {
+  for (const key of [
+    'OK_BRAIN',
+    'OK_BRAIN_ID',
+    'OK_PROJECT',
+    'OK_PROJECT_ID',
+    'OK_CLOUD_SIGN_IN_FILE',
+  ])
+    vi.stubEnv(key, undefined);
   hostHome = createHostHome();
   hosts = [];
   port = await freePort();
   vi.stubEnv('HOME', hostHome.home);
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  lockDirs = [];
 });
+
+async function createNotes() {
+  const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  lockDirs.push(notes.lockDir);
+  return notes;
+}
 
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -99,11 +113,12 @@ afterEach(async () => {
     host.sigkill();
     await host.exited;
   }
-  await stopHostAndServers(hostHome.paths, [notes.lockDir]);
+  await stopHostAndServers(hostHome.paths, lockDirs);
   hostHome.remove();
 }, STOP_HOST_AND_SERVERS_HOOK_MS);
 
 test('a CLI command starts the host when absent and runs through its gateway', async () => {
+  await createNotes();
   let launches = 0;
   const dispatch = dispatcher(() => {
     launches++;
@@ -112,6 +127,7 @@ test('a CLI command starts the host when absent and runs through its gateway', a
   });
   const ran = await dispatch(exec('ls'));
   expect(JSON.stringify(ran)).not.toContain('"isError":true');
+  expect(ran.structuredContent).toMatchObject({ stdout: expect.stringContaining('note.md') });
   expect(launches).toBe(1);
   const [host] = hosts;
   if (!host) throw new Error('the host was not started');
@@ -123,11 +139,14 @@ test('a CLI command starts the host when absent and runs through its gateway', a
 }, 120_000);
 
 test('a Quit leaves running the brain’s server a call started', async () => {
+  await createNotes();
   const dispatch = dispatcher(() => {
     startHost();
     return undefined;
   });
-  expect(JSON.stringify(await dispatch(exec('ls')))).not.toContain('"isError":true');
+  const ran = await dispatch(exec('ls'));
+  expect(JSON.stringify(ran)).not.toContain('"isError":true');
+  expect(ran.structuredContent).toMatchObject({ stdout: expect.stringContaining('note.md') });
   const [first] = hosts;
   if (!first) throw new Error('the host was not started');
   const { control } = await first.confirmed();
@@ -151,6 +170,7 @@ test('a Quit leaves running the brain’s server a call started', async () => {
 }, 120_000);
 
 test('when the host cannot start a local brain with no server names the real cause', async () => {
+  await createNotes();
   const dispatch = dispatcher(
     () => ({
       failure: () => "OpenKnowledge Cloud couldn't start (exit 1).",
@@ -166,6 +186,7 @@ test('when the host cannot start a local brain with no server names the real cau
 }, 60_000);
 
 test('the openknowledge-cloud command starts a real host and runs a brain command through it', async () => {
+  await createNotes();
   const { OPENKNOWLEDGE_CHANNEL: _channel, ...env } = hostHome.env;
   const result = await runBrainCliProcess(
     hostHome.home,
@@ -173,6 +194,7 @@ test('the openknowledge-cloud command starts a real host and runs a brain comman
     { ...env, OK_NO_BACKGROUND_HOST: '0' },
   );
   expect(result.code, result.err).toBe(0);
+  expect(result.out).toContain('note.md');
   const confirmed = await createGatewayClient({
     paths: hostHome.paths,
     productName: DESKTOP_PRODUCTS.cloud.productName,
@@ -184,6 +206,7 @@ test('the openknowledge-cloud command starts a real host and runs a brain comman
 }, 120_000);
 
 test('a command started in a folder with a non-Latin name runs in the brain that folder belongs to', async () => {
+  const notes = await createNotes();
   const host = startHost();
   (await host.confirmed()).control.close();
   const folder = join(notes.contentRoot, '山田 太郎');
@@ -204,6 +227,7 @@ const NO_WINE =
 test.skipIf(process.platform === 'win32')(
   'with a real background process running and nothing signed in, exec, brains get and members on a brain name that is nowhere open no sign-in and answer unknown-brain with the local names',
   async () => {
+    await createNotes();
     const opened = join(hostHome.home, 'opened-urls');
     const bin = join(hostHome.home, 'bin');
     mkdirSync(bin);
@@ -353,6 +377,7 @@ test('a device call that cannot reach the background process ends as unavailable
 }, 60_000);
 
 test('device calls reach an app-kind background process through the command route, with a brain pinned', async () => {
+  await createNotes();
   const host = startHostProcess(
     {
       ...hostHome,
@@ -494,6 +519,7 @@ process.exit(0);
 }, 60_000);
 
 test('a background app the agent sandbox refuses to reach is reported as blocked, not as unavailable', async () => {
+  await createNotes();
   const route = stubDispatch({
     errors: [new Error('no request should be sent')],
     probes: [null],
@@ -510,6 +536,7 @@ test('a background app the agent sandbox refuses to reach is reported as blocked
 });
 
 test('a background app older than this CLI is reported as server-outdated that is not retryable, and nothing is sent to it', async () => {
+  await createNotes();
   const cause =
     'The OpenKnowledge Cloud background process (pid 4242) is older than this CLI, so nothing ran.';
   const route = stubDispatch({
@@ -524,6 +551,7 @@ test('a background app older than this CLI is reported as server-outdated that i
 });
 
 test('a background app that restarts out of the sandbox allowance mid-chat is reported as blocked on the retry', async () => {
+  await createNotes();
   const route = stubDispatch({
     errors: [refused],
     probes: [stubGateway, null],
@@ -537,6 +565,7 @@ test('a background app that restarts out of the sandbox allowance mid-chat is re
 });
 
 test('a gateway that refuses twice is reported unavailable after one retry', async () => {
+  await createNotes();
   const route = stubDispatch({ errors: [refused, refused] });
   expect((await route.dispatch()).structuredContent).toEqual({
     error: {
@@ -549,6 +578,7 @@ test('a gateway that refuses twice is reported unavailable after one retry', asy
 });
 
 test('a gateway call fetch blocked before connecting is retried and then reported unavailable, never as possibly run', async () => {
+  await createNotes();
   const blocked = new TypeError('fetch failed', { cause: new Error('bad port') });
   const route = stubDispatch({ errors: [blocked, blocked] });
   expect((await route.dispatch()).structuredContent).toEqual({
@@ -562,6 +592,7 @@ test('a gateway call fetch blocked before connecting is retried and then reporte
 });
 
 test('an interrupted gateway call is reported as possibly run, without a retry', async () => {
+  await createNotes();
   const route = stubDispatch({ errors: [timedOut] });
   const answer = JSON.stringify(await route.dispatch());
   expect(answer).toContain('local-request-interrupted');
@@ -572,6 +603,7 @@ test('an interrupted gateway call is reported as possibly run, without a retry',
 });
 
 test('a sandbox-blocked gateway connection says so instead of reporting an interruption', async () => {
+  await createNotes();
   const route = stubDispatch({
     errors: [
       new TypeError('fetch failed', {
@@ -587,6 +619,7 @@ test('a sandbox-blocked gateway connection says so instead of reporting an inter
 });
 
 test('a connect blocked after a restart is still reported as blocked, not as possibly run', async () => {
+  await createNotes();
   const route = stubDispatch({
     errors: [
       refused,
@@ -667,7 +700,7 @@ test('an earlier OK_PROJECT pin alone is refused before the background app is re
 });
 
 test('an earlier OK_PROJECT pin alone still lets explicitly targeted folder and device calls through, and a list it reaches names no default brain', async () => {
-  const sent: string[] = [];
+  const sent: unknown[] = [];
   const dispatch = createBrainDispatcher({
     startupCwd: hostHome.home,
     home: hostHome.home,
@@ -677,7 +710,7 @@ test('an earlier OK_PROJECT pin alone still lets explicitly targeted folder and 
       live: async () => stubGateway,
       start: async () => ({ kind: 'live', gateway: stubGateway }),
       send: async (_gateway, call) => {
-        sent.push(JSON.stringify(call.arguments.op ?? null));
+        sent.push(call.arguments.op);
         return {
           kind: 'answered',
           result: {
@@ -706,9 +739,12 @@ test('an earlier OK_PROJECT pin alone still lets explicitly targeted folder and 
     brains({ kind: 'create_from_folder', folder: hostHome.home }),
     device({ kind: 'get_device' }),
   ];
-  for (const call of calls)
+  const expected: unknown[] = [];
+  for (const call of calls) {
+    expected.push(structuredClone(call.arguments.op));
     expect(JSON.stringify((await dispatch(call)).structuredContent)).not.toContain('OK_PROJECT');
-  expect(sent).toHaveLength(calls.length);
+    expect(sent).toEqual(expected);
+  }
   expect((await dispatch(brains())).structuredContent).toEqual({
     brains: [{ qualifiedName: 'projects/notes' }, { qualifiedName: 'projects/other' }],
   });
