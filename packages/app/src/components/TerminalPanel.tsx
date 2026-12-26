@@ -9,6 +9,7 @@ import {
   buildStartupInjectionBytes,
   buildTerminalInputBytes,
   quoteDroppedTerminalPath,
+  startupDialogFor,
   startupInjectionFor,
   type TerminalCli,
   type TerminalLaunchCommand,
@@ -286,6 +287,7 @@ function TerminalSession({
   > | null>(null);
   const ptyIdRef = useRef<string | null>(null);
   const textDeliveredRef = useRef(false);
+  const declinedRef = useRef(false);
   const terminalHostLeaving = use(TerminalHostLeavingContext);
   const terminalInputEnabledRef = useRef(false);
   const terminalInputRef = useRef<(data: string) => void>(() => undefined);
@@ -344,20 +346,36 @@ function TerminalSession({
       if (document.visibilityState === 'visible') documentUnloading = false;
     };
     let stopWatchingStart: () => void = () => undefined;
-    const answerSender = (sent: boolean): void => {
+    const answerSender = (sent: boolean, scanner = startupDelivery): void => {
+      if (!sent && scanner?.sawDialog()) declinedRef.current = true;
       stopWatchingStart();
       if (sent) textDeliveredRef.current = true;
       launch?.receipt?.settle(sent);
     };
-    const answerOnceShellRuns = (startedPtyId: string): void => {
+    const answerOnceShellRuns = (startedPtyId: string, cli: TerminalCli): void => {
+      const scanner: StartupDelivery | undefined =
+        startupDialogFor(cli) === undefined
+          ? undefined
+          : armStartupDelivery({
+              pending: { kind: 'command', cli },
+              platform: bridge.platform,
+              ptyId: startedPtyId,
+              outputSeen: false,
+              onSettled: (outcome) => answerSender(outcome === 'deliver', scanner),
+            });
       const stopData = bridge.terminal.onData((msg) => {
-        if (msg.ptyId === startedPtyId) answerSender(true);
+        if (msg.ptyId !== startedPtyId) return;
+        if (scanner === undefined) answerSender(true);
+        else scanner.read(msg.data);
       });
       const stopExit = bridge.terminal.onExit((msg) => {
-        if (msg.ptyId === startedPtyId) answerSender(false);
+        if (msg.ptyId !== startedPtyId) return;
+        textDeliveredRef.current = sawFirstOutput && !scanner?.sawDialog();
+        answerSender(false, scanner);
       });
       stopWatchingStart = () => {
         stopWatchingStart = () => undefined;
+        scanner?.cancel();
         stopData();
         stopExit();
       };
@@ -814,11 +832,11 @@ function TerminalSession({
         ptyId,
         outputSeen: sawFirstOutput,
         onSettled: (outcome) => {
-          startupDelivery = undefined;
           delivery = null;
           const delivers = outcome === 'deliver' && terminalInputEnabledRef.current;
           if (delivers) typeStartupText(pending);
           answerSender(delivers);
+          startupDelivery = undefined;
         },
       });
     };
@@ -984,7 +1002,8 @@ function TerminalSession({
 
       // STOP: attachSession installs onData/onExit before start() posts the spawn (terminal-manager.ts, same tick); once start() resolves, nothing below may await before armDelivery or the shell's first output outruns the scanner.
       rootFolder = result.folder ?? '';
-      if (cliText !== undefined && pending === null) answerOnceShellRuns(result.ptyId);
+      if (cliText !== undefined && launchCli !== undefined && pending === null)
+        answerOnceShellRuns(result.ptyId, launchCli);
       attachSession(result.ptyId);
       await startSession(result.ptyId);
       if (!shellLive) answerSender(false);
@@ -1199,7 +1218,10 @@ function TerminalSession({
       {status === 'exited' && exitInfo ? (
         <TerminalExitNotice
           info={exitInfo}
-          onRestart={() => onRestart(textDeliveredRef.current)}
+          onRestart={() => {
+            if (declinedRef.current) launch?.receipt?.restart?.();
+            onRestart(textDeliveredRef.current);
+          }}
           actionRef={exitInfo.phase === 'start' ? focusIfUnclaimed : undefined}
         />
       ) : null}

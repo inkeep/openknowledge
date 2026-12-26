@@ -5,6 +5,7 @@ import { pageEvent, pageTarget } from '@/lib/page-event';
 export interface LaunchReceipt {
   readonly settle: (sent: boolean) => void;
   readonly returned: () => boolean;
+  readonly restart?: () => void;
 }
 
 export interface TerminalCliLaunchIntent {
@@ -52,6 +53,7 @@ export interface TerminalLaunchOptions {
   readonly stage?: boolean;
   readonly scratchPrompt?: string;
   readonly signInThreadId?: string;
+  readonly resume?: () => boolean;
   readonly onSettled?: (started: boolean) => void;
 }
 
@@ -65,7 +67,10 @@ const terminalLaunch = pageEvent<TerminalLaunchRequest>('openknowledge:terminal-
 
 export const subscribeToTerminalLaunchRequests = terminalLaunch.subscribe;
 
-function launchReceipt(onSettled: (sent: boolean) => void): LaunchReceipt {
+function launchReceipt(
+  onSettled: (sent: boolean) => void,
+  resume: (() => boolean) | undefined,
+): LaunchReceipt {
   let answer: boolean | undefined;
   return {
     settle(sent) {
@@ -74,19 +79,22 @@ function launchReceipt(onSettled: (sent: boolean) => void): LaunchReceipt {
       onSettled(sent);
     },
     returned: () => answer === false,
+    restart() {
+      if (answer === false && resume?.() !== false) answer = undefined;
+    },
   };
 }
 
 export function requestTerminalLaunch(
   prompt: string,
   cli: TerminalCli,
-  { stage = false, onSettled, signInThreadId, ...scratch }: TerminalLaunchOptions = {},
+  { stage = false, onSettled, resume, signInThreadId, ...scratch }: TerminalLaunchOptions = {},
   target: EventTarget = pageTarget(),
 ): void {
   const launch = { prompt, cli, stage, ...scratch };
   if (routeNoteWindowActionToMain({ kind: 'terminal-launch', ...launch }, target, onSettled))
     return;
-  const receipt = onSettled === undefined ? undefined : launchReceipt(onSettled);
+  const receipt = onSettled === undefined ? undefined : launchReceipt(onSettled, resume);
   const taken = terminalLaunch.emit({ kind: 'cli', ...launch, signInThreadId, receipt }, target);
   if (!taken) receipt?.settle(false);
 }

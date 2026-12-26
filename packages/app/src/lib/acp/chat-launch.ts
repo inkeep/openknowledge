@@ -130,6 +130,7 @@ export interface ChatLaunchHost {
   readonly launch: (
     request: ChatLaunchRequest,
     onSettled: (outcome: ChatLaunchResult['kind']) => void,
+    retry?: () => boolean,
   ) => void;
   readonly openAgentSettings: () => void;
 }
@@ -230,6 +231,7 @@ export function createChatLaunches({
         failureMessage = undefined;
         intent.onSettled?.(outcome === 'started', message);
       },
+      intent.retry,
     );
   };
 

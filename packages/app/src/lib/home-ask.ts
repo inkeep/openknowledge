@@ -107,6 +107,12 @@ export function forgetHomeAskFile(ask: ArrivalAsk, file: File): ArrivalAsk {
   return { ...record, files };
 }
 
+export function editHomeAsk(askId: string, prompt: string, doc: JSONContent): boolean {
+  const ask = storedHomeAsk();
+  if (ask?.id !== askId) return false;
+  return homeAskItem()?.write(JSON.stringify({ ...ask, prompt, doc })) === true;
+}
+
 function storedHomeAsk(): HomeAsk | null {
   const raw = homeAskItem()?.read() ?? null;
   if (raw === null) return null;
@@ -127,7 +133,7 @@ export function homeAskClickedAt(ask: HomeAsk): number | undefined {
 
 export function peekHomeAsk(pathname?: string): ArrivalAsk | null {
   const ask = storedHomeAsk();
-  if (ask === null) return null;
+  if (ask === null || ask.prompt === '') return null;
   if (pathname !== undefined && !inBrain(pathname, ask.brainPath)) return null;
   return { ...ask, files: heldFiles?.askId === ask.id ? heldFiles.files : [] };
 }

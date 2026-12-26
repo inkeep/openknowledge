@@ -15,6 +15,7 @@ import {
 } from './copilot-cli-startup-output.test-helper';
 import {
   armStartupDelivery,
+  RUNNING_SIGNATURE_WAIT_MS,
   STAGE_PASTE_CAP_MS,
   STAGE_PASTE_SETTLE_MS,
 } from './terminal-startup-delivery';
@@ -233,6 +234,62 @@ describe('a CLI that asks to trust the folder first', () => {
   });
 });
 
+describe('a prompt that is part of the command', () => {
+  const SHELL_GREETING = ['Welcome\r\n', '\x1b]2;ada@mac:~\x07\x1b]1;~\x07'];
+  const { beforeTrustPrompt, trustPrompt, afterTrustAnswered } =
+    COPILOT_STARTUP_IN_FRESH_FOLDER_ON_FIRST_LAUNCH;
+  const asking = [
+    { cli: 'claude', ...CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER, beforeTrustPrompt: [] },
+    { cli: 'copilot', beforeTrustPrompt, trustPrompt, afterTrustAnswered },
+  ] as const;
+
+  test.for(asking)(
+    '$cli has it once the person trusts the folder, however late the question comes',
+    ({ cli, beforeTrustPrompt, trustPrompt, afterTrustAnswered }) => {
+      const { settled, print } = startingCli({ kind: 'command', cli });
+      print(SHELL_GREETING);
+      vi.advanceTimersByTime(RUNNING_SIGNATURE_WAIT_MS - 1);
+      print([...beforeTrustPrompt, ...trustPrompt]);
+      vi.advanceTimersByTime(PERSON_READS_THE_TRUST_PROMPT_MS);
+      expect(settled).toEqual([]);
+
+      print(afterTrustAnswered);
+      vi.advanceTimersByTime(STAGE_PASTE_CAP_MS);
+      expect(settled).toEqual(['deliver']);
+    },
+  );
+
+  test('Claude Code does not have it when the person does not trust the folder', () => {
+    const { settled, print } = startingCli({ kind: 'command', cli: 'claude' });
+    print([...SHELL_GREETING, ...CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER.trustPrompt]);
+    print([BRACKETED_PASTE_OFF, BASH_3_2_PROMPT]);
+    vi.advanceTimersByTime(RUNNING_SIGNATURE_WAIT_MS - 1);
+    expect(settled).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(settled).toEqual(['drop']);
+  });
+
+  test.for([
+    { cli: 'claude', output: CLAUDE_CODE_STARTUP_IN_TRUSTED_FOLDER },
+    { cli: 'copilot', output: COPILOT_STARTUP_IN_TRUSTED_FOLDER },
+  ] as const)('$cli has it as soon as it runs in a folder it trusts', ({ cli, output }) => {
+    const { settled, print } = startingCli({ kind: 'command', cli });
+    print(SHELL_GREETING);
+    expect(settled).toEqual([]);
+    print(output);
+    expect(settled).toEqual(['deliver']);
+  });
+
+  test('a new screen that shows neither a question nor a known sign counts as having it', () => {
+    const { settled, print } = startingCli({ kind: 'command', cli: 'claude' });
+    print(SHELL_GREETING);
+    vi.advanceTimersByTime(RUNNING_SIGNATURE_WAIT_MS - 1);
+    expect(settled).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(settled).toEqual(['deliver']);
+  });
+});
+
 describe('a CLI in a folder it already trusts', () => {
   test('Claude Code gets the text once, within the cap', () => {
     const { settled, print } = startingCli({ kind: 'stage', cli: 'claude' });
@@ -247,8 +304,28 @@ describe('a CLI in a folder it already trusts', () => {
     settleMs: STAGE_PASTE_SETTLE_MS,
   } as const;
   const onWindows = windowsTiming('copilot');
+  test('a new Copilot screen without a recognizable input still gets the text once', () => {
+    const { settled, print } = startingCli(staged.pending);
+    print(['Starting Copilot']);
+    vi.advanceTimersByTime(11_999);
+    expect(settled).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(settled).toEqual(['deliver']);
+    print(COPILOT_STARTUP_IN_TRUSTED_FOLDER);
+    vi.runAllTimers();
+    expect(settled).toEqual(['deliver']);
+  });
+
   test.for([
     { drawn: 'early', drawnAfterMs: STAGE_PASTE_SETTLE_MS, ...staged },
+    { drawn: 'after a slow start', drawnAfterMs: 8_000, ...staged },
+    {
+      drawn: 'after a slow start on Windows',
+      drawnAfterMs: 8_000,
+      pending: { kind: 'inject', cli: 'copilot' },
+      platform: 'win32',
+      settleMs: onWindows.settleMs,
+    },
     {
       drawn: 'just before the cap',
       drawnAfterMs: STAGE_PASTE_CAP_MS - STAGE_PASTE_SETTLE_MS / 2,

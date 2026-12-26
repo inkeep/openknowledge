@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { afterEach, describe, expect, test } from 'vitest';
+import { readComposerDoc } from '@/editor/composer-mention/composer-doc';
 import {
   __resetComposerDraftForTests,
   clearComposerDraft,
@@ -192,6 +193,139 @@ describe('the Ask AI draft while signed out', () => {
     expect(getComposerDraft().doc).toEqual(paragraphs(newer));
   });
 
+  test('the second of two returned prompts is gone too when it is the first to go out', () => {
+    const [first, second] = ['summarize the plan', 'compare the two budgets'];
+    const one = sentComposerDraft(paragraphs(first), { words: first });
+    const two = sentComposerDraft(paragraphs(second), { words: second });
+    one.failed();
+    two.failed();
+    expect(getComposerDraft().doc).toEqual(paragraphs(first, second));
+    two.retry();
+    two.delivered();
+    expect(getComposerDraft().doc).toEqual(paragraphs(first));
+  });
+
+  test('words added on a new line of a returned prompt are all that stays once a second try has sent it', () => {
+    const [words, newer] = ['summarize the plan', 'compare the two budgets'];
+    const prompt = sentComposerDraft(paragraphs(words), { words });
+    prompt.failed();
+    setComposerDraftDoc(doc(text(words), { type: 'hardBreak' }, text(newer)));
+    prompt.retry();
+    prompt.delivered();
+    expect(getComposerDraft().doc).toEqual(paragraphs(newer));
+  });
+
+  test('a prompt that its other place refuses comes back as a draft', () => {
+    const sent = doc(text('Summarize this week'));
+    const refused = { read: () => ({ doc: null, isOpen: true }), write: () => false };
+    sentComposerDraft(sent, { words: 'Summarize this week', elsewhere: refused }).failed();
+    expect(getComposerDraft().doc).toEqual(sent);
+  });
+
+  test('newer words below a prompt can be sent during its first try, and wait during a second one', () => {
+    const sent = sentComposerDraft(doc(text('Review '), mention('plan.md'), text(' ')), {
+      words: 'Review @plan.md',
+    });
+    const both = 'Review @plan.md \nPrepare the agenda';
+    expect(promptIsOnItsWay(both)).toBe(false);
+    sent.failed();
+    sent.retry();
+    expect(promptIsOnItsWay(both)).toBe(true);
+  });
+
+  test('a prompt that waits for an agent does not go out alone once words were added below it', () => {
+    setComposerDraftDoc(doc(text('Summarize this week')));
+    const waiting = sentComposerDraft(getComposerDraft().doc, {
+      words: 'Summarize this week',
+    }).parking(
+      () => {},
+      () => {},
+    );
+    waiting.parked();
+    setComposerDraftDoc(paragraphs('Summarize this week', 'Prepare the agenda'));
+    expect(waiting.resume()).toBe(false);
+  });
+
+  test('a prompt and a newer one that holds its words are never on their way together', () => {
+    const [first, both] = ['Summarize this week', 'Summarize this week\nPrepare the agenda'];
+    const one = sentComposerDraft(paragraphs(first), { words: first });
+    one.failed();
+    const two = sentComposerDraft(paragraphs(first, 'Prepare the agenda'), { words: both });
+    expect(one.retry()).toBe(false);
+    two.failed();
+    expect(one.retry()).toBe(true);
+    expect(two.retry()).toBe(false);
+  });
+
+  test('a returned prompt does not go out again once other words replaced it', () => {
+    const sent = sentComposerDraft(paragraphs('Summarize this week'), {
+      words: 'Summarize this week',
+    });
+    sent.failed();
+    expect(getComposerDraft().doc).toEqual(paragraphs('Summarize this week'));
+    setComposerDraftDoc(paragraphs('Prepare the agenda'));
+    expect(sent.resume()).toBe(false);
+  });
+
+  test.each([
+    {
+      how: 'stays in a new text that has the same line, and does not start again with the terminal',
+      sent: paragraphs('npm test'),
+      draft: paragraphs('Explain these commands', 'npm test', 'npm run build'),
+      startsAgain: false,
+      left: paragraphs('Explain these commands', 'npm test', 'npm run build'),
+    },
+    {
+      how: 'leaves what was added below it',
+      sent: paragraphs('npm test'),
+      draft: paragraphs('npm test', 'npm run build'),
+      startsAgain: true,
+      left: paragraphs('npm run build'),
+    },
+    {
+      how: 'leaves what was typed on its empty last line',
+      sent: doc(text('npm test'), { type: 'hardBreak' }),
+      draft: doc(text('npm test'), { type: 'hardBreak' }, text('npm run build')),
+      startsAgain: true,
+      left: paragraphs('npm run build'),
+    },
+    {
+      how: 'is gone with the empty line below it',
+      sent: paragraphs('npm test'),
+      draft: {
+        type: 'doc',
+        content: [...(doc(text('npm test')).content ?? []), { type: 'paragraph' }],
+      },
+      startsAgain: true,
+      left: null,
+    },
+  ])(
+    'a prompt that failed in its box and goes out at the second try $how',
+    ({ sent, draft, startsAgain, left }) => {
+      setComposerDraftDoc(sent);
+      const prompt = sentComposerDraft(getComposerDraft().doc, { words: 'npm test' });
+      prompt.failed();
+      setComposerDraftDoc(draft);
+      expect(prompt.resume()).toBe(startsAgain);
+      expect(prompt.retry()).toBe(!startsAgain);
+      expect(promptIsOnItsWay(readComposerDoc(draft).instruction)).toBe(true);
+      prompt.delivered();
+      expect(getComposerDraft().doc).toEqual(left);
+    },
+  );
+
+  test('a request without words is on its way during a second try too', () => {
+    const request = sentComposerDraft(null);
+    request.failed();
+    expect(promptIsOnItsWay('')).toBe(false);
+    const again = sentComposerDraft(null);
+    expect(request.retry()).toBe(false);
+    again.failed();
+    expect(request.retry()).toBe(true);
+    expect(promptIsOnItsWay('')).toBe(true);
+    expect(request.retry()).toBe(false);
+  });
+
   test('a prompt still to be given back stays away once a second try has sent it', () => {
     const [words, newer] = ['summarize the plan', 'compare the two budgets'];
     setComposerDraftDoc(paragraphs(words));
@@ -210,7 +344,10 @@ describe('the Ask AI draft while signed out', () => {
     const words = 'summarize the plan';
     const draft = doc(text(words));
     setComposerDraftDoc(draft);
-    const { parked, resume } = sentComposerDraft(draft, { words }).parking(() => {});
+    const { parked, resume } = sentComposerDraft(draft, { words }).parking(
+      () => {},
+      () => {},
+    );
     parked();
     const again = sentComposerDraft(draft, { words });
 

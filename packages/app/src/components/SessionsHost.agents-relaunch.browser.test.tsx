@@ -593,6 +593,82 @@ describe('SessionsHost — launch notices', () => {
       expect(first.mock.calls).toEqual([['failed']]);
     });
 
+    test.for(['brain', 'Home'])(
+      'marks the same prompt from %s as sending while Try again starts its chat',
+      async (source) => {
+        const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
+        const { ExternalHandoffGateProvider } = await import('./handoff/ExternalHandoffGate');
+        const { subscribeToAgentThreadLaunchRequests } = await import(
+          './handoff/thread-launch-events'
+        );
+        const { saveStickyAgent, threadAgentId } = await import('@/lib/unified-agent-store');
+        const { __resetComposerDraftForTests } = await import('./composer-draft-store');
+        onTestFinished(() => {
+          __resetComposerDraftForTests();
+          sessionStorage.clear();
+        });
+        const { parseDeviceBrainId } = await import('@inkeep/openknowledge-core/names');
+        const { enterBrain, switchBrainScope } = await import('@/lib/brain-scope');
+        const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+        if (brainId === undefined) throw new Error('Invalid fixture brain ID');
+        enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+        getAgentThreadClient().setUrl('ws://relaunch.test/collab/thread');
+        onTestFinished(() => switchBrainScope({ brainPath: null }));
+        if (source === 'Home') {
+          const { rememberHomeAsk, queueHomeArrival } = await import('@/lib/home-ask');
+          rememberHomeAsk({
+            brainPath: window.location.pathname,
+            agent: threadAgentId(ACME),
+            agentName: ACME.name,
+            prompt: 'Review the agenda',
+          });
+          queueHomeArrival();
+        }
+        saveStickyAgent(threadAgentId(ACME));
+        const launches = createChatLaunches({ queue: createThreadLaunchQueue(() => undefined) });
+        const launched = Promise.withResolvers<void>();
+        onTestFinished(
+          subscribeToAgentThreadLaunchRequests((detail) => {
+            launches.request(detail);
+            launched.resolve();
+          }),
+        );
+        renderWithI18n(
+          <ExternalHandoffGateProvider>
+            <CreatePromptComposer scenario="existing-repo" />
+          </ExternalHandoffGateProvider>,
+        );
+        const box = page.getByRole('textbox', { name: 'Ask an agent' });
+        if (source === 'brain') {
+          await box.fill('Review the agenda');
+          await userEvent.keyboard('{Enter}');
+        }
+        await launched.promise;
+        expect(launches.waiting()?.prompt).toBe('Review the agenda');
+        renderWithI18n(<AgentsPanel bridge={null} chatLaunches={launches} />);
+        deliverRoster([]);
+        await expect.poll(creates).toHaveLength(1);
+        await refuseCreate(creates()[0]);
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        await expect.poll(creates).toHaveLength(2);
+        await expect
+          .element(page.getByTestId('create-with-agent'))
+          .toHaveAttribute('aria-busy', 'true');
+        await box.click();
+        await userEvent.keyboard('{Enter}');
+        await refuseCreate(creates()[1]);
+        await expect
+          .element(page.getByTestId('create-with-agent'))
+          .not.toHaveAttribute('aria-busy');
+        await expect.element(box).toHaveTextContent('Review the agenda');
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        await expect.poll(creates).toHaveLength(3);
+        await acceptCreate(creates()[2]);
+        await expect.element(box).toHaveTextContent('');
+        expect(creates()).toHaveLength(3);
+      },
+    );
+
     test('is reported unsent when its chat is refused in an empty panel, and sent once Try again works', async () => {
       await mountLaunchPanel({ initialVisible: false });
       const onSettled = await ask('fix this lint error');

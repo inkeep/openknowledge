@@ -78,7 +78,7 @@ export interface HandoffDispatchDeps {
     timeoutMs: number,
     options?: SpawnDetachedOptions,
   ) => Promise<SpawnDetachedOutcome>;
-  readonly resolveCursorBinary?: (timeoutMs: number) => Promise<string | null>;
+  readonly resolveCursorBinary?: typeof resolveCursorBinaryDefault;
   readonly isSchemeRegistered?: (scheme: InstalledAgentScheme) => Promise<boolean>;
   readonly hostSnapshot?: () => Promise<HostSnapshot>;
 }
@@ -97,7 +97,7 @@ export type HandoffDispatchResult =
   | { readonly ok: false; readonly reason: 'path-escape' }
   | {
       readonly ok: false;
-      readonly reason: 'not-installed' | 'timeout' | 'spawn-error';
+      readonly reason: 'not-installed' | 'search-timeout' | 'timeout' | 'spawn-error';
       readonly target: HandoffDispatchTarget;
       readonly message: string;
     };
@@ -191,6 +191,14 @@ export async function runHandoffDispatch(
       reason: 'not-installed',
       target: 'cursor',
       message: 'Cursor CLI not found on this machine.',
+    };
+  }
+  if (typeof cursorBin !== 'string') {
+    return {
+      ok: false,
+      reason: 'search-timeout',
+      target,
+      message: 'The search for the Cursor CLI did not finish in time.',
     };
   }
   let invocation: CursorSpawnInvocation;

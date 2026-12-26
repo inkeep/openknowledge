@@ -388,7 +388,13 @@ export function composeTerminalLaunchPrompt(
   route?: BrainReadRoute,
 ): string {
   if (input.createScenario === 'home' && input.createDescription !== undefined)
-    return composeThreadCreatePrompt(input.createDescription, input.createMentions ?? []);
+    return composeCreatePrompt(
+      input.createDescription,
+      input.createScenario,
+      input.createMentions ?? [],
+      TERMINAL_CLIS[cli].handoffTarget,
+      'terminal',
+    );
   if (
     input.compose !== undefined ||
     input.createDescription !== undefined ||
@@ -595,7 +601,9 @@ export interface HandoffDispatchOptions {
   readonly installState: InstallState;
   readonly checkInstalled?: (() => Promise<Record<HandoffTarget, InstallState> | null>) | undefined;
   readonly restoreFocus?: () => void;
+  readonly onDownloadOffered?: () => void;
   readonly failureShownBy?: 'toast' | 'caller';
+  readonly draft?: { readonly retry: () => boolean; readonly failed: () => void };
   readonly onRetryOpened?: () => void;
 }
 
@@ -616,12 +624,16 @@ export function useHandoffDispatch(): UseHandoffDispatchResult {
           defaultHandoffDispatchDeps(),
           attempt,
           async (nextAttempt) => {
-            const outcome = await dispatchAttempt(target, input, nextAttempt, {
+            if (options.draft?.retry() === false) return { ok: false, reason: 'superseded' };
+            return dispatchAttempt(target, input, nextAttempt, {
               ...options,
               checkInstalled: undefined,
-            });
-            if (outcome.ok) options.onRetryOpened?.();
-            return outcome;
+            })
+              .then((outcome) => {
+                if (outcome.ok) options.onRetryOpened?.();
+                return outcome;
+              })
+              .finally(options.draft?.failed);
           },
           options.failureShownBy,
         ),

@@ -341,10 +341,11 @@ export function ExternalHandoffGateProvider({
     });
   }
 
-  function offerDownload(id: HandoffTarget): void {
+  function offerDownload(id: HandoffTarget, onOffered?: () => void): void {
     const target = KNOWN_HANDOFF_TARGETS.find((candidate) => candidate.id === id);
     if (target === undefined) return;
     void openExternal(target.installUrl);
+    onOffered?.();
     toast.show({
       title: t`${target.displayName} isn't installed yet — opening its download page.`,
       tone: 'info',
@@ -419,7 +420,7 @@ export function ExternalHandoffGateProvider({
         }
         detach(pending);
         settleWithoutDispatch(pending, states === null ? 'superseded' : 'not-installed');
-        if (states !== null) offerDownload(target);
+        if (states !== null) offerDownload(target, options.onDownloadOffered);
       });
     });
   }

@@ -228,6 +228,7 @@ type SessionOpenProvenance = 'user' | 'restore-seed';
 type AgentPaneLaunchRequest = AgentThreadLaunchRequest & {
   readonly onCreated?: never;
   readonly clickedAt?: never;
+  readonly retry?: () => boolean;
   readonly onSettled?: (outcome: ThreadLaunchOutcome) => void;
 };
 
@@ -1138,7 +1139,7 @@ export function SessionsHost({
       pendingAgentLaunchRequestRef.current = request;
       setEmptyAgentLaunchState('launching');
     }
-    const { onSettled, ...launch } = request;
+    const { onSettled, retry: _retry, ...launch } = request;
     return (chatLaunches?.launch ?? launchChat)({
       ...launch,
       owner: { brain: shownBrain, client: threadClient },
@@ -1194,6 +1195,7 @@ export function SessionsHost({
       launchSelectedNewTab();
       return;
     }
+    if (request.retry?.() === false) return;
     void launchAgentForPane(request, 'user', focusNewChatOnceCreated());
   }
 
@@ -2248,8 +2250,13 @@ export function SessionsHost({
   useEffect(() => {
     if (!hostThreads || chatLaunches === null) return;
     return chatLaunches.serve({
-      launch: ({ clickedAt, onCreated: _onCreated, ...request }, onSettled) => {
-        void launchAgentForPaneRef.current({ ...request, onSettled }, 'user', undefined, clickedAt);
+      launch: ({ clickedAt, onCreated: _onCreated, ...request }, onSettled, retry) => {
+        void launchAgentForPaneRef.current(
+          { ...request, onSettled, retry },
+          'user',
+          undefined,
+          clickedAt,
+        );
       },
       openAgentSettings: () => configureAgentsRef.current?.(),
     });

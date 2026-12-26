@@ -10,6 +10,7 @@ import { getLogger } from './logger.ts';
 const CONTENT_DIR = '/Users/who/dragons';
 const VALID_PATH = '/Users/who/dragons';
 const NESTED_PATH = '/Users/who/dragons/specs/foo';
+const LONGEST_TIME_LIMIT = 2 ** 31 - 1;
 
 describe('isPathWithinDir', () => {
   test('rejects empty inputs', () => {
@@ -61,12 +62,14 @@ describe('findCursorCommand', () => {
     const bin = directory();
     writeFileSync(join(bin, 'cursor.CMD'), '@echo off\r\n');
     await expect(
-      findCursorCommand(1_000, 'win32', { PATH: [elsewhere, bin].join(delimiter) }),
+      findCursorCommand(LONGEST_TIME_LIMIT, 'win32', { PATH: [elsewhere, bin].join(delimiter) }),
     ).resolves.toBe(join(bin, 'cursor.CMD'));
   });
 
   test('on Windows, reports no Cursor command line when no PATH directory has one', async () => {
-    await expect(findCursorCommand(1_000, 'win32', { PATH: directory() })).resolves.toBeNull();
+    await expect(
+      findCursorCommand(LONGEST_TIME_LIMIT, 'win32', { PATH: directory() }),
+    ).resolves.toBeNull();
   });
 
   test('on Windows, looks where and in the order the agent launcher does', async () => {
@@ -76,12 +79,12 @@ describe('findCursorCommand', () => {
     writeFileSync(join(first, 'cursor.BAT'), '@echo off\r\n');
     writeFileSync(join(second, 'cursor.EXE'), '');
     const PATH = [first, second].join(delimiter);
-    const found = await findCursorCommand(1_000, 'win32', { PATH });
+    const found = await findCursorCommand(LONGEST_TIME_LIMIT, 'win32', { PATH });
     expect(found).toBe(join(first, 'cursor.BAT'));
     expect(found).toBe(resolveWindowsCommand('cursor', PATH));
   });
 
-  test('on Windows, a PATH directory that does not answer leaves the lookup waiting only until its time limit, then not found', async ({
+  test('on Windows, a PATH directory that does not answer leaves the lookup waiting only until its time limit, then reports timeout', async ({
     onTestFinished,
   }) => {
     vi.useFakeTimers();
@@ -98,7 +101,7 @@ describe('findCursorCommand', () => {
             (found) => found.isFile(),
             () => false,
           );
-    let settled: { found: string | null } | undefined;
+    let settled: { found: Awaited<ReturnType<typeof findCursorCommand>> } | undefined;
     void findCursorCommand(500, 'win32', { PATH: [silent, bin].join(delimiter) }, checkFile).then(
       (found) => {
         settled = { found };
@@ -107,7 +110,7 @@ describe('findCursorCommand', () => {
     await vi.advanceTimersByTimeAsync(499);
     expect(settled).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toEqual({ found: null });
+    expect(settled).toEqual({ found: { reason: 'timeout' } });
   });
 
   test('on Windows, a later lookup waits on a PATH directory that has still not answered instead of asking it again', async ({
@@ -126,7 +129,7 @@ describe('findCursorCommand', () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const lookup = findCursorCommand(500, 'win32', { PATH: silent }, checkFile);
       await vi.advanceTimersByTimeAsync(500);
-      await expect(lookup).resolves.toBeNull();
+      await expect(lookup).resolves.toEqual({ reason: 'timeout' });
     }
     expect(asked).toEqual([join(silent, 'cursor.COM')]);
   });
@@ -149,7 +152,7 @@ describe('findCursorCommand', () => {
     };
     const lookup = findCursorCommand(500, 'win32', { PATH: silent }, checkFile);
     await vi.advanceTimersByTimeAsync(500);
-    await expect(lookup).resolves.toBeNull();
+    await expect(lookup).resolves.toEqual({ reason: 'timeout' });
     answer(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toEqual([join(silent, 'cursor.COM')]);
@@ -169,7 +172,7 @@ describe('findCursorCommand', () => {
     await vi.advanceTimersByTimeAsync(499);
     expect(warn).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    await expect(lookup).resolves.toBeNull();
+    await expect(lookup).resolves.toEqual({ reason: 'timeout' });
     expect(warn).toHaveBeenCalledWith(
       { timeoutMs: 500 },
       'Cursor command lookup gave up at its time limit',
@@ -184,7 +187,12 @@ describe('findCursorCommand', () => {
       return candidate.endsWith('cursor.CMD');
     };
     await expect(
-      findCursorCommand(1_000, 'win32', { PATH: ['tools', bin].join(delimiter) }, checkFile),
+      findCursorCommand(
+        LONGEST_TIME_LIMIT,
+        'win32',
+        { PATH: ['tools', bin].join(delimiter) },
+        checkFile,
+      ),
     ).resolves.toBe(join(bin, 'cursor.CMD'));
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.filter((candidate) => !isAbsolute(candidate))).toEqual([]);
@@ -192,9 +200,9 @@ describe('findCursorCommand', () => {
 
   test('on Windows, finds the Cursor command line installed after an earlier lookup missed it', async () => {
     const bin = directory();
-    await expect(findCursorCommand(1_000, 'win32', { PATH: bin })).resolves.toBeNull();
+    await expect(findCursorCommand(LONGEST_TIME_LIMIT, 'win32', { PATH: bin })).resolves.toBeNull();
     writeFileSync(join(bin, 'cursor.CMD'), '@echo off\r\n');
-    await expect(findCursorCommand(1_000, 'win32', { PATH: bin })).resolves.toBe(
+    await expect(findCursorCommand(LONGEST_TIME_LIMIT, 'win32', { PATH: bin })).resolves.toBe(
       join(bin, 'cursor.CMD'),
     );
   });
