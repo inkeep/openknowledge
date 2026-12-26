@@ -35,6 +35,7 @@ import {
   lookupFolderOwner,
   lookupLocalBrain,
 } from './discovery.ts';
+import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { BrainFolderCopyError } from './import.ts';
 import { useEarlierFolderLocator } from './in-folder-locator.test-helper.ts';
 import { identifyRoot } from './inventory.ts';
@@ -195,8 +196,10 @@ test('a reused inode cannot associate an external locator with a different direc
   skip,
 }) => {
   const folder = await folderWithNote('notes');
+  if (process.platform === 'linux' && !hasBirthTimeSample())
+    skip('the filesystem does not report distinct creation times');
   const current = readBrainDirectoryIdentity(await identifyRoot(folder));
-  if (process.platform !== 'win32' && directorySecondPart(current) === null) skip();
+  expect(directorySecondPart(current)).not.toBeNull();
   const brain = await openLocalBrain({ projectDir: folder, folder, stateRoot });
   const { projectId } = brain;
   try {

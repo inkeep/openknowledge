@@ -18,11 +18,14 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { importProgressPath } from '@inkeep/openknowledge-core/brain-discovery';
-import { statKeepsBirthTimesNow } from '@inkeep/openknowledge-daemon';
+import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { preSquashLedger } from '@inkeep/openknowledge-sqlite-storage/db/pre-squash-ledger';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { initTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
+import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { useEarlierFolderLocator } from './in-folder-locator.test-helper.ts';
 import { type OpenLocalBrain, openLocalBrain } from './open.ts';
 
@@ -134,6 +137,16 @@ test('rebuilds a retired ledger once, keeping the original identity, storage and
   const saved = openNodeSqliteDb(join(backup, 'project.sqlite'), { fileMustExist: true });
   try {
     expect((await saved.query('SELECT doc_id FROM docs')).rows).toHaveLength(2);
+    const {
+      rows: [unsynced],
+    } = await saved.query<{ doc_id: string; current_epoch: string }>(
+      "SELECT doc_id, current_epoch FROM docs WHERE name = 'unsynced.md'",
+    );
+    expect(unsynced).toBeDefined();
+    const page = new Y.Doc();
+    onTestFinished(() => page.destroy());
+    await replayDocState(saved, page, parseDocId(unsynced.doc_id), unsynced.current_epoch);
+    expect(page.getText('source').toString()).toBe('Missing on disk');
   } finally {
     saved.close();
   }
@@ -593,7 +606,7 @@ test('reports progress before the backup starts, and the progress record stays o
   expect(brain.rebuildBackup).toBe(join(backups, stamp));
 });
 
-test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
+test.skipIf(process.platform === 'linux' && !hasBirthTimeSample())(
   'rebuilds a brain whose folder was moved since it was last open',
   async () => {
     const { old, backups } = await beforeSquash();

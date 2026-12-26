@@ -74,7 +74,7 @@ test.each(['step-before-json', 'erase-before-handoff'] as const)(
       kind: 'doc',
       id: docId,
       brainId: host.localBrain.project.projectId,
-      names: ['plan'],
+      names: ['plan.md', 'plan'],
       linkIds: [],
     } as const;
     const journal = join(brainLockDir(sandbox.folder), 'removed-docs.json');
@@ -94,7 +94,8 @@ test.each(['step-before-json', 'erase-before-handoff'] as const)(
           loadRemovedDocsJournal(sandbox.folder).map(([name]) => name),
       }),
     ).toEqual({});
-    expect(readFileSync(journal, 'utf8')).not.toContain('"plan"');
+    const saved = readFileSync(journal, 'utf8');
+    for (const name of subject.names) expect(saved).not.toContain(JSON.stringify(name));
     expect(host.localBrain.storage.docRegistry.list()).toEqual(['kept.md']);
   },
 );

@@ -284,12 +284,15 @@ beforeEach(async () => {
   race.path = 'platform';
   git('init', '-q', '-b', 'main');
   configureTestGitRepository(folder);
-  await writeFile(join(folder, 'note.md'), 'one\n\ntwo\n\nthree\n');
+  await writeFile(join(folder, 'note.md'), MAIN_NOTE);
   git('add', 'note.md');
   git('commit', '-q', '-m', 'base');
-  await commitOn('feature', 'main', 'feature one\n\ntwo\n\nthree\n');
-  git('checkout', '-q', 'main');
 });
+
+async function addFeatureBranch(): Promise<void> {
+  await commitOn('feature', 'main', FEATURE_NOTE);
+  git('checkout', '-q', 'main');
+}
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -408,6 +411,7 @@ const worktreeChanges = (): string =>
     .join('\n');
 
 async function operationInProgressHolds(): Promise<void> {
+  await addFeatureBranch();
   const active = await open();
   await commitOn('main', 'main', 'main one\n\ntwo\n\nthree\n');
   await active.files.reconcile();
@@ -471,6 +475,7 @@ const pausedFor = (active: LocalBrainRuntime, reason: string) =>
   );
 
 async function pausedOnFeature(): Promise<LocalBrainRuntime> {
+  await addFeatureBranch();
   const active = await open();
   await synced(active);
   git('checkout', '-q', 'feature');
@@ -484,6 +489,7 @@ async function checkoutBeforePublication(
   onReturn = DRAFT_NOTE,
 ): Promise<void> {
   race.path = path;
+  await addFeatureBranch();
   const active = await open();
   await synced(active);
   race.armed = { when, run: () => git('checkout', '-q', 'feature') };
@@ -567,6 +573,7 @@ describe('a local brain locks one branch per repository and pauses on any other'
   });
 
   test('a checkout made while the app was closed pauses at the next open and keeps the pending edit', async () => {
+    await addFeatureBranch();
     const first = await open();
     await synced(first);
     await writeThroughApp(first, DRAFT_NOTE);
@@ -587,6 +594,7 @@ describe('a local brain locks one branch per repository and pauses on any other'
   });
 
   test('a switch before a queued app edit publishes keeps the edit off the other branch', async () => {
+    await addFeatureBranch();
     const active = await open();
     await synced(active);
     race.armed = { when: 'writing', run: () => git('checkout', '-q', 'feature') };
@@ -663,6 +671,7 @@ describe('a local brain locks one branch per repository and pauses on any other'
   });
 
   test('a detached HEAD pauses and the locked branch resumes it', async () => {
+    await addFeatureBranch();
     const active = await open();
     await synced(active);
     git('checkout', '-q', '--detach', 'feature');
@@ -791,6 +800,7 @@ describe('a local brain locks one branch per repository and pauses on any other'
   });
 
   test('a branch lock save that fails stops blocking sync once the lock is back at its stored value', async () => {
+    await addFeatureBranch();
     const active = await open();
     await synced(active);
     await active.project.db.query(
@@ -1052,6 +1062,7 @@ describe('a Git operation in progress', () => {
   );
 
   test('a cherry-pick stopped on a conflict holds every outgoing write until Git finishes', async () => {
+    await addFeatureBranch();
     const active = await open();
     await commitOn('main', 'main', 'main one\n\ntwo\n\nthree\n');
     await active.files.reconcile();
@@ -1077,6 +1088,7 @@ describe('a Git operation in progress', () => {
   ])(
     'a $command that ends in a conflict holds the file until its conflict markers are gone',
     async ({ run }) => {
+      await addFeatureBranch();
       const warn = vi.spyOn(getLogger('local-file-sync'), 'warn');
       const info = vi.spyOn(getLogger('local-file-sync'), 'info');
       const linesWith = (spy: typeof warn | typeof info, outcome: string) =>
@@ -1638,6 +1650,7 @@ describe('an exact older copy of text an app write replaced on disk', () => {
   });
 
   test('a branch switched away and back with no pass between brings back the committed text', async () => {
+    await addFeatureBranch();
     const active = await open();
     await active.files.reconcile();
     await writeAndProject(active, first);

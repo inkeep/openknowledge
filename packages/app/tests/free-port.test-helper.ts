@@ -34,10 +34,9 @@ export async function getFreePort(
     const claim = await listenOn(port + PORTS, loopbackHost);
     if (claim === null) continue;
     claim.unref();
-    const probe = await listenOn(port, loopbackHost);
-    if (probe === null) continue;
-    await new Promise<void>((resolve) => probe.close(() => resolve()));
-    return port;
+    await using probe = await listenOn(port, loopbackHost);
+    if (probe !== null) return port;
+    await claim[Symbol.asyncDispose]();
   }
   throw new Error(
     `Every port from ${FIRST_PORT} to ${FIRST_PORT + PORTS - 1} is taken on ${loopbackHost}`,

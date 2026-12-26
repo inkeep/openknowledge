@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
@@ -35,7 +35,7 @@ import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { UpdateAppender } from '@inkeep/openknowledge-sqlite-storage/persistence/append';
-import { afterEach, beforeEach, expect, type Mock, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, expect, type Mock, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { isPublicationArtifactOf } from '../../daemon/src/publication-artifact.test-helper.ts';
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
@@ -144,10 +144,15 @@ const binding = randomUUID();
 const generation = randomUUID();
 const editors: { appender: UpdateAppender; source: Y.Doc }[] = [];
 
-beforeEach(async () => {
+beforeEach(() => {
   madeOrWritten.length = 0;
+});
+
+async function openProjectorWithFolder(name: string, folderId?: string) {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-projector-isolation-')));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   db = openNodeSqliteDb(':memory:');
+  onTestFinished(() => db.close());
   await applyLocalBrainMigrations(db);
   await db.transaction((tx) => {
     tx.query('INSERT INTO brains (brain_id, name) VALUES (?, ?)', [project, 'Project']);
@@ -159,16 +164,14 @@ beforeEach(async () => {
     );
   });
   projector = new LocalProjector({ db, bindingId: binding, folder: root });
-});
-
-afterEach(() => {
-  for (const { appender, source } of editors.splice(0)) {
-    appender.destroy();
-    source.destroy();
-  }
-  db.close();
-  rmSync(root, { recursive: true, force: true });
-});
+  onTestFinished(() => {
+    for (const { appender, source } of editors.splice(0)) {
+      appender.destroy();
+      source.destroy();
+    }
+  });
+  return makeFolder(name, undefined, folderId);
+}
 
 async function makeFolder(
   name: string,
@@ -253,7 +256,7 @@ function replaceWithOriginalInside(relPath: string, planted: string): void {
 }
 
 test('a replaced folder is held for the pass while its siblings publish', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
   const bDoc = await makeEditor('doc', b);
@@ -279,7 +282,7 @@ test('a replaced folder is held for the pass while its siblings publish', async 
 });
 
 test('a document under a replaced folder descendant is held with the folder', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const ax = await makeFolder('x', a);
   const b = await makeFolder('b');
   const axDoc = await makeEditor('doc', ax);
@@ -303,7 +306,7 @@ test('a document under a replaced folder descendant is held with the folder', as
 });
 
 test('a reopened projector reports the same folder hold and still publishes the sibling', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
   const bDoc = await makeEditor('doc', b);
@@ -323,7 +326,7 @@ test('a reopened projector reports the same folder hold and still publishes the 
 });
 
 test('a held folder keeps the removal pass from running', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const d = await makeFolder('d');
   await (await makeEditor('doc', a)).append('a base');
@@ -340,9 +343,9 @@ test('a held folder keeps the removal pass from running', async () => {
 });
 
 test('a deleted folder whose directory stays busy is held on every pass with its mapping kept, warns once, and is dropped once the directory can be removed', async () => {
+  const d = await openProjectorWithFolder('d');
   const warn = vi.fn();
   projector = new LocalProjector({ db, bindingId: binding, folder: root, logger: { warn } });
-  const d = await makeFolder('d');
   await (await makeEditor('doc', await makeFolder('b'))).append('b base');
   expect(await projector.drain()).toMatchObject({ conflicts: [] });
 
@@ -367,9 +370,9 @@ test('a deleted folder whose directory stays busy is held on every pass with its
 });
 
 test('a folder whose rename stays busy warns once, and again only when a later rename fails after it moved', async () => {
+  const a = await openProjectorWithFolder('a');
   const warn = vi.fn();
   projector = new LocalProjector({ db, bindingId: binding, folder: root, logger: { warn } });
-  const a = await makeFolder('a');
   await (await makeEditor('doc', a)).append('a base');
   expect(await projector.drain()).toMatchObject({ conflicts: [] });
 
@@ -396,7 +399,7 @@ test('a folder whose rename stays busy warns once, and again only when a later r
 test.runIf(probeCaseInsensitiveTmp())(
   'a folder renamed by letter case only on a case-insensitive disk takes the new spelling in one pass, keeps its directory and publishes later edits under it',
   async () => {
-    const sub = await makeFolder('sub');
+    const sub = await openProjectorWithFolder('sub');
     const child = await makeFolder('child', sub);
     const page = await makeEditor('page', sub);
     await page.append('in the folder');
@@ -428,7 +431,7 @@ test.runIf(probeCaseInsensitiveTmp())(
 );
 
 async function folderWhosePagesMovedAheadOfIt(): Promise<{ sub: string; child: string }> {
-  const sub = await makeFolder('sub');
+  const sub = await openProjectorWithFolder('sub');
   const child = await makeFolder('child', sub);
   await (await makeEditor('page', sub)).append('in the folder');
   await (await makeEditor('deep', child)).append('in a child folder');
@@ -589,7 +592,7 @@ test('a renamed folder whose pages moved ahead of it stays held when its old fol
 });
 
 test('a canonical delete of a held folder drops its mapping without recreating the directory', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
   await (await makeEditor('doc', b)).append('b base');
@@ -610,7 +613,7 @@ test('a canonical delete of a held folder drops its mapping without recreating t
 });
 
 test('a folder whose name shares the held prefix is still published', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const ab = await makeFolder('ab');
   await (await makeEditor('doc', a)).append('a base');
   const abDoc = await makeEditor('doc', ab);
@@ -627,7 +630,7 @@ test('a folder whose name shares the held prefix is still published', async () =
 });
 
 test('a replaced folder that is now a symlink is held for the pass and nothing is written through the link', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
@@ -651,7 +654,7 @@ test('a replaced folder that is now a symlink is held for the pass and nothing i
 });
 
 test('a document moved out of a folder that became a symlink is held until the folder is back, and nothing is written or removed through the link', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
   await projector.drain();
@@ -681,7 +684,7 @@ test('a document moved out of a folder that became a symlink is held until the f
 test('a document moved out of a folder that became a file lands at its new name with its waiting edit and leaves the file alone, and once the folder is back the edit is not written there', async () => {
   const fileText = (relPath: string) =>
     existsSync(join(root, relPath)) ? readFileSync(join(root, relPath), 'utf8') : 'absent';
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
   await projector.drain();
@@ -716,7 +719,7 @@ test('a document moved out of a folder that became a file lands at its new name 
 test('a document moved out from under a file into a folder whose rename stays busy waits for that folder, then lands with its waiting edit and leaves the file alone', async () => {
   const fileText = (relPath: string) =>
     existsSync(join(root, relPath)) ? readFileSync(join(root, relPath), 'utf8') : 'absent';
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
@@ -769,7 +772,7 @@ function diskAt(relPath: string): string | string[] {
 }
 
 async function folderWithChildFolder(): Promise<{ b: string; sub: string }> {
-  const b = await makeFolder('b');
+  const b = await openProjectorWithFolder('b');
   const sub = await makeFolder('sub', b);
   await (await makeEditor('keep', sub)).append('in sub');
   return { b, sub };
@@ -899,7 +902,7 @@ test('a document created under a file inside a folder whose rename stays busy wa
 });
 
 test('a deleted folder whose path is now a symlink drops its mapping and leaves the link alone', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const bDoc = await makeEditor('doc', b);
   await bDoc.append('b base');
@@ -919,7 +922,7 @@ test('a deleted folder whose path is now a symlink drops its mapping and leaves 
 });
 
 test('a deleted folder under a held parent that is now a symlink drops its mapping without removing through the link', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const ax = await makeFolder('x', a);
   await (await makeEditor('doc', a)).append('a base');
   await projector.drain();
@@ -936,7 +939,7 @@ test('a deleted folder under a held parent that is now a symlink drops its mappi
 });
 
 test('a rename already applied on disk at the same inode is not a hold', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const ax = await makeFolder('x', a);
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
@@ -977,7 +980,7 @@ test('a rename already applied on disk at the same inode is not a hold', async (
 });
 
 test('a folder mapped before birth times were kept takes the birth time of the folder at its path on the next pass, on Linux only', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   await (await makeEditor('doc', a)).append('a base');
   await projector.drain();
   await db.query('UPDATE local_projected_folders SET birth = NULL WHERE folder_id = ?', [a]);
@@ -995,7 +998,7 @@ test('a folder mapped before birth times were kept takes the birth time of the f
 });
 
 test('a folder first mapped where Node could not read birth times is still the mapped folder once it can', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const doc = await makeEditor('doc', a);
   await doc.append('a base');
   const folder = join(root, 'a');
@@ -1025,7 +1028,7 @@ test('a folder first mapped where Node could not read birth times is still the m
 });
 
 test('a folder replaced after the pass reads its holds is held by the folder pass', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
   const bDoc = await makeEditor('doc', b);
@@ -1055,7 +1058,7 @@ test('a folder replaced after the pass reads its holds is held by the folder pas
 });
 
 test('a new document under a renamed folder whose disk source was replaced is held at the new path', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   await (await makeEditor('doc', a)).append('a base');
   const bDoc = await makeEditor('doc', b);
@@ -1075,7 +1078,7 @@ test('a new document under a renamed folder whose disk source was replaced is he
 });
 
 test('a replaced folder that is now a regular file is held for the pass while its siblings publish', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
@@ -1098,7 +1101,7 @@ test('a replaced folder that is now a regular file is held for the pass while it
 });
 
 test('a folder not yet on disk whose path holds a regular file is held with the folders under it, and is created once the file is removed', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const ax = await makeFolder('x', a);
   await (await makeEditor('doc', ax)).append('x canonical');
   const b = await makeFolder('b');
@@ -1123,7 +1126,7 @@ test('a folder not yet on disk whose path holds a regular file is held with the 
 });
 
 test('a canonical rename whose disk source was replaced holds instead of refusing the pass', async () => {
-  const a = await makeFolder('a');
+  const a = await openProjectorWithFolder('a');
   const b = await makeFolder('b');
   const aDoc = await makeEditor('doc', a);
   await aDoc.append('a base');
@@ -1166,7 +1169,7 @@ test.each([
 ])(
   'a canonical rename whose disk source is now $kind holds both paths while its siblings publish',
   async ({ plant }) => {
-    const a = await makeFolder('a');
+    const a = await openProjectorWithFolder('a');
     const b = await makeFolder('b');
     const aDoc = await makeEditor('doc', a);
     await aDoc.append('a base');
@@ -2515,7 +2518,7 @@ test('a folder rename and an edit committed before the next drain publish the ed
 });
 
 test('a renamed folder whose pages moved ahead of it moves a page still in its old folder once that page can publish, then removes the emptied old folder', async () => {
-  const sub = await makeFolder('sub');
+  const sub = await openProjectorWithFolder('sub');
   await (await makeEditor('a', sub)).append('still in the old folder');
   await (await makeEditor('b', sub)).append('moved ahead');
   expect(await projector.drain()).toMatchObject({ conflicts: [] });
@@ -2556,7 +2559,7 @@ test('a renamed folder whose pages moved ahead of it moves a page still in its o
 });
 
 test('a folder renamed out of a directory another waiting folder also records leaves that folder its own record, so the waiting folder never takes the renamed directory', async () => {
-  const renamed = await makeFolder('sub');
+  const renamed = await openProjectorWithFolder('sub');
   await projector.drain();
   await db.query('UPDATE folders SET name = ? WHERE folder_id = ?', ['moved', renamed]);
   const resident = await makeFolder('sub');
@@ -2592,7 +2595,7 @@ test('a folder renamed out of a directory another waiting folder also records le
 });
 
 test('a child folder moved out of a folder renamed in the same batch leaves no empty copy of itself in the renamed folder', async () => {
-  const parent = await makeFolder('g');
+  const parent = await openProjectorWithFolder('g');
   const child = await makeFolder('x', parent);
   await (await makeEditor('d', child)).append('d');
   const far = await makeFolder('far-away');
@@ -2613,7 +2616,7 @@ test('a child folder moved out of a folder renamed in the same batch leaves no e
 });
 
 test('a page moved out of a folder renamed in the same batch lands with the folder in one pass and holds nothing', async () => {
-  const parent = await makeFolder('g');
+  const parent = await openProjectorWithFolder('g');
   const page = await makeEditor('d', parent);
   await page.append('d');
   const far = await makeFolder('far-away');
@@ -2636,12 +2639,15 @@ test('a page moved out of a folder renamed in the same batch lands with the fold
 });
 
 async function pageMovedIntoChildFolderThenParentRenamed(): Promise<() => string[]> {
-  const b = await makeFolder('b');
+  const b = await openProjectorWithFolder('b');
   const sub = await makeFolder('sub', b);
   await (await makeEditor('keep', sub)).append('in sub');
   const page = await makeEditor('x');
   await page.append('x base');
+  const oldName = join(root, 'b');
+  const writtenAtOldName = () => madeOrWritten.filter((path) => path.startsWith(oldName + sep));
   await projector.drain();
+  expect(writtenAtOldName()).not.toHaveLength(0);
   madeOrWritten.length = 0;
 
   await db.query('UPDATE docs SET parent_folder_id = ? WHERE doc_id = ?', [sub, page.docId]);
@@ -2659,16 +2665,7 @@ async function pageMovedIntoChildFolderThenParentRenamed(): Promise<() => string
     { relPath: 'dest/sub/keep.md', pathRevision: 2 },
     { relPath: 'dest/sub/x.md', pathRevision: 3 },
   ]);
-  const oldName = join(root, 'b');
-  return () => [
-    ...new Set(
-      madeOrWritten
-        .filter((path) => path.startsWith(`${oldName}/`))
-        .map((path) =>
-          path.slice(root.length + 1).replace(/\.publication-[a-z]+\.tmp\.[0-9a-f-]+$/, ''),
-        ),
-    ),
-  ];
+  return writtenAtOldName;
 }
 
 async function expectLandedUnderNewName(landed: ProjectionPass): Promise<void> {
@@ -2755,7 +2752,7 @@ test('an older save of a page moved into a renamed folder is retired while the r
 });
 
 test('a page moved into a folder, deleted, and restored after the folder is renamed, all before the next pass, keeps an outside edit to its file and lands in the renamed folder', async () => {
-  const b = await makeFolder('b');
+  const b = await openProjectorWithFolder('b');
   await (await makeEditor('keep', b)).append('in b');
   const page = await makeEditor('x');
   await page.append('x base');
@@ -2795,7 +2792,7 @@ async function pageMovedThroughAHeldFolderToAnother(): Promise<{
   held: string;
   writtenInHeldFolder: (name: string) => string[];
 }> {
-  const held = await makeFolder('b');
+  const held = await openProjectorWithFolder('b');
   await (await makeEditor('keep', held)).append('in b');
   const c = await makeFolder('c');
   const other = await makeEditor('other', c);
@@ -2902,7 +2899,7 @@ test('a page moved into a replaced folder, and out to another folder before the 
 test.each(['busy', 'busy and its file held'] as const)(
   'a page edited at its recorded file in a folder whose rename is %s, then moved out before the rename lands, saves that edit before moving and writes nothing under the new name',
   async (hold) => {
-    const b = await makeFolder('b');
+    const b = await openProjectorWithFolder('b');
     await (await makeEditor('keep', b)).append('in b');
     const c = await makeFolder('c');
     const other = await makeEditor('other', c);
@@ -2976,7 +2973,7 @@ test.each(['busy', 'busy and its file held'] as const)(
 test.each(['the next pass', 'a restart'] as const)(
   "a save older than its page's recorded file, left by a targeted pass, is retired by %s without being written",
   async (when) => {
-    const d = await makeFolder('d');
+    const d = await openProjectorWithFolder('d');
     await (await makeEditor('keep', d)).append('in d');
     const c = await makeFolder('c');
     const other = await makeEditor('other', c);
@@ -3032,7 +3029,7 @@ test.each(['the next pass', 'a restart'] as const)(
 );
 
 async function twoSavesLeftBehindTheMapping(name: string, stale: string) {
-  const d = await makeFolder('d');
+  const d = await openProjectorWithFolder('d');
   await (await makeEditor('keep', d)).append('in d');
   const c = await makeFolder('c');
   const other = await makeEditor('other', c);
@@ -3201,7 +3198,7 @@ async function projectStoppedByAStaleSave(): Promise<{
   other: Awaited<ReturnType<typeof makeEditor>>;
   stale: { docId: string; operationId: number };
 }> {
-  const d = await makeFolder('d');
+  const d = await openProjectorWithFolder('d');
   await (await makeEditor('keep', d)).append('in d');
   const c = await makeFolder('c');
   const other = await makeEditor('other', c);
@@ -3506,7 +3503,7 @@ test('in the folder host, a page moved into a child folder and then its parent r
 });
 
 test('a renamed folder whose new name is the directory another waiting folder still records stays held instead of taking it, and lands once that folder has moved on', async () => {
-  const other = await makeFolder('moved');
+  const other = await openProjectorWithFolder('moved');
   const renamed = await makeFolder('sub');
   await projector.drain();
   const otherDirectory = inodeOf(join(root, 'moved'));
@@ -3578,7 +3575,7 @@ test('a renamed folder whose new name is the directory another waiting folder st
 });
 
 async function renamedFolderWaitingToLeaveItsOldName(page?: string, folderId?: string) {
-  const renamed = await makeFolder('sub', undefined, folderId);
+  const renamed = await openProjectorWithFolder('sub', folderId);
   if (page !== undefined) await (await makeEditor(page, renamed)).append(`${page} text`);
   await projector.drain();
   await db.query('UPDATE folders SET name = ? WHERE folder_id = ?', ['moved', renamed]);
@@ -3631,7 +3628,7 @@ test('a renamed folder whose old directory was replaced by hand lands once relea
 });
 
 test('a renamed folder whose new name is projected before its old one lands in one pass when its old directory was replaced by hand and another folder with no record yet lives at the old name', async () => {
-  const renamed = await makeFolder('sub');
+  const renamed = await openProjectorWithFolder('sub');
   await projector.drain();
   await db.query('UPDATE folders SET name = ? WHERE folder_id = ?', ['ab', renamed]);
   replaceWithOriginalInside('sub', 'planted');

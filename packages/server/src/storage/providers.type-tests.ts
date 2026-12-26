@@ -222,7 +222,11 @@ declare const reg: DocRegistry;
 reg.pathForId('notes/index');
 
 // @ts-expect-error -- CollaborationPersistence requires the extension.
-const _noExtension: CollaborationPersistence = { seedStrategy: 'file-is-truth' };
+const _noExtension: CollaborationPersistence = {
+  seedStrategy: 'file-is-truth',
+  readStoredHead: _persistence.readStoredHead,
+  readStoredHeads: _persistence.readStoredHeads,
+};
 void _noExtension;
 
 const _badSeed: CollaborationPersistence = {
@@ -403,15 +407,19 @@ const _attributionStamped: DocMutationAttribution = {
 void _attributionStamped;
 
 // @ts-expect-error -- a mutation request carries attribution; identity threading is required.
-const _renameNoAttribution: DocRenameRequest = { scope: 'doc', from: 'a', to: 'b' };
+const _renameNoAttribution: DocRenameRequest = {
+  scope: 'doc',
+  from: indexPath,
+  to: renamedPath,
+};
 void _renameNoAttribution;
 
 // @ts-expect-error -- a mutation request carries attribution; identity threading is required.
-const _deleteNoAttribution: DocDeleteRequest = { scope: 'subtree', name: 'notes' };
+const _deleteNoAttribution: DocDeleteRequest = { scope: 'subtree', path: 'notes' };
 void _deleteNoAttribution;
 
 // @ts-expect-error -- a mutation request carries attribution; identity threading is required.
-const _folderCreateNoAttribution: DocFolderCreateRequest = { name: 'notes' };
+const _folderCreateNoAttribution: DocFolderCreateRequest = { path: 'notes' };
 void _folderCreateNoAttribution;
 
 // @ts-expect-error -- a mutation scope is doc or subtree only, not an arbitrary string.

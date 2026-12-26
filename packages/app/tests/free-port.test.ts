@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
+import { Server } from 'node:net';
 import { promisify } from 'node:util';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   FIRST_PORT,
   getFreePort,
@@ -49,7 +50,9 @@ describe('getFreePort', () => {
     let taken = FIRST_PORT;
     let holder = await listenOn(taken, '127.0.0.1');
     while (holder === null) holder = await listenOn(++taken, '127.0.0.1');
-    onTestFinished(() => void holder.close());
+    onTestFinished(() => holder[Symbol.asyncDispose]());
+    using listens = vi.spyOn(Server.prototype, 'listen');
     expect(await getFreePort('127.0.0.1', taken - FIRST_PORT)).not.toBe(taken);
+    expect(listens.mock.contexts.filter((s) => s instanceof Server && s.listening)).toHaveLength(1);
   });
 });
