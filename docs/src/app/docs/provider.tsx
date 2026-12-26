@@ -9,7 +9,11 @@ import { SearchDialog } from './search-dialog';
 import { isComposing } from './search-focus';
 import { searchProfile } from './search-intent';
 
-const profile = searchProfile(Boolean(ISOLATED), process.env.NEXT_PUBLIC_INKEEP_API_KEY);
+const SHOW_ASK_AI: boolean = false;
+const profile = searchProfile(
+  Boolean(ISOLATED) || !SHOW_ASK_AI,
+  process.env.NEXT_PUBLIC_INKEEP_API_KEY,
+);
 
 if (profile === 'disabled') console.warn('NEXT_PUBLIC_INKEEP_API_KEY not configured.');
 
@@ -51,7 +55,7 @@ export function DocsProvider({ children }: { children: ReactNode }) {
       theme={{ enabled: false }}
       search={
         profile === 'local'
-          ? {}
+          ? { hotKey }
           : profile === 'disabled'
             ? { enabled: false }
             : { SearchDialog, hotKey }
