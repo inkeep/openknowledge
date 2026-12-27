@@ -260,11 +260,12 @@ describe('formatLocalHostUpgradeNotices', () => {
       }),
     ).toEqual([
       [
-        'An earlier OpenKnowledge brain for this folder is kept at:',
+        'Comments, version history and Trash from an earlier brain may be missing here.',
+        'The files in this folder are intact. Earlier database files are kept at:',
         '  /state/projects/a/project.sqlite',
         '  /state/projects/b/project.sqlite',
-        'Do not delete it.',
-        docs,
+        'Do not delete them.',
+        `${docs}#notices-about-kept-databases`,
       ],
     ]);
   });

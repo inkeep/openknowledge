@@ -2886,9 +2886,6 @@ msgstr "Une pièce jointe n’a pas été envoyée. Joignez-la à nouveau."
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "Une modification d’accès antérieure sur l’un de ses cerveaux doit d’abord être corrigée, il ne peut donc pas être supprimé ici. Contactez {supportEmail}."
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "Un cerveau OpenKnowledge antérieur pour ce dossier est conservé dans <0/>. Ne le supprimez pas."
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Une version antérieure de {appName} est toujours en cours d’exécution : les cerveaux, commentaires et historiques de cet ordinateur ne peuvent pas encore passer à cette version. Rien n’a été déplacé. Fermez les outils d’IA qui utilisent {appName}, quittez toute autre copie de {appName}, puis rouvrez {appName}. Toujours en cours d’exécution :"
 
@@ -4381,6 +4378,9 @@ msgstr "Les commentaires, les réponses et les modifications de commentaires qui
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "Les commentaires, les réponses et les modifications de commentaires qui n’ont pas été envoyés sont supprimés de cet appareil."
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "Les commentaires, l’historique des versions et le contenu de la corbeille d’un cerveau antérieur peuvent manquer ici."
 
 msgid "Community"
 msgstr "Communauté"
@@ -15872,6 +15872,9 @@ msgstr "Le fichier a été enregistré. Vérifiez le cerveau et la demande d’e
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "Le fichier a été enregistré. Vérifiez le cerveau avant de renvoyer le fichier."
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "Les fichiers de ce dossier sont intacts. Les fichiers des bases de données antérieures sont conservés dans <0/>. Ne les supprimez pas."
+
 msgid "The folder"
 msgstr "Le dossier"
 
@@ -17043,8 +17046,8 @@ msgstr "Ce dossier contient peut-être des modifications qui n’ont pas été s
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "Ce dossier n’est peut-être pas à jour par rapport au cerveau cloud. Les modifications faites dans le cloud qui ne l’ont pas encore atteint ne seront pas dans votre copie."
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "Ce dossier contient peut-être encore des conflits qu’une version antérieure d’OpenKnowledge a laissés non résolus. Leur texte est conservé dans <0>.openknowledge/local/conflicts.json</0> et <1>.openknowledge/local/stale-external-writes.json</1>."
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "Ce dossier contient peut-être encore des conflits qu’une version antérieure d’OpenKnowledge n’a pas résolus. Vérifiez <0>conflicts.json</0> et <1>stale-external-writes.json</1>."
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "Ce dossier a besoin d'une nouvelle copie du cloud"

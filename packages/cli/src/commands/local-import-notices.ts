@@ -196,10 +196,11 @@ export function formatLocalHostUpgradeNotices(facts: LocalHostUpgradeFacts): str
     ]);
   if (facts.earlierBrainDatabases !== undefined && facts.earlierBrainDatabases.length > 0)
     notices.push([
-      'An earlier OpenKnowledge brain for this folder is kept at:',
+      'Comments, version history and Trash from an earlier brain may be missing here.',
+      'The files in this folder are intact. Earlier database files are kept at:',
       ...facts.earlierBrainDatabases.map((path) => `  ${path}`),
-      'Do not delete it.',
-      `Learn more: ${LOCAL_HOST_UPGRADE_DOCS_URL}`,
+      'Do not delete them.',
+      `Learn more: ${LOCAL_HOST_UPGRADE_DOCS_URL}#notices-about-kept-databases`,
     ]);
   return notices;
 }

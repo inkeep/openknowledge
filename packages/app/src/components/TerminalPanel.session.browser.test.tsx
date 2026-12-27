@@ -309,6 +309,58 @@ describe('coming back after a reload', () => {
     await expect.poll(host.typed).toEqual(['x']);
   });
 
+  test('a long replay gives xterm breaks between writes and enables input only at the end', async () => {
+    const writes = vi.spyOn(Terminal.prototype, 'write');
+    onTestFinished(() => writes.mockRestore());
+    const replay = `${'building the project\r\n'.repeat(10_000)}ready$ \x1b[c`;
+    const host = terminalHost();
+    const survivor = await survivingShell(host, replay);
+    const terminal = openTerminal({ host, adoptPtyId: survivor });
+
+    await expect.poll(terminal.status, { timeout: 10_000 }).toBe('running');
+    const xterm = writes.mock.contexts[0];
+    assert(xterm instanceof Terminal);
+    expect(xterm.buffer.active.length).toBeGreaterThanOrEqual(10_000);
+    const chunks = writes.mock.calls.map(([chunk]) => chunk);
+    expect(chunks.join('')).toBe(replay);
+    expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThanOrEqual(64 * 1024);
+    await expect.poll(terminal.shown).toContain('ready$');
+    expect(host.typed()).toEqual([]);
+  });
+
+  test('a cut replay reports missing output outside the shell screen', async () => {
+    const parsed = Promise.withResolvers<() => void>();
+    const write = Terminal.prototype.write;
+    const replay = vi.spyOn(Terminal.prototype, 'write').mockImplementationOnce(function (
+      this: Terminal,
+      data,
+      done,
+    ) {
+      assert(done);
+      write.call(this, data, () => parsed.resolve(done));
+    });
+    onTestFinished(() => replay.mockRestore());
+    const host = terminalHost({
+      adopt: async () => ({ ok: true, replay: 'tail', cols: 80, rows: 24, truncated: true }),
+    });
+    const terminal = openTerminal({ host, adoptPtyId: SHELL });
+    await expect.poll(terminal.shown).toEqual(['tail']);
+    await expect.element(page.getByText('… earlier output trimmed')).toBeVisible();
+    const finish = await parsed.promise;
+    const dismiss = page
+      .getByTestId('terminal-replay-trimmed')
+      .getByRole('button', { name: 'Dismiss' });
+    const button = dismiss.element();
+    assert(button instanceof HTMLButtonElement);
+    button.focus();
+    finish();
+    await terminal.running();
+    await expect.element(dismiss).toHaveFocus();
+    await terminal.input.click();
+    await userEvent.keyboard('x');
+    await expect.poll(host.typed).toEqual(['x']);
+  });
+
   test('a shell that ends while its screen is drawn again stays ended, and Restart terminal opens a fresh one', async () => {
     const host = terminalHost();
     const survivor = await survivingShell(host, 'long build output\r\n'.repeat(200));

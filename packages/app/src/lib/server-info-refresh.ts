@@ -3,7 +3,7 @@ import { ALL_FILE_OPS_CAPABILITIES } from '@inkeep/openknowledge-core/schemas/ap
 import { brainServerUploadLimits } from '@inkeep/openknowledge-core/uploads';
 import type { ProviderPool } from '../editor/provider-pool';
 import { isCloudHost, isDesktopPage } from './brain-capabilities';
-import { getShownBrain } from './brain-scope';
+import { getBrainScopeSignal, getShownBrain } from './brain-scope';
 import { readShownBrainServer } from './brain-server-facts';
 import { setContentTrashRetentionDays, setDeleteUndo } from './content-trash';
 import { setFileOpsCapabilities } from './file-ops-capability-store';
@@ -77,7 +77,7 @@ function freshReads(signal: AbortSignal | undefined): ServerInfoReads {
 
 export function refreshServerInfo(
   pool: ProviderPool,
-  signal?: AbortSignal,
+  signal = getBrainScopeSignal(),
 ): Promise<ServerInfoOutcome> {
   return applyServerInfoRead(pool, freshReads(signal), signal);
 }
@@ -138,6 +138,9 @@ export function startServerInfoRefresh(
 
 function applyLiveServerValues(pool: ProviderPool, status: BrainServerStatus): void {
   setRebuildBackup(status.rebuildBackup ?? undefined);
+  setSetAsideBrainDatabase(status.setAsideBrainDatabase ?? undefined);
+  setEarlierBrainDatabases(status.earlierBrainDatabases);
+  setLegacyConflictRecords(status.legacyConflictRecords);
   setFolderSync(status.folderSync ?? undefined);
   const decoded: Record<string, Uint8Array> = {};
   for (const [documentPath, svBase64] of Object.entries(status.savedStateVectors)) {
@@ -164,7 +167,6 @@ async function applyShownBrainServer(
   if (server.outcome !== 'answered') return server;
   if (!onDesktop && status !== null && status.outcome !== 'answered') return status;
   const live = status?.outcome === 'answered' ? status.answer : null;
-  const notices = onDesktop ? null : live;
   const { answer: facts } = server;
   const editorOpenByteLimit = facts.editorOpenByteLimit ?? null;
   pool.setExpectedServerInstanceId(facts.serverInstanceId);
@@ -181,11 +183,6 @@ async function applyShownBrainServer(
     onDesktop || !isCloudHost() ? (facts.trashRetentionDays ?? undefined) : undefined,
   );
   setDeleteUndo(facts.serves.deleteUndo);
-  setLegacyConflictRecords(notices?.legacyConflictRecords === true);
-  setSetAsideBrainDatabase(notices?.setAsideBrainDatabase ?? undefined);
-  setEarlierBrainDatabases(
-    notices?.earlierBrainDatabases.length ? notices.earlierBrainDatabases : undefined,
-  );
   setAdvertisedServerCapabilities({
     ...(onDesktop || live === null ? {} : { brainCapabilities: { localFs: live.localFiles } }),
     linkGraph: facts.serves.linkGraph,

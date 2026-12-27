@@ -216,6 +216,15 @@ function focusIfUnclaimed(button: HTMLButtonElement | null): void {
   if (button !== null && focusUnclaimedIn(sessionHostOf(button))) button.focus();
 }
 
+const REPLAY_CHUNK_SIZE = 16 * 1024;
+
+function writeReplay(term: Terminal, replay: string, done?: () => void): void {
+  for (let start = 0; start < replay.length; start += REPLAY_CHUNK_SIZE) {
+    const end = start + REPLAY_CHUNK_SIZE;
+    term.write(replay.slice(start, end), end >= replay.length ? done : undefined);
+  }
+}
+
 function TerminalSession({
   bridge,
   onClose,
@@ -279,6 +288,7 @@ function TerminalSession({
     OkPtyNotice,
     { notice: 'support-file-degraded' }
   > | null>(null);
+  const [replayTrimmed, setReplayTrimmed] = useState(false);
   const [pathDropNotice, setPathDropNotice] = useState(false);
   const [manualSubmitNotice, setManualSubmitNotice] = useState(false);
   const [chosenShellNotice, setChosenShellNotice] = useState<Extract<
@@ -313,6 +323,7 @@ function TerminalSession({
     setManualSubmitNotice(false);
     setSupportFileNotice(null);
     setPathDropNotice(false);
+    setReplayTrimmed(false);
     setChosenShellNotice(null);
     terminalInputEnabledRef.current = false;
 
@@ -547,10 +558,11 @@ function TerminalSession({
       markTyped();
       sendInput(data);
     };
-    const markInteractive = (): void => {
+    const markInteractive = (focus = true): void => {
       if (cancelled || sessionEnded || terminalInputEnabledRef.current) return;
       terminalInputEnabledRef.current = true;
       setStatus('running');
+      if (!focus) return;
       const sessionHost = sessionHostOf(term.element);
       const focusUnclaimed = focusUnclaimedIn(sessionHost);
       const hostRect = sessionHost?.getBoundingClientRect();
@@ -784,9 +796,10 @@ function TerminalSession({
           shellLive = true;
           if (cancelled) return;
           if (attached.shellFamily !== undefined) shellFamilyRef.current = attached.shellFamily;
+          setReplayTrimmed(attached.truncated === true);
           if (attached.replay !== '') {
             markFirstOutput();
-            term.write(attached.replay);
+            writeReplay(term, attached.replay);
           }
           return;
         }
@@ -877,13 +890,15 @@ function TerminalSession({
           term.resize(adopted.cols, adopted.rows);
           rootFolder = adoptFolder ?? '';
           shellFamilyRef.current = adopted.shellFamily ?? null;
+          setReplayTrimmed(adopted.truncated === true);
           const replay = adopted.replay;
           const hasReplay = replay !== '';
           attachSession(adoptPtyId);
           shellLive = true;
           if (hasReplay) {
             markFirstOutput();
-            term.write(replay, markInteractive);
+            const focused = document.activeElement;
+            writeReplay(term, replay, () => markInteractive(document.activeElement === focused));
             startupDelivery?.read(replay);
           } else {
             markInteractive();
@@ -1202,6 +1217,14 @@ function TerminalSession({
               {t`${unavailableShellName} wasn't found in Program Files, the Windows folder or your user folder, so this terminal opened the shell Automatic finds instead. You can change the terminal shell in Settings.`}
             </TerminalNoticeBanner>
           ) : null
+        ) : null}
+        {replayTrimmed ? (
+          <TerminalNoticeBanner
+            testId="terminal-replay-trimmed"
+            onDismiss={() => setReplayTrimmed(false)}
+          >
+            {t`… earlier output trimmed`}
+          </TerminalNoticeBanner>
         ) : null}
       </TerminalBannerStack>
       <div className="relative min-h-5 flex-1">

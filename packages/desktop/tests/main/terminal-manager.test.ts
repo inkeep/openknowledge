@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TERMINAL_SHELL_FAMILIES } from '@inkeep/openknowledge-core';
 import { TERMINAL_SUPPORT_FILE_NOTICE_REASONS } from '@inkeep/openknowledge-core/desktop-bridge';
-import { describe, expect, test, vi } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import { localBrain, workspace } from '../../src/main/landing/references.test-helper.ts';
 import {
   type DockShown,
@@ -257,6 +257,32 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     );
   });
 
+  test('restores ten thousand wide lines, then reports when older output has been trimmed', () => {
+    const h = reserve();
+    h.start();
+    h.mgr.resize({ windowId: 1, ptyId: 'pty-1', cols: 1000, rows: 24 });
+    const block = `${'x'.repeat(1000)}\r\n`.repeat(100);
+    const print = (block: string) => {
+      for (let i = 0; i < 100; i++) {
+        h.forked[0]?.emitMessage({ type: 'data', ptyId: 'pty-1', data: block });
+        h.runTimers();
+      }
+    };
+    print(block);
+    const first = h.start();
+    assert(first.ok);
+    expect(first.replay.length).toBe(block.length * 100);
+    expect(first.replay).toBe(block.repeat(100));
+    expect(first.truncated).toBeUndefined();
+    const newest = block.replaceAll('x', 'y');
+    print(newest);
+    const second = h.start();
+    assert(second.ok);
+    expect(second.replay.includes(first.replay)).toBe(false);
+    expect(second.replay.endsWith(newest.repeat(100))).toBe(true);
+    expect(second.truncated).toBe(true);
+  });
+
   test('an adopted replay keeps bracketed paste on after the enable sequence scrolled out of the cap', () => {
     const h = reserve({ replayCapBytes: 16 });
     h.start();
@@ -267,6 +293,7 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     h.runTimers();
     expect(h.start()).toEqual({
       ok: true,
+      truncated: true,
       replay: `\u001b[?2004h${'x'.repeat(16)}`,
       cols: 80,
       rows: 24,
@@ -282,6 +309,7 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     h.runTimers();
     expect(h.start()).toEqual({
       ok: true,
+      truncated: true,
       replay: `\u001b[?2004h${'q'.repeat(16)}`,
       cols: 80,
       rows: 24,
@@ -296,6 +324,7 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     h.runTimers();
     expect(h.start()).toEqual({
       ok: true,
+      truncated: true,
       replay: `\u001b[?2004h${'q'.repeat(16)}`,
       cols: 80,
       rows: 24,
@@ -309,7 +338,13 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     disabled.forked[0]?.emitMessage({ type: 'data', ptyId: 'pty-1', data: '\u001b[?2004l' });
     disabled.forked[0]?.emitMessage({ type: 'data', ptyId: 'pty-1', data: 'y'.repeat(40) });
     disabled.runTimers();
-    expect(disabled.start()).toEqual({ ok: true, replay: 'y'.repeat(16), cols: 80, rows: 24 });
+    expect(disabled.start()).toEqual({
+      ok: true,
+      truncated: true,
+      replay: 'y'.repeat(16),
+      cols: 80,
+      rows: 24,
+    });
 
     const reset = reserve({ replayCapBytes: 16 });
     reset.start();
@@ -320,7 +355,13 @@ describe('terminal creation waits for the renderer to subscribe', () => {
       data: `\u001bc${'z'.repeat(40)}`,
     });
     reset.runTimers();
-    expect(reset.start()).toEqual({ ok: true, replay: 'z'.repeat(16), cols: 80, rows: 24 });
+    expect(reset.start()).toEqual({
+      ok: true,
+      truncated: true,
+      replay: 'z'.repeat(16),
+      cols: 80,
+      rows: 24,
+    });
   });
 
   test('delivers immediate output and exit in order without needing later input', () => {

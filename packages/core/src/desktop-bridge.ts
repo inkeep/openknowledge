@@ -3655,6 +3655,7 @@ export type OkPtyAdoptResult =
   | {
       readonly ok: true;
       readonly replay: string;
+      readonly truncated?: true;
       readonly cols: number;
       readonly rows: number;
       readonly shellFamily?: TerminalShellFamily;

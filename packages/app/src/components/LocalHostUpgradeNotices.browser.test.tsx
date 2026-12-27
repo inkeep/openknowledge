@@ -85,11 +85,18 @@ describe('what the notices say', () => {
       .element(setAside)
       .toMatchTextContent('An older version of OpenKnowledge had opened this folder');
     await expect.element(setAside).toMatchTextContent('set aside');
-    await expect.element(kept).toMatchTextContent('An earlier OpenKnowledge brain for this folder');
     await expect
       .element(kept)
-      .toMatchTextContent(`kept at ${earlier[0]}, ${earlier[1]}, and ${earlier[2]}.`);
-    await expect.element(kept).toMatchTextContent('not delete it');
+      .toMatchTextContent(
+        'Comments, version history and Trash from an earlier brain may be missing here.',
+      );
+    await expect.element(kept).toMatchTextContent('The files in this folder are intact.');
+    await expect
+      .element(kept)
+      .toMatchTextContent(
+        `Earlier database files are kept at ${earlier[0]}, ${earlier[1]}, and ${earlier[2]}.`,
+      );
+    await expect.element(kept).toMatchTextContent('not delete them');
 
     const paths = [setAside, kept].flatMap((notice) => [
       ...notice.element().querySelectorAll('code'),
@@ -100,7 +107,10 @@ describe('what the notices say', () => {
     for (const notice of [setAside, kept])
       await expect
         .element(notice.getByRole('link', { name: 'How OpenKnowledge upgrades local folders' }))
-        .toHaveAttribute('href', DOCS_PAGE);
+        .toHaveAttribute(
+          'href',
+          notice === kept ? `${DOCS_PAGE}#notices-about-kept-databases` : DOCS_PAGE,
+        );
   });
 
   test('nothing when the host reports nothing', async () => {

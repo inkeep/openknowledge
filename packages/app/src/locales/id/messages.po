@@ -2886,9 +2886,6 @@ msgstr "Lampiran tidak terkirim. Lampirkan kembali."
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "Perubahan akses sebelumnya pada salah satu otaknya perlu diperbaiki dulu, jadi tidak dapat dihapus di sini. Hubungi {supportEmail}."
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "Otak OpenKnowledge sebelumnya untuk folder ini disimpan di <0/>. Jangan menghapusnya."
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Versi {appName} yang lebih lama masih berjalan, jadi otak, komentar, dan riwayat di komputer ini belum dapat dipindahkan ke versi ini. Tidak ada yang dipindahkan. Tutup alat AI yang menggunakan {appName}, keluar dari salinan {appName} lainnya, lalu buka {appName} lagi. Masih berjalan:"
 
@@ -4381,6 +4378,9 @@ msgstr "Komentar, balasan, dan perubahan komentar yang belum terkirim dihapus da
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "Komentar, balasan, dan perubahan komentar yang belum terkirim dihapus dari perangkat ini."
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "Komentar, riwayat versi, dan isi Tempat Sampah dari otak sebelumnya mungkin tidak ada di sini."
 
 msgid "Community"
 msgstr "Komunitas"
@@ -15872,6 +15872,9 @@ msgstr "File sudah disimpan. Periksa otak dan permintaan unggah sebelum mengungg
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "File sudah disimpan. Periksa otak sebelum mengunggahnya lagi."
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "File di folder ini tetap utuh. File basis data sebelumnya disimpan di <0/>. Jangan menghapusnya."
+
 msgid "The folder"
 msgstr "Folder"
 
@@ -17043,8 +17046,8 @@ msgstr "Folder ini mungkin memiliki perubahan yang belum disinkronkan ke cloud. 
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "Folder ini mungkin belum mutakhir dibandingkan otak cloud. Perubahan yang dibuat di cloud dan belum sampai ke folder ini tidak akan ada di salinan Anda."
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "Folder ini mungkin masih menyimpan konflik yang dibiarkan belum terselesaikan oleh versi OpenKnowledge sebelumnya. Teksnya disimpan di <0>.openknowledge/local/conflicts.json</0> dan <1>.openknowledge/local/stale-external-writes.json</1>."
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "Folder ini mungkin masih berisi konflik yang belum diselesaikan oleh OpenKnowledge versi sebelumnya. Periksa <0>conflicts.json</0> dan <1>stale-external-writes.json</1>."
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "Folder ini memerlukan salinan baru dari cloud"

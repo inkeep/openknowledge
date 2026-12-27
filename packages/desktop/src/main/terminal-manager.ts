@@ -122,7 +122,7 @@ interface SessionState {
   cols: number;
   rows: number;
   outbound: string;
-  replay: string;
+  replay: TerminalReplay;
   bracketedPaste: boolean;
   modeScanTail: string;
   flushToken: TimerToken | null;
@@ -178,7 +178,36 @@ function isLiveSession(session: SessionState): boolean {
 const DEFAULT_COALESCE_MS = 5;
 const DEFAULT_HIGH_WATER = 1024 * 1024;
 const DEFAULT_LOW_WATER = 256 * 1024;
-const DEFAULT_REPLAY_CAP = 256 * 1024;
+const DEFAULT_REPLAY_CAP = 12 * 1024 * 1024;
+const REPLAY_BLOCK_SIZE = 64 * 1024;
+
+class TerminalReplay {
+  private blocks: string[] = [];
+  private length = 0;
+  private truncated = false;
+
+  append(data: string, cap: number): void {
+    const last = this.blocks.at(-1);
+    if (last === undefined || last.length >= REPLAY_BLOCK_SIZE) this.blocks.push(data);
+    else this.blocks[this.blocks.length - 1] = last + data;
+    this.length += data.length;
+    if (this.length <= cap) return;
+    this.truncated = true;
+    while (this.blocks[0] !== undefined && this.length - this.blocks[0].length >= cap) {
+      this.length -= this.blocks[0].length;
+      this.blocks.shift();
+    }
+  }
+
+  read(cap: number, bracketedPaste: boolean) {
+    const text = this.blocks.join('').slice(-cap);
+    return {
+      replay: bracketedPaste ? BRACKETED_PASTE_ENABLE_MARKER + text : text,
+      ...(this.truncated ? { truncated: true as const } : {}),
+    };
+  }
+}
+
 const DEFAULT_SHUTDOWN_MS = 2000;
 const STALE_RESERVATION_WARN_MS = 30_000;
 
@@ -520,11 +549,8 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
       case 'data':
         session.sawOutput = true;
         session.outbound += message.data;
-        session.replay += message.data;
+        session.replay.append(message.data, replayCap);
         trackBracketedPaste(session, message.data);
-        if (session.replay.length > replayCap) {
-          session.replay = session.replay.slice(session.replay.length - replayCap);
-        }
         scheduleFlush(windowId, message.ptyId, session);
         break;
       case 'exit': {
@@ -725,7 +751,7 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
         cols: req.cols,
         rows: req.rows,
         outbound: '',
-        replay: '',
+        replay: new TerminalReplay(),
         bracketedPaste: false,
         modeScanTail: '',
         flushToken: null,
@@ -923,9 +949,7 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
       handle.webContents = req.webContents;
       return {
         ok: true,
-        replay: session.bracketedPaste
-          ? `${BRACKETED_PASTE_ENABLE_MARKER}${session.replay}`
-          : session.replay,
+        ...session.replay.read(replayCap, session.bracketedPaste),
         cols: session.cols,
         rows: session.rows,
         ...(session.shellFamily === null ? {} : { shellFamily: session.shellFamily }),

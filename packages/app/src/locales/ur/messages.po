@@ -2886,9 +2886,6 @@ msgstr "ایک منسلکہ نہیں بھیجا گیا۔ اسے دوبارہ م�
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "اس کے کسی دماغ تک رسائی کی ایک پچھلی تبدیلی کو پہلے درست کرنا ہوگا، اس لیے اسے یہاں حذف نہیں کیا جا سکتا۔ {supportEmail} سے رابطہ کریں۔"
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "اس فولڈر کا OpenKnowledge کا ایک پچھلا دماغ <0/> میں محفوظ ہے۔ اسے حذف نہ کریں۔"
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "{appName} کا پچھلا ورژن ابھی بھی چل رہا ہے، اس لیے اس کمپیوٹر کے دماغ، تبصرے اور تاریخ ابھی اس ورژن میں منتقل نہیں ہو سکتے۔ کچھ بھی منتقل نہیں کیا گیا۔ {appName} استعمال کرنے والے AI ٹولز بند کریں، {appName} کی ہر دوسری کاپی بند کریں، پھر {appName} دوبارہ کھولیں۔ ابھی بھی چل رہا ہے:"
 
@@ -4381,6 +4378,9 @@ msgstr "سائن آؤٹ کرنے پر وہ تبصرے، جوابات اور تب
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "وہ تبصرے، جوابات اور تبصروں کی ترامیم اس ڈیوائس سے حذف ہو جاتے ہیں جو بھیجے نہیں گئے۔"
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "ہو سکتا ہے کہ کسی پچھلے دماغ کے تبصرے، ورژن کی تاریخ اور ردی کا مواد یہاں موجود نہ ہوں۔"
 
 msgid "Community"
 msgstr "کمیونٹی"
@@ -15872,6 +15872,9 @@ msgstr "فائل محفوظ ہو گئی ہے۔ دوبارہ اپ لوڈ کرنے
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "فائل محفوظ ہو گئی ہے۔ دوبارہ اپ لوڈ کرنے سے پہلے دماغ دیکھ لیں۔"
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "اس فولڈر کی فائلیں برقرار ہیں۔ پچھلے ڈیٹابیس کی فائلیں <0/> میں محفوظ ہیں۔ انہیں حذف نہ کریں۔"
+
 msgid "The folder"
 msgstr "فولڈر"
 
@@ -17043,8 +17046,8 @@ msgstr "اس فولڈر میں ایسی تبدیلیاں ہو سکتی ہیں ج
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "ہو سکتا ہے یہ فولڈر کلاؤڈ دماغ کے ساتھ تازہ ترین نہ ہو۔ کلاؤڈ میں کی گئی جو تبدیلیاں ابھی اس تک نہیں پہنچیں، وہ آپ کی کاپی میں نہیں ہوں گی۔"
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "اس فولڈر میں اب بھی ایسے تنازعات ہو سکتے ہیں جنہیں OpenKnowledge کے پچھلے ورژن نے حل کیے بغیر چھوڑ دیا تھا۔ ان کا متن <0>.openknowledge/local/conflicts.json</0> اور <1>.openknowledge/local/stale-external-writes.json</1> میں محفوظ ہے۔"
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "اس فولڈر میں اب بھی ایسے تنازعات ہو سکتے ہیں جنہیں OpenKnowledge کے پچھلے ورژن نے حل کیے بغیر چھوڑ دیا تھا۔ <0>conflicts.json</0> اور <1>stale-external-writes.json</1> دیکھیں۔"
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "اس فولڈر کو کلاؤڈ سے نئی کاپی کی ضرورت ہے"

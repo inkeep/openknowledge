@@ -2886,9 +2886,6 @@ msgstr "附件未傳送。請重新附加。"
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "其中一個大腦先前的存取權變更需要先修正，因此無法在此刪除。請聯絡 {supportEmail}。"
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "此資料夾的一個早期 OpenKnowledge 大腦保存在 <0/> 中。請勿刪除。"
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "舊版本的 {appName} 仍在執行，因此這部電腦上的大腦、註解和紀錄暫時無法移至此版本。未移動任何內容。請關閉使用 {appName} 的 AI 工具，結束其他所有 {appName} 副本，然後重新開啟 {appName}。仍在執行："
 
@@ -4381,6 +4378,9 @@ msgstr "登出時，未傳送的註解、回覆和註解編輯會從這部裝置
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "未傳送的註解、回覆和註解編輯會從這部裝置上刪除。"
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "這裡可能缺少早期大腦中的註解、版本紀錄和垃圾桶內容。"
 
 msgid "Community"
 msgstr "社群"
@@ -15872,6 +15872,9 @@ msgstr "檔案已儲存。請先確認大腦和上傳請求，再決定是否重
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "檔案已儲存。請先確認大腦，再決定是否重新上傳。"
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "此資料夾中的檔案完好無缺。早期的資料庫檔案保存在 <0/> 中。請勿刪除。"
+
 msgid "The folder"
 msgstr "資料夾"
 
@@ -17043,8 +17046,8 @@ msgstr "這個資料夾可能有尚未同步到雲端的變更。如果有，這
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "這個資料夾可能不是雲端大腦的最新狀態。在雲端所做、但尚未同步到這個資料夾的變更，不會出現在你的副本中。"
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "此資料夾中可能仍有舊版 OpenKnowledge 未解決的衝突。其文字保存在 <0>.openknowledge/local/conflicts.json</0> 和 <1>.openknowledge/local/stale-external-writes.json</1> 中。"
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "此資料夾可能還有舊版 OpenKnowledge 未解決的衝突。請查看 <0>conflicts.json</0> 和 <1>stale-external-writes.json</1>。"
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "此資料夾需要一份新的雲端副本"

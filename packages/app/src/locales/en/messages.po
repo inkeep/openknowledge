@@ -2886,9 +2886,6 @@ msgstr "An attachment wasn't sent. Attach it again."
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 
@@ -4381,6 +4378,9 @@ msgstr "Comments, replies and comment edits that haven't been sent are deleted f
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "Comments, replies and comment edits that haven't been sent are deleted from this device."
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "Comments, version history and Trash from an earlier brain may be missing here."
 
 msgid "Community"
 msgstr "Community"
@@ -15872,6 +15872,9 @@ msgstr "The file was saved. Check the brain and the upload request before upload
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "The file was saved. Check the brain before uploading again."
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+
 msgid "The folder"
 msgstr "The folder"
 
@@ -17043,8 +17046,8 @@ msgstr "This folder may have changes that have not synced to the cloud. If it do
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "This folder needs a fresh copy from the cloud"

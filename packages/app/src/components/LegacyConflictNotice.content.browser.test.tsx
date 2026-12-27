@@ -49,14 +49,18 @@ afterEach(async () => {
 });
 
 describe('LegacyConflictNotice', () => {
-  test('names where the saved conflicts are kept when the host reports them', async () => {
+  test('names the conflict files without assuming which folder holds them', async () => {
     openFolder('/notes');
     act(() => setLegacyConflictRecords(true));
     renderNotice();
     const notice = await screen.findByTestId('legacy-conflict-notice');
     expect(notice.textContent).toContain('an earlier version of OpenKnowledge left unresolved');
-    expect(notice.textContent).toContain('.openknowledge/local/conflicts.json');
-    expect(notice.textContent).toContain('.openknowledge/local/stale-external-writes.json');
+    expect(notice.textContent).not.toContain('~/.openknowledge/folders/');
+    for (const file of ['conflicts.json', 'stale-external-writes.json']) {
+      const path = screen.getByText(file);
+      expect(path.dir).toBe('ltr');
+      expect(path.translate).toBe(false);
+    }
   });
 
   test('links to the docs section that says where each saved conflict is', async () => {

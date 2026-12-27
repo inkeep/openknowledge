@@ -1,4 +1,4 @@
-import { loneFileDigest } from '@inkeep/openknowledge-core/names';
+import { type CloudServer, DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
 import type { BrainServerStatus } from '@inkeep/openknowledge-core/public-api';
 import {
   afterEach,
@@ -20,7 +20,11 @@ import {
   showBrowserBrain,
 } from '@/test-utils/brain-server-reads.test-helper';
 import type { ProviderPool } from '../editor/provider-pool';
-import { enterLoneFile, switchBrainScope } from './brain-scope';
+import { enterBrain, switchBrainScope } from './brain-scope';
+import { createDesktopClients } from './data/clients/desktop-clients';
+import { installClients } from './data/clients/installed-clients';
+import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
+import { createWebClients } from './data/clients/web-clients';
 import { getFolderSync } from './folder-sync-store';
 import { getLegacyConflictNoticeSnapshot } from './legacy-conflict-notice';
 import {
@@ -197,30 +201,62 @@ describe('refreshServerInfo', () => {
     expect(pool.observeDiskAckBatch).not.toHaveBeenCalled();
   });
 
-  test('on the desktop app, a failed status read keeps the rebuilt-brain notice an earlier answer reported', async () => {
+  test('the desktop app shows every notice about an earlier version, and a failed status read keeps them', async () => {
     vi.stubGlobal('window', {
       okDesktop: {},
       location: { origin: 'http://localhost', pathname: '/', protocol: 'http:' },
     });
-    enterLoneFile(
-      {
-        origin: 'http://127.0.0.1:52001',
-        documentName: 'notes',
-        fileName: 'notes.md',
-        path: '/tmp/notes.md',
-      },
-      await loneFileDigest('/tmp/notes.md'),
+    installClients(
+      createDesktopClients({
+        cloudServer: null,
+        ...createLocalEndpointStandIn().inputs,
+        fetch: (url, init) => fetch(url, init),
+      }),
     );
+    const brainId = DeviceBrainIdSchema.parse('11111111-2222-4333-8444-555555555555');
+    enterBrain({ brain: { host: 'device', brainId }, server: 'http://127.0.0.1:52001' });
     onTestFinished(() => {
       switchBrainScope({ brainPath: null });
+      installClients(
+        createWebClients({
+          cloudServer: 'https://cloud.test' as CloudServer,
+          onSignedIn: () => {},
+        }),
+      );
     });
-    serveBrainServerReads({ status: { rebuildBackup: '/state/backups/rebuilt.sqlite' } });
+    const notices = {
+      rebuildBackup: '/state/backups/rebuilt.sqlite',
+      setAsideBrainDatabase: '/state/brains/older/project.sqlite',
+      earlierBrainDatabases: ['/state/brains/earlier/project.sqlite'],
+      legacyConflictRecords: true,
+    };
+    const shown = () => ({
+      rebuildBackup: getRebuiltBrainNoticeSnapshot(),
+      setAsideBrainDatabase: getSetAsideBrainNoticeSnapshot(),
+      earlierBrainDatabases: getEarlierBrainsNoticeSnapshot(),
+      legacyConflictRecords: getLegacyConflictNoticeSnapshot(),
+    });
+    serveBrainServerReads({ status: notices });
     await refreshServerInfo(poolDouble());
-    expect(getRebuiltBrainNoticeSnapshot()).toBe('/state/backups/rebuilt.sqlite');
+    expect(shown()).toEqual(notices);
 
     serveBrainServerStatus(async () => refusedStatus(503, 'SERVICE_UNAVAILABLE'));
     await refreshServerInfo(poolDouble());
-    expect(getRebuiltBrainNoticeSnapshot()).toBe('/state/backups/rebuilt.sqlite');
+    expect(shown()).toEqual(notices);
+
+    const late = Promise.withResolvers<Response>();
+    const requested = Promise.withResolvers<void>();
+    serveBrainServerStatus(() => {
+      requested.resolve();
+      return late.promise;
+    });
+    const reconnect = refreshServerInfo(poolDouble());
+    await requested.promise;
+    switchBrainScope({ brainPath: '/another' });
+    late.resolve(Response.json({ ...BRAIN_SERVER_STATUS, ...notices }));
+    expect(await reconnect).toBe('stopped');
+    expect(getEarlierBrainsNoticeSnapshot()).toBeUndefined();
+    expect(getLegacyConflictNoticeSnapshot()).toBe(false);
   });
 
   test('a read that fails leaves the capabilities unanswered and logs its reason without the response body, and an answer clears the failure', async () => {

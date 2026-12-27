@@ -2886,9 +2886,6 @@ msgstr "لم يُرسل أحد المرفقات. أرفقه مرة أخرى."
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "يحتاج تغيير سابق في الوصول إلى أحد أدمغتها إلى إصلاح أولًا، لذا لا يمكن حذفها هنا. تواصل مع {supportEmail}."
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "يوجد دماغ سابق من OpenKnowledge لهذا المجلد محفوظ في <0/>. لا تحذفه."
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "لا يزال إصدار سابق من {appName} قيد التشغيل، لذا لا يمكن نقل الأدمغة والتعليقات والسجل على هذا الكمبيوتر إلى هذا الإصدار بعد. لم يُنقل أي شيء. أغلق أدوات الذكاء الاصطناعي التي تستخدم {appName}، وأنهِ أي نسخة أخرى من {appName}، ثم افتح {appName} مرة أخرى. ما زال قيد التشغيل:"
 
@@ -4381,6 +4378,9 @@ msgstr "تُحذف التعليقات والردود وتعديلات التعل
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "تُحذف من هذا الجهاز التعليقات والردود وتعديلات التعليقات التي لم تُرسل."
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "قد لا تجد هنا التعليقات وسجل الإصدارات ومحتويات المهملات من دماغ سابق."
 
 msgid "Community"
 msgstr "المجتمع"
@@ -15872,6 +15872,9 @@ msgstr "تم حفظ الملف. تحقّق من الدماغ وطلب الرفع
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "تم حفظ الملف. تحقّق من الدماغ قبل رفع الملف مرة أخرى."
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "الملفات في هذا المجلد سليمة. ملفات قواعد البيانات السابقة محفوظة في <0/>. لا تحذفها."
+
 msgid "The folder"
 msgstr "المجلد"
 
@@ -17043,8 +17046,8 @@ msgstr "قد يحتوي هذا المجلد على تغييرات لم تتم م
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "قد لا يكون هذا المجلد محدّثًا مقارنةً بالدماغ السحابي. لن تكون التغييرات التي أُجريت في السحابة ولم تصل إليه بعد ضمن نسختك."
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "قد يحتوي هذا المجلد على تعارضات تركها إصدار سابق من OpenKnowledge دون حل. نصها محفوظ في <0>.openknowledge/local/conflicts.json</0> و<1>.openknowledge/local/stale-external-writes.json</1>."
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "قد يحتوي هذا المجلد على تعارضات تركها إصدار سابق من OpenKnowledge دون حل. تحقّق من <0>conflicts.json</0> و<1>stale-external-writes.json</1>."
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "يحتاج هذا المجلد إلى نسخة جديدة من السحابة"

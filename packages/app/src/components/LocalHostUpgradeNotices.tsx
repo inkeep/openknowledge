@@ -114,11 +114,18 @@ export function EarlierBrainsNotice() {
   const paths = useEarlierBrainsNotice();
   if (paths === undefined) return null;
   return (
-    <UpgradeNotice testId="earlier-projects-notice" onDismiss={dismissEarlierBrainsNotice}>
-      <Trans>
-        An earlier OpenKnowledge brain for this folder is kept at <PathList paths={paths} />. Do not
-        delete it.
-      </Trans>
+    <UpgradeNotice
+      testId="earlier-projects-notice"
+      onDismiss={dismissEarlierBrainsNotice}
+      docsUrl={`${LOCAL_HOST_UPGRADE_DOCS_URL}#notices-about-kept-databases`}
+      detail={
+        <Trans>
+          The files in this folder are intact. Earlier database files are kept at{' '}
+          <PathList paths={paths} />. Do not delete them.
+        </Trans>
+      }
+    >
+      <Trans>Comments, version history and Trash from an earlier brain may be missing here.</Trans>
     </UpgradeNotice>
   );
 }

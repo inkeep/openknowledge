@@ -2886,9 +2886,6 @@ msgstr "একটি সংযুক্তি পাঠানো হয়নি
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "এর কোনো ব্রেইনে আগের একটি অ্যাক্সেস পরিবর্তন আগে ঠিক করতে হবে, তাই এটি এখানে মুছে ফেলা যাবে না। {supportEmail}-এ যোগাযোগ করুন।"
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "এই ফোল্ডারের জন্য OpenKnowledge-এর একটি আগের ব্রেইন <0/>-এ রাখা আছে। এটি মুছবেন না।"
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "{appName}-এর একটি আগের সংস্করণ এখনও চলছে, তাই এই কম্পিউটারের ব্রেইন, মন্তব্য ও ইতিহাস এখনও এই সংস্করণে সরানো যাচ্ছে না। কিছুই সরানো হয়নি। যেসব AI টুল {appName} ব্যবহার করে সেগুলো বন্ধ করুন, {appName}-এর অন্য সব কপি বন্ধ করুন, তারপর {appName} আবার খুলুন। এখনও চলছে:"
 
@@ -4381,6 +4378,9 @@ msgstr "সাইন আউট করলে যেসব মন্তব্য, 
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "যেসব মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা পাঠানো হয়নি, সেগুলো এই ডিভাইস থেকে মুছে যায়।"
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "আগের কোনো ব্রেইনের মন্তব্য, সংস্করণের ইতিহাস ও ট্র্যাশে থাকা ফাইল এখানে নাও থাকতে পারে।"
 
 msgid "Community"
 msgstr "সম্প্রদায়"
@@ -15872,6 +15872,9 @@ msgstr "ফাইলটি সংরক্ষণ করা হয়েছে।
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "ফাইলটি সংরক্ষণ করা হয়েছে। আবার আপলোড করার আগে ব্রেইন দেখে নিন।"
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "এই ফোল্ডারের ফাইলগুলো অক্ষত আছে। আগের ডেটাবেসের ফাইলগুলো <0/>-এ রাখা আছে। এগুলো মুছবেন না।"
+
 msgid "The folder"
 msgstr "ফোল্ডারটি"
 
@@ -17043,8 +17046,8 @@ msgstr "এই ফোল্ডারে এমন পরিবর্তন থ�
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "এই ফোল্ডারটি ক্লাউড ব্রেইনের সঙ্গে হালনাগাদ না-ও থাকতে পারে। ক্লাউডে করা যে পরিবর্তনগুলো এখনও এতে পৌঁছায়নি, সেগুলো আপনার কপিতে থাকবে না।"
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "এই ফোল্ডারে এখনও এমন দ্বন্দ্ব থাকতে পারে যা OpenKnowledge-এর আগের একটি সংস্করণ অমীমাংসিত রেখে গেছে। সেগুলোর লেখা <0>.openknowledge/local/conflicts.json</0> এবং <1>.openknowledge/local/stale-external-writes.json</1>-এ রাখা আছে।"
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "এই ফোল্ডারে এখনও এমন দ্বন্দ্ব থাকতে পারে যা OpenKnowledge-এর আগের কোনো সংস্করণ অমীমাংসিত রেখে গেছে। <0>conflicts.json</0> ও <1>stale-external-writes.json</1> দেখুন।"
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "এই ফোল্ডারের জন্য ক্লাউড থেকে একটি নতুন কপি দরকার"

@@ -2888,9 +2888,6 @@ msgstr "Вложение не отправлено. Прикрепите его 
 msgid "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact {supportEmail}."
 msgstr "Сначала нужно устранить проблему с предыдущим изменением доступа к одному из мозгов в этом рабочем пространстве, поэтому здесь его нельзя удалить. Напишите на {supportEmail}."
 
-msgid "An earlier OpenKnowledge brain for this folder is kept at <0/>. Do not delete it."
-msgstr "Более ранний мозг OpenKnowledge для этой папки хранится здесь: <0/>. Не удаляйте его."
-
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Предыдущая версия {appName} всё ещё работает, поэтому мозги, комментарии и история на этом компьютере пока не могут перейти на эту версию. Ничего не перемещено. Закройте инструменты ИИ, которые используют {appName}, завершите все другие копии {appName} и снова откройте {appName}. Всё ещё работает:"
 
@@ -4383,6 +4380,9 @@ msgstr "Неотправленные комментарии, ответы и п�
 
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
 msgstr "Неотправленные комментарии, ответы и правки комментариев удаляются с этого устройства."
+
+msgid "Comments, version history and Trash from an earlier brain may be missing here."
+msgstr "Здесь могут отсутствовать комментарии, история версий и содержимое корзины из предыдущего мозга."
 
 msgid "Community"
 msgstr "Сообщество"
@@ -15874,6 +15874,9 @@ msgstr "Файл сохранён. Перед повторной загрузк�
 msgid "The file was saved. Check the brain before uploading again."
 msgstr "Файл сохранён. Перед повторной загрузкой проверьте мозг."
 
+msgid "The files in this folder are intact. Earlier database files are kept at <0/>. Do not delete them."
+msgstr "Файлы в этой папке остались целы. Файлы прежних баз данных хранятся в <0/>. Не удаляйте их."
+
 msgid "The folder"
 msgstr "Папка"
 
@@ -17045,8 +17048,8 @@ msgstr "В этой папке могут быть изменения, не си
 msgid "This folder may not be up to date with the cloud brain. Changes made in the cloud that haven't reached it won't be in your copy."
 msgstr "Эта папка может быть неактуальной по сравнению с облачным мозгом. Изменений, сделанных в облаке и ещё не дошедших до неё, не будет в вашей копии."
 
-msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Their text is kept in <0>.openknowledge/local/conflicts.json</0> and <1>.openknowledge/local/stale-external-writes.json</1>."
-msgstr "В этой папке могут оставаться конфликты, не разрешённые более ранней версией OpenKnowledge. Их текст хранится в файлах <0>.openknowledge/local/conflicts.json</0> и <1>.openknowledge/local/stale-external-writes.json</1>."
+msgid "This folder may still hold conflicts that an earlier version of OpenKnowledge left unresolved. Check <0>conflicts.json</0> and <1>stale-external-writes.json</1>."
+msgstr "В этой папке могут оставаться конфликты, которые не удалось разрешить в более ранней версии OpenKnowledge. Проверьте файлы <0>conflicts.json</0> и <1>stale-external-writes.json</1>."
 
 msgid "This folder needs a fresh copy from the cloud"
 msgstr "Этой папке нужна новая копия из облака"

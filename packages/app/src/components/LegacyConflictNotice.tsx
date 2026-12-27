@@ -27,10 +27,13 @@ export function LegacyConflictNotice() {
     >
       <Trans>
         This folder may still hold conflicts that an earlier version of OpenKnowledge left
-        unresolved. Their text is kept in{' '}
-        <code className={HEADER_BANNER_CODE_CLASS}>.openknowledge/local/conflicts.json</code> and{' '}
-        <code className={HEADER_BANNER_CODE_CLASS}>
-          .openknowledge/local/stale-external-writes.json
+        unresolved. Check{' '}
+        <code className={HEADER_BANNER_CODE_CLASS} dir="ltr" translate="no">
+          conflicts.json
+        </code>{' '}
+        and{' '}
+        <code className={HEADER_BANNER_CODE_CLASS} dir="ltr" translate="no">
+          stale-external-writes.json
         </code>
         .
       </Trans>
