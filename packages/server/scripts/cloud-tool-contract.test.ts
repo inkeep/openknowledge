@@ -701,8 +701,12 @@ function publicMirrorFixture(): NodeJS.ProcessEnv {
   };
 }
 
+let checkerCompileCache: string | undefined;
+
 afterAll(() => {
-  if (publicMirror !== undefined) rmSync(publicMirror, { recursive: true, force: true });
+  for (const dir of [publicMirror, checkerCompileCache]) {
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function runCloudChecker(
@@ -734,9 +738,15 @@ async function runCloudChecker(
     script,
     ...args,
   ];
+  checkerCompileCache ??= mkdtempSync(join(tmpdir(), 'ok-checker-compile-'));
   const runner = spawnUnderOwnerLifeline(process.execPath, commandArgs, {
     cwd: PACKAGE_DIR,
-    env: { ...publicMirrorFixture(), ...env, OK_CLOUD_CHECKER_TRACE_FILE: traceFile },
+    env: {
+      ...publicMirrorFixture(),
+      NODE_COMPILE_CACHE: checkerCompileCache,
+      ...env,
+      OK_CLOUD_CHECKER_TRACE_FILE: traceFile,
+    },
   });
   const child = runner.child;
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
