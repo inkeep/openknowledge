@@ -317,8 +317,7 @@
         "@inkeep/openknowledge-native-config#build",
         "@inkeep/openknowledge-sqlite-storage#build"
       ],
-      "cache": false,
-      "inputs": []
+      "cache": false
     },
     "@inkeep/openknowledge#check:dts": {
       "dependsOn": ["build"],
@@ -407,66 +406,14 @@
     },
     "test": {
       "dependsOn": ["prepare-tests"],
-      "cache": true,
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/test-support/**"],
-      "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
-    },
-    "@inkeep/openknowledge-docs#test": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["prepare-tests"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "$TURBO_ROOT$/packages/server/assets/skills/discovery/SKILL.md",
-        "$TURBO_ROOT$/packages/cli/CHANGELOG.md",
-        "$TURBO_ROOT$/packages/core/src/public-api/errors/names.ts",
-        "$TURBO_ROOT$/packages/core/src/public-api/warning-codes.ts"
-      ],
-      "outputs": [
-        "test-results/vitest-test.json",
-        "test-results/vitest-test.provenance.json",
-        "test-results/vitest-test-real-source.json",
-        "test-results/vitest-test-real-source.provenance.json"
-      ]
-    },
-    "@inkeep/openknowledge-server#test": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["prepare-tests"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!CHANGELOG.md",
-        "!README.md",
-        "../../test-support/*.ts",
-        "../../test-support/read-declarations-observer-preload.mjs",
-        "../../test-support/test-only-source-file.mjs",
-        "../local-brain/src/runtime.ts",
-        "../sqlite-storage/src/persistence/persistence.ts",
-        "$TURBO_ROOT$/.github/scripts/resolve-cloud-app-version.mjs",
-        "$TURBO_ROOT$/scripts/app-majors.mjs",
-        "../../scripts/pre-move-path.mjs",
-        "$TURBO_ROOT$/scripts/changeset-versions.mjs"
-      ],
-      "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
+      "cache": false,
+      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"]
     },
     "@inkeep/openknowledge#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
       "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
       "dependsOn": ["^build", "build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/package.json",
-        "$TURBO_ROOT$/test-support/**",
-        "$TURBO_ROOT$/scripts/git-clean-env.mjs",
-        "$TURBO_ROOT$/scripts/read-jsonc.mjs",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/client/host-client.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/client/update-drain.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/start-tries.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/update-preparation.ts"
-      ],
-      "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
+      "cache": false
     },
     "@inkeep/openknowledge#test:share": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
@@ -478,95 +425,22 @@
         "OK_TEST_WORKERS"
       ],
       "dependsOn": ["^build", "build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/package.json",
-        "$TURBO_ROOT$/test-support/**",
-        "$TURBO_ROOT$/scripts/git-clean-env.mjs",
-        "$TURBO_ROOT$/scripts/read-jsonc.mjs",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/client/host-client.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/client/update-drain.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/background/start-tries.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/update-preparation.ts"
-      ],
-      "outputs": [
-        "test-results/vitest-test-share.json",
-        "test-results/vitest-test-share.provenance.json"
-      ]
+      "cache": false
     },
     "@inkeep/open-knowledge-desktop#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
       "dependsOn": ["^build"],
-      "cache": true,
-      "env": ["PYTHON", "pythonLocation"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!CHANGELOG.md",
-        "!README.md",
-        "$TURBO_ROOT$/lint-plugins/no-comments/**",
-        "$TURBO_ROOT$/test-support/**",
-        "../../scripts/verify-native-config-in-packaged-dmg.mjs",
-        "../../scripts/verify-keyring-in-packaged-dmg.mjs",
-        "$TURBO_ROOT$/scripts/run-in-own-process-group.mjs",
-        "../app/vite.*.ts",
-        "../app/lingui.config.ts",
-        "../app/scripts/compile-i18n-catalogs.ts",
-        "../app/postcss.config.ts",
-        "../app/*.html",
-        "../app/src/**",
-        "!../app/src/**/*.md",
-        "!../app/src/locales/*/messages.json",
-        "!../app/src/routeTree.gen.ts"
-      ],
-      "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
+      "cache": false,
+      "env": ["PYTHON", "pythonLocation"]
     },
     "@inkeep/openknowledge-core#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
       "dependsOn": ["^build", "generate:openapi-modules"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "$TURBO_ROOT$/packages/server/cloud-tool-contract.json"
-      ],
-      "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
+      "cache": false
     },
     "test:browser": {
       "dependsOn": ["^test-inputs"],
       "cache": false,
-      "passThroughEnv": ["DEBUG"]
-    },
-    "@inkeep/openknowledge-app#test:browser": {
-      "dependsOn": ["^test-inputs"],
-      "cache": false,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "$TURBO_ROOT$/packages/desktop/src/main/about-info.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/asset-status-relay.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/desktop-logger.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/dialog-helpers.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/error-dialog.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/restore-focus.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/url-scheme.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-chrome.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-zoom.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/windows-drive-root.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/desktop-variant.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/release-links.ts"
-      ],
       "passThroughEnv": ["DEBUG"]
     },
     "@inkeep/openknowledge-app#test:browser:share": {
@@ -581,40 +455,11 @@
     },
     "test:integration": {
       "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/package.json",
-        "$TURBO_ROOT$/test-support/**",
-        "../server/src/**/*.ts",
-        "../core/src/**/*.ts",
-        "../sqlite-storage/src/**/*.ts",
-        "../sqlite-storage/drizzle/**",
-        "../node-sqlite-host/src/**/*.ts",
-        "../local-brain/src/**/*.ts",
-        "$TURBO_ROOT$/lint-plugins/no-comments/**",
-        "$TURBO_ROOT$/packages/cli/src/**",
-        "$TURBO_ROOT$/packages/cli/tsconfig.json",
-        "$TURBO_ROOT$/packages/cli/package.json"
-      ],
-      "outputs": [
-        "test-results/vitest-test-integration.json",
-        "test-results/vitest-test-integration.provenance.json"
-      ]
+      "cache": false
     },
     "test:conversion": {
       "dependsOn": ["prepare-tests"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts",
-        "../server/src/**/*.ts"
-      ],
-      "outputs": [
-        "test-results/vitest-test-conversion.json",
-        "test-results/vitest-test-conversion.provenance.json"
-      ]
+      "cache": false
     },
     "vitest:selected": {
       "cache": false,
@@ -665,51 +510,24 @@
     },
     "test:perf": {
       "dependsOn": [],
-      "cache": false,
-      "inputs": [
-        "src/editor/**/*.ts",
-        "src/editor/**/*.tsx",
-        "tests/stress/component-blocks.perf.test.ts",
-        "vitest.config.ts",
-        "vite.dedupe.ts",
-        "tests/lingui-macro-shim.tsx",
-        "tests/integration/idb-preload.ts",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts"
-      ]
+      "cache": false
     },
     "test:perf:bench": {
       "dependsOn": [],
       "cache": false,
-      "inputs": [
-        "src/markdown/**/*.ts",
-        "src/markdown/fixtures/perf/*.md",
-        "tests/perf/markdown-bench.test.ts"
-      ],
       "env": ["RUN_BENCH", "BENCH_RUNNER_CLASS"]
     },
     "test:health:unit": {
       "dependsOn": [],
-      "cache": true,
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/test-support/**"],
-      "outputs": [
-        "test-results/vitest-test-health-unit.json",
-        "test-results/vitest-test-health-unit.provenance.json"
-      ]
+      "cache": false
     },
     "test:health": {
       "dependsOn": [],
-      "cache": true,
-      "inputs": ["$TURBO_DEFAULT$"]
+      "cache": false
     },
     "test:perf:sessions": {
       "dependsOn": [],
-      "cache": false,
-      "inputs": [
-        "tests/integration/per-session-um-perf.test.ts",
-        "../server/src/**/*.ts",
-        "../core/src/**/*.ts"
-      ]
+      "cache": false
     },
     "perf:profile": {
       "dependsOn": [],

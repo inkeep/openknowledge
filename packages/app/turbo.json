@@ -41,19 +41,6 @@
         "!$TURBO_ROOT$/packages/core/src/*.generated.ts",
         "$TURBO_ROOT$/test-support/**"
       ]
-    },
-    "test": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/package.json",
-        "$TURBO_ROOT$/packages/cli/src/commands/init-folder.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/about-info.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/asset-status-relay.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/desktop-variant.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/release-links.ts",
-        "$TURBO_ROOT$/test-support/**"
-      ]
     }
   }
 }

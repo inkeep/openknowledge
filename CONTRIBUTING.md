@@ -154,7 +154,7 @@ pnpm run knip         # unused files, deps and exports (not part of `check`)
 
 `pnpm run check:drift:guards` checks that the Cloud tool snapshot matches the definitions in your checkout, then checks the local tools and CLI contract. To check just the Cloud tool snapshot, run `pnpm --dir packages/server run cloud-contract:check`. Both commands omit compatibility checks against past Cloud releases.
 
-Run a single package's scripts from its directory, e.g. `cd packages/app && pnpm run test`. After you pull a change to `packages/core/openapi/*.v1.json`, first run `pnpm --dir packages/core run generate:openapi-modules` from the repository root. Git ignores the TypeScript modules it writes, so a direct package run would otherwise read the previous API document.
+While you work, run `pnpm exec turbo run test --filter=./packages/<pkg>` for each package you change. It first builds what those tests need. You can also run a single package's scripts from its directory, e.g. `cd packages/app && pnpm run test`. After you pull a change to `packages/core/openapi/*.v1.json`, first run `pnpm --dir packages/core run generate:openapi-modules` from the repository root. Git ignores the TypeScript modules it writes, so a direct package run would otherwise read the previous API document.
 
 ## Code comments
 

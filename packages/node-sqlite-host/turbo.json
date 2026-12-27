@@ -4,20 +4,6 @@
     "build": {
       "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "!README.md", "!CHANGELOG.md"]
     },
-    "test": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["prepare-tests"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../../oxlint.config.ts",
-        "../../lint-plugins/**",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/cli/src/brain/skill-git.test-helper.ts",
-        "../daemon/src/**",
-        "../daemon/package.json"
-      ]
-    },
     "typecheck": {
       "dependsOn": [
         "^types",

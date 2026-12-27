@@ -27,9 +27,7 @@
       "outputs": ["index.js", "*.node"]
     },
     "test": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "!README.md", "$TURBO_ROOT$/rust-toolchain.toml"],
-      "outputs": ["test-results/node-test-build.xml", "test-results/node-test-toolchain-guard.xml"]
+      "dependsOn": ["build"]
     }
   }
 }

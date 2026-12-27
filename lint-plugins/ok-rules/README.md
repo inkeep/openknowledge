@@ -454,7 +454,6 @@ Include the closest valid example to a violation.
 
 Use [the microcopy test](tests/microcopy-ellipsis.uncached.test.mjs) as the template for `tests/<rule-name>.uncached.test.mjs`.
 For a TypeScript rule, name the test `tests/<rule-name>.uncached.test.ts`.
-A cached package test can replay a pass after only the plugin or config changes.
 Run the test in the uncached tier so [lintOkRulesFixture](../../test-support/read-ok-rules-config.test-helper.ts) receives the shared fixture report.
 If several rules lose diagnostics on one fixture, check for a thrown rule or a parse failure before changing expectations.
 
