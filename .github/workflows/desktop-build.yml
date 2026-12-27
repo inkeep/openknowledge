@@ -133,11 +133,6 @@ jobs:
           fi
 
       - name: Install dependencies
-        # ELECTRON_SKIP_REBUILD=0 overrides the default CI skip in
-        # packages/desktop/scripts/postinstall.mjs — we *need* the native
-        # modules rebuilt against Electron's Node ABI for a packaged build.
-        env:
-          ELECTRON_SKIP_REBUILD: "0"
         run: pnpm install --frozen-lockfile
 
       - name: Install the declared Rust toolchain

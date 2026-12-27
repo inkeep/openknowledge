@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   ensureNodePtySpawnHelperExecutable,
@@ -170,6 +173,31 @@ describe('ensureNodePtySpawnHelperExecutableInNodeModulesSafe', () => {
     const result = ensureNodePtySpawnHelperExecutableInNodeModulesSafe(nodePtyDir);
     expect(result.ok).toBe(false);
     expect(result.error?.message).toMatch(/darwin-arm64 spawn-helper missing/);
+  });
+});
+
+describe('desktop postinstall', () => {
+  test('a Mac install without the optional node-pty warns and still succeeds', () => {
+    const desktop = mkdtempSync(join(tmpdir(), 'ok-desktop-postinstall-'));
+    tmpRoots.push(desktop);
+    for (const script of ['postinstall.mjs', 'ensure-node-pty-exec.mjs']) {
+      copyFileSync(
+        fileURLToPath(new URL(`../../scripts/${script}`, import.meta.url)),
+        join(desktop, script),
+      );
+    }
+    const onMac = "Object.defineProperty(process, 'platform', { value: 'darwin' });";
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        `data:text/javascript,${encodeURIComponent(onMac)}`,
+        join(desktop, 'postinstall.mjs'),
+      ],
+      { cwd: desktop, encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain('could not make node-pty spawn-helper executable');
   });
 });
 

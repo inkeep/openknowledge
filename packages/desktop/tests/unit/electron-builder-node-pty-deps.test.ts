@@ -13,6 +13,7 @@ const afterPack = resolve(desktopRoot, 'scripts', 'afterPack.mjs');
 function readBuilderConfig(): {
   asarUnpack?: string[];
   linux?: { files?: string[] };
+  mac?: { files?: string[] };
   win?: { files?: Array<string | { filter: string | string[] }>; signExts?: string[] };
 } {
   return parse(readFileSync(builderYml, 'utf8'));
@@ -77,8 +78,10 @@ describe('node-pty desktop packaging config', () => {
     expect(binary.readUInt16LE(18)).toBe(elfMachine);
   });
 
-  test('Linux excludes native build output that can shadow prebuilds', () => {
-    const patterns = readBuilderConfig().linux?.files ?? [];
+  test('macOS and Linux exclude native build output that can shadow prebuilds', () => {
+    const { mac, linux } = readBuilderConfig();
+    expect(mac?.files).toContain('!**/node_modules/node-pty/build/**');
+    const patterns = linux?.files ?? [];
     expect(patterns).toContain('!**/node_modules/node-pty/build/**');
     expect(patterns).toContain('!**/node_modules/@parcel/watcher/build/**');
   });
@@ -97,9 +100,8 @@ describe('node-pty desktop packaging config', () => {
     expect(patterns).toContain('!**/node_modules/node-pty/prebuilds/linux-*/**');
     expect(
       patterns,
-      "an install that rebuilds for Electron leaves node-pty's node-gyp output under build/, " +
-        'which shadows the prebuilds at require() time — without this prune a cross-arch ' +
-        'build ships builder-host binaries.',
+      'node-pty loads an addon under build/ before the prebuilds — without this prune a ' +
+        'cross-arch build ships whatever was compiled in this checkout.',
     ).toContain('!**/node_modules/node-pty/build/**');
     expect(patterns).toContain('!**/node_modules/node-pty/third_party/**');
     const win32Excludes = patterns.filter(

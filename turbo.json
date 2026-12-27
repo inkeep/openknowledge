@@ -250,10 +250,6 @@
       ],
       "command": ["node", "scripts/compile-desktop.mjs", "self", "verify"]
     },
-    "rebuild:native": {
-      "cache": false,
-      "dependsOn": []
-    },
     "lint": {},
     "types": {
       "dependsOn": ["^types"]

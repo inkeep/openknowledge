@@ -242,6 +242,7 @@ mac:
     - *app-out
     - *no-renderer
     - *no-maps
+    - "!**/node_modules/node-pty/build/**"
     - "!**/node_modules/@inkeep/openknowledge-native-config/native-config.!(darwin-*).node"
     - "!**/node_modules/@inkeep/openknowledge/dist/native/native-config.!(darwin-*).node"
   # Icon Composer bundle — packages the appearance variants (Default, Dark,
@@ -432,12 +433,6 @@ win:
   # symbols), and BOTH win32 arch prebuilds stay in BOTH per-arch installers —
   # the addon picks prebuilds/win32-<process.arch> at runtime, which keeps
   # x64-under-emulation working on arm64 hosts.
-  #
-  # An install that rebuilds for Electron leaves node-pty's node-gyp output
-  # under build/, which shadows the prebuilds at require() time — a cross-arch
-  # build would then ship builder-host binaries. Pruning build/** makes the
-  # per-arch prebuild the only loadable addon. third_party/ is ConPTY C++ source
-  # weight with no runtime role.
   files:
     - *app-out
     - *no-maps

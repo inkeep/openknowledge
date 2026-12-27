@@ -4591,11 +4591,6 @@ describe('Linux packaging ships the native prebuilds and checks them before uplo
     step.uses?.startsWith('actions/upload-artifact@') ||
     /\bgh\s+release\s+(upload|create|edit)\b/.test(step.run ?? '');
 
-  test.each(linuxJobs)('%s installs without forcing an Electron-ABI rebuild', (_name, job) => {
-    const install = job.steps.find((step) => step.name === 'Install dependencies');
-    expect(install.env).toEqual({ ELECTRON_SKIP_REBUILD: '1' });
-  });
-
   test.each(linuxJobs)(
     '%s runs the native guard after packaging and before every upload, unskippably',
     (name, job) => {
@@ -4686,18 +4681,6 @@ describe('Linux packaging ships the native prebuilds and checks them before uplo
         true,
       );
     }
-  });
-});
-
-describe('Windows packaging skips the host Electron-ABI rebuild on install', () => {
-  const windowsJobs = [
-    ['desktop-release.yml', parse(desktopRelease).jobs['build-windows']],
-    ['desktop-build-win-linux.yml', parse(desktopBuildWinLinux).jobs['build-windows']],
-  ];
-
-  test.each(windowsJobs)('%s installs without forcing an Electron-ABI rebuild', (_name, job) => {
-    const install = job.steps.find((step) => step.name === 'Install dependencies');
-    expect(install.env).toEqual({ ELECTRON_SKIP_REBUILD: '1' });
   });
 });
 

@@ -41,7 +41,6 @@
     "prepare:platform-natives": "node scripts/prepare-platform-natives.mjs",
     "probe:sqlite-signing": "node scripts/prepare-sqlite.mjs && node scripts/probe-signed-sqlite.mjs",
     "postinstall": "node scripts/postinstall.mjs",
-    "rebuild:native": "node scripts/postinstall.mjs --strict",
     "smoke:mock-update": "OK_UPDATER_FORCE_DEV=1 node scripts/smoke-mock-update.mjs",
     "instances": "node scripts/launch-instances.mjs",
     "lint": "biome check . && oxlint --max-warnings 0 .",
