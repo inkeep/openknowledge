@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { type Editor, Extension } from '@tiptap/core';
 import { type EditorState, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
@@ -18,7 +20,7 @@ const slashCommandKey = new PluginKey('slashCommand');
 export interface SlashCommandOptions {
   itemsSources: ((ctx?: { editor?: Editor }) => SlashCommandItem[])[];
 
-  categoryLabels: Record<string, string>;
+  categoryLabels: Record<string, MessageDescriptor>;
 }
 
 function leadWithNamedItem(items: SlashCommandItem[], query: string): SlashCommandItem[] {
@@ -90,8 +92,8 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     return {
       itemsSources: [getSlashCommandItems],
       categoryLabels: {
-        basic: 'Basic blocks',
-        insert: 'Insert',
+        basic: msg`Basic blocks`,
+        insert: msg`Insert`,
       },
     };
   },

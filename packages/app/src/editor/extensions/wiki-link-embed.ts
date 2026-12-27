@@ -4,6 +4,8 @@ import {
   extractAssetExtension,
   resolveAssetBrainPath,
 } from '@inkeep/openknowledge-core/utils/link-targets';
+import { i18n } from '@lingui/core';
+import { t } from '@lingui/core/macro';
 import { ReactRenderer } from '@tiptap/react';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { activateAssetLink } from '../internal-link-helpers';
@@ -27,6 +29,14 @@ function setFollowableHref(dom: HTMLElement, address: string): void {
   } else {
     dom.removeAttribute('href');
   }
+}
+
+function embedAddress(target: string, anchor: string | null): string {
+  return anchor ? `${target}#${anchor}` : target;
+}
+
+function nameEmbedChip(dom: HTMLElement, address: string): void {
+  dom.setAttribute('aria-label', t`Embed: ${address}`);
 }
 
 interface BuildChipDomResult {
@@ -62,14 +72,12 @@ function buildWikiLinkEmbedChipDom(params: {
   dom.setAttribute('contenteditable', 'false');
   dom.setAttribute('role', 'button');
   dom.setAttribute('tabindex', '0');
-  dom.setAttribute(
-    'aria-label',
-    `Embed: ${params.target}${params.anchor ? `#${params.anchor}` : ''}`,
-  );
+  const address = embedAddress(params.target, params.anchor);
+  nameEmbedChip(dom, address);
   dom.classList.add('wiki-link-embed-chip');
   dom.style.touchAction = 'manipulation';
 
-  const labelText = params.alias ?? `${params.target}${params.anchor ? `#${params.anchor}` : ''}`;
+  const labelText = params.alias ?? address;
   const labelNode = docImpl.createTextNode(labelText);
   dom.appendChild(labelNode);
 
@@ -207,6 +215,11 @@ export const WikiLinkEmbed = BaseWikiLinkEmbed.extend<{ documentPath: string }>(
         },
       });
 
+      const unsubscribeLocale = i18n.on('change', () => {
+        const { target = '', anchor = '' } = dom.dataset;
+        nameEmbedChip(dom, embedAddress(target, anchor));
+      });
+
       return {
         dom,
         ignoreMutation: () => true,
@@ -225,13 +238,14 @@ export const WikiLinkEmbed = BaseWikiLinkEmbed.extend<{ documentPath: string }>(
           dom.setAttribute('data-alias', newAlias ?? '');
           dom.setAttribute('data-anchor', newAnchor ?? '');
           setFollowableHref(dom, newHref);
-          dom.setAttribute('aria-label', `Embed: ${newTarget}${newAnchor ? `#${newAnchor}` : ''}`);
-          const newLabel = newAlias ?? `${newTarget}${newAnchor ? `#${newAnchor}` : ''}`;
-          dom.textContent = newLabel;
+          const newAddress = embedAddress(newTarget, newAnchor);
+          nameEmbedChip(dom, newAddress);
+          dom.textContent = newAlias ?? newAddress;
           return true;
         },
         destroy: () => {
           layer.deregister(nodeId);
+          unsubscribeLocale();
         },
       };
     };

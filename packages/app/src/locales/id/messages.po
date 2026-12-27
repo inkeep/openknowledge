@@ -1319,6 +1319,12 @@ msgstr "{name} terlalu lama. Periksa koneksi Anda."
 msgid "{name} trial"
 msgstr "Uji coba {name}"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "URL {name} bukan berkas audio langsung. Tempel URL langsung berkas audio."
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "URL {name} bukan berkas gambar langsung. Tempel URL langsung berkas gambar."
+
 msgid "{name} will also be able to open it."
 msgstr "{name} juga akan dapat membukanya."
 
@@ -3325,6 +3331,9 @@ msgstr "Tautan balik"
 msgid "Backup of the sync records"
 msgstr "Cadangan catatan sinkronisasi"
 
+msgid "Basic blocks"
+msgstr "Blok dasar"
+
 msgid "Before"
 msgstr "Sebelum"
 
@@ -4438,6 +4447,9 @@ msgstr "Selesai:"
 
 msgid "Component boundary navigation"
 msgstr "Navigasi batas komponen"
+
+msgid "Components"
+msgstr "Komponen"
 
 msgid "Configure agents"
 msgstr "Atur agen"
@@ -5943,6 +5955,9 @@ msgstr "mode gelap"
 msgid "Data"
 msgstr "Data"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "URI data tidak didukung untuk kolom media. Gunakan URL berkas yang dihosting."
+
 msgid "Date"
 msgstr "Tanggal"
 
@@ -6753,7 +6768,13 @@ msgstr "Menyematkan gambar dengan teks alternatif opsional."
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed hanya mendukung URL dari origin lain"
 
+msgid "Embed: {address}"
+msgstr "Konten tersemat: {address}"
+
 msgid "Embedded content"
+msgstr "Konten tersemat"
+
+msgid "Embeds"
 msgstr "Konten tersemat"
 
 msgid "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "Properti Matematika Sebaris"
 msgid "Input"
 msgstr "Masukan"
 
+msgid "Insert"
+msgstr "Sisipkan"
+
 msgid "Insert a markdown hard break."
 msgstr "Menyisipkan ganti baris paksa markdown."
 
@@ -9368,6 +9392,9 @@ msgstr "Cari \"{word}\""
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "Sepertinya aplikasi desktop belum terpasang."
 
+msgid "Loom video player"
+msgstr "Pemutar video Loom"
+
 msgid "Lose access"
 msgstr "Kehilangan akses"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP sudah disiapkan"
 msgid "MDX source: {reason}"
 msgstr "Sumber MDX: {reason}"
 
+msgid "Media"
+msgstr "Media"
+
 msgid "Medium section heading."
 msgstr "Judul bagian sedang."
 
@@ -9625,6 +9655,9 @@ msgstr "Papan tidak ditemukan: {linkTitle}."
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "File {identity} tidak ditemukan, baris {line}. Buka referensi."
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "Ekstensi berkas tidak ada. Yang diterima: {accepted}."
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "Gambar {identity} tidak ditemukan, baris {line}. Buka referensi."
@@ -10658,6 +10691,9 @@ msgstr "Bukan warna heksa: {0}"
 
 msgid "Not a valid email address"
 msgstr "Bukan alamat email yang valid"
+
+msgid "Not a valid URL."
+msgstr "Bukan URL yang valid."
 
 msgid "Not added"
 msgstr "Belum ditambahkan"
@@ -15294,6 +15330,12 @@ msgstr "Label tab"
 msgid "Table"
 msgstr "Tabel"
 
+msgid "Tabs"
+msgstr "Tab"
+
+msgid "Tabs: {id}"
+msgstr "Tab: {id}"
+
 msgid "Tag"
 msgstr "Tag"
 
@@ -18242,6 +18284,9 @@ msgstr "Belum dibaca: {summary}, {activity}"
 msgid "Unreadable"
 msgstr "Tidak dapat dibaca"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "URL {name} ini tidak dikenali. Tempel tautan berbagi atau sematan {name} yang valid, atau URL langsung berkas video."
+
 msgid "Unrecognized link"
 msgstr "Tautan tidak dikenali"
 
@@ -18286,6 +18331,9 @@ msgstr "Batalkan pilihan tersimpan"
 
 msgid "Unstaged your choice for {path}."
 msgstr "Pilihan tersimpan untuk {path} dibatalkan."
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr "Ekstensi .{extension} tidak didukung. Yang diterima: {accepted}."
 
 msgid "Unsupported file type: {fileType}."
 msgstr "Tipe berkas tidak didukung: {fileType}."
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "Pembaca"
 
+msgid "Vimeo video player"
+msgstr "Pemutar video Vimeo"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "Pengunjung akan melihat halaman tidak ditemukan dalam beberapa menit. Alamat tetap dipesan untuk halaman ini."
 
@@ -18819,6 +18870,10 @@ msgstr "Menunggu unggahan"
 
 msgid "Warning"
 msgstr "Peringatan"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "Tonton"
 
 msgid "Watch your inbox for product updates."
 msgstr "Pantau kotak masuk Anda untuk kabar terbaru produk."
@@ -19019,6 +19074,9 @@ msgstr "Tautan wiki"
 
 msgid "Wiki link suggestions"
 msgstr "Saran tautan wiki"
+
+msgid "Wiki link: {name}"
+msgstr "Tautan wiki: {name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "Akan dibuat sebagai <0>{effective}</0>"
@@ -19947,6 +20005,9 @@ msgstr "Tulisan Anda ada di {name}, tetapi salinan lamanya tidak bisa dihapus da
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "Tulisan Anda terlalu besar untuk {name}, jadi tidak dapat dipindahkan ke sana. Unduh, atau buang dari otak yang gagal disiapkan."
+
+msgid "YouTube video player"
+msgstr "Pemutar video YouTube"
 
 msgid "Zip file"
 msgstr "Berkas zip"

@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core';
 import { Sparkles } from 'lucide-react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { ParkingActivity } from '@/lib/activity-park';
 import {
   __resetFileOpsCapabilityStoreForTests,
@@ -123,6 +124,19 @@ test('the slash menu starts on its first command, follows the arrow keys round i
   await expect.element(page.getByText('No results')).toBeVisible();
   await userEvent.keyboard('{Enter}next');
   expect(savedMarkdown(editor)).toBe('/head /xyz\n\nnext\n');
+});
+
+test('the sections of the slash menu are named in the language of the app', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  await openPage();
+
+  await userEvent.keyboard('/');
+
+  const sections = page.getByRole('listbox').getByRole('group');
+  await expect
+    .poll(() => sections.elements().map((section) => section.firstElementChild?.textContent))
+    .toEqual(['Bloques básicos', 'Insertar', 'Componentes', 'Multimedia', 'Contenido insertado']);
 });
 
 test('a command picked with Enter, Tab or the mouse replaces what was typed for it', async () => {

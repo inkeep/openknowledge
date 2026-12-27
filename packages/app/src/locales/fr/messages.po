@@ -1319,6 +1319,12 @@ msgstr "{name} a pris trop de temps. Vérifiez votre connexion."
 msgid "{name} trial"
 msgstr "Essai {name}"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "Les URL {name} ne mènent pas directement à un fichier audio. Collez l’URL directe d’un fichier audio."
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "Les URL {name} ne mènent pas directement à un fichier image. Collez l’URL directe d’un fichier image."
+
 msgid "{name} will also be able to open it."
 msgstr "{name} pourra aussi l’ouvrir."
 
@@ -3325,6 +3331,9 @@ msgstr "Rétroliens"
 msgid "Backup of the sync records"
 msgstr "Sauvegarde des données de synchronisation"
 
+msgid "Basic blocks"
+msgstr "Blocs de base"
+
 msgid "Before"
 msgstr "Avant"
 
@@ -4438,6 +4447,9 @@ msgstr "Terminé :"
 
 msgid "Component boundary navigation"
 msgstr "Navigation entre les limites de composants"
+
+msgid "Components"
+msgstr "Composants"
 
 msgid "Configure agents"
 msgstr "Configurer les agents"
@@ -5943,6 +5955,9 @@ msgstr "mode sombre"
 msgid "Data"
 msgstr "Données"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "Les champs multimédias n’acceptent pas les URI de données. Utilisez l’URL d’un fichier hébergé."
+
 msgid "Date"
 msgstr "Date"
 
@@ -6753,7 +6768,13 @@ msgstr "Intègre une image avec un texte alternatif facultatif."
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed n’accepte que les URL d’une autre origine"
 
+msgid "Embed: {address}"
+msgstr "Contenu intégré : {address}"
+
 msgid "Embedded content"
+msgstr "Contenu intégré"
+
+msgid "Embeds"
 msgstr "Contenu intégré"
 
 msgid "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "Propriétés de la formule en ligne"
 msgid "Input"
 msgstr "Entrée"
 
+msgid "Insert"
+msgstr "Insérer"
+
 msgid "Insert a markdown hard break."
 msgstr "Insère un saut de ligne forcé markdown."
 
@@ -9368,6 +9392,9 @@ msgstr "Rechercher « {word} »"
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "On dirait que l’application de bureau n’est pas encore installée."
 
+msgid "Loom video player"
+msgstr "Lecteur vidéo Loom"
+
 msgid "Lose access"
 msgstr "Perdent l’accès"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP configuré"
 msgid "MDX source: {reason}"
 msgstr "Source MDX : {reason}"
 
+msgid "Media"
+msgstr "Médias"
+
 msgid "Medium section heading."
 msgstr "Titre de section moyen."
 
@@ -9625,6 +9655,9 @@ msgstr "Tableau manquant : {linkTitle}."
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "Fichier {identity} manquant, ligne {line}. Accéder à la référence."
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "L’extension du fichier manque. Extensions acceptées : {accepted}."
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "Image {identity} manquante, ligne {line}. Accéder à la référence."
@@ -10658,6 +10691,9 @@ msgstr "Ce n’est pas une couleur hexadécimale : {0}"
 
 msgid "Not a valid email address"
 msgstr "Adresse e-mail non valide"
+
+msgid "Not a valid URL."
+msgstr "Ce n’est pas une URL valide."
 
 msgid "Not added"
 msgstr "Non ajouté"
@@ -15294,6 +15330,12 @@ msgstr "Libellé de l’onglet"
 msgid "Table"
 msgstr "Tableau"
 
+msgid "Tabs"
+msgstr "Onglets"
+
+msgid "Tabs: {id}"
+msgstr "Onglets : {id}"
+
 msgid "Tag"
 msgstr "Étiquette"
 
@@ -18242,6 +18284,9 @@ msgstr "Non lue : {summary}, {activity}"
 msgid "Unreadable"
 msgstr "Illisible"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "URL {name} non reconnue. Collez un lien de partage ou d’intégration {name} valide, ou l’URL directe d’un fichier vidéo."
+
 msgid "Unrecognized link"
 msgstr "Lien non reconnu"
 
@@ -18286,6 +18331,9 @@ msgstr "Retirer le choix"
 
 msgid "Unstaged your choice for {path}."
 msgstr "Votre choix pour {path} a été retiré."
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr "L’extension .{extension} n’est pas prise en charge. Extensions acceptées : {accepted}."
 
 msgid "Unsupported file type: {fileType}."
 msgstr "Type de fichier non pris en charge : {fileType}."
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "Lecteur"
 
+msgid "Vimeo video player"
+msgstr "Lecteur vidéo Vimeo"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "Les visiteurs verront une page introuvable d’ici quelques minutes. L’adresse reste réservée à cette page."
 
@@ -18819,6 +18870,10 @@ msgstr "En attente d’envoi"
 
 msgid "Warning"
 msgstr "Avertissement"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "Regarder"
 
 msgid "Watch your inbox for product updates."
 msgstr "Surveillez votre boîte mail pour les nouveautés du produit."
@@ -19019,6 +19074,9 @@ msgstr "Lien wiki"
 
 msgid "Wiki link suggestions"
 msgstr "Suggestions de liens wiki"
+
+msgid "Wiki link: {name}"
+msgstr "Lien wiki : {name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "Sera créé sous <0>{effective}</0>"
@@ -19947,6 +20005,9 @@ msgstr "Vos écrits sont dans {name}, mais leur ancienne copie n’a pas pu êtr
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "Vos écrits sont trop volumineux pour {name} : ils ne peuvent pas y être déplacés. Téléchargez-les, ou supprimez-les depuis le cerveau qui n’a pas pu être configuré."
+
+msgid "YouTube video player"
+msgstr "Lecteur vidéo YouTube"
 
 msgid "Zip file"
 msgstr "Fichier zip"

@@ -1,3 +1,5 @@
+import { i18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { Minus } from 'lucide-react';
 import { describe, expect, test } from 'vitest';
 import { SlashCommand, type SlashCommandOptions } from '../../src/editor/extensions/slash-command';
@@ -39,7 +41,7 @@ describe('SlashCommand extension configuration', () => {
 
     const categories = new Set(items.map((i) => i.category));
     for (const cat of categories) {
-      expect(typeof opts.categoryLabels[cat]).toBe('string');
+      expect(opts.categoryLabels[cat]).toBeDefined();
     }
   });
 
@@ -58,14 +60,16 @@ describe('SlashCommand extension configuration', () => {
 
   test('custom category labels coexist with built-in labels', () => {
     const ext = SlashCommand.configure({
-      categoryLabels: { content: 'Content', layout: 'Layout' },
+      categoryLabels: { content: msg`Components`, layout: msg`Layout` },
     });
-    const opts = optionsOf(ext);
+    const { categoryLabels } = optionsOf(ext);
 
-    expect(opts.categoryLabels.content).toBe('Content');
-    expect(opts.categoryLabels.layout).toBe('Layout');
-    expect(opts.categoryLabels.basic).toBe('Basic blocks');
-    expect(opts.categoryLabels.insert).toBe('Insert');
+    expect(Object.entries(categoryLabels).map(([key, label]) => [key, i18n._(label)])).toEqual([
+      ['basic', 'Basic blocks'],
+      ['insert', 'Insert'],
+      ['content', 'Components'],
+      ['layout', 'Layout'],
+    ]);
   });
 
   test('providing only a custom source replaces the built-in items entirely', () => {
@@ -173,7 +177,7 @@ describe('SlashCommand extension configuration', () => {
   test('unlabeled categories fall back to the raw category key', () => {
     const ext = SlashCommand.configure({
       itemsSources: [() => [makeItem({ name: 'orphan', category: 'unlabeled' })]],
-      categoryLabels: { basic: 'Basic blocks' },
+      categoryLabels: { basic: msg`Basic blocks` },
     });
     const opts = optionsOf(ext);
 

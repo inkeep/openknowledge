@@ -4,8 +4,9 @@ import {
   type ParsedYouTubeUrl,
   parseYouTubeUrl,
 } from '@inkeep/openknowledge-core/utils/youtube-embed';
+import { useLingui } from '@lingui/react/macro';
 import Vimeo from '@u-wave/react-vimeo';
-import { type CSSProperties, useEffect, useRef } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import LiteYouTubeEmbed from 'react-lite-youtube-embed';
 import 'react-lite-youtube-embed/dist/LiteYouTubeEmbed.css';
 import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUploadPlaceholder';
@@ -63,24 +64,13 @@ interface VimeoPlayerWithElement {
 }
 
 function VimeoEmbed(props: VideoProps & { src: string }) {
-  const playerRef = useRef<VimeoPlayerWithElement | null>(null);
-  const fallbackTitle = 'Vimeo video player';
-  const effectiveTitle = props.title ?? fallbackTitle;
-
-  const handleReady = (player: unknown) => {
-    const p = player as VimeoPlayerWithElement;
-    playerRef.current = p;
-    if (p.element) {
-      p.element.title = effectiveTitle;
-    }
-  };
+  const { t } = useLingui();
+  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  const effectiveTitle = props.title ?? t`Vimeo video player`;
 
   useEffect(() => {
-    const player = playerRef.current;
-    if (player?.element) {
-      player.element.title = effectiveTitle;
-    }
-  }, [effectiveTitle]);
+    frame?.setAttribute('title', effectiveTitle);
+  }, [frame, effectiveTitle]);
 
   return (
     <div
@@ -99,13 +89,14 @@ function VimeoEmbed(props: VideoProps & { src: string }) {
         loop={props.loop === true}
         controls={props.controls !== false}
         playsInline={props.playsinline !== false}
-        onReady={handleReady}
+        onReady={(player: unknown) => setFrame((player as VimeoPlayerWithElement).element)}
       />
     </div>
   );
 }
 
 function LoomEmbed(props: VideoProps & { src: string }) {
+  const { t } = useLingui();
   const parsed = parseLoomUrl(props.src);
   if (!parsed) return null;
 
@@ -127,7 +118,7 @@ function LoomEmbed(props: VideoProps & { src: string }) {
       <iframe
         className="ok-video-loom-iframe"
         src={embedUrl}
-        title={props.title ?? 'Loom video player'}
+        title={props.title ?? t`Loom video player`}
         width={props.width}
         height={props.height}
         allow="autoplay; fullscreen"
@@ -139,6 +130,7 @@ function LoomEmbed(props: VideoProps & { src: string }) {
 }
 
 export function Video(props: VideoProps) {
+  const { t } = useLingui();
   const poster = useAssetRequestHref(props.poster);
   if (props.src !== undefined && isLoomUrl(props.src)) {
     return <LoomEmbed {...props} src={props.src} />;
@@ -155,7 +147,8 @@ export function Video(props: VideoProps) {
       <div className="ok-video ok-video-youtube" style={buildVideoWrapperStyle(props)}>
         <LiteYouTubeEmbed
           id={yt.id}
-          title={props.title ?? 'YouTube video player'}
+          title={props.title ?? t`YouTube video player`}
+          announce={t({ message: 'Watch', context: 'play a video' })}
           cookie={!yt.noCookie}
           params={buildYouTubeParams(props, yt)}
           muted={props.muted === true}

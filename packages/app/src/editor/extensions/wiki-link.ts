@@ -1,6 +1,8 @@
 import { WikiLink as BaseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { resolveWikiLinkTarget } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
+import { i18n } from '@lingui/core';
+import { t } from '@lingui/core/macro';
 import { NodeSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { pushRoute } from '@/lib/app-route';
@@ -56,8 +58,13 @@ function __resetWikiLinkNodeIdCounterForTests(): void {
   __wikiLinkNodeIdCounter = 0;
 }
 
+function wikiLinkAddress(target: string, anchor: string | null): string {
+  return anchor ? `${target}#${anchor}` : target;
+}
+
 function nameWikiLinkChip(dom: HTMLElement, text: string, address: string): void {
-  dom.setAttribute('aria-label', `Wiki link: ${escapeNameForDisplay(text)}`);
+  const name = escapeNameForDisplay(text);
+  dom.setAttribute('aria-label', t`Wiki link: ${name}`);
   if (text === address) dom.removeAttribute('aria-description');
   else dom.setAttribute('aria-description', escapeNameForDisplay(address));
 }
@@ -90,7 +97,7 @@ function buildWikiLinkChipDom(params: {
   dom.classList.add('wiki-link-chip');
   dom.style.touchAction = 'manipulation';
 
-  const address = `${params.target}${params.anchor ? `#${params.anchor}` : ''}`;
+  const address = wikiLinkAddress(params.target, params.anchor);
   const labelText = params.alias ?? address;
   nameWikiLinkChip(dom, labelText, address);
   const labelNode = docImpl.createTextNode(labelText);
@@ -284,6 +291,11 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         clearPendingActivation();
       });
       const unsubscribePolicy = subscribeToLinkValidationPolicy(refreshResolutionState);
+      const unsubscribeLocale = i18n.on('change', () => {
+        const { target = '', alias, anchor = '' } = dom.dataset;
+        const address = wikiLinkAddress(target, anchor);
+        nameWikiLinkChip(dom, alias || address, address);
+      });
 
       const handlePrimary = ({
         newTab,
@@ -369,7 +381,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           dom.setAttribute('data-target', newTarget);
           dom.setAttribute('data-alias', newAlias ?? '');
           dom.setAttribute('data-anchor', newAnchor ?? '');
-          const address = `${newTarget}${newAnchor ? `#${newAnchor}` : ''}`;
+          const address = wikiLinkAddress(newTarget, newAnchor);
           const labelText = newAlias ?? address;
           nameWikiLinkChip(dom, labelText, address);
           const lastChild = dom.lastChild;
@@ -388,6 +400,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           unsubscribePageListRefreshes();
           unsubscribePageListRefreshOutcomes();
           unsubscribePolicy();
+          unsubscribeLocale();
         },
       };
     };

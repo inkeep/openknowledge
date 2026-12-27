@@ -1,8 +1,9 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { pushRoute } from '@/lib/app-route';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { requestRepeatAnchorNavigation } from '../anchor-navigation-event';
@@ -133,6 +134,16 @@ describe('a link into a Tabs block', () => {
     pushRoute(TO_PANEL);
     await expectSelected('First');
   });
+});
+
+test('a strip of tabs is announced in the language of the app, with the name its page gave it', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  const block = (id: string) => `<Tabs${id}>\n<Tab label="First">\n\nText.\n\n</Tab>\n</Tabs>`;
+  openMarkdownPage(`${block('')}\n\n${block(' id="setup"')}\n`);
+
+  for (const name of ['Pestañas', 'Pestañas: setup'])
+    await expect.element(page.getByRole('tablist', { name, exact: true })).toBeVisible();
 });
 
 test("a page opens on the first tab, a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {

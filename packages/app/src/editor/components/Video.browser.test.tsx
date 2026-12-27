@@ -2,6 +2,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { EditorContent } from '../EditorContent';
 import { sharedExtensions } from '../extensions/shared';
@@ -9,12 +10,13 @@ import { sharedExtensions } from '../extensions/shared';
 const YOUTUBE_ID = 'dQw4w9WgXcQ';
 const LOOM_ID = 'abc123def456ghi789jk';
 const OEMBED = 'https://vimeo.com/api/oembed.json';
+const VIMEO_READY = JSON.stringify({ event: 'ready' });
 const VIMEO_PLAYER = `<!doctype html><script>
 addEventListener('message', (event) => {
   const command = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
   parent.postMessage({ receivedByPlayer: command, player: name }, '*');
 });
-parent.postMessage(JSON.stringify({ event: 'ready' }), '*');
+parent.postMessage('${VIMEO_READY}', '*');
 </script>`;
 
 const blank = (origin: string, pathname: string) => ({
@@ -230,4 +232,41 @@ test('a Loom link opens its embed page with the options of the tag', async () =>
   expect(walkthrough?.parentElement?.getBoundingClientRect().width).toBe(400);
   expect(plain?.src).toBe(`https://www.loom.com/embed/${LOOM_ID}`);
   expect(plain?.title).toBe('Loom video player');
+});
+
+test('a player without a title is announced in the language of the app, also when that changes before the player is ready', async ({
+  task,
+}) => {
+  onTestFinished(() => dynamicActivate('en'));
+  const ready = Promise.withResolvers<MessageEvent>();
+  const holdReady = (event: MessageEvent) => {
+    if (event.origin !== 'https://player.vimeo.com' || event.data !== VIMEO_READY) return;
+    event.stopImmediatePropagation();
+    ready.resolve(event);
+  };
+  window.addEventListener('message', holdReady, true);
+  onTestFinished(() => window.removeEventListener('message', holdReady, true));
+  const { all } = openVideos(
+    `<video src="https://www.youtube.com/watch?v=${YOUTUBE_ID}" />`,
+    `<video src="https://loom.com/share/${LOOM_ID}" />`,
+    '<video src="https://vimeo.com/22439234" />',
+  );
+  const { data, origin, source } = await ready.promise;
+  await dynamicActivate('es');
+  window.removeEventListener('message', holdReady, true);
+  window.dispatchEvent(new MessageEvent('message', { data, origin, source }));
+
+  await expect
+    .poll(
+      () => [
+        all('.ok-video-youtube button')[0]?.getAttribute('aria-label'),
+        ...all<HTMLIFrameElement>('iframe').map(({ title }) => title),
+      ],
+      { timeout: task.timeout / 2 },
+    )
+    .toEqual([
+      'Ver Reproductor de video de YouTube',
+      'Reproductor de video de Loom',
+      'Reproductor de video de Vimeo',
+    ]);
 });

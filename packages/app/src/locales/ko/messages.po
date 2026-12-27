@@ -1319,6 +1319,12 @@ msgstr "{name} 문서를 여는 데 너무 오래 걸렸습니다. 연결을 확
 msgid "{name} trial"
 msgstr "{name} 체험판"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "{name} URL은 오디오 파일을 직접 가리키지 않습니다. 오디오 파일의 직접 URL을 붙여넣으세요."
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "{name} URL은 이미지 파일을 직접 가리키지 않습니다. 이미지 파일의 직접 URL을 붙여넣으세요."
+
 msgid "{name} will also be able to open it."
 msgstr "{name}님도 이 브레인을 열 수 있게 됩니다."
 
@@ -3325,6 +3331,9 @@ msgstr "백링크"
 msgid "Backup of the sync records"
 msgstr "동기화 기록 백업"
 
+msgid "Basic blocks"
+msgstr "기본 블록"
+
 msgid "Before"
 msgstr "이전"
 
@@ -4438,6 +4447,9 @@ msgstr "완료:"
 
 msgid "Component boundary navigation"
 msgstr "구성 요소 경계 탐색"
+
+msgid "Components"
+msgstr "구성 요소"
 
 msgid "Configure agents"
 msgstr "에이전트 구성"
@@ -5943,6 +5955,9 @@ msgstr "다크 모드"
 msgid "Data"
 msgstr "데이터"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "미디어 필드에서는 데이터 URI를 지원하지 않습니다. 호스팅된 파일의 URL을 사용하세요."
+
 msgid "Date"
 msgstr "날짜"
 
@@ -6753,7 +6768,13 @@ msgstr "대체 텍스트를 추가할 수 있는 이미지를 삽입합니다."
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed는 다른 출처의 URL만 지원합니다"
 
+msgid "Embed: {address}"
+msgstr "삽입된 콘텐츠: {address}"
+
 msgid "Embedded content"
+msgstr "삽입된 콘텐츠"
+
+msgid "Embeds"
 msgstr "삽입된 콘텐츠"
 
 msgid "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "인라인 수식 속성"
 msgid "Input"
 msgstr "입력"
 
+msgid "Insert"
+msgstr "삽입"
+
 msgid "Insert a markdown hard break."
 msgstr "Markdown 하드 줄바꿈을 삽입합니다."
 
@@ -9368,6 +9392,9 @@ msgstr "“{word}” 찾아보기"
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "데스크톱 앱이 아직 설치되지 않은 것 같습니다."
 
+msgid "Loom video player"
+msgstr "Loom 동영상 플레이어"
+
 msgid "Lose access"
 msgstr "접근 권한 잃음"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP 설정됨"
 msgid "MDX source: {reason}"
 msgstr "MDX 소스: {reason}"
 
+msgid "Media"
+msgstr "미디어"
+
 msgid "Medium section heading."
 msgstr "중간 크기 섹션 제목입니다."
 
@@ -9625,6 +9655,9 @@ msgstr "누락된 보드: {linkTitle}."
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "누락된 파일 {identity}, {line}행. 참조로 이동합니다."
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "파일 확장자가 없습니다. 지원되는 확장자: {accepted}."
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "누락된 이미지 {identity}, {line}행. 참조로 이동합니다."
@@ -10658,6 +10691,9 @@ msgstr "16진수 색상이 아닙니다: {0}"
 
 msgid "Not a valid email address"
 msgstr "올바른 이메일 주소가 아닙니다"
+
+msgid "Not a valid URL."
+msgstr "올바른 URL이 아닙니다."
 
 msgid "Not added"
 msgstr "추가 안 됨"
@@ -15294,6 +15330,12 @@ msgstr "탭 레이블"
 msgid "Table"
 msgstr "표"
 
+msgid "Tabs"
+msgstr "탭"
+
+msgid "Tabs: {id}"
+msgstr "탭: {id}"
+
 msgid "Tag"
 msgstr "태그"
 
@@ -18242,6 +18284,9 @@ msgstr "읽지 않음: {summary}, {activity}"
 msgid "Unreadable"
 msgstr "읽을 수 없음"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "인식할 수 없는 {name} URL입니다. 올바른 {name} 공유 링크나 삽입 링크 또는 동영상 파일의 직접 URL을 붙여넣으세요."
+
 msgid "Unrecognized link"
 msgstr "인식할 수 없는 링크"
 
@@ -18286,6 +18331,9 @@ msgstr "예약 취소"
 
 msgid "Unstaged your choice for {path}."
 msgstr "{path}에 대한 선택 예약을 취소했습니다."
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr ".{extension} 확장자는 지원되지 않습니다. 지원되는 확장자: {accepted}."
 
 msgid "Unsupported file type: {fileType}."
 msgstr "지원되지 않는 파일 형식: {fileType}."
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "뷰어"
 
+msgid "Vimeo video player"
+msgstr "Vimeo 동영상 플레이어"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "방문자는 몇 분 안에 찾을 수 없음 페이지를 보게 됩니다. 주소는 이 페이지를 위해 예약된 상태로 유지됩니다."
 
@@ -18819,6 +18870,10 @@ msgstr "업로드 대기 중"
 
 msgid "Warning"
 msgstr "경고"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "시청:"
 
 msgid "Watch your inbox for product updates."
 msgstr "받은 편지함에서 제품 업데이트를 확인하세요."
@@ -19019,6 +19074,9 @@ msgstr "위키 링크"
 
 msgid "Wiki link suggestions"
 msgstr "위키 링크 제안"
+
+msgid "Wiki link: {name}"
+msgstr "위키 링크: {name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "<0>{effective}</0>(으)로 생성됩니다"
@@ -19947,6 +20005,9 @@ msgstr "작성한 내용은 {name}에 있지만, 이전 사본을 이 기기에�
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "작성한 내용이 {name}에 비해 너무 커서 옮길 수 없어요. 다운로드하거나, 설정하지 못한 브레인에서 삭제하세요."
+
+msgid "YouTube video player"
+msgstr "YouTube 동영상 플레이어"
 
 msgid "Zip file"
 msgstr "Zip 파일"

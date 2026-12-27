@@ -1,3 +1,4 @@
+import type { MessageDescriptor } from '@lingui/core';
 import { useLingui } from '@lingui/react/macro';
 import { SuggestionList } from '../suggestion-menu/SuggestionList';
 import type { SuggestionMenuProps } from '../suggestion-menu/suggestion-menu';
@@ -11,7 +12,7 @@ export function SlashCommandMenu({
   categoryLabels,
   ...list
 }: SuggestionMenuProps<SlashCommandItem> & {
-  readonly categoryLabels: Readonly<Record<string, string>>;
+  readonly categoryLabels: Readonly<Record<string, MessageDescriptor>>;
 }) {
   const { t } = useLingui();
   const preview = items.find((item) => list.itemKey(item) === list.activeKey)?.preview;
@@ -25,7 +26,10 @@ export function SlashCommandMenu({
         items={items}
         label={t`Slash commands`}
         status={items.length === 0 && t`No results`}
-        groupLabel={({ category }) => categoryLabels[category] ?? category}
+        groupLabel={({ category }) => {
+          const section = categoryLabels[category];
+          return section === undefined ? category : t(section);
+        }}
         activeDescriptionId={preview && previewId}
         renderItem={({ icon: Icon, label, category, description }) => (
           <>

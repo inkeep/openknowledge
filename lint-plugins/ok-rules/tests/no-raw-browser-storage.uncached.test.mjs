@@ -15,6 +15,7 @@ import {
   EXEMPTIONS_FILE,
   NO_REASON_PREFIX,
   RAW_BROWSER_STORAGE,
+  UNIQUE_CURSOR_PREFIX,
   UNLISTED_PREFIX,
 } from '../browser-storage-forms.mjs';
 import { isInScope } from '../scope.mjs';
@@ -26,10 +27,12 @@ const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
 const README = 'lint-plugins/ok-rules/README.md';
 const UNLISTED = 'unlisted';
 const NO_REASON = 'no-reason';
+const UNIQUE_CURSOR = 'unique-cursor';
 
 function branchOf(message) {
   if (message.startsWith(UNLISTED_PREFIX)) return UNLISTED;
   if (message.startsWith(NO_REASON_PREFIX)) return NO_REASON;
+  if (message.startsWith(UNIQUE_CURSOR_PREFIX)) return UNIQUE_CURSOR;
   return 'unknown';
 }
 
@@ -54,7 +57,7 @@ function sitesSource(count) {
 }
 
 describe(`${RULE} oxlint rule`, () => {
-  test('fires at every planted way of reaching Web Storage, and at every app-wide scope with no reason, on its own branch', () => {
+  test('fires at every planted way of reaching Web Storage, at every app-wide scope with no reason, and at a cursor direction that Safari 26 refuses, on its own branch', () => {
     const fires = lintOkRulesFixture(FIXTURE).filter((fire) => fire.code === CODE);
     expect(fires.map((fire) => `${fire.position} ${branchOf(fire.message)}`)).toEqual([
       `8:3 ${UNLISTED}`,
@@ -81,12 +84,15 @@ describe(`${RULE} oxlint rule`, () => {
       `45:28 ${NO_REASON}`,
       `46:28 ${NO_REASON}`,
       `47:31 ${NO_REASON}`,
+      `83:34 ${UNIQUE_CURSOR}`,
+      `83:75 ${UNIQUE_CURSOR}`,
     ]);
     for (const fire of fires) {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(`${README}#${RULE}`);
       if (branchOf(fire.message) === UNLISTED) expect(fire.message).toContain(ACCESSOR);
       if (branchOf(fire.message) === NO_REASON) expect(fire.message).toContain('because:');
+      if (branchOf(fire.message) === UNIQUE_CURSOR) expect(fire.message).toContain('Safari 26');
     }
   });
 
@@ -146,7 +152,7 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('under the real lint configuration: a new file fails, beside the accessor too, the accessor passes, core and desktop are not read, a listed file passes the lint at any count, and a missing reason always fails', () => {
+  test('under the real lint configuration: a new file fails, beside the accessor too, the accessor passes, core and desktop are not read, a listed file passes the lint at any count, and a missing reason and a cursor direction that Safari 26 refuses always fail', () => {
     const listed = {
       'packages/app/src/listed-at-its-number.ts': 2,
       'packages/app/src/listed-over-its-number.ts': 2,
@@ -158,7 +164,7 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/app/src/lib/browser-storage/next-store.ts': RAW_READ,
       'packages/core/src/utils/remember-core.ts': RAW_READ,
       'packages/desktop/src/main/remember-desktop.ts': RAW_READ,
-      'packages/app/src/listed-at-its-number.ts': `${sitesSource(2)}export const scope = { per: 'app' };\n`,
+      'packages/app/src/listed-at-its-number.ts': `${sitesSource(2)}export const scope = { per: 'app' };\nexport const direction = 'prevunique';\n`,
       'packages/app/src/listed-over-its-number.ts': sitesSource(3),
       'packages/app/src/listed-under-its-number.ts': sitesSource(1),
       'packages/app/src/a-feature-added-later/use-thing.test.ts': RAW_READ,
@@ -175,6 +181,7 @@ describe(`${RULE} oxlint rule`, () => {
       `packages/app/src/a-feature-added-later/use-thing.ts 1:27 ${UNLISTED}`,
       `packages/app/src/lib/browser-storage/next-store.ts 1:27 ${UNLISTED}`,
       `packages/app/src/listed-at-its-number.ts 3:22 ${NO_REASON}`,
+      `packages/app/src/listed-at-its-number.ts 4:26 ${UNIQUE_CURSOR}`,
     ]);
 
     const counted = lintAtProductionPaths(fixtures, {

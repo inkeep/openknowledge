@@ -148,6 +148,10 @@ For another use of a name already stored there, call the existing local function
    Remove the entry at zero and never increase the total for existing storage kinds.
    When the list empties, remove it together with its uses in the rule and upstream check.
 
+The rule also refuses the IndexedDB cursor directions `nextunique` and `prevunique`, in listed files too.
+Safari 26 fails to open one where nothing would be found ([WebKit/WebKit#69619](https://github.com/WebKit/WebKit/pull/69619)), and no engine our tests run in shows it.
+Remove this case when Safari 26 is no longer supported.
+
 Review storage a dependency writes under its own names separately.
 1. When the accessor gains a storage kind, add it to `RAW_BROWSER_STORAGE` in [browser-storage-forms.mjs](browser-storage-forms.mjs) with fixture cases in the same change.
 2. Move all existing uses in that change or get the gate owner's approval for a one-time exception before admitting them.

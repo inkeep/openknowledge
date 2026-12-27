@@ -11,8 +11,11 @@ export const RAW_BROWSER_STORAGE = Object.freeze({
   events: Object.freeze(['storage']),
 });
 
+export const UNIQUE_CURSORS = Object.freeze(['nextunique', 'prevunique']);
+
 export const UNLISTED_PREFIX = 'Browser storage reached directly (';
 export const NO_REASON_PREFIX = 'App-wide storage scope with no reason.';
+export const UNIQUE_CURSOR_PREFIX = 'Cursor direction that Safari 26 refuses (';
 
 export function parseExemptions(text) {
   let parsed;

@@ -1319,6 +1319,12 @@ msgstr "{name}耗時過久。請檢查你的網路連線。"
 msgid "{name} trial"
 msgstr "{name} 試用"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "{name} URL 並非直接指向音訊檔案。請貼上音訊檔案的直接 URL。"
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "{name} URL 並非直接指向圖片檔案。請貼上圖片檔案的直接 URL。"
+
 msgid "{name} will also be able to open it."
 msgstr "{name} 也將能夠開啟它。"
 
@@ -3325,6 +3331,9 @@ msgstr "反向連結"
 msgid "Backup of the sync records"
 msgstr "同步紀錄的備份"
 
+msgid "Basic blocks"
+msgstr "基本區塊"
+
 msgid "Before"
 msgstr "之前"
 
@@ -4438,6 +4447,9 @@ msgstr "已完成："
 
 msgid "Component boundary navigation"
 msgstr "元件邊界導覽"
+
+msgid "Components"
+msgstr "元件"
 
 msgid "Configure agents"
 msgstr "設定代理"
@@ -5943,6 +5955,9 @@ msgstr "深色模式"
 msgid "Data"
 msgstr "資料"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "媒體欄位不支援 Data URI。請使用託管檔案的 URL。"
+
 msgid "Date"
 msgstr "日期"
 
@@ -6753,7 +6768,13 @@ msgstr "嵌入一張圖片，可選填替代文字。"
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed 僅支援其他來源的 URL"
 
+msgid "Embed: {address}"
+msgstr "嵌入的內容：{address}"
+
 msgid "Embedded content"
+msgstr "嵌入的內容"
+
+msgid "Embeds"
 msgstr "嵌入的內容"
 
 msgid "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "行內公式屬性"
 msgid "Input"
 msgstr "輸入"
 
+msgid "Insert"
+msgstr "插入"
+
 msgid "Insert a markdown hard break."
 msgstr "插入一個 markdown 強制換行。"
 
@@ -9368,6 +9392,9 @@ msgstr "查詢「{word}」"
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "看起來桌面應用程式尚未安裝。"
 
+msgid "Loom video player"
+msgstr "Loom 影片播放器"
+
 msgid "Lose access"
 msgstr "失去存取權"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP 已設定"
 msgid "MDX source: {reason}"
 msgstr "MDX 原始碼：{reason}"
 
+msgid "Media"
+msgstr "媒體"
+
 msgid "Medium section heading."
 msgstr "中型章節標題。"
 
@@ -9625,6 +9655,9 @@ msgstr "畫板不存在：{linkTitle}。"
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "檔案 {identity} 不存在，第 {line} 行。前往引用位置。"
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "缺少副檔名。可接受：{accepted}。"
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "圖片 {identity} 不存在，第 {line} 行。前往引用位置。"
@@ -10658,6 +10691,9 @@ msgstr "不是十六進位色彩：{0}"
 
 msgid "Not a valid email address"
 msgstr "不是有效的電子郵件地址"
+
+msgid "Not a valid URL."
+msgstr "不是有效的 URL。"
 
 msgid "Not added"
 msgstr "未新增"
@@ -15294,6 +15330,12 @@ msgstr "分頁名稱"
 msgid "Table"
 msgstr "表格"
 
+msgid "Tabs"
+msgstr "分頁"
+
+msgid "Tabs: {id}"
+msgstr "分頁：{id}"
+
 msgid "Tag"
 msgstr "標籤"
 
@@ -18242,6 +18284,9 @@ msgstr "未讀：{summary}，{activity}"
 msgid "Unreadable"
 msgstr "無法讀取"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "無法辨識此 {name} URL。請貼上有效的 {name} 分享或嵌入連結，或影片檔案的直接 URL。"
+
 msgid "Unrecognized link"
 msgstr "無法辨識的連結"
 
@@ -18286,6 +18331,9 @@ msgstr "取消暫存"
 
 msgid "Unstaged your choice for {path}."
 msgstr "已取消暫存你對 {path} 的選擇。"
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr "不支援副檔名 .{extension}。可接受：{accepted}。"
 
 msgid "Unsupported file type: {fileType}."
 msgstr "不支援的檔案類型：{fileType}。"
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "檢視者"
 
+msgid "Vimeo video player"
+msgstr "Vimeo 影片播放器"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "訪客將在幾分鐘內看到「找不到頁面」。此網址仍為此頁面保留。"
 
@@ -18819,6 +18870,10 @@ msgstr "等待上傳"
 
 msgid "Warning"
 msgstr "警告"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "觀看"
 
 msgid "Watch your inbox for product updates."
 msgstr "請留意你的信箱，我們會寄出產品動態。"
@@ -19019,6 +19074,9 @@ msgstr "維基連結"
 
 msgid "Wiki link suggestions"
 msgstr "維基連結建議"
+
+msgid "Wiki link: {name}"
+msgstr "維基連結：{name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "將建立為 <0>{effective}</0>"
@@ -19947,6 +20005,9 @@ msgstr "你寫的內容已在 {name} 中，但無法從這部裝置移除它的�
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "你寫的內容對 {name} 來說太大，因此無法移過去。請下載，或在未能設定的大腦中將其捨棄。"
+
+msgid "YouTube video player"
+msgstr "YouTube 影片播放器"
 
 msgid "Zip file"
 msgstr "zip 檔案"

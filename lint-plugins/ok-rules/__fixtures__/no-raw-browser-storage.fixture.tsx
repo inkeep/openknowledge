@@ -78,3 +78,13 @@ export function adjacentShapesThatAreNotStorage() {
 
 export const scopedName = { per: 'brain', brain };
 export const statedReason = { per: 'app', because: 'one look for every brain and account' };
+
+export function cursorsThatSafariRefuses(store: IDBObjectStore) {
+  return [store.openCursor(null, 'nextunique'), store.openKeyCursor(null, 'prevunique')];
+}
+
+export function cursorsThatOpenEverywhere(store: IDBObjectStore) {
+  const refused: IDBCursorDirection | 'nextunique' = 'prev';
+  console.warn('a nextunique cursor does not open in Safari 26');
+  return [store.openCursor(null, 'next'), store.openKeyCursor(null, refused)];
+}

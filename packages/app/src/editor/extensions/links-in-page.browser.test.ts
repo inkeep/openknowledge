@@ -4,6 +4,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-n
 import { Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { documentIndexOf } from '../document-index';
 import { textPosition } from '../editor-rig.test-helper';
@@ -84,6 +85,54 @@ test('a link is named by its text and says its title and target after it, with h
   await expect
     .element(page.getByRole('button', { name: 'Wiki link: a \\u202efile', exact: true }))
     .toHaveAccessibleDescription('drop\\u202efdp.exe');
+});
+
+test('wiki links, also pasted ones, and an embedded file are announced in the language of the app, and follow it while their page is open', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  const editor = openPage('[[plan|the plan]], [[budget#q3]] and [[2026]]');
+  editor.commands.setContent(editor.getHTML());
+  editor.commands.insertContent({ type: 'wikiLinkEmbed', attrs: { target: 'plan.pdf' } });
+  const announced = async (...names: string[]) => {
+    for (const name of names)
+      await expect.element(page.getByRole('button', { name, exact: true })).toBeVisible();
+  };
+  await announced(
+    'Enlace wiki: the plan',
+    'Enlace wiki: budget#q3',
+    'Enlace wiki: 2026',
+    'Contenido insertado: plan.pdf',
+  );
+
+  const edits = new Map([
+    ['plan', { target: 'roadmap', alias: 'the roadmap', anchor: 'costs' }],
+    ['plan.pdf', { target: 'roadmap.pdf', alias: null, anchor: 'costs' }],
+  ]);
+  editor.commands.command(({ tr }) => {
+    tr.doc.descendants((node, pos) => {
+      const edit = edits.get(node.attrs.target);
+      if (edit) tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...edit });
+    });
+    return true;
+  });
+  await dynamicActivate('en');
+
+  const inEnglish = [
+    'Embed: roadmap.pdf#costs',
+    'Wiki link: 2026',
+    'Wiki link: budget#q3',
+    'Wiki link: the roadmap',
+  ];
+  await announced(...inEnglish);
+  const chips = page.getByRole('button').elements();
+  await expect
+    .element(page.getByRole('button', { name: 'Wiki link: the roadmap', exact: true }))
+    .toHaveAccessibleDescription('roadmap#costs');
+
+  const names = () => chips.map((chip) => chip.getAttribute('aria-label')).sort();
+  editor.destroy();
+  await dynamicActivate('es');
+  expect(names()).toEqual(inEnglish);
 });
 
 test('a bare address goes on naming its target when somebody types into its text', async () => {

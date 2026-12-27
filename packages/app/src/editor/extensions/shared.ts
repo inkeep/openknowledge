@@ -2,6 +2,7 @@ import {
   sharedExtensions as coreExtensions,
   type ListItemOptions,
 } from '@inkeep/openknowledge-core/extensions/shared';
+import { msg } from '@lingui/core/macro';
 import { type AnyExtension, Extension, type Node as TiptapNode } from '@tiptap/core';
 import FileHandler from '@tiptap/extension-file-handler';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
@@ -102,12 +103,12 @@ export const sharedExtensions = [
   SlashCommand.configure({
     itemsSources: [...SLASH_ITEM_SOURCES, getSkillReferenceItems],
     categoryLabels: {
-      skills: 'Skills',
-      content: 'Components',
-      layout: 'Layout',
-      media: 'Media',
-      data: 'Data',
-      embed: 'Embeds',
+      skills: msg`Skills`,
+      content: msg`Components`,
+      layout: msg`Layout`,
+      media: msg`Media`,
+      data: msg`Data`,
+      embed: msg`Embeds`,
     },
   }),
   SuggestionCompositionEnd,

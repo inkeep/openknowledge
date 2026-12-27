@@ -1319,6 +1319,12 @@ msgstr "{name} took too long. Check your connection."
 msgid "{name} trial"
 msgstr "{name} trial"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "{name} URLs are not direct audio files. Paste a direct audio file URL."
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "{name} URLs are not direct image files. Paste a direct image file URL."
+
 msgid "{name} will also be able to open it."
 msgstr "{name} will also be able to open it."
 
@@ -3325,6 +3331,9 @@ msgstr "Backlinks"
 msgid "Backup of the sync records"
 msgstr "Backup of the sync records"
 
+msgid "Basic blocks"
+msgstr "Basic blocks"
+
 msgid "Before"
 msgstr "Before"
 
@@ -4438,6 +4447,9 @@ msgstr "Completed:"
 
 msgid "Component boundary navigation"
 msgstr "Component boundary navigation"
+
+msgid "Components"
+msgstr "Components"
 
 msgid "Configure agents"
 msgstr "Configure agents"
@@ -5943,6 +5955,9 @@ msgstr "dark mode"
 msgid "Data"
 msgstr "Data"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "Data URIs are not supported for media fields. Use a hosted file URL."
+
 msgid "Date"
 msgstr "Date"
 
@@ -6753,8 +6768,14 @@ msgstr "Embed an image with optional alt text."
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed only supports cross-origin URLs"
 
+msgid "Embed: {address}"
+msgstr "Embed: {address}"
+
 msgid "Embedded content"
 msgstr "Embedded content"
+
+msgid "Embeds"
+msgstr "Embeds"
 
 msgid "Emoji"
 msgstr "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "Inline Math Properties"
 msgid "Input"
 msgstr "Input"
 
+msgid "Insert"
+msgstr "Insert"
+
 msgid "Insert a markdown hard break."
 msgstr "Insert a markdown hard break."
 
@@ -9368,6 +9392,9 @@ msgstr "Look Up \"{word}\""
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "Looks like the desktop app isn't installed yet."
 
+msgid "Loom video player"
+msgstr "Loom video player"
+
 msgid "Lose access"
 msgstr "Lose access"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP set up"
 msgid "MDX source: {reason}"
 msgstr "MDX source: {reason}"
 
+msgid "Media"
+msgstr "Media"
+
 msgid "Medium section heading."
 msgstr "Medium section heading."
 
@@ -9625,6 +9655,9 @@ msgstr "Missing board: {linkTitle}."
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "Missing file {identity}, line {line}. Go to reference."
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "Missing file extension. Accepts: {accepted}."
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "Missing image {identity}, line {line}. Go to reference."
@@ -10658,6 +10691,9 @@ msgstr "Not a hex color: {0}"
 
 msgid "Not a valid email address"
 msgstr "Not a valid email address"
+
+msgid "Not a valid URL."
+msgstr "Not a valid URL."
 
 msgid "Not added"
 msgstr "Not added"
@@ -15294,6 +15330,12 @@ msgstr "Tab label"
 msgid "Table"
 msgstr "Table"
 
+msgid "Tabs"
+msgstr "Tabs"
+
+msgid "Tabs: {id}"
+msgstr "Tabs: {id}"
+
 msgid "Tag"
 msgstr "Tag"
 
@@ -18242,6 +18284,9 @@ msgstr "Unread: {summary}, {activity}"
 msgid "Unreadable"
 msgstr "Unreadable"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+
 msgid "Unrecognized link"
 msgstr "Unrecognized link"
 
@@ -18286,6 +18331,9 @@ msgstr "Unstage"
 
 msgid "Unstaged your choice for {path}."
 msgstr "Unstaged your choice for {path}."
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr "Unsupported extension .{extension}. Accepts: {accepted}."
 
 msgid "Unsupported file type: {fileType}."
 msgstr "Unsupported file type: {fileType}."
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "Viewer"
 
+msgid "Vimeo video player"
+msgstr "Vimeo video player"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 
@@ -18819,6 +18870,10 @@ msgstr "Waiting to upload"
 
 msgid "Warning"
 msgstr "Warning"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "Watch"
 
 msgid "Watch your inbox for product updates."
 msgstr "Watch your inbox for product updates."
@@ -19019,6 +19074,9 @@ msgstr "Wiki link"
 
 msgid "Wiki link suggestions"
 msgstr "Wiki link suggestions"
+
+msgid "Wiki link: {name}"
+msgstr "Wiki link: {name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "Will be created as <0>{effective}</0>"
@@ -19947,6 +20005,9 @@ msgstr "Your writing is in {name}, but its old copy couldn't be removed from thi
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
+
+msgid "YouTube video player"
+msgstr "YouTube video player"
 
 msgid "Zip file"
 msgstr "Zip file"

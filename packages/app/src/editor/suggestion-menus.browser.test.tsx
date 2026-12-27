@@ -1,4 +1,5 @@
 import type { FilePage } from '@inkeep/openknowledge-core/schemas/api';
+import { msg } from '@lingui/core/macro';
 import { screen, within } from '@testing-library/react';
 import { Heading2, Pilcrow } from 'lucide-react';
 import type { ReactElement } from 'react';
@@ -79,7 +80,7 @@ const PICKERS: PickerKind[] = [
           ({ name }) => name,
           { active: 1 },
         )}
-        categoryLabels={{ basic: 'Basic blocks' }}
+        categoryLabels={{ basic: msg`Basic blocks` }}
       />,
     ),
   },

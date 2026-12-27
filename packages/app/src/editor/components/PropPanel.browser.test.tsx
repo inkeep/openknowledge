@@ -30,6 +30,7 @@ import {
   createCloudUploadQueue,
 } from '@/editor/image-upload/cloud-upload-queue';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import {
   bindBrowserBrainPrincipal,
@@ -202,6 +203,45 @@ test('an Embed size that is refused says why, in a region that is there before t
   expect(field).toHaveAccessibleDescription(/^Enter a number \(e\.g\. 100\), a CSS length/);
   view.rerender(embed());
   expect(field).not.toHaveAttribute('aria-invalid');
+});
+
+test('an address that a video, an audio or a picture cannot take is refused in the language of the app', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  const refused = (accept: readonly string[], src: string) => {
+    const view = renderWithI18n(
+      <PropPanel
+        descriptor={componentWith([
+          { name: 'src', type: 'string', required: true, defaultValue: '', accept },
+        ])}
+        values={{ src }}
+        onChange={() => {}}
+      />,
+    );
+    const field = screen.getByLabelText('Src');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    const reason = document.getElementById(`${field.id}-error`)?.textContent;
+    view.unmount();
+    return reason;
+  };
+
+  expect([
+    refused(ALLOWED_VIDEO_MIME_TYPES, 'https://'),
+    refused(ALLOWED_VIDEO_MIME_TYPES, 'data:video/mp4;base64,AAAA'),
+    refused(ALLOWED_VIDEO_MIME_TYPES, 'https://www.youtube.com/@example'),
+    refused(ALLOWED_AUDIO_MIME_TYPES, 'https://vimeo.com/123'),
+    refused(ALLOWED_IMAGE_MIME_TYPES, 'https://vimeo.com/123'),
+    refused(ALLOWED_IMAGE_MIME_TYPES, '/assets/photo'),
+    refused(ALLOWED_IMAGE_MIME_TYPES, 'photo.exe'),
+  ]).toEqual([
+    'No es una URL válida.',
+    expect.stringMatching(/^Los campos multimedia no admiten URI de datos\./),
+    expect.stringMatching(/^No se reconoce esta URL de YouTube\./),
+    expect.stringMatching(/^Las URL de Vimeo no son archivos de audio directos\./),
+    expect.stringMatching(/^Las URL de Vimeo no son archivos de imagen directos\./),
+    expect.stringMatching(/^Falta la extensión del archivo\. Se admiten: \.png/),
+    expect.stringMatching(/^La extensión \.exe no es compatible\. Se admiten: \.png/),
+  ]);
 });
 
 describe('the upload button', () => {

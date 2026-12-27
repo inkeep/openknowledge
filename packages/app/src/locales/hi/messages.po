@@ -1319,6 +1319,12 @@ msgstr "{name} में बहुत समय लगा। अपना कन
 msgid "{name} trial"
 msgstr "{name} ट्रायल"
 
+msgid "{name} URLs are not direct audio files. Paste a direct audio file URL."
+msgstr "{name} के URL सीधे ऑडियो फ़ाइल नहीं होते। ऑडियो फ़ाइल का सीधा URL पेस्ट करें।"
+
+msgid "{name} URLs are not direct image files. Paste a direct image file URL."
+msgstr "{name} के URL सीधे छवि फ़ाइल नहीं होते। छवि फ़ाइल का सीधा URL पेस्ट करें।"
+
 msgid "{name} will also be able to open it."
 msgstr "{name} भी इसे खोल पाएँगे।"
 
@@ -3325,6 +3331,9 @@ msgstr "बैकलिंक"
 msgid "Backup of the sync records"
 msgstr "सिंक रिकॉर्ड का बैकअप"
 
+msgid "Basic blocks"
+msgstr "बुनियादी ब्लॉक"
+
 msgid "Before"
 msgstr "पहले"
 
@@ -4438,6 +4447,9 @@ msgstr "पूर्ण हुआ:"
 
 msgid "Component boundary navigation"
 msgstr "कंपोनेंट सीमा नेविगेशन"
+
+msgid "Components"
+msgstr "कंपोनेंट"
 
 msgid "Configure agents"
 msgstr "एजेंट कॉन्फ़िगर करें"
@@ -5943,6 +5955,9 @@ msgstr "डार्क मोड"
 msgid "Data"
 msgstr "डेटा"
 
+msgid "Data URIs are not supported for media fields. Use a hosted file URL."
+msgstr "मीडिया फ़ील्ड में डेटा URI का उपयोग नहीं हो सकता। होस्ट की गई किसी फ़ाइल का URL इस्तेमाल करें।"
+
 msgid "Date"
 msgstr "तारीख़"
 
@@ -6753,7 +6768,13 @@ msgstr "वैकल्पिक वैकल्पिक-पाठ के स�
 msgid "Embed only supports cross-origin URLs"
 msgstr "Embed केवल किसी अन्य ऑरिजिन के URL का समर्थन करता है"
 
+msgid "Embed: {address}"
+msgstr "एम्बेड की गई सामग्री: {address}"
+
 msgid "Embedded content"
+msgstr "एम्बेड की गई सामग्री"
+
+msgid "Embeds"
 msgstr "एम्बेड की गई सामग्री"
 
 msgid "Emoji"
@@ -8378,6 +8399,9 @@ msgstr "इनलाइन गणित प्रॉपर्टी"
 msgid "Input"
 msgstr "इनपुट"
 
+msgid "Insert"
+msgstr "डालें"
+
 msgid "Insert a markdown hard break."
 msgstr "एक markdown कठोर विराम डालें।"
 
@@ -9368,6 +9392,9 @@ msgstr "\"{word}\" देखें"
 msgid "Looks like the desktop app isn't installed yet."
 msgstr "लगता है कि डेस्कटॉप ऐप अभी इंस्टॉल नहीं है।"
 
+msgid "Loom video player"
+msgstr "Loom वीडियो प्लेयर"
+
 msgid "Lose access"
 msgstr "पहुँच खो देते हैं"
 
@@ -9533,6 +9560,9 @@ msgstr "MCP सेट अप है"
 msgid "MDX source: {reason}"
 msgstr "MDX स्रोत: {reason}"
 
+msgid "Media"
+msgstr "मीडिया"
+
 msgid "Medium section heading."
 msgstr "मध्यम अनुभाग शीर्षक।"
 
@@ -9625,6 +9655,9 @@ msgstr "गुम बोर्ड: {linkTitle}।"
 
 msgid "Missing file {identity}, line {line}. Go to reference."
 msgstr "गुम फ़ाइल {identity}, पंक्ति {line}। संदर्भ पर जाएँ।"
+
+msgid "Missing file extension. Accepts: {accepted}."
+msgstr "फ़ाइल का एक्सटेंशन नहीं है। स्वीकार्य: {accepted}।"
 
 msgid "Missing image {identity}, line {line}. Go to reference."
 msgstr "गुम चित्र {identity}, पंक्ति {line}। संदर्भ पर जाएँ।"
@@ -10658,6 +10691,9 @@ msgstr "हेक्स रंग नहीं: {0}"
 
 msgid "Not a valid email address"
 msgstr "मान्य ईमेल पता नहीं है"
+
+msgid "Not a valid URL."
+msgstr "यह मान्य URL नहीं है।"
 
 msgid "Not added"
 msgstr "नहीं जोड़ा गया"
@@ -15294,6 +15330,12 @@ msgstr "टैब लेबल"
 msgid "Table"
 msgstr "तालिका"
 
+msgid "Tabs"
+msgstr "टैब"
+
+msgid "Tabs: {id}"
+msgstr "टैब: {id}"
+
 msgid "Tag"
 msgstr "टैग"
 
@@ -18242,6 +18284,9 @@ msgstr "अपठित: {summary}, {activity}"
 msgid "Unreadable"
 msgstr "पढ़ने योग्य नहीं"
 
+msgid "Unrecognized {name} URL. Paste a valid {name} share or embed link, or a direct video file URL."
+msgstr "{name} का यह URL पहचाना नहीं गया। {name} का मान्य शेयर या एम्बेड लिंक, या वीडियो फ़ाइल का सीधा URL पेस्ट करें।"
+
 msgid "Unrecognized link"
 msgstr "अपरिचित लिंक"
 
@@ -18286,6 +18331,9 @@ msgstr "सहेजा गया विकल्प हटाएँ"
 
 msgid "Unstaged your choice for {path}."
 msgstr "{path} का सहेजा गया आपका विकल्प हटा दिया गया।"
+
+msgid "Unsupported extension .{extension}. Accepts: {accepted}."
+msgstr ".{extension} एक्सटेंशन समर्थित नहीं है। स्वीकार्य: {accepted}।"
 
 msgid "Unsupported file type: {fileType}."
 msgstr "असमर्थित फ़ाइल प्रकार: {fileType}।"
@@ -18736,6 +18784,9 @@ msgctxt "access role"
 msgid "Viewer"
 msgstr "दर्शक"
 
+msgid "Vimeo video player"
+msgstr "Vimeo वीडियो प्लेयर"
+
 msgid "Visitors will see a not-found page within a few minutes. The address stays reserved for this page."
 msgstr "कुछ ही मिनटों में आगंतुकों को नॉट-फ़ाउंड पेज दिखेगा। पता इस पेज के लिए आरक्षित रहता है।"
 
@@ -18819,6 +18870,10 @@ msgstr "अपलोड की प्रतीक्षा में"
 
 msgid "Warning"
 msgstr "चेतावनी"
+
+msgctxt "play a video"
+msgid "Watch"
+msgstr "देखें:"
 
 msgid "Watch your inbox for product updates."
 msgstr "उत्पाद अपडेट के लिए अपना इनबॉक्स देखते रहें।"
@@ -19019,6 +19074,9 @@ msgstr "विकी लिंक"
 
 msgid "Wiki link suggestions"
 msgstr "विकी लिंक सुझाव"
+
+msgid "Wiki link: {name}"
+msgstr "विकी लिंक: {name}"
 
 msgid "Will be created as <0>{effective}</0>"
 msgstr "<0>{effective}</0> के रूप में बनाया जाएगा"
@@ -19947,6 +20005,9 @@ msgstr "आपका लिखा {name} में है, लेकिन इ�
 
 msgid "Your writing is too large for {name}, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "आपका लिखा {name} के लिए बहुत बड़ा है, इसलिए इसे वहाँ नहीं ले जाया जा सकता। इसे डाउनलोड करें, या जिस ब्रेन को सेट अप नहीं किया जा सका वहाँ से हटा दें।"
+
+msgid "YouTube video player"
+msgstr "YouTube वीडियो प्लेयर"
 
 msgid "Zip file"
 msgstr "Zip फ़ाइल"

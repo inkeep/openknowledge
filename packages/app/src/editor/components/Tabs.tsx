@@ -222,7 +222,7 @@ export function Tabs({ id, children }: TabsProps) {
         <div
           ref={stripRef}
           role="tablist"
-          aria-label={id ? `Tabs: ${id}` : 'Tabs'}
+          aria-label={id ? t`Tabs: ${id}` : t`Tabs`}
           className="tabs-tablist"
           onKeyDown={handleStripKeyDown}
         >
