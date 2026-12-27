@@ -182,6 +182,7 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 | --- | --- |
 | `background/account-settings.json` | Cached account preferences. Signing out removes this copy. |
 | `federated-mcp.json`, `run/` | Sign-in information and temporary connection files. Windows uses `run/cloud-token.key`. |
+| `run/agent-ca-<pid>.pem` | Public certificates for agents when your computer trusts extra roots. The process removes its file on exit. Later writes clean up complete or partial copies whose process ID is no longer in use. |
 | `daemon/` | Folder sync records. |
 | `threads/` | In-app agent conversations. |
 | `agents/` | Agent settings and command shortcuts. |
@@ -301,7 +302,7 @@ A global installation puts `openknowledge` on your `PATH`. The package includes 
 
 Commands such as `brains create_local` and `exec` start the background process when needed. Run `openknowledge ps` to see it. It stops after ten idle minutes or once an npm update has replaced it.
 
-- `~/.openknowledge/run/` holds connection and lock files.
+- `~/.openknowledge/run/` holds connection and lock files and temporary [agent certificates](./configuration.mdx#agent-certificates) in `agent-ca-<pid>.pem`.
 - `~/.openknowledge/background/start-at-login.json` stores the desktop startup choice.
 - `~/.openknowledge/logs/background-host.log` records background activity.
 - `~/.openknowledge/uploads/` holds files agents copy there to [upload by path](/docs/reference/mcp#upload-and-read-files-in-cloud-brains). They stay until you delete them.

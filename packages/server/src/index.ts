@@ -982,7 +982,7 @@ export {
   type ToleranceFireLine,
   teardownToleranceTelemetryWriter,
 } from './tolerance-telemetry-writer.ts';
-export { trustSystemCertificates } from './trust-system-ca.ts';
+export { agentCertificateRoots, trustSystemCertificates } from './trust-system-ca.ts';
 export { resolveUiInfo } from './ui-info.ts';
 export { reclaimRecordedPublishCopies } from './upload-staging.ts';
 export { cleanupOrphanUploadTempfiles } from './upload-streaming.ts';

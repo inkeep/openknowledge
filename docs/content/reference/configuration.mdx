@@ -222,6 +222,17 @@ The packaged CLI enables Node's environment proxy mode for connections it makes 
 
 The Agent Catalog, agent archives and managed runtime downloads also use these variables unless `NODE_USE_ENV_PROXY` has a value other than `1`.
 
+## Agent certificates
+
+The desktop app and `openknowledge start` (Node.js 24.5 or later) give agents and their installers the certificates your computer trusts. The following settings in the agent's environment take precedence. Empty values don't count.
+
+- For **Node.js**, OpenKnowledge skips its default if you set `NODE_EXTRA_CA_CERTS` or if `NODE_OPTIONS` selects `--use-openssl-ca`, `--use-bundled-ca` or `--use-system-ca`. npm respects `cafile`.
+- For **uv**, OpenKnowledge skips its default if you set `SSL_CERT_FILE`, `SSL_CERT_DIR`, `UV_TLS_CA_STORE` (uv 0.13.17 or later), `UV_SYSTEM_CERTS` or `UV_NATIVE_TLS`. If your computer trusts extra certificates, OpenKnowledge's certificate file replaces a store you chose only in `uv.toml`: uv then trusts the public certificates and your computer's. To keep a single store, repeat that choice in the environment, with `UV_SYSTEM_CERTS=true` for your computer's certificates or `UV_SYSTEM_CERTS=false` for the public ones that come with uv. If uv isn't installed, OpenKnowledge downloads an older copy that reads `UV_SYSTEM_CERTS` but ignores `UV_TLS_CA_STORE`.
+
+The packaged desktop app drops `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS` values set before it starts, so they don't reach agents.
+
+On Windows, sign-in through Command Prompt runs without the certificate file if its path contains a character Command Prompt can't accept, such as a parenthesis in your user folder. [PowerShell and Git Bash](#windows-terminal-shell) accept such a path for the certificate file. In any shell, sign-in fails if its program is a `.cmd` file in that folder, such as the `npx.cmd` OpenKnowledge downloads.
+
 ## Environment variables
 
 | Variable | Effect |

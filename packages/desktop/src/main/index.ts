@@ -107,6 +107,7 @@ import {
   STAGING_ROOTS_DIR,
 } from '@inkeep/openknowledge-daemon/bindings';
 import {
+  agentCertificateRoots,
   createEphemeralBrainDir,
   describeRuntime,
   discoverLockDirs,
@@ -1139,6 +1140,7 @@ const agentHost = createAgentHost({
     const child = utilityProcess.fork(join(__dirname, 'utility/agent-host.js'), [], {
       stdio: 'pipe',
     });
+    child.postMessage(agentCertificateRoots());
     void forwardAgentHostOutput(child, getLogger('agent-host'));
     return child as unknown as AgentHostChild;
   },

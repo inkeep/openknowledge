@@ -153,6 +153,8 @@ function isCmdSafeEnvValue(value: string): boolean {
   return !hasCmdUnsafeCharacter(value);
 }
 
+const AGENT_CERTIFICATE_FILE = /[\\/]run[\\/]agent-ca-\d+\.pem$/;
+
 function isCmdSafeToken(value: string): boolean {
   return value.length > 0 && !/\s/u.test(value) && !hasCmdUnsafeCharacter(value);
 }
@@ -269,7 +271,10 @@ export function composeWindowsShellLaunchArgs(
     ];
   }
   if (family === 'cmd') {
-    if (!isCmdQuotableToken(shell) || slots.some(({ value }) => !isCmdSafeEnvValue(value))) {
+    const assignable = slots.filter(
+      ({ value }) => isCmdSafeEnvValue(value) || !AGENT_CERTIFICATE_FILE.test(value),
+    );
+    if (!isCmdQuotableToken(shell) || assignable.some(({ value }) => !isCmdSafeEnvValue(value))) {
       throw new WindowsShellLaunchError('unsafe-argument');
     }
     const interpreter = quoteCmdToken(shell);
@@ -279,7 +284,7 @@ export function composeWindowsShellLaunchArgs(
     const lookup = options.receivedProgramLookup
       ? ''
       : `set "${PROGRAM_LOOKUP_SWITCH}=${SET_BY_OPEN_KNOWLEDGE}" & `;
-    const assign = slots.map(({ name, slot }) => `set "${name}=!${slot}!" & `).join('');
+    const assign = assignable.map(({ name, slot }) => `set "${name}=!${slot}!" & `).join('');
     const clear = slots.map(({ slot }) => ` & set "${slot}="`).join('');
     const childCommand = `"${lookup}${assign}${command}"`;
     const line = `${interpreter} /d /v:on /c ${quoted ? escapeForOuterCmd(childCommand) : childCommand}${clear}`;

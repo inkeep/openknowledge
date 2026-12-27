@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ACP_AGENT_HARNESS_CLI_MAP, type TerminalCli } from '@inkeep/openknowledge-core';
 import { getLogger } from '../logger.ts';
-import { AgentLaunchError, mergedEnv, preflightLaunch, withLoginShellPath } from './launch.ts';
+import { AgentLaunchError, agentLookupEnv, preflightLaunch, withLoginShellPath } from './launch.ts';
 import { getSharedLoginShellPathProvider } from './login-shell-path.ts';
 
 export type HarnessAvailability = 'present' | 'not_found' | 'unknown';
@@ -65,7 +65,7 @@ async function detectHarness(
   const launch = {
     cmd: HARNESS_BINS[cli],
     args: [],
-    env: mergedEnv(),
+    env: agentLookupEnv(),
     kind: 'custom' as const,
     pathFromOverlay: false,
   };

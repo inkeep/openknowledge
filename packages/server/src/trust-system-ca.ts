@@ -3,6 +3,20 @@ import tls from 'node:tls';
 import { getLogger } from './runtime-logger.ts';
 
 let applied = false;
+let checked: { roots: readonly string[]; hasExtra: boolean } | undefined;
+
+function certificateBody(pem: string): string {
+  return pem.replace(/\s/g, '');
+}
+
+export function agentCertificateRoots(): readonly string[] {
+  const roots = tls.getCACertificates('default');
+  if (checked?.roots !== roots) {
+    const bundled = new Set(tls.rootCertificates.map(certificateBody));
+    checked = { roots, hasExtra: roots.some((pem) => !bundled.has(certificateBody(pem))) };
+  }
+  return checked.hasExtra ? roots : [];
+}
 
 function systemStoreExists(): boolean {
   const { SSL_CERT_FILE, SSL_CERT_DIR } = process.env;

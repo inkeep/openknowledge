@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import tls from 'node:tls';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import {
@@ -15,6 +16,7 @@ import { createChatReports } from './chat-reports.ts';
 import { receiveAgentHostMessages } from './host-messages.ts';
 
 interface ParentPort {
+  once(event: 'message', listener: (event: { data: string[] }) => void): void;
   on(event: 'message', listener: (event: { data: AgentHostIncoming }) => void): void;
   postMessage(message: AgentHostOutgoing): void;
 }
@@ -82,5 +84,8 @@ const port = (process as NodeJS.Process & { parentPort?: ParentPort }).parentPor
 if (port) {
   excludeWorkingDirectoryFromProgramLookup();
   loggerFactory.configure({ pinoConfig: { consoleFormat: 'json' } });
-  void runAgentHost(port);
+  port.once('message', ({ data: roots }) => {
+    if (roots.length > 0) tls.setDefaultCACertificates(roots);
+    void runAgentHost(port);
+  });
 }

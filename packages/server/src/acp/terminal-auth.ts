@@ -5,6 +5,7 @@ import type {
   ThreadAuthMethod,
   ThreadAuthTerminalLaunch,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { terminalAuthEnv } from './agent-certificates.ts';
 import { allowNpxInstall, isolatedLaunchCwd, type ResolvedLaunch } from './launch.ts';
 
 export type TerminalAuthBase = ThreadAuthTerminalLaunch &
@@ -70,7 +71,7 @@ function terminalLaunchFor(
   return {
     executable: base.executable,
     args: [...base.args, ...stringList(method.args)],
-    env: { ...base.env, ...envRecord(method.env) },
+    env: terminalAuthEnv(base.env, envRecord(method.env)),
     pathPrepend: [...base.pathPrepend],
     ...(base.cwd === undefined ? {} : { cwd: base.cwd }),
   };

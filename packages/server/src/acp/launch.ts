@@ -36,6 +36,7 @@ import {
 } from '../fs-traced.ts';
 import { createKeyedSerializer } from '../keyed-serializer.ts';
 import type { PinoLogger } from '../logger.ts';
+import { overlayEnv, withAgentCertificates } from './agent-certificates.ts';
 import { downloadToFileWithSha, extractArchive, isWithin, sanitizeSegment } from './archive.ts';
 import {
   ACQUISITION_DETAIL_MAX_CHARS,
@@ -169,7 +170,7 @@ function isDir(dir: string): boolean {
   }
 }
 
-export function mergedEnv(overlay?: Record<string, string>): Record<string, string> {
+export function agentLookupEnv(): Record<string, string> {
   const base: Record<string, string> = {};
   for (const [k, v] of Object.entries(envWithoutDevChannel(process.env))) {
     if (k.toLowerCase() === 'npm_config_overrides') continue;
@@ -182,11 +183,15 @@ export function mergedEnv(overlay?: Record<string, string>): Record<string, stri
     isDir,
     delimiter,
   });
-  return { ...base, ...overlay };
+  return base;
+}
+
+export function mergedEnv(overlay?: Record<string, string>): Record<string, string> {
+  return withAgentCertificates(overlayEnv(agentLookupEnv(), overlay), 'NODE_EXTRA_CA_CERTS');
 }
 
 export function agentSpawnPath(): string | undefined {
-  return envPath(mergedEnv());
+  return envPath(agentLookupEnv());
 }
 
 export function overlaySetsPath(overlay?: Record<string, string>): boolean {
@@ -530,7 +535,7 @@ export async function resolveRegistryLaunch(
     const launch: ResolvedLaunch = {
       cmd: 'uvx',
       args: [...args, ...(dist.uvx.args ?? [])],
-      env: mergedEnv(dist.uvx.env),
+      env: withAgentCertificates(mergedEnv(dist.uvx.env), 'SSL_CERT_FILE'),
       kind: 'uvx',
       pathFromOverlay: overlaySetsPath(dist.uvx.env),
     };
