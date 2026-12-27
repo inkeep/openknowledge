@@ -11,7 +11,9 @@ import type { AssetCustody } from './asset-custody.ts';
 import type { AssetHttp, AssetLinkRemoveOutcome, AssetLinkRewriteOutcome } from './asset-http.ts';
 import {
   type AssetLink,
+  type AssetSettlement,
   cloudEquivalent,
+  cloudSpelling,
   type LinkFix,
   type LinkFixTrigger,
   type PathAdmission,
@@ -287,6 +289,30 @@ export class AssetLinkFixer {
         }
       }
     }
+  }
+
+  retireSettledLinks(observed: (fold: PathFold) => AssetSettlement | null): void {
+    for (const link of this.#finishedLinks()) {
+      const settled = observed(link.localFold);
+      if (settled === null || !this.#opensSameAsset(link.relPath, cloudSpelling(settled))) continue;
+      this.#custody.dropLink(this.#ws, link.relPathFold, link.documentPath);
+      this.#retries.delete(linkKey(link));
+    }
+  }
+
+  finishedFolds(): Set<PathFold> {
+    return new Set(this.#finishedLinks().map((link) => link.localFold));
+  }
+
+  #finishedLinks(): AssetLink[] {
+    const links = this.#custody.links(this.#ws);
+    const reserved = new Set<string>();
+    for (const { fix, documentPath } of links) {
+      if (fix !== null) reserved.add(linkKey({ relPathFold: pathFold(fix.to), documentPath }));
+    }
+    return links.filter(
+      (link) => !link.removing && link.fix === null && !reserved.has(linkKey(link)),
+    );
   }
 
   remove(localFold: PathFold, sha256: Sha256Hex): number {
@@ -789,8 +815,13 @@ export class AssetLinkFixer {
 
   #bytesSettled(link: AssetLink, to: RelPath): boolean {
     if (this.#isAssetBusy(link.localFold)) return false;
-    if (this.#custody.byFold(this.#ws, pathFold(to)) !== null) return true;
-    if (this.#custody.uploadAt(this.#ws, link.localFold) !== null) return false;
+    const target = pathFold(to);
+    if (
+      this.#custody.uploadAt(this.#ws, link.localFold) !== null ||
+      this.#custody.uploadAt(this.#ws, target) !== null
+    )
+      return false;
+    if (this.#custody.byFold(this.#ws, target) !== null) return true;
     const settled = this.#custody.byFold(this.#ws, link.localFold);
     return (
       settled !== null &&

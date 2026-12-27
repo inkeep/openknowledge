@@ -12,6 +12,7 @@ import {
   pathFold,
   type RelPath,
   type StatHints,
+  settledEtag,
   sha256Bytes,
 } from './asset-model.ts';
 import { CustodyStore } from './custody-store.ts';
@@ -143,6 +144,36 @@ function plannedFix(rig: ReturnType<typeof createRig>) {
   rig.fixer.retarget([link], reserved, 'naming', { fold: FOLD, sha256: SHA });
   return { reserved, link };
 }
+
+test('a rewrite to a settled name keeps the link while a new upload is open there', async () => {
+  const rig = createRig();
+  const { reserved, link } = plannedFix(rig);
+  rig.custody.relocateLinks(WS, [link], reserved);
+  const previous = rig.custody.settle(WS, {
+    assetId: 'saved-drop' as AssetId,
+    relPath: reserved,
+    sha256: SHA,
+    byteLength: 3,
+    hints: { ino: '17', size: 3, mtimeMs: 1 },
+  });
+  rig.custody.openUpload(WS, {
+    relPath: reserved,
+    cloudName: reserved,
+    intent: { kind: 'replace', assetId: previous.assetId, ifMatch: settledEtag(previous) },
+    idempotencyKey: 'next',
+    sha256: sha256Bytes(Uint8Array.of(4, 5, 6, 7)),
+    hints: { ino: '17', size: 4, mtimeMs: 2 },
+    createdMs: 2,
+  });
+  rig.http.rewriteAssetLinks.mockResolvedValue({
+    kind: 'answered',
+    rewritten: ['notes'],
+    skipped: [],
+  });
+
+  await rig.fixer.flushRemovals();
+  expect(rig.custody.links(WS)).toMatchObject([{ relPath: reserved, fix: null }]);
+});
 
 test('a rewrite acknowledged for one source path keeps the repair of another source in the same page', async () => {
   const rig = createRig();

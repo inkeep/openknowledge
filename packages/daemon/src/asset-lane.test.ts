@@ -11299,6 +11299,169 @@ describe('AssetLane link fixes', () => {
     ]);
   });
 
+  test('a synced picture replaced at its new name before the page rewrite leaves no pending work', async () => {
+    useFakeClock();
+    const rig = createRig({ mode: 'two-way' });
+    const original = bytes(44, 90);
+    const edited = bytes(45, 91);
+    rig.cloud.seed('shot.png', bytes(43, 92));
+    rig.cloud.pages.set('notes', ['shot.png']);
+    rig.cloud.answerRewrites({ kind: 'transient' });
+    rig.write('shot.png', original);
+    recordDrop(rig, 'shot.png', ['notes']);
+    await rig.start();
+    await rig.settle();
+    const sibling = rig.files().find((path) => path.startsWith('shot.png.sync-conflict-'));
+    if (sibling === undefined) throw new Error('missing local copy after the name collision');
+    expect(rig.cloud.pathsToSha()).toMatchObject({ [sibling]: sha256Bytes(original) });
+    expect(allLinks(rig)).toEqual([`shot.png notes -> ${sibling}`]);
+
+    rmSync(join(rig.folder, sibling));
+    rig.lane.touch([rel(sibling)], [rel(sibling)]);
+    rig.write(sibling, edited);
+    rig.lane.touch([rel(sibling)]);
+    await rig.settle();
+    expect(rig.custody.byFold(WS, pathFold(sibling))).toMatchObject({
+      sha256: sha256Bytes(edited),
+    });
+    expect(rig.cloud.pages.get('notes')).toEqual(['shot.png']);
+    expect(rig.custody.pendingLinkFixes(WS)).toMatchObject([
+      { localFold: pathFold(sibling), sha256: sha256Bytes(original), fix: { to: sibling } },
+    ]);
+
+    const beforeRewrite = rig.events.length;
+    await elapse(LADDER_MS[0]);
+    await rig.drain();
+
+    expect(rig.cloud.pages.get('notes')).toEqual([sibling]);
+    expect(rig.cloud.pathsToSha()).toMatchObject({ [sibling]: sha256Bytes(edited) });
+    expect(rig.read(sibling)).toEqual(edited);
+    expect(rig.custody.links(WS)).toEqual([]);
+    expect(rig.lane.workStatus()).toBe('settled');
+    expect(await rig.lane.drained()).toBe(true);
+    expect(rig.events.slice(beforeRewrite)).toContainEqual({ kind: 'drained' });
+  });
+
+  test.each(['before', 'after'] as const)(
+    'a synced picture moved to the name an older upload reserved, then replaced, leaves no pending work when the replacement uploads %s the page rewrite',
+    async (uploads) => {
+      useFakeClock();
+      const rig = createRig({ mode: 'two-way' });
+      const original = bytes(46, 90);
+      const edited = bytes(47, 91);
+      rig.cloud.nameAs('shot.png', 'shot-1.png');
+      rig.cloud.pages.set('notes', ['shot.png']);
+      rig.cloud.answerRewrites({ kind: 'transient' });
+      rig.write('shot.png', original);
+      rig.custody.recordLink(WS, {
+        relPath: rel('shot.png'),
+        documentPath: 'notes',
+        createdMs: Date.now(),
+        sha256: sha256Bytes(original),
+        localHints: rig.hintsOf('shot.png'),
+      });
+      const key = 'older-upload';
+      const created = await rig.cloud.createUpload({
+        name: 'shot.png',
+        size: original.byteLength,
+        contentType: 'image/png',
+        sha256: sha256Bytes(original),
+        idempotencyKey: key,
+        target: { kind: 'mint', folder: '' },
+      });
+      if (created.kind !== 'created') throw new Error('the older upload was not created');
+      rig.custody.openUpload(WS, {
+        relPath: rel('shot.png'),
+        cloudName: rel('shot.png'),
+        intent: { kind: 'mint', supersedes: null },
+        idempotencyKey: key,
+        sha256: sha256Bytes(original),
+        hints: rig.hintsOf('shot.png'),
+        createdMs: Date.now(),
+      });
+      rig.custody.uploadCreated(WS, pathFold('shot.png'), key, created.plan, created.path);
+      await rig.start();
+      await rig.settle();
+      expect(rig.files()).toEqual(['shot-1.png']);
+      expect(rig.cloud.pages.get('notes')).toEqual(['shot.png']);
+      expect(allLinks(rig)).toEqual(['shot.png notes -> shot-1.png']);
+
+      const upload = Promise.withResolvers<void>();
+      if (uploads === 'before') upload.resolve();
+      rig.cloud.completeGate = () => upload.promise;
+      rmSync(join(rig.folder, 'shot-1.png'));
+      rig.lane.touch([rel('shot-1.png')], [rel('shot-1.png')]);
+      rig.write('shot-1.png', edited);
+      rig.lane.touch([rel('shot-1.png')]);
+      if (uploads === 'before') await rig.settle();
+      else {
+        await elapse(STABILITY_MS);
+        await rig.tick();
+        await elapse(STABILITY_MS);
+        await rig.tick();
+      }
+      expect(rig.custody.uploads(WS)).toHaveLength(uploads === 'before' ? 0 : 1);
+      expect(rig.cloud.pathsToSha()).toEqual({
+        'shot-1.png': sha256Bytes(uploads === 'before' ? edited : original),
+      });
+      expect(allLinks(rig)).toEqual(['shot.png notes -> shot-1.png']);
+
+      await elapse(LADDER_MS[0]);
+      await yieldUntil(() => allLinks(rig).length === 0, 'the page rewrite was never answered');
+      expect(rig.custody.uploads(WS)).toHaveLength(uploads === 'before' ? 0 : 1);
+      upload.resolve();
+      await rig.settle();
+      expect(rig.cloud.pathsToSha()).toEqual({ 'shot-1.png': sha256Bytes(edited) });
+
+      expect(rig.cloud.pages.get('notes')).toEqual(['shot-1.png']);
+      expect(rig.read('shot-1.png')).toEqual(edited);
+      expect(rig.custody.links(WS)).toEqual([]);
+      expect(await rig.lane.drained()).toBe(true);
+    },
+  );
+
+  test('a picture dropped at a synced name after the scan looked there keeps its page link until it uploads', async () => {
+    useFakeClock();
+    const original = bytes(48, 90);
+    const dropped = bytes(49, 91);
+    let replacing = true;
+    const rig: Rig = createRig({
+      mode: 'two-way',
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(abs) {
+          const probe = await defaultAssetLaneFs.lstat(abs);
+          if (replacing && abs === join(rig.folder, 'shot.png')) {
+            replacing = false;
+            rmSync(abs);
+            rig.write('shot.png', dropped);
+            recordDrop(rig, 'shot.png', ['notes']);
+            rig.lane.uploadNow({
+              relPath: rel('shot.png'),
+              sha256: sha256Bytes(dropped),
+              hints: rig.hintsOf('shot.png'),
+            });
+          }
+          return probe;
+        },
+      },
+    });
+    rig.seedSettled('shot.png', original);
+    rig.cloud.pages.set('notes', ['shot.png']);
+
+    await rig.start();
+    expect(replacing).toBe(false);
+    expect(rig.cloud.pathsToSha()).toEqual({ 'shot.png': sha256Bytes(original) });
+    expect(rig.custody.links(WS)).toMatchObject([
+      { relPath: 'shot.png', documentPath: 'notes', sha256: sha256Bytes(dropped) },
+    ]);
+
+    await rig.settle();
+    expect(rig.cloud.pathsToSha()).toEqual({ 'shot.png': sha256Bytes(dropped) });
+    expect(rig.custody.links(WS)).toEqual([]);
+    expect(await rig.lane.drained()).toBe(true);
+  });
+
   test('a link record left by other bytes at a kept-both name is forgotten instead of following the sibling', async () => {
     useFakeClock();
     const rig = createRig();
@@ -17865,6 +18028,93 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
     expect(rig.custody.uploads(WS)).toEqual([]);
     expect(rig.custody.linksAt(WS, pathFold('drop.png'))).toEqual([]);
   });
+
+  test('a staged image drains when its upload settles during the scan before the rewrite answer', async () => {
+    useFakeClock();
+    const dropped = bytes(32, 72);
+    const rig: Rig = createRig({
+      mode: 'upload-only',
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(abs) {
+          const probe = await defaultAssetLaneFs.lstat(abs);
+          const row = rig.custody.uploadAt(WS, pathFold('drop.png'));
+          if (abs === join(rig.folder, 'drop.png') && row !== null) {
+            const { assetId, path, etag } = rig.cloud.seed('drop-1.png', dropped);
+            await rig.lane.settleRecovered(row, { assetId, path, etag, uploadId: 'recovered' });
+          }
+          return probe;
+        },
+      },
+    });
+    rig.write('drop.png', dropped);
+    openMint(rig, 'drop.png', 'drop.png', null);
+    rig.cloud.pages.set('notes', ['drop.png']);
+    rig.custody.recordLink(WS, {
+      relPath: rel('drop.png'),
+      documentPath: 'notes',
+      createdMs: Date.now(),
+      sha256: sha256Bytes(dropped),
+      localHints: rig.hintsOf('drop.png'),
+    });
+
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.cloud.pages.get('notes')).toEqual(['drop-1.png']);
+    expect(rig.custody.uploads(WS)).toEqual([]);
+    expect(rig.custody.settlements(WS)).toMatchObject([{ cloudPath: 'drop-1.png' }]);
+
+    await rig.settle();
+    expect(rig.custody.links(WS)).toEqual([]);
+    expect(rig.files()).toEqual([]);
+    expect(await rig.lane.drained()).toBe(true);
+  });
+
+  test.each(['upload-only', 'two-way'] as const)(
+    'a restart clears a completed link left by an older app in %s mode',
+    async (mode) => {
+      useFakeClock();
+      const rig = createRig({ mode });
+      const data = bytes(33, 72);
+      const finalPath = rel('drop-1.png');
+      const local = mode === 'upload-only' ? rel('drop.png') : finalPath;
+      const { assetId, sha256 } = rig.cloud.seed(finalPath, data);
+      rig.write(local, data);
+      rig.custody.settle(WS, {
+        assetId,
+        relPath: local,
+        ...(mode === 'upload-only' ? { cloudPath: finalPath } : {}),
+        sha256,
+        byteLength: data.length,
+        hints: rig.hintsOf(local),
+      });
+      rig.cloud.pages.set('notes', [finalPath]);
+      const link = rig.custody.recordLink(WS, {
+        relPath: finalPath,
+        documentPath: 'notes',
+        createdMs: Date.now(),
+        sha256,
+      });
+      rig.custody.relocateLinks(WS, [link], local);
+      await rig.lane.stop();
+      rig.lane = rig.newLane();
+      expect(rig.custody.links(WS)).toMatchObject([
+        { relPath: finalPath, localFold: local, fix: null },
+      ]);
+      expect(await rig.lane.drained()).toBe(false);
+
+      await rig.start();
+      await rig.settle();
+
+      expect(rig.lane.workStatus()).toBe('settled');
+      expect(await rig.lane.drained()).toBe(true);
+      expect(rig.custody.links(WS)).toEqual([]);
+      expect(rig.files()).toEqual(mode === 'upload-only' ? [] : [finalPath]);
+      expect(rig.cloud.linkRewrites).toEqual([]);
+      expect(rig.cloud.uploads).toEqual([]);
+      expect(rig.cloud.pathsToSha()).toEqual({ [finalPath]: sha256 });
+    },
+  );
 
   test('a recovered drop the cloud published under the next free name has its page pointed at that name, as when the answer arrives', async () => {
     useFakeClock();

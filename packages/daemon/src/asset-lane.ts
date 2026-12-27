@@ -1387,7 +1387,7 @@ export class AssetLane {
       mode: this.#mode,
       assetAdmission: (path) => this.#linkAdmission(path),
       isAssetBusy: (fold) => this.#busyFolds.has(fold) || this.#staleCustody(fold),
-      onCommitted: () => this.#kickDrains(),
+      onCommitted: () => this.#kick(0),
       ...(config.safety === undefined ? {} : { safety: config.safety }),
     });
   }
@@ -2140,6 +2140,18 @@ export class AssetLane {
       if (this.#mode === 'two-way')
         await this.#dropSpellingAliases(disk, settled, manifest.records);
       else await this.#dropStagedAliases(disk, unverified, settled, manifest.records, now);
+      this.#links.retireSettledLinks((fold) => {
+        const state = disk.get(fold)?.state;
+        if (
+          state?.kind !== 'present' ||
+          this.#dirty.has(fold) ||
+          this.#busyFolds.has(fold) ||
+          this.#uploadRows.has(fold)
+        )
+          return null;
+        const current = this.#custody.byFold(this.#ws, fold);
+        return current !== null && sameStatHints(current.hints, state.hints) ? current : null;
+      });
       for (const [fold, observation] of unverified) disk.set(fold, observation);
       const planObserved = async () => {
         await this.#observePairingTargets(disk, settled, now);
@@ -2986,6 +2998,7 @@ export class AssetLane {
     const changedSinceListing = (assetId: AssetId): boolean =>
       (this.#cloudTouchedAtEpoch.get(assetId) ?? 0) > listedAtEpoch;
     const twoWay = this.#mode === 'two-way';
+    const finishedLinks = twoWay ? this.#links.finishedFolds() : new Set<PathFold>();
     if (twoWay) {
       const settledIds = new Set(settlements.map((s) => s.assetId));
       for (const record of records) {
@@ -3019,6 +3032,7 @@ export class AssetLane {
         (record === undefined && !changedSinceListing(settlement.assetId)) ||
         (record !== undefined && !cloudBytesSame(settlement, record)) ||
         moved ||
+        finishedLinks.has(settlement.relPathFold) ||
         settlement.hints === null ||
         this.#heldMoves.has(settlement.assetId) ||
         this.#absentSince.has(settlement.relPathFold);
@@ -6572,6 +6586,14 @@ export class AssetLane {
     this.#custody.atomically(() => {
       this.#custody.move(this.#ws, assetId, path);
       this.#custody.confirm(this.#ws, assetId, hints);
+      const followed = this.#custody
+        .linksOf(this.#ws, row.relPathFold)
+        .filter(
+          (link) =>
+            link.localFold === row.relPathFold &&
+            (link.sha256 === row.sha256 || sameStatHints(link.localHints, hints)),
+        );
+      this.#custody.relocateLinks(this.#ws, followed, path);
     });
     this.#digests.delete(row.relPathFold);
     countAssetRenamed('remote');
