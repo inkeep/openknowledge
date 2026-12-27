@@ -14,7 +14,11 @@ import { UpgradeHero } from './upgrade-hero';
 export const dynamic = 'force-static';
 
 const dmSans = DM_Sans({ subsets: ['latin'], display: 'swap' });
-const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], display: 'swap' });
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  display: 'swap',
+  adjustFontFallback: false,
+});
 
 const DOWNLOAD_HREF = '/download?utm_content=legacy-share-link';
 const CLOUD_APP_URL = ISOLATED?.cloud ?? 'https://app.openknowledge.com';

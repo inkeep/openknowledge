@@ -4,6 +4,24 @@
 
 @plugin "tailwind-scrollbar";
 
+@font-face {
+  font-family: "Docs Mono";
+  src:
+    local("Liberation Mono"), local("DejaVu Sans Mono"), local("FreeMono"), local("Droid Sans Mono");
+  ascent-override: 102%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Docs Mono Consolas";
+  src: local("Consolas");
+  size-adjust: 109.13%;
+  ascent-override: 93.47%;
+  descent-override: 27.49%;
+  line-gap-override: 0%;
+}
+
 @theme inline {
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -18,7 +36,9 @@
 }
 
 @theme {
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono:
+    var(--font-jetbrains-mono), "SF Mono", Menlo, "Docs Mono Consolas", "Docs Mono", ui-monospace,
+    monospace;
 
   --text-1sm: 0.813rem; /* 13px */
 
@@ -223,7 +243,7 @@ article#nd-page {
 /* Inline code chips inside the not-prose overview blocks (prose styling
    doesn't reach them). Mirrors the design's `.ok-code`. */
 .ok-overview code {
-  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-family: var(--font-mono);
   font-size: 0.82em;
   color: var(--color-fd-foreground);
   background: var(--color-fd-muted);

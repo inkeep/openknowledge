@@ -47,7 +47,7 @@ export function DocsSidebarCta({ stars: initialStars }: { stars: number | null }
         size="sm"
         className="h-8 min-w-[7.25rem] shrink-0 justify-center rounded-lg px-1 uppercase tracking-[-0.64px] text-sm sm:text-sm border-border bg-fd-secondary text-fd-secondary-foreground hover:bg-fd-accent hover:text-fd-accent-foreground"
       >
-        <span className="flex items-center gap-1.5 [font-family:JetBrains_Mono,ui-monospace,monospace]">
+        <span className="flex items-center gap-1.5">
           <GitHubIcon className="size-4 shrink-0" />
           Star {count ? <span className="tabular-nums opacity-70">{count}</span> : null}
         </span>

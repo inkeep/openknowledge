@@ -17,7 +17,11 @@ import { ISOLATED } from '@/lib/site';
 import { source } from '@/lib/source';
 import { DocsProvider } from './provider';
 
-const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], display: 'swap' });
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  display: 'swap',
+  adjustFontFallback: false,
+});
 
 export default async function Layout({ children }: LayoutProps<'/docs'>) {
   const stars = ISOLATED ? null : (await getDocsBuildGitHubStars()).stars;
