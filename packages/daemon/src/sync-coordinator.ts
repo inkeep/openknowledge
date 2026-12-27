@@ -7263,6 +7263,7 @@ export class SyncCoordinator {
           'delayed-observation',
         );
         await this.#admitOriginal(this.#targetForDocId(mapping.docId), 'observation');
+        await this.#preserveHeldVersion(key, mapping.relPath, event.content);
         let binding = await this.#ensureBinding(mapping.docId, mapping.relPath);
         if (binding === null) {
           if (
@@ -15999,16 +16000,26 @@ export class SyncCoordinator {
     return { ok: false, reason: 'stale', message };
   }
 
+  async #preserveHeldVersion(key: DocKey, relPath: string, next: string): Promise<void> {
+    const held = this.#custody.readConflicts(key).at(-1)?.ours;
+    if (!held || held === next) return;
+    const prefix = `resolve/${trashStamp()}/${crypto.randomUUID()}`;
+    await this.#trash.preserveText(relPath, prefix, held);
+  }
+
   async #persistConflictSnapshot(
     entry: AdmittedStuckEntry,
     key: DocKey,
     snapshot: ConflictSnapshot,
   ): Promise<void> {
     const oursMoved = snapshot.ours !== snapshot.row.ours;
+    const moved = oursMoved || snapshot.theirs !== snapshot.row.theirs;
+    if (moved) await this.#preserveHeldVersion(key, entry.relPath, snapshot.ours);
     if (oursMoved) {
       await this.#trash.preserveText(entry.relPath, `resolve/${trashStamp()}`, snapshot.ours);
     }
-    if (oursMoved || snapshot.theirs !== snapshot.row.theirs) {
+    if (this.#custody.readConflicts(key).length === 0) return;
+    if (moved) {
       this.#custody.recordConflict(
         key,
         {
