@@ -54,7 +54,7 @@ import {
 } from '@/lib/create-page';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { backlinksReadOptions, forwardLinksReadOptions } from '@/lib/data/graph-reads';
-import { queryClient } from '@/lib/data/query-client';
+import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { missingTargetDialogSeed } from '@/lib/doc-paths';
 import { dispatchExternalLinkClick, isPageSchemeAddress } from '@/lib/external-link';
@@ -258,20 +258,18 @@ function BacklinksSection({
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
   const scope = useBrainReadScope();
-  const {
-    data,
-    isLoading: fetching,
-    error,
-  } = useQuery(
-    {
-      ...backlinksReadOptions(scope, linkedPath ?? ''),
-      enabled: !loading && known && linkedPath !== undefined,
-    },
+  const linksRead = backlinksReadOptions(scope, linkedPath ?? '');
+  const read = useQuery(
+    { ...linksRead, enabled: !loading && known && linkedPath !== undefined },
     queryClient,
   );
+  const { data } = read;
+  const failure = heldReadFailure(read, linksRead.queryKey);
   const listingError = linkedPath === undefined ? pageListError : null;
-  const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  const building = isLinkIndexBuilding(error);
+  const isLoading =
+    (read.isLoading && failure === undefined) ||
+    (known && linkedPath === undefined && listingError === null);
+  const building = isLinkIndexBuilding(failure);
   const backlinks = data?.items ?? [];
   const isUnresolvable = !loading && pageListError === null && !known && data !== undefined;
   const [expanded, setExpanded] = useState(false);
@@ -286,7 +284,9 @@ function BacklinksSection({
     <Collapsible defaultOpen>
       <SectionTrigger
         title={t`Backlinks`}
-        count={listingError !== null || error !== null || isUnresolvable ? null : backlinks.length}
+        count={
+          listingError !== null || failure !== undefined || isUnresolvable ? null : backlinks.length
+        }
         isLoading={isLoading}
       />
       <CollapsibleContent>
@@ -306,9 +306,9 @@ function BacklinksSection({
                 <Trans>Preparing links</Trans>
               </PanelEmpty>
             </div>
-          ) : error ? (
+          ) : failure !== undefined ? (
             <div className="px-3">
-              <PanelError>{cloudLoadErrorMessage(error, t`Failed to load backlinks`)}</PanelError>
+              <PanelError>{cloudLoadErrorMessage(failure, t`Failed to load backlinks`)}</PanelError>
             </div>
           ) : backlinks.length === 0 && !isLoading ? (
             <div className="px-3">
@@ -373,20 +373,18 @@ function ForwardLinksSection({
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
   const scope = useBrainReadScope();
-  const {
-    data,
-    isLoading: fetching,
-    error,
-  } = useQuery(
-    {
-      ...forwardLinksReadOptions(scope, linkedPath ?? ''),
-      enabled: !pagesLoading && known && linkedPath !== undefined,
-    },
+  const linksRead = forwardLinksReadOptions(scope, linkedPath ?? '');
+  const read = useQuery(
+    { ...linksRead, enabled: !pagesLoading && known && linkedPath !== undefined },
     queryClient,
   );
+  const { data } = read;
+  const failure = heldReadFailure(read, linksRead.queryKey);
   const listingError = linkedPath === undefined ? pageListError : null;
-  const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  const building = isLinkIndexBuilding(error);
+  const isLoading =
+    (read.isLoading && failure === undefined) ||
+    (known && linkedPath === undefined && listingError === null);
+  const building = isLinkIndexBuilding(failure);
   const items = data?.items ?? [];
   const links = knownRows(items);
   const hasOnlyUnsupportedLinks = items.length > 0 && links.length === 0;
@@ -540,7 +538,10 @@ function ForwardLinksSection({
       <SectionTrigger
         title={t`Outgoing`}
         count={
-          listingError !== null || error !== null || isUnresolvable || hasOnlyUnsupportedLinks
+          listingError !== null ||
+          failure !== undefined ||
+          isUnresolvable ||
+          hasOnlyUnsupportedLinks
             ? null
             : links.length
         }
@@ -563,10 +564,10 @@ function ForwardLinksSection({
                 <Trans>Preparing links</Trans>
               </PanelEmpty>
             </div>
-          ) : error ? (
+          ) : failure !== undefined ? (
             <div className="px-3">
               <PanelError>
-                {cloudLoadErrorMessage(error, t`Failed to load outgoing links`)}
+                {cloudLoadErrorMessage(failure, t`Failed to load outgoing links`)}
               </PanelError>
             </div>
           ) : links.length === 0 && !isLoading ? (
@@ -626,20 +627,18 @@ function LocalFilesSection({
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
   const scope = useBrainReadScope();
-  const {
-    data,
-    isLoading: fetching,
-    error,
-  } = useQuery(
-    {
-      ...forwardLinksReadOptions(scope, linkedPath ?? ''),
-      enabled: !pagesLoading && known && linkedPath !== undefined,
-    },
+  const linksRead = forwardLinksReadOptions(scope, linkedPath ?? '');
+  const read = useQuery(
+    { ...linksRead, enabled: !pagesLoading && known && linkedPath !== undefined },
     queryClient,
   );
+  const { data } = read;
+  const failure = heldReadFailure(read, linksRead.queryKey);
   const listingError = linkedPath === undefined ? pageListError : null;
-  const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  const building = isLinkIndexBuilding(error);
+  const isLoading =
+    (read.isLoading && failure === undefined) ||
+    (known && linkedPath === undefined && listingError === null);
+  const building = isLinkIndexBuilding(failure);
   const isUnresolvable = !pagesLoading && pageListError === null && !known && data !== undefined;
   const [expanded, setExpanded] = useState(false);
   const [prevPath, setPrevPath] = useState(documentPath);
@@ -721,7 +720,10 @@ function LocalFilesSection({
       <SectionTrigger
         title={t`Assets`}
         count={
-          listingError !== null || error !== null || isUnresolvable || hasOnlyUnsupportedAssets
+          listingError !== null ||
+          failure !== undefined ||
+          isUnresolvable ||
+          hasOnlyUnsupportedAssets
             ? null
             : rows.length
         }
@@ -744,9 +746,9 @@ function LocalFilesSection({
                 <Trans>Preparing links</Trans>
               </PanelEmpty>
             </div>
-          ) : error ? (
+          ) : failure !== undefined ? (
             <div className="px-3">
-              <PanelError>{cloudLoadErrorMessage(error, t`Failed to load assets`)}</PanelError>
+              <PanelError>{cloudLoadErrorMessage(failure, t`Failed to load assets`)}</PanelError>
             </div>
           ) : assets === undefined && !isLoading ? (
             <div className="px-3">

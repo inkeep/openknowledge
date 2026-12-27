@@ -179,7 +179,7 @@ test('a window that cannot say who is signed in logs why the account read failed
   expect(arrivals).toEqual([
     [
       expect.stringContaining(
-        '[cloud-arrival] cannot-say (TypeError: The local endpoint answered cloud_unreachable.) after ',
+        '[cloud-arrival] cannot-say (TypeError: Failed to fetch (cloud_unreachable)) after ',
       ),
     ],
   ]);

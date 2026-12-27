@@ -25,6 +25,7 @@ import {
   gatewayFailureGuidance,
   serverUnavailableGuidance,
 } from '@/lib/public-api-guidance';
+import { isThisComputerFailure } from '@/lib/this-computer-failure';
 
 type ProblemSlug = ProblemType extends `urn:openknowledge:error:${infer Slug}` ? Slug : never;
 
@@ -116,16 +117,13 @@ export function refusalOf(error: unknown): Refusal | undefined {
   };
 }
 
-function lostConnectionText(server: 'brain' | 'this-computer'): string {
-  return server === 'brain' && isCloudBrain()
+function lostConnectionText(error: unknown): string {
+  return isCloudBrain() && !isThisComputerFailure(error)
     ? cloudActionOfflineCopy()
     : serverUnavailableGuidance();
 }
 
-export function lookupNotSent<T>(
-  lookup: Promise<T>,
-  server: 'brain' | 'this-computer' = 'brain',
-): Promise<T> {
+export function lookupNotSent<T>(lookup: Promise<T>): Promise<T> {
   return lookup.catch((error: unknown) => {
     const answerUnknown =
       error instanceof PageRefusal
@@ -133,9 +131,7 @@ export function lookupNotSent<T>(
         : publicApiCallMayHaveApplied(classifyPublicApiError(error));
     if (!answerUnknown) throw error;
     console.warn('[brain-call] the lookup before a change failed:', error);
-    const text = thrownAsLostConnection(error)
-      ? lostConnectionText(server)
-      : readFailureText(error);
+    const text = thrownAsLostConnection(error) ? lostConnectionText(error) : readFailureText(error);
     throw publicApiCallNotSent(new Error(text, { cause: error }));
   });
 }

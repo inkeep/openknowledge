@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { toast, toastId } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { resolveErrorMessage, runWithToast } from './error-state';
+import { markThisComputerFailure } from './this-computer-failure';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -43,6 +44,12 @@ test.each([
     pathname: '/sample-space/sample-brain',
     error: new TypeError('Failed to fetch'),
     title: "You're offline or can't reach the cloud. Reconnect and try again.",
+  },
+  {
+    failure: 'a lost call to this computer while a Cloud brain is open',
+    pathname: '/sample-space/sample-brain',
+    error: markThisComputerFailure(new TypeError('Failed to fetch')),
+    title: 'The server is unavailable right now. Try again in a moment.',
   },
   {
     failure: 'any other failure in a Cloud brain',

@@ -72,7 +72,7 @@ import {
   reviewForStatus,
 } from './folder-review.ts';
 import type { lookupFolderSyncName } from './folder-sync-name.ts';
-import { oversizedFileCopy, stuckReasonCopy } from './folder-sync-stuck-copy.ts';
+import { oversizedFileCopy, stuckCodeCopy, stuckReasonCopy } from './folder-sync-stuck-copy.ts';
 import {
   checkedOutBranches,
   FOLDER_SYNC_BRANCH_COMMAND,
@@ -631,6 +631,8 @@ function stuckRow(file: FolderSyncStuckFile, folder: string): StuckRow {
     ...(cloudFolderStuckRecheckable(file) && { action: 'recheck' as const }),
     ...(limitBytes !== undefined && { limitBytes }),
   };
+  const coded = stuckCodeCopy(file);
+  if (coded !== null) return { ...row, next: coded.next };
   if (file.detail !== null || file.reason === null) return row;
   if (file.reason !== 'too-large') return { ...row, ...stuckReasonCopy(file.reason) };
   const sizeBytes = fileSizeAt(join(folder, file.relPath));
@@ -688,7 +690,10 @@ function syncStateText(
   const stuck = state.stuck.length + state.unreadableStuck;
   if (stuck === 0) return lines;
   lines.push(stuck === 1 ? '1 file is not syncing:' : `${stuck} files are not syncing:`);
-  const rows = state.stuck.map((file) => stuckRow(file, folder));
+  const rows = state.stuck.map((file) => {
+    const row = stuckRow(file, folder);
+    return { ...row, detail: stuckCodeCopy(file)?.detail ?? row.detail };
+  });
   for (const { path, detail, retry, next } of rows.slice(0, STUCK_LINES)) {
     lines.push(
       `  - ${cloudFolderDiagnostic(path)}${detail === null ? '' : `: ${cloudFolderDiagnostic(detail)}`} (${STUCK_RETRY_TEXT[retry]})`,

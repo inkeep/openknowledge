@@ -52,7 +52,11 @@ import {
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { skillFolder } from '@/lib/brain-skill-answers';
 import { cloudActionOfflineCopy, isCloudBrain } from '@/lib/cloud-connection-copy';
-import { cloudLoadErrorMessage, isCloudNetworkError } from '@/lib/cloud-network-error';
+import {
+  cloudLoadErrorMessage,
+  isCloudNetworkError,
+  isCloudOutOfReach,
+} from '@/lib/cloud-network-error';
 import { deviceDetectedSkills, deviceSkills } from '@/lib/device-skills';
 import { emitSkillsChanged } from '@/lib/documents-events';
 import { resolveErrorMessage } from '@/lib/error-state';
@@ -929,7 +933,7 @@ function writeRefusalDescription(error: unknown, refusal: Refusal): string | und
 function unansweredWrite(err: unknown): string {
   if (err instanceof Error && err.cause instanceof BrainApiUnavailableError)
     return cloudActionOfflineCopy();
-  return isCloudNetworkError(err) ? cloudActionOfflineCopy() : t`Try again.`;
+  return isCloudOutOfReach(err) ? cloudActionOfflineCopy() : t`Try again.`;
 }
 
 function firstRenamedFolder({ data }: Refusal): string | undefined {
@@ -1301,7 +1305,7 @@ export async function loadSkillFileText(
     return {
       ok: false,
       ...(status === undefined ? {} : { status }),
-      ...(isCloudNetworkError(message) ? { message } : {}),
+      ...(isCloudNetworkError(error) ? { message } : {}),
     };
   }
 }

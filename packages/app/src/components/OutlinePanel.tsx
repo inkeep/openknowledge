@@ -43,7 +43,7 @@ import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { pageHeadingsReadOptions } from '@/lib/data/page-headings';
-import { queryClient } from '@/lib/data/query-client';
+import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import {
   hashFromDocOrArtifactName,
@@ -107,7 +107,7 @@ function useLocalHeadings(
   return provider !== null && local?.provider === provider ? local.headings : null;
 }
 
-function isPageNotOnServer(error: Error | null): boolean {
+function isPageNotOnServer(error: unknown): boolean {
   return publicApiNotFoundResource(error) === 'document';
 }
 
@@ -217,9 +217,10 @@ function OutlinePanelInner({
   const isUnresolvable =
     !loading && pageListError === null && !isKnownPage && resolvedDoc === documentPath;
   const scope = useBrainReadScope();
+  const headingsRead = pageHeadingsReadOptions(scope, documentPath);
   const remote = useQuery(
     {
-      ...pageHeadingsReadOptions(scope, documentPath),
+      ...headingsRead,
       enabled:
         canResolve &&
         hasOutline &&
@@ -231,15 +232,15 @@ function OutlinePanelInner({
     },
     queryClient,
   );
-  const { isLoading } = remote;
+  const readFailure = heldReadFailure(remote, headingsRead.queryKey);
   const [openPageWaitEndedFor, setOpenPageWaitEndedFor] = useState<string | null>(null);
   const awaitsOpenPage =
     localProvider !== null &&
     !hasLocalHeadings &&
     remote.data === undefined &&
     openPageWaitEndedFor !== documentPath &&
-    isPageNotOnServer(remote.error);
-  const error = hasOutline && localHeadings === null && !awaitsOpenPage ? remote.error : null;
+    isPageNotOnServer(readFailure);
+  const failure = hasOutline && localHeadings === null && !awaitsOpenPage ? readFailure : undefined;
   const headings = hasOutline ? (localHeadings ?? remote.data?.items ?? []) : [];
   const hasMentions = headings.some((heading) => heading.text.includes('<@'));
   const mentionName = useMentionName(canResolve && hasMentions);
@@ -271,7 +272,7 @@ function OutlinePanelInner({
   const isResolving =
     loading ||
     kindPending ||
-    isLoading ||
+    (remote.isLoading && readFailure === undefined) ||
     awaitsLocalHeadings ||
     awaitsOpenPage ||
     (localSynced && localHeadings === null);
@@ -337,7 +338,9 @@ function OutlinePanelInner({
           <PanelTitle>
             <Trans>Outline</Trans>
           </PanelTitle>
-          {!isResolving && !error && !isUnresolvable && <PanelCount>{headings.length}</PanelCount>}
+          {!isResolving && failure === undefined && !isUnresolvable && (
+            <PanelCount>{headings.length}</PanelCount>
+          )}
         </div>
       </PanelHeader>
       <PanelBody ref={scrollport} className="scroll-py-4 px-3 py-2" aria-busy={isResolving}>
@@ -345,9 +348,9 @@ function OutlinePanelInner({
           <PanelEmpty className="px-2" role="status">
             <Trans>This page is no longer at this path.</Trans>
           </PanelEmpty>
-        ) : error ? (
+        ) : failure !== undefined ? (
           <PanelError className="px-2">
-            {isCloudNetworkError(error)
+            {isCloudNetworkError(failure)
               ? cloudUnavailableOfflineCopy()
               : t`Failed to load headings`}
           </PanelError>

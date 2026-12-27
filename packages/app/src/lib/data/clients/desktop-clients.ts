@@ -35,6 +35,7 @@ import { shownLocalBrainServer } from '@/lib/brain-scope';
 import { APP_CONNECTION_TYPE } from '@/lib/client-version';
 import { nameLocalBrainRequest } from '@/lib/local-brain-request';
 import { publicApiFetch } from '@/lib/public-api-client';
+import { markThisComputerFailure } from '@/lib/this-computer-failure';
 import {
   type BackgroundHostStatusMember,
   backgroundProcessState,
@@ -166,7 +167,7 @@ function pageAnswer(response: Response): Response {
   const state = response.headers.get(LOCAL_ENDPOINT_STATE_HEADER);
   if (state !== 'cloud_unreachable' && state !== 'outcome_unknown') return response;
   response.body?.cancel().catch(() => undefined);
-  throw new TypeError(`The local endpoint answered ${state}.`);
+  throw new TypeError(`Failed to fetch (${state})`);
 }
 
 interface EndpointSending {
@@ -301,6 +302,13 @@ export function createDesktopClients({
   onNotice,
 }: DesktopClientsInputs): DesktopClients {
   const sending: EndpointSending = { source: endpoint, send };
+  const sendingToThisComputer: EndpointSending = {
+    source: endpoint,
+    send: (url, init) =>
+      send(url, init).catch((error: unknown) => {
+        throw markThisComputerFailure(error);
+      }),
+  };
   const localBrains = new Map<BrainKey, LocalBrainClients>();
   const localBrainClients = (brain: DeviceBrainRef): LocalBrainClients => {
     const key = brainKey(identityOf(brain));
@@ -336,7 +344,7 @@ export function createDesktopClients({
       connection: { connectionType: APP_CONNECTION_TYPE },
       validation: 'full',
       origin: `https://${LOCAL_ENDPOINT_HOST}`,
-      fetch: endpointFetch(sending, {}, false),
+      fetch: endpointFetch(sendingToThisComputer, {}, false),
     }),
     deviceSettings: createDeviceSettingsClient(
       endpointFetch(sending, {}, false),

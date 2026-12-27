@@ -1,11 +1,11 @@
 import { toast } from '@/lib/toast';
 import { brainRefusalCopy } from './brain-refusal-copy';
 import { cloudActionOfflineCopy } from './cloud-connection-copy';
-import { isCloudNetworkError, isLostConnection } from './cloud-network-error';
+import { isCloudOutOfReach, isLostConnection } from './cloud-network-error';
 import { serverUnavailableGuidance } from './public-api-guidance';
 
 export function resolveErrorMessage(err: unknown, fallback: string): string {
-  if (isCloudNetworkError(err)) return cloudActionOfflineCopy();
+  if (isCloudOutOfReach(err)) return cloudActionOfflineCopy();
   if (isLostConnection(err)) return serverUnavailableGuidance();
   const refusal = brainRefusalCopy(err);
   if (refusal !== undefined) return refusal;

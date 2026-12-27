@@ -2,6 +2,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cloudUnavailableOfflineCopy } from './cloud-connection-copy';
 import { notifyConnectionRecovered } from './connectivity-retry';
+import { serverUnavailableGuidance } from './public-api-guidance';
+import { markThisComputerFailure } from './this-computer-failure';
 import { useCloudOfflineRetry } from './use-cloud-offline-retry';
 
 interface Load {
@@ -48,6 +50,19 @@ test.each([
     expect(retry).toHaveBeenCalledOnce();
   },
 );
+
+test.each([
+  ['its error', () => markThisComputerFailure(new TypeError('Failed to fetch'))],
+  ['the sentence shown for it', serverUnavailableGuidance],
+])('a load that this computer did not answer is retried, known by %s', (_known, failure) => {
+  const retry = vi.fn();
+  showLoad({ error: failure(), retry });
+  expect(retry).not.toHaveBeenCalled();
+
+  wait(2_000);
+
+  expect(retry).toHaveBeenCalledOnce();
+});
 
 test('a load that keeps failing the same way is retried after longer waits, which a render does not start over', () => {
   const error = cloudUnavailableOfflineCopy();

@@ -399,6 +399,11 @@ test.each([
     lookup: 'device.skills.get',
     write: () => deleteSkillFile({ ...GLOBAL_COPY, path: 'a.md' }),
   },
+  {
+    change: 'the preview',
+    lookup: 'device.skills.get',
+    write: () => fetchInstalledSkillPreview({ scope: 'global', name: 'demo' }),
+  },
 ] as const)(
   '$change of a Global skill whose lookup loses its connection does not blame the cloud, though a Cloud brain is open',
   async ({ lookup, write }) => {
@@ -414,6 +419,22 @@ test.each([
     });
   },
 );
+
+test('a Global skill file whose read loses its connection says so, though a Cloud brain is open', async () => {
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), { location: { pathname: '/acme/handbook' } }),
+  );
+  serveDeviceSkills([deviceSkill('demo')]).answerLocal(
+    'device.skills.files.get',
+    droppedConnection,
+  );
+
+  expect(await loadSkillFileText({ ...DEMO, scope: 'global', path: 'a.md' })).toEqual({
+    ok: false,
+    message: 'The server is unavailable right now. Try again in a moment.',
+  });
+});
 
 test('adding several skills stops at a lost answer without calling that skill failed', async () => {
   const brain = serveBrain();

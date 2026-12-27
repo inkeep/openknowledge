@@ -1571,7 +1571,7 @@ test('status lists the files that are not syncing even when nothing pauses the f
   expect(text).toContain('  - memes/archive/meme-014.md (automatic retries stopped)');
   expect(text).toContain('  - memes/archive/meme-015.md (automatic retries stopped)');
   expect(text).toContain(
-    '  - memes/clash.md: This file changed both here and in the cloud. (needs you to resolve it)',
+    "  - memes/clash.md: The copies here and in the cloud differ, and sync can't tell which to keep. (needs you to resolve it)",
   );
   expect(text).toContain('  and 1 more that this CLI cannot read. Update OpenKnowledge.');
   expect(output.syncState).toEqual({
@@ -1597,7 +1597,7 @@ test('status lists the files that are not syncing even when nothing pauses the f
       {
         path: 'memes/clash.md',
         reason: 'conflict',
-        detail: 'This file changed both here and in the cloud.',
+        detail: "The copies here and in the cloud differ, and sync can't tell which to keep.",
         next: 'To pick the version to keep, choose Resolve for it in the folder sync settings of the OpenKnowledge app.',
         retry: 'needs-you',
       },
@@ -1607,6 +1607,9 @@ test('status lists the files that are not syncing even when nothing pauses the f
 });
 
 const MIB = 1024 * 1024;
+const COPIES_DIFFER = "The copies here and in the cloud differ, and sync can't tell which to keep.";
+const PICK_VERSION =
+  'To pick the version to keep, choose Resolve for it in the folder sync settings of the OpenKnowledge app.';
 
 function folderHolding(files: Readonly<Record<string, number>>): string {
   const folder = mkdtempSync(join(tmpdir(), 'ok-folder-sync-status-'));
@@ -1642,6 +1645,37 @@ async function stuckStatus(folder: string, stuck: readonly FolderSyncStuckFile[]
   assert(syncState !== null && typeof syncState === 'object' && 'stuck' in syncState);
   return { text, rows: syncState.stuck };
 }
+
+test.each([
+  ['block-conflict', 'conflict', COPIES_DIFFER, PICK_VERSION],
+  ['create-collision-diverged', 'conflict', COPIES_DIFFER, PICK_VERSION],
+  ['dropped-local-line', 'conflict', COPIES_DIFFER, PICK_VERSION],
+  ['repair-divergence', 'conflict', COPIES_DIFFER, PICK_VERSION],
+  [
+    'suspect-emptying',
+    'conflict',
+    "Most of this file's text was deleted, here, in the cloud or both.",
+    PICK_VERSION,
+  ],
+  [
+    'conflict-markers',
+    'cloud-conflict-markers',
+    'The cloud copy has conflict markers.',
+    'Remove the markers from the page in the cloud and it syncs on its own.',
+  ],
+] as const)(
+  'status explains a file that is held as %s and says what to do, and --json keeps the code',
+  async (code, reason, shown, next) => {
+    const { text, rows } = await stuckStatus(FOLDER_A, [
+      { relPath: 'notes.md', reason, detail: code, owner: 'user' },
+    ]);
+
+    expect(text).toContain(`  - notes.md: ${shown} (needs you to resolve it)\n    Next: ${next}\n`);
+    expect(text).not.toContain(code);
+    expect(text).not.toContain('Resolve files marked');
+    expect(rows).toEqual([{ path: 'notes.md', reason, detail: code, next, retry: 'needs-you' }]);
+  },
+);
 
 test('status says how far a file is over the upload limit and what to do about it, without sending anyone to the app', async () => {
   const folder = folderHolding({ 'media/demo.mp4': 151 * MIB });

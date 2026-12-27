@@ -38,6 +38,7 @@ const { TimelineContent } = await import('./TimelinePanel');
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const READ_RETRY_WAIT_MS = 1_000;
 let failure: Error | null;
+let unanswered: Promise<never> | null;
 const originalUrl = location.href;
 
 const LINK_ANSWERS = {
@@ -61,10 +62,12 @@ beforeEach(() => {
   publishListedDocuments(['notes.md']);
   window.history.replaceState(null, '', '/');
   failure = new TypeError('Failed to fetch');
+  unanswered = null;
   const beneath = globalThis.fetch;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (unanswered) await unanswered;
       if (failure) throw failure;
       if ((init?.method ?? 'GET') !== 'GET') return beneath(input, init);
       const route = brainApiRoute(input);
@@ -123,27 +126,31 @@ test('a read no panel shows as offline is left alone while the connection is gon
 const surfaces = [
   {
     name: 'outline',
+    messages: 1,
     ui: () => <OutlinePanel documentPath="notes.md" isSourceMode={false} />,
     empty: 'No headings yet.',
   },
   {
     name: 'links, outgoing and assets',
+    messages: 3,
     ui: () => <LinksPanel documentPath="notes.md" />,
     empty: 'No pages link here yet.',
   },
   {
     name: 'graph',
+    messages: 1,
     ui: () => <GraphView activePath="notes.md" palette={fallbackGraphPalette('light')} />,
     empty: 'No links yet. Add wiki links or markdown links to build a graph.',
   },
   {
     name: 'history',
+    messages: 1,
     ui: () => <TimelineContent documentPath="notes.md" onScreen />,
     empty: 'No history yet',
   },
 ];
 
-describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
+describe.each(surfaces)('$name offline loading', ({ ui, empty, name, messages }) => {
   async function mountAndFailTheRetry() {
     renderWithI18n(ui());
     await everyReadFailsAndIsRetried();
@@ -160,6 +167,23 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
       await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+  });
+  test('the plain copy stays while every failed read is tried again', async () => {
+    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    await mountAndFailTheRetry();
+    await waitFor(() => expect(screen.getAllByText(OFFLINE)).toHaveLength(messages));
+    const failed = queryClient
+      .getQueryCache()
+      .findAll({ predicate: ({ state }) => state.status === 'error' });
+    expect(failed).not.toEqual([]);
+    unanswered = new Promise(() => {});
+
+    await advanceTime(LOST_CONNECTION_POLL_MS);
+
+    await waitFor(() =>
+      expect(failed.filter(({ state }) => state.fetchStatus !== 'fetching')).toEqual([]),
+    );
+    expect(screen.getAllByText(OFFLINE)).toHaveLength(messages);
   });
   test('a failure that only looks like a lost network keeps its own error', async () => {
     window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');

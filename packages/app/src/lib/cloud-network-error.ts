@@ -3,6 +3,7 @@ import { cloudUnavailableOfflineCopy, isCloudBrain } from './cloud-connection-co
 import { isNetworkFailure } from './connectivity-retry';
 import { ResourceError } from './data/resource-error';
 import { serverUnavailableGuidance } from './public-api-guidance';
+import { isThisComputerFailure } from './this-computer-failure';
 
 function requestFailure(error: unknown): unknown {
   return error instanceof ResourceError && error.source === 'transport' ? error.cause : error;
@@ -21,7 +22,19 @@ export function isLostConnection(error: unknown): boolean {
 
 export function isCloudNetworkError(error: unknown): boolean {
   if (!isCloudBrain()) return false;
-  return error === cloudUnavailableOfflineCopy() || isLostConnection(error);
+  return (
+    error === cloudUnavailableOfflineCopy() ||
+    error === serverUnavailableGuidance() ||
+    isLostConnection(error)
+  );
+}
+
+export function isCloudOutOfReach(error: unknown): boolean {
+  return (
+    isCloudNetworkError(error) &&
+    error !== serverUnavailableGuidance() &&
+    !isThisComputerFailure(requestFailure(error))
+  );
 }
 
 function carriesTechnicalMessage(error: unknown): boolean {
@@ -31,7 +44,7 @@ function carriesTechnicalMessage(error: unknown): boolean {
 }
 
 export function cloudLoadErrorMessage(error: unknown, fallback: string): string {
-  if (isCloudNetworkError(error)) return cloudUnavailableOfflineCopy();
+  if (isCloudOutOfReach(error)) return cloudUnavailableOfflineCopy();
   if (carriesTechnicalMessage(error)) return fallback;
   if (isLostConnection(error)) return serverUnavailableGuidance();
   return error instanceof Error ? error.message : fallback;

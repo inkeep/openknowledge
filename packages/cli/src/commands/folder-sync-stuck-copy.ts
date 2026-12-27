@@ -1,4 +1,7 @@
-import type { CloudFolderStuckReason } from '@inkeep/openknowledge-core/desktop-bridge';
+import {
+  type CloudFolderStuckReason,
+  EMPTIED_CONFLICT_DETAIL,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
 import { brainCliProduct } from '../brain/running-product.ts';
 
@@ -39,13 +42,37 @@ export function oversizedFileCopy({
   };
 }
 
+const CONFLICT_CODES: ReadonlySet<string> = new Set([
+  'block-conflict',
+  'create-collision-diverged',
+  'dropped-local-line',
+  'repair-divergence',
+  EMPTIED_CONFLICT_DETAIL,
+]);
+
+export function stuckCodeCopy({
+  reason,
+  detail,
+}: {
+  readonly reason: CloudFolderStuckReason | null;
+  readonly detail: string | null;
+}): StuckFileCopy | null {
+  if (reason === 'cloud-conflict-markers' && detail === 'conflict-markers')
+    return stuckReasonCopy(reason);
+  if (reason !== 'conflict' || detail === null || !CONFLICT_CODES.has(detail)) return null;
+  const copy = stuckReasonCopy(reason);
+  return copy === null || detail !== EMPTIED_CONFLICT_DETAIL
+    ? copy
+    : { ...copy, detail: "Most of this file's text was deleted, here, in the cloud or both." };
+}
+
 export function stuckReasonCopy(
   reason: Exclude<CloudFolderStuckReason, 'too-large'>,
 ): StuckFileCopy | null {
   switch (reason) {
     case 'conflict':
       return {
-        detail: 'This file changed both here and in the cloud.',
+        detail: "The copies here and in the cloud differ, and sync can't tell which to keep.",
         next: `To pick the version to keep, ${chooseInSettings('Resolve')}`,
       };
     case 'cloud-conflict-markers':

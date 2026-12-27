@@ -21,6 +21,8 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { isLostConnection } from '@/lib/cloud-network-error';
+import { isThisComputerFailure } from '@/lib/this-computer-failure';
 import type { CloudBrainRef, ReadAgainSignal } from './clients';
 import { createDesktopClients } from './desktop-clients';
 import {
@@ -77,9 +79,13 @@ function settled<T>(work: Promise<T>): Promise<{ value: T } | { error: unknown }
   );
 }
 
-function failureOf(outcome: { value: unknown } | { error: unknown }) {
+function errorOf(outcome: { value: unknown } | { error: unknown }): unknown {
   if (!('error' in outcome)) throw new Error(`The call answered ${JSON.stringify(outcome.value)}.`);
-  return classifyPublicApiError(outcome.error);
+  return outcome.error;
+}
+
+function failureOf(outcome: { value: unknown } | { error: unknown }) {
+  return classifyPublicApiError(errorOf(outcome));
 }
 
 function drained(): Promise<void> {
@@ -253,6 +259,33 @@ describe('a request before the endpoint can take it', () => {
   });
 });
 
+describe('a call to this computer that fails', () => {
+  test('is known as this computer’s failure when the endpoint cannot be reached, and a Cloud call is not', async () => {
+    const { endpoint, clients } = desktop();
+    const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+    endpoint.answerLocal('brains.list', lost);
+    endpoint.answerCloud('me.notifications.list', lost);
+
+    const local = await settled(clients.thisComputer.api.brains.list({}));
+    const cloud = await settled(clients.account(ACCOUNT).api.me.notifications.list(COUNT_ONLY));
+
+    expect([local, cloud].map((outcome) => isThisComputerFailure(errorOf(outcome)))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  test('is not this computer’s failure when the endpoint answers that the cloud is out of reach', async () => {
+    const { endpoint, clients } = desktop();
+    endpoint.answerLocal('account.get', () => endpoint.stateAnswer('cloud_unreachable'));
+
+    const outcome = await settled(clients.thisComputer.api.account.get());
+
+    expect(errorOf(outcome)).toBeInstanceOf(TypeError);
+    expect(isThisComputerFailure(errorOf(outcome))).toBe(false);
+  });
+});
+
 describe('the endpoint’s own answers', () => {
   test.each(['cloud_unreachable', 'outcome_unknown'] as const)(
     '%s reaches the page as the network failure a browser’s failed fetch is',
@@ -260,11 +293,10 @@ describe('the endpoint’s own answers', () => {
       const { endpoint, clients } = desktop();
       endpoint.answerCloud('me.notifications.list', () => endpoint.stateAnswer(state));
 
-      const failure = failureOf(
-        await settled(clients.account(ACCOUNT).api.me.notifications.list(COUNT_ONLY)),
-      );
+      const outcome = await settled(clients.account(ACCOUNT).api.me.notifications.list(COUNT_ONLY));
 
-      expect(failure).toEqual(publicApiTransportFailure('network'));
+      expect(failureOf(outcome)).toEqual(publicApiTransportFailure('network'));
+      expect(isLostConnection(errorOf(outcome))).toBe(true);
     },
   );
 

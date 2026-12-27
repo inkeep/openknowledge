@@ -109,9 +109,9 @@ test('outline on Cloud Desktop records a heading failure with its cause once, no
   const readsBeforeReconnect = headingReads;
   act(() => reconnectQueries());
   await waitFor(() => expect(headingReads).toBeGreaterThan(readsBeforeReconnect));
-  await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
   held = null;
   retry.reject(new TypeError('Failed to fetch'));
-  await screen.findByText(OFFLINE, {}, { timeout: 4_000 });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 4_000 });
+  expect(screen.getByText(OFFLINE)).toBeVisible();
   expect(outlineRecords()).toHaveLength(1);
 });
