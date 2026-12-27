@@ -38,7 +38,6 @@ import {
   FILE_TREE_SEARCH_EMPTY_ATTR,
   FILE_TREE_SEARCH_FIELD_BLOCK_SIZE,
   keepFileTreeSearchInputLabeled,
-  refreshFileTreeSearch,
 } from '@/components/file-tree-search';
 import {
   FILE_TREE_DECORATION_LANE_CSS,
@@ -355,7 +354,6 @@ export function ShellBrainTree<Row>({
   // biome-ignore lint/correctness/useExhaustiveDependencies: rowsKey stands in for the rows each path draws, and the body reads them from the live ref.
   useEffect(() => {
     model.resetPaths(live.current.paths);
-    refreshFileTreeSearch(model);
     live.current.currentPath = currentPath;
     selectCurrent();
   }, [model, rowsKey, currentPath]);

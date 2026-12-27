@@ -190,7 +190,6 @@ import {
   FILE_TREE_SEARCH_EMPTY_ATTR,
   FILE_TREE_SEARCH_LOADING_ATTR,
   keepFileTreeSearchInputLabeled,
-  refreshFileTreeSearch,
 } from '@/components/file-tree-search';
 import {
   previewTabIdForTreePath,
@@ -2524,7 +2523,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     model.resetPaths(pathsWithPendingTreeMoves(modelTreePathsRef.current), {
       initialExpandedPaths: expandedPathsForReset(),
     });
-    refreshFileTreeSearch(model);
   }, [model, treePathsSignature]);
 
   useSelectionMirror(

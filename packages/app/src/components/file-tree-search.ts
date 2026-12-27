@@ -1,5 +1,3 @@
-import type { FileTreeSearchSessionHandle } from '@pierre/trees';
-
 export const FILE_TREE_SEARCH_EMPTY_ATTR = 'data-ok-search-empty';
 
 export const FILE_TREE_SEARCH_LOADING_ATTR = 'data-ok-search-loading';
@@ -103,12 +101,4 @@ export function keepFileTreeSearchInputLabeled(shadow: ShadowRoot, label: string
   const observer = new MutationObserver(applyLabel);
   observer.observe(shadow, { subtree: true, childList: true });
   return () => observer.disconnect();
-}
-
-export function refreshFileTreeSearch(model: FileTreeSearchSessionHandle): void {
-  if (!model.isSearchOpen()) return;
-  const value = model.getSearchValue();
-  if (value === '') return;
-  model.setSearch('');
-  model.setSearch(value);
 }

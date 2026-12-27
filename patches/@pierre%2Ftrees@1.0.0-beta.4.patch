@@ -1,8 +1,28 @@
 diff --git a/dist/model/FileTreeController.js b/dist/model/FileTreeController.js
-index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..ff3e7dcd1654ebe220028c2d932483984d35aadf 100644
+index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..63bb7989496718ef8316b9c5d4ddccb696fa472e 100644
 --- a/dist/model/FileTreeController.js
 +++ b/dist/model/FileTreeController.js
-@@ -796,8 +796,13 @@ var FileTreeController = class {
+@@ -68,6 +68,7 @@ var FileTreeController = class {
+ 	#ancestorPathsByIndex = /* @__PURE__ */ new Map();
+ 	#focusedIndex = -1;
+ 	#focusedPath = null;
++	#isFocusChosen = false;
+ 	#hasFullProjection = false;
+ 	#getParentIndexForVisibleRow = (_index) => -1;
+ 	#itemHandles = /* @__PURE__ */ new Map();
+@@ -688,8 +689,10 @@ var FileTreeController = class {
+ 			this.#renamingValue = "";
+ 			this.#removeRenamingPathIfCanceled = false;
+ 		}
+-		this.#rebuildVisibleProjection(previousFocusedPath, previousFocusedPath != null || nextSelectedPaths.length > 0 || this.#selectionAnchorPath != null);
++		const isSearching = this.#searchValue != null && this.#searchValue.length > 0;
++		this.#rebuildVisibleProjection(isSearching ? this.#refreshActiveSearchState() : previousFocusedPath, previousFocusedPath != null || nextSelectedPaths.length > 0 || this.#selectionAnchorPath != null);
+ 		this.#unsubscribe = this.#subscribe();
++		if (isSearching) this.#onSearchChange?.(this.#searchValue);
+ 		this.#emit();
+ 		this.#emitMutation({
+ 			canonicalChanged: true,
+@@ -796,8 +799,13 @@ var FileTreeController = class {
  		return ancestorPaths;
  	}
  	#collapseDirectory(path) {
@@ -16,8 +36,24 @@ index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..ff3e7dcd1654ebe220028c2d93248398
  	#applySelection(nextSelectedPaths, nextAnchorPath = this.#selectionAnchorPath, emit = true) {
  		const uniqueSelectedPaths = [...new Set(nextSelectedPaths)];
  		const selectionChanged = !arePathSetsEqual(this.#selectedPaths, uniqueSelectedPaths);
-@@ -1015,13 +1020,15 @@ var FileTreeController = class {
- 			return this.#focusedPath;
+@@ -1001,6 +1009,7 @@ var FileTreeController = class {
+ 			this.#searchVisiblePathSet = null;
+ 			this.#rebuildVisibleProjection(this.#focusedPath, true);
+ 		} else {
++			this.#isFocusChosen = false;
+ 			const focusCandidate = this.#refreshActiveSearchState();
+ 			this.#rebuildVisibleProjection(focusCandidate, true);
+ 		}
+@@ -1009,19 +1018,21 @@ var FileTreeController = class {
+ 			this.#emit();
+ 		}
+ 	}
+-	#refreshActiveSearchState() {
++	#refreshActiveSearchState(focusedPath = this.#focusedPath) {
+ 		if (this.#searchValue == null || this.#searchValue.length === 0) {
+ 			this.#searchMatchPathSet.clear();
+-			return this.#focusedPath;
++			return focusedPath;
  		}
  		const searchValue = this.#searchValue;
 +		const composedValue = searchValue.normalize("NFC");
@@ -33,7 +69,7 @@ index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..ff3e7dcd1654ebe220028c2d93248398
  			const path = listedPaths[index];
  			matchingPaths.push(path);
  			matchingPathSet.add(path);
-@@ -1030,7 +1037,7 @@ var FileTreeController = class {
+@@ -1030,7 +1041,7 @@ var FileTreeController = class {
  		const knownDirectoryPaths = this.#getAllKnownDirectoryPaths();
  		const knownDirectoryPathsLowerCase = this.#getAllKnownDirectoryPathsLowerCase();
  		for (let index = 0; index < knownDirectoryPaths.length; index += 1) {
@@ -42,6 +78,33 @@ index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..ff3e7dcd1654ebe220028c2d93248398
  			const path = knownDirectoryPaths[index];
  			if (matchingPathSet.has(path)) continue;
  			matchingPaths.push(path);
+@@ -1050,7 +1061,8 @@ var FileTreeController = class {
+ 			}
+ 		}
+ 		this.#setExpandedPaths(expandedPaths);
+-		return focusCandidate ?? this.#focusedPath;
++		if (!matchingPathSet.has(focusedPath)) this.#isFocusChosen = false;
++		return this.#isFocusChosen ? focusedPath : focusCandidate ?? focusedPath;
+ 	}
+ 	#emit() {
+ 		for (const listener of this.#listeners) listener();
+@@ -1112,6 +1124,7 @@ var FileTreeController = class {
+ 	#setFocusedIndex(index, emit = true) {
+ 		const nextPath = this.#resolveVisiblePathAtIndex(index);
+ 		if (nextPath == null) return;
++		if (emit) this.#isFocusChosen = true;
+ 		if (this.#focusedIndex === index && this.#focusedPath === nextPath) return;
+ 		this.#focusedIndex = index;
+ 		this.#focusedPath = nextPath;
+@@ -1146,7 +1159,7 @@ var FileTreeController = class {
+ 			}
+ 			if (this.#dragSession != null && isPathMutationEvent(event)) this.#dragSession = null;
+ 			const focusPathCandidate = isPathMutationEvent(event) ? this.#applyMutationState(event) : this.#focusedPath;
+-			const searchFocusCandidate = this.#searchValue != null && this.#searchValue.length > 0 ? this.#refreshActiveSearchState() : this.#searchValue === "" ? this.#focusedPath : focusPathCandidate;
++			const searchFocusCandidate = this.#searchValue != null && this.#searchValue.length > 0 ? this.#refreshActiveSearchState(focusPathCandidate) : this.#searchValue === "" ? this.#focusedPath : focusPathCandidate;
+ 			const shouldBuildFullProjection = this.#searchValue != null || event.operation !== "expand" && event.operation !== "collapse";
+ 			this.#rebuildVisibleProjection(searchFocusCandidate, shouldBuildFullProjection);
+ 			this.#emit();
 diff --git a/dist/model/layout.js b/dist/model/layout.js
 index cae6cb2abb4e34d6d09a1b7a1e2b3869c0f03c52..45faa554ae25e2f5e7b4e69bf481ba6db5a592fe 100644
 --- a/dist/model/layout.js
@@ -744,7 +807,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..2f9302f6fe5c5ae0973c91c2b92fe658
  
  //#endregion
 diff --git a/dist/render/RenameInput.js b/dist/render/RenameInput.js
-index 127f77eb5c1a30e467463d2c71787f1470cec361..e94ae6c32cf46ca3594e26c8b560fe72cac953d2 100644
+index 127f77eb5c1a30e467463d2c71787f1470cec361..646c2cc29741a27321e62170318bc3998fd9f17e 100644
 --- a/dist/render/RenameInput.js
 +++ b/dist/render/RenameInput.js
 @@ -11,6 +11,7 @@ function RenameInput({ ariaLabel, isFlattened = false, ref, value, onBlur, onInp
@@ -785,3 +848,4 @@ index f947ac1c4cdc64f3a66c0740be03bd44cf1fbb1f..d7f68acbf211306b2c6362af24db02e8
 +}
 +`;
  //# sourceMappingURL=style.js.map
+\ No newline at end of file

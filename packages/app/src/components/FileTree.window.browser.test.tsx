@@ -326,6 +326,85 @@ test('typing on a row searches every folder, Delete edits the typed text, and En
   await eventually(selectedRowNames).toEqual(['needle two.md']);
 });
 
+test('a page another person adds to the folder a person typed on shows in the search that had found nothing, and Enter opens it', async () => {
+  const { files } = await openTreeWindow(['Notes.md', 'Vault/Old.md']);
+  await focusRow('Vault');
+  await userEvent.keyboard('plan');
+  const nothing = page.getByRole('status').filter({ hasText: 'No files match' });
+  await expect.element(nothing).toBeVisible();
+
+  anotherPersonAdds(files, 'Vault/Plan.md');
+
+  await expect.element(treeRow('Plan.md')).toBeVisible();
+  await expect.element(nothing).not.toBeInTheDocument();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Vault/Plan.md');
+});
+
+test('another person’s changes during a search leave the chosen match and the scroll where they were, and otherwise Enter opens the first match', async () => {
+  const { files } = await openTreeWindow(
+    [...numbered('Plan', 40), 'Plans/May.md', 'Notes.md', 'Docs/Overview.md'],
+    { viewport: SHORT_WINDOW },
+  );
+  const searchForPlans = async () => {
+    await page.getByRole('button', { name: 'Search files', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Search files', exact: true }).fill('plan');
+    await expect.element(treeRow('Notes.md')).not.toBeInTheDocument();
+    await expect.element(treeRow('May.md')).toBeVisible();
+  };
+
+  await searchForPlans();
+  await userEvent.keyboard('{ArrowDown}'.repeat(30));
+  await userEvent.keyboard('{ArrowUp}'.repeat(3));
+  await expect.element(treeRow('Plan-26.md')).toBeInViewport();
+  const scroller = await treeScroller();
+  const scrolled = scroller.scrollTop;
+  expect(scrolled).toBeGreaterThan(0);
+  anotherPersonAdds(files, 'Plan-26a.md');
+  await expect.element(treeRow('Plan-26a.md')).toBeInViewport();
+  expect(scroller.scrollTop).toBe(scrolled);
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plan-26.md');
+
+  await searchForPlans();
+  await userEvent.keyboard('{ArrowDown}{ArrowUp}');
+  anotherPersonAdds(files, 'Plans/April.md');
+  await expect.element(treeRow('April.md')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plans/May.md');
+
+  await searchForPlans();
+  anotherPersonAdds(files, 'Plans/A day off.md');
+  await expect.element(treeRow('A day off.md')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plans/A day off.md');
+
+  await open('#/Notes.md', 'Notes.md');
+  await searchForPlans();
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+  anotherPersonTrashes(files, 'Plan-00.md');
+  await expect.element(treeRow('Plan-00.md')).not.toBeInTheDocument();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plans/A day off.md');
+
+  await searchForPlans();
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+  anotherPersonTrashes(files, 'Plan-01.md');
+  await expect.element(treeRow('Plan-01.md')).not.toBeInTheDocument();
+  anotherPersonAdds(files, 'Plans/A break.md');
+  await expect.element(treeRow('A break.md')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plans/A break.md');
+
+  await open('#/Docs/Overview.md', 'Docs/Overview.md');
+  await searchForPlans();
+  await userEvent.keyboard('{ArrowDown}');
+  anotherPersonAdds(files, 'Plans/A 1.md');
+  await expect.element(treeRow('A 1.md')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await pageIsOpen('Plans/A day off.md');
+});
+
 test('a click opens each kind of file in the one preview tab, or in the blank tab in front, and a double click keeps the tab', async () => {
   await openPaneWindow({
     documents: ['Overview.md', 'plan.md', 'plan.mdx', 'Docs/Guide.md', 'bare/Makefile'],

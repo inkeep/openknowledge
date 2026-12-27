@@ -13,6 +13,10 @@ function document(path: string): DocumentEntry {
   return { kind: 'document', documentPath: path, docExt: '.md', size: 0, modified: '' };
 }
 
+function folder(path: string): FolderEntry {
+  return { kind: 'folder', path, entryKey: `folder:${path}`, size: 0, modified: '' };
+}
+
 function page(
   entries: FileEntry[],
   revision: number,
@@ -26,8 +30,18 @@ function page(
 
 type RevisionsResult = Awaited<ReturnType<DirectoryListingSource['readRevisions']>>;
 
-function startListing({ holdRevisionReads = false, pageSize = 200 } = {}) {
-  vi.useFakeTimers({ toFake: ['Date'], now: startedAt });
+const lost = { kind: 'network-error', cause: new TypeError('Failed to fetch') } as const;
+
+function startListing({
+  holdRevisionReads = false,
+  pageSize = 200,
+  saved = null,
+}: {
+  holdRevisionReads?: boolean;
+  pageSize?: number;
+  saved?: readonly FileEntry[] | null;
+} = {}) {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: startedAt });
   onTestFinished(() => {
     vi.useRealTimers();
   });
@@ -60,6 +74,7 @@ function startListing({ holdRevisionReads = false, pageSize = 200 } = {}) {
     pageSize,
     retainedEntryBudget: 100,
     isRelaunchInFlight: () => false,
+    savedEntries: { read: async () => saved, write: () => undefined },
   });
   onTestFinished(async () => {
     controller.dispose();
@@ -100,21 +115,250 @@ function startListing({ holdRevisionReads = false, pageSize = 200 } = {}) {
           read.resolve({ kind: 'revisions', revisions });
           await setImmediate();
         },
+        lose: async () => {
+          read.resolve(lost);
+          await setImmediate();
+        },
       };
     },
   };
 }
 
+describe('Files search after a folder changes', () => {
+  const plans: FolderEntry = { kind: 'folder', path: 'Plans', size: 0, modified: '' };
+
+  test('search reads a changed folder again after it was closed', async () => {
+    const { controller, paths, takeRequest } = startListing();
+    const root = await takeRequest('');
+    await root(page([plans], 1));
+    controller.observeExpandedFolderPaths(['Plans/']);
+    const first = await takeRequest('Plans');
+    await first(page([document('Plans/Outline.md')], 1));
+    controller.observeExpandedFolderPaths([]);
+    controller.handleFilesChanged(['Plans']);
+
+    controller.setSearchActive(true);
+    expect(controller.getSnapshot().searchCoverage).toBe('loading');
+    const refresh = await takeRequest('Plans');
+    controller.handleFilesChanged(['Plans']);
+    await refresh(page([document('Plans/Draft.md')], 2));
+    expect(paths()).toEqual(['Plans/', 'Plans/Draft.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('loading');
+    const latest = await takeRequest('Plans');
+    await latest(page([document('Plans/Notes.md')], 3));
+    expect(paths()).toEqual(['Plans/', 'Plans/Notes.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+
+  test('an open search takes in a new folder with all its pages, and never says meanwhile that it is searching', async () => {
+    const { controller, paths, takeRequest } = startListing({ pageSize: 2 });
+    const root = await takeRequest('');
+    const home = document('Home.md');
+    await root(page([home], 1));
+    controller.setSearchActive(true);
+    const coverage = new Set([controller.getSnapshot().searchCoverage]);
+    onTestFinished(
+      controller.subscribe(() => coverage.add(controller.getSnapshot().searchCoverage)),
+    );
+
+    controller.handleFilesChanged(['Plans']);
+    const refresh = await takeRequest('');
+    await refresh(page([plans, home], 2));
+    const first = await takeRequest('Plans');
+    await first(page([document('Plans/Brief.md'), document('Plans/Notes.md')], 1, 'next'));
+    const last = await takeRequest('Plans', 'next');
+    await last(page([document('Plans/Outline.md')], 1));
+    expect(paths()).toEqual([
+      'Home.md',
+      'Plans/',
+      'Plans/Brief.md',
+      'Plans/Notes.md',
+      'Plans/Outline.md',
+    ]);
+    expect(coverage).toEqual(new Set(['complete']));
+  });
+
+  test('a folder now listed as empty loses its last cached match', async () => {
+    const { controller, paths, takeRequest } = startListing();
+    const root = await takeRequest('');
+    await root(page([plans], 1));
+    controller.setSearchActive(true);
+    const first = await takeRequest('Plans');
+    await first(page([document('Plans/Draft.md')], 1));
+    controller.setSearchActive(false);
+
+    controller.handleFilesChanged(['Plans', '']);
+    const parent = await takeRequest('');
+    await parent(page([{ ...plans, hasChildren: false }], 2));
+    controller.setSearchActive(true);
+    const empty = await takeRequest('Plans');
+    await empty(page([], 2));
+    expect(paths()).toEqual(['Plans/']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+
+  test('a page deleted while its folder is being read again leaves the search complete', async () => {
+    const { controller, paths, takeRequest } = startListing();
+    const root = await takeRequest('');
+    await root(page([plans], 1));
+    controller.setSearchActive(true);
+    const first = await takeRequest('Plans');
+    await first(page([document('Plans/Draft.md'), document('Plans/Notes.md')], 1));
+
+    controller.handleFilesChanged(['Plans']);
+    await takeRequest('Plans');
+    controller.setEntries((entries) =>
+      entries.filter((entry) => fileEntryToTreePath(entry) !== 'Plans/Draft.md'),
+    );
+    const latest = await takeRequest('Plans');
+    await latest(page([document('Plans/Notes.md')], 2));
+    expect(paths()).toEqual(['Plans/', 'Plans/Notes.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+
+  test.each([
+    { change: 'renames', next: { ...folder('Plans'), path: 'Roadmap' } },
+    { change: 'deletes and creates again', next: { ...folder('Plans'), entryKey: 'folder:new' } },
+  ])('a folder that somebody $change during its read is read again', async ({ next }) => {
+    const { controller, paths, takeRequest } = startListing();
+    const root = await takeRequest('');
+    await root(page([folder('Plans')], 1));
+    controller.setSearchActive(true);
+    const old = await takeRequest('Plans');
+    controller.handleFilesChanged(['']);
+    const parent = await takeRequest('');
+    await old({ kind: 'missing' });
+    await parent(page([next], 2));
+    const parentAgain = await takeRequest('');
+    await parentAgain(page([next], 2));
+
+    const first = await takeRequest(next.path);
+    await first(page([document(`${next.path}/Notes.md`)], 1));
+    expect(paths()).toEqual([`${next.path}/`, `${next.path}/Notes.md`]);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+
+  test('a failed refresh leaves results incomplete until the search is opened again', async () => {
+    const { controller, paths, takeRequest, takeRevisionRead } = startListing({
+      holdRevisionReads: true,
+    });
+    const root = await takeRequest('');
+    await root(page([plans], 1));
+    controller.setSearchActive(true);
+    const first = await takeRequest('Plans');
+    await first(page([document('Plans/Draft.md')], 1));
+
+    controller.handleFilesChanged(undefined);
+    const check = await takeRevisionRead();
+    await check.reply(
+      new Map([
+        ['', '1'],
+        ['Plans', '2'],
+      ]),
+    );
+    const refresh = await takeRequest('Plans');
+    await refresh({ kind: 'unsupported' });
+    expect(controller.getSnapshot().searchCoverage).toBe('partial');
+    expect(paths()).toContain('Plans/Draft.md');
+
+    controller.setSearchActive(false);
+    controller.setSearchActive(true);
+    const next = await takeRequest('Plans');
+    await next(page([document('Plans/Final.md')], 3));
+    expect(paths()).toEqual(['Plans/', 'Plans/Final.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+});
+
+describe('Files search after a lost connection', () => {
+  test('a search that loses closed folders finishes once a check of the connection is answered', async () => {
+    const { controller, paths, takeRequest, takeRevisionRead } = startListing({
+      holdRevisionReads: true,
+    });
+    const root = await takeRequest('');
+    await root(page([folder('Drafts'), folder('Plans')], 1));
+    controller.setSearchActive(true);
+    const drafts = await takeRequest('Drafts');
+    const plans = await takeRequest('Plans');
+    await drafts(lost);
+    await plans(lost);
+    const check = await takeRevisionRead();
+    await check.lose();
+    await expect(takeRevisionRead()).rejects.toThrow('Expected a revision read');
+    expect(controller.getSnapshot().searchCoverage).toBe('partial');
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    const answered = await takeRevisionRead();
+    await expect(takeRequest('Drafts')).rejects.toThrow('Expected a listing request');
+    await answered.reply(new Map(answered.paths.map((path) => [path, '1'])));
+    const draftsAgain = await takeRequest('Drafts');
+    const plansAgain = await takeRequest('Plans');
+    await draftsAgain(page([document('Drafts/Notes.md')], 1));
+    await plansAgain(page([document('Plans/Outline.md')], 1));
+    expect(paths()).toEqual(['Drafts/', 'Drafts/Notes.md', 'Plans/', 'Plans/Outline.md']);
+    expect(controller.getSnapshot()).toMatchObject({ searchCoverage: 'complete', error: null });
+  });
+
+  test('a closed folder lost while an open one waits for the connection adds no check of its own', async () => {
+    const { controller, paths, takeRequest, takeRevisionRead } = startListing({
+      holdRevisionReads: true,
+    });
+    const root = await takeRequest('');
+    await root(page([folder('Drafts'), folder('Plans')], 1));
+    controller.observeExpandedFolderPaths(['Plans/']);
+    controller.setSearchActive(true);
+    const plans = await takeRequest('Plans');
+    const drafts = await takeRequest('Drafts');
+    await plans(lost);
+    await drafts(lost);
+    await expect(takeRevisionRead()).rejects.toThrow('Expected a revision read');
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    const check = await takeRevisionRead();
+    await check.reply(new Map(check.paths.map((path) => [path, '1'])));
+    const plansAgain = await takeRequest('Plans');
+    await plansAgain(page([document('Plans/Outline.md')], 1));
+    const draftsAgain = await takeRequest('Drafts');
+    await draftsAgain(page([document('Drafts/Notes.md')], 1));
+    expect(paths()).toEqual(['Drafts/', 'Drafts/Notes.md', 'Plans/', 'Plans/Outline.md']);
+    expect(controller.getSnapshot()).toMatchObject({ searchCoverage: 'complete', error: null });
+  });
+
+  test('a folder closed before its read is lost still reports the connection while no search is open', async () => {
+    const { controller, takeRequest } = startListing();
+    const root = await takeRequest('');
+    await root(page([folder('Plans')], 1));
+    controller.observeExpandedFolderPaths(['Plans/']);
+    const plans = await takeRequest('Plans');
+    controller.observeExpandedFolderPaths([]);
+    await plans(lost);
+    expect(controller.getSnapshot().error).toBe('Could not reach server');
+  });
+
+  test('a search opened on saved rows reads the whole top level once it answers', async () => {
+    const { controller, paths, takeRequest } = startListing({
+      pageSize: 1,
+      saved: [document('Saved.md')],
+    });
+    const root = await takeRequest('');
+    expect(paths()).toEqual(['Saved.md']);
+    controller.setSearchActive(true);
+    await root(lost);
+    expect(controller.getSnapshot().searchCoverage).toBe('partial');
+
+    await controller.recover();
+    const first = await takeRequest('');
+    await first(page([document('Agenda.md')], 1, 'next'));
+    const last = await takeRequest('', 'next');
+    await last(page([document('Budget.md')], 1));
+    expect(paths()).toEqual(['Agenda.md', 'Budget.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+});
+
 describe('FileTreeListingController after a folder write', () => {
   test('a late source listing cannot move an item back from its newly listed destination', async () => {
     const { controller, paths, takeRequest } = startListing();
-    const folder = (path: string): FolderEntry => ({
-      kind: 'folder',
-      path,
-      entryKey: `folder:${path}`,
-      size: 0,
-      modified: '',
-    });
     const root = await takeRequest('');
     await root(page([folder('source'), folder('destination')], 1));
     controller.observeExpandedFolderPaths(['source/', 'destination/']);
@@ -131,13 +375,6 @@ describe('FileTreeListingController after a folder write', () => {
 
   test('a late cursor page cannot reclaim a child already listed at its destination', async () => {
     const { controller, paths, takeRequest } = startListing({ pageSize: 1 });
-    const folder = (path: string): FolderEntry => ({
-      kind: 'folder',
-      path,
-      entryKey: `folder:${path}`,
-      size: 0,
-      modified: '',
-    });
     const root = await takeRequest('');
     await root(page([folder('source'), folder('destination')], 1));
     controller.observeExpandedFolderPaths(['source/']);

@@ -1099,31 +1099,30 @@ describe('FileTreeListingController when the tab is resumed', () => {
 
   test('a recovery whose probe reaches the server keeps backing off while the listings it restarts still fail', async () => {
     vi.useFakeTimers();
-    try {
-      const failLists = { value: false };
-      const tree = harness({ failLists });
-      tree.controller.start();
-      await vi.advanceTimersByTimeAsync(0);
-      failLists.value = true;
-      tree.controller.observeExpandedFolderPaths(['folder-0002/']);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(tree.probes).toHaveLength(1);
-
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(tree.probes).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(tree.probes).toHaveLength(2);
-
-      failLists.value = false;
-      await vi.advanceTimersByTimeAsync(8_000);
-      expect(tree.probes).toHaveLength(3);
-      expect(tree.controller.getSnapshot().entries.map(fileEntryToTreePath)).toContain(
-        'folder-0002/doc-00000.md',
-      );
-      tree.controller.dispose();
-    } finally {
+    onTestFinished(() => {
       vi.useRealTimers();
-    }
+    });
+    const failLists = { value: false };
+    const tree = harness({ failLists });
+    onTestFinished(() => tree.controller.dispose());
+    tree.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    failLists.value = true;
+    tree.controller.observeExpandedFolderPaths(['folder-0002/']);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(tree.probes).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(tree.probes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(tree.probes).toHaveLength(2);
+
+    failLists.value = false;
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(tree.probes).toHaveLength(3);
+    expect(tree.controller.getSnapshot().entries.map(fileEntryToTreePath)).toContain(
+      'folder-0002/doc-00000.md',
+    );
   });
 });
 
@@ -1488,6 +1487,42 @@ describe('FileTreeListingController during a file search', () => {
     controller.dispose();
   });
 
+  test('an open search reads only the folder that changes each second', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const directories = corpus(200, 1);
+    const { controller, requests } = searching(directories, 1_000, 200);
+    onTestFinished(() => controller.dispose());
+    controller.setSearchActive(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+    expect(requests).toHaveLength(201);
+    requests.length = 0;
+
+    const folder = 'folder-0042';
+    for (let second = 1; second <= 10; second += 1) {
+      directories.set(folder, [
+        {
+          kind: 'document',
+          documentPath: `${folder}/note-${second}.md`,
+          docExt: '.md',
+          size: 1,
+          modified: '',
+        },
+      ]);
+      controller.handleFilesChanged([folder]);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(requests).toEqual(Array(10).fill(folder));
+    expect(controller.getSnapshot().entries.map(fileEntryToTreePath)).toContain(
+      `${folder}/note-10.md`,
+    );
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+  });
+
   test('a search reaches later files when a page has no recognized entries', async () => {
     const { controller, coverage } = searching(corpus(1, 3), 100, 1, (base) => ({
       ...base,
@@ -1558,6 +1593,193 @@ describe('FileTreeListingController during a file search', () => {
 
     expect(controller.stats().retainedEntries).toBe(3 + 2 * 5);
     controller.dispose();
+  });
+
+  test.for([
+    ['starts while', true],
+    ['is open when', false],
+  ] as const)(
+    'a search that %s a long folder keeps changing gives that folder up and says that it is not complete',
+    async ([, changingFromTheStart]) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const long = 'folder-0000';
+      let changing = changingFromTheStart;
+      const { controller, requests } = searching(corpus(2, 600), 10_000, 200, (base) => ({
+        ...base,
+        async listPage(request) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (!changing || request.path !== long || request.cursor === undefined)
+            return base.listPage(request);
+          requests.push(request.path);
+          controller.handleFilesChanged([long]);
+          return { kind: 'stale' };
+        },
+      }));
+      onTestFinished(() => controller.dispose());
+      controller.setSearchActive(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      if (!changing) {
+        expect(controller.getSnapshot().searchCoverage).toBe('complete');
+        changing = true;
+        controller.handleFilesChanged([long]);
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      expect(controller.getSnapshot().searchCoverage).toBe('partial');
+
+      const asked = requests.length;
+      for (const dirs of [[long], undefined]) {
+        controller.handleFilesChanged(dirs);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(requests).toHaveLength(asked);
+      }
+    },
+  );
+
+  test('a search asks only once for a folder that is listed but cannot be found', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const lost = 'folder-0000';
+    const directories = corpus(2, 1);
+    directories.set(
+      '',
+      (directories.get('') ?? []).map((entry) => ({
+        ...entry,
+        entryKey: `folder:${fileEntryToTreePath(entry)}`,
+      })),
+    );
+    const { controller, requests } = searching(directories, 1_000, 200, (base) => ({
+      ...base,
+      async listPage(request) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const listed = await base.listPage(request);
+        return request.path === lost ? { kind: 'missing' } : listed;
+      },
+    }));
+    onTestFinished(() => controller.dispose());
+
+    controller.setSearchActive(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(controller.getSnapshot().searchCoverage).toBe('partial');
+    expect(requests.filter((path) => path === lost)).toHaveLength(1);
+    expect(controller.getSnapshot().entries.map(fileEntryToTreePath)).toContain(
+      'folder-0001/doc-00000.md',
+    );
+  });
+
+  test('a search asks once for folders that keep failing, and once more after the connection was lost', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const failing = ['folder-0000', 'folder-0001'];
+    let online = true;
+    let asked: string[] = [];
+    let checks = 0;
+    const lost = { kind: 'network-error', cause: new TypeError('Failed to fetch') } as const;
+    const { controller } = searching(corpus(3, 1), 1_000, 200, (base) => ({
+      async listPage(request) {
+        if (failing.includes(request.path)) asked.push(request.path);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (!online || request.path === 'folder-0000') return lost;
+        if (request.path === 'folder-0001') return { kind: 'http-error', title: 'Unreadable' };
+        return base.listPage(request);
+      },
+      async readRevisions(paths, signal) {
+        checks += 1;
+        return online ? base.readRevisions(paths, signal) : lost;
+      },
+    }));
+    onTestFinished(() => controller.dispose());
+    const minutesOfChanges = async () => {
+      for (let minute = 0; minute < 10; minute += 1) {
+        controller.handleFilesChanged(['folder-0002']);
+        await vi.advanceTimersByTimeAsync(60_000);
+      }
+    };
+    await vi.advanceTimersByTimeAsync(10);
+
+    controller.setSearchActive(true);
+    await minutesOfChanges();
+    expect(asked).toEqual(failing);
+    expect(checks).toBe(1);
+    expect(controller.getSnapshot()).toMatchObject({ searchCoverage: 'partial', error: null });
+
+    asked = [];
+    online = false;
+    controller.handleFilesChanged(['']);
+    checks = 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toEqual([]);
+    expect(checks).toBeGreaterThan(1);
+    online = true;
+    await minutesOfChanges();
+    expect(asked).toEqual(failing);
+    expect(controller.getSnapshot()).toMatchObject({ searchCoverage: 'partial', error: null });
+  });
+
+  test('a closed folder whose first read a new sort overtakes is paged in the new sort only', async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const asked: string[] = [];
+    const { controller } = searching(corpus(1, 3), 1_000, 2, (base) => ({
+      ...base,
+      async listPage(request) {
+        if (request.path === '') return base.listPage(request);
+        const order = request.sort.reverse ? 'reversed' : 'default';
+        asked.push(`${order}, ${request.cursor ?? 'first page'}`);
+        await held;
+        const [cursorOrder, cursor] = request.cursor?.split(' ') ?? [order];
+        if (cursorOrder !== order) return { kind: 'stale' };
+        const result = await base.listPage({ ...request, cursor });
+        if (result.kind !== 'page' || result.page.nextCursor === null) return result;
+        const nextCursor = `${order} ${result.page.nextCursor}`;
+        return { ...result, page: { ...result.page, nextCursor } };
+      },
+    }));
+    onTestFinished(() => controller.dispose());
+    await settle();
+    controller.setSearchActive(true);
+    await settle();
+    controller.configure({
+      visibility,
+      sort: { ...DEFAULT_DIRECTORY_SORT, reverse: true },
+      messages,
+    });
+    controller.setSearchActive(false);
+    release();
+    await settle();
+    controller.loadMore('folder-0000/');
+    await settle();
+    expect(asked).toEqual(['default, first page', 'reversed, first page', 'reversed, reversed 2']);
+    expect(controller.getSnapshot().entries.slice(1).map(fileEntryToTreePath)).toEqual([
+      'folder-0000/doc-00002.md',
+      'folder-0000/doc-00001.md',
+      'folder-0000/doc-00000.md',
+    ]);
+  });
+
+  test('an open search reports partial cover once an open folder can no longer be read', async () => {
+    const access = { refused: false };
+    const { controller, coverage } = searching(corpus(3, 5), 1_000, 2, (base) => ({
+      ...base,
+      listPage: (request) =>
+        access.refused && request.path === 'folder-0001'
+          ? Promise.resolve({ kind: 'http-error', title: 'Unreadable' })
+          : base.listPage(request),
+    }));
+    onTestFinished(() => controller.dispose());
+    controller.observeExpandedFolderPaths(['folder-0001/']);
+    controller.setSearchActive(true);
+    await coverage('complete');
+
+    access.refused = true;
+    controller.handleFilesChanged(['folder-0001']);
+    await coverage('partial');
   });
 
   test('disk-only folders are neither fetched ahead nor crawled by a search', async () => {
@@ -1852,6 +2074,24 @@ describe('FileTreeListingController reread', () => {
     expect(settled()).toBe(false);
     expect(pending).toHaveLength(2);
     reply(1, [page('old.md'), page('Ideas.md')]);
+    await settle();
+    expect(settled()).toBe(true);
+  });
+
+  test('a reread of a closed folder whose first read fails settles with the read sent after it', async () => {
+    const { controller, pending, reply } = harness();
+    await settle();
+    reply(0, [folder('notes')]);
+    await settle();
+    controller.setSearchActive(true);
+    await settle();
+
+    const settled = track(controller.reread('notes'));
+    pending[1]?.resolve({ kind: 'http-error', title: 'Unreadable' });
+    await settle();
+    expect(settled()).toBe(false);
+    expect(pending.map((entry) => entry.request.path)).toEqual(['', 'notes', 'notes']);
+    reply(2, [page('notes/Ideas.md')]);
     await settle();
     expect(settled()).toBe(true);
   });

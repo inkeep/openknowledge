@@ -244,9 +244,8 @@ export class FileTreeListingController {
   readonly #prefetchFailedAt = new Map<string, number>();
   #prefetchesRunning = 0;
   #searchActive = false;
-  #searchCrawling = false;
-  readonly #searchUnreadable = new Set<string>();
-  #searchGeneration = 0;
+  readonly #searching = new Set<string>();
+  readonly #searchUnreadable = new Map<string, string>();
   #snapshot: FileTreeListingSnapshot = {
     entries: [],
     loading: true,
@@ -492,11 +491,9 @@ export class FileTreeListingController {
     if (this.#searchActive === active) return;
     this.#searchActive = active;
     if (active) {
-      this.#update({ searchCoverage: 'loading' });
-      void this.#crawlForSearch();
+      this.#syncSearch();
       return;
     }
-    this.#searchGeneration += 1;
     this.#searchUnreadable.clear();
     this.#update({ searchCoverage: 'idle' });
     this.#dropUnwantedRefusals();
@@ -730,6 +727,7 @@ export class FileTreeListingController {
     }
     this.#folders = folders;
     this.#update({ entries });
+    this.#syncSearch();
     for (const path of replaced) {
       if (this.#active && this.#isVisible(path) && !knownToHaveNoChildren(folders.get(path)))
         void this.#loadWindow(path, 'first');
@@ -786,6 +784,7 @@ export class FileTreeListingController {
     if (backoff === 'reset') this.#connectivity?.succeeded();
     else this.#connectivity?.reached();
     if (this.#missesLostRead()) return;
+    const wasLost = this.#connectionLost();
     this.#clearOutage();
     const outageShown = this.#snapshot.error === this.#connectivityError;
     this.#connectivityError = null;
@@ -793,6 +792,13 @@ export class FileTreeListingController {
       reconnecting: false,
       error: outageShown ? this.#standingError() : this.#snapshot.error,
     });
+    if (!wasLost) return;
+    this.#searchUnreadable.clear();
+    this.#syncSearch();
+  }
+
+  #connectionLost(): boolean {
+    return this.#inOutage || this.#snapshot.reconnecting;
   }
 
   #missesLostRead(): boolean {
@@ -819,6 +825,13 @@ export class FileTreeListingController {
       this.#recordFailedRead({ path, request: 'next-page', title });
     this.#endFailedRead(path, request);
     if (this.#isVisible(path)) this.#failedReads = [...this.#failedReads, { path, request, title }];
+    if (request !== 'check') this.#giveUpInSearch(path);
+  }
+
+  #giveUpInSearch(path: string): void {
+    if (!this.#searchActive) return;
+    this.#searchUnreadable.set(path, this.#directoryKey(path));
+    this.#syncSearch();
   }
 
   #endFailedRead(path: string, request?: FailedRead['request']): void {
@@ -874,20 +887,20 @@ export class FileTreeListingController {
     this.#refusedRounds += 1;
     this.#dropUnwantedRefusals();
     if (this.#refused.size === 0) return;
-    for (const path of this.#refused.keys()) this.#askAgain(path);
+    for (const path of this.#refused.keys()) void this.#askAgain(path);
     this.#askRefusedAgainAfter(0);
   }
 
   #askFailedReadsAgain(): void {
-    for (const { path } of this.#failedReads) this.#askAgain(path);
+    for (const { path } of this.#failedReads) void this.#askAgain(path);
   }
 
-  #askAgain(path: string): void {
+  async #askAgain(path: string): Promise<void> {
     if (this.#inflight.has(path)) return;
     const meta = this.#directory(path);
-    if (meta === undefined) void this.#loadWindow(path, 'first');
-    else if (meta.stale) void this.#loadWindow(path, 'refresh');
-    else void this.#loadNextPage(path);
+    if (meta === undefined) await this.#loadWindow(path, 'first');
+    else if (meta.stale) await this.#loadWindow(path, 'refresh');
+    else await this.#loadNextPage(path);
   }
 
   #endRefusal(path: string, answered = this.#refused.get(path)): void {
@@ -913,12 +926,13 @@ export class FileTreeListingController {
     const refusalShown = this.#snapshot.error === this.#refusalTitle;
     this.#refusalTitle = null;
     if (refusalShown) this.#update({ error: this.#standingError() });
-    if (this.#searchActive) void this.#crawlForSearch();
+    this.#syncSearch();
   }
 
   #reportLostRead(path: string, request: FailedRead['request']): void {
     this.#recordFailedRead({ path, request, title: null });
-    this.#reportConnectivityFailure();
+    if (!this.#searchActive || this.#isVisible(path)) this.#reportConnectivityFailure();
+    else if (!this.#connectionLost() && !this.#active?.recovering) void this.recover();
   }
 
   #reportConnectivityFailure(): void {
@@ -1233,6 +1247,7 @@ export class FileTreeListingController {
 
   #applyMissing(path: string): void {
     const missingId = entryIdentity(this.#folders.get(path)).id;
+    this.#giveUpInSearch(path);
     this.#dropDirectoryMeta(path);
     this.#commit(
       pruneDirectoryContents(this.#snapshot.entries as FileEntry[], treeDirectory(path), {
@@ -1320,13 +1335,10 @@ export class FileTreeListingController {
         result.page.revision !== request.probedRevision;
       const sortChanged = requestedSortKey !== directorySortSpecKey(this.#sort);
       if (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path))) continue;
+      const outdated = request.rerun || probeMismatch || sortChanged;
       const askedAgainLater = result.kind === 'failed' && this.#waitsOutRefusal(path);
-      if (
-        (request.rerun || probeMismatch || sortChanged) &&
-        result.kind !== 'missing' &&
-        !askedAgainLater
-      )
-        continue;
+      const wanted = sortChanged || this.#isVisible(path) || this.#awaitsReread(path);
+      if (outdated && wanted && result.kind !== 'missing' && !askedAgainLater) continue;
       if (
         result.kind === 'window' &&
         this.#conflictsWithNewerListing(path, result.entries, result.startedAt)
@@ -1338,6 +1350,7 @@ export class FileTreeListingController {
         result,
         confirmedByProbe ? (request.probedStamp ?? stamp) : stamp,
         request.confirmedFolders,
+        outdated,
       );
       if (result.kind !== 'failed') this.#settleRereads(path, windowPass);
       if (omitsConfirmedChildFolder(path, result, request.confirmedFolders)) {
@@ -1353,6 +1366,7 @@ export class FileTreeListingController {
     result: WindowResult,
     stamp: FetchStamp,
     confirmedFolders: ReadonlySet<string> | undefined,
+    stale: boolean,
   ): void {
     if (result.kind === 'failed') {
       const meta = this.#directory(path);
@@ -1388,7 +1402,7 @@ export class FileTreeListingController {
       pageCounts: result.pageCounts,
       loaded: result.entries.length,
       lastUsedAt: this.#now(),
-      stale: false,
+      stale,
       freshness: createFreshness(BRAIN_CHANGES, stamp),
     });
     const keptChildFolders = complete ? [] : this.#keptChildFolders(path, next, result.entries);
@@ -1481,7 +1495,7 @@ export class FileTreeListingController {
   }
 
   #drainPrefetches(): void {
-    if (this.#inOutage || this.#snapshot.reconnecting) return;
+    if (this.#connectionLost()) return;
     for (const path of this.#prefetchQueue) {
       if (this.#prefetchesRunning >= MAX_CONCURRENT_PREFETCHES) return;
       this.#prefetchQueue.delete(path);
@@ -1595,7 +1609,7 @@ export class FileTreeListingController {
     this.#invalidate(changed);
   }
 
-  async #loadNextPage(path: string, restarts = 0): Promise<'gave-up' | undefined> {
+  async #loadNextPage(path: string, restarts = 0): Promise<void> {
     const meta = this.#directory(path);
     const cursor = meta?.cursors.at(-1);
     if (meta === undefined || !cursor || this.#inflight.has(path)) return;
@@ -1630,7 +1644,7 @@ export class FileTreeListingController {
       if (restarts < MAX_STALE_RESTARTS) return this.#loadNextPage(path, restarts + 1);
       if (!this.#directory(path)?.cursors.at(-1)) return;
       this.#reportUnreadable(path, 'next-page');
-      return 'gave-up';
+      return;
     }
     if (result.kind === 'missing') {
       this.#applyMissing(path);
@@ -1668,85 +1682,43 @@ export class FileTreeListingController {
     this.#continueThroughHiddenEntries(path);
   }
 
-  async #crawlForSearch(): Promise<void> {
-    if (this.#searchCrawling) return;
-    this.#searchCrawling = true;
-    const crawling = new Set<string>();
-    const nextFolder = () =>
-      this.#searchMayLoad()
-        ? this.#incompleteDirectories().find(
-            (path) => !crawling.has(path) && !this.#inflight.has(path),
-          )
-        : undefined;
-    const crawl = async () => {
-      for (let path = nextFolder(); path !== undefined; path = nextFolder()) {
-        crawling.add(path);
-        await this.#loadWholeDirectory(path);
-        crawling.delete(path);
+  #syncSearch(): void {
+    if (!this.#searchActive || !this.#active) return;
+    if (this.#snapshot.searchCoverage === 'idle') this.#update({ searchCoverage: 'loading' });
+    if (this.#refused.size > 0) return;
+    const incomplete = this.#incompleteDirectories();
+    if (this.#snapshot.entries.length < this.#options.retainedEntryBudget) {
+      for (const path of incomplete) {
+        if (this.#searching.size >= SEARCH_CRAWL_CONCURRENCY) break;
+        if (this.#gaveUpOn(path) || this.#inflight.has(path) || this.#searching.has(path)) continue;
+        this.#searching.add(path);
+        void this.#loadForSearch(path);
       }
-    };
-    while (this.#searchMayLoad()) {
-      if (this.#incompleteDirectories().length === 0) break;
-      if (nextFolder() === undefined) await this.#nextSnapshot();
-      else await Promise.all(Array.from({ length: SEARCH_CRAWL_CONCURRENCY }, crawl));
     }
-    this.#searchCrawling = false;
-    if (!this.#searchActive || this.#refused.size > 0) return;
-    const everyFolderRead = this.#incompleteDirectories({ withUnreadable: true }).length === 0;
-    this.#update({ searchCoverage: everyFolderRead ? 'complete' : 'partial' });
+    const reading =
+      this.#searching.size > 0 ||
+      incomplete.some((path) => this.#inflight.has(path) && !this.#gaveUpOn(path));
+    if (!reading) this.#update({ searchCoverage: incomplete.length > 0 ? 'partial' : 'complete' });
   }
 
-  #overSearchBudget(): boolean {
-    return this.#snapshot.entries.length >= this.#options.retainedEntryBudget;
+  #gaveUpOn(path: string): boolean {
+    return this.#searchUnreadable.get(path) === this.#directoryKey(path);
   }
 
-  #searchMayLoad(): boolean {
-    return (
-      this.#searchActive &&
-      this.#active !== null &&
-      this.#refused.size === 0 &&
-      !this.#overSearchBudget()
-    );
-  }
-
-  #incompleteDirectories({ withUnreadable = false } = {}): string[] {
-    const folders = this.#snapshot.entries
-      .filter((entry) => isFolderEntry(entry) && !entry.localOnly && !knownToHaveNoChildren(entry))
-      .map((entry) => folderPathOfTreeDirectory(fileEntryToTreePath(entry)));
-    return ['', ...folders].filter((path) => {
-      if (!withUnreadable && this.#searchUnreadable.has(path)) return false;
+  #incompleteDirectories(): string[] {
+    return ['', ...this.#folders.keys()].filter((path) => {
+      const folder = this.#folders.get(path);
+      if (folder?.localOnly) return false;
       const meta = this.#directory(path);
-      return meta === undefined || Boolean(meta.cursors.at(-1));
+      if (meta === undefined) return !knownToHaveNoChildren(folder);
+      return meta.stale || Boolean(meta.cursors.at(-1));
     });
   }
 
-  async #loadWholeDirectory(path: string): Promise<void> {
-    const searchGeneration = this.#searchGeneration;
-    while (this.#searchMayLoad()) {
-      if (this.#inflight.has(path)) return;
-      const meta = this.#directory(path);
-      const cursor = meta?.cursors.at(-1);
-      if (meta !== undefined && !cursor) return;
-      const outcome = await (meta === undefined
-        ? this.#loadWindow(path, 'first')
-        : this.#loadNextPage(path));
-      if (this.#inflight.has(path)) return;
-      const unchanged = this.#directory(path) === meta && meta?.cursors.at(-1) === cursor;
-      if (unchanged || outcome === 'gave-up') {
-        if (searchGeneration === this.#searchGeneration && !this.#refused.has(path))
-          this.#searchUnreadable.add(path);
-        return;
-      }
-    }
-  }
-
-  #nextSnapshot(): Promise<void> {
-    return new Promise((resolve) => {
-      const unsubscribe = this.subscribe(() => {
-        unsubscribe();
-        resolve();
-      });
-    });
+  async #loadForSearch(path: string): Promise<void> {
+    await this.#askAgain(path);
+    this.#searching.delete(path);
+    this.#syncSearch();
   }
 
   #continueThroughHiddenEntries(path: string): void {
@@ -1793,14 +1765,16 @@ export class FileTreeListingController {
   #invalidate(paths: readonly string[]): void {
     for (const path of paths) {
       const meta = this.#directory(path);
-      if (meta === undefined) {
-        const inflight = this.#inflight.get(path);
-        if (inflight !== undefined && inflight.kind !== 'more') inflight.rerun = true;
+      const inflight = this.#inflight.get(path);
+      if (inflight !== undefined && inflight.kind !== 'more') {
+        inflight.rerun = true;
         continue;
       }
+      if (meta === undefined) continue;
       if (this.#isVisible(path)) void this.#loadWindow(path, 'refresh');
       else meta.stale = true;
     }
+    this.#syncSearch();
   }
 
   #invalidateChanged(revisions: ReadonlyMap<string, string | null>): void {
