@@ -168,6 +168,20 @@ describe('an unsent comment', () => {
     ]);
   });
 
+  test('is looked up once, however many others wait in its brain', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    for (const waiting of [draft('First'), input, draft('Last')])
+      await queueReply(session, waiting);
+    const lookUp = vi.spyOn(IDBObjectStore.prototype, 'get');
+
+    const found = await updateCommentOutbox(session, input.id, () => undefined);
+
+    expect(found?.operation.operationId).toBe(input.id);
+    const key = JSON.stringify([scopeKey(session.scope), input.id]);
+    expect(lookUp.mock.calls.filter(([asked]) => asked === key)).toHaveLength(1);
+  });
+
   test('is queued only as it was last saved, and otherwise stays a draft', async () => {
     const session = await openCommentDraftSession(scopeOf());
     const input = draft();

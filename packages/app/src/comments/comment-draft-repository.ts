@@ -288,6 +288,9 @@ interface StoredRow {
   readonly key: string;
   readonly value: unknown;
 }
+function firstKeyAfter(key: IDBValidKey): string {
+  return `${key}\0`;
+}
 function findOnAnyBranch(
   store: IDBObjectStore,
   scope: CommentDraftScope,
@@ -295,7 +298,8 @@ function findOnAnyBranch(
   found: (rows: readonly StoredRow[]) => void,
 ): void {
   const rows: StoredRow[] = [];
-  const scopes = store.index('scope').openKeyCursor(onAnyBranch(scope), 'nextunique');
+  // UPSTREAM(WebKit/WebKit#69619): Safari 26 fails to open a 'nextunique' cursor over a range that holds nothing.
+  const scopes = store.index('scope').openKeyCursor(onAnyBranch(scope));
   scopes.onsuccess = () => {
     const cursor = scopes.result;
     if (cursor === null) return found(rows);
@@ -303,7 +307,7 @@ function findOnAnyBranch(
     const row = store.get(key);
     row.onsuccess = () => {
       if (row.result !== undefined) rows.push({ key, value: row.result });
-      cursor.continue();
+      cursor.continue(firstKeyAfter(cursor.key));
     };
   };
 }
