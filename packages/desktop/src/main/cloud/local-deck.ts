@@ -54,7 +54,7 @@ const DECK_CHECK_TIMEOUT_MS = 20_000;
 export class LocalSlidevStartError extends SlidePreviewError {
   readonly reason: SlidevStartFailure;
   constructor(reason: SlidevStartFailure, output: string | undefined) {
-    super({ code: 'runtime' }, reason === 'timeout' || reason === 'port-error');
+    super({ code: 'runtime' }, reason === 'timeout');
     this.reason = reason;
     this.message = `Local Slidev startup failed: ${reason}${output ? `\n${output}` : ''}`;
   }

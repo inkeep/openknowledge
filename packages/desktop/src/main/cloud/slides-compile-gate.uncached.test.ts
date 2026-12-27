@@ -375,25 +375,20 @@ describe('compiled slide admission', () => {
     const starter: LocalSlidevStarter = (docPath, directory, compilerToken, previewPreset) => {
       entry = docPath;
       return startLocalSlidev({
-        findFreePort: async () => 0,
-        portFromProcess: true,
-        spawnSlidev: (port) =>
-          realSpawnSlidev(
-            {
-              projectRoot: directory,
-              docPath,
-              nodeExecutable: resolveDetachedNodeExecutable(
-                process.platform,
-                false,
-                process.execPath,
-              ),
-              runnerScript: location.runnerScript,
-              payloadRoot: location.payloadRoot,
-              compilerToken,
-              previewPreset,
-            },
-            port,
-          ),
+        spawnSlidev: () =>
+          realSpawnSlidev({
+            projectRoot: directory,
+            docPath,
+            nodeExecutable: resolveDetachedNodeExecutable(
+              process.platform,
+              false,
+              process.execPath,
+            ),
+            runnerScript: location.runnerScript,
+            payloadRoot: location.payloadRoot,
+            compilerToken,
+            previewPreset,
+          }),
         probeReady: (port) => probeSlidevReady(port, compilerToken),
         now: Date.now,
         delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

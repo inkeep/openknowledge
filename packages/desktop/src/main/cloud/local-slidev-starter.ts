@@ -15,25 +15,20 @@ export function createLocalSlidevStarter(options: {
     if (!location) throw new SlidePreviewError({ code: 'toolchain' }, false);
     try {
       return await startLocalSlidev({
-        findFreePort: async () => 0,
-        portFromProcess: true,
-        spawnSlidev: (port) =>
-          realSpawnSlidev(
-            {
-              projectRoot: brainRoot,
-              docPath,
-              nodeExecutable: resolveDetachedNodeExecutable(
-                options.platform ?? process.platform,
-                options.isPackaged,
-                options.nodeExecutable,
-              ),
-              runnerScript: location.runnerScript,
-              payloadRoot: location.payloadRoot,
-              compilerToken,
-              previewPreset,
-            },
-            port,
-          ),
+        spawnSlidev: () =>
+          realSpawnSlidev({
+            projectRoot: brainRoot,
+            docPath,
+            nodeExecutable: resolveDetachedNodeExecutable(
+              options.platform ?? process.platform,
+              options.isPackaged,
+              options.nodeExecutable,
+            ),
+            runnerScript: location.runnerScript,
+            payloadRoot: location.payloadRoot,
+            compilerToken,
+            previewPreset,
+          }),
         probeReady: (port) => probeSlidevReady(port, compilerToken),
         now: Date.now,
         delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

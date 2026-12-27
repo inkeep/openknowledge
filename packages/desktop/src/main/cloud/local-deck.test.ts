@@ -1019,6 +1019,30 @@ test('a failed cleanup can be retried on the same owned compiler', async () => {
   }
 });
 
+test.each([
+  ['timeout', true],
+  ['exited-early', false],
+  ['spawn-error', false],
+] as const)('reports %s with retryable set to %s', async (reason, retryable) => {
+  const child = liveProcess(silentDeckChecks);
+  const started = startLocalSlidev({
+    spawnSlidev: () => {
+      if (reason === 'spawn-error') throw new Error('spawn failed');
+      if (reason === 'exited-early') queueMicrotask(() => child.exit(1));
+      return child;
+    },
+    probeReady: async () => ({ reachable: false }),
+    now: () => 0,
+    timeoutMs: 0,
+    delay: async () => {},
+  });
+  await expect(started).rejects.toMatchObject({
+    reason,
+    retryable,
+    diagnostic: { code: 'runtime' },
+  });
+});
+
 async function refusedStart(
   file: string,
   refusal: SlidevRefusal,
@@ -1030,7 +1054,6 @@ async function refusedStart(
   const deckCheck = slidevDeckCheck({ type: 'ok-slidev-checked/1', digest, refusal });
   if (!deckCheck) throw new Error('Compiler refusal was dropped');
   return startLocalSlidev({
-    findFreePort: async () => 0,
     spawnSlidev: () => ({ ...child, deckCheck }),
     probeReady: async () => ({ reachable: false }),
     now: Date.now,
@@ -1159,6 +1182,7 @@ test('keeps the startup workspace until the failed owned compiler has exited', a
   const exits: ((code: number | null) => void)[] = [];
   const { promise: killed, resolve: signalled } = Promise.withResolvers<void>();
   const process: SlidevProcess = {
+    listenerPort: 12345,
     pid: undefined,
     onDeckCheck: () => () => undefined,
     checkDeck: () => undefined,
@@ -1174,14 +1198,17 @@ test('keeps the startup workspace until the failed owned compiler has exited', a
   const pending = LocalSlidesRuntime.start(source(), async (_entry, root) => {
     directory = root;
     return startLocalSlidev({
-      findFreePort: async () => 12345,
       spawnSlidev: () => process,
       probeReady: async () => ({ reachable: true, hasVersionMeta: false }),
       now: Date.now,
       delay: async () => {},
     });
   });
-  const rejected = expect(pending).rejects.toMatchObject({ diagnostic: { code: 'runtime' } });
+  const rejected = expect(pending).rejects.toMatchObject({
+    reason: 'unsupported-server',
+    retryable: false,
+    diagnostic: { code: 'runtime' },
+  });
   await killed;
   await access(directory);
   alive = false;
@@ -1198,6 +1225,7 @@ test('a startup cleanup deadline retains the actual adapter owner and quota unti
   const exits: ((code: number | null) => void)[] = [];
   const { promise: entered, resolve: cleanupStarted } = Promise.withResolvers<void>();
   const child: SlidevProcess = {
+    listenerPort: 12345,
     pid: undefined,
     onDeckCheck: () => () => undefined,
     checkDeck: () => undefined,
@@ -1214,7 +1242,6 @@ test('a startup cleanup deadline retains the actual adapter owner and quota unti
     LocalSlidesRuntime.start(deck, async (_entry, root) => {
       directory = root;
       return startLocalSlidev({
-        findFreePort: async () => 12345,
         spawnSlidev: () => child,
         probeReady: async () => ({ reachable: true, hasVersionMeta: false }),
         now: Date.now,
@@ -1229,7 +1256,9 @@ test('a startup cleanup deadline retains the actual adapter owner and quota unti
       .catch((error: unknown) => error);
     await entered;
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(await failed).toBeInstanceOf(PreviewRuntimeStartError);
+    const failure = await failed;
+    expect(failure).toBeInstanceOf(PreviewRuntimeStartError);
+    expect(failure).toMatchObject({ retryable: false, diagnostic: { code: 'runtime' } });
     await access(directory);
     await expect(manager.publish({ ...source(), projectId: first.projectId })).rejects.toThrow(
       'capacity',

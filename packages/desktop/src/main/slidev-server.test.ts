@@ -60,11 +60,12 @@ function fakeChildProcess(pid: number | undefined): ChildProcess {
   }) as unknown as ChildProcess;
 }
 
-function fakeProcess(opts: { exitImmediately?: boolean } = {}) {
+function fakeProcess(opts: { exitImmediately?: boolean; listenerPort?: number } = {}) {
   let exitCb: ((code: number | null) => void) | null = null;
   let alive = true;
   const signals: Array<'SIGTERM' | 'SIGKILL'> = [];
-  const proc: SlidevProcess = {
+  const proc = {
+    listenerPort: opts.listenerPort,
     onExit: (cb) => {
       exitCb = cb;
       if (opts.exitImmediately) {
@@ -80,7 +81,7 @@ function fakeProcess(opts: { exitImmediately?: boolean } = {}) {
     checkDeck: () => undefined,
     isAlive: () => alive,
     pid: 4242,
-  };
+  } satisfies SlidevProcess;
   return {
     proc,
     emitExit: (code: number | null = null) => {
@@ -91,181 +92,120 @@ function fakeProcess(opts: { exitImmediately?: boolean } = {}) {
   };
 }
 
-function makeDeps(overrides: {
-  probes: ReadinessProbe[];
-  process?: ReturnType<typeof fakeProcess>;
-  freePort?: number;
-  spawn?: (port: number) => SlidevProcess;
-  findFreePort?: () => Promise<number>;
-  timeoutMs?: number;
-  pollIntervalMs?: number;
-}) {
-  const proc = overrides.process ?? fakeProcess();
-  const spawnCalls: number[] = [];
+const ready: ReadinessProbe = { reachable: true, hasVersionMeta: true };
+
+function makeDeps(
+  probes: [ReadinessProbe, ...ReadinessProbe[]],
+  proc = fakeProcess({ listenerPort: 3030 }),
+) {
   let clock = 0;
-  let probeIndex = 0;
   const probeQueries: number[] = [];
   const deps: StartSlidevDeps = {
-    findFreePort: overrides.findFreePort ?? (() => Promise.resolve(overrides.freePort ?? 3030)),
-    spawnSlidev:
-      overrides.spawn ??
-      ((port) => {
-        spawnCalls.push(port);
-        return proc.proc;
-      }),
-    probeReady: (port) => {
+    spawnSlidev: vi.fn(() => proc.proc),
+    probeReady: async (port) => {
       probeQueries.push(port);
-      const probe = overrides.probes[Math.min(probeIndex, overrides.probes.length - 1)];
-      probeIndex += 1;
-      return Promise.resolve(probe);
+      return probes[Math.min(probeQueries.length, probes.length) - 1];
     },
     now: () => clock,
-    delay: (ms) => {
+    delay: async (ms) => {
       clock += ms;
-      return Promise.resolve();
     },
-    timeoutMs: overrides.timeoutMs ?? 1_000,
-    pollIntervalMs: overrides.pollIntervalMs ?? 250,
+    timeoutMs: 1_000,
+    pollIntervalMs: 250,
   };
-  return { deps, proc, spawnCalls, probeQueries };
+  return { deps, proc, probeQueries };
 }
 
 describe('startSlidevServer', () => {
   it('fails closed and reaps a private child that never reports its listener, without probing another process', async () => {
-    const { deps, proc, probeQueries } = makeDeps({ freePort: 0, probes: [] });
-    deps.portFromProcess = true;
+    const { deps, proc, probeQueries } = makeDeps([ready], fakeProcess());
     expect(await startSlidevServer(deps)).toEqual({ ok: false, reason: 'timeout' });
     expect(probeQueries).toEqual([]);
     expect(proc.signals()).toEqual(['SIGKILL']);
   });
   it('does not probe or disclose a credential before its owned child reports a bound listener', async () => {
-    let bound: number | undefined;
-    const proc = fakeProcess();
-    Object.defineProperty(proc.proc, 'listenerPort', { get: () => bound });
-    const { deps, probeQueries, spawnCalls } = makeDeps({
-      process: proc,
-      freePort: 0,
-      probes: [{ reachable: true, hasVersionMeta: true }],
-    });
-    deps.portFromProcess = true;
-    deps.delay = async () => {
+    const { deps, proc, probeQueries } = makeDeps([ready], fakeProcess());
+    const delay = deps.delay;
+    deps.delay = async (ms) => {
       expect(probeQueries).toEqual([]);
-      bound = 45137;
+      proc.proc.listenerPort = 45137;
+      await delay(ms);
     };
     expect(await startSlidevServer(deps)).toEqual({ ok: true, port: 45137, process: proc.proc });
-    expect(spawnCalls).toEqual([0]);
+    expect(deps.spawnSlidev).toHaveBeenCalledTimes(1);
     expect(probeQueries).toEqual([45137]);
   });
-  it('reports success on the free port once the server serves a slidev deck', async () => {
-    const { deps, proc, spawnCalls } = makeDeps({
-      freePort: 5137,
-      probes: [{ reachable: false }, { reachable: true, hasVersionMeta: true }],
-    });
+  it('reports success on the announced port once the server serves a slidev deck', async () => {
+    const { deps, proc, probeQueries } = makeDeps(
+      [{ reachable: false }, ready],
+      fakeProcess({ listenerPort: 5137 }),
+    );
     const result = await startSlidevServer(deps);
     expect(result).toEqual({ ok: true, port: 5137, process: proc.proc });
-    expect(spawnCalls).toEqual([5137]);
+    expect(deps.spawnSlidev).toHaveBeenCalledTimes(1);
+    expect(probeQueries).toEqual([5137, 5137]);
     expect(proc.signals()).toEqual([]);
   });
 
   it('keeps polling while the server is not yet reachable', async () => {
-    const { deps, probeQueries } = makeDeps({
-      probes: [
-        { reachable: false },
-        { reachable: false },
-        { reachable: true, hasVersionMeta: true },
-      ],
-    });
+    const { deps, probeQueries } = makeDeps([{ reachable: false }, { reachable: false }, ready]);
     const result = await startSlidevServer(deps);
     expect(result.ok).toBe(true);
-    expect(probeQueries.length).toBe(3);
+    expect(probeQueries).toEqual([3030, 3030, 3030]);
   });
 
   it('reports unsupported-server and reaps when a 200 lacks the version meta tag', async () => {
-    const { deps, proc } = makeDeps({
-      probes: [{ reachable: true, hasVersionMeta: false }],
-    });
+    const { deps, proc } = makeDeps([{ reachable: true, hasVersionMeta: false }]);
     const result = await startSlidevServer(deps);
     expect(result).toEqual({ ok: false, reason: 'unsupported-server' });
     expect(proc.signals()).toEqual(['SIGKILL']);
   });
 
   it('reports timeout and reaps when the server never becomes reachable', async () => {
-    const { deps, proc } = makeDeps({
-      probes: [{ reachable: false }],
-      timeoutMs: 1_000,
-      pollIntervalMs: 250,
-    });
+    const { deps, proc, probeQueries } = makeDeps([{ reachable: false }]);
     const result = await startSlidevServer(deps);
     expect(result).toEqual({ ok: false, reason: 'timeout' });
+    expect(probeQueries).toContain(3030);
     expect(proc.signals()).toEqual(['SIGKILL']);
   });
 
   it('reports exited-early when the process dies before it observes readiness', async () => {
-    const proc = fakeProcess({ exitImmediately: true });
-    const { deps, probeQueries } = makeDeps({
-      process: proc,
-      probes: [{ reachable: true, hasVersionMeta: true }],
-    });
+    const { deps, proc, probeQueries } = makeDeps(
+      [ready],
+      fakeProcess({ listenerPort: 3030, exitImmediately: true }),
+    );
     const result = await startSlidevServer(deps);
     expect(result).toEqual({ ok: false, reason: 'exited-early' });
-    expect(probeQueries.length).toBe(0);
+    expect(probeQueries).toEqual([]);
     expect(proc.signals()).toEqual([]);
   });
 
-  it('reports exited-early when the process dies during a poll', async () => {
-    const proc = fakeProcess();
-    let probed = false;
-    const { deps } = makeDeps({
-      process: proc,
-      probes: [{ reachable: false }],
-      spawn: () => proc.proc,
-    });
-    deps.probeReady = () => {
-      if (!probed) {
-        probed = true;
+  it.each([{ reachable: false }, ready] as const)(
+    'reports exited-early when the process dies during a poll (%j)',
+    async (probe) => {
+      const { deps, proc } = makeDeps([probe]);
+      deps.probeReady = async () => {
         proc.emitExit(1);
-      }
-      return Promise.resolve({ reachable: false });
-    };
-    const result = await startSlidevServer(deps);
-    expect(result).toEqual({ ok: false, reason: 'exited-early' });
-  });
+        return probe;
+      };
+      const result = await startSlidevServer(deps);
+      expect(result).toEqual({ ok: false, reason: 'exited-early' });
+    },
+  );
 
   it('reports spawn-error and logs the OS error code when the spawn throws', async () => {
     slidevLog.warn.mockClear();
     const emfile: NodeJS.ErrnoException = Object.assign(new Error('spawn EMFILE'), {
       code: 'EMFILE',
     });
-    const { deps } = makeDeps({
-      probes: [{ reachable: true, hasVersionMeta: true }],
-      spawn: () => {
-        throw emfile;
-      },
-    });
+    const { deps } = makeDeps([ready]);
+    deps.spawnSlidev = () => {
+      throw emfile;
+    };
     const result = await startSlidevServer(deps);
     expect(result).toEqual({ ok: false, reason: 'spawn-error' });
     expect(slidevWarnRecords()).toHaveLength(1);
     expect(slidevWarnRecords()[0]).toMatchObject({ event: 'slides-spawn-error', code: 'EMFILE' });
-  });
-
-  it('reports spawn-error when a free port cannot be found, under its own event', async () => {
-    slidevLog.warn.mockClear();
-    const proc = fakeProcess();
-    let spawned = false;
-    const { deps } = makeDeps({
-      process: proc,
-      probes: [{ reachable: true, hasVersionMeta: true }],
-      findFreePort: () => Promise.reject(new Error('bind failed')),
-      spawn: () => {
-        spawned = true;
-        return proc.proc;
-      },
-    });
-    const result = await startSlidevServer(deps);
-    expect(result).toEqual({ ok: false, reason: 'port-error' });
-    expect(spawned).toBe(false);
-    expect(slidevWarnRecords()).toHaveLength(1);
-    expect(slidevWarnRecords()[0]).toMatchObject({ event: 'slides-port-error', code: null });
   });
 });
 
@@ -303,8 +243,7 @@ describe('slide compile reports', () => {
     expect(process.deckCheck).toBeUndefined();
   });
   it('reports a refused deck as its own start outcome and reaps the compiler', async () => {
-    const { deps, proc, probeQueries } = makeDeps({ freePort: 0, probes: [] });
-    deps.portFromProcess = true;
+    const { deps, proc, probeQueries } = makeDeps([ready], fakeProcess());
     Object.defineProperty(proc.proc, 'deckCheck', {
       get: () => ({ digest, admitted: false, sourceIndex: 2 }),
     });
@@ -363,18 +302,15 @@ describe('adaptSlidevChild', () => {
 describe('buildSlidevInvocation', () => {
   it('runs the bundled toolchain without a shell, remote control or public binding', () => {
     expect(
-      buildSlidevInvocation(
-        {
-          projectRoot: '/owned/cache',
-          docPath: '/owned/cache/deck.md',
-          nodeExecutable: '/owned/electron',
-          runnerScript: '/owned/runner/native-preview.mjs',
-          payloadRoot: '/owned/toolchain',
-          compilerToken: 'a'.repeat(64),
-          previewPreset: 'default',
-        },
-        4300,
-      ),
+      buildSlidevInvocation({
+        projectRoot: '/owned/cache',
+        docPath: '/owned/cache/deck.md',
+        nodeExecutable: '/owned/electron',
+        runnerScript: '/owned/runner/native-preview.mjs',
+        payloadRoot: '/owned/toolchain',
+        compilerToken: 'a'.repeat(64),
+        previewPreset: 'default',
+      }),
     ).toEqual({
       file: '/owned/electron',
       args: [
@@ -383,7 +319,7 @@ describe('buildSlidevInvocation', () => {
         '--payload',
         '/owned/toolchain',
         '--port',
-        '4300',
+        '0',
       ],
     });
   });
@@ -717,18 +653,15 @@ describe('realSpawnSlidev', () => {
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
-    const child = realSpawnSlidev(
-      {
-        projectRoot: root,
-        docPath: join(root, 'deck.md'),
-        nodeExecutable: process.execPath,
-        runnerScript,
-        payloadRoot: join(root, 'payload'),
-        compilerToken: token,
-        previewPreset: 'none',
-      },
-      0,
-    );
+    const child = realSpawnSlidev({
+      projectRoot: root,
+      docPath: join(root, 'deck.md'),
+      nodeExecutable: process.execPath,
+      runnerScript,
+      payloadRoot: join(root, 'payload'),
+      compilerToken: token,
+      previewPreset: 'none',
+    });
     onTestFinished(async () => {
       if (child.isAlive()) await child.signal('SIGKILL');
     });

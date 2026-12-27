@@ -39,12 +39,7 @@ export interface SlidevProcess {
 
 export type ReadinessProbe = { reachable: false } | { reachable: true; hasVersionMeta: boolean };
 
-export type SlidevStartFailure =
-  | 'spawn-error'
-  | 'port-error'
-  | 'exited-early'
-  | 'timeout'
-  | 'unsupported-server';
+export type SlidevStartFailure = 'spawn-error' | 'exited-early' | 'timeout' | 'unsupported-server';
 
 export type StartSlidevResult =
   | { ok: true; port: number; process: SlidevProcess }
@@ -52,15 +47,13 @@ export type StartSlidevResult =
   | ({ ok: false; reason: 'refused' } & SlidevRefusal);
 
 export interface StartSlidevDeps {
-  findFreePort(): Promise<number>;
-  spawnSlidev(port: number): SlidevProcess;
+  spawnSlidev(): SlidevProcess;
   probeReady(port: number): Promise<ReadinessProbe>;
   now(): number;
   delay(ms: number): Promise<void>;
   onSpawned?(process: SlidevProcess): void;
   timeoutMs?: number;
   pollIntervalMs?: number;
-  portFromProcess?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 45_000;
@@ -77,16 +70,9 @@ export async function startSlidevServer(deps: StartSlidevDeps): Promise<StartSli
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
 
-  let port: number;
   let child: SlidevProcess;
   try {
-    port = await deps.findFreePort();
-  } catch (err) {
-    logSlidevFailure('slides-port-error', err);
-    return { ok: false, reason: 'port-error' };
-  }
-  try {
-    child = deps.spawnSlidev(port);
+    child = deps.spawnSlidev();
   } catch (err) {
     logSlidevFailure('slides-spawn-error', err);
     return { ok: false, reason: 'spawn-error' };
@@ -121,21 +107,20 @@ export async function startSlidevServer(deps: StartSlidevDeps): Promise<StartSli
       if (child.spawnError !== undefined) return { ok: false, reason: 'spawn-error' };
       return { ok: false, reason: 'exited-early' };
     }
-    if (deps.portFromProcess && child.listenerPort) port = child.listenerPort;
-    const probe =
-      deps.portFromProcess && !child.listenerPort
-        ? { reachable: false as const }
-        : await deps.probeReady(port);
-    const refusedDuringProbe = await refusal();
-    if (refusedDuringProbe) return refusedDuringProbe;
-    if (exited) {
-      if (child.spawnError !== undefined) return { ok: false, reason: 'spawn-error' };
-      return { ok: false, reason: 'exited-early' };
-    }
-    if (probe.reachable) {
-      if (probe.hasVersionMeta) return { ok: true, port, process: child };
-      await cleanupFailedStart();
-      return { ok: false, reason: 'unsupported-server' };
+    const port = child.listenerPort;
+    if (port) {
+      const probe = await deps.probeReady(port);
+      const refusedDuringProbe = await refusal();
+      if (refusedDuringProbe) return refusedDuringProbe;
+      if (exited) {
+        if (child.spawnError !== undefined) return { ok: false, reason: 'spawn-error' };
+        return { ok: false, reason: 'exited-early' };
+      }
+      if (probe.reachable) {
+        if (probe.hasVersionMeta) return { ok: true, port, process: child };
+        await cleanupFailedStart();
+        return { ok: false, reason: 'unsupported-server' };
+      }
     }
     if (deps.now() >= deadline) {
       await cleanupFailedStart();
@@ -198,17 +183,10 @@ export interface SlidevInvocation {
   readonly args: readonly string[];
 }
 
-export function buildSlidevInvocation(config: SlidevSpawnConfig, port: number): SlidevInvocation {
+export function buildSlidevInvocation(config: SlidevSpawnConfig): SlidevInvocation {
   return {
     file: config.nodeExecutable,
-    args: [
-      config.runnerScript,
-      config.docPath,
-      '--payload',
-      config.payloadRoot,
-      '--port',
-      String(port),
-    ],
+    args: [config.runnerScript, config.docPath, '--payload', config.payloadRoot, '--port', '0'],
   };
 }
 
@@ -436,10 +414,10 @@ export function bundledCompilerEnv(
   ]);
 }
 
-export function realSpawnSlidev(config: SlidevSpawnConfig, port: number): SlidevProcess {
+export function realSpawnSlidev(config: SlidevSpawnConfig): SlidevProcess {
   let output = '';
   let listenerPort: number | undefined;
-  const invocation = buildSlidevInvocation(config, port);
+  const invocation = buildSlidevInvocation(config);
   const child = spawn(invocation.file, [...invocation.args], {
     cwd: config.projectRoot,
     env: bundledCompilerEnv(slidevSpawnEnv(), config),
