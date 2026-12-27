@@ -402,7 +402,7 @@ describe('CloudFolderBadge alarms that come and go', () => {
     expect(popoverContent()).toBeVisible();
 
     useHeaderClock();
-    act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState() }));
+    act(() => bridge.emit({ projectUrl: BRAIN_URL, state: null }));
     expect(header()).toBeNull();
     act(() =>
       bridge.emit({
@@ -415,6 +415,54 @@ describe('CloudFolderBadge alarms that come and go', () => {
     expect(header()).toBe('Folder sync: Paused [Paused]');
     expect(screen.getByTestId('cloud-folder-badge')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('cloud-folder-path')).toBeNull();
+  });
+
+  test.each([
+    { held: 'the keyboard is on the button', opened: false },
+    { held: 'its window is open', opened: true },
+  ])(
+    'a problem that clears while $held leaves the button as in sync until the keyboard moves on',
+    async ({ opened }) => {
+      const bridge = installDesktop(
+        folderState(pausedBy(holdOf('root-missing', { cause: 'absent' }))),
+      );
+      renderBadge();
+      const trigger = opened ? await openBadge() : await screen.findByTestId('cloud-folder-badge');
+      if (!opened) act(() => trigger.focus());
+
+      act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState() }));
+
+      expect(header()).toBe('Folder sync: In sync []');
+      if (opened) {
+        expect(popoverContent()).toBeVisible();
+        expect(screen.queryByTestId('cloud-folder-not-found')).toBeNull();
+        expect(screen.queryByTestId('folder-sync-finished')).toBeNull();
+        await userEvent.keyboard('{Escape}');
+      }
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+      expect(header()).toBe('Folder sync: In sync []');
+      await userEvent.tab();
+      await waitFor(() => expect(header()).toBeNull());
+    },
+  );
+
+  test('Tab out of the window of a problem that has cleared goes on to the next control', async () => {
+    const bridge = installDesktop(
+      folderState(pausedBy(holdOf('root-missing', { cause: 'absent' }))),
+    );
+    renderBadge();
+    await openBadge();
+    act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState() }));
+    const next = document.createElement('button');
+    document.body.append(next);
+    onTestFinished(() => next.remove());
+
+    const controls = popoverContent().querySelectorAll<HTMLElement>('a[href], button');
+    act(() => controls[controls.length - 1]?.focus());
+    await browserEvent.tab();
+
+    await waitFor(() => expect(document.activeElement).toBe(next));
+    await waitFor(() => expect(header()).toBeNull());
   });
 
   test('a wake that comes before the clock reaches the delay still shows the alarm', async () => {

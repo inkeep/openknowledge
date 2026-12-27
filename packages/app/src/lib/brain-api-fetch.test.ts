@@ -63,7 +63,12 @@ const brains = {
     content: { lookup: vi.fn(), write: vi.fn() },
     lookup: vi.fn(async ({ path }: { path: string }) => planMetadata(path)),
     versions: { restore: vi.fn() },
-    move: vi.fn(),
+    move: vi.fn(
+      async ({ body }: { body: { path: string } }): Promise<unknown> => ({
+        document: planMetadata(body.path),
+        links: NO_LINKS,
+      }),
+    ),
     duplicate: vi.fn(),
     delete: vi.fn(),
   },
@@ -2124,12 +2129,10 @@ describe('brain API operations', () => {
         ...planMetadata(path),
         id: source,
       }));
-      brains.documents.move
-        .mockImplementationOnce(async () => {
-          source = generateResourceId('document');
-          throw new TypeError('Failed to fetch');
-        })
-        .mockResolvedValueOnce({});
+      brains.documents.move.mockImplementationOnce(async () => {
+        source = generateResourceId('document');
+        throw new TypeError('Failed to fetch');
+      });
       const fileAttempt = { idempotencyKey: crypto.randomUUID() };
       const input = {
         ...DEMO,
@@ -2203,7 +2206,6 @@ describe('brain API operations', () => {
         etag,
       });
       brains.documents.content.write.mockResolvedValue({});
-      brains.documents.move.mockResolvedValue({});
       const createKey = crypto.randomUUID();
       const saveKey = crypto.randomUUID();
       const moveKey = crypto.randomUUID();
@@ -2507,9 +2509,53 @@ describe('brain API operations', () => {
       expect(brains.documents.content.write).not.toHaveBeenCalled();
     });
 
-    it('a renamed markdown reference reports the documents its open tabs move between', async () => {
-      brains.documents.move.mockResolvedValueOnce({});
+    it('a file renamed without its ending is named as the server stored it', async () => {
+      brains.documents.move.mockResolvedValueOnce({
+        document: planMetadata(file('references/plan.md')),
+        links: NO_LINKS,
+      });
 
+      expect(
+        await renameSkillFile({ ...DEMO, from: 'references/a.md', to: 'references/plan' }),
+      ).toEqual({
+        ok: true,
+        from: 'references/a.md',
+        to: 'references/plan.md',
+        fromDocumentPath: file('references/a.md'),
+        toDocumentPath: file('references/plan.md'),
+      });
+
+      brains.documents.move.mockResolvedValueOnce({
+        document: planMetadata('shared/skills/demo/references/plan.md'),
+        links: NO_LINKS,
+      });
+      expect(
+        await renameSkillFile({ ...DEMO, from: 'references/a.md', to: 'references/plan' }),
+      ).toMatchObject({ to: 'references/plan.md' });
+    });
+
+    it('a renamed picture of a skill moves as a stored file', async () => {
+      brains.documents.lookup.mockRejectedValueOnce(await missing('assets/logo.svg'));
+      brains.files.list.mockResolvedValueOnce({
+        status: 200,
+        body: { items: [{ kind: 'asset', id: 'ast_1', path: file('assets/logo.svg') }] },
+      });
+      brains.assets.move.mockResolvedValueOnce({
+        asset: { id: 'ast_1', path: file('assets/mark.svg') },
+        links: NO_LINKS,
+      });
+
+      expect(
+        await renameSkillFile({ ...DEMO, from: 'assets/logo.svg', to: 'assets/mark.svg' }),
+      ).toEqual({ ok: true, from: 'assets/logo.svg', to: 'assets/mark.svg' });
+      expect(brains.assets.move).toHaveBeenCalledWith(
+        { params: { brainId: 'p1', assetId: 'ast_1' }, body: { path: file('assets/mark.svg') } },
+        {},
+      );
+      expect(brains.documents.move).not.toHaveBeenCalled();
+    });
+
+    it('a renamed markdown reference reports the documents its open tabs move between', async () => {
       const renamed = await renameSkillFile({
         ...DEMO,
         from: 'references/a.md',
@@ -2530,7 +2576,6 @@ describe('brain API operations', () => {
       onTestFinished(() => {
         stored.cloud = false;
       });
-      brains.documents.move.mockResolvedValueOnce({});
 
       expect(
         await renameSkillFile({ ...DEMO, from: 'references/a.md', to: 'references/b.md' }),
@@ -2603,7 +2648,6 @@ describe('brain API operations', () => {
         {},
       );
 
-      brains.documents.move.mockResolvedValueOnce({});
       const moved = await renameSkillFile({
         ...DEMO,
         from: 'guide.md',

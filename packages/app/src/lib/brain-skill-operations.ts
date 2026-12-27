@@ -362,7 +362,7 @@ async function deleteSkillFile(calls: BrainSkillCalls, copy: SkillFileRef) {
 const MARKDOWN_REFERENCE = /^references\/.+\.mdx?$/i;
 
 async function moveSkillFile(calls: BrainSkillCalls, move: SkillFileMove): Promise<MovedSkillFile> {
-  const { from, to, fileAttempt } = move;
+  const { from, to: typed, fileAttempt } = move;
   const within = await skillWritePath(calls, move, fileAttempt);
   let file = fileAttempt?.move;
   if (file === undefined || fileAttempt?.retry !== 'replay') {
@@ -373,17 +373,19 @@ async function moveSkillFile(calls: BrainSkillCalls, move: SkillFileMove): Promi
     }
     if (file !== undefined && (file.kind !== source.kind || file.id !== source.id))
       throw skillFileChanged();
-    file = { ...source, path: within(to) };
+    file = { ...source, path: within(typed) };
     if (fileAttempt !== undefined) fileAttempt.move = file;
   }
   const { kind, id, path } = file;
   const { api, brainId, options } = calls;
   const body = { path, ...keyOf(fileAttempt) };
-  await sendSkillWrite(fileAttempt, async () => {
-    if (kind === 'document')
-      await api.documents.move({ params: { brainId, documentId: id }, body }, options);
-    else await api.assets.move({ params: { brainId, assetId: id }, body }, options);
-  });
+  const stored = await sendSkillWrite(fileAttempt, async () =>
+    kind === 'document'
+      ? (await api.documents.move({ params: { brainId, documentId: id }, body }, options)).document
+      : (await api.assets.move({ params: { brainId, assetId: id }, body }, options)).asset,
+  );
+  const name = stored.path.slice(stored.path.lastIndexOf('/') + 1);
+  const to = `${typed.slice(0, typed.lastIndexOf('/') + 1)}${name}`;
   if (isCloudBrain()) return { from, to };
   return {
     from,

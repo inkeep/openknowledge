@@ -20,8 +20,57 @@ describe('extractDocExcerpt', () => {
     );
   });
 
+  test.each([
+    'The call returns Vec<String> here.',
+    'Replace <name> with yours.',
+    'Runs if a <b and c> d.',
+    'Takes a Map<string, List<number>> and a Box<T = any>.',
+    '<name>',
+  ])('keeps the words in angle brackets that the page shows: %s', (line) => {
+    expect(extractDocExcerpt(line)).toBe(line);
+    expect(extractDocExcerpt(`1. ${line}`)).toBe(line);
+    expect(extractDocExcerpt(`> ${line}`)).toBe(line);
+  });
+
+  test('takes a tag for words when its end stands only in code', () => {
+    const md = [
+      'Replace <name> and <id>, as `<id></id>` shows.',
+      '',
+      '```xml',
+      '<name>Ada</name>',
+      '```',
+    ].join('\n');
+    expect(extractDocExcerpt(md)).toBe('Replace <name> and <id>, as <id></id> shows.');
+  });
+
+  test('leaves out the whole address of a link and an image, with the brackets in it', () => {
+    const md = '![Plan](./plan(1).png)\n\nRead the [guide](./guide(v2).md) and [more](./a(b.md).';
+    expect(extractDocExcerpt(md)).toBe('Read the guide and more.');
+  });
+
+  test('leaves out tags, and only as much as each one holds', () => {
+    expect(extractDocExcerpt('<u>Under</u>line and\n<b>bold\nwords</b><br>End')).toBe(
+      'Underline and bold words End',
+    );
+    expect(
+      extractDocExcerpt('<Note type="tip">Read <img src="a.png" width="9"> <Badge/> first.</Note>'),
+    ).toBe('Read first.');
+    expect(
+      extractDocExcerpt(
+        '<Icon title="a <b then" /> Set <Chart data={[1 > 0]} /> it <Badge style={{ color: "red" }} /> up.',
+      ),
+    ).toBe('Set it up.');
+    expect(extractDocExcerpt('Write to <ada@example.com> or see <https://example.com/a>.')).toBe(
+      'Write to ada@example.com or see https://example.com/a.',
+    );
+  });
+
   test('shows a pipe in code as the page does, inside a table and outside one', () => {
-    expect(extractDocExcerpt('| `string \\| null` | a \\| b |')).toBe('| string | null | a | b |');
+    const rows = ['Type | Note', '--- | ---', '`string \\| null` | a \\| b'];
+    expect(extractDocExcerpt(rows.join('\n'))).toContain(' string | null | a | b');
+    expect(extractDocExcerpt(rows.map((row) => `| ${row} |`).join('\n'))).toContain(
+      '| string | null | a | b |',
+    );
     expect(extractDocExcerpt('Run `grep "a\\|b"` or a \\| b.')).toBe('Run grep "a\\|b" or a | b.');
   });
 

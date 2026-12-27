@@ -5,6 +5,7 @@ import {
   type PageBlocks,
   type PageHeading,
   pageBlocks,
+  resolveHeadingMentions,
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getHeadingSlug, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 
@@ -19,7 +20,20 @@ const DEFAULT_MAX_CHARS = 240;
 
 const MAX_SCAN_LINES = 400;
 
-const IMAGE_OR_LINKED_IMAGE_RE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?/g;
+const TARGET = String.raw`\((?:(?:[^()]|\([^()]*\))*|[^)]*)\)`;
+const IMAGE_OR_LINKED_IMAGE_RE = new RegExp(
+  String.raw`\[?!\[[^\]]*\]${TARGET}(?:\]${TARGET})?`,
+  'g',
+);
+const IMAGE_RE = new RegExp(String.raw`!\[([^\]]*)\]${TARGET}`, 'g');
+const LINK_RE = new RegExp(String.raw`\[([^\]]*)\]${TARGET}`, 'g');
+
+const TABLE_DIVIDER_RE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
+
+const LIST_ITEM_RE = /^(?:[-*+]|\d+[.)])\s/;
+
+const TAG_RE =
+  /<(\/?)([A-Za-z][\w.:-]*)(?![\w.:-])((?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}|[^<>"'{}])*)>/g;
 
 const LITERAL_RE = /\\([!-/:-@[-`{}~])|(?<!`)(`{1,3})(?!`)(.*?[^`])\2(?!`)/g;
 
@@ -34,8 +48,9 @@ export function extractDocExcerpt(markdown: string, options: DocExcerptOptions =
   const linesToParse = anchor ? lines : lines.slice(0, 2 * MAX_SCAN_LINES);
   const page = pageBlocks(linesToParse.join('\n'));
 
-  const sectionLines = anchor ? collectSection(lines, page, anchor, maxLines) : null;
-  const collected = sectionLines ?? collectDocHead(lines, page, maxLines);
+  const markup = pageMarkup(linesToParse, page);
+  const sectionLines = anchor ? collectSection(lines, page, markup, anchor, maxLines) : null;
+  const collected = sectionLines ?? collectDocHead(lines, page, markup, maxLines);
 
   return joinExcerpt(collected, maxChars);
 }
@@ -55,7 +70,48 @@ function stripCarriageReturn(line: string): string {
   return line.endsWith('\r') ? line.slice(0, -1) : line;
 }
 
-function collectDocHead(lines: string[], page: PageBlocks, maxLines: number): string[] {
+interface PageMarkup {
+  readonly tableRows: ReadonlySet<number>;
+  readonly closedTags: ReadonlySet<string>;
+}
+
+function cellCount(row: string): number {
+  return row
+    .replace(/\\./g, ' ')
+    .replace(/^\||\|$/g, '')
+    .split('|').length;
+}
+
+export function pageMarkup(lines: readonly string[], page: PageBlocks): PageMarkup {
+  const tableRows = new Set<number>();
+  const closedTags = new Set<string>();
+  const rowAt = (at: number): string => {
+    if (page.codeLines.has(at) || page.headingLevels.has(at)) return '';
+    return (lines[at] ?? '').replace(/^[\s>]+/, '').trimEnd();
+  };
+  for (const [at, line] of lines.entries()) {
+    if (page.codeLines.has(at)) continue;
+    for (const [, name = ''] of line.replace(LITERAL_RE, '').matchAll(/<\/([A-Za-z][\w.:-]*)/g))
+      closedTags.add(name);
+    const [header, divider] = [rowAt(at - 1), rowAt(at)];
+    if (tableRows.has(at) || !header.includes('|') || !divider.includes('|')) continue;
+    if (!TABLE_DIVIDER_RE.test(divider) || cellCount(header) !== cellCount(divider)) continue;
+    tableRows.add(at - 1).add(at);
+    for (let next = at + 1; ; next++) {
+      const row = rowAt(next);
+      if (!row.includes('|') || LIST_ITEM_RE.test(row)) break;
+      tableRows.add(next);
+    }
+  }
+  return { tableRows, closedTags };
+}
+
+function collectDocHead(
+  lines: string[],
+  page: PageBlocks,
+  markup: PageMarkup,
+  maxLines: number,
+): string[] {
   const out: string[] = [];
   let started = false;
   const scanLimit = Math.min(lines.length, MAX_SCAN_LINES);
@@ -65,7 +121,7 @@ function collectDocHead(lines: string[], page: PageBlocks, maxLines: number): st
       if (started) break;
       continue;
     }
-    const text = stripLineMarkup(lines[i] ?? '');
+    const text = stripLineMarkup(lines[i] ?? '', markup, { at: i });
     if (!text) continue;
     out.push(text);
     started = true;
@@ -76,6 +132,7 @@ function collectDocHead(lines: string[], page: PageBlocks, maxLines: number): st
 function collectSection(
   lines: string[],
   page: PageBlocks,
+  markup: PageMarkup,
   anchor: string,
   maxLines: number,
 ): string[] | null {
@@ -83,7 +140,7 @@ function collectSection(
   if (!heading) return null;
 
   const out: string[] = [];
-  const headingText = stripLineMarkup(`# ${heading.text}`);
+  const headingText = stripLineMarkup(`# ${heading.text}`, markup);
   if (headingText) out.push(headingText);
 
   const sectionStart = heading.lastLine + 1;
@@ -95,7 +152,7 @@ function collectSection(
       if (level <= heading.level) break;
       continue;
     }
-    const text = stripLineMarkup(lines[i] ?? '');
+    const text = stripLineMarkup(lines[i] ?? '', markup, { at: i });
     if (text) out.push(text);
   }
   return out;
@@ -114,26 +171,41 @@ function findHeadingForAnchor(
   );
 }
 
-export function stripLineMarkup(rawLine: string): string {
+function withoutTags(line: string, closedTags: ReadonlySet<string>): string {
+  return line
+    .replace(/<br\b[^>]*>/gi, ' ')
+    .replace(TAG_RE, (tag, slash: string, name: string, rest: string) => {
+      const isTag = slash || closedTags.has(name) || /=\s*["'{]|\/$/.test(rest);
+      return isTag ? '' : tag;
+    });
+}
+
+export function stripLineMarkup(
+  rawLine: string,
+  page: PageMarkup,
+  { at, mentionName }: { at?: number; mentionName?: (userId: string) => string } = {},
+): string {
   if (isStructuralLine(rawLine)) return '';
 
   let line = rawLine.replaceAll('\0', '\uFFFD');
   line = line.replace(/^\s*(?:>\s?)+/, '');
   if (/^\s*#{1,6}\s/.test(line)) line = line.trimEnd().replace(/(?<!\S)#+$/, '');
   line = line.replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)/, '');
-  if (/^\s*\|/.test(line)) line = line.replaceAll('\\|', '|');
+  if (at !== undefined && page.tableRows.has(at)) line = line.replaceAll('\\|', '|');
 
   const literals: string[] = [];
-  line = line.replace(LITERAL_RE, (_match, escaped?: string, _fence?: string, code = '') => {
-    literals.push(escaped ?? code.replace(/^ (.+) $/, '$1'));
-    return `\0${literals.length - 1}\0`;
-  });
+  const setAside = (literal: string) => `\0${literals.push(literal) - 1}\0`;
+  line = line.replace(LITERAL_RE, (_match, escaped?: string, _fence?: string, code = '') =>
+    setAside(escaped ?? code.replace(/^ (.+) $/, '$1')),
+  );
+  if (mentionName !== undefined)
+    line = resolveHeadingMentions(line, (userId) => setAside(mentionName(userId)));
 
   line = line.replace(/!\[\[[^\]]*\]\]/g, '');
   if (line.replace(IMAGE_OR_LINKED_IMAGE_RE, '').trim() === '') return '';
-  line = line.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+  line = line.replace(IMAGE_RE, '$1');
   line = line.replace(/\[\[([^\]]+)\]\]/g, (_match, inner: string) => wikiLinkDisplay(inner));
-  line = line.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  line = line.replace(LINK_RE, '$1');
   line = line.replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1');
   line = line.replace(/\*\*\*([^*]+)\*\*\*/g, '$1');
   line = line.replace(/\*\*([^*]+)\*\*/g, '$1');
@@ -142,9 +214,8 @@ export function stripLineMarkup(rawLine: string): string {
   line = line.replace(/__([^_]+)__/g, '$1');
   line = line.replace(/(^|[^A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])/g, '$1$2');
   line = line.replace(/~~([^~]+)~~/g, '$1');
-  line = line.replace(/<((?:https?|mailto):[^>]+)>/g, '$1');
-  line = line.replace(/<br\b[^>]*>/gi, ' ');
-  line = line.replace(/<\/?[A-Za-z][^>]*>/g, '');
+  line = line.replace(/<((?:https?|mailto):[^>]+|[^\s<>@]+@[^\s<>]+)>/g, '$1');
+  line = withoutTags(line, page.closedTags);
   line = line.replace(/\\\|/g, '|');
 
   return line

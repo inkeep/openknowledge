@@ -64,6 +64,10 @@ describe('previewBlocks', () => {
       '```',
       '| a | b |',
       '| - | - |',
+      '',
+      'Type | Note',
+      '--- | ---',
+      '`string \\| null` | may be empty',
       '---',
       '![[diagram.png]]',
       'Done.',
@@ -72,6 +76,33 @@ describe('previewBlocks', () => {
       { kind: 'h1', text: 'Notes' },
       { kind: 'p', text: 'Done.' },
     ]);
+  });
+
+  test('shows what follows a table, and lines over dashes that make no table', () => {
+    const table = 'Type | Note\n--- | ---\none | two\n';
+    const task = { kind: 'task', text: 'Yes | no', done: false };
+    const heading = { kind: 'h2', text: 'Setup | Troubleshooting' };
+    expect(previewBlocks(`${table}## Setup | Troubleshooting\n${table}- [ ] Yes | no`)).toEqual([
+      heading,
+      task,
+    ]);
+    expect(previewBlocks('Yes | no\n--- | --- | ---')).toEqual([
+      { kind: 'p', text: 'Yes | no --- | --- | ---' },
+    ]);
+    expect(previewBlocks('Opening remarks.\n> | --- |')).toEqual([
+      { kind: 'p', text: 'Opening remarks. | --- |' },
+    ]);
+    expect(previewBlocks('Name|\\|\n--- | ---\none | two')).toEqual([]);
+  });
+
+  test('keeps words in angle brackets and leaves out tags, as a link card does', () => {
+    expect(previewBlocks('Returns Vec<String> as <b>one\nlist</b>.')).toEqual([
+      { kind: 'p', text: 'Returns Vec<String> as one list.' },
+    ]);
+    const mention = '<@usr_7km2xp9qa4ls>';
+    expect(
+      previewBlocks(`Ask ${mention} for a <name>, written \`${mention}\`.`, 14, () => 'Ada'),
+    ).toEqual([{ kind: 'p', text: `Ask Ada for a <name>, written ${mention}.` }]);
   });
 
   test('previews a document that opens with an image as its first paragraph', () => {

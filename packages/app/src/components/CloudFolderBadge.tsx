@@ -309,13 +309,13 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     state,
     link === undefined || link.folder === null ? null : link.status,
   );
-  const [watched, setWatched] = useState(false);
+  const [keptFace, setKeptFace] = useState<'first-sync-done' | 'icon' | null>(null);
   const [buttonHasFocus, setButtonHasFocus] = useState(false);
   const liveFace =
     link === undefined ? undefined : liveFolderHeader(link, noticeWaiting, firstSync);
   const live =
-    liveFace === null && link !== undefined && link.folder !== null && watched
-      ? { link, face: { kind: 'first-sync-done' } as const }
+    liveFace === null && link !== undefined && link.folder !== null && keptFace !== null
+      ? { link, face: { kind: keptFace } }
       : liveFace;
   const shown = useSettledFolderLink(live);
   const openRequested = useCloudFolderOpenRequest(brainUrl);
@@ -334,8 +334,11 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     opener.clear();
   }
   if (buttonHasFocus && shown === null) setButtonHasFocus(false);
-  if ((open || buttonHasFocus) && firstSync !== null && !watched) setWatched(true);
-  if (watched && link !== undefined && link.folder === null) setWatched(false);
+  if (keptFace !== null && link !== undefined && link.folder === null) setKeptFace(null);
+  else if ((open || buttonHasFocus) && shown !== null) {
+    if (firstSync !== null && keptFace !== 'first-sync-done') setKeptFace('first-sync-done');
+    else if (keptFace === null) setKeptFace('icon');
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -377,13 +380,14 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   const attentionFiles = state.stuck.filter(cloudFolderStuckNeedsAttention);
   const fix = attentionFiles.length > 0 || isCloudFolderSyncStateProblem(state.pauseReason);
   const folder = escapeNameForDisplay(state.folder);
-  const finishedTransfer = watched && status.kind === 'in-sync' ? finishedCounts(state) : null;
+  const finishedTransfer =
+    keptFace === 'first-sync-done' && status.kind === 'in-sync' ? finishedCounts(state) : null;
 
   const onOpenChange = (next: boolean, focusReturnsToTrigger = false) => {
     setOpen(next);
     if (next) return;
     opener.clear();
-    if (!focusReturnsToTrigger) setWatched(false);
+    if (!focusReturnsToTrigger) queueMicrotask(() => setKeptFace(null));
   };
   const close = () => onOpenChange(false);
   const settingsLink = <FolderSettingsLink close={close} fix={fix} />;
@@ -401,7 +405,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           onTriggerFocus={() => setButtonHasFocus(true)}
           onTriggerBlur={() => {
             setButtonHasFocus(false);
-            if (!open) setWatched(false);
+            if (!open) setKeptFace(null);
           }}
           describedBy={
             losses.length > 0
