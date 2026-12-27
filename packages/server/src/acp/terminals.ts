@@ -62,9 +62,7 @@ interface TerminalRecord {
   lifelineEnded: boolean;
   lifelineAlive: boolean;
   stateWaiters: Set<() => void>;
-  transcriptBytes: number;
-  transcriptPaused: boolean;
-  pausedTail: string;
+  readonly transcript: TranscriptLimit;
 }
 
 function trimToCharBoundary(buf: Buffer): Buffer {
@@ -77,6 +75,30 @@ function tailBytes(text: string, limit: number): string {
   const buf = Buffer.from(text, 'utf8');
   if (buf.length <= limit) return text;
   return trimToCharBoundary(buf.subarray(buf.length - limit)).toString('utf8');
+}
+
+export class TranscriptLimit {
+  private bytes = 0;
+  private heldTail: string | null = null;
+
+  admits(chunk: string): boolean {
+    if (this.heldTail === null) {
+      const bytes = Buffer.byteLength(chunk, 'utf8');
+      if (this.bytes + bytes <= TERMINAL_TRANSCRIPT_BYTE_CAP) {
+        this.bytes += bytes;
+        return true;
+      }
+      this.heldTail = '';
+    }
+    this.heldTail = tailBytes(this.heldTail + chunk, TERMINAL_TRANSCRIPT_TAIL_BYTES);
+    return false;
+  }
+
+  ending(): string | null {
+    return this.heldTail === null
+      ? null
+      : `\n… [output truncated — resuming at the end]\n${this.heldTail}`;
+  }
 }
 
 function trimRecordToLimit(record: TerminalRecord): void {
@@ -229,9 +251,7 @@ export class AcpTerminalSet {
       lifelineEnded: false,
       lifelineAlive: lifeline !== null,
       stateWaiters: new Set(),
-      transcriptBytes: 0,
-      transcriptPaused: false,
-      pausedTail: '',
+      transcript: new TranscriptLimit(),
     };
     this.terminals.set(terminalId, record);
     this.safeEmit({
@@ -425,30 +445,17 @@ export class AcpTerminalSet {
     } else if (record.outputBytes > record.byteLimit) {
       record.truncated = true;
     }
-    if (!record.transcriptPaused) {
-      const bytes = Buffer.byteLength(chunk, 'utf8');
-      if (record.transcriptBytes + bytes <= TERMINAL_TRANSCRIPT_BYTE_CAP) {
-        record.transcriptBytes += bytes;
-        this.safeEmit({ kind: 'terminal_output', terminalId, chunk, ts: Date.now() });
-        return;
-      }
-      record.transcriptPaused = true;
-    }
-    record.pausedTail = tailBytes(record.pausedTail + chunk, TERMINAL_TRANSCRIPT_TAIL_BYTES);
+    if (record.transcript.admits(chunk))
+      this.safeEmit({ kind: 'terminal_output', terminalId, chunk, ts: Date.now() });
   }
 
   private settleExit(terminalId: string, record: TerminalRecord, status: TerminalExitStatus): void {
     if (record.exitStatus !== null) return;
     record.exitStatus = status;
     trimRecordToLimit(record);
-    if (record.transcriptPaused && record.pausedTail !== '') {
-      this.safeEmit({
-        kind: 'terminal_output',
-        terminalId,
-        chunk: `\n… [output truncated — resuming at the end]\n${record.pausedTail}`,
-        ts: Date.now(),
-      });
-    }
+    const ending = record.transcript.ending();
+    if (ending !== null)
+      this.safeEmit({ kind: 'terminal_output', terminalId, chunk: ending, ts: Date.now() });
     this.safeEmit({
       kind: 'terminal_exit',
       terminalId,

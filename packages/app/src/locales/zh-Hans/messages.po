@@ -2952,6 +2952,9 @@ msgstr "任何脚本都只会展示以供查看，绝不会运行。"
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "其中 OpenKnowledge 已尝试发送过的内容会保留在此设备上。"
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "任何可编辑此大脑的人都可以添加或更改这些文件。"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "任何拥有 <0>{domain}</0> 的 Google Workspace 账号的人，无需邀请即可以成员身份加入。"
 
@@ -9083,11 +9086,11 @@ msgstr "旧版技能文件夹"
 msgid "Less than a minute left"
 msgstr "剩余不到一分钟"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "允许 AI 工具使用此文件夹中的 .mcp.json、.claude/ 和 .codex/ 等文件，这些文件可在此电脑上运行命令。任何可编辑此大脑的人都可以添加或更改这些文件。适用于所有智能体。"
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "允许 AI 工具使用此文件夹中的 .mcp.json、.claude/ 和 .codex/ 等文件，这些文件可在此电脑上运行命令。适用于所有智能体。"
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "允许 AI 工具使用此文件夹中的 .mcp.json、.claude/ 和 .codex/ 等文件，这些文件可在此电脑上运行命令。可编辑此大脑的团队成员可以添加或更改这些文件。适用于所有智能体。"
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "允许 <0>{domain}</0> 的任何人加入"
@@ -15293,9 +15296,6 @@ msgstr "团队名称"
 
 msgid "Team Wiki"
 msgstr "团队维基"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "可编辑此大脑的团队成员可以添加或更改这些文件。"
 
 msgid "Tell us how it's going"
 msgstr "告诉我们进展如何"

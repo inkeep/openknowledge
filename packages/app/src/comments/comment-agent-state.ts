@@ -27,6 +27,22 @@ export interface LocalCommentAgentRequest {
 export interface CommentAgentChatView {
   readonly rosterLoaded: boolean;
   readonly chat: (chatId: string) => ThreadState | null;
+  readonly chats: () => readonly ThreadInfo[];
+}
+
+export function commentChatOf(
+  chats: readonly ThreadInfo[],
+  commentThreadId: string,
+  agentId: string,
+): ThreadInfo | undefined {
+  return chats
+    .filter(
+      (info) =>
+        info.commentThreadId === commentThreadId &&
+        info.agent.source === 'registry' &&
+        info.agent.id === agentId,
+    )
+    .at(-1);
 }
 
 type StopReason = Extract<ThreadEvent, { kind: 'turn_ended' }>['stopReason'];
@@ -149,6 +165,18 @@ function chatRequests(
   });
 }
 
+function openingRequest(
+  row: CommentAgentLaunchRow,
+  view: CommentAgentChatView,
+  now: number,
+): LocalCommentAgentRequest {
+  if (now - row.claimedAt >= LAUNCH_GRACE_MS) return request(row, 'stopped', null);
+  const chat = commentChatOf(view.chats(), row.threadId, row.agentId);
+  return chat !== undefined && threadTabState(chat) === 'needs-you'
+    ? request(row, 'needs-you', chat.threadId)
+    : request(row, 'working', null);
+}
+
 export function localCommentAgentRequests(
   rows: readonly CommentAgentLaunchRow[],
   view: CommentAgentChatView,
@@ -159,10 +187,7 @@ export function localCommentAgentRequests(
   for (const row of rows) {
     const { chat } = row;
     if (row.failed === true) requests.push(request(row, 'stopped', null));
-    else if (chat === undefined)
-      requests.push(
-        request(row, now - row.claimedAt < LAUNCH_GRACE_MS ? 'working' : 'stopped', null),
-      );
+    else if (chat === undefined) requests.push(openingRequest(row, view, now));
     else byChat.set(chat.chatId, [...(byChat.get(chat.chatId) ?? []), { ...row, chat }]);
   }
   if (view.rosterLoaded) {

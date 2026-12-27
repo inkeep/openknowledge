@@ -1169,6 +1169,7 @@ export function ThreadView({
   const nextStartState = transitionThreadStart(startState, status);
   if (nextStartState !== startState) setStartState(nextStartState);
   const startOutcome = startState.outcome;
+  const waitingForStartApproval = status === 'awaiting_permission' && !turnActive;
   const startStatusMessage =
     displayedStartStatus === 'installing'
       ? t`Installing ${agentName}…`
@@ -1453,7 +1454,8 @@ export function ThreadView({
   };
 
   const showSubmissionPending = composerSendBusy(composerSend);
-  const agentStarting = !archived && (status === 'installing' || status === 'spawning');
+  const agentStarting =
+    !archived && (status === 'installing' || status === 'spawning' || waitingForStartApproval);
   const canHoldUntilReady = agentStarting && !composerSend.heldUntilReady;
   const sendError =
     composerSend.notSent === null
@@ -2969,11 +2971,13 @@ function ThreadHeader({
 
 function AgentSettingsPopover({
   info,
+  turnActive,
   agentRow,
   onReportProblem,
   triggerRef,
 }: {
   info: ThreadInfo;
+  turnActive: boolean;
   agentRow: ReactNode;
   onReportProblem?: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -3000,7 +3004,7 @@ function AgentSettingsPopover({
     const settled =
       info.status === 'ready' ||
       info.status === 'running' ||
-      info.status === 'awaiting_permission' ||
+      (info.status === 'awaiting_permission' && turnActive) ||
       info.status === 'exited';
     const reason = settled
       ? t`${info.agent.name} doesn't offer any settings to adjust`
@@ -3454,7 +3458,7 @@ function ThreadItem({
         />
       );
     case 'project_config_changed':
-      return <ProjectConfigChangeLine item={item} />;
+      return <ProjectConfigChangeLine item={item} agentId={agent.id} />;
     case 'pi_bridge':
       return (
         <PiBridgeConsentPrompt
@@ -5575,6 +5579,49 @@ function PiBridgeOutcomeRow({
   );
 }
 
+function AgentConfigFileList({
+  paths,
+  agentId,
+  className,
+}: {
+  paths: readonly string[];
+  agentId: string | undefined;
+  className: string;
+}): ReactNode {
+  const { t } = useLingui();
+  return (
+    <Collapsible className={className}>
+      <CollapsibleTrigger
+        className="group flex items-center gap-1 rounded-sm text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        data-testid="agent-thread-project-trust-files"
+      >
+        <ChevronRight
+          className="size-3.5 shrink-0 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none rtl:rotate-180 rtl:group-data-panel-open:rotate-90"
+          aria-hidden="true"
+        />
+        {t`Which files`}
+      </CollapsibleTrigger>
+      <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
+        <dl className="mt-1.5 flex flex-col gap-1.5 ps-4 text-xs">
+          {groupAgentConfig(paths, agentId).map((group) => (
+            <div key={group.readers.join('\n')}>
+              <dt className="text-muted-foreground">
+                {group.readers.length === 0 ? t`Several tools` : group.readers.join(', ')}
+                {group.readByAgent ? <span>{` · ${t`this chat`}`}</span> : null}
+              </dt>
+              {group.paths.map((path) => (
+                <dd key={path} dir="ltr" className="break-all font-mono text-[11px]">
+                  {escapeNameForDisplay(path)}
+                </dd>
+              ))}
+            </div>
+          ))}
+        </dl>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function ProjectTrustPrompt({
   item,
   threadId,
@@ -5642,7 +5689,6 @@ function ProjectTrustPrompt({
     });
     if (respond(choice) || trust.canChange) onAnswered();
   };
-  const groups = groupAgentConfig(item.found, item.agentId);
   const count = item.found.length;
   return (
     <div
@@ -5658,7 +5704,7 @@ function ProjectTrustPrompt({
           ? t`This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer.`
           : t`AI tools read these files when they start, and can use them to run commands on your computer.`}{' '}
         {item.sharedBrain
-          ? t`Teammates who can edit this brain can add or change them.`
+          ? t`Anyone who can edit this brain can add or change them.`
           : t`They may come from someone else, such as a repository you downloaded.`}{' '}
         {count === 0
           ? t`Your answer applies to every agent.`
@@ -5668,35 +5714,7 @@ function ProjectTrustPrompt({
             })}
       </p>
       {count === 0 ? null : (
-        <Collapsible className="mb-1.5">
-          <CollapsibleTrigger
-            className="group flex items-center gap-1 rounded-sm text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            data-testid="agent-thread-project-trust-files"
-          >
-            <ChevronRight
-              className="size-3.5 shrink-0 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none rtl:rotate-180 rtl:group-data-panel-open:rotate-90"
-              aria-hidden="true"
-            />
-            {t`Which files`}
-          </CollapsibleTrigger>
-          <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
-            <dl className="mt-1.5 flex flex-col gap-1.5 ps-4 text-xs">
-              {groups.map((group) => (
-                <div key={group.readers.join('\n')}>
-                  <dt className="text-muted-foreground">
-                    {group.readers.length === 0 ? t`Several tools` : group.readers.join(', ')}
-                    {group.readByAgent ? <span>{` · ${t`this chat`}`}</span> : null}
-                  </dt>
-                  {group.paths.map((path) => (
-                    <dd key={path} dir="ltr" className="break-all font-mono text-[11px]">
-                      {escapeNameForDisplay(path)}
-                    </dd>
-                  ))}
-                </div>
-              ))}
-            </dl>
-          </CollapsibleContent>
-        </Collapsible>
+        <AgentConfigFileList className="mb-1.5" paths={item.found} agentId={item.agentId} />
       )}
       {item.complete || count === 0 ? null : (
         <p className="mb-1.5 text-muted-foreground text-xs">
@@ -5733,11 +5751,14 @@ function ProjectTrustPrompt({
 
 function ProjectConfigChangeLine({
   item,
+  agentId,
 }: {
   item: Extract<RenderedItem, { kind: 'project_config_changed' }>;
+  agentId: string;
 }) {
   const { t } = useLingui();
-  const files = [...item.added, ...item.changed].map(escapeNameForDisplay);
+  const paths = [...item.added, ...item.changed];
+  const files = paths.map(escapeNameForDisplay);
   const shown = files.slice(0, files.length === 3 ? 3 : 2).join(', ');
   const more = files.length - (files.length === 3 ? 3 : 2);
   const list = item.earlier
@@ -5753,6 +5774,9 @@ function ProjectConfigChangeLine({
       {item.earlier
         ? t`This brain's agent config is allowed. That includes: ${list}.`
         : t`${item.brainName}'s agent config changed since your last chat here: ${list}. Review it in Brain settings › Folder sync › Agent config files.`}
+      {more > 0 && !item.earlier ? (
+        <AgentConfigFileList className="mt-1.5" paths={paths} agentId={agentId} />
+      ) : null}
     </div>
   );
 }
@@ -6181,6 +6205,7 @@ function ThreadComposer({
             </Composer.AddMenu>
             <AgentSettingsPopover
               info={info}
+              turnActive={turnActive}
               agentRow={agentRow}
               {...(canReportProblem
                 ? { onReportProblem: () => bugReport.start({ launcherBorne: true }) }

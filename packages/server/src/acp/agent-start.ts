@@ -123,10 +123,11 @@ export interface AgentStartChats<Chat, Ticket> {
   prepareHost(chat: Chat, ticket: Ticket): HostPreparation;
   bindLaunch(
     chat: Chat,
+    ticket: Ticket,
     launch: ResolvedLaunch,
     access: BrainAccess,
     loginShellPath: string | null,
-  ): BoundLaunch;
+  ): Promise<BoundLaunch>;
   sessionInputs(chat: Chat, ticket: Ticket): SessionInputs;
   spawn(
     chat: Chat,
@@ -388,7 +389,11 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
       if (launch.kind === 'npx' && launch.incompleteClaude !== undefined)
         chat.terminalAuthBase.incompleteClaudeRuntime = true;
     }
-    const bound = chats.bindLaunch(chat, launch, brainAccess, loginShellPath);
+    const resolved = launch;
+    const bound = await this.withinPreLaunchWindow(chat, ticket, () =>
+      chats.bindLaunch(chat, ticket, resolved, brainAccess, loginShellPath),
+    );
+    this.ensureOpen(chat, ticket);
     const { terminals } = bound;
     launch = bound.launch;
     const capabilities = this.opts.capabilities(chat.agentRef.id);

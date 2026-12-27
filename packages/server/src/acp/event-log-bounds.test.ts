@@ -5,7 +5,11 @@ import { describe, expect, test } from 'vitest';
 import fixture from '../../../../test-support/fixtures/codex-legacy-warning-envelopes.json' with {
   type: 'json',
 };
-import { boundSessionUpdateForLog, coalesceChunkInto } from './event-log-bounds.ts';
+import {
+  boundSessionUpdateForLog,
+  coalesceChunkInto,
+  limitStreamedOutput,
+} from './event-log-bounds.ts';
 
 const big = 'x'.repeat(50_000);
 
@@ -104,6 +108,64 @@ describe('boundSessionUpdateForLog', () => {
       content: { type: 'text', text: big },
     } as unknown as SessionUpdate;
     expect(boundSessionUpdateForLog(update)).toBe(update);
+  });
+});
+
+describe('limitStreamedOutput', () => {
+  const piece = (data: string, extra: Record<string, unknown> = {}, toolCallId = 'c1') =>
+    ({
+      sessionUpdate: 'tool_call_update',
+      toolCallId,
+      _meta: { terminal_output_delta: { data, terminal_id: toolCallId } },
+      ...extra,
+    }) as unknown as SessionUpdate;
+  const ended = { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed' };
+  const printed = (updates: readonly (SessionUpdate | null)[]) =>
+    updates
+      .map((update) => {
+        const meta = update?._meta as { terminal_output_delta?: { data?: string } } | undefined;
+        return meta?.terminal_output_delta?.data ?? '';
+      })
+      .join('');
+
+  test('a command that prints a megabyte in pieces keeps its start and its end, with a note between', () => {
+    const limits = new Map();
+    const pieces = Array.from({ length: 256 }, (_, at) => `${at}`.padEnd(4096, '.'));
+    const kept = pieces.map((data) => limitStreamedOutput(piece(data), limits));
+    const last = limitStreamedOutput(
+      { ...ended, _meta: { terminal_exit: { exit_code: 0 } } } as unknown as SessionUpdate,
+      limits,
+    );
+
+    const output = printed([...kept, last]);
+    expect(output.length).toBeLessThan(300 * 1024);
+    expect(output.startsWith(pieces.slice(0, 64).join(''))).toBe(true);
+    expect(output).toContain('… [output truncated — resuming at the end]');
+    expect(output.endsWith(pieces.slice(-4).join(''))).toBe(true);
+    expect(kept.slice(64).every((update) => update === null)).toBe(true);
+    expect(last).toMatchObject({ status: 'completed', _meta: { terminal_exit: { exit_code: 0 } } });
+    expect(limits.size).toBe(0);
+  });
+
+  test('a command within the limit is kept as it is, and one that is over it does not pause another', () => {
+    const limits = new Map();
+    const over = 'x'.repeat(60_000);
+    for (let at = 0; at < 6; at += 1) limitStreamedOutput(piece(over), limits);
+    const other = piece('hello', {}, 'c2');
+    expect(limitStreamedOutput(other, limits)).toBe(other);
+    const end = { ...ended, toolCallId: 'c2' } as unknown as SessionUpdate;
+    expect(limitStreamedOutput(end, limits)).toBe(end);
+  });
+
+  test('a paused piece still delivers what else its update reports', () => {
+    const limits = new Map();
+    for (let at = 0; at < 6; at += 1) limitStreamedOutput(piece('x'.repeat(60_000)), limits);
+    const update = piece('more', { title: 'pnpm build' });
+    expect(limitStreamedOutput(update, limits)).toEqual({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'c1',
+      title: 'pnpm build',
+    });
   });
 });
 

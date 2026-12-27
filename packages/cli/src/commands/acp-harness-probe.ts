@@ -18,9 +18,12 @@ export interface OwnManagedMcpEntryHit {
   editorId: EditorId;
   scope: 'project' | 'user';
   configPath: string;
+  serverName: string;
 }
 
 interface ProbeOwnManagedEditorMcpEntryOptions {
+  env?: NodeJS.ProcessEnv;
+  userOnly?: boolean;
   systemBundlePaths?: readonly string[];
 }
 
@@ -147,10 +150,10 @@ export async function probeOwnManagedEditorMcpEntry(
   const target = EDITOR_TARGETS[editorId];
   const runsOwnServer = ownServerMatcherFor(editorId);
   const surfaces: Array<{ scope: 'project' | 'user'; configPath: string }> = [];
-  const brainPath = target.projectConfigPath?.(cwd);
+  const brainPath = options.userOnly ? undefined : target.projectConfigPath?.(cwd);
   if (brainPath !== undefined) surfaces.push({ scope: 'project', configPath: brainPath });
   try {
-    surfaces.push({ scope: 'user', configPath: target.configPath(cwd, home) });
+    surfaces.push({ scope: 'user', configPath: target.configPath(cwd, home, options.env) });
   } catch {}
   const current = target.serverName(cwd);
   const names = [current, ...retiredMcpServerNames()];
@@ -159,7 +162,7 @@ export async function probeOwnManagedEditorMcpEntry(
       const found = classifyExistingMcpEntry(target, cwd, home, surface.configPath, name);
       if (found.kind !== 'present' || !runsOwnServer(found.entry)) continue;
       if (name === current || (await retiredEntryFindsServer(found.entry, home, options))) {
-        return { editorId, scope: surface.scope, configPath: surface.configPath };
+        return { editorId, scope: surface.scope, configPath: surface.configPath, serverName: name };
       }
     }
   }

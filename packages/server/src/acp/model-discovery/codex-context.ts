@@ -113,6 +113,19 @@ export function withCodexNetworkAccess(
   return { ...env, [CODEX_CONFIG_ENV]: JSON.stringify(next) };
 }
 
+export function withCodexMcpServerEnv(
+  env: Record<string, string>,
+  serverName: string,
+  vars: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const config = withSetting(parseCodexConfigEnv(env[CODEX_CONFIG_ENV]), {
+    table: ['mcp_servers', serverName],
+    key: 'env',
+    value: vars,
+  });
+  return { ...env, [CODEX_CONFIG_ENV]: JSON.stringify(config) };
+}
+
 export function withCodexUntrustedProject(
   env: Record<string, string>,
   cwd: string,

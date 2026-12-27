@@ -48,6 +48,7 @@ import {
   OK_THREAD_ID_ENV,
   OkCliCommand,
   presenceMarkOf,
+  type ToolFolders,
   threadAgentSessionId,
 } from '@inkeep/openknowledge-core';
 import type { ResolvedNewChatSettings } from '@inkeep/openknowledge-core/acp/new-chat-settings';
@@ -174,12 +175,18 @@ import {
   acpWriter,
   writeDocumentThroughRoute,
 } from './document-write.ts';
-import { boundSessionUpdateForLog, coalesceChunkInto } from './event-log-bounds.ts';
+import {
+  boundSessionUpdateForLog,
+  coalesceChunkInto,
+  limitStreamedOutput,
+  releaseHeldOutput,
+} from './event-log-bounds.ts';
 import { exitFailureDetail } from './exit-diagnosis.ts';
 import { FirstMessages } from './first-message.ts';
 import {
   AgentLaunchError,
   agentSpawnPath,
+  agentToolFolders,
   claudeCliWarmUpsSettled,
   downloadFailureReason,
   isAgentInstallFailure,
@@ -205,6 +212,7 @@ import {
 } from './managed-runtime.ts';
 import {
   CODEX_SANDBOX_MODE,
+  withCodexMcpServerEnv,
   withCodexNetworkAccess,
   withCodexUntrustedProject,
 } from './model-discovery/codex-context.ts';
@@ -228,7 +236,7 @@ import {
   steerRouteFor,
 } from './steer-route.ts';
 import { type TerminalAuthBase, terminalAuthLaunch, threadAuthMethods } from './terminal-auth.ts';
-import { AcpTerminalSet } from './terminals.ts';
+import { AcpTerminalSet, type TranscriptLimit } from './terminals.ts';
 import {
   closedDuring,
   NO_LIVE_SESSION,
@@ -468,6 +476,11 @@ type Subscriber = (frame: ThreadServerFrame) => void;
 
 type DroppedParts = Awaited<ReturnType<typeof buildPromptBlocks>>['dropped'];
 
+type ConsentEvent = Extract<
+  ThreadEvent,
+  { kind: `${string}_consent_request` | `${string}_consent_resolved` }
+>;
+
 interface PendingConsent {
   resolve: (decision: ThreadConsentDecision) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -490,6 +503,7 @@ interface LaunchTicket {
   settledLog: { readonly launchKind: ResolvedLaunch['kind'] | undefined } | null;
   readonly prepared: PreparedLaunch;
   readonly cloudMcpCheck: Promise<CloudMcpCheck> | null;
+  harnessMcp: SessionInputs['harnessMcp'];
   replyBy: number | null;
   installing: boolean;
   timedOut: boolean;
@@ -569,6 +583,7 @@ interface ThreadRecord {
   resumedTurn: TurnRequestId | null;
   resumedQuietTimer: ReturnType<typeof setTimeout> | null;
   openToolCalls: Map<string, ToolKind | null>;
+  streamedOutput: Map<string, TranscriptLimit>;
   agentActivityAt: number;
   unwatchedSince: number | null;
   pendingBroadcast: ThreadEvent[];
@@ -671,6 +686,7 @@ export interface HarnessManagedMcpEntryHit {
   editorId: EditorId;
   scope: 'project' | 'user';
   configPath: string;
+  serverName: string;
 }
 
 export type PiAcpBridgeProbe = {
@@ -809,6 +825,8 @@ interface AcpThreadManagerCommonOptions {
   probeHarnessManagedMcpEntry?: (
     editorId: EditorId,
     cwd: string,
+    folders: ToolFolders,
+    userOnly?: boolean,
   ) => HarnessManagedMcpEntryHit | null | Promise<HarnessManagedMcpEntryHit | null>;
   probePiAcpBridge?: (cwd: string) => PiAcpBridgeProbe | Promise<PiAcpBridgeProbe>;
   checkProjectConfig?: (input: {
@@ -1062,19 +1080,22 @@ function desktopChatAgentName(agentRef: {
   return validateAgentId(editorId === 'claude' ? 'claude-code' : (editorId ?? agentRef.id));
 }
 
-function desktopChatEntryEnv(record: {
+function desktopChatEntryVars(record: {
   readonly agentRef: { source: 'registry' | 'custom'; id: string };
   readonly info: { readonly threadId: string };
-}): { name: string; value: string }[] {
+}): Record<string, string> {
   const agentName = desktopChatAgentName(record.agentRef);
-  return [
-    { name: OK_HOSTED_AGENT_ENV, value: '1' },
-    ...Object.entries(threadConnectionEnv(record.info.threadId)).map(([name, value]) => ({
-      name,
-      value,
-    })),
-    ...(agentName === null ? [] : [{ name: OK_AGENT_NAME_ENV, value: agentName }]),
-  ];
+  return {
+    [OK_HOSTED_AGENT_ENV]: '1',
+    ...threadConnectionEnv(record.info.threadId),
+    ...(agentName === null ? {} : { [OK_AGENT_NAME_ENV]: agentName }),
+  };
+}
+
+function desktopChatEntryEnv(
+  record: Parameters<typeof desktopChatEntryVars>[0],
+): { name: string; value: string }[] {
+  return Object.entries(desktopChatEntryVars(record)).map(([name, value]) => ({ name, value }));
 }
 
 export function agentCliEnvFor(
@@ -1167,8 +1188,8 @@ export class AcpThreadManager {
       },
       chats: {
         prepareHost: (record, ticket) => this.prepareHost(record, ticket),
-        bindLaunch: (record, launch, access, loginShellPath) =>
-          this.bindLaunch(record, launch, access, loginShellPath),
+        bindLaunch: (record, ticket, launch, access, loginShellPath) =>
+          this.bindLaunch(record, ticket, launch, access, loginShellPath),
         sessionInputs: (record, ticket) => this.startSessionInputs(record, ticket),
         spawn: (record, launch, terminals, muted) =>
           this.spawnAgent(record, launch, terminals, muted),
@@ -2243,6 +2264,7 @@ export class AcpThreadManager {
         resumedTurn: null,
         resumedQuietTimer: null,
         openToolCalls: new Map(),
+        streamedOutput: new Map(),
         agentActivityAt: now,
         unwatchedSince: now,
         pendingBroadcast: [],
@@ -2379,11 +2401,7 @@ export class AcpThreadManager {
   }
 
   private startSessionInputs(record: ThreadRecord, ticket: LaunchTicket): SessionInputs {
-    const { openTimeline } = ticket;
-    const harnessMcp =
-      this.okMcpRoute(record) === 'injected'
-        ? openTimeline.time('harnessMcpProbe', () => this.harnessAlreadyHasOkMcp(record))
-        : null;
+    const { openTimeline, harnessMcp } = ticket;
     const meta = openTimeline.time('sessionMeta', () =>
       agentCliSessionMeta(record.agentRef, record.agentCli, record.info.threadId),
     );
@@ -2448,12 +2466,13 @@ export class AcpThreadManager {
     });
   }
 
-  private bindLaunch(
+  private async bindLaunch(
     record: ThreadRecord,
+    ticket: LaunchTicket,
     launch: ResolvedLaunch,
     brainAccess: BrainAccess,
     loginShellPath: string | null,
-  ): BoundLaunch {
+  ): Promise<BoundLaunch> {
     record.cloudMcp = brainAccess.cloudMcp;
     record.agentCli = brainAccess.agentCli;
     const { sandboxEnv } = brainAccess;
@@ -2484,6 +2503,15 @@ export class AcpThreadManager {
         : { ...launch.env, ...threadConnectionEnv(record.info.threadId) };
     if (this.opts.threadIdEnv === true) env = { ...env, [OK_THREAD_ID_ENV]: record.info.threadId };
     env = withProjectConfigLaunchEnv(env, record.projectConfig);
+    ticket.harnessMcp =
+      this.okMcpRoute(record) === 'injected'
+        ? ticket.openTimeline.time('harnessMcpProbe', () =>
+            this.harnessAlreadyHasOkMcp(record, env),
+          )
+        : null;
+    const codexMcp = registryAgent(record.agentRef, 'codex-acp') ? await ticket.harnessMcp : null;
+    if (codexMcp?.scope === 'user')
+      env = withCodexMcpServerEnv(env, codexMcp.serverName, desktopChatEntryVars(record));
     const args =
       registryAgent(record.agentRef, 'cursor') &&
       this.opts.trustAgentCwd?.(record.info.threadId) === true
@@ -2794,6 +2822,11 @@ export class AcpThreadManager {
     }
   }
 
+  private appendConsentEvent(record: ThreadRecord, event: ConsentEvent): void {
+    this.transition(record, 'decision' in event ? 'start-answered' : 'start-question');
+    this.appendEvent(record, event);
+  }
+
   private requestBinaryConsent(
     record: ThreadRecord,
     version: string,
@@ -2804,7 +2837,7 @@ export class AcpThreadManager {
     return new Promise((resolvePromise) => {
       const timer = setTimeout(() => {
         record.pendingBinaryConsent.delete(requestId);
-        this.appendEvent(record, {
+        this.appendConsentEvent(record, {
           kind: 'binary_consent_resolved',
           requestId,
           decision: 'timeout',
@@ -2814,7 +2847,7 @@ export class AcpThreadManager {
       }, consentBudgetMs);
       timer.unref?.();
       record.pendingBinaryConsent.set(requestId, { resolve: resolvePromise, timer });
-      this.appendEvent(record, {
+      this.appendConsentEvent(record, {
         kind: 'binary_consent_request',
         requestId,
         agentName: record.info.agent.name,
@@ -2835,7 +2868,7 @@ export class AcpThreadManager {
     if (pending === undefined) return;
     record.pendingBinaryConsent.delete(requestId);
     clearTimeout(pending.timer);
-    this.appendEvent(record, {
+    this.appendConsentEvent(record, {
       kind: 'binary_consent_resolved',
       requestId,
       decision: outcome.kind,
@@ -2852,7 +2885,7 @@ export class AcpThreadManager {
   ): Promise<ThreadConsentDecision> {
     const requestId = crypto.randomUUID();
     const d = describeRuntime(runtimeKind);
-    this.appendEvent(record, {
+    this.appendConsentEvent(record, {
       kind: 'runtime_consent_request',
       requestId,
       runtime: runtimeKind,
@@ -2868,7 +2901,7 @@ export class AcpThreadManager {
     return new Promise((resolvePromise) => {
       const timer = setTimeout(() => {
         record.pendingRuntimeConsent.delete(requestId);
-        this.appendEvent(record, {
+        this.appendConsentEvent(record, {
           kind: 'runtime_consent_resolved',
           requestId,
           decision: 'timeout',
@@ -2892,7 +2925,7 @@ export class AcpThreadManager {
     t.pendingRuntimeConsent.delete(requestId);
     clearTimeout(pending.timer);
     const decision = outcome.kind === 'granted' ? 'granted' : 'declined';
-    this.appendEvent(t, {
+    this.appendConsentEvent(t, {
       kind: 'runtime_consent_resolved',
       requestId,
       decision,
@@ -3046,6 +3079,7 @@ export class AcpThreadManager {
 
   private async harnessAlreadyHasOkMcp(
     record: ThreadRecord,
+    env = process.env,
   ): Promise<HarnessManagedMcpEntryHit | null> {
     const probe = this.opts.probeHarnessManagedMcpEntry;
     if (probe === undefined || record.agentRef.source !== 'registry') return null;
@@ -3053,7 +3087,11 @@ export class AcpThreadManager {
     if (editorId === undefined) return null;
     let hit: HarnessManagedMcpEntryHit | null;
     try {
-      hit = await probe(editorId, record.cwd);
+      const processDir = record.terminalAuthBase?.cwd ?? record.cwd;
+      const folders = agentToolFolders(env, processDir);
+      const userOnly =
+        record.projectConfig?.kind === 'safe' && record.projectConfig.untrustedCwd !== undefined;
+      hit = await probe(editorId, record.cwd, folders, userOnly);
     } catch (err) {
       this.opts.log.warn(
         { err, threadId: record.info.threadId, editorId },
@@ -3288,23 +3326,32 @@ export class AcpThreadManager {
         : check.saved === 'trusted'
           ? 'granted'
           : 'declined';
+    const requestId = crypto.randomUUID();
     const decision =
-      saved === undefined
-        ? await this.requestProjectTrustConsent(record, crypto.randomUUID(), check, consentBudgetMs)
-        : this.recordSavedProjectTrust(record, check, saved);
+      saved ?? (await this.requestProjectTrustConsent(record, requestId, check, consentBudgetMs));
+    if (saved === undefined && (decision === 'granted' || decision === 'declined'))
+      this.projectTrust.set(check.brainId, decision);
+    const tellOutcome = () => {
+      if (saved === undefined) this.resolveProjectTrustRequest(record, requestId, decision);
+      else this.recordSavedProjectTrust(record, check, saved);
+    };
+    const needsScratch = decision !== 'granted' && configSwitch === 'scratch';
+    if (needsScratch) this.transition(record, 'start-answered');
+    else tellOutcome();
     if (!isCurrentLaunch(record, ticket)) return;
     if (decision === 'granted') {
       record.projectConfig = { kind: 'full' };
       return;
     }
     if (configSwitch !== 'claude-settings') {
-      if (configSwitch === 'scratch') {
+      if (needsScratch) {
         const { scratch } = await check.safeMode('scratch').catch((err: unknown) => {
           this.opts.log.warn({ err, threadId }, '[acp-threads] scratch folder for a chat failed');
           return { scratch: undefined };
         });
         if (scratch === undefined) throw new ThreadOpError('spawn-failed', NO_SCRATCH_MESSAGE);
         if (!isCurrentLaunch(record, ticket)) return;
+        tellOutcome();
         record.cwd = scratch;
       }
       record.projectConfig = await this.withoutFolderConfig(record, configSwitch);
@@ -3349,7 +3396,7 @@ export class AcpThreadManager {
     record: ThreadRecord,
     check: ProjectConfigCheck,
     decision: 'granted' | 'declined',
-  ): 'granted' | 'declined' {
+  ): void {
     if (decision === 'granted') {
       if (check.changed !== undefined) {
         this.appendEvent(record, {
@@ -3362,10 +3409,10 @@ export class AcpThreadManager {
         });
         this.noteConfigChangeSeen(record, check.changeSeen);
       }
-      return decision;
+      return;
     }
     const requestId = crypto.randomUUID();
-    this.appendProjectTrustRequest(record, requestId, check);
+    this.appendEvent(record, this.projectTrustRequest(record, requestId, check));
     this.appendEvent(record, {
       kind: 'project_trust_consent_resolved',
       requestId,
@@ -3373,15 +3420,14 @@ export class AcpThreadManager {
       saved: true,
       ts: Date.now(),
     });
-    return decision;
   }
 
-  private appendProjectTrustRequest(
+  private projectTrustRequest(
     record: ThreadRecord,
     requestId: string,
     check: ProjectConfigCheck,
-  ): void {
-    this.appendEvent(record, {
+  ): ConsentEvent {
+    return {
       kind: 'project_trust_consent_request',
       requestId,
       agentName: record.info.agent.name,
@@ -3396,7 +3442,7 @@ export class AcpThreadManager {
       found: check.found,
       complete: check.complete,
       ts: Date.now(),
-    });
+    };
   }
 
   private requestProjectTrustConsent(
@@ -3405,27 +3451,28 @@ export class AcpThreadManager {
     check: ProjectConfigCheck,
     budgetMs: number,
   ): Promise<ThreadConsentDecision> {
-    this.appendProjectTrustRequest(record, requestId, check);
+    this.appendConsentEvent(record, this.projectTrustRequest(record, requestId, check));
     return new Promise((resolvePromise) => {
-      const timer = setTimeout(() => {
-        record.pendingProjectTrustConsent.delete(requestId);
-        this.appendEvent(record, {
-          kind: 'project_trust_consent_resolved',
-          requestId,
-          decision: 'timeout',
-          ts: Date.now(),
-        });
-        resolvePromise('timeout');
-      }, budgetMs);
+      const timer = setTimeout(() => resolvePromise('timeout'), budgetMs);
       timer.unref?.();
-      record.pendingProjectTrustConsent.set(requestId, {
-        resolve: (decision) => {
-          if (decision === 'granted' || decision === 'declined')
-            this.projectTrust.set(check.brainId, decision);
-          resolvePromise(decision);
-        },
-        timer,
-      });
+      record.pendingProjectTrustConsent.set(requestId, { resolve: resolvePromise, timer });
+    });
+  }
+
+  private resolveProjectTrustRequest(
+    record: ThreadRecord,
+    requestId: string,
+    decision: ThreadConsentDecision,
+  ): void {
+    const pending = record.pendingProjectTrustConsent.get(requestId);
+    if (pending === undefined) return;
+    record.pendingProjectTrustConsent.delete(requestId);
+    clearTimeout(pending.timer);
+    this.appendConsentEvent(record, {
+      kind: 'project_trust_consent_resolved',
+      requestId,
+      decision,
+      ts: Date.now(),
     });
   }
 
@@ -3434,19 +3481,7 @@ export class AcpThreadManager {
     requestId: string,
     outcome: { kind: 'granted' } | { kind: 'declined' },
   ): void {
-    const t = this.mustGet(threadId);
-    const pending = t.pendingProjectTrustConsent.get(requestId);
-    if (pending === undefined) return;
-    t.pendingProjectTrustConsent.delete(requestId);
-    clearTimeout(pending.timer);
-    const decision = outcome.kind === 'granted' ? 'granted' : 'declined';
-    this.appendEvent(t, {
-      kind: 'project_trust_consent_resolved',
-      requestId,
-      decision,
-      ts: Date.now(),
-    });
-    pending.resolve(decision);
+    this.mustGet(threadId).pendingProjectTrustConsent.get(requestId)?.resolve(outcome.kind);
   }
 
   private requestPiBridgeConsent(
@@ -3455,7 +3490,7 @@ export class AcpThreadManager {
     state: Extract<PiAcpBridgeProbe, { project: 'ready' }>,
     budgetMs: number,
   ): Promise<ThreadConsentDecision> {
-    this.appendEvent(record, {
+    this.appendConsentEvent(record, {
       kind: 'pi_bridge_consent_request',
       requestId,
       agentName: record.info.agent.name,
@@ -3467,7 +3502,7 @@ export class AcpThreadManager {
     return new Promise((resolvePromise) => {
       const timer = setTimeout(() => {
         record.pendingPiBridgeConsent.delete(requestId);
-        this.appendEvent(record, {
+        this.appendConsentEvent(record, {
           kind: 'pi_bridge_consent_resolved',
           requestId,
           decision: 'timeout',
@@ -3491,7 +3526,7 @@ export class AcpThreadManager {
     t.pendingPiBridgeConsent.delete(requestId);
     clearTimeout(pending.timer);
     const decision = outcome.kind === 'granted' ? 'granted' : 'declined';
-    this.appendEvent(t, {
+    this.appendConsentEvent(t, {
       kind: 'pi_bridge_consent_resolved',
       requestId,
       decision,
@@ -3770,15 +3805,25 @@ export class AcpThreadManager {
   ): Promise<boolean> {
     t.sessionId = session.sessionId;
     const { modes, configOptions } = session;
-    if (modes !== null) t.info.modes = modes;
+    const openedMode = currentModeId(session);
+    if (modes !== null || openedMode !== undefined) t.info.modes = modes;
     if (configOptions !== null) t.info.configOptions = configOptions;
+    else if (modes !== null)
+      t.info.configOptions = t.info.configOptions?.filter((o) => o.category !== 'mode');
     const applying = this.applySessionSettings(t, ticket, agent, {
       configOptions: Object.fromEntries(
-        (saved.configOptions ?? []).map((option) => [option.id, option.currentValue]),
+        (saved.configOptions ?? [])
+          .filter((o) => o.category !== 'mode')
+          .map((option) => [option.id, option.currentValue]),
       ),
-      mode: saved.modes?.currentModeId,
-      defaultModes: t.projectConfig?.kind === 'safe' ? ['default'] : [],
-      stateUnknown: { configOptions: configOptions === null, mode: modes === null },
+      mode: currentModeId(saved),
+      defaultModes: [
+        ...new Set([
+          ...(t.projectConfig?.kind === 'safe' ? ['default'] : []),
+          ...fallbackModes(t, session),
+        ]),
+      ],
+      stateUnknown: { configOptions: configOptions === null, mode: openedMode === undefined },
     });
     const applied = await settleWithin(
       applying,
@@ -3878,14 +3923,8 @@ export class AcpThreadManager {
     if (!isCurrentLaunch(record, ticket)) return false;
 
     const endSessionSettings = ticket.openTimeline.begin('sessionSettings');
-    const presetMode =
-      record.projectConfig?.kind === 'safe' && registryAgent(record.agentRef, 'claude-acp')
-        ? 'default'
-        : record.agentCli === undefined
-          ? undefined
-          : BRAIN_CLI_DEFAULT_MODES[record.agentRef.id];
-    record.defaultModes = [presetMode, currentModeId(session)].filter((mode) => mode !== undefined);
-    let toApply = presetMode !== undefined || record.newChatSettings !== undefined;
+    record.defaultModes = fallbackModes(record, session);
+    let toApply = presetMode(record) !== undefined || record.newChatSettings !== undefined;
     while (toApply) {
       const saved = record.newChatSettings;
       record.newChatSettings = undefined;
@@ -4083,6 +4122,7 @@ export class AcpThreadManager {
           if (t.envFingerprint !== contextFingerprint(this.environmentContext(t)))
             t.envNotePending = true;
           this.transition(t, 'session-resumed');
+          this.opts.agentPresenceBroadcaster?.announceReturn(this.presenceKey(t));
           this.opts.log.info(
             {
               threadId,
@@ -4929,6 +4969,8 @@ export class AcpThreadManager {
       this.opts.agentFileClaims?.release(session, toolCallId);
     }
     t.openToolCalls.clear();
+    for (const update of releaseHeldOutput(t.streamedOutput))
+      this.appendEvent(t, { kind: 'session_update', update, ts: Date.now() });
   }
 
   private trackToolCall(t: ThreadRecord, update: ReportedToolCall): void {
@@ -5565,6 +5607,15 @@ export class AcpThreadManager {
     ticket: LaunchTicket | null = record.launchTicket,
   ): Promise<boolean> {
     if (ticket === null) return false;
+    const modeOption = record.info.configOptions?.find((option) => option.category === 'mode');
+    if (
+      modeOption &&
+      saved?.mode !== undefined &&
+      saved.configOptions[modeOption.id] === saved.mode
+    ) {
+      const { [modeOption.id]: _mode, ...configOptions } = saved.configOptions;
+      saved = { ...saved, configOptions };
+    }
     const settings = {
       configOptions: saved?.configOptions ?? {},
       mode: saved?.mode,
@@ -5590,13 +5641,12 @@ export class AcpThreadManager {
     agent: AgentSession,
     { configOptions, mode, defaultModes = [], stateUnknown }: SessionSettings,
   ): Promise<{ readonly refusedMode?: string } | 'superseded'> {
-    if (mode === undefined || !offersMode(record.info, mode)) {
+    if (mode === undefined || (mode !== '' && !offersMode(record.info, mode))) {
       await this.applyDefaultMode(record, ticket, agent, defaultModes);
       if (!isCurrentLaunch(record, ticket)) return 'superseded';
     }
-    let refusedOption: string | undefined;
     if (Object.keys(configOptions).length > 0) {
-      const rejected = await this.applyInitialConfig(
+      await this.applyInitialConfig(
         record,
         ticket,
         agent,
@@ -5604,19 +5654,19 @@ export class AcpThreadManager {
         stateUnknown?.configOptions,
       );
       if (!isCurrentLaunch(record, ticket)) return 'superseded';
-      refusedOption = refusedModeOption(record.info, configOptions, rejected);
     }
-    const answer =
-      mode === undefined
-        ? undefined
-        : await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
+    if (!mode) return {};
+    const answer = await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
     if (answer === 'refused' && isCurrentLaunch(record, ticket))
-      await this.applyDefaultMode(record, ticket, agent, defaultModes, stateUnknown?.mode);
+      await this.applyDefaultMode(
+        record,
+        ticket,
+        agent,
+        defaultModes.filter((id) => id !== mode),
+        stateUnknown?.mode,
+      );
     if (!isCurrentLaunch(record, ticket)) return 'superseded';
-    if (answer === 'refused') return { refusedMode: mode };
-    return refusedOption === undefined || refusedOption === mode
-      ? {}
-      : { refusedMode: refusedOption };
+    return { refusedMode: answer === undefined ? undefined : mode };
   }
 
   private async applyDefaultMode(
@@ -5645,7 +5695,7 @@ export class AcpThreadManager {
     agent: AgentSession,
     config: Readonly<Record<string, string | boolean>>,
     sessionStateUnknown = false,
-  ): Promise<ReadonlySet<string>> {
+  ): Promise<void> {
     let applied = false;
     const rejected = new Set<string>();
     const findOption = (id: string) => (record.info.configOptions ?? []).find((o) => o.id === id);
@@ -5662,7 +5712,7 @@ export class AcpThreadManager {
         if (!initialConfigValueValid(option, value)) continue;
         try {
           const response = await agent.setConfigOption(configId, value);
-          if (!isCurrentLaunch(record, ticket)) return rejected;
+          if (!isCurrentLaunch(record, ticket)) return;
           record.info.configOptions = response.configOptions;
           rejected.delete(configId);
           applied = true;
@@ -5674,7 +5724,7 @@ export class AcpThreadManager {
             '[acp-threads] initial config apply attempt failed',
           );
         }
-        if (!isCurrentLaunch(record, ticket)) return rejected;
+        if (!isCurrentLaunch(record, ticket)) return;
       }
       if (!changed) break;
       pending = Object.entries(config).filter(
@@ -5711,7 +5761,6 @@ export class AcpThreadManager {
       );
     }
     if (applied) this.emitInfo(record);
-    return rejected;
   }
 
   private async applyInitialMode(
@@ -5723,27 +5772,28 @@ export class AcpThreadManager {
     defaulted = false,
   ): Promise<'refused' | 'not-offered' | undefined> {
     const modes = record.info.modes;
-    if (modes != null) {
-      if (modes.availableModes.some((m) => m.id === modeId)) {
-        if (!sessionStateUnknown && modes.currentModeId === modeId) return;
-        try {
-          await agent.setMode(modeId);
-          if (!isCurrentLaunch(record, ticket)) return;
-          record.info.modes = { ...modes, currentModeId: modeId };
-          this.emitInfo(record);
-        } catch (err) {
-          this.opts.log.warn(
-            { err, threadId: record.info.threadId, modeId, method: 'set_mode' },
-            '[acp-threads] initial mode apply failed',
-          );
-          return 'refused';
-        }
-        return;
-      }
-    }
     const option = (record.info.configOptions ?? []).find(
       (o) => o.category === 'mode' && initialConfigValueValid(o, modeId),
     );
+    if (modes?.availableModes.some((m) => m.id === modeId)) {
+      try {
+        if (sessionStateUnknown || modes.currentModeId !== modeId) await agent.setMode(modeId);
+        if (!isCurrentLaunch(record, ticket)) return;
+        record.info.modes = { ...modes, currentModeId: modeId };
+        if (option?.type === 'select' && option.currentValue !== modeId)
+          record.info.configOptions = record.info.configOptions?.map((o) =>
+            o === option ? { ...option, currentValue: modeId } : o,
+          );
+        this.emitInfo(record);
+        return;
+      } catch (err) {
+        this.opts.log.warn(
+          { err, threadId: record.info.threadId, modeId, method: 'set_mode' },
+          '[acp-threads] initial mode apply failed',
+        );
+        if (option === undefined || !isCurrentLaunch(record, ticket)) return 'refused';
+      }
+    }
     if (option === undefined) {
       if (defaulted)
         this.opts.log.warn(
@@ -5757,11 +5807,13 @@ export class AcpThreadManager {
         );
       return 'not-offered';
     }
-    if (!sessionStateUnknown && option.currentValue === modeId) return;
     try {
-      const response = await agent.setConfigOption(option.id, modeId);
-      if (!isCurrentLaunch(record, ticket)) return;
-      record.info.configOptions = response.configOptions;
+      if (sessionStateUnknown || option.currentValue !== modeId) {
+        const response = await agent.setConfigOption(option.id, modeId);
+        if (!isCurrentLaunch(record, ticket)) return;
+        record.info.configOptions = response.configOptions;
+      }
+      record.info.modes = modesAfterPick(record.info, option.id, modeId);
       this.emitInfo(record);
     } catch (err) {
       this.opts.log.warn(
@@ -6193,11 +6245,9 @@ export class AcpThreadManager {
       record.lastSuppressedAt = Date.now();
       return;
     }
-    this.appendEvent(record, {
-      kind: 'session_update',
-      update: boundSessionUpdateForLog(update),
-      ts: Date.now(),
-    });
+    const kept = limitStreamedOutput(boundSessionUpdateForLog(update), record.streamedOutput);
+    if (kept !== null)
+      this.appendEvent(record, { kind: 'session_update', update: kept, ts: Date.now() });
   }
 
   private async handleFsRead(
@@ -6504,6 +6554,11 @@ export class AcpThreadManager {
     failure?: ThreadFailureDetail,
   ): boolean {
     const from = t.info.status;
+    if (
+      t.turn.kind === 'idle' &&
+      (trigger === 'retry' || ACP_THREAD_STATUS_RULES[trigger].to === 'exited')
+    )
+      this.settleToolCalls(t);
     const step = stepAcpThreadStatus(from, trigger);
     if (step.kind === 'stay') {
       if (failure !== undefined) {
@@ -6781,7 +6836,7 @@ export class AcpThreadManager {
       for (const [requestId, pending] of map) {
         clearTimeout(pending.timer);
         pending.resolve('closed');
-        this.appendEvent(t, { kind, requestId, decision: 'closed', ts: Date.now() });
+        this.appendConsentEvent(t, { kind, requestId, decision: 'closed', ts: Date.now() });
       }
       map.clear();
     }
@@ -7016,6 +7071,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     resumedTurn: null,
     resumedQuietTimer: null,
     openToolCalls: new Map(),
+    streamedOutput: new Map(),
     agentActivityAt: Date.now(),
     unwatchedSince: null,
     pendingBroadcast: [],
@@ -7146,17 +7202,6 @@ function modesAfterPick(
   return { ...modes, currentModeId: picked.id };
 }
 
-function refusedModeOption(
-  info: Pick<ThreadInfo, 'configOptions'>,
-  wanted: SessionSettings['configOptions'],
-  rejected: ReadonlySet<string>,
-): string | undefined {
-  const option = (info.configOptions ?? []).find((o) => o.category === 'mode');
-  if (option === undefined || !rejected.has(option.id)) return undefined;
-  const value = wanted[option.id];
-  return typeof value === 'string' ? value : undefined;
-}
-
 function offersMode(info: Pick<ThreadInfo, 'modes' | 'configOptions'>, modeId: string): boolean {
   if (info.modes?.availableModes.some((m) => m.id === modeId) === true) return true;
   return (info.configOptions ?? []).some(
@@ -7168,6 +7213,21 @@ function currentModeId(info: Pick<ThreadInfo, 'modes' | 'configOptions'>): strin
   if (info.modes != null) return info.modes.currentModeId;
   const option = (info.configOptions ?? []).find((o) => o.category === 'mode');
   return option?.type === 'select' ? option.currentValue : undefined;
+}
+
+function presetMode(
+  record: Pick<ThreadRecord, 'agentCli' | 'agentRef' | 'projectConfig'>,
+): string | undefined {
+  if (record.projectConfig?.kind === 'safe' && registryAgent(record.agentRef, 'claude-acp'))
+    return 'default';
+  return record.agentCli === undefined ? undefined : BRAIN_CLI_DEFAULT_MODES[record.agentRef.id];
+}
+
+function fallbackModes(
+  record: Parameters<typeof presetMode>[0],
+  opened: Pick<ThreadInfo, 'modes' | 'configOptions'>,
+): readonly string[] {
+  return [presetMode(record), currentModeId(opened)].filter((mode) => mode !== undefined);
 }
 
 function offeredModeIds(record: ThreadRecord): string[] {
@@ -7351,6 +7411,7 @@ function beginLaunch(
     settledLog: null,
     prepared,
     cloudMcpCheck,
+    harnessMcp: null,
     replyBy,
     installing: false,
     timedOut: false,

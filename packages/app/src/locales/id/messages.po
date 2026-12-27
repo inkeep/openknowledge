@@ -2952,6 +2952,9 @@ msgstr "Skrip apa pun ditampilkan untuk ditinjau, tidak pernah dijalankan."
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Yang sudah pernah dicoba dikirim oleh OpenKnowledge tetap ada di perangkat ini."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Siapa pun yang dapat mengedit otak ini bisa menambah atau mengubahnya."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Siapa pun yang memiliki akun Google Workspace di <0>{domain}</0> dapat bergabung sebagai anggota, tanpa undangan."
 
@@ -9083,11 +9086,11 @@ msgstr "Folder keterampilan lama"
 msgid "Less than a minute left"
 msgstr "Kurang dari satu menit lagi"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .claude/, dan .codex/, yang dapat menjalankan perintah di komputer ini. Siapa pun yang dapat mengedit otak ini bisa menambah atau mengubahnya. Berlaku untuk semua agen."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .claude/, dan .codex/, yang dapat menjalankan perintah di komputer ini. Berlaku untuk semua agen."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .claude/, dan .codex/, yang dapat menjalankan perintah di komputer ini. Anggota tim yang dapat mengedit otak ini bisa menambah atau mengubahnya. Berlaku untuk semua agen."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Izinkan siapa pun di <0>{domain}</0> bergabung"
@@ -15293,9 +15296,6 @@ msgstr "Nama tim"
 
 msgid "Team Wiki"
 msgstr "Wiki Tim"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Anggota tim yang dapat mengedit otak ini bisa menambah atau mengubahnya."
 
 msgid "Tell us how it's going"
 msgstr "Ceritakan bagaimana perkembangannya"

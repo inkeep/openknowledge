@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +67,7 @@ function recordingRegistryFetch(
     [
       "import { spawn } from 'node:child_process';",
       "import { appendFileSync, writeFileSync } from 'node:fs';",
-      `writeFileSync(${JSON.stringify(`${record}.launch.json`)}, JSON.stringify({ codexConfig: process.env.CODEX_CONFIG ?? null }));`,
+      `writeFileSync(${JSON.stringify(`${record}.launch.json`)}, JSON.stringify({ codexConfig: process.env.CODEX_CONFIG ?? null, codexHome: process.env.CODEX_HOME, processDir: process.cwd() }));`,
       `const agent = spawn(process.execPath, [${JSON.stringify(EXAMPLE_AGENT)}], { stdio: ['pipe', 'inherit', 'inherit'] });`,
       `process.stdin.on('data', (chunk) => { appendFileSync(${JSON.stringify(record)}, chunk); agent.stdin.write(chunk); });`,
       "process.stdin.on('end', () => agent.stdin.end());",
@@ -91,7 +99,9 @@ function makeManager(
   checkProjectConfig: AcpThreadManagerOptions['checkProjectConfig'],
   agentId = 'claude-acp',
   version = '1.0.0',
-  extra: Pick<AcpThreadManagerOptions, 'trustAgentCwd'> = {},
+  extra: Pick<AcpThreadManagerOptions, 'trustAgentCwd' | 'probeHarnessManagedMcpEntry'> & {
+    contentDir?: string;
+  } = {},
 ): { manager: AcpThreadManager; record: string } {
   const localDir = tmp();
   const record = join(tmp(), 'agent-stdin.ndjson');
@@ -151,6 +161,12 @@ function trustRequest(
   );
 }
 
+function outcomesIn(events: readonly ThreadEvent[]) {
+  return events.flatMap((event) =>
+    event.kind === 'project_trust_consent_resolved' ? [event.decision] : [],
+  );
+}
+
 function sessionMeta(record: string): Record<string, unknown> | undefined {
   for (const line of readFileSync(record, 'utf8').split('\n')) {
     if (line.trim() === '') continue;
@@ -167,16 +183,23 @@ function claudeOptions(meta: Record<string, unknown> | undefined): Record<string
 }
 
 interface AgentLaunch {
+  readonly processDir: string;
+  readonly codexHome?: string;
   readonly codexConfig: string | null;
 }
 
-function agentLaunch(record: string): AgentLaunch & { readonly cwd: string } {
+function agentLaunch(
+  record: string,
+): AgentLaunch & { readonly cwd: string; readonly mcpServers: unknown } {
   const launch = JSON.parse(readFileSync(`${record}.launch.json`, 'utf8')) as AgentLaunch;
   for (const line of readFileSync(record, 'utf8').split('\n')) {
     if (line.trim() === '') continue;
-    const message = JSON.parse(line) as { method?: string; params?: { cwd?: string } };
+    const message = JSON.parse(line) as {
+      method?: string;
+      params?: { cwd?: string; mcpServers?: unknown };
+    };
     if (message.method === 'session/new' && message.params?.cwd !== undefined)
-      return { ...launch, cwd: message.params.cwd };
+      return { ...launch, cwd: message.params.cwd, mcpServers: message.params.mcpServers };
   }
   throw new Error('the agent never got session/new');
 }
@@ -304,6 +327,7 @@ describe('trust for a synced brain folder that holds agent config', () => {
 describe('declining for agents other than Claude', () => {
   beforeEach(() => {
     vi.stubEnv('CODEX_CONFIG', undefined);
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', undefined);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -312,10 +336,93 @@ describe('declining for agents other than Claude', () => {
   async function declineIn(agentId: string, version: string, scratch = tmp()) {
     const { check, safeModeCalls } = checkWith(['.mcp.json'], null, 'declined', scratch);
     const { manager, record } = makeManager(async () => check, agentId, version);
-    const { threadId } = await startThread(manager, agentId);
-    await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
-    return { launch: agentLaunch(record), safeModeCalls, scratch };
+    const { events } = await startThread(manager, agentId);
+    await waitFor(
+      () => events.some((event) => event.kind === 'status' && event.status === 'ready'),
+      8_000,
+      'the ready event',
+    );
+    return { launch: agentLaunch(record), safeModeCalls, scratch, outcomes: outcomesIn(events) };
   }
+
+  test.each([
+    ['2.13.0', 'project'],
+    ['2.13.0', 'user'],
+    ['2.14.0', 'project'],
+  ] as const)(
+    'Codex %s gets its tools after a decline (%s entry)',
+    async (version, scope) => {
+      const contentDir = tmp();
+      const scratch = tmp();
+      const home = tmp();
+      const configDir = join(scope === 'project' ? contentDir : home, '.codex');
+      mkdirSync(configDir);
+      const configPath = join(configDir, 'config.toml');
+      writeFileSync(
+        configPath,
+        '[mcp_servers.openknowledge]\ncommand = "/bin/sh"\nargs = ["-l", "-c", "# ok-mcp-v7\\nexit 0"]\n',
+      );
+      vi.stubEnv('CODEX_HOME', join(home, '.codex'));
+      const { check } = checkWith(['.codex/config.toml'], null, undefined, scratch);
+      const folders: string[] = [];
+      const { manager, record } = makeManager(async () => check, 'codex-acp', version, {
+        contentDir,
+        probeHarnessManagedMcpEntry: (editorId, cwd, env, userOnly) => {
+          folders.push(cwd);
+          if (userOnly && scope === 'project') return null;
+          const dir = scope === 'user' ? env.CODEX_HOME : join(cwd, '.codex');
+          if (dir === undefined || !existsSync(join(dir, 'config.toml'))) return null;
+          return { editorId, scope, configPath, serverName: 'openknowledge' };
+        },
+      });
+      const { threadId, events } = await startThread(manager, 'codex-acp');
+      await waitFor(() => trustRequest(events) !== undefined, 8_000, 'the trust request');
+      const request = trustRequest(events);
+      if (request === undefined) throw new Error('unreachable');
+      manager.respondProjectTrustConsent(threadId, request.requestId, { kind: 'declined' });
+      await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
+      const launch = agentLaunch(record);
+      expect(launch.cwd).toBe(version === '2.13.0' ? scratch : contentDir);
+      if (scope === 'project') {
+        expect(launch.mcpServers).toMatchObject([{ name: 'openknowledge' }]);
+        if (version === '2.13.0') expect(launch.codexConfig).toBeNull();
+      } else {
+        expect(launch.mcpServers).toEqual([]);
+        expect(JSON.parse(launch.codexConfig ?? '{}')).toMatchObject({
+          mcp_servers: {
+            openknowledge: {
+              env: {
+                OK_CONNECTION_ID: threadId,
+                OK_AGENT_NAME: 'codex',
+                OPENKNOWLEDGE_HOSTED_AGENT: '1',
+              },
+            },
+          },
+        });
+      }
+      expect(folders).toEqual([launch.cwd]);
+    },
+    30_000,
+  );
+
+  test.each(['', 'relative-home'])(
+    'the lookup follows the launched Codex with CODEX_HOME="%s"',
+    async (value) => {
+      vi.stubEnv('CODEX_HOME', value);
+      const homes: (string | undefined)[] = [];
+      const { manager, record } = makeManager(undefined, 'codex-acp', '2.14.0', {
+        probeHarnessManagedMcpEntry: (_editor, _cwd, env) => {
+          homes.push(env.CODEX_HOME);
+          return null;
+        },
+      });
+      const { threadId } = await startThread(manager, 'codex-acp');
+      await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
+      const launch = agentLaunch(record);
+      expect(launch.codexHome).toBe(value);
+      expect(homes).toEqual([value === '' ? undefined : join(launch.processDir, value)]);
+    },
+  );
 
   test('Codex starts in the brain folder with that folder marked untrusted', async () => {
     const { launch, safeModeCalls } = await declineIn('codex-acp', '2.14.0');
@@ -331,30 +438,45 @@ describe('declining for agents other than Claude', () => {
   }, 30_000);
 
   test('an agent with no switch starts in a scratch folder instead of the brain folder', async () => {
-    const { launch, safeModeCalls, scratch } = await declineIn('gemini', '0.74.1');
+    const { launch, safeModeCalls, scratch, outcomes } = await declineIn('gemini', '0.74.1');
     expect(realpathSync(launch.cwd)).toBe(realpathSync(scratch));
+    expect(outcomes).toEqual(['declined']);
     expect(safeModeCalls).toEqual(['scratch']);
   }, 30_000);
 
-  test('an agent that needs a scratch folder refuses to start when none can be made', async () => {
-    const { check } = checkWith(['.mcp.json'], null, 'declined');
-    const { manager, record } = makeManager(
-      async () => ({ ...check, safeMode: async () => ({}) }),
-      'gemini',
-      '0.74.1',
-    );
-    const { threadId, events } = await startThread(manager, 'gemini');
-    await waitFor(
-      () => events.some((event) => event.kind === 'status' && event.status === 'error'),
-      8_000,
-      'the refusal',
-    );
-    expect(manager.getInfo(threadId)?.status).toBe('error');
-    expect(JSON.stringify(events)).toContain(
-      "Couldn't start this chat without the brain's agent config files.",
-    );
-    expect(readFileSync(record, 'utf8')).not.toContain('session/new');
-  }, 30_000);
+  test.each([
+    ['saved', 'declined', []],
+    ['given in the chat', undefined, ['closed']],
+  ] as const)(
+    'an agent that needs a scratch folder refuses to start when none can be made, and a decline that was %s claims no scratch folder',
+    async (_answer, saved, outcomes) => {
+      const { check } = checkWith(['.mcp.json'], null, saved);
+      const { manager, record } = makeManager(
+        async () => ({ ...check, safeMode: async () => ({}) }),
+        'gemini',
+        '0.74.1',
+      );
+      const { threadId, events } = await startThread(manager, 'gemini');
+      if (saved === undefined) {
+        await waitFor(() => trustRequest(events) !== undefined, 8_000, 'the trust request');
+        const request = trustRequest(events);
+        if (request === undefined) throw new Error('unreachable');
+        manager.respondProjectTrustConsent(threadId, request.requestId, { kind: 'declined' });
+      }
+      await waitFor(
+        () => events.some((event) => event.kind === 'status' && event.status === 'error'),
+        8_000,
+        'the refusal',
+      );
+      expect(manager.getInfo(threadId)?.status).toBe('error');
+      expect(JSON.stringify(events)).toContain(
+        "Couldn't start this chat without the brain's agent config files.",
+      );
+      expect(readFileSync(record, 'utf8')).not.toContain('session/new');
+      expect(outcomesIn(events)).toEqual(outcomes);
+    },
+    30_000,
+  );
 
   test('a Codex older than the version that honors untrusted starts in a scratch folder', async () => {
     const { launch, safeModeCalls, scratch } = await declineIn('codex-acp', '2.13.9');

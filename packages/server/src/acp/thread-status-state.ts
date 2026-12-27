@@ -5,6 +5,8 @@ export type AcpThreadStatusTrigger =
   | 'acquire'
   | 'resume'
   | 'retry'
+  | 'start-question'
+  | 'start-answered'
   | 'session-opened'
   | 'session-resumed'
   | 'auth-required'
@@ -43,6 +45,8 @@ export const ACP_THREAD_STATUS_RULES: Readonly<
   acquire: { to: 'installing', from: 'any' },
   resume: { to: 'spawning', from: 'any' },
   retry: { to: 'spawning', from: 'any' },
+  'start-question': { to: 'awaiting_permission', from: { only: ['installing', 'spawning'] } },
+  'start-answered': { to: 'spawning', from: { only: ['awaiting_permission'] } },
   'session-opened': { to: 'ready', from: 'any' },
   'session-resumed': { to: 'ready', from: 'any' },
   'auth-required': { to: 'auth_required', from: 'any' },

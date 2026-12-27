@@ -228,6 +228,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'claude',
       scope: 'project',
       configPath: join(cwd, '.mcp.json'),
+      serverName: 'openknowledge',
     });
   });
 
@@ -242,6 +243,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'claude',
       scope: 'user',
       configPath: join(home, '.claude.json'),
+      serverName: 'openknowledge',
     });
   });
 
@@ -268,6 +270,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
         editorId: 'claude',
         scope: 'user',
         configPath: join(home, '.claude.json'),
+        serverName: 'open-knowledge',
       });
     },
   );
@@ -310,6 +313,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
         editorId: 'claude',
         scope: 'user',
         configPath: join(home, '.claude.json'),
+        serverName: 'open-knowledge',
       });
     },
   );
@@ -353,6 +357,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
         editorId: 'claude',
         scope: 'user',
         configPath: join(home, '.claude.json'),
+        serverName: 'open-knowledge',
       });
     },
   );
@@ -375,6 +380,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
         editorId: 'claude',
         scope: 'user',
         configPath: join(home, '.claude.json'),
+        serverName: 'open-knowledge',
       });
     },
   );
@@ -610,6 +616,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'codex',
       scope: 'project',
       configPath: join(cwd, '.codex', 'config.toml'),
+      serverName: 'openknowledge',
     });
   });
 
@@ -634,6 +641,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'codex',
       scope: 'user',
       configPath,
+      serverName: 'openknowledge-oss',
     });
     const [repair] = await writeUserMcpConfigs({ home, editors: ['codex'], replaceEntry: true });
     expect(repair).toMatchObject({
@@ -644,6 +652,38 @@ describe('probeOwnManagedEditorMcpEntry', () => {
     expect(removeOwnMcpEntry(target, '', home).kind).toBe('left-foreign');
     expect(readFileSync(configPath, 'utf8')).toBe(bytes);
   });
+
+  test.each([
+    ['codex', 'CODEX_HOME', 'config.toml'],
+    ['claude', 'CLAUDE_CONFIG_DIR', '.claude.json'],
+    ['opencode', 'XDG_CONFIG_HOME', 'opencode/opencode.json'],
+  ] as const)(
+    '%s chats only see the tool folder in the agent environment',
+    async (editor, variable, file) => {
+      const cwd = tmp();
+      const home = tmp();
+      const shell = tmp();
+      vi.stubEnv(variable, undefined);
+      vi.stubEnv(`OK_SHELL_${variable}`, shell);
+      const configPath = join(shell, file);
+      if (editor === 'codex')
+        writeFileSync(
+          configPath,
+          stringifyToml({ mcp_servers: { openknowledge: publishedEntry() } }),
+        );
+      else if (editor === 'claude')
+        writeJson(configPath, { mcpServers: { openknowledge: publishedEntry() } });
+      else writeJson(configPath, { mcp: { openknowledge: openCodePublished() } });
+
+      expect(await probeOwnManagedEditorMcpEntry(editor, cwd, home)).toMatchObject({ configPath });
+      expect(
+        await probeOwnManagedEditorMcpEntry(editor, cwd, home, { env: process.env }),
+      ).toBeNull();
+      expect(
+        await probeOwnManagedEditorMcpEntry(editor, cwd, home, { env: { [variable]: shell } }),
+      ).toMatchObject({ configPath });
+    },
+  );
 
   test('reads the codex TOML config on both scopes', async () => {
     const cwd = tmp();
@@ -657,7 +697,11 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'codex',
       scope: 'project',
       configPath: join(cwd, '.codex', 'config.toml'),
+      serverName: 'openknowledge',
     });
+
+    const userOnly = { env: {}, userOnly: true };
+    expect(await probeOwnManagedEditorMcpEntry('codex', cwd, home, userOnly)).toBeNull();
 
     const cwd2 = tmp();
     mkdirSync(join(home, '.codex'), { recursive: true });
@@ -665,10 +709,14 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       join(home, '.codex', 'config.toml'),
       stringifyToml({ mcp_servers: { openknowledge: publishedEntry() } }),
     );
+    expect(await probeOwnManagedEditorMcpEntry('codex', cwd, home, userOnly)).toMatchObject({
+      scope: 'user',
+    });
     expect(await probeOwnManagedEditorMcpEntry('codex', cwd2, home)).toEqual({
       editorId: 'codex',
       scope: 'user',
       configPath: join(home, '.codex', 'config.toml'),
+      serverName: 'openknowledge',
     });
   });
 
@@ -711,6 +759,7 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       editorId: 'opencode',
       scope: 'project',
       configPath: join(cwd, 'opencode.json'),
+      serverName: 'openknowledge',
     });
 
     writeJson(join(cwd, 'opencode.json'), {

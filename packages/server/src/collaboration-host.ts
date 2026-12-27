@@ -290,6 +290,9 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
           lifetime.ownedPresence = keepaliveKey;
         }
       }
+      const stopWatchingReturn = agentPresenceBroadcaster?.observeReturn((key) => {
+        if (key === sessionKey) bootstrapPresence(key);
+      });
       const pingTimer = setInterval(() => {
         try {
           ws.ping();
@@ -301,6 +304,7 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
         : null;
       tsRefreshTimer?.unref?.();
       ws.on('close', () => {
+        stopWatchingReturn?.();
         clearInterval(pingTimer);
         if (tsRefreshTimer !== null) clearInterval(tsRefreshTimer);
         lifetime?.sockets.delete(ws);

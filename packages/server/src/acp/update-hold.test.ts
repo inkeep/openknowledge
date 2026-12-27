@@ -32,6 +32,7 @@ describe('blockerOf', () => {
       { status: 'awaiting_permission', turn: 'running', awaitingAnswer: true },
       'needs-you',
     ],
+    ['a start waiting for an answer', { status: 'awaiting_permission' }, 'needs-you'],
     ['a chat that needs sign-in', { status: 'auth_required' }, 'needs-you'],
     ['an idle chat with a live terminal', { liveTerminals: 1 }, 'background-command'],
     ['a running turn with a live terminal', { turn: 'running', liveTerminals: 2 }, 'working'],

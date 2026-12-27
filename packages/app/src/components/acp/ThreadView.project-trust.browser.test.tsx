@@ -229,11 +229,11 @@ test.each([
   [true, true],
   [false, false],
 ])(
-  'a brain shared with a team (%s) says teammates can change the files: %s',
+  'a brain that can be shared (%s) says everyone who can edit it can change the files: %s',
   async (sharedBrain, says) => {
     mountThread([{ ...request, sharedBrain }]).show();
     const text = (await screen.findByTestId('agent-thread-project-trust')).textContent ?? '';
-    expect(text.includes('Teammates who can edit this brain')).toBe(says);
+    expect(text.includes('Anyone who can edit this brain')).toBe(says);
     expect(text.includes('a repository you downloaded')).toBe(!says);
   },
 );
@@ -284,7 +284,7 @@ test('a folder that could not be checked fully asks without listing a made-up fi
   expect(screen.queryByTestId('agent-thread-project-trust-files')).toBeNull();
 });
 
-test('an allowed brain whose config changed shows one line naming the files', async () => {
+test('an allowed brain whose config changed shows one line that names two files and lists all four', async () => {
   mountThread([
     {
       kind: 'project_config_changed',
@@ -294,10 +294,37 @@ test('an allowed brain whose config changed shows one line naming the files', as
       ts: 1,
     },
   ]).show();
-  expect((await screen.findByTestId('agent-thread-project-config-changed')).textContent).toBe(
+  const line = await screen.findByTestId('agent-thread-project-config-changed');
+  expect(line.textContent).toContain(
     "Team notes's agent config changed since your last chat here: .codex/con\\u202efig.toml, .mcp.json and 2 more files. Review it in Brain settings › Folder sync › Agent config files.",
   );
   expect(screen.queryByTestId('agent-thread-project-trust-allow')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Which files' }));
+  expect((await screen.findAllByRole('definition')).map((file) => file.textContent)).toEqual(
+    expect.arrayContaining([
+      '.codex/con\\u202efig.toml',
+      '.mcp.json',
+      '.claude/settings.json',
+      'opencode.json',
+    ]),
+  );
+  expect(screen.getByText('opencode.json')).toBeVisible();
+});
+
+test('a change line that names every file offers no list', async () => {
+  mountThread([
+    {
+      kind: 'project_config_changed',
+      brainName: 'Team notes',
+      added: ['opencode.json'],
+      changed: ['.mcp.json', '.claude/settings.json'],
+      ts: 1,
+    },
+  ]).show();
+  expect((await screen.findByTestId('agent-thread-project-config-changed')).textContent).toContain(
+    'opencode.json, .mcp.json, .claude/settings.json.',
+  );
+  expect(screen.queryByRole('button', { name: 'Which files' })).toBeNull();
 });
 
 test('a brain allowed before its first chat shows one line listing files that includes', async () => {

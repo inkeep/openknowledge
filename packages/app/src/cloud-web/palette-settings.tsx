@@ -206,7 +206,6 @@ const OFFERED: Record<SettingsSearchResultEntryId, Offered> = {
   'folderSync.backgroundSync': cloudBrainOnly,
   'folderSync.stuckFiles': cloudBrainOnly,
   'folderSync.notices': cloudBrainOnly,
-  'folderSync.agentConfigSection': onDesktop,
   'folderSync.agentConfig': onDesktop,
   'folderSync.dangerZone': cloudBrainOnly,
 };

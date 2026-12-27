@@ -70,14 +70,9 @@ export interface UpdateBlockerSubject {
 
 export function blockerOf(chat: UpdateBlockerSubject): UpdateBlockerReason | null {
   if (chat.closed || chat.archived) return null;
-  if (chat.awaitingAnswer || chat.status === 'auth_required') return 'needs-you';
-  if (
-    chat.turn !== 'idle' ||
-    threadTabState({ status: chat.status }) === 'working' ||
-    chat.restart !== 'idle'
-  ) {
-    return 'working';
-  }
+  const state = threadTabState({ status: chat.status });
+  if (chat.awaitingAnswer || state === 'needs-you') return 'needs-you';
+  if (chat.turn !== 'idle' || state === 'working' || chat.restart !== 'idle') return 'working';
   return chat.liveTerminals > 0 ? 'background-command' : null;
 }
 

@@ -550,6 +550,17 @@ describe('ThreadView agent settings (disable, not hide)', () => {
     );
   });
 
+  test.each([
+    [false, "Claude Agent hasn't reported its settings yet"],
+    [true, "Claude Agent doesn't offer any settings to adjust"],
+  ] as const)(
+    'an approval shows the settings reason for an active turn of %s',
+    async (turnActive, reason) => {
+      model = makeModel({ turnActive });
+      expect(await settingsMenuText(makeInfo({ status: 'awaiting_permission' }))).toContain(reason);
+    },
+  );
+
   test("an exited thread that never advertised settings reads 'none', not 'not yet'", async () => {
     expect(await settingsMenuText(makeInfo({ status: 'exited' }))).toContain(
       "Claude Agent doesn't offer any settings to adjust",

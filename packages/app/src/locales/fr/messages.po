@@ -2952,6 +2952,9 @@ msgstr "Les scripts sont affichés pour relecture, jamais exécutés."
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Ceux qu’OpenKnowledge a déjà essayé d’envoyer restent sur cet appareil."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Toute personne qui peut modifier ce cerveau peut les ajouter ou les modifier."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Toute personne disposant d’un compte Google Workspace sur <0>{domain}</0> peut rejoindre l’espace en tant que membre, sans invitation."
 
@@ -9083,11 +9086,11 @@ msgstr "Anciens dossiers de compétences"
 msgid "Less than a minute left"
 msgstr "Moins d'une minute restante"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Autoriser les outils d'IA à utiliser des fichiers de ce dossier, comme .mcp.json, .claude/ et .codex/, qui peuvent exécuter des commandes sur cet ordinateur. Toute personne qui peut modifier ce cerveau peut les ajouter ou les modifier. S'applique à tous les agents."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Autoriser les outils d'IA à utiliser des fichiers de ce dossier, comme .mcp.json, .claude/ et .codex/, qui peuvent exécuter des commandes sur cet ordinateur. S'applique à tous les agents."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Autoriser les outils d'IA à utiliser des fichiers de ce dossier, comme .mcp.json, .claude/ et .codex/, qui peuvent exécuter des commandes sur cet ordinateur. Les membres de l'équipe qui peuvent modifier ce cerveau peuvent les ajouter ou les modifier. S'applique à tous les agents."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Autoriser toute personne de <0>{domain}</0> à rejoindre"
@@ -15293,9 +15296,6 @@ msgstr "Nom de l’équipe"
 
 msgid "Team Wiki"
 msgstr "Wiki d'équipe"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Les membres de l'équipe qui peuvent modifier ce cerveau peuvent les ajouter ou les modifier."
 
 msgid "Tell us how it's going"
 msgstr "Dites-nous comment ça se passe"

@@ -26,6 +26,7 @@ export class AgentPresenceBroadcaster {
   private destroyed = false;
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private readonly setObservers = new Set<(agentId: string) => void>();
+  private readonly returnObservers = new Set<(agentId: string) => void>();
   private readonly identityDerived = new Set<string>();
 
   constructor(hocuspocus: Hocuspocus, options: AgentPresenceOptions = {}) {
@@ -77,6 +78,15 @@ export class AgentPresenceBroadcaster {
   observePresenceSet(observer: (agentId: string) => void): () => void {
     this.setObservers.add(observer);
     return () => this.setObservers.delete(observer);
+  }
+
+  observeReturn(observer: (agentId: string) => void): () => void {
+    this.returnObservers.add(observer);
+    return () => this.returnObservers.delete(observer);
+  }
+
+  announceReturn(agentId: string): void {
+    for (const observe of this.returnObservers) observe(agentId);
   }
 
   clearPresence(agentId: string, { untouchedSince = Number.POSITIVE_INFINITY } = {}): void {

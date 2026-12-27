@@ -219,3 +219,36 @@ test('the agent chats a mounted comment follows are those of the brain shown, as
 
   expect(followed()).toEqual([['second-chat', 'needs-you']]);
 });
+
+test('a request that reopens a closed chat points to that chat once the chat asks for an approval', async () => {
+  const tell = (frame: unknown) => getAgentThreadClient().receiveServerFrame(JSON.stringify(frame));
+  const launch = {
+    threadId: crypto.randomUUID(),
+    requestMessageId: crypto.randomUUID(),
+    agentId: 'codex-acp',
+  };
+  await claimCommentAgentLaunch(launch);
+  const closed: ThreadInfo = {
+    threadId: 'closed-chat',
+    agent: { source: 'registry', id: 'codex-acp', name: 'Codex' },
+    title: 'Codex',
+    status: 'exited',
+    archived: true,
+    commentThreadId: launch.threadId,
+    createdAt: 1,
+    lastActivityAt: 1,
+    lastSeq: -1,
+  };
+  tell({ op: 'threads', threads: [closed] });
+  const { result } = renderHook(() => useCommentAgentRequests(true));
+  const followed = () => result.current.map(({ chatId, state }) => [chatId, state]);
+  await waitFor(() => expect(followed()).toEqual([[null, 'working']]));
+
+  const reopened = { ...closed, archived: false };
+  act(() => tell({ op: 'info', info: { ...reopened, status: 'spawning' } }));
+  expect(followed()).toEqual([[null, 'working']]);
+  act(() => tell({ op: 'info', info: { ...reopened, status: 'awaiting_permission' } }));
+  expect(followed()).toEqual([['closed-chat', 'needs-you']]);
+  act(() => tell({ op: 'info', info: { ...reopened, status: 'spawning' } }));
+  expect(followed()).toEqual([[null, 'working']]);
+});

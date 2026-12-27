@@ -247,6 +247,20 @@ test.each(HOSTS)(
   },
 );
 
+test('the palette lists Agent config files once, and choosing it opens Folder sync', async () => {
+  const desktop = await openLocalBrain({ status: 'running' });
+  await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await palette.getByRole('combobox').fill('agent config files');
+  const option = palette.getByRole('option', { name: /Agent config files.*Folder sync/ });
+  await expect.element(option.first()).toBeVisible();
+  expect(option.elements()).toHaveLength(1);
+  await option.click();
+  await expect
+    .poll(() => desktop.router.state.location.search)
+    .toMatchObject({ settings: 'folder-sync' });
+});
+
 test('Delete brain in a ready local brain goes to General', async () => {
   const desktop = await openLocalBrain({ status: 'running' });
   await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();

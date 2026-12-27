@@ -2391,7 +2391,10 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
     { setup: 'accepted', location: 'scratch' },
     { setup: 'declined', location: 'scratch' },
     ...(id === 'codex-acp'
-      ? ([{ setup: 'accepted with saved approval', location: 'scratch' }] as const)
+      ? ([
+          { setup: 'accepted with saved approval', location: 'scratch' },
+          { setup: 'accepted only in the login shell', location: 'scratch' },
+        ] as const)
       : []),
     { setup: 'accepted', location: 'home' },
     { setup: 'declined', location: 'home' },
@@ -2408,11 +2411,17 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
       const editor = id === 'claude-acp' ? 'claude' : 'codex';
       const { isOwnManagedEntry, userMcpTarget, readExistingMcpEntry, writeUserMcpConfigs } =
         await import('@inkeep/openknowledge');
+      const shellOnly = setup === 'accepted only in the login shell';
+      if (shellOnly) {
+        vi.stubEnv('CODEX_HOME', undefined);
+        vi.stubEnv('OK_SHELL_CODEX_HOME', join(home, 'shell'));
+        await mkdir(join(home, 'shell'));
+      }
       const target = userMcpTarget(editor);
       const config = target.configPath('', home);
       expect(config.startsWith(home + sep)).toBe(true);
       await mkdir(join(home, '.' + editor), { recursive: true });
-      const managed = setup !== 'declined';
+      const managed = setup !== 'declined' && !shellOnly;
       const launcher =
         process.platform === 'win32'
           ? {
@@ -2431,7 +2440,7 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
               ],
             }
           : { command: cliPath, args: ['mcp'] };
-      if (managed) {
+      if (setup !== 'declined') {
         const [written] = await writeUserMcpConfigs({ home, editors: [editor] });
         expect(written?.action).toBe('written');
         expect(readExistingMcpEntry(target, '', home)).toEqual(launcher);
@@ -2448,7 +2457,7 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
         });
         expect(isOwnManagedEntry(saved)).toBe(false);
       }
-      const before = managed ? await readFile(config) : null;
+      const before = setup === 'declined' ? null : await readFile(config);
       const folder = location === 'folder' ? join(home, 'Notes') : null;
       if (folder) await mkdir(folder);
       const brain = agentBrainFor({

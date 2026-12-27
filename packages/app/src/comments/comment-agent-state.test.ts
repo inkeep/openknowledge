@@ -49,10 +49,11 @@ function states(
   rosterLoaded = true,
 ): Record<string, string> {
   return Object.fromEntries(
-    localCommentAgentRequests(rows, { rosterLoaded, chat: () => state }, NOW).map((request) => [
-      request.requestMessageId,
-      request.state,
-    ]),
+    localCommentAgentRequests(
+      rows,
+      { rosterLoaded, chat: () => state, chats: () => (state === null ? [] : [state.info]) },
+      NOW,
+    ).map((request) => [request.requestMessageId, request.state]),
   );
 }
 
@@ -118,6 +119,14 @@ describe('a comment agent request’s state on this computer', () => {
       late: 'stopped',
     });
     expect(states([row('failed', { failed: true })], null)).toEqual({ failed: 'stopped' });
+  });
+
+  test('a request that never got a chat stays stopped when another chat of its comment asks for an approval', () => {
+    const asking = chat([], { commentThreadId: 'thread-1', status: 'awaiting_permission' });
+    expect(states([row('late', { claimedAt: NOW - LAUNCH_GRACE_MS })], asking)).toEqual({
+      late: 'stopped',
+    });
+    expect(states([row('opening')], asking)).toEqual({ opening: 'needs-you' });
   });
 
   test('a chat that never received the request reads as stopped after the grace', () => {

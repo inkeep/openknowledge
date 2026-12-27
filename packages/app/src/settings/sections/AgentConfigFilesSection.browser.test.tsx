@@ -182,9 +182,9 @@ test('a pick keeps the last answers this window could read when it has since hea
   );
 });
 
-test('only a Cloud brain warns that teammates can change the files that run commands here', async () => {
+test('only a Cloud brain warns that everyone who can edit it can change the files that run commands here', async () => {
   const warning =
-    /can run commands on this computer\. Teammates who can edit this brain can add or change them\./;
+    /can run commands on this computer\. Anyone who can edit this brain can add or change them\./;
   await mount(cloudBrain());
   expect(await screen.findByText(warning)).toBeVisible();
 

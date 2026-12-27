@@ -158,30 +158,36 @@ test('a sent Stop ends with its turn even when the next turn starts in the same 
   expect(screen.getByTestId('agent-thread-cancel').getAttribute('aria-label')).toBe('Stop');
 });
 
-test('a message sent while the agent is still starting waits in view and goes out once it is ready', async () => {
-  const info = echoThread({ status: 'spawning' });
-  mountThread(info);
-  await typeDraft(info.threadId, 'summarise the standup');
+test.each([
+  ['is still starting', 'spawning'],
+  ['waits for an approval before it can start', 'awaiting_permission'],
+] as const)(
+  'a message sent while the agent %s waits in view and goes out once it is ready',
+  async (_when, status) => {
+    const info = echoThread({ status });
+    mountThread(info);
+    await typeDraft(info.threadId, 'summarise the standup');
 
-  await userEvent.click(composer());
-  await userEvent.keyboard('{Enter}');
+    await userEvent.click(composer());
+    await userEvent.keyboard('{Enter}');
 
-  expect((await screen.findByTestId('agent-thread-send-held')).textContent).toContain(
-    'Sends when Echo is ready',
-  );
-  expect(threadRoot().getAttribute('data-composer-send-state')).toBe('held');
-  expect(composer().textContent).toBe('summarise the standup');
-  expect(framesOf('prompt')).toHaveLength(0);
+    expect((await screen.findByTestId('agent-thread-send-held')).textContent).toContain(
+      'Sends when Echo is ready',
+    );
+    expect(threadRoot().getAttribute('data-composer-send-state')).toBe('held');
+    expect(composer().textContent).toBe('summarise the standup');
+    expect(framesOf('prompt')).toHaveLength(0);
 
-  await receive({ op: 'info', info: { ...info, status: 'ready' } });
-  const reqId = await nextFrame('prompt', 1);
-  expect(framesOf('prompt')[0]?.content).toBe('summarise the standup');
-  await receive({ op: 'message_accepted', reqId });
+    await receive({ op: 'info', info: { ...info, status: 'ready' } });
+    const reqId = await nextFrame('prompt', 1);
+    expect(framesOf('prompt')[0]?.content).toBe('summarise the standup');
+    await receive({ op: 'message_accepted', reqId });
 
-  await waitFor(() => expect(composer().textContent).toBe(''));
-  expect(screen.queryByTestId('agent-thread-send-held')).toBeNull();
-  expect(threadRoot().getAttribute('data-composer-send-state')).toBe('idle');
-});
+    await waitFor(() => expect(composer().textContent).toBe(''));
+    expect(screen.queryByTestId('agent-thread-send-held')).toBeNull();
+    expect(threadRoot().getAttribute('data-composer-send-state')).toBe('idle');
+  },
+);
 
 test('a first message sent the moment the agent becomes ready, before the chat has caught up, goes out at once and is never held', async () => {
   const info = echoThread({ status: 'spawning', lastSeq: 0 });

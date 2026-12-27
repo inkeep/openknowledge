@@ -3,14 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import type { LocalFolderHostOptions } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { resolveLockDir } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { buildManagedServerEntry } from './editors.ts';
 import { removeLockAsIfItsProcessExited } from './exited-server-lock.test-helper.ts';
 import { type BootedStartServer, bootStartServer, runStartCommand, startCommand } from './start.ts';
 
-const hostCalls = vi.hoisted(
-  () => [] as Array<{ readonly agentThreads?: { readonly terminalAuthAvailable?: boolean } }>,
-);
+const hostCalls = vi.hoisted((): LocalFolderHostOptions[] => []);
 
 vi.mock('@inkeep/openknowledge-node-sqlite-host/local-folder', async (importOriginal) => {
   const actual =
@@ -59,6 +59,32 @@ describe('--terminal-auth reaches the folder host', () => {
     }
     await rm(dir, { recursive: true, force: true });
     await rm(fakeHome, { recursive: true, force: true });
+  });
+
+  test("the folder host looks for tools in the launched agent's settings folder", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const configPath = resolve(homeDir, '.claude.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({ mcpServers: { openknowledge: buildManagedServerEntry() } }),
+    );
+    booting = bootStartServer({
+      diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+      cwd: tmpDir,
+      host: '127.0.0.1',
+      skipAutoInit: true,
+    });
+    await booting;
+    const probe = hostCalls[0]?.agentThreads?.probeHarnessManagedMcpEntry;
+    expect(await probe?.('claude', tmpDir, { CLAUDE_CONFIG_DIR: tmpDir })).toBeNull();
+    expect(await probe?.('claude', tmpDir, { CLAUDE_CONFIG_DIR: homeDir })).toMatchObject({
+      configPath,
+    });
   });
 
   test.each([

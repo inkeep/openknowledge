@@ -172,6 +172,14 @@ async function waitReady(manager: AcpThreadManager, threadId: string): Promise<v
   await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'the thread to start');
 }
 
+async function waitReadyEvent(events: ThreadEvent[]): Promise<void> {
+  await waitFor(
+    () => events.some((event) => event.kind === 'status' && event.status === 'ready'),
+    15_000,
+    'the ready event',
+  );
+}
+
 describe('pi bridge consent flow', () => {
   test('an already-provisioned brain starts silently — no prompt, no provisioning', async () => {
     let ensureCalls = 0;
@@ -183,8 +191,8 @@ describe('pi bridge consent flow', () => {
       },
     });
     const events: ThreadEvent[] = [];
-    const { threadId } = await startThread(manager, events);
-    await waitReady(manager, threadId);
+    await startThread(manager, events);
+    await waitReadyEvent(events);
     expect(findRequest(events)).toBeUndefined();
     expect(findStatus(events)).toBeUndefined();
     expect(ensureCalls).toBe(0);
@@ -213,11 +221,10 @@ describe('pi bridge consent flow', () => {
     expect(req.agentName).toBe(manager.getInfo(threadId)?.agent.name);
     expect(req.cwd).toBe(unprovisioned.canonicalCwd);
     expect(req.cwd).not.toBe(seen[0]);
-    expect(manager.getInfo(threadId)?.status).not.toBe('ready');
+    expect(manager.getInfo(threadId)?.status).toBe('awaiting_permission');
 
     manager.respondPiBridgeConsent(threadId, req.requestId, { kind: 'granted' });
-    await waitReady(manager, threadId);
-    await waitFor(() => findStatus(events) !== undefined, 5_000, 'the outcome event');
+    await waitReadyEvent(events);
     const status = findStatus(events);
     expect(status).toMatchObject({
       state: 'ready',
@@ -226,6 +233,8 @@ describe('pi bridge consent flow', () => {
       trust: 'added',
     });
     expect(events.some((e) => e.kind === 'pi_bridge_consent_resolved')).toBe(true);
+    const statuses = events.flatMap((e) => (e.kind === 'status' ? [e.status] : []));
+    expect(statuses.slice(-3)).toEqual(['awaiting_permission', 'spawning', 'ready']);
     expect(ensuredPaths).toEqual([{ cwd: seen[0], approvedCanonicalCwd: req.cwd }]);
   }, 30_000);
 
@@ -457,8 +466,8 @@ describe('pi bridge consent flow', () => {
   test('unwired seams start the thread with no prompt and no events', async () => {
     const manager = makeManager({});
     const events: ThreadEvent[] = [];
-    const { threadId } = await startThread(manager, events);
-    await waitReady(manager, threadId);
+    await startThread(manager, events);
+    await waitReadyEvent(events);
     expect(findRequest(events)).toBeUndefined();
     expect(findStatus(events)).toBeUndefined();
   }, 30_000);

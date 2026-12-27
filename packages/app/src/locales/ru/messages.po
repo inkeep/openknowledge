@@ -2954,6 +2954,9 @@ msgstr "Скрипты показываются для проверки и ни�
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Те из них, которые OpenKnowledge уже пытался отправить, остаются на этом устройстве."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Любой, кто может редактировать этот мозг, может добавлять или изменять их."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Любой пользователь с аккаунтом Google Workspace в домене <0>{domain}</0> может присоединиться как участник без приглашения."
 
@@ -9085,11 +9088,11 @@ msgstr "Папки навыков устаревшего формата"
 msgid "Less than a minute left"
 msgstr "Осталось меньше минуты"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Разрешите инструментам ИИ использовать файлы в этой папке, например .mcp.json, .claude/ и .codex/, которые могут выполнять команды на этом компьютере. Любой, кто может редактировать этот мозг, может добавлять или изменять их. Действует для всех агентов."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Разрешите инструментам ИИ использовать файлы в этой папке, например .mcp.json, .claude/ и .codex/, которые могут выполнять команды на этом компьютере. Действует для всех агентов."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Разрешите инструментам ИИ использовать файлы в этой папке, например .mcp.json, .claude/ и .codex/, которые могут выполнять команды на этом компьютере. Участники команды, которые могут редактировать этот мозг, могут добавлять или изменять их. Действует для всех агентов."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Разрешить присоединяться всем из домена <0>{domain}</0>"
@@ -15295,9 +15298,6 @@ msgstr "Название команды"
 
 msgid "Team Wiki"
 msgstr "Вики команды"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Участники команды, которые могут редактировать этот мозг, могут добавлять или изменять их."
 
 msgid "Tell us how it's going"
 msgstr "Расскажите о своих впечатлениях"

@@ -42,7 +42,11 @@ function publish(): void {
   const rosterLoaded = client.getInitialRosterThreadIds() !== null;
   const next = localCommentAgentRequests(
     rows,
-    { rosterLoaded, chat: (chatId) => client.getThread(chatId) },
+    {
+      rosterLoaded,
+      chat: (chatId) => client.getThread(chatId),
+      chats: () => client.getThreads(),
+    },
     Date.now(),
   );
   if (

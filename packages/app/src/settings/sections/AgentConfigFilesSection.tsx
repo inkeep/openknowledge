@@ -70,7 +70,7 @@ function AgentConfigFilesRow({
       entry="folderSync.agentConfig"
       description={
         shared
-          ? t`Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent.`
+          ? t`Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent.`
           : t`Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent.`
       }
       options={options}

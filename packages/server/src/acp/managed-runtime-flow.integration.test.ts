@@ -348,11 +348,13 @@ describe('package admission after runtime preparation', () => {
               .toBe('error');
           }
           expect(existsSync(join(home, 'npm-cache', '_cacache'))).toBe(false);
-          const consentAt = events.findIndex((event) => event.kind === 'runtime_consent_request');
-          expect(consentAt).toBeGreaterThanOrEqual(0);
+          const answeredAt = events.findLastIndex((event) =>
+            event.kind.startsWith('runtime_consent_'),
+          );
+          expect(answeredAt).toBeGreaterThanOrEqual(0);
           expect(
             events
-              .slice(consentAt)
+              .slice(answeredAt)
               .some((event) => event.kind === 'status' && event.status === 'spawning'),
           ).toBe(false);
         } finally {
@@ -527,6 +529,7 @@ describe('managed-runtime consent + download flow', () => {
     expect(req?.version).toBe(MANAGED_NODE_VERSION);
     expect(req?.agentName).toBe('NPX Agent');
     expect(req?.reason).toBe('missing');
+    expect(manager.getInfo(info.threadId)?.status).toBe('awaiting_permission');
 
     if (req === undefined) throw new Error('unreachable');
     manager.respondRuntimeConsent(info.threadId, req.requestId, { kind: 'granted' });

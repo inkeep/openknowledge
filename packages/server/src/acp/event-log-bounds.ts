@@ -2,6 +2,8 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { CodexLegacyAgentIdentity } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import { isCodexLegacyWarningUpdate } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { asRecord, stringField } from '@inkeep/openknowledge-core/acp/tool-call-input';
+import { TranscriptLimit } from './terminals.ts';
 
 const EVENT_TEXT_CAP = 16_000;
 // WARN: keep at least TERMINAL_RENDER_CHAR_CAP (packages/app/src/lib/acp/terminal-text.ts), the part of a command's output that its card shows.
@@ -62,6 +64,42 @@ export function boundSessionUpdateForLog(update: SessionUpdate): SessionUpdate {
   const content = Array.isArray(u.content) ? u.content.map(boundBlock) : u.content;
   if (!changed) return update;
   return { ...update, content, rawOutput, _meta } as SessionUpdate;
+}
+
+export function releaseHeldOutput(limits: Map<string, TranscriptLimit>): SessionUpdate[] {
+  const held = [...limits].flatMap(([toolCallId, limit]): SessionUpdate[] => {
+    const data = limit.ending();
+    if (data === null) return [];
+    const _meta = { terminal_output_delta: { data, terminal_id: toolCallId } };
+    return [{ sessionUpdate: 'tool_call_update', toolCallId, _meta }];
+  });
+  limits.clear();
+  return held;
+}
+
+export function limitStreamedOutput(
+  update: SessionUpdate,
+  limits: Map<string, TranscriptLimit>,
+): SessionUpdate | null {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
+    return update;
+  const { toolCallId, status } = update;
+  const { terminal_output_delta: piece, ...meta } = asRecord(update._meta);
+  const added = stringField(asRecord(piece), 'data');
+  const limit = limits.get(toolCallId) ?? new TranscriptLimit();
+  if (added !== null) limits.set(toolCallId, limit);
+  const admitted = added === null || limit.admits(added);
+  const ended = status === 'completed' || status === 'failed';
+  const ending = ended ? limit.ending() : null;
+  if (ended) limits.delete(toolCallId);
+  if (ending !== null) {
+    const delta = { ...asRecord(piece), data: ending, terminal_id: toolCallId };
+    return { ...update, _meta: { ...meta, terminal_output_delta: delta } };
+  }
+  if (admitted) return update;
+  const { _meta: _paused, ...rest } = update;
+  if (Object.keys(meta).length > 0) return { ...rest, _meta: meta };
+  return Object.keys(rest).length > 2 ? rest : null;
 }
 
 const COALESCIBLE_CHUNK_KINDS = new Set([

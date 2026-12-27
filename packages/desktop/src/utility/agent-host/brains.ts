@@ -750,8 +750,13 @@ export function createAgentBrains(
               );
             },
           }),
-      probeHarnessManagedMcpEntry: async (editorId, agentCwd) =>
-        (await import('@inkeep/openknowledge')).probeOwnManagedEditorMcpEntry(editorId, agentCwd),
+      probeHarnessManagedMcpEntry: async (editorId, agentCwd, env, userOnly) =>
+        (await import('@inkeep/openknowledge')).probeOwnManagedEditorMcpEntry(
+          editorId,
+          agentCwd,
+          undefined,
+          { env, userOnly },
+        ),
       resolveCloudMcp: () => cloudMcpForDivergence(latest(), getCloudRelease),
       threadIdEnv: true,
       warmAgentLaunches: true,

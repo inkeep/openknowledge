@@ -2952,6 +2952,9 @@ msgstr "任何指令碼都只會顯示出來供你檢查，絕不會執行。"
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "其中 OpenKnowledge 已嘗試傳送過的內容會保留在這部裝置上。"
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "任何可編輯此大腦的人都可以新增或變更這些檔案。"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "任何擁有 <0>{domain}</0> Google Workspace 帳戶的人，無需邀請即可以成員身分加入。"
 
@@ -9083,11 +9086,11 @@ msgstr "舊版技能資料夾"
 msgid "Less than a minute left"
 msgstr "剩餘不到一分鐘"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "允許 AI 工具使用此資料夾中的 .mcp.json、.claude/ 和 .codex/ 等檔案，這些檔案可在這部電腦上執行指令。任何可編輯此大腦的人都可以新增或變更這些檔案。適用於所有智慧代理。"
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "允許 AI 工具使用此資料夾中的 .mcp.json、.claude/ 和 .codex/ 等檔案，這些檔案可在這部電腦上執行指令。適用於所有智慧代理。"
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "允許 AI 工具使用此資料夾中的 .mcp.json、.claude/ 和 .codex/ 等檔案，這些檔案可在這部電腦上執行指令。可編輯此大腦的團隊成員可以新增或變更這些檔案。適用於所有智慧代理。"
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "允許 <0>{domain}</0> 的任何人加入"
@@ -15293,9 +15296,6 @@ msgstr "團隊名稱"
 
 msgid "Team Wiki"
 msgstr "團隊維基"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "可編輯此大腦的團隊成員可以新增或變更這些檔案。"
 
 msgid "Tell us how it's going"
 msgstr "告訴我們進行得怎麼樣"

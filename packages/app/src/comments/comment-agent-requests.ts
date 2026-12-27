@@ -50,6 +50,7 @@ import {
   recordCommentAgentChat,
   reopenCommentAgentLaunch,
 } from './comment-agent-launches';
+import { commentChatOf } from './comment-agent-state';
 import { draftFromCommentMessage } from './comment-mention-draft';
 import { findMentionableAgent, listMentionableAgents } from './use-mentionable-agents';
 import { readCommentThread } from './v1-client';
@@ -422,21 +423,6 @@ async function deliver(
       ? { kind: 'capacity' }
       : { kind: 'failed' };
   }
-}
-
-function commentChatOf(
-  chats: readonly ThreadInfo[],
-  commentThreadId: string,
-  agentId: string,
-): ThreadInfo | undefined {
-  return chats
-    .filter(
-      (info) =>
-        info.commentThreadId === commentThreadId &&
-        info.agent.source === 'registry' &&
-        info.agent.id === agentId,
-    )
-    .at(-1);
 }
 
 function startedSince(

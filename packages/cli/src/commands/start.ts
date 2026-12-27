@@ -424,8 +424,8 @@ function agentHarnessOptions(): Pick<LocalFolderHostOptions, 'localOpCliArgs'> &
   > {
   return {
     localOpCliArgs: [process.execPath, process.argv[1]],
-    probeHarnessManagedMcpEntry: (editorId, agentCwd) =>
-      probeOwnManagedEditorMcpEntry(editorId, agentCwd),
+    probeHarnessManagedMcpEntry: (editorId, agentCwd, env, userOnly) =>
+      probeOwnManagedEditorMcpEntry(editorId, agentCwd, undefined, { env, userOnly }),
     probePiAcpBridge: (agentCwd) => probePiBridgeState(agentCwd),
     ensurePiAcpBridge: (agentCwd, approvedCanonicalCwd) =>
       ensurePiBridge(agentCwd, undefined, undefined, undefined, approvedCanonicalCwd),

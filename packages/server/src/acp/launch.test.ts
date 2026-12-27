@@ -31,6 +31,7 @@ import {
 import { agentUpdatesSettled } from './install-store.ts';
 import {
   AgentLaunchError,
+  agentToolFolders,
   brokenInterpreterHint,
   declinedRepairHint,
   ensureBinaryInstalled,
@@ -68,6 +69,16 @@ import {
   withAcquisitionHome,
 } from './package-acquisition.test-helper.ts';
 import type { RegistryAgent, RegistryBinaryTarget } from './registry.ts';
+
+test('agent settings folder names ignore case only on Windows', () => {
+  const env = { Codex_Home: 'codex', claude_config_dir: 'claude' };
+  const cwd = tmpdir();
+  expect(agentToolFolders(env, cwd, 'win32')).toEqual({
+    CODEX_HOME: join(cwd, 'codex'),
+    CLAUDE_CONFIG_DIR: join(cwd, 'claude'),
+  });
+  expect(agentToolFolders(env, cwd, 'linux')).toEqual({});
+});
 
 describe('package acquisition descriptor boundaries', () => {
   test.each([

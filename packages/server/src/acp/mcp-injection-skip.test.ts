@@ -139,6 +139,7 @@ const hit: HarnessManagedMcpEntryHit = {
   editorId: 'codex',
   scope: 'project',
   configPath: '/tmp/acp-injection-skip-project/.codex/config.toml',
+  serverName: 'openknowledge',
 };
 
 describe('buildMcpServers × probeHarnessManagedMcpEntry', () => {

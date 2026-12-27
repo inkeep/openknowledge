@@ -2952,6 +2952,9 @@ msgstr "Os scripts são exibidos para revisão, nunca executados."
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Os que o OpenKnowledge já tentou enviar permanecem neste dispositivo."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Qualquer pessoa que possa editar este cérebro pode adicioná-los ou alterá-los."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Qualquer pessoa com uma conta do Google Workspace em <0>{domain}</0> pode entrar como membro, sem convite."
 
@@ -9083,11 +9086,11 @@ msgstr "Pastas de habilidades legadas"
 msgid "Less than a minute left"
 msgstr "Falta menos de um minuto"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Permite que as ferramentas de IA usem arquivos desta pasta, como .mcp.json, .claude/ e .codex/, que podem executar comandos neste computador. Qualquer pessoa que possa editar este cérebro pode adicioná-los ou alterá-los. Vale para todos os agentes."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Permite que as ferramentas de IA usem arquivos desta pasta, como .mcp.json, .claude/ e .codex/, que podem executar comandos neste computador. Vale para todos os agentes."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Permite que as ferramentas de IA usem arquivos desta pasta, como .mcp.json, .claude/ e .codex/, que podem executar comandos neste computador. Membros da equipe que podem editar este cérebro podem adicioná-los ou alterá-los. Vale para todos os agentes."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Permitir que qualquer pessoa de <0>{domain}</0> entre"
@@ -15293,9 +15296,6 @@ msgstr "Nome da equipe"
 
 msgid "Team Wiki"
 msgstr "Wiki da equipe"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Membros da equipe que podem editar este cérebro podem adicioná-los ou alterá-los."
 
 msgid "Tell us how it's going"
 msgstr "Conte como está indo"

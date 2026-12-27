@@ -13,6 +13,8 @@ import {
   OK_AGENT_NAME_ENV,
   OK_CONNECTION_ID_ENV,
   OK_HOSTED_AGENT_ENV,
+  TOOL_FOLDER_VARIABLES,
+  type ToolFolders,
 } from '@inkeep/openknowledge-core';
 import type { ThreadInstallFailureReason } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
@@ -3350,6 +3352,20 @@ export function incompatibleNodeHint(launch: ResolvedLaunch, detail: string): st
 
 export function expiredIncompatibleNodeHint(launch: ResolvedLaunch, detail: string): string {
   return `\`${launch.cmd}\` cannot run this agent with the selected Node.js runtime (${detail}). The offer to download a private compatible copy of Node.js expired before it was answered — upgrade Node.js, or start the agent again to get it back.`;
+}
+
+export function agentToolFolders(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  platform = process.platform,
+): ToolFolders {
+  const folders: Record<string, string> = {};
+  const names = platform === 'win32' ? Object.keys(env).sort() : undefined;
+  for (const key of TOOL_FOLDER_VARIABLES) {
+    const folder = env[names?.find((name) => name.toUpperCase() === key) ?? key];
+    if (folder) folders[key] = resolve(cwd, folder);
+  }
+  return folders;
 }
 
 export function envPath(env: Record<string, string>): string | undefined {

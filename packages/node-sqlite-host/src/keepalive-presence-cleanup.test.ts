@@ -1,12 +1,19 @@
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import type { ThreadServerFrame } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-core/public-api';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket as WsClient } from 'ws';
 import { acpWriter } from '../../server/src/acp/document-write.ts';
+import { writeResumableAgentEntry } from '../../server/src/acp/thread-manager.test-helper.ts';
 import { toBroadcasterKey } from '../../server/src/agent-id.ts';
 import { writerPresenceKey } from '../../server/src/identity/writer-presence-key.ts';
-import { bootFolderHostRig, type FolderHostRig } from './folder-host-rig.test-helper.ts';
+import {
+  bootFolderHostRig,
+  type FolderHostRig,
+  makeFolderHostSandbox,
+} from './folder-host-rig.test-helper.ts';
 import { writeDocumentAt } from './write-document.test-helper.ts';
 
 async function poll<T>(
@@ -93,6 +100,64 @@ describe('one agent session reached by several routes', () => {
     await openMcpConnection(rig, 'second-chat');
     expect(shown()).toEqual([chatKey(rig, 'one-chat'), chatKey(rig, 'second-chat')].sort());
   });
+
+  test('a chat closed and opened again on a held MCP connection gets its mark back before it writes, and none while it is closed', async () => {
+    const sandbox = await makeFolderHostSandbox();
+    onTestFinished(() => sandbox.close());
+    writeResumableAgentEntry(sandbox.root, 'reader', { FAKE_CAPS: 'resume' });
+    const host = await sandbox.start({
+      keepaliveGraceMs: 100,
+      agentThreads: {
+        globalDir: join(sandbox.home, '.openknowledge'),
+        testAgentsFile: join(sandbox.root, 'acp-agents.json'),
+      },
+    });
+    await host.opening;
+    const rig = { ...sandbox, host, url: host.url, port: host.port };
+    const shown = () => Object.keys(host.runtime.agentPresence.getPresenceMap());
+    const chats = new WsClient(`ws://127.0.0.1:${host.port}/collab/thread`);
+    onTestFinished(() => chats.close());
+    const frames: ThreadServerFrame[] = [];
+    chats.on('message', (data) => frames.push(JSON.parse(String(data))));
+    await new Promise((resolve) => chats.once('open', resolve));
+    const tell = (frame: unknown) => chats.send(JSON.stringify(frame));
+    const answer = async <Op extends ThreadServerFrame['op']>(op: Op) => {
+      await vi.waitFor(() => expect(frames.map((frame) => frame.op)).toContain(op), {
+        timeout: 15_000,
+      });
+      return frames.find((frame) => frame.op === op) as Extract<ThreadServerFrame, { op: Op }>;
+    };
+    const statusOf = (threadId: string) =>
+      frames.findLast((frame) => frame.op === 'info' && frame.info.threadId === threadId);
+
+    tell({
+      op: 'create',
+      reqId: 'c1',
+      agent: { source: 'custom', id: 'reader' },
+      prompt: 'read the plan',
+    });
+    const { threadId } = (await answer('created')).info;
+    await openMcpConnection(rig, threadId);
+    expect(shown()).toEqual([chatKey(rig, threadId)]);
+    await vi.waitFor(
+      () => expect(statusOf(threadId)).toMatchObject({ info: { status: 'ready' } }),
+      { timeout: 15_000 },
+    );
+
+    tell({ op: 'close', threadId });
+    expect((await answer('threads')).threads).toContainEqual(
+      expect.objectContaining({ threadId, archived: true }),
+    );
+    expect(shown()).toEqual([]);
+    await openMcpConnection(rig, 'another-session');
+    expect(shown()).toEqual([chatKey(rig, 'another-session')]);
+
+    tell({ op: 'resume', reqId: 'r1', threadId });
+    await answer('resumed');
+    expect(shown().sort()).toEqual(
+      [chatKey(rig, 'another-session'), chatKey(rig, threadId)].sort(),
+    );
+  }, 60_000);
 
   test('a write after its MCP connection closed keeps its mark when the connection is cleaned up', async () => {
     const rig = await bootTestServer({ keepaliveGraceMs: 500 });

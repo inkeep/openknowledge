@@ -2952,6 +2952,9 @@ msgstr "کوئی بھی اسکرپٹ جائزے کے لیے دکھائی جات�
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "ان میں سے جنہیں OpenKnowledge بھیجنے کی کوشش کر چکا ہے، وہ اس ڈیوائس پر رہتے ہیں۔"
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "جو کوئی بھی اس دماغ کو ایڈٹ کر سکتا ہے وہ انہیں شامل یا تبدیل کر سکتا ہے۔"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "<0>{domain}</0> پر Google Workspace اکاؤنٹ رکھنے والا کوئی بھی شخص دعوت کے بغیر رکن کے طور پر شامل ہو سکتا ہے۔"
 
@@ -9083,11 +9086,11 @@ msgstr "پرانے اسکل فولڈر"
 msgid "Less than a minute left"
 msgstr "ایک منٹ سے کم باقی"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "AI ٹولز کو اس فولڈر کی ایسی فائلیں استعمال کرنے دیں، جیسے .mcp.json، .claude/ اور .codex/، جو اس کمپیوٹر پر کمانڈز چلا سکتی ہیں۔ جو کوئی بھی اس دماغ کو ایڈٹ کر سکتا ہے وہ انہیں شامل یا تبدیل کر سکتا ہے۔ ہر ایجنٹ پر لاگو ہوتا ہے۔"
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "AI ٹولز کو اس فولڈر کی ایسی فائلیں استعمال کرنے دیں، جیسے .mcp.json، .claude/ اور .codex/، جو اس کمپیوٹر پر کمانڈز چلا سکتی ہیں۔ ہر ایجنٹ پر لاگو ہوتا ہے۔"
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "AI ٹولز کو اس فولڈر کی ایسی فائلیں استعمال کرنے دیں، جیسے .mcp.json، .claude/ اور .codex/، جو اس کمپیوٹر پر کمانڈز چلا سکتی ہیں۔ ٹیم کے جو اراکین اس دماغ کو ایڈٹ کر سکتے ہیں وہ انہیں شامل یا تبدیل کر سکتے ہیں۔ ہر ایجنٹ پر لاگو ہوتا ہے۔"
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "<0>{domain}</0> پر کسی کو بھی شامل ہونے دیں"
@@ -15293,9 +15296,6 @@ msgstr "ٹیم کا نام"
 
 msgid "Team Wiki"
 msgstr "ٹیم وکی"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "ٹیم کے جو اراکین اس دماغ کو ایڈٹ کر سکتے ہیں وہ انہیں شامل یا تبدیل کر سکتے ہیں۔"
 
 msgid "Tell us how it's going"
 msgstr "ہمیں بتائیں کہ کیسا چل رہا ہے"

@@ -2952,6 +2952,9 @@ msgstr "Any scripts are shown for review, never run."
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Any that OpenKnowledge has already tried to send stay on this device."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Anyone who can edit this brain can add or change them."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 
@@ -9083,11 +9086,11 @@ msgstr "Legacy skill folders"
 msgid "Less than a minute left"
 msgstr "Less than a minute left"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Let anyone at <0>{domain}</0> join"
@@ -15293,9 +15296,6 @@ msgstr "Team name"
 
 msgid "Team Wiki"
 msgstr "Team Wiki"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Teammates who can edit this brain can add or change them."
 
 msgid "Tell us how it's going"
 msgstr "Tell us how it's going"

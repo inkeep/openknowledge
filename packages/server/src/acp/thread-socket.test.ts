@@ -2163,6 +2163,10 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     );
     if (request?.kind !== 'project_trust_consent_request') throw new Error('unreachable');
     expect(asker.frames.some((frame) => frame.op === 'resumed')).toBe(false);
+    expect(manager.getInfo(threadId)).toMatchObject({
+      archived: false,
+      status: 'awaiting_permission',
+    });
 
     asker.emit(
       JSON.stringify({

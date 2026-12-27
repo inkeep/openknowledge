@@ -2952,6 +2952,9 @@ msgstr "Wszystkie skrypty są wyświetlane do przeglądu i nigdy nie są urucham
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "Te, które OpenKnowledge próbował już wysłać, pozostają na tym urządzeniu."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "Każdy, kto może edytować ten mózg, może je dodawać lub zmieniać."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Każda osoba z kontem Google Workspace w domenie <0>{domain}</0> może dołączyć jako członek, bez zaproszenia."
 
@@ -9083,11 +9086,11 @@ msgstr "Starsze foldery umiejętności"
 msgid "Less than a minute left"
 msgstr "Pozostało mniej niż minuta"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "Pozwól narzędziom AI używać plików w tym folderze, takich jak .mcp.json, .claude/ i .codex/, które mogą wykonywać polecenia na tym komputerze. Każdy, kto może edytować ten mózg, może je dodawać lub zmieniać. Dotyczy wszystkich agentów."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "Pozwól narzędziom AI używać plików w tym folderze, takich jak .mcp.json, .claude/ i .codex/, które mogą wykonywać polecenia na tym komputerze. Dotyczy wszystkich agentów."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "Pozwól narzędziom AI używać plików w tym folderze, takich jak .mcp.json, .claude/ i .codex/, które mogą wykonywać polecenia na tym komputerze. Członkowie zespołu, którzy mogą edytować ten mózg, mogą je dodawać lub zmieniać. Dotyczy wszystkich agentów."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Pozwól dołączać każdemu z domeny <0>{domain}</0>"
@@ -15293,9 +15296,6 @@ msgstr "Nazwa zespołu"
 
 msgid "Team Wiki"
 msgstr "Wiki zespołu"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "Członkowie zespołu, którzy mogą edytować ten mózg, mogą je dodawać lub zmieniać."
 
 msgid "Tell us how it's going"
 msgstr "Powiedz nam, jak idzie"

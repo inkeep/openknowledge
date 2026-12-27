@@ -129,7 +129,7 @@ function startHost({
         forSpawn: async () =>
           [null, { cloudMcp: null, agentCli: undefined, sandboxEnv: {} }, null] as const,
       }),
-      bindLaunch: (chat, launch, _access, loginShellPath) => ({
+      bindLaunch: async (chat, _ticket, launch, _access, loginShellPath) => ({
         launch,
         terminals: new AcpTerminalSet({
           defaultCwd: chat.cwd,

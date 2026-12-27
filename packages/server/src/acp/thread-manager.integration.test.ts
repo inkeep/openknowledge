@@ -17,6 +17,7 @@ import {
   ACP_LAUNCH_FAILURE_LOG,
   currentDesktopProduct,
   followedAgentId,
+  OK_HOSTED_AGENT_ENV,
   openKnowledgeSkillTextFor,
   threadAgentSessionId,
 } from '@inkeep/openknowledge-core';
@@ -4850,6 +4851,107 @@ describe('AcpThreadManager terminals + permission effects', () => {
     await manager.closeThread(info.threadId);
   }, 60_000);
 
+  test.each([
+    [
+      'reports its end',
+      "notify({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed' }); finish();",
+      false,
+      false,
+    ],
+    ['dies before it reports its end', null, false, false],
+    ['dies after printing outside a failed turn', null, true, false],
+    ['is stopped for a retry after a failed turn', null, true, true],
+  ] as const)(
+    'a command that prints a megabyte in small pieces and then %s is saved up to the limit of a terminal, with its end',
+    async (_how, ending, afterFailure, retry) => {
+      const localDir = tmp();
+      writeRequestingAgentEntry(
+        localDir,
+        'printing-agent',
+        `
+  const { existsSync } = await import('node:fs');
+  const waitForFile = async (name) => {
+    while (!existsSync(${JSON.stringify(localDir)} + '/' + name)) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  if (${afterFailure}) {
+    write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'prompt failed' } });
+    await waitForFile('print');
+  }
+  notify({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'pnpm build', kind: 'execute', status: 'in_progress' });
+  for (let at = 0; at < 256; at += 1)
+    notify({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'c1',
+      _meta: { terminal_output_delta: { data: ('line ' + at + ' ').padEnd(4096, '.'), terminal_id: 'c1' } },
+    });
+  ${
+    ending ??
+    `
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'printed' } });
+    await waitForFile('exit');
+    process.exit(1);
+  `
+  }
+`,
+      );
+      const manager = makeManager(tmp(), localDir);
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'printing-agent' },
+      });
+      const events: Collected = [];
+      await manager.subscribe(threadId, 0, collect(events));
+      await waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'ready');
+      manager.sendPrompt(threadId, 'build it');
+      if (afterFailure) {
+        await waitUntil(
+          () => manager.getInfo(threadId)?.status === 'error',
+          15_000,
+          'failed prompt',
+        );
+        writeFileSync(join(localDir, 'print'), 'go');
+      }
+      if (ending === null) {
+        await waitUntil(() => agentText(events).includes('printed'), 15_000, 'last output');
+        if (retry) {
+          writeRequestingAgentEntry(
+            localDir,
+            'printing-agent',
+            "notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'retried' } }); finish();",
+          );
+          await manager.retryThread(threadId);
+          manager.sendPrompt(threadId, 'try again');
+          await waitUntil(() => agentText(events).includes('retried'), 15_000, 'the retry');
+        } else writeFileSync(join(localDir, 'exit'), 'go');
+      }
+      await waitUntil(
+        () => events.some(({ event }) => event.kind === 'turn_ended'),
+        20_000,
+        'the end of the turn',
+      );
+      if (afterFailure)
+        await waitUntil(
+          () =>
+            events.some(
+              ({ event }) =>
+                event.kind === 'session_update' &&
+                JSON.stringify(event.update).includes('line 255 .'),
+            ),
+          10_000,
+          'the held end on agent exit',
+        );
+      await manager.closeThread(threadId);
+
+      const saved = readFileSync(join(localDir, 'threads', `${threadId}.ndjson`), 'utf8');
+      expect(saved).toContain('line 0 .');
+      expect(saved).toContain('line 255 .');
+      expect(saved).toContain('output truncated');
+      if (retry) expect(saved.indexOf('line 255 .')).toBeLessThan(saved.indexOf('retried'));
+      expect(saved.length).toBeLessThan(400 * 1024);
+    },
+    60_000,
+  );
+
   const NO_REPORT_WARNING =
     '[acp-threads] no tool call report arrived for a permission request; deciding it without the reported tool';
 
@@ -5936,8 +6038,12 @@ describe('AcpThreadManager terminals + permission effects', () => {
     ['claude-acp', 'session/resume'],
     ['codex-acp', 'session/load'],
   ] as const)(
-    'a %s chat gets its sign-in file and its sandbox allowance on session/new and %s',
+    'a %s chat gets its sign-in file, its sandbox allowance and, for the entry in its own settings, its identity on session/new and %s',
     async (agentId, reopenMethod) => {
+      vi.stubEnv('CODEX_CONFIG', undefined);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const contentDir = tmp();
       const localDir = tmp();
       const binDir = tmp();
@@ -5962,7 +6068,14 @@ describe('AcpThreadManager terminals + permission effects', () => {
         reopenMethod === 'session/resume' ? { resumable: true } : { loadable: true },
       );
       const launchedAs: (string | undefined)[] = [];
+      let ownEntryScope: 'project' | 'user' = 'user';
       const options = {
+        probeHarnessManagedMcpEntry: (editorId) => ({
+          editorId,
+          scope: ownEntryScope,
+          configPath: '/settings',
+          serverName: 'openknowledge-oss',
+        }),
         agentCli: {
           binDir: tmp(),
           pin: { OK_BRAIN_ID: 'project-1' },
@@ -5976,7 +6089,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
             threadAccount: async () => 'account-a',
           },
         },
-      };
+      } satisfies Parameters<typeof makeManager>[2];
       let manager = registryManagerFor(agentId, contentDir, localDir, binDir, options);
       await manager.init();
       const { threadId } = await manager.createThread({
@@ -5987,7 +6100,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
         file: string | null;
         loopbackViaProxy: string | null;
         meta: unknown;
-        codex: { features?: unknown } | null;
+        codex: { features?: unknown; mcp_servers?: unknown } | null;
       }> => {
         const events: Collected = [];
         await manager.subscribe(threadId, 0, collect(events));
@@ -6029,21 +6142,38 @@ describe('AcpThreadManager terminals + permission effects', () => {
             },
           };
 
+      const ownEntry = claude
+        ? undefined
+        : {
+            'openknowledge-oss': {
+              env: {
+                [OK_HOSTED_AGENT_ENV]: '1',
+                OK_CONNECTION_ID: threadId,
+                OK_AGENT_NAME: 'codex',
+              },
+            },
+          };
+
       const first = await seen();
       expect(first).toMatchObject({ method: 'session/new', ...expected });
       expect(first.codex?.features).toEqual(codexProxy);
+      expect(first.codex?.mcp_servers).toEqual(ownEntry);
 
       await manager.closeThread(threadId);
       await manager.resumeThread(threadId);
       const reopened = await seen();
       expect(reopened).toMatchObject({ method: reopenMethod, ...expected });
       expect(reopened.codex?.features).toEqual(codexProxy);
+      expect(reopened.codex?.mcp_servers).toEqual(ownEntry);
       await manager.closeThread(threadId);
       await manager.destroy();
+      ownEntryScope = 'project';
       manager = registryManagerFor(agentId, contentDir, localDir, binDir, options);
       await manager.init();
       await manager.resumeThread(threadId);
-      expect(await seen()).toMatchObject({ method: reopenMethod, ...expected });
+      const withProjectEntry = await seen();
+      expect(withProjectEntry).toMatchObject({ method: reopenMethod, ...expected });
+      expect(withProjectEntry.codex?.mcp_servers).toBeUndefined();
       await manager.closeThread(threadId);
       expect(launchedAs).toEqual([undefined, 'account-a', 'account-a']);
     },
@@ -6489,6 +6619,7 @@ function writeCodexModeAgent(
   refused: readonly string[] = [],
   modesAs: 'session modes' | 'a config option' | 'both' = 'session modes',
   reopens: 'with its modes' | 'without its modes' = 'with its modes',
+  openingMode = 'agent',
 ): void {
   const agentPath = join(localDir, 'codex-mode-agent.mjs');
   writeFileSync(
@@ -6522,14 +6653,15 @@ process.stdin.on('data', (chunk) => {
     } else if (msg.method === 'session/new') {
       reply({ sessionId: 's1', ...offeredModes() });
     } else if (msg.method === 'session/resume') {
-      modes.currentModeId = 'agent';
+      modes.currentModeId = ${JSON.stringify(openingMode)};
       reply(${reopens === 'without its modes'} ? {} : offeredModes());
     } else if (msg.method === 'session/prompt') {
       reply({ stopReason: 'end_turn' });
     } else if (msg.method === 'session/set_mode' || msg.method === 'session/set_config_option') {
       const wanted = msg.params.modeId ?? msg.params.value;
       appendFileSync(${JSON.stringify(codexModeRequestLog(localDir))}, wanted + '\\n');
-      if (${JSON.stringify(refused)}.includes(wanted)) {
+      if ((${modesAs === 'session modes'} && msg.method === 'session/set_config_option') ||
+          (${JSON.stringify(refused)}.includes(wanted) && (${modesAs !== 'both'} || msg.method === 'session/set_mode'))) {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'mode refused' } }) + '\\n');
         continue;
       }
@@ -6600,8 +6732,9 @@ describe('AcpThreadManager initial mode apply', () => {
     { timeout: 45_000 },
     async ({ reopens, current, nowUsing }) => {
       const localDir = tmp();
+      const contentDir = tmp();
       writeCodexModeAgent(localDir, undefined, [], 'a config option');
-      const manager = makeManager(tmp(), localDir);
+      const manager = makeManager(contentDir, localDir);
       await manager.init();
       const { threadId } = await manager.createThread({
         agent: { source: 'custom', id: 'codex-acp' },
@@ -6619,6 +6752,17 @@ describe('AcpThreadManager initial mode apply', () => {
       expect(reopened.newChatSettingsStale).toEqual([
         { kind: 'mode', saved: 'read-only', ...nowUsing },
       ]);
+      if (current === '') {
+        await manager.closeThread(threadId);
+        await manager.destroy();
+        rmSync(codexModeRequestLog(localDir));
+        writeCodexModeAgent(localDir, undefined, [], 'a config option');
+        const restarted = makeManager(contentDir, localDir, { agentCli: brainCli });
+        await restarted.init();
+        const again = await restarted.resumeThread(threadId);
+        expect(again.newChatSettingsStale).toBeUndefined();
+        expect(codexModeRequests(localDir)).toEqual([]);
+      }
     },
   );
 
@@ -6700,16 +6844,20 @@ describe('AcpThreadManager initial mode apply', () => {
     30_000,
   );
 
-  test.each(['session modes', 'a config option'] as const)(
-    'a Codex chat whose saved mode the agent offers as %s and then refuses starts in the default mode and says so',
-    async (modesAs) => {
+  test.each([
+    ['session modes', {}],
+    ['a config option', {}],
+    ['a config option', { mode: 'read-only' }],
+  ] as const)(
+    'a Codex chat whose saved mode the agent offers as %s and then refuses starts in the default mode and says so (settings %j)',
+    async (modesAs, configOptions) => {
       const localDir = tmp();
       writeCodexModeAgent(localDir, undefined, ['read-only'], modesAs);
       const manager = makeManager(tmp(), localDir, { agentCli: brainCli });
 
       const info = await manager.createThread({
         agent: { source: 'custom', id: 'codex-acp' },
-        newChatSettings: { configOptions: {}, mode: 'read-only' },
+        newChatSettings: { configOptions, mode: 'read-only' },
       });
       await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'ready');
 
@@ -6785,6 +6933,140 @@ describe('AcpThreadManager initial mode apply', () => {
       ]);
 
       await manager.closeThread(info.threadId);
+    },
+    30_000,
+  );
+
+  test.each<{
+    when: string;
+    asked: readonly string[];
+    endsIn: string;
+    host?: { agentCli: typeof brainCli };
+    offered?: readonly string[];
+    refused?: readonly string[];
+    modesAs?: 'a config option';
+    reopensAs?: 'a config option' | 'session modes' | 'both';
+    openingMode?: string;
+    saved?: string;
+  }>([
+    {
+      when: 'keeps the saved mode it still offers',
+      host: { agentCli: brainCli },
+      asked: ['read-only'],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'keeps the saved mode it still offers as a config option',
+      host: { agentCli: brainCli },
+      modesAs: 'a config option',
+      asked: ['read-only'],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'offers the saved mode as a config option now',
+      host: { agentCli: brainCli },
+      reopensAs: 'a config option',
+      asked: ['read-only'],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'already uses the saved setting as a session mode',
+      host: { agentCli: brainCli },
+      modesAs: 'a config option',
+      reopensAs: 'session modes',
+      openingMode: 'read-only',
+      asked: [],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'now offers the saved setting only as a session mode',
+      host: { agentCli: brainCli },
+      modesAs: 'a config option',
+      reopensAs: 'session modes',
+      asked: ['read-only'],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'accepts only the setting for a mode offered both ways',
+      host: { agentCli: brainCli },
+      reopensAs: 'both',
+      refused: ['read-only'],
+      asked: ['read-only', 'read-only'],
+      endsIn: 'read-only',
+    },
+    {
+      when: 'no longer offers the saved mode',
+      host: { agentCli: brainCli },
+      offered: ['workspace-write', 'agent'],
+      asked: ['workspace-write'],
+      endsIn: 'workspace-write',
+    },
+    {
+      when: 'refuses the saved mode',
+      host: { agentCli: brainCli },
+      refused: ['read-only'],
+      asked: ['read-only', 'workspace-write'],
+      endsIn: 'workspace-write',
+    },
+    {
+      when: 'refuses the saved mode as a config option',
+      host: { agentCli: brainCli },
+      modesAs: 'a config option',
+      refused: ['read-only'],
+      asked: ['read-only', 'workspace-write'],
+      endsIn: 'workspace-write',
+    },
+    {
+      when: 'refuses the saved setting that is also the default',
+      host: { agentCli: brainCli },
+      modesAs: 'a config option',
+      saved: 'workspace-write',
+      refused: ['workspace-write'],
+      asked: ['workspace-write'],
+      endsIn: 'agent',
+    },
+    {
+      when: 'no longer offers the saved mode, on a host without the default,',
+      offered: ['workspace-write', 'agent'],
+      asked: [],
+      endsIn: 'agent',
+    },
+  ])(
+    'a reopened Codex chat whose agent $when ends in $endsIn',
+    async ({
+      asked,
+      endsIn,
+      host,
+      offered,
+      refused,
+      modesAs,
+      reopensAs = modesAs,
+      openingMode,
+      saved = 'read-only',
+    }) => {
+      const localDir = tmp();
+      writeCodexModeAgent(localDir, undefined, undefined, modesAs);
+      const manager = makeManager(tmp(), localDir, host);
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'codex-acp' },
+        newChatSettings: { configOptions: {}, mode: saved },
+      });
+      await waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'ready');
+      manager.sendPrompt(threadId, 'read the plan');
+      await waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'the turn');
+      await manager.closeThread(threadId);
+      rmSync(codexModeRequestLog(localDir));
+
+      writeCodexModeAgent(localDir, offered, refused, reopensAs, undefined, openingMode);
+      const { modes, configOptions, newChatSettingsStale } = await manager.resumeThread(threadId);
+
+      expect(codexModeRequests(localDir)).toEqual(asked);
+      expect(newChatSettingsStale).toEqual(
+        endsIn === saved ? undefined : [{ kind: 'mode', saved, nowUsing: endsIn }],
+      );
+      expect(modes?.currentModeId ?? configOptions?.[0]?.currentValue).toBe(endsIn);
+      await manager.closeThread(threadId);
     },
     30_000,
   );
@@ -13843,6 +14125,7 @@ describe.skipIf(process.platform === 'win32')(
             if (request?.kind !== 'binary_consent_request')
               throw new Error('missing binary approval');
             expect(request.archive).toBe(held.binaryTarget.archive);
+            expect(manager.getInfo(info.threadId)?.status).toBe('awaiting_permission');
             expect(held.requested('binary-archive')).toBe(0);
             if (decision === 'closed') {
               await manager.closeThread(info.threadId);

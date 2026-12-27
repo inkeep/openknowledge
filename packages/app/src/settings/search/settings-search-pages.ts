@@ -125,6 +125,7 @@ export const SETTINGS_SEARCH_SECTION_ROWS = {
     'filesAndLinks.attachmentLocation',
     'filesAndLinks.attachmentFolder',
   ],
+  'folderSync.agentConfigSection': ['folderSync.agentConfig'],
 } as const satisfies Partial<Record<SettingsSearchEntryId, readonly SettingsSearchEntryId[]>>;
 
 export type SettingsSearchSectionHeading = keyof typeof SETTINGS_SEARCH_SECTION_ROWS;

@@ -2952,6 +2952,9 @@ msgstr "تُعرض أي نصوص برمجية للمراجعة، ولا تُنف
 msgid "Any that OpenKnowledge has already tried to send stay on this device."
 msgstr "ما سبق أن حاول OpenKnowledge إرساله منها يبقى على هذا الجهاز."
 
+msgid "Anyone who can edit this brain can add or change them."
+msgstr "يمكن لأي شخص يستطيع تعديل هذا الدماغ إضافتها أو تغييرها."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "يمكن لأي شخص لديه حساب Google Workspace على <0>{domain}</0> الانضمام بصفة عضو، دون دعوة."
 
@@ -9083,11 +9086,11 @@ msgstr "مجلدات المهارات القديمة"
 msgid "Less than a minute left"
 msgstr "يتبقى أقل من دقيقة"
 
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Anyone who can edit this brain can add or change them. Applies to every agent."
+msgstr "السماح لأدوات الذكاء الاصطناعي باستخدام ملفات في هذا المجلد، مثل .mcp.json و .claude/ و .codex/، يمكنها تنفيذ أوامر على هذا الكمبيوتر. يمكن لأي شخص يستطيع تعديل هذا الدماغ إضافتها أو تغييرها. ينطبق على كل وكيل."
+
 msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
 msgstr "السماح لأدوات الذكاء الاصطناعي باستخدام ملفات في هذا المجلد، مثل .mcp.json و .claude/ و .codex/، يمكنها تنفيذ أوامر على هذا الكمبيوتر. ينطبق على كل وكيل."
-
-msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
-msgstr "السماح لأدوات الذكاء الاصطناعي باستخدام ملفات في هذا المجلد، مثل .mcp.json و .claude/ و .codex/، يمكنها تنفيذ أوامر على هذا الكمبيوتر. يمكن لأعضاء الفريق الذين يستطيعون تعديل هذا الدماغ إضافتها أو تغييرها. ينطبق على كل وكيل."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "السماح لأي شخص على <0>{domain}</0> بالانضمام"
@@ -15293,9 +15296,6 @@ msgstr "اسم الفريق"
 
 msgid "Team Wiki"
 msgstr "ويكي الفريق"
-
-msgid "Teammates who can edit this brain can add or change them."
-msgstr "يمكن لأعضاء الفريق الذين يستطيعون تعديل هذا الدماغ إضافتها أو تغييرها."
 
 msgid "Tell us how it's going"
 msgstr "أخبرنا كيف تسير الأمور"
