@@ -1005,7 +1005,15 @@ const brainToGlobal = (brainId: string) => ({
   fromScope: 'brain',
   toScope: 'global',
 });
+const pdfManifest = skillMd('pdf', 'About pdf');
 const inBrain = { frontmatter: { description: 'Reads PDF files' }, body: '# PDF\n' };
+
+async function expectBrainCopy(brain: Awaited<ReturnType<typeof thisMacBrain>>) {
+  expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+  const copy = await brain.brainCall('GET', '/pdf?includeContent=true');
+  expect(copy.status).toBe(200);
+  expect(copy.body.files).toEqual([{ path: 'SKILL.md', text: pdfManifest }]);
+}
 
 async function cloudRefusal(
   code: string,
@@ -1156,7 +1164,8 @@ test(
       status: 409,
       body: { code: 'DEVICE_SKILL_MOVE_REFUSED', data: { copyRemoved: false } },
     });
-    expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain('About pdf');
+    expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toBe(pdfManifest);
+    await expectBrainCopy(brain);
   },
   MOVE_LIMIT,
 );
@@ -1212,6 +1221,7 @@ test(
   'a move that cannot tell whether the source is still there keeps the new copy',
   async () => {
     let lost = false;
+    let checkFailed = false;
     const brain = await thisMacBrain({
       delete: async (real) => {
         await real();
@@ -1219,8 +1229,9 @@ test(
         throw unanswered;
       },
       get: async (real) => {
-        if (lost) throw unanswered;
-        return real();
+        if (!lost) return real();
+        checkFailed = true;
+        throw unanswered;
       },
     });
     const { home, call } = await device(brain.reach);
@@ -1235,6 +1246,8 @@ test(
         data: { moveRefusal: 'source_not_removed', copyRemoved: false },
       },
     });
+    expect(checkFailed).toBe(true);
+    expect((await brain.brainCall('GET', '/pdf')).status).toBe(404);
     expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain('# PDF');
   },
   MOVE_LIMIT,
@@ -1261,8 +1274,8 @@ test(
         data: { moveRefusal: 'brain_unreachable', copyRemoved: false },
       },
     });
-    expect(existsSync(join(home, '.agents/skills/pdf/SKILL.md'))).toBe(true);
-    expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+    expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toBe(pdfManifest);
+    await expectBrainCopy(brain);
   },
   MOVE_LIMIT,
 );
@@ -1347,7 +1360,13 @@ test.each([
       status: 409,
       body: { code: 'DEVICE_SKILL_MOVE_REFUSED', data: { moveRefusal, copyRemoved: left === 404 } },
     });
-    expect((await brain.brainCall('GET', '/pdf')).status).toBe(left);
+    if (left === 200) {
+      expect(existsSync(join(home, '.agents/skills/pdf'))).toBe(false);
+      await expectBrainCopy(brain);
+    } else {
+      expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toBe(pdfManifest);
+      expect((await brain.brainCall('GET', '/pdf')).status).toBe(left);
+    }
   },
   MOVE_LIMIT,
 );
@@ -1415,8 +1434,8 @@ test(
     expect(readFileSync(join(mac.home, '.agents/skills/pdf/notes.md~'), 'utf-8')).toBe(
       'unsaved text',
     );
-    expect(existsSync(join(mac.home, '.agents/skills/pdf/SKILL.md'))).toBe(true);
-    expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+    expect(readFileSync(join(mac.home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toBe(pdfManifest);
+    await expectBrainCopy(brain);
   },
   MOVE_LIMIT,
 );
@@ -1451,10 +1470,13 @@ test(
       },
     });
     expect(refused.body.message).toContain('compare');
-    expect(readFileSync(join(mac.home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain(
-      'Edited during the move',
+    expect(readFileSync(join(mac.home, '.agents/skills/pdf/notes.md~'), 'utf-8')).toBe(
+      'unsaved text',
     );
-    expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+    expect(readFileSync(join(mac.home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toBe(
+      skillMd('pdf', 'Edited during the move'),
+    );
+    await expectBrainCopy(brain);
   },
   MOVE_LIMIT,
 );

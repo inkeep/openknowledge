@@ -47,7 +47,16 @@ import {
   stopProcessCommand,
   verdictHoldsLock,
 } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, onTestFailed, onTestFinished, test, vi } from 'vitest';
+import {
+  afterEach,
+  aroundAll,
+  beforeEach,
+  expect,
+  onTestFailed,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { z } from 'zod';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import {
@@ -93,6 +102,17 @@ async function cli(argv: string[], env: NodeJS.ProcessEnv = {}) {
     },
   });
   return { code, out, err };
+}
+
+if (process.platform === 'win32') {
+  aroundAll(async (runFile) => {
+    const unregister = registerWindowsProcessStartReader();
+    try {
+      await runFile();
+    } finally {
+      unregister();
+    }
+  });
 }
 
 beforeEach(() => {
@@ -1636,7 +1656,6 @@ test('stop BRAIN and stop all signal nothing to a brain server a live background
 }, 60_000);
 
 test('a named stop says a brain server it did not start is still running, and leaves it running', async () => {
-  readProcessStartsAsTheCommandLineToolDoes();
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
   const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const { lockDir, projectRoot } = brain;
@@ -1654,7 +1673,6 @@ test('a named stop says a brain server it did not start is still running, and le
 });
 
 test('a named stop offers no command to end a server that is shutting down or a process it cannot confirm', async () => {
-  readProcessStartsAsTheCommandLineToolDoes();
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
   const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const { lockDir, projectRoot } = brain;
@@ -1995,12 +2013,7 @@ test('a background process between closing its control connection and exiting is
 const ownerVerificationLines = () =>
   hostLogLines().filter((line) => line.phase === 'owner-verification');
 
-function readProcessStartsAsTheCommandLineToolDoes() {
-  if (process.platform === 'win32') onTestFinished(registerWindowsProcessStartReader());
-}
-
 test('a record left by a killed background process whose process id now belongs to another live process reads as nothing running, and rotate-token starts a background process that takes the record over', async () => {
-  readProcessStartsAsTheCommandLineToolDoes();
   const first = startHostProcess(hostHome, ['--port', String(await freePort())]);
   hosts.push(first);
   (await first.confirmed()).control.close();
@@ -2060,7 +2073,6 @@ test('a record left by a killed background process whose process id now belongs 
 }, 90_000);
 
 test('a draining record left by a background process killed during its stop, whose process id now belongs to another live process, reads as nothing running and not as stopping, and rotate-token starts one without waiting for that process', async () => {
-  readProcessStartsAsTheCommandLineToolDoes();
   const first = startHostProcess(hostHome, ['--port', String(await freePort())]);
   hosts.push(first);
   const held = await holdStopBeforeExit(hostHome, first);

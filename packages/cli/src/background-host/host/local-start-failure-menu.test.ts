@@ -181,13 +181,8 @@ function expectNeedsAttention(
   name: string,
 ) {
   const { row, items } = brainRows(menu, name);
-  expect({
-    viewStatus: row?.status,
-    layoutStatuses: items.map((item) => item.status),
-  }).toEqual({
-    viewStatus: expect.not.stringMatching(/^(Ready|Running)$/),
-    layoutStatuses: items.map(() => row?.status),
-  });
+  expect(row).toMatchObject({ status: 'Couldn’t open', tone: 'warning' });
+  for (const item of items) expect(item.status).toBe('Couldn’t open');
   return { row, items };
 }
 
@@ -216,7 +211,7 @@ test.skipIf(!posixPermissions)(
     expect(message).toContain('principal.json');
 
     const { row } = expectNeedsAttention(await rig.menuListing('field-notes'), 'field-notes');
-    expect(strings(row).some((text) => text.includes(message))).toBe(true);
+    expect(row?.startProblem).toBe(message);
   },
   120_000,
 );
@@ -436,13 +431,9 @@ test.skipIf(!posixPermissions)(
     expect(await rig.start({ kind: 'folder', folder })).toMatchObject({ kind: 'ready' });
 
     const { row, items } = brainRows(await rig.menuListing('field-notes'), 'field-notes');
-    expect({
-      viewServing: row?.serving,
-      layoutStatuses: items.map((item) => item.status),
-    }).toEqual({
-      viewServing: 'running',
-      layoutStatuses: items.map(() => ''),
-    });
+    expect(row).toMatchObject({ serving: 'running', status: 'In use' });
+    expect(row).not.toHaveProperty('startProblem');
+    for (const item of items) expect(item.status).toBe('');
   },
   120_000,
 );
