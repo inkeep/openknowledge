@@ -4304,8 +4304,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       event.stopPropagation();
       void undoOrRedoFileOp(direction);
     };
-    document.addEventListener('keydown', handleFileOpShortcut, true);
-    return () => document.removeEventListener('keydown', handleFileOpShortcut, true);
+    document.addEventListener('keydown', handleFileOpShortcut);
+    return () => document.removeEventListener('keydown', handleFileOpShortcut);
   }, []);
 
   useEffect(() => {

@@ -7860,6 +7860,9 @@ msgstr "Глобальный сервер MCP"
 msgid "Global outside text fields"
 msgstr "Везде, кроме текстовых полей"
 
+msgid "Global outside text fields and pages"
+msgstr "Везде, кроме текстовых полей и страниц"
+
 msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
 msgstr "Глобальные навыки остаются на этом компьютере: агенты, подключённые к мозгу, не получают их по MCP. Claude Code не читает <0>~/.agents/skills</0>, поэтому создайте ссылку на глобальный навык в <1>~/.claude/skills</1>, чтобы Claude Code мог его использовать."
 

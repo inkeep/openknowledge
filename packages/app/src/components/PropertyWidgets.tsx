@@ -481,7 +481,7 @@ export function ListWidget({
   const { t } = useLingui();
   const isTagsField = keyName === 'tags';
   const isInvalidTag = (text: string) => isTagsField && !isValidFrontmatterTagValue(text.trim());
-  const { field, isRefused, save, renew } = usePropertyDraft('', (text, begunAt) => {
+  const { field, isDrafting, isRefused, save, renew } = usePropertyDraft('', (text, begunAt) => {
     const trimmed = text.trim();
     if (!trimmed) return undefined;
     if (isInvalidTag(trimmed)) return 'refused';
@@ -533,6 +533,7 @@ export function ListWidget({
             )}
             {readOnly ? null : (
               <BareButton
+                data-testid="list-chip-remove"
                 aria-label={t`Remove ${chip}`}
                 onClick={() => removeChip(i)}
                 className={cn(
@@ -564,6 +565,7 @@ export function ListWidget({
       {readOnly ? null : (
         <Input
           data-testid="list-chip-input"
+          data-ok-declines-undo={isDrafting ? undefined : ''}
           data-tag-invalid={draftRejected ? 'true' : undefined}
           type="text"
           {...field}
@@ -582,6 +584,7 @@ export function ListWidget({
             } else if (e.key === 'Backspace' && field.value === '' && value.length > 0) {
               e.preventDefault();
               removeChip(value.length - 1);
+              save();
             } else field.onKeyDown(e);
           }}
           className={cn(

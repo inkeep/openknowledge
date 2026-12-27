@@ -1,39 +1,57 @@
-import type { MouseEvent } from 'react';
+import type { SyntheticEvent } from 'react';
+import { focusDestinationEditor } from '@/components/editor-destination-focus';
+import { editorScrollContainerOf } from '@/editor/editor-cache';
 
 const ADD_PROPERTIES = '[data-testid="add-properties-button"]';
 const PROPERTIES = `[data-testid="property-panel"], ${ADD_PROPERTIES}`;
-const REMOVES_SOMETHING =
-  '[data-testid="property-remove-button"], [data-testid="list-chip"] button';
-
 export function isInProperties(target: EventTarget | null | undefined): boolean {
   return target instanceof Element && target.closest(PROPERTIES) !== null;
 }
 
-function addPropertiesInBarOf(panel: HTMLElement): HTMLElement[] {
-  const pane = panel.closest<HTMLElement>('[data-editor-pane-id]')?.dataset.editorPaneId;
-  const bar = document.querySelector(`[data-pane-action-mount="${pane}"]`) ?? document;
-  return [...bar.querySelectorAll<HTMLElement>(ADD_PROPERTIES)];
-}
+const LIST = '[data-testid="list-widget"], [data-testid="array-of-objects-widget"]';
+const REMOVE_ENTRY = '[data-testid="list-chip-remove"], [data-testid="array-item-remove"]';
+const REMOVE_PROPERTY = '[data-testid="property-remove-button"]';
+const CONTROL = 'button, input, textarea';
+const ROW = '[data-testid="property-row"]';
 
-function takesFocus(control: HTMLElement): boolean {
-  control.focus({ preventScroll: true });
-  return document.activeElement === control;
+function controlAfterRemoval(removeButton: HTMLElement, panel: HTMLElement) {
+  const list = removeButton.closest(LIST);
+  const entriesLeft = () =>
+    [...(list?.querySelectorAll<HTMLElement>(REMOVE_ENTRY) ?? [])].filter(
+      (button) => button.isConnected && button.closest(LIST) === list,
+    );
+  const place = entriesLeft().indexOf(removeButton);
+  const buttons = [...panel.querySelectorAll<HTMLElement>('button:enabled')];
+  const at = buttons.indexOf(removeButton);
+  return () => {
+    const entries = place === -1 ? [] : entriesLeft();
+    const others = [...buttons.slice(at + 1), ...buttons.slice(0, at).reverse()];
+    return (
+      entries[place] ??
+      entries.at(-1) ??
+      others.find((button) => button.isConnected && !button.matches(REMOVE_PROPERTY))
+    );
+  };
 }
 
 export function keepKeyboardInProperties({
   currentTarget: panel,
   target,
-}: MouseEvent<HTMLElement>): void {
-  const buttons = [...panel.querySelectorAll('button')];
-  const place = buttons.findIndex((button) => target instanceof Node && button.contains(target));
-  if (place === -1) return;
-  const others = [
-    ...buttons.slice(place + 1),
-    ...buttons.slice(0, place).reverse(),
-    ...addPropertiesInBarOf(panel),
-  ].filter((button) => !button.matches(REMOVES_SOMETHING));
+}: SyntheticEvent<HTMLElement>): void {
+  if (!(target instanceof Element && panel.contains(target))) return;
+  if (target.closest(CONTROL) === null) return;
+  const page = editorScrollContainerOf(panel);
+  const removeButton = target.closest<HTMLElement>(`${REMOVE_ENTRY}, ${REMOVE_PROPERTY}`);
+  const nextControl = removeButton && controlAfterRemoval(removeButton, panel);
+  const rows = () => [...panel.querySelectorAll<HTMLElement>(ROW)];
+  const rowsBefore = rows();
+  const place = rowsBefore.findLastIndex(
+    (row) => target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING,
+  );
+  const editedRow = () => rows().find((row) => !rowsBefore.includes(row)) ?? rows().at(place);
   queueMicrotask(() => {
-    if (buttons[place].isConnected || document.activeElement !== document.body) return;
-    others.some(takesFocus);
+    if (document.activeElement !== document.body) return;
+    if (panel.isConnected) (nextControl?.() ?? editedRow())?.focus({ preventScroll: true });
+    else if (page) focusDestinationEditor(page);
   });
 }

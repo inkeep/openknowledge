@@ -205,21 +205,85 @@ describe('a list of items with properties', () => {
   });
 });
 
-describe('PropertyPanel — where the keyboard rests after a removal', () => {
+describe('PropertyPanel — where the keyboard goes', () => {
   const FENCED =
-    '---\ntitle: Trip\nmeta:\n  kind: x\n  size: 2\nlabels: [a, b]\nowner: Ana\nsteps: [c, d, d]\ntags: [z]\n---\n';
+    '---\ntitle: Trip\nmeta:\n  kind: x\n  size: 2\nlabels: [a, b, c]\nrows:\n  - n: 1\n  - n: 2\n  - n: 3\nowner: Ana\nsteps: [d, e, e]\ntags: [z]\n---\n';
 
   test.each([
-    { removed: 'title', next: 'Drag meta to reorder' },
-    { removed: 'kind', next: 'Drag size to reorder' },
-    { removed: 'b', next: 'Drag owner to reorder' },
-    { removed: 'c', next: 'Drag tags to reorder' },
-    { removed: 'tags', next: 'Add property' },
-  ])('removing $removed with a click moves it to "$next"', async ({ removed, next }) => {
+    { removed: ['title'], next: 'Drag meta to reorder' },
+    { removed: ['kind'], next: 'Drag size to reorder' },
+    { removed: ['tags'], next: 'Add property' },
+    { removed: ['a'], next: 'Remove b' },
+    { removed: ['b'], next: 'Remove c' },
+    { removed: ['c'], next: 'Remove b' },
+    { removed: ['d'], next: 'Remove e' },
+    { removed: ['item 1'], next: 'Remove item 1' },
+    { removed: ['item 3'], next: 'Remove item 2' },
+    { removed: ['item 1', 'item 1', 'item 1'], next: 'Drag owner to reorder' },
+  ])('removing $removed moves focus to "$next"', async ({ removed, next }) => {
     openProperties(FENCED);
 
-    await page.getByRole('button', { name: `Remove ${removed}`, exact: true }).click();
+    for (const name of removed) await button(page, `Remove ${name}`).click();
 
-    await expect.element(page.getByRole('button', { name: next, exact: true })).toHaveFocus();
+    await expect.element(button(page, next).first()).toHaveFocus();
+  });
+
+  test('after the only entry of a list, a second Enter does not remove the list', async () => {
+    const { properties } = openProperties('---\nlabels: [a]\nowner: Ana\n---\n');
+    const remove = page.getByRole('button', { name: 'Remove a', exact: true });
+    await remove.click({ trial: true });
+    remove.element().focus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect.element(remove).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+
+    expect(properties()).toEqual({ labels: [], owner: 'Ana' });
+  });
+
+  describe.each([
+    { on: 'without tags', yaml: '', tags: {} },
+    { on: 'with tags', yaml: 'tags: [z]\n', tags: { tags: ['z'] } },
+  ])('on a page $on', ({ yaml, tags }) => {
+    test.each([
+      {
+        edit: 'a value saved with Enter',
+        make: async () => {
+          await page.getByRole('textbox', { name: 'owner value' }).fill('Bo');
+          await userEvent.keyboard('{Enter}');
+        },
+        saved: { owner: 'Bo' },
+        row: 'owner',
+      },
+      {
+        edit: 'a new name',
+        make: async () => {
+          await page.getByRole('button', { name: 'owner', exact: true }).click();
+          await page.getByRole('textbox', { name: 'Rename owner' }).fill('author');
+          await userEvent.keyboard('{Enter}');
+        },
+        saved: { author: 'Ana' },
+        row: 'author',
+      },
+      {
+        edit: 'a new property',
+        make: async () => {
+          await button(page, 'Add property').click();
+          await newName(page).fill('due');
+          await newValue(page).fill('soon');
+          await userEvent.keyboard('{Enter}');
+        },
+        saved: { owner: 'Ana', due: 'soon' },
+        row: 'due',
+      },
+    ])('$edit leaves the keyboard on its property', async ({ make, saved, row }) => {
+      const { properties } = openProperties(`---\ntitle: Trip\nowner: Ana\n${yaml}---\n`);
+
+      await make();
+
+      await expect.poll(properties).toEqual({ title: 'Trip', ...tags, ...saved });
+      await expect.element(page.getByRole('group', { name: row, exact: true })).toHaveFocus();
+    });
   });
 });

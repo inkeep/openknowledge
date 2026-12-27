@@ -74,9 +74,9 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     contract: 'MermaidDocEditor.test.ts (own UndoManager)',
   },
   FORM_WRITE_ORIGIN: {
-    undo: 'no-undo-manager',
+    undo: 'client-editor-um',
     clearsSourceUndoOnModeReturn: true,
-    why: 'Frontmatter property-panel write to the YAML region of Y.Text; single-root, captured by no editor UndoManager, and one landing while source mode is inactive clears the source undo history on return.',
+    why: 'Frontmatter property-panel write to the YAML region of Y.Text. The visual editor UndoManager keeps each one as a step of its own beside the typing, and Undo merges its reversal into the properties as they are then. The source editor UndoManager does not track it, so one landing while source mode is inactive clears the source undo history on return.',
     contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
   TAB_REPLAY_ORIGIN: {

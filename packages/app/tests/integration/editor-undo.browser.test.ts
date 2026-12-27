@@ -1,8 +1,8 @@
-import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
+import { bindFrontmatterDoc, MAX_FM_REGION_BYTES } from '@inkeep/openknowledge-core';
 import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement, type ReactElement } from 'react';
-import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { assert, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, page as screen, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
@@ -17,6 +17,7 @@ import {
   textPosition,
 } from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
+import { listenForPageHistory } from '../../src/editor/page-history';
 import {
   appendToParagraph,
   applyRemoteChange,
@@ -58,13 +59,17 @@ function seededPage(markdown = START): SeededPatternDProvider {
   return page;
 }
 
-function openVisualEditor(markdown = START): OpenEditor & { readonly editor: Editor } {
+function openVisualEditor(
+  markdown = START,
+  holdUntilServerHasEdits?: (run: () => void) => boolean,
+): OpenEditor & { readonly editor: Editor } {
   const page = seededPage(markdown);
   const editor = new Editor(
     buildPatternDConstructorOptions({
       provider: page.provider,
       clipboard: fakeClipboard,
       ctorStart: 0,
+      holdUntilServerHasEdits,
     }),
   );
   const host = document.createElement('div');
@@ -298,6 +303,151 @@ test('Undo in the visual editor puts the caret back where the step began, and Re
   });
 });
 
+function propertiesOf({ page }: OpenEditor): ReturnType<typeof bindFrontmatterDoc> {
+  const properties = bindFrontmatterDoc(page.provider);
+  onTestFinished(() => properties.dispose());
+  return properties;
+}
+
+describe('a property edit is a step of its own in the history of the visual editor', () => {
+  test('Undo and Redo step through typing and property edits in the order they were made, and leave the caret alone', async () => {
+    const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n');
+    joinQuickChangesIntoOneUndoStep(visual.editor);
+    const properties = propertiesOf(visual);
+    const state = () => ({ text: visual.read().shown, properties: properties.current().map });
+
+    await typeAtEndInOneStep(visual, ' first');
+    properties.patch({ status: null });
+    properties.patch({ owner: 'Ana' });
+    await typeAtEndInOneStep(visual, ' last');
+    const steps = [
+      { text: 'Meeting notes', properties: { status: 'draft' } },
+      { text: 'Meeting notes first', properties: { status: 'draft' } },
+      { text: 'Meeting notes first', properties: {} },
+      { text: 'Meeting notes first', properties: { owner: 'Ana' } },
+      { text: 'Meeting notes first last', properties: { owner: 'Ana' } },
+    ];
+    expect(state()).toEqual(steps[4]);
+
+    await userEvent.keyboard(UNDO);
+    expect(state()).toEqual(steps[3]);
+    const caret = visual.editor.state.selection.anchor;
+    await userEvent.keyboard(UNDO);
+    expect(state()).toEqual(steps[2]);
+    await userEvent.keyboard(UNDO);
+    expect(state()).toEqual(steps[1]);
+    expect(visual.editor.state.selection.anchor).toBe(caret);
+    await userEvent.keyboard(UNDO);
+    expect(state()).toEqual(steps[0]);
+
+    for (const step of steps.slice(1)) {
+      await userEvent.keyboard(REDO_KEYS[0].press);
+      expect(state()).toEqual(step);
+    }
+  });
+
+  test('Undo passes over typing that someone else deleted and takes back the property edit before it, beside what they changed', async () => {
+    const visual = openVisualEditor('---\nstatus: draft\ntitle: Mine\n---\nMeeting notes\n');
+    const properties = propertiesOf(visual);
+    properties.patch({ status: null });
+    await typeAtEndInOneStep(visual, ' mine');
+    applyRemoteChange(visual.page.ydoc, (remote) =>
+      composeAndWriteRawBody(remote, '---\ntitle: Theirs\n---\nMeeting notes\n', 'agent'),
+    );
+    expect(visual.read().shown).toBe('Meeting notes');
+
+    await userEvent.keyboard(UNDO);
+
+    expect(visual.page.ydoc.getText('source').toString()).toBe(
+      '---\nstatus: draft\ntitle: Theirs\n---\nMeeting notes\n',
+    );
+  });
+
+  test('Undo leaves both the page and the typing before it alone when someone else changed the same property, and the next Undo takes the typing', async () => {
+    const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n');
+    joinQuickChangesIntoOneUndoStep(visual.editor);
+    const properties = propertiesOf(visual);
+    await typeAtEndInOneStep(visual, ' mine');
+    properties.patch({ owner: 'Ana' });
+    applyRemoteChange(visual.page.ydoc, (remote) => {
+      const theirs = bindFrontmatterDoc({ document: remote, on: () => {}, off: () => {} });
+      theirs.patch({ owner: 'Bo' });
+      theirs.dispose();
+    });
+    const changed = visual.page.ydoc.getText('source').toString();
+
+    await userEvent.keyboard(UNDO);
+
+    expect(visual.page.ydoc.getText('source').toString()).toBe(changed);
+    expect(properties.current().map).toEqual({ status: 'draft', owner: 'Bo' });
+    expect(visual.read().shown).toBe('Meeting notes mine');
+
+    await userEvent.keyboard(UNDO);
+    expect(properties.current().map).toEqual({ status: 'draft', owner: 'Bo' });
+    expect(visual.read().shown).toBe('Meeting notes');
+  });
+
+  test('Undo that would make the properties too large writes nothing, and does it once there is room', async () => {
+    const half = MAX_FM_REGION_BYTES / 2;
+    const visual = openVisualEditor(
+      `---\nstatus: ${'a'.repeat(half)}\nowner: Ana\n---\nMeeting notes\n`,
+    );
+    const properties = propertiesOf(visual);
+    const original = properties.current().map;
+    const theyLeave = (block: string) =>
+      applyRemoteChange(visual.page.ydoc, (remote) =>
+        composeAndWriteRawBody(remote, `---\n${block}\n---\nMeeting notes\n`, 'agent'),
+      );
+    properties.patch({ status: null });
+    theyLeave(`owner: Ana\nnotes: ${'b'.repeat(half)}`);
+    await userEvent.click(visual.surface);
+
+    await userEvent.keyboard(UNDO);
+    expect(Object.keys(properties.current().map)).toEqual(['owner', 'notes']);
+
+    theyLeave('owner: Ana');
+    await userEvent.keyboard(UNDO);
+    expect(properties.current().map).toEqual(original);
+  });
+
+  test("the page's only property comes back once the server holds the typing, and stays the next step until then", async () => {
+    const held: (() => void)[] = [];
+    const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n', (run) => {
+      held.push(run);
+      return true;
+    });
+    const properties = propertiesOf(visual);
+    await typeAtEndInOneStep(visual, ' mine');
+    properties.patch({ status: null });
+
+    await userEvent.keyboard(UNDO);
+    await userEvent.keyboard(UNDO);
+    expect(properties.current().map).toEqual({});
+    expect(visual.read().shown).toBe('Meeting notes mine');
+
+    for (const run of held) run();
+    expect(held).toHaveLength(2);
+    expect(properties.current().map).toEqual({ status: 'draft' });
+    expect(visual.read().shown).toBe('Meeting notes mine');
+  });
+
+  test('the browser running its own Undo from a text field that holds no typing steps through the page history', async () => {
+    const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n');
+    const properties = propertiesOf(visual);
+    await typeAtEndInOneStep(visual, ' mine');
+    properties.patch({ status: null });
+    const field = document.createElement('input');
+    document.body.append(field);
+    onTestFinished(() => field.remove());
+    await userEvent.click(field);
+
+    await userEvent.keyboard(UNDO);
+
+    expect(properties.current().map).toEqual({ status: 'draft' });
+    expect(visual.read().shown).toBe('Meeting notes mine');
+  });
+});
+
 test('Undo keeps working in the visual editor after a plugin is added and removed', async () => {
   const opened = openVisualEditor();
   const before = opened.read();
@@ -313,7 +463,11 @@ test('Undo keeps working in the visual editor after a plugin is added and remove
 
 const button = (name: string) => screen.getByRole('button', { name, exact: true });
 
-function showProperties({ page }: OpenEditor): void {
+function showProperties({
+  page,
+  surface,
+  editor,
+}: OpenEditor & { readonly editor?: Editor }): void {
   renderWithPersonalSettings(
     createElement(
       PropertyProvider,
@@ -327,15 +481,21 @@ function showProperties({ page }: OpenEditor): void {
       ),
       createElement(
         'section',
-        { 'data-editor-pane-id': 'pane' },
+        { 'data-editor-pane-id': 'pane', 'data-testid': 'editor-scroll-container' },
         createElement(PropertyPanel, { provider: page.provider }),
       ),
     ),
   );
+  if (editor) {
+    const scroll = screen.getByTestId('editor-scroll-container').element();
+    assert.instanceOf(scroll, HTMLElement);
+    scroll.append(surface);
+    onTestFinished(listenForPageHistory(scroll, editor));
+  }
 }
 
 describe('Undo and Redo pressed while the keyboard is in Properties', () => {
-  test('leave the page alone after a property was removed with Enter, and work again once the keyboard is on nothing', async () => {
+  test('restore a property removed with Enter and include typing when the keyboard is on nothing', async () => {
     const opened = openVisualEditor('---\nstatus: draft\nowner: Ana\n---\nMeeting notes\n');
     showProperties(opened);
     const before = opened.read();
@@ -350,6 +510,7 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
     await userEvent.keyboard(UNDO);
     expect(opened.read()).toEqual(typed);
     await expect.element(next).toHaveFocus();
+    await expect.element(button('Remove status')).toBeVisible();
 
     next.element().blur();
     await userEvent.keyboard(UNDO);
@@ -357,7 +518,10 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
 
     next.element().focus();
     await userEvent.keyboard(REDO_KEYS[0].press);
-    expect(opened.read()).toEqual(before);
+    expect(opened.read()).toEqual(typed);
+    await userEvent.keyboard(REDO_KEYS[0].press);
+    await expect.element(button('Remove status')).not.toBeInTheDocument();
+    expect(opened.read()).toEqual(typed);
   });
 
   test('take back what was typed in a text field there, and nothing in the page after that', async () => {
@@ -387,10 +551,15 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
     expect(typed.shown).toContain(' mine');
 
     await button('Remove status').click();
+    expect(document.activeElement).toBe(opened.surface);
+    const source = opened.page.ydoc.getText('source');
+    expect(source.toString()).toBe('Meeting notes\n');
+    button('Add properties').nth(1).element().focus();
     await expect.element(button('Add properties').nth(1)).toHaveFocus();
     await userEvent.keyboard(UNDO);
 
     expect(opened.read()).toEqual(typed);
+    expect(source.toString()).toBe('Meeting notes\n');
   });
 });
 

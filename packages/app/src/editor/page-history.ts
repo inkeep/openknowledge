@@ -1,0 +1,163 @@
+import {
+  detectFmRegion,
+  FORM_WRITE_ORIGIN,
+  type FrontmatterEdit,
+  frontmatterEditOf,
+  takeBackFrontmatterEdit,
+} from '@inkeep/openknowledge-core/bridge';
+import { type CommandProps, type Editor, Extension } from '@tiptap/core';
+import { type EditorState, Plugin } from '@tiptap/pm/state';
+import { yUndoPluginKey } from '@tiptap/y-tiptap';
+import { flushSync } from 'react-dom';
+import type { UndoManager } from 'yjs';
+import { focusDestinationEditor } from '@/components/editor-destination-focus';
+import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
+import { historyShortcutDirection } from '@/lib/file-op-shortcut';
+
+type HistoryDirection = 'undo' | 'redo';
+
+const PROPERTY_EDIT = 'property-edit';
+
+const DIRECTION_BY_INPUT_TYPE: Partial<Record<string, HistoryDirection>> = {
+  historyUndo: 'undo',
+  historyRedo: 'redo',
+};
+
+function historyOf(state: EditorState): UndoManager {
+  return yUndoPluginKey.getState(state).undoManager;
+}
+
+function stepsOf(history: UndoManager, direction: HistoryDirection) {
+  return direction === 'undo' ? history.undoStack : history.redoStack;
+}
+
+function trackPropertyEdits(history: UndoManager): void {
+  const source = history.doc.getText('source');
+  if (history.scope.includes(source)) return;
+  let propertyEdit: FrontmatterEdit | undefined;
+  const captures = history.captureTransaction;
+  history.captureTransaction = (transaction) => {
+    propertyEdit = frontmatterEditOf(transaction);
+    if (propertyEdit !== undefined) history.stopCapturing();
+    return captures(transaction);
+  };
+  history.on('stack-item-added', ({ stackItem }) => {
+    if (propertyEdit === undefined) return;
+    stackItem.meta.set(PROPERTY_EDIT, propertyEdit);
+    history.stopCapturing();
+  });
+  history.addToScope(source);
+  history.addTrackedOrigin(FORM_WRITE_ORIGIN);
+}
+
+interface PageHistoryOptions {
+  readonly holdUntilServerHasEdits: (run: () => void) => boolean;
+}
+
+function travel(
+  history: UndoManager,
+  direction: HistoryDirection,
+  { holdUntilServerHasEdits }: PageHistoryOptions,
+): void {
+  const steps = stepsOf(history, direction);
+  const step = steps.at(-1);
+  const edit: FrontmatterEdit | undefined = step?.meta.get(PROPERTY_EDIT);
+  if (edit !== undefined) {
+    const source = history.doc.getText('source');
+    const travelling = direction === 'undo' ? 'undoing' : 'redoing';
+    const takeBack = () => {
+      if (stepsOf(history, direction).at(-1) !== step) return;
+      history[travelling] = true;
+      try {
+        if (takeBackFrontmatterEdit(source, edit, history)) stepsOf(history, direction).pop();
+      } finally {
+        history[travelling] = false;
+      }
+    };
+    const hasProperties = detectFmRegion(source.toString()).fenced !== '';
+    if (hasProperties || !holdUntilServerHasEdits(takeBack)) takeBack();
+    return;
+  }
+  const lastPropertyStep = steps.findLastIndex(({ meta }) => meta.has(PROPERTY_EDIT));
+  const earlier = steps.splice(0, lastPropertyStep + 1);
+  let stepped = false;
+  try {
+    stepped = history[direction]() !== null;
+  } finally {
+    steps.unshift(...earlier);
+  }
+  if (!stepped && earlier.length > 0) travel(history, direction, { holdUntilServerHasEdits });
+}
+
+const travelCommand =
+  (direction: HistoryDirection, options: PageHistoryOptions) =>
+  () =>
+  ({ tr, state, dispatch }: CommandProps): boolean => {
+    tr.setMeta('preventDispatch', true);
+    const history = historyOf(state);
+    if (stepsOf(history, direction).length === 0) return false;
+    if (dispatch) travel(history, direction, options);
+    return true;
+  };
+
+export const PageHistory = Extension.create<PageHistoryOptions>({
+  name: 'pageHistory',
+
+  addOptions() {
+    return { holdUntilServerHasEdits: () => false };
+  },
+
+  addCommands() {
+    return {
+      undo: travelCommand('undo', this.options),
+      redo: travelCommand('redo', this.options),
+    };
+  },
+
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    return [
+      new Plugin({
+        view(view) {
+          trackPropertyEdits(historyOf(view.state));
+          return {};
+        },
+        props: {
+          handleDOMEvents: {
+            beforeinput(view, event) {
+              const direction = DIRECTION_BY_INPUT_TYPE[event.inputType];
+              if (direction === undefined || event.target !== view.dom) return false;
+              event.preventDefault();
+              editor.commands[direction]();
+              return true;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});
+
+function hasOwnHistory(target: EventTarget | null): boolean {
+  const declinesUndo = target instanceof Element && target.hasAttribute('data-ok-declines-undo');
+  return isEditableKeyboardTarget(target) && !declinesUndo;
+}
+
+export function listenForPageHistory(page: HTMLElement, editor: Editor): () => void {
+  const listening = new AbortController();
+  const { signal } = listening;
+  const take = (event: Event, direction: HistoryDirection | null | undefined) => {
+    if (!direction || event.defaultPrevented) return;
+    if (hasOwnHistory(event.composedPath()[0] ?? null)) return;
+    event.preventDefault();
+    flushSync(() => editor.commands[direction]());
+    if (document.activeElement === document.body) focusDestinationEditor(page);
+  };
+  page.addEventListener('keydown', (key) => take(key, historyShortcutDirection(key)), { signal });
+  page.addEventListener(
+    'beforeinput',
+    (input) => take(input, DIRECTION_BY_INPUT_TYPE[input.inputType]),
+    { signal },
+  );
+  return () => listening.abort();
+}

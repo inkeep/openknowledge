@@ -7858,6 +7858,9 @@ msgstr "Server MCP global"
 msgid "Global outside text fields"
 msgstr "Global di luar bidang teks"
 
+msgid "Global outside text fields and pages"
+msgstr "Global di luar bidang teks dan halaman"
+
 msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
 msgstr "Keterampilan Global tetap di komputer ini: agen yang terhubung ke otak tidak mendapatkannya lewat MCP. Claude Code tidak membaca <0>~/.agents/skills</0>, jadi tautkan keterampilan Global ke <1>~/.claude/skills</1> agar Claude Code dapat menggunakannya."
 

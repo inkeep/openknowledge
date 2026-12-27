@@ -7858,6 +7858,9 @@ msgstr "वैश्विक MCP सर्वर"
 msgid "Global outside text fields"
 msgstr "पाठ फ़ील्ड के बाहर वैश्विक"
 
+msgid "Global outside text fields and pages"
+msgstr "पाठ फ़ील्ड और पेज के बाहर वैश्विक"
+
 msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
 msgstr "वैश्विक स्किलें इसी कंप्यूटर पर रहती हैं: किसी ब्रेन से जुड़े एजेंट को ये MCP के ज़रिए नहीं मिलतीं। Claude Code <0>~/.agents/skills</0> नहीं पढ़ता, इसलिए Claude Code में इस्तेमाल करने के लिए किसी वैश्विक स्किल को <1>~/.claude/skills</1> में लिंक करें।"
 

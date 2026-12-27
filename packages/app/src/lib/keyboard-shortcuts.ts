@@ -451,7 +451,7 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     category: 'workspace',
     title: msg`Undo the last file operation`,
     description: msg`Undo the most recent move to the Trash, rename, move, new item, or duplicate in a local brain, or the most recent move to the Trash in a cloud brain.`,
-    scope: msg`Global outside text fields`,
+    scope: msg`Global outside text fields and pages`,
     bindings: [{ mac: '⌘ Z', windowsLinux: 'Ctrl Z', match: { key: 'z', mod: true } }],
   },
   {
@@ -459,7 +459,7 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     category: 'workspace',
     title: msg`Redo the last file operation`,
     description: msg`Redo the file operation you most recently undid.`,
-    scope: msg`Global outside text fields`,
+    scope: msg`Global outside text fields and pages`,
     bindings: [
       {
         mac: '⇧⌘ Z',

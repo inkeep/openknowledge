@@ -71,6 +71,35 @@ test('Cmd/Ctrl+Z after a desktop delete restores it, and redo deletes it again',
   await expect.element(row('source.md')).toBeVisible();
 });
 
+test('Undo from a control of the page takes the page, and from the file tree only file operations', async () => {
+  const { files } = await openPaneWindow({
+    documents: ['source.md', 'other.md'],
+    documentText: () => '---\nstatus: draft\nowner: Ana\n---\nText\n',
+  });
+  await moveToTrash('other.md');
+  await expect.element(row('other.md')).not.toBeInTheDocument();
+  await row('source.md').click();
+  const text = page.getByRole('textbox', { name: 'Page content' });
+  await text.click();
+  await userEvent.keyboard('Typed ');
+  await expect.element(text).toMatchTextContent('Typed');
+  const control = (name: string) => page.getByRole('button', { name, exact: true });
+  await control('Remove status').click();
+  await expect.element(control('Drag owner to reorder')).toHaveFocus();
+
+  await userEvent.keyboard(undoChord);
+  await expect.element(control('Remove status')).toBeVisible();
+  expect(pathsIn(files)).toEqual(['source.md']);
+
+  await control('Remove status').click();
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await expect.element(row('other.md')).toBeVisible();
+  await userEvent.keyboard(undoChord);
+  await expect.element(control('Remove status')).not.toBeInTheDocument();
+  await expect.element(text).toMatchTextContent('Typed');
+});
+
 const FILE_ERROR =
   'The trash could not keep this item, so nothing was deleted. OpenKnowledge could not move the file source.md to the trash (EBUSY: resource busy or locked). Delete it again once that error clears.';
 

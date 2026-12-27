@@ -21,7 +21,12 @@ import { SelectionAnnouncer } from '@/components/editor/SelectionAnnouncer';
 import { createResizeThrottle } from '@/components/terminal-resize-throttle';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
-import { canEditDocument, DocumentEditsContext, useDocumentAccess } from './document-access';
+import {
+  canEditDocument,
+  DocumentEditsContext,
+  hasDocumentEditAccess,
+  useDocumentAccess,
+} from './document-access';
 import {
   claimTiptapEditor,
   clearRenameSnapshot,
@@ -125,6 +130,7 @@ import { startWysiwygLanding } from './mode-switch-landing';
 import { getMountId } from './mount-id-registry';
 import { mountTiptapEditorPromise } from './mount-promise';
 import { editorOutline, editorRowIndex, outlineRowHeadings } from './outline-heading-target';
+import { listenForPageHistory, PageHistory } from './page-history';
 import {
   AGENT_INSERT_FLASH_ACTIVATION_MS,
   AGENT_INSERT_FLASH_MS,
@@ -277,6 +283,7 @@ interface BuildEditorOptionsArgs {
   ctorStart: number;
   prebuiltMapping?: ProsemirrorMapping;
   onWedged?: (detail: WedgeDetail) => void;
+  holdUntilServerHasEdits?: (run: () => void) => boolean;
 }
 
 interface PrewarmBoundCollaboration {
@@ -311,7 +318,7 @@ function isRemoteDocumentChange(transaction: PMTransaction): boolean {
 }
 
 export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[] {
-  const { provider, placeholder, prebuiltMapping, onWedged } = args;
+  const { provider, placeholder, prebuiltMapping, onWedged, holdUntilServerHasEdits } = args;
   const { collaboration, guard } = buildPrewarmBoundCollaboration(provider, prebuiltMapping);
   return [
     ...scopeExtensionsToDocument(sharedExtensions, provider.configuration.name ?? ''),
@@ -323,6 +330,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
     SkillPathLinks.configure({ documentPath: provider.configuration.name ?? '' }),
     SidebarDropInsert.configure({ documentPath: provider.configuration.name ?? '' }),
     collaboration,
+    PageHistory.configure({ ...(holdUntilServerHasEdits && { holdUntilServerHasEdits }) }),
     ...(isReadOnlyDocumentProvider(provider)
       ? [
           Extension.create({
@@ -567,6 +575,7 @@ interface BuildPatternDConstructorOptionsArgs {
   clipboard: EditorClipboard;
   ctorStart: number;
   onWedged?: (detail: WedgeDetail) => void;
+  holdUntilServerHasEdits?: (run: () => void) => boolean;
 }
 
 type PatternDConstructorOptions = Partial<EditorOptions> & { element: null };
@@ -574,7 +583,7 @@ type PatternDConstructorOptions = Partial<EditorOptions> & { element: null };
 export function buildPatternDConstructorOptions(
   args: BuildPatternDConstructorOptionsArgs,
 ): PatternDConstructorOptions {
-  const { provider, placeholder, clipboard, ctorStart, onWedged } = args;
+  const { provider, placeholder, clipboard, ctorStart, onWedged, holdUntilServerHasEdits } = args;
   const fragment = provider.document.getXmlFragment('default');
   const prebuiltMapping: ProsemirrorMapping = new Map();
   const baseOptions = buildEditorOptions({
@@ -584,6 +593,7 @@ export function buildPatternDConstructorOptions(
     ctorStart,
     prebuiltMapping,
     onWedged,
+    holdUntilServerHasEdits,
   });
   const baseOnBeforeCreate = baseOptions.onBeforeCreate;
   const baseOnFocus = baseOptions.onFocus;
@@ -623,7 +633,8 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const flashStateRef = useRef(INITIAL_FLASH_STATE);
   const identity = useIdentity();
-  const { principal, activePath, recycleDocument, systemProvider } = useDocumentContext();
+  const { principal, activePath, providerPool, recycleDocument, systemProvider } =
+    useDocumentContext();
   const documentPath = provider.configuration.name ?? '';
 
   const [clipboard] = useState(buildClipboardState);
@@ -639,6 +650,19 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
         onWedged: ({ externalSeq, appliedSeq }) => {
           mark('ok/editor/binding-wedge-recycle', { documentPath, externalSeq, appliedSeq });
           recycleDocument(documentPath);
+        },
+        holdUntilServerHasEdits: (run) => {
+          if (providerPool?.localEditsAwaitServer(provider) !== true) return false;
+          providerPool.holdWriteUntilServerHoldsLocalEdits(provider, mountToken, {
+            write: (current) => {
+              if (current !== provider || !hasDocumentEditAccess(provider)) return 'taken';
+              if (!canEditDocument(provider)) return 'still-held';
+              run();
+              return 'taken';
+            },
+            pageClosed: () => {},
+          });
+          return true;
         },
       }),
     );
@@ -772,6 +796,12 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     registerEditor(documentPath, editor);
     return () => unregisterEditor(documentPath, editor);
   }, [editor, provider]);
+
+  useEffect(() => {
+    const page = editorScrollContainerOf(portalTarget);
+    if (isSourceMode || !access.canEdit || page === null) return;
+    return listenForPageHistory(page, editor);
+  }, [editor, portalTarget, isSourceMode, access.canEdit]);
 
   useEffect(() => {
     if (isSourceMode) return;

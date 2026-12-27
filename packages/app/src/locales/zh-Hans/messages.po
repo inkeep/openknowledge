@@ -7858,6 +7858,9 @@ msgstr "全局 MCP 服务器"
 msgid "Global outside text fields"
 msgstr "文本字段之外的全局范围"
 
+msgid "Global outside text fields and pages"
+msgstr "文本字段和页面之外的全局范围"
+
 msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
 msgstr "全局技能保留在这台电脑上：连接到大脑的智能体无法通过 MCP 获得它们。Claude Code 不会读取 <0>~/.agents/skills</0>，因此请将全局技能链接到 <1>~/.claude/skills</1>，以便 Claude Code 使用。"
 
