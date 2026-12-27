@@ -8,7 +8,7 @@ import { startWatcher } from './file-watcher.ts';
 
 const subscribeCalls: Array<{ dir: string; ignore: string[] | undefined }> = [];
 
-vi.mock('@parcel/watcher', () => {
+vi.mock('./native-watcher.ts', () => {
   const subscribe = async (
     dir: string,
     _onEvent: unknown,
@@ -17,7 +17,7 @@ vi.mock('@parcel/watcher', () => {
     subscribeCalls.push({ dir, ignore: opts?.ignore });
     return { unsubscribe: async () => {} };
   };
-  return { default: { subscribe }, subscribe };
+  return { loadNativeWatcher: async () => ({ subscribe }) };
 });
 
 describe('what startWatcher hands @parcel/watcher as `ignore`', () => {

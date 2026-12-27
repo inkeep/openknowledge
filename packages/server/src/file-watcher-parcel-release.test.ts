@@ -9,13 +9,11 @@ import {
   nativeSubscriptionOn,
 } from './parcel-watcher-double.test-helper.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
-  return parcelWatcherModule;
+vi.mock('./native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
+  return nativeWatcherModule;
 });
 
-const POSIX_PLATFORMS = ['linux', 'darwin'] as const satisfies readonly NodeJS.Platform[];
-const PLATFORMS = ['win32', ...POSIX_PLATFORMS] as const satisfies readonly NodeJS.Platform[];
 const LIVENESS = { timeout: 10_000 };
 
 let contentDir: string;
@@ -40,7 +38,7 @@ function dispatchLabel(event: DiskEvent): string {
   return event.kind === 'create' ? `create ${event.documentPath}` : event.kind;
 }
 
-async function watchContent(platform: NodeJS.Platform): Promise<WatchedContent> {
+async function watchContent(): Promise<WatchedContent> {
   const dispatched: string[] = [];
   const rawBatches: (readonly string[])[] = [];
   const watcher = await startWatcher(
@@ -51,7 +49,6 @@ async function watchContent(platform: NodeJS.Platform): Promise<WatchedContent> 
     undefined,
     {
       forceBackend: 'parcel',
-      platform,
       onRawBatch: (paths) => {
         rawBatches.push(paths);
       },
@@ -74,55 +71,38 @@ async function deliverLiveCreate(watched: WatchedContent): Promise<string> {
 }
 
 describe('releasing the file watcher on the parcel backend', () => {
-  test('on win32, releasing the file watcher never asks the addon to unsubscribe natively', async () => {
-    const { watcher, subscription } = await watchContent('win32');
+  test('a create the watcher delivers after the file watcher is released reaches no consumer', async () => {
+    const watched = await watchContent();
+    const before = await deliverLiveCreate(watched);
+
+    await watched.watcher.unsubscribe();
+    await watched.subscription.deliver([{ type: 'create', path: writeDoc('after.md') }]);
+
+    expect({ rawBatches: watched.rawBatches, dispatched: watched.dispatched }).toEqual({
+      rawBatches: [[before]],
+      dispatched: ['create before.md'],
+    });
+  });
+
+  test('a create the watcher delivers while its unsubscribe is in flight reaches no consumer', async () => {
+    const watched = await watchContent();
+    const before = await deliverLiveCreate(watched);
+
+    watched.subscription.deliverWhileReleasing([{ type: 'create', path: writeDoc('during.md') }]);
+    await watched.watcher.unsubscribe();
+
+    expect(watched.subscription.nativeReleases(), 'unsubscribe calls').toBe(1);
+    expect({ rawBatches: watched.rawBatches, dispatched: watched.dispatched }).toEqual({
+      rawBatches: [[before]],
+      dispatched: ['create before.md'],
+    });
+  });
+
+  test('characterization: releasing the file watcher unsubscribes the watcher exactly once', async () => {
+    const { watcher, subscription } = await watchContent();
 
     await watcher.unsubscribe();
 
-    expect(subscription.nativeReleases(), 'native unsubscribe calls').toBe(0);
+    expect(subscription.nativeReleases(), 'unsubscribe calls').toBe(1);
   });
-
-  test.each(PLATFORMS)(
-    'on %s, a create the addon delivers after the file watcher is released reaches no consumer',
-    async (platform) => {
-      const watched = await watchContent(platform);
-      const before = await deliverLiveCreate(watched);
-
-      await watched.watcher.unsubscribe();
-      await watched.subscription.deliver([{ type: 'create', path: writeDoc('after.md') }]);
-
-      expect({ rawBatches: watched.rawBatches, dispatched: watched.dispatched }).toEqual({
-        rawBatches: [[before]],
-        dispatched: ['create before.md'],
-      });
-    },
-  );
-
-  test.each(POSIX_PLATFORMS)(
-    'on %s, a create the addon delivers while the native unsubscribe is in flight reaches no consumer',
-    async (platform) => {
-      const watched = await watchContent(platform);
-      const before = await deliverLiveCreate(watched);
-
-      watched.subscription.deliverWhileReleasing([{ type: 'create', path: writeDoc('during.md') }]);
-      await watched.watcher.unsubscribe();
-
-      expect(watched.subscription.nativeReleases(), 'native unsubscribe calls').toBe(1);
-      expect({ rawBatches: watched.rawBatches, dispatched: watched.dispatched }).toEqual({
-        rawBatches: [[before]],
-        dispatched: ['create before.md'],
-      });
-    },
-  );
-
-  test.each(POSIX_PLATFORMS)(
-    'characterization: on %s, releasing the file watcher unsubscribes the addon exactly once',
-    async (platform) => {
-      const { watcher, subscription } = await watchContent(platform);
-
-      await watcher.unsubscribe();
-
-      expect(subscription.nativeReleases(), 'native unsubscribe calls').toBe(1);
-    },
-  );
 });

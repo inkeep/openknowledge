@@ -13,11 +13,11 @@ import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 const SETTLED_LONG_AGO_MS = 3_600_000;

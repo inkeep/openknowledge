@@ -4054,7 +4054,6 @@ async function startParcelWatcher(
   setActivePublicMutations: (mutations: RecoveryPublicMutations | null) => void,
   onAfterMutation: () => void,
   getFileIndexGeneration: () => number,
-  platform: NodeJS.Platform,
   onRawBatch: ((absPaths: readonly string[]) => void) | undefined,
   discoveredStructuralDirs: ReadonlySet<string> | undefined,
   recoveryHooks: RecoveryHooks,
@@ -4213,13 +4212,7 @@ async function startParcelWatcher(
         for (const fence of settleFences.values()) fence.reject(failure);
       },
       subscribe: (generation) =>
-        subscribeParcel(
-          parcel,
-          contentDir,
-          notificationsFor(generation),
-          subscribeOpts(),
-          platform,
-        ),
+        subscribeParcel(parcel, contentDir, notificationsFor(generation), subscribeOpts()),
       onResubscribed: () => {
         failure = undefined;
         void requestRecovery('full');
@@ -4677,7 +4670,6 @@ async function startWatcherWithClock(
             },
             bumpFileIndexGeneration,
             () => fileIndexGeneration,
-            platform,
             onRawBatch,
             structuralIgnoreDirs,
             recoveryHooks,

@@ -30,11 +30,11 @@ import {
 import type { LocalFolderHost } from './local-folder.ts';
 import { writeDocumentAt } from './write-document.test-helper.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 const AGENT_LINE = 'Agent line, not yet in the file.\n';

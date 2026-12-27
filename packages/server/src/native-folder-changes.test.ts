@@ -1,10 +1,11 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { getLogger } from './logger.ts';
 import { getMetrics } from './metrics.ts';
 import { subscribeNativeFolderChanges } from './native-folder-changes.ts';
+import { FOLDER_GONE_NOTICE } from './parcel-recovery.ts';
 import {
   forgetNativeSubscriptions,
   latestNativeSubscriptionOn,
@@ -14,9 +15,9 @@ import {
 import { createManualClock } from './watcher-clock.test-helper.ts';
 import { installWatcherClock } from './watcher-clock.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
-  return parcelWatcherModule;
+vi.mock('./native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
+  return nativeWatcherModule;
 });
 
 test.each([
@@ -145,6 +146,45 @@ test('native folder forwards an unrelated error without admitting its paths, sub
 
     expect(clock.pendingTimers()).toBe(0);
     expect([first.nativeReleases(), second.nativeReleases()]).toEqual([1, 1]);
+  } finally {
+    await subscription?.close();
+    restoreClock();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('native folder waits for a folder that went and watches it again once it is back, with no error', async () => {
+  forgetNativeSubscriptions();
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'ok-native-gone-')));
+  const batches: string[][] = [];
+  const errors: unknown[] = [];
+  const clock = createManualClock();
+  const restoreClock = installWatcherClock(clock);
+  const resubscribed: string[] = [];
+  const subscription = await subscribeNativeFolderChanges(
+    folder,
+    (paths) => batches.push([...paths]),
+    (error) => errors.push(error),
+    { onResubscribed: () => resubscribed.push(folder) },
+  );
+  try {
+    await rm(folder, { recursive: true });
+    await nativeSubscriptionOn(folder).deliver(
+      [{ path: folder, type: 'delete' }],
+      new Error(FOLDER_GONE_NOTICE),
+    );
+    clock.advance(0);
+    await vi.waitFor(() => expect(clock.pendingTimers()).toBe(1));
+    expect(nativeSubscriptionCount(folder)).toBe(1);
+
+    await mkdir(folder);
+    clock.advance(1_000);
+    await vi.waitFor(() => expect(resubscribed).toEqual([folder]));
+    const page = join(folder, 'back.md');
+    await latestNativeSubscriptionOn(folder).deliver([{ path: page, type: 'create' }]);
+
+    expect(batches).toEqual([[page]]);
+    expect(errors).toEqual([]);
   } finally {
     await subscription?.close();
     restoreClock();

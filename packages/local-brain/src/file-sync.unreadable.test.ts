@@ -11,11 +11,11 @@ import * as Y from 'yjs';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 const cannotDeny = process.platform === 'win32' || process.getuid?.() === 0;

@@ -81,11 +81,11 @@ vi.mock('../../daemon/src/index.ts', async (importOriginal) => {
   };
 });
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 const AGENT_LINE = 'Agent line, written after the process lost creation times.\n';

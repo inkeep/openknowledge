@@ -20,7 +20,7 @@ vi.mock('../../../server/src/parcel-subscription.ts', async (importOriginal) => 
   return {
     ...actual,
     subscribeParcel: (...args: Parameters<typeof subscribe>) => {
-      const [parcel, directory, callback, options, platform] = args;
+      const [parcel, directory, callback, options] = args;
       return subscribe(
         parcel,
         directory,
@@ -44,7 +44,6 @@ vi.mock('../../../server/src/parcel-subscription.ts', async (importOriginal) => 
           return result;
         },
         options,
-        platform,
       );
     },
   };

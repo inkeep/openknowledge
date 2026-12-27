@@ -18,9 +18,9 @@ import {
 } from './parcel-watcher-double.test-helper.ts';
 import { contentHash } from './version-hash.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
-  return parcelWatcherModule;
+vi.mock('./native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
+  return nativeWatcherModule;
 });
 
 const ECHO_DEADLINE_MS = 1_000;

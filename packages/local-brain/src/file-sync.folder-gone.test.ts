@@ -15,11 +15,11 @@ import type { BrainFolderGone } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 const PAGES = ['a', 'b', 'c', 'kept'];

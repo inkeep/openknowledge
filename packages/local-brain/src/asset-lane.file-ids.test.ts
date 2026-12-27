@@ -18,11 +18,11 @@ import { openLocalBrainRuntime } from './runtime.ts';
 
 const fileIds = vi.hoisted(() => new Map<bigint, bigint>());
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 vi.mock('node:fs/promises', async (importOriginal) => {

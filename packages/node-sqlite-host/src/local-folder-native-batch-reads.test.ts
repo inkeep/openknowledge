@@ -21,11 +21,11 @@ import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 
 type NativeEvent = Parameters<NativeSubscriptionDouble['deliver']>[0][number];
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return parcelWatcherModule;
+  return nativeWatcherModule;
 });
 
 vi.mock('../../local-brain/src/event-loop-turn.ts', async (importOriginal) => {

@@ -1,8 +1,9 @@
-import { type WatchEventType, watch } from 'node:fs';
+import type { WatchEventType } from 'node:fs';
 import {
   createResubscriber,
   type NativeFolderSubscription,
   watcherClock,
+  watchRecursively,
 } from '@inkeep/openknowledge-server';
 
 interface CoreFolderWatcherOptions {
@@ -21,35 +22,18 @@ export async function subscribeCoreFolderChanges(
     backendName: 'windows-node',
     coverageWhileLost: 'folder changes require a rescan before synchronization resumes',
     subscribe: async (generation) => {
-      let closed = false;
-      let terminal = false;
-      const ended = Promise.withResolvers<void>();
-      const watcher = watch(
+      const watching = watchRecursively(
         options.folder,
-        { recursive: true, encoding: 'utf8' },
         (eventType, filename) => {
-          if (!closed && resubscriber.isLive(generation)) options.onEvent(eventType, filename);
+          if (resubscriber.isLive(generation)) options.onEvent(eventType, filename);
+        },
+        (error) => {
+          if (!resubscriber.isLive(generation)) return;
+          resubscriber.lost('error', generation, error);
+          options.onError(error);
         },
       );
-      watcher.once('close', () => {
-        terminal = true;
-        ended.resolve();
-      });
-      watcher.on('error', (error) => {
-        terminal = true;
-        ended.resolve();
-        if (closed || !resubscriber.isLive(generation)) return;
-        resubscriber.lost('error', generation, error);
-        options.onError(error);
-      });
-      return {
-        async unsubscribe() {
-          if (closed) return;
-          closed = true;
-          if (!terminal) watcher.close();
-          await ended.promise;
-        },
-      };
+      return { unsubscribe: () => watching.close() };
     },
     onResubscribed: options.onRescan,
   });

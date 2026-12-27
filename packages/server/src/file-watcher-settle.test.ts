@@ -24,9 +24,9 @@ import {
 } from './parcel-watcher-double.test-helper.ts';
 import { getWatcherDecisionRingSnapshot } from './watcher-decisions.ts';
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
-  return parcelWatcherModule;
+vi.mock('./native-watcher.ts', async () => {
+  const { nativeWatcherModule } = await import('./parcel-watcher-double.test-helper.ts');
+  return nativeWatcherModule;
 });
 
 const DROP_NOTICE = 'Events were dropped by the kernel. File system must be re-scanned.';

@@ -43,7 +43,7 @@ export async function subscribeNativeFolderChanges(
   const resubscriber = createResubscriber({
     clock: watcherClock(),
     root: folder,
-    backendName: 'parcel',
+    backendName: process.platform === 'win32' ? 'windows-node' : 'parcel',
     coverageWhileLost: options.coverageWhileLost ?? 'changes made outside the app are not reported',
     subscribe: (generation) =>
       subscribeParcel(
@@ -56,6 +56,10 @@ export async function subscribeNativeFolderChanges(
             incrementWatcherErrors();
             resubscriber.lost('error', generation, notification.error);
             onError(notification.error);
+            return;
+          }
+          if (notification.kind === 'folder-gone') {
+            resubscriber.lost('root-delete', generation);
             return;
           }
           if (notification.kind === 'rescan') {

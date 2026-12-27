@@ -53,7 +53,7 @@ export async function startDeletionScenario(
   const subscribe = parcelSubscription.subscribeParcel;
   const subscriptionSpy = vi
     .spyOn(parcelSubscription, 'subscribeParcel')
-    .mockImplementation((parcel, dir, onEvents, options, platform) =>
+    .mockImplementation((parcel, dir, onEvents, options) =>
       subscribe(
         parcel,
         dir,
@@ -72,7 +72,6 @@ export async function startDeletionScenario(
           return work;
         },
         options,
-        platform,
       ),
     );
 

@@ -45,7 +45,7 @@ function register(dir: string, callback: SubscribeCallback): Registration {
 
 const refusals = new Map<string, number>();
 
-const parcelWatcherDouble = {
+export const parcelWatcherDouble = {
   subscribe(
     dir: string,
     callback: SubscribeCallback,
@@ -68,7 +68,7 @@ const parcelWatcherDouble = {
   },
 };
 
-export const parcelWatcherModule = { default: parcelWatcherDouble, ...parcelWatcherDouble };
+export const nativeWatcherModule = { loadNativeWatcher: async () => parcelWatcherDouble };
 
 export function forgetNativeSubscriptions(): void {
   registrations.length = 0;

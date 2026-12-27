@@ -9,27 +9,25 @@ import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings'
 import { assert, expect, test, vi } from 'vitest';
 import {
   forgetNativeSubscriptions,
-  type parcelWatcherModule,
+  type parcelWatcherDouble,
 } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { fetchBrainListing } from './files-listing.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 
-type SubscribeCallback = Parameters<typeof parcelWatcherModule.subscribe>[1];
+type SubscribeCallback = Parameters<typeof parcelWatcherDouble.subscribe>[1];
 
 const callbacks = vi.hoisted(() => new Map<string, SubscribeCallback[]>());
 
-vi.mock('@parcel/watcher', async () => {
-  const { parcelWatcherModule } = await import(
+vi.mock('../../server/src/native-watcher.ts', async () => {
+  const { parcelWatcherDouble } = await import(
     '../../server/src/parcel-watcher-double.test-helper.ts'
   );
-  return {
-    ...parcelWatcherModule,
-    subscribe: (...args: Parameters<typeof parcelWatcherModule.subscribe>) => {
-      const [dir, callback] = args;
-      callbacks.set(dir, [...(callbacks.get(dir) ?? []), callback]);
-      return parcelWatcherModule.subscribe(...args);
-    },
+  const subscribe: typeof parcelWatcherDouble.subscribe = (...args) => {
+    const [dir, callback] = args;
+    callbacks.set(dir, [...(callbacks.get(dir) ?? []), callback]);
+    return parcelWatcherDouble.subscribe(...args);
   };
+  return { loadNativeWatcher: async () => ({ ...parcelWatcherDouble, subscribe }) };
 });
 
 async function searchReady(url: string): Promise<boolean> {

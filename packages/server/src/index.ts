@@ -716,6 +716,7 @@ export {
   reconcile,
   splitMarkdownBlocks,
 } from './reconciliation.ts';
+export { type RecursiveWatch, watchRecursively } from './recursive-watch.ts';
 export { loadRemovedDocsJournal, saveRemovedDocsJournal } from './removed-docs-journal.ts';
 export type { RenamedAssetMapping, RenamedFolderMapping } from './rename-mappings.ts';
 export {
