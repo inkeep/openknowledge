@@ -786,7 +786,12 @@ test('a URL check that asks to sign in again stops checking once the brain is ch
 async function workspaceChoice(workspaceId: string): Promise<HTMLElement> {
   const trigger = await screen.findByTestId('add-to-cloud-workspaces');
   if (trigger.getAttribute('aria-expanded') !== 'true') await userEvent.click(trigger);
-  return screen.findByTestId(`add-to-cloud-workspace-${workspaceId}`);
+  return waitFor(() => {
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const choice = screen.getByTestId(`add-to-cloud-workspace-${workspaceId}`);
+    expect(choice).toBeVisible();
+    return choice;
+  });
 }
 
 test('a team workspace asks who has access and a personal one does not', async () => {

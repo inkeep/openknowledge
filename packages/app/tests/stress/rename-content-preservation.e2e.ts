@@ -92,6 +92,7 @@ test('renaming the open page keeps its text and takes the next keys, before the 
   await expect.poll(saved).toContain('Typed after.');
   expect(saved()).toContain('Written before.');
   expect(existsSync(file('plan.md'))).toBe(false);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('renaming the open page in the Markdown editor keeps its caret and takes the next keys', async ({

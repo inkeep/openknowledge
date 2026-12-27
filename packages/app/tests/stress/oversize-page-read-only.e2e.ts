@@ -229,6 +229,7 @@ test.describe('a local page over the editing line', () => {
       await expect(pageEditor(page)).toHaveCount(0);
     });
     expect(await documentStart(page)).toBe(opened);
+    await page.unrouteAll({ behavior: 'wait' });
   });
 
   test('an edit that takes an open page past the line is saved, and the page turns read-only at once', async ({
