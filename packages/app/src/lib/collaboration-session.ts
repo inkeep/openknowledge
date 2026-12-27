@@ -17,7 +17,6 @@ import {
   SUBSCRIPTION_QUICK_RETRIES,
   subscriptionRetryDelayMs,
 } from '@inkeep/openknowledge-core/collaboration-reconnect';
-import { SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
 import {
   CODE_BLOCK_COMMENT_FRAGMENT_FORMAT,
   parseFragmentFormatNotice,
@@ -111,18 +110,18 @@ function silentUntilClaimed(configuration: CollaborationProviderConfiguration): 
   return { document, awareness };
 }
 
-function allowCurrentHumanPresenceReplay(awareness: Awareness): void {
-  for (const [clientId, state] of awareness.getStates()) {
+function allowCurrentPresenceReplay(awareness: Awareness): void {
+  for (const clientId of awareness.getStates().keys()) {
     if (clientId === awareness.clientID) continue;
-    const presence: unknown = state.humanPresence;
-    if (typeof presence !== 'object' || presence === null || !('user' in presence)) continue;
-    const { user } = presence;
-    if (typeof user !== 'object' || user === null || !('type' in user) || user.type !== 'human') {
-      continue;
-    }
     const meta = awareness.meta.get(clientId);
     if (meta !== undefined) awareness.meta.set(clientId, { ...meta, clock: meta.clock - 1 });
   }
+}
+
+function announceOwnPresenceAsNew(awareness: Awareness): void {
+  const meta = awareness.meta.get(awareness.clientID);
+  if (meta !== undefined)
+    awareness.meta.set(awareness.clientID, { ...meta, clock: meta.clock + 1 });
 }
 
 function shownCloudBrainRelay(): RelayedCollaborationSocketClass | undefined {
@@ -325,13 +324,8 @@ export class CollaborationSession {
       this.acknowledgements.clear();
       this.acknowledgementOverflow.clear();
       for (const { provider } of this.subscriptions.values()) {
-        if (
-          provider.configuration.name === SYSTEM_DOC_NAME &&
-          provider.isAttached &&
-          provider.awareness
-        ) {
-          allowCurrentHumanPresenceReplay(provider.awareness);
-        }
+        if (provider.isAttached && provider.awareness)
+          allowCurrentPresenceReplay(provider.awareness);
         codeBlockCommentProviders.delete(provider);
         provider.synced = false;
       }
@@ -604,6 +598,10 @@ export class CollaborationSession {
     };
     const supersedeQueuedRetry = () => this.clearSubscriptionRetry(subscription);
     provider.on('authenticated', onAuthenticated);
+    const announcePresence = () => {
+      if (provider.awareness) announceOwnPresenceAsNew(provider.awareness);
+    };
+    provider.on('open', announcePresence);
     provider.on('open', clearFragmentFormat);
     provider.on('open', supersedeQueuedRetry);
     provider.on('close', clearFragmentFormat);
@@ -617,6 +615,7 @@ export class CollaborationSession {
       this.clearSubscriptionRetry(subscription);
       provider.off('authenticationFailed', onAuthenticationFailed);
       provider.off('authenticated', onAuthenticated);
+      provider.off('open', announcePresence);
       provider.off('open', clearFragmentFormat);
       provider.off('open', supersedeQueuedRetry);
       provider.off('close', clearFragmentFormat);

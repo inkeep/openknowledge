@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { commentsAvailable, setCommentsAvailable } from '@/comments/provider';
 import { fetchApiConfig, presentBrainBootstrap } from './api-config';
 import {
+  getBrowserBrainAccess,
   getBrowserBrainId,
   getBrowserBrainName,
   getBrowserBrainPrincipal,
@@ -23,7 +24,12 @@ import {
   setBrowserBrainId,
   setControlPlaneLinks,
 } from './brain-capabilities';
-import { accountAnswerFor, brainAnswerFor } from './brain-role-principal.test-helper';
+import { refreshBrowserBrainAccess } from './brain-principal';
+import {
+  accountAnswerFor,
+  brainAnswerFor,
+  brainPrincipalFor,
+} from './brain-role-principal.test-helper';
 import {
   brainScopeFromPath,
   enterBrain,
@@ -67,6 +73,7 @@ const principal = {
     workspaceReadOnly: false,
   }),
 };
+const viewer = brainPrincipalFor('viewer', principal.id);
 const cloudConfig = {
   projectId: rawBrainId,
   projectName: 'Offline project',
@@ -556,6 +563,41 @@ describe('a Brain drawn from the configuration saved on this device', () => {
     presentBrainBootstrap(rawBrainId, null);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(configReads(reads)).toBe(1);
+  });
+
+  it('takes the rights Cloud answered over the saved ones while the live configuration cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const reads = drawSavedBrain(async () => new Response('down', { status: 503 }));
+    await fetchApiConfig();
+    expect(getBrowserBrainAccess()).toEqual({ canEdit: true, canComment: true });
+
+    presentBrainBootstrap(rawBrainId, null, viewer.capabilities);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(configReads(reads)).toBeGreaterThan(1);
+    expect(getBrowserBrainAccess().canEdit).toBe(false);
+    expect((await fetchApiConfig()).status).toBe('ok');
+    expect(getBrowserBrainAccess().canEdit).toBe(false);
+  });
+
+  it('keeps the rights a later answer gave when the older answer is handed over again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    drawSavedBrain(async ({ url }) =>
+      BRAIN_READ_PATH.test(pathOf(url))
+        ? Response.json(brainAnswerFor(rawBrainId, viewer))
+        : new Response('down', { status: 503 }),
+    );
+    await fetchApiConfig();
+    presentBrainBootstrap(rawBrainId, null, principal.capabilities);
+    expect((await refreshBrowserBrainAccess()).canEdit).toBe(false);
+
+    presentBrainBootstrap(rawBrainId, null, principal.capabilities);
+    expect(getBrowserBrainAccess().canEdit).toBe(false);
+    expect((await fetchApiConfig()).status).toBe('ok');
+
+    expect(getBrowserBrainAccess().canEdit).toBe(false);
   });
 });
 

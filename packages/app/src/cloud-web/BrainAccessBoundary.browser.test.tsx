@@ -21,10 +21,12 @@ import {
 } from '@/components/header-banner-toast.test-helper';
 import { WindowReportHost } from '@/components/WindowReportHost';
 import { createClientPersistence } from '@/editor/client-persistence';
+import { fetchApiConfig } from '@/lib/api-config';
 import { brainAdmissionAllowed } from '@/lib/brain-admission';
 import {
   bindBrowserBrainPrincipal,
   getBrowserBrainAccess,
+  getBrowserBrainPrincipal,
   setBrowserBrainId,
   subscribeBrowserBrain,
 } from '@/lib/brain-capabilities';
@@ -510,11 +512,15 @@ test('saves unsent work as kept when a refusal answers a member brain', async ()
   await waitFor(() => expect(save).toHaveBeenCalledWith('kept'));
 });
 
-test('announces that access changed when a brain drawn from saved data with edit access is confirmed view only', async () => {
+test('a brain drawn from saved data with edit access stops taking edits and announces it when its check answers view only', async () => {
   const view = renderWithI18n(<App access={saved} />);
   cleanup.push(() => view.unmount());
   await screen.findByText('saved');
+  await act(fetchApiConfig);
+  expect(getBrowserBrainPrincipal()?.id).toBe('reader');
+  expect(getBrowserBrainAccess().canEdit).toBe(true);
   view.rerender(<App access={viewerMember} />);
+  await screen.findByText('Viewer');
   expect(
     await screen.findByText('Your brain access changed. You can view this brain.'),
   ).toBeTruthy();

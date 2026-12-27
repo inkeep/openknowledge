@@ -31,7 +31,12 @@ import {
 } from './file-tree-merge';
 import { entryIdentity } from './file-tree-operations';
 import { compareFileEntries } from './file-tree-sort';
-import { type FileEntry, filterVisibleEntries, isFolderEntry } from './file-tree-utils';
+import {
+  type FileEntry,
+  filterVisibleEntries,
+  isFolderEntry,
+  parentDirectory,
+} from './file-tree-utils';
 
 const CONNECTIVITY_RECONNECT_RETRY_MS = 2_000;
 const MAX_CONCURRENT_PREFETCHES = 3;
@@ -177,11 +182,6 @@ function ancestorsOf(path: string): string[] {
   for (let index = 1; index < segments.length; index += 1)
     ancestors.push(segments.slice(0, index).join('/'));
   return ancestors;
-}
-
-function parentDirectory(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash < 0 ? '' : path.slice(0, slash);
 }
 
 function omitsConfirmedChildFolder(

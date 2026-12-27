@@ -865,6 +865,43 @@ describe('files listing source recovery', () => {
     expect(asked.at(-1)).toMatchObject({ route: 'revisions', folderIds: [holder] });
   });
 
+  test('a folder learned from its path is looked up once for each change of its parent, and keeps its revision while it is the same folder', async () => {
+    let parentRevision = 'p1';
+    let lookup: Promise<Response> | undefined;
+    const { asked, listing } = served((next) => {
+      if (next.route === 'lookup') return lookup ?? Response.json(folderItem('deep'));
+      if (next.route === 'revisions')
+        return revisions(next.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+      return page([folderItem('alpha')], { nextCursor: 'more', folderRevision: parentRevision });
+    });
+    const check = async () => {
+      asked.length = 0;
+      const result = await listing.readRevisions(['deep'], new AbortController().signal);
+      return { result, routes: asked.map(({ route }) => route) };
+    };
+    const unchanged = { kind: 'revisions', revisions: new Map([['deep', 'r1']]) };
+    await listing.listPage(request(''));
+    await check();
+
+    parentRevision = 'p2';
+    await listing.listPage(request(''));
+    expect(await check()).toEqual({ result: unchanged, routes: ['revisions', 'lookup'] });
+    expect(await check()).toEqual({ result: unchanged, routes: ['revisions'] });
+
+    parentRevision = 'p3';
+    await listing.listPage(request(''));
+    const slow = Promise.withResolvers<Response>();
+    lookup = slow.promise;
+    const checking = check();
+    await vi.waitFor(() => expect(asked.at(-1)?.route).toBe('lookup'));
+    parentRevision = 'p4';
+    await listing.listPage(request(''));
+    slow.resolve(Response.json(folderItem('deep')));
+    await checking;
+    lookup = undefined;
+    expect(await check()).toEqual({ result: unchanged, routes: ['revisions', 'lookup'] });
+  });
+
   test('a folder ID learned from a path never replaces one the parent listed while the answer was on its way', async () => {
     const lookup = Promise.withResolvers<Response>();
     const replacement = { ...folderItem('docs'), id: fixtureId('folder', 'replacement') };
@@ -2049,6 +2086,51 @@ describe('the tree over the files listing', () => {
     expect(shown()).toEqual(['alpha/', 'deep/', 'deep/new.md', 'deep/old.md']);
     controller.dispose();
   });
+
+  test.for<[string, { readonly successor: string | null; readonly after: readonly string[] }]>([
+    ['leaves', { successor: null, after: ['alpha/'] }],
+    [
+      'gives way to the folder that took its name',
+      { successor: fixtureId('folder', 'successor'), after: ['alpha/', 'deep/', 'deep/new.md'] },
+    ],
+  ])(
+    'a folder opened by its path that was moved away at the same revision %s on a recovery, and is looked up again only then',
+    async ([, { successor, after }]) => {
+      const original = fixtureId('folder', 'deep');
+      let holder: string | null = original;
+      const { asked, controller, shown } = tree((next) => {
+        if (next.route === 'lookup')
+          return holder === null
+            ? apiError(404, 'NOT_FOUND', 'Folder not found', { resource: 'folder' })
+            : Response.json({ ...folderItem('deep'), id: holder });
+        if (next.route === 'revisions')
+          return revisions(next.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+        if (next.query.get('folderPath') === 'deep')
+          return page([documentItem(holder === original ? 'deep/old.md' : 'deep/new.md')]);
+        return page([folderItem('alpha')], {
+          nextCursor: 'more',
+          folderRevision: holder === original ? 'r1' : 'r2',
+        });
+      }, 1);
+      onTestFinished(() => controller.dispose());
+      await settle();
+      controller.ensureDirectoriesLoaded(['deep']);
+      await settle();
+      await controller.recover();
+      await settle();
+      expect(shown()).toEqual(['alpha/', 'deep/', 'deep/old.md']);
+      asked.length = 0;
+      await controller.recover();
+      await settle();
+      expect(asked.map(({ route }) => route)).toEqual(['files', 'revisions']);
+
+      holder = successor;
+      await controller.recover();
+      await settle();
+
+      expect(shown()).toEqual(after);
+    },
+  );
 
   test.for<[string, (controller: FileTreeListingController) => void]>([
     ['a check for changes', (controller) => void controller.recover()],

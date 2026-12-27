@@ -33,7 +33,13 @@ import type {
   DirectoryRefusal,
 } from './file-tree-listing-source';
 import { filesOrderOf } from './file-tree-order';
-import { type FileEntry, isDocumentEntry, toFileEntries, uploadStateOf } from './file-tree-utils';
+import {
+  type FileEntry,
+  isDocumentEntry,
+  parentDirectory,
+  toFileEntries,
+  uploadStateOf,
+} from './file-tree-utils';
 
 type FilesListQuery = NonNullable<PublicApiInputs['brains']['files']['list']['query']>;
 
@@ -196,10 +202,16 @@ interface RootListing {
   readonly revision: string | null;
 }
 
+interface LookedUpFolder {
+  readonly id: string;
+  readonly parentRevision: string | null | undefined;
+}
+
 interface ListedFolders {
   readonly brainId: string;
   readonly folderIds: Map<string, string>;
-  readonly lookedUpIds: Map<string, string>;
+  readonly lookedUp: Map<string, LookedUpFolder>;
+  readonly listedRevisions: Map<string, string | null>;
   root: RootListing | undefined;
 }
 
@@ -251,7 +263,13 @@ export function createNamespaceListingSource(
   };
   const listedFolders = (id: string): ListedFolders => {
     if (listed?.brainId !== id)
-      listed = { brainId: id, folderIds: new Map(), lookedUpIds: new Map(), root: undefined };
+      listed = {
+        brainId: id,
+        folderIds: new Map(),
+        lookedUp: new Map(),
+        listedRevisions: new Map(),
+        root: undefined,
+      };
     return listed;
   };
 
@@ -343,6 +361,8 @@ export function createNamespaceListingSource(
           if (folderId !== undefined)
             folders.folderIds.set(joinPath(request.path, leafOf(item.path)), folderId);
         }
+        if (request.cursor === undefined)
+          folders.listedRevisions.set(request.path, page.folderRevision);
         if (request.path === '' && request.cursor === undefined)
           folders.root = { query, etag: answer.headers.etag, revision: page.folderRevision };
         const listedEntries = listedFilesToFileEntries(request.path, items);
@@ -399,12 +419,22 @@ export function createNamespaceListingSource(
         if (shared === undefined) pathsByFolder.set(folderId, [path]);
         else shared.push(path);
       };
-      const unseen: string[] = [];
+      const lookups = new Map<string, string | null>();
       for (const path of paths) {
         if (path === '') continue;
-        const folderId = folders.folderIds.get(path) ?? folders.lookedUpIds.get(path);
-        if (folderId === undefined) unseen.push(path);
-        else byFolder(path, folderId);
+        const listedId = folders.folderIds.get(path);
+        if (listedId !== undefined) {
+          byFolder(path, listedId);
+          continue;
+        }
+        const known = folders.lookedUp.get(path);
+        if (known === undefined) {
+          lookups.set(path, null);
+          continue;
+        }
+        byFolder(path, known.id);
+        if (known.parentRevision !== folders.listedRevisions.get(parentDirectory(path)))
+          lookups.set(path, known.id);
       }
       let procedure = 'brains.folders.revisions.get';
       try {
@@ -423,19 +453,25 @@ export function createNamespaceListingSource(
           );
           for (const folder of result.items)
             for (const path of pathsByFolder.get(folder.folderId) ?? [])
-              if (folder.revision === null && folders.lookedUpIds.has(path)) unseen.push(path);
+              if (folder.revision === null && folders.lookedUp.has(path)) lookups.set(path, null);
               else revisions.set(path, folder.revision);
         }
         procedure = 'brains.folders.lookup';
         const learned = await Promise.all(
-          unseen.map(
-            async (path) => [path, await folderIdAt(connected, id, path, signal)] as const,
-          ),
+          [...lookups].map(async ([path, readId]) => {
+            const parentRevision = folders.listedRevisions.get(parentDirectory(path));
+            const folderId = await folderIdAt(connected, id, path, signal);
+            return { path, readId, folderId, parentRevision };
+          }),
         );
-        for (const [path, folderId] of learned) {
-          if (folderId === null) folders.lookedUpIds.delete(path);
-          else folders.lookedUpIds.set(path, folderId);
-          revisions.set(path, folderId === null ? null : unlikeAnyRevision());
+        for (const { path, readId, folderId, parentRevision } of learned) {
+          if (folderId === null) {
+            folders.lookedUp.delete(path);
+            revisions.set(path, null);
+            continue;
+          }
+          folders.lookedUp.set(path, { id: folderId, parentRevision });
+          if (folderId !== readId) revisions.set(path, unlikeAnyRevision());
         }
       } catch (error) {
         if (isAbort(error, signal)) throw error;

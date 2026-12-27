@@ -17,6 +17,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { Awareness, applyAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { createAwarenessOwnershipExtension } from '../../../server/src/awareness-ownership';
 import {
   type AuthenticatedAwarenessIdentity,
   stampHumanAwarenessStates,
@@ -32,7 +33,7 @@ function presenceFrom(receiver: HocuspocusProvider, peer: HocuspocusProvider): u
   return receiver.awareness.getStates().get(peer.document.clientID);
 }
 
-async function startPresenceFixture() {
+async function startPresenceFixture(documentName = SYSTEM_DOC_NAME) {
   onTestFinished(noteServerLost);
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   onTestFinished(() => {
@@ -45,6 +46,7 @@ async function startPresenceFixture() {
     port: 0,
     quiet: true,
     stopOnSignals: false,
+    extensions: [createAwarenessOwnershipExtension()],
     async onAuthenticate({ token }) {
       const identity = identities.get(token);
       assert(identity, 'the participant is registered in the presence fixture');
@@ -70,20 +72,22 @@ async function startPresenceFixture() {
     const document = new Y.Doc();
     onTestFinished(() => document.destroy());
     const provider = createCollaborationProvider(
-      { name: SYSTEM_DOC_NAME, token, document, ...(onMessage === undefined ? {} : { onMessage }) },
+      { name: documentName, token, document, ...(onMessage === undefined ? {} : { onMessage }) },
       session,
     );
     onTestFinished(() => provider.destroy());
     assert(provider.awareness, 'the system provider has awareness enabled');
-    provider.awareness.setLocalState({ user, humanPresence: { user, currentDoc } });
+    provider.awareness.setLocalState(
+      documentName === SYSTEM_DOC_NAME ? { user, humanPresence: { user, currentDoc } } : { user },
+    );
     return { provider, websocket: session.websocket };
   }
 
-  return join;
+  return { join, server };
 }
 
 test('restores current peers when the presence viewer reconnects', async () => {
-  const join = await startPresenceFixture();
+  const { join } = await startPresenceFixture();
   const receivedClocks = new Map<number, number>();
   const viewer = join('Viewer', 'notes/viewer.md', ({ message }) => {
     message.readVarString();
@@ -135,7 +139,7 @@ test('restores current peers when the presence viewer reconnects', async () => {
 });
 
 test('keeps superseded and departed presence absent after the viewer disconnects', async () => {
-  const join = await startPresenceFixture();
+  const { join } = await startPresenceFixture();
   const delivered: Uint8Array[] = [];
   const viewer = join('Viewer', 'notes/viewer.md', ({ message }) => {
     message.readVarString();
@@ -181,4 +185,56 @@ test('keeps superseded and departed presence absent after the viewer disconnects
     presenceFrom(viewer.provider, moving.provider),
     presenceFrom(viewer.provider, departing.provider),
   ]).toEqual([undefined, undefined]);
+});
+
+test.each([
+  ['the list of who is here', SYSTEM_DOC_NAME],
+  ['an open page', 'notes/shared.md'],
+])(
+  'two people see each other once in %s as soon as the connection of one returns, and not after they leave',
+  async (_where, documentName) => {
+    const { join } = await startPresenceFixture(documentName);
+    const staying = join('Ari', 'notes/first.md');
+    const returning = join('Bo', 'notes/second.md');
+    const seenBy = ({ provider: { awareness } }: typeof staying) => {
+      assert(awareness, 'the provider has awareness enabled');
+      return [...awareness.getStates()].flatMap(([clientId, { user }]) =>
+        clientId === awareness.clientID ? [] : [user?.name],
+      );
+    };
+    await expect.poll(() => [seenBy(staying), seenBy(returning)]).toEqual([['Bo'], ['Ari']]);
+
+    for (let drop = 0; drop < 2; drop += 1) {
+      returning.websocket.disconnect();
+      await expect.poll(() => [seenBy(staying), seenBy(returning)]).toEqual([[], []]);
+      await returning.websocket.connect();
+      await expect
+        .poll(() => [seenBy(staying), seenBy(returning)], { message: `after drop ${drop + 1}` })
+        .toEqual([['Bo'], ['Ari']]);
+    }
+
+    returning.websocket.disconnect();
+    await expect.poll(() => seenBy(staying)).toEqual([]);
+  },
+);
+
+test('shows an agent at work again as soon as the connection of the person watching returns', async () => {
+  const { join, server } = await startPresenceFixture();
+  const viewer = join('Viewer', 'notes/viewer.md');
+  const staying = join('Ari', 'notes/first.md');
+  await expect
+    .poll(() => [viewer.provider.isSynced, staying.provider.isSynced])
+    .toEqual([true, true]);
+  const system = server.hocuspocus.documents.get(SYSTEM_DOC_NAME);
+  assert(system, 'the server has the system document open');
+  const agentPresence = { agent: { currentDoc: 'notes/plan.md' } };
+  system.awareness.setLocalState({ agentPresence });
+  const agents = () => viewer.provider.awareness?.getStates().get(system.awareness.clientID);
+  await expect.poll(agents).toEqual({ agentPresence });
+
+  viewer.websocket.disconnect();
+  await expect.poll(agents).toBeUndefined();
+  await viewer.websocket.connect();
+
+  await expect.poll(agents).toEqual({ agentPresence });
 });

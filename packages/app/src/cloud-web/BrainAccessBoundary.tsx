@@ -105,7 +105,11 @@ function PresentedAccess({
     setBrowserBrainEntryAccess(brainAccessPermissions(access));
     if (subject !== null) presentPendingBrain(access.kind === 'pending' ? subject.brainId : null);
     if (subject !== null)
-      presentBrainBootstrap(subject.brainId, presentedBootstrap(access, subject.brainId));
+      presentBrainBootstrap(
+        subject.brainId,
+        presentedBootstrap(access, subject.brainId),
+        access.kind === 'member' ? access.brain.capabilities : undefined,
+      );
     if ((access.kind === 'pending' || access.kind === 'saved') && brainAdmissionAllowed())
       pauseBrainAdmission();
     else if (admitted && accessPresentation(access).admitsCollaboration) releaseBrainAdmission();

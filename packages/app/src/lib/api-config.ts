@@ -1,5 +1,9 @@
 import { cloudAccountLinks, LocalIdentitySchema } from '@inkeep/openknowledge-core/config-api';
-import type { BrainBootstrapSchema, BrainServer } from '@inkeep/openknowledge-core/public-api';
+import type {
+  BrainBootstrapSchema,
+  BrainCapabilityList,
+  BrainServer,
+} from '@inkeep/openknowledge-core/public-api';
 import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
 import { RuntimeProfileWireSchema } from '@inkeep/openknowledge-core/schemas/api';
 import type { z } from 'zod';
@@ -12,6 +16,7 @@ import {
   bindPendingBrainPrincipal,
   getBrowserBrainId,
   getBrowserBrainPrincipal,
+  getBrowserBrainPrincipalReply,
   isCloudHost,
   isDesktopPage,
   pinBrowserLocalBrainId,
@@ -114,13 +119,21 @@ interface SharedRead {
 
 let sharedRead: SharedRead | null = null;
 
-export function presentBrainBootstrap(brainId: string, bootstrap: BrainBootstrap | null): void {
+export function presentBrainBootstrap(
+  brainId: string,
+  bootstrap: BrainBootstrap | null,
+  answeredCapabilities?: BrainCapabilityList,
+): void {
   const current = presentedBootstrap;
   const left = bootstrap === null && current !== null && current.bootstrap.projectId === brainId;
   if (left && current.bootstrap.kind === 'saved') {
-    if (current.confirmed) return;
-    presentedBootstrap = { ...current, confirmed: true };
-    startReadyBrainRefresh();
+    const { principal } = current.bootstrap;
+    const capabilities = answeredCapabilities ?? principal.capabilities;
+    const answered = { ...current.bootstrap, principal: { ...principal, capabilities } };
+    presentedBootstrap = { bootstrap: answered, confirmed: true };
+    if (capabilities !== principal.capabilities && getBrowserBrainPrincipalReply() !== null)
+      bindBrowserBrainPrincipal(answered.principal);
+    if (!current.confirmed) startReadyBrainRefresh();
     return;
   }
   presentedBootstrap = bootstrap === null ? null : { bootstrap, confirmed: false };
@@ -270,7 +283,7 @@ async function fetchEnteredApiConfig(signal?: AbortSignal): Promise<LiveApiConfi
       async () =>
         presented.kind === 'pending'
           ? { status: 'pending-brain', principal: presented.principal }
-          : { status: 'ok', principal: presented.principal },
+          : { status: 'ok', principal: getBrowserBrainPrincipalReply() ?? presented.principal },
       'refuse',
     );
     return applied.status === 'ok' ? { status: 'ok', config: applied.config } : applied;

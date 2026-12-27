@@ -22,6 +22,11 @@ function foldedLinkPath(path: string): string {
   return path.slice(0, name) + foldAssetName(path.slice(name));
 }
 
+export function parentDirectory(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash < 0 ? '' : path.slice(0, slash);
+}
+
 export function linkLookup<Link>(
   links: Iterable<readonly [path: string, link: Link]>,
 ): (path: string) => Link | undefined {
