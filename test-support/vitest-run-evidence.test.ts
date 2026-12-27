@@ -661,14 +661,14 @@ const TIMES_DIGEST = timesDigest(TIMES);
 const SUITE = [...Object.keys(RECORDED_SECONDS), 'added-since.fixture.test.mjs'].sort();
 const DURATION_SEQUENCE_CONFIG = [
   `import { okVitestBase } from ${JSON.stringify(BASE_MODULE)};`,
-  `import { durationSequence } from ${JSON.stringify(SEQUENCER_MODULE)};`,
+  `import { partByDuration } from ${JSON.stringify(SEQUENCER_MODULE)};`,
   'export default {',
   '  ...okVitestBase,',
   '  test: {',
   '    ...okVitestBase.test,',
   '    globals: true,',
   "    include: ['*.fixture.test.mjs'],",
-  "    sequence: durationSequence(new URL('./', import.meta.url)),",
+  "    ...partByDuration(new URL('./', import.meta.url)),",
   '  },',
   '};',
   '',
@@ -697,17 +697,15 @@ async function runShare(
   root: string,
   share: string,
 ): Promise<{ split: unknown; ran: string[] }> {
-  const run = await runVitest(signal, root, ['run', `--shard=${share}`], {
-    npm_lifecycle_event: 'test:share',
+  const run = await runVitest(signal, root, ['run'], {
+    npm_lifecycle_event: 'test',
     OK_TEST_SHARE: share,
     OK_TEST_TIMES: join(root, timesFileName(TIMES_DIGEST)),
   });
   expect(run.status, run.output).toBe(0);
   const results = join(root, 'test-results');
-  const report = readJson<VitestJsonReport>(join(results, 'vitest-test-share.json'));
-  const provenance = readJson<{ split: unknown }>(
-    join(results, 'vitest-test-share.provenance.json'),
-  );
+  const report = readJson<VitestJsonReport>(join(results, 'vitest-test.json'));
+  const provenance = readJson<{ split: unknown }>(join(results, 'vitest-test.provenance.json'));
   return {
     split: provenance.split,
     ran: report.testResults.map(({ name }) => inWorkspace(root, basename(name))).sort(),
@@ -782,19 +780,17 @@ describe('a failed run records what failed and how it was started, for a second 
     ).failure;
 
   test(
-    'on GitHub Actions it names each failed test and each failure outside a test, with the flags but not the files or the shard',
+    'on GitHub Actions it names each failed test and each failure outside a test, with the flags but not the files',
     async ({ signal }) => {
       const root = fixturePackage(
         '@ok-fixture/failure',
         FAILS_BESIDE_A_BROKEN_HOOK,
         PROJECT_CONFIG,
       );
-      const run = await runVitest(
-        signal,
-        root,
-        ['run', '--shard=1/1', '--maxWorkers', '2', 'fails', 'hook'],
-        { GITHUB_ACTIONS: 'true', npm_lifecycle_event: 'test' },
-      );
+      const run = await runVitest(signal, root, ['run', '--maxWorkers', '2', 'fails', 'hook'], {
+        GITHUB_ACTIONS: 'true',
+        npm_lifecycle_event: 'test',
+      });
       expect(run.status, run.output).toBe(1);
       const failure = failureOf(root);
       expect(failure).toEqual({

@@ -4,7 +4,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { BaseSequencer, createVitest, type TestSpecification } from 'vitest/node';
-import { durationSequence } from './duration-sequencer';
+import { partByDuration } from './duration-sequencer';
 import { timesDigest, timesFileName } from './unit-test-durations.mjs';
 
 const roots: string[] = [];
@@ -61,7 +61,6 @@ function packageVitest(root: string, shard?: string, projects?: Record<string, s
     config: false,
     watch: false,
     include: ['src/**/*.test.ts'],
-    ...(shard === undefined ? {} : { shard }),
     ...(projects === undefined
       ? {}
       : {
@@ -71,7 +70,8 @@ function packageVitest(root: string, shard?: string, projects?: Record<string, s
             test: { name, include },
           })),
         }),
-    sequence: durationSequence(pathToFileURL(`${root}${sep}`)),
+    ...partByDuration(pathToFileURL(`${root}${sep}`)),
+    ...(shard === undefined ? {} : { shard }),
   });
 }
 
@@ -81,12 +81,12 @@ async function shareOf(
   projects?: Record<string, string[]>,
 ): Promise<string[]> {
   runAsShare(root, share);
-  return slice(root, share, projects);
+  return slice(root, undefined, projects);
 }
 
 async function slice(
   root: string,
-  shard: string,
+  shard?: string,
   projects?: Record<string, string[]>,
 ): Promise<string[]> {
   const vitest = await packageVitest(root, shard, projects);
@@ -153,14 +153,14 @@ describe('the shares of a suite follow the test times of their plan', () => {
     const root = fixturePackage();
     runAsShare(root, '1/2');
     vi.stubEnv('OK_TEST_TIMES', undefined);
-    await expect(slice(root, '1/2')).rejects.toThrow('share 1/2 has no test times');
+    await expect(slice(root)).rejects.toThrow('share 1/2 has no test times');
   });
 
   test('a share with other test times than its plan was made with refuses to run', async () => {
     const root = fixturePackage();
     runAsShare(root, '1/2');
     writeFileSync(process.env.OK_TEST_TIMES ?? '', JSON.stringify({ 'src/huge.test.ts': 1 }));
-    await expect(slice(root, '1/2')).rejects.toThrow('share 1/2 was given other test times');
+    await expect(slice(root)).rejects.toThrow('share 1/2 was given other test times');
   });
 });
 

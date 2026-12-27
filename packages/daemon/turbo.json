@@ -13,12 +13,6 @@
     },
     "build": {
       "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "!README.md", "!CHANGELOG.md"]
-    },
-    "test:share": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "env": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WORKERS"],
-      "dependsOn": ["prepare-tests"],
-      "cache": false
     }
   }
 }

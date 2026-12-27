@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { playwright } from '@vitest/browser-playwright';
 import svgr from 'vite-plugin-svgr';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
-import { durationSequence } from '../../test-support/duration-sequencer.ts';
+import { partByDuration } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase } from '../../test-support/vitest.base.ts';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
 import { dependencyReloadGuard } from './tests/foundation/browser-dependency-optimizer.ts';
@@ -139,7 +139,7 @@ const browserOptions = {
   },
   optimizeDeps: { force: true, include: ['pdfjs-dist/build/pdf.worker.mjs'] },
   test: {
-    sequence: durationSequence(new URL('./', import.meta.url), {
+    ...partByDuration(new URL('./', import.meta.url), {
       companionShare: 0.01,
       sortByDuration: false,
     }),

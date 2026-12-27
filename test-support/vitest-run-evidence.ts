@@ -119,7 +119,7 @@ type RunEnd = Parameters<NonNullable<Reporter['onTestRunEnd']>>;
 
 function flagsWithoutFiles(argv: string[]): string[] {
   const { filter } = parseCLI(['vitest', ...argv]);
-  return argv.filter((arg) => !filter.includes(arg) && !arg.startsWith('--shard='));
+  return argv.filter((arg) => !filter.includes(arg));
 }
 
 type FileRuns = Map<string, { from: number; to?: number }>;

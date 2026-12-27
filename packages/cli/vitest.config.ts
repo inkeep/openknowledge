@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import { durationSequence } from '../../test-support/duration-sequencer.ts';
+import { partByDuration } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
 
 const serverAuthorityRegistrySetup = fileURLToPath(
@@ -76,6 +76,6 @@ export default defineConfig({
   test: {
     ...shared.test,
     projects: [...shared.test.projects, runsAfterEveryOtherFile],
-    sequence: durationSequence(new URL('./', import.meta.url)),
+    ...partByDuration(new URL('./', import.meta.url)),
   },
 });

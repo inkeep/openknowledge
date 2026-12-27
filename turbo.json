@@ -13,7 +13,8 @@
     "OK_NATIVE_WINDOWS_PATH",
     "OK_TEST_WINDOWS_PROCESS_START_READER",
     "PNPM_CONFIG_SCRIPT_SHELL",
-    "SystemRoot"
+    "SystemRoot",
+    "VITEST_MAX_WORKERS"
   ],
   "globalDependencies": [
     "turbo-cache-key.json",
@@ -407,23 +408,11 @@
     "test": {
       "dependsOn": ["prepare-tests"],
       "cache": false,
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"]
+      "passThroughEnv": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WATCHDOG_FILE_EVENTS"]
     },
     "@inkeep/openknowledge#test": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "passThroughEnv": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WATCHDOG_FILE_EVENTS"],
       "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
-      "dependsOn": ["^build", "build"],
-      "cache": false
-    },
-    "@inkeep/openknowledge#test:share": {
-      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "env": [
-        "OK_FGA_TEST_URL",
-        "OK_FGA_TEST_REQUIRED",
-        "OK_TEST_SHARE",
-        "OK_TEST_TIMES",
-        "OK_TEST_WORKERS"
-      ],
       "dependsOn": ["^build", "build"],
       "cache": false
     },
@@ -441,13 +430,7 @@
     "test:browser": {
       "dependsOn": ["^test-inputs"],
       "cache": false,
-      "passThroughEnv": ["DEBUG"]
-    },
-    "@inkeep/openknowledge-app#test:browser:share": {
-      "dependsOn": ["^test-inputs"],
-      "cache": false,
-      "env": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WORKERS"],
-      "passThroughEnv": ["DEBUG"]
+      "passThroughEnv": ["DEBUG", "OK_TEST_SHARE", "OK_TEST_TIMES"]
     },
     "test:node": {
       "dependsOn": ["^build"],

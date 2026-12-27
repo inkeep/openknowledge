@@ -26,10 +26,10 @@ function canonicalPath(path: string): string {
 
 const WORKSPACE = canonicalPath(fileURLToPath(new URL('../', import.meta.url)));
 
-export function durationSequence(
+export function partByDuration(
   packageRoot: URL,
   { companionShare = 0, sortByDuration = true } = {},
-): { sequencer: TestSequencerConstructor } {
+): { sequence: { sequencer: TestSequencerConstructor }; shard?: string } {
   const root = canonicalPath(fileURLToPath(packageRoot));
   const pathOf = (spec: TestSpecification) =>
     relative(root, canonicalPath(spec.moduleId)).split(sep).join('/');
@@ -73,5 +73,6 @@ export function durationSequence(
     }
   }
 
-  return { sequencer: DurationSequencer };
+  const { OK_TEST_SHARE: shard } = process.env;
+  return { sequence: { sequencer: DurationSequencer }, ...(shard ? { shard } : {}) };
 }

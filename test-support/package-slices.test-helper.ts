@@ -22,7 +22,6 @@ async function packageShare(
     root,
     config: 'vitest.config.ts',
     watch: false,
-    shard: share,
   });
   try {
     const sequencer = new vitest.config.sequence.sequencer(vitest);

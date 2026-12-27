@@ -1,9 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import { durationSequence } from '../../test-support/duration-sequencer.ts';
+import { partByDuration } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
 
-// WARN: this cap of two governs every run that names no --maxWorkers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon); every other run, such as the platform steps, takes the cap.
+// WARN: this cap of two governs every run that names no number of workers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon); every other run, such as the platform steps, takes the cap.
 // Spread rather than inlined for the same reason the base does it: the
 // flattened Vitest 4 pool knobs are not on the exported `InlineConfig` type.
 const workerCap = { minWorkers: 1, maxWorkers: 2 };
@@ -37,5 +37,5 @@ const shared = withSharedWorkers(
 
 export default defineConfig({
   ...shared,
-  test: { ...shared.test, sequence: durationSequence(new URL('./', import.meta.url)) },
+  test: { ...shared.test, ...partByDuration(new URL('./', import.meta.url)) },
 });

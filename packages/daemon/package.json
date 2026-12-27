@@ -52,8 +52,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsrs --noEmit",
-    "test": "vitest run",
-    "test:share": "vitest run --shard=$OK_TEST_SHARE ${OK_TEST_WORKERS:+--maxWorkers=$OK_TEST_WORKERS}"
+    "test": "vitest run"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.7.1",
