@@ -14,7 +14,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { DOWNLOAD_TARGETS } from '../../docs/src/lib/download-targets.ts';
+import { markedNotes } from '../../docs/src/lib/releases.ts';
 import { gitCleanEnv } from '../../scripts/git-clean-env.mjs';
+import { upsertDownloadsBlock } from '../../scripts/render-release-downloads.mjs';
 import { NOTES_SOURCE_MARKER, renderStableNotes } from '../../scripts/render-stable-notes.mjs';
 import { configureTestGitRepository } from '../../test-support/configure-git-fixture.test-helper.ts';
 import { buildSlackPayload } from './build-smoke-alert-payload.mjs';
@@ -4768,32 +4771,138 @@ test('the Windows job drops its signing session before the packaged app runs', (
   expect(steps[at('az account clear')]).not.toHaveProperty('continue-on-error');
 });
 
+function stripForDiscord(body) {
+  const step = workflowStep(
+    desktopRelease,
+    'desktop-release.yml',
+    'Announce stable release to Discord',
+  );
+  const stripLine = step.split('\n').find((line) => line.includes('ok-notes-source'));
+  expect(stripLine, 'the Discord step no longer strips the notes-source marker').toBeDefined();
+  const programs = [...(stripLine ?? '').matchAll(/-e '([^']*)'/g)].map((match) => match[1]);
+  return execFileSync(
+    'sed',
+    programs.flatMap((program) => ['-e', program]),
+    { input: body, encoding: 'utf8' },
+  );
+}
+
 describe('the Discord stable announcement and the notes renderer agree on the notes-source marker', () => {
   test('the announcement strips the marker line the renderer writes and keeps the notes', () => {
-    const step = workflowStep(
-      desktopRelease,
-      'desktop-release.yml',
-      'Announce stable release to Discord',
-    );
-    const stripLine = step.split('\n').find((line) => line.includes('ok-notes-source'));
-    expect(stripLine, 'the Discord step no longer strips the notes-source marker').toBeDefined();
-    const programs = [...(stripLine ?? '').matchAll(/-e '([^']*)'/g)].map((match) => match[1]);
     const rendered = renderStableNotes([{ id: 'a-fix', level: 'patch', summary: 'A fix.' }], {
       marked: true,
     });
     expect(rendered).toContain(NOTES_SOURCE_MARKER);
-    const body = `${rendered}\n<!-- ok-downloads:start -->\n| a | b |\n<!-- ok-downloads:end -->\n`;
-    const stripped = execFileSync(
-      'sed',
-      programs.flatMap((program) => ['-e', program]),
-      {
-        input: body,
-        encoding: 'utf8',
-      },
+    const stripped = stripForDiscord(
+      `${rendered}\n<!-- ok-downloads:start -->\n| a | b |\n<!-- ok-downloads:end -->\n`,
     );
     expect(stripped).not.toContain('ok-notes-source');
     expect(stripped).not.toContain('ok-downloads');
     expect(stripped).toContain('- A fix.');
+  });
+});
+
+describe('the promotion cuts notes too long for a Release body and keeps the notes-source marker', () => {
+  const step = parse(promoteStable).jobs.promote.steps.find(({ id }) => id === 'changelog');
+  const cutAt = Number(/^MAX_BODY=(\d+)$/m.exec(step.run)?.[1]);
+  const notice = '_Changelog truncated to fit';
+
+  const notesOf = (bytes, { marked, text = 'A fix for the people who read this.' }) => {
+    const entry = (id, summary) => ({ id, level: 'patch', summary });
+    const fixes = Array.from(
+      { length: Math.floor(bytes / (Buffer.byteLength(text) + '- \n'.length)) - 10 },
+      (_, index) => entry(`fix-${index}`, text),
+    );
+    const render = (padding) =>
+      renderStableNotes([entry('a-first', `First.${'x'.repeat(padding)}`), ...fixes], { marked });
+    const notes = render(bytes - Buffer.byteLength(render(0)));
+    expect(Buffer.byteLength(notes)).toBe(bytes);
+    return notes;
+  };
+
+  const promotedBody = (notes) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'ok-promoted-notes-'));
+    try {
+      const output = join(cwd, 'output');
+      const rendered = join(cwd, 'rendered.md');
+      writeFileSync(rendered, notes);
+      execFileSync(
+        'bash',
+        ['--noprofile', '--norc', '-c', `node() { cat "$RENDERED"; }\n${step.run}`],
+        {
+          cwd,
+          env: {
+            ...step.env,
+            PATH: process.env.PATH,
+            TMPDIR: cwd,
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: 'inkeep/openknowledge',
+            RENDERED: rendered,
+          },
+        },
+      );
+      const bodyFile = /^body_file=(.+)$/m.exec(readFileSync(output, 'utf8'))?.[1];
+      return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(bodyFile));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  };
+
+  const expectCutAndMarked = (body) => {
+    expect(body.split(NOTES_SOURCE_MARKER)).toHaveLength(2);
+    expect(body.endsWith(`\n${NOTES_SOURCE_MARKER}\n`)).toBe(true);
+    expect(markedNotes(body)).toContain('- First.');
+    expect(markedNotes(body)).toContain(notice);
+  };
+
+  test.each([
+    ['well past the cut', 20_000],
+    ['past the cut by the final newline', 1],
+    ['with all but one marker character past the cut', NOTES_SOURCE_MARKER.length],
+    ['with the marker line just past the cut', NOTES_SOURCE_MARKER.length + 1],
+    ['with the blank line and the marker past the cut', NOTES_SOURCE_MARKER.length + 2],
+    ['with the last note ending past the cut', NOTES_SOURCE_MARKER.length + 3],
+  ])('marked notes %s keep one marker, after the truncation notice', (_, excess) => {
+    expectCutAndMarked(promotedBody(notesOf(cutAt + excess, { marked: true })));
+  });
+
+  test('a character split by the cut leaves valid text and the marker', () => {
+    const splitsCharacter = (notes) =>
+      Buffer.from(notes).subarray(0, cutAt).toString('utf8').endsWith('\uFFFD');
+    const notes = [20_000, 20_001, 20_002]
+      .map((excess) => notesOf(cutAt + excess, { marked: true, text: '修正'.repeat(20) }))
+      .find(splitsCharacter);
+    expect(notes, 'no sample puts the cut inside a character').toBeDefined();
+    expectCutAndMarked(promotedBody(notes));
+  });
+
+  test('cut notes fit a Release body with the Downloads table, which the changelog leaves out', () => {
+    const body = promotedBody(notesOf(cutAt + 20_000, { marked: true }));
+    const published = upsertDownloadsBlock({
+      body,
+      tag: 'v1.3.4',
+      repo: 'inkeep/openknowledge',
+      assetNames: DOWNLOAD_TARGETS.map(({ assetUrl }) => assetUrl.split('/').at(-1)),
+    });
+    expect(published).toContain('## Downloads');
+    expect(published.length).toBeLessThan(125_000);
+    expect(markedNotes(published)).toBe(markedNotes(body));
+    expect(markedNotes(published)).toContain(notice);
+
+    const announced = stripForDiscord(published);
+    expect(announced).not.toContain('ok-notes-source');
+    expect(announced).toContain(notice);
+  });
+
+  test('cut notes that had no marker do not gain one', () => {
+    const body = promotedBody(notesOf(cutAt + 20_000, { marked: false }));
+    expect(body).toContain(notice);
+    expect(markedNotes(body)).toBeNull();
+  });
+
+  test('marked notes that fit are published as rendered', () => {
+    const notes = notesOf(cutAt, { marked: true });
+    expect(promotedBody(notes)).toBe(notes);
   });
 });
 

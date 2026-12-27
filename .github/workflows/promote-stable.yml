@@ -380,12 +380,16 @@ jobs:
           if [[ $(wc -c < "$BODY_FILE") -gt $MAX_BODY ]]; then
             echo "Release notes are $(wc -c < "$BODY_FILE") chars, over ${MAX_BODY}; truncating."
             TRUNC=$(mktemp)
+            LAST_LINE=$(tail -n 1 "$BODY_FILE")
             # Cut at MAX_BODY bytes, then drop the (now-partial) last line.
             head -c "$MAX_BODY" "$BODY_FILE" | sed '$d' > "$TRUNC"
             {
               printf '\n\n---\n\n'
               printf '_Changelog truncated to fit GitHub'\''s 125,000-character release-body limit. '
               printf 'The notes for every release are at https://github.com/%s/releases_\n' "$GITHUB_REPOSITORY"
+              if [[ "$LAST_LINE" == '<!-- ok-notes-source: '*' -->' ]]; then
+                printf '\n%s\n' "$LAST_LINE"
+              fi
             } >> "$TRUNC"
             mv "$TRUNC" "$BODY_FILE"
           fi
