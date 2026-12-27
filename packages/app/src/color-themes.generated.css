@@ -202,7 +202,7 @@ html[data-color-theme="catppuccin-frappe"] {
   --syntax-string: #a6d189;
   --syntax-number: #ef9f76;
   --syntax-atom: #81c8be;
-  --syntax-comment: #51576d;
+  --syntax-comment: #949cbb;
   --syntax-func: #8caaee;
   --syntax-var: #e78284;
   --syntax-type: #e5c890;
@@ -244,7 +244,7 @@ html[data-color-theme="catppuccin-frappe"] {
   --callout-danger-color: #ef9f76;
   --callout-failure-color: #e78284;
   --callout-bug-color: #e78284;
-  --callout-quote-color: #51576d;
+  --callout-quote-color: #949cbb;
   --avatar-1: #556389;
   --avatar-2: #6e5e86;
   --avatar-3: #5f7361;
@@ -260,7 +260,7 @@ html[data-color-theme="catppuccin-frappe"] {
   --ansi-magenta: #ca9ee6;
   --ansi-cyan: #81c8be;
   --ansi-white: #c6d0f5;
-  --ansi-bright-black: #51576d;
+  --ansi-bright-black: #949cbb;
   --ansi-bright-red: #e78284;
   --ansi-bright-green: #a6d189;
   --ansi-bright-yellow: #e5c890;
@@ -337,7 +337,7 @@ html[data-color-theme="catppuccin-latte"] {
   --syntax-string: #40a02b;
   --syntax-number: #fe640b;
   --syntax-atom: #179299;
-  --syntax-comment: #bcc0cc;
+  --syntax-comment: #7c7f93;
   --syntax-func: #1d62ec;
   --syntax-var: #d20f39;
   --syntax-type: #df8e1d;
@@ -379,7 +379,7 @@ html[data-color-theme="catppuccin-latte"] {
   --callout-danger-color: #fe640b;
   --callout-failure-color: #d20f39;
   --callout-bug-color: #d20f39;
-  --callout-quote-color: #bcc0cc;
+  --callout-quote-color: #7c7f93;
   --avatar-1: #c1d2f3;
   --avatar-2: #d8c9f4;
   --avatar-3: #c9dfc9;
@@ -395,7 +395,7 @@ html[data-color-theme="catppuccin-latte"] {
   --ansi-magenta: #8839ef;
   --ansi-cyan: #179299;
   --ansi-white: #4c4f69;
-  --ansi-bright-black: #bcc0cc;
+  --ansi-bright-black: #7c7f93;
   --ansi-bright-red: #d20f39;
   --ansi-bright-green: #40a02b;
   --ansi-bright-yellow: #df8e1d;
@@ -607,7 +607,7 @@ html[data-color-theme="gruvbox"] {
   --syntax-string: #b8bb26;
   --syntax-number: #fe8019;
   --syntax-atom: #8ec07c;
-  --syntax-comment: #665c54;
+  --syntax-comment: #928374;
   --syntax-func: #83a598;
   --syntax-var: #fb4934;
   --syntax-type: #fabd2f;
@@ -649,7 +649,7 @@ html[data-color-theme="gruvbox"] {
   --callout-danger-color: #fe8019;
   --callout-failure-color: #fb4934;
   --callout-bug-color: #fb4934;
-  --callout-quote-color: #665c54;
+  --callout-quote-color: #928374;
   --avatar-1: #4c5a55;
   --avatar-2: #6c4e56;
   --avatar-3: #626327;
@@ -665,7 +665,7 @@ html[data-color-theme="gruvbox"] {
   --ansi-magenta: #d3869b;
   --ansi-cyan: #8ec07c;
   --ansi-white: #d5c4a1;
-  --ansi-bright-black: #665c54;
+  --ansi-bright-black: #928374;
   --ansi-bright-red: #fb4934;
   --ansi-bright-green: #b8bb26;
   --ansi-bright-yellow: #fabd2f;

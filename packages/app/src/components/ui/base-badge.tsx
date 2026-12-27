@@ -19,7 +19,7 @@ const badgeVariants = cva(
         ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',
         link: 'text-primary underline-offset-4 hover:underline',
         dashed: 'border-dashed border-border text-muted-foreground',
-        primary: 'text-primary bg-primary/5',
+        primary: 'text-primary-on-tint bg-primary/5',
         'workspace-personal': 'bg-workspace-personal text-workspace-personal-foreground',
         'workspace-team': 'bg-workspace-team text-workspace-team-foreground',
         gray: 'text-muted-foreground bg-muted',

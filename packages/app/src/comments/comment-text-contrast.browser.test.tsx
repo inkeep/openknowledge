@@ -4,6 +4,7 @@ import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup, waitFor } from '@testing-library/react';
 import { Editor, EditorContent } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { toWikiLinkSlug } from '@/editor/extensions/wiki-link-helpers';
 import {
@@ -203,6 +204,15 @@ describe.each(THEMES)('commented text in the default %s theme', (theme: Theme) =
   )('%s reads at 4.5:1 (%s comment)', async (_kind, state, text) => {
     const covered = await show(state, text);
     expect(textMeasurement(covered).ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('a tag without a comment reads at 4.5:1 under the pointer too', async () => {
+    const tag = textElement(await mountCommented([]), '#project');
+    onTestFinished(() => userEvent.unhover(document.body));
+    await userEvent.hover(tag);
+    await settleAnimations();
+    expect(tag.matches(':hover')).toBe(true);
+    expect(textMeasurement(tag).ratio).toBeGreaterThanOrEqual(4.5);
   });
 
   test('body text and the uncovered letters keep their color', async () => {

@@ -36,7 +36,7 @@ export function TagSuggestionMenu({
           </span>
           <span className="flex-1 truncate font-medium">{item.value}</span>
           {item.kind === 'create' ? (
-            <span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+            <span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary-on-tint">
               <Trans>New</Trans>
             </span>
           ) : (

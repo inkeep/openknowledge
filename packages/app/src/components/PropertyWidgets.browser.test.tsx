@@ -7,7 +7,15 @@ import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import {
+  applyTheme,
+  DEFAULT_THEME_CASES,
+  withAppStylesheet,
+} from '../../tests/foundation/theme-cases.test-helper';
+import {
+  settleAnimations,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import {
   DateWidget,
   ListWidget,
@@ -56,6 +64,28 @@ test('the type of an inherited property is reached from the keyboard and says wh
   await expect.element(page.getByText('Inherited — set a value here to replace it.')).toBeVisible();
   await userEvent.keyboard('{Enter}');
   expect(page.getByRole('menu').query()).toBeNull();
+});
+
+describe('a tag', () => {
+  withAppStylesheet();
+
+  test.each(DEFAULT_THEME_CASES)(
+    'reads at 4.5:1 in the $kind theme, at rest and under the pointer',
+    async (theme) => {
+      applyTheme(theme);
+      renderList('tags', ['showcase']);
+      const tag = page.getByRole('button', { name: 'Open documents tagged #showcase' });
+      const ratio = async () => {
+        await settleAnimations();
+        return textMeasurement(tag.element()).ratio;
+      };
+
+      onTestFinished(() => userEvent.unhover(document.body));
+      expect(await ratio()).toBeGreaterThanOrEqual(4.5);
+      await userEvent.hover(tag);
+      expect(await ratio()).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });
 
 describe('ListWidget chips', () => {

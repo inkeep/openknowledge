@@ -36,7 +36,7 @@ const REASONS: { value: string; label: MessageDescriptor }[] = [
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
 
 const pillClassName =
-  'rounded-full border border-input bg-transparent px-3 data-pressed:border-primary data-pressed:bg-primary/5 data-pressed:text-primary';
+  'rounded-full border border-input bg-transparent px-3 data-pressed:border-primary data-pressed:bg-primary/5 data-pressed:text-primary-on-tint';
 
 const ratingClassName =
   'flex-row items-center justify-center gap-2 border-input bg-transparent py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-checked:text-primary';

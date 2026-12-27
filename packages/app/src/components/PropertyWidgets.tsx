@@ -513,7 +513,7 @@ export function ListWidget({
             className={cn(
               'inline-flex max-w-full min-w-0 items-center break-all text-1sm gap-0.5 rounded-xl py-0.5 pl-2 pr-1.5 transition-colors',
               renderAsTag &&
-                'bg-primary/10 font-medium text-primary has-[button[data-tag]:hover]:bg-primary/20 has-[button[data-tag]:active]:bg-primary/25',
+                'bg-primary/10 font-medium text-primary-on-tint has-[button[data-tag]:hover]:bg-primary/20 has-[button[data-tag]:active]:bg-primary/25',
               renderAsInvalidTag &&
                 'bg-destructive/10 font-medium text-destructive ring-1 ring-destructive/40',
               !renderAsTag && !renderAsInvalidTag && 'bg-muted',
@@ -538,7 +538,8 @@ export function ListWidget({
                 onClick={() => removeChip(i)}
                 className={cn(
                   'inline-flex items-center justify-center p-0.5',
-                  renderAsTag && 'text-primary opacity-70 hover:text-primary hover:opacity-100',
+                  renderAsTag &&
+                    'text-primary-on-tint opacity-70 hover:text-primary-on-tint hover:opacity-100',
                   renderAsInvalidTag &&
                     'text-destructive opacity-70 hover:text-destructive hover:opacity-100',
                   !renderAsTag &&

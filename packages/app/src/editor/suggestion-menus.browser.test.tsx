@@ -12,8 +12,16 @@ import {
   row,
 } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { fillContrast, settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
+import {
+  applyTheme,
+  DEFAULT_THEME_CASES,
+  withAppStylesheet,
+} from '../../tests/foundation/theme-cases.test-helper';
+import {
+  fillContrast,
+  settleAnimations,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import { CommentMentionInput } from '../comments/CommentMentionInput';
 import { SuggestionInput } from './components/SuggestionInput';
 import { ComposerMentionMenu } from './composer-mention/ComposerMentionMenu';
@@ -330,6 +338,22 @@ describe("the editor's suggestion pickers, under forced colors", () => {
       });
     }
   }
+});
+
+describe('the New label of the selected row in the tag menu', () => {
+  withAppStylesheet();
+
+  test.each(DEFAULT_THEME_CASES)('reads at 4.5:1 in the $kind theme', async (theme) => {
+    applyTheme(theme);
+    renderWithI18n(
+      <TagSuggestionMenu
+        {...suggestionMenuProps<TagSuggestionItem>([{ kind: 'create', value: TARGET }], tagItemKey)}
+      />,
+    );
+    expect(row(TARGET)).toHaveAttribute('data-highlighted');
+    await settleAnimations();
+    expect(textMeasurement(screen.getByText('New')).ratio).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 const namesOf = (count: number) => Array.from({ length: count }, (_, index) => `match-${index}`);
