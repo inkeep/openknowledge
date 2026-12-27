@@ -38,7 +38,7 @@ export function backgroundHostSafetyNotice(path: string | null | undefined): str
 }
 
 export function cloudSignInFailedNotice(): string {
-  return t`Couldn't log in to OpenKnowledge. Try again.`;
+  return t`Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again.`;
 }
 
 export function useBackgroundHostStatus(): BackgroundHostStatus | null {

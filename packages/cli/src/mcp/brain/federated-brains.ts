@@ -150,7 +150,7 @@ function qualified(brain: FederatedBrain): string {
   return `${brain.scope}/${brain.name}`;
 }
 
-function cloudUnreachable(selector: string): BrainResolution<FederatedBrain> {
+function cloudUnreachable(selector: string): BrainRefusal {
   return {
     ok: false,
     error: {
@@ -367,7 +367,14 @@ export function createFederatedLocalBrains(
       const pin = await local.pinned();
       if (pin && pin.id === localNames[0]?.id) return { ok: true, project: pin };
     }
-    return unavailable;
+    if (localNames.length !== 1) return unavailable;
+    return {
+      ok: false,
+      error: {
+        ...unavailable.error,
+        message: `${unavailable.error.message} Pass \`${LOCAL_BRAIN_SCOPE}/${selector}\` to use the brain on this computer.`,
+      },
+    };
   };
   const uncheckedRefusals = new WeakSet<ToolError>();
   const unchecked = (resolution: BrainResolution<FederatedBrain>) => {

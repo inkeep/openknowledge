@@ -54,7 +54,6 @@ import {
   readServerLock,
   releaseServerLock,
   resolveLockDir,
-  stopProcessCommand,
 } from '@inkeep/openknowledge-server';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type AnswerWait, BRAIN_CHECK_BOUND_MS, type BrainChecks } from '../../brain-checks/ask.ts';
@@ -1268,7 +1267,7 @@ describe('the start-brain-server operation', () => {
       failure: { kind: 'stale-lock-holder', holderPid: idle.pid, holderChannel: 'stable' },
     });
     await expect(supervisor.startFolder(brain)).rejects.toThrow(
-      `held by pid ${idle.pid}, which did not answer on port 1; if it is stuck, end it and retry. Before ending process ${idle.pid} yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(idle.pid)}\`.`,
+      `held by pid ${idle.pid}, which did not answer on port 1. If \`openknowledge ps\` lists this server, run \`openknowledge stop <brain>\` with its name from \`openknowledge brains\`, such as \`this-device/notes\`. Otherwise, confirm that process ${idle.pid} is an OpenKnowledge server before ending it in your system's process manager.`,
     );
     const local = createLocalBrains({
       discover: () => [brain],

@@ -178,6 +178,13 @@ export async function terminalCallNeed(
 const olderProcess = () =>
   `The ${brainCliProduct().productName} background process is older than this CLI and does not serve this op, so nothing ran. ${backgroundProcessRestartAdvice()}`;
 
+function lacksFolderSyncTarget({ brain, op }: Record<string, unknown>): boolean {
+  if (typeof op !== 'object' || op === null || !('kind' in op)) return false;
+  if (op.kind === 'bind_folder') return brain === undefined;
+  const folder = 'folder' in op ? op.folder : undefined;
+  return op.kind === 'sync_folder' && (folder === undefined) === (brain === undefined);
+}
+
 export function olderProcessAnswer(
   call: CallToRoute,
   result: CallToolResult,
@@ -194,6 +201,7 @@ export function olderProcessAnswer(
           isAccountApiTool(call.tool, call.arguments)))) ||
     (error?.code === 'invalid-arguments' &&
       error.data === undefined &&
+      !lacksFolderSyncTarget(call.arguments) &&
       isServableLocalOnlyCall(call.tool, call.arguments)) ||
     (refusesToolInput(result) && isServableBrainHostedCall(call.tool, call.arguments));
   return older ? toolError('server-outdated', olderProcess(), false) : result;

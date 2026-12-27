@@ -5266,8 +5266,8 @@ msgstr "تعذّر تحميل تقارير العلل الخاصة بك."
 msgid "Couldn't load your workspaces."
 msgstr "تعذر تحميل مساحات العمل الخاصة بك."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "تعذّر تسجيل الدخول إلى OpenKnowledge. أعد المحاولة."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "تعذّر تسجيل الدخول إلى OpenKnowledge. إذا لم يفتح أي متصفح، فتحقّق من اتصالك بالإنترنت ومن المتصفح الافتراضي، ثم أعد المحاولة."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "تعذّر تعيين {name} مالكًا لـ {brainName}. حاول مرة أخرى."

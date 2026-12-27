@@ -17,7 +17,7 @@ const CLOUD = 'https://app.openknowledge.com/projects/1cbe628a-1f8f-40f8-b20b-c8
 async function run(
   argv: string[],
   resolved: Awaited<ReturnType<NonNullable<Parameters<typeof cloudOpenCommand>[0]['resolve']>>>,
-  launches = true,
+  launches: boolean | 'app-not-found' = true,
   appOpens = true,
 ) {
   const out: string[] = [];
@@ -82,6 +82,14 @@ describe('open-knowledge open', () => {
     const result = await run(['reference/intro.md', '--brain', 'inkeep/mcp-design'], cloudBrain);
     expect(result.opened).toHaveLength(1);
     expect(result.launchEnvs).toEqual([{ LOG_LEVEL: 'debug' }]);
+  });
+
+  test('a synced Cloud folder does not get instructions to start a local server', async () => {
+    const synced = { ...cloudBrain, brain: { ...cloudBrain.brain, folder: '/work' } };
+    const result = await run(['intro.md'], synced, 'app-not-found');
+    expect(result.exitCode).toBe(69);
+    expect(result.err).toContain('Install OpenKnowledge');
+    expect(result.err).not.toContain(' start`');
   });
 
   test('a trailing slash or --folder opens a folder; no path opens the brain', async () => {

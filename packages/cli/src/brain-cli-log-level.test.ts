@@ -186,6 +186,9 @@ test.skipIf(process.platform === 'win32').each([
     const home = makeTempDir('ok-opener-level-');
     const bin = join(home, 'bin');
     mkdirSync(bin);
+    writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\necho openknowledge.desktop\n', {
+      mode: 0o755,
+    });
     const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
     writeFileSync(
       join(bin, opener),

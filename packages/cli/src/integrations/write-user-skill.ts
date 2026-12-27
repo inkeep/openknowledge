@@ -13,6 +13,7 @@ import {
   folderEntryPath,
   isCloudUserSkillHostPresent,
 } from './cloud-skill-roots.ts';
+import { brainIndexFiles } from './discovery-catalog.ts';
 import {
   cachedDiscoveryCatalog,
   classifyDiscoverySkillCopy,
@@ -121,7 +122,10 @@ export function writeUserSkill(
     }
     const oss = product.discoverySkillDirName === 'openknowledge-oss';
     const cached = !oss && targets.size > 0 ? cachedDiscoveryCatalog(home, product) : undefined;
-    if (cached !== undefined) writeBrainIndex(home, cached, product);
+    if (cached !== undefined) {
+      path = brainIndexFiles(home, product).path;
+      writeBrainIndex(home, cached, product);
+    }
     let action: UserSkillWriteResult['action'] = 'skipped-present';
     for (path of targets.values())
       action = replaceBundleDir(resolveBundledSkillDir('discovery'), path, (text) => {

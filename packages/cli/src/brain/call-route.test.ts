@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@inkeep/openknowledge-server/brain-forwarding';
+import { type CallToolResult, toolError } from '@inkeep/openknowledge-server/brain-forwarding';
 import { expect, test } from 'vitest';
 import { olderProcessAnswer } from './call-route.ts';
 
@@ -68,6 +68,29 @@ test('a device-only host refusing a Cloud account brains op keeps its connect-to
     arguments: { op: { kind: 'create', workspaceId: 'w', name: 'x', alias: 'x' } },
   };
   expect(olderProcessAnswer(call, cloudBrainRequired, { kind: 'device' })).toBe(cloudBrainRequired);
+});
+
+test.each([
+  { op: { kind: 'bind_folder', folder: '/notes' } },
+  { op: { kind: 'sync_folder' } },
+  { brain: 'acme/wine', op: { kind: 'sync_folder', folder: '/notes' } },
+])(
+  'folder sync that names its brain or folder wrongly keeps the answer of any host: $op.kind',
+  (args) => {
+    const missing = toolError('invalid-arguments', 'bind_folder needs `brain`. Nothing ran.');
+    expect(olderProcessAnswer({ tool: 'brains', arguments: args }, missing)).toBe(missing);
+  },
+);
+
+test.each([
+  { brain: 'acme/wine', op: { kind: 'bind_folder', folder: '/notes' } },
+  { op: { kind: 'sync_folder', folder: '/notes' } },
+  { brain: 'acme/wine', op: { kind: 'sync_folder' } },
+])('a host that rejects a complete folder sync call is reported as older: $op.kind', (args) => {
+  const unknown = toolError('invalid-arguments', 'Unknown op.');
+  expect(
+    olderProcessAnswer({ tool: 'brains', arguments: args }, unknown).structuredContent,
+  ).toMatchObject({ error: { code: 'server-outdated' } });
 });
 
 const RECOVERY = 'Run `brains bind_folder --brain b1`.';

@@ -5266,8 +5266,8 @@ msgstr "Não foi possível carregar seus relatórios de erro."
 msgid "Couldn't load your workspaces."
 msgstr "Não foi possível carregar seus espaços de trabalho."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Não foi possível entrar no OpenKnowledge. Tente de novo."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Não foi possível entrar no OpenKnowledge. Se nenhum navegador abriu, verifique sua conexão com a internet e o navegador padrão e tente de novo."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Não foi possível tornar {name} proprietário de {brainName}. Tente novamente."

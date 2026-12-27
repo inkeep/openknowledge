@@ -228,6 +228,22 @@ async function signedInAccountAnswer(
   return { kind: account.status === 'signed-out' ? 'signed-out' : 'unavailable' };
 }
 
+export function openSignInBrowser(
+  url: string,
+  opened?: (error: Error | null) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    launchCloudLoginUrl(url, (error) => {
+      opened?.(error);
+      if (error)
+        reject(
+          new CloudAuthError('sign-in-failed', 'Could not open the browser.', { cause: error }),
+        );
+      else resolve();
+    });
+  });
+}
+
 export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise<HostCloudAuth> {
   const env = options.env ?? process.env;
   const hostService = options.product.hostSignInKeyringService;
@@ -282,12 +298,7 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
     followSignIn: options.followSignIn,
     onBrowserReturn: options.onBrowserReturn,
     acceptsOrigin: (origin) => origin === trustedOrigin,
-    openExternal:
-      options.openExternal ??
-      ((url) =>
-        new Promise((resolve) => {
-          launchCloudLoginUrl(url, () => resolve());
-        })),
+    openExternal: options.openExternal ?? openSignInBrowser,
     publishPointer: (pointer) => {
       pointers.publishPointer(pointer);
       publications += 1;

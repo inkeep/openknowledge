@@ -539,9 +539,17 @@ describe('a background process that ends before it answers', () => {
     },
   );
 
-  test.each(['safetyStatus', 'unbind'])(
-    'is not taken for one when a request only got no reply in time: %s',
-    async (method) => {
+  test.each([
+    { what: 'read', ask: () => asks.call('safetyStatus'), check: undefined },
+    {
+      what: 'unbind',
+      ask: () => asks.call('unbind'),
+      check: 'folder-sync status --brain https://cloud.test/acme/notes',
+    },
+    { what: 'start at login', ask: () => asks.startAtLogin('off'), check: 'start-at-login status' },
+  ])(
+    'does not repeat a timed-out request and tells how to check a change: $what',
+    async ({ ask, check }) => {
       const noReply = new ControlUnansweredError(
         'possibly-applied',
         'No reply to folder within 60 seconds.',
@@ -550,10 +558,31 @@ describe('a background process that ends before it answers', () => {
         ownerFailingRequests(4242, noReply),
         ownerAnswering(4343, { value: 'read' }),
       ];
-      await expect(asks.call(method)).rejects.toBe(noReply);
+      if (check === undefined) await expect(ask()).rejects.toBe(noReply);
+      else
+        await expect(ask()).rejects.toMatchObject({
+          code: 'failed',
+          message: `it did not answer in time, so the change may have been made. Run \`openknowledge ${check}\` to check.`,
+        });
       expect(owner.answers).toHaveLength(1);
     },
   );
+
+  test('an npm CLI on Beta can check a timed-out change in the same channel', async () => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    owner.answers = [
+      ownerFailingRequests(4242, new ControlUnansweredError('possibly-applied', 'No reply.')),
+    ];
+    await expect(asks.call('unbind')).rejects.toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining(
+        'Run `openknowledge folder-sync status --brain https://cloud.test/acme/notes` to check. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.',
+      ),
+    });
+  });
 
   test('is asked again for a change that never left', async () => {
     owner.answers = [

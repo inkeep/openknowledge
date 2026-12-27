@@ -7,7 +7,6 @@ import {
   HEALTH_PROBE_PATH,
   type ProcessLockMetadata,
   resolveLockDir,
-  stopProcessCommand,
 } from '@inkeep/openknowledge-server';
 import { afterAll, afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../../test-support/temp-dir.test-helper.ts';
@@ -333,11 +332,14 @@ describe('server-lock remediation names the running channel CLI', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   test.each([
-    ['stable', 'openknowledge'],
-    ['beta', 'openknowledge-beta'],
+    ['stable', ''],
+    [
+      'beta',
+      ' In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.',
+    ],
   ])(
-    '%s: a server that does not answer gets the stop command before a kill, and a stale lock needs nothing',
-    async (channel, command) => {
+    '%s: a server that does not answer gets the npm stop command and a fallback, and a stale lock needs nothing',
+    async (channel, selection) => {
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
       const remediationFor = async (state: LockState) =>
         (
@@ -354,7 +356,7 @@ describe('server-lock remediation names the running channel CLI', () => {
       expect(await checkLive(lock)).toMatchObject({
         status: 'fail',
         summary: `server (pid 1234) does not answer on port ${lock.port}`,
-        remediation: `Run \`${command} stop <brain>\` with the brain's name from \`${command} ps\`. If that finds nothing to stop, the server was started another way. Before ending process 1234 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(1234)}\`.`,
+        remediation: `If \`openknowledge ps\` lists this server, run \`openknowledge stop <brain>\` with its name from \`openknowledge brains\`, such as \`this-device/notes\`. Otherwise, confirm that process 1234 is an OpenKnowledge server before ending it in your system's process manager.${selection}`,
         detail: expect.stringContaining('; reason: TimeoutError: No answer in time'),
       });
       expect(

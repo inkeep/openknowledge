@@ -18,6 +18,7 @@ const keychain = vi.hoisted(() => ({
 const browser = vi.hoisted(() => ({
   visit: undefined as ((authorizeUrl: string) => Promise<void>) | undefined,
   answers: true,
+  error: null as Error | null,
 }));
 
 vi.mock('@napi-rs/keyring', () => ({
@@ -54,8 +55,8 @@ vi.mock('../../native/native-config-static.ts', () => ({
 vi.mock('../../commands/browser.ts', () => ({
   launchCloudLoginUrl: (url: string, done: (error: Error | null) => void) => {
     if (!browser.answers) return () => undefined;
-    done(null);
-    void browser.visit?.(url);
+    done(browser.error);
+    if (!browser.error) void browser.visit?.(url);
     return () => undefined;
   },
 }));
@@ -100,6 +101,7 @@ afterEach(async () => {
   await stopHost();
   await cloud.close();
   browser.visit = undefined;
+  browser.error = null;
   browser.answers = true;
   vi.unstubAllEnvs();
   hostHome.remove();
@@ -200,6 +202,14 @@ test('the browser is left on a page that leads back to whichever asked, the app 
   await vi.waitFor(() => expect(pages).toHaveLength(2));
   expect(pages[1]).toContain('Continue in OpenKnowledge Cloud');
   expect(pages[1]).toContain('href="openknowledge-cloud://reveal"');
+});
+
+test('a failed browser launch ends the app sign-in and allows another attempt', async () => {
+  const frontDoor = await startHost();
+  browser.error = new Error('xdg-open exited with code 3');
+  await expect(appSignsIn(frontDoor)).rejects.toMatchObject({ code: 'sign-in-failed' });
+  browser.error = null;
+  await expect(appSignsIn(frontDoor)).resolves.toMatchObject({ signedIn: true });
 });
 
 const LOG_ARRIVES = { timeout: 10_000 };

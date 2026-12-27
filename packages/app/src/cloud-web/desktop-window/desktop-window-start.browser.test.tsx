@@ -680,7 +680,10 @@ test('the outage message File, Open Folder showed on a working Home gives way to
 });
 
 test.each([
-  ['failed', "Couldn't log in to OpenKnowledge. Try again."],
+  [
+    'failed',
+    "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again.",
+  ],
   ['not-signed-in', null],
 ] as const)("a sign-in from This Mac's Home that answers %s shows %s", async (kind, notice) => {
   const window = await openDesktopWindow({

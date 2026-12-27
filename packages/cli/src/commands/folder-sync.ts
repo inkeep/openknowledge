@@ -25,6 +25,7 @@ import {
   cloudFolderStuckRecheckable,
   cloudFolderStuckStanding,
   cloudFolderSyncOf,
+  cloudFolderTransferred,
   folderSyncAction,
   folderSyncNeedsAppUpdate,
   folderSyncNeedsEditAccess,
@@ -117,6 +118,7 @@ export type FolderSyncState =
       readonly readable: true;
       readonly phase: string;
       readonly progress?: CloudFolderProgress;
+      readonly transfer?: unknown;
       readonly pending: number;
       readonly stuck: readonly FolderSyncStuckFile[];
       readonly unreadableStuck: number;
@@ -656,13 +658,33 @@ function syncStateJson({ syncState: state, folder }: FolderSyncBinding) {
   };
 }
 
+const transferCount = z.object({ done: z.number(), total: z.number() });
+const transferSchema = z.object({
+  direction: z.enum(['upload', 'download', 'both']),
+  documents: transferCount,
+  assets: transferCount,
+});
+
 export function folderSyncProgress({
   phase,
   progress,
+  transfer,
 }: {
   phase: string;
   progress?: CloudFolderProgress | null;
+  transfer?: unknown;
 }): string | null {
+  if (
+    transfer != null &&
+    (phase === 'starting' || phase === 'downloading' || phase === 'syncing')
+  ) {
+    const counts = transferSchema.safeParse(transfer);
+    if (counts.success && !cloudFolderTransferred(counts.data)) {
+      const { direction, documents, assets } = counts.data;
+      const label = { upload: 'uploading', download: 'downloading', both: 'syncing' }[direction];
+      return `${label}, documents ${documents.done} of ${documents.total}, assets ${assets.done} of ${assets.total}`;
+    }
+  }
   if (phase === 'starting')
     return progress == null ? 'finding files' : `checking ${progress.done} of ${progress.total}`;
   if (phase === 'downloading' && progress != null)

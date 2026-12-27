@@ -5268,8 +5268,8 @@ msgstr "Не удалось загрузить ваши отчёты об оши
 msgid "Couldn't load your workspaces."
 msgstr "Не удалось загрузить ваши рабочие пространства."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Не удалось войти в OpenKnowledge. Повторите попытку."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Не удалось войти в OpenKnowledge. Если браузер не открылся, проверьте подключение к интернету и браузер по умолчанию и повторите попытку."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Не удалось сделать пользователя {name} владельцем мозга {brainName}. Повторите попытку."

@@ -1802,6 +1802,33 @@ test('a named stop that finds its brain not running names each running brain by 
   }
 }, 60_000);
 
+test('a brain named all is stopped alone by its qualified name', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const servers = [];
+  try {
+    for (const name of ['all', 'notes']) {
+      const brain = await createLocalFolderBrain(name, { stateRoot: hostHome.paths.stateRoot });
+      expect(brain.alias).toBe(name);
+      const server = await startLeftover();
+      servers.push(server);
+      registerLeftover(server.pid, {
+        kind: 'project-server',
+        project: name,
+        projectRoot: brain.projectRoot,
+        lockDir: brain.lockDir,
+      });
+    }
+    const [all, notes] = servers;
+    assert(all !== undefined && notes !== undefined);
+    const stopped = await cli(['stop', 'this-device/all', '--format', 'json']);
+    expect(stopped.code, stopped.err).toBe(0);
+    await all.exited;
+    expect(isProcessAlive(notes.pid)).toBe(true);
+  } finally {
+    for (const server of servers) await endLeftover(server);
+  }
+}, 60_000);
+
 test('stop BRAIN and stop all with nothing running stop leftover brain servers directly and start no background process', async () => {
   const notes = await startLeftover();
   const docs = await startLeftover();

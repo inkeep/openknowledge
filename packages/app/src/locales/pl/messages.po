@@ -5266,8 +5266,8 @@ msgstr "Nie udało się wczytać Twoich zgłoszeń błędów."
 msgid "Couldn't load your workspaces."
 msgstr "Nie udało się wczytać Twoich obszarów roboczych."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Nie udało się zalogować do OpenKnowledge. Spróbuj ponownie."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Nie udało się zalogować do OpenKnowledge. Jeśli przeglądarka się nie otworzyła, sprawdź połączenie z internetem i domyślną przeglądarkę, a potem spróbuj ponownie."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Nie udało się nadać {name} roli właściciela {brainName}. Spróbuj ponownie."

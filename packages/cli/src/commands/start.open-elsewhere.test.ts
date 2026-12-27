@@ -12,7 +12,6 @@ import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { openLocalBrain } from '@inkeep/openknowledge-local-brain';
 import { acquireServerLock, releaseServerLock } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { endProcessAdvice } from './end-process-advice.ts';
 
 const CLI_PACKAGE_ROOT = join(import.meta.dirname, '..', '..');
 
@@ -24,7 +23,7 @@ test.each([
   },
   {
     holder: 'mcp-spawned',
-    remedy: `An MCP-spawned server (pid ${process.pid}) holds this lock; it stops on its own 30 minutes after its last client disconnects. To free it now, end it. ${endProcessAdvice(process.pid)} In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.`,
+    remedy: `An MCP-spawned server (pid ${process.pid}) holds this lock; it stops on its own 30 minutes after its last client disconnects. If \`openknowledge ps\` lists this server, run \`openknowledge stop <brain>\` with its name from \`openknowledge brains\`, such as \`this-device/notes\`. Otherwise, confirm that process ${process.pid} is an OpenKnowledge server before ending it in your system's process manager. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.`,
   },
 ] as const)(
   'npm Beta start on a brain that an $holder server holds elsewhere tells the terminal and other readers how to free it',

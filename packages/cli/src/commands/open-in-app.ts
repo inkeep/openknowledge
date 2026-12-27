@@ -5,18 +5,25 @@ import { currentCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url
 import { withoutDotSegments } from '@inkeep/openknowledge-core/doc-route';
 import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import type { BrainFileExclusion } from '@inkeep/openknowledge-local-brain/brain-file-admission';
+import { LOCAL_BRAIN_SCOPE } from '@inkeep/openknowledge-server/brain-forwarding';
 import { Command } from 'commander';
 import { addBrainOption, inheritedBrainOptionValue } from '../brain/brain-option.ts';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
 import { brainErrorExitCode } from '../brain/output.ts';
 import { resolveBrainOpenTarget } from '../brain/routing.ts';
-import { brainCliProduct, brainCliProductName } from '../brain/running-product.ts';
+import {
+  brainCliDownloadUrl,
+  brainCliProduct,
+  brainCliProductName,
+} from '../brain/running-product.ts';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import {
   addOutputFormatOptions,
   type OutputFormatOptions,
   outputFormat,
 } from '../output-format.ts';
 import { backgroundWorkingDirectory } from '../utils/background-working-directory.ts';
+import { linkHandler } from '../utils/link-handler.ts';
 import { withoutOwnRelease } from '../utils/own-release-env.ts';
 import type { DetectDeps } from './desktop-dispatch.ts';
 import type { FolderSyncBinding } from './folder-sync.ts';
@@ -80,9 +87,7 @@ async function openInstalledCloudApp(env: NodeJS.ProcessEnv): Promise<boolean> {
   return openCloudApp({ ...createRealDetectDeps(), env, spawn });
 }
 
-type LaunchOutcome = boolean | 'not-registered' | 'lookup-failed';
-
-const XDG_MIME_FOUND_NO_APP_ON_KDE = 4;
+type LaunchOutcome = boolean | 'app-not-found' | 'not-registered' | 'lookup-failed';
 
 function linuxHandlerDesktopName(): string {
   return `${brainCliProduct().linuxExecutableName}.desktop`;
@@ -96,25 +101,19 @@ async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOut
         ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
         : ['xdg-open', [url]];
   const timeoutMs = 10_000;
-  const launcherEnv = withoutOwnRelease(env);
-  delete launcherEnv.ELECTRON_RUN_AS_NODE;
   if (command === 'xdg-open') {
     const { spawnDetachedScrubbedAndWait } = await import('../utils/detached-spawn.ts');
     const cwd = backgroundWorkingDirectory();
     const scheme = new URL(url).protocol.slice(0, -1);
     const deadline = performance.now() + timeoutMs;
-    const handler = spawnSync('xdg-mime', ['query', 'default', `x-scheme-handler/${scheme}`], {
-      cwd,
-      env: launcherEnv,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: timeoutMs,
-      killSignal: 'SIGKILL',
-      windowsHide: true,
-    });
-    if (handler.error || (handler.status !== 0 && handler.status !== XDG_MIME_FOUND_NO_APP_ON_KDE))
-      return 'lookup-failed';
-    if (handler.stdout.trim() !== linuxHandlerDesktopName()) return 'not-registered';
+    const handler = await linkHandler(scheme, env, timeoutMs);
+    if (handler === undefined) return 'lookup-failed';
+    if (handler !== linuxHandlerDesktopName()) {
+      const { createRealDetectDeps, installedLinuxPackage } = await import('./desktop-dispatch.ts');
+      return installedLinuxPackage(createRealDetectDeps(), brainCliProductName())
+        ? 'not-registered'
+        : 'app-not-found';
+    }
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) return false;
     const launched = await spawnDetachedScrubbedAndWait(command, args, {
@@ -126,7 +125,7 @@ async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOut
     return launched.ok;
   }
   const result = spawnSync(command, args, {
-    env: launcherEnv,
+    env: withoutOwnRelease(env),
     stdio: 'ignore',
     timeout: timeoutMs,
     windowsHide: true,
@@ -278,6 +277,22 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           `The link was not opened, because \`xdg-mime\` could not look up which app opens ${brainCliProduct().protocolScheme}:// links. Check that xdg-utils is installed and \`xdg-mime\` is on PATH, then try again.`,
           EXIT.service,
         );
+      if (launched === 'app-not-found') {
+        const product = brainCliProductName();
+        const install =
+          product === 'oss'
+            ? `Install ${app}`
+            : `Install ${app} from ${brainCliDownloadUrl(product)}`;
+        const advice = [`No ${app} link handler was found. ${install}.`];
+        if (resolved.brain.scope === LOCAL_BRAIN_SCOPE) {
+          const { command, selection } = terminalSignInAdvice(product);
+          advice.push(
+            `Or run \`${command} start\` in the brain folder to edit in your browser.`,
+            selection,
+          );
+        }
+        return fail('open-failed', advice.filter(Boolean).join(' '), EXIT.service);
+      }
       if (launched === 'not-registered')
         return fail(
           'open-failed',

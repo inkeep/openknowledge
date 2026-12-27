@@ -5266,8 +5266,8 @@ msgstr "Impossible de charger vos rapports de bug."
 msgid "Couldn't load your workspaces."
 msgstr "Impossible de charger vos espaces de travail."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Impossible de se connecter à OpenKnowledge. Réessayez."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Impossible de se connecter à OpenKnowledge. Si aucun navigateur ne s’est ouvert, vérifiez votre connexion Internet et votre navigateur par défaut, puis réessayez."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Impossible de désigner {name} comme propriétaire de {brainName}. Réessayez."

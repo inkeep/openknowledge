@@ -5266,8 +5266,8 @@ msgstr "Laporan bug Anda tidak bisa dimuat."
 msgid "Couldn't load your workspaces."
 msgstr "Tidak dapat memuat ruang kerja Anda."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Tidak dapat masuk ke OpenKnowledge. Coba lagi."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Tidak dapat masuk ke OpenKnowledge. Jika tidak ada browser yang terbuka, periksa koneksi internet dan browser default Anda, lalu coba lagi."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Tidak dapat menjadikan {name} Pemilik {brainName}. Coba lagi."

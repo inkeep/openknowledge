@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { currentCliCommandName, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
+import { OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import {
   isSandboxBlockedError,
@@ -12,7 +12,7 @@ import {
   resolveLockDir,
 } from '@inkeep/openknowledge-server';
 import { lockBaseUrl, type ProcessLockMetadata } from '@inkeep/openknowledge-server/cli-support';
-import { endProcessAdvice } from '../end-process-advice.ts';
+import { serverStopAdvice } from '../end-process-advice.ts';
 import {
   describeForeignHostRemedy,
   describeForeignOwner,
@@ -33,11 +33,6 @@ const ANSWER_TIMEOUT_MS = 4000;
 
 const STALE_LOCK_REMEDY =
   "Nothing to do: the brain's server replaces a stale lock when it next starts.";
-
-function stuckServerRemedy(pid: number): string {
-  const command = currentCliCommandName();
-  return `Run \`${command} stop <brain>\` with the brain's name from \`${command} ps\`. If that finds nothing to stop, the server was started another way. ${endProcessAdvice(pid)}`;
-}
 
 function innermostCause(error: unknown): unknown {
   return error instanceof Error && error.cause !== undefined ? innermostCause(error.cause) : error;
@@ -84,7 +79,7 @@ async function checkConfirmedServer({
       name: 'server-lock',
       status: 'warn',
       summary: `server (pid ${pid}) is still ${lock.draining === true ? 'shutting down' : 'starting'}`,
-      remediation: `Wait a moment and check again. If it stays like this: ${stuckServerRemedy(pid)}`,
+      remediation: `Wait a moment and check again. If it stays like this: ${serverStopAdvice(pid)}`,
       detail,
     };
   }
@@ -111,7 +106,7 @@ async function checkConfirmedServer({
         name: 'server-lock',
         status: 'fail',
         summary: `server (pid ${pid}) does not answer on port ${port}`,
-        remediation: stuckServerRemedy(pid),
+        remediation: serverStopAdvice(pid),
         detail: `${detail}; reason: ${answer.reason}`,
       };
   }

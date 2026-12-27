@@ -14,6 +14,9 @@ function standInXdgOpen(body: string, onTestFinished: (fn: () => void) => void):
   onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
   writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\n${body}\n`);
   chmodSync(join(bin, 'xdg-open'), 0o755);
+  writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\necho appimage-openknowledge.desktop\n', {
+    mode: 0o755,
+  });
   return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
 }
 

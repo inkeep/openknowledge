@@ -7,7 +7,8 @@ import {
 import { resolveDesktopProductName } from '@inkeep/openknowledge-core/constants/product';
 import type { DesktopBuild } from '@inkeep/openknowledge-core/desktop-build';
 import type { GatewayExpectation } from '@inkeep/openknowledge-core/server';
-import type { HostKind } from '../background-host/host/run-host.ts';
+
+export type HostKind = 'app' | 'cli';
 
 export function packagedAppRoot(cliEntry: string): string | null {
   let dir = dirname(cliEntry);

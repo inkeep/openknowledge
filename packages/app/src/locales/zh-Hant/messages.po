@@ -5266,8 +5266,8 @@ msgstr "無法載入你的錯誤回報。"
 msgid "Couldn't load your workspaces."
 msgstr "無法載入你的工作區。"
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "無法登入 OpenKnowledge。請再試一次。"
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "無法登入 OpenKnowledge。若瀏覽器未開啟，請檢查網路連線和預設瀏覽器，再試一次。"
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "無法將 {name} 設為 {brainName} 的擁有者。請再試一次。"

@@ -5266,8 +5266,8 @@ msgstr "버그 보고서를 불러오지 못했습니다."
 msgid "Couldn't load your workspaces."
 msgstr "워크스페이스를 불러올 수 없습니다."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "OpenKnowledge에 로그인할 수 없습니다. 다시 시도하세요."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "OpenKnowledge에 로그인할 수 없습니다. 브라우저가 열리지 않았다면 인터넷 연결과 기본 브라우저를 확인하고 다시 시도하세요."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "{name}님을 {brainName}의 소유자로 지정할 수 없습니다. 다시 시도하세요."

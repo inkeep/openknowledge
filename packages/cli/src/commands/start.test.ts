@@ -1766,10 +1766,10 @@ describe('tryDescribeLockCollision', () => {
     expect(result).not.toContain('desktop');
   });
 
-  test("kind='mcp-spawned' → idle shutdown, then confirm before ending the pid", () => {
+  test("kind='mcp-spawned' → idle shutdown and how to stop a listed server", () => {
     const fm = fakeServerModule({ meta: { kind: 'mcp-spawned', pid: 99, port: 3001 } });
     expect(tryDescribeLockCollision(collision, '/tmp/proj', fm, noLockFile)).toBe(
-      `An MCP-spawned server (pid 99) holds this lock; it stops on its own 30 minutes after its last client disconnects. To free it now, end it. Before ending process 99 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(99)}\`.`,
+      `An MCP-spawned server (pid 99) holds this lock; it stops on its own 30 minutes after its last client disconnects. If \`openknowledge ps\` lists this server, run \`openknowledge stop <brain>\` with its name from \`openknowledge brains\`, such as \`this-device/notes\`. Otherwise, confirm that process 99 is an OpenKnowledge server before ending it in your system's process manager.`,
     );
   });
 
@@ -2327,14 +2327,14 @@ describe('formatServerReuseNotice', () => {
     );
   });
 
-  test('names the stop command, and asks to confirm an mcp-spawned holder before giving its kill command', () => {
+  test('names the stop command and asks to confirm an unlisted MCP server', () => {
     expect(formatServerReuseNotice({ url: 'u', pid: 7, servesUi: true })[2]).toBe(
       `Leaving it running — for a fresh server, stop it first. Closing its window doesn't stop it. Run \`openknowledge stop <brain>\` for a brain the app runs, or press Ctrl+C where \`openknowledge start\` runs.`,
     );
     expect(
       formatServerReuseNotice({ url: 'u', kind: 'mcp-spawned', pid: 7, servesUi: true })[2],
     ).toBe(
-      `Leaving it running — it stops on its own 30 minutes after its last client disconnects. For a fresh server, end it first. Before ending process 7 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(7)}\`.`,
+      `Leaving it running — it stops on its own 30 minutes after its last client disconnects. If \`openknowledge ps\` lists this server, run \`openknowledge stop <brain>\` with its name from \`openknowledge brains\`, such as \`this-device/notes\`. Otherwise, confirm that process 7 is an OpenKnowledge server before ending it in your system's process manager.`,
     );
   });
 });

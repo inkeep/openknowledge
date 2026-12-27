@@ -52,6 +52,7 @@ import {
 import { ossBuildFor, ossHostOrigin } from '../brain/cli-install-kind.ts';
 import { LEAVE_SANDBOX_REMEDY } from '../brain/connection-errors.ts';
 import { brainCliProduct, earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import type {
   FolderSyncBinding,
   FolderSyncControl,
@@ -309,6 +310,7 @@ const folderStateSchema = z.object({
   automaticRecovery: z.unknown().optional(),
   phase: z.string(),
   progress: z.object({ done: z.number(), total: z.number() }).nullish(),
+  transfer: z.unknown().optional(),
   pauseReason: z.string().nullable().optional(),
   syncStateBackup: z.string().optional(),
   pending: z.number(),
@@ -345,6 +347,7 @@ function readFolderState(state: unknown): FolderSyncState | undefined {
     phase: parsed.data.phase,
     ...((parsed.data.phase === 'starting' || parsed.data.phase === 'downloading') &&
       parsed.data.progress && { progress: parsed.data.progress }),
+    transfer: parsed.data.transfer,
     pending: parsed.data.pending,
     stuck,
     unreadableStuck: parsed.data.stuck.length - stuck.length,
@@ -472,18 +475,17 @@ function startingOwner(
     try {
       return await use((kind, params) => control.request(kind, params, { timeoutMs }));
     } catch (error) {
-      const connectionLost =
-        error instanceof server.LostControlCall &&
-        !(error instanceof server.ControlUnansweredError);
-      if (connectionLost && error.delivery === 'possibly-applied' && !options.reads) {
+      const lost = error instanceof server.LostControlCall;
+      const timedOut = error instanceof server.ControlUnansweredError;
+      if (lost && error.delivery === 'possibly-applied' && !options.reads) {
+        const reason = timedOut ? 'it did not answer in time' : 'it stopped first';
         const brain = options.brain === undefined ? '' : ` --brain ${options.brain}`;
-        throw new server.ControlError(
-          'failed',
-          `it stopped first, so the change may have been made. Run \`${brainCliProduct().cliCommandName} ${statusCommand}${brain}\` to check.`,
-        );
+        const { command, selection } = terminalSignInAdvice();
+        const check = `${reason}, so the change may have been made. Run \`${command} ${statusCommand}${brain}\` to check.`;
+        throw new server.ControlError('failed', [check, selection].filter(Boolean).join(' '));
       }
       const ending = error instanceof server.ControlError && error.code === 'ending';
-      if (!ending && (!connectionLost || askedBefore)) throw error;
+      if (!ending && (!lost || timedOut || askedBefore)) throw error;
     } finally {
       control.close();
     }

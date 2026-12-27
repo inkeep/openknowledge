@@ -1890,6 +1890,25 @@ test('an unreachable Cloud answers cloud-offline with the synced folder while lo
     },
   });
 
+  const run = (brain: string) =>
+    client.callTool({ name: 'exec', arguments: { brain, command: 'ls' } });
+  expect(await run('notes')).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: {
+        code: 'cloud-offline',
+        retryable: true,
+        message: expect.stringContaining('`this-device/notes`'),
+      },
+    },
+  });
+  expect(await run('missing')).toMatchObject({
+    structuredContent: {
+      error: { code: 'cloud-offline', message: expect.not.stringContaining('this-device/') },
+    },
+  });
+  expect(await run('this-device/notes')).not.toMatchObject({ isError: true });
+
   const local = JSON.stringify(
     await client.callTool({
       name: 'exec',

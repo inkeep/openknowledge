@@ -227,6 +227,18 @@ describe('CLI argv parsing', () => {
   const IGNORED =
     'warning: Unsupported --log-level value: verbose. Use one of: silent, error, warn, info, debug, trace. This run ignores it.\n';
 
+  test('does not read browser storage when loading the server', async () => {
+    const storageProbe =
+      'data:text/javascript,Object.defineProperty(globalThis,"localStorage",{get(){process.stderr.write("localStorage read")}})';
+    const result = await traceCliSpawn('browser storage', 'diagnose', {
+      cmd: [process.execPath, '--import', storageProbe, CLI_ENTRY, ...HEALTH_CHECK],
+      cwd: CLI_PACKAGE_ROOT,
+      env: { ...process.env, ...ISOLATED_HOME_ENV, NO_COLOR: '1' },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).not.toContain('localStorage read');
+  });
+
   test.each([
     {
       given: 'an unknown word typed before a command is ignored, with the words that exist',

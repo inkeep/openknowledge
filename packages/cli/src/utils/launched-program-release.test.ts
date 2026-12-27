@@ -1,7 +1,15 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +22,7 @@ import {
 import { afterAll, beforeAll, describe, expect, type TestContext, test, vi } from 'vitest';
 import { openCloudAppSignIn } from '../brain/app-sign-in.ts';
 import { launchCloudLoginUrl } from '../commands/browser.ts';
+import * as dispatch from '../commands/desktop-dispatch.ts';
 import { launchDesktop } from '../commands/desktop-dispatch.ts';
 import { cloudOpenCommand } from '../commands/open-in-app.ts';
 import { spawnDetachedScrubbed, spawnDetachedScrubbedAndWait } from './detached-spawn.ts';
@@ -256,6 +265,17 @@ describe.skipIf(process.platform === 'win32')(
       expect(launched.env.OK_CONSOLE_LEVEL).toBe('warn');
     });
 
+    function linuxDesktop(ctx: TestContext, ...executables: string[]) {
+      const deps = dispatch.createRealDetectDeps();
+      const probe = vi.spyOn(dispatch, 'createRealDetectDeps').mockReturnValue({
+        ...deps,
+        statSync: (path) => (executables.includes(path) ? { isFile: () => true } : null),
+      });
+      ctx.onTestFinished(() => {
+        probe.mockRestore();
+      });
+    }
+
     function openLocalPage(
       ctx: TestContext,
       launcher: string,
@@ -359,12 +379,30 @@ describe.skipIf(process.platform === 'win32')(
       expect(JSON.parse(out.join(''))).toMatchObject({ error: { code: 'open-failed' } });
     });
 
+    test('a local page without a registered or installed app can be opened in the browser', async (ctx) => {
+      linuxDesktop(ctx);
+      const { out, result } = openLocalPage(ctx, 'exit 0', 'openknowledge-beta', '');
+      expect(await result).toMatchObject([{ status: 'rejected', reason: { exitCode: 69 } }]);
+      const { error } = JSON.parse(out.join(''));
+      expect(error.code).toBe('open-failed');
+      expect(error.message).toContain('openknowledge start');
+      expect(error.message).toContain('OPENKNOWLEDGE_CHANNEL to beta');
+      expect(error.message).not.toContain('AppImage');
+      expect(error.message).toContain('https://github.com/inkeep/openknowledge/releases');
+      expect(error.message).not.toContain('xdg-mime default');
+    });
+
     test.for([
       { app: 'another app', handler: 'browser.desktop', lookup: 'works' },
       { app: 'no app on KDE', handler: undefined, lookup: 'finds no app on KDE' },
     ] as const)(
       'rejects a Linux page link that $app handles, and says how to register it',
       async ({ handler, lookup }, ctx) => {
+        linuxDesktop(
+          ctx,
+          '/opt/OpenKnowledge/openknowledge',
+          '/opt/OpenKnowledge Beta/openknowledge-beta',
+        );
         const { out, result } = openLocalPage(
           ctx,
           'exec sleep 20',
@@ -421,6 +459,21 @@ describe.skipIf(process.platform === 'win32')(
       expect(readFileSync(launchedIn, 'utf8').trim()).toBe('/usr');
       expect(settled).toMatchObject({ status: 'rejected', reason: { exitCode: 69 } });
       expect(JSON.parse(out.join(''))).toMatchObject({ error: { code: 'open-failed' } });
+    });
+
+    test('no registered app means no Linux sign-in window', async (ctx) => {
+      asLinux(ctx);
+      stampedCli(ctx);
+      const bin = mkdtempSync(join(root, 'signed-out-'));
+      const receipt = join(bin, 'opened');
+      writeExecutable(join(bin, 'xdg-mime'), '#!/bin/sh\nexit 0\n');
+      writeExecutable(
+        join(bin, 'xdg-open'),
+        `#!/bin/sh\necho "$1" > ${shellSingleQuote(receipt)}\n`,
+      );
+      const opened = await openCloudAppSignIn({ PATH: bin });
+      expect(existsSync(receipt)).toBe(false);
+      expect(opened).toBe(false);
     });
 
     test('when the CLI opens the app sign-in link', async (ctx) => {

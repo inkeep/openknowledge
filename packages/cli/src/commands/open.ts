@@ -103,12 +103,14 @@ async function openAndReport(
   deps: OpenDeps,
   desktopBundlePath?: string,
 ): Promise<number> {
-  const outcome = await deps.openTarget(
-    target,
-    desktopBundlePath ? { desktopBundlePath, observeExitWithinSpawnBudget: true } : {},
-  );
+  const outcome = await deps.openTarget(target, {
+    desktopBundlePath,
+    observeExitWithinSpawnBudget:
+      desktopBundlePath || process.platform !== 'win32' ? true : undefined,
+  });
   if (!outcome.ok) {
-    deps.error(`Could not open ${target}: ${openTargetFailureMessage(outcome)}.`);
+    const advice = desktopBundlePath ? '' : ' Open the address in your browser.';
+    deps.error(`Could not open ${target}: ${openTargetFailureMessage(outcome)}.${advice}`);
     return 1;
   }
   deps.log(successMessage);

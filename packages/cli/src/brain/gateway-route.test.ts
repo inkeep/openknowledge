@@ -231,6 +231,9 @@ test.skipIf(process.platform === 'win32')(
     const opened = join(hostHome.home, 'opened-urls');
     const bin = join(hostHome.home, 'bin');
     mkdirSync(bin);
+    writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\necho openknowledge.desktop\n', {
+      mode: 0o755,
+    });
     for (const opener of ['open', 'xdg-open'])
       writeFileSync(join(bin, opener), `#!/bin/sh\necho "$@" >> '${opened}'\n`, { mode: 0o755 });
     const openedUrls = () =>

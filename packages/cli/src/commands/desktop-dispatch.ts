@@ -195,6 +195,15 @@ function resolveWindowsExecutable(
   return null;
 }
 
+export function installedLinuxPackage(
+  deps: DetectDeps,
+  product: DesktopProductName,
+): ResolvedDesktop | null {
+  const { productName, linuxExecutableName } = DESKTOP_PRODUCTS[product];
+  const path = `/opt/${productName}/${linuxExecutableName}`;
+  return probeExecutable(deps, path) ? { path, product } : null;
+}
+
 function resolveLinuxExecutable(
   deps: DetectDeps,
   cliProduct: DesktopProductName,
@@ -206,9 +215,8 @@ function resolveLinuxExecutable(
     if (bundledProduct) return { path: deps.execPath, product: bundledProduct };
   }
   for (const product of desktopProductsVisibleTo(cliProduct)) {
-    const { productName, linuxExecutableName } = DESKTOP_PRODUCTS[product];
-    const debExe = `/opt/${productName}/${linuxExecutableName}`;
-    if (probeExecutable(deps, debExe)) return { path: debExe, product };
+    const installed = installedLinuxPackage(deps, product);
+    if (installed) return installed;
   }
   return null;
 }

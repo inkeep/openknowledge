@@ -5266,8 +5266,8 @@ msgstr "आपकी बग रिपोर्ट लोड नहीं हो 
 msgid "Couldn't load your workspaces."
 msgstr "आपके कार्यक्षेत्र लोड नहीं किए जा सके।"
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "OpenKnowledge में लॉग इन नहीं हो सका। फिर कोशिश करें।"
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "OpenKnowledge में लॉग इन नहीं हो सका। अगर कोई ब्राउज़र नहीं खुला, तो अपना इंटरनेट कनेक्शन और डिफ़ॉल्ट ब्राउज़र जाँचें और फिर कोशिश करें।"
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "{name} को {brainName} का स्वामी नहीं बनाया जा सका। फिर से कोशिश करें।"

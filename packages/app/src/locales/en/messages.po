@@ -5266,8 +5266,8 @@ msgstr "Couldn't load your bug reports."
 msgid "Couldn't load your workspaces."
 msgstr "Couldn't load your workspaces."
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "Couldn't log in to OpenKnowledge. Try again."
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "Couldn't make {name} an Owner of {brainName}. Try again."

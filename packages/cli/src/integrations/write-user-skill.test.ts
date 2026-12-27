@@ -12,8 +12,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DESKTOP_PRODUCTS, openKnowledgeSkillTextFor } from '@inkeep/openknowledge-core';
+import {
+  currentDesktopProduct,
+  DESKTOP_PRODUCTS,
+  openKnowledgeSkillTextFor,
+} from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { brainIndexFiles } from './discovery-catalog.ts';
 import { discoverySkillBaseHash, refreshDiscoverySkillIndex } from './discovery-skill-index.ts';
 import { replaceBundleDir } from './replace-bundle-dir.ts';
 import { removeUserSkill, writeUserSkill } from './write-user-skill.ts';
@@ -60,6 +65,15 @@ describe('writeUserSkill', () => {
 
     expect(result.action).toBe('written');
     expect(existsSync(join(home, '.claude', 'skills', DISCOVERY_DIR, 'SKILL.md'))).toBe(true);
+  });
+
+  test('names the list of brains when that file cannot be written, and installs nothing', () => {
+    mkdirSync(join(home, '.claude'));
+    const { path } = brainIndexFiles(home, currentDesktopProduct());
+    mkdirSync(path, { recursive: true });
+
+    expect(writeUserSkill('claude', home)).toMatchObject({ action: 'failed', path });
+    expect(existsSync(join(home, '.claude', 'skills'))).toBe(false);
   });
 
   test('installs its own instructions on a Mac whose Applications folder holds another version of the app', () => {

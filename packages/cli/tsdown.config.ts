@@ -183,6 +183,7 @@ export default defineConfig([
       'imported-folder-check-worker': 'src/imported-folder-check-worker.ts',
     },
     outputOptions: { keepNames: true },
+    define: { localStorage: 'undefined' },
     unbundle: false,
     format: 'esm',
     dts: false,

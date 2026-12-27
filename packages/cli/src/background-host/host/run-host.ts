@@ -151,13 +151,13 @@ import { loadGatewayFetch, type SyncedFolder } from '@inkeep/openknowledge-serve
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { createDeviceSkillsApi } from '@inkeep/openknowledge-server/device-skills-api';
 import type { Logger } from 'pino';
+import type { HostKind } from '../../brain/cli-install-kind.ts';
 import { ossBuildFor, ossHostOrigin } from '../../brain/cli-install-kind.ts';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { catalogAccount } from '../../brain/token-subject.ts';
 import { createBrainChecks, mayBelongToLocalBrain } from '../../brain-checks/ask.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from '../../brain-checks/helper-command.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
-import { launchCloudLoginUrl } from '../../commands/browser.ts';
 import type { CliCloudAuth } from '../../commands/cli-auth.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import {
@@ -171,7 +171,12 @@ import { createGatewayBrains } from '../../mcp/brain/gateway-brains.ts';
 import { createLocalBrains, liveHost } from '../../mcp/brain/local-brains.ts';
 import { createCloudBrains, refuseOtherChatAccount } from '../../mcp/brain/sqlite-bridge/cloud.ts';
 import { hostUploadFolders } from '../auth/agent-upload-folders.ts';
-import { type HostCloudAuth, hostCloudOrigin, startHostCloudAuth } from '../auth/host-auth.ts';
+import {
+  type HostCloudAuth,
+  hostCloudOrigin,
+  openSignInBrowser,
+  startHostCloudAuth,
+} from '../auth/host-auth.ts';
 import {
   createBrainServerOperation,
   createHolderStop,
@@ -352,8 +357,6 @@ export function createHostSignIn(options: {
 export const DISCOVERY_RELIST_MS = 10 * 60_000;
 const EVENT_LOOP_RECORD_MS = 60_000;
 const CHAT_ACCOUNT_CHECK_MS = 1_000;
-
-export type HostKind = 'app' | 'cli';
 
 export const SIMULATED_OFFLINE_MARKER = 'simulated-offline';
 
@@ -1060,14 +1063,7 @@ export async function runBackgroundHost(
                 logger.warn({ ...notForgotten, outcome: 'failed', err }, message);
               });
           },
-          openExternal: (url) =>
-            new Promise((resolve) => {
-              const opened = signIn.launching();
-              launchCloudLoginUrl(url, (error) => {
-                opened(error);
-                resolve();
-              });
-            }),
+          openExternal: (url) => openSignInBrowser(url, signIn.launching()),
           followSignIn: signIn.follow,
           onBrowserReturn: signIn.browserReturned,
           appConnection: () =>

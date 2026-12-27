@@ -77,7 +77,7 @@ import {
   withHiddenWindowsConsole,
 } from '@inkeep/openknowledge-server/cli-support';
 import { localFolderSyncRefusal } from '../../brain/local-folder-sync.ts';
-import { endProcessAdvice } from '../../commands/end-process-advice.ts';
+import { serverStopAdvice } from '../../commands/end-process-advice.ts';
 import {
   describeLockOwnershipRefusal,
   inspectMetadataDirectories,
@@ -1549,7 +1549,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       },
       new ChildStartError(
         entry.alias,
-        `its server lock is held by pid ${live.lock.pid}, which did not answer on port ${live.lock.port}; if it is stuck, end it and retry. ${endProcessAdvice(live.lock.pid)}`,
+        `its server lock is held by pid ${live.lock.pid}, which did not answer on port ${live.lock.port}. ${serverStopAdvice(live.lock.pid, options.channel)}`,
       ),
     );
   };

@@ -128,6 +128,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test('watch follows an upload even after the scan finishes', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+  host.emit(
+    folderState({
+      phase: 'syncing',
+      pending: 1,
+      transfer: {
+        direction: 'upload',
+        documents: { done: 2, total: 2 },
+        assets: { done: 1, total: 3 },
+      },
+    }),
+  );
+  watching.signal('SIGINT');
+  expect(await watching.done).toBe(EXIT.ok);
+  expect(watching.out()).toContain('uploading, documents 2 of 2, assets 1 of 3');
+});
+
 test('a paused folder names the folder-sync status command for its brain, and Ctrl-C releases the hold', async () => {
   const host = fakeHost(folderState({}));
   const watching = watch(async () => host.client);

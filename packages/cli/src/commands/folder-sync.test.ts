@@ -26,6 +26,7 @@ import {
   type FolderSyncUnavailable,
 } from './folder-sync.ts';
 import { switchConfirmText } from './folder-sync-text.ts';
+import { readFolderListing } from './host-control.ts';
 
 const URL_A = 'https://cloud.example/projects/aaaa';
 const URL_B = 'https://cloud.example/projects/bbbb';
@@ -1491,6 +1492,46 @@ describe('folder-sync recheck', () => {
     });
     expect(methods(host.calls)).not.toContain('recheckUpload');
   });
+});
+
+test.each([
+  ['upload', 'uploading'],
+  ['download', 'downloading'],
+  ['both', 'syncing'],
+])('status reports %s totals for documents and assets in text only', async (direction, label) => {
+  const progress = { done: 15, total: 16 };
+  const transfer = { direction, documents: { done: 8, total: 8 }, assets: { done: 2, total: 12 } };
+  const state = { phase: 'downloading', progress, pending: 1, stuck: [] };
+  const host = fakeHost({
+    folders: readFolderListing([
+      { projectUrl: URL_A, folder: FOLDER_A, state: { ...state, transfer } },
+    ]),
+    answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
+  });
+  expect((await run(['status'], host)).out).toContain(
+    `Sync: ${label}, documents 8 of 8, assets 2 of 12`,
+  );
+  expect(json((await run(['status', '--json'], host)).out).syncState).toEqual({
+    readable: true,
+    ...state,
+    unreadableStuck: 0,
+  });
+});
+
+test('status follows changed files that download after every name has arrived', async () => {
+  const state = { phase: 'downloading', progress: { done: 15, total: 16 }, pending: 1, stuck: [] };
+  const transfer = {
+    direction: 'download',
+    documents: { done: 8, total: 8 },
+    assets: { done: 8, total: 8 },
+  };
+  const host = fakeHost({
+    folders: readFolderListing([
+      { projectUrl: URL_A, folder: FOLDER_A, state: { ...state, transfer } },
+    ]),
+    answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
+  });
+  expect((await run(['status'], host)).out).toContain('Sync: 15 of 16 files available');
 });
 
 test('status reports files available separately from changes waiting to sync', async () => {

@@ -564,6 +564,31 @@ test('a device change from the stdio entry that could not be sent is tried once 
   expect(created.mode()).not.toBe('fallback');
 }, 120_000);
 
+test('the live gateway tells folder sync callers which argument to supply', async () => {
+  await startHost().confirmed();
+  const { pipe: created } = pipe();
+  const client = await connectPipe(created);
+  onTestFinished(() => client.close());
+  for (const args of [
+    { op: { kind: 'bind_folder', folder: hostHome.home } },
+    { op: { kind: 'sync_folder' } },
+    { brain: 'team/notes', op: { kind: 'sync_folder', folder: hostHome.home } },
+  ]) {
+    const result = await client.callTool({ name: 'brains', arguments: args });
+    expect.soft(result.structuredContent).toMatchObject({
+      error: {
+        code: 'invalid-arguments',
+        message: expect.stringContaining(
+          args.op.kind === 'bind_folder'
+            ? 'bind_folder needs `brain`'
+            : 'sync_folder needs either `folder` or `brain`',
+        ),
+      },
+    });
+  }
+  expect(created.mode()).toBe('gateway');
+}, 120_000);
+
 test('create_local with no gateway answers why the background process is unreachable instead of falling back', async () => {
   const { pipe: created } = pipe({ launch: () => undefined });
   const op = { kind: 'create_local', source: 'new', folder: 'Research' };

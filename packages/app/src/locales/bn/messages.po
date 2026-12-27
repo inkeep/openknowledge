@@ -5266,8 +5266,8 @@ msgstr "আপনার বাগ রিপোর্ট লোড করা য�
 msgid "Couldn't load your workspaces."
 msgstr "আপনার ওয়ার্কস্পেসগুলো লোড করা যায়নি।"
 
-msgid "Couldn't log in to OpenKnowledge. Try again."
-msgstr "OpenKnowledge-এ লগ ইন করা যায়নি। আবার চেষ্টা করুন।"
+msgid "Couldn't log in to OpenKnowledge. If no browser opened, check your internet connection and default browser, then try again."
+msgstr "OpenKnowledge-এ লগ ইন করা যায়নি। কোনো ব্রাউজার না খুললে আপনার ইন্টারনেট সংযোগ ও ডিফল্ট ব্রাউজার পরীক্ষা করে আবার চেষ্টা করুন।"
 
 msgid "Couldn't make {name} an Owner of {brainName}. Try again."
 msgstr "{name}-কে {brainName}-এর মালিক করা যায়নি। আবার চেষ্টা করুন।"

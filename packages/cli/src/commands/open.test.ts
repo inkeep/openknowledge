@@ -110,6 +110,25 @@ describe('runOpen', () => {
   });
 
   test.skipIf(process.platform === 'win32')(
+    'a browser launcher that refuses a page returns exit 1 with the address to open',
+    async () => {
+      const bin = mkdtempSync(join(tmpdir(), 'ok-no-browser-'));
+      onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
+      writeFileSync(join(bin, 'xdg-open'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+      const { deps, logs, errors } = makeDeps({
+        resolveBaseUrl: () => 'http://localhost:5173',
+        openTarget: (target, options) =>
+          openTarget(target, { ...options, platform: 'linux', env: { PATH: bin } }),
+      });
+
+      expect(await runOpen('notes.md', { brain: '/p' }, deps)).toBe(1);
+      expect(logs).toEqual([]);
+      expect(errors[0]).toContain('http://localhost:5173/#/notes.md');
+      expect(errors[0]).toContain('xdg-open exited with code 3');
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
     'doc that the desktop app refused → error, exit 1, no success message',
     async () => {
       const folder = mkdtempSync(join(tmpdir(), 'ok-refusing-app-'));

@@ -94,7 +94,7 @@ import {
   launchDesktop,
   notFoundMessage,
 } from './desktop-dispatch.ts';
-import { endProcessAdvice } from './end-process-advice.ts';
+import { serverStopAdvice } from './end-process-advice.ts';
 import { LAST_PORT_FILE, serveOnLastPort } from './last-port.ts';
 import {
   brainServerStopAdvice,
@@ -961,7 +961,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       const cli = terminalSignInAdvice();
       const stopAdvice =
         lock?.kind === 'mcp-spawned' && lock.pid === err.holderPid
-          ? [mcpSpawnedHolderAdvice(lock.pid), cli.selection].filter(Boolean).join(' ')
+          ? mcpSpawnedHolderAdvice(lock.pid)
           : brainServerStopAdvice(cli);
       if (process.stderr.isTTY !== true) {
         process.stderr.write(
@@ -1154,7 +1154,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       name: CLI_NAME,
       version: PACKAGE_VERSION,
       localUrl,
-      nextSteps: servesUi ? ['Open the Editor URL in your browser to start editing.'] : [],
+      nextSteps: servesUi ? ['Open this address in your browser to start editing.'] : [],
     }),
   );
   for (const [headline, ...details] of booted.upgradeNotices ?? []) {
@@ -1199,13 +1199,13 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
 const MCP_SERVER_IDLE_STOP = 'it stops on its own 30 minutes after its last client disconnects';
 
 function mcpSpawnedHolderAdvice(pid: number): string {
-  return `An MCP-spawned server (pid ${pid}) holds this lock; ${MCP_SERVER_IDLE_STOP}. To free it now, end it. ${endProcessAdvice(pid)}`;
+  return `An MCP-spawned server (pid ${pid}) holds this lock; ${MCP_SERVER_IDLE_STOP}. ${serverStopAdvice(pid)}`;
 }
 
 export function formatServerReuseNotice(info: ServerReuseInfo): string[] {
   const leaving =
     info.kind === 'mcp-spawned'
-      ? `${MCP_SERVER_IDLE_STOP}. For a fresh server, end it first. ${endProcessAdvice(info.pid)}`
+      ? `${MCP_SERVER_IDLE_STOP}. ${serverStopAdvice(info.pid)}`
       : `for a fresh server, stop it first. ${brainServerStopAdvice(terminalSignInAdvice())}`;
   const holder =
     info.kind === 'mcp-spawned'
