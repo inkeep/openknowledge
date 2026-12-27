@@ -53,6 +53,7 @@ export function prepaintScriptPlugin(): Plugin[] {
   let root = '';
   let base = '';
   let building = false;
+  let welcomePath: string | undefined;
   let recoveryRenderer: Promise<CloudStartupRecoveryModule> | undefined;
   const emitted = new Map<string, string>();
   return [
@@ -62,6 +63,19 @@ export function prepaintScriptPlugin(): Plugin[] {
         root = config.root;
         base = config.base;
         building = config.command === 'build';
+        welcomePath =
+          building && config.mode === 'cloud' ? resolve(root, 'welcome.html') : undefined;
+      },
+      resolveId(id) {
+        if (id === welcomePath) return id;
+      },
+      load(id) {
+        if (id === welcomePath) {
+          return readFileSync(resolve(root, 'index.html'), 'utf8').replace(
+            '/src/main.tsx',
+            '/src/welcome.tsx',
+          );
+        }
       },
       buildStart() {
         emitted.clear();
@@ -89,7 +103,8 @@ export function prepaintScriptPlugin(): Plugin[] {
         });
       },
       async transformIndexHtml(html, ctx) {
-        const file = prepaintFileFor(root, ctx.filename);
+        const welcome = ctx.filename === welcomePath;
+        const file = welcome ? PREPAINT_SCRIPTS['index.html'] : prepaintFileFor(root, ctx.filename);
         if (file === undefined) return;
         const reference = emitted.get(file);
         const src = ctx.server
@@ -107,6 +122,17 @@ export function prepaintScriptPlugin(): Plugin[] {
           ? DEV_STARTUP_ENTRY.exec(html)?.[1]
           : ctx.chunk && builtUrl(ctx.chunk.fileName);
         if (entry === undefined) throw new Error('The app shell has no startup module');
+        if (welcome) {
+          const app = Object.values(ctx.bundle ?? {}).find(
+            (item) => item.type === 'chunk' && item.isEntry && item.name === 'index',
+          );
+          if (!app) throw new Error('The sign-in page needs the app entry for recovery');
+          prepaint.attrs = { src, 'data-fallback-entry': builtUrl(app.fileName) };
+          html = html.replaceAll(
+            '<link rel="modulepreload"',
+            '<link rel="modulepreload" fetchpriority="low"',
+          );
+        }
 
         const locales = Object.fromEntries(
           Object.values(ctx.bundle ?? {}).flatMap((item) => {
@@ -136,7 +162,11 @@ export function prepaintScriptPlugin(): Plugin[] {
           tags: [
             {
               ...prepaint,
-              attrs: { src, 'data-entry': entry, 'data-locales': JSON.stringify(locales) },
+              attrs: {
+                ...prepaint.attrs,
+                'data-entry': entry,
+                'data-locales': JSON.stringify(locales),
+              },
             },
           ],
         };

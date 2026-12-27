@@ -2,17 +2,14 @@ import '@/lib/older-browsers';
 import '@/lib/zod-jitless';
 // STOP: react-commit-hook must be imported above react-dom/client, which looks for the hook once, as it loads.
 import '@/lib/react-commit-hook';
-import { sentryRootOptions } from './sentry';
+import './sentry';
 
 import '@/lib/perf/scheduler-polyfill-shim';
 
-import { isCloudWebShell, isLauncherShell } from '@inkeep/openknowledge-core/launcher-shell';
+import { isLauncherShell } from '@inkeep/openknowledge-core/launcher-shell';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
-import { I18nProvider } from '@lingui/react';
-import { focusManager, QueryClientProvider } from '@tanstack/react-query';
-import { ThemeProvider } from 'next-themes';
-import { StrictMode, Suspense, startTransition } from 'react';
-import { createRoot } from 'react-dom/client';
+import { focusManager } from '@tanstack/react-query';
+import { Suspense } from 'react';
 import { DesktopWindowPage } from '@/cloud-web/desktop-window/DesktopWindowPage';
 import { preloadCloudHome } from '@/cloud-web/remembered-landing';
 import { installShellClients } from '@/cloud-web/shell-data';
@@ -25,17 +22,16 @@ import { installCreationTimingUnloadHandler } from '@/components/launcher/creati
 import { installCreationUnloadHandler } from '@/components/launcher/creation-watch';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { WindowReportHost } from '@/components/WindowReportHost';
 import { startDisplayLockCrashKeyReporter } from '@/editor/display-lock-crash-key';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { toast } from '@/lib/toast';
+import { cloudWebShellPage, installPageGuards, renderApp } from './render-app';
 import '@/lib/desktop-bridge-types';
 import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSendToast';
 import { installPasteWithoutFormattingMenuRoute } from '@/editor/clipboard/plain-paste-request';
 import { CancelledImportNotices } from '@/editor/image-upload/cancelled-import-notices';
 import { installCloudUploadUnloadHandlers } from '@/editor/image-upload/cloud-upload-queue';
-import { afterBodyStylesheets } from '@/lib/after-body-stylesheets';
 import { holdBrainAdmission } from '@/lib/brain-admission';
 import {
   brainSessionSigningOut,
@@ -45,18 +41,14 @@ import {
   reportBrainSessionRestored,
   reportPageAccountChanged,
 } from '@/lib/brain-session-ended';
-import { installBrowserSaveShortcutGuard } from '@/lib/browser-save-shortcut';
 import { installClientFetchWrapper } from '@/lib/client-fetch';
-import { installCloudDiagnosticsAccountReset } from '@/lib/cloud-diagnostics-storage';
 import { installCloudStartup } from '@/lib/cloud-startup';
-import { installContactEmailStore } from '@/lib/contact-email-store';
 import { installCrashInviteListener } from '@/lib/crash-invite-store';
 import { recordPageBrainOpened } from '@/lib/data/opened-brains';
 import { sweepPersistedResources } from '@/lib/data/persisted-resources';
 import { queryClient } from '@/lib/data/query-client';
 import { sayLinkDidNotOpen } from '@/lib/external-link';
 import { installEditHistoryMenuRoute } from '@/lib/file-op-shortcut';
-import { i18n } from '@/lib/i18n';
 import { installBugReportSendToasts } from '@/lib/install-bug-report-send-toasts';
 import { installClientLogForwarder } from '@/lib/install-client-log-forwarder';
 import { installOnboardingToastListener } from '@/lib/install-onboarding-toast';
@@ -79,10 +71,6 @@ import { installPointerPositionTracker } from '@/lib/pointer-position';
 import { installRelaunchStateBridge } from '@/lib/relaunch-store';
 import { requestStoragePersistence } from '@/lib/request-storage-persistence';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
-import { startupLanguageReady } from '@/lib/startup-language';
-import { installTextHistoryGuard } from '@/lib/text-history-guard';
-import { installThemeColorMeta } from '@/lib/theme-color-meta';
-import { installTranslatedPageTextGuard } from '@/lib/translated-page-text';
 import { installUpdateNoticesBridge } from '@/lib/update-notices-store';
 import { installWindowControlsReserve } from '@/lib/window-controls-reserve';
 import { browserDeviceSettings } from '@/settings/root/browser-device-settings';
@@ -91,13 +79,8 @@ import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
 import './globals.css';
 
-const LANGUAGE_WAIT_MS = 3_000;
-
 const desktopBridge = typeof window === 'undefined' ? undefined : window.okDesktop;
 const desktopKind = desktopBridge?.windowKind ?? null;
-
-const cloudWebShellPage =
-  typeof document !== 'undefined' && desktopBridge === undefined && isCloudWebShell(document);
 
 const CloudWebRoot = lazyWithPreload(() =>
   import('@/cloud-web/CloudWebRoot').then((mod) => ({ default: mod.CloudWebRoot })),
@@ -173,12 +156,7 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
 
 installUpdateNoticesBridge();
 
-installContactEmailStore();
-
-installCloudDiagnosticsAccountReset();
-
-installBrowserSaveShortcutGuard();
-installTextHistoryGuard();
+installPageGuards();
 
 if (typeof window !== 'undefined' && window.okDesktop !== undefined) {
   installPointerPositionTracker();
@@ -190,11 +168,6 @@ if (typeof window !== 'undefined' && window.okDesktop !== undefined) {
 }
 
 installRelaunchStateBridge();
-
-if (typeof window !== 'undefined' && window.okDesktop === undefined) {
-  installThemeColorMeta();
-  installTranslatedPageTextGuard();
-}
 
 if (typeof window !== 'undefined') {
   installServerDriftListener({ bridge: window.okDesktop });
@@ -228,9 +201,6 @@ if (typeof window !== 'undefined') {
 routeQueryFocusToReturns(focusManager);
 watchScreenLock(queryClient);
 
-const root = document.getElementById('root');
-if (!root) throw new Error('Root element not found');
-
 function pageRoot() {
   if (cloudWebShellPage)
     return (
@@ -263,32 +233,12 @@ function pageRoot() {
 
 startDisplayLockCrashKeyReporter({ root: document });
 
-const app = (
-  <StrictMode>
-    <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <AcpHarnessAgentDetection />
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          storageKey="ok-theme-v1"
-        >
-          <TooltipProvider>
-            <WindowReportHost>{pageRoot()}</WindowReportHost>
-            <BaseToaster />
-            <LeaveRequestDialog />
-            <CancelledImportNotices />
-          </TooltipProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    </I18nProvider>
-  </StrictMode>
+renderApp(
+  <>
+    <WindowReportHost>{pageRoot()}</WindowReportHost>
+    <BaseToaster />
+    <LeaveRequestDialog />
+    <CancelledImportNotices />
+  </>,
+  <AcpHarnessAgentDetection />,
 );
-const languageReady = startupLanguageReady(LANGUAGE_WAIT_MS);
-afterBodyStylesheets(window, async () => {
-  await languageReady;
-  const draw = () => createRoot(root, sentryRootOptions).render(app);
-  if (cloudWebShellPage) startTransition(draw);
-  else draw();
-});

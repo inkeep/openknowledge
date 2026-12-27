@@ -105,6 +105,7 @@
   if (window.okDesktop || !document.querySelector('meta[name="ok-shell"]')) return;
 
   const entry = document.currentScript?.dataset.entry;
+  const fallback = document.currentScript?.dataset.fallbackEntry;
   if (!entry) return;
 
   document.addEventListener(
@@ -164,7 +165,7 @@
     }
     retry.nonce = script.nonce;
     retry.dataset.okStartupRetry = '';
-    retry.src = script.src;
+    retry.src = fallback || script.src;
     retry.addEventListener('load', onStarted);
     retry.addEventListener('error', (retryError) => {
       if (!retryError.isTrusted || retryError.target !== retry || reloadOnce()) return;

@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { Manifest } from 'vite';
 import { afterEach, describe, expect, test } from 'vitest';
+import { checkWelcomeSize } from './check-welcome-size.ts';
 import {
   BUILD_MANIFEST_PATH,
   collectStartupFiles,
@@ -74,6 +76,43 @@ describe('sizeLimitChecks', () => {
 
   afterEach(() => {
     for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+  });
+
+  test('welcome counts startup scripts, shared imports and linked styles once, excluding deferred code', () => {
+    const files = {
+      'welcome.js': 'import "./shared.js"',
+      'shared.js': 'import "./large.js"',
+      'large.js': 'export const message = "This is the biggest file in the example"',
+      'paint.js': 'paint()',
+      'first.css': 'body { color: red }',
+      'second.css': 'p { color: red }',
+    };
+    const dist = appDirWith({
+      ...files,
+      'welcome.html':
+        '<script src="/paint.js"></script><script type="module" src="/welcome.js"></script><link rel="stylesheet" href="/first.css"><link rel="stylesheet" href="/second.css">',
+      '.vite/manifest.json': JSON.stringify({
+        'welcome.html': {
+          file: 'welcome.js',
+          isEntry: true,
+          imports: ['shared'],
+          dynamicImports: ['lazy'],
+        },
+        shared: { file: 'shared.js', imports: ['large'] },
+        large: { file: 'large.js', imports: ['shared'] },
+        lazy: { file: 'lazy.js' },
+      }),
+    });
+    const bytes = Object.values(files).reduce(
+      (sum, body) => sum + gzipSync(body, { level: 9 }).length,
+      0,
+    );
+    expect(checkWelcomeSize(dist, bytes)).toBe(bytes);
+    expect(() => checkWelcomeSize(dist, bytes - 1)).toThrow(
+      /welcome.*1 byte.*large.js.*BUNDLE-SIZE.md/,
+    );
+    rmSync(join(dist, 'second.css'));
+    expect(() => checkWelcomeSize(dist, bytes)).toThrow(/second.css/);
   });
 
   test('measures the entry chunk and its transitive static imports as exact dist paths, then the combined and CSS globs', () => {

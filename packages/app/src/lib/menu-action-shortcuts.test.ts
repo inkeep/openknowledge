@@ -7,11 +7,6 @@ import { installMenuActionShortcuts } from './menu-action-shortcuts';
 import { OK_MENU_ACTIONS } from './ok-menu-actions.test-helper';
 import { __resetViewMenuStateForTests, setViewMenuState } from './view-menu-state-store';
 
-vi.mock(import('@tiptap/core'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  isMacOS: () => true,
-}));
-
 function pressShowHiddenFiles(shiftKey = true): boolean {
   const keydown = Object.assign(new Event('keydown', { cancelable: true }), {
     metaKey: true,
@@ -26,6 +21,7 @@ function pressShowHiddenFiles(shiftKey = true): boolean {
 }
 
 function openPage(host: { okDesktop?: object }): string[] {
+  vi.stubGlobal('navigator', { platform: 'MacIntel' });
   vi.stubGlobal('window', Object.assign(new EventTarget(), host));
   const ran: string[] = [];
   subscribeLocalMenuAction(OK_MENU_ACTIONS, (action) => ran.push(action));

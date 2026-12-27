@@ -71,7 +71,7 @@ if (
 // everywhere else (production `vite build`, plain `bun run dev`) → Vite default.
 const viteCacheDir = process.env.OK_TEST_VITE_CACHE_DIR;
 
-const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
+const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig => ({
   base: './',
   // `undefined` lets Vite resolve its own default
   // (`<root>/node_modules/.vite`) for non-test paths; the per-worker
@@ -160,7 +160,10 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
     chunkSizeWarningLimit: 2500,
     manifest: true,
     rolldownOptions: {
-      input: rendererHtmlInput(import.meta.dirname),
+      input: {
+        ...rendererHtmlInput(import.meta.dirname),
+        ...(mode === 'cloud' ? { welcome: join(import.meta.dirname, 'welcome.html') } : {}),
+      },
       output: {
         codeSplitting: {
           groups: [
@@ -284,7 +287,7 @@ export function browserSentryConfig({ mode, command }: ConfigEnv): UserConfig {
 }
 
 export function createAppViteConfig(env: ConfigEnv, rendererPlugins: PluginOption[]) {
-  return mergeConfig(baseConfig(rendererPlugins), browserSentryConfig(env));
+  return mergeConfig(baseConfig(rendererPlugins, env.mode), browserSentryConfig(env));
 }
 
 export default defineConfig((env) =>

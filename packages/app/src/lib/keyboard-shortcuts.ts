@@ -1,6 +1,5 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
-import { isMacOS } from '@tiptap/core';
 
 export type ShortcutPlatform = 'mac' | 'windowsLinux';
 
@@ -1005,7 +1004,9 @@ function getShortcut(id: KeyboardShortcutId): KeyboardShortcutDefinition {
 }
 
 function currentShortcutPlatform(): ShortcutPlatform {
-  return isMacOS() ? 'mac' : 'windowsLinux';
+  return typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+    ? 'mac'
+    : 'windowsLinux';
 }
 
 const SPOKEN_SHORTCUT_REPLACEMENTS: Array<[RegExp, string]> = [

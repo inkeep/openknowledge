@@ -133,6 +133,7 @@ export default {
         'tests/**/*.test-helper.{ts,tsx}',
         'tests/perf/lib/*.ts',
         'vite.renderer-transforms.ts',
+        'src/welcome.tsx',
         'tests/foundation/fixtures/dependency-reload/unlisted-dependency.js',
         'src/routes/**/*.tsx',
         'src/build/rejection-loop-guard-script.js',
