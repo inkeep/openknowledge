@@ -22,8 +22,7 @@ const actionClass =
   'inline-flex min-h-7 cursor-pointer items-center transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-inset outline-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-[Highlight]';
 const menuContentClass =
   'w-auto border border-fd-border bg-fd-popover text-fd-popover-foreground ring-0';
-const menuItemClass =
-  'gap-2 outline-none focus:bg-fd-accent focus:text-fd-accent-foreground focus:outline-hidden';
+const menuItemClass = 'gap-2 focus:bg-fd-accent focus:text-fd-accent-foreground';
 
 export function PageMarkdownActions({
   markdownPath,

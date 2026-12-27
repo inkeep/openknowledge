@@ -141,7 +141,7 @@ const DOWNLOAD_MENU = {
   ),
   item: cn(
     'cursor-pointer rounded-md px-3 py-2 text-sm text-fd-popover-foreground whitespace-nowrap',
-    'outline-none focus:bg-fd-accent focus:text-fd-accent-foreground focus:outline-hidden',
+    'focus:bg-fd-accent focus:text-fd-accent-foreground',
   ),
   separator: '-mx-1.5 my-1.5 bg-fd-border',
 } as const;
