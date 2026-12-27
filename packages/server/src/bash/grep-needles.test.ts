@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { createBrainBash, RefusingBaseFileSystem } from './brain-shell.ts';
 import { memoryStore } from './crdt-fs.test-helper.ts';
 import { CrdtFileSystem } from './crdt-fs.ts';
-import { grepNeedles } from './grep-needles.ts';
+import { grepSearch } from './grep-needles.ts';
 import { execSettled } from './refusals.ts';
 
 describe('grepNeedles names a literal every matching line must contain', () => {
@@ -33,7 +33,7 @@ describe('grepNeedles names a literal every matching line must contain', () => {
     ['grep', ['-l', 'webhook', 'a.md', 'b.md'], ['webhook']],
     ['fgrep', ['webhook', 'notes.md'], ['webhook']],
   ])('%s %j', (command, args, needles) => {
-    expect(grepNeedles(command, args)).toEqual(needles);
+    expect(grepSearch(command, args).needles).toEqual(needles);
   });
 
   test.each([
@@ -65,7 +65,7 @@ describe('grepNeedles names a literal every matching line must contain', () => {
       ['-r', ...Array.from({ length: 17 }, (_, i) => ['-e', `needle${i}`]).flat(), '.'],
     ],
   ])('none for %s', (_label, command, args) => {
-    expect(grepNeedles(command, args)).toBeUndefined();
+    expect(grepSearch(command, args).needles).toBeUndefined();
   });
 });
 

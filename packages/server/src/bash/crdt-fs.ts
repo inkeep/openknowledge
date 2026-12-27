@@ -626,7 +626,8 @@ function sortedChildren(dir: DirNode): [string, TreeNode][] {
 }
 
 interface SearchScope {
-  readonly needles: readonly string[];
+  readonly needles: readonly string[] | undefined;
+  readonly skipBinary: boolean;
   hits?: Promise<ReadonlyMap<DocumentPath, boolean> | undefined>;
 }
 
@@ -723,18 +724,19 @@ export class CrdtFileSystem implements IFileSystem {
     return this.lastWrite?.opened === true ? this.lastWrite.path : undefined;
   }
 
-  searchingFor<T>(needles: readonly string[], run: () => Promise<T>): Promise<T> {
-    return searching.run({ needles }, run);
+  searchingFor<T>(scope: SearchScope, run: () => Promise<T>): Promise<T> {
+    return searching.run(scope, run);
   }
 
   private async cannotMatch(documentPath: DocumentPath): Promise<boolean> {
     const scope = searching.getStore();
     const mentioning = this.deps.corpus.mirroredHeadsMentioning;
-    if (!scope || !mentioning) return false;
-    scope.hits ??= mentioning(scope.needles).catch((error: unknown) => {
+    if (!scope?.needles || !mentioning) return false;
+    const { needles } = scope;
+    scope.hits ??= mentioning(needles).catch((error: unknown) => {
       if (!isReplicaOverloaded(error))
         log.warn(
-          { err: error, needles: scope.needles.length },
+          { err: error, needles: needles.length },
           'search prefilter scan failed; the search reads every document',
         );
       return undefined;
@@ -1440,6 +1442,8 @@ export class CrdtFileSystem implements IFileSystem {
   }
 
   private noteAsset(node: AssetNode, outcome: AssetReadOutcome, op: string, path: string): Error {
+    if (searching.getStore()?.skipBinary && (outcome === 'binary' || outcome === 'not-utf8'))
+      return fsError('EILSEQ', 'not a text file', op, path);
     const notePath = segmentsOf(path).join('/');
     const order = this.assetReadStart(notePath);
     const { origin, staged } = node;

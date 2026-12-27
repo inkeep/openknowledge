@@ -31,7 +31,7 @@ import {
   type StagedChanges,
   type StoredAssetRef,
 } from './crdt-fs.ts';
-import { grepNeedles } from './grep-needles.ts';
+import { grepSearch } from './grep-needles.ts';
 import { createHtmlToMarkdownCommand } from './html-to-markdown.ts';
 import {
   indexAssetReasons,
@@ -385,13 +385,11 @@ function prefilteredSearch(
           exitCode: 127,
         });
       }
-      const needles = name === 'rg' ? rgNeedles(args) : grepNeedles(name, args);
+      const search =
+        name === 'rg' ? { needles: rgNeedles(args), skipBinary: false } : grepSearch(name, args);
       const run = name === 'rg' ? withoutWalkSizing(args) : args;
       return project.sizedForReading(
-        () =>
-          clock.time(() =>
-            needles ? project.searchingFor(needles, () => bundled(run)) : bundled(run),
-          ),
+        () => clock.time(() => project.searchingFor(search, () => bundled(run))),
         sizing,
       );
     },

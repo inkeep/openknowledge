@@ -137,7 +137,7 @@ function commandOperands(command: string, cwd: string): CommandOperands {
         redirectedTo.push({ head, node: resolvedFrom(root, dir, target) });
     }
     if (head === undefined) continue;
-    const paths = pathArgs({ command: head, args: words });
+    const paths = pathArgs({ command: SEARCH_COMMANDS.get(head) ?? head, args: words });
     if (head === 'cd') {
       if (paths.length === 1) dir = resolvedFrom(root, dir, paths[0]);
     } else {

@@ -1,0 +1,37 @@
+diff --git a/packages/just-bash/src/commands/ls/ls.test.ts b/packages/just-bash/src/commands/ls/ls.test.ts
+index ba9a407d..de0eac40 100644
+--- a/packages/just-bash/src/commands/ls/ls.test.ts
++++ b/packages/just-bash/src/commands/ls/ls.test.ts
+@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
+ import { Bash } from "../../Bash.js";
+ 
+ describe("ls", () => {
++  it("dates . from the directory", async () => {
++    const bash = new Bash({ files: { "/folder/file": "" } });
++    const result = await bash.exec(
++      "touch -d '2020-04-04 12:00' /folder && ls -la /folder",
++    );
++    expect(result.exitCode).toBe(0);
++    expect(result.stdout).toContain("Apr  4  2020 .\n");
++  });
++
+   it("should list directory contents", async () => {
+     const env = new Bash({
+       files: {
+diff --git a/packages/just-bash/src/commands/ls/ls.ts b/packages/just-bash/src/commands/ls/ls.ts
+index bf19f612..1ada0a87 100644
+--- a/packages/just-bash/src/commands/ls/ls.ts
++++ b/packages/just-bash/src/commands/ls/ls.ts
+@@ -623,10 +623,11 @@ async function listPath(
+ 
+       // Add special entries first
+       for (const entry of specialEntries) {
++        const date = entry === "." ? formatDate(stat.mtime) : "Jan  1 00:00";
+         stdout = appendLsOutput(
+           ctx,
+           stdout,
+-          `drwxr-xr-x 1 user user     0 Jan  1 00:00 ${entry}\n`,
++          `drwxr-xr-x 1 user user     0 ${date} ${entry}\n`,
+         );
+       }
+ 

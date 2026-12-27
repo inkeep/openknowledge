@@ -115,9 +115,11 @@ const FIND_PATTERN_FLAGS: ReadonlySet<string> = new Set([
   '-ilname',
 ]);
 
+const GREP_PATTERN_FILE_FLAGS = new Set(['-f', '--file']);
+
 const PATH_VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['find', new Set(['-newer', '-anewer', '-cnewer'])],
-  ['grep', new Set(['-f', '--file'])],
+  ['grep', GREP_PATTERN_FILE_FLAGS],
   ['sort', new Set(['-o', '-T', '--output', '--temporary-directory'])],
 ]);
 
@@ -125,18 +127,15 @@ export function grepValueFlags(): ReadonlySet<string> {
   return VALUE_FLAGS.get('grep') ?? new Set();
 }
 
+const GREP_SHORT_VALUE_FLAGS = 'mABCefdD';
+const GREP_SHORT_VALUE_FLAG_RE = new RegExp(`[${GREP_SHORT_VALUE_FLAGS}]`);
+
 const VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [
     'grep',
     new Set([
-      '-m',
-      '-A',
-      '-B',
-      '-C',
-      '-e',
-      '-f',
-      '-d',
-      '-D',
+      ...Array.from(GREP_SHORT_VALUE_FLAGS, (letter) => `-${letter}`),
+      '--binary-files',
       '--regexp',
       '--file',
       '--max-count',
@@ -197,7 +196,8 @@ function attachedValueOf(command: string, arg: string): { flag: string; value: s
   if (!arg.startsWith('-')) return null;
   const takesValue = VALUE_FLAGS.get(command) ?? new Set<string>();
   const eq = arg.indexOf('=');
-  if (eq > 0) return { flag: arg.slice(0, eq), value: arg.slice(eq + 1) };
+  if (eq > 0 && (command !== 'grep' || arg.startsWith('--')))
+    return { flag: arg.slice(0, eq), value: arg.slice(eq + 1) };
   if (arg.startsWith('--')) return null;
   for (let cut = Math.min(arg.length - 1, LONGEST_VALUE_FLAG); cut >= 2; cut--) {
     const flag = arg.slice(0, cut);
@@ -222,13 +222,20 @@ export function classifyArgs(stage: Stage): ClassifiedArg[] {
     stage.command === 'find'
       ? FIND_PATTERN_FLAGS
       : stage.command === 'grep'
-        ? GREP_GLOB_PROTECTED_FLAGS
+        ? GREP_PATTERN_FLAGS
         : new Set<string>();
   const out: ClassifiedArg[] = [{ index: 0, value: stage.args[0], role: 'command' }];
   let sawExplicitPattern = false;
 
   for (let i = 1; i < stage.args.length; i++) {
-    const value = stage.args[i];
+    let value = stage.args[i];
+    if (stage.command === 'grep' && value.startsWith('-') && !value.startsWith('--')) {
+      const at = value.search(GREP_SHORT_VALUE_FLAG_RE);
+      if (at > 1) {
+        out.push({ index: i, value: value.slice(0, at), role: 'flag' });
+        value = `-${value.slice(at)}`;
+      }
+    }
     if (value === '--') {
       out.push({ index: i, value, role: 'flag' });
       for (let j = i + 1; j < stage.args.length; j++) {
@@ -255,7 +262,13 @@ export function classifyArgs(stage: Stage): ClassifiedArg[] {
     const attached = attachedValueOf(stage.command, value);
     if (attached !== null) {
       if (suppliesPattern(stage.command, attached.flag)) sawExplicitPattern = true;
-      out.push({ index: i, value: attached.value, role: 'attached-value', flag: attached.flag });
+      const patternFile = stage.command === 'grep' && GREP_PATTERN_FILE_FLAGS.has(attached.flag);
+      out.push({
+        index: i,
+        value: attached.value,
+        role: patternFile ? 'path' : 'attached-value',
+        flag: attached.flag,
+      });
       continue;
     }
     if (value.startsWith('-') && value !== '-') {
@@ -272,18 +285,10 @@ export function classifyArgs(stage: Stage): ClassifiedArg[] {
   return out;
 }
 
-const GREP_GLOB_PROTECTED_FLAGS: ReadonlySet<string> = new Set([
-  '-e',
-  '--regexp',
-  '--include',
-  '--exclude',
-  '--exclude-dir',
-]);
+const GREP_PATTERN_FLAGS: ReadonlySet<string> = new Set(['-e', '--regexp']);
 const GREP_PATTERN_SUPPLIED_BY_FLAGS: ReadonlySet<string> = new Set([
-  '-e',
-  '--regexp',
-  '-f',
-  '--file',
+  ...GREP_PATTERN_FLAGS,
+  ...GREP_PATTERN_FILE_FLAGS,
 ]);
 
 const ALLOWLIST: ReadonlySet<string> = new Set([

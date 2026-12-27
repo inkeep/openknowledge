@@ -93,7 +93,23 @@ describe('search pattern size', () => {
 });
 
 describe('shell commands behave as bash does', () => {
-  const run = (command: string) =>
+  test('ls -la dates the listed folder as ls -ld does', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({
+        'sub/item.md': { content: 'page', modifiedAt: new Date(2020, 3, 4, 12).getTime() },
+        'root.md': { content: 'root', modifiedAt: new Date(2021, 5, 6, 12).getTime() },
+      }),
+      command: 'ls -la sub; ls -ld sub; ln -s sub alias; ls -la alias/',
+    });
+
+    expect(result.exitCode).toBe(0);
+    const [, current, , , sub, , linked] = result.stdout.split('\n');
+    expect(sub).toContain('Apr  4  2020 sub');
+    expect(current).toBe(sub.replace(/ sub$/, ' .'));
+    expect(linked).toBe(current);
+  });
+
+  const run = (command: string, stdin?: string) =>
     runBrainCommand({
       store: memoryStore({
         'a.md': 'one\ntwo\nthree\nfour\n',
@@ -102,7 +118,70 @@ describe('shell commands behave as bash does', () => {
         'plain.md': 'needle\n',
       }),
       command,
+      stdin,
     });
+
+  test.each([
+    ['grep -r two', 'a.md:two\n'],
+    ['grep -r two < /dev/null', 'a.md:two\n'],
+    ['cd .agents && grep -rl needle', 'skills/x/SKILL.md\n'],
+    ['grep -rl --exclude-dir ".*" needle', 'plain.md\n'],
+    ['grep -rl two', 'a.md\n'],
+    ['printf "one\\ntwo piped\\n" | grep -rn two', '2:two piped\n'],
+    ['printf "two piped\\n" | { grep -r two; }', 'two piped\n'],
+    ['printf "two piped\\n" | grep -rl two', '(standard input)\n'],
+    ['ln -s a.md alias.md && ln -s .agents tools && grep -rn two', 'a.md:2:two\n'],
+    ['ln -s a.md alias.md && grep -Rn two', 'a.md:2:two\nalias.md:2:two\n'],
+    ["ln -s a.md alias.md && grep -Rh two 'al*'", 'two\n'],
+    ['grep -r --include "p*.md" needle .', 'plain.md:needle\n'],
+    ['grep -rl --exclude "p*.md" needle .', '.agents/skills/x/SKILL.md\n'],
+    ['grep -rl --exclude-dir ".ag*" needle .', 'plain.md\n'],
+    ['grep -nA1 two a.md', '2:two\n3-three\n'],
+    ['grep -nA 1 two a.md', '2:two\n3-three\n'],
+    ['grep -nB1 two a.md', '1-one\n2:two\n'],
+    ['grep -rnC3 two', 'a.md-1-one\na.md:2:two\na.md-3-three\na.md-4-four\n'],
+    ['grep -inm1 O a.md', '1:one\n'],
+    ['grep -inm0 O a.md', '1:one\n2:two\n4:four\n'],
+    ['grep --max-count 1 o a.md', 'one\n'],
+    ['grep -m +1 o a.md', 'one\n'],
+    ['grep -ie TWO -e four a.md', 'two\nfour\n'],
+    ['grep -ieTWO a.md', 'two\n'],
+  ])('%s reports the search outcome', async (command, stdout) => {
+    expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+  });
+
+  test.each([
+    { stdin: 'two given\n', stdout: 'two given\n' },
+    { stdin: '', stdout: 'a.md:two\n' },
+  ])(
+    'grep -r without a path searches the text it was given, or the folder ($stdin)',
+    async (io) => {
+      expect(await run('grep -r two', io.stdin)).toMatchObject({ exitCode: 0, stdout: io.stdout });
+    },
+  );
+
+  test.each([
+    ['cd .agents && grep -rn needle ""', 2, 'grep: : No such file or directory\n'],
+    ['grep -r two missing', 2, 'grep: missing: No such file or directory\n'],
+    ["grep -rs two 'Is a directory'", 2, ''],
+    ['grep --nope two a.md', 1, "grep: unrecognized option '--nope'\n"],
+    ['grep -r two --include', 1, "grep: option '--include' requires an argument\n"],
+    ['grep -ie', 1, "grep: option requires an argument -- 'e'\n"],
+    ['grep -nA1x two a.md', 1, 'grep: 1x: invalid context length argument\n'],
+    ['grep -nA-1 two a.md', 1, 'grep: -1: invalid context length argument\n'],
+    ['grep -inm many two a.md', 1, 'grep: invalid max count\n'],
+  ])('%s says why it did not search', async (command, exitCode, stderr) => {
+    expect(await run(command)).toMatchObject({ exitCode, stdout: '', stderr });
+  });
+
+  test.each([
+    ['grep -Rn two', 2, 'grep: broken: No such file or directory\n'],
+    ['grep -Rn --include "*.md" two', 0, ''],
+    ['grep -rn two', 0, ''],
+  ])('%s beside a link that leads nowhere', async (command, exitCode, stderr) => {
+    const result = await run(`ln -s nowhere broken && ${command}`);
+    expect(result).toMatchObject({ exitCode, stdout: 'a.md:2:two\n', stderr });
+  });
 
   test.each([
     ['ls | tail -n 1', 'plain.md\n'],
@@ -575,6 +654,59 @@ describe('reading assets never refuses the command', () => {
       command,
     });
   }
+
+  test.each([
+    ['grep -rIn foo', 0, 'a.md:1:foo here\n'],
+    ['grep -rIn foo .', 0, 'a.md:1:foo here\n'],
+    ['grep --binary-files=without-match foo img/doc.pdf', 1, ''],
+    ['grep -I -L foo b.png', 1, 'b.png\n'],
+    ["printf '' | grep -rn foo", 1, ''],
+    ['grep --binary-files without-match foo b.png a.md', 0, 'a.md:foo here\n'],
+    ["printf 'foo\\0bar' | grep -I foo", 1, ''],
+    ["printf 'foo\\0bar' | grep -I foo -", 1, ''],
+    ['grep -Is foo missing', 2, ''],
+    ['grep -hH foo a.md', 0, 'a.md:foo here\n'],
+    ['grep --with-filename -h foo a.md', 0, 'foo here\n'],
+    ['echo foo | grep -H foo', 0, '(standard input):foo\n'],
+    ['grep -s absent a.md', 1, ''],
+    ['grep --no-messages foo missing a.md', 2, 'a.md:foo here\n'],
+    ['grep -rs foo missing', 2, ''],
+    ['grep -s foo notes', 1, ''],
+  ])('%s reports the search outcome', async (command, exitCode, stdout) => {
+    expect(await run(command)).toMatchObject({
+      exitCode,
+      stdout,
+      stderr: '',
+      assetReads: [],
+      filesRead: [],
+    });
+  });
+
+  test.each(['fgrep -r b.png', 'egrep -r --include b.png foo .'])(
+    '%s searches for the name without handing out the picture',
+    async (command) => {
+      const result = await run(command);
+      expect(result.assetReads.map((note) => note.path)).toContain('b.png');
+      expect(result.filesRead).toEqual([]);
+    },
+  );
+
+  test('fgrep hands out the picture that it names as a file', async () => {
+    const result = await run('fgrep foo b.png');
+    expect(result.filesRead.map((file) => file.path)).toEqual(['b.png']);
+  });
+
+  test('grep -I searches an uploaded text file and leaves out one that stops being UTF-8', async () => {
+    const bytes = new TextEncoder().encode('foo,1\n');
+    const late = new Uint8Array([...bytes, ...new Uint8Array(9000).fill(0x61), 0xe9]);
+    const result = await run('grep -rIl foo', {
+      assets: {
+        'list.csv': { byteLength: bytes.byteLength, bytes },
+        'late.csv': { byteLength: late.byteLength, bytes: late, contentType: 'text/csv' },
+      },
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'a.md\nlist.csv\n', stderr: '' });
+  });
 
   test('a compound that reads a binary file keeps its writes, its output and names the file', async () => {
     const result = await run(

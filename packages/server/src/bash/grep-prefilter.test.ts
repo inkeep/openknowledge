@@ -21,6 +21,8 @@ const COMMANDS = [
   'grep -ril webhook .',
   'grep -rc webhook .',
   'grep -rL webhook .',
+  'grep -rIL webhook .',
+  'grep -rIc webhook .',
   'grep -rv webhook .',
   'grep -rn -e zzqq -e webhook .',
   'grep -rn agent guides',

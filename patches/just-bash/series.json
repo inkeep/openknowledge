@@ -200,6 +200,18 @@
       "source": "this queue; awk keeps the number of elements beside each array, so length(a) in a loop condition no longer lists every key on each pass, refuses $++length and $--length as it does ++length, and writes the sign that the + and space flags ask for in %f, %e and %g",
       "upstreamPr": null,
       "dropWhen": "upstream awk takes the length of an array without listing its keys, refuses ++ and -- before a function call in a field reference, and applies the + and space flags of printf to %f, %e and %g"
+    },
+    {
+      "file": "patches/0034-grep-options.patch",
+      "source": "adapted from #620 for grouped short options and separate glob arguments, with local handling of recursive searches without paths, links under -R and binary reads that fail with EILSEQ",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/620",
+      "dropWhen": "upstream grep honors -H, -I and -s and their long forms, counts a file it can't decode as one without a match under -I, takes values after grouped flags and separate glob options and refuses a count that isn't a number, reads files behind symbolic links under -R and reports a link that leads nowhere, searches the working directory with -r when it has neither a path nor input (the rule rg follows), reports a missing path under -r, and names standard input under -l and -L"
+    },
+    {
+      "file": "patches/0035-ls-current-folder-date.patch",
+      "source": "this queue; ls -la dates . from the stat that already read the folder. #763 also dates .., which costs a second stat of the parent folder",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/763",
+      "dropWhen": "upstream ls -la shows the date of the listed folder"
     }
   ]
 }

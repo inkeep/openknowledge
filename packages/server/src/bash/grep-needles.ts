@@ -1,6 +1,6 @@
 import { grepValueFlags } from './parse-command.ts';
 
-const SHORT_WITHOUT_VALUE = new Set('rRnlLciyvwxFEGPoqsHhZzabTU'.split(''));
+const SHORT_WITHOUT_VALUE = new Set('rRnlLciIyvwxFEGPoqsHhZzabTU'.split(''));
 const LONG_WITHOUT_VALUE = new Set([
   'recursive',
   'dereference-recursive',
@@ -40,6 +40,7 @@ interface ParsedGrep {
   readonly patterns: readonly string[];
   readonly syntax: Syntax;
   readonly ignoreCase: boolean;
+  readonly skipBinary: boolean;
   readonly unsafe: boolean;
 }
 
@@ -48,6 +49,7 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
   const explicit: string[] = [];
   let syntax: Syntax = command === 'fgrep' ? 'fixed' : command === 'egrep' ? 'extended' : 'basic';
   let ignoreCase = false;
+  let skipBinary = false;
   let unsafe = false;
   let positional: string | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -61,7 +63,8 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
       const value = inline === undefined && takesValue.has(`--${name}`) ? args[++index] : inline;
       if (inline === undefined && !takesValue.has(`--${name}`) && !LONG_WITHOUT_VALUE.has(name))
         unsafe = true;
-      if (name === 'regexp' && value !== undefined) explicit.push(value);
+      if (name === 'binary-files' && value === 'without-match') skipBinary = true;
+      else if (name === 'regexp' && value !== undefined) explicit.push(value);
       else if (name === 'file' || name === 'invert-match') unsafe = true;
       else if (name === 'fixed-strings') syntax = 'fixed';
       else if (name === 'extended-regexp' || name === 'perl-regexp') syntax = 'extended';
@@ -80,7 +83,8 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
           break;
         }
         if (!SHORT_WITHOUT_VALUE.has(flag)) unsafe = true;
-        if (flag === 'v') unsafe = true;
+        if (flag === 'I') skipBinary = true;
+        else if (flag === 'v') unsafe = true;
         else if (flag === 'F') syntax = 'fixed';
         else if (flag === 'E' || flag === 'P') syntax = 'extended';
         else if (flag === 'G') syntax = 'basic';
@@ -95,6 +99,7 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
     patterns: patterns.flatMap((pattern) => pattern.split('\n')),
     syntax,
     ignoreCase,
+    skipBinary,
     unsafe,
   };
 }
@@ -154,11 +159,12 @@ export function pageNeedle(runs: readonly string[], ignoreCase: boolean): string
   return longest.length >= MIN_NEEDLE_LENGTH ? longest : undefined;
 }
 
-export function grepNeedles(
-  command: string,
-  args: readonly string[],
-): readonly string[] | undefined {
+export function grepSearch(command: string, args: readonly string[]) {
   const parsed = parse(command, args);
+  return { needles: grepNeedles(parsed), skipBinary: parsed.skipBinary };
+}
+
+function grepNeedles(parsed: ParsedGrep): readonly string[] | undefined {
   if (parsed.unsafe || parsed.patterns.length === 0 || parsed.patterns.length > MAX_NEEDLES)
     return undefined;
   const needles: string[] = [];

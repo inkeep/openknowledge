@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { pathArgs } from './extract-paths.ts';
-import { grepNeedles } from './grep-needles.ts';
+import { grepSearch } from './grep-needles.ts';
 import { deriveScanRoots } from './mtime-scan.ts';
 import { classifyArgs, parseCommand, type Stage } from './parse-command.ts';
 
@@ -71,18 +71,36 @@ describe('one argv model, read by every consumer', () => {
   });
 
   test.each([
-    'grep -rn needle .',
-    'grep -r -m 5 needle .',
-    'grep -r -A 2 needle .',
-    'grep -r --include=*.md needle .',
-    'grep -r --max-count 3 needle .',
-    'grep -r -e needle .',
-  ])('%s — the grep prefilter reads the pattern the classifier reads', (command) => {
+    ['grep -rn needle .', ['.']],
+    ['grep -r -m 5 needle .', ['.']],
+    ['grep -r -A 2 needle .', ['.']],
+    ['grep -r --include=*.md needle .', ['.']],
+    ['grep -r --max-count 3 needle .', ['.']],
+    ['grep -r -e needle .', ['.']],
+    ['grep -rl needle', []],
+    ['grep -rnC3 needle', []],
+    ['grep -r --include "*.md" needle docs', ['docs']],
+    ['grep -r --exclude draft.md needle docs', ['docs']],
+    ['grep -r --exclude-dir notes needle docs', ['docs']],
+    ['grep -nA1 needle notes.md', ['notes.md']],
+    ['grep -nA 1 needle notes.md', ['notes.md']],
+    ['grep -inm5 needle notes.md', ['notes.md']],
+    ['grep -ie needle notes.md', ['notes.md']],
+    ['grep -rieneedle docs', ['docs']],
+  ])('%s searches the right paths for the right word', (command, paths) => {
     const stage = stageOf(command);
-    const classified = classifyArgs(stage).find(
-      (a) => a.role === 'pattern' || (a.role === 'flag-value' && a.flag === '-e'),
-    );
-    expect(classified?.value).toBe('needle');
-    expect(grepNeedles('grep', stage.args.slice(1))).toEqual(['needle']);
+    const pattern = classifyArgs(stage).find((arg) => arg.role === 'pattern' || arg.flag === '-e');
+    expect(pattern?.value).toBe('needle');
+    expect(pathArgs(stage)).toEqual(paths);
+    expect(grepSearch('grep', stage.args.slice(1)).needles).toEqual(['needle']);
   });
+
+  test.each(['grep -inf words.txt notes.md', 'grep -infwords.txt notes.md'])(
+    '%s names both the pattern file and the searched page',
+    (command) => {
+      const stage = stageOf(command);
+      expect(pathArgs(stage)).toEqual(['words.txt', 'notes.md']);
+      expect(grepSearch('grep', stage.args.slice(1)).needles).toBeUndefined();
+    },
+  );
 });

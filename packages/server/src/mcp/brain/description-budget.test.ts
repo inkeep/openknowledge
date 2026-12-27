@@ -128,6 +128,15 @@ describe('federated tool descriptions stay inside the smallest client budget', (
     expect(descriptionOf('comments')).not.toContain('<@u:');
   });
 
+  test.each([
+    ['local', listedTools],
+    ['cloud', cloudListedTools],
+  ] as const)('%s exec warns about read delays after typing and disk saves', (_host, tools) => {
+    const description = tools.find((tool) => tool.name === 'exec')?.description;
+    expect(description).toMatch(/read[^\n]*typ(?:ing|ed)[^\n]*seconds/i);
+    expect(description).toMatch(/disk[^\n]*(reread|read again)/i);
+  });
+
   test('links says its answers trail edits and can mix states mid-read, with no error clause', () => {
     const lag = descriptionOf('links')
       .split('\n')
