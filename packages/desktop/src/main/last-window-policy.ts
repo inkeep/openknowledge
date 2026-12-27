@@ -11,14 +11,45 @@ export function decideLastWindowClosed(input: LastWindowClosedInput): LastWindow
   return input.sessionEnding || !input.showIcon ? 'quit' : 'stay';
 }
 
+export interface IconSetting {
+  read(): boolean | undefined;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface IconSettingThroughSetup extends IconSetting {
+  read(): boolean;
+  keepRunningUntil(settled: Promise<unknown>): void;
+}
+
+export function countSetupAsIconOn(setting: IconSetting): IconSettingThroughSetup {
+  const listeners = new Set<() => void>();
+  let settling = 0;
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  setting.subscribe(notify);
+  return {
+    read: () => settling > 0 || (setting.read() ?? false),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    keepRunningUntil(settled) {
+      settling += 1;
+      const done = () => {
+        settling -= 1;
+        notify();
+      };
+      settled.then(done, done);
+    },
+  };
+}
+
 export interface WindowlessAppDeps {
   readonly platform: NodeJS.Platform;
   readonly sessionEnding: () => boolean;
   readonly windowCount: () => number;
-  readonly iconSetting: {
-    read(): boolean | undefined;
-    subscribe(listener: () => void): () => void;
-  };
+  readonly iconSetting: IconSetting;
   readonly decided: (
     action: LastWindowClosedAction,
     showIcon: boolean,

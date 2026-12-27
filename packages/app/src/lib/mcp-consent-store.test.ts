@@ -26,10 +26,11 @@ function desktopWindow() {
     signalReady: vi.fn<OkDesktopBridge['mcpWiring']['signalReady']>(),
     confirm: vi.fn<OkDesktopBridge['mcpWiring']['confirm']>(async () => ({ ok: true })),
     skip: vi.fn<OkDesktopBridge['mcpWiring']['skip']>(async () => ({ ok: true })),
+    showIconAndStartAtLoginNotApplied: async () => 'start-at-login',
   };
   const store = createMcpConsentStore();
   store.install({ bridge: { mcpWiring } as unknown as OkDesktopBridge });
-  return { store, mcpWiring, show: () => showDialog(PAYLOAD) };
+  return { store, mcpWiring, show: (payload = PAYLOAD) => showDialog(payload) };
 }
 
 test('a page with no desktop behind it never asks, and says so when answered', async () => {
@@ -105,4 +106,66 @@ test('dismissing closes the dialog and records no decision', () => {
   expect(store.getSnapshot()).toBeNull();
   expect(mcpWiring.confirm).not.toHaveBeenCalled();
   expect(mcpWiring.skip).not.toHaveBeenCalled();
+});
+
+test.each(['confirm', 'skip'] as const)(
+  'an accepted %s stays open until every wait for the page is over, also one taken as the last one ends',
+  async (ending) => {
+    const { store, mcpWiring, show } = desktopWindow();
+    show();
+    const drawnWhenItClosed: boolean[] = [];
+    let pageDrawn = false;
+    store.subscribe(() => drawnWhenItClosed.push(pageDrawn));
+
+    const pageCodeLoaded = store.waitForPage();
+    const closed = ending === 'confirm' ? store.confirm(REQUEST) : store.skip();
+    await vi.waitFor(() => expect(mcpWiring[ending]).toHaveBeenCalledOnce());
+    pageCodeLoaded();
+    const firstRouteShown = store.waitForPage();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.getSnapshot()).toEqual(PAYLOAD);
+
+    pageDrawn = true;
+    firstRouteShown();
+    expect(await closed).toEqual({ ok: true });
+    expect(store.getSnapshot()).toBeNull();
+    expect(drawnWhenItClosed).toEqual([true]);
+  },
+);
+
+test.each([
+  { ending: 'confirm', moment: 'is being answered' },
+  { ending: 'confirm', moment: 'waits for the page' },
+  { ending: 'skip', moment: 'is being answered' },
+  { ending: 'skip', moment: 'waits for the page' },
+] as const)(
+  'setup opened again while an accepted $ending $moment stays open',
+  async ({ ending, moment }) => {
+    const { store, mcpWiring, show } = desktopWindow();
+    show();
+    const pageDrawn = store.waitForPage();
+    const closed = ending === 'confirm' ? store.confirm(REQUEST) : store.skip();
+    if (moment === 'waits for the page') await mcpWiring[ending].mock.results[0]?.value;
+    const openedAgain: OkMcpWiringShowPayload = { ...PAYLOAD, origin: 'reconfigure' };
+    show(openedAgain);
+
+    pageDrawn();
+    expect(await closed).toEqual({ ok: true });
+    expect(store.getSnapshot()).toBe(openedAgain);
+  },
+);
+
+test('a refused setup is answered without waiting for the page', async () => {
+  const { store, mcpWiring, show } = desktopWindow();
+  mcpWiring.confirm.mockResolvedValue({ ok: false, error: 'EACCES' });
+  show();
+  store.waitForPage();
+
+  expect(await store.confirm(REQUEST)).toEqual({ ok: false, error: 'EACCES' });
+  expect(store.getSnapshot()).toEqual(PAYLOAD);
+});
+
+test('what could not be turned on is asked of main, and is nothing with no bridge', async () => {
+  expect(await createMcpConsentStore().showIconAndStartAtLoginNotApplied()).toBeNull();
+  expect(await desktopWindow().store.showIconAndStartAtLoginNotApplied()).toBe('start-at-login');
 });

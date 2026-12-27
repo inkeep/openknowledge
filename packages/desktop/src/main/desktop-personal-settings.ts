@@ -33,6 +33,7 @@ export function createDesktopPersonalSettings(
     iconSetting: {
       read: () => readableIcon(settings.read('background.showIcon')) ?? lastReadableIcon,
       subscribe: (listener: () => void) => settings.subscribe('background.showIcon', listener),
+      turnOn: () => settings.changeDevice('background.showIcon', true),
     },
     trustedComputers: {
       names: () => settings.read('links.trustedComputers').value,

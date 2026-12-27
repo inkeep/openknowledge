@@ -25,6 +25,7 @@ function desktopBridge(mcpWiring: Partial<OkDesktopBridge['mcpWiring']>): OkDesk
       confirm: async () => ({ ok: true }),
       skip: async () => ({ ok: true }),
       reconfigure: async () => true,
+      showIconAndStartAtLoginNotApplied: async () => null,
       ...mcpWiring,
     },
   };
@@ -110,6 +111,8 @@ function makeHarness({
     getSnapshot: () => snapshot,
     install: () => undefined,
     signalReady: () => {},
+    showIconAndStartAtLoginNotApplied: async () => null,
+    waitForPage: () => () => {},
     skip: async () => {
       skipCalls.push('skip');
       return skipResult();

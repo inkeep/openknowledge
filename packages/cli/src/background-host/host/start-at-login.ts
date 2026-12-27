@@ -6,6 +6,7 @@ import { DESKTOP_PRODUCTS, resolveDesktopProductName } from '@inkeep/openknowled
 import { startAtLoginNeedsNewerMacOS } from '@inkeep/openknowledge-core/constants/product';
 import { runsFromTemporaryPlace } from '@inkeep/openknowledge-core/helper-bundle';
 import {
+  START_AT_LOGIN_CALL_TIMEOUT_MS,
   START_AT_LOGIN_SYSTEM_STATES,
   type StartAtLoginChoice,
   type StartAtLoginSystem,
@@ -28,7 +29,7 @@ import { packagedAppRoot } from './launch.ts';
 
 export const TEST_LOGIN_ITEM_TOOL_ENV = 'OK_TEST_LOGIN_ITEM_TOOL';
 
-export const LOGIN_PROGRAM_WAIT_MS = 20_000;
+export const LOGIN_PROGRAM_WAIT_MS = START_AT_LOGIN_CALL_TIMEOUT_MS / 4;
 
 export const START_AT_LOGIN_CUT_MS = 1_000;
 

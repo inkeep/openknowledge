@@ -68,6 +68,8 @@ async function renderCloudSetup(
     getSnapshot: () => payload,
     install: () => undefined,
     signalReady: () => {},
+    showIconAndStartAtLoginNotApplied: async () => null,
+    waitForPage: () => () => {},
     skip: async () => ({ ok: true }),
     subscribe: () => () => {},
   };
@@ -172,6 +174,8 @@ test('an unticked Finish that leaves edited copies in place names each folder as
     getSnapshot: () => payload,
     install: () => undefined,
     signalReady: () => {},
+    showIconAndStartAtLoginNotApplied: async () => null,
+    waitForPage: () => () => {},
     skip: async () => ({ ok: true }),
     subscribe: () => () => {},
   };
@@ -264,6 +268,8 @@ test.each([
     const store: McpConsentStore = {
       confirm: async () => ({ ok: false, error: 'EACCES', notSetUp: ['cursor'] }),
       detectedEditors: async () => ({ editors: EDITORS, globalSkills: PAYLOAD.globalSkills }),
+      showIconAndStartAtLoginNotApplied: async () => null,
+      waitForPage: () => () => {},
       dismiss: close,
       getSnapshot: () => snapshot,
       install: () => undefined,

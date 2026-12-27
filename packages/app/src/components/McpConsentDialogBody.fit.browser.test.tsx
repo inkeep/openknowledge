@@ -61,6 +61,7 @@ function installDesktop(editors: readonly OkMcpWiringDetectedEditor[]) {
     },
     mcpWiring: {
       confirm: async () => ({ ok: true }),
+      showIconAndStartAtLoginNotApplied: async () => null,
       detectedEditors: async () => ({ editors, globalSkills: FIRST_RUN.globalSkills }),
       onShow(listener: (request: OkMcpWiringShowPayload) => void) {
         listener(FIRST_RUN);

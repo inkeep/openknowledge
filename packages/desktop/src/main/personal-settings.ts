@@ -130,6 +130,28 @@ export function createMainPersonalSettings(deps: {
     for (const listener of listeners) listener();
   }
 
+  async function changeDevice<N extends DeviceSettingName>(
+    name: N,
+    value: SettingValues<typeof DEVICE_SETTINGS>[N],
+  ): Promise<void> {
+    if (!connection) throw new Error(`${name} cannot be changed now`);
+    const answer = await connection.client.device.settings.update(
+      { set: { [name]: value } },
+      { signal: writeSignal },
+    );
+    const received = readSettingsAnswer(DEVICE_SETTINGS, answer);
+    deviceGeneration += 1;
+    if (received === undefined || received.unreadable || !received.settings[name]) {
+      void rereadDevice?.();
+      throw new Error(`the change of ${name} was not confirmed`);
+    }
+    publish(() => {
+      device = received;
+      deviceLost = false;
+    });
+    await rereadDevice?.();
+  }
+
   return {
     start(names: readonly NativeName[]) {
       if (started) return false;
@@ -263,34 +285,14 @@ export function createMainPersonalSettings(deps: {
       if (attempt !== writeSignal) return problem('unconfirmed', { sent: true, kind: 'aborted' });
       return { status: 'applied', enabled: read('spelling.checkWhileTyping').value };
     },
+    changeDevice,
     addTrustedComputer(name: string): Promise<void> {
       const added = lastComputerAdded.then(async () => {
         await rereadDevice?.();
-        const peer = connection;
         const trusted = read('links.trustedComputers');
-        if (!peer || !trusted.canChange) throw new Error('trusted computers cannot be changed now');
+        if (!trusted.canChange) throw new Error('trusted computers cannot be changed now');
         if (trusted.value.some((saved) => sameComputer(saved, name))) return;
-        const before = device;
-        const answer = await peer.client.device.settings.update(
-          { set: { 'links.trustedComputers': [...trusted.value, name] } },
-          { signal: writeSignal },
-        );
-        const received = readSettingsAnswer(DEVICE_SETTINGS, answer);
-        deviceGeneration += 1;
-        if (
-          received === undefined ||
-          received.unreadable ||
-          !received.settings['links.trustedComputers']
-        ) {
-          void rereadDevice?.();
-          throw new Error('the trusted computers change was not confirmed');
-        }
-        if (device === before)
-          publish(() => {
-            device = received;
-            deviceLost = false;
-          });
-        await rereadDevice?.();
+        await changeDevice('links.trustedComputers', [...trusted.value, name]);
       });
       lastComputerAdded = added.catch(() => {});
       return added;

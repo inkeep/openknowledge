@@ -8,7 +8,10 @@ import {
   CLOUD_FOLDER_RECOVERY_LIFECYCLES,
   CLOUD_FOLDER_STUCK_REASONS,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
+import {
+  START_AT_LOGIN_CALL_TIMEOUT_MS,
+  type StartAtLoginChoice,
+} from '@inkeep/openknowledge-core/local-api';
 import {
   type BackgroundHostPaths,
   backgroundHostPaths,
@@ -34,7 +37,6 @@ import {
 import { namesLocalBrain } from '@inkeep/openknowledge-server/brain-forwarding';
 import { z } from 'zod';
 import type { GatewayStart } from '../background-host/host/gateway-client.ts';
-import { LOGIN_PROGRAM_WAIT_MS } from '../background-host/host/start-at-login.ts';
 import {
   START_AT_LOGIN_REQUEST,
   type StartAtLoginReply,
@@ -286,8 +288,6 @@ const tokenNotRead = () =>
   `Couldn't read the new token. Run \`${brainCliProduct().cliCommandName} rotate-token\` again.`;
 
 export const FOLDER_CALL_TIMEOUT_MS = 60_000;
-
-export const START_AT_LOGIN_CALL_TIMEOUT_MS = 4 * LOGIN_PROGRAM_WAIT_MS;
 
 const stuckFileSchema = z.object({
   automaticRecheck: z.unknown().optional(),

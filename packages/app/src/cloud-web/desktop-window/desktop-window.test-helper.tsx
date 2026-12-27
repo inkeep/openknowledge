@@ -36,6 +36,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { closeShellRouter } from '../close-shell-router.test-helper';
 import type { ShellRouter } from '../router';
 import type { ShellWindowKind } from '../router-context';
+import { DesktopWindowPage } from './DesktopWindowPage';
 import { DesktopWindowRoot } from './DesktopWindowRoot';
 import { installDesktopWindowClients, startDesktopWindowPage } from './start-desktop-window';
 
@@ -119,7 +120,7 @@ type MenuActionListener = (action: OkMenuAction, origin: OkMenuActionOrigin) => 
 
 export const DESKTOP_WINDOW_PLATFORM: OkDesktopBridge['platform'] = 'darwin';
 
-function appMembers(
+export function appMembers(
   endpoint: LocalEndpointStandIn,
   startBackgroundProcess: () => Promise<BackgroundHostStatus | null>,
   menuListeners: Set<MenuActionListener> = new Set(),
@@ -210,7 +211,9 @@ export async function openDesktopWindow(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WindowReportHost>
-          <DesktopWindowRoot start={start} />
+          <DesktopWindowPage>
+            <DesktopWindowRoot start={start} />
+          </DesktopWindowPage>
         </WindowReportHost>
         <BaseToaster />
         <LeaveRequestDialog />

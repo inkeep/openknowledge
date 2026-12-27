@@ -1589,6 +1589,8 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
         skills: request.skills,
         ...(request.showIconAndStartAtLogin === true ? { showIconAndStartAtLogin: true } : {}),
       }),
+    showIconAndStartAtLoginNotApplied: () =>
+      invoke('ok:mcp-wiring:show-icon-and-start-at-login-not-applied'),
     skip: () => invoke('ok:mcp-wiring:skip'),
     reconfigure: () => invoke('ok:mcp-wiring:reconfigure'),
   },

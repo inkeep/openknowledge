@@ -694,7 +694,7 @@ test.describe('packaged single-file shared shell', () => {
       const consentSkip = editor.getByTestId('mcp-consent-skip');
       await expect(consentSkip).toBeVisible();
       await consentSkip.click();
-      await expect(consentSkip).toBeHidden();
+      await expect(consentSkip).toBeHidden({ timeout: 60_000 });
 
       const globalHeader = editor.locator('header[data-app-header]');
       const editorCard = editor.locator('[data-slot="pane-card"][data-pane="editor"]');

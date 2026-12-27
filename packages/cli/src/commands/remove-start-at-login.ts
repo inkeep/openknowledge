@@ -5,6 +5,7 @@ import {
   type DesktopProductName,
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core';
+import { START_AT_LOGIN_CALL_TIMEOUT_MS } from '@inkeep/openknowledge-core/local-api';
 import {
   backgroundHostPaths,
   ControlError,
@@ -18,7 +19,7 @@ import {
   StartAtLoginReplySchema,
 } from '../background-host/host/start-at-login-request.ts';
 import { PACKAGE_VERSION } from '../constants.ts';
-import { controlTarget, START_AT_LOGIN_CALL_TIMEOUT_MS } from './host-control.ts';
+import { controlTarget } from './host-control.ts';
 
 export type StartAtLoginRemoval =
   | { readonly kind: 'removed' | 'not-present' }

@@ -1257,6 +1257,11 @@ describe('preload cloud local-folder marshalling', () => {
       editorIds: [],
       showIconAndStartAtLogin: true,
     });
+    invokeMock.mockResolvedValueOnce('icon' as never);
+    await expect(bridge.mcpWiring.showIconAndStartAtLoginNotApplied()).resolves.toBe('icon');
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'ok:mcp-wiring:show-icon-and-start-at-login-not-applied',
+    );
   });
 
   it('asks main which AI tools setup can connect', async () => {

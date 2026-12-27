@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useSyncExternalStore } from 'react';
+import { DesktopWindowThemeReport } from '@/cloud-web/desktop-window/DesktopWindowThemeReport';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { mcpConsentStore } from '@/lib/mcp-consent-store';
 
@@ -17,6 +18,7 @@ export function McpConsentDialog() {
   return (
     <Suspense fallback={null}>
       <LazyMcpConsentDialogBody />
+      <DesktopWindowThemeReport />
     </Suspense>
   );
 }

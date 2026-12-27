@@ -6,6 +6,7 @@ import type {
   OkMcpWiringConfirmRequest,
   OkMcpWiringResult,
   OkMcpWiringShowPayload,
+  OkShowIconAndStartAtLoginNotApplied,
 } from '@/lib/desktop-bridge-types';
 import { createMcpConsentStore, type McpConsentStore } from '@/lib/mcp-consent-store';
 import { toast } from '@/lib/toast';
@@ -36,6 +37,7 @@ function install({
   iconPlaceRead = async () => iconPlace,
   confirmResult = async () => ({ ok: true }),
   skipResult = async () => ({ ok: true }),
+  notApplied = async () => null,
 }: {
   offered?: boolean;
   startAtLoginNeedsNewerMacOS?: boolean;
@@ -45,8 +47,10 @@ function install({
   iconPlaceRead?: () => Promise<BackgroundHostIconPlace>;
   confirmResult?: () => Promise<OkMcpWiringResult>;
   skipResult?: () => Promise<OkMcpWiringResult>;
+  notApplied?: () => Promise<OkShowIconAndStartAtLoginNotApplied | null>;
 } = {}) {
   const calls: string[] = [];
+  let outcomeReads = 0;
   const confirmRequests: OkMcpWiringConfirmRequest[] = [];
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
@@ -63,6 +67,10 @@ function install({
           calls.push('confirm');
           confirmRequests.push(request);
           return confirmResult();
+        },
+        showIconAndStartAtLoginNotApplied: () => {
+          outcomeReads += 1;
+          return notApplied();
         },
         onShow: (listener: (payload: OkMcpWiringShowPayload) => void) => {
           listener({
@@ -82,7 +90,7 @@ function install({
   });
   const store = createMcpConsentStore();
   store.install({ bridge: window.okDesktop });
-  return { calls, confirmRequests, store };
+  return { calls, confirmRequests, outcomeReads: () => outcomeReads, store };
 }
 
 function renderBody(store: McpConsentStore, payload?: OkMcpWiringShowPayload) {
@@ -138,7 +146,7 @@ test.each([
 test('on a macOS version that cannot start the app at login, setup offers only the icon and reports only the icon', async () => {
   const { store, confirmRequests } = install({
     startAtLoginNeedsNewerMacOS: true,
-    confirmResult: async () => ({ ok: true, showIconAndStartAtLoginNotApplied: 'icon' }),
+    notApplied: async () => 'icon',
   });
   renderWithI18n(
     <>
@@ -183,15 +191,12 @@ test.each([
     if (!command) await userEvent.click(screen.getByRole('checkbox', { name: /CLI command/ }));
     if (!icon) await userEvent.click(iconBox);
     const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
-    const finished = vi.waitFor(() => notices.getByText(/This can be configured in Settings/), {
-      timeout: 10_000,
-    });
-    await Promise.all([
-      finished,
+    const lastWord = waits === null ? /This can be configured in Settings/ : /will work once you/;
+    const [said] = await Promise.all([
+      vi.waitFor(() => notices.getByText(lastWord), { timeout: 10_000 }),
       userEvent.click(screen.getByRole('button', { name: 'Finish setup' })),
     ]);
-    const said = notices.queryByText(/will work once you/);
-    if (waits === null) expect(said).toBeNull();
+    if (waits === null) expect(notices.queryByText(/will work once you/)).toBeNull();
     else
       expect(said).toHaveTextContent(
         `${waits} will work once you quit OpenKnowledge and open it from your Applications folder.`,
@@ -202,7 +207,7 @@ test.each([
 test('a Start at login that could not be turned on from the disk image is not promised for later', async () => {
   const { store } = install({
     runsFromTemporaryPlace: true,
-    confirmResult: async () => ({ ok: true, showIconAndStartAtLoginNotApplied: 'icon' }),
+    notApplied: async () => 'icon',
   });
   renderWithI18n(
     <>
@@ -233,7 +238,7 @@ test.each(['Skip for now', 'Escape'] as const)(
 test.each([true, false])(
   'Finish with the box ticked=%s asks to turn on the icon and Start at login only when ticked',
   async (ticked) => {
-    const { calls, confirmRequests, store } = install();
+    const { calls, confirmRequests, outcomeReads, store } = install();
     renderBody(store);
     const checkbox = await screen.findByRole('checkbox', { name: LABEL });
     if (!ticked) await userEvent.click(checkbox);
@@ -242,6 +247,7 @@ test.each([true, false])(
     expect(confirmRequests).toHaveLength(1);
     expect(confirmRequests[0]?.showIconAndStartAtLogin).toBe(ticked ? true : undefined);
     expect(calls).toEqual(['confirm']);
+    expect(outcomeReads()).toBe(ticked ? 1 : 0);
   },
 );
 
@@ -285,10 +291,10 @@ test.each([
     'Start at login needs approval. Allow it in Settings > Startup and background.',
   ],
 ] as const)(
-  'where the icon lives in the %s place, Finish closes setup and reports the %s outcome once',
+  'where the icon lives in the %s place, Finish closes setup and reports the %s outcome once, however long after setup it is known',
   async (iconPlace, part, label, message) => {
-    const confirmResult = { ok: true, showIconAndStartAtLoginNotApplied: part } as const;
-    const { store } = install({ iconPlace, confirmResult: async () => confirmResult });
+    const known = Promise.withResolvers<OkShowIconAndStartAtLoginNotApplied>();
+    const { store } = install({ iconPlace, notApplied: () => known.promise });
     const noticesPublished = vi.spyOn(toast, 'show');
     onTestFinished(() => noticesPublished.mockRestore());
     renderWithI18n(
@@ -302,6 +308,11 @@ test.each([
     finish.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(store.getSnapshot()).toBeNull());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(
+      noticesPublished.mock.calls.filter(([{ tone }]) => tone === 'error' || tone === 'warning'),
+    ).toEqual([]);
+    known.resolve(part);
     const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
     expect(await notices.findByText(message)).toBeVisible();
     expect(notices.getAllByText(message)).toHaveLength(1);

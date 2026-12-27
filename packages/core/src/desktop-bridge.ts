@@ -3157,11 +3157,12 @@ export type OkMcpWiringPart = OkMcpWiringEditorId | 'terminal-command' | 'skill'
 export type OkMcpWiringResult =
   | {
       ok: true;
-      showIconAndStartAtLoginNotApplied?: 'icon' | 'start-at-login' | 'start-at-login-held';
       skillCopiesKept?: readonly string[];
       notSetUp?: readonly OkMcpWiringPart[];
     }
   | { ok: false; error: string; notSetUp?: readonly OkMcpWiringPart[] };
+
+export type OkShowIconAndStartAtLoginNotApplied = 'icon' | 'start-at-login' | 'start-at-login-held';
 
 export type OkIntegrationsEditorState = 'installed' | 'not-installed' | 'foreign' | 'unmanageable';
 
@@ -4123,6 +4124,7 @@ export interface OkDesktopBridge {
     signalReady(): void;
     detectedEditors(): Promise<OkMcpWiringDetection | null>;
     confirm(request: OkMcpWiringConfirmRequest): Promise<OkMcpWiringResult>;
+    showIconAndStartAtLoginNotApplied(): Promise<OkShowIconAndStartAtLoginNotApplied | null>;
     skip(): Promise<OkMcpWiringResult>;
     reconfigure(): Promise<boolean>;
   };

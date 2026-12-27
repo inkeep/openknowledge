@@ -15,6 +15,12 @@ import { classifyExistingMcpEntry } from '../../../cli/src/commands/mcp-entry-cl
 import { createTomlConfigEngine } from '../../../cli/src/native/toml-config-engine.ts';
 import type { McpWiringConfirmResult, McpWiringEditorId } from '../shared/ipc-channels.ts';
 import {
+  SIGNED_OUT,
+  startAnsweringEndpoint,
+} from './endpoint-client/endpoint-client.test-helper.ts';
+import { changeStartAtLogin } from './endpoint-client/main-endpoint-client.ts';
+import {
+  createIconAndStartAtLogin,
   type McpStatusMarker,
   type McpWiringCliSurface,
   type McpWiringDispatchTarget,
@@ -255,19 +261,31 @@ function buildWiringOpts(overrides: Partial<WiringOpts> = {}): WiringOpts {
     cli,
     pathInstall: stubPathInstall(),
     prepareSkills: () => stubSkills(),
+    keepAppRunningUntil: () => {},
     fs: memoryFs(),
     logger: SILENT_LOGGER,
     ...overrides,
   };
 }
 
+function iconAndStartAtLoginNotApplied(
+  ipcMain: ReturnType<typeof stubIpcMain>,
+  sender: McpWiringDispatchTarget,
+): unknown {
+  const ask = ipcMain.handlers.get('ok:mcp-wiring:show-icon-and-start-at-login-not-applied');
+  if (ask === undefined) throw new Error('The outcome handler was not registered.');
+  return ask({ sender });
+}
+
 function setupWithBackground({
   iconStored = true,
+  backgroundProcessServes = Promise.resolve(),
   iconPlace = 'menu-bar',
   offersStartAtLogin = true,
   startAtLogin = async () => ({ chosen: 'background', system: 'registered' }),
 }: {
   iconStored?: boolean;
+  backgroundProcessServes?: Promise<void>;
   iconPlace?: BackgroundHostIconPlace;
   offersStartAtLogin?: boolean;
   startAtLogin?: () => Promise<StartAtLogin>;
@@ -279,11 +297,12 @@ function setupWithBackground({
   const sender = fakeWebContents(71);
   const opts = {
     ...buildWiringOpts({ fs: undefined, home, ipcMain }),
-    showIconAndStartAtLogin: {
+    showIconAndStartAtLogin: createIconAndStartAtLogin({
       offersStartAtLogin,
       hasIconProgram: true,
       iconPlace: async () => iconPlace,
       showIcon: async () => {
+        await backgroundProcessServes;
         applied.push({
           part: 'icon',
           setupRecorded: readMcpStatusMarker(home)?.firstRunVersion === 2,
@@ -297,7 +316,7 @@ function setupWithBackground({
         });
         return startAtLogin();
       },
-    },
+    }),
   };
   const handle = runMcpWiringOnFirstLaunch(opts);
   onTestFinished(() => handle.destroy());
@@ -311,6 +330,7 @@ function setupWithBackground({
   return {
     confirm: (ticked: boolean) =>
       confirm({ sender }, { editorIds: [], ...(ticked ? { showIconAndStartAtLogin: true } : {}) }),
+    notApplied: () => iconAndStartAtLoginNotApplied(ipcMain, sender),
     applied,
     marker: () => readMcpStatusMarker(home),
     restart: () => runMcpWiringOnFirstLaunch({ ...opts, ipcMain: stubIpcMain() }),
@@ -403,7 +423,7 @@ describe('editor consent', () => {
     expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
   });
 
-  test('failed editor setup still applies PATH, skills and background choices', async () => {
+  test('failed editor setup still applies PATH and skills, and leaves the icon and Start at login for the Finish that succeeds', async () => {
     const fs = memoryFs();
     const { cli } = buildFirstLaunchCli();
     const ipcMain = stubIpcMain();
@@ -432,7 +452,7 @@ describe('editor consent', () => {
             },
           ],
         },
-        showIconAndStartAtLogin: {
+        showIconAndStartAtLogin: createIconAndStartAtLogin({
           offersStartAtLogin: true,
           hasIconProgram: true,
           iconPlace: async () => 'tray',
@@ -443,7 +463,7 @@ describe('editor consent', () => {
             choices.push(chosen);
             return { chosen, system: 'registered' };
           },
-        },
+        }),
       }),
     );
     expect(
@@ -459,9 +479,146 @@ describe('editor consent', () => {
     ).toMatchObject({ ok: false });
     expect(pathInstall.consentCalls).toEqual(['declined']);
     expect(skills.consentCalls).toEqual([['discovery']]);
-    expect(choices).toEqual(['icon', 'background']);
+    expect(await iconAndStartAtLoginNotApplied(ipcMain, sender)).toBeNull();
+    expect(choices).toEqual([]);
     expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
   });
+});
+
+test.each([
+  { next: 'Skip', turnedOn: [] },
+  { next: 'Finish', turnedOn: ['icon', 'start at login'] },
+])(
+  'after a Finish whose editor could not be saved, $next decides about the icon and Start at login alone',
+  async ({ next, turnedOn }) => {
+    const { cli } = buildFirstLaunchCli();
+    const ipcMain = stubIpcMain();
+    const sender = fakeWebContents(11);
+    const serves = Promise.withResolvers<void>();
+    const applied: string[] = [];
+    let failing = true;
+    runMcpWiringOnFirstLaunch(
+      buildWiringOpts({
+        ipcMain,
+        immediateDispatchTarget: sender,
+        cli: {
+          ...cli,
+          writeUserMcpConfigs: async (args) => {
+            if (failing) throw new Error('EACCES');
+            return cli.writeUserMcpConfigs(args);
+          },
+        },
+        showIconAndStartAtLogin: createIconAndStartAtLogin({
+          offersStartAtLogin: true,
+          hasIconProgram: true,
+          iconPlace: async () => 'tray',
+          showIcon: async () => {
+            await serves.promise;
+            applied.push('icon');
+          },
+          startAtLogin: async (chosen) => {
+            applied.push('start at login');
+            return { chosen, system: 'registered' };
+          },
+        }),
+      }),
+    );
+    const finish = () =>
+      ipcMain.handlers.get('ok:mcp-wiring:confirm')?.(
+        { sender },
+        { editorIds: ['claude'], showIconAndStartAtLogin: true },
+      );
+    expect(await finish()).toEqual({
+      ok: false,
+      error: 'Claude: EACCES',
+      notSetUp: ['claude'],
+    });
+    failing = false;
+    expect(
+      await (next === 'Finish'
+        ? finish()
+        : ipcMain.handlers.get('ok:mcp-wiring:skip')?.({ sender })),
+    ).toEqual({ ok: true });
+    serves.resolve();
+    expect(await iconAndStartAtLoginNotApplied(ipcMain, sender)).toBeNull();
+    expect(applied).toEqual(turnedOn);
+  },
+);
+
+test('a Finish still being applied is answered for after setup is opened again from the menu', async () => {
+  const ipcMain = stubIpcMain();
+  const sender = fakeWebContents(11);
+  const serves = Promise.withResolvers<void>();
+  const opts = buildWiringOpts({
+    ipcMain,
+    immediateDispatchTarget: sender,
+    showIconAndStartAtLogin: createIconAndStartAtLogin({
+      offersStartAtLogin: true,
+      hasIconProgram: true,
+      iconPlace: async () => 'tray',
+      showIcon: () => serves.promise,
+      startAtLogin: async (chosen) => ({ chosen, system: 'registered' }),
+    }),
+  });
+  const firstRun = runMcpWiringOnFirstLaunch(opts);
+  expect(
+    await ipcMain.handlers.get('ok:mcp-wiring:confirm')?.(
+      { sender },
+      { editorIds: [], showIconAndStartAtLogin: true },
+    ),
+  ).toEqual({ ok: true });
+  firstRun.destroy();
+  runMcpWiringOnFirstLaunch({ ...opts, forceShow: true });
+  const notApplied = iconAndStartAtLoginNotApplied(ipcMain, sender);
+  serves.reject(new Error('The background process did not serve this app in time.'));
+  expect(await notApplied).toBe('icon');
+});
+
+test('the app is kept running from the press on Finish until the icon and Start at login are settled', async () => {
+  const { cli } = buildFirstLaunchCli();
+  const ipcMain = stubIpcMain();
+  const sender = fakeWebContents(11);
+  const written = Promise.withResolvers<void>();
+  const serves = Promise.withResolvers<void>();
+  const kept: string[] = [];
+  runMcpWiringOnFirstLaunch(
+    buildWiringOpts({
+      ipcMain,
+      immediateDispatchTarget: sender,
+      keepAppRunningUntil: (settled) => {
+        kept.push('kept');
+        void settled.then(() => kept.push('let go'));
+      },
+      cli: {
+        ...cli,
+        writeUserMcpConfigs: async (args) => {
+          await written.promise;
+          return cli.writeUserMcpConfigs(args);
+        },
+      },
+      showIconAndStartAtLogin: createIconAndStartAtLogin({
+        offersStartAtLogin: true,
+        hasIconProgram: true,
+        iconPlace: async () => 'tray',
+        showIcon: () => serves.promise,
+        startAtLogin: async (chosen) => {
+          kept.push('start at login');
+          return { chosen, system: 'registered' };
+        },
+      }),
+    }),
+  );
+  const finished = ipcMain.handlers.get('ok:mcp-wiring:confirm')?.(
+    { sender },
+    { editorIds: ['claude'], showIconAndStartAtLogin: true },
+  );
+  expect(kept).toEqual(['kept']);
+  written.resolve();
+  expect(await finished).toEqual({ ok: true });
+  expect(kept).toEqual(['kept']);
+  serves.resolve();
+  await iconAndStartAtLoginNotApplied(ipcMain, sender);
+  await vi.waitFor(() => expect(kept).toEqual(['kept', 'start at login', 'let go']));
 });
 
 describe('first-run icon and Start at login choice', () => {
@@ -469,6 +626,7 @@ describe('first-run icon and Start at login choice', () => {
     const setup = setupWithBackground();
     expect(await setup.confirm(true)).toEqual({ ok: true });
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
+    expect(await setup.notApplied()).toBeNull();
     expect(setup.applied).toEqual([
       { part: 'icon', setupRecorded: true },
       { part: 'start-at-login background', setupRecorded: true },
@@ -480,6 +638,7 @@ describe('first-run icon and Start at login choice', () => {
     async (iconPlace) => {
       const setup = setupWithBackground({ iconPlace });
       expect(await setup.confirm(true)).toEqual({ ok: true });
+      expect(await setup.notApplied()).toBeNull();
       expect(setup.applied).toEqual([
         { part: 'icon', setupRecorded: true },
         {
@@ -490,19 +649,40 @@ describe('first-run icon and Start at login choice', () => {
     },
   );
 
+  test('Finish is answered once setup is recorded, while the icon and Start at login still wait for the background process', async () => {
+    const serves = Promise.withResolvers<void>();
+    const setup = setupWithBackground({ backgroundProcessServes: serves.promise });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
+    expect(setup.applied).toEqual([]);
+    const notApplied = setup.notApplied();
+    serves.resolve();
+    expect(await notApplied).toBeNull();
+    expect(setup.applied.map(({ part }) => part)).toEqual(['icon', 'start-at-login background']);
+  });
+
+  test('a background process that cannot serve is reported as the icon not turned on, to a window that asked before it was known', async () => {
+    const serves = Promise.withResolvers<void>();
+    const setup = setupWithBackground({ backgroundProcessServes: serves.promise });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    const notApplied = setup.notApplied();
+    serves.reject(new Error('The background process does not serve this app: could-not-start.'));
+    expect(await notApplied).toBe('icon');
+    expect(setup.applied).toEqual([]);
+  });
+
   test('an unticked Finish turns nothing on and changes nothing', async () => {
     const setup = setupWithBackground();
     expect(await setup.confirm(false)).toEqual({ ok: true });
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
+    expect(await setup.notApplied()).toBeNull();
     expect(setup.applied).toEqual([]);
   });
 
   test('an icon that cannot be turned on is reported, keeps setup complete, and Start at login is not tried', async () => {
     const setup = setupWithBackground({ iconStored: false });
-    expect(await setup.confirm(true)).toEqual({
-      ok: true,
-      showIconAndStartAtLoginNotApplied: 'icon',
-    });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    expect(await setup.notApplied()).toBe('icon');
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
     expect(setup.restart().armed).toBe(false);
     expect(setup.applied).toEqual([{ part: 'icon', setupRecorded: true }]);
@@ -511,6 +691,7 @@ describe('first-run icon and Start at login choice', () => {
   test('where macOS cannot start the app at login, a ticked Finish turns on the icon alone and reports nothing', async () => {
     const setup = setupWithBackground({ offersStartAtLogin: false });
     expect(await setup.confirm(true)).toEqual({ ok: true });
+    expect(await setup.notApplied()).toBeNull();
     expect(setup.applied).toEqual([{ part: 'icon', setupRecorded: true }]);
   });
 
@@ -520,10 +701,8 @@ describe('first-run icon and Start at login choice', () => {
         throw new Error('The system did not change Start at login.');
       },
     });
-    expect(await setup.confirm(true)).toEqual({
-      ok: true,
-      showIconAndStartAtLoginNotApplied: 'start-at-login',
-    });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    expect(await setup.notApplied()).toBe('start-at-login');
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
     expect(setup.restart().armed).toBe(false);
     expect(setup.applied).toEqual([
@@ -532,14 +711,42 @@ describe('first-run icon and Start at login choice', () => {
     ]);
   });
 
+  test('a Start at login the background process turns on after more than half a minute is not reported as failed', async () => {
+    const asked = Promise.withResolvers<void>();
+    const turnedOn = Promise.withResolvers<void>();
+    const { endpoint } = await startAnsweringEndpoint(
+      async () => SIGNED_OUT,
+      undefined,
+      undefined,
+      {
+        read: async () => ({ chosen: 'background', system: 'registered' }),
+        change: async (chosen) => {
+          asked.resolve();
+          await turnedOn.promise;
+          return { kind: 'changed', answer: { chosen, system: 'registered' } };
+        },
+      },
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const setup = setupWithBackground({
+      startAtLogin: () => changeStartAtLogin(() => endpoint.value, 'background'),
+    });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    await asked.promise;
+    await vi.advanceTimersByTimeAsync(45_000);
+    turnedOn.resolve();
+    expect(await setup.notApplied()).toBeNull();
+  });
+
   test('a Start at login macOS holds for approval is reported as held, with what the system confirmed and nothing left to apply later', async () => {
     const setup = setupWithBackground({
       startAtLogin: async () => ({ chosen: 'background', system: 'needs_approval' }),
     });
-    expect(await setup.confirm(true)).toEqual({
-      ok: true,
-      showIconAndStartAtLoginNotApplied: 'start-at-login-held',
-    });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
+    expect(await setup.notApplied()).toBe('start-at-login-held');
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
     expect(setup.applied).toEqual([
       { part: 'icon', setupRecorded: true },
@@ -574,13 +781,13 @@ describe('first-run startup capability', () => {
         ...(background === null
           ? {}
           : {
-              showIconAndStartAtLogin: {
+              showIconAndStartAtLogin: createIconAndStartAtLogin({
                 offersStartAtLogin: true,
                 ...background,
                 iconPlace: async () => 'menu-bar' as const,
                 showIcon: async () => {},
                 startAtLogin: async () => ({ chosen: 'background', system: 'registered' }),
-              },
+              }),
             }),
         immediateDispatchTarget: target,
       }),
@@ -1497,7 +1704,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     };
     const opts = {
       ...buildWiringOpts({ home, ipcMain, cli: pendingCli, fs: undefined }),
-      showIconAndStartAtLogin: {
+      showIconAndStartAtLogin: createIconAndStartAtLogin({
         offersStartAtLogin: true,
         hasIconProgram: true,
         iconPlace: async () => 'menu-bar' as const,
@@ -1506,7 +1713,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
           await record('start-at-login')();
           return { chosen: 'background' as const, system: 'registered' as const };
         },
-      },
+      }),
     };
     const handle = runMcpWiringOnFirstLaunch(opts);
     let attempt: unknown;
@@ -1538,6 +1745,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     release.resolve();
     expect(await attempt).toEqual({ ok: true });
     expect(readMcpStatusMarker(home)).toMatchObject({ configured: true, editors: ['claude'] });
+    expect(await iconAndStartAtLoginNotApplied(ipcMain, other)).toBeNull();
     expect(startupChoices).toEqual([
       { part: 'icon', setupRecorded: true },
       { part: 'start-at-login', setupRecorded: true },

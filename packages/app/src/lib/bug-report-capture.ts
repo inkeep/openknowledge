@@ -6,6 +6,7 @@ import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-ty
 import { use, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { getBrainsLeftCount, subscribeBrainScope } from '@/lib/brain-scope';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
+import { mcpConsentStore } from '@/lib/mcp-consent-store';
 import {
   hasAccountSessionEnded,
   pageAccountChangeNoted,
@@ -110,7 +111,12 @@ const stagedScreenshot = createDesktopReportSlot();
 
 export function useCrashInviteTurn(onScreen: boolean): boolean {
   useLayoutEffect(() => (onScreen ? shownCrashInvites.hold() : undefined), [onScreen]);
-  return !useSyncExternalStore(openReports.subscribe, openReports.busy);
+  const reporting = useSyncExternalStore(openReports.subscribe, openReports.busy);
+  const settingUp = useSyncExternalStore(
+    mcpConsentStore.subscribe,
+    () => mcpConsentStore.getSnapshot() !== null,
+  );
+  return !reporting && (onScreen || !settingUp);
 }
 
 export async function holdDesktopScreenshotThrough<T>(operation: () => Promise<T>): Promise<T> {

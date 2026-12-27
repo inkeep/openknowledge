@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  countSetupAsIconOn,
   decideLastWindowClosed,
   decideRelaunch,
   followWindowlessApp,
@@ -271,5 +272,81 @@ describe('a windowless app follows the icon setting', () => {
         { action: 'stay', showIcon: true, trigger: 'windows-closed' },
       ]);
     });
+  });
+});
+
+describe('a window closed while setup is still being carried out', () => {
+  function appWithSetup(platform: NodeJS.Platform, stored: boolean | undefined) {
+    let shown = stored;
+    const listeners = new Set<() => void>();
+    const icon = countSetupAsIconOn({
+      read: () => shown,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+    const actions: string[] = [];
+    const app = followWindowlessApp({
+      platform,
+      sessionEnding: () => false,
+      windowCount: () => 0,
+      iconSetting: icon,
+      decided: (action) => actions.push(action),
+    });
+    const setup = Promise.withResolvers<void>();
+    return {
+      actions,
+      icon,
+      setup,
+      closeTheOnlyWindow: () => app.everyWindowClosed(icon.read()),
+      settingBecomes(next: boolean) {
+        shown = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+
+  describe.each<NodeJS.Platform>(['linux', 'win32'])('on %s', (platform) => {
+    test.each([undefined, false])(
+      'keeps the app running while the icon is turned on, and with it afterwards (setting read as %s)',
+      async (stored) => {
+        const app = appWithSetup(platform, stored);
+        app.icon.keepRunningUntil(app.setup.promise);
+        app.closeTheOnlyWindow();
+        app.settingBecomes(false);
+        app.settingBecomes(true);
+        app.setup.resolve();
+        await app.setup.promise;
+        expect(app.actions).toEqual(['stay']);
+      },
+    );
+
+    test.each([undefined, false])(
+      'quits the app once setup is done with no icon to show for it (setting read as %s)',
+      async (stored) => {
+        const app = appWithSetup(platform, stored);
+        app.icon.keepRunningUntil(app.setup.promise);
+        app.closeTheOnlyWindow();
+        expect(app.actions).toEqual(['stay']);
+        app.setup.resolve();
+        await app.setup.promise;
+        expect(app.actions).toEqual(['stay', 'quit']);
+      },
+    );
+
+    test.each([undefined, true])(
+      'an icon turned off after setup quits the app as it does without one (setting read as %s)',
+      async (stored) => {
+        const app = appWithSetup(platform, stored);
+        app.icon.keepRunningUntil(app.setup.promise);
+        app.settingBecomes(true);
+        app.setup.resolve();
+        await app.setup.promise;
+        app.closeTheOnlyWindow();
+        app.settingBecomes(false);
+        expect(app.actions).toEqual(['stay', 'quit']);
+      },
+    );
   });
 });

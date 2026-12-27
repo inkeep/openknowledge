@@ -172,6 +172,7 @@ function firstRun(
     cli,
     pathInstall,
     prepareSkills: prepareFirstRunSkills,
+    keepAppRunningUntil: () => {},
     immediateDispatchTarget: target,
     logger: { ...SILENT, event: (e) => events.push(e) },
   });

@@ -114,6 +114,7 @@ export {
 export { LOCAL_SERVER_RETIRE_PATH } from './local-api/server-retire.ts';
 export {
   LOCAL_DEVICE_START_AT_LOGIN_PATH,
+  START_AT_LOGIN_CALL_TIMEOUT_MS,
   START_AT_LOGIN_CHOICES,
   START_AT_LOGIN_SYSTEM_STATES,
   type StartAtLogin,

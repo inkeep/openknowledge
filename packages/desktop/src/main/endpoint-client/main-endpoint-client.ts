@@ -8,6 +8,9 @@ import {
   LOCAL_ENDPOINT_HOST,
   type LocalEndpointClient,
   localEndpointContract,
+  START_AT_LOGIN_CALL_TIMEOUT_MS,
+  type StartAtLogin,
+  type StartAtLoginChoice,
 } from '@inkeep/openknowledge-core/local-api';
 import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { createContractClient } from '@inkeep/openknowledge-core/public-api/contract-client';
@@ -143,7 +146,10 @@ export interface MainSettingsClient {
   device: LocalEndpointClient['device'];
 }
 
-export function createMainSettingsClient(endpoint: () => MainEndpoint | null): MainSettingsClient {
+export function createMainSettingsClient(
+  endpoint: () => MainEndpoint | null,
+  timeoutMs?: number,
+): MainSettingsClient {
   return createContractClient(
     {
       me: { settings: { get: localEndpointContract.me.settings.get } },
@@ -154,6 +160,17 @@ export function createMainSettingsClient(endpoint: () => MainEndpoint | null): M
       origin: `https://${LOCAL_ENDPOINT_HOST}`,
       connection: { connectionType: 'desktop' },
       fetch: mainEndpointFetch(endpoint),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
     },
   );
+}
+
+export function changeStartAtLogin(
+  endpoint: () => MainEndpoint | null,
+  chosen: StartAtLoginChoice,
+): Promise<StartAtLogin> {
+  return createMainSettingsClient(
+    endpoint,
+    START_AT_LOGIN_CALL_TIMEOUT_MS,
+  ).device.startAtLogin.replace({ chosen });
 }

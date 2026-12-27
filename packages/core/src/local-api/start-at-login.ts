@@ -7,6 +7,8 @@ import { localEndpoint } from './admission.ts';
 
 export const LOCAL_DEVICE_START_AT_LOGIN_PATH = '/v1/local/device/start-at-login';
 
+export const START_AT_LOGIN_CALL_TIMEOUT_MS = 80_000;
+
 export const START_AT_LOGIN_CHOICES = ['off', 'background', 'app'] as const;
 
 export type StartAtLoginChoice = (typeof START_AT_LOGIN_CHOICES)[number];

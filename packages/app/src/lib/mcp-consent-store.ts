@@ -5,6 +5,7 @@ import type {
   OkMcpWiringDetection,
   OkMcpWiringResult,
   OkMcpWiringShowPayload,
+  OkShowIconAndStartAtLoginNotApplied,
 } from '@/lib/desktop-bridge-types';
 
 export interface McpConsentStore {
@@ -12,8 +13,10 @@ export interface McpConsentStore {
   signalReady(): void;
   getSnapshot(): OkMcpWiringShowPayload | null;
   subscribe(listener: () => void): () => void;
+  waitForPage(): () => void;
   detectedEditors(): Promise<OkMcpWiringDetection | null>;
   confirm(request: OkMcpWiringConfirmRequest): Promise<OkMcpWiringResult>;
+  showIconAndStartAtLoginNotApplied(): Promise<OkShowIconAndStartAtLoginNotApplied | null>;
   skip(): Promise<OkMcpWiringResult>;
   dismiss(): void;
 }
@@ -24,6 +27,13 @@ export function createMcpConsentStore(): McpConsentStore {
   const listeners = new Set<() => void>();
   let attached = false;
   let unsubscribeFromBridge: (() => void) | null = null;
+  let pageWaits = 0;
+  let pageDrawn = Promise.withResolvers<void>();
+
+  async function closeOverTheDrawnPage(answered: OkMcpWiringShowPayload | null): Promise<void> {
+    while (pageWaits > 0) await pageDrawn.promise;
+    if (currentRequest === answered) clearCurrent();
+  }
 
   function notify(): void {
     for (const l of listeners) l();
@@ -69,6 +79,16 @@ export function createMcpConsentStore(): McpConsentStore {
       };
     },
 
+    waitForPage(): () => void {
+      pageWaits += 1;
+      return () => {
+        pageWaits -= 1;
+        if (pageWaits > 0) return;
+        pageDrawn.resolve();
+        pageDrawn = Promise.withResolvers<void>();
+      };
+    },
+
     async detectedEditors() {
       return bridge === null ? null : bridge.mcpWiring.detectedEditors().catch(() => null);
     },
@@ -76,21 +96,27 @@ export function createMcpConsentStore(): McpConsentStore {
     async confirm(request): Promise<OkMcpWiringResult> {
       const b = bridge;
       if (!b) return { ok: false, error: t`Not attached to desktop bridge` };
+      const answered = currentRequest;
       try {
         const result = await b.mcpWiring.confirm(request);
-        if (result.ok) clearCurrent();
+        if (result.ok) await closeOverTheDrawnPage(answered);
         return result;
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : t`Unknown error` };
       }
     },
 
+    async showIconAndStartAtLoginNotApplied() {
+      return bridge === null ? null : bridge.mcpWiring.showIconAndStartAtLoginNotApplied();
+    },
+
     async skip(): Promise<OkMcpWiringResult> {
       const b = bridge;
       if (!b) return { ok: false, error: t`Not attached to desktop bridge` };
+      const answered = currentRequest;
       try {
         const result = await b.mcpWiring.skip();
-        if (result.ok) clearCurrent();
+        if (result.ok) await closeOverTheDrawnPage(answered);
         return result;
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : t`Unknown error` };

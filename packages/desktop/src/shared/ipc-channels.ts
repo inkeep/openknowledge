@@ -116,6 +116,7 @@ import type {
   OkPtyCreateResult,
   OkPtyListEntry,
   OkServerRestartOutcome,
+  OkShowIconAndStartAtLoginNotApplied,
   OkSlidesOpenResult,
   OkSlidesPluginStatusResult,
   OkSpellingChange,
@@ -728,6 +729,10 @@ export interface RequestChannels {
   'ok:mcp-wiring:confirm': {
     args: [request: McpWiringConfirmRequest];
     result: McpWiringConfirmResult;
+  };
+  'ok:mcp-wiring:show-icon-and-start-at-login-not-applied': {
+    args: [];
+    result: OkShowIconAndStartAtLoginNotApplied | null;
   };
   'ok:mcp-wiring:skip': { args: []; result: McpWiringSkipResult };
   'ok:mcp-wiring:renderer-ready': { args: []; result: undefined };

@@ -73,7 +73,6 @@ import {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { runsFromTemporaryPlace } from '@inkeep/openknowledge-core/helper-bundle';
-import type { StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import {
   type BrainIdentity,
   type BrainRef,
@@ -526,11 +525,12 @@ import {
   type SignedInAccount,
 } from './endpoint-client/account-read.ts';
 import {
+  changeStartAtLogin,
   createMainEndpointClient,
   createMainSettingsClient,
   mainEndpointFetch,
 } from './endpoint-client/main-endpoint-client.ts';
-import { mainEndpointSettled } from './endpoint-client/main-endpoint-settled.ts';
+import { whenEndpointServes } from './endpoint-client/serving-endpoint.ts';
 import { showErrorDialog } from './error-dialog.ts';
 import { createFileRefusalDialog } from './file-refusal-dialog.ts';
 import {
@@ -593,7 +593,7 @@ import {
 } from './landing/install.ts';
 import type { SavedLoneFile, WindowPlacementRequest } from './landing/landing.ts';
 import { placementOfView } from './landing/targets.ts';
-import { decideRelaunch, followWindowlessApp } from './last-window-policy.ts';
+import { countSetupAsIconOn, decideRelaunch, followWindowlessApp } from './last-window-policy.ts';
 import { createLinkDestinationPrompt } from './link-destination-dialog.ts';
 import { getBootAmbientCapsFacts, logAmbientCapsPosture } from './linux-ambient-caps.ts';
 import { describeLinuxDisplaySession } from './linux-display-session.ts';
@@ -609,6 +609,8 @@ import { createMenuTranslator, resolveMenuCatalogDir } from './main-i18n.ts';
 import { createMainThreadWatchdog } from './main-thread-watchdog.ts';
 import { withMcpServerNameArg } from './mcp-server-name-arg.ts';
 import {
+  createIconAndStartAtLogin,
+  type IconAndStartAtLogin,
   type McpWiringCliSurface,
   type McpWiringDispatchTarget,
   prepareFirstRunSkills,
@@ -1093,6 +1095,7 @@ let cloudCloseGuard: CloudCloseGuard | null = null;
 const iconQuitGuard = Promise.withResolvers<IconQuitGuard>();
 let cloudFrontDoor: FrontDoorAuth | undefined;
 let cloudBackgroundHost: CloudBackgroundHost | undefined;
+let iconAndStartAtLogin: IconAndStartAtLogin | undefined;
 let cloudConvertCoordinator: CloudConvertCoordinator | null = null;
 const pickedFolderAnswered = (folder: string) =>
   folderAnswered(folder, { folderBindings: cloudFolderBindings, logger: getLogger('cloud') });
@@ -2665,6 +2668,7 @@ const personalSettings = createDesktopPersonalSettings({
   },
 });
 const readDiagnosticsRecord = followReportRecording(personalSettings);
+const iconThroughSetup = countSetupAsIconOn(personalSettings.iconSetting);
 
 function chosenLocale(): SupportedLocale {
   return resolveDesktopLocaleForPushed(personalSettings.current().language, {
@@ -3736,21 +3740,7 @@ function createMcpWiringOpts(opts: ArmMcpWiringOpts = {}) {
     platform: process.platform,
     ipcMain: rendererReadySink?.ipcMain ?? ipcMain,
     cli: createMcpWiringCliSurface(),
-    showIconAndStartAtLogin: cloudBackgroundHost && {
-      offersStartAtLogin: !START_AT_LOGIN_NEEDS_NEWER_MACOS,
-      hasIconProgram: cloudBackgroundHost.hasIconProgram,
-      iconPlace: cloudBackgroundHost.iconPlace,
-      showIcon: async () => {
-        if (shellWindowMain) await mainEndpointSettled(shellWindowMain);
-        await createMainSettingsClient(
-          () => shellWindowMain?.mainEndpoint.current() ?? null,
-        ).device.settings.update({ set: { 'background.showIcon': true } });
-      },
-      startAtLogin: (chosen: StartAtLoginChoice) =>
-        createMainSettingsClient(
-          () => shellWindowMain?.mainEndpoint.current() ?? null,
-        ).device.startAtLogin.replace({ chosen }),
-    },
+    showIconAndStartAtLogin: iconAndStartAtLogin,
     pathInstall: {
       computeDescriptor: () => computePathInstallDescriptor(pathInstallProbeOpts()),
       applyConsent: async (status: 'granted' | 'declined') => {
@@ -3760,6 +3750,7 @@ function createMcpWiringOpts(opts: ArmMcpWiringOpts = {}) {
       },
     },
     prepareSkills: prepareFirstRunSkills,
+    keepAppRunningUntil: iconThroughSetup.keepRunningUntil,
     forceEnv: process.env.OK_M6B_FORCE ?? null,
     reclaimDisableEnv: process.env.OPENKNOWLEDGE_RECLAIM_DISABLE ?? null,
     forceShow: opts.forceShow ?? false,
@@ -3989,6 +3980,17 @@ function createCloudFrontDoorAuth(): FrontDoorAuth | undefined {
     logger: getLogger('cloud'),
   });
   const host = cloudBackgroundHost;
+  iconAndStartAtLogin = createIconAndStartAtLogin({
+    offersStartAtLogin: !START_AT_LOGIN_NEEDS_NEWER_MACOS,
+    hasIconProgram: host.hasIconProgram,
+    iconPlace: host.iconPlace,
+    showIcon: async () => {
+      await whenEndpointServes(installedShellWindowMain());
+      await personalSettings.iconSetting.turnOn();
+    },
+    startAtLogin: (chosen) =>
+      changeStartAtLogin(() => shellWindowMain?.mainEndpoint.current() ?? null, chosen),
+  });
   reopenBackgroundUiOnAppFocus(
     {
       on: (event, listener) => {
@@ -7278,8 +7280,9 @@ function bootPrimaryInstance(): void {
     platform: process.platform,
     sessionEnding: () => sessionEnding,
     windowCount: () => BrowserWindow.getAllWindows().length,
-    iconSetting: personalSettings.iconSetting,
-    decided: (action, showIcon, trigger) => {
+    iconSetting: iconThroughSetup,
+    decided: (action, _showIcon, trigger) => {
+      const showIcon = personalSettings.iconSetting.read() ?? null;
       if (trigger === 'windows-closed')
         getLogger('lifecycle').info(
           { event: 'lifecycle.all-windows-closed', action, sessionEnding, showIcon },
@@ -7288,14 +7291,14 @@ function bootPrimaryInstance(): void {
       else
         getLogger('lifecycle').info(
           { event: 'lifecycle.windowless-icon-changed', action, sessionEnding, showIcon },
-          'the icon setting changed with every window closed',
+          'setup ended or the icon setting changed with every window closed',
         );
       if (action === 'quit') app.quit();
     },
   });
 
   app.on('window-all-closed', () => {
-    windowlessApp.everyWindowClosed(cloudBackgroundHost?.showIcon() ?? false);
+    windowlessApp.everyWindowClosed(iconThroughSetup.read());
   });
 
   app.on('activate', () => {

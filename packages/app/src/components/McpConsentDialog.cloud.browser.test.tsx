@@ -70,6 +70,8 @@ function harness(
     getSnapshot: () => snapshot,
     install: () => undefined,
     signalReady: () => {},
+    showIconAndStartAtLoginNotApplied: async () => null,
+    waitForPage: () => () => {},
     skip: async () => ({ ok: true }),
     subscribe: () => () => {},
   };

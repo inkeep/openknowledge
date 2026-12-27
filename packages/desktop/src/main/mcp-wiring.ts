@@ -20,7 +20,10 @@ import {
 } from '@inkeep/openknowledge';
 import { EDITOR_LABELS } from '@inkeep/openknowledge-core/constants/editors';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
-import type { BackgroundHostIconPlace } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  BackgroundHostIconPlace,
+  OkShowIconAndStartAtLoginNotApplied,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import type { StartAtLogin, StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import { ControlError, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -264,12 +267,61 @@ interface RunMcpWiringOpts {
 export interface RunMcpWiringFirstLaunchOpts extends RunMcpWiringOpts {
   pathInstall: McpWiringPathInstallSurface;
   prepareSkills(home: string, found?: ReadonlySet<McpWiringEditorId>): McpWiringSkillsSurface;
-  showIconAndStartAtLogin?: {
-    readonly offersStartAtLogin: boolean;
-    readonly hasIconProgram: boolean;
-    readonly iconPlace: () => Promise<BackgroundHostIconPlace | null>;
-    readonly showIcon: () => Promise<void>;
-    readonly startAtLogin: (chosen: StartAtLoginChoice) => Promise<StartAtLogin>;
+  keepAppRunningUntil(settled: Promise<unknown>): void;
+  showIconAndStartAtLogin?: IconAndStartAtLogin;
+}
+
+export interface IconAndStartAtLogin {
+  readonly hasIconProgram: boolean;
+  turnOn(): void;
+  notApplied(): Promise<OkShowIconAndStartAtLoginNotApplied | null>;
+}
+
+export function createIconAndStartAtLogin(background: {
+  readonly offersStartAtLogin: boolean;
+  readonly hasIconProgram: boolean;
+  readonly iconPlace: () => Promise<BackgroundHostIconPlace | null>;
+  readonly showIcon: () => Promise<void>;
+  readonly startAtLogin: (chosen: StartAtLoginChoice) => Promise<StartAtLogin>;
+}): IconAndStartAtLogin {
+  let outcome: Promise<OkShowIconAndStartAtLoginNotApplied | null> = Promise.resolve(null);
+
+  const notApplied = (part: 'icon' | 'start-at-login', err: unknown) => {
+    logIpcError({
+      event: 'ipc.error',
+      channel: 'ok:mcp-wiring:confirm',
+      reason: err instanceof ControlError ? err.code : 'unexpected',
+      handler: 'mcpWiringConfirm',
+      details: { notApplied: part },
+      cause: err,
+    });
+    return part;
+  };
+
+  const apply = async (): Promise<OkShowIconAndStartAtLoginNotApplied | null> => {
+    try {
+      await background.showIcon();
+    } catch (err) {
+      return notApplied('icon', err);
+    }
+    if (!background.offersStartAtLogin) return null;
+    let startAtLogin: StartAtLogin;
+    try {
+      startAtLogin = await background.startAtLogin(
+        (await background.iconPlace()) === 'none' ? 'app' : 'background',
+      );
+    } catch (err) {
+      return notApplied('start-at-login', err);
+    }
+    return startAtLogin.system === 'needs_approval' ? 'start-at-login-held' : null;
+  };
+
+  return {
+    hasIconProgram: background.hasIconProgram,
+    turnOn() {
+      outcome = apply();
+    },
+    notApplied: () => outcome,
   };
 }
 
@@ -288,6 +340,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
     cli,
     pathInstall,
     prepareSkills,
+    keepAppRunningUntil,
     forceEnv,
     reclaimDisableEnv,
     forceShow = false,
@@ -298,10 +351,11 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
   } = opts;
   const nowDate = (): Date => (now ? now() : new Date());
   const inertHandle: RunMcpWiringHandle = { destroy() {}, armed: false };
-  const showIconAndStartAtLogin =
-    isPackaged && !forceShow && opts.showIconAndStartAtLogin?.hasIconProgram
-      ? opts.showIconAndStartAtLogin
-      : undefined;
+  const iconAndStartAtLogin = opts.showIconAndStartAtLogin;
+  const iconAndStartAtLoginOffered =
+    isPackaged && !forceShow && iconAndStartAtLogin?.hasIconProgram === true;
+  const iconAndStartAtLoginNotApplied = async () =>
+    iconAndStartAtLogin === undefined ? null : iconAndStartAtLogin.notApplied();
 
   if (reclaimDisableEnv === '1') {
     logger.info('skip — OPENKNOWLEDGE_RECLAIM_DISABLE is set');
@@ -448,7 +502,9 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
     attempt: () => Promise<R>,
   ): Promise<R> => {
     handled = true;
-    const result = await attempt();
+    const answered = attempt();
+    keepAppRunningUntil(answered.then(iconAndStartAtLoginNotApplied));
+    const result = await answered;
     if (result.ok) return result;
     handled = false;
     if (capturedSenderId === null) offerDialogToMountedWindow(senderId);
@@ -674,7 +730,6 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
     const notSetUp = refused.flatMap(({ part }) => part ?? []);
     const holding = refused.filter(({ leftAlone }) => !leftAlone);
     if (holding.length > 0) {
-      await applyBackground(request);
       return {
         ok: false,
         error: refused.map(({ detail }) => detail).join('\n'),
@@ -722,48 +777,13 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
       discovery: skillsEnabled,
       globalMcp: connected.length > 0,
     });
-    const finished = await applyBackground(request);
+    if (iconAndStartAtLoginOffered && request.showIconAndStartAtLogin === true)
+      iconAndStartAtLogin?.turnOn();
     return {
-      ...finished,
+      ok: true,
       ...(skillCopiesKept.length > 0 ? { skillCopiesKept } : {}),
       ...(notSetUp.length > 0 ? { notSetUp } : {}),
     };
-  };
-
-  const applyBackground = async (
-    request: McpWiringConfirmRequest,
-  ): Promise<McpWiringConfirmResult> => {
-    const result: { ok: true } = { ok: true };
-    if (showIconAndStartAtLogin && request?.showIconAndStartAtLogin === true) {
-      const notApplied = (part: 'icon' | 'start-at-login', err: unknown) => {
-        logIpcError({
-          event: 'ipc.error',
-          channel: 'ok:mcp-wiring:confirm',
-          reason: err instanceof ControlError ? err.code : 'unexpected',
-          handler: 'mcpWiringConfirm',
-          details: { notApplied: part },
-          cause: err,
-        });
-        return { ...result, showIconAndStartAtLoginNotApplied: part };
-      };
-      try {
-        await showIconAndStartAtLogin.showIcon();
-      } catch (err) {
-        return notApplied('icon', err);
-      }
-      if (!showIconAndStartAtLogin.offersStartAtLogin) return result;
-      let startAtLogin: StartAtLogin;
-      try {
-        startAtLogin = await showIconAndStartAtLogin.startAtLogin(
-          (await showIconAndStartAtLogin.iconPlace()) === 'none' ? 'app' : 'background',
-        );
-      } catch (err) {
-        return notApplied('start-at-login', err);
-      }
-      if (startAtLogin.system === 'needs_approval')
-        return { ...result, showIconAndStartAtLoginNotApplied: 'start-at-login-held' };
-    }
-    return result;
   };
 
   const skipHandler = async (event: IpcMainInvokeEvent): Promise<McpWiringSkipResult> => {
@@ -827,7 +847,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
     try {
       sendToRenderer(target, 'ok:mcp-wiring:show', {
         origin: forceShow ? 'reconfigure' : 'first-run',
-        showIconAndStartAtLoginOffered: showIconAndStartAtLogin !== undefined,
+        showIconAndStartAtLoginOffered: iconAndStartAtLoginOffered,
         pathInstall: pathDescriptor,
         globalSkills: offeredSkills?.descriptors ?? [],
       });
@@ -882,6 +902,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
   const register = createHandler(ipcMain as IpcMain);
   register('ok:mcp-wiring:detected-editors', detectedEditors);
   register('ok:mcp-wiring:confirm', confirmHandler);
+  register('ok:mcp-wiring:show-icon-and-start-at-login-not-applied', iconAndStartAtLoginNotApplied);
   register('ok:mcp-wiring:skip', skipHandler);
   register('ok:mcp-wiring:renderer-ready', rendererReadyHandler);
 
@@ -899,33 +920,18 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
       for (const { target, onDestroyed } of mountedTargets.values()) {
         target.removeListener('destroyed', onDestroyed);
       }
-      try {
-        ipcMain.removeHandler('ok:mcp-wiring:detected-editors');
-      } catch (err) {
-        logger.warn('removeHandler(detected-editors) threw', {
-          err,
-        });
-      }
-      try {
-        ipcMain.removeHandler('ok:mcp-wiring:confirm');
-      } catch (err) {
-        logger.warn('removeHandler(confirm) threw', {
-          err,
-        });
-      }
-      try {
-        ipcMain.removeHandler('ok:mcp-wiring:skip');
-      } catch (err) {
-        logger.warn('removeHandler(skip) threw', {
-          err,
-        });
-      }
-      try {
-        ipcMain.removeHandler('ok:mcp-wiring:renderer-ready');
-      } catch (err) {
-        logger.warn('removeHandler(renderer-ready) threw', {
-          err,
-        });
+      for (const channel of [
+        'ok:mcp-wiring:detected-editors',
+        'ok:mcp-wiring:confirm',
+        'ok:mcp-wiring:show-icon-and-start-at-login-not-applied',
+        'ok:mcp-wiring:skip',
+        'ok:mcp-wiring:renderer-ready',
+      ] as const) {
+        try {
+          ipcMain.removeHandler(channel);
+        } catch (err) {
+          logger.warn('removeHandler threw', { channel, err });
+        }
       }
     },
     get armed(): boolean {

@@ -4,6 +4,7 @@ import type { LocalEndpointDeviceSettings } from '../../../../cli/src/background
 import {
   type LocalEndpoint,
   type LocalEndpointCloud,
+  type LocalEndpointStartAtLogin,
   startLocalEndpoint,
 } from '../../../../cli/src/background-host/endpoint/local-endpoint.ts';
 import {
@@ -42,6 +43,7 @@ export async function startAnsweringEndpoint(
   first: () => Promise<AccountAnswer>,
   mySettings: LocalEndpointMySettings = NO_SETTINGS_CALLS,
   deviceSettings: LocalEndpointDeviceSettings = NO_DEVICE_SETTINGS_CALLS,
+  startAtLogin?: LocalEndpointStartAtLogin,
 ): Promise<AnsweringEndpoint> {
   let answer = first;
   let reads = 0;
@@ -65,6 +67,7 @@ export async function startAnsweringEndpoint(
     deviceSettings,
     mySettings,
     cloud,
+    ...(startAtLogin === undefined ? {} : { startAtLogin }),
   });
   onTestFinished(() => endpoint.close());
   return {

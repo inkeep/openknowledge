@@ -13,6 +13,7 @@ import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { StrictMode, Suspense, startTransition } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DesktopWindowPage } from '@/cloud-web/desktop-window/DesktopWindowPage';
 import { preloadCloudHome } from '@/cloud-web/remembered-landing';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
@@ -245,12 +246,18 @@ function pageRoot() {
         search={window.location.search}
       />
     );
+  if (desktopKind === 'terminal')
+    return (
+      <AppErrorBoundary>
+        <Suspense fallback={null}>
+          <TerminalWindowPage />
+        </Suspense>
+      </AppErrorBoundary>
+    );
   return (
-    <AppErrorBoundary>
-      <Suspense fallback={null}>
-        {desktopKind === 'terminal' ? <TerminalWindowPage /> : <DesktopWindowApp />}
-      </Suspense>
-    </AppErrorBoundary>
+    <DesktopWindowPage>
+      <DesktopWindowApp />
+    </DesktopWindowPage>
   );
 }
 

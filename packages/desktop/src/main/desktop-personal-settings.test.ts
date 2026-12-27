@@ -42,6 +42,44 @@ function startedWithDeviceSettings(text: string) {
   return startedAt(homeWithDeviceSettings(text));
 }
 
+type DeviceSettingsService = ReturnType<typeof createDeviceSettings>;
+
+async function followedDeviceSettings(
+  text: string,
+  answer: (service: DeviceSettingsService) => DeviceSettingsService = (service) => service,
+) {
+  const paths = homeWithDeviceSettings(text);
+  const settings = startedAt(paths);
+  const store = thisComputersSettingsFile(paths);
+  const service = createDeviceSettings({
+    settings: DEVICE_SETTINGS,
+    store: settingsFileStore(store),
+    changed() {},
+  });
+  const answering = await startAnsweringEndpoint(
+    async () => SIGNED_OUT,
+    {
+      ...NO_SETTINGS_CALLS,
+      read: async () => ({ kind: 'settings', settings: { settings: {}, savedThemesInUse: [] } }),
+    },
+    answer(service),
+  );
+  const endpoint = answering.endpoint.value;
+  let settingsChanged = () => {};
+  const stop = settings.follow({
+    endpoint: { current: () => endpoint, subscribe: () => () => undefined },
+    client: createMainSettingsClient(() => endpoint),
+    changes: {
+      onPersonalSettingsChanged: (listen) => {
+        settingsChanged = listen;
+        return () => {};
+      },
+    },
+  });
+  onTestFinished(stop);
+  return { settings, store, service, settingsChanged: () => settingsChanged() };
+}
+
 describe('the icon setting the app reads from this computer', () => {
   test.each([true, false])('a stored %s reads as stored', (shown) => {
     const settings = startedWithDeviceSettings(`background:\n  showIcon: ${shown}\n`);
@@ -55,40 +93,57 @@ describe('the icon setting the app reads from this computer', () => {
   });
 
   test('a settings file that stops being readable keeps the icon value last read from it', async () => {
-    const paths = homeWithDeviceSettings('background:\n  showIcon: true\n');
-    const settings = startedAt(paths);
-    const store = thisComputersSettingsFile(paths);
-    const answering = await startAnsweringEndpoint(
-      async () => SIGNED_OUT,
-      {
-        ...NO_SETTINGS_CALLS,
-        read: async () => ({ kind: 'settings', settings: { settings: {}, savedThemesInUse: [] } }),
-      },
-      createDeviceSettings({
-        settings: DEVICE_SETTINGS,
-        store: settingsFileStore(store),
-        changed() {},
-      }),
+    const { settings, store, settingsChanged } = await followedDeviceSettings(
+      'background:\n  showIcon: true\n',
     );
-    const endpoint = answering.endpoint.value;
-    let settingsChanged = () => {};
-    const stop = settings.follow({
-      endpoint: { current: () => endpoint, subscribe: () => () => undefined },
-      client: createMainSettingsClient(() => endpoint),
-      changes: {
-        onPersonalSettingsChanged: (listen) => {
-          settingsChanged = listen;
-          return () => {};
-        },
-      },
-    });
-    onTestFinished(stop);
     expect(settings.iconSetting.read()).toBe(true);
 
     writeFileSync(store.path, 'background:\n  showIcon: [\n');
     settingsChanged();
 
     await expect.poll(() => settings.read('background.showIcon').state).toBe('unreadable');
+    expect(settings.iconSetting.read()).toBe(true);
+  });
+
+  test('an icon the app turns on reads as on once that is done, and as off once it is turned off elsewhere', async () => {
+    const { settings, service, settingsChanged } = await followedDeviceSettings('');
+    expect(settings.iconSetting.read()).not.toBe(true);
+
+    await settings.iconSetting.turnOn();
+    expect(settings.iconSetting.read()).toBe(true);
+
+    await service.change({ set: { 'background.showIcon': false } });
+    settingsChanged();
+    await expect.poll(settings.iconSetting.read, { timeout: 10_000 }).toBe(false);
+  });
+
+  test('an icon turned on while an older reading arrives reads as on, also when it cannot be read again', async () => {
+    const release = Promise.withResolvers<void>();
+    let readable = true;
+    const { settings, service, settingsChanged } = await followedDeviceSettings('', (real) => ({
+      ...real,
+      read: async () => {
+        if (!readable) throw new Error('the settings cannot be read now');
+        return real.read();
+      },
+      change: async (input) => {
+        await release.promise;
+        return real.change(input);
+      },
+    }));
+
+    const turnedOn = settings.iconSetting.turnOn();
+    await service.change({ set: { 'spelling.checkWhileTyping': false } });
+    settingsChanged();
+    await expect
+      .poll(() => settings.read('spelling.checkWhileTyping').value, { timeout: 10_000 })
+      .toBe(false);
+    expect(settings.iconSetting.read()).toBe(false);
+    readable = false;
+    release.resolve();
+    await turnedOn;
+
+    expect(settings.read('background.showIcon').contactLost).toBe(true);
     expect(settings.iconSetting.read()).toBe(true);
   });
 });

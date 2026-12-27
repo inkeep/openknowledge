@@ -9,6 +9,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -67,6 +68,7 @@ import { setupWaitsText } from '@/lib/temporary-place';
 import { toast } from '@/lib/toast';
 import { formatToolList, formatUnitList } from '@/lib/tool-list-format';
 import { cn } from '@/lib/utils';
+import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
 import {
   CHOOSING,
   type ConsentEnding,
@@ -145,13 +147,30 @@ function DismissibleRoot({ onOpenChange, ...props }: ConsentRootProps) {
   return <Dialog onOpenChange={keepOpenOnEscapeAnInnerLayerHandled(onOpenChange)} {...props} />;
 }
 
+function focusedOnThePage(): HTMLElement | null {
+  const focused = document.activeElement;
+  return focused instanceof HTMLElement && focused !== document.body ? focused : null;
+}
+
+function keepThePageInert(): (() => void) | undefined {
+  const page = document.getElementById('root');
+  if (page === null) return undefined;
+  page.inert = true;
+  return () => {
+    page.inert = false;
+  };
+}
+
 function FirstRunContent({ busy, skipAction, className, ...props }: ConsentContentProps) {
+  const [focusedBefore] = useState(focusedOnThePage);
+  useLayoutEffect(keepThePageInert, []);
   return (
     <AlertDialogContent
       data-first-run-setup=""
       className={cn('subtle-scrollbar', className)}
       aria-busy={busy}
       initialFocus={skipAction}
+      finalFocus={() => triggerOrArrivalHeading(focusedBefore)}
       {...props}
     />
   );
@@ -378,6 +397,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
   async function onContinue() {
     if (keepRunningPending) return;
     if (!begin('finish')) return;
+    const turnOnBackground = keepRunningShown && keepRunningChecked;
     const result = await store.confirm({
       editorIds: connecting ? editors.map((e) => e.id) : [],
       pathInstall: pathActionable ? pathChecked : undefined,
@@ -388,22 +408,13 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
           : skillsChoice === null
             ? undefined
             : [],
-      ...(keepRunningShown && keepRunningChecked ? { showIconAndStartAtLogin: true } : {}),
+      ...(turnOnBackground ? { showIconAndStartAtLogin: true } : {}),
     });
     if (!result.ok) {
       setFailure(result);
       sendSubmission({ kind: 'save-refused' });
       return;
     }
-    const waits = setupWaitsText({
-      terminalCommand: pathActionable && pathChecked,
-      startAtLogin:
-        keepRunningShown &&
-        keepRunningChecked &&
-        !iconOnly &&
-        result.showIconAndStartAtLoginNotApplied === undefined,
-    });
-    if (waits !== null) toast.warning(waits);
     if (result.skillCopiesKept?.length)
       toast.warning(t(SKILL_KEPT_IN_PLACE), {
         description: (
@@ -414,8 +425,19 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
           </span>
         ),
       });
+    if (result.notSetUp?.length)
+      toast.warning(notSetUpTitle(result.notSetUp), { description: settingsPointer });
+    if (!connecting) {
+      toast.message(settingsPointer);
+    }
+    const notApplied = turnOnBackground ? await store.showIconAndStartAtLoginNotApplied() : null;
+    const waits = setupWaitsText({
+      terminalCommand: pathActionable && pathChecked,
+      startAtLogin: turnOnBackground && !iconOnly && notApplied === null,
+    });
+    if (waits !== null) toast.warning(waits);
     const backgroundSection = t(DEVICE_BACKGROUND_PROCESS_SECTION.label);
-    if (result.showIconAndStartAtLoginNotApplied === 'icon')
+    if (notApplied === 'icon')
       toast.error(
         iconPlace === 'none'
           ? t({
@@ -436,7 +458,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
               }),
         { duration: Infinity },
       );
-    if (result.showIconAndStartAtLoginNotApplied === 'start-at-login')
+    if (notApplied === 'start-at-login')
       toast.error(
         t({
           message: `Couldn't turn on Start at login. Turn it on in Settings > ${backgroundSection}.`,
@@ -445,7 +467,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
         }),
         { duration: Infinity },
       );
-    if (result.showIconAndStartAtLoginNotApplied === 'start-at-login-held')
+    if (notApplied === 'start-at-login-held')
       toast.warning(
         t({
           message: `Start at login needs approval. Allow it in Settings > ${backgroundSection}.`,
@@ -453,11 +475,6 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
             'Toast after first-launch setup on macOS when the icon was turned on but macOS holds Start at login until the person allows it in System Settings; backgroundSection is the Settings sidebar pane name',
         }),
       );
-    if (result.notSetUp?.length)
-      toast.warning(notSetUpTitle(result.notSetUp), { description: settingsPointer });
-    if (!connecting) {
-      toast.message(settingsPointer);
-    }
   }
 
   const keepRunningOffered = payload.showIconAndStartAtLoginOffered === true;
