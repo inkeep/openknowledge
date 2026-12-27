@@ -17,7 +17,7 @@ import { contentHash } from './content-hash.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import { DocumentAdmissionRefused } from './failure-classes.ts';
 import { WriteEscapeError } from './folder-escape.ts';
-import { fileStatHints } from './fs-identity.ts';
+import { fileStatHints, statKeepsBirthTimesNow } from './fs-identity.ts';
 import { Materializer } from './materializer.ts';
 import {
   custodyLookup,
@@ -386,6 +386,43 @@ describe('RenameSync', () => {
       }),
     ).rejects.toMatchObject({ code: 'ENOENT' });
     expect(readFileSync(join(folder, 'taken.md'), 'utf-8')).toBe('renamed here locally\n');
+  });
+
+  test('a page that waits for a choice does not take over a file that only reuses the inode number of its deleted file', async (ctx) => {
+    ctx.skip(!statKeepsBirthTimesNow(), 'needs a folder that shows creation times');
+    seed('foo.md', 1);
+    rmSync(join(folder, 'foo.md'));
+    const landed = join(folder, 'taken.md');
+    writeFileSync(landed, 'seed body\n', 'utf-8');
+    await expect
+      .poll(() => {
+        chmodSync(landed, 0o644);
+        return fileStatHints(landed).fileBirth;
+      })
+      .not.toBeNull();
+    const { inode } = fileStatHints(landed);
+    custody.commitMapping(KEY, 1, { relPath: 'foo.md', inode, fileBirth: '1' });
+    const sync = new RenameSync({
+      workspaceId: 'ws-1',
+      boundFolder: folder,
+      custody,
+      server: recordingServer().client,
+    });
+
+    const outcome = await sync.applyServerRename({
+      key: KEY,
+      fromRelPath: 'foo.md',
+      toRelPath: 'taken.md',
+      fromAbsPath: join(folder, 'foo.md'),
+      toAbsPath: landed,
+      content: 'seed body\n',
+      replicaUpdate: bytes(2),
+      generation: 2,
+      awaitsChoice: true,
+    });
+
+    expect(outcome).toBe('occupied');
+    expect(custody.readMapping(KEY)?.relPath).toBe('foo.md');
   });
 
   test('a server rename whose new path is another name for the source file is applied', async () => {

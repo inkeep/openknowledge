@@ -155,6 +155,26 @@ export function equalPublicationBytes(left: Uint8Array | null, right: Uint8Array
   return left === null || right === null ? left === right : Buffer.compare(left, right) === 0;
 }
 
+export function neverTouchedPage(publication: PublicationRecord): boolean {
+  return (
+    !publication.publicationSucceeded &&
+    publication.accountedBytes !== null &&
+    publication.displacedBytes === null
+  );
+}
+
+export function landedOverAccounted(
+  publication: PublicationRecord,
+): publication is PublicationRecord & { readonly stagedIdentity: string } {
+  return (
+    publication.publicationSucceeded &&
+    publication.stagedIdentity !== null &&
+    (publication.holdReason === 'destination-recreated' ||
+      publication.holdReason === 'recovery-required') &&
+    equalPublicationBytes(publication.displacedBytes, publication.accountedBytes)
+  );
+}
+
 export function freeBytes({ buffer, byteLength }: Uint8Array): void {
   if (buffer instanceof ArrayBuffer && buffer.byteLength === byteLength) buffer.transfer(0);
 }

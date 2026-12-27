@@ -495,6 +495,8 @@ import {
 import {
   equalPublicationBytes,
   type FileObservation,
+  landedOverAccounted,
+  neverTouchedPage,
   PublicationFileError,
   type PublicationRecord,
 } from './publication.ts';
@@ -553,6 +555,7 @@ import {
 import { StagingCopies } from './staging-copies.ts';
 import {
   type AdmittedCloudMove,
+  awaitsVersionChoice,
   DEFAULT_RETRY_BACKOFF_MS,
   type DownloadOrigin,
   isBestEffortDownload,
@@ -628,6 +631,7 @@ class LocalAccountAdmissionRefused extends OriginalAdmissionRefused {
   }
 }
 
+const RENAME_ORIGINS: ReadonlySet<string> = new Set(['cloud-rename', LOCAL_RENAME_ORIGIN]);
 const LOCAL_SAVE_ORIGINS = ['local-create', 'local-edit', LOCAL_RENAME_ORIGIN] as const;
 type LocalSaveOrigin = (typeof LOCAL_SAVE_ORIGINS)[number];
 
@@ -7228,6 +7232,7 @@ export class SyncCoordinator {
       reads.set(mapping.docId, read);
     }
     const { local } = read;
+    if (local !== null) this.#followConflictedFile(key, local.diskRelPath);
     await this.#rearmStoppedOnChange({
       docId: mapping.docId,
       documentPath: mapping.relPath,
@@ -8057,8 +8062,9 @@ export class SyncCoordinator {
     if (
       owner !== null &&
       (owner.docId !== movingDocId ||
-        this.#originalOperations.get(owner.docId)?.receipt.incidentId !== owner.incidentId ||
-        this.#stuck.get(owner.docId)?.owner === 'user')
+        (!this.#holdMovesWithPage({ workspaceId: this.#workspaceId, docId: owner.docId }) &&
+          (this.#originalOperations.get(owner.docId)?.receipt.incidentId !== owner.incidentId ||
+            this.#stuck.get(owner.docId)?.owner === 'user')))
     )
       throw new DocumentAdmissionRefused();
   }
@@ -8190,6 +8196,13 @@ export class SyncCoordinator {
     const key: DocKey = { workspaceId: this.#workspaceId, docId };
     if (this.#custody.readPublication(key) !== null && !(await this.#settlePendingPublication(key)))
       return;
+    if (
+      this.#holdMovesWithPage(key) &&
+      isCaseVariant(fromPath, toPath) &&
+      (await this.#caseAliasOf(toPath, fromPath)) !== null &&
+      (await this.#heldPageInCloud(key, fromPath)) !== null
+    )
+      return this.#noteCaseAlias(docId, fromPath, toPath);
     await this.#admitOriginal(
       { docId, documentPath: fromPath, relPath: fromPath },
       LOCAL_RENAME_ORIGIN,
@@ -8199,10 +8212,20 @@ export class SyncCoordinator {
     if (replaced !== null || replacedAcrossKinds(fromPath, toPath))
       return this.#replacePage(docId, fromPath, toPath, content, inode, replaced);
     this.#followRenamedFile(key, toPath, inode);
+    const held = this.#holdMovesWithPage(key);
+    let onlyOnDisk = false;
     try {
-      await this.#renameSync.propagateDiskRename({ docId, fromPath, toPath }, this.#nextSeq(key));
+      const pageId = held ? await this.#heldPageInCloud(key, fromPath) : undefined;
+      onlyOnDisk = pageId === null;
+      if (pageId === null) this.#moveMapping(key, toPath);
+      else
+        await this.#renameSync.propagateDiskRename(
+          { docId, fromPath, toPath, ...(pageId !== undefined && { pageId }) },
+          this.#nextSeq(key),
+        );
     } catch (err) {
       if (err instanceof PageRenameNameRefusedError) this.#dropBinding(docId);
+      else if (held) this.#inventoryCarried.delete(pathFold(toPath));
       throw err;
     }
     this.#cancelPublicationAbsence(key);
@@ -8212,6 +8235,7 @@ export class SyncCoordinator {
     const documentPath = destination?.cloudPath ?? toPath;
     this.#reannounceOutstanding(docId, { documentPath, relPath: toPath });
     this.#dropBinding(docId);
+    if (onlyOnDisk) return;
     if (destination !== null) this.#noteCloudPath(documentPath);
     const conn = await this.#bind(documentPath, toPath);
     this.#register(docId, documentPath, toPath, conn);
@@ -8234,6 +8258,35 @@ export class SyncCoordinator {
     );
   }
 
+  #followConflictedFile(key: DocKey, diskPath: string): void {
+    const { inode } = this.#hints(diskPath);
+    if (
+      inode !== null &&
+      this.#holdMovesWithPage(key) &&
+      this.#custody.findMappingsByInode(this.#workspaceId, inode).length === 0 &&
+      this.#gate.admit('baseline-advance', { docId: key.docId }).kind === 'permit'
+    )
+      this.#followRenamedFile(key, diskPath, inode);
+  }
+
+  async #heldPageInCloud(key: DocKey, relPath: string): Promise<string | null> {
+    const pageId = this.#savedCloudIdentity(key);
+    const discovery = await this.#discoverMissingCloudDocument(key, relPath);
+    if (discovery.kind === 'inconclusive') throw discovery.error;
+    if (pageId === null) throw new CollaborationUnavailableError(relPath);
+    if (discovery.kind === 'missing') return null;
+    const { docId } = discovery.document;
+    return docId === null || docId === pageId ? pageId : null;
+  }
+
+  #moveMapping(key: DocKey, relPath: AdmittedDocumentPath): void {
+    const mapping = this.#custody.readMapping(key);
+    if (mapping === null) return;
+    this.#advanceBaseline({ docId: key.docId, relPath }, () =>
+      this.#custody.commitMapping(key, this.#nextSeq(key), { ...mapping, relPath }),
+    );
+  }
+
   #noteCloudPath(relPath: string): void {
     this.#serverDocPaths = new Set(this.#serverDocPaths).add(relPath);
   }
@@ -8247,7 +8300,12 @@ export class SyncCoordinator {
     replaced: string | null,
   ): Promise<void> {
     const key: DocKey = { workspaceId: this.#workspaceId, docId };
-    if (this.#conflictOpen(docId, fromPath) || this.#custody.readConflicts(key).length > 0) return;
+    if (
+      this.#conflictOpen(docId, fromPath) ||
+      this.#holdMovesWithPage(key) ||
+      this.#custody.readConflicts(key).length > 0
+    )
+      return;
     this.#inventoryCarried.delete(pathFold(fromPath));
     if (replaced !== null) {
       try {
@@ -8703,6 +8761,7 @@ export class SyncCoordinator {
     const confirmed = this.#delivery?.pending.size === 0 && canRetireMissingDownloads;
     const transferring = this.#delivery !== null && this.#delivery.pending.size > 0;
     try {
+      await this.#settleInterruptedRenames('awaiting-choice');
       const excludedRevisitPass = new Set<string>();
       this.#excludedRevisitPass = excludedRevisitPass;
       if (transferring && listing.assets.length > 0) this.#assetJobs = [];
@@ -10130,6 +10189,12 @@ export class SyncCoordinator {
           entries.push(entry);
           identities.set(identity, entries);
         }
+        const movesOnlyWithItsFile = new Set(
+          this.#custody
+            .incomingRenames(this.#workspaceId)
+            .filter(({ docId }) => this.#waitsForChoice(docId))
+            .map((key) => this.#savedCloudIdentity(key)),
+        );
         const aliases = new Map<string, BoundCloudDocument>();
         const admittedMoves = new Map<string, IncomingCloudMove>();
         const discovered = await mapWithConcurrency(
@@ -10161,7 +10226,8 @@ export class SyncCoordinator {
                 )
                   return null;
               }
-              if (from === undefined) return { identity };
+              if (from === undefined)
+                return movesOnlyWithItsFile.has(identity) ? null : { identity };
               if (this.#renameInterrupted(from.docId)) return null;
               const receipt = await this.#admitOriginal(boundTarget(from), 'cloud-rename', {
                 cloudIdentity: identity,
@@ -10520,10 +10586,13 @@ export class SyncCoordinator {
     return this.#custody.readIncomingRename({ workspaceId: this.#workspaceId, docId }) !== null;
   }
 
-  async #settleInterruptedRenames(which: 'all' | 'not-stuck'): Promise<boolean> {
+  async #settleInterruptedRenames(
+    which: 'all' | 'not-stuck' | 'awaiting-choice',
+  ): Promise<boolean> {
     let settled = false;
     for (const key of this.#custody.incomingRenames(this.#workspaceId)) {
       if (which === 'not-stuck' && this.#stuck.get(key.docId) !== null) continue;
+      if (which === 'awaiting-choice' && !this.#waitsForChoice(key.docId)) continue;
       try {
         await this.#settleInterruptedRename(key);
         settled ||= !this.#renameInterrupted(key.docId);
@@ -10552,15 +10621,15 @@ export class SyncCoordinator {
     }
     const source = await this.#renamedPageAt(key.docId, rename.fromRelPath, rename);
     if (this.#stopRequested() || this.#holdClosed()) throw new OriginalAdmissionGated();
-    if (
-      this.#custody.readConflicts(key).length > 0 ||
-      (source !== null && (source.moved || source.contentHash === mapping.contentHash))
-    ) {
+    const held = this.#custody.readConflicts(key).length > 0 || this.#waitsForChoice(key.docId);
+    if (held && source?.moved === true) return this.#finishHeldRename(key, rename);
+    if (!held && source !== null && (source.moved || source.contentHash === mapping.contentHash)) {
       this.#custody.dropIncomingRename(key);
       return;
     }
     const elsewhere = await this.#pageFileElsewhere(key, mapping, rename.toRelPath);
     if (this.#stopRequested() || this.#holdClosed()) throw new OriginalAdmissionGated();
+    if (held && elsewhere === null) return this.#finishHeldRename(key, rename);
     if (elsewhere !== null) {
       this.#landInterruptedRename(key, rename);
       const { diskRelPath: relPath, absPath, text: content } = elsewhere;
@@ -10578,6 +10647,28 @@ export class SyncCoordinator {
     this.#inventoryCarried.clear();
   }
 
+  async #finishHeldRename(key: DocKey, rename: IncomingRename): Promise<void> {
+    if (!this.#activated() || this.#deferWhileHeld('incoming-rename', { docId: key.docId })) return;
+    const from = await this.#admitDocument(rename.fromRelPath);
+    const to = await this.#admitDocument(rename.toRelPath);
+    if (
+      from.kind !== 'admitted' ||
+      to.kind !== 'admitted' ||
+      (await this.#remoteCloudIdentity(rename.toRelPath)) !== this.#savedCloudIdentity(key)
+    ) {
+      this.#custody.dropIncomingRename(key);
+      return;
+    }
+    const moved = await this.#moveToCloudPath(key, from.path, rename.fromRelPath, {
+      relPath: to.path,
+      documentPath: rename.toRelPath,
+      base: this.#readBaseText(key),
+    });
+    if (!moved) return;
+    this.#clearLandedRename(key.docId, rename.toRelPath, 'server');
+    await this.#onServerChange(key.docId);
+  }
+
   #clearLandedRename(docId: string, toPath: string, how: UnstuckHow): void {
     this.#clearIfSettled(docId, how);
     if (this.#custody.readMapping({ workspaceId: this.#workspaceId, docId: toPath }) === null)
@@ -10587,6 +10678,7 @@ export class SyncCoordinator {
   #landInterruptedRename(key: DocKey, rename: IncomingRename): void {
     this.#clearLandedRename(key.docId, rename.toRelPath, 'local');
     this.#custody.landIncomingRename(key);
+    this.#stuck.relocate(key.docId, rename.toRelPath);
   }
 
   async #pageFileElsewhere(
@@ -10778,6 +10870,7 @@ export class SyncCoordinator {
         content: to.base ?? conn.readSource(),
         replicaUpdate,
         generation: this.#nextSeq(key),
+        awaitsChoice: this.#holdMovesWithPage(key),
         ...(routing !== undefined && {
           assertAdmitted: (relPath: string) =>
             this.#assertDocumentAdmitted(relPath, routing.unread),
@@ -10822,6 +10915,7 @@ export class SyncCoordinator {
     });
     if (outcome.kind === 'unbound') this.#releaseToFileLane(key.docId, entry.relPath);
     if (outcome.kind === 'propagated') {
+      this.#inventoryCarried.delete(pathFold(this.#targetForDocId(entry.docId).relPath));
       this.#noteOwnRemoval(entry.relPath);
       this.#emit({
         kind: 'deleted',
@@ -11783,11 +11877,11 @@ export class SyncCoordinator {
     if (
       publication === null ||
       publication.id !== held.publicationId ||
-      !publication.publicationSucceeded ||
-      publication.stagedIdentity === null ||
       publication.sourceRemoval !== null ||
-      (held.reason !== 'destination-recreated' && held.reason !== 'recovery-required') ||
-      !equalPublicationBytes(publication.displacedBytes, publication.accountedBytes) ||
+      !(
+        landedOverAccounted(publication) ||
+        (held.local === null && neverTouchedPage(publication))
+      ) ||
       replica === null ||
       replica.seq < publication.seq ||
       mapping === null ||
@@ -11979,8 +12073,9 @@ export class SyncCoordinator {
     const recovered = await this.#materializer.recover(key);
     if (recovered === null) return true;
     if (recovered.kind === 'held') {
+      const goneFromBothSides = heldPublication === 'hold' && recovered.local === null;
       const held =
-        heldPublication === 'resume'
+        heldPublication === 'resume' || goneFromBothSides
           ? await this.#resumeHeldPublication(key, recovered)
           : heldPublication === 'repair'
             ? await this.#heldForRepair(key, recovered)
@@ -14435,6 +14530,7 @@ export class SyncCoordinator {
 
   #markConflict(docId: string, relPath: string, detail: string, shape: ConflictShape): void {
     this.#markStuck({ docId, relPath, reason: 'conflict', owner: 'user', shape, detail });
+    this.#followConflictedFile({ workspaceId: this.#workspaceId, docId }, relPath);
   }
 
   #recordModifyDelete(key: DocKey, relPath: string, ours: string): void {
@@ -14480,6 +14576,7 @@ export class SyncCoordinator {
     if (this.#custody.readRecoveryEpisode(key)?.outcome === 'identity-uncertain') return;
     if (
       this.#custody.readConflicts(key).length > 0 ||
+      this.#custody.holdsForChoice(key, stuck.reason) ||
       this.#custody.readPublication(key) !== null ||
       this.#custody.hasPublicationAbsence(key)
     )
@@ -14491,6 +14588,24 @@ export class SyncCoordinator {
     if (this.#stuck.get(docId)?.reason === 'conflict') return true;
     if (documentPath === undefined) return false;
     return this.#stuck.byPath(documentPath)?.reason === 'conflict';
+  }
+
+  #waitsForChoice(docId: string): boolean {
+    const entry = this.#stuck.get(docId);
+    return entry !== null && awaitsVersionChoice(entry);
+  }
+
+  #holdMovesWithPage(key: DocKey): boolean {
+    return this.#waitsForChoice(key.docId) && this.#custody.readPublication(key) === null;
+  }
+
+  #supersedesFailure(key: DocKey, origin: string, active: RecoveryEpisode): boolean {
+    if (origin === 'cloud-delete') return active.evidence.cloudRevision !== CLOUD_ABSENT;
+    return (
+      origin === LOCAL_RENAME_ORIGIN &&
+      this.#custody.hasPublicationAbsence(key) &&
+      this.#custody.recoveryOperationsNewestFirst(active.incidentId)[0]?.origin !== origin
+    );
   }
 
   #targetForDocId(docId: string): OpTarget {
@@ -14856,7 +14971,9 @@ export class SyncCoordinator {
         const key = { workspaceId: this.#workspaceId, docId: entry.docId };
         if (this.#renameInterrupted(entry.docId)) {
           await this.#settleInterruptedRename(key);
-          return 'download';
+          return this.#waitsForChoice(entry.docId) && !this.#renameInterrupted(entry.docId)
+            ? undefined
+            : 'download';
         }
         const local = await this.#readPage(entry.relPath);
         const mapping = this.#custody.readMapping(key);
@@ -15672,7 +15789,8 @@ export class SyncCoordinator {
   ): Promise<CloudFolderCommandResult> {
     const stored = this.#stuck.byPath(documentPath);
     if (stored === null) return notBoundResult(documentPath);
-    if (this.#renameInterrupted(stored.docId))
+    const renameInterrupted = this.#renameInterrupted(stored.docId);
+    if (renameInterrupted && stored.reason !== 'conflict')
       return {
         ok: false,
         reason: 'error',
@@ -15683,6 +15801,10 @@ export class SyncCoordinator {
       if (admission.kind === 'excluded')
         return commandFailure(new DocumentAdmissionRefused(), 'command');
       if (admission.kind === 'outside-document-lane') return notBoundResult(documentPath);
+      if (renameInterrupted) {
+        this.#requestReconcile();
+        return notCaughtUpResult(documentPath);
+      }
       const entry = { ...stored, relPath: admission.path };
       if (resolution.strategy === 'file') {
         if (entry.reason === 'page-too-large' || entry.reason === 'page-not-utf8')
@@ -16545,8 +16667,15 @@ export class SyncCoordinator {
         active.origin === 'legacy-unknown' ||
         active.outcome === 'identity-uncertain')
     ) {
+      if (RENAME_ORIGINS.has(origin) && this.#holdMovesWithPage(key)) return null;
       const cause = await this.#rearmCause(target, active, discovery, now);
-      if (cause === null || this.#stuck.rearm(target.docId, cause, now) === null)
+      const reopened =
+        cause === null
+          ? this.#supersedesFailure(key, origin, active) &&
+            this.#recoveryStartAllowed(now, target.docId) &&
+            this.#stuck.endWait(target.docId)
+          : this.#stuck.rearm(target.docId, cause, now) !== null;
+      if (!reopened)
         throw new OriginalAdmissionRefused('The existing episode cannot admit fresh work', {
           deferred: true,
         });
@@ -17386,6 +17515,14 @@ function notBoundResult(documentPath: string): CloudFolderCommandResult {
     ok: false,
     reason: 'not-bound',
     message: `'${documentPath}' is not part of this folder.`,
+  };
+}
+
+function notCaughtUpResult(relPath: string): CloudFolderCommandResult {
+  return {
+    ok: false,
+    reason: 'busy',
+    message: `'${relPath}' has another name in the cloud now, and sync hasn't caught up with it yet, so nothing was changed; try again in a moment.`,
   };
 }
 

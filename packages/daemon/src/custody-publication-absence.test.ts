@@ -13,6 +13,13 @@ const base = encoder.encode('Earlier agreed text');
 const incoming = encoder.encode('Published text');
 const replica = Uint8Array.of(9, 8, 7);
 
+const UNTOUCHED_PAGE = {
+  holdReason: 'recovery-required',
+  displacedBytes: null,
+  displacedIdentity: null,
+  publicationSucceeded: false,
+} as const satisfies Partial<PublicationRecord>;
+
 function fixture(stagedIdentity = '5:8') {
   const dir = mkdtempSync(join(tmpdir(), 'ok-custody-absence-'));
   const path = join(dir, 'custody.db');
@@ -84,6 +91,25 @@ test('publication absence reopens with its historical base and unchanged newer r
   expect(reopened.readPendingOps(key)).toEqual([]);
 });
 
+test('an absence found before the publication touched the page keeps the base and mapping of the page as it was', () => {
+  const f = fixture();
+  const untouched: PublicationRecord = {
+    ...f.publication,
+    ...UNTOUCHED_PAGE,
+    id: 'aaaaaaaa-0000-0000-0000-000000000002',
+  };
+  expect(f.store.clearPublication(key, f.publication.id)).toBe(true);
+  f.store.writePublication(key, untouched);
+  const mapping = f.store.readMapping(key);
+  expect(f.store.accountPublicationAbsence(key, untouched.id)).toBe(true);
+  expect(f.store.readPublicationAbsence(key)).toEqual({
+    publicationId: untouched.id,
+    relPath: 'note.md',
+  });
+  expect(f.store.readBase(key)).toEqual({ seq: 1, baseBytes: base });
+  expect(f.store.readMapping(key)).toEqual(mapping);
+});
+
 test('ordinary pending settlement preserves a retired publication absence', () => {
   const f = fixture();
   expect(f.store.accountPublicationAbsence(key, f.publication.id)).toBe(true);
@@ -146,6 +172,7 @@ for (const invalid of [
   'newer base',
   'another path',
   'missing replica',
+  'an untouched page and no base',
 ] as const) {
   test(`publication absence cannot advance custody with ${invalid}`, () => {
     const f = fixture();
@@ -170,11 +197,17 @@ for (const invalid of [
         db.prepare(
           "DELETE FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id = 'ok:publication:v1'",
         ).run(key.workspaceId, key.docId);
+        if (invalid === 'an untouched page and no base')
+          db.prepare('DELETE FROM base_content WHERE workspace_id = ? AND doc_id = ?').run(
+            key.workspaceId,
+            key.docId,
+          );
       } finally {
         db.close();
       }
       f.store.writePublication(key, {
         ...f.publication,
+        ...(invalid === 'an untouched page and no base' && UNTOUCHED_PAGE),
         ...(invalid === 'not published' && { publicationSucceeded: false }),
         ...(invalid === 'retained content' && { localBytes: encoder.encode('Unaccepted save') }),
         ...(invalid === 'changed displacement' && {

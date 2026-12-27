@@ -4,14 +4,14 @@ import { pathFold } from './asset-model.ts';
 import { ensureDirectoryInRoot } from './binding-safety/root-directory.ts';
 import { crossWith, type EffectGate, type SafetyPermit } from './binding-safety/safety-model.ts';
 import { contentHash } from './content-hash.ts';
-import type { CustodyStore, DocKey, DocMappingWithId } from './custody-store.ts';
+import type { CustodyStore, DocKey, DocMapping, DocMappingWithId } from './custody-store.ts';
 import { resolveDiskSpelling } from './disk-spelling.ts';
 import { PageRenameNameRefusedError } from './failure-classes.ts';
 import type { FileId } from './file-id.ts';
 import { isWithinFolder, WriteEscapeError } from './folder-escape.ts';
 import type { ConditionalRenameOutcome } from './folder-sync/document-operations.ts';
 import { pagePathRefusal } from './folder-sync/path-refusal.ts';
-import { fileStatHints, probeFsIdentity, sameFsIdentity } from './fs-identity.ts';
+import { birthsAgree, fileStatHints, probeFsIdentity, sameFsIdentity } from './fs-identity.ts';
 import type { IdentityLookup, PathIdentity } from './rename-detect.ts';
 import { countRenameGuard } from './telemetry.ts';
 
@@ -96,6 +96,7 @@ export interface RenameServerClient {
     fromPath: string,
     toPath: string,
     permit: SafetyPermit | undefined,
+    pageId?: string,
   ): Promise<ConditionalRenameOutcome>;
 }
 
@@ -115,11 +116,24 @@ class ConditionalRenameRefusedError extends Error {
   }
 }
 
-function landingTaken(fromAbs: string, toAbs: string): boolean {
-  const occupant = probeFsIdentity(toAbs);
-  if (occupant.kind !== 'present' || occupant.isDirectory) return false;
+function landingOf(
+  fromAbs: string,
+  toAbs: string,
+  heldFile: Pick<DocMapping, 'inode' | 'fileBirth'> | null,
+): 'move' | 'nothing-to-move' | 'occupied' {
   const source = probeFsIdentity(fromAbs);
-  return source.kind === 'present' && !sameFsIdentity(occupant.identity, source.identity);
+  const occupant = probeFsIdentity(toAbs);
+  const taken = occupant.kind === 'present' && !occupant.isDirectory;
+  if (source.kind === 'absent' && heldFile !== null)
+    return taken && !isFileAt(toAbs, heldFile) ? 'occupied' : 'nothing-to-move';
+  return taken && source.kind === 'present' && !sameFsIdentity(occupant.identity, source.identity)
+    ? 'occupied'
+    : 'move';
+}
+
+function isFileAt(absPath: string, file: Pick<DocMapping, 'inode' | 'fileBirth'>): boolean {
+  const found = fileStatHints(absPath);
+  return found.inode === file.inode && birthsAgree(found.fileBirth, file.fileBirth);
 }
 
 interface StatHints {
@@ -143,6 +157,7 @@ export interface DiskRename {
   readonly docId: string;
   readonly fromPath: string;
   readonly toPath: string;
+  readonly pageId?: string;
 }
 
 export interface ServerRename {
@@ -154,6 +169,7 @@ export interface ServerRename {
   readonly content: string;
   readonly replicaUpdate: Uint8Array;
   readonly generation: number;
+  readonly awaitsChoice?: boolean;
   readonly assertAdmitted?: (relPath: string) => void;
   readonly beforeMove?: () => void;
 }
@@ -203,7 +219,12 @@ export class RenameSync {
       countRenameGuard();
       throw new RenameGuardError(rename.toPath);
     }
-    const outcome = await this.#server.conditionalRename(rename.fromPath, rename.toPath, permit);
+    const outcome = await this.#server.conditionalRename(
+      rename.fromPath,
+      rename.toPath,
+      permit,
+      rename.pageId,
+    );
     if (outcome.kind === 'name-refused')
       throw new PageRenameNameRefusedError(
         rename.fromPath,
@@ -265,7 +286,8 @@ export class RenameSync {
     }
 
     assertPathsAdmitted();
-    if (landingTaken(fromAbs, toAbs)) return 'occupied';
+    const landing = landingOf(fromAbs, toAbs, intent.awaitsChoice ? identity : null);
+    if (landing === 'occupied') return 'occupied';
     intent.beforeMove?.();
     const incomingRename =
       pathFold(intent.fromRelPath) === pathFold(intent.toRelPath)
@@ -289,7 +311,7 @@ export class RenameSync {
         ...(incomingRename !== undefined && { incomingRename }),
       }),
     );
-    await crossWith(permit, () => this.#fs.rename(fromAbs, toAbs));
+    if (landing === 'move') await crossWith(permit, () => this.#fs.rename(fromAbs, toAbs));
 
     this.#custody.commitLandedRename(intent.key, intent.generation, baseBytes);
     return 'applied';

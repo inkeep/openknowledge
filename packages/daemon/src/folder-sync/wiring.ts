@@ -176,9 +176,13 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
         documents.delete(relPath, accept, permit, target, onRefused),
     },
     renameClient: {
-      conditionalRename: (fromPath, toPath, permit) =>
-        documents.rename(fromPath, toPath, permit, (path) =>
-          input.assertPageDestination(path, permit?.scope.docId),
+      conditionalRename: (fromPath, toPath, permit, pageId) =>
+        documents.rename(
+          fromPath,
+          toPath,
+          permit,
+          (path) => input.assertPageDestination(path, permit?.scope.docId),
+          pageId,
         ),
     },
     assetHttp: (base) => assets.decorate(base),

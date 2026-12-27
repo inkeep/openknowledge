@@ -278,6 +278,7 @@ export class FolderSyncDocuments {
     assertDestination: (path: string) => void = () => {
       throw new DocumentAdmissionRefused();
     },
+    pageId?: string,
   ): Promise<ConditionalRenameOutcome> {
     if (pagePathRefusal(toPath) !== null) return Promise.resolve({ kind: 'name-refused' });
     const cloudFromPath = fromPath.normalize('NFC');
@@ -295,7 +296,8 @@ export class FolderSyncDocuments {
       );
       const source = documentAt(view, cloudFromPath);
       if (source === 'busy') throw new FolderSyncSnapshotBusyError(fromPath);
-      if (source === 'absent') return { kind: 'source-gone' };
+      if (source === 'absent' || (pageId !== undefined && source.item.itemId !== pageId))
+        return { kind: 'source-gone' };
       const dependencies = await api.snapshot(
         identity,
         [],

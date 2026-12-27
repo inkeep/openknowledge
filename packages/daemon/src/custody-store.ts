@@ -47,6 +47,8 @@ import {
   equalPublishedFiles,
   type FileObservation,
   freeBytes,
+  landedOverAccounted,
+  neverTouchedPage,
   PUBLICATION_OP_ID,
   type PublicationRecord,
 } from './publication.ts';
@@ -1480,14 +1482,10 @@ export class CustodyStore {
       if (
         publication === null ||
         publication.id !== publicationId ||
-        !publication.publicationSucceeded ||
-        publication.stagedIdentity === null ||
         publication.phase !== 'held' ||
-        (publication.holdReason !== 'destination-recreated' &&
-          publication.holdReason !== 'recovery-required') ||
         publication.localBytes !== null ||
         publication.sourceRemoval !== null ||
-        !equalPublicationBytes(publication.displacedBytes, publication.accountedBytes) ||
+        !((base !== null && neverTouchedPage(publication)) || landedOverAccounted(publication)) ||
         replica === null ||
         replica.seq < publication.seq ||
         (base !== null && base.seq > publication.seq) ||
@@ -1499,14 +1497,16 @@ export class CustodyStore {
       const pending = this.readPublicationAbsence(key);
       if (pending !== null && pending.publicationId !== publicationId)
         throw new Error('A different publication absence still owns this document');
-      this.#putBase(key, publication.seq, publication.incomingBytes);
-      this.#putMapping(key, publication.seq, {
-        relPath: mapping.relPath,
-        fileIdentity: publication.stagedIdentity,
-        inode: fileIdOfIdentity(publication.stagedIdentity),
-        size: publication.incomingBytes.byteLength,
-        contentHash: sha256Bytes(publication.incomingBytes),
-      });
+      if (landedOverAccounted(publication)) {
+        this.#putBase(key, publication.seq, publication.incomingBytes);
+        this.#putMapping(key, publication.seq, {
+          relPath: mapping.relPath,
+          fileIdentity: publication.stagedIdentity,
+          inode: fileIdOfIdentity(publication.stagedIdentity),
+          size: publication.incomingBytes.byteLength,
+          contentHash: sha256Bytes(publication.incomingBytes),
+        });
+      }
       this.#prep(
         `INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(workspace_id, doc_id, op_id)
@@ -1796,6 +1796,11 @@ export class CustodyStore {
       key.docId,
     );
     this.clearDocStatus(key);
+  }
+
+  holdsForChoice(key: DocKey, reason: string): boolean {
+    if (reason === 'conflict') return this.readConflicts(key).length > 0;
+    return reason === 'cloud-conflict-markers' && this.readQuarantine(key) !== null;
   }
 
   recordQuarantine(key: DocKey, status: { reason: string }): void {

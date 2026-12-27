@@ -465,13 +465,13 @@ export class StuckRegistry {
     return this.clear(docId, 'server');
   }
 
-  #conflictOutlasts(existing: StuckEntry, reason: StuckReason): boolean {
+  #choiceOutlasts(existing: StuckEntry, reason: StuckReason): boolean {
+    const key: DocKey = { workspaceId: this.#workspaceId, docId: existing.docId };
     return (
-      existing.reason === 'conflict' &&
       existing.owner === 'user' &&
       reason !== 'conflict' &&
-      this.#custody.readConflicts({ workspaceId: this.#workspaceId, docId: existing.docId })
-        .length > 0
+      reason !== existing.reason &&
+      this.#custody.holdsForChoice(key, existing.reason)
     );
   }
 
@@ -613,7 +613,7 @@ export class StuckRegistry {
       return existing;
     }
 
-    if (this.#conflictOutlasts(existing, input.reason)) {
+    if (this.#choiceOutlasts(existing, input.reason)) {
       if (input.originalOperationId !== undefined)
         this.#persist(existing, input.originalOperationId);
       return existing;
@@ -1036,7 +1036,7 @@ export class StuckRegistry {
     )
       return null;
     if (origin === 'legacy-unknown' || outcome === 'identity-uncertain') return null;
-    if (entry.reason === 'conflict' || entry.reason === 'cloud-conflict-markers') return null;
+    if (awaitsVersionChoice(entry)) return null;
     return entry;
   }
 
@@ -1059,6 +1059,21 @@ export class StuckRegistry {
     )
       this.#emitStuck(entry);
     return entry;
+  }
+
+  endWait(docId: string): boolean {
+    const entry = this.get(docId);
+    const now = this.#now();
+    if (
+      entry === null ||
+      entry.recovery.lifecycle !== 'scheduled' ||
+      entry.attempts >= this.attemptLimit(docId) ||
+      now >= entry.recovery.deadlineAtMs
+    )
+      return false;
+    entry.nextRetryAtMs = now;
+    this.#persist(entry);
+    return true;
   }
 
   retryUncreated(
@@ -1294,6 +1309,10 @@ const STOPS: ReadonlySet<string> = new Set<CloudFolderRecoveryStop>(['attempts',
 
 function isStop(outcome: string | null): outcome is CloudFolderRecoveryStop {
   return outcome !== null && STOPS.has(outcome);
+}
+
+export function awaitsVersionChoice({ reason }: Pick<StuckEntry, 'reason'>): boolean {
+  return reason === 'conflict' || reason === 'cloud-conflict-markers';
 }
 
 function grantsWork(how: UnstuckHow): boolean {

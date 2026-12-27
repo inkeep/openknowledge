@@ -30,6 +30,7 @@ This page has only what those three leave out.
 **Sync tries again by itself** for `unreachable`, for `resident-limit` and while the row says so.
 All tries of one page share one budget, which survives a restart, so starting the app again doesn't make it try more often.
 A page whose tries have run out opens again when its bytes, its text in Cloud or the app's version changes.
+A wait also ends when the page is deleted in Cloud or its file moves, because that settles what the failed write was for.
 Attachments and links have waits of their own. A link refused because the account may not edit is sent again right after a restart.
 
 ## Is the change in Cloud?
