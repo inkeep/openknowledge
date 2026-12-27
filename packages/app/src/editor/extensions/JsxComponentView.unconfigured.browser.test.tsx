@@ -9,13 +9,18 @@ import { sharedExtensions } from './shared';
 
 withAppStylesheet();
 
-function UnconfiguredEmbed() {
+interface Block {
+  readonly componentName: string;
+  readonly props: Readonly<Record<string, unknown>>;
+}
+
+function PageWith({ blocks }: { blocks: readonly Block[] }) {
   const editor = useEditor({
     extensions: sharedExtensions,
     content: {
       type: 'doc',
       content: [
-        { type: 'jsxComponent', attrs: { componentName: 'Embed', kind: 'element', props: {} } },
+        ...blocks.map((attrs) => ({ type: 'jsxComponent', attrs: { ...attrs, kind: 'element' } })),
         { type: 'paragraph' },
       ],
     },
@@ -32,10 +37,45 @@ test('a component still to be set up shows only its properties button, whatever 
   onTestFinished(() => act(() => dynamicActivate('en')));
   await act(() => dynamicActivate('es'));
   await act(async () => {
-    renderWithI18n(<UnconfiguredEmbed />);
+    renderWithI18n(<PageWith blocks={[{ componentName: 'Embed', props: {} }]} />);
   });
   await userEvent.hover(document.body, { position: { x: 2, y: 2 } });
 
   await expect.element(screen.getByRole('button', { name: /^Propiedades/ })).toBeVisible();
   expect(screen.queryByRole('button', { name: /^Eliminar/ })).toBeNull();
+});
+
+test('an empty block asks for its content in the chosen language, also when that changes while the page is open', async () => {
+  const blocks = [
+    { componentName: 'img', props: { src: '' }, asks: 'Add an image' },
+    { componentName: 'CommonMarkImage', props: { src: '' }, asks: 'Add an image' },
+    { componentName: 'video', props: { src: '' }, asks: 'Add a video' },
+    { componentName: 'audio', props: { src: '' }, asks: 'Add audio' },
+    { componentName: 'Pdf', props: { src: '' }, asks: 'Add a PDF' },
+    { componentName: 'File', props: { src: '' }, asks: 'Add a file' },
+    { componentName: 'Embed', props: { src: '' }, asks: 'Embed a URL' },
+    { componentName: 'DollarMath', props: { formula: '' }, asks: 'Add math' },
+    { componentName: 'MermaidFence', props: { chart: '' }, asks: 'Add a Mermaid diagram' },
+    { componentName: 'Mirror', props: { src: '' }, asks: 'Add a mirror' },
+    { componentName: 'Excalidraw', props: { src: '' }, asks: 'Add an Excalidraw board' },
+  ];
+  const english = blocks.map(({ asks }) => asks);
+  const asked = () =>
+    Array.from(
+      document.querySelectorAll('[data-descriptor-placeholder]'),
+      (box) => box.textContent,
+    );
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('en'));
+  await act(async () => {
+    renderWithI18n(
+      <PageWith blocks={blocks.map(({ componentName, props }) => ({ componentName, props }))} />,
+    );
+  });
+  await expect.poll(asked).toEqual(english);
+
+  await act(() => dynamicActivate('es'));
+
+  await expect.poll(() => asked().filter((words, index) => words === english[index])).toEqual([]);
+  expect(asked()).toHaveLength(english.length);
 });

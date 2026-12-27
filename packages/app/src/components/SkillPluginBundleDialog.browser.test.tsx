@@ -67,12 +67,15 @@ const importedSkill = (name: unknown) => ({
   outcome: 'created',
 });
 let changeBrainOnImport = false;
+let refused: { skill: string; status: number; body: object } | undefined;
 
 function answer(seen: SeenRequest): Response {
   if (seen.route === 'skills' && seen.method === 'GET')
     return Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} });
   if (seen.route === 'skills/import' && seen.method === 'POST')
-    return Response.json(importedSkill(seen.body?.skill));
+    return refused !== undefined && seen.body?.skill === refused.skill
+      ? Response.json(refused.body, { status: refused.status })
+      : Response.json(importedSkill(seen.body?.skill));
   return Response.json({ message: 'Not in this fixture' }, { status: 404 });
 }
 
@@ -80,6 +83,7 @@ beforeEach(() => {
   requests = [];
   bulkImports.length = 0;
   changeBrainOnImport = false;
+  refused = undefined;
   setBrowserBrainId(BRAIN_ID);
   setBrainRuntime(true);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -152,6 +156,33 @@ describe('adding a plugin bundle', () => {
     expect(shownNotices()).toEqual([
       { type: 'success', title: 'Added 1 skill from Example', description: null },
     ]);
+  });
+
+  test.each([
+    {
+      when: 'one skill is refused',
+      status: 409,
+      body: { code: 'CONFLICT', message: 'This brain has another skill with that name.' },
+      title:
+        "Added 3, but 1 couldn't be added: beta (This brain has another skill with that name.)",
+    },
+    {
+      when: 'the first refusal stops the rest',
+      status: 503,
+      body: { code: 'SERVICE_UNAVAILABLE', message: 'skills.sh is unreachable.' },
+      title:
+        "Added 1, but 3 couldn't be added: beta (skills.sh is unreachable.), gamma, delta (Not attempted after beta failed: skills.sh is unreachable.)",
+    },
+  ])('the notice gives each reason once when $when', async ({ status, body, title }) => {
+    refused = { skill: 'beta', status, body };
+    renderBundle(['alpha', 'beta', 'gamma', 'delta']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Select all' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add to brain' }));
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title, description: null }]),
+    );
   });
 
   test('on a computer with Global skills, Add to Global imports into the Global skills and into no agent', async () => {

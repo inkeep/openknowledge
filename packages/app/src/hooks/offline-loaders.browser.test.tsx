@@ -69,16 +69,26 @@ describe('skills offline loading', () => {
     expect(screen.queryByText(OFFLINE)).toBeNull();
   });
 
-  test.each([false, true])(
-    'local/non-network errors retain the original message (cloud: %s)',
-    async (cloud) => {
-      if (cloud) {
-        openCloudBrain();
-        fetchSkills.mockRejectedValue(new Error('Permission denied'));
-      }
-      const originalMessage = cloud ? 'Permission denied' : 'Failed to fetch';
+  test.each([
+    {
+      failure: 'a lost connection to a local brain',
+      cloud: false,
+      error: new TypeError('Failed to fetch'),
+      shown: 'The server is unavailable right now. Try again in a moment.',
+    },
+    {
+      failure: 'another failure in a Cloud brain',
+      cloud: true,
+      error: new Error('Permission denied'),
+      shown: 'Permission denied',
+    },
+  ])(
+    '$failure is not called offline, and is not read again on reconnect',
+    async ({ cloud, error, shown }) => {
+      if (cloud) openCloudBrain();
+      fetchSkills.mockRejectedValue(error);
       render(<Loader />);
-      await expect.element(page.getByText(originalMessage)).toBeVisible();
+      await expect.element(page.getByText(shown)).toBeVisible();
       expect(screen.queryByText(OFFLINE)).toBeNull();
       expect(fetchSkills).toHaveBeenCalled();
 
@@ -89,7 +99,7 @@ describe('skills offline loading', () => {
       });
 
       expect(fetchSkills).toHaveBeenCalledTimes(attempts);
-      expect(screen.getByText(originalMessage)).toBeVisible();
+      expect(screen.getByText(shown)).toBeVisible();
     },
   );
 });

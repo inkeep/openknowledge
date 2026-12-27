@@ -428,6 +428,12 @@ msgstr "এই কম্পিউটারে {agentName} {0} মোডে শ�
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "এই কম্পিউটারে {agentName} বড় প্রসঙ্গ উইন্ডো নিয়ে শুরু করতে পারেনি, তাই এই আলাপ সাধারণ উইন্ডো ব্যবহার করে।"
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "এই কম্পিউটারে {agentName} {0}-এর জন্য {listed} ব্যবহার করতে পারেনি, তাই এই আলাপ {1} দিয়ে শুরু হয়েছে।"
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "এই কম্পিউটারে {agentName} {0}-এর জন্য {listed} ব্যবহার করতে পারেনি, তাই এই আলাপ তার ডিফল্ট ব্যবহার করে।"
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "এই কম্পিউটারে {agentName} {0}-এর জন্য {saved} দেয় না, তাই এই আলাপ {1} দিয়ে শুরু হয়েছে।"
 
@@ -2407,6 +2413,9 @@ msgstr "যোগ করুন"
 msgid "Add {commandName} to PATH"
 msgstr "{commandName} PATH-এ যোগ করুন"
 
+msgid "Add {name}"
+msgstr "{name} যোগ করুন"
+
 msgid "Add a card"
 msgstr "কার্ড যোগ করুন"
 
@@ -2434,11 +2443,32 @@ msgstr "এখানে একটি পাদটীকা চিহ্ন য�
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "একটি হ্যাশট্যাগ যোগ করুন যা এই পাতাকে একই হ্যাশট্যাগযুক্ত অন্য পাতার সঙ্গে গোষ্ঠীভুক্ত করে।"
 
+msgid "Add a Mermaid diagram"
+msgstr "একটি Mermaid চিত্র যোগ করুন"
+
+msgid "Add a mirror"
+msgstr "একটি মিরর যোগ করুন"
+
 msgid "Add a name before “{name}”."
 msgstr "“{name}”-এর আগে একটি নাম যোগ করুন।"
 
+msgid "Add a PDF"
+msgstr "একটি PDF যোগ করুন"
+
+msgid "Add a video"
+msgstr "একটি ভিডিও যোগ করুন"
+
+msgid "Add an Excalidraw board"
+msgstr "একটি Excalidraw বোর্ড যোগ করুন"
+
+msgid "Add an image"
+msgstr "একটি ছবি যোগ করুন"
+
 msgid "Add at least one letter or number."
 msgstr "অন্তত একটি অক্ষর বা সংখ্যা যোগ করুন।"
+
+msgid "Add audio"
+msgstr "অডিও যোগ করুন"
 
 msgid "Add block below"
 msgstr "নিচে ব্লক যোগ করুন"
@@ -2472,6 +2502,9 @@ msgstr "{keyName}-এ আইটেম যোগ করুন"
 
 msgid "Add link"
 msgstr "লিংক যোগ করুন"
+
+msgid "Add math"
+msgstr "একটি সমীকরণ যোগ করুন"
 
 msgid "Add members"
 msgstr "সদস্য যোগ করুন"
@@ -16514,9 +16547,6 @@ msgstr "এই ব্রেইন আবার ব্যবহার করা �
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "এই ব্রেইনটি অন্য একটি সেটআপে ব্যস্ত। সেটি শেষ হওয়া পর্যন্ত অপেক্ষা করে আবার চেষ্টা করুন।"
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "এই ব্রেইনটি অন্য অনুরোধ নিয়ে ব্যস্ত। একটু পরে আবার চেষ্টা করুন।"
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "এই ব্রেইনটি অন্য কাজে ব্যস্ত। একটু পরে আবার চেষ্টা করুন।"
 
@@ -17843,6 +17873,9 @@ msgstr "একবারে যোগ করার জন্য ফাইল অ�
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "অনেক বেশি বার্তা অপেক্ষায় আছে। আগে {agentName}-কে সেগুলো শেষ করতে দিন।"
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "এখন একসঙ্গে অনেক বেশি অনুরোধ চলছে। একটু পরে আবার চেষ্টা করুন।"
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "অনেক বেশি অনুরোধ। আরেকটি কোড চাওয়ার আগে এক মিনিট অপেক্ষা করুন।"

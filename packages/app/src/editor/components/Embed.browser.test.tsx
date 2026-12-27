@@ -162,7 +162,7 @@ describe('Embed address', () => {
       { container: detached, baseElement: detached },
     );
 
-    expect(getByText('Intégrez une URL')).toBeTruthy();
+    expect(getByText('Intégrer une URL')).toBeTruthy();
     expect(getByText('L’URL doit commencer par http:// ou https://')).toBeTruthy();
     expect(getByText('Embed n’accepte que les URL d’une autre origine')).toBeTruthy();
     expect(getByTitle('Contenu intégré').tagName).toBe('IFRAME');

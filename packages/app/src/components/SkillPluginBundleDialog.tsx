@@ -2,8 +2,9 @@ import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import type { PluginBundleMetadata } from '@inkeep/openknowledge-core/skills-catalog/schema';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EntityName } from '@/components/entity-name';
+import { FailedSkillNames } from '@/components/FailedSkillNames';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
 import {
@@ -112,15 +113,9 @@ function OpenSkillPluginBundleDialog({
     const unconfirmed = result.results.filter(({ status }) => status === 'unconfirmed');
     for (const { requested } of unconfirmed) showUnconfirmedSkillChange(requested);
     if (failed > 0) {
-      const failedNames = result.results
-        .filter((r) => r.status === 'failed')
-        .map(({ requested }, index) => (
-          <Fragment key={requested}>
-            <span>{index === 0 ? '' : ', '}</span>
-            <EntityName>{requested}</EntityName>
-          </Fragment>
-        ));
-      const names = <>{failedNames}</>;
+      const names = (
+        <FailedSkillNames skills={result.results.filter(({ status }) => status === 'failed')} />
+      );
       toast.show({
         title: (
           <Trans>

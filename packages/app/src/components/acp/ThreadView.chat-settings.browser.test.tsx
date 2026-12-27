@@ -398,6 +398,17 @@ test('a model picked in a chat starts the next chat with that agent, even after 
 
   view.agentReports({
     ...info,
+    configOptions: [
+      ...(info.configOptions ?? []),
+      {
+        id: 'effort',
+        name: 'Effort',
+        type: 'select',
+        currentValue: 'high',
+        options: [{ value: 'high', name: 'High' }],
+      },
+      { id: 'web', name: 'Web search', type: 'boolean', currentValue: false },
+    ],
     modes: {
       currentModeId: 'auto',
       availableModes: [
@@ -413,13 +424,23 @@ test('a model picked in a chat starts the next chat with that agent, even after 
         saved: 'gpt-5.5',
         nowUsing: '5.6 Sol',
       },
+      {
+        kind: 'config-option',
+        optionId: 'effort',
+        optionName: 'Effort',
+        saved: 'xhigh',
+        nowUsing: 'High',
+      },
+      { kind: 'config-option', optionId: 'web', optionName: 'Web search', saved: true },
       { kind: 'mode', saved: 'full-access', nowUsing: 'Auto' },
       { kind: 'context-window' },
     ],
   });
   expect((await screen.findByTestId('agent-thread-new-chat-stale')).textContent).toBe(
     [
-      "Codex on this computer doesn't offer gpt-5.5 for Model, so this chat started on 5.6 Sol.",
+      "Codex on this computer couldn't use 5.5 for Model, so this chat started on 5.6 Sol.",
+      "Codex on this computer doesn't offer xhigh for Effort, so this chat started on High.",
+      "Codex on this computer couldn't use on for Web search, so this chat uses its default.",
       "Codex on this computer couldn't start in the Full access mode, so this chat started in Auto.",
       "Codex on this computer couldn't start with a larger context window, so this chat uses its normal one.",
     ].join(''),

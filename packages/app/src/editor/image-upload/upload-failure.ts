@@ -10,6 +10,7 @@ import { getBrainOpenState } from '@/lib/brain-open-store';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { folderSyncPausedReason } from '@/lib/folder-sync-refusal';
 import { failedOpenWriteGuidance, openingWriteGuidance } from '@/lib/public-api-failure';
+import { serverUnavailableGuidance } from '@/lib/public-api-guidance';
 import { REASON_COPY } from '@/lib/reason-copy';
 import {
   type StorageRefusedLimit,
@@ -167,7 +168,7 @@ const UPLOAD_PROBLEM_COPY = {
   'urn:openknowledge:error:brain-busy': () =>
     getBrainOpenState().phase === 'checking'
       ? openingWriteGuidance()
-      : t`This brain is busy with other requests. Try again in a moment.`,
+      : t`Too many requests are running right now. Try again in a moment.`,
   'urn:openknowledge:error:sync-not-active': () => folderSyncPausedReason(),
   'urn:openknowledge:error:request-timeout': uploadTookTooLongMessage,
   'urn:openknowledge:error:api-timeout': uploadTookTooLongMessage,
@@ -180,8 +181,7 @@ const UPLOAD_PROBLEM_COPY = {
   'urn:openknowledge:error:folder-sync-binding-not-current': folderSyncRefusedMessage,
   'urn:openknowledge:error:folder-sync-operation-required': folderSyncRefusedMessage,
   'urn:openknowledge:error:unknown-brain': brainUnavailableMessage,
-  'urn:openknowledge:error:api-unavailable': () =>
-    t`The server is unavailable right now. Try again in a moment.`,
+  'urn:openknowledge:error:api-unavailable': serverUnavailableGuidance,
   'urn:openknowledge:error:storage-full': () => t`There is no storage space left for this upload.`,
   'urn:openknowledge:error:storage-quota-exceeded': storageQuotaExceededMessage,
   'urn:openknowledge:error:storage-limit-reached': () =>

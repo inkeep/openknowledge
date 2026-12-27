@@ -534,7 +534,6 @@ export const openKnowledge = {
     category: 'media',
     icon: 'Image',
     searchTerms: ['image', 'zoom', 'picture', 'photo'],
-    placeholder: { label: 'Add an image' },
     props: {
       src: { defaultValue: '', accept: ALLOWED_IMAGE_MIME_TYPES, autoFocus: true },
       width: { advanced: true },
@@ -555,7 +554,6 @@ export const openKnowledge = {
     category: 'media',
     icon: 'SquarePlay',
     searchTerms: ['video', 'media', 'player', 'mp4', 'webm', 'movie'],
-    placeholder: { label: 'Add a video' },
     props: {
       src: { defaultValue: '', accept: ALLOWED_VIDEO_MIME_TYPES, autoFocus: true },
       controls: {
@@ -593,7 +591,6 @@ export const openKnowledge = {
     category: 'media',
     icon: 'Volume2',
     searchTerms: ['audio', 'sound', 'music', 'mp3', 'podcast', 'player'],
-    placeholder: { label: 'Add audio' },
     props: {
       src: { defaultValue: '', accept: ALLOWED_AUDIO_MIME_TYPES, autoFocus: true },
       controls: { defaultValue: true, advanced: true, omitOnDefault: true },
@@ -609,7 +606,6 @@ export const openKnowledge = {
     category: 'media',
     icon: 'FileText',
     searchTerms: ['pdf', 'document', 'embed', 'pdfjs'],
-    placeholder: { label: 'Add a PDF' },
     props: {
       src: { defaultValue: '', accept: ALLOWED_PDF_MIME_TYPES, autoFocus: true },
       title: { advanced: true },
@@ -629,7 +625,6 @@ export const openKnowledge = {
     category: 'media',
     icon: 'Paperclip',
     searchTerms: ['file', 'attachment', 'download', 'document', 'zip', 'docx', 'doc'],
-    placeholder: { label: 'Add a file' },
     props: {
       src: { defaultValue: '', accept: ['*/*'], autoFocus: true },
     },
@@ -638,7 +633,6 @@ export const openKnowledge = {
     category: 'embed',
     icon: 'AppWindow',
     searchTerms: ['embed', 'iframe', 'website', 'page', 'inline', 'frame', 'preview'],
-    placeholder: { label: 'Embed a URL' },
     props: {
       src: { defaultValue: '', autoFocus: true },
       width: { advanced: true, cssLengthInput: true },
@@ -716,7 +710,6 @@ export const openKnowledge = {
       'pie',
       'chart',
     ],
-    placeholder: { label: 'Add a Mermaid diagram' },
     props: {
       chart: { hidden: true },
     },

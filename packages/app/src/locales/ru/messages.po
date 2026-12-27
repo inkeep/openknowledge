@@ -430,6 +430,12 @@ msgstr "{agentName} на этом компьютере не смог запус�
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} на этом компьютере не смог запуститься с увеличенным окном контекста, поэтому этот чат использует обычное."
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "{agentName} на этом компьютере не смог использовать {listed} для {0}, поэтому этот чат начался с {1}."
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "{agentName} на этом компьютере не смог использовать {listed} для {0}, поэтому этот чат использует значение по умолчанию."
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "{agentName} на этом компьютере не предлагает {saved} для {0}, поэтому этот чат начался с {1}."
 
@@ -2409,6 +2415,9 @@ msgstr "Добавить"
 msgid "Add {commandName} to PATH"
 msgstr "Добавить {commandName} в PATH"
 
+msgid "Add {name}"
+msgstr "Добавить {name}"
+
 msgid "Add a card"
 msgstr "Добавить карту"
 
@@ -2436,11 +2445,32 @@ msgstr "Добавить здесь знак сноски, а её текст �
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "Добавить тег, объединяющий эту страницу с другими страницами с таким же тегом."
 
+msgid "Add a Mermaid diagram"
+msgstr "Добавить диаграмму Mermaid"
+
+msgid "Add a mirror"
+msgstr "Добавить зеркало"
+
 msgid "Add a name before “{name}”."
 msgstr "Добавьте имя перед «{name}»."
 
+msgid "Add a PDF"
+msgstr "Добавить PDF"
+
+msgid "Add a video"
+msgstr "Добавить видео"
+
+msgid "Add an Excalidraw board"
+msgstr "Добавить доску Excalidraw"
+
+msgid "Add an image"
+msgstr "Добавить изображение"
+
 msgid "Add at least one letter or number."
 msgstr "Добавьте хотя бы одну букву или цифру."
+
+msgid "Add audio"
+msgstr "Добавить аудио"
 
 msgid "Add block below"
 msgstr "Добавить блок ниже"
@@ -2474,6 +2504,9 @@ msgstr "Добавить элемент в «{keyName}»"
 
 msgid "Add link"
 msgstr "Добавить ссылку"
+
+msgid "Add math"
+msgstr "Добавить формулу"
 
 msgid "Add members"
 msgstr "Добавить участников"
@@ -6705,7 +6738,7 @@ msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Встроить актуальный снимок доски Excalidraw из этого мозга."
 
 msgid "Embed a URL"
-msgstr "Встройте URL"
+msgstr "Встроить URL"
 
 msgid "Embed a video with playback controls."
 msgstr "Встроить видео с элементами управления воспроизведением."
@@ -16516,9 +16549,6 @@ msgstr "Этот мозг снова доступен"
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "Этот мозг занят другой настройкой. Дождитесь её завершения и повторите попытку."
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "Этот мозг занят обработкой других запросов. Повторите попытку чуть позже."
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "Этот мозг сейчас занят другой работой. Повторите попытку чуть позже."
 
@@ -17845,6 +17875,9 @@ msgstr "Слишком много файлов, чтобы добавить их
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "В очереди уже слишком много сообщений. Дайте агенту {agentName} сначала обработать их."
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "Сейчас выполняется слишком много запросов. Повторите попытку чуть позже."
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "Слишком много запросов. Подождите минуту, прежде чем запрашивать новый код."

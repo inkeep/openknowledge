@@ -40,7 +40,7 @@ async function refuseUnlessListedCopy(
   options: CallOptions,
 ): Promise<void> {
   if (host === undefined) return;
-  const { hosts, forks } = await lookupNotSent(skills.get({ name }, options));
+  const { hosts, forks } = await lookupNotSent(skills.get({ name }, options), 'this-computer');
   if (hosts.includes(host)) return;
   emitSkillsChanged();
   throw forks.length > 0
@@ -56,7 +56,7 @@ async function saveDeviceSkillFile(
   await refuseUnlessListedCopy(skills, { name, host }, options);
   let ifMatch: string | undefined;
   if (createOnly !== true && base !== undefined) {
-    const current = await lookupNotSent(skills.files.get({ name, path }, options));
+    const current = await lookupNotSent(skills.files.get({ name, path }, options), 'this-computer');
     if (current.text !== base) throw skillFileChanged();
     ifMatch = current.etag;
   }

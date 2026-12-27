@@ -54,7 +54,7 @@ test.each([
     failure: 'a lost connection to a local brain',
     pathname: '/',
     error: new TypeError('Failed to fetch'),
-    title: 'Failed to fetch',
+    title: 'The server is unavailable right now. Try again in a moment.',
   },
 ])('the error toast of a failed action explains $failure', async ({ pathname, error, title }) => {
   vi.stubGlobal('window', { location: { pathname } });

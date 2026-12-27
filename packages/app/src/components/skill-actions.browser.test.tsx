@@ -4,6 +4,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import type { Notice } from '@/lib/toast';
+import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 
 const toastWarning = vi.fn<(notice: Notice) => void>();
 const toastSuccess = vi.fn<(notice: Notice) => void>();
@@ -84,6 +85,33 @@ describe('updating every skill from one source', () => {
       toastWarning.mock.invocationCallOrder[0] ?? 0,
     );
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  test('names a skill without a reason last, so that it does not seem to share the reason of others', async () => {
+    const tooLarge = 'This skill is too large.';
+    reimportSkillsBulk.mockResolvedValueOnce({
+      ok: true,
+      updated: 0,
+      upToDate: 0,
+      results: [
+        { requested: 'gone', status: 'not-found', warnings: [] },
+        { requested: 'writer', status: 'failed', error: tooLarge, warnings: [] },
+        { requested: 'reader', status: 'failed', error: tooLarge, warnings: [] },
+      ],
+    });
+    const { result } = renderHook(() => useSkillActions(), { wrapper: Locale });
+
+    await act(() =>
+      result.current.updateAllFromSource({
+        scope: 'project',
+        names: ['gone', 'writer', 'reader'],
+        sourceLabel: 'acme/tools',
+      }),
+    );
+
+    expect(toastWarning.mock.calls.map(([{ title }]) => renderedMessageText(title))).toEqual([
+      'acme/tools: 0 updated, 0 already up to date, 3 failed — writer, reader (This skill is too large.), gone',
+    ]);
   });
 });
 

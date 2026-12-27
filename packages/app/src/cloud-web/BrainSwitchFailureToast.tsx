@@ -3,6 +3,7 @@ import { useLingui } from '@lingui/react/macro';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { renderEntityName } from '@/components/entity-name';
+import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { dismissBrainSwitchFailure, retryBrainSwitch, useBrainSwitchFailure } from './brain-switch';
@@ -43,7 +44,9 @@ export function BrainSwitchFailureToast({ onFocusLost }: { onFocusLost: () => vo
       description:
         reason === 'refused'
           ? t`You may no longer have access to it, or it was moved or deleted.`
-          : t`Check your connection and try again.`,
+          : reason === 'being-applied'
+            ? t(REASON_COPY.membership_pending())
+            : t`Check your connection and try again.`,
       actions:
         reason === 'refused' && target.checksBeforeLeaving === true
           ? undefined

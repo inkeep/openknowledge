@@ -659,6 +659,11 @@ async function leaveOpenBrain(
   return 'left';
 }
 
+function failureReason(access: BrainAccessClassification): BrainSwitchFailure['reason'] {
+  if (access.kind === 'none') return 'refused';
+  return access.kind === 'unavailable' && access.beingApplied ? 'being-applied' : 'unreachable';
+}
+
 async function runBrainSwitch(
   router: CloudWebRouter,
   target: BrainNavigationTarget,
@@ -681,7 +686,7 @@ async function runBrainSwitch(
   }
   const refusedWithoutLeaving = (access: BrainAccessClassification): boolean => {
     if (!refusesEntry(access)) return false;
-    const reason = access.kind === 'none' ? 'refused' : 'unreachable';
+    const reason = failureReason(access);
     dispatch({
       kind: 'switch-failed',
       failure: {
@@ -780,7 +785,7 @@ async function runBrainSwitch(
       return false;
     }
     if (access.kind === 'none' || access.kind === 'unavailable') {
-      await fail(access.kind === 'none' ? 'refused' : 'unreachable');
+      await fail(failureReason(access));
       return false;
     }
     const preloaded = await preloadSwitchTarget(router, target, hash);

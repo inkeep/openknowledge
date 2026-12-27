@@ -111,9 +111,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['image', 'zoom', 'picture', 'photo'],
     category: 'media',
     icon: 'Image',
-    placeholder: {
-      label: 'Add an image',
-    },
     description:
       'An image that readers can click to zoom.\n\nSave the image file in the brain. Give the image alt text that says what it shows.\n\nThe wiki embed `![[diagram.png]]` shows the same image, with fewer props than the tag. So does the Markdown image `![Architecture diagram](./images/diagram.png)` when it is alone in its paragraph.',
     example: '<img src="./images/diagram.png" alt="Architecture diagram" />',
@@ -235,9 +232,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['video', 'media', 'player', 'mp4', 'webm', 'movie'],
     category: 'media',
     icon: 'SquarePlay',
-    placeholder: {
-      label: 'Add a video',
-    },
     description:
       'A video player with native controls. It is the component for YouTube, Vimeo and Loom links, not Embed.\n\nWhen the wiki embed `![[demo.mp4]]` is alone in its paragraph, it shows the same player, with fewer props than the tag.',
     example: '<video src="./media/demo.mp4" />',
@@ -348,9 +342,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['audio', 'sound', 'music', 'mp3', 'podcast', 'player'],
     category: 'media',
     icon: 'Volume2',
-    placeholder: {
-      label: 'Add audio',
-    },
     description:
       'An audio player with native controls.\n\nWhen the wiki embed `![[interview.mp3]]` is alone in its paragraph, it shows the same player, with fewer props than the tag.',
     example: '<audio src="./media/interview.mp3" />',
@@ -421,9 +412,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['pdf', 'document', 'embed', 'pdfjs'],
     category: 'media',
     icon: 'FileText',
-    placeholder: {
-      label: 'Add a PDF',
-    },
     description:
       'A PDF viewer with thumbnails, page navigation and zoom.\n\nThe anchor holds viewer settings. `page=3` opens the viewer at page 3, and `height=600` sets its height in pixels. Settings join with `&`, as in `anchor="page=3&height=600"`.',
     example: '<Pdf src="./files/report.pdf" anchor="page=2" />',
@@ -490,9 +478,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['file', 'attachment', 'download', 'document', 'zip', 'docx', 'doc'],
     category: 'media',
     icon: 'Paperclip',
-    placeholder: {
-      label: 'Add a file',
-    },
     description:
       'A downloadable file, shown as one row with its name, size and a download link.\n\nWhen the wiki embed `![[data.zip]]` is alone in its paragraph, it shows the same row, with fewer props than the tag.',
     example: '<File src="./files/data.zip" />',
@@ -515,9 +500,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     searchTerms: ['embed', 'iframe', 'website', 'page', 'inline', 'frame', 'preview'],
     category: 'embed',
     icon: 'AppWindow',
-    placeholder: {
-      label: 'Embed a URL',
-    },
     description:
       'A web page in a resizable frame, such as a demo or a Figma file. YouTube, Vimeo and Loom links go in video instead.',
     example:
@@ -733,9 +715,6 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     ],
     category: 'content',
     icon: 'Workflow',
-    placeholder: {
-      label: 'Add a Mermaid diagram',
-    },
     description:
       'A Mermaid diagram: flowchart, sequence, class, state, ER, gantt or pie. In Markdown it is a `mermaid` code fence.\n\nIn sequence diagrams, a raw `;` or `#` ends the message or label text. A comma, or the escapes `#59;` and `#35;`, keeps the text whole. A flowchart label with punctuation needs quotes: `A["label (with) punctuation"]`.\n\nIf a write returns a Mermaid parse warning, fix the fence and write it again.',
     example: '```mermaid\ngraph LR\n  A[Start] --> B[End]\n```',

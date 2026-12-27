@@ -22,15 +22,6 @@ test.each([
   expect(shouldRenderPlaceholder(getDescriptor(name), props)).toBe(asks);
 });
 
-test.each([
-  ['img', 'Add an image'],
-  ['video', 'Add a video'],
-  ['audio', 'Add audio'],
-  ['Math', 'Add math'],
-])('%s asks with "%s"', (name, label) => {
-  expect(resolveDescriptorPlaceholder(getDescriptor(name)).label).toBe(label);
-});
-
 test('every built-in component has an icon of its own', () => {
   const plain = builtInComponents
     .filter(({ icon }) => icon !== undefined)

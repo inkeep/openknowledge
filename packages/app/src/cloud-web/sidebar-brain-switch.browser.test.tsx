@@ -35,6 +35,8 @@ const SWITCH_KEPT_BRAIN =
 
 afterEach(closeShell);
 
+type AccessAnswer = 'admit' | 'refuse' | 'unavailable' | 'being-applied';
+
 function holdClassifications(...brainPaths: readonly string[]) {
   const held = new Map(
     brainPaths.map((brainPath) => {
@@ -44,7 +46,7 @@ function holdClassifications(...brainPaths: readonly string[]) {
         path,
         {
           projectPath: brainPath,
-          answer: Promise.withResolvers<'admit' | 'refuse' | 'unavailable'>(),
+          answer: Promise.withResolvers<AccessAnswer>(),
         },
       ] as const;
     }),
@@ -62,6 +64,7 @@ function holdClassifications(...brainPaths: readonly string[]) {
       const answer = await gate.answer.promise;
       answered.push(gate.projectPath);
       if (answer === 'unavailable') return new Response('Gateway refusal', { status: 401 });
+      if (answer === 'being-applied') return publicApiRefusalResponse('MEMBERSHIP_PENDING');
       const alias = gate.projectPath.split('/').at(-1);
       const brain = [ROADMAP, LAUNCH, GUIDES].find((entry) => entry.alias === alias);
       const brainId = brain?.brainId ?? '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c63';
@@ -70,7 +73,7 @@ function holdClassifications(...brainPaths: readonly string[]) {
     }),
   );
   routePublicApiRequests(window, (_scope, url, init) => fetch(url, init));
-  const answer = (brainPath: string, value: 'admit' | 'refuse' | 'unavailable') => {
+  const answer = (brainPath: string, value: AccessAnswer) => {
     for (const gate of held.values()) {
       if (gate.projectPath === brainPath) gate.answer.resolve(value);
     }
@@ -80,6 +83,7 @@ function holdClassifications(...brainPaths: readonly string[]) {
     answered: (): readonly string[] => [...answered],
     refuse: (brainPath: string) => answer(brainPath, 'refuse'),
     unavailable: (brainPath: string) => answer(brainPath, 'unavailable'),
+    beingApplied: (brainPath: string) => answer(brainPath, 'being-applied'),
     admit: (brainPath: string) => answer(brainPath, 'admit'),
   };
 }
@@ -247,6 +251,20 @@ test('a gateway 401 during a workspace switch falls back to workspace Home witho
   expect(shell.router.state.resolvedLocation?.pathname).toBe(`/${DOCS.alias}`);
   await waitFor(() => expect(failureToast("Couldn't open Guides")).toBeDefined());
   expect(navigations.urls()).toEqual([]);
+});
+
+test('a workspace switch to a brain whose access is still being applied says so, not to check the connection', async () => {
+  const shell = await openShellAt('/acme');
+  const classifications = holdClassifications(GUIDES_PATH);
+  classifications.beingApplied(GUIDES_PATH);
+
+  await act(() => switchToWorkspace(shell.router, landingOn(GUIDES)));
+
+  await waitFor(() =>
+    expect(failureToast("Couldn't open Guides")?.textContent).toContain(
+      'A permission change is still being applied. Try again in a moment.',
+    ),
+  );
 });
 
 test('Try again on a switch failure that fails again shows the new failure', async () => {

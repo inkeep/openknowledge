@@ -19,7 +19,7 @@ export interface BrainSwitchTarget extends BrainNavigationTarget {
 
 export interface BrainSwitchFailure {
   readonly target: BrainSwitchTarget;
-  readonly reason: 'refused' | 'unreachable';
+  readonly reason: 'refused' | 'being-applied' | 'unreachable';
   readonly shownOn: string | null;
   readonly leftFrom: string;
 }

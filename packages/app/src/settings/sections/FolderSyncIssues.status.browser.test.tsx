@@ -60,9 +60,9 @@ describe('Folder sync settings: the status under the folder path', () => {
 
     const status = await screen.findByTestId('folder-sync-status');
     expect(status.textContent).toMatch(/^Waiting for changes to finish · Waiting since \S/);
-    report(bridge, waiting('notes/busy.md'));
+    report(bridge, waiting('notes/busy\u202egpj.md'));
     expect(status.textContent).toBe(
-      'Waiting for changes to finish · Still changing: notes/busy.md',
+      'Waiting for changes to finish · Still changing: notes/busy\\u202egpj.md',
     );
     expect(status.title).toBe(status.textContent);
     expect(getComputedStyle(status).textOverflow).toBe('ellipsis');

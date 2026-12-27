@@ -13,8 +13,9 @@ import {
   PencilLine,
   Trash2,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { EntityName } from '@/components/entity-name';
+import { FailedSkillNames } from '@/components/FailedSkillNames';
 import { OpenInAgentContextSubmenu } from '@/components/handoff/OpenInAgentContextSubmenu';
 import { OpenInAgentEmptySpaceSubmenu } from '@/components/handoff/OpenInAgentEmptySpaceSubmenu';
 import {
@@ -157,17 +158,7 @@ export function useSkillActions(): SkillActions {
     const updated = result.updated;
     const upToDate = result.upToDate;
     if (failures.length > 0) {
-      const detail = (
-        <>
-          {failures.map(({ requested, error }, index) => (
-            <Fragment key={requested}>
-              <span>{index === 0 ? '' : ', '}</span>
-              <EntityName>{requested}</EntityName>
-              {error ? <span> ({error})</span> : null}
-            </Fragment>
-          ))}
-        </>
-      );
+      const detail = <FailedSkillNames skills={failures} />;
       const failed = failures.length;
       toast.show({
         title: (

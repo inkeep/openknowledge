@@ -182,19 +182,21 @@ test.for([
     failing: 'a failure that is not the network',
     address: `/projects/${BRAIN_ID}/`,
     error: new Error('Permission denied'),
+    shown: 'Permission denied',
   },
   {
-    failing: 'a network failure of a local brain',
+    failing: 'a lost local server',
     address: '/',
     error: new TypeError('Failed to fetch'),
+    shown: 'The server is unavailable right now. Try again in a moment.',
   },
 ])(
   '$failing shows its own message and is not read again on reconnect',
-  async ({ address, error }, { signal }) => {
+  async ({ address, error, shown }, { signal }) => {
     window.history.replaceState(null, '', address);
     failure = error;
     await openList('Orphans');
-    await advanceUntil(() => screen.getAllByText(error.message));
+    await advanceUntil(() => screen.getAllByText(shown));
     expect(screen.queryByText(OFFLINE)).toBeNull();
     const attempts = vi.mocked(fetch).mock.calls.length;
     act(() => notifyConnectionRecovered());

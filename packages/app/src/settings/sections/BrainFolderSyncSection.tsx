@@ -440,8 +440,10 @@ function FolderSync({
   const settlingDetail = (status: FolderLinkStatus): string | null => {
     const settling = state?.safety?.settling ?? null;
     if (status.kind !== 'working' || status.work !== 'settling' || settling == null) return null;
-    const path = settling.activePath;
-    if (path !== null) return t`Still changing: ${path}`;
+    if (settling.activePath !== null) {
+      const path = escapeNameForDisplay(settling.activePath);
+      return t`Still changing: ${path}`;
+    }
     if (settling.waitingSinceMs === null) return null;
     const since = new Intl.DateTimeFormat(i18n.locale || undefined, { timeStyle: 'short' }).format(
       new Date(settling.waitingSinceMs),

@@ -178,7 +178,7 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
     ).toBeGreaterThan(0);
     expect(screen.queryByText(OFFLINE)).toBeNull();
   });
-  test('local network failures retain the existing error', async () => {
+  test('a lost local server is not called offline and not read again on reconnect', async () => {
     await mountAndFailTheRetry();
     expect(
       (
@@ -187,7 +187,7 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
             ? 'History unavailable'
             : name === 'outline'
               ? 'Failed to load headings'
-              : 'Failed to fetch',
+              : 'The server is unavailable right now. Try again in a moment.',
         )
       ).length,
     ).toBeGreaterThan(0);

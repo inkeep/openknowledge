@@ -153,7 +153,7 @@ test.each([
   {
     answered: 'a lost connection to a brain on this computer',
     answer: () => Promise.reject(new TypeError('Failed to fetch')),
-    error: 'Failed to fetch',
+    error: 'The server is unavailable right now. Try again in a moment.',
   },
 ])('previewing an installed skill after $answered says "$error"', async ({ answer, error }) => {
   serveBrain().answer('brains.skills.get', answer);
@@ -361,7 +361,11 @@ test('a delete that removed only some copies says so and reads the skills again'
 });
 
 test.each([
-  { lookup: 'lost its connection', answer: droppedConnection, error: expect.any(String) },
+  {
+    lookup: 'lost its connection',
+    answer: droppedConnection,
+    error: 'The server is unavailable right now. Try again in a moment.',
+  },
   {
     lookup: 'was cut off',
     answer: () =>
@@ -378,6 +382,36 @@ test.each([
 
     expect(failed).toEqual({ ok: false, error });
     expect(brain.sent('brains.skills.delete')).toEqual([]);
+  },
+);
+
+const GLOBAL_COPY = { ...DEMO, scope: 'global', host: 'claude' } as const;
+
+test.each([
+  {
+    change: 'a save',
+    lookup: 'device.skills.files.get',
+    write: () =>
+      writeSkillFile({ ...DEMO, scope: 'global', path: 'a.md', content: 'two', base: 'one' }),
+  },
+  {
+    change: 'a deletion in one copy',
+    lookup: 'device.skills.get',
+    write: () => deleteSkillFile({ ...GLOBAL_COPY, path: 'a.md' }),
+  },
+] as const)(
+  '$change of a Global skill whose lookup loses its connection does not blame the cloud, though a Cloud brain is open',
+  async ({ lookup, write }) => {
+    vi.stubGlobal(
+      'window',
+      Object.assign(new EventTarget(), { location: { pathname: '/acme/handbook' } }),
+    );
+    serveDeviceSkills([deviceSkill('demo')]).answerLocal(lookup, droppedConnection);
+
+    expect(await write()).toMatchObject({
+      ok: false,
+      error: 'The server is unavailable right now. Try again in a moment.',
+    });
   },
 );
 

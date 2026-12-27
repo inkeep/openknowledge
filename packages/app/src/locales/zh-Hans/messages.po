@@ -428,6 +428,12 @@ msgstr "此电脑上的 {agentName} 无法以 {0} 模式启动，因此此对话
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "此电脑上的 {agentName} 无法以更大的上下文窗口启动，因此此对话使用常规窗口。"
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "此电脑上的 {agentName} 无法将 {listed} 用于 {0}，因此此对话以 {1} 开始。"
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "此电脑上的 {agentName} 无法将 {listed} 用于 {0}，因此此对话使用其默认值。"
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "此电脑上的 {agentName} 不为 {0} 提供 {saved}，因此此对话以 {1} 开始。"
 
@@ -2407,6 +2413,9 @@ msgstr "添加"
 msgid "Add {commandName} to PATH"
 msgstr "将 {commandName} 添加到 PATH"
 
+msgid "Add {name}"
+msgstr "添加 {name}"
+
 msgid "Add a card"
 msgstr "添加银行卡"
 
@@ -2434,11 +2443,32 @@ msgstr "在此处添加脚注标记，并在页面末尾添加脚注内容。"
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "添加话题标签，将此页面与带有相同标签的其他页面归为一组。"
 
+msgid "Add a Mermaid diagram"
+msgstr "添加 Mermaid 图示"
+
+msgid "Add a mirror"
+msgstr "添加镜像"
+
 msgid "Add a name before “{name}”."
 msgstr "请在“{name}”前添加名称。"
 
+msgid "Add a PDF"
+msgstr "添加 PDF"
+
+msgid "Add a video"
+msgstr "添加视频"
+
+msgid "Add an Excalidraw board"
+msgstr "添加 Excalidraw 画板"
+
+msgid "Add an image"
+msgstr "添加图片"
+
 msgid "Add at least one letter or number."
 msgstr "请至少加入一个字母或数字。"
+
+msgid "Add audio"
+msgstr "添加音频"
 
 msgid "Add block below"
 msgstr "在下方添加块"
@@ -2472,6 +2502,9 @@ msgstr "向 {keyName} 添加项目"
 
 msgid "Add link"
 msgstr "添加链接"
+
+msgid "Add math"
+msgstr "添加公式"
 
 msgid "Add members"
 msgstr "添加成员"
@@ -16514,9 +16547,6 @@ msgstr "此大脑已恢复可用"
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "此大脑正忙于另一项设置。请等它完成后重试。"
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "此大脑正忙于处理其他请求。请稍后再试。"
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "此大脑正忙于其他工作。请稍后再试。"
 
@@ -17843,6 +17873,9 @@ msgstr "一次添加的文件过多"
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "等待中的消息太多。请先让 {agentName} 处理完。"
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "当前正在处理的请求过多。请稍后再试。"
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "请求过多。请等待一分钟后再请求新的验证码。"

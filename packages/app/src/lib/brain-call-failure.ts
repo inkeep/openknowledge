@@ -20,7 +20,11 @@ import {
   thrownAsLostConnection,
   writeOutcomeUnknown,
 } from '@/lib/public-api-failure';
-import { clientOutdatedGuidance, gatewayFailureGuidance } from '@/lib/public-api-guidance';
+import {
+  clientOutdatedGuidance,
+  gatewayFailureGuidance,
+  serverUnavailableGuidance,
+} from '@/lib/public-api-guidance';
 
 type ProblemSlug = ProblemType extends `urn:openknowledge:error:${infer Slug}` ? Slug : never;
 
@@ -112,7 +116,16 @@ export function refusalOf(error: unknown): Refusal | undefined {
   };
 }
 
-export function lookupNotSent<T>(lookup: Promise<T>): Promise<T> {
+function lostConnectionText(server: 'brain' | 'this-computer'): string {
+  return server === 'brain' && isCloudBrain()
+    ? cloudActionOfflineCopy()
+    : serverUnavailableGuidance();
+}
+
+export function lookupNotSent<T>(
+  lookup: Promise<T>,
+  server: 'brain' | 'this-computer' = 'brain',
+): Promise<T> {
   return lookup.catch((error: unknown) => {
     const answerUnknown =
       error instanceof PageRefusal
@@ -120,10 +133,10 @@ export function lookupNotSent<T>(lookup: Promise<T>): Promise<T> {
         : publicApiCallMayHaveApplied(classifyPublicApiError(error));
     if (!answerUnknown) throw error;
     console.warn('[brain-call] the lookup before a change failed:', error);
-    const lost = isCloudBrain() && thrownAsLostConnection(error);
-    throw publicApiCallNotSent(
-      new Error(lost ? cloudActionOfflineCopy() : readFailureText(error), { cause: error }),
-    );
+    const text = thrownAsLostConnection(error)
+      ? lostConnectionText(server)
+      : readFailureText(error);
+    throw publicApiCallNotSent(new Error(text, { cause: error }));
   });
 }
 

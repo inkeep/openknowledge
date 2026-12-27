@@ -125,12 +125,12 @@ describe('uploadProblemMessage', () => {
     expect(message).toBe('Finishing opening. You can edit in a few seconds.');
   });
 
-  test('a busy refusal once the brain is open says the brain is busy', () => {
+  test('a busy refusal once the brain is open names no one, since the account or the server can be at its limit too', () => {
     const message = uploadProblemMessage(
       problemBody('urn:openknowledge:error:brain-busy', 'The project is busy.', 503),
     );
 
-    expect(message).toBe('This brain is busy with other requests. Try again in a moment.');
+    expect(message).toBe('Too many requests are running right now. Try again in a moment.');
   });
 
   test('an upload refused while folder sync is paused names the file and the pause the app holds', () => {

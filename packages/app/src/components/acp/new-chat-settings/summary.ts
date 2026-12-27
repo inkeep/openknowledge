@@ -46,6 +46,13 @@ export function staleSentence(
       const saved = typeof item.saved === 'boolean' ? (item.saved ? t`on` : t`off`) : item.saved;
       if (item.optionName === undefined)
         return t`${agentName} on this computer has no ${item.optionId} setting, so this chat uses its default for it.`;
+      const option = (info.configOptions ?? []).find((o) => o.id === item.optionId);
+      const listed =
+        typeof item.saved === 'boolean' ? saved : option && configValueName(option, item.saved);
+      if (listed !== undefined)
+        return item.nowUsing === undefined
+          ? t`${agentName} on this computer couldn't use ${listed} for ${item.optionName}, so this chat uses its default.`
+          : t`${agentName} on this computer couldn't use ${listed} for ${item.optionName}, so this chat started on ${item.nowUsing}.`;
       if (item.nowUsing === undefined)
         return t`${agentName} on this computer doesn't offer ${saved} for ${item.optionName}, so this chat uses its default.`;
       return t`${agentName} on this computer doesn't offer ${saved} for ${item.optionName}, so this chat started on ${item.nowUsing}.`;

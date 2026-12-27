@@ -428,6 +428,12 @@ msgstr "이 컴퓨터의 {agentName}이(가) {0} 모드로 시작하지 못해 �
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "이 컴퓨터의 {agentName}이(가) 더 큰 컨텍스트 창으로 시작하지 못해 이 채팅은 일반 창을 사용합니다."
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "이 컴퓨터의 {agentName}이(가) {0}에 {listed}을(를) 사용하지 못해 이 채팅은 {1}(으)로 시작했습니다."
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "이 컴퓨터의 {agentName}이(가) {0}에 {listed}을(를) 사용하지 못해 이 채팅은 기본값을 사용합니다."
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "이 컴퓨터의 {agentName}은(는) {0}에 대해 {saved}을(를) 제공하지 않아 이 채팅은 {1}(으)로 시작했습니다."
 
@@ -2407,6 +2413,9 @@ msgstr "추가"
 msgid "Add {commandName} to PATH"
 msgstr "{commandName}을(를) PATH에 추가"
 
+msgid "Add {name}"
+msgstr "{name} 추가"
+
 msgid "Add a card"
 msgstr "카드 추가"
 
@@ -2434,11 +2443,32 @@ msgstr "여기에 각주 표시를 넣고 페이지 끝에 각주 내용을 추�
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "같은 해시태그가 있는 다른 페이지와 이 페이지를 묶는 해시태그를 추가합니다."
 
+msgid "Add a Mermaid diagram"
+msgstr "Mermaid 다이어그램 추가"
+
+msgid "Add a mirror"
+msgstr "미러 추가"
+
 msgid "Add a name before “{name}”."
 msgstr "“{name}” 앞에 이름을 추가하세요."
 
+msgid "Add a PDF"
+msgstr "PDF 추가"
+
+msgid "Add a video"
+msgstr "동영상 추가"
+
+msgid "Add an Excalidraw board"
+msgstr "Excalidraw 보드 추가"
+
+msgid "Add an image"
+msgstr "이미지 추가"
+
 msgid "Add at least one letter or number."
 msgstr "문자 또는 숫자를 하나 이상 추가하세요."
+
+msgid "Add audio"
+msgstr "오디오 추가"
 
 msgid "Add block below"
 msgstr "아래에 블록 추가"
@@ -2472,6 +2502,9 @@ msgstr "{keyName}에 항목 추가"
 
 msgid "Add link"
 msgstr "링크 추가"
+
+msgid "Add math"
+msgstr "수식 추가"
 
 msgid "Add members"
 msgstr "멤버 추가"
@@ -16514,9 +16547,6 @@ msgstr "이 브레인을 다시 사용할 수 있습니다"
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "이 브레인에서 다른 설정이 진행 중입니다. 끝날 때까지 기다린 뒤 다시 시도하세요."
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "이 브레인은 다른 요청을 처리하느라 바쁩니다. 잠시 후 다시 시도하세요."
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "이 브레인은 다른 작업을 처리하느라 바쁩니다. 잠시 후 다시 시도하세요."
 
@@ -17843,6 +17873,9 @@ msgstr "한 번에 추가하기에는 파일이 너무 많습니다"
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "대기 중인 메시지가 너무 많습니다. 먼저 {agentName}이(가) 처리하도록 기다리세요."
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "지금 처리 중인 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "요청이 너무 많습니다. 1분 후에 다른 코드를 요청하세요."

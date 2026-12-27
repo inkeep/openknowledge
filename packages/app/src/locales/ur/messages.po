@@ -428,6 +428,12 @@ msgstr "اس کمپیوٹر پر {agentName} {0} موڈ میں شروع نہیں
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "اس کمپیوٹر پر {agentName} بڑی سیاق و سباق ونڈو کے ساتھ شروع نہیں ہو سکا، اس لیے یہ گفتگو عام ونڈو استعمال کرتی ہے۔"
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "اس کمپیوٹر پر {agentName} {0} کے لیے {listed} استعمال نہیں کر سکا، اس لیے یہ گفتگو {1} سے شروع ہوئی۔"
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "اس کمپیوٹر پر {agentName} {0} کے لیے {listed} استعمال نہیں کر سکا، اس لیے یہ گفتگو اس کا ڈیفالٹ استعمال کرتی ہے۔"
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "اس کمپیوٹر پر {agentName} {0} کے لیے {saved} پیش نہیں کرتا، اس لیے یہ گفتگو {1} سے شروع ہوئی۔"
 
@@ -2407,6 +2413,9 @@ msgstr "شامل کریں"
 msgid "Add {commandName} to PATH"
 msgstr "{commandName} کو PATH میں شامل کریں"
 
+msgid "Add {name}"
+msgstr "{name} شامل کریں"
+
 msgid "Add a card"
 msgstr "کارڈ شامل کریں"
 
@@ -2434,11 +2443,32 @@ msgstr "یہاں حاشیے کا نشان اور صفحے کے آخر میں ا�
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "ایسا ہیش ٹیگ شامل کریں جو اس صفحے کو اسی ہیش ٹیگ والے دوسرے صفحات کے ساتھ گروپ کرے۔"
 
+msgid "Add a Mermaid diagram"
+msgstr "Mermaid خاکہ شامل کریں"
+
+msgid "Add a mirror"
+msgstr "مرر شامل کریں"
+
 msgid "Add a name before “{name}”."
 msgstr "“{name}” سے پہلے نام شامل کریں۔"
 
+msgid "Add a PDF"
+msgstr "PDF شامل کریں"
+
+msgid "Add a video"
+msgstr "ویڈیو شامل کریں"
+
+msgid "Add an Excalidraw board"
+msgstr "Excalidraw بورڈ شامل کریں"
+
+msgid "Add an image"
+msgstr "تصویر شامل کریں"
+
 msgid "Add at least one letter or number."
 msgstr "کم از کم ایک حرف یا عدد شامل کریں۔"
+
+msgid "Add audio"
+msgstr "آڈیو شامل کریں"
 
 msgid "Add block below"
 msgstr "نیچے بلاک شامل کریں"
@@ -2472,6 +2502,9 @@ msgstr "{keyName} میں آئٹم شامل کریں"
 
 msgid "Add link"
 msgstr "لنک شامل کریں"
+
+msgid "Add math"
+msgstr "فارمولا شامل کریں"
 
 msgid "Add members"
 msgstr "ارکان شامل کریں"
@@ -16514,9 +16547,6 @@ msgstr "یہ دماغ دوبارہ دستیاب ہے"
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "یہ دماغ کسی دوسرے سیٹ اپ میں مصروف ہے۔ اس کے مکمل ہونے کا انتظار کریں، پھر دوبارہ کوشش کریں۔"
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "یہ دماغ دوسری درخواستوں میں مصروف ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "یہ دماغ دوسرے کام میں مصروف ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
 
@@ -17843,6 +17873,9 @@ msgstr "ایک ساتھ شامل کرنے کے لیے فائلیں بہت زیا
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "بہت سے پیغامات پہلے سے انتظار میں ہیں۔ پہلے {agentName} کو انہیں نمٹانے دیں۔"
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "اس وقت بہت زیادہ درخواستیں چل رہی ہیں۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "بہت زیادہ درخواستیں۔ دوسرا کوڈ مانگنے سے پہلے ایک منٹ انتظار کریں۔"

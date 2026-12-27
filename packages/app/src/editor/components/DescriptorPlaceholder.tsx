@@ -1,9 +1,11 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { useLingui } from '@lingui/react/macro';
 import type { LucideIcon } from 'lucide-react';
 import type * as React from 'react';
 import { cn } from '@/lib/utils';
 
 interface DescriptorPlaceholderProps extends Omit<React.ComponentProps<'div'>, 'onClick'> {
-  label: string;
+  label: MessageDescriptor | string;
   Icon: LucideIcon;
   onClick?: () => void;
   selected?: boolean;
@@ -17,6 +19,7 @@ export function DescriptorPlaceholder({
   className,
   ...rest
 }: DescriptorPlaceholderProps) {
+  const { t } = useLingui();
   const props = {
     ...rest,
     tabIndex: -1,
@@ -31,7 +34,7 @@ export function DescriptorPlaceholder({
     children: (
       <>
         <Icon size={16} aria-hidden="true" />
-        <span>{label}</span>
+        <span>{typeof label === 'string' ? label : t(label)}</span>
       </>
     ),
   };

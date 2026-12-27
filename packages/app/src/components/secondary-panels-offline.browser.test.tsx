@@ -106,6 +106,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const SERVER_UNAVAILABLE = 'The server is unavailable right now. Try again in a moment.';
+
 const surfaces: {
   name: string;
   ui: () => ReactElement;
@@ -142,7 +144,7 @@ const surfaces: {
   {
     name: 'text preview',
     ui: () => <TextViewer assetPath="notes.csv" fileName="notes.csv" extension="csv" />,
-    existing: 'Failed to fetch',
+    existing: SERVER_UNAVAILABLE,
   },
 ];
 
@@ -170,7 +172,7 @@ describe.each(surfaces)('$name offline loading', ({ ui, existing, settled }) => 
       renderWithI18n(ui());
       expect(
         await screen.findByText(
-          existing === 'Failed to fetch' && cloud ? 'Permission denied' : existing,
+          existing === SERVER_UNAVAILABLE && cloud ? 'Permission denied' : existing,
         ),
       ).toBeTruthy();
       expect(screen.queryByText(OFFLINE)).toBeNull();

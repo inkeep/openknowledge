@@ -2,14 +2,13 @@ import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { cloudUnavailableOfflineCopy, isCloudBrain } from './cloud-connection-copy';
 import { isNetworkFailure } from './connectivity-retry';
 import { ResourceError } from './data/resource-error';
+import { serverUnavailableGuidance } from './public-api-guidance';
 
 function requestFailure(error: unknown): unknown {
   return error instanceof ResourceError && error.source === 'transport' ? error.cause : error;
 }
 
-export function isCloudNetworkError(error: unknown): boolean {
-  if (!isCloudBrain()) return false;
-  if (error === cloudUnavailableOfflineCopy()) return true;
+export function isLostConnection(error: unknown): boolean {
   const failure = requestFailure(error);
   return (
     isNetworkFailure(failure) &&
@@ -18,6 +17,11 @@ export function isCloudNetworkError(error: unknown): boolean {
       failure.message,
     )
   );
+}
+
+export function isCloudNetworkError(error: unknown): boolean {
+  if (!isCloudBrain()) return false;
+  return error === cloudUnavailableOfflineCopy() || isLostConnection(error);
 }
 
 function carriesTechnicalMessage(error: unknown): boolean {
@@ -29,5 +33,6 @@ function carriesTechnicalMessage(error: unknown): boolean {
 export function cloudLoadErrorMessage(error: unknown, fallback: string): string {
   if (isCloudNetworkError(error)) return cloudUnavailableOfflineCopy();
   if (carriesTechnicalMessage(error)) return fallback;
+  if (isLostConnection(error)) return serverUnavailableGuidance();
   return error instanceof Error ? error.message : fallback;
 }

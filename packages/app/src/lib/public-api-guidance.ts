@@ -54,6 +54,10 @@ export function unknownTeamGeneralAccessGuidance(): MessageDescriptor {
     : msg`This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Reload the page to get the latest version.`;
 }
 
+export function serverUnavailableGuidance(): string {
+  return t`The server is unavailable right now. Try again in a moment.`;
+}
+
 export function gatewayFailureGuidance(): string {
   return t`Something other than the OpenKnowledge server answered. A proxy, firewall or sign-in page may be in the way. Check your network and try again.`;
 }

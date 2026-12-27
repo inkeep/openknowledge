@@ -428,6 +428,12 @@ msgstr "此電腦上的 {agentName} 無法以 {0} 模式啟動，因此此對話
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "此電腦上的 {agentName} 無法以更大的上下文視窗啟動，因此此對話使用一般視窗。"
 
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat started on {1}."
+msgstr "此電腦上的 {agentName} 無法將 {listed} 用於 {0}，因此此對話以 {1} 開始。"
+
+msgid "{agentName} on this computer couldn't use {listed} for {0}, so this chat uses its default."
+msgstr "此電腦上的 {agentName} 無法將 {listed} 用於 {0}，因此此對話使用其預設值。"
+
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat started on {1}."
 msgstr "此電腦上的 {agentName} 不為 {0} 提供 {saved}，因此此對話以 {1} 開始。"
 
@@ -2407,6 +2413,9 @@ msgstr "新增"
 msgid "Add {commandName} to PATH"
 msgstr "將 {commandName} 新增到 PATH"
 
+msgid "Add {name}"
+msgstr "新增 {name}"
+
 msgid "Add a card"
 msgstr "新增信用卡"
 
@@ -2434,11 +2443,32 @@ msgstr "在此處加入註腳標記，並在頁面結尾加入註腳內容。"
 msgid "Add a hashtag that groups this page with others that share it."
 msgstr "加入主題標籤，將此頁面與帶有相同標籤的其他頁面歸為一組。"
 
+msgid "Add a Mermaid diagram"
+msgstr "新增 Mermaid 圖表"
+
+msgid "Add a mirror"
+msgstr "新增鏡像"
+
 msgid "Add a name before “{name}”."
 msgstr "請在「{name}」前加上名稱。"
 
+msgid "Add a PDF"
+msgstr "新增 PDF"
+
+msgid "Add a video"
+msgstr "新增影片"
+
+msgid "Add an Excalidraw board"
+msgstr "新增 Excalidraw 畫板"
+
+msgid "Add an image"
+msgstr "新增圖片"
+
 msgid "Add at least one letter or number."
 msgstr "請至少加入一個字母或數字。"
+
+msgid "Add audio"
+msgstr "新增音訊"
 
 msgid "Add block below"
 msgstr "在下方新增區塊"
@@ -2472,6 +2502,9 @@ msgstr "為 {keyName} 新增項目"
 
 msgid "Add link"
 msgstr "新增連結"
+
+msgid "Add math"
+msgstr "新增公式"
 
 msgid "Add members"
 msgstr "新增成員"
@@ -16514,9 +16547,6 @@ msgstr "這個大腦已可再次使用"
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "這個大腦正忙於另一項設定。請等它完成後再試一次。"
 
-msgid "This brain is busy with other requests. Try again in a moment."
-msgstr "此大腦正忙於處理其他請求。請稍候再試。"
-
 msgid "This brain is busy with other work. Try again shortly."
 msgstr "此大腦正忙於其他工作。請稍候再試。"
 
@@ -17843,6 +17873,9 @@ msgstr "一次新增的檔案過多"
 
 msgid "Too many messages are already waiting. Let {agentName} catch up first."
 msgstr "等待中的訊息太多。請先讓 {agentName} 處理完。"
+
+msgid "Too many requests are running right now. Try again in a moment."
+msgstr "目前正在處理的請求過多。請稍候再試。"
 
 msgid "Too many requests. Wait a minute before asking for another code."
 msgstr "要求次數過多。請等待一分鐘後再要求新的驗證碼。"
