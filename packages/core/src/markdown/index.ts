@@ -55,6 +55,7 @@ import {
   createStructuralFreshnessChecker,
   type StructuralFreshnessChecker,
 } from '../bridge/structural-freshness.ts';
+import { imageWords } from '../comments/leaf-text.ts';
 import type { LinkStyle } from '../extensions/link-fidelity.ts';
 import { renderWikiLink } from '../extensions/wiki-link.ts';
 import { serializeWikiEmbed } from '../registry/built-ins.ts';
@@ -80,6 +81,7 @@ import type {
   WikiLinkMdast,
 } from './mdast-augmentation.ts';
 import { parseWithFallback } from './parse-with-fallback.ts';
+import { restoreParserSource } from './parser-reservations.ts';
 import {
   createParseProcessor,
   createSerializeProcessor,
@@ -153,6 +155,24 @@ interface ParseContext {
 }
 
 type ParseContextHolder = { current: ParseContext };
+
+function pictureWords(node: Image | MdxJsxTextElement): string {
+  if (node.type === 'image') return imageWords(node.alt ?? '', node.url);
+  if (node.name !== 'img') return '';
+  const written = (name: string): string => {
+    const found = node.attributes.find(
+      (attribute) => attribute.type === 'mdxJsxAttribute' && attribute.name === name,
+    );
+    return typeof found?.value === 'string' ? restoreParserSource(found.value) : '';
+  };
+  return imageWords(written('alt'), written('src'));
+}
+
+function embedWords({ data: { target, alias }, value }: WikiLinkEmbedMdast): string {
+  if (!WIKI_EMBED_IMAGE_EXTS.has(extensionOf(target))) return value;
+  const { alt } = readWikiImageAlias(alias);
+  return restoreParserSource(alt ?? target.slice(target.lastIndexOf('/') + 1));
+}
 
 export class MarkdownManager {
   private schema: Schema;
@@ -269,6 +289,16 @@ export class MarkdownManager {
         case 'wikiLink':
           parts.push(node.value);
           return true;
+        case 'wikiLinkEmbed':
+          parts.push(embedWords(node));
+          return true;
+        case 'image':
+        case 'mdxJsxTextElement': {
+          const words = pictureWords(node);
+          if (!words) break;
+          parts.push(words);
+          return true;
+        }
         case 'userMention':
           parts.push(mentionName(node.userId));
           return true;
