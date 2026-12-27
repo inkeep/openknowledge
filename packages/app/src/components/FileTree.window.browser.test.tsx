@@ -254,6 +254,36 @@ test('Search files finds names with either Unicode spelling of accents', async (
   await expect.element(treeRow('Cafe\u0301.md')).toBeVisible();
 });
 
+test('the Menu key opens the highlighted file menu from Search files', async () => {
+  await openTreeWindow(['Overview.md', 'Plan A.md', 'Plan B.md']);
+  await page.getByRole('button', { name: 'Search files', exact: true }).click();
+  await eventually(focusedInTree).toBe('Search files');
+  await userEvent.keyboard('plan');
+  await expect.element(treeRow('Overview.md')).not.toBeInTheDocument();
+  await userEvent.keyboard('{ArrowDown}{ContextMenu}');
+  await expect.element(page.getByRole('menu')).toHaveFocus();
+  await expect.element(treeRow('Overview.md')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  expect(await inTree('[data-item-rename-input]')).toHaveValue('Plan B.md');
+});
+
+test('right-click in a rename field leaves the draft and the browser menu alone', async () => {
+  const { files } = await openTreeWindow(['Overview.md']);
+  await focusRow('Overview.md');
+  await userEvent.keyboard('{F2}');
+  const input = await inTree('[data-item-rename-input]');
+  await userEvent.fill(input, 'Draft.md');
+  const menus: Event[] = [];
+  input.addEventListener('contextmenu', (event) => menus.push(event), { once: true });
+  await userEvent.click(input, { button: 'right' });
+
+  expect(menus.map((menu) => menu.defaultPrevented)).toEqual([false]);
+  expect(input.matches(':focus')).toBe(true);
+  expect(input).toHaveValue('Draft.md');
+  expect(page.getByRole('menu').elements()).toEqual([]);
+  expect(files.listed().map((item) => item.path)).toEqual(['Overview.md']);
+});
+
 test('typing on a row searches every folder, Delete edits the typed text, and Enter opens the match and brings the rows back', async () => {
   await openTreeWindow(['haystack.md', 'needle two.md', 'Vault/Deep/needle.md', 'Sealed/lost.md'], {
     answerRequest: (url, _init, files) =>
@@ -399,7 +429,7 @@ test('a file search with no match says so right below the search box and shows n
   expect(menuAnchor.checkVisibility()).toBe(true);
   await page.getByRole('button', { name: 'Search files', exact: true }).click();
   await eventually(focusedInTree).toBe('Search files');
-  await userEvent.keyboard('no such file');
+  await userEvent.keyboard('needlezzz');
 
   const status = page.getByRole('status').filter({ hasText: 'No files match' });
   await expect.element(status).toBeVisible();
@@ -409,10 +439,27 @@ test('a file search with no match says so right below the search box and shows n
   const gap = status.element().getBoundingClientRect().top - box.bottom;
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(box.height);
+  await userEvent.keyboard('{F2}');
+  expect(status.element()).toBeVisible();
 
+  await userEvent.keyboard('{Enter}');
+  expect(window.location.hash).toBe('#/haystack.md');
+  expect(status.element()).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(treeRow('haystack.md')).toBeVisible();
   await expect.element(status).not.toBeInTheDocument();
+
+  for (const key of ['{Shift>}{F10}{/Shift}', '{ContextMenu}']) {
+    await page.getByRole('button', { name: 'Search files', exact: true }).click();
+    await eventually(focusedInTree).toBe('Search files');
+    await userEvent.keyboard('needlezzz');
+    await expect.element(status).toBeVisible();
+    await userEvent.keyboard(key);
+    await expect.element(page.getByRole('menuitem', { name: 'New file' })).toBeVisible();
+    expect(page.getByRole('menuitem', { name: 'Rename' }).elements()).toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  }
 });
 
 const SHORT_WINDOW = { width: 1600, height: 480 };

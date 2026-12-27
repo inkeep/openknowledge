@@ -505,6 +505,85 @@ describe('remarkDocPathLinks', () => {
   });
 
   test.each([
+    ['/Users/river/Field Notes', '/'],
+    ['C:\\Users\\river\\Field Notes', '\\'],
+    ['/Users/river/Library/Mobile Documents/com~apple~CloudDocs/[Field]+1.0', '/'],
+  ] as const)('links the whole path under %s in prose', (contentDir, pathSeparator) => {
+    const path = [contentDir, 'trips', 'lakes.md'].join(pathSeparator);
+    const tree = makeTree([{ type: 'text', value: `See ${path}#south and ${path}.` }]);
+    rewrite(
+      tree,
+      buildDocPathResolver({
+        workspace: { contentDir, pathSeparator },
+        documentIndex: listedDocs('trips/lakes.md'),
+      }),
+    );
+    expect(tree.children).toEqual([
+      { type: 'text', value: 'See ' },
+      {
+        type: 'link',
+        url: '#/trips/lakes.md#south',
+        title: null,
+        children: [{ type: 'text', value: `${path}#south` }],
+      },
+      { type: 'text', value: ' and ' },
+      {
+        type: 'link',
+        url: '#/trips/lakes.md',
+        title: null,
+        children: [{ type: 'text', value: path }],
+      },
+      { type: 'text', value: '.' },
+    ]);
+  });
+
+  test.each([
+    ['See ', '/Users/river/Field Notes/trips/lakes.md', '’s first line'],
+    ['See ', '/Users/river/Field Notes/trips/lakes.md', '—done'],
+    ['See ', '/Users/river/Field Notes/trips/lakes.md', ':L12'],
+    ['See ', '@/Users/river/Field Notes/trips/lakes.md', ' first'],
+    ['See ', 'trips/lakes.md', ' first'],
+  ])('under a spaced folder, %s%s%s links the path alone', (before, path, after) => {
+    const tree = makeTree([{ type: 'text', value: `${before}${path}${after}` }]);
+    rewrite(
+      tree,
+      buildDocPathResolver({
+        workspace: { contentDir: '/Users/river/Field Notes', pathSeparator: '/' },
+        documentIndex: listedDocs('trips/lakes.md', 'Notes/trips/lakes.md'),
+      }),
+    );
+    expect(tree.children).toEqual([
+      { type: 'text', value: before },
+      {
+        type: 'link',
+        url: '#/trips/lakes.md',
+        title: null,
+        children: [{ type: 'text', value: path }],
+      },
+      { type: 'text', value: after },
+    ]);
+  });
+
+  test.each([
+    ['/Users/river/Field Notes/draft.md', 'Notes/draft.md'],
+    ['/Volumes/Backup+/Users/river/Field Notes/draft.md', 'draft.md'],
+    ['/Volumes/Backup (old)/Users/river/Field Notes/draft.md', 'draft.md'],
+    ['/Users/river/Field Notes/draft.md.bak', 'draft.md'],
+    ['/Users/river/Field Notes/draft.md/old.txt', 'draft.md'],
+  ])('under a spaced folder, %s does not link to the listed page %s', (path, listed) => {
+    const value = `See ${path}.`;
+    const tree = makeTree([{ type: 'text', value }]);
+    rewrite(
+      tree,
+      buildDocPathResolver({
+        workspace: { contentDir: '/Users/river/Field Notes', pathSeparator: '/' },
+        documentIndex: listedDocs(listed),
+      }),
+    );
+    expect(tree.children).toEqual([{ type: 'text', value }]);
+  });
+
+  test.each([
     ['file:///notes/a.html', workspace],
     ['file:/notes/a.html', workspace],
     ['file://server/notes/a.html', workspace],

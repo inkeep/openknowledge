@@ -478,8 +478,12 @@ export function ShellBrainTree<Row>({
   };
   const onKeyDownCapture = (event: KeyboardEvent) => {
     noteFileTreeKey(event, brainIdAt);
-    if (!model.isSearchOpen() || isImeCompositionKey(event)) return;
-    if (event.key === 'Enter') {
+    if (!model.isSearchOpen()) return;
+    if (isImeCompositionKey(event)) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === 'Enter' && !noMatch) {
       pickedWithEnter.current = true;
       const fromFindField = event.nativeEvent.composedPath()[0] instanceof HTMLInputElement;
       const focused = model.getFocusedPath();

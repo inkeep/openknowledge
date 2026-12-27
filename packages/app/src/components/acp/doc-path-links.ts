@@ -1,4 +1,5 @@
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { escapeRegExp } from '@inkeep/openknowledge-core/util/escape-regexp';
 import {
   htmlAttributeUrl,
   isExternalHref,
@@ -18,12 +19,14 @@ import { hashFromDocPath } from '@/lib/doc-hash';
 export type DocPathResolver = (candidate: string, isFullPath?: boolean) => DocumentPath | null;
 
 const PATH_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_.\\/@-])`;
+const PLAIN_DIRECTORY = new RegExp(`^(?:[A-Za-z]:)?${PATH_CHAR}*$`, 'u');
 const ANCHOR_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_-])`;
 const WORD_CHAR = String.raw`[\p{L}\p{M}\p{N}_]`;
 const PAGE_END = `\\.(?:md|mdx|html|htm)(?!${WORD_CHAR})(?:#${ANCHOR_CHAR}+(?!${ANCHOR_CHAR}))?`;
 const FULL_ADDRESS_START = String.raw`(?<![A-Za-z])(?:file|[A-Za-z]):[\\/]`;
 const ADDRESS_CHAR = String.raw`[^\s"<>]`;
 const NO_NAME_FOLLOWS = String.raw`(?!${ADDRESS_CHAR}*?[\\/\p{L}\p{M}])`;
+const NO_PATH_FOLLOWS = String.raw`(?!${PATH_CHAR}*?[\\/\p{L}\p{M}])`;
 const DOC_PATH_REGEX = new RegExp(
   `${FULL_ADDRESS_START}(?:${ADDRESS_CHAR}*${PAGE_END}${NO_NAME_FOLLOWS}|${ADDRESS_CHAR}*)|(?<!${PATH_CHAR})${PATH_CHAR}+${PAGE_END}`,
   'gu',
@@ -41,7 +44,33 @@ export interface BuildDocPathResolverInput {
 }
 
 const resolversByIndex = new WeakMap<DocumentIndex, Map<string, DocPathResolver>>();
-const resolverKeys = new WeakMap<DocPathResolver, number>();
+const resolverInfo = new WeakMap<
+  DocPathResolver,
+  {
+    key: number;
+    pattern: RegExp;
+    resolveListedPath: DocPathResolver;
+  }
+>();
+
+function normalizePath(path: string, workspace: Brain): string {
+  return workspace.pathSeparator === '\\' ? path.replaceAll('\\', '/') : path;
+}
+
+function contentRoot(workspace: Brain): string {
+  return normalizePath(workspace.contentDir, workspace).replace(/\/$/, '');
+}
+
+function prosePaths(workspace: Brain): RegExp {
+  if (PLAIN_DIRECTORY.test(workspace.contentDir)) return DOC_PATH_REGEX;
+  const prefix = escapeRegExp(`${contentRoot(workspace)}/`);
+  const root =
+    workspace.pathSeparator === '\\' ? prefix.replaceAll('/', String.raw`[\\/]`) : prefix;
+  return new RegExp(
+    `(?<!${PATH_CHAR}|[+)])@?${root}(${PATH_CHAR}+${PAGE_END})${NO_PATH_FOLLOWS}|${DOC_PATH_REGEX.source}`,
+    'gu',
+  );
+}
 
 export function buildDocPathResolver(input: BuildDocPathResolverInput): DocPathResolver | null {
   const { workspace, documentIndex } = input;
@@ -53,7 +82,12 @@ export function buildDocPathResolver(input: BuildDocPathResolverInput): DocPathR
   if (existing !== undefined) return existing;
   const resolver = resolverOver(workspace, documentIndex);
   known.set(at, resolver);
-  resolverKeys.set(resolver, nextResolverKey());
+  resolverInfo.set(resolver, {
+    key: nextResolverKey(),
+    pattern: prosePaths(workspace),
+    resolveListedPath: (path) =>
+      listedAt(sanitizePath(normalizePath(path, workspace)), documentIndex),
+  });
   return resolver;
 }
 
@@ -99,10 +133,8 @@ function listedAt(path: string | null, listed: ListedPaths): DocumentPath | null
 }
 
 function contentRelativePath(path: string, workspace: Brain): string | null {
-  const normalize = (p: string): string =>
-    workspace.pathSeparator === '\\' ? p.replaceAll('\\', '/') : p;
-  const root = normalize(workspace.contentDir).replace(/\/$/, '');
-  const normalized = normalize(path);
+  const root = contentRoot(workspace);
+  const normalized = normalizePath(path, workspace);
   if (!normalized.startsWith(`${root}/`)) return null;
   return sanitizePath(normalized.slice(root.length + 1));
 }
@@ -133,11 +165,8 @@ function matchPathTail(path: string, listed: ListedPaths): DocumentPath | null {
 
 function joinWorkspaceRelative(workspace: Brain, relative: string): string | null {
   if (relative.startsWith('/') || relative.startsWith('\\')) return null;
-  const sep = workspace.pathSeparator;
-  const normalize = (p: string): string => (sep === '\\' ? p.replaceAll('\\', '/') : p);
-  const contentDir = normalize(workspace.contentDir).replace(/\/$/, '');
-  const normalizedRel = normalize(relative);
-  const contentSegments = contentDir.split('/');
+  const normalizedRel = normalizePath(relative, workspace);
+  const contentSegments = contentRoot(workspace).split('/');
   const relFirstSegment = normalizedRel.split('/')[0];
   if (relFirstSegment === undefined || relFirstSegment === '') return null;
   for (let i = contentSegments.length - 1; i >= 0; i -= 1) {
@@ -181,7 +210,7 @@ export function remarkDocPathLinks(
 ): [typeof docPathLinks, DocPathLinkSettings] {
   return [
     docPathLinks,
-    { resolver, resolverKey: resolver === null ? null : (resolverKeys.get(resolver) ?? null) },
+    { resolver, resolverKey: resolver === null ? null : (resolverInfo.get(resolver)?.key ?? null) },
   ];
 }
 
@@ -416,12 +445,14 @@ function isForeignScheme(path: string): boolean {
 function splitTextByPaths(value: string, resolver: DocPathResolver): MdastNode[] {
   const out: MdastNode[] = [];
   let cursor = 0;
-  const regex = new RegExp(DOC_PATH_REGEX.source, DOC_PATH_REGEX.flags);
-  let match: RegExpExecArray | null = regex.exec(value);
-  while (match !== null) {
-    const [candidate] = match;
+  const info = resolverInfo.get(resolver);
+  for (const match of value.matchAll(info?.pattern ?? DOC_PATH_REGEX)) {
+    const [candidate, relative] = match;
     const start = match.index;
-    const target = resolveLinkUrl(candidate, resolver);
+    const target =
+      relative !== undefined && info !== undefined
+        ? resolveTarget(relative, info.resolveListedPath)
+        : resolveLinkUrl(candidate, resolver);
     if (target !== null) {
       if (start > cursor) {
         out.push({ type: 'text', value: value.slice(cursor, start) });
@@ -434,7 +465,6 @@ function splitTextByPaths(value: string, resolver: DocPathResolver): MdastNode[]
       });
       cursor = start + candidate.length;
     }
-    match = regex.exec(value);
   }
   if (cursor === 0) return [{ type: 'text', value }];
   if (cursor < value.length) {

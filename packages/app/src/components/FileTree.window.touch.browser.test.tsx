@@ -74,6 +74,29 @@ async function leaveHoverOn(row: Element): Promise<void> {
   expect(row.matches(':hover')).toBe(true);
 }
 
+test('a touch context menu in a rename field leaves the draft and the browser menu alone', async () => {
+  const { files } = await openPaneWindow({ documents: ['Overview.md'], documentText });
+  await treeRow('Overview.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  const input = await inTree('[data-item-rename-input]');
+  await userEvent.fill(input, 'Draft.md');
+  const menu = new PointerEvent('contextmenu', {
+    pointerType: 'touch',
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  await holdFinger(centerOf(input), async () => {
+    input.dispatchEvent(menu);
+  });
+
+  expect(menu.defaultPrevented).toBe(false);
+  expect(input.matches(':focus')).toBe(true);
+  expect(input).toHaveValue('Draft.md');
+  expect(page.getByRole('menu').elements()).toEqual([]);
+  expect(files.listed().map((item) => item.path)).toEqual(['Overview.md']);
+});
+
 test('holding a file and dragging it into a folder by finger moves it and opens nothing', async () => {
   const { files } = await openPaneWindow({
     documents: ['Overview.md', 'Packing.md', 'Trip/Plan.md'],

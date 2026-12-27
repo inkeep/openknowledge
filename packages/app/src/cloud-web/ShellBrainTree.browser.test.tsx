@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
@@ -290,6 +290,24 @@ test('Find a brain matches accents in either Unicode spelling without dropping t
   await expect.element(page.getByText('No brains match')).toBeVisible();
 });
 
+test('Shift+F10 opens the highlighted brain menu without losing Find', async () => {
+  await showNumberedBrains();
+  await openFindABrain();
+  await userEvent.keyboard('brain 1');
+  await expect.poll(sidebarBrainNames).toEqual(NUMBERED_BRAINS.slice(9, 19));
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}{Shift>}{F10}{/Shift}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  await userEvent.keyboard('brain 1{ArrowDown}{Shift>}{F10}{/Shift}');
+  const menu = await screen.findByRole('menu');
+  await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+  expectMenuButtonOver(sidebarBrainRow('Brain 11'));
+  expect(sidebarBrainNames()).toEqual(NUMBERED_BRAINS.slice(9, 19));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  await expect.poll(sidebarBrainNames).toEqual(NUMBERED_BRAINS);
+  await expect.poll(deepActiveElement).toBe(sidebarBrainRow('Brain 11'));
+});
+
 test('with Find open, the brains list ends at the last brain it shows', async () => {
   await showNumberedBrains();
   await openFindABrain();
@@ -526,6 +544,37 @@ test('a press on a Cloud brain whose row shows another brain by its release open
   await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
 });
 
+test.each([
+  { place: 'beside the page', width: 1280 },
+  { place: 'in the drawer of a narrow window', width: 700 },
+])(
+  'Enter in Find $place opens no brain and leaves Find open while none matches, and opens the match once one does',
+  async ({ width }) => {
+    const { visited } = await renderAcmeBrains([handbook, roadmap]);
+    const inDrawer = width === 700;
+    const drawerOpen = () =>
+      document.querySelector('[data-slot="shell-sidebar-drawer"][data-open]') !== null;
+    if (inDrawer) {
+      await page.viewport(width, 800);
+      await page.getByRole('button', { name: 'Workspace sidebar' }).click();
+    }
+    await openFindABrain();
+
+    await userEvent.keyboard('handzzz');
+    await expect.element(page.getByText('No brains match')).toBeVisible();
+    for (const key of ['{Shift>}{F10}{/Shift}', '{ContextMenu}']) {
+      await userEvent.keyboard(key);
+      expect(page.getByRole('menu').elements()).toEqual([]);
+    }
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByText('No brains match')).toBeVisible();
+    expect(drawerOpen()).toBe(inDrawer);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}road{Enter}');
+
+    await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
+  },
+);
+
 test('Enter opens a Cloud brain after a mouse press on another one', async () => {
   const { visited } = await renderAcmeBrains([handbook, roadmap]);
 
@@ -535,3 +584,31 @@ test('Enter opens a Cloud brain after a mouse press on another one', async () =>
 
   await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
 });
+
+test.each(['Enter', 'Escape'])(
+  '%s while a character is being composed in Find opens no brain and leaves Find open',
+  async (key) => {
+    const { visited } = await renderAcmeBrains([handbook, roadmap]);
+    await openFindABrain();
+    await userEvent.keyboard('hand');
+    await expect.poll(sidebarBrainNames).toEqual(['Handbook']);
+    const find = page.getByRole('textbox', { name: 'Find a brain', exact: true });
+    const composing: boolean[] = [];
+    const noteComposing = (event: globalThis.KeyboardEvent) => composing.push(event.isComposing);
+    window.addEventListener('keydown', noteComposing, { capture: true });
+    onTestFinished(() => window.removeEventListener('keydown', noteComposing, { capture: true }));
+
+    await cdp().send('Input.imeSetComposition', { text: 'b', selectionStart: 1, selectionEnd: 1 });
+    await expect.element(find).toHaveValue('handb');
+    await userEvent.keyboard(`{${key}}`);
+
+    expect(composing).toEqual([true]);
+    await expect.element(find).toHaveValue('handb');
+    expect(deepActiveElement()).toBe(find.element());
+    await cdp().send('Input.insertText', { text: 'b' });
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}road');
+    await expect.poll(sidebarBrainNames).toEqual(['Roadmap']);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
+  },
+);
