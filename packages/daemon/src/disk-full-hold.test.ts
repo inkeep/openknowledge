@@ -110,14 +110,14 @@ describe('measureVolume', () => {
   });
 
   test.each([
-    ['a missing directory', ['missing', 'nested']],
-    ['a path under a regular file', ['file', 'child']],
-  ])('%s is measured on its nearest existing ancestor', async (_, segments) => {
+    ['a missing directory', ['missing', 'nested'], '.'],
+    ['a path under a regular file', ['file', 'child'], 'file'],
+  ])('%s is measured on its nearest existing ancestor', async (_, segments, ancestor) => {
     writeFileSync(join(tmp, 'file'), 'not a directory');
 
     const room = await measureVolume(join(tmp, ...segments));
 
-    expect(room).toMatchObject({ device: Number(statSync(tmp).dev) });
+    expect(room).toMatchObject({ device: Number(statSync(join(tmp, ancestor)).dev) });
     expect('availableBytes' in room ? room.availableBytes : 0).toBeGreaterThan(0);
   });
 

@@ -1352,12 +1352,13 @@ describe('the question a refusal for another account raises', () => {
 
   test('a later brain refusal signs the window out again after the account check had signed it back in', async () => {
     const checks: Promise<'alive'>[] = [];
-    session.keepPageWhenAccountSessionEnds(() => {
-      const check = Promise.resolve('alive' as const);
-      checks.push(check);
-      return check;
-    });
-    onTestFinished(() => session.keepPageWhenAccountSessionEnds(async () => 'unknown'));
+    onTestFinished(
+      session.keepPageWhenAccountSessionEnds(() => {
+        const check = Promise.resolve('alive' as const);
+        checks.push(check);
+        return check;
+      }),
+    );
     const page = openBrainPage();
 
     await page.brainRefuses();

@@ -157,8 +157,12 @@ export function brainSessionCollaborationAllowed(): boolean {
   );
 }
 
-export function keepPageWhenAccountSessionEnds(recheck: AccountSessionRecheck): void {
+export function keepPageWhenAccountSessionEnds(recheck: AccountSessionRecheck): () => void {
+  const replaced = accountSessionRecheck;
   accountSessionRecheck = recheck;
+  return () => {
+    accountSessionRecheck = replaced;
+  };
 }
 
 export function noteAccountSessionEnded(): void {

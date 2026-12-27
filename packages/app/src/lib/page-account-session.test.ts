@@ -157,8 +157,7 @@ test.each([
 ])(
   'while nobody can say who is signed in, a sign-out in another window $outcome the session here when it worked: $signedOut',
   async ({ signedOut }) => {
-    keepPageWhenAccountSessionEnds(async () => 'unknown');
-    onTestFinished(() => keepPageWhenAccountSessionEnds(recheckShellAccountSession));
+    onTestFinished(keepPageWhenAccountSessionEnds(async () => 'unknown'));
     await readSignedInAccount();
     expect(beginBrainSessionSignOut()).toBe(true);
 

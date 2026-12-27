@@ -85,6 +85,7 @@ const latest = 'Latest canonical version C.\n';
 async function fixture(
   additional: readonly { name: string; content: string }[] = [],
   initialContent = base,
+  { birthTimesKnown = false } = {},
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-projector-recovery-')));
   const resources: {
@@ -122,6 +123,7 @@ async function fixture(
       throw new Error('Fixture writes refuse symlinks');
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content, { flag: 'wx', flush: true });
+    if (birthTimesKnown) await changeAfterBirth(path);
   }
   const databasePath = join(root, 'project.sqlite');
   if (lstatSync(databasePath, { throwIfNoEntry: false })?.isSymbolicLink())
@@ -2073,10 +2075,10 @@ test.each([
 ] as const)(
   'a page saves again when its file is renamed to %s and written during a save and %s',
   async (name, then) => {
-    const f = await fixture([], dividedBase);
+    const newFile = then === 'a new file takes its name';
+    const f = await fixture([], dividedBase, { birthTimesKnown: !newFile && !ntfs });
     await f.edit(dividedIncoming);
     const renamed = join(f.folder, name);
-    const newFile = then === 'a new file takes its name';
     const native = createLinkReplace();
     let outsideSaves = 0;
     const projector = f.projector({

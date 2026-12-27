@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
+import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
 import { applyTheme, THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
@@ -218,6 +219,7 @@ function lineAtTop(name: PageName): number {
 }
 
 test('restored pages share the row with their tabs above them, and a narrow window shows one at a time with its place, caret and undo', async () => {
+  layOutEveryBlock();
   await openPagesSideBySide([55, 20, 12.5, 12.5]);
   const edges = paneEdges();
   expect(shownPages()).toEqual(PAGES);
