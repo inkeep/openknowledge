@@ -13645,6 +13645,9 @@ msgstr "Szukaj agentów"
 msgid "Search brains"
 msgstr "Szukaj mózgów"
 
+msgid "Search brains or settings"
+msgstr "Szukaj mózgów lub ustawień"
+
 msgid "Search brains, pages, and settings."
 msgstr "Szukaj w mózgach, stronach i ustawieniach."
 

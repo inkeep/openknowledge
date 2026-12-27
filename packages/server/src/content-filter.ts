@@ -33,6 +33,7 @@ import {
 import {
   isTextDocumentName,
   LINKABLE_ASSET_EXTENSIONS,
+  SYSTEM_FILE_NAMES,
 } from '@inkeep/openknowledge-core/constants/upload';
 import {
   describeGitReadRefusal,
@@ -383,15 +384,6 @@ function isInPlaceSkillAncestorDir(relativePath: string, dirs: ReadonlySet<strin
   return false;
 }
 
-const BUILTIN_SKIP_FILES = new Set<string>([
-  '.ds_store',
-  '.localized',
-  'thumbs.db',
-  'desktop.ini',
-  '.directory',
-  'icon\r',
-]);
-
 const BUILTIN_SKIP_FILE_PREFIXES = ['~$', '.#'] as const;
 const BUILTIN_SKIP_FILE_SUFFIXES = ['.tmp', '~', '.crdownload'] as const;
 const BUILTIN_SKIP_FILE_PAIRS = [
@@ -407,7 +399,7 @@ function fileNameOf(relativePath: string): string {
 
 export function isSystemSkipFile(relativePath: string): boolean {
   const name = fileNameOf(relativePath);
-  return BUILTIN_SKIP_FILES.has(name) || isAppleDoubleSidecarPath(name);
+  return SYSTEM_FILE_NAMES.has(name) || isAppleDoubleSidecarPath(name);
 }
 
 export function isAlwaysSkipFile(relativePath: string): boolean {

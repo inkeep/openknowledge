@@ -385,6 +385,29 @@ describe('rankRows', () => {
     ]);
   });
 
+  test('puts the exact name before names that only start with it', () => {
+    const named = ['Notes 1', 'Notes 2', 'Notes'].map((label) => ({ label, keywords: [] }));
+    expect(rankRows(named, ' notes', (row) => row).map(({ row }) => row.label)).toEqual([
+      'Notes',
+      'Notes 1',
+      'Notes 2',
+    ]);
+  });
+
+  test.each([
+    { name: 'Cafe\u0301', query: 'Café' },
+    { name: 'Café', query: 'Cafe\u0301' },
+  ])(
+    'puts the exact name $name first for $query, however the accent is composed',
+    ({ name, query }) => {
+      const accented = ['Café Notes', name].map((label) => ({ label, keywords: [] }));
+      expect(rankRows(accented, query, (row) => row).map(({ row }) => row.label)).toEqual([
+        name,
+        'Café Notes',
+      ]);
+    },
+  );
+
   test('keeps every row in source order on an empty query', () => {
     expect(rankRows(rows, '', (row) => row).map(({ row }) => row.label)).toEqual(
       rows.map((row) => row.label),

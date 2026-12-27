@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { dirEntry, fileEntry, unreadableFileEntry } from './external-drop-entries.test-helper.ts';
 import {
   captureExternalDrop,
@@ -103,6 +103,45 @@ describe('external folder drop', () => {
       files: [
         { name: 'index.md', folders: ['Project'] },
         { name: 'guide.md', folders: ['Project', 'docs'] },
+      ],
+      unreadableFiles: [],
+      unreadableFolders: [],
+    });
+  });
+
+  test('system files in subfolders cost no reads or places in a full drop', async () => {
+    const onRead = vi.fn();
+    const metadata = ['Desktop.INI', 'THUMBS.db', 'Icon\r'].map((name) =>
+      fileEntry(text(name), { onRead }),
+    );
+    const notes = Array.from({ length: 100 }, (_, index) => fileEntry(text(`note-${index}.md`)));
+    const drop = (extra: FileSystemFileEntry[] = []) =>
+      dataTransferWithItems([
+        folderItem(dirEntry('Drafts', [dirEntry('Notes', [...notes, ...metadata, ...extra])])),
+      ]);
+
+    const full = await collect(drop());
+    if (!('files' in full)) expect.unreachable('the 100 notes fit the drop limit');
+    expect(full.files).toHaveLength(100);
+    expect(onRead).not.toHaveBeenCalled();
+    expect(await collect(drop([fileEntry(text('Icon'))]))).toEqual({ kind: 'too-many-files' });
+  });
+
+  test('an uncapped drop keeps loose files, folders and names similar to system files', async () => {
+    const folder = dirEntry('Photos', [
+      fileEntry(text('desktop.ini')),
+      dirEntry('Thumbs.db', [fileEntry(text('Icon')), fileEntry(text('Thumbs.db.md'))]),
+    ]);
+    expect(
+      await collect(
+        dataTransferWithItems([fileItem(text('desktop.ini')), folderItem(folder)]),
+        Number.POSITIVE_INFINITY,
+      ),
+    ).toEqual({
+      files: [
+        { name: 'desktop.ini', folders: [] },
+        { name: 'Icon', folders: ['Photos', 'Thumbs.db'] },
+        { name: 'Thumbs.db.md', folders: ['Photos', 'Thumbs.db'] },
       ],
       unreadableFiles: [],
       unreadableFolders: [],

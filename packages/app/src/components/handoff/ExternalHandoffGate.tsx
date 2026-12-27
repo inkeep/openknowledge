@@ -247,7 +247,9 @@ export function ExternalHandoffGateProvider({
     completionNotice: 'feature',
   });
   const savedSkip = skipSetupPrompt.answeredEntry;
-  const offersSkip = savedSkip === undefined || can(savedSkip.capabilities, 'change');
+  const offersSkip =
+    skipSetupPrompt.state !== 'not-served' &&
+    (savedSkip === undefined || can(savedSkip.capabilities, 'change'));
   const notSaved = () =>
     toast.show({ title: t`Your change was not saved. Try again in a moment.`, tone: 'error' });
   const [state, setState] = useState<GateState>({ kind: 'idle' });

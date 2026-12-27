@@ -1,3 +1,5 @@
+import { SYSTEM_FILE_NAMES } from '@inkeep/openknowledge-core/constants/upload';
+
 export const MAX_FILES_PER_DROP = 100;
 export const MAX_BYTES_PER_DROP = 500 * 1024 * 1024;
 
@@ -24,8 +26,6 @@ type ListedFile =
   | { readonly entry: FileSystemFileEntry; readonly folders: readonly string[] };
 
 const TOO_MANY_FILES = { kind: 'too-many-files' } as const;
-
-const isSkippedEntryName = (name: string): boolean => name.startsWith('.');
 
 const isDroppedFile = (file: File): boolean => file.name.length > 0 || file.size > 0;
 
@@ -73,9 +73,12 @@ export async function collectDroppedFiles(
     try {
       for (let batch = await readBatch(reader); batch.length > 0; batch = await readBatch(reader)) {
         for (const child of batch) {
-          if (isSkippedEntryName(child.name)) continue;
+          if (child.name.startsWith('.')) continue;
+          if (isFileEntry(child)) {
+            if (SYSTEM_FILE_NAMES.has(child.name.toLowerCase())) continue;
+            counted += 1;
+          }
           children.push(child);
-          if (isFileEntry(child)) counted += 1;
         }
         if (counted > maxFiles) return false;
       }

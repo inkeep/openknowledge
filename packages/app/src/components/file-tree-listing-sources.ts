@@ -12,6 +12,7 @@ import {
 import { knownAssetMediaKind, type ListedFile } from '@inkeep/openknowledge-core/schemas/api';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { publicApiBrainId } from '@/lib/brain-capabilities';
+import { retryTransientOnceWhileOnline, retryWaitMs } from '@/lib/data/resource-error';
 import { documentNameParts } from '@/lib/listed-entry';
 import {
   pagesCarriedFromSetup,
@@ -26,6 +27,7 @@ import {
   gatewayFailureGuidance,
   unreadableAnswerGuidance,
 } from '@/lib/public-api-guidance';
+import { abortableDelay } from '@/lib/publish/abortable-delay';
 import type {
   DirectoryListingSource,
   DirectoryPageRequest,
@@ -42,6 +44,26 @@ import {
 } from './file-tree-utils';
 
 type FilesListQuery = NonNullable<PublicApiInputs['brains']['files']['list']['query']>;
+
+async function repeatedOnceAfterTemporaryFailure<Answer>(
+  read: () => Promise<Answer>,
+  signal: AbortSignal,
+): Promise<Answer> {
+  try {
+    return await read();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      classifyPublicApiError(error).status === undefined ||
+      publicApiRefusalRetryAfterMs(error, Date.now()) !== undefined ||
+      !retryTransientOnceWhileOnline(0, error)
+    )
+      throw error;
+    await abortableDelay(retryWaitMs(0, error), signal);
+    signal.throwIfAborted();
+    return read();
+  }
+}
 
 function joinPath(directory: string, name: string): string {
   return directory === '' ? name : `${directory}/${name}`;
@@ -325,18 +347,22 @@ export function createNamespaceListingSource(
               : { folderPath: request.path }),
           ...filesOrderOf(request.sort),
         };
-        const answer = await connected.brains.files.list(
-          {
-            params: { brainId: id },
-            query: {
-              ...query,
-              limit: request.limit,
-              ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+        const read = () =>
+          connected.brains.files.list(
+            {
+              params: { brainId: id },
+              query: {
+                ...query,
+                limit: request.limit,
+                ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+              },
+              headers: {},
             },
-            headers: {},
-          },
-          { signal: request.signal },
-        );
+            { signal: request.signal },
+          );
+        const answer = await (request.path === ''
+          ? repeatedOnceAfterTemporaryFailure(read, request.signal)
+          : read());
         if (answer.status === 304)
           return { kind: 'http-error', title: request.messages.fallbackErrorTitle };
         const page = answer.body;

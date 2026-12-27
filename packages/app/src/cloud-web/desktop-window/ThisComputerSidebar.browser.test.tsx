@@ -68,7 +68,7 @@ function openThisMac(account: 'signed in' | 'signed out', startAddress: string) 
     prepare: (endpoint) => {
       answerDesktopAccount(endpoint, () => account === 'signed in');
       endpoint.answerLocal('brains.list', () => ({
-        items: [localBrain(BRAIN_ID, 'Atlas')],
+        items: [localBrain(OTHER_ID, 'Journal'), localBrain(BRAIN_ID, 'Atlas')],
         nextCursor: null,
       }));
       for (const operation of ['me.invitations.list', 'me.joinableWorkspaces.list'] as const)
@@ -103,6 +103,79 @@ function inReadingOrder(...elements: Element[]): boolean {
     );
   });
 }
+
+test.each(['signed in', 'signed out'] as const)(
+  '%s, Home search opens the matching brain on this computer',
+  async (account) => {
+    const opened = await openThisMac(account, '/this-device/');
+    await opened.shownAt('/this-device/');
+    await expect.element(sidebarBrainRowLocator('Atlas')).toBeVisible();
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+    const input = dialog.getByRole('combobox');
+    await expect.element(input).toHaveFocus();
+    await input.fill('Atlas');
+    const options = dialog.getByRole('group', { name: 'Open brain' }).getByRole('option');
+    await expect.element(options).toHaveAccessibleName('Atlas This Mac');
+    expect(options.elements()).toHaveLength(1);
+    await expect.element(input).toHaveAttribute('placeholder', 'Search brains or settings');
+    await userEvent.keyboard('{Enter}');
+
+    await opened.shownAt(`/this-device/${BRAIN_ID}/`);
+    await expect
+      .poll(() => opened.bridge.requests.open.map(({ brainId }) => brainId))
+      .toEqual([BRAIN_ID]);
+  },
+);
+
+test('Home search finds brains by their saved names, tells those of one name apart, and Enter opens one with its files in focus', async () => {
+  const brain = { WebSocket: brainDocumentSocket('A note in this brain.') };
+  serveBrainToThePage(brain);
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    answers: { open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }) },
+    prepare: (endpoint) => {
+      signedOutThisComputer(endpoint, brain);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          localBrain('0b9d7c52-6e1f-4a38-9c24-7d5e8f1a2b30', 'Atlas Notes', {
+            lastOpenedAt: '2026-12-01T09:00:00.000Z',
+          }),
+          localBrain('3f8a1d64-2c7b-4e95-8b10-9a6c5d4e3f21', 'Research/Notes'),
+          localBrain(OTHER_ID, 'Atlas', { folder: '/Users/ana/home/Atlas' }),
+          localBrain(BRAIN_ID, 'Atlas', { folder: '/Users/ana/work/Atlas' }),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  await opened.shownAt('/this-device/');
+  await expect.element(sidebarBrainRowLocator('Atlas (work)')).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+  const input = dialog.getByRole('combobox');
+  const options = dialog.getByRole('group', { name: 'Open brain' }).getByRole('option');
+  const found = () => options.elements().map((option) => option.textContent);
+  await input.fill('Research/Notes');
+  await expect.poll(found).toEqual(['Research∕NotesThis Mac']);
+  await input.fill('Atlas work');
+  await expect.poll(found).toEqual(['Atlas (work)This Mac']);
+  await input.fill('Atlas');
+  await expect
+    .poll(found)
+    .toEqual(['Atlas (home)This Mac', 'Atlas (work)This Mac', 'Atlas NotesThis Mac']);
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+
+  await opened.shownAt(`/this-device/${BRAIN_ID}/`);
+  await expect
+    .poll(() =>
+      [...document.querySelectorAll('file-tree-container')].map((tree) =>
+        tree.shadowRoot?.activeElement?.getAttribute('data-item-path'),
+      ),
+    )
+    .toContain('note.md');
+});
 
 test.each(['signed in', 'signed out'] as const)(
   "%s, This Mac's Home sidebar lists Home then Settings between the switcher and the brains",

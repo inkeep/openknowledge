@@ -13645,6 +13645,9 @@ msgstr "에이전트 검색"
 msgid "Search brains"
 msgstr "브레인 검색"
 
+msgid "Search brains or settings"
+msgstr "브레인 또는 설정 검색"
+
 msgid "Search brains, pages, and settings."
 msgstr "브레인, 페이지, 설정을 검색합니다."
 

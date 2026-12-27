@@ -658,6 +658,7 @@ describe('ExternalHandoffGate', () => {
     await screen.findByRole('dialog');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+    expect(screen.queryByRole('checkbox', { name: /Don't ask again/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
 
     await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));

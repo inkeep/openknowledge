@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { createElement } from 'react';
@@ -15,10 +16,14 @@ import {
 } from '@/components/palette-brain-switch';
 import { orderByRecent } from '@/lib/cloud-brain-catalog';
 import { readGuestMentions, readMentionPeople } from '@/lib/data/mention-people';
+import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { hashFromAssetPath, hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { nextPageQuery, readListPages } from '@/lib/list-pages';
+import { thisComputerLabel } from '@/lib/platform-labels';
 import { BrainAudienceIcon } from './BrainAudienceIcon';
 import { openSharedFile, switchToBrain } from './brain-switch';
+import { thisComputerTreeRows } from './brain-tree-rows';
+import { switchToLocalBrain } from './desktop-window/local-brain-navigation';
 import {
   brainFilterQueryKeys,
   brainSearchQueryKey,
@@ -125,7 +130,12 @@ function resultHash(entry: BrainSearchEntry): string {
     : hashFromDocPath(entry.documentPath);
 }
 
+export function localBrainRowKey(brainId: string): string {
+  return `local/${brainId}`;
+}
+
 export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
+  const { t } = useLingui();
   const router = useRouter();
   const account = useSignedInAccount();
   const accountId = account.data?.id ?? null;
@@ -136,10 +146,21 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
   );
   const discovery = useQuery(shell.queries?.discoveredBrains() ?? skippedAccountQuery);
   const settings = useShellPaletteSettings();
-  if (accountId === null) return { brains: [], settings };
+  const local = useQuery({ ...thisComputerBrainsReadOptions(), enabled: false }).data;
+  const localRows =
+    shell.route.place.kind === 'this-computer-home'
+      ? Array.from(thisComputerTreeRows(orderByRecent(local ?? [])), ([name, { brain }]) => ({
+          key: localBrainRowKey(brain.id),
+          name,
+          workspaceName: thisComputerLabel(window.okDesktop?.platform, t),
+          icon: createElement(BrainAudienceIcon, { audience: null }),
+          switchTo: () => void switchToLocalBrain(router, { brainId: brain.id, focus: 'files' }),
+        }))
+      : [];
+  if (accountId === null) return { brains: localRows, settings };
   if (discovery.data === undefined && brains === null) {
     return {
-      brains: [],
+      brains: localRows,
       settings,
       workspaceKey: workspace?.workspaceId,
       brainDiscovery: { status: discovery.isError ? 'failed' : 'loading', settingUp: 0 },
@@ -191,7 +212,7 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
   });
   const workspaceKey = workspace?.workspaceId ?? scoped[0]?.workspaceId;
   const switching = {
-    brains: ready.filter((brain) => brain !== current).map(switchRow),
+    brains: [...localRows, ...ready.filter((brain) => brain !== current).map(switchRow)],
     ...(current === null ? {} : { openBrain: switchRow(current) }),
     settings,
     workspaceKey,

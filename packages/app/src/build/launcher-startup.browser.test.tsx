@@ -17,6 +17,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 
 const ENTRY = '/launcher-startup-entry.js';
+const IMPORTED = '/launcher-startup-import.js';
 const RELOADED = 'ok-startup-reloaded-v1';
 const RECOVERY = `<template id="ok-cloud-startup-recovery" data-panel-class="flex" data-messages='{"en":{"status":"Not started","reload":"Reload","reportBug":"Write to us"},"fr":{"status":"Pas démarré","reload":"Recharger","reportBug":"Écrivez-nous"},"ar":{"status":"لم يبدأ","reload":"إعادة التحميل","reportBug":"راسلنا"}}'><button type="button"></button><p></p></template>`;
 
@@ -75,6 +76,55 @@ test.for([
     renderWithI18n(<DocumentHostRoot launcherShell pathname={pathname} search={search} />);
 
     expect(screen.getByRole('heading', { name: 'Opening your invitation' })).toBeTruthy();
+  },
+);
+
+const settled = (element: Element, type: 'load' | 'error') =>
+  new Promise((resolve) => element.addEventListener(type, resolve, { once: true }));
+
+const urlsRequestedBy = (page: Window) =>
+  page.performance.getEntriesByType('resource').map(({ name }) => name);
+
+test.for(['while the app starts', 'after the app started'] as const)(
+  'a file that fails to preload %s is asked for again at once, because Safari 26 would answer Reload with the old failure',
+  async (moment) => {
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes(
+      { pathname: ENTRY, contentType: 'text/javascript', body: '' },
+      { pathname: IMPORTED, contentType: 'text/javascript', status: 503, body: '' },
+    );
+    const shell = `<meta name="ok-shell" content="${CLOUD_WEB_SHELL_META_CONTENT}"><script data-entry="${ENTRY}">${script}</script><body>`;
+
+    let requested: () => string[];
+    if (moment === 'while the app starts')
+      requested = await onceInFrame(
+        `${shell}<link rel="modulepreload" href="${IMPORTED}">`,
+        'link',
+        async (link, page) => {
+          await settled(link, 'error');
+          return () => urlsRequestedBy(page);
+        },
+      );
+    else
+      requested = await onceInFrame(
+        `${shell}<script type="module" src="${ENTRY}"></script>`,
+        'script[type="module"]',
+        async (entry, page) => {
+          await settled(entry, 'load');
+          const link = page.document.createElement('link');
+          link.rel = 'modulepreload';
+          link.href = IMPORTED;
+          const failed = settled(link, 'error');
+          page.document.head.append(link);
+          await failed;
+          return () => urlsRequestedBy(page);
+        },
+      );
+
+    const failedUrl = new URL(IMPORTED, location.href).href;
+    await expect
+      .poll(() => requested().filter((url) => url.includes(IMPORTED)))
+      .toEqual([failedUrl, failedUrl]);
   },
 );
 

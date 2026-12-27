@@ -13645,6 +13645,9 @@ msgstr "ایجنٹ تلاش کریں"
 msgid "Search brains"
 msgstr "دماغ تلاش کریں"
 
+msgid "Search brains or settings"
+msgstr "دماغ یا ترتیبات تلاش کریں"
+
 msgid "Search brains, pages, and settings."
 msgstr "دماغ، صفحات اور ترتیبات تلاش کریں۔"
 

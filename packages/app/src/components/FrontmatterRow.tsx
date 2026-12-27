@@ -688,7 +688,7 @@ export function AddPropertyRow({
           onClick={() => onCommit()}
           disabled={isAddDisabled}
           size="sm"
-          className="rounded bg-primary text-xs text-primary-foreground hover:bg-primary/90"
+          className="rounded text-xs"
         >
           <Trans>Add</Trans>
         </Button>

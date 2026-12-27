@@ -13645,6 +13645,9 @@ msgstr "Cari agen"
 msgid "Search brains"
 msgstr "Cari otak"
 
+msgid "Search brains or settings"
+msgstr "Cari otak atau pengaturan"
+
 msgid "Search brains, pages, and settings."
 msgstr "Cari otak, halaman, dan pengaturan."
 

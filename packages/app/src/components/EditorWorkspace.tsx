@@ -371,10 +371,11 @@ function PaneActionMount({
       data-pane-action-mount={paneId}
       className={cn(
         'flex items-center',
+        tabless && 'has-[button]:contents',
         stackedPanelSide
           ? ['min-w-0', !tabless && 'col-start-2 row-start-1']
           : 'ms-4 min-w-(--pane-action-width) shrink-0 not-data-allocated:not-has-[button]:hidden @min-[30rem]/pane:ms-8',
-        stackedPanelSide === 'start' && '[&>[data-document-page-actions]]:ms-0',
+        (tabless || stackedPanelSide === 'start') && '[&>[data-document-page-actions]]:ms-0',
       )}
     />
   );

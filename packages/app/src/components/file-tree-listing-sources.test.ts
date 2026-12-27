@@ -1114,17 +1114,17 @@ describe('the tree over the files listing', () => {
   }
 
   test.each([
-    { refusal: 'a request limit', status: 429, code: 'TOO_MANY_REQUESTS' },
-    { refusal: 'a busy server', status: 503, code: 'SERVICE_UNAVAILABLE' },
+    { refusal: 'a request limit', status: 429, code: 'TOO_MANY_REQUESTS', wait: 10 },
+    { refusal: 'a busy server', status: 503, code: 'SERVICE_UNAVAILABLE', wait: 4 },
   ])(
     '$refusal on the first listing says files are being retried, and the tree comes back once the wait it named is over',
-    async ({ status, code }) => {
+    async ({ status, code, wait }) => {
       vi.useFakeTimers();
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       let refusing = true;
       const { asked, controller, shown } = tree(() =>
         refusing
-          ? apiError(status, code, 'SERVER-WORDS', undefined, { 'retry-after': '10' })
+          ? apiError(status, code, 'SERVER-WORDS', undefined, { 'retry-after': `${wait}` })
           : page([documentItem('plan.md')]),
       );
       onTestFinished(() => {
@@ -1135,7 +1135,7 @@ describe('the tree over the files listing', () => {
       expect(controller.getSnapshot()).toMatchObject({ loading: false, error: filesRetrying });
 
       refusing = false;
-      await vi.advanceTimersByTimeAsync(9_900);
+      await vi.advanceTimersByTimeAsync(wait * 1_000 - 100);
       expect(asked).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(100);
 
@@ -1236,6 +1236,120 @@ describe('the tree over the files listing', () => {
 
     expect(sent()).toEqual(['root']);
     expect(shown()).toEqual(['docs/', 'docs/plan.md', 'notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test.each([
+    [502, 'BAD_GATEWAY'],
+    [503, 'SERVICE_UNAVAILABLE'],
+    [504, 'GATEWAY_TIMEOUT'],
+  ])(
+    'a second try after a gateway answers %i brings the first and next pages without an error',
+    async (status, code) => {
+      let slow = true;
+      const { controller, shown, notice, sent } = limitedTree(
+        ({ query }) => {
+          if (slow) return apiError(status, code, 'Too slow');
+          return query.has('cursor')
+            ? page([documentItem('b.md')])
+            : page([documentItem('a.md')], { nextCursor: 'page-2' });
+        },
+        { limited: () => false, pageSize: 1 },
+      );
+      await vi.advanceTimersByTimeAsync(999);
+      expect(sent()).toEqual(['root']);
+      expect(notice()).toBeNull();
+
+      slow = false;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent()).toEqual(['root']);
+      expect(shown()).toEqual(['a.md']);
+
+      slow = true;
+      controller.loadMore('');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(sent()).toEqual(['root from page-2']);
+      expect(shown()).toEqual(['a.md']);
+      expect(notice()).toBeNull();
+
+      slow = false;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent()).toEqual(['root from page-2']);
+      expect(shown()).toEqual(['a.md', 'b.md']);
+      expect(notice()).toBeNull();
+    },
+  );
+
+  test('a second timeout of the top level shows the error, and nothing more is asked by itself', async () => {
+    const { notice, timesOf } = limitedTree(() => apiError(504, 'GATEWAY_TIMEOUT', 'Too slow'), {
+      limited: () => false,
+    });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(timesOf('root')).toEqual([0]);
+    expect(notice()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(timesOf('root')).toEqual([0, 1_000]);
+    expect(notice()).toBe('Too slow');
+
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(timesOf('root')).toEqual([0, 1_000]);
+    expect(notice()).toBe('Too slow');
+  });
+
+  test('a wait that the server names for a folder opened while its read-ahead timed out is waited out', async () => {
+    const { controller, shown, notice, timesOf } = limitedTree(
+      (asked) => {
+        if (requestName(asked) !== 'docs') return docsAndNotes(asked);
+        if (timesOf('docs').length === 1) return apiError(504, 'GATEWAY_TIMEOUT', 'Too slow');
+        if (timesOf('docs').length === 2)
+          return apiError(503, 'SERVICE_UNAVAILABLE', 'SERVER-WORDS', undefined, {
+            'retry-after': '10',
+          });
+        return page([documentItem('docs/plan.md')]);
+      },
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.prefetchFolder('docs/');
+    controller.observeExpandedFolderPaths(['docs/']);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(timesOf('docs')).toEqual([0, 0]);
+    expect(notice()).toBe(filesRetrying);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(timesOf('docs')).toEqual([0, 0, 10_000]);
+    expect(shown()).toContain('docs/plan.md');
+    expect(notice()).toBeNull();
+  });
+
+  test('a wait that the server names after a check for changes timed out is waited out', async () => {
+    let failing = false;
+    let timedOut = false;
+    const { controller, shown, sent, notice } = limitedTree(
+      () => {
+        if (!failing) return page([documentItem('a.md')], { etag: '"e1"' });
+        if (timedOut)
+          return apiError(503, 'SERVICE_UNAVAILABLE', 'SERVER-WORDS', undefined, {
+            'retry-after': '10',
+          });
+        timedOut = true;
+        return apiError(504, 'GATEWAY_TIMEOUT', 'Too slow');
+      },
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    failing = true;
+    sent();
+    void controller.recover();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual(['check', 'root']);
+    expect(shown()).toEqual(['a.md']);
+    expect(notice()).toBe(filesRetrying);
+
+    failing = false;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent()).toEqual(['root']);
     expect(notice()).toBeNull();
   });
 

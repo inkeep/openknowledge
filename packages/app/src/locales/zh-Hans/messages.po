@@ -13645,6 +13645,9 @@ msgstr "搜索智能体"
 msgid "Search brains"
 msgstr "搜索大脑"
 
+msgid "Search brains or settings"
+msgstr "搜索大脑或设置"
+
 msgid "Search brains, pages, and settings."
 msgstr "搜索大脑、页面和设置。"
 

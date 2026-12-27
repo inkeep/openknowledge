@@ -419,13 +419,16 @@ export function rankRows<T>(
   query: string,
   matchText: (row: T) => { label: string; keywords: readonly string[] },
 ): { row: T; rank: number }[] {
+  const typed = normalize(query).normalize('NFC');
   return rows
     .flatMap((row) => {
       const { label, keywords } = matchText(row);
       const rank = rankCommandQuery(label, query, keywords);
-      return rank === null ? [] : [{ row, rank }];
+      return rank === null
+        ? []
+        : [{ row, rank, exact: normalize(label).normalize('NFC') === typed }];
     })
-    .sort((a, b) => a.rank - b.rank);
+    .sort((a, b) => a.rank - b.rank || Number(b.exact) - Number(a.exact));
 }
 
 export type OmnibarSearchHintMode =

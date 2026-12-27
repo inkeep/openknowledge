@@ -107,6 +107,15 @@
   const entry = document.currentScript?.dataset.entry;
   if (!entry) return;
 
+  document.addEventListener(
+    'error',
+    ({ target }) => {
+      if (target instanceof HTMLLinkElement && target.rel === 'modulepreload')
+        fetch(target.href).catch(() => {});
+    },
+    true,
+  );
+
   const entryUrl = new URL(entry, document.baseURI).href;
   const RELOADED = 'ok-startup-reloaded-v1';
   let leaving = false;

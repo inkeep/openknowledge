@@ -69,6 +69,15 @@ export const FILE_ATTACHMENT_EXTENSIONS: ReadonlySet<string> = new Set([
   'mobi',
 ]);
 
+export const SYSTEM_FILE_NAMES: ReadonlySet<string> = new Set([
+  '.ds_store',
+  '.localized',
+  'thumbs.db',
+  'desktop.ini',
+  '.directory',
+  'icon\r',
+]);
+
 export const EXECUTABLE_BLOCKLIST_EXTENSIONS: ReadonlySet<string> = new Set([
   'exe',
   'bat',

@@ -13645,6 +13645,9 @@ msgstr "البحث في الوكلاء"
 msgid "Search brains"
 msgstr "البحث في الأدمغة"
 
+msgid "Search brains or settings"
+msgstr "ابحث في الأدمغة أو الإعدادات"
+
 msgid "Search brains, pages, and settings."
 msgstr "ابحث في الأدمغة والصفحات والإعدادات."
 

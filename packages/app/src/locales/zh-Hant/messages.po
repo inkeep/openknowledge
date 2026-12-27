@@ -13645,6 +13645,9 @@ msgstr "搜尋智慧代理"
 msgid "Search brains"
 msgstr "搜尋大腦"
 
+msgid "Search brains or settings"
+msgstr "搜尋大腦或設定"
+
 msgid "Search brains, pages, and settings."
 msgstr "搜尋大腦、頁面和設定。"
 

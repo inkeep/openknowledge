@@ -13645,6 +13645,9 @@ msgstr "एजेंट खोजें"
 msgid "Search brains"
 msgstr "ब्रेन खोजें"
 
+msgid "Search brains or settings"
+msgstr "ब्रेन या सेटिंग्स खोजें"
+
 msgid "Search brains, pages, and settings."
 msgstr "ब्रेन, पेज और सेटिंग्स खोजें।"
 

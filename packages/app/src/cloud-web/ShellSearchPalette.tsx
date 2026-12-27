@@ -1,4 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import { AtSign, Brain, Hash } from 'lucide-react';
 import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -53,8 +54,10 @@ import {
 import { usePaletteBadges } from '@/components/use-palette-badges';
 import { useSettledBrainsSearch } from '@/components/use-settled-brains-search';
 import { announceSearchOpen } from '@/lib/cloud-search-open';
+import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
+import { localBrainRowKey } from './shell-palette-brains';
 
 const BRAIN_ROWS_SHOWN = 10;
 const EVERY_BRAIN: PaletteBrainScope = { kind: 'all' };
@@ -153,12 +156,14 @@ function ShellSearchDialog({
   });
   const trimmedQuery = brainSearchQuery(queryParts.text);
   const settledSearch = useSettledBrainsSearch(scope, trimmedQuery);
+  const localBrains = useQuery({ ...thisComputerBrainsReadOptions(), enabled: false }).data ?? [];
+  const savedNames = new Map(localBrains.map((brain) => [localBrainRowKey(brain.id), brain.name]));
   const rankedBrains =
     picking || filtering
       ? []
       : rankRows(openableBrains, query, (row) => ({
-          label: row.name,
-          keywords: ['open brain', row.workspaceName ?? ''],
+          label: savedNames.get(row.key) ?? row.name,
+          keywords: ['open brain', row.name, row.workspaceName ?? ''],
         })).slice(0, BRAIN_ROWS_SHOWN);
   const rankedSettings =
     picking || filtering
@@ -183,13 +188,17 @@ function ShellSearchDialog({
     wantsBrainResults ||
     showDiscovery;
 
+  const searchHint =
+    brainSearch !== null
+      ? t`Search brains, pages, or settings`
+      : openableBrains.length > 0
+        ? t`Search brains or settings`
+        : t`Search settings`;
   const placeholder = () => {
     if (picking) return t`Find a brain`;
     if (tagMode.kind === 'tag-list') return t`Find a tag`;
     if (mentionQuery !== null && pickedMention === null) return t`Find a mention`;
-    return brainSearch === null && discovery === null
-      ? t`Search settings`
-      : t`Search brains, pages, or settings`;
+    return searchHint;
   };
   const { changeText, removeQueryBadge, searchEveryBrain, removeLastBadge } = badges.actions(
     queryParts,
@@ -212,7 +221,7 @@ function ShellSearchDialog({
         if (!next) onClosed();
       }}
       title={t`Search`}
-      description={t`Search brains, pages, and settings.`}
+      description={brainSearch === null ? searchHint : t`Search brains, pages, and settings.`}
       className="sm:max-w-2xl"
       label={t`Search`}
       query={queryParts.text}

@@ -42,6 +42,7 @@ import { ColorThemePicker } from '@/components/settings/ColorThemePicker';
 import { TerminalPanel } from '@/components/TerminalPanel';
 import { TextDocEditor } from '@/components/TextDocEditor';
 import { TextViewer } from '@/components/TextViewer';
+import { Button } from '@/components/ui/base-button';
 import {
   Tooltip,
   TooltipContent,
@@ -560,6 +561,25 @@ describe('rendered theme text contrast', () => {
       await waitFor(() => expect(root.querySelector('[aria-selected="true"]')).toBeTruthy());
       for (const element of textLeaves(root))
         expect(textMeasurement(element).ratio).toBeGreaterThanOrEqual(4.5);
+    });
+
+    test(`${theme.id} main button label is readable at rest and under the pointer`, async () => {
+      mount(
+        theme,
+        <>
+          <p>Elsewhere</p>
+          <Button>Save changes</Button>
+        </>,
+      );
+      const button = page.getByRole('button', { name: 'Save changes' });
+      await page.getByText('Elsewhere').hover();
+      await settleAnimations();
+      const resting = getComputedStyle(button.element()).backgroundColor;
+      checkText(theme, 'main button at rest', [button.element()]);
+      await button.hover();
+      await settleAnimations();
+      expect(getComputedStyle(button.element()).backgroundColor).not.toBe(resting);
+      checkText(theme, 'main button under the pointer', [button.element()]);
     });
 
     test(`${theme.id} empty file tree text is readable`, async () => {
