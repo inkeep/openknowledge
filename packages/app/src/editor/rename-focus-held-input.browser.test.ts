@@ -3,6 +3,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { afterEach, describe, expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { registerEditor, unregisterEditor } from './active-editor';
+import { CrossBlockNativeEdit } from './extensions/cross-block-native-edit';
 import {
   beginDomOwnedRenameFocus,
   beginExplicitRenameFocus,
@@ -17,7 +18,12 @@ const editors: Array<{ documentPath: string; editor: Editor }> = [];
 function mountEditor(documentPath: string, content: string, editable = true): Editor {
   const element = document.createElement('div');
   document.body.append(element);
-  const editor = new Editor({ element, extensions: [StarterKit], content, editable });
+  const editor = new Editor({
+    element,
+    extensions: [StarterKit, CrossBlockNativeEdit],
+    content,
+    editable,
+  });
   registerEditor(documentPath, editor);
   editors.push({ documentPath, editor });
   return editor;
@@ -222,6 +228,25 @@ describe('keys typed while a visual-editor document swaps to its renamed documen
 
     expect(destination.getHTML()).toBe('<p>newxy</p>');
     expect(document.activeElement).toBe(outside);
+  });
+
+  test('held letters go after the text of a paragraph that is selected whole', async () => {
+    const source = mountEditor('old', '<p>old</p>');
+    publishRenameFocusIdentity({ documentPath: 'old', mode: 'wysiwyg' });
+    focusAtEnd(source);
+
+    beginDomOwnedRenameFocus('old', 'new');
+    await userEvent.keyboard('ab');
+    destroyEditor('old');
+
+    const destination = mountEditor('new', '<p>new</p>');
+    destination.commands.setNodeSelection(0);
+    publishRenameFocusIdentity({ documentPath: 'new', mode: 'wysiwyg' });
+    claimRenameFocus('new', 'wysiwyg', true, {}, destination.view.dom, true, () =>
+      destination.view.focus(),
+    );
+
+    expect(destination.getHTML()).toBe('<p>newab</p>');
   });
 
   test('keys held for a swap into a read-only document are not written into it', async () => {

@@ -6,7 +6,7 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import axe from 'axe-core';
 import { Suspense } from 'react';
 import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -563,6 +563,181 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
 
 const CALLOUT = '<Callout type="note">\n\nInside\n\n</Callout>\n';
 const TABLE = '| Task | Owner |\n| --- | --- |\n| Venue | Ana |\n';
+const PICTURE = `<img src="${SHOT}" alt="Shot" width="200" height="100" />`;
+const CLOSED = '<Accordion title="Inside">\n\nHidden\n\n</Accordion>';
+const undo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+test('the first key on a selected paragraph can finish a Markdown link', async () => {
+  await open('First\n\n[guide](/docs/start\n');
+  caretAfter('guide');
+  await selectWithHandle(middle(boxOf('guide')), 'Select paragraph');
+  await userEvent.keyboard(')');
+  await expect.poll(() => editor.state.doc.lastChild?.textContent).toBe('guide');
+  expect(saved()).toBe('First\n\n[guide](/docs/start)\n');
+});
+
+test.for([
+  { block: 'paragraph', before: 'Inside', after: 'Insidex' },
+  { block: 'heading', before: '## Inside', after: '## Insidex' },
+  { block: 'quote', before: '> Inside', after: '> Insidex' },
+  { block: 'code block', before: '```js\nInside\n```', after: '```js\nInsidex\n```' },
+  {
+    block: 'callout',
+    before: CALLOUT.trim(),
+    after: '<Callout type="note">\n  Insidex\n</Callout>',
+  },
+  {
+    block: 'divider',
+    before: '---',
+    after: '---\n\nx',
+    target: () => page.getByRole('separator').element(),
+  },
+  { block: 'picture', before: PICTURE, after: `${PICTURE}\n\nx`, target: () => component('img') },
+  { block: 'closed accordion', before: CLOSED, after: `${CLOSED}\n\nx` },
+  {
+    block: 'table',
+    before: TABLE.trim(),
+    after: `${TABLE}\nx`,
+    target: () => page.getByRole('cell', { name: 'Venue' }).element(),
+  },
+])(
+  'typing after moving the $block, undoing the move and clicking its handle',
+  async ({ block, before, after, target }) => {
+    const original = `First\n\n${before}\n\nLast\n`;
+    const moved = `First\n\nLast\n\n${before}\n`;
+    await open(original);
+    const typeAndUndo = async (markdown: string, typed = after) => {
+      await keysReachTheEditor();
+      await userEvent.keyboard('x');
+      expect(saved()).toBe(markdown.replace(before, typed));
+      await undo();
+      expect(saved()).toBe(markdown);
+    };
+    const take = () =>
+      target
+        ? handleOver(middle(target().getBoundingClientRect()), /^Select /)
+        : takeByHandle('Inside');
+    const last = boxOf('Last');
+    await drag(await take(), { x: last.left + 20, y: last.bottom + 12 });
+    await expect.poll(saved).toBe(moved);
+    await typeAndUndo(moved);
+    await undo();
+    expect(saved()).toBe(original);
+    if (block === 'table') {
+      expect(String(getSelection())).toBe('Ana');
+      await typeAndUndo(original, before.replace('Ana', 'x'));
+    } else {
+      await typeAndUndo(original);
+    }
+    caretAfter('First');
+    await click(await take());
+    await typeAndUndo(original);
+  },
+);
+
+test('an emoji inserted without a key press goes after the last visible text of a selected callout', async () => {
+  const callout =
+    '<Callout>\n\nInside\n\n<Accordion title="More">\n\nHidden\n\n</Accordion>\n\n</Callout>\n';
+  await open(callout);
+  caretAfter('In');
+  await selectWithHandle(middle(boxOf('Inside')), 'Select Callout');
+  await cdp().send('Input.insertText', { text: '🍏' });
+  await expect.element(page.getByText('Inside🍏', { exact: true })).toBeVisible();
+  await undo();
+  expect(saved()).toBe(callout);
+});
+
+test('typing on a table with short rows, selected by its handle, starts below it', async () => {
+  await open('| Task | Owner | Status |\n| --- | --- | --- |\n| Venue | Ana |\n| Food |\n');
+  const table = saved();
+  const cell = page.getByRole('cell', { name: 'Venue' }).element();
+  await selectWithHandle(middle(cell.getBoundingClientRect()), /^Select /);
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(`${table}\nx\n`);
+});
+
+test('typing replaces highlighted text and part of a table, and keeps a whole table', async () => {
+  await open(`First word\n\nLast word\n\n${TABLE}`);
+  await selectFrom('word', 'Last');
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(`First x word\n\n${TABLE}`);
+  await commands.mouse([
+    { to: middle(boxOf('Task')) },
+    'down',
+    { to: middle(boxOf('Ana')), steps: 8 },
+    'up',
+  ]);
+  await keysReachTheEditor();
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(`First x word\n\n${TABLE}\nx\n`);
+  for (const { from, to, rows } of [
+    { from: 'Task', to: 'Venue', rows: '|  | Owner |\n| --- | --- |\n| x | Ana |' },
+    { from: 'Venue', to: 'Ana', rows: '| Task | Owner |\n| --- | --- |\n|  | x |' },
+  ]) {
+    await undo();
+    expect(saved()).toBe(`First x word\n\n${TABLE}`);
+    await commands.mouse([
+      { to: middle(boxOf(from)) },
+      'down',
+      { to: middle(boxOf(to)), steps: 8 },
+      'up',
+    ]);
+    await keysReachTheEditor();
+    await userEvent.keyboard('x');
+    expect(saved()).toBe(`First x word\n\n${rows}\n`);
+  }
+});
+
+test('composition starts and finishes below a selected divider', async () => {
+  const before = 'First\n\n---\n\nLast\n';
+  await open(before);
+  const divider = page.getByRole('separator').element();
+  await selectWithHandle(middle(divider.getBoundingClientRect()), /^Select /);
+  await cdp().send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+  await expect.poll(saved).toBe('First\n\n---\n\nに\n\nLast\n');
+  await cdp().send('Input.insertText', { text: '日本' });
+  await expect.poll(saved).toBe('First\n\n---\n\n日本\n\nLast\n');
+});
+
+test('typing after moving two paragraphs starts below both of them', async () => {
+  await open('First\n\nSecond\n\nLast\n');
+  await selectFrom('First', 'Second');
+  const last = boxOf('Last');
+  await drag(await takeByHandle('First'), { x: last.left + 20, y: last.bottom + 12 });
+  const moved = 'Last\n\nFirst\n\nSecond\n';
+  await expect.poll(saved).toBe(moved);
+  await keysReachTheEditor();
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(`${moved}\nx\n`);
+  await undo();
+  expect(saved()).toBe(moved);
+});
+
+test('typing on a selected list item edits its own line and keeps its children', async () => {
+  const original = '- First\n- Parent\n  - Child\n- Last\n';
+  await open(original);
+  caretAfter('Child');
+  await selectWithHandle(middle(boxOf('Parent')), 'Select list item');
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(original.replace('Parent', 'Parentx'));
+  await undo();
+  expect(saved()).toBe(original);
+  caretAfter('Parent');
+  await drag(await takeByHandle('Parent'), topOf('First'));
+  const moved = '- Parent\n  - Child\n- First\n- Last\n';
+  await expect.poll(saved).toBe(moved);
+  await keysReachTheEditor();
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(moved.replace('Parent', 'xParent'));
+  await undo();
+  expect(saved()).toBe(moved);
+  await undo();
+  expect(saved()).toBe(original);
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(original.replace('Parent', 'Parentx'));
+  await undo();
+  expect(saved()).toBe(original);
+});
 
 function someoneElse(change: (page: Y.XmlFragment) => void) {
   act(() => applyRemoteChange(ydoc, (remote) => change(remote.getXmlFragment('default'))));

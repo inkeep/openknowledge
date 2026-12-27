@@ -584,11 +584,17 @@ describe('around a block without content', () => {
     caretAfter(editor, 'Paragraph above');
     await clickOnOne();
     await userEvent.keyboard('kiwi');
-    expect(blocks(editor.state.doc)).toEqual(['Paragraph above', 'kiwi', 'img', 'Paragraph below']);
+    expect(blocks(editor.state.doc)).toEqual([
+      'Paragraph above',
+      'img',
+      'kiwi',
+      'img',
+      'Paragraph below',
+    ]);
     caretAfter(editor, 'Paragraph above');
     await clickOnOne();
     await userEvent.keyboard('{Delete}');
-    expect(blocks(editor.state.doc)).toEqual(['Paragraph above', 'kiwi', 'Paragraph below']);
+    expect(blocks(editor.state.doc)).toEqual(['Paragraph above', 'kiwi', 'img', 'Paragraph below']);
   });
 
   test('keys pressed after a click on a video go to the player', async () => {

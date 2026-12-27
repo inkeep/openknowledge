@@ -1,6 +1,11 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, type Selection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, type Selection, TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
+import type { EditorView } from '@tiptap/pm/view';
+import { lastShownCaret } from '../block-ux/keyboard-nav';
 import { type HeldInput, replayIntoProseMirror } from '../rename-focus-held-input';
+import { insertParagraphAt } from '../selection/place-caret';
+import { undoManagerOf } from '../undo-isolation';
 
 function staysInOneTextBlock(selection: Selection): boolean {
   return (
@@ -22,6 +27,31 @@ function editorInputFor({ inputType, data }: InputEvent): HeldInput | null {
   return inputType === 'insertText' && data ? { kind: 'text', text: data } : null;
 }
 
+function coversWholeTable(selection: CellSelection): boolean {
+  const endsOnMissingCell = selection.$headCell.parent.type.name === 'table';
+  return endsOnMissingCell || (selection.isRowSelection() && selection.isColSelection());
+}
+
+function placeCaretForTyping(view: EditorView): false {
+  const { state } = view;
+  const { selection, doc } = state;
+  if (!view.editable || selection.empty || selection instanceof TextSelection) return false;
+  let below = selection.to;
+  let caret: Selection | null = null;
+  if (selection instanceof CellSelection) {
+    if (!coversWholeTable(selection)) return false;
+    below = selection.$anchorCell.after(-1);
+  } else if (selection instanceof NodeSelection && selection.node.isBlock) {
+    const { node, from, to } = selection;
+    const end = node.type.name === 'listItem' ? from + node.child(0).nodeSize : to - 1;
+    if (!node.isLeaf) caret = lastShownCaret(view, doc.resolve(end));
+  } else if (selection.toJSON().type !== 'nodeRange') return false;
+  undoManagerOf(state)?.stopCapturing();
+  if (caret && caret.from > selection.from) view.dispatch(state.tr.setSelection(caret));
+  else insertParagraphAt(view, below);
+  return false;
+}
+
 export const CrossBlockNativeEdit = Extension.create({
   name: 'crossBlockNativeEdit',
 
@@ -29,7 +59,9 @@ export const CrossBlockNativeEdit = Extension.create({
     return [
       new Plugin({
         props: {
+          handleKeyPress: placeCaretForTyping,
           handleDOMEvents: {
+            compositionstart: placeCaretForTyping,
             beforeinput: (view, event) => {
               if (!event.cancelable || staysInOneTextBlock(view.state.selection)) return false;
               const input = editorInputFor(event);

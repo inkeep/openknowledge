@@ -55,6 +55,8 @@ export function replayIntoProseMirror(view: ProseMirrorView, input: readonly Hel
       view.pasteText(item.text);
       continue;
     }
+    const press = new KeyboardEvent('keypress', { key: item.text });
+    if (view.someProp('handleKeyPress', (handler) => handler(view, press))) continue;
     const { from, to } = view.state.selection;
     const insert = () => view.state.tr.insertText(item.text);
     const handled = view.someProp('handleTextInput', (handler) =>

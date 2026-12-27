@@ -191,12 +191,15 @@ function takeOutEmptyCallout({ state, view }: Editor): boolean {
   return true;
 }
 
-function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
-  const caret = Selection.findFrom($end, -1, true);
-  if (!caret) return null;
-  const isInText = positionOutsideSelfClosingComponent($end.doc, caret.from) === caret.from;
-  if (isInText && isShownSelection(view, caret)) return caret;
-  return lastShownCaret(view, $end.doc.resolve(caret.$from.before()));
+export function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
+  const { doc } = $end;
+  let caret = Selection.findFrom($end, -1, true);
+  while (caret) {
+    const isInText = positionOutsideSelfClosingComponent(doc, caret.from) === caret.from;
+    if (isInText && isShownSelection(view, caret)) return caret;
+    caret = Selection.findFrom(doc.resolve(caret.$from.before()), -1, true);
+  }
+  return null;
 }
 
 function isBlockShownFrom(view: EditorView, start: number): boolean {

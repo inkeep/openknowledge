@@ -484,7 +484,11 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
 
   test.each([
     ['in the text before a divider that ends the last pasted cell', false, 'oneq, thematicBreak'],
-    ['in the last pasted cell when it holds only a divider', true, 'q'],
+    [
+      'after the divider in the last pasted cell when it holds only a divider',
+      true,
+      'thematicBreak, q',
+    ],
   ])('typing goes on %s', async (_where, withoutText, expected) => {
     const values = await copy('| a |\n| - |\n| one |', (editor) => {
       cells('one', 'one')(editor);
