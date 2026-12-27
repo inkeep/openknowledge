@@ -1,4 +1,5 @@
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
+import { markRestored } from '@inkeep/openknowledge-core/bridge';
 import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement, type ReactElement } from 'react';
@@ -255,14 +256,37 @@ test('Redo in the visual editor with Caps Lock on and nothing to redo leaves the
   expect(opened.read()).toEqual(typed);
 });
 
-test.each(EDITORS)(
-  'Undo and Redo in the $name editor bring back nothing a restored version replaced',
-  async ({ open }) => {
+const STEPS_BEFORE_A_RESTORE = [
+  {
+    step: 'typing',
+    version: 'An older version\n',
+    take: (opened: OpenEditor) => typeAtEndInOneStep(opened, ' mine'),
+  },
+  {
+    step: 'a deletion',
+    version: START,
+    take: async ({ surface }: OpenEditor) => {
+      await userEvent.click(surface);
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+    },
+  },
+];
+
+test.each(
+  EDITORS.flatMap((editor) => STEPS_BEFORE_A_RESTORE.map((before) => ({ ...editor, ...before }))),
+)(
+  'Undo and Redo of $step in the $name editor change nothing once an earlier version is restored',
+  async ({ open, version, take }) => {
     const opened = open();
-    await typeAtEndInOneStep(opened, ' mine');
-    applyRemoteChange(opened.page.ydoc, (remote) => replaceRawBody(remote, 'An older version\n'));
+    const untouched = opened.read();
+    await take(opened);
+    expect(opened.read().shared).not.toBe(untouched.shared);
+    applyRemoteChange(opened.page.ydoc, (server) => {
+      replaceRawBody(server, version);
+      markRestored(server);
+    });
     const restored = opened.read();
-    expect(restored.shown.trim()).toBe('An older version');
+    expect(restored.shown.trim()).toBe(version.trim());
 
     await userEvent.keyboard(UNDO);
     expect(opened.read()).toEqual(restored);

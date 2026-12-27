@@ -14,6 +14,7 @@ import { splitPayloadFrontmatter } from './payload-frontmatter.ts';
 
 export { colorFromSeed } from '@inkeep/openknowledge-core';
 
+import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import * as Y from 'yjs';
 import type { YjsStackItemShape } from './agent-activity.ts';
@@ -721,6 +722,7 @@ interface SessionRecord {
   origin: PairedWriteOrigin;
   undoOrigin: PairedWriteOrigin;
   um: Y.UndoManager;
+  stopEndingSteps: () => void;
   agentId: string;
   documentPath: string;
   bridgeLossReporter?: BridgeDeriveLossReporter;
@@ -1497,6 +1499,7 @@ export class AgentSessionManager {
       origin,
       undoOrigin,
       um,
+      stopEndingSteps: endStepsAtRestore(um),
       agentId,
       documentPath,
       lastUsedAt: Date.now(),
@@ -1630,6 +1633,7 @@ export class AgentSessionManager {
       };
       log.debug(logContext, '[agent-session] closing session');
       try {
+        session.stopEndingSteps();
         session.um.destroy();
       } catch (err) {
         log.error({ err, ...logContext }, '[agent-session] um.destroy() failed');

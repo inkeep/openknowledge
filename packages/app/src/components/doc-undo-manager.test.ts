@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { markRestored } from '@inkeep/openknowledge-core/bridge';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { __peekDocUndoManager, acquireDocUndoManager } from './doc-undo-manager';
@@ -64,6 +65,26 @@ describe('acquireDocUndoManager', () => {
 
     doc.transact(() => ytext.insert(0, 'untracked'), Symbol('other'));
     expect(undoManager.undoStack.length).toBe(1);
+  });
+
+  test('a restored version leaves nothing older to undo or redo', () => {
+    const { provider } = createStubProvider();
+    const { doc, ytext } = makeDoc();
+    const undoManager = acquireDocUndoManager(provider, ytext);
+    undoManager.addTrackedOrigin(EDIT_ORIGIN);
+    for (const text of ['one', 'two']) {
+      doc.transact(() => ytext.insert(0, text), EDIT_ORIGIN);
+      undoManager.stopCapturing();
+    }
+    undoManager.undo();
+    expect([undoManager.canUndo(), undoManager.canRedo()]).toEqual([true, true]);
+
+    doc.transact(() => {
+      ytext.insert(0, 'restored');
+      markRestored(doc);
+    }, Symbol('server'));
+
+    expect([undoManager.canUndo(), undoManager.canRedo()]).toEqual([false, false]);
   });
 
   test('provider destroy clears the stacks and stops tracking', () => {

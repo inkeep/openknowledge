@@ -1,5 +1,6 @@
 import type { Extension } from '@codemirror/state';
 import { type EditorView, ViewPlugin } from '@codemirror/view';
+import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
 import type * as Y from 'yjs';
 import { mark } from '@/lib/perf';
 
@@ -26,6 +27,7 @@ export function createSourceUndoFlipTracker(deps: SourceUndoFlipDeps): SourceUnd
     sawUntrackedRewrite = true;
   };
   ytext.observe(handler);
+  const stopEndingSteps = endStepsAtRestore(undoManager);
 
   return {
     setSourceModeActive(next: boolean) {
@@ -47,6 +49,7 @@ export function createSourceUndoFlipTracker(deps: SourceUndoFlipDeps): SourceUnd
       if (destroyed) return;
       destroyed = true;
       ytext.unobserve(handler);
+      stopEndingSteps();
     },
   };
 }

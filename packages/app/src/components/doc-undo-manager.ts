@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
 import * as Y from 'yjs';
 
 const undoManagersByText = new WeakMap<Y.Text, Y.UndoManager>();
@@ -9,6 +10,7 @@ export function acquireDocUndoManager(provider: HocuspocusProvider, ytext: Y.Tex
 
   const undoManager = new Y.UndoManager(ytext);
   undoManagersByText.set(ytext, undoManager);
+  const stopEndingSteps = endStepsAtRestore(undoManager);
   const doc = ytext.doc;
 
   let released = false;
@@ -18,6 +20,7 @@ export function acquireDocUndoManager(provider: HocuspocusProvider, ytext: Y.Tex
     provider.off('destroy', release);
     doc?.off('destroy', release);
     if (undoManagersByText.get(ytext) === undoManager) undoManagersByText.delete(ytext);
+    stopEndingSteps();
     undoManager.clear();
     undoManager.destroy();
   };

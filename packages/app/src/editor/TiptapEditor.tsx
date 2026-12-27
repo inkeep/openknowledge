@@ -112,6 +112,7 @@ import { RedoKeys } from './extensions/redo-keys.ts';
 import { scopeExtensionsToDocument, sharedExtensions } from './extensions/shared.ts';
 import { SidebarDropInsert } from './extensions/sidebar-drop-insert';
 import { SkillPathLinks } from './extensions/skill-path-links';
+import { StepsEndAtRestore } from './extensions/steps-end-at-restore';
 import { cachedUserMentionName } from './extensions/user-mention';
 import { startHeadingLanding } from './heading-landing';
 import {
@@ -323,6 +324,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
     SkillPathLinks.configure({ documentPath: provider.configuration.name ?? '' }),
     SidebarDropInsert.configure({ documentPath: provider.configuration.name ?? '' }),
     collaboration,
+    StepsEndAtRestore,
     ...(isReadOnlyDocumentProvider(provider)
       ? [
           Extension.create({

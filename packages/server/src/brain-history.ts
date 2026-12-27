@@ -1,5 +1,6 @@
 import type { Document, Hocuspocus } from '@hocuspocus/server';
 import { formatDocumentVersion, isUrlPathSafeVersionId } from '@inkeep/openknowledge-core';
+import { markRestored } from '@inkeep/openknowledge-core/bridge';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { type BrainActionAccess, recordBrainActionAuthority } from './brain-action-authority.ts';
 import { admissionRefusalOf } from './brain-admission.ts';
@@ -113,9 +114,12 @@ export async function rollbackBrainDocument(
       ...(input.docId === undefined ? {} : { expectedDocumentId: input.docId }),
       attribution: input.attribution,
       mutate: (doc) => {
-        input.assertSource?.(doc.getText('source').toString());
+        const source = doc.getText('source');
+        const before = source.toString();
+        input.assertSource?.(before);
         if (textOnly) writeTextOnlyContent(doc, content.content);
         else replaceRawBody(doc, content.content, input.embedResolver, precomputed);
+        if (source.toString() !== before) markRestored(doc);
       },
     });
     try {
