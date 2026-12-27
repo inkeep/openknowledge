@@ -21,6 +21,8 @@ export const ROUND_READS = {
 - **`include` / `exclude`**: globs relative to the OpenKnowledge workspace root. A declaration with no `roots` needs at least one `include` glob. List each file under `scripts/` here by its exact path, one in `roots` too. A script that no declaration, import, build that a test requires or same-name test names starts every suite that a pull request can run, and a wildcard or a `roots` entry doesn't name it. For a script folder that you list from disk, add `scripts/<folder>/**` too, so that a deleted file still starts the test.
 - **`roots`**: workspace-root-relative globs for modules loaded by path, including spawned scripts and `createRequire` targets. They add what the module imports. Use `include` for scanned directories. Imports from matched code and JSON files follow the nearest `tsconfig.json`’s `paths`. A shell or Python script covers only itself, so declare the files it reads separately.
 
+A declaration is all you write, unless it reads a file itself. Then read that file in a getter, because `module-graph.test.mjs` loads every script of `scripts/` and `.github/scripts/`, and name it in the declaration of the check itself too (`scripts/run-agent-gates.declared-reads.*`, which the public tree omits). That check fails when an `include` or `roots` glob matches no file, or when a change that once missed its test would miss it again.
+
 **Authoring rules:**
 
 - **Reuse scan roots:** a guard that walks directories should import its scan roots from its `.reads.*` module so what it scans and what it declares stay one value.

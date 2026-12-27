@@ -9,6 +9,7 @@ export const ROUND_READS = {
     'packages/app/{lingui,postcss}.config.ts',
     'packages/app/package.json',
     'packages/app/src/**/*.{css,png,svg}',
+    'packages/app/src/uninstall/**',
     'packages/core/src/**',
   ],
   exclude: TEST_ONLY_SOURCE_SUFFIXES.map((suffix) => `packages/core/**/*${suffix}`),
