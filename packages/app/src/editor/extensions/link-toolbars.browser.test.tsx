@@ -1232,6 +1232,9 @@ describe('the edit dialog of a link', () => {
     expect(savedText(editor)).toBe(
       'See [Setup](./guides/install.md#usage) and [[guides/install#usage|Setup]] today',
     );
+    await expect
+      .element(page.getByRole('button', { name: 'Wiki link: Setup', exact: true }))
+      .toHaveAccessibleDescription('guides/install#usage');
   });
 
   test('offers files beside pages, saves the page and the heading that were picked, and Enter takes the heading typed whole', async () => {

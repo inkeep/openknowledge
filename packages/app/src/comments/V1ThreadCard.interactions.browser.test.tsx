@@ -718,7 +718,7 @@ describe('agent status lines', () => {
     renderCard({ thread: requestThread() });
 
     await waitFor(() =>
-      expect(statusLines()).toEqual(['Codex · Ready', "Shelby's Claude · Needs approval"]),
+      expect(statusLines()).toEqual(['Codex · Ready', "Shelby's Claude · Needs you"]),
     );
     expect(screen.queryByRole('button', { name: 'Open chat with Codex' })).toBeNull();
   });

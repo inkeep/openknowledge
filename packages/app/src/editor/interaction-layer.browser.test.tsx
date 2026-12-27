@@ -178,15 +178,20 @@ test.for([
 );
 
 test.each([
-  ['a Markdown link', '[Plans](https://example.com/plans)', 'link', 'Link'],
-  ['a wiki link', '[[https://example.com/plans]]', 'button', 'Wiki link'],
+  ['a Markdown link', '[Road map](https://example.com/plans)', 'link', 'Road map'],
+  [
+    'a wiki link',
+    '[[https://example.com/plans]]',
+    'button',
+    'Wiki link: https://example.com/plans',
+  ],
 ] as const)(
   'in the desktop app, a click on %s to a web address opens it outside the app, and Shift, Cmd or Ctrl asks for a new window',
-  async (_name, markdown, role, kind) => {
+  async (_link, markdown, role, name) => {
     const openExternal = vi.fn(async () => {});
     vi.stubGlobal('okDesktop', { shell: { openExternal } });
     mountLinkInEditor(undefined, `Old link: ${markdown}`);
-    const link = page.getByRole(role, { name: `${kind}: https://example.com/plans`, exact: true });
+    const link = page.getByRole(role, { name, exact: false });
 
     await userEvent.click(link);
     await userEvent.click(link, { modifiers: ['Shift'] });
@@ -291,7 +296,7 @@ test('the toolbar of a focused link goes when the link is deleted', async () => 
 });
 
 test.each([
-  ['the pointer rests on', (link: HTMLElement) => userEvent.hover(link)],
+  ['the pointer rests on', movePointerOnto],
   ['the focus reaches', async (link: HTMLElement) => link.focus()],
 ] as const)(
   'with two pages side by side, only the page whose first link is reached shows a toolbar, when %s it',
@@ -437,7 +442,7 @@ test('what was typed into the edit dialog of a link is still there when its page
   }
   const markdown = 'Old link: [Plans](https://example.com/plans)';
   const { link } = mountLinkInEditor(<button type="button">Files</button>, markdown, EditedPage);
-  await userEvent.hover(link);
+  await movePointerOnto(link);
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
   controlClock();
   await clickWithPointer(screen.getByRole('button', { name: 'Edit' }));

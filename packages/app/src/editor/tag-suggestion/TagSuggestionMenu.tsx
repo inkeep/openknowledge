@@ -1,6 +1,6 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type { TagSuggestionItem } from '../extensions/tag-suggestion';
-import { SuggestionList } from '../suggestion-menu/SuggestionList';
+import { MAX_SUGGESTIONS, SuggestionList } from '../suggestion-menu/SuggestionList';
 import type { SuggestionMenuProps } from '../suggestion-menu/suggestion-menu';
 
 export function TagSuggestionMenu({
@@ -11,6 +11,7 @@ export function TagSuggestionMenu({
   ...list
 }: SuggestionMenuProps<TagSuggestionItem>) {
   const { t } = useLingui();
+  const found = items.filter(({ kind }) => kind === 'tag');
 
   function status() {
     if (notice !== undefined) return notice;
@@ -48,6 +49,7 @@ export function TagSuggestionMenu({
           )}
         </>
       )}
+      showsOnlyTopMatches={found.length >= MAX_SUGGESTIONS}
     />
   );
 }

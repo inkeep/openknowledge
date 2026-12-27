@@ -40,7 +40,7 @@ export function ThreadTabPeek({
       <span className="break-words font-medium">{label}</span>
       {brain === undefined ? null : <span className="break-words">{brain}</span>}
       <span>{status}</span>
-      {stoppedWaiting ? <span>{t`Stopped waiting for your approval`}</span> : null}
+      {stoppedWaiting ? <span>{t`Stopped waiting for your answer`}</span> : null}
       {unread ? <span>{t`New activity`}</span> : null}
       <span className="opacity-70">{t`Last activity ${lastActivity}`}</span>
     </span>
@@ -62,8 +62,8 @@ export function ThreadTabScreenReaderStatus({
   const stoppedWaiting = useAgentThreadStoppedWaiting(threadId, tabHost);
   if (stoppedWaiting) {
     return unread
-      ? t`, ${status}, stopped waiting for your approval, new activity`
-      : t`, ${status}, stopped waiting for your approval`;
+      ? t`, ${status}, stopped waiting for your answer, new activity`
+      : t`, ${status}, stopped waiting for your answer`;
   }
   return unread ? t`, ${status}, new activity` : t`, ${status}`;
 }

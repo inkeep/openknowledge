@@ -233,7 +233,7 @@ describe('SessionsHost agent tab tooltips', () => {
     await userEvent.hover(review);
     await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
     await expect.element(review).toHaveAccessibleDescription('Last activity now');
-    for (const line of ['Review', 'Waiting for your approval', 'Last activity now'])
+    for (const line of ['Review', 'Waiting for your answer', 'Last activity now'])
       expect(peekText()).toContain(line);
     expect(peekText()).not.toContain('New activity');
 

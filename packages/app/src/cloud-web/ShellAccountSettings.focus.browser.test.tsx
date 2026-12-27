@@ -25,7 +25,7 @@ test('the account page keeps its focused heading when the first session read ans
   await waitFor(() => expect(heading).toHaveFocus());
 
   session.release();
-  await screen.findByText('Follows your account.');
+  await screen.findByText('Follows your account unless a setting says otherwise.');
   expect(heading.isConnected).toBe(true);
   expect(screen.getByRole('heading', options)).toBe(heading);
   expect(heading).toHaveFocus();

@@ -26,11 +26,11 @@ msgstr "، {status}"
 msgid ", {status}, new activity"
 msgstr "، {status}، نشاط جديد"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr "، {status}، توقف عن انتظار موافقتك"
+msgid ", {status}, stopped waiting for your answer"
+msgstr "، {status}، توقف عن انتظار إجابتك"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr "، {status}، توقف عن انتظار موافقتك، نشاط جديد"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr "، {status}، توقف عن انتظار إجابتك، نشاط جديد"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "إعدادات الوكيل — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "إعدادات الوكيل — {headerSummary}: تسري التغييرات عند استئناف هذه المحادثة"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "توقف الوكيل في {project}: لم تتم الإجابة عن طلب إذن"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "توقف الوكيل في {project}: لم تتم الإجابة عن أحد الطلبات"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "توقف الوكيل عن الانتظار في {project}"
@@ -7654,8 +7654,8 @@ msgstr "تابعنا على X"
 msgid "Following {0}"
 msgstr "تتم متابعة {0}"
 
-msgid "Follows your account."
-msgstr "تتبع حسابك."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "تتبع حسابك ما لم يُذكر خلاف ذلك في أحد الإعدادات."
 
 msgid "Footnote"
 msgstr "حاشية"
@@ -10052,9 +10052,6 @@ msgstr "أحتاج دقيقة."
 
 msgid "Needs a synced folder"
 msgstr "يحتاج إلى مجلد متزامن"
-
-msgid "Needs approval"
-msgstr "بحاجة إلى موافقة"
 
 msgid "Needs approval in System Settings"
 msgstr "بحاجة إلى موافقة في إعدادات النظام"
@@ -15054,8 +15051,8 @@ msgstr "تم إيقاف مشاركة {fileName} مع {name}"
 msgid "Stopped syncing {target}"
 msgstr "أُوقفت مزامنة {target}"
 
-msgid "Stopped waiting for your approval"
-msgstr "توقف عن انتظار موافقتك"
+msgid "Stopped waiting for your answer"
+msgstr "توقف عن انتظار إجابتك"
 
 msgid "Stopping"
 msgstr "يجري الإيقاف"
@@ -18793,8 +18790,8 @@ msgstr "في انتظار اكتمال الرفع"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "في انتظار تحميل حسابك قبل حفظ هذا النص على هذا الجهاز."
 
-msgid "Waiting for your approval"
-msgstr "في انتظار موافقتك"
+msgid "Waiting for your answer"
+msgstr "في انتظار إجابتك"
 
 msgid "Waiting on you"
 msgstr "في انتظارك"

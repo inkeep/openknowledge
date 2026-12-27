@@ -26,11 +26,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, 새 활동"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, 승인 대기를 중단함"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, 답변 대기를 중단함"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, 승인 대기를 중단함, 새 활동"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, 답변 대기를 중단함, 새 활동"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "에이전트 설정 — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "에이전트 설정 — {headerSummary}: 변경 사항은 이 대화를 다시 시작할 때 적용됩니다"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "{project}에서 에이전트가 중지되었습니다: 권한 요청에 응답하지 않았습니다"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "{project}에서 에이전트가 중지되었습니다: 요청에 응답하지 않았습니다"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "{project}에서 에이전트가 대기를 중단했습니다"
@@ -7654,8 +7654,8 @@ msgstr "X에서 팔로우하세요"
 msgid "Following {0}"
 msgstr "{0}님을 따라가는 중"
 
-msgid "Follows your account."
-msgstr "계정 설정을 따릅니다."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "설정에 별도 안내가 없으면 계정 설정을 따릅니다."
 
 msgid "Footnote"
 msgstr "각주"
@@ -10052,9 +10052,6 @@ msgstr "잠깐만 쉴게."
 
 msgid "Needs a synced folder"
 msgstr "동기화된 폴더가 필요합니다"
-
-msgid "Needs approval"
-msgstr "승인 필요"
 
 msgid "Needs approval in System Settings"
 msgstr "시스템 설정에서 승인 필요"
@@ -15054,8 +15051,8 @@ msgstr "{name}님과 {fileName} 공유를 중지했습니다"
 msgid "Stopped syncing {target}"
 msgstr "{target} 동기화를 중지했습니다"
 
-msgid "Stopped waiting for your approval"
-msgstr "승인 대기를 중단함"
+msgid "Stopped waiting for your answer"
+msgstr "답변 대기를 중단함"
 
 msgid "Stopping"
 msgstr "중지 중"
@@ -18793,8 +18790,8 @@ msgstr "업로드가 완료되기를 기다리는 중"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "이 기기에 텍스트를 저장하기 전에 계정을 불러오는 중입니다."
 
-msgid "Waiting for your approval"
-msgstr "승인 대기 중"
+msgid "Waiting for your answer"
+msgstr "답변 대기 중"
 
 msgid "Waiting on you"
 msgstr "사용자 응답 대기 중"

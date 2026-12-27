@@ -17,7 +17,7 @@ import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { page as browserPage, cdp, type Locator, userEvent } from 'vitest/browser';
 import { FrontmatterBindingProvider } from '@/components/FrontmatterBindingContext';
 import { PropertyInlineLinks } from '@/components/PropertyInlineLinks';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -105,6 +105,7 @@ afterEach(async () => {
 
 interface MountedLink {
   readonly element: HTMLElement;
+  readonly target: Locator;
   readonly nodeId: string;
 }
 
@@ -135,7 +136,10 @@ function mountPage(links: readonly string[], documentPath = NOTE) {
         paragraph.querySelector<HTMLElement>('[data-mark-id]')?.dataset.markId;
       if (element === null || nodeId === undefined)
         throw new Error(`setup: no link in "${paragraph.textContent}"`);
-      return { element, nodeId };
+      const target = browserPage
+        .elementLocator(paragraph)
+        .getByRole(chip === null ? 'link' : 'button');
+      return { element, target, nodeId };
     });
   if (mounted.length !== links.length)
     throw new Error(`setup: ${mounted.length} of ${links.length} links on the page`);
@@ -263,7 +267,7 @@ describe('a link to another file in a desktop single-file window', () => {
     for (const gesture of ['click', 'dblClick'] as const) {
       for (const [index, { link, sent }] of TO_OTHER_FILES.entries()) {
         const before = desktop.requests.openLink.length;
-        await userEvent[gesture](page.links[index]?.element ?? expect.unreachable(link));
+        await userEvent[gesture](page.links[index]?.target ?? expect.unreachable(link));
         await releasePendingLinkOpens();
         expect(desktop.requests.openLink.slice(before), `${gesture} on ${link}`).toEqual([sent]);
         expect(page.activeNode(), `${gesture} on ${link} opens no toolbar`).toBeNull();
@@ -276,7 +280,7 @@ describe('a link to another file in a desktop single-file window', () => {
     const desktop = desktopSingleFileWindow(() => 'opened');
     const open = refuseTabs();
     const page = mountPage([markdownLink('packing-list.md'), wikiLink('packing-list')]);
-    const [toNote, toPage] = page.links.map(({ element }) => element);
+    const [toNote, toPage] = page.links;
     if (toNote === undefined || toPage === undefined) throw new Error('setup: two links');
     const presses = recordPressCounts('auxclick');
     const enters = recordKeyRepeats('Enter');
@@ -284,22 +288,26 @@ describe('a link to another file in a desktop single-file window', () => {
     const wiki = { text: 'packing-list', kind: 'wiki' };
 
     for (const { gesture, act: perform, sent } of [
-      { gesture: 'Cmd/Ctrl-click', act: () => userEvent.click(toNote, cmdClick), sent: markdown },
+      {
+        gesture: 'Cmd/Ctrl-click',
+        act: () => userEvent.click(toNote.target, cmdClick),
+        sent: markdown,
+      },
       {
         gesture: 'middle-click',
-        act: () => userEvent.click(toNote, { button: 'middle' }),
+        act: () => userEvent.click(toNote.target, { button: 'middle' }),
         sent: markdown,
       },
       {
         gesture: 'middle double-click',
-        act: () => userEvent.dblClick(toNote, { button: 'middle' }),
+        act: () => userEvent.dblClick(toNote.target, { button: 'middle' }),
         sent: markdown,
       },
       { gesture: 'Enter', act: () => userEvent.keyboard('{Enter}'), sent: wiki },
       { gesture: 'held Enter', act: () => userEvent.keyboard('{Enter>4/}'), sent: wiki },
     ]) {
       const before = desktop.requests.openLink.length;
-      if (sent === wiki) toPage.focus();
+      if (sent === wiki) toPage.element.focus();
       await perform();
       await releasePendingLinkOpens();
       expect(desktop.requests.openLink.slice(before), gesture).toEqual([sent]);
@@ -343,7 +351,7 @@ describe('a link to another file in a desktop single-file window', () => {
       markdownLink('packing-list.md'),
     ]);
 
-    for (const { element } of links) await userEvent.click(element);
+    for (const { target } of links) await userEvent.click(target);
 
     await expect.poll(() => desktop.requests.openExternal).toEqual(['https://example.com/a']);
     await expect
@@ -359,7 +367,7 @@ describe('a link to another file in a desktop single-file window', () => {
     const attachments = recordNoticeAttachments();
     const sent = { text: 'packing-list.md', kind: 'markdown' };
 
-    await userEvent.dblClick(link.element);
+    await userEvent.dblClick(link.target);
     await releasePendingLinkOpens();
     expect(outcomes.desktop.requests.openLink).toEqual([sent]);
     await waitFor(() => expect(noticeTitles()).toEqual(['Opening packing-list.md…']));
@@ -367,7 +375,7 @@ describe('a link to another file in a desktop single-file window', () => {
     await waitFor(() => expect(noticeTitles()).toEqual([]));
     expect(attachments()).toEqual(['Opening packing-list.md…']);
 
-    await userEvent.click(link.element);
+    await userEvent.click(link.target);
     await releasePendingLinkOpens();
     expect(outcomes.desktop.requests.openLink).toEqual([sent, sent]);
     outcomes.settleNext('opened');
@@ -397,7 +405,7 @@ describe('a link to another file in a desktop single-file window', () => {
 
   test('a middle-button release on a link, unlike one on text, is kept from the platform, so a Linux primary-selection paste cannot replace the link', async () => {
     desktopSingleFileWindow(() => 'opened');
-    const { element } = mountLink(markdownLink('packing-list.md'));
+    const { element, target } = mountLink(markdownLink('packing-list.md'));
     const text = element.closest('p') ?? expect.unreachable('setup: the paragraph of the link');
     const prevented: boolean[] = [];
     const record = (event: PointerEvent) => {
@@ -406,7 +414,7 @@ describe('a link to another file in a desktop single-file window', () => {
     document.addEventListener('pointerup', record);
     onTestFinished(() => document.removeEventListener('pointerup', record));
 
-    await userEvent.click(element, { button: 'middle' });
+    await userEvent.click(target, { button: 'middle' });
     await userEvent.click(text, { button: 'middle', position: { x: 2, y: 2 } });
 
     expect(prevented).toEqual([true, false]);
@@ -637,11 +645,11 @@ test('in a browser single-file session a click on a link to another file opens i
   const kinds = [...TO_OTHER_FILES.map(({ link }) => link), wikiLink('photo.jpg')];
   const page = mountPage(kinds);
 
-  for (const [index, { element, nodeId }] of page.links.entries()) {
-    await userEvent.click(element);
+  for (const [index, { target, nodeId }] of page.links.entries()) {
+    await userEvent.click(target);
     expect(page.activeNode(), kinds[index]).toBe(nodeId);
   }
-  for (const { element } of page.links) await userEvent.click(element, cmdClick);
+  for (const { target } of page.links) await userEvent.click(target, cmdClick);
 
   expect(open).not.toHaveBeenCalled();
   expect(window.location.hash).toBe(NOTE_HASH);
@@ -807,14 +815,14 @@ describe('a file: link', () => {
     async ({ windowKind }) => {
       const desktop = desktopWindow(windowKind);
       const open = refuseTabs();
-      const { element, activeNode } = mountLink(markdownLink(REPORT));
+      const { target, activeNode } = mountLink(markdownLink(REPORT));
       const clicks = recordPressCounts('click');
 
-      await userEvent.click(element);
+      await userEvent.click(target);
       await waitFor(() => expect(desktop.requests.openFileLink).toHaveLength(1));
-      await userEvent.click(element, cmdClick);
+      await userEvent.click(target, cmdClick);
       await waitFor(() => expect(desktop.requests.openFileLink).toHaveLength(2));
-      await userEvent.dblClick(element);
+      await userEvent.dblClick(target);
       await waitFor(() => expect(desktop.requests.openFileLink).toHaveLength(3));
       expect(activeNode()).toBeNull();
       await userEvent.click(renderPropertyLink(REPORT));
@@ -866,12 +874,12 @@ describe('a file: link', () => {
           name: 'Field notes',
         });
       }
-      const { element, nodeId, activeNode } = mountLink(markdownLink(REPORT));
+      const { target, nodeId, activeNode } = mountLink(markdownLink(REPORT));
 
-      await userEvent.click(element, cmdClick);
+      await userEvent.click(target, cmdClick);
       await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't open the link."]));
       expect(activeNode()).toBeNull();
-      await userEvent.click(element);
+      await userEvent.click(target);
 
       await waitFor(() => expect(activeNode()).toBe(nodeId));
       expect(desktop?.requests.openFileLink ?? []).toEqual([]);
@@ -935,13 +943,13 @@ describe('a link inside a brain', () => {
 
     for (const [index, [link, address]] of rows.entries()) {
       window.location.hash = NOTE_HASH;
-      await userEvent.click(page.links[index]?.element ?? expect.unreachable(link));
+      await userEvent.click(page.links[index]?.target ?? expect.unreachable(link));
       await waitFor(() => expect(window.location.hash, link).toBe(address));
       expect(page.activeNode(), `${link} opens no toolbar`).toBeNull();
     }
     window.history.back();
     await waitFor(() => expect(window.location.hash, 'one Back from a board').toBe(NOTE_HASH));
-    await userEvent.dblClick(page.links[0]?.element ?? expect.unreachable('a first link'));
+    await userEvent.dblClick(page.links[0]?.target ?? expect.unreachable('a first link'));
     await waitFor(() => expect(window.location.hash).toBe('#/packing-list.md'));
     expect(page.activeNode()).toBeNull();
     expect(desktop.requests.openLink).toEqual([]);
@@ -951,8 +959,8 @@ describe('a link inside a brain', () => {
     listBrain();
     const page = mountPage([markdownLink('notes/absent.md'), wikiLink('totally/absent-page')]);
 
-    for (const { element, nodeId } of page.links) {
-      await userEvent.click(element);
+    for (const { target, nodeId } of page.links) {
+      await userEvent.click(target);
       expect(page.activeNode()).toBe(nodeId);
     }
     expect(window.location.hash).toBe(NOTE_HASH);
@@ -963,13 +971,13 @@ describe('a link inside a brain', () => {
     async (link) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const open = refuseTabs();
-      const { element, nodeId, activeNode } = mountLink(link);
+      const { target, nodeId, activeNode } = mountLink(link);
 
-      await userEvent.click(element);
+      await userEvent.click(target);
       expect(activeNode()).toBe(nodeId);
       expect(warn).not.toHaveBeenCalled();
 
-      await userEvent.click(element, cmdClick);
+      await userEvent.click(target, cmdClick);
       await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't open the link."]));
       expect(warn.mock.calls).toEqual([['[external-link] blocked non-safe scheme (sms:)']]);
       expect(open).not.toHaveBeenCalled();
@@ -978,9 +986,9 @@ describe('a link inside a brain', () => {
 
   test('embeds the file nearest its own page when two have the name', async () => {
     listBrain();
-    const { element } = mountLink('![[twin.pdf]]', 'a/Near.md');
+    const { target } = mountLink('![[twin.pdf]]', 'a/Near.md');
 
-    await userEvent.click(element);
+    await userEvent.click(target);
 
     await waitFor(() => expect(window.location.hash).toBe('#/__asset__/a/b/twin.pdf'));
   });
@@ -994,7 +1002,7 @@ describe('a link inside a brain', () => {
       wikiLink('roadmap#launch'),
     ]);
 
-    for (const { element } of links) await userEvent.click(element, cmdClick);
+    for (const { target } of links) await userEvent.click(target, cmdClick);
 
     expect(open.mock.calls).toEqual([
       ['#/notes/plan.md#my%20heading', '_blank', 'noopener,noreferrer'],
@@ -1053,8 +1061,8 @@ describe('a link inside a brain', () => {
           return pathname + hash;
         });
 
-      for (const [index, { element }] of links.entries()) {
-        await userEvent.click(element, cmdClick);
+      for (const [index, { target }] of links.entries()) {
+        await userEvent.click(target, cmdClick);
         await waitFor(() => expect(opened()).toEqual(opens.slice(0, index + 1)));
       }
       if (brain === '/acme/handbook') {

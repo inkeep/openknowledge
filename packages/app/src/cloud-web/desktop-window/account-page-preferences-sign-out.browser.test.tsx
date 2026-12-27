@@ -16,7 +16,7 @@ test('Appearance and editing stays open with device values when its desktop acco
     prepare: (endpoint) => answerDesktopAccount(endpoint, () => signedIn),
   });
   await opened.shownAt('/~/account');
-  await screen.findByText('Follows your account.');
+  await screen.findByText('Follows your account unless a setting says otherwise.');
   await opened.endpoint.personalSettings.set({ 'appearance.theme': 'light' });
 
   await act(async () => {
@@ -24,7 +24,9 @@ test('Appearance and editing stays open with device values when its desktop acco
     opened.endpoint.sendEvent('account');
   });
 
-  await expect.poll(() => screen.queryByText('Follows your account.')).toBeNull();
+  await expect
+    .poll(() => screen.queryByText('Follows your account unless a setting says otherwise.'))
+    .toBeNull();
   await opened.shownAt('/~/account');
   expect(await screen.findByRole('radio', { name: /^Light$/ })).toBeChecked();
 });

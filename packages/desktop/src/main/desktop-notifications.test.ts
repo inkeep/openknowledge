@@ -320,7 +320,7 @@ describe('banner text', () => {
     [{ kind: 'agent-session', state: 'failed', project: 'Roadmap' }, 'Agent failed in Roadmap', ''],
     [
       { kind: 'agent-session', state: 'stopped-unanswered', project: 'Roadmap' },
-      'Agent stopped in Roadmap: a permission request went unanswered',
+      'Agent stopped in Roadmap: a request went unanswered',
       '',
     ],
     [

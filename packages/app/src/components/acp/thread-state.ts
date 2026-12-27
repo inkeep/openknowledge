@@ -21,7 +21,7 @@ export function useThreadStateWords(info: Pick<ThreadInfo, 'status' | 'archived'
     case 'auth_required':
       return t`Needs you to sign in`;
     case 'awaiting_permission':
-      return t`Waiting for your approval`;
+      return t`Waiting for your answer`;
     case 'running':
       return t`Working`;
     case 'ready':

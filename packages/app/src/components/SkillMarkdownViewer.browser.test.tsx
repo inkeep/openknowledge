@@ -1,6 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { enterBrain } from '@/lib/brain-scope';
@@ -82,14 +82,12 @@ describe('a file: link in a skill preview in a desktop window showing a brain on
     renderWithI18n(
       <SkillMarkdownViewer
         fileName="SKILL.md"
-        text={`See [notes](${NOTES}) and [docs](https://example.com/docs).\n`}
+        text={`See [my notes](${NOTES}) and [the guide](https://example.com/docs).\n`}
       />,
     );
-    const fileLink = await screen.findByRole('link', { name: `Link: ${NOTES}` });
-    const webLink = screen.getByRole('link', { name: 'Link: https://example.com/docs' });
 
-    await userEvent.click(fileLink);
-    await userEvent.click(webLink);
+    await userEvent.click(page.getByRole('link', { name: 'my notes', exact: false }));
+    await userEvent.click(page.getByRole('link', { name: 'the guide', exact: false }));
 
     await waitFor(() =>
       expect(desktop.requests.openExternal).toEqual(['https://example.com/docs']),

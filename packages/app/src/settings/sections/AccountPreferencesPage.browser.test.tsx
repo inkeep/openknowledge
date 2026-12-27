@@ -28,7 +28,9 @@ test('the page shows the saved settings, and a change sends only the setting tha
   const previewTabs = screen.getByRole('switch', { name: 'Pestañas de vista previa' });
   expect(wordWrap).not.toBeChecked();
   expect(previewTabs).toBeChecked();
-  expect(screen.getByText('Se sincroniza con tu cuenta.')).toBeVisible();
+  expect(
+    screen.getByText('Se sincroniza con tu cuenta, salvo que un ajuste indique lo contrario.'),
+  ).toBeVisible();
 
   await h.user.click(screen.getByRole('radio', { name: 'Oscuro' }));
   await h.settled();
@@ -147,7 +149,7 @@ test('without a connection the page shows the saved settings as text with their 
   expect(screen.getByRole('combobox', { name: 'Language' })).toBeVisible();
   expect(screen.getAllByRole('switch')).toHaveLength(4);
   expect(screen.getByRole('button', { name: 'Change color themes' })).toBeVisible();
-  expect(screen.getByText('Follows your account.')).toBeVisible();
+  expect(screen.getByText('Follows your account unless a setting says otherwise.')).toBeVisible();
 });
 
 const UNUSABLE_ROWS = [

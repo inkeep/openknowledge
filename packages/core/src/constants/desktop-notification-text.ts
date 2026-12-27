@@ -2,7 +2,7 @@ export const DESKTOP_NOTIFICATION_TEXT = {
   agentNeedsInput: 'Agent needs input in {project}',
   agentFinished: 'Agent finished in {project}',
   agentFailed: 'Agent failed in {project}',
-  agentStoppedUnanswered: 'Agent stopped in {project}: a permission request went unanswered',
+  agentStoppedUnanswered: 'Agent stopped in {project}: a request went unanswered',
   agentStoppedWaiting: 'Agent stopped waiting in {project}',
   mentionedYou: '{actors} mentioned you in {title}',
   repliedIn: '{actors} replied in {title}',

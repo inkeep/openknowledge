@@ -22,7 +22,7 @@ function useStatusWord(status: CommentAgentStatus): string {
     case 'working':
       return t`Working`;
     case 'needs-you':
-      return t`Needs approval`;
+      return t`Needs you`;
     case 'ready':
       return t`Ready`;
     case 'stopped':

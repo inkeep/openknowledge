@@ -26,11 +26,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, nowa aktywność"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, przestał czekać na Twoją zgodę"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, przestał czekać na Twoją odpowiedź"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, przestał czekać na Twoją zgodę, nowa aktywność"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, przestał czekać na Twoją odpowiedź, nowa aktywność"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "Ustawienia agenta — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "Ustawienia agenta — {headerSummary} — zmiany zaczną obowiązywać, gdy wrócisz do tej rozmowy"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "Agent zatrzymał się w {project}: prośba o uprawnienia pozostała bez odpowiedzi"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "Agent zatrzymał się w {project}: prośba pozostała bez odpowiedzi"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "Agent przestał czekać w {project}"
@@ -7654,8 +7654,8 @@ msgstr "Obserwuj nas na X"
 msgid "Following {0}"
 msgstr "Śledzisz {0}"
 
-msgid "Follows your account."
-msgstr "Ustawienia są synchronizowane z Twoim kontem."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "Ustawienia są synchronizowane z Twoim kontem, chyba że przy ustawieniu podano inaczej."
 
 msgid "Footnote"
 msgstr "Przypis"
@@ -10052,9 +10052,6 @@ msgstr "Daj mi minutę."
 
 msgid "Needs a synced folder"
 msgstr "Wymaga zsynchronizowanego folderu"
-
-msgid "Needs approval"
-msgstr "Wymaga zatwierdzenia"
 
 msgid "Needs approval in System Settings"
 msgstr "Wymaga zatwierdzenia w Ustawieniach systemowych"
@@ -15054,8 +15051,8 @@ msgstr "Przestano udostępniać {fileName} osobie {name}"
 msgid "Stopped syncing {target}"
 msgstr "Zatrzymano synchronizację {target}"
 
-msgid "Stopped waiting for your approval"
-msgstr "Przestał czekać na Twoją zgodę"
+msgid "Stopped waiting for your answer"
+msgstr "Przestał czekać na Twoją odpowiedź"
 
 msgid "Stopping"
 msgstr "Zatrzymywanie"
@@ -18793,8 +18790,8 @@ msgstr "Oczekiwanie na zakończenie przesyłania"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "Oczekiwanie na wczytanie Twojego konta przed zapisaniem tego tekstu na tym urządzeniu."
 
-msgid "Waiting for your approval"
-msgstr "Oczekiwanie na Twoją zgodę"
+msgid "Waiting for your answer"
+msgstr "Oczekiwanie na Twoją odpowiedź"
 
 msgid "Waiting on you"
 msgstr "Czeka na Ciebie"

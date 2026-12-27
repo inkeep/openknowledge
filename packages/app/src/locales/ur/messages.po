@@ -26,11 +26,11 @@ msgstr "، {status}"
 msgid ", {status}, new activity"
 msgstr "، {status}، نئی سرگرمی"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr "، {status}، آپ کی منظوری کا انتظار بند کر دیا"
+msgid ", {status}, stopped waiting for your answer"
+msgstr "، {status}، آپ کے جواب کا انتظار بند کر دیا"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr "، {status}، آپ کی منظوری کا انتظار بند کر دیا، نئی سرگرمی"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr "، {status}، آپ کے جواب کا انتظار بند کر دیا، نئی سرگرمی"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "ایجنٹ کی ترتیبات — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "ایجنٹ کی ترتیبات — {headerSummary}: تبدیلیاں اس وقت لاگو ہوں گی جب آپ یہ گفتگو دوبارہ شروع کریں گے"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "{project} میں ایجنٹ رک گیا: اجازت کی درخواست کا جواب نہیں دیا گیا"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "{project} میں ایجنٹ رک گیا: ایک درخواست کا جواب نہیں دیا گیا"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "{project} میں ایجنٹ نے انتظار کرنا بند کر دیا"
@@ -7654,8 +7654,8 @@ msgstr "X پر ہمیں فالو کریں"
 msgid "Following {0}"
 msgstr "{0} کی پیروی جاری ہے"
 
-msgid "Follows your account."
-msgstr "آپ کے اکاؤنٹ کی ترتیبات کی پیروی کرتی ہیں۔"
+msgid "Follows your account unless a setting says otherwise."
+msgstr "آپ کے اکاؤنٹ کی ترتیبات کی پیروی کرتی ہیں، جب تک کسی ترتیب میں کچھ اور نہ لکھا ہو۔"
 
 msgid "Footnote"
 msgstr "فٹ نوٹ"
@@ -10052,9 +10052,6 @@ msgstr "ایک منٹ چاہیے۔"
 
 msgid "Needs a synced folder"
 msgstr "سنک شدہ فولڈر درکار ہے"
-
-msgid "Needs approval"
-msgstr "منظوری درکار ہے"
 
 msgid "Needs approval in System Settings"
 msgstr "System Settings میں منظوری درکار ہے"
@@ -15054,8 +15051,8 @@ msgstr "{name} کے ساتھ {fileName} شیئر کرنا بند کر دیا گ�
 msgid "Stopped syncing {target}"
 msgstr "{target} کی مطابقت پذیری روک دی گئی"
 
-msgid "Stopped waiting for your approval"
-msgstr "آپ کی منظوری کا انتظار بند کر دیا"
+msgid "Stopped waiting for your answer"
+msgstr "آپ کے جواب کا انتظار بند کر دیا"
 
 msgid "Stopping"
 msgstr "روکا جا رہا ہے"
@@ -18793,8 +18790,8 @@ msgstr "اپ لوڈ مکمل ہونے کا انتظار ہو رہا ہے"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "اس ڈیوائس پر یہ متن محفوظ کرنے سے پہلے آپ کے اکاؤنٹ کے لوڈ ہونے کا انتظار ہے۔"
 
-msgid "Waiting for your approval"
-msgstr "آپ کی منظوری کا انتظار ہے"
+msgid "Waiting for your answer"
+msgstr "آپ کے جواب کا انتظار ہے"
 
 msgid "Waiting on you"
 msgstr "آپ کے منتظر"

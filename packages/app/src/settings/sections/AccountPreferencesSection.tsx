@@ -116,7 +116,7 @@ export function AccountPreferencesSection({
     connection.person === 'device' ||
     connection.person === undefined ? null : connection.cloudUnreachable === undefined ? (
       <p className="mb-6 text-sm text-muted-foreground">
-        <Trans>Follows your account.</Trans>
+        <Trans>Follows your account unless a setting says otherwise.</Trans>
       </p>
     ) : (
       <p className="mb-6 text-sm text-muted-foreground">

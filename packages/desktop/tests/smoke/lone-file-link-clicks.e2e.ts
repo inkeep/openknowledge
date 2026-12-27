@@ -92,7 +92,7 @@ async function openNote(app: ElectronApplication, home: string, file: string): P
 }
 
 function linkInNote(note: NoteWindow, href: string): Locator {
-  return editorBody(note.editor).getByRole('link', { name: `Link: ${href}`, exact: true });
+  return editorBody(note.editor).locator(`[role="link"][href=${JSON.stringify(href)}]`);
 }
 
 function wikiLinkInNote(note: NoteWindow, target: string): Locator {
@@ -406,9 +406,7 @@ test.describe('links in a lone-file window', () => {
     await recordOpenedPaths(app);
     const address = main.url();
 
-    await editorBody(main)
-      .getByRole('link', { name: 'Link: ../outside.pdf', exact: true })
-      .click({ timeout: 15_000 });
+    await editorBody(main).getByRole('link', { name: 'brochure' }).click({ timeout: 15_000 });
     await expect(
       main.getByRole('dialog', { name: 'Asset reference: ../outside.pdf' }),
       'the click on the link outside the brain never reached the link',

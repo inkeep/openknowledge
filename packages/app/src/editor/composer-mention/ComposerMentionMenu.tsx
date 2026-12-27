@@ -51,13 +51,7 @@ export function ComposerMentionMenu({
           </>
         );
       }}
-      footer={
-        items.length >= MAX_SUGGESTIONS && (
-          <div className="px-2 py-1 text-xs text-muted-foreground" aria-hidden>
-            {t`Showing top matches — keep typing to narrow`}
-          </div>
-        )
-      }
+      showsOnlyTopMatches={items.length >= MAX_SUGGESTIONS}
     />
   );
 }

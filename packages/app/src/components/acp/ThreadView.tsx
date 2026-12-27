@@ -2236,7 +2236,7 @@ export function ThreadView({
           className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm shimmer shimmer-color-foreground"
           data-testid="agent-thread-awaiting-permission"
         >
-          <span>{t`Waiting for your approval`}</span>
+          <span>{t`Waiting for your answer`}</span>
         </div>
       ) : (
         <WorkingAvatar

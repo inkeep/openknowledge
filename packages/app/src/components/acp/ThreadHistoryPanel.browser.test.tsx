@@ -852,7 +852,7 @@ describe('ThreadHistoryPanel brain groups', () => {
     const row = page.getByTestId('agent-thread-history-open-ask');
     const dot = () => row.element().querySelector('[data-thread-state]');
 
-    await expect.element(row).toHaveAccessibleName(/^Publish ?, Waiting for your approval/);
+    await expect.element(row).toHaveAccessibleName(/^Publish ?, Waiting for your answer/);
     await expect.element(row).toMatchTextContent('Needs you');
     expect(dot()?.getAttribute('data-thread-state')).toBe('needs-you');
 
@@ -873,12 +873,12 @@ describe('ThreadHistoryPanel brain groups', () => {
 
     await page.getByTestId('agent-thread-history-open-ask').hover();
     const peek = page.getByRole('tooltip');
-    for (const line of ['Publish', 'Notes', 'Waiting for your approval', 'Last activity now'])
+    for (const line of ['Publish', 'Notes', 'Waiting for your answer', 'Last activity now'])
       await expect.element(peek.getByText(line, { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Rename Publish' }).hover();
     await expect.element(peek).toMatchTextContent('Rename chat');
-    await expect.element(peek).not.toMatchTextContent('Waiting for your approval');
+    await expect.element(peek).not.toMatchTextContent('Waiting for your answer');
   });
 
   test('Active keeps only chats with a running agent, and says so when there are none', async () => {

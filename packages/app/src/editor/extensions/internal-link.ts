@@ -1,6 +1,6 @@
 /** Schema unchanged (precedent #schema-is-add-only add-only). */
 
-import { LinkFidelity } from '@inkeep/openknowledge-core/extensions/link-fidelity';
+import { LinkFidelity, type LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import type { LoneFileLinkRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
@@ -31,6 +31,8 @@ function linkAsWritten(attrs: Record<string, unknown>, href: string): LoneFileLi
     : { text: href, kind: 'markdown' };
 }
 
+const BARE_ADDRESS_STYLES: ReadonlySet<LinkStyle> = new Set(['autolink', 'gfm-autolink']);
+
 export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
   addOptions() {
     return {
@@ -40,16 +42,19 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
     };
   },
 
-  renderHTML({ HTMLAttributes }) {
-    const href = typeof HTMLAttributes.href === 'string' ? HTMLAttributes.href : '';
-    const ariaLabel = href ? `Link: ${escapeNameForDisplay(href)}` : 'Link';
+  renderHTML({ mark, HTMLAttributes }) {
+    const [address, title] = [HTMLAttributes.href, HTMLAttributes.title].map((value) =>
+      typeof value === 'string' ? escapeNameForDisplay(value) : '',
+    );
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
         'data-link': '',
         role: 'link',
         tabindex: '0',
-        'aria-label': ariaLabel,
+        ...(BARE_ADDRESS_STYLES.has(mark.attrs.linkStyle)
+          ? { 'aria-label': address }
+          : { 'aria-description': [title, address].filter(Boolean).join(', ') }),
         style: 'touch-action: manipulation;',
       }),
       0,

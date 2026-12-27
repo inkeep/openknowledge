@@ -1,5 +1,5 @@
 import type { FilePage } from '@inkeep/openknowledge-core/schemas/api';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { Heading2, Pilcrow } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -24,9 +24,14 @@ import {
 } from './composer-mention/composer-mention';
 import { type TagSuggestionItem, tagItemKey } from './extensions/tag-suggestion';
 import { type WikiLinkSuggestionItem, wikiLinkItemKey } from './extensions/wiki-link-suggestion';
-import { MentionSuggestionMenu, mentionItemKey } from './mentions/MentionSuggestionMenu';
+import {
+  type MentionMenuItem,
+  MentionSuggestionMenu,
+  mentionItemKey,
+} from './mentions/MentionSuggestionMenu';
 import type { SlashCommandItem } from './slash-command/items';
 import { SlashCommandMenu } from './slash-command/SlashCommandMenu';
+import { MAX_SUGGESTIONS } from './suggestion-menu/SuggestionList';
 import { suggestionMenuProps } from './suggestion-menu/suggestion-menu-props.test-helper';
 import { TagSuggestionMenu } from './tag-suggestion/TagSuggestionMenu';
 import { WikiLinkSuggestionMenu } from './wiki-link-suggestion/WikiLinkSuggestionMenu';
@@ -326,3 +331,73 @@ describe("the editor's suggestion pickers, under forced colors", () => {
     }
   }
 });
+
+const namesOf = (count: number) => Array.from({ length: count }, (_, index) => `match-${index}`);
+
+test.each([
+  {
+    menu: '@ menu',
+    open: (count: number) => (
+      <MentionSuggestionMenu
+        {...suggestionMenuProps<MentionMenuItem>(
+          [
+            { kind: 'agent', agent: { id: 'claude', name: 'Claude' } },
+            ...namesOf(count).map((name) => ({
+              kind: 'person' as const,
+              candidate: { userId: name, displayName: name, email: null },
+            })),
+          ],
+          mentionItemKey,
+        )}
+      />
+    ),
+  },
+  {
+    menu: 'tag menu',
+    open: (count: number) => (
+      <TagSuggestionMenu
+        {...suggestionMenuProps<TagSuggestionItem>(
+          [
+            ...namesOf(count).map((value) => ({
+              kind: 'tag' as const,
+              value,
+              count: 1,
+              isLeaf: true,
+            })),
+            { kind: 'create', value: 'match' },
+          ],
+          tagItemKey,
+        )}
+      />
+    ),
+  },
+  {
+    menu: 'menu of the chat box',
+    open: (count: number) => (
+      <ComposerMentionMenu
+        {...suggestionMenuProps<ComposerMentionItem>(
+          namesOf(count).map((title) => ({
+            documentPath: `${title}.md`,
+            title,
+            path: `${title}.md`,
+            kind: 'file',
+          })),
+          composerMentionItemKey,
+        )}
+      />
+    ),
+  },
+])(
+  'a $menu with as many matches as it shows says to keep typing, and one with room does not',
+  ({ open }) => {
+    const hint = 'Showing top matches — keep typing to narrow';
+    const { rerender } = renderWithI18n(open(MAX_SUGGESTIONS));
+    const spoken = screen.getByRole('status');
+    expect(within(spoken).getByText(hint)).toBeVisible();
+    expect(screen.getByText(hint, { selector: '[aria-hidden]' })).toBeVisible();
+
+    rerender(open(MAX_SUGGESTIONS - 1));
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(spoken).toBeEmptyDOMElement();
+  },
+);

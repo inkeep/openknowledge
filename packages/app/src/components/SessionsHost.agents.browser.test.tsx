@@ -1081,11 +1081,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         words: 'Needs you to sign in',
       },
       {
-        id: 'approval',
+        id: 'asking',
         status: 'awaiting_permission',
         dot: 'needs-you',
         pulsing: false,
-        words: 'Waiting for your approval',
+        words: 'Waiting for your answer',
       },
       { id: 'seen', status: 'ready', dot: 'ready', pulsing: false, words: 'Ready' },
       {
@@ -1149,7 +1149,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     }
   });
 
-  test('a chat that stopped waiting for approval says so on its tab dot, in its peek and to screen readers', async () => {
+  test('a chat that stopped waiting for an answer says so on its tab dot, in its peek and to screen readers', async () => {
     stoppedWaitingThreadIds.add('expired');
     stoppedWaitingThreadIds.add('expired-unseen');
     unreadThreadIds.add('expired-unseen');
@@ -1166,11 +1166,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       );
 
       const expired = await screen.findByRole('tab', {
-        name: /^Expired ?, Ready, stopped waiting for your approval$/,
+        name: /^Expired ?, Ready, stopped waiting for your answer$/,
       });
       expect(
         screen.getByRole('tab', {
-          name: /^Expired unseen ?, Ready, stopped waiting for your approval, new activity$/,
+          name: /^Expired unseen ?, Ready, stopped waiting for your answer, new activity$/,
         }),
       ).toBeDefined();
       const cancelled = screen.getByRole('tab', { name: /^Cancelled ?, Ready$/ });
@@ -1188,11 +1188,9 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expectDotColor(cancelledDot, '--success');
 
       await page
-        .getByRole('tab', { name: /^Expired ?, Ready, stopped waiting for your approval$/ })
+        .getByRole('tab', { name: /^Expired ?, Ready, stopped waiting for your answer$/ })
         .hover();
-      await expect
-        .poll(() => visiblePeek('Expired'))
-        .toContain('Stopped waiting for your approval');
+      await expect.poll(() => visiblePeek('Expired')).toContain('Stopped waiting for your answer');
     } finally {
       stoppedWaitingThreadIds.clear();
       unreadThreadIds.clear();

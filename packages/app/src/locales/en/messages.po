@@ -26,11 +26,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, new activity"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, stopped waiting for your approval"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, stopped waiting for your answer"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, stopped waiting for your approval, new activity"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, stopped waiting for your answer, new activity"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "Agent settings — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "Agent stopped in {project}: a permission request went unanswered"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "Agent stopped in {project}: a request went unanswered"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "Agent stopped waiting in {project}"
@@ -7654,8 +7654,8 @@ msgstr "Follow us on X"
 msgid "Following {0}"
 msgstr "Following {0}"
 
-msgid "Follows your account."
-msgstr "Follows your account."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "Follows your account unless a setting says otherwise."
 
 msgid "Footnote"
 msgstr "Footnote"
@@ -10052,9 +10052,6 @@ msgstr "Need a minute."
 
 msgid "Needs a synced folder"
 msgstr "Needs a synced folder"
-
-msgid "Needs approval"
-msgstr "Needs approval"
 
 msgid "Needs approval in System Settings"
 msgstr "Needs approval in System Settings"
@@ -15054,8 +15051,8 @@ msgstr "Stopped sharing {fileName} with {name}"
 msgid "Stopped syncing {target}"
 msgstr "Stopped syncing {target}"
 
-msgid "Stopped waiting for your approval"
-msgstr "Stopped waiting for your approval"
+msgid "Stopped waiting for your answer"
+msgstr "Stopped waiting for your answer"
 
 msgid "Stopping"
 msgstr "Stopping"
@@ -18793,8 +18790,8 @@ msgstr "Waiting for uploads to finish"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "Waiting for your account to load before saving this text on this device."
 
-msgid "Waiting for your approval"
-msgstr "Waiting for your approval"
+msgid "Waiting for your answer"
+msgstr "Waiting for your answer"
 
 msgid "Waiting on you"
 msgstr "Waiting on you"

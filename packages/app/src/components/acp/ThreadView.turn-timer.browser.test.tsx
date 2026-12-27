@@ -189,11 +189,11 @@ test('each tick rewrites the timer text in place, adding no node to the transcri
   expect(announced.filter((text) => text.includes('Working for'))).toEqual([]);
 });
 
-test('waiting for approval shows the approval row with no elapsed time', () => {
+test('waiting for an answer says so with no elapsed time', () => {
   mountThread(echoThread({ status: 'awaiting_permission' }), turnStartedAt(NOW - 192_000));
 
   expect(screen.getByTestId('agent-thread-awaiting-permission').textContent).toContain(
-    'Waiting for your approval',
+    'Waiting for your answer',
   );
   expect(document.body.textContent).not.toContain('Working for');
 });

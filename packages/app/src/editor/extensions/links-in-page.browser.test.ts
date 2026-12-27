@@ -66,13 +66,35 @@ test.each([
   expect(editor.getText()).toBe(left);
 });
 
-test('a link says its target aloud with hidden direction marks spelled out', async () => {
+test('a link is named by its text and says its title and target after it, with hidden direction marks spelled out', async () => {
   const target = 'drop\u202Efdp.exe';
-  openPage(`[file](${target})`);
+  openPage(
+    `[file](${target}), [Q7\\_samples.xlsx](manual.md "PDF, 20 MB"), [[plan|the plan]] and [[${target}|a \u202Efile]]`,
+  );
 
+  const link = page.getByRole('link', { name: 'file', exact: true });
+  await expect.element(link).toHaveAttribute('href', target);
+  await expect.element(link).toHaveAccessibleDescription('drop\\u202efdp.exe');
   await expect
-    .element(page.getByRole('link', { name: 'Link: drop\\u202efdp.exe', exact: true }))
-    .toHaveAttribute('href', target);
+    .element(page.getByRole('link', { name: 'Q7_samples.xlsx', exact: true }))
+    .toHaveAccessibleDescription('PDF, 20 MB, manual.md');
+  await expect
+    .element(page.getByRole('button', { name: 'Wiki link: the plan', exact: true }))
+    .toHaveAccessibleDescription('plan');
+  await expect
+    .element(page.getByRole('button', { name: 'Wiki link: a \\u202efile', exact: true }))
+    .toHaveAccessibleDescription('drop\\u202efdp.exe');
+});
+
+test('a bare address goes on naming its target when somebody types into its text', async () => {
+  const editor = openPage('Ask at <https://example.com>.');
+  editor.commands.setTextSelection(textPosition(editor, '://example.com'));
+
+  await userEvent.keyboard('X');
+
+  const link = page.getByRole('link', { name: 'https://example.com', exact: true });
+  await expect.element(link).toMatchTextContent('httpsX://example.com');
+  await expect.element(link).toHaveAttribute('href', 'https://example.com');
 });
 
 test('a link to a missing page looks broken, unless broken links are not shown, until the page appears, and a closed page stops following the list', () => {

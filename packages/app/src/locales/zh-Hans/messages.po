@@ -26,11 +26,11 @@ msgstr "，{status}"
 msgid ", {status}, new activity"
 msgstr "，{status}，有新动态"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr "，{status}，已停止等待你的批准"
+msgid ", {status}, stopped waiting for your answer"
+msgstr "，{status}，已停止等待你的回复"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr "，{status}，已停止等待你的批准，有新动态"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr "，{status}，已停止等待你的回复，有新动态"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "智能体设置 — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "智能体设置 — {headerSummary}：更改将在继续此对话时生效"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "{project} 中的智能体已停止：权限请求未获回应"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "{project} 中的智能体已停止：有一个请求未获回应"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "{project} 中的智能体已停止等待"
@@ -7654,8 +7654,8 @@ msgstr "在 X 上关注我们"
 msgid "Following {0}"
 msgstr "正在跟随 {0}"
 
-msgid "Follows your account."
-msgstr "随账户同步。"
+msgid "Follows your account unless a setting says otherwise."
+msgstr "随账户同步，设置中另有说明的除外。"
 
 msgid "Footnote"
 msgstr "脚注"
@@ -10052,9 +10052,6 @@ msgstr "让我缓缓。"
 
 msgid "Needs a synced folder"
 msgstr "需要同步的文件夹"
-
-msgid "Needs approval"
-msgstr "需要批准"
 
 msgid "Needs approval in System Settings"
 msgstr "需要在系统设置中批准"
@@ -15054,8 +15051,8 @@ msgstr "已停止与 {name} 共享 {fileName}"
 msgid "Stopped syncing {target}"
 msgstr "已停止同步 {target}"
 
-msgid "Stopped waiting for your approval"
-msgstr "已停止等待你的批准"
+msgid "Stopped waiting for your answer"
+msgstr "已停止等待你的回复"
 
 msgid "Stopping"
 msgstr "正在停止"
@@ -18793,8 +18790,8 @@ msgstr "正在等待上传完成"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "正在等待你的账户加载，之后才会将此文本保存到此设备。"
 
-msgid "Waiting for your approval"
-msgstr "正在等待你的批准"
+msgid "Waiting for your answer"
+msgstr "正在等待你的回复"
 
 msgid "Waiting on you"
 msgstr "正在等待你"

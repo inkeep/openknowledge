@@ -3,7 +3,7 @@ import { Calendar, FileText, UserRound } from 'lucide-react';
 import type { MentionableAgent } from '@/comments/use-mentionable-agents';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
-import { SuggestionList } from '../suggestion-menu/SuggestionList';
+import { MAX_SUGGESTIONS, SuggestionList } from '../suggestion-menu/SuggestionList';
 import type { SuggestionMenuProps } from '../suggestion-menu/suggestion-menu';
 import type { EditorMentionSuggestion } from './today-mention';
 
@@ -91,6 +91,7 @@ export function MentionSuggestionMenu<Item extends MentionMenuItem>({
   ...list
 }: SuggestionMenuProps<Item>) {
   const { t } = useLingui();
+  const found = items.filter(({ kind }) => kind === 'person' || kind === 'file');
 
   function status() {
     if (notice !== undefined) return notice;
@@ -105,6 +106,7 @@ export function MentionSuggestionMenu<Item extends MentionMenuItem>({
       label={t`Mention suggestions`}
       status={status()}
       renderItem={(item) => <MentionRow item={item} />}
+      showsOnlyTopMatches={found.length >= MAX_SUGGESTIONS}
     />
   );
 }

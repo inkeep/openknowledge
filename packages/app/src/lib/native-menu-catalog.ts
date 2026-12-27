@@ -118,7 +118,7 @@ export const DESKTOP_NOTIFICATION_MESSAGES = {
   agentNeedsInput: msg`Agent needs input in {project}`,
   agentFinished: msg`Agent finished in {project}`,
   agentFailed: msg`Agent failed in {project}`,
-  agentStoppedUnanswered: msg`Agent stopped in {project}: a permission request went unanswered`,
+  agentStoppedUnanswered: msg`Agent stopped in {project}: a request went unanswered`,
   agentStoppedWaiting: msg`Agent stopped waiting in {project}`,
   mentionedYou: msg`{actors} mentioned you in {title}`,
   repliedIn: msg`{actors} replied in {title}`,

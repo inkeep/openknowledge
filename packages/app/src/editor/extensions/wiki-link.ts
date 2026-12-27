@@ -1,4 +1,5 @@
 import { WikiLink as BaseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { resolveWikiLinkTarget } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { NodeSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
@@ -55,6 +56,12 @@ function __resetWikiLinkNodeIdCounterForTests(): void {
   __wikiLinkNodeIdCounter = 0;
 }
 
+function nameWikiLinkChip(dom: HTMLElement, text: string, address: string): void {
+  dom.setAttribute('aria-label', `Wiki link: ${escapeNameForDisplay(text)}`);
+  if (text === address) dom.removeAttribute('aria-description');
+  else dom.setAttribute('aria-description', escapeNameForDisplay(address));
+}
+
 function buildWikiLinkChipDom(params: {
   nodeId: string;
   target: string;
@@ -80,14 +87,12 @@ function buildWikiLinkChipDom(params: {
   dom.setAttribute('contenteditable', 'false');
   dom.setAttribute('role', 'button');
   dom.setAttribute('tabindex', '0');
-  dom.setAttribute(
-    'aria-label',
-    `Wiki link: ${params.target}${params.anchor ? `#${params.anchor}` : ''}`,
-  );
   dom.classList.add('wiki-link-chip');
   dom.style.touchAction = 'manipulation';
 
-  const labelText = params.alias ?? `${params.target}${params.anchor ? `#${params.anchor}` : ''}`;
+  const address = `${params.target}${params.anchor ? `#${params.anchor}` : ''}`;
+  const labelText = params.alias ?? address;
+  nameWikiLinkChip(dom, labelText, address);
   const labelNode = docImpl.createTextNode(labelText);
   dom.appendChild(labelNode);
 
@@ -364,11 +369,9 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           dom.setAttribute('data-target', newTarget);
           dom.setAttribute('data-alias', newAlias ?? '');
           dom.setAttribute('data-anchor', newAnchor ?? '');
-          dom.setAttribute(
-            'aria-label',
-            `Wiki link: ${newTarget}${newAnchor ? `#${newAnchor}` : ''}`,
-          );
-          const labelText = newAlias ?? `${newTarget}${newAnchor ? `#${newAnchor}` : ''}`;
+          const address = `${newTarget}${newAnchor ? `#${newAnchor}` : ''}`;
+          const labelText = newAlias ?? address;
+          nameWikiLinkChip(dom, labelText, address);
           const lastChild = dom.lastChild;
           if (lastChild && lastChild.nodeType === 3) {
             lastChild.nodeValue = labelText;

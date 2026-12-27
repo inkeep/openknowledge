@@ -21,6 +21,7 @@ import {
 import { connectPublicApi } from '@/lib/public-api-client';
 import { fetchPages, filterPages, type PageItem } from '../extensions/wiki-link-suggestion';
 import { getPageListCache } from '../page-list-cache';
+import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 
 export type MentionSuggestion =
   | { kind: 'person'; candidate: CommentMentionCandidate }
@@ -321,8 +322,8 @@ export function filterMentionSuggestions(
     pages.filter((page) => page.kind !== 'folder'),
     query,
   );
-  const peopleCount = Math.min(matches.length, Math.max(4, 8 - files.length));
-  const fileCount = Math.min(files.length, 8 - peopleCount);
+  const peopleCount = Math.min(matches.length, Math.max(4, MAX_SUGGESTIONS - files.length));
+  const fileCount = Math.min(files.length, MAX_SUGGESTIONS - peopleCount);
   return [
     ...matches
       .slice(0, peopleCount)

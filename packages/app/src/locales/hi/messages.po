@@ -26,11 +26,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, नई गतिविधि"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, आपकी स्वीकृति का इंतज़ार करना बंद कर दिया"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, आपके जवाब का इंतज़ार करना बंद कर दिया"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, आपकी स्वीकृति का इंतज़ार करना बंद कर दिया, नई गतिविधि"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, आपके जवाब का इंतज़ार करना बंद कर दिया, नई गतिविधि"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "एजेंट सेटिंग — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "एजेंट सेटिंग — {headerSummary}: परिवर्तन तब लागू होंगे जब आप यह बातचीत फिर से शुरू करेंगे"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "{project} में एजेंट रुक गया: अनुमति अनुरोध का जवाब नहीं दिया गया"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "{project} में एजेंट रुक गया: एक अनुरोध का जवाब नहीं दिया गया"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "{project} में एजेंट ने इंतज़ार करना बंद कर दिया"
@@ -7654,8 +7654,8 @@ msgstr "हमें X पर फ़ॉलो करें"
 msgid "Following {0}"
 msgstr "{0} का अनुसरण किया जा रहा है"
 
-msgid "Follows your account."
-msgstr "आपके खाते के साथ सिंक रहता है।"
+msgid "Follows your account unless a setting says otherwise."
+msgstr "आपके खाते के साथ सिंक रहता है, जब तक किसी सेटिंग में कुछ और न लिखा हो।"
 
 msgid "Footnote"
 msgstr "फ़ुटनोट"
@@ -10052,9 +10052,6 @@ msgstr "एक मिनट चाहिए।"
 
 msgid "Needs a synced folder"
 msgstr "सिंक किया गया फ़ोल्डर चाहिए"
-
-msgid "Needs approval"
-msgstr "स्वीकृति चाहिए"
 
 msgid "Needs approval in System Settings"
 msgstr "सिस्टम सेटिंग्ज़ में स्वीकृति चाहिए"
@@ -15054,8 +15051,8 @@ msgstr "{name} के साथ {fileName} साझा करना बंद �
 msgid "Stopped syncing {target}"
 msgstr "{target} का सिंक बंद किया गया"
 
-msgid "Stopped waiting for your approval"
-msgstr "आपकी स्वीकृति का इंतज़ार करना बंद कर दिया"
+msgid "Stopped waiting for your answer"
+msgstr "आपके जवाब का इंतज़ार करना बंद कर दिया"
 
 msgid "Stopping"
 msgstr "रोका जा रहा है"
@@ -18793,8 +18790,8 @@ msgstr "अपलोड पूरे होने का इंतज़ार �
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "इस डिवाइस पर यह टेक्स्ट सहेजने से पहले आपके खाते के लोड होने की प्रतीक्षा है।"
 
-msgid "Waiting for your approval"
-msgstr "आपकी स्वीकृति की प्रतीक्षा"
+msgid "Waiting for your answer"
+msgstr "आपके जवाब की प्रतीक्षा"
 
 msgid "Waiting on you"
 msgstr "आपकी प्रतीक्षा में"

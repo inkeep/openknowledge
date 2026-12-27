@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
 import { cn } from '@/lib/utils';
@@ -18,12 +19,17 @@ export interface SuggestionListProps<Item> {
   readonly status?: ReactNode;
   readonly heading?: ReactNode;
   readonly footer?: ReactNode;
+  readonly showsOnlyTopMatches?: boolean;
   readonly className?: string;
   readonly testId?: string;
 }
 
 export function suggestionOptionId(listId: string, itemKey: string): string {
   return `${listId}-${encodeURIComponent(itemKey)}`;
+}
+
+function TopMatchesHint() {
+  return <Trans>Showing top matches — keep typing to narrow</Trans>;
 }
 
 export function SuggestionList<Item>({
@@ -40,6 +46,7 @@ export function SuggestionList<Item>({
   status,
   heading,
   footer,
+  showsOnlyTopMatches = false,
   className,
   testId,
 }: SuggestionListProps<Item>) {
@@ -87,6 +94,11 @@ export function SuggestionList<Item>({
     >
       <div role="status" className="text-muted-foreground">
         {status && <p className="px-2 py-1.5">{status}</p>}
+        {showsOnlyTopMatches && (
+          <p className="sr-only">
+            <TopMatchesHint />
+          </p>
+        )}
       </div>
       {items.length > 0 && (
         <>
@@ -108,6 +120,11 @@ export function SuggestionList<Item>({
                 ))}
           </div>
           {footer}
+          {showsOnlyTopMatches && (
+            <div className="px-2 py-1 text-xs text-muted-foreground" aria-hidden>
+              <TopMatchesHint />
+            </div>
+          )}
         </>
       )}
     </div>

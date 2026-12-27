@@ -26,11 +26,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, ada aktivitas baru"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, berhenti menunggu persetujuan Anda"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, berhenti menunggu jawaban Anda"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, berhenti menunggu persetujuan Anda, ada aktivitas baru"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, berhenti menunggu jawaban Anda, ada aktivitas baru"
 
 msgctxt "full stop"
 msgid "."
@@ -2714,8 +2714,8 @@ msgstr "Pengaturan agen — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "Pengaturan agen — {headerSummary}: perubahan berlaku saat Anda melanjutkan percakapan ini"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "Agen berhenti di {project}: permintaan izin tidak dijawab"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "Agen berhenti di {project}: sebuah permintaan tidak dijawab"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "Agen berhenti menunggu di {project}"
@@ -7654,8 +7654,8 @@ msgstr "Ikuti kami di X"
 msgid "Following {0}"
 msgstr "Mengikuti {0}"
 
-msgid "Follows your account."
-msgstr "Mengikuti pengaturan akun Anda."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "Mengikuti pengaturan akun Anda, kecuali jika suatu pengaturan menyatakan lain."
 
 msgid "Footnote"
 msgstr "Catatan kaki"
@@ -10052,9 +10052,6 @@ msgstr "Butuh semenit."
 
 msgid "Needs a synced folder"
 msgstr "Perlu folder yang disinkronkan"
-
-msgid "Needs approval"
-msgstr "Perlu persetujuan"
 
 msgid "Needs approval in System Settings"
 msgstr "Perlu persetujuan di Pengaturan Sistem"
@@ -15054,8 +15051,8 @@ msgstr "Berhenti membagikan {fileName} dengan {name}"
 msgid "Stopped syncing {target}"
 msgstr "Sinkronisasi {target} dihentikan"
 
-msgid "Stopped waiting for your approval"
-msgstr "Berhenti menunggu persetujuan Anda"
+msgid "Stopped waiting for your answer"
+msgstr "Berhenti menunggu jawaban Anda"
 
 msgid "Stopping"
 msgstr "Menghentikan"
@@ -18793,8 +18790,8 @@ msgstr "Menunggu unggahan selesai"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "Menunggu akun Anda dimuat sebelum menyimpan teks ini di perangkat ini."
 
-msgid "Waiting for your approval"
-msgstr "Menunggu persetujuan Anda"
+msgid "Waiting for your answer"
+msgstr "Menunggu jawaban Anda"
 
 msgid "Waiting on you"
 msgstr "Menunggu Anda"

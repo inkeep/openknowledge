@@ -28,11 +28,11 @@ msgstr ", {status}"
 msgid ", {status}, new activity"
 msgstr ", {status}, новая активность"
 
-msgid ", {status}, stopped waiting for your approval"
-msgstr ", {status}, больше не ожидает вашего одобрения"
+msgid ", {status}, stopped waiting for your answer"
+msgstr ", {status}, больше не ожидает вашего ответа"
 
-msgid ", {status}, stopped waiting for your approval, new activity"
-msgstr ", {status}, больше не ожидает вашего одобрения, новая активность"
+msgid ", {status}, stopped waiting for your answer, new activity"
+msgstr ", {status}, больше не ожидает вашего ответа, новая активность"
 
 msgctxt "full stop"
 msgid "."
@@ -2716,8 +2716,8 @@ msgstr "Настройки агента — {headerSummary}"
 msgid "Agent settings — {headerSummary} — changes apply when you pick this conversation back up"
 msgstr "Настройки агента — {headerSummary} — изменения вступят в силу, когда вы вернётесь к этому диалогу"
 
-msgid "Agent stopped in {project}: a permission request went unanswered"
-msgstr "Агент остановлен в мозге «{project}»: запрос разрешения остался без ответа"
+msgid "Agent stopped in {project}: a request went unanswered"
+msgstr "Агент остановлен в мозге «{project}»: запрос остался без ответа"
 
 msgid "Agent stopped waiting in {project}"
 msgstr "Агент перестал ждать в мозге «{project}»"
@@ -7656,8 +7656,8 @@ msgstr "Следите за нами в X"
 msgid "Following {0}"
 msgstr "Вы следуете · {0}"
 
-msgid "Follows your account."
-msgstr "Настройки привязаны к вашему аккаунту."
+msgid "Follows your account unless a setting says otherwise."
+msgstr "Настройки привязаны к вашему аккаунту, если у настройки не указано иное."
 
 msgid "Footnote"
 msgstr "Сноска"
@@ -10054,9 +10054,6 @@ msgstr "Мне нужна минутка."
 
 msgid "Needs a synced folder"
 msgstr "Нужна синхронизированная папка"
-
-msgid "Needs approval"
-msgstr "Требуется подтверждение"
 
 msgid "Needs approval in System Settings"
 msgstr "Требуется подтверждение в системных настройках"
@@ -15056,8 +15053,8 @@ msgstr "Доступ к {fileName} для {name} закрыт"
 msgid "Stopped syncing {target}"
 msgstr "Синхронизация папки {target} остановлена"
 
-msgid "Stopped waiting for your approval"
-msgstr "Больше не ожидает вашего одобрения"
+msgid "Stopped waiting for your answer"
+msgstr "Больше не ожидает вашего ответа"
 
 msgid "Stopping"
 msgstr "Остановка"
@@ -18795,8 +18792,8 @@ msgstr "Ожидание завершения загрузки"
 msgid "Waiting for your account to load before saving this text on this device."
 msgstr "Ожидание загрузки аккаунта перед сохранением этого текста на устройстве."
 
-msgid "Waiting for your approval"
-msgstr "Ожидает вашего одобрения"
+msgid "Waiting for your answer"
+msgstr "Ожидает вашего ответа"
 
 msgid "Waiting on you"
 msgstr "Ожидает вас"
