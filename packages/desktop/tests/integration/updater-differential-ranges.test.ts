@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, request, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CancellationToken } from 'electron-updater';
 import { GenericDifferentialDownloader } from 'electron-updater/out/differentialDownloader/GenericDifferentialDownloader';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 type RangeExecutor = ConstructorParameters<typeof GenericDifferentialDownloader>[1];
 type BlockMap = Parameters<GenericDifferentialDownloader['download']>[0];
@@ -21,7 +22,13 @@ function blockMap(checksums: string[]): BlockMap {
   };
 }
 
-type Answer = 'requested-range' | 'upper-case-unit' | 'whole-file' | 'wrong-range' | 'server-error';
+type Answer =
+  | 'requested-range'
+  | 'upper-case-unit'
+  | 'whole-file'
+  | 'wrong-range'
+  | 'server-error'
+  | 'half-a-range';
 
 function answerRange(answer: Answer, req: IncomingMessage, res: ServerResponse): void {
   const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
@@ -43,11 +50,57 @@ function answerRange(answer: Answer, req: IncomingMessage, res: ServerResponse):
     'content-length': body.length,
     'content-range': `${answer === 'upper-case-unit' ? 'Bytes' : 'bytes'} ${served[0]}-${served[1]}/${newBytes.length}`,
   });
+  if (answer === 'half-a-range') {
+    res.write(body.subarray(0, body.length / 2), () => res.destroy());
+    return;
+  }
   res.end(body);
+}
+
+function holdWritesUntilTheStreamIsDestroyed() {
+  const disk = { writes: 0, streamClosed: false };
+  const held: Array<() => void> = [];
+  let holding = true;
+  const release = () => {
+    holding = false;
+    for (const finish of held.splice(0)) finish();
+  };
+  const write = fs.write;
+  vi.spyOn(fs, 'write').mockImplementation(((...args: unknown[]) => {
+    const done = args.pop() as (...result: unknown[]) => void;
+    disk.writes++;
+    Reflect.apply(write, fs, [
+      ...args,
+      (...result: unknown[]) => {
+        if (holding) held.push(() => done(...result));
+        else done(...result);
+      },
+    ]);
+  }) as typeof fs.write);
+  const createWriteStream = fs.createWriteStream;
+  vi.spyOn(fs, 'createWriteStream').mockImplementation((...args) => {
+    const stream = createWriteStream(...args);
+    stream.once('close', () => {
+      disk.streamClosed = true;
+    });
+    const destroy = stream.destroy.bind(stream);
+    vi.spyOn(stream, 'destroy').mockImplementation((error) => {
+      destroy(error);
+      setImmediate(release);
+      return stream;
+    });
+    return stream;
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    release();
+  });
+  return disk;
 }
 
 async function downloadAgainst(answer: Answer) {
   const ranges: string[] = [];
+  const errors: string[] = [];
   const server = createServer((req, res) => {
     ranges.push(req.headers.range ?? '');
     answerRange(answer, req, res);
@@ -74,7 +127,7 @@ async function downloadAgainst(answer: Answer) {
       oldFile,
       newFile,
       newUrl: new URL(`http://127.0.0.1:${address.port}/OpenKnowledge-arm64-mac.zip`),
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      logger: { info: () => {}, warn: () => {}, error: (message) => errors.push(String(message)) },
       requestHeaders: null,
       isUseMultipleRangeRequest: false,
       cancellationToken: new CancellationToken(),
@@ -86,7 +139,7 @@ async function downloadAgainst(answer: Answer) {
       () => ({ ok: true as const }),
       (error: unknown) => ({ ok: false as const, error }),
     );
-  return { outcome, ranges, newFile };
+  return { outcome, ranges, newFile, errors };
 }
 
 describe('single-range differential download', () => {
@@ -115,6 +168,15 @@ describe('single-range differential download', () => {
       expect((await stat(newFile)).size).toBeLessThanOrEqual(BLOCK);
     },
   );
+
+  test('a download that breaks off during a write has closed its new file, once, by the time it fails', async () => {
+    const disk = holdWritesUntilTheStreamIsDestroyed();
+    const { outcome, errors } = await downloadAgainst('half-a-range');
+    expect(outcome).toMatchObject({ ok: false });
+    expect(disk.writes).toBeGreaterThan(0);
+    expect(disk.streamClosed).toBe(true);
+    expect(errors).toEqual([]);
+  });
 
   test('a host answering a range with 503 stops at that range without writing the error body', async () => {
     const { outcome, ranges, newFile } = await downloadAgainst('server-error');

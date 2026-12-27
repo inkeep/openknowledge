@@ -161,7 +161,7 @@ patchedDependencies:
   '@vitest/browser@5.1.2': a00ca6215104b391293042c5dc46c15924ac8450f87be95420a6be28b5a4c815
   '@xterm/xterm@6.0.0': eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa
   chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
-  electron-updater@6.8.4: 7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289
+  electron-updater@6.8.4: bb4cf97a6169874ae30791db9c95e6ff52ccb4cc08deaba10ee1c9b402bc7e19
   force-graph@1.51.4: 34bcd3665678eb2fa97282609722c2fb064d862482345935513a5b5fd5385240
   mdast-util-gfm-autolink-literal@2.0.1: 627e850777ff73e14086245ae937a04788300c70f56ddb8c43a2d13a8182f866
   micromark-core-commonmark@2.0.3: c4c7bdbf5ab24a17101c0faa02538fc259dc7fc34fd9a8e0ef9f02cb5c7fe843
@@ -1338,7 +1338,7 @@ importers:
         version: 3.5.33
       electron-updater:
         specifier: 6.8.4
-        version: 6.8.4(patch_hash=7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289)(supports-color@7.2.0)
+        version: 6.8.4(patch_hash=bb4cf97a6169874ae30791db9c95e6ff52ccb4cc08deaba10ee1c9b402bc7e19)(supports-color@7.2.0)
       mdast-util-to-markdown:
         specifier: ^2.1.2
         version: 2.1.2
@@ -28465,7 +28465,7 @@ snapshots:
 
   electron-to-chromium@1.5.464: {}
 
-  electron-updater@6.8.4(patch_hash=7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289)(supports-color@7.2.0):
+  electron-updater@6.8.4(patch_hash=bb4cf97a6169874ae30791db9c95e6ff52ccb4cc08deaba10ee1c9b402bc7e19)(supports-color@7.2.0):
     dependencies:
       builder-util-runtime: 9.7.0(supports-color@7.2.0)
       fs-extra: 10.1.0
