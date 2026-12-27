@@ -6,12 +6,7 @@ type PaneCardVariant = 'card' | 'flat';
 
 export const PANE_CARD_GAP_PX = 8;
 export const PANE_CARD_TOP_BAR_CLASS = 'h-11 shrink-0';
-export const SECONDARY_PANEL_SURFACE_CLASS = cn(
-  'bg-sidebar [:is(html[data-color-theme=solarized],html[data-color-theme=monokai])_&]:[--muted-foreground:var(--sidebar-foreground)]',
-  '[html[data-color-theme=gruvbox]_&]:[--secondary-panel-accent:color-mix(in_srgb,var(--primary),white_10%)]',
-  '[html[data-color-theme=solarized]_&]:[--secondary-panel-accent:color-mix(in_srgb,var(--primary),white_15%)]',
-  '[html[data-color-theme=catppuccin-latte]_&]:[--secondary-panel-accent:color-mix(in_srgb,var(--primary),black_10%)]',
-);
+export const SECONDARY_PANEL_SURFACE_CLASS = 'bg-sidebar';
 
 const PANE_CARD_BASE_CLASS =
   'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-background';

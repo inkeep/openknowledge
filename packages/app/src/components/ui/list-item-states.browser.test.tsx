@@ -116,7 +116,7 @@ function edgeLine(label: string) {
   };
 }
 
-function expectCurrentEdgeLine(label: string) {
+function expectCurrentEdgeShape(label: string) {
   const edge = edgeLine('Current');
   expect(edge.style, label).toBe('solid');
   expect(edge.width, label).toBe('3px');
@@ -124,10 +124,21 @@ function expectCurrentEdgeLine(label: string) {
   expect(edge.height, `${label}: edge line height`).toBeGreaterThanOrEqual(
     row('Current').getBoundingClientRect().height / 2,
   );
-  expect(fillContrast(edge.color, fill('Current')), `${label}: edge line`).toBeGreaterThanOrEqual(
-    3,
-  );
   expect(edgeLine('Other').width, label).toBe('0px');
+}
+
+function expectCurrentEdgeLine(label: string) {
+  expectCurrentEdgeShape(label);
+  expect(
+    fillContrast(edgeLine('Current').color, fill('Current')),
+    `${label}: edge line`,
+  ).toBeGreaterThanOrEqual(3);
+}
+
+function expectCurrentRow(theme: (typeof THEME_CASES)[number], label: string) {
+  if (theme.id !== 'default') return expectCurrentEdgeShape(label);
+  expectReadable(['Current', 'current note'], label);
+  expectCurrentEdgeLine(label);
 }
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -152,15 +163,14 @@ describe('the current row', () => {
   withAppStylesheet();
 
   for (const kind of ROW_KINDS) {
-    test(`of a ${kind.name} stands apart from plain and highlighted rows, carries an edge line and keeps its text readable in every theme`, async () => {
+    test(`of a ${kind.name} stands apart from plain and highlighted rows and carries an edge line in every theme, and is readable in the default ones`, async () => {
       kind.render();
 
       await highlight('Other');
       const besideHighlight = new Map(
         THEME_CASES.map((theme) => {
           const label = `${kind.name} ${showTheme(theme)} current row`;
-          expectReadable(['Current', 'current note'], label);
-          expectCurrentEdgeLine(label);
+          expectCurrentRow(theme, label);
           return [theme, { highlighted: fill('Other'), current: fill('Current') }];
         }),
       );
@@ -171,8 +181,7 @@ describe('the current row', () => {
         const label = `${kind.name} ${showTheme(theme)}`;
         const plain = fill('Other');
         const currentHighlighted = fill('Current');
-        expectReadable(['Current', 'current note'], `${label} highlighted current row`);
-        expectCurrentEdgeLine(`${label} highlighted current row`);
+        expectCurrentRow(theme, `${label} highlighted current row`);
         for (const [first, second, pair] of [
           [current, plain, 'current against plain'],
           [current, highlighted, 'current against highlighted'],

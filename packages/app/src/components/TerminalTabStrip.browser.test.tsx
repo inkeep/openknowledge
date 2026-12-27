@@ -11,6 +11,8 @@ import {
   withAppStylesheet,
 } from '../../tests/foundation/theme-cases.test-helper';
 import {
+  fillContrast,
+  rgba,
   settleAnimations,
   textMeasurement,
 } from '../../tests/foundation/theme-contrast.test-helper';
@@ -490,4 +492,40 @@ describe("a chat tab's brain", () => {
       expect(textMeasurement(partOf(/^Other chat/, 'brain')).ratio).toBeGreaterThanOrEqual(4.5);
     },
   );
+
+  test('stays visible with the close button on highlighted tabs of a theme whose quiet text fades there', async () => {
+    applyTheme({ id: 'solarized', kind: 'dark' });
+    await commands.parkPointerOutsideViewport();
+    openStrip({
+      sessions: [
+        { id: 's1', label: 'Selected chat', brain: { name: 'Notes', fullName: 'Notes' } },
+        { id: 's2', label: 'Split chat', brain: { name: 'Plans', fullName: 'Plans' } },
+        { id: 's3', label: 'Other chat', brain: { name: 'Docs', fullName: 'Docs' } },
+      ],
+      splitPartnerId: 's2',
+      sessionKind: 'agent',
+      edge: undefined,
+    });
+    await settleAnimations();
+    const brainOn = (chat: RegExp) => textMeasurement(partOf(chat, 'brain'));
+    const resting = brainOn(/^Other chat/).background;
+    expect(brainOn(/^Split chat/).ratio).toBeGreaterThanOrEqual(3);
+
+    for (const chat of [/^Selected chat/, /^Split chat/, /^Other chat/]) {
+      const close = page.getByRole('button', { name: new RegExp(`Close ${chat.source.slice(1)}`) });
+      await tab(chat).hover();
+      await settleAnimations();
+      expect(brainOn(chat).background).not.toEqual(resting);
+      expect(brainOn(chat).ratio).toBeGreaterThanOrEqual(3);
+      for (const pointedAt of [tab(chat), close]) {
+        await pointedAt.hover();
+        await settleAnimations();
+        const mark = getComputedStyle(close.element());
+        expect(mark.opacity).toBe('1');
+        expect(
+          fillContrast(rgba(mark.color), textMeasurement(tab(chat).element()).background),
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
 });

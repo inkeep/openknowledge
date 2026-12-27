@@ -1793,6 +1793,14 @@ section[data-editor-pane-id] {
   background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
 }
 
+::highlight(ok-find) {
+  background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);
+}
+
+::highlight(ok-find-active) {
+  background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
+}
+
 .ProseMirror p:has(> .ok-markdown-checkbox) .ok-markdown-checkbox-marker {
   display: none;
 }
@@ -2022,13 +2030,6 @@ section[data-editor-pane-id] {
   color: var(--muted-foreground);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
-}
-
-::highlight(ok-find) {
-  background-color: color-mix(in srgb, var(--ok-viewer-find-match) 30%, transparent);
-}
-::highlight(ok-find-active) {
-  background-color: color-mix(in srgb, var(--ok-viewer-find-match) 60%, transparent);
 }
 
 .ProseMirror .ok-skill-path-link,
@@ -2858,7 +2859,6 @@ body[data-editor-tab-dragging] * {
   --agent-breathing-high: rgba(217, 119, 87, 0.14);
   --ok-find-match: var(--color-agent);
   --ok-find-match-active: var(--primary);
-  --ok-viewer-find-match: var(--color-azure-blue);
   --ok-unresolved-link: var(--color-red-600, #dc2626);
   --ok-table-cell-selected: var(--color-azure-100);
   --ok-table-resize-handle: var(--color-azure-500);

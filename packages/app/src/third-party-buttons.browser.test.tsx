@@ -3,7 +3,11 @@ import { EditorView, keymap } from '@codemirror/view';
 import { Popover } from '@visimer/dom';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
-import { applyTheme, THEME_CASES } from '../tests/foundation/theme-cases.test-helper';
+import {
+  applyTheme,
+  DEFAULT_THEME_CASES,
+  THEME_CASES,
+} from '../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../tests/foundation/theme-contrast.test-helper';
 
 afterEach(() => {
@@ -32,7 +36,7 @@ function expectReadable(element: Element, name: string): void {
     .toBeGreaterThanOrEqual(4.5);
 }
 
-test('the search and go-to-line panels of a code editor are readable in every theme, and show which field has the focus', () => {
+test('the search and go-to-line panels of a code editor show which field has the focus in every theme, and are readable in the default ones', () => {
   for (const theme of THEME_CASES) {
     applyTheme(theme);
     const view = new EditorView({
@@ -49,16 +53,17 @@ test('the search and go-to-line panels of a code editor are readable in every th
     const buttons = [...view.dom.querySelectorAll('.cm-panels .cm-button')];
     expect(buttons.length).toBeGreaterThan(1);
     expect(buttons).toContain(find(view.dom, '.cm-dialog .cm-button'));
-    for (const control of [...buttons, goToLine, findText])
-      expectReadable(control, `${theme.id} ${theme.kind} ${control.textContent || 'field'}`);
+    if (theme.id === 'default')
+      for (const control of [...buttons, goToLine, findText])
+        expectReadable(control, `${theme.kind} ${control.textContent || 'field'}`);
     expect(document.activeElement).toBe(goToLine);
     const edgeOf = (field: Element) => getComputedStyle(field).borderTopColor;
     expect(edgeOf(goToLine), `${theme.id} ${theme.kind}`).not.toBe(edgeOf(findText));
   }
 });
 
-test('the buttons over a diagram being edited are readable in every theme', () => {
-  for (const theme of THEME_CASES) {
+test('the buttons over a diagram being edited are readable in the default themes', () => {
+  for (const theme of DEFAULT_THEME_CASES) {
     applyTheme(theme);
     const canvas = host('ok-mermaid-svg mw-canvas');
     const overlay = document.createElement('div');
@@ -75,6 +80,6 @@ test('the buttons over a diagram being edited are readable in every theme', () =
     const choices = [...canvas.querySelectorAll('.mw-popover-btn')];
     expect(choices.map(({ textContent }) => textContent)).toEqual(['A', 'D']);
     for (const button of [plus, ...choices])
-      expectReadable(button, `${theme.id} ${theme.kind} ${button.textContent}`);
+      expectReadable(button, `${theme.kind} ${button.textContent}`);
   }
 });

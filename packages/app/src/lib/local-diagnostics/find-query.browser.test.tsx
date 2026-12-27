@@ -151,6 +151,27 @@ describe('a find query is recorded by its size, never its text', () => {
     );
   }
 
+  function viewerMatches() {
+    const marked = (name: string) => [...(CSS.highlights.get(name) ?? [])].map(String);
+    return { current: marked('ok-find-active'), others: marked('ok-find') };
+  }
+
+  test('the file viewer find marks the current match apart from the others as it moves, and clears both on close', async () => {
+    const view = renderWithI18n(<Viewer text="Plan, PLAN and plan" />);
+    try {
+      await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), 'plan');
+      await screen.findByText('1/3');
+      await expect.poll(viewerMatches).toEqual({ current: ['Plan'], others: ['PLAN', 'plan'] });
+
+      await userEvent.keyboard('{Enter}');
+      await screen.findByText('2/3');
+      await expect.poll(viewerMatches).toEqual({ current: ['PLAN'], others: ['Plan', 'plan'] });
+    } finally {
+      view.unmount();
+    }
+    expect(viewerMatches()).toEqual({ current: [], others: [] });
+  });
+
   test('the file viewer find records each search with its match count and text length', async () => {
     const view = renderWithI18n(<Viewer text={TEXT} />);
     try {
@@ -178,13 +199,13 @@ describe('a find query is recorded by its size, never its text', () => {
       name: 'text whose lowercase form is longer than the original',
       text: 'İzmir and Izmir',
       query: 'MIR',
-      found: ['mir', 'mir'],
+      found: { current: ['mir'], others: ['mir'] },
     },
     {
       name: 'a capitalized Greek word ending in sigma, as the editor does',
       text: 'ΟΔΟΣ and οδος',
       query: 'ΟΔΟΣ',
-      found: ['ΟΔΟΣ', 'οδος'],
+      found: { current: ['ΟΔΟΣ'], others: ['οδος'] },
     },
   ])('the file viewer find matches $name', async ({ text, query, found }) => {
     const view = renderWithI18n(<Viewer text={text} />);
@@ -192,7 +213,7 @@ describe('a find query is recorded by its size, never its text', () => {
       await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), query);
       await screen.findByText('1/2');
 
-      expect([...(CSS.highlights.get('ok-find') ?? [])].map(String)).toEqual(found);
+      await expect.poll(viewerMatches).toEqual(found);
     } finally {
       view.unmount();
     }

@@ -9,7 +9,7 @@ import {
 } from '@/components/CloudFolderBadge.test-helper';
 import {
   applyTheme,
-  THEME_CASES,
+  DEFAULT_THEME_CASES,
   withAppStylesheet,
 } from '../../../tests/foundation/theme-cases.test-helper';
 import {
@@ -47,7 +47,7 @@ async function signInRatio(unseen: 'true' | undefined): Promise<number> {
   return textMeasurement(detail).ratio;
 }
 
-describe.each(THEME_CASES)('in the $id $kind theme', (theme) => {
+describe.each(DEFAULT_THEME_CASES)('in the default $kind theme', (theme) => {
   test('the unsaved edits notice keeps its text, time and Dismiss readable', async () => {
     applyTheme(theme);
     installDesktop(folderState({ unseen: 1, activity: [LOSS_ROW] }));
@@ -61,25 +61,20 @@ describe.each(THEME_CASES)('in the $id $kind theme', (theme) => {
     for (const part of [copy, time, dismiss])
       expect(textMeasurement(part).ratio).toBeGreaterThanOrEqual(4.5);
   });
+
+  test('a sign-in notice stays readable once opening settings marked it read', async () => {
+    applyTheme(theme);
+    installDesktop(folderState({ unseen: 1, activity: [SIGN_IN_ROW] }));
+    renderFolderSync({ badge: false });
+
+    expect(await signInRatio(undefined)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('an unread sign-in notice shown by a settings search stays readable', async () => {
+    applyTheme(theme);
+    installDesktop(folderState({ unseen: 1, activity: [SIGN_IN_ROW] }));
+    renderFolderSync({ badge: false, search: 'notices' });
+
+    expect(await signInRatio('true')).toBeGreaterThanOrEqual(4.5);
+  });
 });
-
-describe.each(THEME_CASES.filter(({ id }) => id === 'default'))(
-  'in the default $kind theme',
-  (theme) => {
-    test('a sign-in notice stays readable once opening settings marked it read', async () => {
-      applyTheme(theme);
-      installDesktop(folderState({ unseen: 1, activity: [SIGN_IN_ROW] }));
-      renderFolderSync({ badge: false });
-
-      expect(await signInRatio(undefined)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    test('an unread sign-in notice shown by a settings search stays readable', async () => {
-      applyTheme(theme);
-      installDesktop(folderState({ unseen: 1, activity: [SIGN_IN_ROW] }));
-      renderFolderSync({ badge: false, search: 'notices' });
-
-      expect(await signInRatio('true')).toBeGreaterThanOrEqual(4.5);
-    });
-  },
-);

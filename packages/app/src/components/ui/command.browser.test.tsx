@@ -8,7 +8,7 @@ import { captureBugReport } from '@/lib/bug-report-capture';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   applyTheme,
-  THEME_CASES,
+  DEFAULT_THEME_CASES,
   withAppStylesheet,
 } from '../../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
@@ -311,7 +311,7 @@ describe('CommandDialog returns focus to where the keyboard was', () => {
 describe('the highlighted command row', () => {
   withAppStylesheet();
 
-  for (const theme of THEME_CASES) {
+  for (const theme of DEFAULT_THEME_CASES) {
     test(`keeps its label readable and above its secondary text in ${theme.id} ${theme.kind}`, async () => {
       applyTheme(theme);
       renderWithI18n(

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { DIAGNOSTIC_PAGE } from '@/lib/local-diagnostics/page-lifecycle';
 import { mark } from '@/lib/perf/mark';
 
-const HIGHLIGHT_ALL = 'ok-find';
+const HIGHLIGHT_OTHERS = 'ok-find';
 const HIGHLIGHT_ACTIVE = 'ok-find-active';
 
 function lowerCaseEnds(text: string): { starts: number[]; ends: number[] } {
@@ -71,8 +71,7 @@ export function ProseFindBar({
   // biome-ignore lint/correctness/useExhaustiveDependencies: containerRef is a stable ref
   useEffect(() => {
     const root = containerRef.current;
-    const highlights = CSS.highlights;
-    if (!root || highlights === undefined) return;
+    if (!root || CSS.highlights === undefined) return;
     const needle = query.trim();
     const startTime = performance.now();
     const { ranges, textLength } =
@@ -91,24 +90,23 @@ export function ProseFindBar({
       );
     setMatches(ranges);
     setActive(0);
-    highlights.set(HIGHLIGHT_ALL, new Highlight(...ranges));
-    return () => {
-      highlights.delete(HIGHLIGHT_ALL);
-      highlights.delete(HIGHLIGHT_ACTIVE);
-    };
   }, [query]);
 
   useEffect(() => {
-    const highlights = CSS.highlights;
-    if (highlights === undefined) return;
     const current = matches[active];
-    if (current === undefined) {
-      highlights.delete(HIGHLIGHT_ACTIVE);
-      return;
-    }
+    if (current === undefined) return;
+    const highlights = CSS.highlights;
+    highlights.set(
+      HIGHLIGHT_OTHERS,
+      new Highlight(...matches.filter((match) => match !== current)),
+    );
     highlights.set(HIGHLIGHT_ACTIVE, new Highlight(current));
     const el = current.startContainer.parentElement;
     el?.scrollIntoView({ block: 'nearest' });
+    return () => {
+      highlights.delete(HIGHLIGHT_OTHERS);
+      highlights.delete(HIGHLIGHT_ACTIVE);
+    };
   }, [matches, active]);
 
   const step = (dir: 1 | -1) => {

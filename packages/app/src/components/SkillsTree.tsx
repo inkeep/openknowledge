@@ -154,9 +154,8 @@ const skillsTreeCss = `
     letter-spacing: 0.04em;
     font-size: 0.75rem;
     font-family: var(--font-mono);
-    /* Deliberately darker than the chevron's --trees-fg-muted: the label is
-       read, the twisty is only an affordance. Own declaration, so it also
-       survives the selected-state !important on the row below. */
+    /* Own declaration, so it survives the selected-state !important on the
+       row below. */
     color: var(--muted-foreground);
   }
   /* The disclosure chevron otherwise tints to Pierre's primary selected-fg when

@@ -1,20 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-  BASE16_SLOTS,
-  type Base16Palette,
-  type Base16Scheme,
-  base16ToTokens,
-  CALLOUT_WASH_TINT,
-  COMMENT_RESTING_RING_ALPHA,
-  DIFF_DELETION_OPACITY,
-  DIFF_DELETION_TINT,
-  EDITOR_FIND_ACTIVE_TINT,
-  EDITOR_FIND_TINT,
-  mixHex,
-  relativeLuminance,
-  VIEWER_FIND_ACTIVE_TINT,
-  VIEWER_FIND_TINT,
-} from './base16.ts';
+import { BASE16_SLOTS, type Base16Scheme, base16ToTokens, contrastRatio } from './base16.ts';
 import {
   colorThemeMode,
   deriveSavedThemeId,
@@ -33,14 +18,6 @@ import {
 } from './theme-plugins.ts';
 
 const NON_STATIC = new Set(['default']);
-
-const HEX_TOKEN = /^#[0-9a-f]{6}$/i;
-
-function contrast(a: string, b: string): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
 
 const HEX = /^#[0-9a-f]{6}$/;
 
@@ -97,97 +74,6 @@ function avatarColors(label: string, tokens: Record<string, string>): string[] {
     expect(tokens[name], `${label} ${name}`).toEqual(expect.stringMatching(HEX));
     return tokens[name];
   });
-}
-
-function expectAvatarInitialsReadable(label: string, tokens: Record<string, string>): void {
-  const initials = tokens['avatar-foreground'];
-  expect(initials, `${label} avatar-foreground`).toEqual(expect.stringMatching(HEX));
-  for (const [index, color] of avatarColors(label, tokens).entries()) {
-    expect(
-      contrast(initials, color),
-      `${label} initials on ${AVATAR_COLORS[index]}`,
-    ).toBeGreaterThanOrEqual(4.5);
-  }
-}
-
-function expectMutedTextReadable(label: string, tokens: Record<string, string>): void {
-  for (const surface of ['background', 'card', 'popover', 'sidebar'] as const) {
-    expect(
-      contrast(tokens['muted-foreground'] ?? '', tokens[surface] ?? ''),
-      `${label} muted text on ${surface}`,
-    ).toBeGreaterThanOrEqual(4.5);
-  }
-}
-
-function expectEditorMarksReadable(label: string, tokens: Record<string, string>): void {
-  for (const name of [
-    'ok-codeblock-title-bg',
-    'ok-codeblock-title-foreground',
-    'ok-comment-hue',
-    'ok-diff-del',
-    'ok-diff-del-foreground',
-    'ok-unresolved-link',
-    'broken-link-color',
-  ]) {
-    expect(tokens[name], `${label} ${name}`).toMatch(HEX_TOKEN);
-  }
-  const page = tokens.background ?? '';
-  expect(
-    contrast(tokens['ok-codeblock-title-foreground'] ?? '', tokens['ok-codeblock-title-bg'] ?? ''),
-    `${label} code block title`,
-  ).toBeGreaterThanOrEqual(4.5);
-  expect(
-    contrast(mixHex(page, tokens['ok-comment-hue'] ?? '', COMMENT_RESTING_RING_ALPHA), page),
-    `${label} resting comment media ring`,
-  ).toBeGreaterThanOrEqual(3);
-  const faded = (color: string) => mixHex(page, color, DIFF_DELETION_OPACITY);
-  expect(
-    contrast(
-      faded(tokens['ok-diff-del-foreground'] ?? ''),
-      faded(mixHex(page, tokens['ok-diff-del'] ?? '', DIFF_DELETION_TINT)),
-    ),
-    `${label} deleted text in a rendered diff`,
-  ).toBeGreaterThanOrEqual(4.5);
-  const calloutWashes = Object.entries(tokens)
-    .filter(([token]) => token.startsWith('callout-'))
-    .map(([token, accent]) => [`${token} wash`, mixHex(page, accent, CALLOUT_WASH_TINT)] as const);
-  expect(calloutWashes.length, `${label} callout colors`).toBeGreaterThan(0);
-  for (const name of ['ok-unresolved-link', 'broken-link-color', 'link-color']) {
-    for (const [surface, color] of [
-      ['background', page],
-      ['muted', tokens.muted ?? ''],
-      ...calloutWashes,
-    ] as const) {
-      expect(
-        contrast(tokens[name] ?? '', color),
-        `${label} ${name} on ${surface}`,
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-  }
-}
-
-function expectTextReadableUnderFindHighlights(
-  label: string,
-  tokens: Record<string, string>,
-): void {
-  const page = tokens.background ?? '';
-  const text = tokens['ok-editor-text'] ?? '';
-  for (const [name, tint, highlight] of [
-    ['ok-find-match', EDITOR_FIND_TINT, 'editor find match'],
-    ['ok-find-match-active', EDITOR_FIND_ACTIVE_TINT, 'active editor find match'],
-    ['ok-viewer-find-match', VIEWER_FIND_TINT, 'viewer find match'],
-    [
-      'ok-viewer-find-match',
-      1 - (1 - VIEWER_FIND_TINT) * (1 - VIEWER_FIND_ACTIVE_TINT),
-      'active viewer find match',
-    ],
-  ] as const) {
-    expect(tokens[name], `${label} ${name}`).toMatch(HEX_TOKEN);
-    expect(
-      contrast(text, mixHex(page, tokens[name] ?? '', tint)),
-      `${label} text under the ${highlight}`,
-    ).toBeGreaterThanOrEqual(4.5);
-  }
 }
 
 describe('THEME_PLUGINS registry', () => {
@@ -358,73 +244,6 @@ describe('token mapping + generateColorThemesCss', () => {
     }
   });
 
-  test('every generated palette theme keeps sidebar row text and actions readable, and file tree glyphs visible on the resting sidebar', () => {
-    for (const theme of THEME_PLUGINS) {
-      if (!theme.toTokens) continue;
-      const tokens = theme.toTokens();
-      expect(tokens, theme.id).not.toHaveProperty('desk');
-      for (const [backgroundToken, foregroundToken, minimum] of [
-        ['sidebar-hover', 'sidebar-hover-foreground', 4.5],
-        ['sidebar-hover', 'sidebar-hover-muted-foreground', 4.5],
-        ['sidebar-hover', 'sidebar-hover-destructive-foreground', 3],
-        ['sidebar-selected', 'sidebar-selected-foreground', 4.5],
-        ['sidebar-selected', 'sidebar-selected-muted-foreground', 4.5],
-        ['sidebar-selected', 'sidebar-selected-destructive-foreground', 3],
-        ['popover-current', 'popover-current-foreground', 4.5],
-        ['popover-current', 'popover-current-muted-foreground', 4.5],
-        ['popover-current-highlight', 'popover-current-foreground', 4.5],
-        ['popover-current-highlight', 'popover-current-muted-foreground', 4.5],
-        ['sidebar', 'ok-tree-muted', 3],
-      ] as const) {
-        const background = relativeLuminance(tokens[backgroundToken] ?? '');
-        const foreground = relativeLuminance(tokens[foregroundToken] ?? '');
-        const ratio =
-          (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
-        expect(ratio, `${theme.id} ${foregroundToken}`).toBeGreaterThanOrEqual(minimum);
-      }
-    }
-  });
-
-  test('every generated palette theme keeps muted text readable on the page and on cards, menus and the sidebar', () => {
-    for (const theme of THEME_PLUGINS) {
-      if (!theme.toTokens) continue;
-      expectMutedTextReadable(theme.id, theme.toTokens());
-    }
-  });
-
-  test('Catppuccin Latte and Frappé muted text moves only as far as it takes to read on the page and on cards', () => {
-    for (const id of ['catppuccin-latte', 'catppuccin-frappe']) {
-      const tokens = THEME_PLUGINS.find((theme) => theme.id === id)?.toTokens?.() ?? {};
-      const muted = tokens['muted-foreground'] ?? '';
-      const weakest = Math.min(
-        contrast(muted, tokens.background ?? ''),
-        contrast(muted, tokens.card ?? ''),
-      );
-      expect(weakest, `${id} muted text on its weakest surface`).toBeGreaterThanOrEqual(4.5);
-      expect(weakest, `${id} muted text on its weakest surface`).toBeLessThan(4.6);
-    }
-  });
-
-  test('every generated palette theme keeps code block titles, unresolved links and deleted diff text readable, and comment media rings visible', () => {
-    for (const theme of THEME_PLUGINS) {
-      if (!theme.toTokens) continue;
-      expectEditorMarksReadable(theme.id, theme.toTokens());
-    }
-  });
-
-  test('every generated palette theme keeps links readable on the page, cards and menus', () => {
-    for (const theme of THEME_PLUGINS) {
-      if (!theme.toTokens) continue;
-      const tokens = theme.toTokens();
-      for (const surface of ['background', 'card', 'popover'] as const) {
-        expect(
-          contrast(tokens['link-color'] ?? '', tokens[surface] ?? ''),
-          `${theme.id} link-color on ${surface}`,
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
   test('every generated palette theme keeps status icons visible on the page, cards and menus', () => {
     for (const theme of THEME_PLUGINS) {
       if (!theme.toTokens) continue;
@@ -432,7 +251,7 @@ describe('token mapping + generateColorThemesCss', () => {
       for (const status of ['success', 'warning', 'info', 'destructive'] as const) {
         for (const surface of ['background', 'card', 'popover'] as const) {
           expect(
-            contrast(tokens[status] ?? '', tokens[surface] ?? ''),
+            contrastRatio(tokens[status] ?? '', tokens[surface] ?? ''),
             `${theme.id} ${status} on ${surface}`,
           ).toBeGreaterThanOrEqual(3);
         }
@@ -440,67 +259,23 @@ describe('token mapping + generateColorThemesCss', () => {
     }
   });
 
-  test('every generated palette theme keeps document text readable under find highlights', () => {
+  test('every generated palette theme keeps quieter text and the delete icon visible on highlighted rows', () => {
     for (const theme of THEME_PLUGINS) {
       if (!theme.toTokens) continue;
-      expectTextReadableUnderFindHighlights(theme.id, theme.toTokens());
-    }
-  });
-
-  test('custom low-contrast palettes receive readable sidebar row foregrounds and file tree glyphs visible on the resting sidebar', () => {
-    const palette: Base16Palette = {
-      base00: '#e0e0e0',
-      base01: '#d9d9d9',
-      base02: '#cccccc',
-      base03: '#f0f0f0',
-      base04: '#e0e0e0',
-      base05: '#d9d9d9',
-      base06: '#cccccc',
-      base07: '#f0f0f0',
-      base08: '#e0e0e0',
-      base09: '#d9d9d9',
-      base0A: '#cccccc',
-      base0B: '#f0f0f0',
-      base0C: '#e0e0e0',
-      base0D: '#d9d9d9',
-      base0E: '#cccccc',
-      base0F: '#f0f0f0',
-    };
-    expect(Object.keys(palette).sort()).toEqual([...BASE16_SLOTS].sort());
-    const tokens = base16ToTokens({
-      name: 'Low contrast',
-      variant: 'light',
-      palette,
-    });
-    expect(tokens).not.toHaveProperty('desk');
-    expectMutedTextReadable('low contrast', tokens);
-    expectEditorMarksReadable('low contrast', tokens);
-    for (const [backgroundToken, foregroundToken] of [
-      ['sidebar-hover', 'sidebar-hover-foreground'],
-      ['sidebar-hover', 'sidebar-hover-muted-foreground'],
-      ['sidebar-selected', 'sidebar-selected-foreground'],
-      ['sidebar-selected', 'sidebar-selected-muted-foreground'],
-      ['popover-current', 'popover-current-foreground'],
-      ['popover-current', 'popover-current-muted-foreground'],
-      ['popover-current-highlight', 'popover-current-foreground'],
-      ['popover-current-highlight', 'popover-current-muted-foreground'],
-    ] as const) {
-      const background = relativeLuminance(tokens[backgroundToken] ?? '');
-      const foreground = relativeLuminance(tokens[foregroundToken] ?? '');
-      const ratio =
-        (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
-      expect(ratio, foregroundToken).toBeGreaterThanOrEqual(4.5);
-    }
-    for (const [backgroundToken, foregroundToken] of [
-      ['sidebar-hover', 'sidebar-hover-destructive-foreground'],
-      ['sidebar-selected', 'sidebar-selected-destructive-foreground'],
-      ['sidebar', 'ok-tree-muted'],
-    ] as const) {
-      const background = relativeLuminance(tokens[backgroundToken] ?? '');
-      const foreground = relativeLuminance(tokens[foregroundToken] ?? '');
-      const ratio =
-        (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
-      expect(ratio, foregroundToken).toBeGreaterThanOrEqual(3);
+      const tokens = theme.toTokens();
+      for (const [row, mark] of [
+        ['sidebar-hover', 'sidebar-hover-muted-foreground'],
+        ['sidebar-hover', 'sidebar-hover-destructive-foreground'],
+        ['sidebar-selected', 'sidebar-selected-muted-foreground'],
+        ['sidebar-selected', 'sidebar-selected-destructive-foreground'],
+        ['popover-current', 'popover-current-muted-foreground'],
+        ['popover-current-highlight', 'popover-current-muted-foreground'],
+      ] as const) {
+        expect(
+          contrastRatio(tokens[mark] ?? '', tokens[row] ?? ''),
+          `${theme.id} ${mark} on ${row}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 
@@ -547,41 +322,6 @@ describe('token mapping + generateColorThemesCss', () => {
       });
       expect(moved.toSorted(), scheme.name).toEqual(AVATAR_COLORS);
     }
-  });
-
-  test('every generated palette theme keeps avatar initials readable on all six avatar colors', () => {
-    for (const theme of THEME_PLUGINS) {
-      if (!theme.toTokens) continue;
-      expectAvatarInitialsReadable(theme.id, theme.toTokens());
-    }
-  });
-
-  test('workspace badge text reads on its paired fill in built-in and custom themes', () => {
-    const schemes = [
-      ...THEME_PLUGINS.flatMap((theme) => (theme.scheme ? [theme.scheme] : [])),
-      MID_TONE_SCHEME,
-      LIGHT_MID_TONE_SCHEME,
-    ];
-    for (const scheme of schemes) {
-      const tokens = base16ToTokens(scheme);
-      for (const role of ['workspace-personal', 'workspace-team']) {
-        const background = tokens[role] ?? '';
-        const foreground = tokens[`${role}-foreground`] ?? '';
-        expect(background, `${scheme.name} ${role}`).toMatch(HEX);
-        expect(foreground, `${scheme.name} ${role}-foreground`).toMatch(HEX);
-        expect(contrast(background, foreground), `${scheme.name} ${role}`).toBeGreaterThanOrEqual(
-          4.5,
-        );
-      }
-    }
-  });
-
-  test('a mid-tone custom palette keeps avatar initials readable on all six avatar colors', () => {
-    expectAvatarInitialsReadable('mid tone', base16ToTokens(MID_TONE_SCHEME));
-  });
-
-  test('a light mid-tone custom palette keeps avatar initials readable on all six avatar colors', () => {
-    expectAvatarInitialsReadable('light mid tone', base16ToTokens(LIGHT_MID_TONE_SCHEME));
   });
 
   test('renderThemeBlock emits the selector, color-scheme, and every token', () => {

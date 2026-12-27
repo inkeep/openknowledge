@@ -110,6 +110,7 @@ describe('graphPaletteFrom', () => {
       graphPaletteFrom(
         readerOf({ ...LIGHT_CANVAS, ...ROLE_TOKENS }),
         fallbackGraphPalette('light'),
+        'default-theme',
       ),
     ).toEqual({
       background: '#ffffffff',
@@ -133,6 +134,23 @@ describe('graphPaletteFrom', () => {
     });
   });
 
+  test("draws another theme's colors as authored, however faint they are on its canvas", () => {
+    const palette = graphPaletteFrom(
+      (token) =>
+        token === '--background'
+          ? '#ffffffff'
+          : token === '--foreground'
+            ? '#111111ff'
+            : '#a5f3fcff',
+      fallbackGraphPalette('light'),
+      'color-theme',
+    );
+    expect(palette.foreground).toBe('#111111ff');
+    expect(new Set([palette.muted, palette.primary, palette.folder, ...palette.clusters])).toEqual(
+      new Set(['#a5f3fcff']),
+    );
+  });
+
   test('draws every node and label color at 3:1 or more on the canvas', () => {
     const palette = graphPaletteFrom(
       (token) =>
@@ -142,6 +160,7 @@ describe('graphPaletteFrom', () => {
             ? '#111111ff'
             : '#a5f3fcff',
       fallbackGraphPalette('light'),
+      'default-theme',
     );
     expect(palette.clusters).toHaveLength(8);
     for (const color of roleColors(palette)) {
@@ -159,6 +178,7 @@ describe('graphPaletteFrom', () => {
             ? '#f5f5f5ff'
             : `${faint}ff`,
       fallbackGraphPalette('dark'),
+      'default-theme',
     );
     for (const color of roleColors(palette)) {
       expect(contrastRatio(opaque(color), '#111111'), color).toBeGreaterThanOrEqual(3);
@@ -170,6 +190,7 @@ describe('graphPaletteFrom', () => {
     const previous = graphPaletteFrom(
       readerOf({ ...LIGHT_CANVAS, ...ROLE_TOKENS }),
       fallbackGraphPalette('light'),
+      'default-theme',
     );
     const unresolved = new Set<Token>([
       '--muted-foreground',
@@ -190,6 +211,7 @@ describe('graphPaletteFrom', () => {
               ? null
               : '#7c2d12ff',
       previous,
+      'default-theme',
     );
     expect(next).toEqual({
       background: '#ffffffff',
@@ -217,6 +239,7 @@ describe('graphPaletteFrom', () => {
     const previous = graphPaletteFrom(
       readerOf({ ...LIGHT_CANVAS, ...ROLE_TOKENS }),
       fallbackGraphPalette('light'),
+      'default-theme',
     );
     const next = graphPaletteFrom(
       (token) =>
@@ -228,6 +251,7 @@ describe('graphPaletteFrom', () => {
               ? null
               : '#93c5fdff',
       previous,
+      'default-theme',
     );
     expect(next.background).toBe('#181818ff');
     for (const color of roleColors(next)) {
@@ -239,16 +263,25 @@ describe('graphPaletteFrom', () => {
     const previous = graphPaletteFrom(
       readerOf({ ...LIGHT_CANVAS, ...ROLE_TOKENS }),
       fallbackGraphPalette('light'),
+      'default-theme',
     );
     for (const canvas of [{ '--background': '#181818' }, { '--foreground': '#fafafa' }]) {
-      const next = graphPaletteFrom(readerOf({ ...canvas, ...ROLE_TOKENS }), previous);
+      const next = graphPaletteFrom(
+        readerOf({ ...canvas, ...ROLE_TOKENS }),
+        previous,
+        'default-theme',
+      );
       expect(next.background).toBe(previous.background);
       expect(next.foreground).toBe(previous.foreground);
     }
   });
 
   test('holds fallback colors to 3:1 on a canvas the first read resolves', () => {
-    const palette = graphPaletteFrom(readerOf(DARK_CANVAS), fallbackGraphPalette('light'));
+    const palette = graphPaletteFrom(
+      readerOf(DARK_CANVAS),
+      fallbackGraphPalette('light'),
+      'default-theme',
+    );
     expect(palette.background).toBe('#181818ff');
     for (const color of roleColors(palette)) {
       expect(contrastRatio(opaque(color), '#181818'), color).toBeGreaterThanOrEqual(3);
@@ -258,7 +291,7 @@ describe('graphPaletteFrom', () => {
   test.each(['light', 'dark'] as const)(
     'draws visible colors in %s mode when no token resolves on the first read',
     (mode) => {
-      const palette = graphPaletteFrom(() => null, fallbackGraphPalette(mode));
+      const palette = graphPaletteFrom(() => null, fallbackGraphPalette(mode), 'default-theme');
       for (const color of roleColors(palette)) {
         expect(
           contrastRatio(opaque(color), opaque(palette.background)),

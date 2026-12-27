@@ -40,8 +40,10 @@ import {
   measureTabReorderBounds,
   shouldOpenTabContextMenu,
   TAB_CLOSE_BUTTON_CLASS,
+  TAB_HOVER_MARKS_CLASS,
   TAB_HOVER_SURFACE_IMPORTANT_CLASS,
   TAB_REORDER_AUTO_SCROLL,
+  TAB_SELECTED_MARKS_CLASS,
   TAB_SELECTED_SURFACE_IMPORTANT_CLASS,
   TAB_TITLE_FADE_CLASS,
   type TabReorderBounds,
@@ -664,6 +666,7 @@ export function TerminalTabStrip({
                         style={{ gridColumn: index + 1, gridRow: 1 }}
                         className={cn(
                           TAB_CLOSE_BUTTON_CLASS,
+                          isActive ? TAB_SELECTED_MARKS_CLASS : TAB_HOVER_MARKS_CLASS,
                           'z-20 mr-0.5 justify-self-end opacity-0 transition-opacity focus-visible:opacity-100',
                           (isActive || hoveredId === session.id) && 'opacity-100',
                           tabReorderBounds != null && 'pointer-events-none opacity-0',

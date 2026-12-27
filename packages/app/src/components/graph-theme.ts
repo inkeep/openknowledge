@@ -8,6 +8,7 @@ import { readDocumentColorMode } from '@/editor/components/use-app-color-mode';
 import { subscribeColorThemeEpoch } from '@/lib/color-theme-epoch';
 import { themeColorTransitionsActive } from '@/lib/theme-color-transitions';
 import { readTokenColors } from '@/lib/theme-token-colors';
+import { COLOR_THEME_ATTRIBUTE } from '@/lib/use-apply-config-color-theme';
 
 export interface GraphPalette {
   readonly background: string;
@@ -47,6 +48,8 @@ type GraphToken = (typeof GRAPH_TOKENS)[number];
 
 export type GraphTokenReader = (token: GraphToken) => string | null;
 
+export type GraphColorSource = 'default-theme' | 'color-theme';
+
 const FALLBACK_SURFACES = {
   light: { background: '#ffffff', foreground: '#0a0a0a' },
   dark: { background: '#181818', foreground: '#fafafa' },
@@ -85,6 +88,7 @@ export function fallbackGraphPalette(mode: 'light' | 'dark'): GraphPalette {
 export function graphPaletteFrom(
   readToken: GraphTokenReader,
   previous: GraphPalette,
+  source: GraphColorSource,
 ): GraphPalette {
   const surface = readToken('--background');
   const text = readToken('--foreground');
@@ -92,23 +96,31 @@ export function graphPaletteFrom(
     surface !== null && text !== null
       ? [surface, text]
       : [previous.background, previous.foreground];
-  const visible = (token: GraphToken, kept: string) =>
-    visibleOn(readToken(token) ?? kept, background, foreground);
+  const drawn = (token: GraphToken, kept: string) => {
+    const color = readToken(token) ?? kept;
+    return source === 'color-theme' ? color : visibleOn(color, background, foreground);
+  };
   return {
     background,
     foreground,
-    muted: visible('--muted-foreground', previous.muted),
-    primary: visible('--primary', previous.primary),
-    success: visible('--success', previous.success),
-    warning: visible('--warning', previous.warning),
-    destructive: visible('--destructive', previous.destructive),
-    folder: visible('--chart-4', previous.folder),
-    clusters: CLUSTER_TOKENS.map((token, index) => visible(token, previous.clusters[index])),
+    muted: drawn('--muted-foreground', previous.muted),
+    primary: drawn('--primary', previous.primary),
+    success: drawn('--success', previous.success),
+    warning: drawn('--warning', previous.warning),
+    destructive: drawn('--destructive', previous.destructive),
+    folder: drawn('--chart-4', previous.folder),
+    clusters: CLUSTER_TOKENS.map((token, index) => drawn(token, previous.clusters[index])),
   };
 }
 
 // precedent #project-scope-as-one-unit app-wide: the theme tokens last reported unresolved, which depend on the active color theme, not the project.
 let reportedUnresolved = '';
+
+function documentColorSource(): GraphColorSource {
+  return document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)
+    ? 'color-theme'
+    : 'default-theme';
+}
 
 function readDocumentTokens(): GraphTokenReader {
   const colors = readTokenColors(GRAPH_TOKENS);
@@ -136,15 +148,20 @@ function samePalette(a: GraphPalette, b: GraphPalette): boolean {
 
 export function useGraphPalette(): GraphPalette {
   const [palette, setPalette] = useState(() =>
-    graphPaletteFrom(readDocumentTokens(), fallbackGraphPalette(readDocumentColorMode())),
+    graphPaletteFrom(
+      readDocumentTokens(),
+      fallbackGraphPalette(readDocumentColorMode()),
+      documentColorSource(),
+    ),
   );
 
   useEffect(() => {
     const refresh = () => {
       if (themeColorTransitionsActive()) return;
       const readToken = readDocumentTokens();
+      const source = documentColorSource();
       setPalette((previous) => {
-        const next = graphPaletteFrom(readToken, previous);
+        const next = graphPaletteFrom(readToken, previous, source);
         return samePalette(previous, next) ? previous : next;
       });
     };

@@ -8,6 +8,8 @@ export const THEME_CASES = [
   ...THEME_PLUGINS.filter((theme) => theme.toTokens).map(({ id, kind }) => ({ id, kind })),
 ];
 
+export const DEFAULT_THEME_CASES = THEME_CASES.filter((theme) => theme.id === 'default');
+
 export function withAppStylesheet() {
   let stylesheet: HTMLStyleElement | undefined;
 
@@ -26,6 +28,7 @@ export function withAppStylesheet() {
 }
 
 export function applyTheme(theme: (typeof THEME_CASES)[number]) {
-  if (theme.id !== 'default') document.documentElement.dataset.colorTheme = theme.id;
+  if (theme.id === 'default') delete document.documentElement.dataset.colorTheme;
+  else document.documentElement.dataset.colorTheme = theme.id;
   document.documentElement.classList.toggle('dark', theme.kind === 'dark');
 }

@@ -94,6 +94,7 @@ import {
   getTabCloseButtonTabIndex,
   getTabTitleOverflowClassName,
   shouldOpenTabContextMenu,
+  TAB_HOVER_MARKS_CLASS,
   TAB_SELECTED_SURFACE_CLASS,
 } from './editor-tabs-chrome';
 import { usePageList } from './PageListContext';
@@ -103,10 +104,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/base-tooltip';
 const TAB_BASE_CLASS =
   'group @container/tab relative flex h-7 pointer-coarse:h-9 min-w-32 pointer-coarse:min-w-26 max-w-48 grow-0 basis-(--ok-tab-basis) shrink cursor-grab items-center overflow-hidden border border-transparent font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing';
 const TAB_ACTIVE_CLASS = `z-10 rounded-md ${TAB_SELECTED_SURFACE_CLASS}`;
-const TAB_ACTIVE_UNFOCUSED_CLASS =
-  'z-10 rounded-md bg-sidebar-hover text-sidebar-hover-muted-foreground';
+const TAB_ACTIVE_UNFOCUSED_CLASS = `z-10 rounded-md bg-sidebar-hover text-sidebar-hover-muted-foreground ${TAB_HOVER_MARKS_CLASS}`;
 const TAB_INACTIVE_CLASS =
-  'rounded-md text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-hover-foreground focus-visible:bg-sidebar-hover focus-visible:text-sidebar-hover-foreground';
+  'rounded-md text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-hover-foreground hover:[--foreground:var(--sidebar-hover-foreground)] hover:[--muted-foreground:var(--sidebar-hover-muted-foreground)] focus-visible:bg-sidebar-hover focus-visible:text-sidebar-hover-foreground focus-visible:[--foreground:var(--sidebar-hover-foreground)] focus-visible:[--muted-foreground:var(--sidebar-hover-muted-foreground)]';
 const TAB_BUTTON_CLASS =
   'flex h-full min-w-0 flex-1 cursor-pointer items-center overflow-hidden pl-3 pr-1.5 text-left text-1sm outline-none @max-[5rem]/tab:pl-2';
 
@@ -664,10 +664,7 @@ function DocumentTabButton({
           {folderHint !== undefined && (
             <span
               dir="auto"
-              className={cn(
-                'min-w-0 flex-1 truncate indent-1.5 font-normal',
-                isActive ? 'text-(--sidebar-selected-muted-foreground)' : 'text-muted-foreground',
-              )}
+              className="min-w-0 flex-1 truncate indent-1.5 font-normal text-muted-foreground"
             >
               {' '}
               {folderHint === '' ? t`Brain root` : escapeNameForDisplay(folderHint)}
@@ -1472,7 +1469,7 @@ export function EditorTabs({
                             {prefix ? (
                               <span
                                 className={cn(
-                                  'text-muted-foreground/60 @max-[5rem]/tab:hidden',
+                                  'text-muted-foreground/60 group-hover:text-muted-foreground group-focus-visible:text-muted-foreground @max-[5rem]/tab:hidden',
                                   isActive && 'text-muted-foreground',
                                 )}
                               >

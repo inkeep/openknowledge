@@ -1,4 +1,4 @@
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   BASE16_SLOT_ROLES,
   BASE16_SLOTS,
@@ -56,15 +56,6 @@ base0D: "81a2be"
 base0E: "b294bb"
 base0F: "a3685a"
 `;
-
-async function freshBase16() {
-  vi.resetModules();
-  return import('./base16.ts');
-}
-
-function mutedPalette(text: string): Base16Scheme['palette'] {
-  return { ...paletteOf(), base00: '#1e1e2e', base01: '#181825', base05: text };
-}
 
 function paletteOf(entries: Partial<Record<string, string>> = {}): Base16Scheme['palette'] {
   const palette = {} as Base16Scheme['palette'];
@@ -226,85 +217,124 @@ describe('base16ToTokens', () => {
     expect(t['ok-diff-ins']).toBe(p.base0B);
     expect(t['ok-diff-del']).toBe(p.base08);
     expect(t['ok-agent-thread-text']).toBe(p.base05);
+    expect(t).not.toHaveProperty('desk');
   });
 
-  test('muted text is the palette slot meant for it while that slot reads on pages and cards', () => {
-    const palette = paletteOf({ base00: '#ffffff', base01: '#f5f5f5', base04: '#595959' });
-    const t = base16ToTokens({ name: 'T', variant: 'light', palette });
-    expect(t['muted-foreground']).toBe('#595959');
-  });
-
-  test('the file tree muted color is the comment slot while it reads on the sidebar', () => {
-    const palette = paletteOf({ base01: '#ffffff', base03: '#8a8a8a' });
-    const t = base16ToTokens({ name: 'T', variant: 'light', palette });
-    expect(t['ok-tree-muted']).toBe('#8a8a8a');
-  });
-
-  test('find highlights and unresolved links keep the palette color when text already reads', () => {
-    const palette = {
-      ...paletteOf(),
-      base00: '#000000',
-      base05: '#e0e0e0',
-      base08: '#ff9090',
-      base0A: '#806020',
-    };
-    const t = base16ToTokens({ name: 'Readable', variant: 'dark', palette });
-    expect(t['ok-find-match']).toBe(palette.base0A);
-    expect(t['ok-viewer-find-match']).toBe(palette.base0A);
-    expect(t['ok-unresolved-link']).toBe(palette.base08);
-    expect(t['broken-link-color']).toBe(palette.base08);
-  });
-
-  test('a find highlight no fill can make readable is reported once per palette', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const { base16ToTokens: tokensOf } = await freshBase16();
-    const scheme: Base16Scheme = {
-      name: 'Muted',
-      variant: 'dark',
-      palette: mutedPalette('#787878'),
-    };
-    const findReports = () =>
-      warn.mock.calls.filter(([message]) => String(message).includes(scheme.palette.base05));
-    tokensOf(scheme);
-    expect(findReports()).toHaveLength(3);
-    tokensOf(scheme);
-    expect(findReports()).toHaveLength(3);
-  });
-
-  test('reports stop growing however many unreachable colors one slot is dragged through', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const reportsAfterDragging = async (steps: number) => {
-      warn.mockClear();
-      const { base16ToTokens: tokensOf } = await freshBase16();
-      for (let step = 0; step < steps; step += 1) {
-        const text = `#${(0x40 + step).toString(16).repeat(3)}`;
-        tokensOf({ name: 'Muted', variant: 'dark', palette: mutedPalette(text) });
-      }
-      return warn.mock.calls.length;
-    };
-    const shortDrag = await reportsAfterDragging(16);
-    expect(shortDrag).toBeGreaterThan(0);
-    expect(await reportsAfterDragging(48)).toBe(shortDrag);
-  });
-
-  test('uses the authored palette slots for sidebar text and thread accents', () => {
+  test('quieter text, links, marks and highlights take the palette color as authored, however faint it is on its surface', () => {
+    const faint = { base00: '#f0f0f0', base01: '#eeeeee', base02: '#e4e4e4' };
     const palette = paletteOf({
-      base00: '#f0f0f0',
-      base01: '#eeeeee',
+      ...faint,
+      base03: '#e2e0dd',
       base04: '#dfddd9',
       base05: '#ece8e2',
+      base08: '#ffdddd',
+      base0A: '#fff2cc',
+      base0D: '#dde8ff',
+      base0E: '#eeddff',
     });
-    const tokens = base16ToTokens({ name: 'Pale', variant: 'light', palette });
-    expect(tokens).toMatchObject({
+    expect(base16ToTokens({ name: 'Pale', variant: 'light', palette })).toMatchObject({
+      'muted-foreground': palette.base04,
       'desk-muted-foreground': palette.base04,
       'sidebar-inactive-foreground': palette.base05,
+      'workspace-personal-foreground': palette.base0D,
+      'workspace-team-foreground': palette.base0E,
+      'link-color': palette.base0D,
+      'broken-link-color': palette.base08,
+      'ok-unresolved-link': palette.base08,
+      'ok-codeblock-title-foreground': palette.base04,
+      'ok-comment-hue': palette.base0D,
+      'ok-find-match': palette.base0A,
+      'ok-find-match-active': palette.base0D,
+      'ok-diff-del-foreground': palette.base08,
+      'ok-tree-muted': palette.base04,
+      'avatar-foreground': palette.base05,
       'identity-1': palette.base0E,
       'identity-2': palette.base0C,
       'identity-3': palette.base09,
       'identity-4': palette.base0F,
     });
+  });
+
+  test.each([
+    [
+      'its lightest color where normal text is fainter there',
+      { base00: '#002b36', base02: '#586e75', base05: '#93a1a1', base07: '#fdf6e3' },
+      'base07',
+    ],
+    [
+      'its normal text color where that is already the strongest',
+      { base00: '#eff1f5', base02: '#ccd0da', base05: '#4c4f69', base07: '#7287fd' },
+      'base05',
+    ],
+    [
+      'its page color where both text colors are fainter',
+      { base00: '#101010', base02: '#c8c8c8', base05: '#d8d8d8', base07: '#f0f0f0' },
+      'base00',
+    ],
+  ] as const)('the main text on a highlighted row is %s', (_reason, colors, slot) => {
+    const palette = paletteOf(colors);
+    const tokens = base16ToTokens({ name: 'Rows', variant: 'dark', palette });
+    for (const token of [
+      'sidebar-hover-foreground',
+      'sidebar-selected-foreground',
+      'popover-current-foreground',
+    ]) {
+      expect(tokens[token], token).toBe(palette[slot]);
+    }
+  });
+
+  test('the main text on a highlighted row shifts only as far as 3:1 where every palette color for it is fainter there', () => {
+    const palette = paletteOf({
+      base00: '#3c4c55',
+      base02: '#6a7d89',
+      base05: '#c5d4dd',
+      base07: '#556873',
+    });
+    const tokens = base16ToTokens({ name: 'Nova', variant: 'dark', palette });
+    for (const [row, text] of [
+      ['sidebar-hover', 'sidebar-hover-foreground'],
+      ['sidebar-selected', 'sidebar-selected-foreground'],
+      ['popover-current-highlight', 'popover-current-foreground'],
+    ] as const) {
+      const onRow = contrastRatio(tokens[row] ?? '', tokens[text] ?? '');
+      expect(onRow, text).toBeGreaterThanOrEqual(3);
+      expect(onRow, text).toBeLessThan(3.1);
+    }
+  });
+
+  test('quieter text on a highlighted row keeps its palette color where that reaches 3:1 on the row, and takes the color of the main text there where it does not', () => {
+    const palette = paletteOf({
+      base00: '#eff1f5',
+      base02: '#ccd0da',
+      base04: '#6c6f85',
+      base05: '#4c4f69',
+      base07: '#7287fd',
+    });
+    expect(base16ToTokens({ name: 'Latte', variant: 'light', palette })).toMatchObject({
+      'sidebar-hover-muted-foreground': palette.base04,
+      'sidebar-selected-muted-foreground': palette.base05,
+      'popover-current-muted-foreground': palette.base05,
+    });
+  });
+
+  test('the delete icon on a highlighted row keeps the palette red where it is visible there, and shifts only as far as 3:1 where it is not', () => {
+    const visible = paletteOf({ base01: '#e6e9ef', base02: '#ccd0da', base08: '#d20f39' });
+    expect(base16ToTokens({ name: 'Latte', variant: 'light', palette: visible })).toMatchObject({
+      'sidebar-hover-destructive-foreground': visible.base08,
+      'sidebar-selected-destructive-foreground': visible.base08,
+    });
+
+    const faint = paletteOf({ base01: '#073642', base02: '#586e75', base08: '#dc322f' });
+    const tokens = base16ToTokens({ name: 'Solarized', variant: 'dark', palette: faint });
+    for (const row of ['sidebar-hover', 'sidebar-selected']) {
+      const icon = tokens[`${row}-destructive-foreground`] ?? '';
+      const onRow = contrastRatio(tokens[row] ?? '', icon);
+      expect(onRow, row).toBeGreaterThanOrEqual(3);
+      expect(onRow, row).toBeLessThan(3.1);
+      expect(contrastRatio(faint.base01, icon), `${row} under the pointer`).toBeGreaterThanOrEqual(
+        3,
+      );
+    }
   });
 
   test('status colors keep the palette value when it is visible on the page and cards, and shift only as far as 3:1 when it is not', () => {

@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { commands, userEvent } from 'vitest/browser';
 import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -20,6 +20,11 @@ import {
   expectVisualClassTokensAbsent,
 } from '@/test-utils/visual-contract';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import {
+  settleAnimations,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import { tabStripEdgePixels } from './tab-strip-pixels.test-helper';
 
 let activePath: string | null = 'docs/team/spec.mdx';
@@ -794,3 +799,89 @@ describe('EditorTabs number keys beside a focused agents panel or terminal', () 
 });
 
 expectPageListDoublesToConform('usePageList');
+
+describe('quiet marks on a highlighted tab, in a theme whose quiet text fades there', () => {
+  withAppStylesheet();
+
+  beforeEach(() => {
+    resetState();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  function shellOf(accessibleName: string): HTMLElement {
+    const shell = tabButton(accessibleName).closest<HTMLElement>('[data-editor-tab-sortable]');
+    if (shell === null) throw new Error(`no tab shell for ${accessibleName}`);
+    return shell;
+  }
+
+  function closeButtonOf(accessibleName: string): HTMLElement {
+    return within(shellOf(accessibleName)).getByRole('button', { name: `Close ${accessibleName}` });
+  }
+
+  async function expectMarksVisible(accessibleName: string, path: string) {
+    await settleAnimations();
+    const shell = within(shellOf(accessibleName));
+    expect(textMeasurement(shell.getByText(path)).ratio, path).toBeGreaterThanOrEqual(3);
+    expect(textMeasurement(closeButtonOf(accessibleName)).ratio, 'close').toBeGreaterThanOrEqual(3);
+  }
+
+  test.each([
+    { tab: 'Legal/Plan.md', path: 'Legal' },
+    { tab: 'images/cat.png', path: 'images/' },
+  ])('the path and close button of $tab stay visible under the pointer', async ({ tab, path }) => {
+    applyTheme({ id: 'solarized', kind: 'dark' });
+    openTabs = ['Legal/Plan.md', 'Sales/Plan.md', assetTabId('images/cat.png')];
+    visibleTabIds = openTabs;
+    newTabIds = [];
+    activePath = 'Sales/Plan.md';
+    activeTabId = 'Sales/Plan.md';
+    pageMeta = new Map(
+      ['Legal/Plan.md', 'Sales/Plan.md'].map((name) => [name, pageMetaWithExt('.md')]),
+    );
+    await commands.parkPointerOutsideViewport();
+    await renderEditorTabs();
+    const resting = textMeasurement(within(shellOf(tab)).getByText(path));
+
+    await userEvent.hover(tabButton(tab));
+    await settleAnimations();
+    expect(textMeasurement(within(shellOf(tab)).getByText(path)).background).not.toEqual(
+      resting.background,
+    );
+    await expectMarksVisible(tab, path);
+
+    await userEvent.hover(closeButtonOf(tab));
+    await expectMarksVisible(tab, path);
+  });
+
+  test.each([
+    { tab: 'Sales/Plan.md', id: 'Sales/Plan.md', path: 'Sales' },
+    { tab: 'images/cat.png', id: assetTabId('images/cat.png'), path: 'images/' },
+    { tab: 'docs/team/', id: folderTabId('docs/team'), path: 'docs/' },
+  ])(
+    'the path and close button of $tab stay visible while it is selected, in either pane',
+    async ({ tab, id, path }) => {
+      applyTheme({ id: 'solarized', kind: 'dark' });
+      openTabs = [...new Set(['Legal/Plan.md', 'Sales/Plan.md', id])];
+      visibleTabIds = openTabs;
+      newTabIds = [];
+      activePath = 'Sales/Plan.md';
+      activeTabId = id;
+      pageMeta = new Map(
+        ['Legal/Plan.md', 'Sales/Plan.md'].map((name) => [name, pageMetaWithExt('.md')]),
+      );
+      await commands.parkPointerOutsideViewport();
+      await renderEditorTabs();
+      await expectMarksVisible(tab, path);
+      const focused = textMeasurement(shellOf(tab)).background;
+      cleanup();
+
+      focusedPaneId = 'pane-b';
+      await renderEditorTabs();
+      await expectMarksVisible(tab, path);
+      expect(textMeasurement(shellOf(tab)).background).not.toEqual(focused);
+    },
+  );
+});

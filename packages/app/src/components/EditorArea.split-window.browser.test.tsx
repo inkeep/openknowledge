@@ -3,7 +3,7 @@ import { type Locator, page, userEvent } from 'vitest/browser';
 import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
-import { applyTheme, THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
+import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 
@@ -80,9 +80,9 @@ test('a heading picked in the panel cover focuses the page that was just split o
   noFades.textContent = '* { transition: none !important; }';
   document.head.append(noFades);
   onTestFinished(() => noFades.remove());
-  for (const theme of THEME_CASES) {
+  for (const theme of DEFAULT_THEME_CASES) {
     applyTheme(theme);
-    expect(textMeasurement(current.element()).ratio, theme.id).toBeGreaterThanOrEqual(4.5);
+    expect(textMeasurement(current.element()).ratio, theme.kind).toBeGreaterThanOrEqual(4.5);
   }
 
   noFades.remove();

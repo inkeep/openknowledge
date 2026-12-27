@@ -474,6 +474,8 @@ async function openCalendar(value: string) {
   await page.getByTestId('date-widget').getByRole('textbox').click();
   await userEvent.keyboard('{ArrowDown}');
   await expect.element(page.getByRole('grid')).toBeVisible();
+  const calendar = page.getByRole('dialog', { name: 'due' });
+  await expect.poll(() => calendar.element().contains(document.activeElement)).toBe(true);
   return commits;
 }
 

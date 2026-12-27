@@ -51,12 +51,11 @@ export interface Base16Scheme {
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const HAS_NON_WHITESPACE_RE = /\P{White_Space}/u;
-type EndpointSearchContrastFloor = 3 | 4.5;
 
 export const MINIMUM_CONTRAST_RATIO = {
   graphical: 3,
   text: 4.5,
-} as const satisfies Record<'graphical' | 'text', EndpointSearchContrastFloor>;
+} as const;
 
 export function containsNonWhitespace(value: string): boolean {
   return HAS_NON_WHITESPACE_RE.test(value);
@@ -76,13 +75,6 @@ function highestContrast(background: string, candidates: readonly string[]): str
   return candidates.reduce((best, candidate) =>
     contrastRatio(background, candidate) > contrastRatio(background, best) ? candidate : best,
   );
-}
-
-function readableForeground(background: string, paletteCandidates: readonly string[]): string {
-  const paletteForeground = highestContrast(background, paletteCandidates);
-  return contrastRatio(background, paletteForeground) >= MINIMUM_CONTRAST_RATIO.text
-    ? paletteForeground
-    : highestContrast(background, ['#000000', '#ffffff']);
 }
 
 export function nearestReading(
@@ -120,33 +112,19 @@ function nearestReadingEitherWay(
     : darker;
 }
 
-const reportedUnreachableFloors = new Set<string>();
-const MAX_REPORTED_UNREACHABLE_FLOORS = 16;
-
-function readingOrEndpoint(found: string | null, endpoint: string, unreachable: string): string {
-  if (found !== null) return found;
-  if (
-    reportedUnreachableFloors.size < MAX_REPORTED_UNREACHABLE_FLOORS &&
-    !reportedUnreachableFloors.has(unreachable)
-  ) {
-    reportedUnreachableFloors.add(unreachable);
-    console.warn(`[base16] ${unreachable}; using the highest-contrast endpoint`);
-  }
-  return endpoint;
+function visibleOn(...surfaces: string[]): (candidate: string) => boolean {
+  return (candidate) =>
+    surfaces.every(
+      (surface) => contrastRatio(surface, candidate) >= MINIMUM_CONTRAST_RATIO.graphical,
+    );
 }
 
-function minimumContrastForeground(
-  surfaces: readonly string[],
-  preferred: string,
-  minimum: EndpointSearchContrastFloor,
-  endpoint = highestContrast(surfaces[0] ?? '#ffffff', ['#000000', '#ffffff']),
-): string {
-  const onSurfaces = (candidate: string) =>
-    surfaces.every((surface) => contrastRatio(surface, candidate) >= minimum);
-  return readingOrEndpoint(
-    nearestReading(preferred, endpoint, onSurfaces),
-    endpoint,
-    `No foreground reaches a ${minimum}:1 contrast ratio against ${surfaces.join(', ')}`,
+function visibleColor(preferred: string, surface: string, otherSurface: string): string {
+  const endpoint = highestContrast(surface, ['#000000', '#ffffff']);
+  return (
+    nearestReadingEitherWay(preferred, visibleOn(surface, otherSurface)) ??
+    nearestReading(preferred, endpoint, visibleOn(surface)) ??
+    endpoint
   );
 }
 
@@ -166,92 +144,20 @@ const AVATAR_TINT = { light: 0.22, dark: 0.4 } as const satisfies Record<
 
 function avatarTokens(scheme: Base16Scheme): Record<string, string> {
   const p = scheme.palette;
-  const ink = highestContrast(p.base00, ['#000000', '#ffffff']);
-  const fills = AVATAR_ACCENTS.map((slot) =>
-    minimumContrastForeground(
-      [ink],
-      mixHex(p.base00, p[slot], AVATAR_TINT[scheme.variant]),
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-  );
   return {
-    ...Object.fromEntries(fills.map((fill, index) => [`avatar-${index + 1}`, fill])),
-    'avatar-foreground': minimumContrastForeground(
-      fills,
-      p.base05,
-      MINIMUM_CONTRAST_RATIO.text,
-      ink,
+    ...Object.fromEntries(
+      AVATAR_ACCENTS.map((slot, index) => [
+        `avatar-${index + 1}`,
+        mixHex(p.base00, p[slot], AVATAR_TINT[scheme.variant]),
+      ]),
     ),
+    'avatar-foreground': p.base05,
   };
 }
 
 const CODEBLOCK_TITLE_STEP = 0.5;
 
 const TABLE_SELECTION_TINT = 0.3;
-
-export const DIFF_DELETION_TINT = 0.1;
-
-export const DIFF_DELETION_OPACITY = 0.85;
-
-export const EDITOR_FIND_TINT = 0.28;
-
-export const EDITOR_FIND_ACTIVE_TINT = 0.34;
-
-export const VIEWER_FIND_TINT = 0.3;
-
-export const VIEWER_FIND_ACTIVE_TINT = 0.6;
-
-export const CALLOUT_WASH_TINT = 0.06;
-
-export const COMMENT_RESTING_RING_ALPHA = 0.7;
-
-function commentHue(surface: string, preferred: string): string {
-  const endpoint = highestContrast(surface, ['#000000', '#ffffff']);
-  const restingRingReads = (candidate: string) =>
-    contrastRatio(surface, mixHex(surface, candidate, COMMENT_RESTING_RING_ALPHA)) >=
-    MINIMUM_CONTRAST_RATIO.graphical;
-  return readingOrEndpoint(
-    nearestReading(preferred, endpoint, restingRingReads),
-    endpoint,
-    `No comment hue keeps a ${MINIMUM_CONTRAST_RATIO.graphical}:1 resting media ring against ${surface}`,
-  );
-}
-
-function fadedForeground(
-  surface: string,
-  fill: string,
-  preferred: string,
-  opacity: number,
-): string {
-  const endpoint = highestContrast(fill, ['#000000', '#ffffff']);
-  const faded = (color: string) => mixHex(surface, color, opacity);
-  const fadedTextReads = (candidate: string) =>
-    contrastRatio(faded(candidate), faded(fill)) >= MINIMUM_CONTRAST_RATIO.text;
-  return readingOrEndpoint(
-    nearestReading(preferred, endpoint, fadedTextReads),
-    endpoint,
-    `No foreground faded to ${opacity} reaches a ${MINIMUM_CONTRAST_RATIO.text}:1 contrast ratio against ${fill} over ${surface}`,
-  );
-}
-
-function highlightBehindText(
-  surface: string,
-  text: string,
-  preferred: string,
-  tints: readonly number[],
-): string {
-  const endpoint = relativeLuminance(surface) > relativeLuminance(text) ? '#ffffff' : '#000000';
-  const textReads = (candidate: string) =>
-    tints.every(
-      (tint) =>
-        contrastRatio(text, mixHex(surface, candidate, tint)) >= MINIMUM_CONTRAST_RATIO.text,
-    );
-  return readingOrEndpoint(
-    nearestReading(preferred, endpoint, textReads),
-    endpoint,
-    `No highlight keeps ${text} text at a ${MINIMUM_CONTRAST_RATIO.text}:1 contrast ratio over ${surface} at ${tints.map((tint) => `${Math.round(tint * 100)}%`).join(', ')}`,
-  );
-}
 
 export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
   const p = scheme.palette;
@@ -260,44 +166,12 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
   const ink = scheme.variant === 'dark' ? '#ffffff' : '#000000';
   const sidebarSelected = mixHex(p.base02, ink, 0.04);
   const popoverCurrentHighlight = mixHex(p.base02, ink, 0.08);
-  const popoverCurrentSurfaces = [sidebarSelected, popoverCurrentHighlight];
-  const callouts = {
-    'callout-note-color': p.base0D,
-    'callout-info-color': p.base0D,
-    'callout-todo-color': p.base0D,
-    'callout-abstract-color': p.base0C,
-    'callout-tip-color': p.base0B,
-    'callout-success-color': p.base0B,
-    'callout-important-color': p.base0E,
-    'callout-example-color': p.base0E,
-    'callout-question-color': p.base0E,
-    'callout-warning-color': p.base0A,
-    'callout-caution-color': p.base09,
-    'callout-danger-color': p.base09,
-    'callout-failure-color': p.base08,
-    'callout-bug-color': p.base08,
-    'callout-quote-color': p.base03,
-  };
-  const calloutWashes = Object.values(callouts).map((accent) =>
-    mixHex(p.base00, accent, CALLOUT_WASH_TINT),
-  );
-  const documentTextSurfaces = [p.base00, p.base01, ...new Set(calloutWashes)];
-  const brokenLink = minimumContrastForeground(
-    documentTextSurfaces,
-    p.base08,
-    MINIMUM_CONTRAST_RATIO.text,
-  );
   const codeblockTitle = mixHex(p.base01, p.base02, CODEBLOCK_TITLE_STEP);
-  const deletionTint = mixHex(p.base00, p.base08, DIFF_DELETION_TINT);
-  const findHighlight = (tints: readonly number[]) =>
-    highlightBehindText(p.base00, p.base05, p.base0A, tints);
-  const visibleOnPageAndCard = (candidate: string) =>
-    [p.base00, p.base01].every(
-      (surface) => contrastRatio(surface, candidate) >= MINIMUM_CONTRAST_RATIO.graphical,
-    );
-  const status = (preferred: string) =>
-    nearestReadingEitherWay(preferred, visibleOnPageAndCard) ??
-    minimumContrastForeground([p.base01], preferred, MINIMUM_CONTRAST_RATIO.graphical);
+  const status = (preferred: string) => visibleColor(preferred, p.base01, p.base00);
+  const deleteIconOn = (row: string) => visibleColor(p.base08, row, p.base01);
+  const mainTextOn = (row: string) =>
+    visibleColor(highestContrast(row, [p.base00, p.base05, p.base07]), row, row);
+  const quietTextOn = (row: string) => (visibleOn(row)(p.base04) ? p.base04 : mainTextOn(row));
   return {
     background: p.base00,
     foreground: p.base05,
@@ -312,23 +186,11 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'palette-purple': p.base0E,
     'decorative-accent': p.base0E,
     'workspace-personal': personalWorkspace,
-    'workspace-personal-foreground': minimumContrastForeground(
-      [personalWorkspace],
-      p.base0D,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
+    'workspace-personal-foreground': p.base0D,
     'workspace-team': teamWorkspace,
-    'workspace-team-foreground': minimumContrastForeground(
-      [teamWorkspace],
-      p.base0E,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
+    'workspace-team-foreground': p.base0E,
     muted: p.base01,
-    'muted-foreground': minimumContrastForeground(
-      [p.base00, p.base01],
-      p.base04,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
+    'muted-foreground': p.base04,
     accent: p.base02,
     'accent-foreground': p.base05,
     destructive: status(p.base08),
@@ -360,45 +222,17 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'sidebar-accent': p.base02,
     'sidebar-accent-foreground': p.base0D,
     'sidebar-hover': p.base02,
-    'sidebar-hover-foreground': readableForeground(p.base02, [p.base00, p.base05, p.base07]),
-    'sidebar-hover-muted-foreground': minimumContrastForeground(
-      [p.base02],
-      p.base04,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-    'sidebar-hover-destructive-foreground': minimumContrastForeground(
-      [p.base02],
-      p.base08,
-      MINIMUM_CONTRAST_RATIO.graphical,
-    ),
+    'sidebar-hover-foreground': mainTextOn(p.base02),
+    'sidebar-hover-muted-foreground': quietTextOn(p.base02),
+    'sidebar-hover-destructive-foreground': deleteIconOn(p.base02),
     'sidebar-selected': sidebarSelected,
-    'sidebar-selected-foreground': readableForeground(sidebarSelected, [
-      p.base00,
-      p.base05,
-      p.base07,
-    ]),
-    'sidebar-selected-muted-foreground': minimumContrastForeground(
-      [sidebarSelected],
-      p.base04,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-    'sidebar-selected-destructive-foreground': minimumContrastForeground(
-      [sidebarSelected],
-      p.base08,
-      MINIMUM_CONTRAST_RATIO.graphical,
-    ),
+    'sidebar-selected-foreground': mainTextOn(sidebarSelected),
+    'sidebar-selected-muted-foreground': quietTextOn(sidebarSelected),
+    'sidebar-selected-destructive-foreground': deleteIconOn(sidebarSelected),
     'popover-current': sidebarSelected,
     'popover-current-highlight': popoverCurrentHighlight,
-    'popover-current-foreground': minimumContrastForeground(
-      popoverCurrentSurfaces,
-      readableForeground(popoverCurrentHighlight, [p.base00, p.base05, p.base07]),
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-    'popover-current-muted-foreground': minimumContrastForeground(
-      popoverCurrentSurfaces,
-      p.base04,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
+    'popover-current-foreground': mainTextOn(popoverCurrentHighlight),
+    'popover-current-muted-foreground': quietTextOn(popoverCurrentHighlight),
     'sidebar-border': p.base02,
     'sidebar-ring': p.base0D,
 
@@ -416,12 +250,8 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'syntax-meta': p.base0F,
     'syntax-bg': p.base01,
 
-    'link-color': minimumContrastForeground(
-      documentTextSurfaces,
-      p.base0D,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-    'broken-link-color': brokenLink,
+    'link-color': p.base0D,
+    'broken-link-color': p.base08,
     'lint-warning-color': p.base0A,
     'lint-error-color': p.base08,
     'diff-added': p.base0B,
@@ -430,39 +260,34 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
 
     'ok-editor-text': p.base05,
     'ok-codeblock-title-bg': codeblockTitle,
-    'ok-codeblock-title-foreground': minimumContrastForeground(
-      [codeblockTitle],
-      p.base04,
-      MINIMUM_CONTRAST_RATIO.text,
-    ),
-    'ok-comment-hue': commentHue(p.base00, p.base0D),
-    'ok-find-match': findHighlight([EDITOR_FIND_TINT]),
-    'ok-find-match-active': highlightBehindText(p.base00, p.base05, p.base0D, [
-      EDITOR_FIND_ACTIVE_TINT,
-    ]),
-    'ok-viewer-find-match': findHighlight([
-      VIEWER_FIND_TINT,
-      1 - (1 - VIEWER_FIND_TINT) * (1 - VIEWER_FIND_ACTIVE_TINT),
-    ]),
-    'ok-unresolved-link': brokenLink,
+    'ok-codeblock-title-foreground': p.base04,
+    'ok-comment-hue': p.base0D,
+    'ok-find-match': p.base0A,
+    'ok-find-match-active': p.base0D,
+    'ok-unresolved-link': p.base08,
     'ok-table-cell-selected': mixHex(p.base00, p.base0D, TABLE_SELECTION_TINT),
     'ok-table-resize-handle': p.base0D,
     'ok-diff-ins': p.base0B,
     'ok-diff-del': p.base08,
-    'ok-diff-del-foreground': fadedForeground(
-      p.base00,
-      deletionTint,
-      p.base08,
-      DIFF_DELETION_OPACITY,
-    ),
+    'ok-diff-del-foreground': p.base08,
     'ok-agent-thread-text': p.base05,
-    'ok-tree-muted': minimumContrastForeground(
-      [p.base01],
-      p.base03,
-      MINIMUM_CONTRAST_RATIO.graphical,
-    ),
+    'ok-tree-muted': p.base04,
 
-    ...callouts,
+    'callout-note-color': p.base0D,
+    'callout-info-color': p.base0D,
+    'callout-todo-color': p.base0D,
+    'callout-abstract-color': p.base0C,
+    'callout-tip-color': p.base0B,
+    'callout-success-color': p.base0B,
+    'callout-important-color': p.base0E,
+    'callout-example-color': p.base0E,
+    'callout-question-color': p.base0E,
+    'callout-warning-color': p.base0A,
+    'callout-caution-color': p.base09,
+    'callout-danger-color': p.base09,
+    'callout-failure-color': p.base08,
+    'callout-bug-color': p.base08,
+    'callout-quote-color': p.base03,
 
     ...avatarTokens(scheme),
     ...ansiTokens(p),

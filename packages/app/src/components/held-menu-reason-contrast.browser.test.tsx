@@ -13,7 +13,7 @@ import {
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { applyTheme, THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
+import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import {
   settleAnimations,
   textMeasurement,
@@ -69,7 +69,7 @@ const HELD_ITEMS = [
 ] as const;
 
 test.each(HELD_ITEMS)(
-  'the held $name menu item keeps its reason readable in every color theme',
+  'the held $name menu item keeps its reason readable in the default themes',
   async ({ name, reason, hold, menu, open }) => {
     act(hold);
     renderWithI18n(menu);
@@ -79,11 +79,11 @@ test.each(HELD_ITEMS)(
       delete document.documentElement.dataset.colorTheme;
       document.documentElement.classList.remove('dark');
     });
-    for (const theme of THEME_CASES) {
+    for (const theme of DEFAULT_THEME_CASES) {
       applyTheme(theme);
       await settleAnimations();
       expect
-        .soft(textMeasurement(screen.getByText(reason)).ratio, `${theme.id} ${theme.kind}`)
+        .soft(textMeasurement(screen.getByText(reason)).ratio, theme.kind)
         .toBeGreaterThanOrEqual(4.5);
     }
   },

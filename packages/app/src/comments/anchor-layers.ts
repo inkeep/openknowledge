@@ -1,5 +1,3 @@
-import { COMMENT_RESTING_RING_ALPHA } from '@inkeep/openknowledge-core/theme/base16';
-
 export interface PlacedAnchor {
   id: string | null;
   from: number;
@@ -16,6 +14,8 @@ export interface AnchorSegment {
 }
 
 const COMMENT_HUE = 'var(--ok-comment-hue, rgb(37 99 235))';
+
+export const COMMENT_RESTING_RING_ALPHA = 0.7;
 
 const RESTING = { fill: 0.12, ring: COMMENT_RESTING_RING_ALPHA };
 

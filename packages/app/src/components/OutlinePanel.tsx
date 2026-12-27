@@ -394,7 +394,7 @@ function OutlinePanelInner({
                     className={cn(
                       "min-w-0 flex-1 justify-start py-1.5 pe-1 text-start text-sm transition-colors group-hover/outline-row:bg-muted group-hover/outline-row:pe-(--outline-copy-reserve) [:where([class~='group/outline-row']):has(:focus-visible)_&]:pe-(--outline-copy-reserve) [@media(hover:none)]:pe-(--outline-copy-reserve) dark:group-hover/outline-row:bg-muted/50",
                       isActive
-                        ? 'pe-(--outline-copy-reserve) font-medium text-[var(--secondary-panel-accent,var(--primary))]'
+                        ? 'pe-(--outline-copy-reserve) font-medium text-primary'
                         : 'text-muted-foreground group-hover/outline-row:text-foreground',
                     )}
                     style={{ paddingInlineStart: `${(heading.level - 1) * LEVEL_W + 20}px` }}
