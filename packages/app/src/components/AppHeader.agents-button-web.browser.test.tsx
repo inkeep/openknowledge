@@ -1,10 +1,13 @@
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { brainThreadServer } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
+import { LazyAgentThreadClientBinder, LazySessionsHost } from './AgentsPanel';
 import { echoThread } from './acp/thread-view-socket.test-helper';
 import { observePaneFrames, paneButton, paneUnit } from './pane-window.test-helper';
 import { openWebWindow } from './web-window.test-helper';
+
+beforeAll(() => Promise.all([LazySessionsHost.preload(), LazyAgentThreadClientBinder.preload()]));
 
 const fillOf = (button: Locator) => getComputedStyle(button.element()).backgroundColor;
 const wide = () => page.viewport(1280, 800);
