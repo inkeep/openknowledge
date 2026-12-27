@@ -363,16 +363,16 @@ describe('the sign-out warning over time', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign out now' })),
     );
-    await userEvent.tab();
+    await browserUser.tab();
     const stay = screen.getByRole('button', { name: 'Stay signed in' });
-    expect(document.activeElement).toBe(stay);
+    expect(stay).toHaveFocus();
     await count.answer({ pending: 2, uploading: 2, online: true });
 
     await waitFor(() =>
       expect(screen.getByTestId('sign-out-pending-uploads').dataset.phase).toBe('choose'),
     );
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stay signed in' }));
-    await userEvent.keyboard('{Enter}');
+    await browserUser.keyboard('{Enter}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(choices).toEqual([]);
   });

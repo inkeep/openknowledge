@@ -2,7 +2,7 @@ import { I18nProvider } from '@lingui/react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent as pointer } from 'vitest/browser';
+import { userEvent as browserUser } from 'vitest/browser';
 import { AlertDialog } from '@/components/ui/base-alert-dialog';
 import { i18n } from '@/lib/i18n';
 import { DeletionDialog } from './deletion-dialog';
@@ -55,7 +55,7 @@ describe('shared deletion confirmation', () => {
   );
 
   test('the visible instruction focuses the input, while the copy button works independently by pointer and keyboard', async () => {
-    const { user, onConfirm } = mountDeletion('Docs');
+    const { onConfirm } = mountDeletion('Docs');
     const clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete Docs?' });
     const input = within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' });
@@ -64,13 +64,13 @@ describe('shared deletion confirmation', () => {
     const name = within(prompt).getByText('Docs', { exact: true });
 
     await vi.waitFor(() => expect(document.activeElement).toBe(input));
-    await user.click(copy);
+    await browserUser.click(copy);
     expect(document.activeElement).toBe(copy);
-    await user.click(name);
+    await browserUser.click(name);
     expect(document.activeElement).toBe(input);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(copy);
-    await user.keyboard('{Enter}');
+    await browserUser.tab({ shift: true });
+    expect(copy).toHaveFocus();
+    await browserUser.keyboard('{Enter}');
     await vi.waitFor(() => expect(clipboardWrite).toHaveBeenCalledTimes(2));
     expect(document.activeElement).toBe(copy);
     expect(within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' })).toBe(input);
@@ -86,7 +86,7 @@ describe('shared deletion confirmation', () => {
     );
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete Docs?' });
     const copy = within(dialog).getByRole('button', { name: 'Copy project name' });
-    await pointer.hover(within(dialog).getByText("This can't be undone."));
+    await browserUser.hover(within(dialog).getByText("This can't be undone."));
     await vi.waitFor(() => expect(copy.checkVisibility({ opacityProperty: true })).toBe(true));
 
     await user.click(copy);

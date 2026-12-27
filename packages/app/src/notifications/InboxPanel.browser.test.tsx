@@ -174,18 +174,15 @@ describe('the inbox of a workspace', () => {
       if (firstMark === undefined) throw new Error('the unread entry offers no Mark as read');
       expect(getComputedStyle(firstMark).opacity).toBe('0');
 
-      within(popover).getByRole('switch', { name: 'Unread' }).focus();
-      const order: string[] = [];
-      for (let step = 0; step < 2; step += 1) {
-        await userEvent.tab();
-        const active = document.activeElement as HTMLElement | null;
-        order.push(active?.getAttribute('aria-label') ?? active?.textContent?.trim() ?? '');
-      }
-      expect(order[1]).toBe('Mark as read');
-      expect(document.activeElement).toBe(firstMark);
-      await waitFor(() => expect(getComputedStyle(firstMark).opacity).toBe('1'));
-      longEntry.focus();
+      const unread = within(popover).getByRole('switch', { name: 'Unread' });
+      unread.focus();
+      expect(unread).toHaveFocus();
+      await browserUserEvent.tab();
+      expect(longEntry).toHaveFocus();
       expect(getComputedStyle(longEntry).boxShadow).not.toBe('none');
+      await browserUserEvent.tab();
+      expect(firstMark).toHaveFocus();
+      await waitFor(() => expect(getComputedStyle(firstMark).opacity).toBe('1'));
 
       expect(within(popover).getByRole('heading', { name: 'Today' })).toBeTruthy();
       expect(within(popover).getByRole('heading', { name: 'Earlier' })).toBeTruthy();
