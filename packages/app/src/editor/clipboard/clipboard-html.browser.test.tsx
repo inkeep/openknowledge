@@ -821,7 +821,7 @@ describe('comment markers on copied words', () => {
     expect(formats(clipboard)).toEqual([PRIVATE_FORMAT, ...PUBLIC_FORMATS]);
     for (const format of formats(clipboard)) {
       expect(clipboard.getData(format), format).toContain('commented words');
-      expect(clipboard.getData(format), format).not.toMatch(/c0ffee|thread/i);
+      expect(clipboard.getData(format), format).not.toMatch(/c0ffee|thread|data-comment/i);
     }
   });
 });

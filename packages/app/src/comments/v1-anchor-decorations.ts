@@ -79,7 +79,11 @@ function decorations(docId: string, state: EditorState, draft: DraftRange | null
     buildAnchorSegments(anchors, getActiveThread()).flatMap((segment) => {
       const thread = segment.threadId === null ? {} : { 'data-comment-thread': segment.threadId };
       const segmentDecorations = [
-        Decoration.inline(segment.from, segment.to, { style: segment.style, ...thread }),
+        Decoration.inline(segment.from, segment.to, {
+          style: segment.style,
+          'data-comment-text': '',
+          ...thread,
+        }),
       ];
       doc.nodesBetween(segment.from, segment.to, (node, pos) => {
         if (node.isInline) return false;

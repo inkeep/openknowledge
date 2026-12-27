@@ -83,7 +83,8 @@ export function textMeasurement(element: Element, overlay?: Element) {
     const color = rgba(layer.background);
     background = over(color, background);
   }
-  const foregroundCss = getComputedStyle(element).color;
+  const { color, webkitTextFillColor } = getComputedStyle(element);
+  const foregroundCss = matchMedia('(forced-colors: active)').matches ? color : webkitTextFillColor;
   const foreground = rgba(foregroundCss);
   const paintedForeground = over(foreground, background);
   const fg = luminance(paintedForeground);

@@ -3223,6 +3223,14 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
 }
 
 @media (forced-colors: none) {
+  html:not([data-color-theme]) .ProseMirror [data-comment-text] {
+    -webkit-text-fill-color: color-mix(in srgb, currentColor 60%, var(--ok-editor-text));
+  }
+
+  .ProseMirror [data-comment-text] .katex {
+    -webkit-text-fill-color: currentColor;
+  }
+
   .ProseMirror
     [data-comment-media]
     .jsx-component-wrapper[data-selected="true"]:has(
