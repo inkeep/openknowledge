@@ -163,13 +163,6 @@ export async function openBrainWindow(options: BrainWindowOptions) {
     ),
     ...(threadServer === undefined ? {} : { ThreadWebSocket: threadServer.WebSocket }),
     answer: (url: URL) => {
-      if (/^\/v1\/brains\/[^/]+$/.test(url.pathname))
-        return Response.json({
-          kind: 'local',
-          id: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd',
-          name: 'Notes',
-          folder: '/brain',
-        });
       if (url.pathname === '/v1/local/agents/catalog')
         return Response.json(
           options.agentCatalog?.() ?? {
@@ -184,7 +177,6 @@ export async function openBrainWindow(options: BrainWindowOptions) {
             maxThreads: threadServer?.maxThreads ?? 1,
           },
         );
-      if (url.pathname.endsWith('/notices')) return Response.json({ notices: [] });
       return undefined;
     },
   };

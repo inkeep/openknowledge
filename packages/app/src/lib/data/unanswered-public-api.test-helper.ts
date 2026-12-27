@@ -17,7 +17,7 @@ interface UnansweredRequest extends SentRequest {
 }
 
 const HOW_TO_ANSWER =
-  "Answer each operation in the test that makes it: install the public API fake that serves it (installSettingsApi, with installNotificationsApi called before it for the notification reads), add the operation to the settings fake that installSettingsApi serves, or answer it from renderCloudWebAt's unrouted callback or the test's own fetch stub.";
+  "Answer each operation in the test that makes it: install the public API fake that serves it (installSettingsApi, with installNotificationsApi called before it for the notification reads), add the operation to the settings fake that installSettingsApi serves, or answer it from renderCloudWebAt's unrouted callback, the brain server stand-in's answer, or the test's own fetch stub.";
 
 const READ_BY_EVERY_OPEN_BRAIN: ReadonlySet<string> = new Set([
   'brains_server_get',
@@ -142,6 +142,11 @@ const network = globalThis.fetch;
 let openAttempt: TestAttempt | undefined;
 const outsideTests: RequestTally = { unanswered: [] };
 const classifying = new Set<Promise<unknown>>();
+
+export function unansweredBrainRequest(request: UnansweredRequest): Response {
+  (openAttempt ?? outsideTests).unanswered.push(request);
+  return refusal(request.operationId);
+}
 
 function settleClassifying(): Promise<unknown> {
   return Promise.allSettled(classifying);

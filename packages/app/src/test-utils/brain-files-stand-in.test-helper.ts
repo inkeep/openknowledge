@@ -1,5 +1,5 @@
 import { extractPageTitle } from '@inkeep/openknowledge-core/page-title';
-import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import { generateResourceId, parseResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import type { ListedFile } from '@inkeep/openknowledge-core/schemas/api';
 import {
   filesOrderOfQuery,
@@ -221,7 +221,7 @@ export function brainFilesStandIn(
     const entryId = RESTORE_ROUTE.exec(route)?.[1];
     if (method === 'POST' && entryId !== undefined) return restore(decodeURIComponent(entryId));
     const [, kind, id, action] = ITEM_ROUTE.exec(route) ?? [];
-    if (kind === undefined) return undefined;
+    if (id === undefined || parseResourceId(id) !== kind) return undefined;
     const item = items.find((candidate) => candidate.id === id && candidate.kind === kind);
     if (item === undefined) return notFound(kind);
     if (method === 'POST' && action === 'move') return move(item, body().path);

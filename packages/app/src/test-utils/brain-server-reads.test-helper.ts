@@ -97,9 +97,8 @@ export function refusedStatus(status: number, code: string): Response {
   return Response.json({ code, message: 'Refused' }, { status });
 }
 
-export function serveLocalBrainBootstrap(source: Partial<BrainBootstrapSource> = {}): void {
-  const beneath = globalThis.fetch;
-  const answer = BrainBootstrapSchema.parse({
+export function localBrainBootstrap(source: Partial<BrainBootstrapSource> = {}) {
+  return BrainBootstrapSchema.parse({
     collabUrl: null,
     previewUrl: null,
     port: 443,
@@ -113,6 +112,11 @@ export function serveLocalBrainBootstrap(source: Partial<BrainBootstrapSource> =
     },
     ...source,
   });
+}
+
+export function serveLocalBrainBootstrap(source: Partial<BrainBootstrapSource> = {}): void {
+  const beneath = globalThis.fetch;
+  const answer = localBrainBootstrap(source);
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const pathname = new URL(
       input instanceof Request ? input.url : String(input),

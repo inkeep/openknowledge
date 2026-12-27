@@ -33,13 +33,6 @@ test('a rebuilt folder reports what the import may have missed and where the bac
     answer(url: URL) {
       if (url.pathname.endsWith('/server/status'))
         return brainServerReadAnswer(url, { status: { localFiles: true, rebuildBackup } });
-      if (/^\/v1\/brains\/[^/]+$/.test(url.pathname))
-        return Response.json({
-          storage: 'local',
-          id: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd',
-          name: 'Survey',
-          folder: '/Users/demo/Survey',
-        });
       return undefined;
     },
   };

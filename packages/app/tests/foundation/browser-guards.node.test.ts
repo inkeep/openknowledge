@@ -136,15 +136,23 @@ test('a database that cannot be deleted after a test fails that test', () => {
 });
 
 test('a public API request that no fake answers fails the test that made it, or its file when no test did', () => {
-  const unanswered = (operation: string) =>
+  const unanswered = (operation: string, method = 'GET') =>
     expect.stringMatching(
-      new RegExp(`While this test ran, the page requested GET \\S+ \\(${operation}\\), which no`),
+      new RegExp(
+        `While this test ran, the page requested ${method} \\S+ \\(${operation}\\), which no`,
+      ),
     );
   expect(verdicts('03-unanswered-public-api')).toEqual({
     'ends while the first request of its file is still on its way':
       unanswered('me_notifications_list'),
     'renders, then requests an operation that its installed fake hands on':
       unanswered('brains_comments_list'),
+    'requests document content the window’s file server does not answer': unanswered(
+      'brains_documents_content_lookup',
+    ),
+    'dismisses a notice through the desktop transport, which the window’s server does not answer':
+      unanswered('local_docNotices_dismiss', 'POST'),
+    'cancels its request to the window’s server before sending it': 'passed',
     'removes its fake and then requests an operation': unanswered('me_sessions_list'),
     'requests an operation in its own onTestFinished': unanswered('me_sessions_list'),
     'requests an operation its fake answers, and finds nothing the failing tests rendered':

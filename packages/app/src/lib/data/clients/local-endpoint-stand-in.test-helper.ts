@@ -20,6 +20,7 @@ import {
   LocalSettingsThemeDeleteInputSchema,
   LocalSettingsThemeReplaceSchema,
   localEndpointContract,
+  localServerContract,
   UpdatedLocalMySettingsSchema,
 } from '@inkeep/openknowledge-core/local-api';
 import {
@@ -210,6 +211,13 @@ function uploadRouteOf(name: keyof UploadRouteAnswers): StandInRoute {
 
 const WORKSPACE_BRAIN_ROUTE = /^\/v1\/workspaces\/[^/]+(?<brainRoute>\/brains\/[^/]+\/.+)$/;
 
+let serverRoutes: readonly StandInRoute[] | undefined;
+
+export function brainServerRouteFor(method: string, pathname: string): StandInRoute | undefined {
+  serverRoutes ??= listPublicApiProcedures(localServerContract).map((p) => routeOf('local', p));
+  return matchRoute(serverRoutes, method, pathname) ?? routeFor(method, pathname);
+}
+
 let endpointRoutes: readonly StandInRoute[] | undefined;
 
 export function routeFor(method: string, pathname: string): StandInRoute | undefined {
@@ -218,9 +226,18 @@ export function routeFor(method: string, pathname: string): StandInRoute | undef
     ...listPublicApiProcedures(publicApiContract).map((p) => routeOf('cloud', p)),
     uploadRouteOf('part'),
   ];
+  const found = matchRoute(endpointRoutes, method, pathname);
+  const workspaceMounted = WORKSPACE_BRAIN_ROUTE.exec(pathname)?.groups?.brainRoute;
+  return (
+    found ??
+    (workspaceMounted === undefined ? undefined : routeFor(method, `/v1${workspaceMounted}`))
+  );
+}
+
+function matchRoute(routes: readonly StandInRoute[], method: string, pathname: string) {
   const segments = pathname.split('/');
   let found: StandInRoute | undefined;
-  for (const candidate of endpointRoutes) {
+  for (const candidate of routes) {
     if (candidate.method !== method || candidate.template.length !== segments.length) continue;
     const fits = candidate.template.every((expected, index) =>
       expected === null ? segments[index] !== '' : segments[index] === expected,
@@ -228,11 +245,7 @@ export function routeFor(method: string, pathname: string): StandInRoute | undef
     if (fits && (found === undefined || candidate.literalSegments > found.literalSegments))
       found = candidate;
   }
-  const workspaceMounted = WORKSPACE_BRAIN_ROUTE.exec(pathname)?.groups?.brainRoute;
-  return (
-    found ??
-    (workspaceMounted === undefined ? undefined : routeFor(method, `/v1${workspaceMounted}`))
-  );
+  return found;
 }
 
 export function standInAdmitsRequest(
@@ -430,7 +443,7 @@ export function createLocalEndpointStandIn(): LocalEndpointStandIn {
     etag: null,
     hostAliases: {},
   }));
-  answers.set('local:device.detectedSkills.list', () => ({ items: [] }));
+  answers.set('local:device.detectedSkills.list', () => ({ items: [], nextCursor: null }));
   answers.set('local:device.startAtLogin.get', () => ({ chosen: 'off', system: 'not_registered' }));
   answers.set('local:device.settings.get', () => device.read());
   answers.set('local:device.settings.update', async (request) => {

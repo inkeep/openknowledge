@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { closeTimelineDiff, openTimelineDiff } from '@/lib/timeline-diff-store';
+import { documentVersion } from '@/test-utils/document-versions-fetch.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 test('Timeline diff blocks keyboard access only to the covered page until dismissed', async () => {
@@ -10,9 +11,16 @@ test('Timeline diff blocks keyboard access only to the covered page until dismis
     {
       viewport: { width: 1800, height: 900 },
       documents: ['other.md', 'notes.md'],
-      answerRequest(url) {
-        if (url.pathname.endsWith(`/documents/versions/${version}`))
-          return Response.json({ version, content: 'Revision text', author: 'Editor', timestamp });
+      answerRequest(url, init, files) {
+        const documentId = files.idAt('notes.md');
+        if (
+          (init.method ?? 'GET') === 'GET' &&
+          url.pathname.endsWith(`/documents/${documentId}/versions/${version}`)
+        )
+          return Response.json({
+            ...documentVersion('notes.md', version, 'Revision text'),
+            documentId,
+          });
       },
     },
     ['other.md'],

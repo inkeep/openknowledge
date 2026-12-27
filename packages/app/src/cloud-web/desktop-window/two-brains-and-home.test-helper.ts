@@ -428,16 +428,6 @@ export async function openTwoBrainsAndHome(
           folder: '/fixture',
         });
       if (url.pathname === '/v1/local/agents/catalog') return Response.json(CATALOG);
-      if (url.pathname === '/v1/local/doc-notices')
-        return Response.json({ items: [], nextCursor: null });
-      if (url.pathname.endsWith('/notices')) return Response.json({ notices: [] });
-      if (url.pathname.startsWith('/v1/me/brains/'))
-        return Response.json({
-          brainId: url.pathname.split('/').at(-2),
-          lastOpenedAt: '2026-11-01T00:00:00.000Z',
-        });
-      if (url.pathname.endsWith('/skills'))
-        return Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} });
       if (url.pathname === `/v1/brains/${P}/files` && pListingRefusals > 0) {
         pListingRefusals -= 1;
         return new Response('busy', { status: 503 });

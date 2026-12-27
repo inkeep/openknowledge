@@ -1,13 +1,26 @@
+import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
+import {
+  brainSettingCapabilities,
+  type PublicApiOutputs,
+} from '@inkeep/openknowledge-core/public-api';
+import { assetDownloadRoute } from '@inkeep/openknowledge-core/public-api/brain-routes';
+import { BRAIN_SETTINGS, createSettingsReader } from '@inkeep/openknowledge-core/settings';
 import { publicApiRouteNotFound } from '@inkeep/openknowledge-server/public-api-handler';
 import { onTestFinished } from 'vitest';
 import { getShownBrain } from '@/lib/brain-scope';
-import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import {
+  brainServerRouteFor,
+  type LocalEndpointStandIn,
+} from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import { unansweredBrainRequest } from '@/lib/data/unanswered-public-api.test-helper';
 import { pageExtensionOf } from '@/lib/listed-entry';
 import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import {
   BRAIN_SERVER_FACTS,
-  brainServerReadAnswer,
+  BRAIN_SERVER_STATUS,
+  localBrainBootstrap,
 } from '@/test-utils/brain-server-reads.test-helper';
+import { refuse, skillsPage } from '@/test-utils/brain-stand-in.test-helper';
 import {
   documentItem,
   filesListedAt,
@@ -35,46 +48,154 @@ export interface BrainServerStandInOptions {
   readonly ThreadWebSocket?: typeof WebSocket;
 }
 
-function brainServerAnswer(
+type Brain = PublicApiOutputs['brains'];
+const emptyPage = { items: [], nextCursor: null };
+const settings = createSettingsReader({
+  settings: BRAIN_SETTINGS,
+  source: { load: async () => ({ kind: 'stored', values: {} }) },
+});
+
+function documents(options: BrainServerStandInOptions) {
+  if (options.files !== undefined) return options.files.listed();
+  const shown = getShownBrain();
+  const paths =
+    shown?.kind === 'lone-file'
+      ? [shown.documentName.slice(0, shown.documentName.lastIndexOf('/') + 1) + shown.fileName]
+      : (options.documents ?? ['note.md']);
+  return paths.map((path) =>
+    documentItem(path, {
+      title: path.slice(0, path.length - pageExtensionOf(path).length),
+      size: 1,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }),
+  );
+}
+
+function documentNotFound(): Response {
+  return refuse('NOT_FOUND', 'Document not found.', undefined, { resource: 'document' });
+}
+
+async function brainServerAnswer(
   url: URL,
   init: RequestInit | undefined,
   options: BrainServerStandInOptions,
-): Response | Promise<Response> {
+): Promise<Response> {
+  init?.signal?.throwIfAborted();
   const answer = options.answer?.(url, init) ?? options.files?.answer(url, init);
   if (answer !== undefined) return answer;
-  const shown = getShownBrain();
-  const brainApi = shown?.kind === 'local' ? `/v1/brains/${shown.brain.brainId}` : null;
-  if (brainApi !== null && url.pathname.startsWith(`${brainApi}/server`)) {
-    const answered = brainServerReadAnswer(url, {
-      server: {
-        serverInstanceId: 'brain-1',
-        serves: { ...BRAIN_SERVER_FACTS.serves, agentThreads: options.agentThreads ?? false },
-        collaborationKeepAlive: 'ping',
-        ...(options.trashRetentionDays === undefined
-          ? {}
-          : { trashRetentionDays: options.trashRetentionDays }),
-      },
-    });
-    if (answered !== undefined) return answered;
-  }
-  switch (url.pathname) {
-    case `${brainApi}/files`:
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (assetDownloadRoute(method, url.pathname) !== undefined) return publicApiRouteNotFound();
+  const route = brainServerRouteFor(method, url.pathname);
+  if (route === undefined) return publicApiRouteNotFound();
+  const agentThreads = options.agentThreads ?? false;
+  switch (route.key) {
+    case 'cloud:brains.bootstrap.get':
       return Response.json(
-        filesListedAt(
-          withAncestorFolders(
-            (options.documents ?? ['note.md']).map((path) =>
-              documentItem(path, {
-                title: path.slice(0, path.length - pageExtensionOf(path).length),
-                size: 1,
-                updatedAt: '2026-11-01T00:00:00.000Z',
-              }),
-            ),
-          ),
-          url,
-        ),
+        localBrainBootstrap({
+          singleFile: getShownBrain()?.kind === 'lone-file',
+          agentThreads,
+          port: Number(url.port),
+          collabLiveness: 'ping',
+        }),
       );
+    case 'cloud:brains.get':
+      return Response.json({
+        kind: 'local',
+        id: url.pathname.split('/').at(-1) ?? '',
+        name: 'Notes',
+        folder: '/brain',
+        alias: null,
+        description: '',
+      } satisfies Brain['get']);
+    case 'cloud:me.brains.markOpened':
+      return Response.json({
+        brainId: url.pathname.split('/').at(-2) ?? '',
+        lastOpenedAt: '2026-11-01T00:00:00.000Z',
+      } satisfies PublicApiOutputs['me']['brains']['markOpened']);
+    case 'cloud:brains.server.status.get':
+      return Response.json(BRAIN_SERVER_STATUS);
+    case 'cloud:brains.server.get':
+      return Response.json({
+        ...BRAIN_SERVER_FACTS,
+        serverInstanceId: 'brain-1',
+        serves: { ...BRAIN_SERVER_FACTS.serves, agentThreads },
+        collaborationKeepAlive: 'ping',
+        trashRetentionDays: options.trashRetentionDays ?? null,
+      } satisfies Brain['server']['get']);
+    case 'cloud:brains.settings.get':
+      return settings
+        .read((facts) => brainSettingCapabilities({ ...facts, kind: 'local', gitHeld: false }))
+        .then((answer) => Response.json(answer));
+    case 'cloud:brains.skills.list':
+      return Response.json(skillsPage([]));
+    case 'cloud:brains.comments.list':
+      return Response.json(emptyPage satisfies Brain['comments']['list']);
+    case 'cloud:brains.comments.get':
+      return refuse('NOT_FOUND', 'Comment not found.');
+    case 'cloud:brains.tags.list':
+      return Response.json(emptyPage satisfies Brain['tags']['list']);
+    case 'local:docNotices.list':
+      return Response.json(emptyPage satisfies LocalApiOutputs['docNotices']['list']);
+    case 'local:detectedSkills.list':
+      return Response.json(emptyPage satisfies LocalApiOutputs['detectedSkills']['list']);
+    case 'local:comments.mentionCandidates.list':
+      return Response.json({
+        ...emptyPage,
+        people: [],
+        peopleComplete: true,
+      } satisfies LocalApiOutputs['comments']['mentionCandidates']['list']);
+    case 'local:documents.refresh':
+      return Response.json({ found: 0 } satisfies LocalApiOutputs['documents']['refresh']);
+    case 'local:agents.catalog.get':
+      return refuse('NOT_FOUND', 'This server runs no agents.');
+    case 'local:agents.models.list':
+      return Response.json({
+        ...emptyPage,
+        agentId: url.searchParams.get('agent') ?? '',
+        reason: 'unsupported',
+      } satisfies LocalApiOutputs['agents']['models']['list']);
+    case 'cloud:brains.search': {
+      const { query } = JSON.parse(String(init?.body));
+      const items = documents(options).flatMap((item) =>
+        item.kind === 'document' && item.path === query
+          ? [{ kind: item.kind, id: item.id, path: item.path, title: item.title, snippet: null }]
+          : [],
+      );
+      return Response.json({ items, truncated: false } satisfies Brain['search']);
+    }
+    case 'cloud:brains.trash.list':
+      return Response.json({
+        ...emptyPage,
+        retentionDays: options.trashRetentionDays ?? 30,
+      } satisfies Brain['trash']['list']);
+    case 'cloud:brains.links.backlinks.list':
+      return Response.json({
+        ...emptyPage,
+        unindexedDocumentCount: 0,
+        unindexedDocuments: [],
+      } satisfies Brain['links']['backlinks']['list']);
+    case 'cloud:brains.links.forward.list':
+      return Response.json({
+        ...emptyPage,
+        assets: [],
+      } satisfies Brain['links']['forward']['list']);
+    case 'cloud:brains.documents.lookup': {
+      const document = documents(options).find(
+        (item) => item.path === url.searchParams.get('path'),
+      );
+      return document?.kind === 'document' ? Response.json(document) : documentNotFound();
+    }
+    case 'cloud:brains.documents.headings.list': {
+      const id = url.pathname.split('/').at(-2);
+      const document = documents(options).find((item) => item.id === id);
+      return document?.kind === 'document'
+        ? Response.json({ ...emptyPage, document } satisfies Brain['documents']['headings']['list'])
+        : documentNotFound();
+    }
+    case 'cloud:brains.files.list':
+      return Response.json(filesListedAt(withAncestorFolders(documents(options)), url));
     default:
-      return publicApiRouteNotFound();
+      return unansweredBrainRequest({ method, path: url.pathname, operationId: route.operationId });
   }
 }
 
@@ -85,9 +206,16 @@ export function serveBrainToThePage(options: BrainServerStandInOptions = {}): vo
   const PageSocket = window.WebSocket;
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const target = new URL(input instanceof Request ? input.url : String(input), location.href);
-    return isBrainServer(target)
-      ? Promise.resolve(brainServerAnswer(target, init, options))
-      : pageFetch(input, init);
+    if (!isBrainServer(target)) return pageFetch(input, init);
+    const request =
+      input instanceof Request
+        ? {
+            ...init,
+            method: init?.method ?? input.method,
+            signal: init?.signal ?? input.signal,
+          }
+        : init;
+    return brainServerAnswer(target, request, options);
   }) as typeof fetch;
   window.WebSocket = new Proxy(PageSocket, {
     construct(Socket, args) {
@@ -121,7 +249,7 @@ export function signedOutThisComputer(
     value: ((url, init) => {
       const target = new URL(url);
       return isBrainServer(target)
-        ? Promise.resolve(brainServerAnswer(target, init, options))
+        ? brainServerAnswer(target, init, options)
         : transport(url, init);
     }) satisfies typeof transport,
   });

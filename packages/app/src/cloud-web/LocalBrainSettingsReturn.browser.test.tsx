@@ -11,6 +11,7 @@ import {
 } from '@/components/file-tree-namespace.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { hashFromSkillFile } from '@/lib/doc-hash';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   assetItem,
   documentItem,
@@ -205,7 +206,13 @@ test.each([
       },
     ];
     const { opened } = await openLocalDocument('signed out', {
-      answer(url) {
+      answer(url, init) {
+        if ((init?.method ?? 'GET') !== 'GET') return undefined;
+        if (
+          url.pathname === `/v1/brains/${BRAIN_ID}/documents/content` &&
+          url.searchParams.get('path') === file
+        )
+          return publicApiError(404, 'NOT_FOUND', 'Document not found', { resource: 'document' });
         if (url.pathname === `/v1/brains/${BRAIN_ID}/skills/${PLAYBACK_SKILL.name}`)
           return Response.json(PLAYBACK_SKILL);
         if (isWholeBrainListing(url))
