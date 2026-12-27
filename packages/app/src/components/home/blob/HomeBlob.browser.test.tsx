@@ -108,11 +108,15 @@ const STILL_FOR_MS = 120;
 const LONGEST_FLIGHT_MS = 10_000;
 
 let skipFrames: (ms: number) => void;
+let pausePendingFrames: () => void;
 
 function skippableFrames() {
   const request = window.requestAnimationFrame.bind(window);
   const cancel = window.cancelAnimationFrame.bind(window);
   const due = new Map<number, FrameRequestCallback>();
+  pausePendingFrames = () => {
+    for (const id of due.keys()) cancel(id);
+  };
   let ahead = 0;
   const requested = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     const id = request((now) => {
@@ -192,10 +196,12 @@ function oneClock() {
 async function tapAfter(gaps: readonly number[], advance: (ms: number) => void) {
   const blob = page.getByTestId('home-blob-out').element().querySelector('svg');
   if (blob === null) throw new Error('the roaming blob drew no svg');
+  pausePendingFrames();
   for (const gap of gaps) {
     advance(gap);
     await clickWithPointer(blob);
   }
+  act(() => skipFrames(FRAME_MS));
 }
 
 function press(target: EventTarget, type: string, x: number, y: number, pointerId = 1) {
@@ -575,6 +581,7 @@ describe('the blob on Home', () => {
     renderHome();
     await letOut();
     await landed();
+    pausePendingFrames();
     const shell = page.getByTestId('home-blob-out').element();
     const start = shell.getBoundingClientRect();
     const x = start.left + start.width / 2;
@@ -587,6 +594,7 @@ describe('the blob on Home', () => {
     await mouse('mousePressed', x, y);
     await mouse('mouseMoved', x - 10, y - 10);
     await mouse('mouseMoved', far.x, far.y);
+    act(() => skipFrames(FRAME_MS));
     await expect
       .poll(() => {
         const now = shell.getBoundingClientRect();
@@ -596,7 +604,12 @@ describe('the blob on Home', () => {
     await mouse('mouseReleased', far.x, far.y);
     await landed();
 
+    const drawing = shell.querySelector('svg');
+    if (drawing === null) throw new Error('the roaming blob drew no svg');
+    const clicks = vi.fn();
+    drawing.addEventListener('click', clicks);
     await tapAfter([100, 100], advance);
+    expect(clicks).toHaveBeenCalledTimes(2);
     advance(DOUBLE_TAP_MS + 50);
     act(() => skipFrames(4000));
 
