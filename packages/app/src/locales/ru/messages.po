@@ -7659,6 +7659,9 @@ msgstr "Настройки привязаны к вашему аккаунту, 
 msgid "Footnote"
 msgstr "Сноска"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "Чтобы получить более новую версию, переименуйте каждый изменённый навык и импортируйте его заново."
+
 msgid "For this visit only."
 msgstr "Только на время этого посещения."
 
@@ -14539,6 +14542,9 @@ msgstr "Пропускать этот шаг проверки в следующ�
 msgid "Skip to content"
 msgstr "Перейти к содержимому"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "Чтобы сохранить локальные изменения, пропущены следующие навыки: {edited}."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "Файл {path} пропущен. Прикрепите его заново."
 
@@ -17749,6 +17755,9 @@ msgstr "Чтобы повысить эти лимиты, <0>свяжитесь �
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Чтобы повысить эти лимиты, перейдите на более высокий тариф"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "Чтобы заменить эти изменения, откройте каждый навык и выберите «Обновить», если эта кнопка доступна."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "Чтобы сообщить об ошибке, напишите на support@openknowledge.com."

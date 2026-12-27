@@ -7,9 +7,9 @@ When you open a **Brain** skill with a recorded import source, OpenKnowledge che
 
 <Snippet file="skill-update-states.mdx" />
 
-To reimport a group of **Global** or **Brain** skills, open the source group’s menu. Choose **Update all from this source** if it’s available. It replaces local edits in each skill whose source changed, without asking.
+To reimport a group of **Global** or **Brain** skills, open the source group’s menu. Choose **Update all from this source** if it’s available. OpenKnowledge skips skills marked **Modified** and names them in the update message. If you leave the brain before that message appears, its remaining skills aren't updated.
 
-If a new file in the source would replace one you added, that skill isn’t updated and the message names your file. Move it, then update again. Some skills, such as those that came with a plugin or with OpenKnowledge, have no record of their original files. Updating one of those can still replace your file.
+A skill you added a file to is skipped too, because the new file counts as a local edit. Some skills, such as those that came with a plugin or with OpenKnowledge, have no record of their original files. Updating one of those can still replace your file.
 
 ## Rolling out a change
 
@@ -17,6 +17,8 @@ If a new file in the source would replace one you added, that skill isn’t upda
 2. Ask teammates to update. Anyone who edited a brain skill should use **Update** on that skill, which asks before replacing their edits.
 
 ## When someone adapts a skill
+
+To get a newer version of a **Global** skill, rename your edited copy and import the skill again from the source. This keeps both versions.
 
 If you edit an imported brain skill, its status changes to **Modified**. When you select **Update**, choose **Keep mine** to preserve your edits or **Take upstream** to replace them. If **Take upstream** names a local file, nothing changed: move that file and press **Update** again. **Revert** is available when the brain has a saved copy of the last import.
 

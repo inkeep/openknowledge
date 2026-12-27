@@ -7657,6 +7657,9 @@ msgstr "随账户同步，设置中另有说明的除外。"
 msgid "Footnote"
 msgstr "脚注"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "如需获取新版本，请先重命名每个修改过的技能，再重新导入。"
+
 msgid "For this visit only."
 msgstr "仅在本次访问期间有效。"
 
@@ -14537,6 +14540,9 @@ msgstr "下次跳过此检查步骤"
 msgid "Skip to content"
 msgstr "跳到内容"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "已跳过 {edited}，以保留本地修改。"
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "已跳过 {path}。请重新添加该文件。"
 
@@ -17747,6 +17753,9 @@ msgstr "如需提高这些上限，请<0>联系销售</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "如需提高这些上限，请升级方案"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "如需覆盖这些修改，请逐一打开技能，在“更新”可用时选择该选项。"
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "要报告问题，请发送邮件至 support@openknowledge.com。"

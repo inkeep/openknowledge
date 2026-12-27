@@ -7657,6 +7657,9 @@ msgstr "Sincroniza com sua conta, a menos que uma configuração indique o contr
 msgid "Footnote"
 msgstr "Nota de rodapé"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "Para obter uma versão mais recente, renomeie cada habilidade editada e importe-a novamente."
+
 msgid "For this visit only."
 msgstr "Só nesta visita."
 
@@ -14537,6 +14540,9 @@ msgstr "Pular esta etapa de revisão da próxima vez"
 msgid "Skip to content"
 msgstr "Pular para o conteúdo"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "Para manter as edições locais, estas habilidades foram ignoradas: {edited}."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "O arquivo {path} foi ignorado. Anexe-o novamente."
 
@@ -17747,6 +17753,9 @@ msgstr "Para aumentar esses limites, <0>fale com vendas</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Para aumentar esses limites, faça upgrade do plano"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "Para substituir essas edições, abra cada habilidade e escolha Atualizar quando essa opção estiver disponível."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "Para relatar um erro, envie um e-mail para support@openknowledge.com."

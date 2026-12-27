@@ -7657,6 +7657,9 @@ msgstr "Ces réglages suivent votre compte, sauf si l’un d’eux indique le co
 msgid "Footnote"
 msgstr "Note de bas de page"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "Pour obtenir une version plus récente, renommez chaque compétence modifiée, puis importez-la à nouveau."
+
 msgid "For this visit only."
 msgstr "Pour cette visite uniquement."
 
@@ -14537,6 +14540,9 @@ msgstr "Ignorer cette étape de relecture la prochaine fois"
 msgid "Skip to content"
 msgstr "Aller au contenu"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "Compétences ignorées pour conserver les modifications locales : {edited}."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "Le fichier {path} a été ignoré. Joignez-le à nouveau."
 
@@ -17747,6 +17753,9 @@ msgstr "Pour relever ces limites, <0>contactez l’équipe commerciale</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Pour relever ces limites, passez à une offre supérieure"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "Pour remplacer ces modifications, ouvrez chaque compétence et choisissez Mettre à jour si cette option est disponible."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "Pour signaler un bug, écrivez à support@openknowledge.com."

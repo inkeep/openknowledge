@@ -60,7 +60,15 @@ const onOpenChange = vi.fn();
 
 beforeEach(() => {
   setBrainRuntime(true);
-  brain = serveBrain([brainSkill('alpha'), brainSkill('beta')]);
+  const origin = {
+    source: 'acme/tools',
+    publisher: null,
+    skill: null,
+    marketplaceUrl: null,
+    importedAt: '2026-12-06T00:00:00.000Z',
+    autoUpdate: null,
+  };
+  brain = serveBrain([brainSkill('alpha', { origin }), brainSkill('beta')]);
   brain.answer('brains.documents.content.lookup', () => refuse('NOT_FOUND', 'Not a document.'));
   brain.answer('brains.documents.lookup', () => ({
     kind: 'document',
@@ -286,7 +294,11 @@ describe('a skill write whose answer is lost', () => {
       useRun: () => {
         const { updateAllFromSource } = useSkillActions();
         return () =>
-          void updateAllFromSource({ scope: 'project', names: ['alpha'], sourceLabel: 'acme' });
+          void updateAllFromSource({
+            scope: 'project',
+            skills: [{ name: 'alpha' }],
+            sourceLabel: 'acme',
+          });
       },
     },
     {

@@ -155,6 +155,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       localBody: null,
       upstreamBody: null,
     });
+  if (url.pathname === `${SKILLS_PATH}/trip-log`) return Response.json(wireSkill('trip-log'));
   if (/\/skills\/[^/]+\/reimport$/.test(url.pathname)) {
     if (rig.answerLost)
       return Response.json({ code: 'GATEWAY_TIMEOUT', message: 'No answer.' }, { status: 504 });

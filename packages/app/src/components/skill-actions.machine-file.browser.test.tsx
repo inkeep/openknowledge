@@ -1,4 +1,5 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
+import { I18nProvider } from '@lingui/react';
 import { useQuery } from '@tanstack/react-query';
 import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { globalSkillsReadOptions } from '@/lib/data/skill-lists';
 import { deviceSkill, hideDeviceSkills, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { i18n } from '@/lib/i18n';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { globalSkillCopy } from '@/lib/skill-scope';
 import { toast } from '@/lib/toast';
@@ -143,7 +145,9 @@ test.each([
 test('a duplicated Global skill opens by the path it was made at', async () => {
   serveBrain();
   serveDeviceSkills().answerLocal('device.skills.duplicate', () => deviceSkill('pdf-copy'));
-  const { result } = renderHook(() => useSkillActions());
+  const { result } = renderHook(() => useSkillActions(), {
+    wrapper: ({ children }) => <I18nProvider i18n={i18n}>{children}</I18nProvider>,
+  });
   await act(() => result.current.duplicate(skill, new Set(['pdf'])));
 
   expect(openSkill.mock.calls).toEqual([

@@ -63,17 +63,19 @@ afterEach(() => {
 test('updating Global skills from their source updates the Global skill, not the brain skill of the same name', async () => {
   const brain = serveBrain([brainSkill('notes')]);
   const endpoint = serveDeviceSkills();
+  const notes = deviceSkill('notes', {
+    origin: {
+      source: 'owner/repo',
+      publisher: null,
+      skill: null,
+      marketplaceUrl: null,
+      importedAt: '2026-12-06T00:00:00.000Z',
+      autoUpdate: null,
+    },
+  });
+  endpoint.answerLocal('device.skills.get', () => notes);
   endpoint.answerLocal('device.skills.reimport', () => ({
-    ...deviceSkill('notes', {
-      origin: {
-        source: 'owner/repo',
-        publisher: null,
-        skill: null,
-        marketplaceUrl: null,
-        importedAt: '2026-12-06T00:00:00.000Z',
-        autoUpdate: null,
-      },
-    }),
+    ...notes,
     updated: true,
     source: 'owner/repo',
   }));
@@ -84,6 +86,7 @@ test('updating Global skills from their source updates the Global skill, not the
     results: [{ requested: 'notes', status: 'updated' }],
   });
   expect(endpoint.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+    'GET /v1/local/device/skills/notes',
     'POST /v1/local/device/skills/notes/reimport',
   ]);
   expect(brain.requests).toEqual([]);

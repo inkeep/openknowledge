@@ -7657,6 +7657,9 @@ msgstr "설정에 별도 안내가 없으면 계정 설정을 따릅니다."
 msgid "Footnote"
 msgstr "각주"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "새 버전을 받으려면 편집한 스킬의 이름을 각각 바꾼 후 다시 가져오세요."
+
 msgid "For this visit only."
 msgstr "이번 방문에만 적용됩니다."
 
@@ -14537,6 +14540,9 @@ msgstr "다음에는 이 검토 단계 건너뛰기"
 msgid "Skip to content"
 msgstr "콘텐츠로 건너뛰기"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "로컬 편집 내용을 유지하기 위해 {edited} 항목을 건너뛰었습니다."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "{path}을(를) 건너뛰었습니다. 파일을 다시 첨부하세요."
 
@@ -17747,6 +17753,9 @@ msgstr "한도를 늘리려면 <0>영업팀에 문의하세요</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "한도를 늘리려면 요금제를 업그레이드하세요"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "편집 내용을 덮어쓰려면 각 스킬을 열고 업데이트가 표시될 때 선택하세요."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "버그를 신고하려면 support@openknowledge.com 주소로 이메일을 보내 주세요."

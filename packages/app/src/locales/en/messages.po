@@ -7657,6 +7657,9 @@ msgstr "Follows your account unless a setting says otherwise."
 msgid "Footnote"
 msgstr "Footnote"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "For a newer version, rename each edited skill and import it again."
+
 msgid "For this visit only."
 msgstr "For this visit only."
 
@@ -14537,6 +14540,9 @@ msgstr "Skip this review step next time"
 msgid "Skip to content"
 msgstr "Skip to content"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "Skipped {edited} to keep local edits."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "Skipped {path}. Attach the file again."
 
@@ -17747,6 +17753,9 @@ msgstr "To raise these limits, <0>talk to sales</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "To raise these limits, upgrade the plan"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "To replace those edits, open each skill and choose Update when available."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "To report a bug, email support@openknowledge.com."

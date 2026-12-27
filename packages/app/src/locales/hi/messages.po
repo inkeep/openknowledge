@@ -7657,6 +7657,9 @@ msgstr "आपके खाते के साथ सिंक रहता ह
 msgid "Footnote"
 msgstr "फ़ुटनोट"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "नया वर्शन पाने के लिए हर संपादित स्किल का नाम बदलें और उसे फिर से इंपोर्ट करें।"
+
 msgid "For this visit only."
 msgstr "केवल इस बार के लिए।"
 
@@ -14537,6 +14540,9 @@ msgstr "अगली बार यह समीक्षा चरण छोड�
 msgid "Skip to content"
 msgstr "सामग्री पर जाएं"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "स्थानीय बदलाव बनाए रखने के लिए {edited} को छोड़ दिया गया।"
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "{path} को छोड़ दिया गया। फ़ाइल फिर से अटैच करें।"
 
@@ -17747,6 +17753,9 @@ msgstr "इन सीमाओं को बढ़ाने के लिए, <0
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "इन सीमाओं को बढ़ाने के लिए, प्लान अपग्रेड करें"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "इन बदलावों को बदलने के लिए हर स्किल खोलें और “अपडेट करें” विकल्प उपलब्ध होने पर उसे चुनें।"
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "बग की रिपोर्ट करने के लिए support@openknowledge.com पर ईमेल करें।"

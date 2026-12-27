@@ -118,6 +118,7 @@ export function deviceSkillOperations(
       };
     },
     read: (name) => skills.get({ name, includeContent: true }, options),
+    record: (name) => skills.get({ name }, options),
     folderOf: async (name) => {
       try {
         return skillFolder((await skills.get({ name }, options)).path);

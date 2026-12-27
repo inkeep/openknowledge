@@ -107,7 +107,7 @@ describe('machine skills routing', () => {
       deleteFile: { ok: true, existed: true },
       update: expect.objectContaining({
         updated: 0,
-        results: [expect.objectContaining({ requested: 'jots', status: 'failed' })],
+        results: [expect.objectContaining({ requested: 'jots', status: 'not-found' })],
       }),
       delete: true,
     });
@@ -120,7 +120,7 @@ describe('machine skills routing', () => {
       'POST /v1/local/device/skills/notes/rename',
       'POST /v1/local/device/skills/jots/files/move',
       'DELETE /v1/local/device/skills/jots/files',
-      'POST /v1/local/device/skills/jots/reimport',
+      'GET /v1/local/device/skills/jots',
       'DELETE /v1/local/device/skills/jots',
     ]);
     expect(requested).toEqual([]);

@@ -7657,6 +7657,9 @@ msgstr "Ustawienia są synchronizowane z Twoim kontem, chyba że przy ustawieniu
 msgid "Footnote"
 msgstr "Przypis"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "Aby pobrać nowszą wersję, zmień nazwę każdej edytowanej umiejętności i zaimportuj ją ponownie."
+
 msgid "For this visit only."
 msgstr "Tylko na czas tej wizyty."
 
@@ -14537,6 +14540,9 @@ msgstr "Pomiń ten krok sprawdzania następnym razem"
 msgid "Skip to content"
 msgstr "Przejdź do treści"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "Pominięto {edited}, aby zachować lokalne zmiany."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "Pominięto {path}. Dołącz plik ponownie."
 
@@ -17747,6 +17753,9 @@ msgstr "Aby zwiększyć te limity, <0>porozmawiaj z działem sprzedaży</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Aby zwiększyć te limity, zmień plan na wyższy"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "Aby zastąpić te zmiany, otwórz każdą umiejętność i wybierz Aktualizuj, jeśli ta opcja jest dostępna."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "Aby zgłosić błąd, napisz na support@openknowledge.com."

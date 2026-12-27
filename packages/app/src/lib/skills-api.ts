@@ -42,6 +42,7 @@ import {
   requirePublicApiClient,
 } from '@/lib/brain-api-support';
 import {
+  lookupNotSent,
   orReconnect,
   PageRefusal,
   type Refusal,
@@ -1434,13 +1435,19 @@ export async function revertSkill({ name }: { name: string }) {
   );
 }
 
-type ReimportStatus = 'updated' | 'up-to-date' | 'not-found';
+type ReimportStatus = 'updated' | 'up-to-date' | 'not-found' | 'edited';
 
-export async function reimportSkillsBulk(input: { names: string[]; scope: SkillScope }) {
+export async function reimportSkillsBulk(
+  input: { names: string[]; scope: SkillScope },
+  requestScope?: BrainRequestScope,
+) {
   try {
-    const skills = await skillsIn(input.scope);
+    const skills = await skillsIn(input.scope, { requestScope });
     const results = await sendEach<ReimportStatus>(new Set(input.names), async (name) => {
       try {
+        const { origin, modified } = await lookupNotSent(skills.record(name));
+        if (origin === null) return { status: 'not-found', warnings: [] };
+        if (modified) return { status: 'edited', warnings: [] };
         const { updated, warnings } = await skills.reimport(name);
         return { status: updated ? 'updated' : 'up-to-date', warnings: warningTexts(warnings) };
       } catch (error) {

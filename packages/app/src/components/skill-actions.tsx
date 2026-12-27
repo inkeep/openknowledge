@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { EntityName } from '@/components/entity-name';
+import { EntityName, renderEntityNameList } from '@/components/entity-name';
 import { FailedSkillNames } from '@/components/FailedSkillNames';
 import { OpenInAgentContextSubmenu } from '@/components/handoff/OpenInAgentContextSubmenu';
 import { OpenInAgentEmptySpaceSubmenu } from '@/components/handoff/OpenInAgentEmptySpaceSubmenu';
@@ -53,6 +53,7 @@ import { copyFullPathWithToast, copyRelativePathWithToast } from '@/lib/copy-tex
 import { machineSkillsHidden } from '@/lib/device-skills';
 import { beginSkillWrite, endSkillWrite } from '@/lib/documents-events';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
+import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { useCanChangeSkillsIn } from '@/lib/skill-change-access';
 import { useSkillMoveToAgents } from '@/lib/skill-move-to-agents';
 import {
@@ -71,7 +72,7 @@ export interface SkillActions {
   duplicate: (skill: SkillsListEntry, existingNames: ReadonlySet<string>) => Promise<void>;
   updateAllFromSource: (input: {
     scope: SkillScope;
-    names: readonly string[];
+    skills: readonly Pick<SkillsListEntry, 'name' | 'modified'>[];
     sourceLabel: string;
   }) => Promise<void>;
   requestDelete: (skill: SkillsListEntry) => void;
@@ -85,6 +86,7 @@ export interface SkillActions {
 }
 
 export function useSkillActions(): SkillActions {
+  const { i18n } = useLingui();
   const openSkill = useOpenSkill();
   const [deleteTarget, setDeleteTarget] = useState<SkillsListEntry | null>(null);
   const [forkTarget, setForkTarget] = useState<SkillsListEntry | null>(null);
@@ -129,18 +131,23 @@ export function useSkillActions(): SkillActions {
 
   async function updateAllFromSource(input: {
     scope: SkillScope;
-    names: readonly string[];
+    skills: readonly Pick<SkillsListEntry, 'name' | 'modified'>[];
     sourceLabel: string;
   }) {
-    const names = [...input.names];
-    if (names.length === 0) return;
+    if (input.skills.length === 0) return;
+    const marked = new Set(input.skills.filter(({ modified }) => modified).map(({ name }) => name));
+    const names = input.skills.map(({ name }) => name).filter((name) => !marked.has(name));
+    const requestScope = input.scope === 'project' ? takeBrainRequestScope() : undefined;
     for (const name of names) beginSkillWrite(input.scope, name);
-    const result = await reimportSkillsBulk({ scope: input.scope, names });
+    const result = await reimportSkillsBulk({ scope: input.scope, names }, requestScope);
     for (const name of names) endSkillWrite(input.scope, name);
+    if (requestScope?.signal.aborted) return;
+    const scope = input.scope === 'project' ? 'brain' : undefined;
     const source = <EntityName>{input.sourceLabel}</EntityName>;
     if (!result.ok) {
       const detail = <>{result.error}</>;
       toast.show({
+        scope,
         title: (
           <Trans>
             Couldn't update from {source}: {detail}
@@ -157,32 +164,55 @@ export function useSkillActions(): SkillActions {
     for (const { requested } of unconfirmed) showUnconfirmedSkillChange(requested);
     const updated = result.updated;
     const upToDate = result.upToDate;
+    const kept = [
+      ...marked,
+      ...result.results.flatMap(({ requested, status }) => (status === 'edited' ? requested : [])),
+    ];
+    const edited = renderEntityNameList(kept, i18n.locale);
+    const skipped = kept.length > 0 && <Trans>Skipped {edited} to keep local edits.</Trans>;
+    const next =
+      input.scope === 'project' ? (
+        <Trans>To replace those edits, open each skill and choose Update when available.</Trans>
+      ) : (
+        <Trans>For a newer version, rename each edited skill and import it again.</Trans>
+      );
+    const description = skipped && (
+      <>
+        {skipped} {next}
+      </>
+    );
     if (failures.length > 0) {
       const detail = <FailedSkillNames skills={failures} />;
       const failed = failures.length;
       toast.show({
+        scope,
         title: (
           <Trans>
             {source}: {updated} updated, {upToDate} already up to date, {failed} failed — {detail}
           </Trans>
         ),
+        description,
         tone: 'warning',
       });
-    } else if (updated > 0 || unconfirmed.length === 0) {
+    } else if (skipped && updated === 0 && upToDate === 0) {
+      toast.show({ scope, title: skipped, description: next, tone: 'warning' });
+    } else if (updated > 0 || skipped || unconfirmed.length === 0) {
       toast.show({
+        scope,
         title:
-          updated > 0 ? (
+          updated > 0 || skipped ? (
             <Trans>
               {source}: {updated} updated, {upToDate} already up to date
             </Trans>
           ) : (
             <Trans>Everything from {source} is already up to date</Trans>
           ),
-        tone: 'success',
+        description,
+        tone: skipped ? 'warning' : 'success',
       });
     }
     for (const warning of new Set(result.results.flatMap((row) => row.warnings)))
-      toast.show({ title: warning, tone: 'warning' });
+      toast.show({ scope, title: warning, tone: 'warning' });
   }
 
   const dialogs = (

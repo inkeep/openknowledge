@@ -7657,6 +7657,9 @@ msgstr "আপনার অ্যাকাউন্টের সেটিংস 
 msgid "Footnote"
 msgstr "পাদটীকা"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "নতুন সংস্করণ পেতে সম্পাদিত প্রতিটি স্কিলের নাম বদলে আবার আমদানি করুন।"
+
 msgid "For this visit only."
 msgstr "শুধু এইবারের জন্য।"
 
@@ -14537,6 +14540,9 @@ msgstr "পরের বার এই পর্যালোচনার ধা�
 msgid "Skip to content"
 msgstr "বিষয়বস্তুতে যান"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "স্থানীয় পরিবর্তনগুলো রাখতে {edited} বাদ দেওয়া হয়েছে।"
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "{path} বাদ দেওয়া হয়েছে। ফাইলটি আবার সংযুক্ত করুন।"
 
@@ -17747,6 +17753,9 @@ msgstr "এই সীমা বাড়াতে, <0>সেলস টিমে�
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "এই সীমা বাড়াতে, প্ল্যান আপগ্রেড করুন"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "এই পরিবর্তনগুলো প্রতিস্থাপন করতে প্রতিটি স্কিল খুলুন এবং «হালনাগাদ করুন» বিকল্পটি থাকলে সেটি বেছে নিন।"
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "কোনো বাগ জানাতে support@openknowledge.com ঠিকানায় ইমেইল করুন।"

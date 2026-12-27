@@ -82,6 +82,7 @@ export interface MovedSkillFile {
 export interface SkillOperations {
   readonly list: () => Promise<StoredSkillsList>;
   readonly read: (name: string) => Promise<SkillAnswers['get']>;
+  readonly record: (name: string) => Promise<Pick<SkillAnswers['get'], 'origin' | 'modified'>>;
   readonly folderOf: (name: string) => Promise<string | null>;
   readonly create: (skill: NewSkill) => Promise<Pick<SkillAnswers['replace'], 'path' | 'warnings'>>;
   readonly rename: (

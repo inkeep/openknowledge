@@ -7657,6 +7657,9 @@ msgstr "Mengikuti pengaturan akun Anda, kecuali jika suatu pengaturan menyatakan
 msgid "Footnote"
 msgstr "Catatan kaki"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "Untuk mendapatkan versi yang lebih baru, ganti nama setiap keterampilan yang diedit lalu impor kembali."
+
 msgid "For this visit only."
 msgstr "Hanya untuk kunjungan ini."
 
@@ -14537,6 +14540,9 @@ msgstr "Lewati langkah peninjauan ini lain kali"
 msgid "Skip to content"
 msgstr "Lewati ke konten"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "{edited} dilewati agar perubahan lokal tetap tersimpan."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "{path} dilewati. Lampirkan kembali file tersebut."
 
@@ -17747,6 +17753,9 @@ msgstr "Untuk menaikkan batas ini, <0>hubungi tim penjualan</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Untuk menaikkan batas ini, tingkatkan paket"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "Untuk menimpa perubahan tersebut, buka setiap keterampilan lalu pilih Perbarui jika tersedia."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "Untuk melaporkan bug, kirim surel ke support@openknowledge.com."

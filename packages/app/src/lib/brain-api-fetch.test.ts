@@ -387,7 +387,7 @@ const SKILL_REQUESTS: Readonly<
   ],
   updateSeveral: [
     () => reimportSkillsBulk({ scope: 'project', names: ['demo'] }),
-    ['brains_skills_reimport'],
+    ['brains_skills_get', 'brains_skills_reimport'],
   ],
   followLink: [() => resolveSkillRef({ ref: 'demo', scope: 'project' }), ['brains_skills_get']],
 };
@@ -437,7 +437,7 @@ describe('brain API operations', () => {
     const all = doubles(brains);
     for (const double of all)
       double.mockResolvedValue({
-        ...brainSkill('demo', { files: [] }),
+        ...reimported('demo', 'acme/tools', { files: [] }),
         skill: brainSkill('demo'),
         items: [],
         nextCursor: null,
@@ -2802,6 +2802,7 @@ describe('brain API operations', () => {
   );
 
   it('updates each named skill through the brain API and counts the missing and source-gone ones as not found', async () => {
+    brains.skills.get.mockImplementation(async ({ name }) => reimported(name, 'o/r'));
     const reimport = brains.skills.reimport;
     reimport
       .mockResolvedValueOnce(
@@ -2858,6 +2859,7 @@ describe('brain API operations', () => {
   });
 
   it('stops a bulk update at a refusal for the whole request and says why each later skill did not run', async () => {
+    brains.skills.get.mockImplementation(async ({ name }) => reimported(name, 'o/r'));
     const reimport = brains.skills.reimport;
     reimport
       .mockResolvedValueOnce(reimported('a', 'o/r', { updated: true }))

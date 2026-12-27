@@ -1444,7 +1444,7 @@ export function SkillsTree({
                       onClick={() =>
                         void actions.updateAllFromSource({
                           scope,
-                          names: members.map((s) => s.name),
+                          skills: members,
                           sourceLabel,
                         })
                       }

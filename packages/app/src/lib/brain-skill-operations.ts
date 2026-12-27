@@ -409,6 +409,7 @@ export function brainSkillOperations(calls: BrainSkillCalls): SkillOperations {
         'project',
       ),
     read: (name) => readBrainSkill(skills, { brainId, name, includeContent: true }, options),
+    record: (name) => readBrainSkill(skills, { brainId, name }, options),
     folderOf: async (name) => {
       try {
         return skillFolder((await readBrainSkill(skills, { brainId, name }, options)).path);

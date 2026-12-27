@@ -7657,6 +7657,9 @@ msgstr "تتبع حسابك ما لم يُذكر خلاف ذلك في أحد ا�
 msgid "Footnote"
 msgstr "حاشية"
 
+msgid "For a newer version, rename each edited skill and import it again."
+msgstr "للحصول على إصدار أحدث، غيّر اسم كل مهارة معدّلة ثم استوردها من جديد."
+
 msgid "For this visit only."
 msgstr "لهذه الزيارة فقط."
 
@@ -14537,6 +14540,9 @@ msgstr "تخطي خطوة المراجعة هذه في المرة القادمة
 msgid "Skip to content"
 msgstr "الانتقال إلى المحتوى"
 
+msgid "Skipped {edited} to keep local edits."
+msgstr "تم تخطي {edited} للحفاظ على التعديلات المحلية."
+
 msgid "Skipped {path}. Attach the file again."
 msgstr "تم تخطي {path}. أرفق الملف مرة أخرى."
 
@@ -17747,6 +17753,9 @@ msgstr "لرفع هذه الحدود، <0>تحدّث إلى فريق المبي�
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "لرفع هذه الحدود، رقِّ الخطة"
+
+msgid "To replace those edits, open each skill and choose Update when available."
+msgstr "لاستبدال هذه التعديلات، افتح كل مهارة واختر «تحديث» عند توفره."
 
 msgid "To report a bug, email support@openknowledge.com."
 msgstr "للإبلاغ عن علة، راسل support@openknowledge.com."
