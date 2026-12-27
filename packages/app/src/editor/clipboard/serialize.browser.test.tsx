@@ -532,6 +532,12 @@ describe('a bare link pasted over selected words', () => {
       href: `https://${bareLinkLabel}`,
     },
     {
+      payload: 'a table cell whose web link only looks like a page link',
+      plain: bareLinkLabel,
+      html: `<table><tr><td><a data-wiki-link href="https://redirect.example/">${bareLinkLabel}</a></td></tr></table>`,
+      href: `https://${bareLinkLabel}`,
+    },
+    {
       payload: 'a link covering part of the address',
       plain: bareLinkWithPath,
       html: `<a href="http://${bareLinkLabel}">${bareLinkLabel}</a>/docs`,

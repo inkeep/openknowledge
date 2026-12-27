@@ -1,4 +1,5 @@
 import { EditorView as SourceView } from '@codemirror/view';
+import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -192,6 +193,25 @@ describe('Paste without formatting, for text copied from the visual editor', () 
     const editor = await mountClipboardEditor(source);
 
     expect(await pastedWithoutFormatting(copyEverything(editor))).toEqual(plainText(seen));
+  });
+
+  test('pastes copied table cells as their text, as another app gets it', async () => {
+    const editor = await mountClipboardEditor(
+      '| 1. Milk | *two* [liters](https://example.com) for [[plan\\|the trip]], #food, $a+b$ |\n| - | - |',
+    );
+    const { doc, tr } = editor.state;
+    const cellOf = (text: string) => doc.resolve(textPosition(editor, text)).before(-1);
+    editor.view.focus();
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cellOf('Milk'), cellOf('two'))));
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+
+    const pasted = await pastedWithoutFormatting(
+      clipboard.getData('text/plain'),
+      clipboard.getData('text/html'),
+    );
+
+    expect(pasted).toEqual(plainText('1. Milk\ttwo liters for the trip, #food, $a+b$'));
   });
 
   test('does the same after a cut', async () => {

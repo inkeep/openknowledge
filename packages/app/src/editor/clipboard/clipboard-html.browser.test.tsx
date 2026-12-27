@@ -396,9 +396,9 @@ test('components are copied as they look, without the tools around them', async 
   expect(page.innerHTML).not.toMatch(/jsx-component-(wrapper|chrome)|ProseMirror-|contenteditable/);
 });
 
-test('table cells are copied as a table, and as text a spreadsheet splits into the same cells', async () => {
+test('table cells are copied as a table with its web links, and as text a spreadsheet splits into the same cells', async () => {
   const editor = await mountClipboardEditor(
-    '| Region | Total |\n| - | - |\n| North | 12 |\n| South | say "hi" |',
+    '| Region | Total |\n| - | - |\n| [North](https://example.com/north) | 12 |\n| South | say "hi" |',
   );
   const cellAt = (text: string) => editor.state.doc.resolve(textPosition(editor, text)).before(-1);
   select(editor, CellSelection.create(editor.state.doc, cellAt('North'), cellAt('say')));
@@ -411,6 +411,7 @@ test('table cells are copied as a table, and as text a spreadsheet splits into t
     ['North', '12'],
     ['South', 'say "hi"'],
   ]);
+  expect(rows[0].querySelector('a')?.href).toBe('https://example.com/north');
 });
 
 test.each([

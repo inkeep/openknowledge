@@ -1,5 +1,7 @@
 import { isAllowedLinkUri } from '@inkeep/openknowledge-core/extensions/link-fidelity';
+import { isRelativeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
 import { detectGfmLinkToken, splitUrl } from '../gfm-link-detector.ts';
+import { COPIED_CELLS_ATTRIBUTE } from './own-clipboard-text.ts';
 
 const EXPLICIT_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -48,6 +50,17 @@ export function detectCopiedLinkHref(plain: string, html: string): string | null
   const label = anchor.textContent?.trim() ?? '';
   if (!labelCoversToken(label, token)) return null;
   return labelSpellsHref(label, href) ? href : null;
+}
+
+export function isLabelOfCopiedPageLink(plain: string, html: string): boolean {
+  const token = loneToken(plain);
+  if (!token || !html.includes(COPIED_CELLS_ATTRIBUTE)) return false;
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  const link = body.querySelector(
+    `table[${COPIED_CELLS_ATTRIBUTE}] span:is([data-wiki-link], [data-link])`,
+  );
+  if (link?.textContent?.trim() !== token || body.textContent?.trim() !== token) return false;
+  return link.hasAttribute('data-wiki-link') || isRelativeUrl(link.getAttribute('href') ?? '');
 }
 
 function labelCoversToken(label: string, token: string): boolean {

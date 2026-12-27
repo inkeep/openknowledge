@@ -42,13 +42,31 @@ const before =
   (text: string): Place =>
   (editor) =>
     editor.commands.setTextSelection(textPosition(editor, text));
+const cells =
+  (first: string, last: string): Place =>
+  (editor) => {
+    const cellOf = (text: string) => {
+      const $cell = cellAround(editor.state.doc.resolve(textPosition(editor, text)));
+      if (!$cell) throw new Error(`"${text}" is not in a table cell`);
+      return $cell.pos;
+    };
+    const selection = CellSelection.create(editor.state.doc, cellOf(first), cellOf(last));
+    editor.view.dispatch(editor.state.tr.setSelection(selection));
+  };
 
-async function copy(source: string, select: Place): Promise<DataTransfer> {
-  const editor = await mountClipboardEditor(source);
+async function copy(
+  source: string,
+  select: Place,
+  how: 'copy' | 'cut' = 'copy',
+): Promise<DataTransfer> {
+  return take(await mountClipboardEditor(source), select, how);
+}
+
+function take(editor: Editor, select: Place, how: 'copy' | 'cut'): DataTransfer {
   editor.view.focus();
   select(editor);
   const clipboard = new DataTransfer();
-  dispatchClipboardEvent(editor, 'copy', clipboard);
+  dispatchClipboardEvent(editor, how, clipboard);
   return clipboard;
 }
 
@@ -389,6 +407,7 @@ describe('a copy made in another window', () => {
   interface CopiedMessage {
     readonly kind: string;
     readonly markdown: string | null;
+    readonly cells?: string;
     readonly slice?: unknown;
     readonly copiedAt: number;
   }
@@ -401,12 +420,13 @@ describe('a copy made in another window', () => {
 
   async function copyAndHear(
     source = SOURCE,
+    place = everything,
   ): Promise<{ clipboard: DataTransfer; sent: CopiedMessage }> {
     const heard = Promise.withResolvers<CopiedMessage>();
     openWindow().onmessage = ({ data }: MessageEvent<CopiedMessage>) => {
       if (data.kind === 'copied') heard.resolve(data);
     };
-    const clipboard = await copy(source, everything);
+    const clipboard = await copy(source, place);
     return { clipboard, sent: await heard.promise };
   }
 
@@ -426,6 +446,54 @@ describe('a copy made in another window', () => {
     await tell({ kind: 'copied', markdown: 'An older copy', copiedAt: sent.copiedAt });
 
     expect(saved(await pasteInto('replace me', everything, clipboard))).toBe(SOURCE);
+  });
+
+  test('holds the links of table cells copied there', async () => {
+    const row = '| Ana | [plan](plan.md) |';
+    const { clipboard, sent } = await copyAndHear(
+      `| a | b |\n| - | - |\n${row}`,
+      cells('Ana', 'plan'),
+    );
+    await tell({ kind: 'copied', markdown: null, copiedAt: sent.copiedAt + 1 });
+    expect(saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard))).toContain(
+      '| Ana | plan |',
+    );
+
+    await tell({ ...sent, copiedAt: sent.copiedAt + 2 });
+
+    expect(saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard))).toContain(row);
+  });
+
+  test('holds those links when a window of an older version answers as well', async () => {
+    const row = '| Ana | [plan](plan.md) |';
+    const { clipboard, sent } = await copyAndHear(
+      `| a | b |\n| - | - |\n${row}`,
+      cells('Ana', 'plan'),
+    );
+    const { cells: _unknownThere, ...withoutId } = { ...sent, copiedAt: sent.copiedAt + 1 };
+    const pasted = async () =>
+      saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard));
+
+    await tell(withoutId);
+    expect(await pasted()).toContain('| Ana | plan |');
+    await tell({ ...sent, copiedAt: withoutId.copiedAt });
+    expect(await pasted()).toContain(row);
+    await tell(withoutId);
+    expect(await pasted()).toContain(row);
+  });
+
+  test('does not stand in for later cells with the same words that nobody told of', async () => {
+    const copyLinkTo = (address: string) =>
+      copyAndHear(`| a | b |\n| - | - |\n| Ana | [Open](${address}) |`, cells('Ana', 'Open'));
+    const first = await copyLinkTo('first.md');
+    const later = await copyLinkTo('https://example.com/456');
+    await tell({ ...first.sent, copiedAt: later.sent.copiedAt + 1 });
+
+    const pasted = async (clipboard: DataTransfer) =>
+      saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard));
+
+    expect(await pasted(first.clipboard)).toContain('| Ana | [Open](first.md) |');
+    expect(await pasted(later.clipboard)).toContain('| Ana | [Open](https://example.com/456) |');
   });
 
   test('keeps the picture of a page that is only a table when nothing is heard from there', async () => {
@@ -461,20 +529,71 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
       const start = doc.resolve(textPosition(editor, text)).before();
       editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, start)));
     };
-  const cells =
-    (first: string, last: string): Place =>
-    (editor) => {
-      const cellOf = (text: string) => {
-        const $cell = cellAround(editor.state.doc.resolve(textPosition(editor, text)));
-        if (!$cell) throw new Error(`"${text}" is not in a table cell`);
-        return $cell.pos;
-      };
-      const selection = CellSelection.create(editor.state.doc, cellOf(first), cellOf(last));
-      editor.view.dispatch(editor.state.tr.setSelection(selection));
-    };
 
   const copiedHeadings = () => copy('| East | West |\n| - | - |\n| x | y |', cells('East', 'West'));
   const target = '| A | B | C |\n| :--- | ---: | :---: |\n| one | two | three |';
+
+  test.each<[string, string, string, Place]>([
+    [
+      'links, files and tags',
+      '[guide](https://example.com/guide) | https://example.com | [plan](plan.md) | ![[plan.pdf]] | #trip',
+      '| A |\n| - |\n| 1 |',
+      before('1'),
+    ],
+    ['a formula', '$a+b$', '', everything],
+    ['private notes', '%%for us%% x | <!-- for us --> y', '', everything],
+  ])('copied cells keep %s', async (_what, values, source, place) => {
+    const row = `| Ana | ${values} | end |`;
+    const columns = row.split('|').length - 2;
+    const table = `|${' h |'.repeat(columns)}\n|${' - |'.repeat(columns)}\n${row}`;
+
+    for (const how of ['copy', 'cut'] as const) {
+      const copiedFrom = await mountClipboardEditor(table);
+      const page = await pasteInto(source, place, take(copiedFrom, cells('Ana', 'end'), how));
+      expect(saved(page), how).toContain(row);
+      expect(saved(copiedFrom), how).toContain(how === 'copy' ? row : row.replace(/[^|]+/g, '  '));
+    }
+  });
+
+  const copyCellWith = (value: string) =>
+    copy(`| A |\n| - |\n| ${value} |`, (editor) => {
+      const { doc, tr } = editor.state;
+      const cell = doc.child(0).child(0).nodeSize + 2;
+      editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cell)));
+    });
+
+  test.each([
+    ['[[plan.md]]', 'plan.md', from('some', 'words')],
+    ['[[plan\\|https://example.com]]', 'https://example.com', before('some')],
+    ['![[plan.pdf]]', 'plan.pdf', from('some', 'words')],
+    ['[https://example.com](plan.md)', 'https://example.com', before('some')],
+  ])('a copied cell with only %s is pasted as that cell', async (value, shown, place) => {
+    const clipboard = await copyCellWith(value);
+
+    expect(clipboard.getData('text/plain')).toBe(shown);
+    const page = await pasteInto('| B |\n| - |\n| some words |', place, clipboard);
+
+    expect(saved(page)).toBe(`| B |\n| - |\n| ${value} |\n`);
+  });
+
+  test.each(['https://example.com', 'http://localhost:5173/plan'])(
+    'a copied cell with only the address %s links the selected words',
+    async (address) => {
+      const clipboard = await copyCellWith(address);
+
+      const page = await pasteInto('some words', from('words', 'words'), clipboard);
+
+      expect(saved(page)).toBe(`some [words](${address})\n`);
+    },
+  );
+
+  test('text that spells the mark of copied cells keeps its picture', async () => {
+    const spelled = 'Write data-ok-copied-cells="sample" by ![map][way] here.';
+    const clipboard = await copy(`${spelled}\n\n[way]: ./map.png\n`, from('Write', 'here.'));
+
+    expect(clipboard.getData('text/html')).toContain('data-ok-copied-cells="sample"');
+    expect(saved(await pasteInto('', everything, clipboard))).toContain('![map](./map.png)');
+  });
 
   test('typing after a cell paste continues after the last value', async () => {
     const page = await pasteInto(target, before('two'), await copiedHeadings());

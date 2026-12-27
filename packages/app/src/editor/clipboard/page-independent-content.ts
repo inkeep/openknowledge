@@ -3,6 +3,7 @@ import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link
 import { isRepresentationAttribute } from '@inkeep/openknowledge-core/markdown/representation-attributes';
 import { type Attrs, Fragment, type Mark, type Node, Slice } from '@tiptap/pm/model';
 import { AllSelection, type EditorState } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { resolveImageReference } from '../extensions/image-reference-definition.ts';
 
 const LEFT_OUT_OF_HTML = new Set([
@@ -17,6 +18,8 @@ const LEFT_OUT_OF_HTML = new Set([
 ]);
 
 const CONTENT_ATTRIBUTES = new Set([
+  'comment.sourceForm',
+  'commentBlock.sourceForm',
   'image.sourceUrl',
   'link.sourceForm',
   'mathInline.sourceDelimiter',
@@ -40,9 +43,8 @@ export function contentHtmlWouldChange(
   { doc, selection }: EditorState,
 ): Slice | undefined {
   const slice = withoutEmptyEdges(copied);
-  if (!(selection instanceof AllSelection) && !holdsWhatHtmlLeavesOut(slice.content)) {
-    return undefined;
-  }
+  const isPageOrCells = selection instanceof AllSelection || selection instanceof CellSelection;
+  if (!isPageOrCells && !holdsWhatHtmlLeavesOut(slice.content)) return undefined;
   const content = independentFragment(slice.content, doc);
   return new Slice(content.size > 0 ? content : slice.content, slice.openStart, slice.openEnd);
 }

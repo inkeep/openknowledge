@@ -1,3 +1,4 @@
+import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { type Schema, Slice } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import { classifyError, logConversionFail } from './instrument.ts';
@@ -5,14 +6,19 @@ import { contentHtmlWouldChange } from './page-independent-content.ts';
 
 interface LastCopy {
   markdown: string | null;
+  cells?: string;
   slice?: unknown;
   copiedAt: number;
+}
+
+interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'cells'> {
+  readonly slice: Slice | undefined;
 }
 
 type CopyMessage = ({ kind: 'copied' } & LastCopy) | { kind: 'ask' };
 
 // precedent #project-scope-as-one-unit app-wide: the content offered during the copy being dispatched
-let offeredCopy: { readonly markdown: string; readonly slice: Slice | undefined } | undefined;
+let offeredCopy: OfferedCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: mirrors the system clipboard, which keeps a copy across a brain switch
 let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
@@ -28,6 +34,15 @@ export function offerCopiedMarkdown(markdown: string, slice: Slice, state: Edito
     slice: contentHtmlWouldChange(slice, state),
   };
   return markdown;
+}
+
+export const COPIED_CELLS_ATTRIBUTE = 'data-ok-copied-cells';
+const COPIED_CELLS_RE = new RegExp(`<table\\b[^>]*\\s${COPIED_CELLS_ATTRIBUTE}="([^"]+)"`);
+
+export function offerCopiedCells(table: Element, slice: Slice, state: EditorState): void {
+  const cells = randomUUID();
+  table.setAttribute(COPIED_CELLS_ATTRIBUTE, cells);
+  offeredCopy = { markdown: null, cells, slice: contentHtmlWouldChange(slice, state) };
 }
 
 function copiesNothing(event: ClipboardEvent): boolean {
@@ -54,8 +69,8 @@ function settleCopy(event: ClipboardEvent): void {
   const written = withUnixLineEndings(event.clipboardData?.getData('text/plain') ?? '');
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
   lastCopy =
-    written === offered?.markdown
-      ? { markdown: written, slice: offered.slice?.toJSON(), copiedAt }
+    offered && (offered.cells !== undefined || written === offered.markdown)
+      ? { ...offered, slice: offered.slice?.toJSON(), copiedAt }
       : { markdown: null, copiedAt };
   tellOtherWindows({ kind: 'copied', ...lastCopy });
 }
@@ -65,8 +80,10 @@ function hearOtherWindow({ data }: MessageEvent<CopyMessage>): void {
     if (lastCopy) tellOtherWindows({ kind: 'copied', ...lastCopy });
     return;
   }
-  if (lastCopy && data.copiedAt <= lastCopy.copiedAt) return;
-  lastCopy = { markdown: data.markdown, slice: data.slice, copiedAt: data.copiedAt };
+  const { markdown, cells, slice, copiedAt } = data;
+  const known = lastCopy?.copiedAt ?? 0;
+  if (copiedAt < known || (copiedAt === known && cells === undefined)) return;
+  lastCopy = { markdown, cells, slice, copiedAt };
 }
 
 export function watchClipboardCopies(): void {
@@ -83,8 +100,10 @@ export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
 }
 
-export function lastCopiedSlice(text: string, schema: Schema): Slice | undefined {
-  if (!isLastCopiedMarkdown(text) || !lastCopy?.slice) return undefined;
+export function lastCopiedSlice(text: string, html: string, schema: Schema): Slice | undefined {
+  const cells = COPIED_CELLS_RE.exec(html)?.[1];
+  const isLastCopy = cells === undefined ? isLastCopiedMarkdown(text) : cells === lastCopy?.cells;
+  if (!isLastCopy || !lastCopy?.slice) return undefined;
   try {
     return Slice.fromJSON(schema, lastCopy.slice);
   } catch (err) {

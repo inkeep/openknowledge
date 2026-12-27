@@ -41,7 +41,12 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
-import { detectCopiedLinkHref, detectLoneGfmUrl, detectLoneTrustedUrl } from './lone-url.ts';
+import {
+  detectCopiedLinkHref,
+  detectLoneGfmUrl,
+  detectLoneTrustedUrl,
+  isLabelOfCopiedPageLink,
+} from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
 import { isLastCopiedMarkdown, lastCopiedSlice } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
@@ -123,7 +128,7 @@ function handleDropOrPaste(
     return true;
   }
 
-  if (plain) {
+  if (plain && !isLabelOfCopiedPageLink(plain, html)) {
     if (!view.state.selection.empty) {
       const href = detectLoneTrustedUrl(plain);
       if (href && linkifySelection(view, detectCopiedLinkHref(plain, html) ?? href, source)) {
@@ -194,7 +199,8 @@ function handleDropOrPaste(
       branch: 'C',
       source,
     });
-    const copied = surface === 'paste' ? lastCopiedSlice(plain, view.state.schema) : undefined;
+    const copied =
+      surface === 'paste' ? lastCopiedSlice(plain, html, view.state.schema) : undefined;
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
     const payload = copied ?? slice;
     const cells = payload && isInTable(view.state) && pastedCells(payload);

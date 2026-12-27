@@ -434,7 +434,7 @@ function logClassifierThrow(tag: WalkerUrlSourceTag, err: unknown): void {
   });
 }
 
-export function restorePortableLinks(root: Element): void {
+export function restorePortableLinks(root: ParentNode): void {
   for (const shown of Array.from(root.querySelectorAll('span[data-link][href]'))) {
     try {
       if (classifyUrlAttr(shown.getAttribute('href') ?? '') !== null) continue;

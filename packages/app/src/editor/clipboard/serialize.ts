@@ -10,7 +10,9 @@ import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { normalizeListNode } from '../extensions/list-editing-helpers.ts';
 import { isCodeTextblock } from '../literal-text-context.ts';
+import { offPageDocument } from '../utils/page-serializer.ts';
 import {
+  restorePortableLinks,
   type SerializeResult,
   type WalkerEnv,
   walkLiveDomToInlineStyledFragment,
@@ -22,9 +24,9 @@ import {
   stripClipboardOmittedFromNode,
 } from './comment-scrub.ts';
 import { componentsAsWords } from './components-as-words.ts';
-import { copiedFormulaMdast } from './inline-math-clipboard.ts';
+import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
-import { offerCopiedMarkdown } from './own-clipboard-text.ts';
+import { offerCopiedCells, offerCopiedMarkdown } from './own-clipboard-text.ts';
 import {
   labelUserMentionSpans,
   replaceUserMentionsWithText,
@@ -111,21 +113,39 @@ function serializeCellSelectionAsText(
   resolveName?: UserMentionNameResolver,
 ): string {
   const rows: string[] = [];
+  let offPage: Document | undefined;
+  const drawnText = (leaf: Node): string => {
+    offPage ??= offPageDocument();
+    const serializer = DOMSerializer.fromSchema(leaf.type.schema);
+    return serializer.serializeNode(leaf, { document: offPage }).textContent ?? '';
+  };
   selection.content().content.descendants((node) => {
     if (node.type.spec.tableRole !== 'row') return true;
-    rows.push(node.children.map((cell) => encodeTsvField(cellText(cell, resolveName))).join('\t'));
+    rows.push(
+      node.children
+        .map((cell) => encodeTsvField(cellText(cell, drawnText, resolveName)))
+        .join('\t'),
+    );
     return false;
   });
   return rows.join('\n');
 }
 
-function cellText(cell: Node, resolveName?: UserMentionNameResolver): string {
+function cellText(
+  cell: Node,
+  drawnText: (leaf: Node) => string,
+  resolveName?: UserMentionNameResolver,
+): string {
   const scrubbed = stripClipboardOmittedFromNode(cell, cell.type.schema);
   return scrubbed.textBetween(0, scrubbed.content.size, '\n', (leaf) => {
     if (leaf.type.name === 'hardBreak') return '\n';
-    if (resolveName && leaf.type.name === 'userMention')
-      return resolveName(String(leaf.attrs.userId ?? ''));
-    return '';
+    if (leaf.type.name === 'userMention')
+      return resolveName?.(String(leaf.attrs.userId ?? '')) ?? '';
+    if (leaf.type.name === 'mathInline') {
+      const delimiter = delimiterOf(leaf.attrs.sourceDelimiter);
+      return `${delimiter}${leaf.attrs.formula}${delimiter}`;
+    }
+    return drawnText(leaf);
   });
 }
 
@@ -347,7 +367,12 @@ class MdastClipboardSerializer extends DOMSerializer {
           stripClipboardOmittedFromFragment(fragment, schema),
           schema,
         );
-        return defaultSerializer.serializeFragment(wrapped, { document }, target);
+        const copied = defaultSerializer.serializeFragment(wrapped, { document }, target);
+        restorePortableLinks(copied);
+        const table = copied.querySelector('table');
+        const cells = new SliceCtor(wrapAsTableFragment(fragment, schema), 1, 1);
+        if (table) offerCopiedCells(table, cells, view.state);
+        return copied;
       } catch (err) {
         logSerializeFail({
           view: 'wysiwyg',
