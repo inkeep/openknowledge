@@ -885,8 +885,8 @@ export async function runBackgroundHost(
     discover: listBrainsNow,
     event: (fields, message) => logger.info(fields, message),
   });
-  const createLocalBrain = async (request: CreateLocalBrainRequest) => {
-    const answer = await localBrains.create(request);
+  const createLocalBrain = async (request: CreateLocalBrainRequest, signal: AbortSignal) => {
+    const answer = await localBrains.create(request, signal);
     if (answer.kind === 'created' || answer.kind === 'opening') {
       menuPushes?.changed();
       sendBrainsEvent?.();

@@ -4,8 +4,6 @@ import { selectedCloudServer } from '@inkeep/openknowledge-core/brain-discovery'
 import { inChatScope } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   type CloudListReach,
-  type CreateLocalBrainReply,
-  type CreateLocalBrainRequest,
   type FolderSyncReply,
   type FolderSyncRequest,
   localStateRoot,
@@ -130,7 +128,7 @@ export interface FederatedLocalBrainsOptions {
   readonly startFolder?: LocalBrainsOptions['startFolder'];
   readonly local?: LocalBrains;
   readonly deferRemoteCatalog?: boolean;
-  readonly createLocalBrain?: (request: CreateLocalBrainRequest) => Promise<CreateLocalBrainReply>;
+  readonly createLocalBrain?: FederatedBrains['createLocalBrain'];
   readonly deleteLocalBrain?: FederatedBrains['deleteLocalBrain'];
   readonly folderSyncNotices?: (projectId: string) => readonly string[];
   readonly folderSync?: (
@@ -838,11 +836,12 @@ export function createFederatedLocalBrains(
     ...(createLocalBrain === undefined
       ? {}
       : {
-          createLocalBrain: async (request: CreateLocalBrainRequest) => {
+          createLocalBrain: async (request, signal) => {
             const reply = await createLocalBrain(
               request.cwd === undefined && callerCwd !== undefined
                 ? { ...request, cwd: callerCwd }
                 : request,
+              signal,
             );
             if (reply.kind !== 'refused') {
               localBrainCreated = true;

@@ -9049,7 +9049,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "Flat boolean record keyed by agent-scheme name (claude / codex / cursor). True = installed."
+                  "description": "Flat boolean record keyed by agent-scheme name (claude / codex / cursor). True = installed. A name is left out when its check gave no answer, so ask again."
                 }
               }
             }

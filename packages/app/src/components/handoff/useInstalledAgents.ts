@@ -7,8 +7,6 @@ import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import {
   type InstalledApps,
   installedAppsAfter,
-  type ListedInstallState,
-  NO_ANSWER,
   probeViaElectron,
   probeViaLocalApi,
   type SchemeStates,
@@ -55,7 +53,8 @@ export async function checkInstalledAgents(): Promise<Record<HandoffTarget, Inst
 }
 
 interface UseInstalledAgentsResult {
-  states: Record<HandoffTarget, ListedInstallState>;
+  states: Record<HandoffTarget, InstallState>;
+  pending: boolean;
   detects: boolean;
   complete: boolean;
   refresh: () => Promise<Record<HandoffTarget, InstallState> | null>;
@@ -63,10 +62,8 @@ interface UseInstalledAgentsResult {
 
 export function useInstalledAgents(): UseInstalledAgentsResult {
   const [check] = useState(() => thisHostsAppCheck());
-  const { data } = useQuery(installedAppsReadOptions(check), queryClient);
-  const states = schemeStatesToTargetStates(
-    data === undefined ? {} : { ...NO_ANSWER, ...data.lastAnswers },
-  );
+  const { data, isPending } = useQuery(installedAppsReadOptions(check), queryClient);
+  const states = schemeStatesToTargetStates(data?.lastAnswers ?? {});
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -77,6 +74,7 @@ export function useInstalledAgents(): UseInstalledAgentsResult {
   return {
     states,
     detects: check !== null,
+    pending: check !== null && isPending,
     complete: data?.complete === true,
     refresh: async () => {
       const checked = await checkInstalledAgents();

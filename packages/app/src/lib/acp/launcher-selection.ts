@@ -1,7 +1,6 @@
 import type { HandoffTarget, InstallState, TerminalCli } from '@inkeep/openknowledge-core/handoff';
 import { TERMINAL_CLI_IDS, TERMINAL_CLIS } from '@inkeep/openknowledge-core/handoff';
 import { t } from '@lingui/core/macro';
-import type { ListedInstallState } from '@/lib/handoff/install-detect';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import {
   parseStickyCliId,
@@ -62,14 +61,11 @@ export function enabledDesktopTargets(
 
 export function unresolvedDesktopTargets(
   overrides: EnabledOverrides,
-  installStates: Partial<Record<HandoffTarget, ListedInstallState>>,
+  installStates: Partial<Record<HandoffTarget, InstallState>>,
 ): HandoffTarget[] {
   return VISIBLE_TARGETS.filter((t) => {
     const state = installStates[t.id];
-    return (
-      overrides[desktopEnabledKey(t.id)] === undefined &&
-      (state?.installed == null || state.unanswered === true)
-    );
+    return overrides[desktopEnabledKey(t.id)] === undefined && state?.installed == null;
   }).map((t) => t.id);
 }
 

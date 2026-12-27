@@ -23,11 +23,9 @@ describe('installed-agents /v1 envelope', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/json');
 
-    const body = await res.json();
-    expect(InstalledAgentsSuccessSchema.safeParse(body).success).toBe(true);
-    expect((body as Record<string, unknown>).ok).toBeUndefined();
-    for (const scheme of ['claude', 'codex', 'cursor']) {
-      expect(typeof (body as Record<string, unknown>)[scheme]).toBe('boolean');
+    const body = InstalledAgentsSuccessSchema.parse(await res.json());
+    for (const scheme of Object.keys(body)) {
+      expect(['claude', 'codex', 'cursor']).toContain(scheme);
     }
   });
 

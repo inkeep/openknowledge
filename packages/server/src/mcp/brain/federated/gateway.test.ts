@@ -36,7 +36,7 @@ let identities: (ForwardedAgentIdentity | undefined)[];
 let chatAccounts: (string | null | 'not a chat')[];
 let admissions: number[];
 let ending: string | undefined;
-let hostAnswer: ((call: ForwardedToolCall) => CallToolResult) | undefined;
+let hostAnswer: ((call: ForwardedToolCall) => CallToolResult | Promise<CallToolResult>) | undefined;
 const opened: { close(): Promise<void> }[] = [];
 
 function projectsFor(scope: GatewayRequestScope): FederatedBrains {
@@ -724,6 +724,140 @@ describe('what holds the service through the gateway', () => {
     expect(response.status).toBe(200);
     await response.text();
     expect(admissions).toEqual([]);
+  });
+});
+
+describe('canceling a 2025-era call', () => {
+  const canceling = (requestId: string | number) => ({
+    jsonrpc: '2.0',
+    method: 'notifications/cancelled',
+    params: { requestId, reason: 'The person stopped it.' },
+  });
+
+  async function session(name: string): Promise<Record<string, string>> {
+    const clientInfo = { name, version: '0' };
+    const response = await post('/mcp', authorized, {
+      ...initialize,
+      params: { ...initialize.params, clientInfo },
+    });
+    await response.text();
+    return {
+      ...authorized,
+      'mcp-protocol-version': '2025-06-18',
+      'mcp-session-id': response.headers.get('mcp-session-id') ?? '',
+      'openknowledge-client-cwd': '/work/notes',
+    };
+  }
+
+  async function waitingCall(headers: Record<string, string>) {
+    const reached = Promise.withResolvers<AbortSignal>();
+    const answered = Promise.withResolvers<CallToolResult>();
+    hostAnswer = (call) => {
+      reached.resolve(call.signal);
+      return answered.promise;
+    };
+    const body = post('/mcp', headers, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'exec', arguments: { command: 'ls' } },
+    }).then((response) => response.text());
+    return {
+      signal: await reached.promise,
+      body,
+      answer: () => answered.resolve(toolError('gateway-unavailable', 'the late answer')),
+    };
+  }
+
+  test('disconnecting a request with a session stops create_local with the same reason', async () => {
+    const client = new AbortController();
+    const reason = new Error('disconnected');
+    let creating: AbortSignal | undefined;
+    const gateway = createGatewayFetch({
+      version: '9.9.9',
+      tokenPath: '/gateway.token',
+      token: () => TOKEN,
+      projectsFor: (scope) => ({
+        ...projectsFor(scope),
+        createLocalBrain: async (_request, signal) => {
+          creating = signal;
+          client.abort(reason);
+          return { kind: 'refused', reason: 'folder-missing', message: 'missing' };
+        },
+      }),
+    });
+    const response = await gateway(
+      new Request(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          ...(await session('one')),
+          host: new URL(base).host,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        signal: client.signal,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'tools/call',
+          params: {
+            name: 'brains',
+            arguments: { op: { kind: 'create_local', source: 'new', folder: '/notes' } },
+          },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(creating).toBeDefined();
+    expect(creating?.reason).toBe(reason);
+  });
+
+  test('ends the call it names and answers it nothing', async () => {
+    const own = await session('one');
+    const { signal, body, answer } = await waitingCall(own);
+
+    const response = await post('/mcp', own, canceling(7));
+
+    expect(response.status).toBe(202);
+    const ended = signal.aborted;
+    answer();
+    expect(await body).toBe('');
+    expect(ended).toBe(true);
+  });
+
+  test('leaves alone a call of another session, another number or no session at all', async () => {
+    const own = await session('one');
+    const other = await session('one');
+    const { 'mcp-session-id': _session, ...withoutSession } = own;
+    expect(other['mcp-session-id']).not.toBe(own['mcp-session-id']);
+    const { signal, body, answer } = await waitingCall(own);
+
+    await post('/mcp', other, canceling(7));
+    await post('/mcp', withoutSession, canceling(7));
+    await post('/mcp', own, canceling(8));
+    await post('/mcp', own, canceling('7'));
+
+    const ended = signal.aborted;
+    answer();
+    expect(await body).toContain('the late answer');
+    expect(ended).toBe(false);
+  });
+
+  test.each([
+    ['without a session', {}],
+    ['under a session the gateway did not give out', { 'mcp-session-id': 'shared' }],
+  ])('leaves alone a call sent %s', async (_label, sessionHeader) => {
+    const { 'mcp-session-id': _session, ...withoutSession } = await session('one');
+    const headers = { ...withoutSession, ...sessionHeader };
+    const { signal, body, answer } = await waitingCall(headers);
+
+    await post('/mcp', headers, canceling(7));
+
+    const ended = signal.aborted;
+    answer();
+    expect(await body).toContain('the late answer');
+    expect(ended).toBe(false);
   });
 });
 

@@ -2021,6 +2021,49 @@ describe('per-call limits', () => {
     expect(result.changes).toBeUndefined();
   });
 
+  test.each([
+    {
+      label: 'a loop of commands',
+      command: 'for i in 1 2 3; do echo $i; done',
+      operation: 'exists',
+    },
+    { label: 'a search that skips the pages', command: 'grep -rn zebra .', operation: 'readFile' },
+    { label: 'a listing with sizes and dates', command: 'ls -lR .', operation: 'stat' },
+    { label: 'a directory listing', command: 'ls .', operation: 'readdir' },
+    {
+      label: 'a walk through the folders',
+      command: 'find . -name "*.txt"',
+      operation: 'readdirWithFileTypes',
+    },
+  ] as const)(
+    '$label that holds the processor lets others in before it ends',
+    async ({ command, operation }) => {
+      const store = memoryStore({ 'a/one.md': 'one\n', 'b/two.md': 'two\n' });
+      const project = new CrdtFileSystem(store);
+      const bash = await createBrainBash(new RefusingBaseFileSystem(store.refusals), project);
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+      onTestFinished(() => clock.mockRestore());
+      const fs: Partial<Record<typeof operation, (path: string) => Promise<unknown>>> = bash.fs;
+      const read = fs[operation]?.bind(fs);
+      if (!read) throw new Error(`The shell does not support ${operation}`);
+      const turns: boolean[] = [];
+      vi.spyOn(fs, operation).mockImplementation(async (path) => {
+        clock.mockReturnValue(performance.now() + 60);
+        let served = false;
+        setImmediate(() => {
+          served = true;
+        });
+        const result = await read(path);
+        turns.push(served);
+        return result;
+      });
+
+      const result = await execSettled(bash, command);
+      expect(result.stderr).toBe('');
+      expect(turns).toContain(true);
+    },
+  );
+
   test('a move whose link rewriting holds the processor past the deadline is refused', async () => {
     const hold = heldProcessor();
     const files = memoryStore({ 'a.md': '![Logo](img/logo.png)\n' }, [], {

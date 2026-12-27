@@ -836,7 +836,7 @@ async function openLocalFolderBrain(
       restoreDiskAck: (path) => local.files.restoreDiskAck(path),
       pageIdentityFallback: async (paths) => {
         const imported = importedPages;
-        if (imported === undefined) return pageIdentitiesOnDisk(paths);
+        if (imported === undefined) return pageIdentitiesOnDisk(paths).finally(writesFirst.begin());
         return new Map(
           paths.flatMap((path) => {
             const page = imported.get(path);
@@ -882,7 +882,7 @@ async function openLocalFolderBrain(
       onDrained: async () => {
         closeSteps.runSync('local.asset-hashing.stop', () => local.assets.close());
         closeSteps.runSync('local.writes-first.close', () => {
-          log.info(writesFirst.stats(), 'background work waited for agent writes');
+          log.info(writesFirst.stats(), 'background work waited for writes and file lists');
           writesFirst.close();
         });
         for (const stop of stopCounting) closeSteps.runSync('local.counters.stop', () => stop?.());

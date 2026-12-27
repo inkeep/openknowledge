@@ -12,11 +12,13 @@ import {
   type FolderLocationProbes,
   INSTALLED_AGENTS_SCHEMES,
   type InstalledAgentScheme,
+  lookupAnswered,
   refuseUnsafeTrashLocation,
   type TrashItemRefusal,
 } from '@inkeep/openknowledge-server';
 import { z } from 'zod';
 import type { HandoffStatsLine } from '../shared/ipc-channels.ts';
+import { getLogger } from './desktop-logger.ts';
 import type { EditorPresenceProbes } from './integrations-settings.ts';
 import { isPathWithinBrain, validateSpawnPath } from './path-containment.ts';
 
@@ -81,7 +83,7 @@ function xdgMimeReal(scheme: string, timeoutMs: number): Promise<{ stdout: strin
       ['query', 'default', `x-scheme-handler/${scheme}`],
       { timeout: timeoutMs, encoding: 'utf-8', windowsHide: true },
       (err, stdout) => {
-        if (err?.killed) {
+        if (!lookupAnswered(err, 'xdg-mime')) {
           reject(err);
           return;
         }
@@ -96,29 +98,25 @@ function xdgMimeReal(scheme: string, timeoutMs: number): Promise<{ stdout: strin
 }
 
 type ProtocolDetection = { installed: boolean; displayName?: string };
-type ProtocolLookupResult = ProtocolDetection | 'timed-out';
-
-const pendingMacDetections = new Map<string, Promise<ProtocolLookupResult>>();
+const pendingMacDetections = new Map<string, Promise<ProtocolDetection>>();
 
 export async function detectProtocol(
   deps: DetectProtocolDeps,
   scheme: string,
 ): Promise<ProtocolDetection> {
-  const result = await lookupProtocol(deps, scheme);
-  if (result === 'timed-out') throw new Error(`the check for a ${scheme} app timed out`);
-  return result;
-}
-
-async function lookupProtocol(
-  deps: DetectProtocolDeps,
-  scheme: string,
-): Promise<ProtocolLookupResult> {
-  if (deps.platform !== 'darwin') return detectProtocolOnce(deps, scheme);
-
+  const check = () =>
+    detectProtocolOnce(deps, scheme).catch((cause: unknown) => {
+      const timeout =
+        (cause instanceof DOMException && cause.name === 'TimeoutError') ||
+        (cause instanceof Error && 'killed' in cause && cause.killed === true);
+      const message = `the check for a ${scheme} app ${timeout ? 'timed out' : 'failed'}`;
+      getLogger('handoff').warn({ err: cause, scheme }, message);
+      throw new Error(message, { cause });
+    });
+  if (deps.platform !== 'darwin') return check();
   const pending = pendingMacDetections.get(scheme);
   if (pending) return pending;
-
-  const detection = detectProtocolOnce(deps, scheme).finally(() => {
+  const detection = check().finally(() => {
     pendingMacDetections.delete(scheme);
   });
   pendingMacDetections.set(scheme, detection);
@@ -128,7 +126,7 @@ async function lookupProtocol(
 async function detectProtocolOnce(
   deps: DetectProtocolDeps,
   scheme: string,
-): Promise<ProtocolLookupResult> {
+): Promise<ProtocolDetection> {
   if (!/^[a-z][a-z0-9+.-]*$/i.test(scheme)) {
     return { installed: false };
   }
@@ -144,7 +142,7 @@ async function detectProtocolOnce(
       const windowsLookup = deps.platform === 'win32' ? lookup() : undefined;
       timer = setTimeout(() => {
         deadline.resolve(null);
-        controller.abort();
+        controller.abort(new DOMException('Protocol lookup timed out', 'TimeoutError'));
       }, timeoutMs);
       const info = await Promise.race([deadline.promise, windowsLookup ?? lookup()]);
       if (info?.name && info.path) {
@@ -159,23 +157,15 @@ async function detectProtocolOnce(
         deps.platform === 'darwin'
           ? (deps.runMacOsProbe ?? macOsProbeReal)
           : (deps.runWindowsProbe ?? windowsProbeReal);
-      try {
-        if (await probe(scheme)) return { installed: true };
-      } catch {}
+      if (await probe(scheme)) return { installed: true };
     }
-    if (controller.signal.aborted) return 'timed-out';
+    controller.signal.throwIfAborted();
     return { installed: false };
   }
 
   const runner = deps.runXdgMime ?? xdgMimeReal;
-  try {
-    const { stdout } = await runner(scheme, timeoutMs);
-    const trimmed = stdout.trim();
-    if (!trimmed) return { installed: false };
-    return { installed: true };
-  } catch {
-    return 'timed-out';
-  }
+  const { stdout } = await runner(scheme, timeoutMs);
+  return { installed: stdout.trim().length > 0 };
 }
 
 const EDITOR_PRESENCE_TTL_MS = 60_000;
@@ -226,9 +216,10 @@ export function createEditorPresenceProbe(
           ? Promise.resolve(false)
           : pinnedSchemes !== null
             ? Promise.resolve(pinnedSchemes.has(scheme))
-            : lookupProtocol(deps, scheme)
-                .then((result) => (result === 'timed-out' ? undefined : result.installed))
-                .catch(() => false),
+            : detectProtocol(deps, scheme).then(
+                (result) => result.installed,
+                () => undefined,
+              ),
       ),
     ]);
     if (schemes.includes(undefined)) invalidate();

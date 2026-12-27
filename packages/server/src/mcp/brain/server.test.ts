@@ -63,6 +63,72 @@ function observedExecDeps(): { deps: ExecCallDeps; settled: () => ExecCallOutcom
   };
 }
 
+test.each([
+  { host: 'local', options: {}, canceled: true },
+  { host: 'Cloud', options: { cloudIdentity: true }, canceled: false },
+] as const)(
+  'a separate cancellation at /brain-mcp on a $host brain',
+  async ({ options, canceled }) => {
+    const serve = createBrainMcpFetch();
+    const started = Promise.withResolvers<AbortSignal>();
+    const finish = Promise.withResolvers<void>();
+    const headers = new Headers({
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    });
+    const post = (body: object) =>
+      serve(
+        new Request('https://brain.invalid/brain-mcp', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        }),
+        body,
+        {
+          ...options,
+          exec: observedExecDeps().deps,
+          caller: brainCaller('principal', {}),
+          version: '0.0.0',
+          v1: {
+            projectId: 'project',
+            binding: {
+              served: generatedToolProcedures(),
+              call: async ({ signal }) => {
+                started.resolve(signal);
+                await finish.promise;
+                return { entries: [] };
+              },
+            },
+          },
+        },
+      );
+    const handshake = await post(initialize);
+    await handshake.text();
+    headers.set('mcp-session-id', handshake.headers.get('mcp-session-id') ?? '');
+    headers.set('mcp-protocol-version', initialize.params.protocolVersion);
+    const response = await post({
+      jsonrpc: '2.0',
+      id: 'running',
+      method: 'tools/call',
+      params: { name: 'trash', arguments: { op: { kind: 'list' } } },
+    });
+    const signal = await started.promise;
+    try {
+      expect(signal.aborted).toBe(false);
+      const cancel = await post({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: 'running' },
+      });
+      expect(cancel.status).toBe(202);
+      expect(signal.aborted).toBe(canceled);
+    } finally {
+      finish.resolve();
+    }
+    expect((await response.text()).length === 0).toBe(canceled);
+  },
+);
+
 test('cancelling the response stream aborts the command still running behind it', async () => {
   const { deps, settled } = observedExecDeps();
   const serve = createBrainMcpFetch();

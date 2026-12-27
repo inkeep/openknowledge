@@ -167,7 +167,7 @@ export function BottomComposer({
   const workspace = useBrain();
   const {
     states,
-    detects: detectsInstalledAgents,
+    pending: agentProbePending,
     refresh: refreshInstalledAgents,
   } = useInstalledAgents();
   const overrides = useEnabledOverrides();
@@ -502,9 +502,6 @@ export function BottomComposer({
   const desktopAgents = VISIBLE_TARGETS.filter((target) =>
     isDesktopTargetEnabled(overrides, target.id, states[target.id]?.installed),
   );
-  const agentProbePending =
-    detectsInstalledAgents &&
-    VISIBLE_TARGETS.some((target) => states[target.id]?.installed == null);
 
   const cliRows =
     terminalLaunch !== null

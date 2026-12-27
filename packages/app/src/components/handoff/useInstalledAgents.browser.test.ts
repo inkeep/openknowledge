@@ -163,7 +163,9 @@ test('an app whose first check fails is not left checking forever', async () => 
   const { result } = renderHook(() => useInstalledAgents());
 
   await vi.waitFor(() => expect(result.current.states['claude-code'].installed).toBe(true));
-  expect(result.current.states.codex.installed).toBe(false);
+  expect(result.current.states.codex.installed).toBeNull();
+  expect(result.current.pending).toBe(false);
+  expect(result.current.complete).toBe(false);
 });
 
 test('a desktop window showing a Cloud brain checks installed apps like any desktop window', async () => {
@@ -187,7 +189,10 @@ test('a local brain in a browser tab asks its own server which apps are installe
   const { result } = renderHook(() => useInstalledAgents());
 
   expect(result.current.detects).toBe(true);
+  expect(result.current.pending).toBe(true);
   await expect.poll(() => asked).toHaveLength(1);
+  await expect.poll(() => result.current.pending).toBe(false);
+  expect(result.current.states.codex.installed).toBeNull();
 });
 
 test('a Cloud brain in a browser tab asks nobody, since Cloud cannot see installed apps', () => {

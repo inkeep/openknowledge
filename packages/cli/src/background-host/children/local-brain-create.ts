@@ -43,7 +43,7 @@ export type LocalBrainCreateEvent = Readonly<{
   event: 'local-brain.create';
   via: 'agent';
   folderSource: LocalBrainSource;
-  result: CreateLocalBrainReply['kind'] | 'threw';
+  result: CreateLocalBrainReply['kind'] | 'canceled' | 'threw';
   reason?: CreateLocalBrainRefusal;
   failure?: { readonly kind: BrainServerStartFailureKind };
   check?: CreateTrace['check'];
@@ -71,7 +71,7 @@ export interface LocalBrainCreatorOptions {
 }
 
 export interface LocalBrainCreator {
-  create(request: CreateLocalBrainRequest): Promise<CreateLocalBrainReply>;
+  create(request: CreateLocalBrainRequest, signal: AbortSignal): Promise<CreateLocalBrainReply>;
 }
 
 function refused(reason: CreateLocalBrainRefusal, message: string): CreateLocalBrainReply {
@@ -229,10 +229,12 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
 
   const open = async (
     trace: CreateTrace,
+    signal: AbortSignal,
     brainRoot: string,
     name: string | undefined,
     brainId?: string,
   ): Promise<{ readonly reply: CreateLocalBrainReply; readonly failed: boolean }> => {
+    signal.throwIfAborted();
     const opened = await options.supervisor.openFolderForAgent(
       {
         kind: 'folder',
@@ -272,6 +274,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
 
   const answerRecorded = async (
     trace: CreateTrace,
+    signal: AbortSignal,
     folder: string,
     brainId: string,
     brainRoot: string,
@@ -287,7 +290,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
     const entry = checked?.entry;
     if (checked !== undefined && importsAgain(checked)) {
       if (checked.firstImport === 'running') return stillImporting(folder);
-      return (await open(trace, brainRoot, undefined, brainId)).reply;
+      return (await open(trace, signal, brainRoot, undefined, brainId)).reply;
     }
     const brain = brainOf(entry);
     if (brain !== undefined)
@@ -330,6 +333,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
 
   const prepared = async (
     trace: CreateTrace,
+    signal: AbortSignal,
     request: CreateLocalBrainRequest,
     folder: string,
     preparation: FolderPreparation,
@@ -358,6 +362,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
       case 'brain':
         return answerRecorded(
           trace,
+          signal,
           folder,
           preparation.brainId,
           preparation.projectRoot,
@@ -383,7 +388,6 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
           `The folder ${folder} could not be made (${preparation.detail}).`,
         );
       case 'setup-failed':
-        trace.rollback = preparation.undone ? 'undone' : 'not-undone';
         return refused(
           'folder-not-created',
           preparation.undone
@@ -393,7 +397,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
       case 'ready': {
         let opened: Awaited<ReturnType<typeof open>>;
         try {
-          opened = await open(trace, preparation.projectRoot, request.name);
+          opened = await open(trace, signal, preparation.projectRoot, request.name);
         } catch (error) {
           await undo(trace, folder, preparation.made);
           throw error;
@@ -407,9 +411,11 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
 
   const decide = async (
     trace: CreateTrace,
+    signal: AbortSignal,
     request: CreateLocalBrainRequest,
     folder: string,
   ): Promise<CreateLocalBrainReply> => {
+    signal.throwIfAborted();
     const asked = await bounded((signal) =>
       options.prepare({ folder, source: request.source }, signal),
     );
@@ -421,13 +427,17 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
         asked.kind === 'aborted' ? protectedFolder(folder) : null,
       );
     }
-    return prepared(trace, request, folder, asked.value);
+    if (asked.value.kind === 'setup-failed')
+      trace.rollback = asked.value.undone ? 'undone' : 'not-undone';
+    if (asked.value.kind !== 'ready') signal.throwIfAborted();
+    return prepared(trace, signal, request, folder, asked.value);
   };
 
   const inFlight = new Map<string, Promise<void>>();
 
   const serialized = async (
     trace: CreateTrace,
+    signal: AbortSignal,
     request: CreateLocalBrainRequest,
   ): Promise<CreateLocalBrainReply> => {
     const folder = agentFolderPath(request.folder, request.cwd);
@@ -437,7 +447,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
         `The folder ${request.folder} is not an absolute path. Pass the full path to the folder.`,
       );
     const before = inFlight.get(folder) ?? Promise.resolve();
-    const answer = before.then(() => decide(trace, request, folder));
+    const answer = before.then(() => decide(trace, signal, request, folder));
     const settled = answer.then(
       () => undefined,
       () => undefined,
@@ -451,29 +461,30 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
   };
 
   return {
-    async create(request) {
+    async create(request, signal) {
       const startedAt = now();
       let answer: CreateLocalBrainReply | undefined;
       const trace: CreateTrace = {};
       try {
-        answer = await serialized(trace, request);
+        answer = await serialized(trace, signal, request);
         return answer;
       } finally {
         const waitedMs = Math.max(0, Math.round(now() - startedAt));
         const refusal = answer?.kind === 'refused' ? answer : undefined;
+        const unanswered = signal.aborted ? 'canceled' : 'threw';
         options.event?.(
           {
             event: 'local-brain.create',
             via: 'agent',
             folderSource: request.source,
-            result: answer?.kind ?? 'threw',
+            result: answer?.kind ?? unanswered,
             ...(refusal === undefined ? {} : { reason: refusal.reason }),
             ...(refusal?.failure === undefined ? {} : { failure: { kind: refusal.failure } }),
             ...trace,
             waitedMs,
           },
           answer === undefined
-            ? `local brain create threw after ${waitedMs} ms`
+            ? `local brain create ${unanswered} after ${waitedMs} ms`
             : refusal === undefined
               ? `local brain create answered ${answer.kind} in ${waitedMs} ms`
               : `local brain create refused (${refusal.reason}) after ${waitedMs} ms`,

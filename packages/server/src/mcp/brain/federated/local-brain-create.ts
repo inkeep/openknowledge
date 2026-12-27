@@ -58,7 +58,10 @@ async function createLocal(
     return toolError('gateway-unavailable', NO_BACKGROUND_PROCESS);
   try {
     return answer(
-      await projects.createLocalBrain({ source, folder, ...(name === undefined ? {} : { name }) }),
+      await projects.createLocalBrain(
+        { source, folder, ...(name === undefined ? {} : { name }) },
+        signal,
+      ),
     );
   } catch (error) {
     return projectCallFailed('brains', error, false, signal);

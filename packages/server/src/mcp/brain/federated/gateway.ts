@@ -18,6 +18,7 @@ import {
 import { normalizeAgentDisplayName } from '@inkeep/openknowledge-core/public-api';
 import { MCP_SESSION_ID_HEADER, MCP_SESSION_NAME_HEADER } from '../../agent-identity.ts';
 import { sentBrainConnectionId } from '../shared/caller.ts';
+import { cancelableCalls } from '../shared/cancelable-calls.ts';
 import { isToolCall, parseMcpJson, readCappedMcpBody } from '../shared/request-body.ts';
 import { jsonRpcIdOf, mcpRequestTooLarge, mcpTransportError } from '../shared/transport-error.ts';
 import { HOST_ENDING_CODE } from './forward.ts';
@@ -126,6 +127,7 @@ async function readBody(request: Request): Promise<unknown | Response> {
 
 export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
   const federated = createFederatedMcpFetch(options.version);
+  const cancelable = cancelableCalls();
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/.well-known/'))
@@ -226,8 +228,8 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
       ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
     };
     const instructions = options.instructions?.();
-    const serve = () =>
-      federated(request, body, options.projectsFor(scope), {
+    const answer = (served: Request) =>
+      federated(served, body, options.projectsFor(scope), {
         listChanged: true,
         route: 'local-mcp',
         identity: {
@@ -240,6 +242,7 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
         ...(instructions ? { instructions } : {}),
         ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
       });
+    const serve = () => cancelable(request, body, answer);
     return chat === null ? serve() : asChat(chat.accountId, serve, chat.accountEmail);
   };
 }

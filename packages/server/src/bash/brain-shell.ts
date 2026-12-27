@@ -319,6 +319,11 @@ function insideBrain(path: string): boolean {
 function brainMounts(shell: ShellRuntime, base: IFileSystem, project: CrdtFileSystem): IFileSystem {
   // UPSTREAM(just-bash@3.6.5+da9829769ae9): a copy across mounts reads its source before it writes its destination, so a source the project will not hand over pre-empts a destination the base refuses.
   class DestinationFirstMounts extends shell.MountableFs {
+    override async exists(path: string): Promise<boolean> {
+      await project.letOthersIn();
+      return super.exists(path);
+    }
+
     override async cp(src: string, dest: string, options?: CpOptions): Promise<void> {
       const leaving =
         insideBrain(this.resolvePath('/', src)) && !insideBrain(this.resolvePath('/', dest));

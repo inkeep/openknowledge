@@ -164,8 +164,15 @@ export async function runHandoffDispatch(
       );
       if (!activate.ok) return spawnFailure(target, activate.reason);
       await sleep(APP_BUNDLE_SETTLE_MS);
-    } else if (!(await isSchemeRegistered(recipe.probeScheme))) {
-      return { ok: false, reason: 'not-installed', target, message: NOT_INSTALLED_MESSAGE };
+    } else {
+      const registered = await isSchemeRegistered(recipe.probeScheme).catch((err: unknown) => {
+        log.warn(
+          { err, scheme: recipe.probeScheme },
+          'could not check whether an agent app is installed',
+        );
+      });
+      if (registered === false)
+        return { ok: false, reason: 'not-installed', target, message: NOT_INSTALLED_MESSAGE };
     }
 
     const open = resolveUrlOpenInvocation(url, deps.platform);

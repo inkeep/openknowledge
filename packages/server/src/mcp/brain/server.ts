@@ -26,6 +26,7 @@ import { BRAIN_GENERATED_TOOLS, toolRow } from './generated/tools/registry.ts';
 import { admitRawArguments } from './shared/admission.ts';
 import type { BrainNameSource } from './shared/brain.ts';
 import { type BrainCaller, callerAgentIdentity, callerWithClientName } from './shared/caller.ts';
+import { cancelableCalls } from './shared/cancelable-calls.ts';
 import type { BrainExecDeps } from './shared/commit.ts';
 import {
   handshakeClientOf,
@@ -83,33 +84,6 @@ export type BrainMcpFetch = (
   body: unknown,
   options: BrainMcpServeOptions,
 ) => Promise<Response>;
-
-function afterBody(response: Response, done: () => void): Response {
-  const source = response.body;
-  if (!source) {
-    done();
-    return response;
-  }
-  const reader = source.getReader();
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const { value, done: ended } = await reader.read();
-        if (ended) {
-          controller.close();
-          done();
-          return;
-        }
-        controller.enqueue(value);
-      },
-      async cancel(reason) {
-        await reader.cancel(reason);
-        done();
-      },
-    }),
-    { status: response.status, statusText: response.statusText, headers: response.headers },
-  );
-}
 
 function registerBrainTools(
   mcp: McpServer,
@@ -344,32 +318,26 @@ export function createBrainMcpFetch(): BrainMcpFetch {
     return buildBrainMcpServer(state.options, request.signal, state.calledTool);
   };
   const handler = createMcpHandler(factory);
-  return async (request, body, options) => {
+  const cancelable = cancelableCalls(clearRunScope);
+  const answer: BrainMcpFetch = async (request, body, options) => {
     const handshakeClient = handshakeClientOf(request.headers.get(LEGACY_SESSION_HEADER));
     const state = new BrainMcpRequestState(
       handshakeClient === undefined ? options : { ...options, handshakeClient },
       calledToolName(body),
     );
     setRunScope(request, state);
-    const done = () => clearRunScope(request);
     const listen = isSubscriptionListen(body) ? createMcpHandler(factory) : undefined;
-    let response: Response;
-    try {
-      response = await traceOperation(
-        'mcp.dispatch',
-        {
-          rpc:
-            operationCategory(
-              'rpc',
-              body && typeof body === 'object' && 'method' in body ? body.method : undefined,
-            ) ?? 'other',
-        },
-        () => (listen ?? handler).fetch(request, { parsedBody: body }),
-      );
-    } catch (error) {
-      done();
-      throw error;
-    }
+    const response = await traceOperation(
+      'mcp.dispatch',
+      {
+        rpc:
+          operationCategory(
+            'rpc',
+            body && typeof body === 'object' && 'method' in body ? body.method : undefined,
+          ) ?? 'other',
+      },
+      () => (listen ?? handler).fetch(request, { parsedBody: body }),
+    );
     if (listen)
       await listen
         .close()
@@ -379,8 +347,12 @@ export function createBrainMcpFetch(): BrainMcpFetch {
             'the MCP subscription stream was not closed after its response',
           ),
         );
-    return afterBody(withHandshakeSession(body, response), done);
+    return withHandshakeSession(body, response);
   };
+  return (request, body, options) =>
+    cancelable(request, options.cloudIdentity ? undefined : body, (served) =>
+      answer(served, body, options),
+    );
 }
 
 function namedClient(name: string | undefined): string | null {

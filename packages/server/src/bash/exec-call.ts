@@ -599,6 +599,7 @@ export function brainExecDeps(
         catalogSnapshot: () => catalogSnapshot.call(registry),
         folderGraph: () => registry.folderGraph(),
         listSymlinks: () => registry.listSymlinks?.() ?? [],
+        recordedTimes: () => registry.recordedTimes(),
       },
       corpus: documentCorpusReadService,
       ledger: {

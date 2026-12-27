@@ -9,30 +9,18 @@ export const UNIQUE_SCHEMES: ReadonlyArray<string> = [
 interface SchemeProbeResult {
   readonly installed: boolean;
   readonly displayName?: string;
-  readonly unanswered?: true;
-}
-
-export interface ListedInstallState extends InstallState {
-  readonly unanswered?: true;
 }
 
 export type SchemeStates = Readonly<Record<string, SchemeProbeResult>>;
 
 export function schemeStatesToTargetStates(
   schemeStates: SchemeStates,
-): Record<HandoffTarget, ListedInstallState> {
-  const out = {} as Record<HandoffTarget, ListedInstallState>;
+): Record<HandoffTarget, InstallState> {
+  const out = {} as Record<HandoffTarget, InstallState>;
   for (const target of KNOWN_TARGETS) {
     const scheme = target.schemes[0];
     const probed = scheme !== undefined ? schemeStates[scheme] : undefined;
-    out[target.id] =
-      probed === undefined
-        ? { installed: null }
-        : {
-            installed: probed.installed,
-            ...(probed.displayName !== undefined ? { displayName: probed.displayName } : {}),
-            ...(probed.unanswered === true ? { unanswered: true } : {}),
-          };
+    out[target.id] = probed ?? { installed: null };
   }
   return out;
 }
@@ -48,8 +36,7 @@ export async function probeViaElectron(deps: {
       try {
         const result = await deps.detectProtocol(schemeName);
         return [[scheme, result] as const];
-      } catch (error) {
-        console.warn('[handoff] could not check for an installed app:', scheme, error);
+      } catch {
         return [];
       }
     }),
@@ -72,15 +59,11 @@ export async function probeViaLocalApi(
   }
   const out: Record<string, SchemeProbeResult> = {};
   for (const scheme of UNIQUE_SCHEMES) {
-    const key = scheme.replace(/:$/, '');
-    out[scheme] = { installed: installed[key] === true };
+    const answer = installed[scheme.replace(/:$/, '')];
+    if (typeof answer === 'boolean') out[scheme] = { installed: answer };
   }
   return out;
 }
-
-export const NO_ANSWER: SchemeStates = Object.fromEntries(
-  UNIQUE_SCHEMES.map((scheme) => [scheme, { installed: false, unanswered: true }]),
-);
 
 export interface InstalledApps {
   readonly states: SchemeStates;

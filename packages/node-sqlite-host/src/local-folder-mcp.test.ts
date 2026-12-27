@@ -101,6 +101,15 @@ test('the folder host serves the brain tools from its own runtime, and writes re
     expect(tools).not.toContain('write');
     expect(tools).not.toContain('edit');
 
+    const created = await client.callTool({ name: 'exec', arguments: { command: 'mkdir empty' } });
+    expect(created.isError, text(created)).not.toBe(true);
+    const made = booted.localBrain.storage.docRegistry.recordedTimes().folders.get('empty');
+    expect(made).toBeGreaterThan(0);
+    const stat = await client.callTool({ name: 'exec', arguments: { command: 'stat empty' } });
+    expect(stat.structuredContent).toMatchObject({
+      stdout: expect.stringContaining(new Date(made ?? 0).toISOString()),
+    });
+
     const read = await client.callTool({ name: 'exec', arguments: { command: 'cat note.md' } });
     expect(text(read)).toContain('# Initial');
 

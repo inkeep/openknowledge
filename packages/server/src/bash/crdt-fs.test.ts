@@ -1,6 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Bash, type IFileSystem, InMemoryFs, MountableFs } from 'just-bash/browser';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { runBrainCommand } from './brain-shell.ts';
@@ -193,6 +193,39 @@ describe('CrdtFileSystem stat', () => {
     expect((await bash.exec('stat notes')).stdout).toContain(
       `Modify: ${new Date(newer).toISOString()}`,
     );
+  });
+
+  test('a folder without files is dated when it was made, and so is a link', async () => {
+    const drafts = Date.UTC(2026, 10, 3, 9, 30, 0);
+    const link = Date.UTC(2026, 10, 4, 9, 30, 0);
+    const store = memoryStore({ 'a.md': 'a\n' }, ['', 'drafts'], { links: { latest: 'a.md' } });
+    const registry = {
+      ...store.registry,
+      recordedTimes: () => ({
+        folders: new Map([['drafts', drafts]]),
+        documents: new Map(),
+        files: new Map(),
+        links: new Map([['latest', link]]),
+      }),
+    };
+    const files = new CrdtFileSystem({ ...store, registry });
+    const made = Date.UTC(2026, 10, 5);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(made);
+    onTestFinished(() => now.mockRestore());
+    await files.mkdir('/new');
+    now.mockReturnValue(made + 1);
+    await files.symlink('a.md', '/newest.md');
+    now.mockReturnValue(made + 2);
+    await files.cp('/new', '/copied', { recursive: true });
+    now.mockReturnValue(made + 3);
+
+    expect((await files.lstat('/drafts')).mtime).toEqual(new Date(drafts));
+    expect((await files.lstat('/latest')).mtime).toEqual(new Date(link));
+    await files.mv('/drafts', '/plans');
+    expect((await files.stat('/plans')).mtime).toEqual(new Date(drafts));
+    expect((await files.lstat('/new')).mtime).toEqual(new Date(made));
+    expect((await files.lstat('/newest.md')).mtime).toEqual(new Date(made + 1));
+    expect((await files.lstat('/copied')).mtime).toEqual(new Date(made + 2));
   });
 
   test('nothing ever reports as a link', async () => {

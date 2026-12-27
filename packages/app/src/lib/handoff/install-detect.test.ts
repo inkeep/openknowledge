@@ -84,7 +84,7 @@ describe('probeViaLocalApi', () => {
     return fetchMock;
   }
 
-  test('reads the installed agents procedure once, and an app it does not name is not installed', async () => {
+  test('reads the installed agents procedure once, and leaves out an app it does not name', async () => {
     const fetchMock = answer(() => Response.json({ claude: true, codex: false }));
     const out = await probeViaLocalApi();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -94,7 +94,6 @@ describe('probeViaLocalApi', () => {
     expect(out).toEqual({
       'claude:': { installed: true },
       'codex:': { installed: false },
-      'cursor:': { installed: false },
     });
   });
 

@@ -372,6 +372,7 @@ export {
   type ExecFileLike,
   INSTALLED_AGENTS_SCHEMES,
   type InstalledAgentScheme,
+  lookupAnswered,
 } from './handoff-api.ts';
 export { waitForHeadBatchIdle } from './head-batch-idle.ts';
 export {

@@ -130,7 +130,7 @@ function rig(
 }
 
 function create(options: LocalBrainCreatorOptions, request: CreateLocalBrainRequest) {
-  return createLocalBrainCreator(options).create(request);
+  return createLocalBrainCreator(options).create(request, new AbortController().signal);
 }
 
 describe('creating a new local brain', () => {
@@ -536,6 +536,95 @@ describe('a name asked for a folder that is already a brain', () => {
   });
 });
 
+describe('canceling local brain creation', () => {
+  test('a queued create never checks or makes the folder after cancellation', async () => {
+    const call = new AbortController();
+    const r = rig();
+    const folder = join(root, 'queued');
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const prepare = vi.fn(async (...args: Parameters<LocalBrainCreatorOptions['prepare']>) => {
+      checking.resolve();
+      await release.promise;
+      return r.options.prepare(...args);
+    });
+    const creator = createLocalBrainCreator({ ...r.options, prepare });
+    const first = creator.create({ source: 'existing', folder }, new AbortController().signal);
+    await checking.promise;
+    const queued = creator.create({ source: 'new', folder }, call.signal);
+    call.abort();
+    release.resolve();
+    await expect(queued).rejects.toBe(call.signal.reason);
+    expect(await first).toMatchObject({ reason: 'folder-missing' });
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  test('cancellation during preparation undoes the setup without opening the brain', async () => {
+    const call = new AbortController();
+    const r = rig();
+    const folder = join(root, 'parent', 'notes');
+    const creator = createLocalBrainCreator({
+      ...r.options,
+      prepare: async (...args) => {
+        const checked = await r.options.prepare(...args);
+        expect(existsSync(folder)).toBe(true);
+        call.abort();
+        return checked;
+      },
+    });
+    await expect(creator.create({ source: 'new', folder }, call.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(r.opened).toEqual([]);
+    expect(existsSync(join(root, 'parent'))).toBe(false);
+    expect(r.events).toEqual([expect.objectContaining({ result: 'canceled', rollback: 'undone' })]);
+  });
+
+  test('a canceled create whose setup could not be undone says so in its event', async () => {
+    const call = new AbortController();
+    const r = rig();
+    const creator = createLocalBrainCreator({
+      ...r.options,
+      prepare: async () => {
+        call.abort();
+        const value = {
+          kind: 'setup-failed',
+          detail: 'the folder is in use',
+          undone: false,
+        } as const;
+        return { kind: 'answered', value };
+      },
+    });
+    const request = { source: 'new', folder: join(root, 'notes') } as const;
+    await expect(creator.create(request, call.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(r.events).toEqual([
+      expect.objectContaining({ result: 'canceled', rollback: 'not-undone' }),
+    ]);
+  });
+
+  test('a brain already opened stays in the next list', async () => {
+    const call = new AbortController();
+    const folder = join(root, 'opened');
+    const r = rig({
+      open: () => {
+        call.abort();
+        return { kind: 'ready', outcome: 'started', projectId: BRAIN_ID };
+      },
+    });
+    const creator = createLocalBrainCreator(r.options);
+    expect(await creator.create({ source: 'new', folder }, call.signal)).toMatchObject({
+      kind: 'created',
+    });
+    expect(call.signal.aborted).toBe(true);
+    expect(existsSync(folder)).toBe(true);
+    expect(await r.options.discover()).toMatchObject([{ entry: { contentRoot: folder } }]);
+    expect(r.events[0]?.rollback).toBeUndefined();
+  });
+});
+
 describe('creates for one folder at the same time', () => {
   test('run one after another, so the folder is opened once and the second answers its brain', async () => {
     const { promise: opening, resolve: release } = Promise.withResolvers<void>();
@@ -546,8 +635,11 @@ describe('creates for one folder at the same time', () => {
         r.opened.length > 0 ? recordedAt(BRAIN_ID)(asked) : { kind: 'untied', asked },
     });
     const creator = createLocalBrainCreator(r.options);
-    const first = creator.create({ source: 'new', folder });
-    const second = creator.create({ source: 'new', folder: `${folder}/` });
+    const first = creator.create({ source: 'new', folder }, new AbortController().signal);
+    const second = creator.create(
+      { source: 'new', folder: `${folder}/` },
+      new AbortController().signal,
+    );
     await vi.waitFor(() => expect(r.opened).toHaveLength(1));
     release();
     expect(await first).toMatchObject({ kind: 'created', brain: { id: BRAIN_ID } });
@@ -819,8 +911,8 @@ describe('a folder check that does not answer', () => {
     };
     const creator = createLocalBrainCreator(options);
     const folder = join(root, 'notes');
-    const first = creator.create({ source: 'new', folder });
-    const second = creator.create({ source: 'new', folder });
+    const first = creator.create({ source: 'new', folder }, new AbortController().signal);
+    const second = creator.create({ source: 'new', folder }, new AbortController().signal);
     await vi.waitFor(() => expect(asks).toBe(1));
     bound.resolve();
     expect(await first).toMatchObject({ kind: 'refused', reason: 'folder-check-unavailable' });

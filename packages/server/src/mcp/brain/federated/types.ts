@@ -140,7 +140,10 @@ export interface FederatedBrains {
   readonly unknownProjectHint?: string;
   callApi?(call: FederatedApiCall): Promise<unknown>;
   callAccount?(call: ForwardedToolCall): Promise<CallToolResult>;
-  createLocalBrain?(request: CreateLocalBrainRequest): Promise<CreateLocalBrainReply>;
+  createLocalBrain?(
+    request: CreateLocalBrainRequest,
+    signal: AbortSignal,
+  ): Promise<CreateLocalBrainReply>;
   folderSync?(request: FolderSyncRequest, signal: AbortSignal): Promise<FolderSyncReply>;
   deleteLocalBrain?(request: BrainDeleteRequest): Promise<BrainDeletion>;
   syncedFolder?(brain: FederatedBrain): SyncedFolder | undefined;

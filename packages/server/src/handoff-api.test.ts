@@ -72,21 +72,18 @@ describe('createInstalledAgentsProbe', () => {
     expect(counts).toEqual({ claude: 1, codex: 1, cursor: 1 });
   });
 
-  test('probe rejection resolves to false and caches the false for the TTL', async () => {
-    let calls = 0;
-    const probeFn = async () => {
-      calls++;
-      throw new Error('probe timeout');
-    };
-    let clockNow = 0;
-    const { probeWithCache } = createInstalledAgentsProbe({
-      probe: probeFn,
-      now: () => clockNow,
+  test('an app whose check gave no answer is left out, and the next call checks it again', async () => {
+    let busy = true;
+    const { probeAll } = createInstalledAgentsProbe({
+      probe: async (scheme) => {
+        if (busy && scheme === 'codex') throw new Error('killed at the time limit');
+        return scheme !== 'cursor';
+      },
+      now: () => 0,
     });
-    expect(await probeWithCache('claude')).toBe(false);
-    clockNow += 10_000;
-    expect(await probeWithCache('claude')).toBe(false);
-    expect(calls).toBe(1);
+    expect(await probeAll()).toEqual({ claude: true, cursor: false });
+    busy = false;
+    expect(await probeAll()).toEqual({ claude: true, codex: true, cursor: false });
   });
 
   test('ttlMs override is respected', async () => {
@@ -201,11 +198,24 @@ describe('createOsProbe', () => {
     expect(await probe('cursor')).toBe(false);
   });
 
-  test('Linux probe exec error → false (conservative default)', async () => {
+  test('Linux without xdg-mime → false, since nothing there opens an app link', async () => {
     const err = Object.assign(new Error('command not found'), { code: 'ENOENT' });
     const { exec } = makeExecFake({ 'xdg-mime': { err } });
     const probe = createOsProbe('linux', exec);
     expect(await probe('claude')).toBe(false);
+  });
+
+  test.each([
+    { platform: 'darwin', tool: 'osascript' },
+    { platform: 'win32', tool: 'reg' },
+    { platform: 'linux', tool: 'xdg-mime' },
+  ] as const)('$platform: a lookup that gave no answer is not a no', async ({ platform, tool }) => {
+    const killed = Object.assign(new Error('killed'), { killed: true, code: null });
+    const notStarted = Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' });
+    for (const err of [killed, notStarted]) {
+      const { exec } = makeExecFake({ [tool]: { err } });
+      await expect(createOsProbe(platform, exec)('claude')).rejects.toBe(err);
+    }
   });
 
   test('unknown platform falls back to Linux xdg-mime path', async () => {

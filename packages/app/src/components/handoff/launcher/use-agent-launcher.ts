@@ -55,7 +55,7 @@ export function useAgentLauncherWithDefault(
     readonly terminalCliSource?: LauncherTerminalCliSource;
   },
 ) {
-  const { states, detects, refresh } = useInstalledAgents();
+  const { states, pending, refresh } = useInstalledAgents();
   const overrides = useEnabledOverrides();
   const settingsRead = useEnabledOverridesSettled();
   const terminalContext = useTerminalLaunch();
@@ -105,8 +105,7 @@ export function useAgentLauncherWithDefault(
         isDesktopTargetEnabled(overrides, target.id, states[target.id]?.installed),
       )
     : [];
-  const probeSettled =
-    !detects || VISIBLE_TARGETS.every((target) => states[target.id]?.installed != null);
+  const probeSettled = !pending;
   const catalog = useAgentCatalogQuery(useAgentCatalogEnabled());
   const noAgents =
     probeSettled &&

@@ -93,6 +93,7 @@ import type {
   ExecCreatedSymlink,
   ExecSymlinkTargetKind,
   FolderAssetNode,
+  RecordedTimes,
   StoredHeadResult,
   StoredHeadStat,
   StoredHeadVersion,
@@ -115,7 +116,8 @@ export interface StoredFileDeps {
 
 export interface CrdtFileSystemDeps {
   readonly registry: Required<Pick<DocRegistry, 'catalogSnapshot' | 'folderGraph'>> &
-    Pick<DocRegistry, 'listSymlinks'>;
+    Pick<DocRegistry, 'listSymlinks'> &
+    Partial<Pick<DocRegistry, 'recordedTimes'>>;
   readonly corpus: Pick<
     DocumentCorpusReadService,
     'readMirroredHead' | 'statStoredHeads' | 'readStoredHeadsMentioning'
@@ -159,6 +161,7 @@ const SEARCH_BUDGET_LIMIT =
 const MOVE_DEADLINE_LIMIT = '60 seconds of running time, including updating links to moved files';
 export const ASSET_LINK_SEARCH_LIMIT = 10;
 const READS_PER_YIELD = 25;
+const LONGEST_HOLD_MS = 50;
 const RESERVED_APP_FOLDER_DEPTH = 2;
 
 export interface ReadLogEntry {
@@ -307,6 +310,7 @@ interface FileNode {
 
 interface DirNode {
   readonly kind: 'dir';
+  readonly createdAt: number;
   readonly children: Map<string, TreeNode>;
   readonly links: Map<string, LinkNode>;
   readonly foldedChildren: Map<string, Set<string>>;
@@ -316,6 +320,7 @@ interface DirNode {
 }
 
 interface LinkNode {
+  readonly createdAt: number;
   readonly target: string;
   readonly origin: string | undefined;
 }
@@ -511,9 +516,13 @@ function unreadable(op: string, path: string): Error {
 
 const LINK_REWRITE_YIELD_INTERVAL = 256;
 
+function nextTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 async function stopRequested(signal: AbortSignal | undefined): Promise<boolean> {
   if (signal === undefined) return false;
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   return signal.aborted;
 }
 
@@ -599,9 +608,10 @@ function deleteFolded(map: Map<string, Set<string>>, fold: string, name: string)
   if (bucket.size === 0) map.delete(fold);
 }
 
-function newDir(touched: number): DirNode {
+function newDir(touched: number, createdAt = 0): DirNode {
   return {
     kind: 'dir',
+    createdAt,
     children: new Map(),
     links: new Map(),
     foldedChildren: new Map(),
@@ -636,6 +646,7 @@ export class CrdtFileSystem implements IFileSystem {
   private readonly originalDirs = new Map<string, DirNode>();
   private readonly originalLinks = new Map<string, LinkNode>();
   private linked = false;
+  private recordedTimes: RecordedTimes | undefined;
   private structureVersion = 0;
   private readonly removed = new Set<FileNode>();
   private readonly dirOrigins = new Map<DirNode, string>();
@@ -662,6 +673,7 @@ export class CrdtFileSystem implements IFileSystem {
   private linkRewriteOnlyCount = 0;
   private readFiles = 0;
   private readsSinceYield = 0;
+  private heldSince = performance.now();
   private readBytes = 0;
 
   constructor(deps: CrdtFileSystemDeps) {
@@ -776,7 +788,7 @@ export class CrdtFileSystem implements IFileSystem {
       const leaf = segments.pop();
       const dir = leaf === undefined ? undefined : dirAt(segments);
       if (leaf === undefined || !dir || dir.children.has(leaf)) continue;
-      const node: LinkNode = { target: link.target, origin: link.path };
+      const node: LinkNode = { target: link.target, origin: link.path, createdAt: 0 };
       this.setLink(dir, leaf, node);
       this.originalLinks.set(link.path, node);
       this.linked = true;
@@ -1009,6 +1021,12 @@ export class CrdtFileSystem implements IFileSystem {
 
   private refuseStopped(): void {
     if (this.deps.signal?.aborted) throw this.refuse('exec-budget-exceeded', 'exec', '');
+  }
+
+  async letOthersIn(): Promise<void> {
+    if (performance.now() - this.heldSince < LONGEST_HOLD_MS) return;
+    await nextTurn();
+    this.heldSince = performance.now();
   }
 
   private async takeReadTurn(): Promise<void> {
@@ -1404,6 +1422,7 @@ export class CrdtFileSystem implements IFileSystem {
   }
 
   private async readContent(op: string, path: string): Promise<string> {
+    await this.letOthersIn();
     const node = this.lookup(path);
     if (!node) throw noEntry(op, path);
     this.refuseSpentSearch(op, path);
@@ -1890,7 +1909,14 @@ export class CrdtFileSystem implements IFileSystem {
     return this.statAt(this.linkPath('stat', path));
   }
 
+  private madeAt(kind: 'folders' | 'links', origin: string | undefined, createdAt: number): number {
+    if (origin === undefined) return createdAt;
+    this.recordedTimes ??= this.deps.registry.recordedTimes?.();
+    return this.recordedTimes?.[kind].get(origin) ?? 0;
+  }
+
   private async statAt(path: string): Promise<FsStat> {
+    await this.letOthersIn();
     const node = this.lookup(path);
     if (!node) throw noEntry('stat', path);
     this.refuseSpentSearch('stat', path);
@@ -1900,28 +1926,32 @@ export class CrdtFileSystem implements IFileSystem {
         Math.max(max, asset.staged?.modifiedAt ?? asset.origin?.contentModifiedAt ?? 0),
       stats.reduce((max, stat) => Math.max(max, stat.modifiedAt), 0),
     );
+    const dated =
+      node.kind === 'dir' && newest === 0
+        ? this.madeAt('folders', this.dirOrigins.get(node), node.createdAt)
+        : newest;
     return {
       isFile: node.kind !== 'dir',
       isDirectory: node.kind === 'dir',
       isSymbolicLink: false,
       mode: node.kind === 'dir' ? DIR_MODE : FILE_MODE,
       size: await this.sizeOf(node, stats[0], path),
-      mtime: new Date(newest),
+      mtime: new Date(dated),
       identity: normalize(path),
     };
   }
 
   async lstat(linked: string): Promise<FsStat> {
     const path = this.linkPath('lstat', linked, 'nofollow');
-    const target = this.linkNodeAt(path)?.target;
-    if (target === undefined) return this.statAt(path);
+    const link = this.linkNodeAt(path);
+    if (link === undefined) return this.statAt(path);
     return {
       isFile: false,
       isDirectory: false,
       isSymbolicLink: true,
       mode: LINK_MODE,
-      size: UTF8.encode(target).byteLength,
-      mtime: new Date(0),
+      size: UTF8.encode(link.target).byteLength,
+      mtime: new Date(this.madeAt('links', link.origin, link.createdAt)),
       identity: normalize(path),
     };
   }
@@ -1937,11 +1967,13 @@ export class CrdtFileSystem implements IFileSystem {
   }
 
   async readdir(linked: string): Promise<string[]> {
+    await this.letOthersIn();
     const { dir } = this.dirAt(linked);
     return [...dir.children.keys(), ...dir.links.keys()].sort();
   }
 
   async readdirWithFileTypes(linked: string): Promise<DirentEntry[]> {
+    await this.letOthersIn();
     const { dir } = this.dirAt(linked);
     return [
       ...[...dir.children].map(([name, child]) => ({
@@ -2047,7 +2079,7 @@ export class CrdtFileSystem implements IFileSystem {
           this.checkNewFolder('mkdir', segments.slice(0, index + 1).join('/'), path);
         else this.checkFolderInNewFolder('mkdir', segment, path);
         inNewFolder = true;
-        const created = newDir(at);
+        const created = newDir(at, Date.now());
         this.setChild(dir, segment, created);
         dir = created;
         continue;
@@ -2156,7 +2188,7 @@ export class CrdtFileSystem implements IFileSystem {
       this.checkFolderInNewFolder('cp', to.name, dest);
     else this.checkNewFolder('cp', to.path, dest);
     this.assertNoCollision(to.parent, to.name, 'dir', undefined, 'cp', dest, parentOf(to.path));
-    const made = newDir(this.tick());
+    const made = newDir(this.tick(), Date.now());
     this.setChild(to.parent, to.name, made);
     return made;
   }
@@ -2349,7 +2381,7 @@ export class CrdtFileSystem implements IFileSystem {
     this.checkSymlink('symlink', at.path, target);
     const parent = this.parentFor('symlink', at, path);
     this.assertNoCollision(parent, at.name, 'file', undefined, 'symlink', at.path);
-    this.setLink(parent, at.name, { target, origin: undefined });
+    this.setLink(parent, at.name, { target, origin: undefined, createdAt: Date.now() });
     this.linked = true;
   }
 

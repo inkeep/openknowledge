@@ -82,6 +82,6 @@ export type MetricsWatcherRecentSuccess = z.infer<typeof MetricsWatcherRecentSuc
 
 export const InstalledAgentsSuccessSchema = z.record(z.string().min(1), z.boolean()).meta({
   description:
-    'Flat boolean record keyed by agent-scheme name (claude / codex / cursor). True = installed.',
+    'Flat boolean record keyed by agent-scheme name (claude / codex / cursor). True = installed. A name is left out when its check gave no answer, so ask again.',
 });
 export type InstalledAgentsSuccess = z.infer<typeof InstalledAgentsSuccessSchema>;

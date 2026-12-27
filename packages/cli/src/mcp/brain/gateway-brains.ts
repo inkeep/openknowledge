@@ -1,9 +1,4 @@
-import type {
-  CreateLocalBrainReply,
-  CreateLocalBrainRequest,
-  FolderSyncReply,
-  FolderSyncRequest,
-} from '@inkeep/openknowledge-core/server';
+import type { FolderSyncReply, FolderSyncRequest } from '@inkeep/openknowledge-core/server';
 import type { LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
 import type { FederatedBrains, GatewayRequestScope } from '@inkeep/openknowledge-server/brain-mcp';
 import {
@@ -23,7 +18,7 @@ export interface GatewayBrainsOptions {
   readonly maxViews?: number;
   readonly deferRemoteCatalog?: boolean;
   readonly folderSyncNotices?: (projectId: string) => readonly string[];
-  readonly createLocalBrain?: (request: CreateLocalBrainRequest) => Promise<CreateLocalBrainReply>;
+  readonly createLocalBrain?: FederatedBrains['createLocalBrain'];
   readonly deleteLocalBrain?: FederatedBrains['deleteLocalBrain'];
   readonly folderSync?: (
     request: FolderSyncRequest,

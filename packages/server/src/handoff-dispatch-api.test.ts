@@ -148,6 +148,27 @@ describe('runHandoffDispatch — app-bundle cross-platform (Windows / Linux)', (
     expect(spawnDetached).not.toHaveBeenCalled();
   });
 
+  test.for(['win32', 'linux'] as const)(
+    'on %s, an app whose check gave no answer is opened instead of refused',
+    async (platform, { onTestFinished }) => {
+      const warn = vi.spyOn(getLogger('handoff-dispatch'), 'warn');
+      onTestFinished(() => warn.mockRestore());
+      const err = new Error('killed at the time limit');
+      const spawnDetached = vi.fn(async () => ({ ok: true }) as SpawnOutcome);
+      const result = await dispatch(
+        { target: 'codex', url: CODEX_URL },
+        {
+          platform,
+          spawnDetached,
+          isSchemeRegistered: () => Promise.reject(err),
+        },
+      );
+      expect(result).toEqual({ ok: true });
+      expect(spawnDetached).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledExactlyOnceWith({ err, scheme: 'codex' }, expect.any(String));
+    },
+  );
+
   test('Windows app-bundle URL-spawn failure (spawn-error) → spawn-error', async () => {
     const spawnDetached = vi.fn(async () => ({ ok: false, reason: 'spawn-error' }) as SpawnOutcome);
     const result = await dispatch(

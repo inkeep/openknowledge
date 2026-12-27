@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { getLogger } from '../../src/main/desktop-logger.ts';
 import {
   detectProtocol,
   extractTrashDetail,
@@ -90,22 +91,6 @@ describe('detectProtocol', () => {
     expect(result).toEqual({ installed: false });
   });
 
-  test('Windows fallback: registry probe throwing is the same outcome as false', async () => {
-    const result = await detectProtocol(
-      {
-        platform: 'win32',
-        getApplicationInfoForProtocol: async () => {
-          throw new Error('no handler');
-        },
-        runWindowsProbe: async () => {
-          throw new Error('reg.exe timeout');
-        },
-      },
-      'claude',
-    );
-    expect(result).toEqual({ installed: false });
-  });
-
   test('Windows fallback: unknown scheme never consults the registry probe', async () => {
     let called = false;
     const result = await detectProtocol(
@@ -168,20 +153,6 @@ describe('detectProtocol', () => {
       'cursor',
     );
     expect(result).toEqual({ installed: true });
-  });
-
-  test('macOS fallback: LS empty, osascript also fails → installed:false', async () => {
-    const result = await detectProtocol(
-      {
-        platform: 'darwin',
-        getApplicationInfoForProtocol: async () => ({ name: '', path: '' }),
-        runMacOsProbe: async () => {
-          throw new Error('osascript timeout');
-        },
-      },
-      'cursor',
-    );
-    expect(result).toEqual({ installed: false });
   });
 
   test('macOS shares pending detections through fallback and refreshes after settlement', async ({
@@ -293,6 +264,59 @@ describe('detectProtocol', () => {
         'claude',
       );
       await expect(check).rejects.toThrow('timed out');
+    },
+  );
+
+  test.each([
+    { platform: 'darwin', lookup: 'finds no app', info: async () => ({ name: '', path: '' }) },
+    { platform: 'win32', lookup: 'finds no app', info: async () => ({ name: '', path: '' }) },
+    { platform: 'win32', lookup: 'fails', info: () => Promise.reject(new Error('no handler')) },
+  ] as const)(
+    'on $platform, fails instead of answering when the lookup $lookup and the fallback gives no answer',
+    async ({ platform, info }) => {
+      const cause = Object.assign(new Error('spawn failed'), { code: 'EAGAIN' });
+      const unanswered = () => Promise.reject(cause);
+      const check = detectProtocol(
+        {
+          platform,
+          getApplicationInfoForProtocol: info,
+          runMacOsProbe: unanswered,
+          runWindowsProbe: unanswered,
+        },
+        'claude',
+      );
+      await expect(check).rejects.toMatchObject({
+        message: 'the check for a claude app failed',
+        cause,
+      });
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'on linux, fails instead of answering when xdg-mime is there but cannot be started',
+    async ({ onTestFinished }) => {
+      const bin = mkdtempSync(join(tmpdir(), 'ok-xdg-mime-'));
+      writeFileSync(join(bin, 'xdg-mime'), '', { mode: 0o644 });
+      vi.stubEnv('PATH', bin);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        rmSync(bin, { recursive: true, force: true });
+      });
+      const deps = { platform: 'linux', getApplicationInfoForProtocol: async () => null } as const;
+
+      const warn = vi.spyOn(getLogger('handoff'), 'warn');
+      onTestFinished(() => warn.mockRestore());
+      await expect(detectProtocol(deps, 'claude')).rejects.toMatchObject({
+        message: 'the check for a claude app failed',
+        cause: { code: 'EACCES' },
+      });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        { err: expect.objectContaining({ code: 'EACCES' }), scheme: 'claude' },
+        expect.any(String),
+      );
+
+      rmSync(join(bin, 'xdg-mime'));
+      expect(await detectProtocol(deps, 'claude')).toEqual({ installed: false });
     },
   );
 

@@ -1,5 +1,8 @@
-import { execFile } from 'node:child_process';
+import { type ExecFileException, execFile } from 'node:child_process';
 import { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
+import { getLogger } from './logger.ts';
+
+const log = getLogger('handoff');
 
 export const INSTALLED_AGENTS_SCHEMES = ['claude', 'codex', 'cursor'] as const;
 export type InstalledAgentScheme = (typeof INSTALLED_AGENTS_SCHEMES)[number];
@@ -31,7 +34,7 @@ type CacheEntry =
   | { status: 'inflight'; promise: Promise<boolean> };
 
 export function createInstalledAgentsProbe(deps: InstalledAgentsProbeDeps): {
-  probeAll: () => Promise<Record<InstalledAgentScheme, boolean>>;
+  probeAll: () => Promise<Partial<Record<InstalledAgentScheme, boolean>>>;
   probeWithCache: (scheme: InstalledAgentScheme) => Promise<boolean>;
 } {
   const cache = new Map<InstalledAgentScheme, CacheEntry>();
@@ -51,25 +54,28 @@ export function createInstalledAgentsProbe(deps: InstalledAgentsProbeDeps): {
         const installed = await deps.probe(scheme);
         cache.set(scheme, { status: 'resolved', installed, expiresAt: now() + ttl });
         return installed;
-      } catch {
-        cache.set(scheme, { status: 'resolved', installed: false, expiresAt: now() + ttl });
-        return false;
+      } catch (error) {
+        cache.delete(scheme);
+        throw error;
       }
     })();
     cache.set(scheme, { status: 'inflight', promise });
     return promise;
   }
 
-  async function probeAll(): Promise<Record<InstalledAgentScheme, boolean>> {
-    const entries = await Promise.all(
-      INSTALLED_AGENTS_SCHEMES.map(
-        async (s): Promise<readonly [InstalledAgentScheme, boolean]> => [
-          s,
-          await probeWithCache(s),
-        ],
+  async function probeAll(): Promise<Partial<Record<InstalledAgentScheme, boolean>>> {
+    const answers = await Promise.all(
+      INSTALLED_AGENTS_SCHEMES.map((scheme) =>
+        probeWithCache(scheme).then(
+          (installed) => [[scheme, installed] as const],
+          (err: unknown) => {
+            log.warn({ err, scheme }, 'could not check whether an agent app is installed');
+            return [];
+          },
+        ),
       ),
     );
-    return Object.fromEntries(entries) as Record<InstalledAgentScheme, boolean>;
+    return Object.fromEntries(answers.flat());
   }
 
   return { probeAll, probeWithCache };
@@ -86,10 +92,19 @@ export function createOsProbe(
   };
 }
 
+export function lookupAnswered(
+  err: ExecFileException | null,
+  tool: 'xdg-mime' | 'osascript' | 'reg',
+): boolean {
+  return (
+    err === null || typeof err.code === 'number' || (tool === 'xdg-mime' && err.code === 'ENOENT')
+  );
+}
+
 function probeMacOs(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<boolean> {
   const candidates = MACOS_APP_NAMES[scheme];
   function tryCandidate(appName: string): Promise<boolean> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       exec(
         'osascript',
         ['-e', `id of app "${appName}"`],
@@ -98,11 +113,8 @@ function probeMacOs(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<b
           encoding: 'utf-8',
         }),
         (err, stdout) => {
-          if (err) {
-            resolve(false);
-            return;
-          }
-          resolve(stdout.trim().length > 0);
+          if (lookupAnswered(err, 'osascript')) resolve(err === null && stdout.trim().length > 0);
+          else reject(err);
         },
       );
     });
@@ -116,7 +128,7 @@ function probeMacOs(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<b
 }
 
 function probeWindows(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     exec(
       'reg',
       ['query', `HKCR\\${scheme}`, '/ve'],
@@ -125,14 +137,15 @@ function probeWindows(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise
         encoding: 'utf-8',
       }),
       (err) => {
-        resolve(!err);
+        if (lookupAnswered(err, 'reg')) resolve(err === null);
+        else reject(err);
       },
     );
   });
 }
 
 function probeLinux(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     exec(
       'xdg-mime',
       ['query', 'default', `x-scheme-handler/${scheme}`],
@@ -141,11 +154,8 @@ function probeLinux(scheme: InstalledAgentScheme, exec: ExecFileLike): Promise<b
         encoding: 'utf-8',
       }),
       (err, stdout) => {
-        if (err) {
-          resolve(false);
-          return;
-        }
-        resolve(stdout.trim().length > 0);
+        if (lookupAnswered(err, 'xdg-mime')) resolve(err === null && stdout.trim().length > 0);
+        else reject(err);
       },
     );
   });

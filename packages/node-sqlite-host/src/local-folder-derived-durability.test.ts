@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { SESSION_ID_HEADER } from '@inkeep/openknowledge-core/public-api';
+import { FilePageSchema } from '@inkeep/openknowledge-core/schemas/api';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { getLogger } from '@inkeep/openknowledge-server';
@@ -15,11 +16,31 @@ import {
 } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { linkTablesReadiness } from '@inkeep/openknowledge-sqlite-storage/link-tables/readiness';
 import type { NodeBrainDb } from '@inkeep/openknowledge-sqlite-storage/node-storage';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { testAuthorityRegistryPath } from '../../../test-support/server-authority-registry.test-helper.ts';
 import { asCli } from './connection-type.test-helper.ts';
+import type * as DiskPageIdentities from './disk-page-identities.ts';
+import { documentPathOf } from './files-listing.test-helper.ts';
 import { type LocalFolderBrain, startLocalFolderBrain } from './local-folder.ts';
 import { documentAt, writeDocumentAt } from './write-document.test-helper.ts';
+
+const slowDisk = vi.hoisted(() => ({ read: undefined as (() => Promise<void>) | undefined }));
+
+vi.mock('./disk-page-identities.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof DiskPageIdentities>();
+  return {
+    ...actual,
+    createDiskPageIdentityReader: (
+      ...args: Parameters<typeof actual.createDiskPageIdentityReader>
+    ) => {
+      const read = actual.createDiskPageIdentityReader(...args);
+      return async (paths: readonly DocumentPath[]) => {
+        await slowDisk.read?.();
+        return read(paths);
+      };
+    },
+  };
+});
 
 const FULL = 2;
 const NORMAL = 1;
@@ -351,7 +372,7 @@ test('a brain whose newest derived commits are missing boots to the same backlin
   expect(await readsOf(reopened, count)).toEqual(finished);
 }, 120_000);
 
-const WAITED_FOR_WRITES = 'background work waited for agent writes';
+const WAITED_FOR_WRITES = 'background work waited for writes and file lists';
 
 interface WaitedForWrites {
   readonly waits: number;
@@ -429,3 +450,55 @@ test('agent requests in flight for the whole drain make the sweep and the search
   expect(loaded.searchWaitedMs).toBeGreaterThan(0);
   expect(loaded.drainMs).toBeLessThan(4 * unloaded.drainMs);
 }, 120_000);
+
+test('a file list that reads its pages from the disk makes the index pass wait, and lists every page', async () => {
+  const count = 60;
+  await seedPages(count);
+  const first = await startFolder({ serving: Promise.resolve() });
+  await drained(first);
+  const databaseFile = first.localBrain.project.db.file;
+  await first.close();
+  open.splice(open.indexOf(first), 1);
+  const owed = new DatabaseSync(databaseFile);
+  owed.exec('DELETE FROM doc_md_chunks; DELETE FROM doc_md_heads; DELETE FROM search_documents;');
+  owed.close();
+
+  const info = vi.spyOn(getLogger('local-folder-host'), 'info');
+  const reading = Promise.withResolvers<void>();
+  const disk = Promise.withResolvers<void>();
+  slowDisk.read = () => {
+    reading.resolve();
+    return disk.promise;
+  };
+  onTestFinished(() => {
+    disk.resolve();
+    slowDisk.read = undefined;
+    info.mockRestore();
+  });
+  const serving = Promise.withResolvers<void>();
+  const brain = await startFolder({ serving: serving.promise });
+  const listing = brain.fetch(
+    new Request(`${BRAIN_URL}/files?recursive=true&limit=5000`, asCli({})),
+  );
+  await Promise.race([reading.promise, listing]);
+  serving.resolve();
+  try {
+    await vi.waitFor(async () => {
+      const { rows } = await brain.localBrain.project.db.query<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM search_documents',
+      );
+      expect(rows[0]?.total).toBeGreaterThanOrEqual(count);
+    }, DRAINED);
+  } finally {
+    disk.resolve();
+  }
+
+  const { items } = FilePageSchema.parse(await (await listing).json());
+  expect(items.filter((item) => documentPathOf(item)?.startsWith('notes/page-'))).toHaveLength(
+    count,
+  );
+  await brain.close();
+  open.splice(open.indexOf(brain), 1);
+  const [waited] = info.mock.calls.find((call) => call[1] === WAITED_FOR_WRITES) ?? [];
+  expect((waited as WaitedForWrites | undefined)?.waits).toBeGreaterThan(0);
+}, 60_000);

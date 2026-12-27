@@ -232,7 +232,12 @@ test.each(['local creation', 'Cloud call'])(
     expect(await view.list({ fresh: true })).toEqual([]);
     expect(view.notices?.()).toContainEqual(expect.stringContaining(guide));
     if (action === 'local creation') {
-      expect(await view.createLocalBrain?.({ source: 'existing', folder: home })).toMatchObject({
+      expect(
+        await view.createLocalBrain?.(
+          { source: 'existing', folder: home },
+          new AbortController().signal,
+        ),
+      ).toMatchObject({
         kind: 'opening',
       });
     } else {

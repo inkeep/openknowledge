@@ -581,21 +581,23 @@ test('while the Cloud catalog is incomplete, a former alias is not taken as the 
 });
 
 test("a view hands local brain creates to the host with the caller's working directory", async () => {
+  const call = new AbortController();
   const asked: CreateLocalBrainRequest[] = [];
   const discover = () => entries;
   const brains = createGatewayBrains({
     local: createLocalBrains({ discover, keepalive: false, log: () => undefined }),
     discover,
     stateRoot: root,
-    createLocalBrain: async (request) => {
+    createLocalBrain: async (request, signal) => {
+      expect(signal).toBe(call.signal);
       asked.push(request);
       return { kind: 'refused', reason: 'folder-missing', message: 'missing' };
     },
   });
   const inNotes = brains.brainsFor({ cwd: join(root, 'notes') });
-  await inNotes.createLocalBrain?.({ source: 'existing', folder: 'sub' });
-  await inNotes.createLocalBrain?.({ source: 'new', folder: 'x', cwd: '/elsewhere' });
-  await brains.brainsFor({}).createLocalBrain?.({ source: 'new', folder: '/abs' });
+  await inNotes.createLocalBrain?.({ source: 'existing', folder: 'sub' }, call.signal);
+  await inNotes.createLocalBrain?.({ source: 'new', folder: 'x', cwd: '/elsewhere' }, call.signal);
+  await brains.brainsFor({}).createLocalBrain?.({ source: 'new', folder: '/abs' }, call.signal);
   expect(asked).toEqual([
     { source: 'existing', folder: 'sub', cwd: join(root, 'notes') },
     { source: 'new', folder: 'x', cwd: '/elsewhere' },
@@ -625,7 +627,10 @@ test('after a create answers, the working folder is asked about again instead of
     const view = brains.brainsFor({ cwd });
     await view.current?.();
     expect(view.notices?.().join('\n')).toContain('is not one of your brains yet');
-    await view.createLocalBrain?.({ source: 'existing', folder: cwd });
+    await view.createLocalBrain?.(
+      { source: 'existing', folder: cwd },
+      new AbortController().signal,
+    );
     await view.current?.();
     expect(view.notices?.().join('\n')).not.toContain('is not one of your brains yet');
   } finally {
