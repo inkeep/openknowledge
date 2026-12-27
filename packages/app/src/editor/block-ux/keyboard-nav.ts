@@ -176,6 +176,21 @@ function tryLeaveSelfClosingComponentUp(editor: Editor): boolean {
   return true;
 }
 
+const CALLOUTS: ReadonlySet<unknown> = new Set(['Callout', 'GFMCallout']);
+
+function takeOutEmptyCallout({ state, view }: Editor): boolean {
+  const { $from, empty } = state.selection;
+  const { isTextblock, content } = $from.parent;
+  if (!empty || $from.depth < 2 || !isTextblock || content.size > 0) return false;
+  const { attrs, childCount } = $from.node(-1);
+  if (!CALLOUTS.has(attrs.componentName) || attrs.props.title || childCount > 1) return false;
+  const start = $from.before(-1);
+  const line = state.schema.nodes.paragraph.create();
+  const tr = state.tr.replaceWith(start, $from.after(-1), line);
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, start + 1)).scrollIntoView());
+  return true;
+}
+
 function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
   const caret = Selection.findFrom($end, -1, true);
   if (!caret) return null;
@@ -263,6 +278,9 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
       ...(isMacOS() || isiOS()
         ? { 'Mod-ArrowDown': goToEnd, 'Shift-Mod-ArrowDown': extendToEnd, 'Shift-End': extendToEnd }
         : { 'Mod-End': goToEnd, 'Shift-Mod-End': extendToEnd }),
+
+      Backspace: ({ editor }) => takeOutEmptyCallout(editor),
+      'Mod-Backspace': ({ editor }) => takeOutEmptyCallout(editor),
 
       Escape: ({ editor }) => {
         const { state } = editor;

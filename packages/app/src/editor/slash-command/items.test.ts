@@ -80,8 +80,33 @@ describe('what the slash menu offers', () => {
     ['Chart', 'Chart'],
     ['html', 'HTML'],
     ['math', 'Math'],
-  ])('/%s offers the block of that name first', (query, label) => {
+    ['ordered', 'Ordered List'],
+    ['li', 'Bullet List'],
+    ['block', 'Code Block'],
+    ['note', 'Callout'],
+  ])('/%s offers %s first', (query, label) => {
     expect(labels(offered(page(), query))[0]).toBe(label);
+  });
+
+  test('/ordered offers the numbered list first where the names of the lists are translated', () => {
+    const { state } = page();
+    const inSpanish: Record<string, string> = {
+      bulletList: 'Lista con viñetas',
+      orderedList: 'Lista numerada',
+    };
+    const items = offered(page()).map((item) => ({
+      ...item,
+      label: inSpanish[item.name] ?? item.label,
+    }));
+
+    const found = buildSlashMenuItems({
+      sources: [() => items],
+      categoryOrder: ['basic'],
+      query: 'ordered',
+      state,
+    });
+
+    expect(labels(found)[0]).toBe('Lista numerada');
   });
 
   test('every command says under its preview what it inserts, and no two share a name', () => {

@@ -613,6 +613,34 @@ test('an arrow from a selected paragraph still selects an empty callout next to 
   }
 });
 
+test.each(['Callout', 'GFMCallout'])(
+  'Backspace in an empty %s takes it out, and what is typed next stands in its place',
+  async (name) => {
+    const empty = component(name, { type: 'note' }, paragraph(''));
+    const editor = await openBlocks(paragraph('Above'), empty, paragraph('Below'));
+    editor.commands.setTextSelection('Above'.length + 4);
+
+    await userEvent.keyboard('{Backspace}Plans');
+
+    expect(getSharedMarkdownManager().serialize(editor.getJSON())).toBe(
+      'Above\n\nPlans\n\nBelow\n',
+    );
+  },
+);
+
+test.each([
+  ['a title', component('Callout', { type: 'note', title: 'Careful' }, paragraph(''))],
+  ['more text', callout(paragraph(''), paragraph('Careful'))],
+])('Backspace on an empty line leaves a callout with %s where it is', async (_what, block) => {
+  const editor = await openBlocks(paragraph('Above'), block);
+  const before = editor.getJSON();
+  editor.commands.setTextSelection('Above'.length + 4);
+
+  await userEvent.keyboard('{Backspace}');
+
+  expect(editor.getJSON()).toEqual(before);
+});
+
 describe('the key to the end of a page longer than two screens', () => {
   const LINES = Array.from({ length: 60 }, (_, index) => paragraph(`Line ${index + 1}.`));
   const TO_END = isMacOS() ? '{Meta>}{ArrowDown}{/Meta}' : '{Control>}{End}{/Control}';

@@ -9,6 +9,7 @@ interface ApplySlashCommandItemArgs {
 
 export function applySlashCommandItem({ editor, item, range }: ApplySlashCommandItemArgs): void {
   const deferred: Array<() => void> = [];
+  const typed = editor.state.doc.textBetween(range.from, range.to).slice(1);
   let itemError: unknown;
 
   try {
@@ -22,6 +23,7 @@ export function applySlashCommandItem({ editor, item, range }: ApplySlashCommand
             editor,
             chain: props.chain,
             state: props.state,
+            typed,
             afterCommit: (fn) => deferred.push(fn),
           });
         } catch (err) {

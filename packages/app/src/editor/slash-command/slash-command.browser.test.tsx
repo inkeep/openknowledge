@@ -1,5 +1,4 @@
 import type { Editor } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
 import { Sparkles } from 'lucide-react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
@@ -140,6 +139,21 @@ test('a command picked with Enter, Tab or the mouse replaces what was typed for 
   expect(editor.state.doc.textContent).not.toContain('/');
 });
 
+test('a command is found by its whole name, a space goes with other text, and a menu closed with Escape stays closed', async () => {
+  const { editor } = await openPage();
+
+  await userEvent.keyboard('/heading 2{Enter}Plans{Enter}/ordered l{Enter}First');
+  expect(savedMarkdown(editor)).toBe('## Plans\n\n1. First\n');
+
+  await userEvent.keyboard('{Enter}{Enter}/code r');
+  await expect.element(menu).not.toBeInTheDocument();
+  await userEvent.keyboard('{Enter}/heading');
+  await expect.element(menu).toBeVisible();
+  await userEvent.keyboard('{Escape} 2');
+  await expect.element(menu).not.toBeInTheDocument();
+  expect(savedMarkdown(editor)).toBe('## Plans\n\n1. First\n\n/code r\n\n/heading 2\n');
+});
+
 test('the menu opens right below a caret on the first line and right above one on the last, inside the page', async () => {
   const lines = Array.from({ length: 30 }, (_, index) => `Line ${index}`);
   const { editor, pane } = await openPage(lines.join('\n\n'));
@@ -205,22 +219,68 @@ test('a new image opens its own properties, not those of the image above, and af
     .toBe('<img src="/prior.png" />\n\nNotes\n\n<img src="/test.png" />\n\nAfter\n');
 });
 
-test('Escape from the properties of a new Callout leaves it selected, and undo then takes it back', async () => {
+test.each([
+  ['callout', /^<Callout [^>]*>\n {2}Careful\n<\/Callout>\n$/],
+  ['tabs', /<Tab label="Tab 1">\n {4}Careful\n {2}<\/Tab>/],
+  ['mirror source', /^<MirrorSource name="source">\n {2}Careful\n<\/MirrorSource>\n$/],
+])('what is typed right after a new %s is its text', async (command, saved) => {
+  const { editor } = await openPage();
+  await pick(editor, command);
+
+  await userEvent.keyboard('Careful');
+
+  await expect.element(page.getByText('Careful')).toBeVisible();
+  expect(savedMarkdown(editor)).toMatch(saved);
+  expect(page.getByRole('dialog').query()).toBeNull();
+});
+
+test('what is typed after a second callout, made below the words of the first, is the text of the second', async () => {
   const { editor } = await openPage();
   await pick(editor, 'callout');
+  await userEvent.keyboard('Careful{Enter}{Enter}');
+  await pick(editor, 'warning');
 
-  const panel = page.getByRole('dialog', { name: 'Callout Properties' });
-  await expect.element(panel).toBeVisible();
-  await userEvent.keyboard('{Escape}');
-  await expect.element(panel).not.toBeInTheDocument();
-  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
-  const { selection } = editor.state;
-  expect(selection instanceof NodeSelection && selection.node.attrs.componentName).toBe('Callout');
+  await userEvent.keyboard('Hot stove');
+
+  expect(savedMarkdown(editor)).toMatch(
+    /^<Callout type="note"[^>]*>\s*Careful\s*<Callout type="warning"[^>]*>\s*Hot stove\s*<\/Callout>\s*<\/Callout>\n$/,
+  );
+});
+
+test.each([
+  ['callout', 'note'],
+  ['warning', 'warning'],
+  ['dang', 'danger'],
+  ['a', 'note'],
+])('/%s makes a callout of the type "%s"', async (typed, type) => {
+  const { editor } = await openPage();
+  editor.commands.insertContent(`/${typed}`);
+
+  await userEvent.click(menu.getByRole('option', { name: 'Callout' }));
+
+  await expect.poll(() => savedMarkdown(editor)).toContain(`<Callout type="${type}"`);
+});
+
+test('undo takes a new callout back, and typing goes on from there', async () => {
+  const { editor } = await openPage();
+  await pick(editor, 'callout');
 
   await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
   await expect.poll(() => savedMarkdown(editor)).toBe('/callout\n');
   await userEvent.keyboard('typed on');
   await expect.poll(() => savedMarkdown(editor)).toContain('typed on');
+});
+
+test('a new accordion asks for its title', async () => {
+  const { editor } = await openPage();
+  await pick(editor, 'accordion');
+  await expect
+    .element(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }))
+    .toHaveFocus();
+
+  await userEvent.keyboard('Packing');
+
+  await expect.poll(() => savedMarkdown(editor)).toContain(' title="Packing"');
 });
 
 test('a new diagram opens its source to write in, and saving puts it in the page', async () => {

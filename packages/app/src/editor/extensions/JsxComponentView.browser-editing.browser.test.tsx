@@ -9,7 +9,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
 import { DocumentEditsContext } from '../document-access';
 import { getDescriptor } from '../registry';
-import { focusInsertedComponent } from '../slash-command/component-items.tsx';
+import { focusInsertedComponent, selectForAutoOpen } from '../slash-command/component-items.tsx';
 import { JsxComponent } from './jsx-component';
 
 const PIXEL =
@@ -72,9 +72,22 @@ describe('typing after a change to the properties of a block component', () => {
   const pressEnter = () => userEvent.keyboard('{Enter}');
   const pressDone = () => userEvent.click(page.getByRole('button', { name: 'Done' }));
 
+  function lastBlock({ state }: Editor): number {
+    return state.doc.content.size - (state.doc.lastChild?.nodeSize ?? 0);
+  }
+
   function openAsAnInsertDoes(editor: Editor, componentName: string) {
-    const lastBlock = editor.state.doc.content.size - (editor.state.doc.lastChild?.nodeSize ?? 0);
-    act(() => focusInsertedComponent(editor, lastBlock, getDescriptor(componentName)));
+    act(() => focusInsertedComponent(editor, lastBlock(editor), getDescriptor(componentName)));
+  }
+
+  async function selectAndOpen(editor: Editor, componentName: string) {
+    const properties = page.getByRole('button', { name: `${componentName} properties` });
+    act(() => {
+      editor.view.focus();
+      editor.commands.setNodeSelection(lastBlock(editor));
+      properties.element().focus();
+    });
+    await userEvent.keyboard('{Enter}');
   }
 
   async function openFromTheToolbar() {
@@ -135,7 +148,7 @@ describe('typing after a change to the properties of a block component', () => {
   ])('goes into a callout closed with %s, and keeps its content', async (_control, close) => {
     const editor = mountEditor('Notes\n\n<Callout title="Old">\n\nInside\n\n</Callout>\n');
     await renderedCalloutParagraph();
-    openAsAnInsertDoes(editor, 'Callout');
+    await selectAndOpen(editor, 'Callout');
     await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
 
     await close();
@@ -157,7 +170,7 @@ describe('typing after a change to the properties of a block component', () => {
     await expect.element(page.getByText('Old', { exact: true })).toBeVisible();
     await expect.element(page.getByText('Hidden', { exact: true })).not.toBeVisible();
     const belowNotes = editor.state.doc.child(0).nodeSize;
-    act(() => focusInsertedComponent(editor, belowNotes, getDescriptor('Accordion')));
+    act(() => selectForAutoOpen(editor, belowNotes));
     await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
 
     await pressEnter();
@@ -173,7 +186,7 @@ describe('typing after a change to the properties of a block component', () => {
     await page.getByRole('tab', { name: 'Two' }).click();
     await expect.element(page.getByText('Second')).toBeVisible();
     await expect.element(page.getByText('First')).not.toBeVisible();
-    openAsAnInsertDoes(editor, 'Tabs');
+    await selectAndOpen(editor, 'Tabs');
 
     await pressDone();
     await typeOnceClosed(editor, 'Typed ');

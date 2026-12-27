@@ -2099,6 +2099,35 @@ section[data-editor-pane-id] {
   outline-offset: 2px;
 }
 
+.ProseMirror
+  :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    ul,
+    ol,
+    li,
+    blockquote,
+    aside,
+    hr,
+    .link-ref-def,
+    .node-rawMdxFallback
+  ).ProseMirror-selectednode,
+.ProseMirror
+  .node-codeBlock.ProseMirror-selectednode
+  .ok-codeblock:not([data-code-visible="false"])
+  > pre {
+  box-shadow:
+    inset 0 0 0 100vmax color-mix(in srgb, var(--selection-soft) 50%, transparent),
+    0 0 0 0.25rem color-mix(in srgb, var(--selection-soft) 50%, transparent);
+  outline: 2px solid var(--primary);
+  outline-offset: 0.25rem;
+}
+
 .ProseMirror [data-component-type="align-block"] img {
   display: inline-block;
 }

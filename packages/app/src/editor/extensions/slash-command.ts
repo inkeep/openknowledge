@@ -23,7 +23,13 @@ export interface SlashCommandOptions {
 
 function leadWithNamedItem(items: SlashCommandItem[], query: string): SlashCommandItem[] {
   const typed = query.toLowerCase();
-  const named = items.find(({ label }) => label.toLowerCase() === typed);
+  const begins = (name: string) => name.toLowerCase().startsWith(typed);
+  const named =
+    items.find(({ label }) => label.toLowerCase() === typed) ??
+    items.find(({ label, aliases = [] }) =>
+      [label, ...label.split(' '), ...aliases].some(begins),
+    ) ??
+    items.find(({ name }) => begins(name));
   if (named === undefined) return items;
   const rank = (item: SlashCommandItem) => {
     if (item === named) return 0;
@@ -97,26 +103,23 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
       ...new Set(['skills', 'basic', 'insert', ...Object.keys(categoryLabels)]),
     ];
 
+    const offered = (query: string) =>
+      buildSlashMenuItems({ sources, categoryOrder, query, state: editor.state, editor });
+
     return suggestionMenu<SlashCommandItem>({
       editor,
       pluginKey: slashCommandKey,
       label: 'slash-command',
       insideEditorPane: true,
       allowedPrefixes: [...SUGGESTION_TRIGGER_PREFIXES],
-      match: createTriggerMatcher(SLASH_TRIGGER_CHARS),
+      match: createTriggerMatcher(SLASH_TRIGGER_CHARS, (typed) =>
+        offered(typed).some(({ label }) => label.toLowerCase().startsWith(typed.toLowerCase())),
+      ),
       allow: suggestionAllow,
       menu: (props) => createElement(SlashCommandMenu, { ...props, categoryLabels }),
       itemKey: ({ name }) => name,
       open: () => ({
-        lookup: (query) => ({
-          items: buildSlashMenuItems({
-            sources,
-            categoryOrder,
-            query,
-            state: editor.state,
-            editor,
-          }),
-        }),
+        lookup: (query) => ({ items: offered(query) }),
       }),
       command: ({ range, props: item }) => applySlashCommandItem({ editor, item, range }),
     });

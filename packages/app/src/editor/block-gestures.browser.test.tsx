@@ -13,9 +13,11 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { fillContrast, rgba } from '../../tests/foundation/theme-contrast.test-helper';
 import realShotUrl from '../../tests/stress/_fixtures/real-shot.png?url';
 import realVideoUrl from '../../tests/stress/_fixtures/real-video.mp4?url';
 import { getEditorForDoc } from './active-editor';
+import { dispatchClipboardEvent } from './clipboard/clipboard-editor.test-helper';
 import { resetPasteFailureThrottle } from './clipboard/paste-failure-toast';
 import { sharedExtensions } from './extensions/shared';
 import { applyRemoteChange, buildSeededPatternDProvider } from './pattern-d-provider.test-helper';
@@ -134,6 +136,20 @@ function topOf(text: string): Point {
 
 const ringOf = (name: string) => Number(getComputedStyle(component(name), '::after').opacity);
 
+function hasVisibleOutline(block: Element): boolean {
+  const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(block);
+  if (outlineStyle === 'none' || Number.parseFloat(outlineWidth) < 1) return false;
+  const color = rgba(outlineColor);
+  return color[3] === 1 && fillContrast(color, [1, 1, 1]) >= 3;
+}
+
+function looksSelected(text: string): boolean {
+  const { dom } = editor.view;
+  let block = rangeOf(text).startContainer.parentElement;
+  while (block && block !== dom && !hasVisibleOutline(block)) block = block.parentElement;
+  return block !== dom;
+}
+
 function component(name: string): HTMLElement {
   const wrapper = editor.view.dom.querySelector<HTMLElement>(`[data-component-name="${name}"]`);
   assert(wrapper, `no ${name} in the editor`);
@@ -222,6 +238,61 @@ test('the handle of a paragraph, a component and an image selects that block', a
   await expect.element(status).toHaveTextContent('Selected: Image');
   await userEvent.keyboard('{Delete}');
   expect(saved()).toBe('Last\n');
+});
+
+test('each kind of text looks selected when its handle takes it, and is copied without that look', async ({
+  task,
+}) => {
+  await open(
+    [
+      '## Heading',
+      'Paragraph',
+      '- Bullet',
+      '> Quote',
+      '```js\nCode\n```',
+      '<!-- Hidden -->',
+      'Marked[^1]',
+      '[^1]: Footnote',
+      '[Address]: https://example.com',
+      '<Odd>\n\nSource\n\n</Odd>',
+      '***',
+    ].join('\n\n'),
+  );
+  const { dom } = editor.view;
+  await expect
+    .poll(() => dom.querySelector('.cm-content'), { timeout: task.timeout / 2 })
+    .not.toBeNull();
+  for (const text of [
+    'Heading',
+    'Paragraph',
+    'Bullet',
+    'Quote',
+    'Code',
+    'Hidden',
+    'Footnote',
+    'Address',
+    'Source',
+  ]) {
+    expect(looksSelected(text), text).toBe(false);
+    await selectWithHandle(middle(boxOf(text)), /^Select /);
+    await expect.poll(() => looksSelected(text), { message: text }).toBe(true);
+  }
+  const divider = dom.querySelector('hr');
+  assert(divider);
+  expect(hasVisibleOutline(divider)).toBe(false);
+  editor.commands.setNodeSelection(editor.view.posAtDOM(divider, 0));
+  expect(hasVisibleOutline(divider)).toBe(true);
+
+  await selectWithHandle(middle(boxOf('Paragraph')), 'Select paragraph');
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  const copy = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+  const { backgroundColor, boxShadow, outline } = copy.querySelector('p')?.style ?? {};
+  expect({ backgroundColor, boxShadow, outline }).toEqual({
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    boxShadow: '',
+    outline: '',
+  });
 });
 
 test.for([
@@ -470,6 +541,11 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
 
   await drag(await handleOver(first, 'Select paragraph'), below);
   await vi.waitFor(() => expect(saved()).toBe('Second\n\nThird\n\nFirst\n'));
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe('First\n\nSecond\n\nThird\n');
+  await expect.poll(() => looksSelected('First')).toBe(true);
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(saved()).toBe('Second\n\nThird\n\nFirst\n');
 
   await select('Second');
   await expect.element(toolbar).toBeVisible();

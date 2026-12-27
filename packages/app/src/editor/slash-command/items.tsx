@@ -36,6 +36,8 @@ export interface SlashCommandContext {
 
   editor: Editor;
 
+  typed: string;
+
   afterCommit: (fn: () => void) => void;
 }
 

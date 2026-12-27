@@ -17,18 +17,20 @@ export const SLASH_TRIGGER_CHARS: readonly string[] = ['/', '\uff0f'];
 
 export function createTriggerMatcher(
   triggerChars: readonly string[],
+  beginsAName: (typed: string) => boolean = () => false,
 ): (config: Trigger) => SuggestionMatch {
   const chars = triggerChars.map(escapeForRegEx).join('');
-  const pattern = new RegExp(`[${chars}][^\\s${chars}]*`, 'g');
+  const word = new RegExp(`[${chars}][^\\s${chars}]*`, 'g');
+  const words = new RegExp(`[${chars}][^\\s${chars}]+\\s[^${chars}]*$`);
   return ({ allowedPrefixes, $position }) => {
     const text = $position.nodeBefore?.isText ? $position.nodeBefore.text : undefined;
     if (!text) return null;
-    const match = Array.from(text.matchAll(pattern)).pop();
-    if (match === undefined) return null;
-    const prefix = text.slice(Math.max(0, match.index - 1), match.index);
-    if (allowedPrefixes !== null && prefix !== '' && !allowedPrefixes.includes(prefix)) {
-      return null;
-    }
+    const opensAt = (index: number) =>
+      index === 0 || allowedPrefixes === null || allowedPrefixes.includes(text.charAt(index - 1));
+    const spaced = words.exec(text);
+    const isName = spaced !== null && opensAt(spaced.index) && beginsAName(spaced[0].slice(1));
+    const match = isName ? spaced : Array.from(text.matchAll(word)).pop();
+    if (!match || !opensAt(match.index)) return null;
     const from = $position.pos - text.length + match.index;
     const to = from + match[0].length;
     if (from >= $position.pos || to < $position.pos) return null;

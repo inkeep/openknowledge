@@ -1,6 +1,7 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
+import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { CopyPlus, ExternalLink, FileUp, Hash, Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -317,9 +318,12 @@ function getDefaultProps(descriptor: JsxComponentDescriptor): Record<string, unk
   return defaults;
 }
 
-export function createChildNode(childName: string): Record<string, unknown> {
+export function createChildNode(
+  childName: string,
+  chosenProps: Record<string, unknown> = {},
+): Record<string, unknown> {
   const childDesc = getDescriptor(childName);
-  const defaultProps = getDefaultProps(childDesc);
+  const props = { ...getDefaultProps(childDesc), ...chosenProps };
   return {
     type: 'jsxComponent',
     attrs: {
@@ -328,7 +332,7 @@ export function createChildNode(childName: string): Record<string, unknown> {
       attributes: [],
       sourceRaw: '',
       sourceDirty: true,
-      props: defaultProps,
+      props,
     },
     content: childDesc.hasChildren ? [{ type: 'paragraph' }] : undefined,
   };
@@ -370,21 +374,31 @@ export function focusInsertedComponent(
   insertPos: number,
   descriptor: JsxComponentDescriptor,
 ): void {
-  const hasEditableProps = descriptor.props.some(
-    (p) => !('hidden' in p && p.hidden) && p.type !== 'reactnode',
+  const { props } = editor.state.doc.nodeAt(insertPos)?.attrs ?? {};
+  const hasTextToFillIn = descriptor.props.some(
+    (prop) => prop.type === 'string' && prop.required && !prop.hidden && !props?.[prop.name],
   );
 
-  if (hasEditableProps || !descriptor.hasChildren) {
+  if (hasTextToFillIn || !descriptor.hasChildren) {
     selectForAutoOpen(editor, insertPos);
   } else {
-    editor.commands.setTextSelection(insertPos + 2);
+    const $content = editor.state.doc.resolve(insertPos + 1);
+    editor.commands.setTextSelection(Selection.near($content).from);
   }
+}
+
+function propNamedBy(typed: string, { props, searchTerms = [] }: JsxComponentDescriptor) {
+  const named = searchTerms.filter((term) => term.startsWith(typed.toLowerCase()));
+  const [value] = named;
+  if (value === undefined || named.length > 1) return {};
+  const prop = props.find((each) => each.type === 'enum' && each.enumValues.includes(value));
+  return prop === undefined ? {} : { [prop.name]: value };
 }
 
 function createInsertCommand(
   descriptor: JsxComponentDescriptor,
 ): (ctx: SlashCommandContext) => void {
-  return ({ chain, state, editor, afterCommit }: SlashCommandContext) => {
+  return ({ chain, state, editor, typed, afterCommit }: SlashCommandContext) => {
     const beforeRefs = new WeakSet<object>();
     state.doc.descendants((node) => {
       if (node.type.name === 'jsxComponent' && node.attrs.componentName === descriptor.name) {
@@ -392,7 +406,7 @@ function createInsertCommand(
       }
     });
 
-    const inserted = createChildNode(descriptor.name);
+    const inserted = createChildNode(descriptor.name, propNamedBy(typed, descriptor));
     if (descriptor.name === 'Tabs') {
       const tab1 = createChildNode('Tab');
       const tab2 = createChildNode('Tab');
@@ -414,7 +428,6 @@ function createInsertCommand(
     afterCommit(() => {
       let insertPos = -1;
       editor.state.doc.descendants((node, pos) => {
-        if (insertPos >= 0) return false;
         if (
           node.type.name === 'jsxComponent' &&
           node.attrs.componentName === descriptor.name &&
