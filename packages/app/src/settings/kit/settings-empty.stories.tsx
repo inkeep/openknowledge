@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { FileTextIcon } from 'lucide-react';
+import { FileTextIcon, Trash2Icon } from 'lucide-react';
 import { BrainIcon } from '@/components/icons/BrainIcon';
 import { SettingsEmpty } from './settings-empty';
 
@@ -11,7 +11,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'What a settings list shows before it has anything in it: an icon, a short title and one sentence on what will show up there.',
+          'What a settings list shows before it has anything in it: an icon, a short title and, when the title does not say enough, one sentence on what will show up there.',
       },
     },
   },
@@ -38,5 +38,13 @@ export const NoFiles: Story = {
     icon: FileTextIcon,
     title: 'No documents yet',
     description: 'The largest pages and other editable files show up here.',
+  },
+};
+
+export const TitleOnly: Story = {
+  args: {
+    icon: Trash2Icon,
+    title: 'Nothing in the trash',
+    description: undefined,
   },
 };

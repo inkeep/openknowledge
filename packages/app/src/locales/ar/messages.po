@@ -6093,9 +6093,6 @@ msgstr "الملفات المحذوفة وسجلها"
 msgid "Deleted items"
 msgstr "العناصر المحذوفة"
 
-msgid "Deleted pages, folders, attachments and skills show up here."
-msgstr "تظهر هنا الصفحات والمجلدات والمرفقات والمهارات المحذوفة."
-
 msgid "Deleted with your account unless you pick a new Owner"
 msgstr "تُحذف مع حسابك ما لم تختر مالكًا جديدًا"
 

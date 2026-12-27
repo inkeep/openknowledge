@@ -6093,9 +6093,6 @@ msgstr "Fichiers supprimés et leur historique"
 msgid "Deleted items"
 msgstr "Éléments supprimés"
 
-msgid "Deleted pages, folders, attachments and skills show up here."
-msgstr "Les pages, dossiers, pièces jointes et compétences supprimés apparaissent ici."
-
 msgid "Deleted with your account unless you pick a new Owner"
 msgstr "Supprimés avec votre compte, sauf si vous choisissez un nouveau Propriétaire"
 

@@ -6093,9 +6093,6 @@ msgstr "已刪除的檔案及其紀錄"
 msgid "Deleted items"
 msgstr "已刪除的項目"
 
-msgid "Deleted pages, folders, attachments and skills show up here."
-msgstr "已刪除的頁面、資料夾、附件和技能會顯示在這裡。"
-
 msgid "Deleted with your account unless you pick a new Owner"
 msgstr "除非你選擇新擁有者，否則將隨你的帳戶刪除"
 

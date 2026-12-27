@@ -283,11 +283,7 @@ function ToolsContent({
             </div>
           </div>
         ) : rows.length === 0 ? (
-          <SettingsEmpty
-            icon={SearchX}
-            title={t`No AI tools found on this device.`}
-            description={null}
-          />
+          <SettingsEmpty icon={SearchX} title={t`No AI tools found on this device.`} />
         ) : null}
         <span role="status" className="sr-only">
           {attempt !== null && rows.some((row) => row.blocked !== null) ? t`Checking` : null}

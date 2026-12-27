@@ -6095,9 +6095,6 @@ msgstr "Удалённые файлы и их история"
 msgid "Deleted items"
 msgstr "Удалённые элементы"
 
-msgid "Deleted pages, folders, attachments and skills show up here."
-msgstr "Здесь появятся удалённые страницы, папки, вложения и навыки."
-
 msgid "Deleted with your account unless you pick a new Owner"
 msgstr "Удаляется вместе с вашим аккаунтом, если не выбрать нового владельца"
 

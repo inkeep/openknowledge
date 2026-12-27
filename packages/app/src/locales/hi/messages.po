@@ -6093,9 +6093,6 @@ msgstr "हटाई गई फ़ाइलें और उनका इति�
 msgid "Deleted items"
 msgstr "हटाए गए आइटम"
 
-msgid "Deleted pages, folders, attachments and skills show up here."
-msgstr "हटाए गए पेज, फ़ोल्डर, अटैचमेंट और स्किल यहाँ दिखते हैं।"
-
 msgid "Deleted with your account unless you pick a new Owner"
 msgstr "जब तक आप नया स्वामी नहीं चुनते, ये आपके खाते के साथ हटा दिए जाएँगे"
 

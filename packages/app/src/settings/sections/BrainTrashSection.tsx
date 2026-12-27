@@ -218,11 +218,7 @@ export function BrainTrashSection({ unavailable }: BrainTrashSectionProps) {
       }
     >
       {entries.length === 0 ? (
-        <SettingsEmpty
-          icon={Trash2Icon}
-          title={<Trans>Nothing in the trash</Trans>}
-          description={<Trans>Deleted pages, folders, attachments and skills show up here.</Trans>}
-        />
+        <SettingsEmpty icon={Trash2Icon} title={<Trans>Nothing in the trash</Trans>} />
       ) : (
         <TrashTable
           entries={entries}

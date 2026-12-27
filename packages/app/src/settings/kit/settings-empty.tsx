@@ -20,7 +20,7 @@ export function SettingsEmpty({
 }: {
   readonly icon: LucideIcon;
   readonly title: ReactNode;
-  readonly description: ReactNode;
+  readonly description?: ReactNode;
   readonly action?: ReactNode;
   readonly align?: 'center' | 'start';
   readonly 'aria-hidden'?: true;
@@ -35,7 +35,7 @@ export function SettingsEmpty({
           <Icon aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description === undefined ? null : <EmptyDescription>{description}</EmptyDescription>}
       </EmptyHeader>
       {action === undefined ? null : (
         <EmptyContent className={align === 'start' ? 'max-w-none items-start' : undefined}>
