@@ -17901,7 +17901,6 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `micromark-core-commonmark@2.0.3` | `patches/micromark-core-commonmark@2.0.3.patch` |
 | `micromark-extension-gfm-autolink-literal@2.1.0` | `patches/micromark-extension-gfm-autolink-literal@2.1.0.patch` |
 | `micromark-extension-gfm-footnote@2.1.0` | `patches/micromark-extension-gfm-footnote@2.1.0.patch` |
-| `next-validate-link@1.6.6` | `patches/next-validate-link@1.6.6.patch` |
 | `pdfjs-dist@6.2.108` | `patches/pdfjs-dist@6.2.108.patch` |
 | `prosemirror-tables@1.8.5` | `patches/prosemirror-tables@1.8.5.patch` |
 | `prosemirror-view@1.44.3` | `patches/prosemirror-view@1.44.3.patch` |

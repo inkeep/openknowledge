@@ -168,7 +168,6 @@ patchedDependencies:
   micromark-extension-gfm-autolink-literal@2.1.0: bf6dea8a8b31643b7867f7970f8f514467a9848d8e8be4a354757b59bd2de2c5
   micromark-extension-gfm-footnote@2.1.0: 9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
-  next-validate-link@1.6.6: 74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
   prosemirror-tables@1.8.5: 4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8
   prosemirror-view@1.44.3: 88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3
@@ -363,8 +362,8 @@ importers:
         specifier: 0.4.9
         version: 0.4.9
       next-validate-link:
-        specifier: ^1.6.6
-        version: 1.6.6(patch_hash=74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a)(@types/mdast@4.0.4)(@types/unist@3.0.3)(supports-color@7.2.0)
+        specifier: ^1.6.8
+        version: 1.6.8(@types/mdast@4.0.4)(@types/unist@3.0.3)(supports-color@7.2.0)
       openstylus:
         specifier: 0.26.0
         version: 0.26.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.0.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.13.3))(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1))
@@ -14570,8 +14569,8 @@ packages:
       react: 19.3.1
       react-dom: 19.3.1
 
-  next-validate-link@1.6.6:
-    resolution: {integrity: sha512-Ep96TQ2zkaVi/ekByURk1fT75xymRfai+SCPEjX/ld64AA+dMjqhsDxERbdDIKONZGcHTypEE27fOY7eyMZIdw==}
+  next-validate-link@1.6.8:
+    resolution: {integrity: sha512-y1oWgl5jG3OLy7pY9b7JLs18HSU/CI0jpGCnTPp9rAnLv6JZfZ9ql4d6IyI7eRuubxDIKaQnokm+DXtWQeapnA==}
     peerDependencies:
       '@react-router/dev': 7.x.x
       '@types/mdast': '*'
@@ -31320,9 +31319,8 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  next-validate-link@1.6.6(patch_hash=74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a)(@types/mdast@4.0.4)(@types/unist@3.0.3)(supports-color@7.2.0):
+  next-validate-link@1.6.8(@types/mdast@4.0.4)(@types/unist@3.0.3)(supports-color@7.2.0):
     dependencies:
-      js-yaml: 4.3.2
       picocolors: 1.1.1
       remark: 15.0.1(supports-color@7.2.0)
       remark-gfm: 4.0.1(supports-color@7.2.0)
@@ -31330,6 +31328,7 @@ snapshots:
       tinyglobby: 0.2.17
       unified: 11.0.5
       unist-util-visit: 5.2.0
+      yaml: 2.9.1
     optionalDependencies:
       '@types/mdast': 4.0.4
       '@types/unist': 3.0.3
