@@ -3,6 +3,14 @@ import { tokenizer as oramaTokenizer } from '@orama/orama/components';
 import { boundedLevenshtein } from '@orama/orama/internals';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { isHiddenPath, isProjectSkillFolderPath } from '../util/doc-name.ts';
+import { searchKey } from './letter-spellings.ts';
+
+export {
+  composeLetters,
+  letterSpellings,
+  searchKey,
+  splitLetters,
+} from './letter-spellings.ts';
 
 export type BrainSearchKind = 'page' | 'folder' | 'file';
 export type BrainSearchIntent = 'omnibar' | 'autocomplete' | 'full_text';
@@ -341,13 +349,23 @@ function scopeAllows(document: BrainSearchDocument, scopes: ReadonlySet<BrainSea
 const EXACT_NAME_BRACKET = 700;
 
 function lexicalBracket(document: BrainSearchDocument, query: string): number {
-  const normalizedQuery = normalize(query);
+  const typed = nameBracket(document, normalize(query), normalize);
+  if (/^[\0-\x7f]*$/.test(query)) return typed;
+  const composed = (value: string) => searchKey(value.trim());
+  return Math.max(typed, nameBracket(document, composed(query), composed));
+}
+
+function nameBracket(
+  document: BrainSearchDocument,
+  normalizedQuery: string,
+  spell: (name: string) => string,
+): number {
   if (!normalizedQuery) return 0;
   const q = queryForKind(normalizedQuery, document.kind);
 
-  const title = normalize(document.title);
-  const name = normalize(document.name);
-  const path = normalize(document.path);
+  const title = spell(document.title);
+  const name = spell(document.name);
+  const path = spell(document.path);
   const pathSegments = path.split('/');
 
   if (title === q || name === q) return EXACT_NAME_BRACKET;
@@ -630,7 +648,7 @@ export function searchBrainCorpus(
 
   const index = getBrainSearchIndex(corpus);
   const request = {
-    term: normalizedQuery,
+    term: [...new Set([normalizedQuery, normalizedQuery.normalize('NFC')])].join(' '),
     properties: searchProperties(intent),
     boost: searchBoost(intent),
     tolerance: toleranceFor(intent, normalizedQuery),

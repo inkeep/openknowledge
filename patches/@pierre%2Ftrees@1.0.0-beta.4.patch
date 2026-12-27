@@ -1,5 +1,5 @@
 diff --git a/dist/model/FileTreeController.js b/dist/model/FileTreeController.js
-index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..d5daa67bbce114f650d7764b33cbbf5392209a77 100644
+index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..ff3e7dcd1654ebe220028c2d932483984d35aadf 100644
 --- a/dist/model/FileTreeController.js
 +++ b/dist/model/FileTreeController.js
 @@ -796,8 +796,13 @@ var FileTreeController = class {
@@ -16,6 +16,32 @@ index 37c5d1ffedd5aff0258dec41b1b5cedb240aa3a6..d5daa67bbce114f650d7764b33cbbf53
  	#applySelection(nextSelectedPaths, nextAnchorPath = this.#selectionAnchorPath, emit = true) {
  		const uniqueSelectedPaths = [...new Set(nextSelectedPaths)];
  		const selectionChanged = !arePathSetsEqual(this.#selectedPaths, uniqueSelectedPaths);
+@@ -1015,13 +1020,15 @@ var FileTreeController = class {
+ 			return this.#focusedPath;
+ 		}
+ 		const searchValue = this.#searchValue;
++		const composedValue = searchValue.normalize("NFC");
++		const matches = (spellings) => spellings.includes(searchValue) || spellings.includes(composedValue);
+ 		const listedPaths = this.#getListedPaths();
+ 		const listedPathsLowerCase = this.#getListedPathsLowerCase();
+ 		const matchingPaths = [];
+ 		const matchingPathSet = /* @__PURE__ */ new Set();
+ 		let focusCandidate = null;
+ 		for (let index = 0; index < listedPaths.length; index += 1) {
+-			if (!listedPathsLowerCase[index].includes(searchValue)) continue;
++			if (!matches(listedPathsLowerCase[index])) continue;
+ 			const path = listedPaths[index];
+ 			matchingPaths.push(path);
+ 			matchingPathSet.add(path);
+@@ -1030,7 +1037,7 @@ var FileTreeController = class {
+ 		const knownDirectoryPaths = this.#getAllKnownDirectoryPaths();
+ 		const knownDirectoryPathsLowerCase = this.#getAllKnownDirectoryPathsLowerCase();
+ 		for (let index = 0; index < knownDirectoryPaths.length; index += 1) {
+-			if (!knownDirectoryPathsLowerCase[index].includes(searchValue)) continue;
++			if (!matches(knownDirectoryPathsLowerCase[index])) continue;
+ 			const path = knownDirectoryPaths[index];
+ 			if (matchingPathSet.has(path)) continue;
+ 			matchingPaths.push(path);
 diff --git a/dist/model/layout.js b/dist/model/layout.js
 index cae6cb2abb4e34d6d09a1b7a1e2b3869c0f03c52..45faa554ae25e2f5e7b4e69bf481ba6db5a592fe 100644
 --- a/dist/model/layout.js
@@ -30,6 +56,23 @@ index cae6cb2abb4e34d6d09a1b7a1e2b3869c0f03c52..45faa554ae25e2f5e7b4e69bf481ba6d
  	const windowHeight = getRangeHeight(windowRange, metrics.itemHeight);
  	return {
  		occlusion: {
+diff --git a/dist/model/pathHelpers.js b/dist/model/pathHelpers.js
+index fbba65a5dc0e3d27c5ac0125fab9c6df987bdbc5..cc04d66fd6c052ea09091fea781ca35d9fc3aea4 100644
+--- a/dist/model/pathHelpers.js
++++ b/dist/model/pathHelpers.js
+@@ -20,7 +20,11 @@ function getSiblingComparisonKey(path, parentPath) {
+ function isCanonicalDirectoryPath(path) {
+ 	return path.endsWith("/");
+ }
+-const toLowerCaseSearchPath = (path) => path.toLowerCase();
++const toLowerCaseSearchPath = (path) => {
++	const stored = path.toLowerCase();
++	const composed = stored.normalize("NFC");
++	return composed === stored ? stored : `${stored}\n${composed}`;
++};
+ 
+ //#endregion
+ export { arePathSetsEqual, getAncestorDirectoryPaths, getImmediateParentPath, getSiblingComparisonKey, isCanonicalDirectoryPath, toLowerCaseSearchPath };
 diff --git a/dist/model/publicTypes.d.ts b/dist/model/publicTypes.d.ts
 index 84a7e2d14f67c1aad8230f19a3426ab7403f378e..7021e6fde27a57cb770774aace8be9a13f8c5682 100644
 --- a/dist/model/publicTypes.d.ts

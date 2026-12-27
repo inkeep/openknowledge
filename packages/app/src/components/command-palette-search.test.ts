@@ -159,6 +159,13 @@ describe('searchWorkspaceEntries', () => {
     new Set(['architecture', 'docs', 'notes']),
   );
 
+  test('finds the original filename when the keyboard composes accents differently', () => {
+    const files = buildWorkspaceEntries(new Set(['Re\u0301sume\u0301.md', 'Chloé.md']), new Set());
+    expect(searchWorkspaceEntries(files, 'Résumé')[0]?.path).toBe('Re\u0301sume\u0301.md');
+    expect(searchWorkspaceEntries(files, 'Chloe\u0301')[0]?.path).toBe('Chloé.md');
+    expect(searchWorkspaceEntries(files, 'resume')).toEqual([]);
+  });
+
   test('returns a capped alphabetical list for the empty query', () => {
     const results = searchWorkspaceEntries(entries, '');
     expect(results.length).toBeLessThanOrEqual(EMPTY_QUERY_NAV_LIMIT);
@@ -258,6 +265,19 @@ describe('rankCommandQuery matching', () => {
 
   test('returns false when neither label nor keywords include the query', () => {
     expect(matchesCommandQuery('Open graph', 'cursor')).toBe(false);
+  });
+
+  test.each([
+    { label: 'Cafe\u0301', query: 'cafe' },
+    { label: 'Cafe\u0301', query: 'café' },
+    { label: 'Café', query: 'Cafe\u0301' },
+    { label: 'Cafe\u0301 The\u0301', query: 'cafe thé' },
+  ])('matches the brain name $label for $query', ({ label, query }) => {
+    expect(matchesCommandQuery(label, query)).toBe(true);
+  });
+
+  test('a brain name counts by its better match when only one spelling has it at a word start', () => {
+    expect(rankCommandQuery('Decafe Cafe\u0301', 'cafe')).toBe(rankCommandQuery('Cafe', 'cafe'));
   });
 
   const REPORT_BUG_KEYWORDS = ['bug report issue feedback problem'];
@@ -373,6 +393,42 @@ describe('rankRows', () => {
 });
 
 describe('splitTextByQueryMatches', () => {
+  test('keeps highlights aligned with the original spelling on either side of an accent', () => {
+    expect(splitTextByQueryMatches('Cafe\u0301 Chloé.md', 'Café Chloe\u0301')).toEqual([
+      { text: 'Cafe\u0301', match: true, start: 0 },
+      { text: ' ', match: false, start: 5 },
+      { text: 'Chloé', match: true, start: 6 },
+      { text: '.md', match: false, start: 11 },
+    ]);
+  });
+
+  test.each([
+    { name: 'Cafés', query: 'cafe\u0301 cafés' },
+    { name: 'Re\u0301sumé', query: 'Re\u0301sumé' },
+    { name: 'Re\u0301sumé', query: 'Résumé' },
+    { name: 'Re\u0301sumé', query: 'Re\u0301sume\u0301' },
+    { name: 'Cafe\u0301s', query: 'cafe\u0301 cafés' },
+    { name: 'Viê\u0323t', query: 'việt' },
+    { name: 'ΟΔΟΣ', query: 'οδός οδος' },
+    { name: '\u09b8\u09ae\u09df', query: '\u09b8\u09ae\u09df' },
+    { name: 'Cafe\u0301', query: 'cafe café' },
+    { name: 'Cafe\u0301', query: 'cafe' },
+    { name: '\u30c6\u3099', query: '\u30c6' },
+    { name: '\u00c2\u0341b', query: '\u00c2\u0341b \u00c2' },
+  ])('marks the whole word $name for $query', ({ name, query }) => {
+    expect(splitTextByQueryMatches(`${name}.md`, query)).toEqual([
+      { text: name, match: true, start: 0 },
+      { text: '.md', match: false, start: name.length },
+    ]);
+  });
+
+  test.each([
+    { what: 'the same accents in another order', name: 'a\u0301\u0302.md', query: '\u1ea5' },
+    { what: 'an old form of the letter s', name: '\u017fafe.md', query: 's' },
+  ])('leaves $what unmarked', ({ name, query }) => {
+    expect(splitTextByQueryMatches(name, query)).toEqual([{ text: name, match: false, start: 0 }]);
+  });
+
   test('marks query words case-insensitively', () => {
     expect(splitTextByQueryMatches('Homepage content on the home page', 'homepage home')).toEqual([
       { text: 'Homepage', match: true, start: 0 },

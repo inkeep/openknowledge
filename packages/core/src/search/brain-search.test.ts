@@ -31,6 +31,30 @@ const documents = [
 ];
 
 describe('searchBrainDocuments', () => {
+  test.each([
+    { path: 'Cafe\u0301', query: 'Café', lexical: 700 },
+    { path: 'Café', query: 'Cafe\u0301', lexical: 700 },
+    { path: 'Cafe\u0301', query: 'cafe', lexical: 600 },
+    { path: '\u09b8\u09ae\u09df', query: '\u09b8\u09ae\u09df', lexical: 700 },
+    { path: 'Re\u0301sume\u0301', query: 'Re\u0301sume', lexical: 600 },
+    { path: '\u09b8\u09ae\u09df', query: '\u09b8\u09ae\u09af\u09bc', lexical: 700 },
+    {
+      path: '\u09a8\u09df \u09b8\u09ae\u09df',
+      query: '\u09b8\u09ae\u09df \u09a8\u09df',
+      lexical: 0,
+    },
+    {
+      path: '검색 품질',
+      query: '품질 검색'.normalize('NFD'),
+      lexical: 0,
+    },
+  ])('finds the name $path for $query without rewriting the path', ({ path, query, lexical }) => {
+    const document = createBrainSearchDocument({ kind: 'page', path });
+    const [hit] = searchBrainDocuments([document], query);
+    expect(hit?.document.path).toBe(path);
+    expect(hit?.signals.lexical).toBe(lexical);
+  });
+
   test('searches page and folder entities for omnibar intent', () => {
     const results = searchBrainDocuments(documents, 'arch', { intent: 'omnibar' });
 

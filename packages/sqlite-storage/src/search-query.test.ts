@@ -40,6 +40,279 @@ test.each([
   ]);
 });
 
+async function brainWith(content: {
+  pages: readonly (readonly [id: string, name: string, text?: string])[];
+  folder?: string;
+  asset?: string;
+}) {
+  await applyLocalBrainMigrations(db);
+  await db.query("INSERT INTO brains(brain_id,name) VALUES('p','Notes')");
+  for (const [id, name, text] of content.pages) {
+    await db.query("INSERT INTO docs(doc_id,brain_id,name,current_epoch) VALUES(?,'p',?,'e')", [
+      id,
+      name,
+    ]);
+    if (text === undefined) continue;
+    await db.query(
+      "INSERT INTO doc_md_heads(doc_id,epoch,seq,total_bytes,chunk_count) VALUES(?,'e',1,?,1)",
+      [id, Buffer.byteLength(text)],
+    );
+    await db.query(
+      "INSERT INTO doc_md_chunks(doc_id,chunk_index,md_text,overlap) VALUES(?,0,?,'')",
+      [id, text],
+    );
+  }
+  if (content.folder !== undefined)
+    await db.query("INSERT INTO folders(folder_id,brain_id,name) VALUES('folder','p',?)", [
+      content.folder,
+    ]);
+  if (content.asset !== undefined)
+    await db.query(
+      `INSERT INTO assets (asset_id,brain_id,name,name_fold,ext,sha256,byte_length,content_type,uploaded_by)
+       VALUES ('image','p',?,?,'png',?,3,'image/png','u')`,
+      [content.asset, content.asset.toLowerCase(), 'a'.repeat(64)],
+    );
+  const projection = new SearchProjection(db, 'p');
+  return async (query: string) => {
+    const answer = await projection.buildSearchResponse({
+      query,
+      intent: 'full_text',
+      ranking: 'navigation',
+      scopes: ['document', 'folder', 'asset', 'content'],
+      limit: 10,
+    });
+    return answer.items.map(({ id, path }) => ({ id, path }));
+  };
+}
+
+test('navigation finds both Unicode spellings of a name and returns the stored path', async () => {
+  const find = await brainWith({
+    pages: [
+      ['a', 'Re\u0301sume\u0301.md'],
+      ['b', 'Chloé.md'],
+      ['c', 'Été.md'],
+    ],
+    folder: 'ПРОЕКТЫ',
+    asset: 'Łódź.png',
+  });
+  await db.query(
+    "INSERT INTO search_documents(doc_id,epoch,seq,title) VALUES('b','e',1,'ОБНОВЛЕНИЕ СБОРКИ И НАСТРОЙКА ДОСТУПА')",
+  );
+  const paths = async (query: string) => (await find(query)).map((item) => item.path);
+
+  expect(await paths('Résumé')).toEqual(['Re\u0301sume\u0301.md']);
+  expect(await paths('Chloe\u0301')).toEqual(['Chloé.md']);
+  expect(await paths('E\u0301te\u0301')).toEqual(['Été.md']);
+  expect(await paths('resume')).toEqual([]);
+  for (const [query, path] of [
+    ['été', 'Été.md'],
+    ['e\u0301TÉ', 'Été.md'],
+    ['обновление сборки и настройка доступа', 'Chloé.md'],
+    ['проекты', 'ПРОЕКТЫ'],
+    ['рОеК', 'ПРОЕКТЫ'],
+    ['łÓDŹ', 'Łódź.png'],
+  ] as const) {
+    expect.soft(await paths(query), query).toEqual([path]);
+  }
+});
+
+test.each([
+  {
+    what: 'a folder in the spelling it was typed in, ahead of a page that shares the word',
+    pages: [['page', 'Tiếng Việt.md']],
+    folder: 'Tiê\u0301ng',
+    query: 'Tiê\u0301ng',
+    ids: ['folder', 'page'],
+  },
+  {
+    what: 'names and texts with a letter that Unicode normalization takes apart',
+    pages: [
+      ['name', '\u09b8\u09ae\u09df.md'],
+      ['text', 'Notes.md', '\u09b8\u09ae\u09df'],
+    ],
+    query: '\u09b8\u09ae\u09df',
+    ids: ['name', 'text'],
+  },
+  {
+    what: 'the same name typed with a keyboard that writes this letter in two parts',
+    pages: [['name', '\u09b8\u09ae\u09df.md']],
+    query: '\u09b8\u09ae\u09af\u09bc',
+    ids: ['name'],
+  },
+  {
+    what: 'a name with two marks on one letter that a keyboard saved half put together',
+    pages: [['name', 'Viê\u0323t Nam.md']],
+    query: 'việt nam',
+    ids: ['name'],
+  },
+  {
+    what: 'a name by a word that such a keyboard types',
+    pages: [['name', 'Việt Nam.md']],
+    query: 'viê\u0323t',
+    ids: ['name'],
+  },
+  {
+    what: 'a name with the capital ẞ',
+    pages: [],
+    folder: 'STRAẞE',
+    query: 'straße',
+    ids: ['folder'],
+  },
+  {
+    what: 'words copied from a page that stores them as separate letters',
+    pages: [
+      ['text', 'Notes.md', '\u1100\u1161 \u1102\u1161'],
+      ['name', '가 나.md'],
+    ],
+    query: '\u1100\u1161 \u1102\u1161',
+    ids: ['name', 'text'],
+  },
+  {
+    what: 'a text in separate letters when that spelling of the word comes first',
+    pages: [['text', 'Notes.md', '\u1100\u1161']],
+    query: '\u1100\u1161 OR 가',
+    ids: ['text'],
+  },
+  {
+    what: 'a text in separate letters when that spelling of the word comes last',
+    pages: [['text', 'Notes.md', '\u1100\u1161']],
+    query: '가 OR \u1100\u1161',
+    ids: ['text'],
+  },
+  {
+    what: 'part of a word in a text that stores its accents separately',
+    pages: [['text', 'Notes.md', 'de\u0301cafe\u0301ine\u0301']],
+    query: 'cafe\u0301',
+    ids: ['text'],
+  },
+  {
+    what: 'a pasted word inside texts without spaces, however they store its letters',
+    pages: [
+      ['apart', 'Notes.md', 'この\u30c6\u3099ータを'],
+      ['composed', 'Other.md', 'このデータを'],
+    ],
+    query: '\u30c6\u3099ータ',
+    ids: ['apart', 'composed'],
+  },
+  {
+    what: 'a word copied from a text that mixes both spellings',
+    pages: [['mixed', 'Notes.md', '앞가\u1102\u1161다']],
+    query: '가\u1102\u1161다',
+    ids: ['mixed'],
+  },
+  {
+    what: 'a pasted Greek word in a text that stores its accent separately, in other capitals',
+    pages: [['text', 'Notes.md', 'Συ\u0301νδεσμος']],
+    query: 'ΣΥ\u0301ΝΔΕΣΜΟΣ',
+    ids: ['text'],
+  },
+  {
+    what: 'a syllable whose last letter was typed apart',
+    pages: [['text', 'Notes.md', '각']],
+    query: '가\u11a8',
+    ids: ['text'],
+  },
+  {
+    what: 'the letter that was typed, not the one it is built on',
+    pages: [['base', '\u0915.md']],
+    folder: '\u0958',
+    query: '\u0958',
+    ids: ['folder'],
+  },
+  {
+    what: 'a name by its copied beginning ahead of one that holds the word',
+    pages: [
+      ['inside', 'xRésume.md'],
+      ['beginning', 'Re\u0301sume\u0301.md'],
+    ],
+    query: 're\u0301sume',
+    ids: ['beginning', 'inside'],
+  },
+  {
+    what: 'a file by its stored name beside a letter that grows in lower case',
+    pages: [],
+    asset: 'Cafe\u0301 thé İzmir.png',
+    query: 'cafe thé İ',
+    ids: ['image'],
+  },
+  {
+    what: 'a file by its stored name when another alternative has an accent',
+    pages: [],
+    asset: 'Cafe\u0301.png',
+    query: 'cafe OR thé',
+    ids: ['image'],
+  },
+  {
+    what: 'a page with one word in its title and the other inside a word of its text',
+    pages: [['page', 'ÉTÉ.md', 'rotation']],
+    query: 'été AND ation',
+    ids: ['page'],
+  },
+] as const)('search finds $what', async ({ query, ids, ...content }) => {
+  const find = await brainWith(content);
+  expect((await find(query)).map((item) => item.id)).toEqual(ids);
+});
+
+test('the beginning of a name with a separate accent ranks ahead of matches in the text', async () => {
+  const bodies = Array.from(
+    { length: 7 },
+    (_, i) => [`body-${i}`, `Notes ${i}.md`, 'Un thé au cafe.'] as const,
+  );
+  const find = await brainWith({ pages: [['name', 'Thé Cafe\u0301.md'], ...bodies] });
+  const ids = (await find('thé cafe')).map((item) => item.id);
+  expect(ids).toEqual(['name', ...bodies.slice(0, 6).map(([id]) => id)]);
+});
+
+test.each([
+  { query: 'guide NOT cafe', found: ['accent', 'other'] },
+  { query: 'guide NOT cafe OR thé', found: ['accent', 'other'] },
+  { query: 'guide NOT CAFÉ', found: ['other'] },
+  { query: 'guide NOT cafe\u0301', found: ['other'] },
+  { query: 'guide NOT \u1100\u1161', found: ['accent'] },
+  { query: '\u1100\u1161 NOT café', found: ['other'] },
+  { query: 'guide NOT \u30c6\u3099 OR thé', found: ['accent', 'other'] },
+  { query: 'guide NOT \u30c6\u3099ガ', found: ['accent', 'other'] },
+])('$query leaves out only pages with that word', async ({ query, found }) => {
+  const find = await brainWith({
+    pages: [
+      ['accent', 'Café Guide.md', 'A guide.'],
+      ['other', 'Guide.md', '\u1100\u1161 \u30c6キスト \u30c6 ガス'],
+    ],
+  });
+  expect((await find(query)).map((item) => item.id).sort()).toEqual(found);
+});
+
+test('a name pasted with separate accents finds that name alone, however many accents it has', async () => {
+  const title =
+    'Réunion préparatoire générale réservée spécialement aux équipes de Montréal et Québec';
+  const find = await brainWith({
+    pages: [
+      ['title', `${title}.md`],
+      ['name', 'Cafe\u0301ine.md'],
+      ['words', 'Cafe Engine.md', 'A cafe.'],
+    ],
+  });
+  expect(await find(title.normalize('NFD'))).toEqual([{ id: 'title', path: `${title}.md` }]);
+  expect((await find('cafe\u0301ine')).map((item) => item.id)).toEqual(['name']);
+});
+
+test('an exact name ranks ahead of a prefix, a substring and a body match across cases', async () => {
+  const find = await brainWith({
+    pages: [
+      ['exact', 'σύνδεσμος.md'],
+      ['prefix', 'ΣΎΝΔΕΣΜΟΣ 2.md'],
+      ['inside', '1 Σύνδεσμος.md'],
+      ['body', 'Notes.md', 'σύνδεσμος'],
+    ],
+  });
+  expect((await find('Σύνδεσμος')).map((item) => item.id)).toEqual([
+    'exact',
+    'prefix',
+    'inside',
+    'body',
+  ]);
+});
+
 test('each match carries the ID of the document, folder or asset it names', async () => {
   await applyLocalBrainMigrations(db);
   await db.query("INSERT INTO brains(brain_id,name) VALUES('p','Notes')");

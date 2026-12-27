@@ -1,10 +1,12 @@
 import {
+  composeLetters,
   DEFAULT_BODY_RESULT_CAP,
   DEFAULT_BRAIN_SEARCH_LIMIT,
   DEFAULT_FILE_RESULT_CAP,
   DEFAULT_FOLDER_RESULT_CAP,
   DEFAULT_PATH_ONLY_RESULT_CAP,
   HIDDEN_CONFIG_BASENAMES,
+  letterSpellings,
   MAX_BRAIN_SEARCH_LIMIT,
   NAMED_SKILL_FOLDER_SCORE,
   RETIRED_CONFIG_DIR,
@@ -13,8 +15,10 @@ import {
   type SearchResultEntry,
   type SearchSuccess,
   SYSTEM_DOC_NAME,
+  searchKey,
   searchSnippetFromExcerpt,
   searchSnippetTerm,
+  splitLetters,
 } from '@inkeep/openknowledge-core';
 import {
   type SearchBudgetReason,
@@ -26,6 +30,9 @@ import { docLeafSql, docSuffixSql, textDocSql } from './registry/catalog/names.t
 
 export const SEARCH_QUERY_CHAR_LIMIT = 256;
 const SEARCH_TERM_LIMIT = 16;
+const NAME_SPELLING_LIMIT = 128;
+const MISREAD_BY_INDEX =
+  /[\u3099\u309a]|(?![\u0300-\u0304\u0306-\u030c\u030f\u0311\u031b\u0323-\u0328\u032d\u032e\u0330\u0331])\p{M}\p{M}*$/u;
 const FUZZY_CANDIDATE_LIMIT = 256;
 const FUZZY_EXPANSION_LIMIT = 64;
 const DENSE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -114,6 +121,31 @@ export function termTrigrams(term: string): TermTrigrams | undefined {
     match: [...trigrams].map((trigram) => `"${trigram.replaceAll('"', '""')}"`).join(' AND '),
     exact: chars.length === 3 && /^[a-z0-9_]+$/.test(term),
   };
+}
+
+type WordSpellings = readonly [word: string] | readonly [word: string, pasted: string];
+
+function searchedWords(text: string): WordSpellings[] {
+  const typed = text.toLowerCase().match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
+  return typed.flatMap((pasted): WordSpellings[] => {
+    const word = composeLetters(pasted);
+    if (word !== pasted && !/\p{M}/u.test(word)) return [[word, pasted]];
+    return (word.match(/[\p{L}\p{N}_]+/gu) ?? []).map((part) => [part]);
+  });
+}
+
+function wordTrigrams(spellings: WordSpellings): TermTrigrams | undefined {
+  const trigrams = spellings.flatMap((spelling) => termTrigrams(spelling) ?? []);
+  if (spellings.length === 1 || trigrams.length === 0) return trigrams[0];
+  return { match: trigrams.map(({ match }) => `(${match})`).join(' OR '), exact: false };
+}
+
+function holdsWord(needles: readonly string[]): string {
+  const fields = needles.flatMap((needle) => [
+    `instr(lower(c.md_text),${needle})>0`,
+    `instr(lower(c.overlap),${needle})>0`,
+  ]);
+  return `(${fields.join(' OR ')})`;
 }
 
 function isShortDenseTerm(term: string): boolean {
@@ -208,20 +240,78 @@ const resultOrderSql = 'score DESC,path||path_suffix,id';
 
 const SKILL_FOLDER_MARK = 2;
 
-function lexicalScoreSql(row: string): string {
-  return `CASE WHEN ${row}.hidden=${SKILL_FOLDER_MARK} AND lower(${row}.name)=q THEN ${NAMED_SKILL_FOLDER_SCORE} ELSE (CASE
-      WHEN lower(${row}.title)=q OR lower(${row}.name)=q OR lower(${row}.name)=q||'.md' OR lower(${row}.name)=q||'.mdx' THEN 700
-      WHEN lower(${row}.path)=q OR lower(${row}.path)=q||'.md' OR lower(${row}.path)=q||'.mdx' THEN 650
-      WHEN substr(lower(${row}.title),1,length(q))=q OR substr(lower(${row}.name),1,length(q))=q THEN 600
-      WHEN instr('/'||lower(${row}.path),'/'||q)>0 THEN 550
-      WHEN instr(lower(${row}.title),q)>0 OR instr(lower(${row}.name),q)>0 THEN 500
-      WHEN instr(lower(${row}.path),q)>0 THEN 450 ELSE 0 END) * CASE WHEN ${row}.hidden=0 THEN 1 ELSE 0.5 END END`;
+function nameReplacements(query: string): [string, string][] {
+  const replacements = new Map<string, string>();
+  for (const letter of splitLetters(searchKey(query))) {
+    if (/^[\0-\x7f]$/.test(letter) || replacements.size >= NAME_SPELLING_LIMIT) continue;
+    for (const spelling of letterSpellings(letter))
+      if (spelling !== letter) replacements.set(spelling, letter);
+  }
+  return [...replacements].sort(([a], [b]) => b.length - a.length);
+}
+
+function nameCatalogSql(
+  entries: string,
+  replacements: readonly [string, string][],
+  rows: (value: unknown) => string,
+): string {
+  if (replacements.length === 0) return `catalog AS ${entries}`;
+  const width = Math.min(16, 2 ** Math.ceil(Math.log2(replacements.length)));
+  const batches = [];
+  for (let i = 0; i < replacements.length; i += width) {
+    const batch = replacements.slice(i, i + width);
+    while (batch.length < width) batch.push(['', '']);
+    batches.push(batch.flat());
+  }
+  const fields = Array.from(
+    { length: width },
+    (_, i) => `value->>${2 * i} AS src${i},value->>${2 * i + 1} AS dst${i}`,
+  );
+  const rules = `rules AS MATERIALIZED (SELECT key AS n,${fields.join(',')} FROM ${rows(batches)})`;
+  const apply = (initial: string) =>
+    fields.reduce((word, _, i) => `replace(${word},src${i},dst${i})`, initial);
+  const names = `lower(name||char(31)||path||char(31)||title)`;
+  const folded =
+    batches.length === 1
+      ? apply(names)
+      : `(WITH RECURSIVE steps(i,word) AS (
+      SELECT 0,${names}
+      UNION ALL SELECT i+1,${apply('word')} FROM steps JOIN rules ON rules.n=i
+    ) SELECT word FROM steps WHERE i=(SELECT count(*) FROM rules))`;
+  const grows = replacements.some(([from, to]) => Array.from(from).length < Array.from(to).length);
+  const searched = (column: string) =>
+    `CASE WHEN ${grows ? 0 : `length(folded_${column})=length(${column})`} THEN folded_${column} ELSE folded_${column}||char(10)||lower(${column}) END AS searched_${column}`;
+  const upTo = (text: string) => `substr(${text},1,instr(${text},char(31))-1)`;
+  const after = (text: string) => `substr(${text},instr(${text},char(31))+1)`;
+  return `${rules},folded_names AS MATERIALIZED (
+      SELECT e.*,${folded} AS folded FROM ${entries} e${batches.length === 1 ? ' CROSS JOIN rules' : ''}
+    ),folded_entries AS MATERIALIZED (
+      SELECT *,${upTo('folded')} AS folded_name,${upTo('paths_on')} AS folded_path,${after('paths_on')} AS folded_title
+      FROM (SELECT *,${after('folded')} AS paths_on FROM folded_names)
+    ),catalog AS MATERIALIZED (SELECT *,${searched('path')},${searched('title')} FROM folded_entries)`;
+}
+
+type NameField = (row: string, column: 'title' | 'name' | 'path') => string;
+const storedName: NameField = (row, column) => `lower(${row}.${column})`;
+const foldedName: NameField = (row, column) => `${row}.folded_${column}`;
+
+function lexicalScoreSql(row: string, field: NameField, q: 'q' | 'folded_q'): string {
+  const title = field(row, 'title');
+  const name = field(row, 'name');
+  const path = field(row, 'path');
+  return `CASE WHEN ${row}.hidden=${SKILL_FOLDER_MARK} AND ${name}=${q} THEN ${NAMED_SKILL_FOLDER_SCORE} ELSE (CASE
+      WHEN ${title}=${q} OR ${name}=${q} OR ${name}=${q}||'.md' OR ${name}=${q}||'.mdx' THEN 700
+      WHEN ${path}=${q} OR ${path}=${q}||'.md' OR ${path}=${q}||'.mdx' THEN 650
+      WHEN substr(${title},1,length(${q}))=${q} OR substr(${name},1,length(${q}))=${q} THEN 600
+      WHEN instr('/'||${path},'/'||${q})>0 THEN 550
+      WHEN instr(${title},${q})>0 OR instr(${name},${q})>0 THEN 500
+      WHEN instr(${path},${q})>0 THEN 450 ELSE 0 END) * CASE WHEN ${row}.hidden=0 THEN 1 ELSE 0.5 END END`;
 }
 
 type SearchOperator = 'AND' | 'OR' | 'NOT';
 
 interface PlannedTerm {
-  readonly term: string;
+  readonly spellings: WordSpellings;
   readonly alternatives: readonly string[];
   readonly index: number;
 }
@@ -335,7 +425,7 @@ export function buildSearchQuery(
   // oxlint-disable-next-line ok/no-document-name-guess -- search ranks a query against the path without its extension; results carry the full path
   const input = params.query.trim().replace(/\.(?:md|mdx)$/i, '');
   const query = input.toLowerCase();
-  if (Array.from(query).length > SEARCH_QUERY_CHAR_LIMIT)
+  if (Array.from(composeLetters(query)).length > SEARCH_QUERY_CHAR_LIMIT)
     throw new SearchQueryBudgetError('length');
   const bindings: unknown[] = [];
   const bind = (value: unknown) => `json_extract($1,'$[${bindings.push(value) - 1}]')`;
@@ -355,7 +445,7 @@ export function buildSearchQuery(
   const navigation =
     params.ranking === 'navigation' ||
     (params.ranking !== 'relevance' && params.intent !== 'full_text');
-  const catalog = `${catalogPaths}, catalog AS (
+  const entries = `(
     SELECT 'page:'||d.doc_id AS id,'document' AS kind,${searchPathSql('d')} AS path,${docLeafSql('d')} AS name,CASE WHEN ${textDocSql('d')} THEN d.name ELSE coalesce(nullif(m.title,''),${docLeafSql('d')}) END AS title,
     d.updated_at AS modified_at,${mdSuffixSql('d')} AS path_suffix,
     CASE WHEN ${skillBundlePathSql} THEN 0 WHEN d.path LIKE '.%' OR instr(d.path,'/.')>0 OR ${docLeafSql('d')} IN (${hiddenNames}) THEN 1 ELSE 0 END AS hidden
@@ -376,6 +466,10 @@ export function buildSearchQuery(
         : ''
     }
   )`;
+  const replacements = nameReplacements(query);
+  const searchedName: NameField = (row, column) =>
+    replacements.length === 0 ? storedName(row, column) : `${row}.searched_${column}`;
+  const catalog = `${catalogPaths}, ${nameCatalogSql(entries, replacements, rows)}`;
   const ctes: string[] = [];
   const parts = input.split(/\s+(AND|OR|NOT)\s+/);
   let termCount = 0;
@@ -385,11 +479,12 @@ export function buildSearchQuery(
     alternatives.map((alternative) => `"${alternative.replaceAll('"', '""')}"*`).join(' OR ');
   const plannedGroups: PlannedGroup[] = [];
   for (let group = 0; group < parts.length; group += 2) {
-    const terms = parts[group]?.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
     const planned: PlannedTerm[] = [];
-    for (const term of terms) {
+    for (const spellings of searchedWords(parts[group] ?? '')) {
+      const [term] = spellings;
       if (++termCount > SEARCH_TERM_LIMIT) throw new SearchQueryBudgetError('terms');
-      const alternatives = [term];
+      const alternatives = spellings.filter((word) => !MISREAD_BY_INDEX.test(word));
+      const given = alternatives.length;
       if (
         options.fuzzy !== false &&
         params.intent === 'full_text' &&
@@ -412,10 +507,10 @@ export function buildSearchQuery(
             .map((row) => row.term)
             .filter((candidate) => candidate !== term && editDistanceOne(term, candidate)),
         );
-        expansionCount += alternatives.length - 1;
+        expansionCount += alternatives.length - given;
         if (expansionCount > FUZZY_EXPANSION_LIMIT) throw new SearchQueryBudgetError('fuzzy');
       }
-      planned.push({ term, alternatives, index: termCount });
+      planned.push({ spellings, alternatives, index: termCount });
     }
     plannedGroups.push({
       position: group,
@@ -424,8 +519,12 @@ export function buildSearchQuery(
     });
   }
   // oxlint-disable-next-line ok/no-document-name-guess -- search ranks a query against the path without its extension; results carry the full path
-  const q = bind(query.replace(/\.(?:md|mdx)$/, ''));
-  const queryCte = `query(q) AS (VALUES(${q}))`;
+  const q = query.replace(/\.(?:md|mdx)$/, '');
+  const queryCte = `query(q,folded_q) AS (VALUES(${bind(q)},${bind(searchKey(q))}))`;
+  const nameScore = (row: string) =>
+    replacements.length === 0
+      ? lexicalScoreSql(row, storedName, 'q')
+      : `max(${lexicalScoreSql(row, storedName, 'q')},${lexicalScoreSql(row, foldedName, 'folded_q')})`;
   const shape: SearchQueryShape = {
     terms: termCount,
     negatedTerms: plannedGroups
@@ -435,17 +534,25 @@ export function buildSearchQuery(
   };
   const plannedTerms = plannedGroups.flatMap((group) => group.terms);
   const lexicalMatch = (row: string) =>
-    `EXISTS (SELECT 1 FROM json_each(t.value,'$[1]') a WHERE instr(lower(${row}.title),a.value)>0 OR instr(lower(${row}.path),a.value)>0)`;
-  const lexicalTerms = rows(
-    plannedTerms.map((planned) => [termBit(planned), planned.alternatives]),
-  );
+    `EXISTS (SELECT 1 FROM json_each(t.value,'$[1]') a WHERE instr(${searchedName(row, 'title')},a.value)>0 OR instr(${searchedName(row, 'path')},a.value)>0)`;
+  const nameTerms = (planned: PlannedTerm) => [
+    termBit(planned),
+    [
+      ...new Set([
+        ...planned.alternatives,
+        ...planned.spellings,
+        ...planned.alternatives.map(searchKey),
+      ]),
+    ],
+  ];
+  const lexicalTerms = rows(plannedTerms.map(nameTerms));
   const lexicalMask = (row: string) =>
     `coalesce((SELECT sum(json_extract(t.value,'$[0]')) FROM ${lexicalTerms} t WHERE ${lexicalMatch(row)}),0)`;
   let cost: SearchCost = { ...shape, bodies: 'none' };
   if (body) {
     const insideRuns = plannedTerms.flatMap((planned) =>
       (work.insideRuns ?? [])
-        .filter((hit) => hit.term === planned.term)
+        .filter((hit) => planned.spellings.includes(hit.term))
         .map((hit) => [termBit(planned), hit.chunkIds]),
     );
     const insideRunHits =
@@ -454,7 +561,8 @@ export function buildSearchQuery(
         : `json_each(${stage(insideRuns)}) t CROSS JOIN json_each(json_extract(t.value,'$[1]')) i JOIN doc_md_chunks k ON k.chunk_id=i.value`;
     const verified: VerifiedTerm[] = plannedGroups.flatMap((group) =>
       group.terms.flatMap((planned) => {
-        const trigrams = termTrigrams(planned.term);
+        if (work.insideRuns !== undefined && isShortDenseTerm(planned.spellings[0])) return [];
+        const trigrams = wordTrigrams(planned.spellings);
         return trigrams === undefined || trigrams.exact
           ? []
           : [
@@ -481,11 +589,11 @@ export function buildSearchQuery(
       narrowed.length === 0
         ? []
         : [
-            `reach(doc_id,bit) AS (SELECT substr(c.id,6),json_extract(t.value,'$[0]') FROM catalog c JOIN ${rows(reached.map((planned) => [termBit(planned), planned.alternatives]))} t ON ${lexicalMatch('c')} WHERE c.kind='document'
+            `reach(doc_id,bit) AS (SELECT substr(c.id,6),json_extract(t.value,'$[0]') FROM catalog c JOIN ${rows(reached.map(nameTerms))} t ON ${lexicalMatch('c')} WHERE c.kind='document'
           UNION ALL SELECT k.doc_id,json_extract(t.value,'$[0]') FROM ${rows(reached.map((planned) => [termBit(planned), ftsMatch(planned.alternatives)]))} t CROSS JOIN search_fts JOIN doc_md_chunks k ON k.chunk_id=search_fts.rowid WHERE search_fts MATCH json_extract(t.value,'$[1]')
           UNION ALL SELECT k.doc_id,json_extract(t.value,'$[0]') FROM ${rows(
             reached.flatMap((planned) => {
-              const trigrams = termTrigrams(planned.term);
+              const trigrams = wordTrigrams(planned.spellings);
               return trigrams === undefined ? [] : [[termBit(planned), trigrams.match]];
             }),
           )} t CROSS JOIN search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid WHERE search_trigram MATCH json_extract(t.value,'$[1]')${
@@ -507,13 +615,15 @@ export function buildSearchQuery(
             `fts_hit(chunk_id,bit) AS (SELECT search_fts.rowid,json_extract(v.value,'$[0]') FROM ${rows(verified.map((entry) => [termBit(entry.planned), ftsMatch(entry.planned.alternatives)]))} v CROSS JOIN search_fts WHERE search_fts MATCH json_extract(v.value,'$[1]'))`,
           ]),
     ];
+    const pasted = verified.some((entry) => entry.planned.spellings.length > 1);
     const verifiedTerms = (entries: readonly VerifiedTerm[]) =>
       rows(
         entries.map((entry) => [
           termBit(entry.planned),
           entry.trigrams,
-          entry.planned.term,
+          entry.planned.spellings[0],
           entry.narrowing === undefined ? 0 : 1,
+          ...entry.planned.spellings.slice(1),
         ]),
       );
     const candidateFilter = (
@@ -554,7 +664,7 @@ export function buildSearchQuery(
       verified.filter((entry) => entry !== wide).reduce((sum, entry) => sum + count(entry), 0),
     );
     const exactTerms = plannedTerms.flatMap((planned) => {
-      const trigrams = termTrigrams(planned.term);
+      const trigrams = wordTrigrams(planned.spellings);
       return trigrams?.exact ? [[termBit(planned), trigrams.match]] : [];
     });
     const checked = verified.filter((entry) => entry !== wide);
@@ -577,13 +687,13 @@ export function buildSearchQuery(
         ? []
         : [
             `SELECT 'page:'||c.doc_id,c.chunk_id,g.bit FROM (
-            SELECT k.chunk_id,json_extract(t.value,'$[0]') AS bit,json_extract(t.value,'$[2]') AS needle
+            SELECT k.chunk_id,json_extract(t.value,'$[0]') AS bit,json_extract(t.value,'$[2]') AS needle${pasted ? ",json_extract(t.value,'$[4]') AS pasted" : ''}
             FROM ${verifiedTerms(checked)} t CROSS JOIN search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid
             WHERE ${candidateFilter(checked)}) g
           JOIN doc_md_chunks c ON c.chunk_id=g.chunk_id
           JOIN doc_md_heads h ON h.doc_id=c.doc_id
           JOIN docs d ON d.doc_id=h.doc_id AND d.current_epoch=h.epoch
-          WHERE (instr(lower(c.md_text),g.needle)>0 OR instr(lower(c.overlap),g.needle)>0) AND d.brain_id=$2`,
+          WHERE ${holdsWord(pasted ? ['g.needle', 'g.pasted'] : ['g.needle'])} AND d.brain_id=$2`,
           ]),
       ...(insideRunHits === undefined
         ? []
@@ -606,7 +716,7 @@ export function buildSearchQuery(
       const ftsHit = bind(ftsMatch(planned.alternatives));
       const candidates = (ranked: boolean) => {
         const pages = exact !== undefined ? 'held' : ranked ? 'catalog' : undefined;
-        return `SELECT k.chunk_id${ranked ? `,p.path,p.id,${lexicalScoreSql('p')} AS lexical` : ''}
+        return `SELECT k.chunk_id${ranked ? `,p.path,p.id,${nameScore('p')} AS lexical` : ''}
             FROM search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid${
               pages === undefined ? '' : `\n            JOIN ${pages} p ON p.id='page:'||k.doc_id`
             }${ranked ? ' CROSS JOIN query' : ''}
@@ -622,8 +732,8 @@ export function buildSearchQuery(
           JOIN doc_md_heads h ON h.doc_id=c.doc_id
           JOIN docs d ON d.doc_id=h.doc_id AND d.current_epoch=h.epoch
           WHERE c.chunk_id IN (SELECT value FROM json_each(?)) AND d.brain_id=?
-          AND (instr(lower(c.md_text),?)>0 OR instr(lower(c.overlap),?)>0)`,
-          [JSON.stringify(chunks), brainId, planned.term, planned.term],
+          AND ${holdsWord(planned.spellings.map(() => '?'))}`,
+          [JSON.stringify(chunks), brainId, ...planned.spellings.flatMap((word) => [word, word])],
         ).rows;
       };
       const chunks = run<{ chunk_id: number }>(
@@ -688,7 +798,7 @@ export function buildSearchQuery(
       `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,${lexicalMask('c')} AS mask FROM catalog c)`,
     );
   ctes.push(`ranked AS (
-    SELECT m.*,${lexicalScoreSql('m')} AS lexical FROM masked m CROSS JOIN query
+    SELECT m.*,${nameScore('m')} AS lexical FROM masked m CROSS JOIN query
     WHERE q<>'' AND ((kind='document' AND ${bind(scopes.has('document') || scopes.has('content') ? 1 : 0)}) OR (kind='folder' AND ${bind(scopes.has('folder') ? 1 : 0)}) OR (kind='asset' AND ${bind(scopes.has('asset') ? 1 : 0)}))
     AND ${groupsHold(plannedGroups, 'm.mask', false)}
   )`);
@@ -786,12 +896,10 @@ export function runSearchQuery(
   params: SearchParameters,
   brainId: string,
 ): SearchRun {
-  const terms = (params.query.match(/[\p{L}\p{N}_]+/gu) ?? [])
-    .filter((term) => !/^(?:AND|OR|NOT)$/.test(term))
-    .map((term) => term.toLowerCase());
+  const words = params.query.split(/\s+(?:AND|OR|NOT)\s+/).flatMap(searchedWords);
   const shortDense =
-    searchesBodies(params) && terms.length <= SEARCH_TERM_LIMIT
-      ? [...new Set(terms.filter(isShortDenseTerm))]
+    searchesBodies(params) && words.length <= SEARCH_TERM_LIMIT
+      ? [...new Set(words.filter(([word]) => isShortDenseTerm(word)).flat())]
       : [];
   const work = shortDense.length === 0 ? undefined : lookInsideRuns(tx, brainId, shortDense);
   if (work === undefined) return runWithin(tx, params, brainId, { chunkChecks: 0 });
@@ -814,7 +922,7 @@ function runWithin(
   brainId: string,
   work: SearchWork,
 ): SearchRun {
-  const multiTerm = (params.query.match(/[\p{L}\p{N}_]+/gu)?.length ?? 0) > 1;
+  const multiTerm = searchedWords(params.query).length > 1;
   let query = buildSearchQuery(tx, params, brainId, { fuzzy: !multiTerm }, work);
   let page = tx.query<SearchRow>(query.sql, query.bindings).rows;
   if (page.length === 0 && multiTerm && params.intent === 'full_text' && params.query.trim()) {

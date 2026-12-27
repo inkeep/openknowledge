@@ -234,6 +234,26 @@ test('a folder or page dropped below the rows moves to the top level, and the op
   expect(window.location.hash).toBe('#/Photos/Beach.md');
 });
 
+test('Search files finds names with either Unicode spelling of accents', async () => {
+  const name = 'Re\u0301sume\u0301.md';
+  await openTreeWindow([name, 'Chloé.md', 'Cafe\u0301.md']);
+  await page.getByRole('button', { name: 'Search files', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Search files', exact: true });
+  await search.fill('Résumé');
+  await expect.element(treeRow('Chloé.md')).not.toBeInTheDocument();
+  await expect.element(treeRow(name)).toBeVisible();
+  await search.fill('chloe\u0301');
+  await expect.element(treeRow(name)).not.toBeInTheDocument();
+  await expect.element(treeRow('Chloé.md')).toBeVisible();
+  await expect.element(search).toHaveValue('chloe\u0301');
+  await search.fill('Re\u0301sume');
+  await expect.element(treeRow('Chloé.md')).not.toBeInTheDocument();
+  await expect.element(treeRow(name)).toBeVisible();
+  await search.fill('cafe');
+  await expect.element(treeRow(name)).not.toBeInTheDocument();
+  await expect.element(treeRow('Cafe\u0301.md')).toBeVisible();
+});
+
 test('typing on a row searches every folder, Delete edits the typed text, and Enter opens the match and brings the rows back', async () => {
   await openTreeWindow(['haystack.md', 'needle two.md', 'Vault/Deep/needle.md', 'Sealed/lost.md'], {
     answerRequest: (url, _init, files) =>

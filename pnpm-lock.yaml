@@ -152,7 +152,7 @@ patchedDependencies:
   '@hocuspocus/provider@4.7.1': 155b35193a13cda539b8a806824c6fa960c96a563726c7c3d34d54d5042137b3
   '@hocuspocus/server@4.6.0': b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb
   '@pierre/diffs@1.3.6': 9dd16154cbc58bdf6c65ad2b85b6b729fbc178e3d2aae780e42f195b4c68a79a
-  '@pierre/trees@1.0.0-beta.4': 4b32a053683a3566a9c49e39c0b3688bfeb6a6076cde3c0e11bf7862cbbb2854
+  '@pierre/trees@1.0.0-beta.4': b6f3dede28080ffa6339be103974a2857934e0876d77341aa4a43f1061cbcddf
   '@testing-library/dom@10.4.1': 4d79d00e4d4355a89ef4c2f4838c36b4ed4e4e4dad05cadd00d4277f05649767
   '@tiptap/core@3.30.5': 44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3
   '@tiptap/extension-drag-handle@3.30.5': b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013
@@ -526,7 +526,7 @@ importers:
         version: 1.3.6(patch_hash=9dd16154cbc58bdf6c65ad2b85b6b729fbc178e3d2aae780e42f195b4c68a79a)(@shikijs/themes@3.23.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@pierre/trees':
         specifier: 1.0.0-beta.4
-        version: 1.0.0-beta.4(patch_hash=4b32a053683a3566a9c49e39c0b3688bfeb6a6076cde3c0e11bf7862cbbb2854)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.0.0-beta.4(patch_hash=b6f3dede28080ffa6339be103974a2857934e0876d77341aa4a43f1061cbcddf)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@sentry/react':
         specifier: 11.11.0
         version: 11.11.0(react@19.3.1)
@@ -22273,7 +22273,7 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       shiki: 3.23.0
 
-  '@pierre/trees@1.0.0-beta.4(patch_hash=4b32a053683a3566a9c49e39c0b3688bfeb6a6076cde3c0e11bf7862cbbb2854)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@pierre/trees@1.0.0-beta.4(patch_hash=b6f3dede28080ffa6339be103974a2857934e0876d77341aa4a43f1061cbcddf)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       preact: 11.0.0-beta.0
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)

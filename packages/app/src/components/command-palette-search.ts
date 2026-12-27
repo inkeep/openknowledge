@@ -12,7 +12,10 @@ import {
   brainSearchBasename,
   createBrainSearchCorpus,
   createBrainSearchDocument,
+  letterSpellings,
   searchBrainCorpus,
+  searchKey,
+  splitLetters,
 } from '@inkeep/openknowledge-core/search/brain-search';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
@@ -201,11 +204,23 @@ function searchBrainEntryCorpus(
     .filter((entry): entry is BrainEntry => entry !== undefined);
 }
 
-export function splitTextByQueryMatches(text: string, query: string): HighlightSegment[] {
-  const terms = queryTerms(query);
-  if (terms.length === 0 || text.length === 0) return [{ text, match: false, start: 0 }];
+function inEverySpelling(term: string): string {
+  return splitLetters(term)
+    .map((letter) => `(?:${letterSpellings(letter).map(escapeRegExp).join('|')})`)
+    .join('');
+}
 
-  const regex = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi');
+export function splitTextByQueryMatches(text: string, query: string): HighlightSegment[] {
+  const words = [
+    ...queryTerms(searchKey(query)).map((word) => ({ word, pattern: inEverySpelling(word) })),
+    ...queryTerms(query).map((word) => ({ word, pattern: escapeRegExp(word) })),
+  ].sort((a, b) => b.word.normalize('NFD').length - a.word.normalize('NFD').length);
+  if (words.length === 0 || text.length === 0) return [{ text, match: false, start: 0 }];
+
+  const regex = new RegExp(
+    `(?:${words.map(({ pattern }) => pattern).join('|')})[\\u0300-\\u036f\\u3099\\u309a]*`,
+    'gi',
+  );
   const segments: HighlightSegment[] = [];
   let lastIndex = 0;
   for (const match of text.matchAll(regex)) {
@@ -385,9 +400,16 @@ export function rankCommandQuery(
   const keywordText = normalize(keywords.join(' '));
   let rank = COMMAND_RANK_LABEL_WORD_START;
   for (const term of queryTerms(normalizedQuery)) {
-    const termRank = commandTermRank(normalizedLabel, keywordText, term);
-    if (termRank === null) return null;
-    rank = Math.max(rank, termRank);
+    const ranks = [
+      commandTermRank(normalizedLabel, keywordText, term),
+      commandTermRank(
+        normalizedLabel.normalize('NFC'),
+        keywordText.normalize('NFC'),
+        term.normalize('NFC'),
+      ),
+    ].filter((termRank) => termRank !== null);
+    if (ranks.length === 0) return null;
+    rank = Math.max(rank, Math.min(...ranks));
   }
   return rank;
 }

@@ -275,6 +275,21 @@ async function openFindABrain() {
   await expect.poll(deepActiveElement).toBe(findField.element());
 }
 
+test('Find a brain matches accents in either Unicode spelling without dropping them', async () => {
+  const name = 'Re\u0301sume\u0301';
+  await showSharedBrains([name, 'Chloé']);
+  await expect.element(sidebarBrainRowLocator('Chloé')).toBeVisible();
+  await openFindABrain();
+  const search = page.getByRole('textbox', { name: 'Find a brain', exact: true });
+  await search.fill('Résumé');
+  await expect.poll(sidebarBrainNames).toEqual([name]);
+  await search.fill('chloe\u0301');
+  await expect.poll(sidebarBrainNames).toEqual(['Chloé']);
+  await expect.element(search).toHaveValue('chloe\u0301');
+  await search.fill('resume');
+  await expect.element(page.getByText('No brains match')).toBeVisible();
+});
+
 test('with Find open, the brains list ends at the last brain it shows', async () => {
   await showNumberedBrains();
   await openFindABrain();
