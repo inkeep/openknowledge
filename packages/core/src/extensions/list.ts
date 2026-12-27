@@ -108,6 +108,54 @@ function toggleListKind(
   return result;
 }
 
+function withCheckboxes(tr: Transaction, items: readonly PmNode[], start: number): Transaction {
+  let pos = start;
+  for (const item of items) {
+    if (item.attrs.checked === null) tr.setNodeAttribute(pos, 'checked', false);
+    pos += item.nodeSize;
+  }
+  return tr;
+}
+
+function toggleToDoList(
+  state: EditorState,
+  dispatch: ((tr: Transaction) => void) | undefined,
+  listType: NodeType,
+  itemType: NodeType,
+): boolean {
+  const { $from, $to } = state.selection;
+  const list = findParentNode((node) => node.type === listType)(state.selection);
+
+  if (!list) {
+    const lines = $from.blockRange($to);
+    return pmWrapInList(listType, { ordered: false })(
+      state,
+      dispatch &&
+        ((tr) => {
+          const made = lines && tr.doc.nodeAt(lines.start);
+          dispatch(made ? withCheckboxes(tr, made.children, lines.start + 1) : tr);
+        }),
+    );
+  }
+
+  if (isBulletList(list.node) && hasTaskItems(list.node)) {
+    const selected = $from.blockRange($to, (node) => node === list.node);
+    if (selected) {
+      const items = list.node.children.slice(selected.startIndex, selected.endIndex);
+      if (items.some((item) => item.attrs.checked === null)) {
+        dispatch?.(withCheckboxes(state.tr, items, selected.start));
+        return true;
+      }
+    }
+    return pmLiftListItem(itemType)(state, dispatch);
+  }
+
+  if (!dispatch) return true;
+  const tr = state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, ordered: false });
+  dispatch(withCheckboxes(tr, list.node.children, list.pos + 1));
+  return true;
+}
+
 function selectsOrIsInListItem(selection: Selection, itemType: NodeType): boolean {
   return (
     (isNodeSelection(selection) && selection.node.type === itemType) ||
@@ -317,15 +365,7 @@ export const ListNode = Node.create({
           const listType = state.schema.nodes.list;
           const itemType = state.schema.nodes.listItem;
           if (!listType || !itemType) return false;
-          return toggleListKind(
-            state,
-            dispatch,
-            listType,
-            itemType,
-            (n) => isBulletList(n) && hasTaskItems(n),
-            { ordered: false },
-            { checked: false },
-          );
+          return toggleToDoList(state, dispatch, listType, itemType);
         },
     };
   },

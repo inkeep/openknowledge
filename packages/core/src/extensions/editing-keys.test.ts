@@ -56,7 +56,7 @@ function handles(editor: Editor, chord: string): boolean {
   const [key, ...held] = chord.split('-').reverse();
   const event = {
     key,
-    altKey: false,
+    altKey: held.includes('Alt'),
     ctrlKey: held.includes('Mod') && !isMacOS(),
     metaKey: held.includes('Mod') && isMacOS(),
     shiftKey: held.includes('Shift'),
@@ -316,6 +316,127 @@ describe('Enter, Tab and Shift+Tab in a list', () => {
       becomes: '- one\n- two^\n',
     },
   ])('$name', expectEdit);
+});
+
+describe('a kind of block chosen for several lines', () => {
+  test.each<Edit>([
+    {
+      name: 'each line made into a to-do gets a box',
+      page: '^one\n\ntwo\n\nthree^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] ^one\n- [ ] two\n- [ ] three^\n',
+    },
+    {
+      name: 'a bullet between to-dos gets a box and stays in the list',
+      page: '- [ ] one\n- ^two\n- three',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] one\n- [ ] ^two\n- three\n',
+    },
+    {
+      name: 'a bullet selected with a ticked to-do gets a box, and the tick stays',
+      page: '- [x] ^one\n- two^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [x] ^one\n- [ ] two^\n',
+    },
+    {
+      name: 'to-dos made into to-dos again leave the list',
+      page: '- [x] ^one\n- [ ] two^\n- three\n- [x] four',
+      keys: '{Mod-Shift-9}',
+      becomes: '^one\n\ntwo^\n\n- three\n- [x] four\n',
+    },
+    {
+      name: 'a list made into to-dos leaves the list below one of its lines as it is',
+      page: '- ^one\n  - kid\n  - [x] done\n- two^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] ^one\n  - kid\n  - [x] done\n- [ ] two^\n',
+    },
+    {
+      name: 'a list below the first line stays as it is when both are made into to-dos',
+      page: '^one\n\n- two\n- [x] three^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] ^one\n  - two\n  - [x] three^\n',
+    },
+    {
+      name: 'a line below a ticked one gets its box, and the tick above it stays',
+      page: '- [x] one\n  - ^kid\n- [ ] two^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [x] one\n  - [ ] ^kid\n- [ ] two^\n',
+    },
+    {
+      name: 'a list without a box becomes a to-do list as a whole',
+      page: '1. one\n2. ^two',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] one\n- [ ] ^two\n',
+    },
+    {
+      name: 'a numbered list with one box becomes a to-do list as a whole',
+      page: '1. [x] one\n2. ^two\n3. three',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [x] one\n- [ ] ^two\n- [ ] three\n',
+    },
+    {
+      name: 'lines typed one by one become one code block',
+      page: '^npm install\n\nnpm test^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^npm install\nnpm test^\n```\n',
+    },
+    {
+      name: 'code pasted as text keeps its empty lines in one code block',
+      page: '^import a\nimport b\n\nrun(a)\n\nrun(b)^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^import a\nimport b\n\nrun(a)\n\nrun(b)^\n```\n',
+    },
+    {
+      name: 'the items of a list become one code block',
+      page: '- one\n- ^two\n- three^\n- four',
+      keys: '{Mod-Alt-c}',
+      becomes: '- one\n\n```\n^two\nthree^\n```\n\n- four\n',
+    },
+    {
+      name: 'a picture between the lines stays a picture',
+      page: '^one\n\ntwo\n\n![map](map.png)\n\nthree^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^one\ntwo\n```\n\n![map](map.png)\n\n```\nthree^\n```\n',
+    },
+    {
+      name: 'a code block above the selected lines stays as it is',
+      page: '```js\nabove\n```\n\n^one\n\ntwo^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```js\nabove\n```\n\n```\n^one\ntwo^\n```\n',
+    },
+    {
+      name: 'a code block that the selection only touches stays a block of its own',
+      page: '^one\n\ntwo\n\n```\n^below\n```',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^one\ntwo\n```\n\n```\n^below\n```\n',
+    },
+  ])('$name', expectEdit);
+
+  test('a selection that runs out of a to-do list is not made into to-dos in part', () => {
+    const page = '- [x] done\n- ^next\n\nfollow up^';
+    const editor = openPage(page);
+    expect(handles(editor, 'Mod-Shift-9')).toBe(false);
+    expect(shown(editor)).toBe(`${page}\n`);
+  });
+
+  test.each([
+    {
+      name: 'lines made into to-dos',
+      page: '^one\n\ntwo',
+      chord: 'Mod-Shift-9',
+      becomes: '- [ ] one\n- [ ] two\n',
+    },
+    {
+      name: 'lines made into code',
+      page: '^one\n\ntwo',
+      chord: 'Mod-Alt-c',
+      becomes: '```\none\ntwo\n```\n',
+    },
+  ])('the whole page selected, $name', ({ page, chord, becomes }) => {
+    const editor = openPage(page);
+    type(editor, `{Mod-a}{${chord}}`);
+    expect(markdown.serialize(editor.getJSON())).toBe(becomes);
+  });
 });
 
 describe('typing a list', () => {
