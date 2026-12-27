@@ -104,14 +104,16 @@ describe('parseAppState — legacy updateChannel tolerance', () => {
 });
 
 describe('parseAppState — updater staging-age fields', () => {
-  test('defaults both timing fields to null on a fresh state', () => {
+  test('defaults the timing fields to null on a fresh state', () => {
     expect(emptyState().versionPendingInstallStagedAt).toBeNull();
+    expect(emptyState().attemptedInstallStagedAt).toBeNull();
     expect(emptyState().attemptedInstallStagingAgeMs).toBeNull();
   });
 
   test('a state.json predating the fields parses cleanly with nulls', () => {
     const parsed = parseAppState({ recentBrains: [] });
     expect(parsed?.versionPendingInstallStagedAt).toBeNull();
+    expect(parsed?.attemptedInstallStagedAt).toBeNull();
     expect(parsed?.attemptedInstallStagingAgeMs).toBeNull();
   });
 
@@ -119,9 +121,11 @@ describe('parseAppState — updater staging-age fields', () => {
     const parsed = parseAppState({
       recentBrains: [],
       versionPendingInstallStagedAt: 1776772800000,
+      attemptedInstallStagedAt: 1776772700000,
       attemptedInstallStagingAgeMs: 2060,
     });
     expect(parsed?.versionPendingInstallStagedAt).toBe(1776772800000);
+    expect(parsed?.attemptedInstallStagedAt).toBe(1776772700000);
     expect(parsed?.attemptedInstallStagingAgeMs).toBe(2060);
   });
 
@@ -133,8 +137,10 @@ describe('parseAppState — updater staging-age fields', () => {
   ])('coerces %s to null rather than a plausible-looking number', (_label, value) => {
     const parsed = parseAppState({
       recentBrains: [],
+      attemptedInstallStagedAt: value,
       attemptedInstallStagingAgeMs: value,
     });
+    expect(parsed?.attemptedInstallStagedAt).toBeNull();
     expect(parsed?.attemptedInstallStagingAgeMs).toBeNull();
   });
 });

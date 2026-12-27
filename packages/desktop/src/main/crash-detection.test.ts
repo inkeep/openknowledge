@@ -1636,14 +1636,13 @@ function stagedButNeverCommittedOf(version: string, stagedAt: number): AppState 
     versionPendingInstall: version,
     attemptedInstall: version,
     attemptedInstallHandoffAt: null,
-    versionPendingInstallStagedAt: stagedAt,
+    attemptedInstallStagedAt: stagedAt,
     attemptedInstallDeferredBoots: 0,
   };
 }
 
 function wireRealUpdater(rig: Rig, state: AppState): void {
-  rig.deps.installInFlight = (span) =>
-    installWasInFlightDuring(state, span, state.versionPendingInstallStagedAt);
+  rig.deps.installInFlight = (span) => installWasInFlightDuring(state, span);
 }
 
 describe('the instant the install-kill question is asked in', () => {

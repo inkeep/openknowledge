@@ -27,10 +27,16 @@ export function subscribeRelaunchInFlight(listener: () => void): () => void {
 }
 
 export function attachRelaunchStateSubscribers(
-  bridge: Pick<OkDesktopBridge, 'onUpdateRelaunching' | 'onUpdateRelaunchFailed'>,
+  bridge: Pick<
+    OkDesktopBridge,
+    'onUpdateRelaunching' | 'onUpdateDownloaded' | 'onUpdateRelaunchFailed'
+  >,
 ): () => void {
   const offs = [
     bridge.onUpdateRelaunching(() => setInFlight(true)),
+    bridge.onUpdateDownloaded(({ relaunchEnded }) => {
+      if (relaunchEnded) setInFlight(false);
+    }),
     bridge.onUpdateRelaunchFailed(() => setInFlight(false)),
   ];
   return () => {

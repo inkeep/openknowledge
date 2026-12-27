@@ -6509,8 +6509,6 @@ function bootPrimaryInstance(): void {
     'desktop main process starting',
   );
 
-  const bootStateSnapshot = loadAppState();
-
   rendererReadySink = createRendererReadySink(ipcMain, ['ok:mcp-wiring:renderer-ready'], {
     debug: (msg, ctx) => getLogger('renderer-ready-sink').debug(ctx ?? {}, msg),
     warn: (msg, ctx) => getLogger('renderer-ready-sink').warn(ctx ?? {}, msg),
@@ -6554,12 +6552,7 @@ function bootPrimaryInstance(): void {
     now: () => new Date(),
     currentBootSessionUuid: readBootSessionUuid,
     currentBootStartedAtMs: () => readBootStartedAtMs(),
-    installInFlight: (span) =>
-      installWasInFlightDuring(
-        bootStateSnapshot,
-        span,
-        bootStateSnapshot.versionPendingInstallStagedAt,
-      ),
+    installInFlight: (span) => installWasInFlightDuring(loadAppState(), span),
     ...(process.platform === 'darwin'
       ? { processTermination: (query) => findJetsamKillSync(query) }
       : process.platform === 'linux'

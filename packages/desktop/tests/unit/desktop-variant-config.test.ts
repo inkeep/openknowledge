@@ -483,7 +483,7 @@ describe('desktop variant builder config', () => {
   );
 
   test.runIf(process.platform === 'win32')(
-    'Setup finds and closes the one process in its installation and leaves a sibling installation running',
+    'Setup closes only its own apps and signals a reopen only for a new foreground launch',
     async ({ task }) => {
       const nsis = readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8');
       const macro = nsis.match(/^!macro customCheckAppRunning\s+([\s\S]*?)^!macroend/m)?.[1] ?? '';
@@ -493,6 +493,7 @@ describe('desktop variant builder config', () => {
           .replace('$R3', () => query)
           .replaceAll('$$', '\0')
           .replaceAll('$pid', '0')
+          .replaceAll(token('APP_EXECUTABLE_FILENAME'), 'app.exe')
           .replaceAll('$R4', '')
           .replaceAll('\0', '$'),
       );
@@ -500,12 +501,12 @@ describe('desktop variant builder config', () => {
       const [check = '', close = ''] = commands;
 
       const scratch = mkdtempSync(join(tmpdir(), 'ok-setup-close-'));
-      const installed = join(scratch, 'OpenKnowledge');
-      const startApp = async (folder: string) => {
-        mkdirSync(folder);
+      const installed = join(scratch, 'Open Knowledge');
+      const startApp = async (folder: string, args: string[] = []) => {
+        mkdirSync(folder, { recursive: true });
         const executable = join(folder, 'app.exe');
-        copyFileSync(process.execPath, executable);
-        const child = spawn(executable, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+        if (!existsSync(executable)) copyFileSync(process.execPath, executable);
+        const child = spawn(executable, args, { env: { SystemRoot: process.env.SystemRoot } });
         const exited = once(child, 'exit');
         await once(child, 'spawn');
         return { child, exited };
@@ -519,12 +520,23 @@ describe('desktop variant builder config', () => {
         rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
       });
       const commandsEndAt = performance.now() + task.timeout * 0.8;
+      const app = await startApp(installed);
+      apps.push(app);
+      const setup = await startApp(`${installed} Beta`);
+      apps.push(setup);
+      const helper = await startApp(installed, ['-']);
+      apps.push(helper);
       const run = (command: string) => {
         const timeLeft = Math.floor(commandsEndAt - performance.now());
         expect(timeLeft).toBeGreaterThan(0);
         const result = spawnSync(
           'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-C', command],
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-C',
+            command.replaceAll('$setupPid', String(setup.child.pid)),
+          ],
           {
             env: { ...process.env, OK_NSIS_INSTALL_DIR: installed },
             encoding: 'utf8',
@@ -536,16 +548,15 @@ describe('desktop variant builder config', () => {
         return result.status;
       };
 
-      const sibling = await startApp(join(scratch, 'OpenKnowledge Beta'));
-      apps.push(sibling);
-      expect(run(check)).toBe(0);
-      const app = await startApp(installed);
-      apps.push(app);
       expect(run(check)).toBe(2);
-      run(close);
-      await app.exited;
+      expect(run(close)).toBe(0);
+      await Promise.all([app.exited, helper.exited]);
+      const reopened = await startApp(installed);
+      apps.push(reopened);
+      expect(run(close)).toBe(3);
+      await reopened.exited;
       expect(run(check)).toBe(0);
-      expect(sibling.child.exitCode).toBeNull();
+      expect(setup.child.exitCode).toBeNull();
     },
     120_000,
   );

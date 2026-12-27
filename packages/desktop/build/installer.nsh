@@ -40,6 +40,8 @@ ManifestDPIAware true
 
 !include "getProcessInfo.nsh"
 Var pid
+Var setupPid
+Var reopenApp
 
 !macro customCheckAppRunning
   !insertmacro IS_POWERSHELL_AVAILABLE
@@ -53,6 +55,13 @@ Var pid
     !insertmacro _CHECK_APP_RUNNING
   ${else}
     ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+    !ifdef BUILD_UNINSTALLER
+      StrCpy $setupPid $1
+    !else
+      StrCpy $setupPid $pid
+    !endif
+    System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\${APP_GUID}-reopen-$setupPid") p.s'
+    Pop $reopenApp
     ${if} $3 != "${APP_EXECUTABLE_FILENAME}"
       StrCpy $R3 `$$ErrorActionPreference = 'Stop'; $$root = $$env:OK_NSIS_INSTALL_DIR.TrimEnd('\') + '\'; $$apps = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ProcessId -ne $pid -and $$_.ProcessId -ne $$PID -and $$_.Path -and $$_.Path.StartsWith($$root, [StringComparison]::OrdinalIgnoreCase) })`
       ${if} ${isUpdated}
@@ -84,8 +93,11 @@ Var pid
           Sleep 1000
           StrCpy $R4 "-Force"
         ${endIf}
-        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }"`
+        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { if ($$_.Path -eq ($$root + '${APP_EXECUTABLE_FILENAME}') -and $$_.CommandLine -and $$_.CommandLine.Trim().Trim([char]34) -eq $$_.Path -and $$app.StartTime -gt (Get-Process -Id $setupPid -ErrorAction SilentlyContinue).StartTime) { $$reopen = $$true }; Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }; if ($$reopen) { exit 3 }"`
         Pop $R0
+        ${if} $R0 == 3
+          System::Call 'kernel32::SetEvent(p $reopenApp)'
+        ${endIf}
         IntOp $R1 $R1 + 1
         Sleep 300
       ${Loop}
@@ -180,7 +192,10 @@ Var pid
   ${andIf} ${Silent}
   ${andIfNot} ${isForceRun}
     ReadEnvStr $0 "OK_UPDATE_RESUME_TRAY"
-    ${if} $0 == "${VERSION}"
+    System::Call 'kernel32::WaitForSingleObject(p $reopenApp, i 0) i.r1'
+    ${if} $1 == 0
+      ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated"
+    ${elseIf} $0 == "${VERSION}"
       System::Call 'kernel32::SetEnvironmentVariableW(w "OK_UPDATE_RESUME_TRAY", p 0)'
       ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--background"
     ${endIf}

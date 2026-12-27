@@ -12,7 +12,6 @@ import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { type AppUpdater, NsisUpdater } from 'electron-updater';
 import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper';
 import { describe, expect, type Mock, onTestFinished, test, vi } from 'vitest';
-import { expectKnownBug } from '../../../../test-support/known-bug.vitest.test-helper';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
 import { NO_SETTINGS_CALLS } from '../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
 import type { UpdateHoldReply, UpdateHoldRequest } from '../../src/main/agents/agent-host.ts';
@@ -44,7 +43,6 @@ import {
   UPDATE_CHECK_WEDGED_MESSAGE,
   UPDATE_DOWNLOAD_FAILED_MESSAGE,
   type UpdaterLike,
-  versionAtLeast,
 } from '../../src/main/auto-updater.ts';
 import { installCloudCloseGuard } from '../../src/main/cloud/close-guard.ts';
 import { aiToolStartsOpenKnowledge } from '../../src/main/cloud/federated-entry.ts';
@@ -2612,22 +2610,26 @@ describe('boot-time failed-install detection', () => {
       attemptedInstall: '0.16.0-beta.3',
       appVersion: '0.16.0-beta.3',
       attemptedInstallHandoffAt: STALE_HANDOFF,
+      attemptedInstallStagedAt: STALE_HANDOFF - 1000,
       attemptedInstallDeferredBoots: 2,
     });
     expect(reconciled.dispatches).toContain('attempted-install-reconciled' as DispatchKind);
     expect(reconciled.state.attemptedInstall).toBeNull();
     expect(reconciled.state.attemptedInstallHandoffAt).toBeNull();
+    expect(reconciled.state.attemptedInstallStagedAt).toBeNull();
     expect(reconciled.state.attemptedInstallDeferredBoots).toBe(0);
 
     const { rig: crossChannel } = makeRig({
       attemptedInstall: '0.23.0-beta.5',
       appVersion: '0.22.0',
       attemptedInstallHandoffAt: STALE_HANDOFF,
+      attemptedInstallStagedAt: STALE_HANDOFF - 1000,
       attemptedInstallDeferredBoots: 2,
     });
     expect(crossChannel.dispatches).toContain('attempted-install-cross-channel' as DispatchKind);
     expect(crossChannel.state.attemptedInstall).toBeNull();
     expect(crossChannel.state.attemptedInstallHandoffAt).toBeNull();
+    expect(crossChannel.state.attemptedInstallStagedAt).toBeNull();
     expect(crossChannel.state.attemptedInstallDeferredBoots).toBe(0);
 
     const { rig: gaveUp } = makeRig({
@@ -2635,11 +2637,13 @@ describe('boot-time failed-install detection', () => {
       appVersion: '0.16.0-beta.1',
       attemptedInstallSurfacedCount: INSTALL_FAILURE_MAX_SURFACES,
       attemptedInstallHandoffAt: STALE_HANDOFF,
+      attemptedInstallStagedAt: STALE_HANDOFF - 1000,
       attemptedInstallDeferredBoots: 2,
     });
     expect(gaveUp.dispatches).toContain('install-failed-giveup' as DispatchKind);
     expect(gaveUp.state.attemptedInstall).toBeNull();
     expect(gaveUp.state.attemptedInstallHandoffAt).toBeNull();
+    expect(gaveUp.state.attemptedInstallStagedAt).toBeNull();
     expect(gaveUp.state.attemptedInstallDeferredBoots).toBe(0);
   });
 });
@@ -2882,7 +2886,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
     expect(reclaim).not.toHaveBeenCalled();
   });
 
-  test('the re-arm is what restores an offer the stale-pending reconciliation cleared', async () => {
+  test('a later Beta remains ready when an unobserved install times out', async () => {
     const rig = reopenAt(
       await stageAndCommit('unobserved-quit', {
         running: '0.16.0-beta.1',
@@ -2892,7 +2896,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
       '0.16.0-beta.1',
     );
 
-    expect(rig.dispatches).toContain('stale-pending-cleared' as DispatchKind);
+    expect(rig.state.versionPendingInstallStagedAt).toBe(STAGED_AT.getTime());
     expect(rig.dispatches).toContain('install-never-committed-reoffered' as DispatchKind);
     expect(rig.state.versionPendingInstall).toBe('0.16.0-beta.3');
     expect(reofferCards(rig)).toHaveLength(1);
@@ -2977,13 +2981,13 @@ describe('boot-time failed-install detection — install still in flight', () =>
 
     let state = await stageAndCommit('relaunch-click', versions);
     let reopenedAt = new Date(HANDED_OFF_AT.getTime() + 45 * SECOND);
+    const firstQuitAt = reopenedAt.getTime() + 20 * SECOND;
     for (let cycle = 1; cycle <= 3; cycle++) {
       const rig = await reopenAndQuit(state, reopenedAt, versions);
       expect(failureCards(rig)).toHaveLength(0);
       expect(rig.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
       expect(rig.state.attemptedInstallSurfacedCount).toBe(0);
-      expect(rig.dispatches).not.toContain('update-downloaded-deduped' as DispatchKind);
-      expect(rig.state.attemptedInstallHandoffAt).toBe(reopenedAt.getTime() + 20 * SECOND);
+      expect(rig.state.attemptedInstallHandoffAt).toBe(firstQuitAt);
       state = rig.state;
       reopenedAt = new Date(reopenedAt.getTime() + 1 * MINUTE);
     }
@@ -2999,7 +3003,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
     expect(reported.state.attemptedInstallSurfacedCount).toBe(1);
     expect(reported.logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('did not take'),
-      expect.objectContaining({ handoffAgeMs: 40 * SECOND }),
+      expect.objectContaining({ handoffAgeMs: reopenedAt.getTime() - firstQuitAt }),
     );
   });
 
@@ -3093,7 +3097,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
       RUNNING_BETA,
     );
 
-    expect(rig.dispatches).toContain('stale-pending-cleared' as DispatchKind);
+    expect(rig.state.versionPendingInstall).toBe(ATTEMPTED_BETA);
 
     expect(failureCards(rig)).toHaveLength(0);
     expect(rig.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
@@ -3114,7 +3118,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
       RUNNING_BETA,
     );
 
-    expect(rig.dispatches).toContain('stale-pending-cleared' as DispatchKind);
+    expect(rig.state.versionPendingInstall).toBe(ATTEMPTED_BETA);
     expect(rig.state.attemptedInstallHandoffAt).toBeNull();
 
     expect(failureCards(rig)).toHaveLength(0);
@@ -3127,14 +3131,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
     );
   });
 
-  test('an unobserved commit on a same-MMP beta bump survives a second reopen inside the window', {
-    tags: ['known-bug'],
-    meta: {
-      issue: 'https://linear.app/inkeep/issue/PRD-8291',
-      owner: 'get-main-green',
-      until: '2026-12-31',
-    },
-  }, async () => {
+  test('a ready Beta keeps its original download time through two reopens and a launch check', async () => {
     const RUNNING_BETA = '0.54.0-beta.0';
     const ATTEMPTED_BETA = '0.54.0-beta.1';
     const first = reopenAt(
@@ -3147,15 +3144,32 @@ describe('boot-time failed-install detection — install still in flight', () =>
     );
     expect(first.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
 
-    const second = reopenAt(first.state, new Date(STAGED_AT.getTime() + 3 * MINUTE), RUNNING_BETA);
-    await expectKnownBug(/install-never-committed-reoffered/, () => {
-      expect(second.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
-      expect(second.dispatches).not.toContain('install-never-committed-reoffered' as DispatchKind);
-      expect(failureCards(second)).toHaveLength(0);
+    const saved = parseAppState(JSON.parse(JSON.stringify(first.state)));
+    expect.assert(saved);
+    const { rig: second, handle } = makeRig({
+      ...saved,
+      nowAt: new Date(STAGED_AT.getTime() + 3 * MINUTE),
+      appVersion: RUNNING_BETA,
+      updaterSetup(updater) {
+        updater.checkForUpdates.mockImplementation(async () => {
+          updater.emit('update-available', { version: ATTEMPTED_BETA });
+        });
+      },
     });
+    expect(second.updater.downloadUpdate).toHaveBeenCalledOnce();
+    second.updater.emit('update-downloaded', { version: ATTEMPTED_BETA });
+    expect(handle.getPendingUpdate()).toEqual({ version: ATTEMPTED_BETA });
+    expect(second.state.versionPendingInstallStagedAt).toBe(STAGED_AT.getTime());
+    expect(second.state.attemptedInstallStagedAt).toBe(STAGED_AT.getTime());
+    expect(second.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
+    expect(second.dispatches).not.toContain('install-never-committed-reoffered' as DispatchKind);
+    expect(failureCards(second)).toHaveLength(0);
+    expect(reofferCards(second)).toHaveLength(0);
+    const later = reopenAt(second.state, new Date(STAGED_AT.getTime() + 31 * MINUTE), RUNNING_BETA);
+    expect(reofferCards(later)).toHaveLength(1);
   });
 
-  test('a same-MMP beta bump survives a SECOND reopen inside the window', async () => {
+  test('a Beta handed off at quit stays ready through a second reopen offline', async () => {
     const RUNNING_BETA = '0.54.0-beta.0';
     const ATTEMPTED_BETA = '0.54.0-beta.1';
     const first = reopenAt(
@@ -3163,15 +3177,16 @@ describe('boot-time failed-install detection — install still in flight', () =>
       new Date(HANDED_OFF_AT.getTime() + 45 * SECOND),
       RUNNING_BETA,
     );
-    expect(first.dispatches).toContain('stale-pending-cleared' as DispatchKind);
     expect(failureCards(first)).toHaveLength(0);
 
-    const second = reopenAt(
-      first.state,
-      new Date(HANDED_OFF_AT.getTime() + 3 * MINUTE),
-      RUNNING_BETA,
-    );
-
+    const { rig: second, handle } = makeRig({
+      ...first.state,
+      nowAt: new Date(HANDED_OFF_AT.getTime() + 3 * MINUTE),
+      appVersion: RUNNING_BETA,
+      updaterSetup: (updater) => updater.checkForUpdates.mockRejectedValue(new Error('offline')),
+    });
+    await settleLaunchCheck();
+    expect(handle.getPendingUpdate()).toEqual({ version: ATTEMPTED_BETA });
     expect(failureCards(second)).toHaveLength(0);
     expect(second.dispatches).toContain('install-in-flight-deferred' as DispatchKind);
     expect(second.dispatches).not.toContain('install-failed-on-boot' as DispatchKind);
@@ -3244,6 +3259,7 @@ describe('boot-time failed-install detection — install still in flight', () =>
     rig.now = RESTAGED_AT;
     rig.updater.emit('update-downloaded', { version: NEXT });
     expect(rig.state.attemptedInstall).toBe(NEXT);
+    expect(rig.state.attemptedInstallStagedAt).toBe(RESTAGED_AT.getTime());
     expect(rig.state.attemptedInstallHandoffAt).toBeNull();
 
     rig.now = REQUIT_AT;
@@ -3293,42 +3309,6 @@ describe('installReached (prerelease-aware compare)', () => {
   test('length tie-break: more identifiers outrank fewer when all preceding are equal', () => {
     expect(installReached('1.0.0-beta.1', '1.0.0-beta')).toBe(true);
     expect(installReached('1.0.0-beta', '1.0.0-beta.1')).toBe(false);
-  });
-});
-
-describe('versionAtLeast (MMP compare)', () => {
-  test('equal versions → true', () => {
-    expect(versionAtLeast('0.4.1', '0.4.1')).toBe(true);
-    expect(versionAtLeast('1.0.0', '1.0.0')).toBe(true);
-  });
-
-  test('running ahead in major / minor / patch → true', () => {
-    expect(versionAtLeast('1.0.0', '0.9.9')).toBe(true);
-    expect(versionAtLeast('0.5.0', '0.4.99')).toBe(true);
-    expect(versionAtLeast('0.4.2', '0.4.1')).toBe(true);
-  });
-
-  test('running behind in major / minor / patch → false', () => {
-    expect(versionAtLeast('0.9.9', '1.0.0')).toBe(false);
-    expect(versionAtLeast('0.4.99', '0.5.0')).toBe(false);
-    expect(versionAtLeast('0.4.1', '0.4.2')).toBe(false);
-  });
-
-  test('prerelease and build suffixes are dropped (MMP-only comparison)', () => {
-    expect(versionAtLeast('0.4.1', '0.4.1-beta.5')).toBe(true);
-    expect(versionAtLeast('0.4.1-beta.5', '0.4.1')).toBe(true);
-    expect(versionAtLeast('0.4.1+build.42', '0.4.1')).toBe(true);
-    expect(versionAtLeast('0.4.2-beta.1', '0.4.1')).toBe(true);
-  });
-
-  test('malformed input → false (conservative: keep gate armed on garbage)', () => {
-    expect(versionAtLeast('', '0.4.1')).toBe(false);
-    expect(versionAtLeast('0.4.1', '')).toBe(false);
-    expect(versionAtLeast('not-a-version', '0.4.1')).toBe(false);
-    expect(versionAtLeast('0.4.1', 'not-a-version')).toBe(false);
-    expect(versionAtLeast('0.4', '0.4.1')).toBe(false);
-    expect(versionAtLeast(null as unknown as string, '0.4.1')).toBe(false);
-    expect(versionAtLeast('0.4.1', undefined as unknown as string)).toBe(false);
   });
 });
 
@@ -5802,6 +5782,34 @@ describe('a manual check whose result goes to the page that asked', () => {
       expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
     });
 
+    test.each([false, true])(
+      'a manual check follows a withdrawn download to its final answer (offered again: %s)',
+      async (offeredAgain) => {
+        const transfer = Promise.withResolvers<unknown[]>();
+        const { rig, handle } = pageRig({
+          platform: 'win32',
+          versionPendingInstall: '0.5.0',
+          versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+        });
+        rig.updater.downloadUpdate.mockReturnValue(transfer.promise);
+        rig.updater.emit('update-available', { version: '0.5.0' });
+        rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+        rig.updater.emit('update-available', { version: '0.4.1' });
+        expect(settledOutcomes(rig)).toEqual([DOWNLOADING]);
+        if (offeredAgain) rig.updater.emit('update-available', { version: '0.5.0' });
+        rig.updater.emit('update-downloaded', { version: '0.5.0' });
+        transfer.resolve([]);
+        await transfer.promise;
+
+        expect(settledOutcomes(rig)).toEqual([
+          DOWNLOADING,
+          offeredAgain ? READY : { kind: 'failed', reason: 'download-failed' },
+        ]);
+        expect(handle.getPendingUpdate()).toEqual(offeredAgain ? { version: '0.5.0' } : null);
+        expect(rig.updater.autoInstallOnAppQuit).toBe(offeredAgain);
+      },
+    );
+
     test('a newer release found during the download is not named as the one downloading', async () => {
       const transfer = Promise.withResolvers<never>();
       const { rig, handle, finish } = downloadFromPage({
@@ -7108,6 +7116,76 @@ describe('linux manual-install fallback', () => {
     expect(rig.state.stagedInstallerPath).toBeNull();
   });
 
+  test.each(['deb', 'rpm'])(
+    'after a %s replacement could not be saved, an offline restart offers no stale command',
+    async (extension) => {
+      const path = `/cache/pending/OpenKnowledge-x64.${extension}`;
+      const { rig } = makeLinuxRig({
+        hasGraphicalAuth: false,
+        stateStagedInstallerPath: path,
+        downloadedFile: path,
+      });
+      rig.updater.emit('update-available', { version: '0.3.3' });
+      expect(rig.updater.downloadUpdate).toHaveBeenCalledOnce();
+      rig.failNextPersist = true;
+      rig.updater.emit('update-downloaded', { version: '0.3.3', downloadedFile: path });
+
+      const fallback = vi.fn();
+      const { rig: restarted } = makeRig({
+        ...rig.state,
+        platform: 'linux',
+        linuxInstallSupport: {
+          hasGraphicalAuth: () => false,
+          showManualInstallFallback: fallback,
+        },
+      });
+      await Promise.resolve();
+      restarted.updater.checkForUpdates.mockRejectedValue(new Error('offline'));
+      await restarted.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(rig.state.stagedInstallerPath).toBeNull();
+    },
+  );
+
+  test('an earlier cancelled install cannot rename a newer package on restart', async () => {
+    const { rig } = makeLinuxRig({ hasGraphicalAuth: true });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    rig.updater.emit('error', new Error('Command pkexec exited with code 126'));
+    rig.updater.emit('update-available', { version: '0.3.3' });
+    rig.updater.emit('update-downloaded', { version: '0.3.3', downloadedFile: STAGED_DEB });
+    const fallback = vi.fn();
+    const { rig: restarted } = makeRig({
+      ...rig.state,
+      platform: 'linux',
+      nowAt: new Date(rig.now.getTime() + 60 * 60_000),
+      linuxInstallSupport: { hasGraphicalAuth: () => false, showManualInstallFallback: fallback },
+    });
+    await restarted.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(fallback).toHaveBeenCalledWith(
+      expect.objectContaining({ version: '0.3.3', installerPath: STAGED_DEB }),
+    );
+  });
+
+  test('a Linux re-download restores the saved command only once the package is ready', () => {
+    const { rig } = makeLinuxRig({
+      hasGraphicalAuth: false,
+      stateStagedInstallerPath: STAGED_DEB,
+      emitDownloadEvent: false,
+    });
+    rig.updater.emit('update-available', { version: '0.3.2' });
+    expect(rig.state.stagedInstallerPath).toBeNull();
+    rig.updater.emit('update-downloaded', { version: '0.3.2', downloadedFile: STAGED_DEB });
+    expect(rig.state.stagedInstallerPath).toBe(STAGED_DEB);
+  });
+
+  test('a Linux download cannot replace a package while the old command cannot be retired', () => {
+    const { rig } = makeLinuxRig({ hasGraphicalAuth: false, stateStagedInstallerPath: STAGED_DEB });
+    rig.failNextPersist = true;
+    rig.updater.emit('update-available', { version: '0.3.3' });
+    expect(rig.updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(rig.state.stagedInstallerPath).toBe(STAGED_DEB);
+  });
+
   test('a newer download that could not be saved: the offer names the newer file it installs', async () => {
     const { rig, fallback } = makeLinuxRig({ hasGraphicalAuth: false });
     rig.failNextPersist = true;
@@ -7855,7 +7933,265 @@ describe('macOS quit hands the newest staged build to the installer', () => {
   );
 });
 
+describe('withdrawn releases', () => {
+  test.each(['win32', 'darwin'] as const)(
+    'on %s a withdrawal found by Relaunch leaves the running app open',
+    async (platform) => {
+      const { rig, handle } = makeRig({ platform, extraWindowCount: 1 });
+      await Promise.resolve();
+      stageInSession(rig, '0.3.2');
+      rig.now = new Date(rig.now.getTime() + 15 * 60_000);
+      rig.updater.checkForUpdates.mockImplementation(async () => {
+        rig.updater.emit('update-not-available', { version: '0.3.1' });
+      });
+
+      await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+
+      expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+      expect(handle.getPendingUpdate()).toBeNull();
+      expect(rig.state).toMatchObject({
+        versionPendingInstall: null,
+        versionPendingInstallStagedAt: null,
+        attemptedInstall: null,
+      });
+      for (const window of rig.windows)
+        expect(window).toContainEqual({
+          channel: 'ok:update:downloaded',
+          payload: { version: null },
+        });
+    },
+  );
+
+  test('a build macOS already holds stays offered when the feed withdraws it', async () => {
+    const { rig, handle } = makeRig({ platform: 'darwin' });
+    stageInSession(rig, '0.3.2');
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+    fireTimerFor(rig.clock, MACOS_RELAUNCH_WATCHDOG_MS);
+    expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+
+    rig.now = new Date(rig.now.getTime() + 15 * 60_000);
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+
+    expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+    expect(rig.state.attemptedInstall).toBe('0.3.2');
+  });
+
+  test.each(['win32', 'darwin'] as const)(
+    'on %s a withdrawal disarms ordinary quit until another download finishes',
+    async (platform) => {
+      const { rig, handle } = makeRig({ platform });
+      stageInSession(rig, '0.3.2');
+      rig.now = new Date(rig.now.getTime() + 11 * 60_000);
+      rig.updater.emit('update-not-available', { version: '0.3.1' });
+      rig.now = new Date(rig.now.getTime() + 5 * 60_000);
+      rig.updater.emit('error', new Error('offline'));
+      for (const version of [undefined, '', 'invalid', '0.3.1-beta.1', '0.3.3'])
+        rig.updater.emit('update-not-available', { version });
+      expect(handle.installsOnQuit()).toBe(true);
+      expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+
+      rig.updater.emit('update-not-available', { version: '0.3.1' });
+      await rig.changeMode('manual');
+      await rig.changeMode('automatic');
+      await plainQuit(handle);
+      expect(handle.installsOnQuit()).toBe(false);
+      expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+      expect(rig.native.checkForUpdates).not.toHaveBeenCalled();
+
+      stageInSession(rig, '0.3.3');
+      expect(handle.installsOnQuit()).toBe(true);
+      expect(rig.updater.autoInstallOnAppQuit).toBe(platform === 'win32');
+      expect(handle.getPendingUpdate()).toEqual({ version: '0.3.3' });
+    },
+  );
+
+  test('Windows disarms a withdrawn Beta on quit even after giving up on retries, until it is offered again', () => {
+    const version = '0.3.1-beta.2';
+    const { rig, handle } = makeRig({
+      platform: 'win32',
+      appVersion: '0.3.1-beta.1',
+      versionPendingInstall: version,
+      versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+      gaveUpOnVersion: version,
+    });
+    stageInSession(rig, version);
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(rig.updater.autoInstallOnAppQuit).toBe(true);
+    rig.updater.emit('update-not-available', { version: '0.3.1-beta.1' });
+    expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+
+    stageInSession(rig, version);
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(rig.updater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  test('a transfer started before withdrawal cannot rearm the withdrawn update', async () => {
+    const { rig, handle } = makeRig({
+      platform: 'win32',
+      versionPendingInstall: '0.3.2',
+      versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+    });
+    const transfer = Promise.withResolvers<unknown[]>();
+    rig.updater.downloadUpdate.mockReturnValueOnce(transfer.promise);
+    rig.updater.emit('update-available', { version: '0.3.2' });
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    rig.updater.emit('update-downloaded', { version: '0.3.2' });
+    transfer.resolve([]);
+    await transfer.promise;
+
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+    stageInSession(rig, '0.3.2');
+    expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+    expect(rig.updater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  test('a withdrawal before the first window loads cancels a queued offer', () => {
+    const loading: Array<() => void> = [];
+    const { rig } = makeRig({
+      platform: 'win32',
+      attemptedInstall: '0.3.2',
+      versionPendingInstall: '0.3.2',
+      versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+      whenRendererReady: (fire) => loading.push(fire),
+    });
+    expect(loading).toHaveLength(1);
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    for (const fire of loading) fire();
+    expect(rig.captured.at(-1)).toEqual({
+      channel: 'ok:update:downloaded',
+      payload: { version: null },
+    });
+  });
+
+  test('a Windows download that could not be saved still observes a withdrawal', () => {
+    const { rig, handle } = makeRig({ platform: 'win32' });
+    rig.failNextPersist = true;
+    stageInSession(rig, '0.3.2');
+    rig.failNextPersist = false;
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    expect(handle.installsOnQuit()).toBe(true);
+    rig.now = new Date(rig.now.getTime() + 60 * 60_000);
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    expect(handle.installsOnQuit()).toBe(false);
+    expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+  });
+
+  test('a failed save cannot bring a withdrawn installer back on quit or a stale click', async () => {
+    const { rig, handle } = makeRig({ platform: 'win32' });
+    stageInSession(rig, '0.3.2');
+    rig.now = new Date(rig.now.getTime() + 60 * 60_000);
+    rig.failNextPersist = true;
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    rig.failNextPersist = false;
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  test('failed saves of both withdrawal and replacement keep the old name off the card', async () => {
+    const { rig, handle } = makeRig({ platform: 'win32' });
+    stageInSession(rig, '0.3.3');
+    rig.now = new Date(rig.now.getTime() + 15 * 60_000);
+    rig.failNextPersist = true;
+    stageInSession(rig, '0.3.2');
+    expect(rig.state.versionPendingInstall).toBe('0.3.3');
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect((await handle.updateFromCli(false)).available).toBeNull();
+    expect(handle.installsOnQuit()).toBe(false);
+    expect(rig.updater.autoInstallOnAppQuit).toBe(false);
+
+    rig.now = new Date(rig.now.getTime() + 15 * 60_000);
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+    expect(handle.getPendingUpdate()).toBeNull();
+
+    rig.failNextPersist = false;
+    stageInSession(rig, '0.3.2');
+    expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+    expect(rig.updater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  test('a failed replacement download after demotion cannot install the withdrawn build', async () => {
+    const { rig, handle } = makeRig({ platform: 'win32' });
+    await Promise.resolve();
+    stageInSession(rig, '0.3.3');
+    rig.now = new Date(rig.now.getTime() + 60 * 60_000);
+    rig.updater.checkForUpdates.mockImplementation(async () => {
+      rig.updater.emit('update-available', { version: '0.3.2' });
+    });
+    rig.updater.downloadUpdate.mockRejectedValue(new Error('disconnected'));
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(rig.updater.downloadUpdate).toHaveBeenCalledOnce();
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(handle.installsOnQuit()).toBe(false);
+  });
+});
+
 describe('click-gated freshness check', () => {
+  test.each(['win32', 'darwin', 'linux'] as const)(
+    'on %s Relaunch ignores a cached older beta, then honors a demotion after the caches expire',
+    async (platform) => {
+      for (const [minutes, offer, expected] of [
+        [11, '1.4.0-beta.9', '1.4.0-beta.10'],
+        [15, '1.4.0-beta.9', '1.4.0-beta.9'],
+        [1, '1.4.0-beta.11', '1.4.0-beta.11'],
+      ] as const) {
+        const { rig } = makeRig({ platform, appVersion: '1.4.0-beta.8' });
+        await Promise.resolve();
+        stageInSession(rig, '1.4.0-beta.10');
+        rig.now = new Date(rig.now.getTime() + minutes * 60_000);
+        rig.updater.checkForUpdates.mockImplementation(async () => {
+          rig.updater.emit('update-available', { version: offer });
+        });
+        rig.updater.downloadUpdate.mockImplementation(async () => {
+          rig.updater.emit('update-downloaded', { version: offer });
+          return [];
+        });
+
+        await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+
+        expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+        expect(rig.state.attemptedInstall).toBe(expected);
+        expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(expected === offer ? 1 : 0);
+      }
+    },
+  );
+
+  test.each(['win32', 'darwin', 'linux'] as const)(
+    'on %s after restart Relaunch installs the offered build when only a newer record remains',
+    async (platform) => {
+      const nowAt = new Date('2026-10-06T08:15:00Z');
+      const { rig, handle } = makeRig({
+        nowAt,
+        platform,
+        versionPendingInstall: '0.3.3',
+        versionPendingInstallStagedAt: nowAt.getTime() - 60_000,
+      });
+      rig.updater.emit('update-not-available', { version: '0.3.1' });
+      expect(handle.getPendingUpdate()).toEqual({ version: '0.3.3' });
+      await Promise.resolve();
+
+      const offer = { version: '0.3.2' };
+      rig.updater.checkForUpdates.mockImplementation(async () => {
+        rig.updater.emit('update-available', offer);
+      });
+      rig.updater.downloadUpdate.mockImplementation(async () => {
+        rig.updater.emit('update-downloaded', offer);
+        return [];
+      });
+      await handle.checkForUpdatesNow();
+      const ready = handle.getPendingUpdate();
+      await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+
+      expect(ready).toEqual(offer);
+      expect(rig.updater.downloadUpdate).toHaveBeenCalledOnce();
+      expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+      expect(rig.state.attemptedInstall).toBe(offer.version);
+    },
+  );
+
   test('nothing newer → installs the staged build', async () => {
     const { rig } = makeRig({ versionPendingInstall: '0.3.2', stagedInSession: '0.3.2' });
     await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
@@ -8960,6 +9296,28 @@ describe('startAutoUpdater: open-knowledge-cloud update asks the running app', (
     });
   });
 
+  test('a newer build whose download cannot start is reported as failed, not up to date', async () => {
+    const { rig, handle } = makeRig({
+      platform: 'linux',
+      versionPendingInstall: '0.3.2',
+      stagedInstallerPath: '/home/u/.cache/ok-updater/pending/ok_0.3.2_arm64.deb',
+      deviceFile: 'updates: {mode: manual}',
+    });
+    await settleLaunchCheck();
+    offers(rig, '0.3.2');
+    rig.failNextPersist = true;
+    expect(await handle.updateFromCli(true)).toEqual({
+      current: '0.3.1',
+      available: '0.3.2',
+      action: 'failed',
+      channel: 'latest',
+      message: expect.stringContaining(
+        ' 0.3.2 could not be downloaded. Try again in a few minutes.',
+      ),
+    });
+    expect(rig.updater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
   test('installs a build staged this session by relaunching', async () => {
     const { rig, handle } = makeRig({ stagedInSession: '0.3.2' });
     await settleLaunchCheck();
@@ -8998,20 +9356,33 @@ describe('startAutoUpdater: open-knowledge-cloud update asks the running app', (
     expect(rig.updater.downloadUpdate).not.toHaveBeenCalled();
   });
 
-  test('with updates off, an explicit update downloads and relaunches without offering the card', async () => {
-    const { rig, handle } = makeRig({ deviceFile: 'updates: {mode: manual}' });
-    await settleLaunchCheck();
-    offers(rig, '0.3.2');
-    expect(await handle.updateFromCli(true)).toMatchObject({
-      action: 'installing',
-      available: '0.3.2',
-    });
-    expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
-    rig.updater.checkForUpdates.mockImplementation(async () => undefined);
-    rig.updater.emit('update-downloaded', { version: '0.3.2' });
-    await vi.waitFor(() => expect(rig.updater.quitAndInstall).toHaveBeenCalledTimes(1));
-    expect(downloadedSends(rig.captured)).toEqual([]);
-  });
+  test.each([
+    { platform: 'darwin', saved: null },
+    { platform: 'win32', saved: '0.3.2' },
+    { platform: 'linux', saved: '0.3.2' },
+  ] as const)(
+    'with updates off, an explicit update downloads and relaunches without offering the card ($platform, saved by an earlier run: $saved)',
+    async ({ platform, saved }) => {
+      const { rig, handle } = makeRig({
+        platform,
+        versionPendingInstall: saved,
+        deviceFile: 'updates: {mode: manual}',
+      });
+      await settleLaunchCheck();
+      offers(rig, '0.3.2');
+      expect(await handle.updateFromCli(true)).toMatchObject({
+        action: 'installing',
+        available: '0.3.2',
+      });
+      expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
+      await settleLaunchCheck();
+      expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+      rig.updater.checkForUpdates.mockImplementation(async () => undefined);
+      rig.updater.emit('update-downloaded', { version: '0.3.2' });
+      await vi.waitFor(() => expect(rig.updater.quitAndInstall).toHaveBeenCalledTimes(1));
+      expect(downloadedSends(rig.captured)).toEqual([]);
+    },
+  );
 
   test('with updates off, an explicit update does not let a later unattended offer download', async () => {
     const { rig, handle } = makeRig({ deviceFile: 'updates: {mode: manual}' });
@@ -9778,12 +10149,19 @@ describe('ready-to-install card dismissal', () => {
     expect(downloadedSends(rig.captured)).toHaveLength(0);
   });
 
-  test('dismissal survives a relaunch of the app', () => {
-    const { handle } = makeRig({
-      versionPendingInstall: '0.3.2',
-      dismissedUpdateVersion: '0.3.2',
+  test.each([
+    ['0.3.1', '0.3.2'],
+    ['0.3.1-beta.1', '0.3.1-beta.2'],
+  ])('dismissal survives restarting %s and downloading %s again', (appVersion, version) => {
+    const { rig, handle } = makeRig({
+      appVersion,
+      versionPendingInstall: version,
+      dismissedUpdateVersion: version,
     });
     expect(handle.getPendingUpdate()).toBeNull();
+    stageInSession(rig, version);
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(downloadedSends(rig.captured)).toHaveLength(0);
   });
 
   test('a newer staged version clears the dismissal and surfaces normally', async () => {
@@ -10117,6 +10495,95 @@ describe('relaunch waits for working agent chats', () => {
       'prepare after 1 freshness checks',
       'install',
     ]);
+  });
+
+  test('a withdrawal while Relaunch waits tells every window why it stopped', async () => {
+    const host = fakeAgentHost();
+    const version = '0.3.2';
+    const { rig, handle } = makeRig({
+      agentHost: host,
+      extraWindowCount: 1,
+      versionPendingInstall: version,
+      versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+      stagedInSession: version,
+    });
+    await waitingFor(rig, host);
+    expect(handle.getWaitingForAgents()?.version).toBe(version);
+
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+
+    expect(host.requests).toEqual(['wait', 'release']);
+    expect(handle.getWaitingForAgents()).toBeNull();
+    for (const window of rig.windows) {
+      expect(window).toContainEqual({
+        channel: 'ok:update:relaunch-failed',
+        payload: { version, reason: 'no-longer-pending', dismissPending: true },
+      });
+      expect(downloadedSends(window)).toEqual([{ version: null }]);
+    }
+    host.reply({ kind: 'ready' });
+    await settleLaunchCheck();
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  test.each(['the Update Ready dialog', 'the command line'] as const)(
+    'with no window open, a withdrawal while a Relaunch from %s waits says why it stopped',
+    async (from) => {
+      const version = '0.3.2';
+      const showCheckNowResult = vi.fn(() => Promise.resolve('relaunch' as const));
+      const host = fakeAgentHost();
+      const { rig, handle } = makeRig({
+        agentHost: host,
+        showCheckNowResult,
+        windowless: true,
+        versionPendingInstall: version,
+        versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+        stagedInSession: version,
+      });
+      if (from === 'the command line') await handle.updateFromCli(true);
+      else {
+        rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
+        rig.updater.emit('update-available', { version });
+      }
+      await expect.poll(() => host.requests).toEqual(['wait']);
+      host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+      await settleAsyncWork();
+      expect(showCheckNowResult).toHaveBeenLastCalledWith({
+        kind: 'waiting-for-agents',
+        stagedVersion: version,
+      });
+
+      rig.updater.emit('update-not-available', { version: '0.3.1' });
+      await settleAsyncWork();
+
+      expect(showCheckNowResult).toHaveBeenLastCalledWith({
+        kind: 'relaunch-failed',
+        stagedVersion: version,
+        reason: 'no-longer-pending',
+      });
+      expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    },
+  );
+
+  test('a withdrawal before the agents first report answers that nothing is ready', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      agentHost: host,
+      versionPendingInstall: '0.3.2',
+      versionPendingInstallStagedAt: COMMITTED_LONG_AGO,
+      stagedInSession: '0.3.2',
+    });
+    const answer = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await expect.poll(() => host.requests).toEqual(['wait']);
+
+    rig.updater.emit('update-not-available', { version: '0.3.1' });
+
+    await expect(answer).resolves.toEqual({
+      kind: 'relaunch-now',
+      ok: true,
+      status: 'not-pending',
+    });
+    expect(waitingSends(rig.captured)).toEqual([]);
   });
 
   test('cancel returns to the ready card, opens the gate and never installs', async () => {

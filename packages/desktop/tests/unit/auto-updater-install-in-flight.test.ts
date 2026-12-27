@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { installMayStillBeRunning, installWasInFlightDuring } from '../../src/main/auto-updater.ts';
 import type { AppState } from '../../src/main/state-store.ts';
-import { emptyState } from '../../src/main/state-store.ts';
+import { emptyState, parseAppState } from '../../src/main/state-store.ts';
 
 const GRACE_MS = 30 * 60 * 1000;
 const MAX_BOOTS = 3;
@@ -13,7 +13,7 @@ function state(overrides: Partial<AppState> = {}): AppState {
 }
 
 function check(s: AppState, nowMs: number = NOW) {
-  return installMayStillBeRunning(s, nowMs, s.versionPendingInstallStagedAt);
+  return installMayStillBeRunning(s, nowMs);
 }
 
 describe('installMayStillBeRunning', () => {
@@ -39,25 +39,48 @@ describe('installMayStillBeRunning', () => {
 
   test('the staging moment stands in when no live process recorded the handoff', () => {
     const inFlight = check(
-      state({ attemptedInstall: '0.61.3', versionPendingInstallStagedAt: NOW - 60_000 }),
+      state({ attemptedInstall: '0.61.3', attemptedInstallStagedAt: NOW - 60_000 }),
     );
 
     expect(inFlight?.attemptedVersion).toBe('0.61.3');
     expect(inFlight?.recordedHandoff).toBe(false);
   });
 
-  test("the staging moment is the caller's to supply, not read off the state", () => {
-    const afterStalePendingClear = state({
-      attemptedInstall: '0.54.0-beta.1',
-      attemptedInstallHandoffAt: null,
-      versionPendingInstallStagedAt: null,
-    });
-    const snapshotTakenBeforeTheClear = NOW - 60_000;
+  test('a legacy attempt inherits only its own pending download time', () => {
+    const attemptedInstall = '0.54.0-beta.1';
+    const stagedAt = NOW - 60_000;
+    const legacy = (versionPendingInstall: string) => {
+      const parsed = parseAppState({
+        attemptedInstall,
+        versionPendingInstall,
+        versionPendingInstallStagedAt: stagedAt,
+      });
+      expect.assert(parsed);
+      return parsed;
+    };
 
-    expect(
-      installMayStillBeRunning(afterStalePendingClear, NOW, snapshotTakenBeforeTheClear),
-    ).not.toBeNull();
-    expect(installMayStillBeRunning(afterStalePendingClear, NOW, null)).toBeNull();
+    const different = legacy('0.54.0-beta.2');
+    expect(check(different)).toBeNull();
+    expect(installWasInFlightDuring(different, { deathFromMs: NOW, deathToMs: NOW })).toBeNull();
+    const same = legacy(attemptedInstall);
+    expect(same.attemptedInstallStagedAt).toBe(stagedAt);
+    expect(check(same)?.handoffAt).toBe(stagedAt);
+  });
+
+  test('the attempt keeps its own staging time when the pending build changes or clears', () => {
+    const attemptedInstallStagedAt = NOW - 60_000;
+    const s = state({
+      attemptedInstall: '0.61.3',
+      attemptedInstallStagedAt,
+      versionPendingInstall: '0.61.4',
+      versionPendingInstallStagedAt: NOW - GRACE_MS * 2,
+    });
+    expect(check(s)?.handoffAt).toBe(attemptedInstallStagedAt);
+    expect(installWasInFlightDuring(s, { deathFromMs: NOW, deathToMs: NOW })).toEqual({
+      attemptedVersion: '0.61.3',
+      handoffAt: attemptedInstallStagedAt,
+      recordedHandoff: false,
+    });
   });
 
   test('a recorded handoff wins over the staging fallback', () => {
@@ -65,6 +88,7 @@ describe('installMayStillBeRunning', () => {
       state({
         attemptedInstall: '0.61.3',
         attemptedInstallHandoffAt: HANDOFF,
+        attemptedInstallStagedAt: NOW - GRACE_MS * 2,
         versionPendingInstallStagedAt: NOW - GRACE_MS * 2,
       }),
     );
@@ -100,7 +124,7 @@ describe('installMayStillBeRunning', () => {
     });
     expect(check(nonNumeric)).toBeNull();
     expect(
-      installWasInFlightDuring(nonNumeric, { deathFromMs: NOW - 60_000, deathToMs: NOW }, null),
+      installWasInFlightDuring(nonNumeric, { deathFromMs: NOW - 60_000, deathToMs: NOW }),
     ).toBeNull();
   });
 
@@ -125,7 +149,7 @@ describe('installWasInFlightDuring', () => {
   const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
   function during(s: AppState, deathFromMs: number, deathToMs: number) {
-    return installWasInFlightDuring(s, { deathFromMs, deathToMs }, s.versionPendingInstallStagedAt);
+    return installWasInFlightDuring(s, { deathFromMs, deathToMs });
   }
 
   test('a handoff before the span still counts while the span starts inside the window', () => {
@@ -214,7 +238,7 @@ describe('installWasInFlightDuring', () => {
 
   test('a staged commit with nothing stamped still answers at the instant', () => {
     const stagedAt = NOW - 5 * 60_000;
-    const s = state({ attemptedInstall: '0.61.3', versionPendingInstallStagedAt: stagedAt });
+    const s = state({ attemptedInstall: '0.61.3', attemptedInstallStagedAt: stagedAt });
 
     expect(during(s, NOW - TWO_HOURS_MS, NOW)).toEqual({
       attemptedVersion: '0.61.3',
@@ -228,7 +252,7 @@ describe('installWasInFlightDuring', () => {
     const stagedAt = NOW - 5 * 60_000;
     const s = state({
       attemptedInstall: '0.61.3',
-      versionPendingInstallStagedAt: stagedAt,
+      attemptedInstallStagedAt: stagedAt,
       attemptedInstallDeferredBoots: MAX_BOOTS,
     });
 

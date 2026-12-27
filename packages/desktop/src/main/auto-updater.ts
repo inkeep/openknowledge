@@ -321,6 +321,8 @@ export const STUCK_HINT_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const INSTALL_FAILURE_MAX_SURFACES = 3;
 
+const UPDATE_FEED_CACHE_GRACE_MS = 15 * 60 * 1000;
+
 const INSTALL_IN_FLIGHT_GRACE_MS = 30 * 60 * 1000;
 
 const INSTALL_DEFER_MAX_BOOTS = 3;
@@ -337,6 +339,10 @@ export function cliUpdateUnsupportedMessage(productName: string, downloadUrl: st
 
 export function cliUpdateNotReadyMessage(productName: string, downloadUrl: string): string {
   return `${productName} is still starting or its updater did not start. Try again in a minute. If this keeps happening, download the latest version from ${downloadUrl}.`;
+}
+
+export function cliUpdateNotDownloadedMessage(productName: string, version: string): string {
+  return `${productName} ${version} could not be downloaded. Try again in a few minutes.`;
 }
 
 export const UPDATE_CHECK_FAILED_MESSAGE = 'The update check failed. Try again in a moment.';
@@ -486,22 +492,6 @@ export function buildCheckNowResultFromError(
   return { kind: 'error', reason: checkFailureReason(message), message };
 }
 
-export function versionAtLeast(running: string, pending: string): boolean {
-  const parse = (v: string): [number, number, number] | null => {
-    if (typeof v !== 'string') return null;
-    const stripped = v.split(/[-+]/, 1)[0] ?? v;
-    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(stripped);
-    if (!m) return null;
-    return [Number(m[1]), Number(m[2]), Number(m[3])];
-  };
-  const r = parse(running);
-  const p = parse(pending);
-  if (!r || !p) return false;
-  if (r[0] !== p[0]) return r[0] > p[0];
-  if (r[1] !== p[1]) return r[1] > p[1];
-  return r[2] >= p[2];
-}
-
 export function installReached(running: string, attempted: string): boolean {
   const parse = (v: string): { mmp: [number, number, number]; pre: string[] } | null => {
     if (typeof v !== 'string') return null;
@@ -542,6 +532,7 @@ const CLEARED_PENDING_INSTALL = {
 
 const CLEARED_INSTALL_ATTEMPT = {
   attemptedInstall: null,
+  attemptedInstallStagedAt: null,
   attemptedInstallSurfacedCount: 0,
   attemptedInstallStagingAgeMs: null,
   attemptedInstallHandoffAt: null,
@@ -554,14 +545,14 @@ function stagingAgeAt(stagedAt: number | null, atMs: number): number | null {
   return age > 0 ? age : null;
 }
 
-function installHandoffAgeMs(handoffAt: number | null, nowMs: number): number | null {
-  if (handoffAt === null) return null;
-  const elapsed = nowMs - handoffAt;
+function elapsedMsSince(at: number | null, nowMs: number): number | null {
+  if (at === null) return null;
+  const elapsed = nowMs - at;
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null;
 }
 
-function resolveInstallHandoffMoment(state: AppState, stagedAt: number | null): number | null {
-  return state.attemptedInstallHandoffAt ?? stagedAt;
+function resolveInstallHandoffMoment(state: AppState): number | null {
+  return state.attemptedInstallHandoffAt ?? state.attemptedInstallStagedAt;
 }
 
 interface InstallInFlightVerdict {
@@ -577,13 +568,12 @@ function hasRecordedHandoff(state: AppState): boolean {
 function installInFlightAt(
   state: AppState,
   nowMs: number,
-  stagedAt: number | null,
   enforceDeferBudget: boolean,
 ): InstallInFlightVerdict | null {
   const attempted = state.attemptedInstall;
   if (attempted === null) return null;
-  const handoffAt = resolveInstallHandoffMoment(state, stagedAt);
-  const handoffAgeMs = installHandoffAgeMs(handoffAt, nowMs);
+  const handoffAt = resolveInstallHandoffMoment(state);
+  const handoffAgeMs = elapsedMsSince(handoffAt, nowMs);
   if (
     handoffAt === null ||
     handoffAgeMs === null ||
@@ -602,15 +592,13 @@ function installInFlightAt(
 export function installMayStillBeRunning(
   state: AppState,
   nowMs: number,
-  stagedAt: number | null,
 ): InstallInFlightVerdict | null {
-  return installInFlightAt(state, nowMs, stagedAt, true);
+  return installInFlightAt(state, nowMs, true);
 }
 
 export function installWasInFlightDuring(
   state: AppState,
   span: { deathFromMs: number; deathToMs: number },
-  stagedAt: number | null,
 ): InstallInFlightVerdict | null {
   const { deathFromMs, deathToMs } = span;
   if (!Number.isFinite(deathToMs)) return null;
@@ -619,10 +607,10 @@ export function installWasInFlightDuring(
       ? Math.min(deathFromMs, deathToMs)
       : deathToMs;
   const spanCollapsed = spanStartMs === deathToMs;
-  const handoffAt = resolveInstallHandoffMoment(state, stagedAt);
+  const handoffAt = resolveInstallHandoffMoment(state);
   const anchorMs =
     handoffAt === null ? deathToMs : Math.min(Math.max(handoffAt, spanStartMs), deathToMs);
-  return installInFlightAt(state, anchorMs, stagedAt, spanCollapsed);
+  return installInFlightAt(state, anchorMs, spanCollapsed);
 }
 
 export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHandle {
@@ -630,7 +618,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     updater,
     personalSettings,
     ipcMain,
-    readState,
+    readState: readSavedState,
     writeState,
     getPrimaryWindow,
     getAllWindows,
@@ -663,13 +651,29 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   let mode = updateModeOf(personalSettings.read('updates.mode'));
   let noticesEnabled = mode === 'automatic';
   const automationPaused = (): boolean => mode !== 'automatic';
+  let withdrawnTransfer: string | null = null;
+  let withdrawnVersion: string | null = null;
+  const readState = (): AppState => {
+    const state = readSavedState();
+    if (withdrawnVersion === null || state.versionPendingInstall !== withdrawnVersion) return state;
+    return {
+      ...state,
+      ...CLEARED_PENDING_INSTALL,
+      ...(state.attemptedInstall === withdrawnVersion ? CLEARED_INSTALL_ATTEMPT : {}),
+    };
+  };
   let autoInstallSuppressed = false;
   let uninstalling = false;
   const installOnQuitWanted = (): boolean =>
     !autoInstallSuppressed && platform !== 'linux' && !automationPaused();
   // UPSTREAM(electron-updater@6.8.4): with autoInstallOnAppQuit set, MacUpdater hands every finished download to Squirrel, which arms a ShipIt that cannot be withdrawn; unset, quitAndInstall hands over the newest download instead.
   const applyAutoInstallOnQuit = (): void => {
-    updater.autoInstallOnAppQuit = platform !== 'darwin' && installOnQuitWanted();
+    updater.autoInstallOnAppQuit =
+      platform !== 'darwin' && withdrawnVersion === null && installOnQuitWanted();
+  };
+  const endWithdrawal = (): void => {
+    withdrawnVersion = null;
+    applyAutoInstallOnQuit();
   };
 
   updater.autoDownload = false;
@@ -1051,39 +1055,12 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         if (result.kind !== 'ready-to-install' || result.relaunch !== 'available') return;
         if (choice !== 'relaunch' || destroyed) return;
         onDispatch?.('check-now-relaunch-chosen');
-        let held: Promise<OkUpdateRelaunchResult> | undefined;
-        return relaunchNow(result.stagedVersion, 'wait', (install) => {
-          held = install;
-        })
-          .then((answer) => {
-            if (!answer.ok || answer.status !== 'waiting-for-agents') return answer;
-            presentWaitingWhenWindowless(result.stagedVersion);
-            return held ?? answer;
-          })
-          .then(
-            (outcome) => {
-              const reason = outcome.ok
-                ? outcome.status === 'not-pending'
-                  ? 'no-longer-pending'
-                  : null
-                : outcome.reason === 'already-installing' ||
-                    outcome.reason === 'settings-unreadable'
-                  ? null
-                  : outcome.reason;
-              if (reason === null || destroyed || getPrimaryWindow() !== null) return;
-              presentCheckNowResult({
-                kind: 'relaunch-failed',
-                stagedVersion: result.stagedVersion,
-                reason,
-              });
-            },
-            (err: unknown) => {
-              logger.error('check-now Update Ready dialog Quit and Restart failed', {
-                err,
-                stagedVersion: result.stagedVersion,
-              });
-            },
-          );
+        return relaunchAndExplain(result.stagedVersion).catch((err: unknown) => {
+          logger.error('check-now Update Ready dialog Quit and Restart failed', {
+            err,
+            stagedVersion: result.stagedVersion,
+          });
+        });
       },
       (err: unknown) => {
         logger.error('check-now result dialog failed', { err, kind: result.kind });
@@ -1091,9 +1068,28 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     );
   };
 
-  const presentWaitingWhenWindowless = (stagedVersion: string): void => {
-    if (destroyed || getPrimaryWindow() !== null) return;
-    presentCheckNowResult({ kind: 'waiting-for-agents', stagedVersion });
+  const relaunchAndExplain = (stagedVersion: string): Promise<void> => {
+    let held: Promise<OkUpdateRelaunchResult> | undefined;
+    const unexplained = () => !destroyed && getPrimaryWindow() === null;
+    return relaunchNow(stagedVersion, 'wait', (install) => {
+      held = install;
+    })
+      .then((answer) => {
+        if (!answer.ok || answer.status !== 'waiting-for-agents') return answer;
+        if (unexplained()) presentCheckNowResult({ kind: 'waiting-for-agents', stagedVersion });
+        return held ?? answer;
+      })
+      .then((outcome) => {
+        const reason = outcome.ok
+          ? outcome.status === 'not-pending'
+            ? 'no-longer-pending'
+            : null
+          : outcome.reason === 'already-installing' || outcome.reason === 'settings-unreadable'
+            ? null
+            : outcome.reason;
+        if (reason !== null && unexplained())
+          presentCheckNowResult({ kind: 'relaunch-failed', stagedVersion, reason });
+      });
   };
 
   const relaunchableVersion = (): string | null => {
@@ -1164,20 +1160,37 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     presentCheckNowResult(result);
   };
 
-  let stagedThisSession: string | null = null;
-  let unsavedStagedVersion: string | null = null;
+  let stagedThisSession: { version: string; unsavedAt?: number } | null = null;
   const nativeUpdateRisk = opts.nativeUpdateRisk ?? createNativeUpdateRisk(platform);
   let unboundStagedVersion: string | null = null;
   let cliRequest: 'check' | 'install' | null = null;
-  let offeredWhileOff: string | null = null;
+  let latestOffer: string | null = null;
 
   let handedToSquirrel: string | null = null;
   let quitHandedOff: string | null = null;
 
+  const olderFeedAnswer = (version: string | undefined) => {
+    const state = readState();
+    const pending = stagedThisSession?.version ?? state.versionPendingInstall;
+    if (
+      !pending ||
+      !version ||
+      channelFromVersion(version) !== buildChannel ||
+      majorFromVersion(version) !== majorFromVersion(pending) ||
+      installReached(version, pending)
+    )
+      return null;
+    const stagedAt = stagedThisSession?.unsavedAt ?? state.versionPendingInstallStagedAt;
+    const age = elapsedMsSince(stagedAt, now().getTime());
+    return { pending, withinGrace: age !== null && age < UPDATE_FEED_CACHE_GRACE_MS };
+  };
+
   const declinedForStagedVersion = (offeredVersion: string | undefined): string | null => {
     if (handedToSquirrel !== null) return handedToSquirrel;
-    if (stagedThisSession === null || stagedThisSession === unsavedStagedVersion) return null;
-    return stagedThisSession === offeredVersion ? stagedThisSession : null;
+    if (stagedThisSession === null) return null;
+    const { version, unsavedAt } = stagedThisSession;
+    if (olderFeedAnswer(offeredVersion)?.withinGrace) return version;
+    return unsavedAt === undefined && version === offeredVersion ? version : null;
   };
 
   const currentStaging = (): { version: string } | null => stagingInFlight;
@@ -1300,14 +1313,18 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       { ...readState(), versionPendingInstall: version },
       'relaunch-failed-restore',
     );
+    const calledOff = restored && kind === 'relaunch-withdrawn';
     if (restored) {
-      broadcastToAllWindows('ok:update:downloaded', { version });
+      broadcastToAllWindows('ok:update:downloaded', {
+        version,
+        ...(calledOff && { relaunchEnded: true }),
+      });
     } else if (platform !== 'darwin') {
       logger.warn(
         stagedThisSession === null
           ? 'relaunch-failed restore did not persist — no single-flight arm was held'
           : 'relaunch-failed restore did not persist — releasing the single-flight arm',
-        { version, kind, armedVersion: stagedThisSession },
+        { version, kind, armedVersion: stagedThisSession?.version },
       );
       stagedThisSession = null;
     } else {
@@ -1318,7 +1335,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         { version, kind, armedVersion: handedToSquirrel },
       );
     }
-    if (restored && kind === 'relaunch-withdrawn') {
+    if (calledOff) {
       broadcastToAllWindows('ok:update:waiting-for-agents', { version, phase: 'ended', chats: [] });
     } else {
       broadcastToAllWindows('ok:update:relaunch-failed', {
@@ -1428,10 +1445,53 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const startDownload = (): { download: Promise<unknown>; threwSynchronously: boolean } => {
     try {
+      if (platform === 'linux') {
+        if (
+          readSavedState().stagedInstallerPath !== null &&
+          !persistSafely({ ...readState(), stagedInstallerPath: null }, 'linux-installer-clear')
+        ) {
+          const message =
+            'skipping Linux update download because the old installer path could not be cleared';
+          logger.warn(message);
+          throw new Error(message);
+        }
+        stagedInstaller = null;
+        stagedThisSession = null;
+      }
       return { download: updater.downloadUpdate(), threwSynchronously: false };
     } catch (err) {
       return { download: Promise.reject(err), threwSynchronously: true };
     }
+  };
+
+  const reportNoLongerPending = (version: string): OkUpdateRelaunchResult => {
+    broadcastToAllWindows('ok:update:relaunch-failed', {
+      version,
+      reason: 'no-longer-pending',
+      dismissPending: true,
+    });
+    return { ok: true, status: 'not-pending' };
+  };
+
+  const withdrawSupersededUpdate = (version: string | undefined): void => {
+    if (handedToSquirrel !== null || relaunchInFlight !== null) return;
+    const older = olderFeedAnswer(version);
+    if (!older || older.withinGrace) return;
+    const { pending } = older;
+    if (stagingInFlight?.version === pending) withdrawnTransfer = pending;
+    withdrawnVersion = readSavedState().versionPendingInstall ?? pending;
+    stagedThisSession = null;
+    stagedInstaller = null;
+    unboundStagedVersion = null;
+    applyAutoInstallOnQuit();
+    persistSafely(readState(), 'update-withdrawn');
+    if (install === 'waiting' && opts.agentHold?.cancel()) {
+      setInstall('idle');
+      endWaitingNotice();
+      reportNoLongerPending(pending);
+    }
+    broadcastToAllWindows('ok:update:downloaded', { version: null });
+    logger.info('feed no longer offers the staged build', { pending, version });
   };
 
   const onUpdateAvailable = (info: UpdateOffer): void => {
@@ -1452,6 +1512,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       return;
     }
     markCheckSucceeded(offeredVersion);
+    if (offeredVersion === withdrawnTransfer) withdrawnTransfer = null;
     const armedVersion = declinedForStagedVersion(offeredVersion);
     if (armedVersion !== null) {
       const reOffer = armedVersion === offeredVersion;
@@ -1459,15 +1520,16 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       logFn(
         reOffer
           ? 'update-available for the already-staged version — skipping re-download'
-          : 'update-available while an install is already armed — skipping re-download',
+          : 'keeping the staged build instead of downloading a different offer',
         { version: offeredVersion, armedVersion },
       );
       settleCheckWaiters('settled');
       onDispatch?.(reOffer ? 'download-skipped-already-staged' : 'download-skipped-install-armed');
       return;
     }
+    withdrawSupersededUpdate(offeredVersion);
+    latestOffer = offeredVersion ?? null;
     if (automationPaused() && cliRequest !== 'install') {
-      offeredWhileOff = offeredVersion ?? null;
       logger.info('skipping automatic update download', {
         mode,
         version: offeredVersion,
@@ -1502,6 +1564,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         recordCheckFailure('download-failed');
         settleStagingWaiters(false);
       }
+      if (withdrawnTransfer === version) withdrawnTransfer = null;
       if (awaitedDownload?.download === download) awaitedDownload = null;
       if (report === null || destroyed) return;
       if (reportedDownloadFailures.has(download)) return;
@@ -1562,6 +1625,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const onUpdateNotAvailable = (info: { version?: string }): void => {
     logger.info('update-not-available', { version: info.version });
+    if (info.version && installReached(appVersion, info.version))
+      withdrawSupersededUpdate(info.version);
     markCheckSucceeded();
     settleCheckWaiters('settled');
     settleMenuCheck({
@@ -1610,8 +1675,14 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     const askedBy = awaitedDownload?.report ?? null;
     awaitedDownload = null;
     stagingInFlight = null;
-    settleStagingWaiters(true);
     const version = typeof info.version === 'string' ? info.version : '';
+    if (version === withdrawnTransfer) {
+      withdrawnTransfer = null;
+      settleStagingWaiters(false);
+      if (askedBy !== null) reportMenuDownloadFailure(version, askedBy);
+      return;
+    }
+    settleStagingWaiters(true);
     if (typeof info.downloadedFile === 'string' && info.downloadedFile !== '') {
       stagedInstaller = version ? { version, path: info.downloadedFile } : null;
     }
@@ -1620,12 +1691,18 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       onDispatch?.('update-downloaded-empty-version');
       return;
     }
-    stagedThisSession = version;
-    unsavedStagedVersion = null;
     const state = readState();
     const installCommittedAtDownload = installOnQuitWanted();
+    const stagedAt = now().getTime();
+    stagedThisSession = { version };
     const installCommitment = {
       attemptedInstall: version,
+      attemptedInstallStagedAt:
+        state.versionPendingInstall === version
+          ? (state.versionPendingInstallStagedAt ?? stagedAt)
+          : stagedAt,
+      attemptedInstallStagingAgeMs: null,
+      attemptedInstallHandoffAt: null,
       attemptedInstallSurfacedCount:
         state.attemptedInstall === version ? state.attemptedInstallSurfacedCount : 0,
       attemptedInstallDeferredBoots:
@@ -1635,18 +1712,19 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     unboundStagedVersion = platform === 'win32' && !installCommittedAtDownload ? version : null;
     if (state.versionPendingInstall === version) {
       if (
+        platform === 'linux' &&
+        stagedInstaller?.version === version &&
+        state.stagedInstallerPath !== stagedInstaller.path
+      )
+        persistSafely(
+          { ...state, stagedInstallerPath: stagedInstaller.path },
+          'linux-installer-restaged',
+        );
+      if (
         installCommittedAtDownload &&
         state.attemptedInstall !== version &&
         state.gaveUpOnVersion !== version &&
-        persistSafely(
-          {
-            ...state,
-            ...installCommitment,
-            attemptedInstallStagingAgeMs: null,
-            attemptedInstallHandoffAt: null,
-          },
-          'update-downloaded-install-committed',
-        )
+        persistSafely({ ...state, ...installCommitment }, 'update-downloaded-install-committed')
       ) {
         logger.info('staged build is now installable on quit — recording the install commitment', {
           version,
@@ -1665,6 +1743,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     if (state.gaveUpOnVersion === version) {
       logger.info('update-downloaded for a given-up version — staying quiet', { version });
       onDispatch?.('update-downloaded-quiet');
+      if (withdrawnVersion === version) endWithdrawal();
       answerCheckWithStaged(version, askedBy);
       return;
     }
@@ -1674,20 +1753,20 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
           ...state,
           versionPendingInstall: version,
           stagedInstallerPath: stagedInstaller?.version === version ? stagedInstaller.path : null,
-          versionPendingInstallStagedAt: now().getTime(),
-          attemptedInstallStagingAgeMs: null,
-          attemptedInstallHandoffAt: null,
+          versionPendingInstallStagedAt: stagedAt,
           gaveUpOnVersion: null,
           dismissedUpdateVersion: null,
+          ...(platform === 'linux' ? CLEARED_INSTALL_ATTEMPT : {}),
           ...(installCommittedAtDownload ? installCommitment : {}),
         },
         'update-downloaded',
       )
     ) {
-      unsavedStagedVersion = version;
+      stagedThisSession.unsavedAt = stagedAt;
       answerCheckWithStaged(version, askedBy);
       return;
     }
+    if (withdrawnVersion !== null) endWithdrawal();
     if (answerCheckWithStaged(version, askedBy)) return;
     const fireToastA = () => {
       const silenced =
@@ -1782,7 +1861,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     const versionToResume = (): string | null => {
       if (platform === 'win32')
         return updater.autoInstallOnAppQuit && !updater.quitAndInstallCalled
-          ? stagedThisSession
+          ? (stagedThisSession?.version ?? null)
           : null;
       if (quitHandedOff !== null) return quitHandedOff;
       return (install === 'idle' || install === 'waiting') && nativeUpdateRisk.mayInstall()
@@ -1875,7 +1954,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       onDispatch?.('relaunch-refresh-up-to-date');
       return;
     }
-    logger.info('relaunch-now found a newer build — fetching it before installing', {
+    logger.info('relaunch-now found a different build to fetch before installing', {
       version: staging.version,
     });
     onDispatch?.('relaunch-refresh-found-newer');
@@ -1915,12 +1994,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       logger.warn('relaunch-now invoked without versionPendingInstall — ignoring', {
         requestedVersion,
       });
-      broadcastToAllWindows('ok:update:relaunch-failed', {
-        version: requestedVersion ?? stagedThisSession ?? '',
-        reason: 'no-longer-pending',
-        dismissPending: true,
-      });
-      return { ok: true, status: 'not-pending' };
+      return reportNoLongerPending(requestedVersion ?? stagedThisSession?.version ?? '');
     }
     const hold = opts.agentHold;
     if (hold === undefined) {
@@ -1952,7 +2026,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         },
       });
       logger.info('agent hold settled before relaunch', { waited });
-      if (waited === 'cancelled') return WAITING_FOR_AGENTS;
+      if (waited === 'cancelled')
+        return readState().versionPendingInstall === null
+          ? { ok: true, status: 'not-pending' }
+          : WAITING_FOR_AGENTS;
       if (waited === 'escalated') {
         if (waitingNotice !== null) showWaitingNotice('stopping', [], version);
       } else {
@@ -2000,15 +2077,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     if (!snapshot.versionPendingInstall) {
       logger.warn('relaunch-now lost its staged build during the freshness check — ignoring');
       setInstall('idle');
-      broadcastToAllWindows('ok:update:relaunch-failed', {
-        version,
-        reason: 'no-longer-pending',
-        dismissPending: true,
-      });
-      return { ok: true, status: 'not-pending' };
+      return reportNoLongerPending(version);
     }
     const pending = snapshot.versionPendingInstall;
-    if (platform === 'darwin' && stagedThisSession !== pending) {
+    if (platform === 'darwin' && stagedThisSession?.version !== pending) {
       setInstall('idle');
       if (refreshHeldBySettingsFile) {
         logger.warn('relaunch-now cannot re-stage while the device settings file is unreadable', {
@@ -2026,7 +2098,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       );
       logger.warn('relaunch-now found no update staged by this session — dropping the offer', {
         pending,
-        stagedThisSession,
+        stagedThisSession: stagedThisSession?.version,
       });
       broadcastToAllWindows('ok:update:relaunch-failed', {
         version: pending,
@@ -2057,11 +2129,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     const dropSupersededRelaunch = (): OkUpdateRelaunchResult => {
       opts.cancelInstallPreparation?.();
       setInstall('idle');
-      broadcastToAllWindows('ok:update:relaunch-failed', {
-        version: pending,
-        reason: 'no-longer-pending',
-        dismissPending: true,
-      });
+      reportNoLongerPending(pending);
       const staged = pendingToastA();
       if (staged) broadcastToAllWindows('ok:update:downloaded', staged);
       return { ok: true, status: 'not-pending' };
@@ -2130,6 +2198,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
           attemptedInstallStagingAgeMs: stagingAgeMs,
           attemptedInstallHandoffAt: now().getTime(),
           attemptedInstall: pending,
+          attemptedInstallStagedAt: snapshot.versionPendingInstallStagedAt,
           attemptedInstallSurfacedCount:
             snapshot.attemptedInstall === pending ? snapshot.attemptedInstallSurfacedCount : 0,
           attemptedInstallDeferredBoots:
@@ -2210,10 +2279,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       return report('failed', null, cliUpdateUnsupportedMessage(productName, manualDownloadUrl));
     const staged = (): string | null => {
       const pending = readState().versionPendingInstall;
-      return pending && (platform !== 'darwin' || stagedThisSession === pending) ? pending : null;
+      return pending && stagedThisSession?.version === pending ? pending : null;
     };
     if (staged() === null && stagingInFlight === null) {
-      offeredWhileOff = null;
+      latestOffer = null;
       cliRequest = install ? 'install' : 'check';
       let checkError: unknown = null;
       const outcome = await firstOf<'settled' | 'failed'>(
@@ -2243,9 +2312,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       }
     }
     const pending = staged();
-    const available = pending ?? stagingInFlight?.version ?? (install ? null : offeredWhileOff);
+    const available = pending ?? stagingInFlight?.version ?? latestOffer;
     if (available === null) return report('up-to-date', null);
     if (!install) return report(pending === null ? 'available' : 'ready', available);
+    if (pending === null && stagingInFlight === null)
+      return report('failed', available, cliUpdateNotDownloadedMessage(productName, available));
     void (async () => {
       if (
         pending === null &&
@@ -2258,11 +2329,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         logger.warn('cli update download did not finish, not relaunching', { available });
         return;
       }
-      const outcome = await relaunchNow();
-      if (outcome.ok && outcome.status === 'waiting-for-agents') {
-        logger.info('cli update relaunch is waiting for agent chats', { available });
-        presentWaitingWhenWindowless(available);
-      }
+      await relaunchAndExplain(available);
     })().catch((err: unknown) => logger.warn('cli update relaunch failed', { err }));
     return report('installing', available);
   };
@@ -2338,9 +2405,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   const currentVersion = getAppVersion();
   let state = readState();
 
-  const attemptStagedAt = state.versionPendingInstallStagedAt;
-
-  if (state.versionPendingInstall && versionAtLeast(currentVersion, state.versionPendingInstall)) {
+  if (state.versionPendingInstall && installReached(currentVersion, state.versionPendingInstall)) {
     const cleared = state.versionPendingInstall;
     const next = { ...state, ...CLEARED_PENDING_INSTALL };
     if (persistSafely(next, 'stale-pending-cleared')) {
@@ -2416,9 +2481,9 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     } else if (updatesEnabled) {
       const reconciledAtMs = now().getTime();
       const handoffStampedAt = state.attemptedInstallHandoffAt;
-      const handoffAt = resolveInstallHandoffMoment(state, attemptStagedAt);
-      const handoffAgeMs = installHandoffAgeMs(handoffAt, reconciledAtMs);
-      if (installMayStillBeRunning(state, reconciledAtMs, attemptStagedAt) !== null) {
+      const handoffAt = resolveInstallHandoffMoment(state);
+      const handoffAgeMs = elapsedMsSince(handoffAt, reconciledAtMs);
+      if (installMayStillBeRunning(state, reconciledAtMs) !== null) {
         const next = {
           ...state,
           attemptedInstallDeferredBoots: state.attemptedInstallDeferredBoots + 1,
@@ -2452,9 +2517,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
           logger.info('no commit point ran for the staged install — re-offering it', {
             attempted,
             running: currentVersion,
-            stagedAgeMs: installHandoffAgeMs(attemptStagedAt, reconciledAtMs),
+            stagedAgeMs: handoffAgeMs,
           });
           const fireReoffer = (): void => {
+            if (readState().versionPendingInstall !== attempted) return;
             if (toastASilencedFor(attempted) !== null) return;
             broadcastToAllWindows('ok:update:downloaded', { version: attempted });
           };
@@ -2501,6 +2567,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
             handoffAgeMs,
           });
           const fireInstallFailed = (): void => {
+            if (readState().versionPendingInstall !== attempted) return;
             if (mode === 'manual') {
               onDispatch?.('install-failed-notice-skipped-updates-off');
               return;
@@ -2716,7 +2783,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       if (install === 'relaunching')
         return { lastSuccessfulCheckAt, outcome: { kind: 'relaunching' } };
       const ready = relaunchableVersion();
-      if (ready && stagedThisSession === ready)
+      if (ready && stagedThisSession?.version === ready)
         return { lastSuccessfulCheckAt, outcome: { kind: 'ready', version: ready } };
       if (stagingInFlight) {
         const { version } = stagingInFlight;
@@ -2738,7 +2805,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       return waitingNotice;
     },
     installsOnQuit(): boolean {
-      return nativeUpdateRisk.mayInstall() || (stagedThisSession !== null && installOnQuitWanted());
+      return (
+        nativeUpdateRisk.mayInstall() ||
+        (stagedThisSession !== null && withdrawnVersion === null && installOnQuitWanted())
+      );
     },
     pauseRelaunchWatchdog(): void {
       if (relaunchInFlight) clock.clearTimeout(relaunchInFlight.watchdog);
@@ -2762,7 +2832,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       logger.info('autoInstallOnAppQuit suppressed', { reason });
     },
     async handOffForQuit(): Promise<void> {
-      const version = stagedThisSession;
+      const version = stagedThisSession?.version ?? null;
       const { nativeUpdater } = opts;
       if (
         platform !== 'darwin' ||
@@ -2810,6 +2880,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
             ...state,
             ...CLEARED_INSTALL_ATTEMPT,
             attemptedInstall: version,
+            attemptedInstallStagedAt: state.versionPendingInstallStagedAt,
           },
           'quit-handoff-commit',
         );
@@ -2832,7 +2903,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       }
       if (current.attemptedInstallHandoffAt !== null) return;
       const handoffAt = now().getTime();
-      const stagingAgeMs = stagingAgeAt(current.versionPendingInstallStagedAt, handoffAt);
+      const stagingAgeMs = stagingAgeAt(current.attemptedInstallStagedAt, handoffAt);
       if (
         persistSafely(
           {

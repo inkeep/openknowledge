@@ -213,6 +213,7 @@ export interface AppState {
   attemptedInstall: string | null;
   attemptedInstallSurfacedCount: number;
   versionPendingInstallStagedAt: number | null;
+  attemptedInstallStagedAt: number | null;
   attemptedInstallStagingAgeMs: number | null;
   attemptedInstallHandoffAt: number | null;
   attemptedInstallDeferredBoots: number;
@@ -275,6 +276,7 @@ export function emptyState(): AppState {
     attemptedInstall: null,
     attemptedInstallSurfacedCount: 0,
     versionPendingInstallStagedAt: null,
+    attemptedInstallStagedAt: null,
     attemptedInstallStagingAgeMs: null,
     attemptedInstallHandoffAt: null,
     attemptedInstallDeferredBoots: 0,
@@ -1065,6 +1067,12 @@ export function parseAppState(raw: unknown): AppState | null {
   const attemptedInstallSurfacedCount = nonNegativeIntOrZero(obj.attemptedInstallSurfacedCount);
   const attemptedInstallDeferredBoots = nonNegativeIntOrZero(obj.attemptedInstallDeferredBoots);
   const versionPendingInstallStagedAt = nonNegativeIntOrNull(obj.versionPendingInstallStagedAt);
+  const attemptedInstallStagedAt =
+    obj.attemptedInstallStagedAt === undefined &&
+    attemptedInstall !== null &&
+    attemptedInstall === versionPendingInstall
+      ? versionPendingInstallStagedAt
+      : nonNegativeIntOrNull(obj.attemptedInstallStagedAt);
   const attemptedInstallStagingAgeMs = nonNegativeIntOrNull(obj.attemptedInstallStagingAgeMs);
   const attemptedInstallHandoffAt = nonNegativeIntOrNull(obj.attemptedInstallHandoffAt);
   const lastSeenVersion = typeof obj.lastSeenVersion === 'string' ? obj.lastSeenVersion : null;
@@ -1108,6 +1116,7 @@ export function parseAppState(raw: unknown): AppState | null {
     attemptedInstall,
     attemptedInstallSurfacedCount,
     versionPendingInstallStagedAt,
+    attemptedInstallStagedAt,
     attemptedInstallStagingAgeMs,
     attemptedInstallHandoffAt,
     attemptedInstallDeferredBoots,
