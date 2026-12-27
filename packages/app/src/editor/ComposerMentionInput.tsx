@@ -74,6 +74,15 @@ export interface ComposerMentionInputHandle {
   openSlashCommandPicker: () => void;
 }
 
+const LONGEST_COMMAND_NAME_SHOWN = 60;
+
+function shownCommandName(name: string): string {
+  const letters = [...name];
+  return letters.length > LONGEST_COMMAND_NAME_SHOWN
+    ? `${letters.slice(0, LONGEST_COMMAND_NAME_SHOWN).join('')}…`
+    : name;
+}
+
 export function ComposerMentionInput({
   ref,
   ariaLabel,
@@ -396,7 +405,7 @@ export function ComposerMentionInput({
       {slashCommands !== undefined ? (
         <p
           className={cn(
-            'truncate px-2.5 text-xs text-muted-foreground',
+            'px-2.5 text-xs text-muted-foreground wrap-anywhere',
             unknownSlashCommand !== null && 'pb-1',
           )}
           aria-live="polite"
@@ -406,7 +415,7 @@ export function ComposerMentionInput({
           {unknownSlashCommand === null
             ? null
             : unknownSlashCommand.agentHasCommands
-              ? t`/${unknownSlashCommand.name} isn't a command this agent offers — it will be sent as plain text`
+              ? t`/${shownCommandName(unknownSlashCommand.name)} isn't a command this agent offers — it will be sent as plain text`
               : t`This agent doesn't offer slash commands — your message will be sent as plain text`}
         </p>
       ) : null}

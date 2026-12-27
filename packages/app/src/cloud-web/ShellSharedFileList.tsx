@@ -71,7 +71,9 @@ export function ShellGuestBrains({
                   }
                 >
                   <BrainIcon aria-hidden="true" />
-                  <span className="truncate">{brain.name}</span>
+                  <span className="truncate" translate="no">
+                    {brain.name}
+                  </span>
                 </ShellSidebarMenuButton>
                 <GuestBrainMenu
                   accountId={accountId}
@@ -141,7 +143,9 @@ function SharedFileRow({ file }: { file: SharedFile }) {
         }
       >
         <FileTextIcon aria-hidden="true" />
-        <span className="truncate">{file.title}</span>
+        <span className="truncate" translate="no">
+          {file.title}
+        </span>
       </ShellSidebarMenuButton>
     </SidebarMenuItem>
   );

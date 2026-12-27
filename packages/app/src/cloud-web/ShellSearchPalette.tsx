@@ -372,9 +372,14 @@ function ShellSearchDialog({
                 }}
               >
                 {row.icon}
-                <UserText className="truncate">{row.name}</UserText>
+                <UserText translate="no" className="truncate">
+                  {row.name}
+                </UserText>
                 {row.workspaceName && (
-                  <UserText className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs">
+                  <UserText
+                    translate="no"
+                    className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs"
+                  >
                     {row.workspaceName}
                   </UserText>
                 )}

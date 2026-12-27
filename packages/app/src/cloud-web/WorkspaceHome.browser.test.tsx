@@ -291,7 +291,7 @@ function titleRow(title: HTMLElement) {
 }
 
 describe('brain cards on a workspace Home', () => {
-  test('lead with the name rather than an icon, and mark a shared brain Shared after its name', async () => {
+  test('lead with the name rather than an icon, mark a shared brain Shared after its name, and keep their names, as the sidebar does, when the browser translates the page', async () => {
     const { shownAt } = renderCloudWebAt('/acme', {
       workspaces: [ACME],
       brains: [
@@ -323,6 +323,17 @@ describe('brain cards on a workspace Home', () => {
 
     const restrictedRow = titleRow(home().getByRole('link', { name: 'Hiring' }));
     expect(restrictedRow.querySelector('svg')).toBeNull();
+
+    expect(home().getAllByText('Not opened yet')[0]?.translate).toBe(true);
+    expect(home().getByTitle('Hiring').translate).toBe(false);
+    await waitFor(() => {
+      const row = sidebarBrainRow('Handbook');
+      expect(row.translate).toBe(false);
+      expect(row.querySelector<HTMLElement>('[data-item-section="decoration"]')?.translate).toBe(
+        true,
+      );
+      expect(row.closest<HTMLElement>('[role="tree"]')?.translate).toBe(true);
+    });
   });
 
   test("show a brain's description under its name", async () => {

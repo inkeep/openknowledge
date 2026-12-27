@@ -157,8 +157,7 @@ export function Tabs({ id, children }: TabsProps) {
     const addedHere = addedHereRef.current;
     addedHereRef.current = null;
     if (renaming) return;
-    if (previousCount === 0) setActiveIndex(labels.length - 1);
-    else if (addedHere?.count === labels.length) setActiveIndex(addedHere.index);
+    if (addedHere?.count === labels.length) setActiveIndex(addedHere.index);
   }, [labels.length, renaming]);
 
   useLayoutEffect(() => {

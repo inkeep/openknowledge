@@ -375,11 +375,14 @@ export function ShellBrainTree<Row>({
     };
     const stamp = () => {
       shadow.querySelector('[role="tree"]')?.setAttribute('aria-label', treeLabel);
+      shadow.querySelector('[data-type="context-menu-anchor"]')?.setAttribute('translate', 'no');
       for (const element of shadow.querySelectorAll<HTMLElement>('[data-item-path]')) {
         const path = element.dataset.itemPath ?? '';
         const row = live.current.rows.get(path);
         if (row === undefined) continue;
         applyFullNameEndTruncation(element, escapeNameForDisplay(path));
+        element.setAttribute('translate', 'no');
+        element.querySelector('[data-item-section="decoration"]')?.setAttribute('translate', 'yes');
         const { opens, state } = live.current.view(row);
         element.toggleAttribute(INERT_ROW_ATTR, !opens);
         if (!opens) element.setAttribute('aria-disabled', 'true');

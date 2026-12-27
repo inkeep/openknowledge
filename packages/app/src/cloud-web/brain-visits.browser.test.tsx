@@ -71,6 +71,7 @@ test('entering Beacon, then Atlas, then Beacon records three visits through the 
   await go('/acme');
 
   await vi.waitFor(() => expect(sidebarBrainNames()).toEqual(['Beacon', 'Atlas']));
+  await vi.waitFor(() => expect(screen.getAllByText(/^You opened/)).toHaveLength(2));
   expect(reads(fake, 'brains.list')).toBe(readsAtHome + 3);
   expect(
     visits(fake).map(({ scope, destination, init }) => ({

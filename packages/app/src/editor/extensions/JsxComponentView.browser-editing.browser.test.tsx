@@ -170,6 +170,7 @@ describe('typing after a change to the properties of a block component', () => {
     const editor = mountEditor(
       '<Tabs>\n<Tab label="One">\n\nFirst\n\n</Tab>\n<Tab label="Two">\n\nSecond\n\n</Tab>\n</Tabs>\n',
     );
+    await page.getByRole('tab', { name: 'Two' }).click();
     await expect.element(page.getByText('Second')).toBeVisible();
     await expect.element(page.getByText('First')).not.toBeVisible();
     openAsAnInsertDoes(editor, 'Tabs');

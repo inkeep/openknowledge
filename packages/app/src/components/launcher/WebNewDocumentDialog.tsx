@@ -52,7 +52,7 @@ function BrainChoice({
   return (
     <span className="flex min-w-0 items-center gap-2 [&_svg:not([class*='text-'])]:text-muted-foreground">
       {brain.icon}
-      <span className="truncate">
+      <span className="truncate" translate="no">
         {showWorkspaceNames ? `${brain.name} · ${brain.workspaceName}` : brain.name}
       </span>
     </span>

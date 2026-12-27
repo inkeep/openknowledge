@@ -73,7 +73,9 @@ export function CommandPaletteBrainPickGroup({
           data-testid={`command-palette-pick-brain-${row.key}`}
         >
           {row.icon}
-          <UserText className="truncate">{row.name}</UserText>
+          <UserText translate="no" className="truncate">
+            {row.name}
+          </UserText>
         </CommandItem>
       ))}
     </CommandGroup>

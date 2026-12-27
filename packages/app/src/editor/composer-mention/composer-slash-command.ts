@@ -1,7 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { type Editor, Extension, mergeAttributes, Node } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { PluginKey, Plugin as PmPlugin } from '@tiptap/pm/state';
+import { type EditorState, PluginKey, Plugin as PmPlugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import {
@@ -180,6 +180,16 @@ export function slashMenuOffersLeadingCommand(editor: Editor): boolean {
   return filterSlashCommands(getSlashCommands(editor) ?? [], menu.query ?? '').length > 0;
 }
 
+function composerExplainsUnknownCommand(
+  { doc }: EditorState,
+  range: { from: number; to: number },
+  commands: readonly SlashCommandItem[] | null,
+): boolean {
+  if (commands === null || range.from !== 1) return false;
+  if (leadingSlashToken(leadingTextOfBlock(doc.firstChild)) === null) return false;
+  return filterSlashCommands(commands, doc.textBetween(range.from + 1, range.to)).length === 0;
+}
+
 export function composerFirstLineText(editor: Editor): string {
   return leadingTextOfBlock(editor.state.doc.firstChild);
 }
@@ -301,7 +311,10 @@ export const ComposerSlashCommand = Extension.create<SlashCommandOptions, SlashC
       label: 'composer-slash',
       allowedPrefixes: [...SLASH_TRIGGER_PREFIXES],
       match: createTriggerMatcher(SLASH_TRIGGER_CHARS),
-      allow: (props) => storage.commands !== SLASH_COMMANDS_OFF && allowOutsideComposition(props),
+      allow: (props) =>
+        storage.commands !== SLASH_COMMANDS_OFF &&
+        allowOutsideComposition(props) &&
+        !composerExplainsUnknownCommand(props.state, props.range, liveCommands()),
       menu: ComposerSlashMenu,
       itemKey: ({ name }) => name,
       open: () => ({

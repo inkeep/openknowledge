@@ -1,5 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ComposerSettingsTrigger } from '@/components/ComposerSettingsTrigger';
+import { UserText } from '@/components/UserText';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +41,7 @@ export function BrainPicker({
         }
       >
         <span className="min-w-0 truncate">
-          {chosen === null ? t`Choose a brain` : chosen.name}
+          {chosen === null ? t`Choose a brain` : <UserText translate="no">{chosen.name}</UserText>}
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56">
@@ -57,7 +58,9 @@ export function BrainPicker({
           >
             {brains.map((brain) => (
               <DropdownMenuRadioItem key={brain.id} value={brain.id} closeOnClick>
-                <span className="truncate">{brain.name}</span>
+                <UserText translate="no" className="truncate">
+                  {brain.name}
+                </UserText>
               </DropdownMenuRadioItem>
             ))}
             <DropdownMenuSeparator />

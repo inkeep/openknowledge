@@ -125,6 +125,10 @@ describe('token decoration + hint line', () => {
     expect(screen.getByTestId('composer-slash-hint').textContent).toContain(
       "isn't a command this agent offers",
     );
+    act(() => ref.current?.setText(`/${'folder/'.repeat(40)}notes.md`));
+    expect(screen.getByTestId('composer-slash-hint').textContent).toMatch(
+      /^\/[folder/]{1,80}… isn't a command this agent offers/,
+    );
   });
 
   test('a half-typed command is not called unknown while the menu offers it, and is once Escape closes the menu', async () => {
@@ -377,15 +381,35 @@ describe('picker lifecycle', () => {
     const onSubmit = vi.fn(() => {});
     const { editor, box } = renderComposer({ slashCommands: COMMANDS, onSubmit });
     editor.commands.focus('end');
-    editor.commands.insertContent('/zzz');
+    editor.commands.insertContent('see /zzz');
     await screen.findByText('No matching commands');
     expect(composerSlashSuggestionKey.getState(editor.state)?.active).toBe(true);
     expect(screen.getByTestId('composer-slash-menu').textContent).toContain('No matching commands');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(editor.state.doc.childCount).toBe(1);
-    expect(editor.state.doc.textContent).toBe('/zzz');
+    expect(editor.state.doc.textContent).toBe('see /zzz');
   });
+
+  test.each([
+    { slash: '/', popup: null, below: /^\/zzz isn't a command this agent offers/ },
+    { slash: 'see /', popup: 'No matching commands', below: /^$/ },
+    { slash: '\uff0f', popup: 'No matching commands', below: /^$/ },
+  ])(
+    'an unknown command after "$slash" is explained in one place, below the box or in the popup',
+    async ({ slash, popup, below }) => {
+      const { editor } = renderComposer({ slashCommands: COMMANDS });
+      const shown = () => screen.queryByTestId('composer-slash-menu')?.textContent ?? null;
+      editor.commands.focus('end');
+      editor.commands.insertContent(slash);
+      await expect.poll(shown).toContain('/review');
+
+      editor.commands.insertContent('zzz');
+
+      await expect.poll(shown).toBe(popup);
+      await expect.poll(() => screen.getByTestId('composer-slash-hint').textContent).toMatch(below);
+    },
+  );
 
   test('Escape while the picker is open dismisses it — never fires onEscape', async () => {
     const onEscape = vi.fn(() => {});

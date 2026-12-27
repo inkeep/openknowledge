@@ -1,7 +1,8 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQueries } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HighlightedText } from '@/components/CommandPaletteHighlightedText';
 import {
@@ -27,6 +28,7 @@ import {
   SEARCH_REFUSAL_MESSAGE,
   type SearchRefusalHint,
 } from '@/components/command-palette-search';
+import { renderEntityName } from '@/components/entity-name';
 import { FileEntryIcon } from '@/components/file-entry-icon';
 import type {
   PaletteBrainDiscovery,
@@ -37,6 +39,7 @@ import { UserText } from '@/components/UserText';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { useCancelIdleReads } from '@/components/use-cancel-idle-reads';
 import { queryClient } from '@/lib/data/query-client';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 
 interface BrainAnswer {
   readonly data: PaletteBrainPages | undefined;
@@ -174,14 +177,16 @@ export function CommandPaletteBrainResults({
   }
 
   const matchText = filter === undefined ? query : filter.text;
-  const shownScope = scopeName ?? '';
   const brainPrefix = BRAIN_QUERY_PREFIX;
   const tagDocsName = filter?.kind === 'tag' ? filter.name : '';
   const name = filter?.kind === 'mention' ? filter.name : '';
-  const heading = (): string => {
+  const heading = (): ReactNode => {
     if (filter?.kind === 'tag') return t`Docs tagged #${tagDocsName}`;
     if (filter?.kind === 'mention') return t`Docs mentioning ${name}`;
-    return everyBrain ? t`Search in all brains` : t`Search in ${shownScope}`;
+    if (scopeName === null) return t`Search in all brains`;
+    return renderLocalizedMessage(msg({ message: 'Search in {shownScope}' }), {
+      shownScope: renderEntityName(scopeName),
+    });
   };
   const noPagesLine = (): string => {
     if (countPages(answered) > 0) return t`No matches.`;
@@ -293,7 +298,11 @@ export function CommandPaletteBrainResults({
         brainGroups.map(({ brain, results }) => (
           <CommandGroup
             key={brain.key}
-            heading={<UserText className="block truncate">{brain.name}</UserText>}
+            heading={
+              <UserText translate="no" className="block truncate">
+                {brain.name}
+              </UserText>
+            }
           >
             {results.map(resultItem)}
           </CommandGroup>

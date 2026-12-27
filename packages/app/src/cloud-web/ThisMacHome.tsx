@@ -216,7 +216,6 @@ function ThisMacHomeWithBrains({
   useFocusHeadingAfterLeave(page, pickerFocusLeft);
   const greeting = useGreeting(personName ?? '');
   const earlier = useEarlierVersion();
-  const [now] = useState(() => Date.now());
   const [newFileOpen, setNewFileOpen] = useState(false);
   const newFile = useRef<HTMLButtonElement>(null);
   const writable = brains === null ? [] : brains.filter(takesNewFiles);
@@ -276,7 +275,6 @@ function ThisMacHomeWithBrains({
                   key={brain.id}
                   brain={brain}
                   openedAt={lastOpenedAt}
-                  now={now}
                   {...cardInputs}
                 />
               ))}

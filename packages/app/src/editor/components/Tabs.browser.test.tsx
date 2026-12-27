@@ -38,6 +38,7 @@ describe('a link into a Tabs block', () => {
 </Tabs>
 `;
   const TO_PANEL = '#/tabs-example.md#first-panel';
+  const TO_SECOND_PANEL = '#/tabs-example.md#second-panel';
   const TO_GROUP = '#/tabs-example.md#example-tabs';
   const testAddress = `${window.location.pathname}${window.location.search}`;
 
@@ -75,7 +76,7 @@ describe('a link into a Tabs block', () => {
 
   test('it selects its panel each time it is followed, and a tab chosen afterwards stays', async () => {
     openMarkdownPage(SOURCE, 'tabs-example.md');
-    await expectSelected('Second');
+    await chooseSecond();
 
     await followTo(TO_PANEL);
     await expectSelected('First');
@@ -99,7 +100,7 @@ describe('a link into a Tabs block', () => {
 
   test('followed while another document is shown, it selects the panel once its document is back', async () => {
     const { show } = openMarkdownPage(SOURCE, 'tabs-example.md');
-    await expectSelected('Second');
+    await chooseSecond();
     for (const link of [TO_PANEL, TO_GROUP]) {
       show(false);
       await followTo(link);
@@ -110,24 +111,23 @@ describe('a link into a Tabs block', () => {
     }
   });
 
-  test.each([TO_PANEL, TO_GROUP])(
-    'a document opened through %s shows the first panel',
-    async (link) => {
-      await followTo(link);
-      openMarkdownPage(SOURCE, 'tabs-example.md');
+  test.each([
+    [TO_SECOND_PANEL, 'Second'],
+    [TO_GROUP, 'First'],
+  ])('a document opened through %s shows the %s panel', async (link, panel) => {
+    await followTo(link);
+    openMarkdownPage(SOURCE, 'tabs-example.md');
 
-      await expectSelected('First');
-      await expect.element(page.getByText('First panel content.')).toBeVisible();
-    },
-  );
+    await expectSelected(panel);
+    await expect.element(page.getByText(`${panel} panel content.`)).toBeVisible();
+  });
 
   test('it selects its panel at the address of a brain too, on opening and later', async () => {
     initializeBrainScope({ brainPath: '/acme/handbook' });
-    history.replaceState(null, '', '/acme/handbook/~/tabs-example.md#first-panel');
+    history.replaceState(null, '', '/acme/handbook/~/tabs-example.md#second-panel');
     openMarkdownPage(SOURCE, 'tabs-example.md');
-    await expectSelected('First');
+    await expectSelected('Second');
 
-    await chooseSecond();
     pushRoute('#/tabs-example.md');
     await expectSelected('Second');
     pushRoute(TO_PANEL);
@@ -135,10 +135,12 @@ describe('a link into a Tabs block', () => {
   });
 });
 
-test("a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {
+test("a page opens on the first tab, a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {
   const markdown = (...labels: string[]) =>
     `<Tabs>\n${labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
   const { anotherWriterSaves } = openMarkdownPage(markdown('First', 'Second'));
+  await expectSelected('First');
+  await expect.element(page.getByText('First text.')).toBeVisible();
   await tab('Second').click();
   anotherWriterSaves(markdown('First', 'Second', 'Third'));
   await expect.element(tab('Third')).toBeVisible();
@@ -209,6 +211,7 @@ ${callout}
   await nextFrame();
   expect(strips()).toEqual(expected);
 
+  await tab('Tab 2').click();
   await expectSelected('Tab 2');
   await tab('Tab 2').click();
   await expect

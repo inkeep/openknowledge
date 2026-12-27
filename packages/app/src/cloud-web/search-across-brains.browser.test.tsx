@@ -147,6 +147,9 @@ test('the Search button on Home and on a settings page finds settings and the pa
 
   await userEvent.keyboard('Runbook');
   await expect.element(search.row('Wiki', 'Runbook.md')).toBeVisible();
+  await expect
+    .element(search.group('Wiki').getByText('Wiki', { exact: true }))
+    .toHaveAttribute('translate', 'no');
   await search.input.fill('Members');
   await search.dialog.getByRole('option', { name: /^Members/ }).click();
   await shownAt('/acme/~/settings/members');

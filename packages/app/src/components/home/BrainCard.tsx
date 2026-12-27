@@ -81,6 +81,7 @@ export function BrainCard({
           {icon}
           <span
             title={name}
+            translate="no"
             className="line-clamp-3 min-w-0 wrap-anywhere font-medium text-foreground"
           >
             {title}

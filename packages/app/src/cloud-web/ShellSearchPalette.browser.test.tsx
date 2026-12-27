@@ -4,7 +4,7 @@ import { PaletteBrainSwitchContext } from '@/components/palette-brain-switch';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ShellSearchPalette } from './ShellSearchPalette';
 
-test('typing finds a brain, Enter opens it, and picking a brain to search in starts from the first row', async () => {
+test('typing finds a brain, Enter opens it, picking a brain to search in starts from the first row, and a browser that translates the page leaves every name', async () => {
   const opened = vi.fn();
   const names = ['Harvest plans', 'Orchard manual', 'Orchard budget'];
   const brains = names.map((name) => ({ key: name, name, icon: null }));
@@ -32,6 +32,7 @@ test('typing finds a brain, Enter opens it, and picking a brain to search in sta
   await userEvent.keyboard('orchard');
   await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
   await expect.element(rows).toHaveLength(2);
+  await expect.element(page.getByText('Orchard budget')).toHaveAttribute('translate', 'no');
   await userEvent.keyboard('{ArrowDown}{Enter}');
   await expect.poll(() => opened.mock.calls).toEqual([['Orchard budget']]);
   await expect.element(search).not.toBeInTheDocument();
@@ -40,11 +41,15 @@ test('typing finds a brain, Enter opens it, and picking a brain to search in sta
   await expect.element(search).toHaveFocus();
   await page.getByRole('button', { name: 'In a brain' }).click();
   await expect.element(rows).toHaveLength(3);
+  await expect.element(page.getByText('Orchard budget')).toHaveAttribute('translate', 'no');
   await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-  await expect
-    .element(page.getByTestId('command-palette-badge-brain'))
-    .toHaveTextContent('in:Orchard budget');
+  const badge = page.getByTestId('command-palette-badge-brain');
+  await expect.element(badge).toHaveTextContent('in:Orchard budget');
+  await expect.element(badge.getByText('Orchard budget')).toHaveAttribute('translate', 'no');
   await userEvent.keyboard('harvest');
+  await expect
+    .element(page.getByTestId('command-palette-brains-results').getByText('Orchard budget'))
+    .toHaveAttribute('translate', 'no');
   await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
   await expect.element(rows.first()).toHaveTextContent('Harvest plans');
 });

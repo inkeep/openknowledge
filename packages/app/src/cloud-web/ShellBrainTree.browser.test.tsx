@@ -130,6 +130,7 @@ test('a brain name too long for the sidebar shows from its start, and pointing a
 
   const button = await waitFor(sidebarBrainMenuButton);
   await waitFor(() => expect(button.closest('[title]')).toHaveAttribute('title', longest));
+  expect(button.closest<HTMLElement>('[title]')?.translate).toBe(false);
 });
 
 test('the resting Shared icon and the hovered menu button share the row’s trailing inset', async () => {

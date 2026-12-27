@@ -28,7 +28,6 @@ export const BRAIN_BADGE_LABELS = {
 export function ThisMacBrainCard({
   brain,
   openedAt,
-  now,
   openBrain,
   openBrainSettings,
   deleteUnavailableBrain,
@@ -39,7 +38,6 @@ export function ThisMacBrainCard({
 }: ThisMacBrainCardInputs & {
   brain: LocalListedBrain;
   openedAt: string | null;
-  now: number;
 }) {
   const { t } = useLingui();
   const reasonId = useId();
@@ -113,7 +111,7 @@ export function ThisMacBrainCard({
           {description}
         </p>
       )}
-      <BrainOpened at={openedAt} now={now} />
+      <BrainOpened at={openedAt} />
       {folder === null ? null : (
         <span
           dir="ltr"

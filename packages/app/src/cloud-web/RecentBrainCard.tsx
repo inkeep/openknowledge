@@ -20,7 +20,6 @@ export function RecentBrainCard({
   accountId,
   workspace,
   brain,
-  now,
   refreshBrains,
   onCreateAgain,
   onDismiss,
@@ -30,7 +29,6 @@ export function RecentBrainCard({
   accountId: string;
   workspace: ShellWorkspace;
   brain: ShellBrain;
-  now: number;
   refreshBrains: () => void;
   onCreateAgain?: (creation: WatchedCreation, trigger: HTMLButtonElement) => void;
   onDismiss: (creation: WatchedCreation) => void;
@@ -128,7 +126,7 @@ export function RecentBrainCard({
             </p>
           )}
           <span className="mt-auto flex min-w-0 flex-col">
-            <BrainOpened at={brain.lastOpenedAt} now={now} />
+            <BrainOpened at={brain.lastOpenedAt} />
           </span>
         </>
       ) : (

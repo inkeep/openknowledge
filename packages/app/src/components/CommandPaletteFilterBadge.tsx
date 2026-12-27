@@ -40,7 +40,11 @@ export function CommandPaletteFilterBadge({
       className="h-6 max-w-56 min-w-0 shrink gap-1 pe-0.5 font-normal font-sans normal-case"
     >
       <span className="shrink-0 text-muted-foreground">{prefix}</span>
-      {value === null ? null : <UserText className="truncate font-medium">{value}</UserText>}
+      {value === null ? null : (
+        <UserText translate="no" className="truncate font-medium">
+          {value}
+        </UserText>
+      )}
       <Button
         variant="ghost"
         size="icon-xs"

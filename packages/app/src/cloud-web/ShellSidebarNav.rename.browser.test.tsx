@@ -260,6 +260,7 @@ test.each(['brain', 'workspace'] as const)(
         }),
       )
       .toBeVisible();
+    await expect.element(switches.getByText(LAUNCH.name)).toHaveAttribute('translate', 'no');
     for (const name of [ROADMAP.name, RENAMED_BRAIN.name])
       await expect.element(switches.getByRole('option', { name })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(ADDRESS);

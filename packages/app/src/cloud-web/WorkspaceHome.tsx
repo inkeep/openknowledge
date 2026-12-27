@@ -117,7 +117,6 @@ function HomeContent({
   const dismissedLast = useRef(false);
   const homePage = useRef<HTMLElement>(null);
   const greeting = useGreeting(accountName);
-  const [now] = useState(() => Date.now());
   const refreshBrains = () => void queryClient.invalidateQueries({ queryKey: options.queryKey });
   const listedBrains = query.data === undefined ? undefined : shellBrains(query.data);
   const moveWritingAction = (brain: ShellBrain) => {
@@ -334,7 +333,6 @@ function HomeContent({
                           accountId={accountId}
                           workspace={workspace}
                           brain={brain}
-                          now={now}
                           refreshBrains={refreshBrains}
                           writingWaits={
                             brain.failedCreation !== undefined &&

@@ -493,13 +493,14 @@ describe('guest workspaces', () => {
       .toHaveAttribute('href', '/review-crew/launch/');
     await expect.element(brains.getByText('Editor')).toBeVisible();
     await expect.element(brains.getByText('Viewer')).toBeVisible();
+    const listed = page
+      .getByRole('list', { name: 'Shared brains' })
+      .getByRole('link', { name: 'Spring launch' });
+    await expect.element(listed).toBeVisible();
+    await expect.element(listed.getByText('Spring launch')).toHaveAttribute('translate', 'no');
     await expect
-      .element(
-        page
-          .getByRole('list', { name: 'Shared brains' })
-          .getByRole('link', { name: 'Spring launch' }),
-      )
-      .toBeVisible();
+      .element(page.getByRole('list', { name: 'Shared pages' }).getByText('Outline'))
+      .toHaveAttribute('translate', 'no');
     const pages = page.getByRole('region', { name: 'Shared pages' });
     await expect.element(pages.getByRole('link', { name: 'Outline' })).toBeVisible();
     const cards = pages.getByRole('listitem');

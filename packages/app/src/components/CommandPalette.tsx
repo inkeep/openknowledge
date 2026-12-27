@@ -1400,9 +1400,14 @@ function CommandPaletteBody({
               }}
             >
               {row.icon}
-              <UserText className="truncate">{row.name}</UserText>
+              <UserText translate="no" className="truncate">
+                {row.name}
+              </UserText>
               {row.workspaceName && (
-                <UserText className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs">
+                <UserText
+                  translate="no"
+                  className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs"
+                >
                   {row.workspaceName}
                 </UserText>
               )}
@@ -1440,7 +1445,9 @@ function CommandPaletteBody({
                     >
                       <BrainIcon className="mt-0.5" />
                       <div className="flex min-w-0 flex-col gap-1">
-                        <UserText className="truncate font-medium">{row.name}</UserText>
+                        <UserText translate="no" className="truncate font-medium">
+                          {row.name}
+                        </UserText>
                         {row.folder === null ? null : (
                           <UserText className="truncate text-muted-foreground text-xs">
                             {row.folder}
