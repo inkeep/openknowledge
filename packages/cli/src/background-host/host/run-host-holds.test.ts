@@ -393,7 +393,7 @@ test('a connector left connected and quiet holds nothing while it probes the pro
   const watchedUntil = probes() + PROBES_WATCHED;
   const givesUpAt = Date.now() + SEEN_WITHIN.timeout;
   const seen: ProcessHolds[] = [];
-  while (probes() < watchedUntil && Date.now() < givesUpAt) {
+  while ((probes() < watchedUntil || seen.length < 2) && Date.now() < givesUpAt) {
     seen.push(await holdsOf(ps));
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
