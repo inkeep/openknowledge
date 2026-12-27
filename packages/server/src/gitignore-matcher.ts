@@ -198,7 +198,7 @@ function relativePath(input: string): string {
   return path;
 }
 
-type Source = { prefix: string; depth: number; rules: Rule[] };
+type Source = { prefix: string; depth: number; repository: boolean; rules: Rule[] };
 type SameDirectory = (stored: string, requested: string) => boolean;
 
 function matchesSource(prefix: string, path: string, sameDirectory?: SameDirectory): boolean {
@@ -221,8 +221,9 @@ function ignores(
   const winners = new Int32Array(names.length + 1);
   const states = new Uint8Array(names.length + 1);
   const row = new Uint8Array(path.length + 1);
-  for (const { prefix, depth, rules } of sources) {
+  for (const { prefix, depth, rules, repository } of sources) {
     if (depth >= names.length || !matchesSource(prefix, path, sameDirectory)) continue;
+    const outer = repository ? winners.slice() : null;
     for (const rule of rules) {
       const end = rule.directoryOnly && !directory ? names.length - 1 : names.length;
       if (end <= depth) continue;
@@ -248,6 +249,8 @@ function ignores(
         if (states[j]) winners[j] = rule.rank;
       }
     }
+    if (outer !== null)
+      for (let j = depth + 1; j <= names.length; j++) if (outer[j] > 0) winners[j] = outer[j];
   }
   return winners.some((winner, depth) => depth > chosenDepth && winner > 0);
 }
@@ -256,7 +259,7 @@ export function createGitignoreMatcher(sameDirectory?: SameDirectory, chosenDept
   const sources: Source[] = [];
   let line = 0;
   return {
-    add(patterns: readonly string[], directory = ''): void {
+    add(patterns: readonly string[], directory = '', repository = false): void {
       const prefix = directory === '' ? '' : `${directory}/`;
       const depth = directory === '' ? 0 : directory.split('/').length;
       const rules: Rule[] = [];
@@ -264,7 +267,7 @@ export function createGitignoreMatcher(sameDirectory?: SameDirectory, chosenDept
         const rule = compile(pattern, ++line);
         if (rule) rules.push(rule);
       }
-      if (rules.length > 0) sources.push({ prefix, depth, rules });
+      if (rules.length > 0) sources.push({ prefix, depth, rules, repository });
     },
     ignores(path: string): boolean {
       return ignores(sources, relativePath(path), chosenDepth, sameDirectory);

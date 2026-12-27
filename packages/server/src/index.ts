@@ -220,6 +220,7 @@ export {
   isSkillBundlePathWithheld,
   type LiveContentFilter,
   locateIgnoreRuleFiles,
+  NestedGitIgnoreError,
   NonRegularIgnoreFileError,
   pathHasBuiltinSkipSegment,
   type RebuildResult as ContentFilterRebuildResult,

@@ -199,8 +199,9 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       case 'asset_rename':
         return this.#assetMoved(
           receipt,
+          operation.fromPath,
           operation.toPath,
-          settled.origin === 'automatic' ? operation.fromPath : null,
+          settled.origin === 'automatic',
           settled.unrepairedPages,
         );
       case 'asset_delete':
@@ -375,19 +376,17 @@ export class CustodyLocalPhases implements ApprovedLocalState {
 
   #assetMoved(
     receipt: FolderSyncReceipt,
+    fromPath: string,
     toPath: string,
-    automaticFrom: string | null,
+    automatic: boolean,
     unrepairedPages: readonly UnrepairedPage[],
   ): LocalPhase {
     const assetId = parseAssetId(receipt.item.itemId);
     if (assetId === null) return this.#retained('asset');
     const { custody, workspaceId } = this.#host;
     const to = toPath as RelPath;
-    const held = automaticFrom === null ? null : custody.assets.byAssetId(workspaceId, assetId);
-    if (
-      automaticFrom === null ||
-      !custody.assets.recoverRenameRepairs(workspaceId, assetId, automaticFrom, to, unrepairedPages)
-    )
+    const held = automatic ? custody.assets.byAssetId(workspaceId, assetId) : null;
+    if (!custody.assets.recoverRenameRepairs(workspaceId, assetId, fromPath, to, unrepairedPages))
       custody.assets.move(workspaceId, assetId, to);
     this.#host.noteAssetCloudChange(
       assetId,

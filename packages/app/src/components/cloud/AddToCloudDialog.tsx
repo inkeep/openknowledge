@@ -5,7 +5,7 @@ import { msg, plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Building2, Lock } from 'lucide-react';
 import { use, useEffect, useEffectEvent, useId, useReducer, useRef, useState } from 'react';
-import { renderEntityName } from '@/components/entity-name';
+import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
 import {
   type AliasLookup,
@@ -320,7 +320,7 @@ export function AddToCloudDialog({
         }
       }
       if (!interactive && result.reason === 'sign-in-required' && signInRightAway()) return;
-      send({ kind: 'preview-failed', seq, reason: result.reason });
+      send({ kind: 'preview-failed', seq, failure: result });
     });
     return () => {
       cancelled = true;
@@ -482,8 +482,9 @@ export function AddToCloudDialog({
       : null;
 
   const previewBusy = isPreviewBusy(previewState);
-  const previewFailureKind =
-    previewState.kind === 'failed' ? previewFailure(previewState.reason, openPhase) : null;
+  const failedPreview =
+    previewState.kind === 'failed' ? previewFailure(previewState.failure, openPhase) : null;
+  const previewFailureKind = failedPreview?.reason;
   const terminalStage =
     status !== null && isConvertStageTerminal(status.stage) ? status.stage : null;
   const handoffPending = isHandoffPending(status);
@@ -813,13 +814,20 @@ export function AddToCloudDialog({
         : destinationDescription;
 
   const previewMessage =
-    previewFailureKind !== null
-      ? t(PREVIEW_FAILURE_COPY[previewFailureKind])
-      : previewState.kind === 'signing-in'
-        ? t`Finish signing in using your browser.`
-        : previewState.kind === 'loading'
-          ? t`Checking this brain`
-          : null;
+    failedPreview !== null ? (
+      failedPreview.reason !== 'git-rules-unreadable' ? (
+        t(PREVIEW_FAILURE_COPY[failedPreview.reason])
+      ) : (
+        <Trans>
+          Can't read the Git ignore rules in {renderFilePath(failedPreview.folder)}. Fix that
+          repository's Git settings or move it out of the brain folder.
+        </Trans>
+      )
+    ) : previewState.kind === 'signing-in' ? (
+      t`Finish signing in using your browser.`
+    ) : previewState.kind === 'loading' ? (
+      t`Checking this brain`
+    ) : null;
   const previewPanel =
     step !== 'destination' || preview !== null ? null : (
       <div
@@ -828,7 +836,7 @@ export function AddToCloudDialog({
         data-state={previewState.kind}
       >
         {previewBusy ? <Spinner aria-hidden="true" role="presentation" className="mt-0.5" /> : null}
-        <p>{previewMessage}</p>
+        <p className="min-w-0">{previewMessage}</p>
       </div>
     );
 
@@ -1113,6 +1121,7 @@ export function AddToCloudDialog({
     previewFailureKind === 'sign-in-failed' ||
     previewFailureKind === 'account-deactivated';
   const retryPreviewOffered =
+    previewFailureKind === 'git-rules-unreadable' ||
     previewFailureKind === 'unavailable' ||
     previewFailureKind === 'converting' ||
     previewFailureKind === 'different-account';

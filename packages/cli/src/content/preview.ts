@@ -2,7 +2,10 @@ import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { currentCliCommandName, currentSetUpCommand } from '@inkeep/openknowledge-core';
 import { brainSettingsFilePath, inspectBrainSettingsPath } from '@inkeep/openknowledge-core/server';
-import { createContentFilter } from '@inkeep/openknowledge-server/cli-support';
+import {
+  createContentFilter,
+  NestedGitIgnoreError,
+} from '@inkeep/openknowledge-server/cli-support';
 
 interface PreviewOptions {
   projectDir: string;
@@ -98,6 +101,7 @@ export function previewContent(opts: PreviewOptions): PreviewResult {
     });
     walk(contentDir, '', filter.createDiscoverySnapshot());
   } catch (e) {
+    if (e instanceof NestedGitIgnoreError) throw e;
     const msg = e instanceof Error ? e.message : String(e);
     return {
       totalCount: 0,

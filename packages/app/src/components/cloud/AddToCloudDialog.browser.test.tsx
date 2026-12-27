@@ -1,3 +1,4 @@
+import type { Messages } from '@lingui/core';
 import {
   act,
   cleanup,
@@ -24,6 +25,8 @@ import type {
   CloudConvertWaiting,
   OkDesktopBridge,
 } from '@/lib/desktop-bridge-types';
+import { i18n } from '@/lib/i18n';
+import spanishCatalog from '@/locales/es/messages.json';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from '../ui/base-button';
 import { AddToCloudDialog } from './AddToCloudDialog';
@@ -1306,6 +1309,27 @@ const FAILED_OPEN: BrainOpenState = {
 const STILL_OPENING = 'This brain is still opening. You can move it to the cloud once it finishes.';
 const FAILED_TO_OPEN = "This brain couldn't finish opening, so it can't move to the cloud.";
 const UNAVAILABLE = "Couldn't check this brain right now. Try again.";
+
+test('the Spanish preview names the nested repository and explains how to resume the move', async () => {
+  const previous = i18n.locale;
+  onTestFinished(() => act(() => i18n.activate(previous)));
+  i18n.load('es', spanishCatalog.messages as unknown as Messages);
+  act(() => i18n.activate('es'));
+  const { bridge, convertPreview } = heldByOpenBridge();
+  convertPreview.mockResolvedValue({
+    ok: false,
+    reason: 'git-rules-unreadable',
+    folder: 'docs/notes',
+  });
+  renderWithI18n(<AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} />);
+  const path = await screen.findByText('docs/notes');
+  expect(path).toHaveAttribute('dir', 'ltr');
+  expect(path).toHaveAttribute('translate', 'no');
+  expect(screen.getByTestId('add-to-cloud-preview-state').textContent).toBe(
+    'No se pueden leer las reglas de exclusión de Git en docs/notes. Corrige la configuración de Git de ese repositorio o muévelo fuera de la carpeta del cerebro.',
+  );
+  expect(screen.getByRole('button', { name: 'Inténtalo de nuevo' })).toBeEnabled();
+});
 
 function heldByOpenBridge() {
   const convertPreview = vi.fn(

@@ -10,10 +10,7 @@ export const CONVERT_STATUS_POLL_MS = 1_000;
 
 export type CloudConvertReadyPreview = Extract<CloudConvertPreview, { ok: true }>;
 
-export type CloudConvertPreviewFailureReason = Extract<
-  CloudConvertPreview,
-  { ok: false }
->['reason'];
+export type CloudConvertFailedPreview = Extract<CloudConvertPreview, { ok: false }>;
 
 export const CLOUD_CONVERT_INCLUDE_ALL: CloudConvertInclude = {
   history: true,

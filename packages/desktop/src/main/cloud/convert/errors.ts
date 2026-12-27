@@ -19,11 +19,13 @@ export class ConvertStoppedError extends Error {
 
 export class ConvertHostRequestError extends Error {
   readonly code: string | null;
+  readonly gitFolder: string | undefined;
   readonly step: ConvertHostRequest['kind'];
   constructor(error: ConvertHostError, step: ConvertHostRequest['kind']) {
     super(error.message);
     this.name = error.name;
     this.code = error.code;
+    this.gitFolder = error.gitFolder;
     this.step = step;
   }
 }

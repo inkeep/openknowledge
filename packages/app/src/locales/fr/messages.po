@@ -3616,6 +3616,9 @@ msgstr "Impossible de joindre le cloud. Les fichiers se chargeront au rétabliss
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "Impossible de joindre le cloud. Nouvelle tentative automatique."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "Impossible de lire les règles d’exclusion Git dans {0}. Corrigez les paramètres Git de ce dépôt ou déplacez-le hors du dossier du cerveau."
+
 msgid "Can't save to this brain"
 msgstr "Impossible d’enregistrer dans ce cerveau"
 

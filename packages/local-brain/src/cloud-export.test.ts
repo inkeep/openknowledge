@@ -631,6 +631,30 @@ test('an ignored folder stays local with its empty and file-only children while 
   );
 });
 
+test('Move to cloud waits for a nested repository to be readable before exporting its pages', async () => {
+  await startRuntime();
+  await stopRuntime();
+  const guides = join(folder, 'guides');
+  git(guides, 'init', '-q');
+  const config = join(guides, '.git/config');
+  await writeFile(config, '[core\n');
+  const options = {
+    maxFileBytes: MOVE_LIMIT_BYTES,
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+    include: { history: false, comments: false, attachments: true, settings: false },
+  };
+  await expect(exportLocalBrainForCloud(options)).rejects.toThrow(/Git metadata is malformed/);
+  await writeFile(config, '[core]\nexcludesFile = .git/private\n');
+  await writeFile(join(guides, '.git/private'), '/setup.md\n');
+  const exported = await exportLocalBrainForCloud(options);
+  const moved = exported.seeds.map((seed) => seed.relPath);
+  expect(moved).toContain('note.md');
+  expect(moved).not.toContain('guides/setup.md');
+});
+
 test('documents ignored after they were imported, and a legacy skill added later, stay local instead of blocking the export', async () => {
   await mkdir(join(folder, '.claude/skills/open-knowledge'), { recursive: true });
   await writeFile(

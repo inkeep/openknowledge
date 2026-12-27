@@ -168,6 +168,7 @@ export interface ConvertHostError {
   readonly name: string;
   readonly message: string;
   readonly code: string | null;
+  readonly gitFolder?: string;
 }
 
 export type ConvertHostIncoming =

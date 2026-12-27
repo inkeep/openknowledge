@@ -50,6 +50,8 @@ If you already sync a `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.mozilla` o
 | `.gitignore` files above the folder, up to the top of its Git repository | This computer only |
 | `.git/info/exclude` or your global Git ignore file | This computer only, when the folder is in a Git repository |
 
+If the synced folder contains a Git repository, its `.git/info/exclude` and the ignore file it names in `core.excludesFile` also apply within that repository. OpenKnowledge skips that ignore file if its path starts with `~name/` or `%(prefix)/`, or if the setting comes from a conditional include (`includeIf`).
+
 Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude`, creating or replacing the Git repository, and choosing another global ignore file in the `.gitconfig` in your user folder or in the repository's own Git config apply immediately. If you choose it in any other Git config file, such as a system-wide one or one your `.gitconfig` includes, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
 
 When a folder is renamed, moved or deleted in the cloud, the files its `.gitignore` excludes stay in the folder's original location on each computer. Those rules still apply there until the last excluded item is gone or the folder gets a new `.gitignore`. Deleting or moving only a `.gitignore` in the cloud, including the one at the top of the synced folder, doesn't upload what it excludes either.
@@ -73,6 +75,7 @@ OpenKnowledge applies ignore rules differently from Git in these cases:
 
 - A rule for the synced folder itself or a folder above it, such as `/notes/`, doesn't stop sync. To keep everything in the folder local, don't sync it.
 - A `.gitignore` in your home folder doesn't apply to synced folders below it.
+- An exception (`!`) in a nested repository's `.git/info/exclude` or `core.excludesFile` can't bring back a file that an outer rule excludes.
 - Letter case never matters, so `!README.md` also brings back `readme.md`.
 - A `.gitignore` that is a symbolic link applies. Git doesn't read it. OpenKnowledge doesn't open one that leads to a network path, so replace it with a regular file before the files it covers can sync.
 

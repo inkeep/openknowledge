@@ -55,6 +55,7 @@ import {
   createCloudConvertCoordinator,
 } from './coordinator.ts';
 import { createDesktopConvertCoordinator, createFileConversionJournal } from './desktop-convert.ts';
+import { ConvertHostRequestError } from './errors.ts';
 import * as hostClient from './host-client.ts';
 import { CloudImportHttpError } from './import-client.ts';
 import { type ConversionJournalEntry, createConversionJournal } from './journal.ts';
@@ -1366,6 +1367,29 @@ describe('cloud convert coordinator', () => {
     expect(await rig.coordinator.preview(rig.event, false)).toMatchObject({
       ok: false,
       reason: 'account-deactivated',
+    });
+  });
+
+  test('preview names the nested repository whose ignore rules could not be checked', async () => {
+    const inventory = new ConvertHostRequestError(
+      {
+        name: 'NestedGitIgnoreError',
+        message: 'Git metadata is malformed (config)',
+        code: null,
+        gitFolder: 'docs/notes',
+      },
+      'inventory',
+    );
+    const rig = createRig({ inventory });
+    expect(await rig.coordinator.preview(rig.event, false)).toEqual({
+      ok: false,
+      reason: 'git-rules-unreadable',
+      folder: 'docs/notes',
+    });
+    expect(rig.logs).toContainEqual({
+      level: 'warn',
+      message: 'cloud.convert.preview-failed',
+      payload: { err: inventory.message },
     });
   });
 

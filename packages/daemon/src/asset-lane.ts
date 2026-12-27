@@ -1306,6 +1306,7 @@ export class AssetLane {
   #offline = false;
 
   #manifest: Manifest | null = null;
+  #listingSequence = 0;
   #cloudEpoch = 0;
   readonly #cloudTouchedAtEpoch = new Map<AssetId, number>();
   #kickTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2086,6 +2087,7 @@ export class AssetLane {
   }
 
   #adoptManifest(manifest: Manifest | null): void {
+    if (manifest !== null && manifest.records !== this.#manifest?.records) this.#listingSequence++;
     this.#manifest = manifest;
     if (manifest === null) this.#offline = true;
     else this.#leaveOffline();
@@ -4454,6 +4456,7 @@ export class AssetLane {
   ): AssetOpOutcome {
     if (this.#parked) return 'skipped';
     if (this.#pools[pool] >= this.#widths[pool]) return 'capped';
+    const listingAtLaunch = this.#listingSequence;
     const abandon = options.abandon ?? (async () => {});
     this.#pools[pool]++;
     if (identity.assetId !== null) this.#busyIds.add(identity.assetId);
@@ -4495,8 +4498,16 @@ export class AssetLane {
             this.#withdraw(action, options.withdraw);
             return;
           }
-          if (settled.ok) await commit(settled.result);
-          else this.#isolate(settled.err, action);
+          if (settled.ok) {
+            const before = this.#cloudEpoch;
+            await commit(settled.result);
+            if (
+              this.#cloudEpoch !== before &&
+              this.#listingSequence !== listingAtLaunch &&
+              this.#manifest !== null
+            )
+              this.#requestListing();
+          } else this.#isolate(settled.err, action);
         } catch (err) {
           if (isSafetyRefusal(err)) this.#withdraw(action, options.withdraw);
           else this.#isolate(err, action);

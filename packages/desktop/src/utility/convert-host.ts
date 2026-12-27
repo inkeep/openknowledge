@@ -438,7 +438,12 @@ function describeError(err: unknown): ConvertHostError {
       (err.errcode & 0xff) === 13
     )
       return { name: err.name, message: err.message, code: 'SQLITE_FULL' };
-    return { name: err.name, message: err.message, code: typeof code === 'string' ? code : null };
+    return {
+      name: err.name,
+      message: err.message,
+      code: typeof code === 'string' ? code : null,
+      ...('gitFolder' in err && typeof err.gitFolder === 'string' && { gitFolder: err.gitFolder }),
+    };
   }
   return { name: 'Error', message: String(err), code: null };
 }

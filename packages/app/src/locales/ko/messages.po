@@ -3616,6 +3616,9 @@ msgstr "클라우드에 연결할 수 없습니다. 다시 연결되면 파일�
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "클라우드에 연결할 수 없습니다. 자동으로 다시 시도하는 중입니다."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "{0}의 Git 무시 규칙을 읽을 수 없습니다. 해당 저장소의 Git 설정을 수정하거나 저장소를 브레인 폴더 밖으로 옮기세요."
+
 msgid "Can't save to this brain"
 msgstr "이 브레인에 저장할 수 없음"
 

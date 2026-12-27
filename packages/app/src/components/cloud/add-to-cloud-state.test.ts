@@ -117,7 +117,7 @@ const ready = { kind: 'ready', preview: PREVIEW } as const;
 const readyOther = { kind: 'ready', preview: OTHER_PREVIEW } as const;
 const seq2 = { seq: 2, interactive: false } as const;
 const signIn2 = { seq: 2, interactive: true } as const;
-const unavailable = { kind: 'failed', reason: 'unavailable' } as const;
+const unavailable = { kind: 'failed', failure: { ok: false, reason: 'unavailable' } } as const;
 
 const RETRY = { dismissAttemptId: 'attempt-1', retryOf: 'attempt-1' } as const;
 
@@ -127,7 +127,9 @@ const STATES = {
   destinationLoading: setup(),
   destinationReady: setup({ preview: ready }),
   retriedReady: setup({ preview: ready, ...RETRY }),
-  destinationHeld: setup({ preview: { kind: 'failed', reason: 'held-by-open' } }),
+  destinationHeld: setup({
+    preview: { kind: 'failed', failure: { ok: false, reason: 'held-by-open' } },
+  }),
   destinationSigningIn: setup({ preview: { kind: 'signing-in' }, request: signIn2 }),
   review: setup({ step: 'review', preview: ready }),
   reviewRechecking: setup({
@@ -163,8 +165,8 @@ const EVENTS = {
   'editing-resumed': { kind: 'editing-resumed' },
   'preview-loaded': { kind: 'preview-loaded', seq: 1, preview: OTHER_PREVIEW },
   'stale preview-loaded': { kind: 'preview-loaded', seq: 9, preview: OTHER_PREVIEW },
-  'preview-failed': { kind: 'preview-failed', seq: 1, reason: 'unavailable' },
-  'stale preview-failed': { kind: 'preview-failed', seq: 9, reason: 'unavailable' },
+  'preview-failed': { kind: 'preview-failed', seq: 1, failure: unavailable.failure },
+  'stale preview-failed': { kind: 'preview-failed', seq: 9, failure: unavailable.failure },
   'review-chosen': { kind: 'review-chosen' },
   'back-chosen': { kind: 'back-chosen' },
   'start-chosen': { kind: 'start-chosen' },
@@ -316,7 +318,7 @@ const MOVES: Record<StateName, Partial<Record<EventName, AddToCloudState>>> = {
       start: { kind: 'refused', reason: 'blocked' },
     }),
     'start-refused sign-in': setup({
-      preview: { kind: 'failed', reason: 'sign-in-required' },
+      preview: { kind: 'failed', failure: { ok: false, reason: 'sign-in-required' } },
       start: { kind: 'refused', reason: 'sign-in-required' },
     }),
     'start-refused invalid': setup({

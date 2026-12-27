@@ -3616,6 +3616,9 @@ msgstr "Brak połączenia z chmurą. Pliki wczytają się po ponownym połączen
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "Brak połączenia z chmurą. Ponawianie automatycznie."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "Nie można odczytać reguł ignorowania plików przez Git w {0}. Popraw ustawienia Git w tym repozytorium lub przenieś je poza folder mózgu."
+
 msgid "Can't save to this brain"
 msgstr "Nie można zapisać w tym mózgu"
 

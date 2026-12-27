@@ -3616,6 +3616,9 @@ msgstr "無法連線至雲端。重新連線後將載入檔案。"
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "無法連線至雲端。正在自動重試。"
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "無法讀取{0}的 Git 忽略規則。請修正這個儲存庫的 Git 設定，或將儲存庫移出大腦資料夾。"
+
 msgid "Can't save to this brain"
 msgstr "無法儲存到此大腦"
 

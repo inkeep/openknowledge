@@ -2284,6 +2284,7 @@ export type CloudConvertPreview =
       readonly branches?: CloudFolderBranchProposal | null;
       readonly maxFileBytes: number;
     }
+  | { readonly ok: false; readonly reason: 'git-rules-unreadable'; readonly folder: string }
   | {
       readonly ok: false;
       readonly reason:

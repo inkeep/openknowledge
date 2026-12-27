@@ -3616,6 +3616,9 @@ msgstr "ক্লাউডের সাথে সংযোগ করা যা�
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "ক্লাউডের সাথে সংযোগ করা যাচ্ছে না। স্বয়ংক্রিয়ভাবে আবার চেষ্টা করা হচ্ছে।"
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "{0}-এ Git-এর উপেক্ষা করার নিয়মগুলো পড়া যাচ্ছে না। ওই রিপোজিটরির Git সেটিংস ঠিক করুন অথবা রিপোজিটরিটি ব্রেইনের ফোল্ডারের বাইরে সরিয়ে নিন।"
+
 msgid "Can't save to this brain"
 msgstr "এই ব্রেইনে সংরক্ষণ করা যাচ্ছে না"
 

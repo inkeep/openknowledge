@@ -63,6 +63,21 @@ describe('previewContent', () => {
     });
   });
 
+  it('reports the nested repository instead of counting files when its rules are unknown', () => {
+    const folder = join(testDir, 'notes');
+    createIgnoreRepository(folder);
+    writeFileSync(join(folder, '.git/config'), '[core\n');
+    writeFileSync(join(folder, 'draft.md'), '# Draft');
+    expect(() => previewContent({ projectDir: testDir, contentDir: testDir })).toThrow(
+      /notes.*Git metadata is malformed/,
+    );
+    rmSync(join(folder, '.git/config'));
+    mkdirSync(join(folder, '.git/info/exclude'));
+    expect(() => previewContent({ projectDir: testDir, contentDir: testDir })).toThrow(
+      /notes.*Git metadata is not a readable file/,
+    );
+  });
+
   it('applies a rule to a name stored with another Unicode form of the same accent', () => {
     writeFileSync(join(testDir, '.gitignore'), 'caf\u00e9.md\n');
     writeFileSync(join(testDir, 'cafe\u0301.md'), '# Private');

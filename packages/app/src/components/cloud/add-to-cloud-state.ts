@@ -1,5 +1,5 @@
 import {
-  type CloudConvertPreviewFailureReason,
+  type CloudConvertFailedPreview,
   type CloudConvertReadyPreview,
   isConvertStageTerminal,
 } from '@/lib/cloud-convert';
@@ -13,7 +13,7 @@ import type {
 export type AddToCloudPreview =
   | { readonly kind: 'loading'; readonly previous: CloudConvertReadyPreview | null }
   | { readonly kind: 'signing-in' }
-  | { readonly kind: 'failed'; readonly reason: CloudConvertPreviewFailureReason }
+  | { readonly kind: 'failed'; readonly failure: CloudConvertFailedPreview }
   | { readonly kind: 'ready'; readonly preview: CloudConvertReadyPreview };
 
 export interface PreviewRequest {
@@ -83,7 +83,7 @@ export type AddToCloudEvent =
   | {
       readonly kind: 'preview-failed';
       readonly seq: number;
-      readonly reason: CloudConvertPreviewFailureReason;
+      readonly failure: CloudConvertFailedPreview;
     }
   | { readonly kind: 'review-chosen' }
   | { readonly kind: 'back-chosen' }
@@ -211,7 +211,7 @@ function refusedStart(setup: AddToCloudSetup, reason: StartFailure): AddToCloudS
       return {
         ...setup,
         step: 'destination',
-        preview: { kind: 'failed', reason: 'sign-in-required' },
+        preview: { kind: 'failed', failure: { ok: false, reason: 'sign-in-required' } },
         start,
       };
     case 'invalid':
@@ -235,7 +235,7 @@ function transitionSetup(setup: AddToCloudSetup, event: AddToCloudEvent): AddToC
       return askAgain(setup, event.interactive);
     case 'editing-resumed':
       return setup.preview.kind === 'loading' ||
-        (setup.preview.kind === 'failed' && setup.preview.reason === 'held-by-open')
+        (setup.preview.kind === 'failed' && setup.preview.failure.reason === 'held-by-open')
         ? askAgain(setup, false)
         : setup;
     case 'preview-loaded':
@@ -244,7 +244,7 @@ function transitionSetup(setup: AddToCloudSetup, event: AddToCloudEvent): AddToC
         : setup;
     case 'preview-failed':
       return event.seq === setup.request.seq
-        ? { ...setup, step: 'destination', preview: { kind: 'failed', reason: event.reason } }
+        ? { ...setup, step: 'destination', preview: { kind: 'failed', failure: event.failure } }
         : setup;
     case 'review-chosen':
       return setup.step === 'destination' && setup.preview.kind === 'ready'

@@ -4,7 +4,7 @@ import { msg, t } from '@lingui/core/macro';
 import type { BrainOpenState } from '@/lib/brain-open-store';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { CLOUD_ACCOUNT_DELETED_MESSAGE } from '@/lib/cloud-connection-copy';
-import type { CloudConvertPreviewFailureReason } from '@/lib/cloud-convert';
+import type { CloudConvertFailedPreview } from '@/lib/cloud-convert';
 import type {
   CloudConvertCategoryKey,
   CloudConvertListedBlockerReason,
@@ -190,22 +190,25 @@ export function cloudMoveProblem(
 }
 
 export type PreviewFailure =
-  | Exclude<CloudConvertPreviewFailureReason, 'held-by-open'>
+  | Exclude<CloudConvertFailedPreview['reason'], 'held-by-open' | 'git-rules-unreadable'>
   | 'still-opening'
   | 'open-failed';
 
 export function previewFailure(
-  reason: CloudConvertPreviewFailureReason,
+  failure: CloudConvertFailedPreview,
   openPhase: BrainOpenState['phase'],
-): PreviewFailure {
-  if (reason !== 'held-by-open') return reason;
+):
+  | { reason: PreviewFailure }
+  | Extract<CloudConvertFailedPreview, { reason: 'git-rules-unreadable' }> {
+  if (failure.reason === 'git-rules-unreadable') return failure;
+  if (failure.reason !== 'held-by-open') return { reason: failure.reason };
   switch (openPhase) {
     case 'checking':
-      return 'still-opening';
+      return { reason: 'still-opening' };
     case 'failed':
-      return 'open-failed';
+      return { reason: 'open-failed' };
     case 'open':
-      return 'unavailable';
+      return { reason: 'unavailable' };
   }
 }
 

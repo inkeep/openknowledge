@@ -3616,6 +3616,9 @@ msgstr "Can't reach the cloud. Files will load when you reconnect."
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "Can't reach the cloud. Retrying automatically."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+
 msgid "Can't save to this brain"
 msgstr "Can't save to this brain"
 

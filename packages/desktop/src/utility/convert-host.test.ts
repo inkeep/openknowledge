@@ -20,6 +20,10 @@ import { Worker } from 'node:worker_threads';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { brainLocatorFileName } from '@inkeep/openknowledge-core/constants/product';
 import { carriedHoldDetail } from '@inkeep/openknowledge-core/desktop-bridge';
+import {
+  LOCAL_HOST_SANDBOX_MARKER,
+  OK_TEST_STATE_ROOT_ENV,
+} from '@inkeep/openknowledge-core/server';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import * as daemon from '@inkeep/openknowledge-daemon';
 import * as local from '@inkeep/openknowledge-local-brain';
@@ -35,6 +39,7 @@ import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { z } from 'zod';
+import { createIgnoreRepository } from '../../../../test-support/ignore-repository.test-helper.ts';
 import { classifyConvertError } from '../main/cloud/convert/coordinator.ts';
 import { readExportText } from '../shared/convert-files.ts';
 import type { ConvertExportSummary, ConvertHostOutgoing } from '../shared/convert-host-protocol.ts';
@@ -103,6 +108,37 @@ async function movedFolder(root: string, folder: string) {
 
 afterEach(async () => {
   for (const directory of made.splice(0)) await rm(directory, { recursive: true, force: true });
+});
+
+test('inventory names the nested repository it cannot read', async ({ onTestFinished }) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-convert-host-')));
+  made.push(root);
+  onTestFinished(() => void vi.unstubAllEnvs());
+  await writeFile(join(root, LOCAL_HOST_SANDBOX_MARKER), '');
+  vi.stubEnv(OK_TEST_STATE_ROOT_ENV, join(root, 'local'));
+  const folder = join(root, 'brain');
+  const repo = join(folder, 'docs/notes');
+  createIgnoreRepository(repo);
+  (await local.openLocalBrain({ projectDir: folder, folder })).close();
+  await writeFile(join(repo, '.git/config'), '[core]\nexcludesFile = .git/info\n');
+  await writeFile(join(repo, 'draft.md'), '# Draft');
+  const project = { kind: 'folder', projectDir: folder, contentDir: folder, name: 'brain' };
+  const request = { kind: 'inventory', project, maxFileBytes: CLOUD_UPLOAD_LIMITS.maxSize };
+  const response = Promise.withResolvers<ConvertHostOutgoing>();
+  setupConvertHost({
+    parentPort: {
+      on: (_, handle) =>
+        handle({ data: { type: 'request', id: 'preview', request, nativeBindingRoot: null } }),
+      postMessage: response.resolve,
+    },
+    nativeBindingRoot: undefined,
+    exit: () => {},
+    loadModules: async () => ({ local, daemon, receipt, records, binding, named }),
+  });
+  await expect(response.promise).resolves.toMatchObject({
+    ok: false,
+    error: { name: 'NestedGitIgnoreError', gitFolder: 'docs/notes' },
+  });
 });
 
 test('the utility posts page progress and reports SQLite disk exhaustion on the same request', async () => {

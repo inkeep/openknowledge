@@ -3616,6 +3616,9 @@ msgstr "无法连接云端。重新连接后将加载文件。"
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "无法连接云端。正在自动重试。"
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "无法读取{0}中的 Git 忽略规则。请修复该仓库的 Git 设置，或将仓库移到大脑文件夹之外。"
+
 msgid "Can't save to this brain"
 msgstr "无法保存到此大脑"
 

@@ -1,7 +1,7 @@
 export { prepareSpawnBrainLogsDir } from './brain-logs-retention.ts';
 export { resolveBundledSkillDir } from './build-skill-zip.ts';
 export { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
-export { createContentFilter } from './content-filter.ts';
+export { createContentFilter, NestedGitIgnoreError } from './content-filter.ts';
 export { closeFileLogger, createFileLogger } from './file-logger.ts';
 export { isProjectRoot } from './fs/find-brain-root.ts';
 export { gitExecutable } from './git-preflight.ts';

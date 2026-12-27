@@ -37,7 +37,14 @@ export function prepareGitConfigProbe(
 ): FolderGitRead | null {
   return inspection.refusal === null
     ? prepareFolderGitProbe(folder, args, inspection)
-    : withUserGitConfig(prepareUserGitRead(args, inspection.repository?.gitDir));
+    : prepareUserGitConfigProbe(args, inspection);
+}
+
+export function prepareUserGitConfigProbe(
+  args: readonly string[],
+  inspection: GitFolderInspection,
+): FolderGitRead | null {
+  return withUserGitConfig(prepareUserGitRead(args, inspection.repository?.gitDir));
 }
 
 function withUserGitConfig(read: FolderGitRead | null): FolderGitRead | null {

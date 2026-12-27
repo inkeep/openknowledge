@@ -45,6 +45,7 @@ export type GitMetadataFile =
   | 'config'
   | 'config.worktree'
   | 'an included config file'
+  | 'an ignore file'
   | 'info/exclude'
   | 'objects/info/alternates';
 
@@ -114,6 +115,7 @@ interface ConsultedGitPath {
 
 export interface GitFolderInspection {
   readonly refusal: GitReadRefusal | null;
+  readonly ignoreRefusal: GitReadRefusal | null;
   readonly repository: {
     readonly top: string;
     readonly gitDir: string | null;
@@ -356,6 +358,7 @@ class GitMetadataInspection {
   readonly #top: string;
   readonly #lookUps: PathLookUps;
   #refusal: GitReadRefusal | null = null;
+  #ignoreRefusal: GitReadRefusal | null = null;
   #gitDir: string | null = null;
   #excludeFile: string | null = null;
   #ignoreFile: string | null = null;
@@ -373,6 +376,7 @@ class GitMetadataInspection {
     const isRepository = this.#refusal !== null || this.#gitDir !== null;
     return {
       refusal: this.#refusal,
+      ignoreRefusal: this.#ignoreRefusal,
       repository: isRepository
         ? {
             top: this.#workingTop(),
@@ -434,14 +438,24 @@ class GitMetadataInspection {
     return kind === 'file' && this.#lookUps.open(path, startsLikeGitHead);
   }
 
-  #attempt<T>(file: GitMetadataFile, read: () => T): T | undefined {
+  #refuse(refusal: GitReadRefusal, setting?: string): void {
+    this.#refusal ??= refusal;
+    const { file } = refusal;
+    if (file === 'objects' || file === 'refs' || file === 'objects/info/alternates') return;
+    if (setting !== undefined && setting !== 'core.excludesfile') return;
+    this.#ignoreRefusal ??= refusal;
+  }
+
+  #attempt<T>(file: GitMetadataFile, read: () => T, setting?: string): T | undefined {
     try {
       return read();
     } catch (cause) {
-      this.#refusal ??=
+      this.#refuse(
         cause instanceof RefusedGitMetadata
           ? { reason: cause.reason, file }
-          : { reason: 'unreadable', file, code: boundedErrnoCode(cause) };
+          : { reason: 'unreadable', file, code: boundedErrnoCode(cause) },
+        setting,
+      );
       return undefined;
     }
   }
@@ -470,7 +484,7 @@ class GitMetadataInspection {
   #mayFollowAnother(file: GitMetadataFile, depth: number): boolean {
     this.#followed += 1;
     if (depth <= MAX_LINK_DEPTH && this.#followed <= MAX_LINKED_FILES) return true;
-    this.#refusal ??= { reason: 'too-many-files', file };
+    this.#refuse({ reason: 'too-many-files', file });
     return false;
   }
 
@@ -523,7 +537,7 @@ class GitMetadataInspection {
         if (!this.#mayFollowAnother(file, depth)) return undefined;
         this.#pathSettings.push({ file, key, named, isConditional });
       } else if (named !== value || named.startsWith(INSTALL_PREFIX)) {
-        this.#attempt(file, () => localPath(path, withoutInstallPrefix(named)));
+        this.#attempt(file, () => localPath(path, withoutInstallPrefix(named)), key);
       }
     }
     return entries;
@@ -539,14 +553,18 @@ class GitMetadataInspection {
     } else if (STORAGE_KEY.test(key)) {
       const location = STORAGE_LOCATION.exec(named)?.[1];
       if (location === undefined) return;
-      const folder = this.#attempt(file, () => this.#localFolder(commonDir, location));
+      const folder = this.#attempt(file, () => this.#localFolder(commonDir, location), key);
       if (key === 'extensions.objectstorage' && folder !== undefined) this.#readAlternates(folder);
     } else {
       const targets = this.#settingBases().map((base) =>
-        this.#attempt(file, () => {
-          const path = settingPath(base, named);
-          return path === null ? null : this.#follow(path);
-        }),
+        this.#attempt(
+          file,
+          () => {
+            const path = settingPath(base, named);
+            return path === null ? null : this.#follow(path);
+          },
+          key,
+        ),
       );
       const target = targets.at(-1);
       if (key === 'core.excludesfile' && named !== '' && target && !isConditional)

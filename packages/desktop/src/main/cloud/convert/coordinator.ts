@@ -2303,6 +2303,8 @@ export function createCloudConvertCoordinator(
         if (isAccountDeactivatedRefusal(err))
           return { ok: false, reason: 'account-deactivated', message: errorMessage(err) };
         deps.logger.warn({ err: errorMessage(err) }, 'cloud.convert.preview-failed');
+        if (err instanceof ConvertHostRequestError && err.gitFolder !== undefined)
+          return { ok: false, reason: 'git-rules-unreadable', folder: err.gitFolder };
         if (err instanceof ConvertProblemError && err.problem === 'journal-unreadable')
           return { ok: false, reason: err.problem };
         return { ok: false, reason: 'unavailable', message: errorMessage(err) };

@@ -3616,6 +3616,9 @@ msgstr "تعذر الاتصال بالسحابة. ستُحمّل الملفات 
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "تعذر الاتصال بالسحابة. تجري إعادة المحاولة تلقائيًا."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "تعذّرت قراءة قواعد التجاهل في Git في {0}. أصلح إعدادات Git لهذا المستودع أو انقله خارج مجلد الدماغ."
+
 msgid "Can't save to this brain"
 msgstr "لا يمكن الحفظ في هذا الدماغ"
 

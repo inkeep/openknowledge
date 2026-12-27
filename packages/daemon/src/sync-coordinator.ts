@@ -1858,7 +1858,7 @@ export class SyncCoordinator {
   #safetyPollBaseMs: number | null = null;
   #reconcileArmed = false;
   #reconcileRunning = false;
-  #reconcileWanted = false;
+  #reconcileWanted: 'assets' | 'all' | null = null;
   #signalSince: number | null = null;
   #fenceRetryTimer: ReturnType<typeof setTimeout> | null = null;
   #fencing = false;
@@ -2287,7 +2287,7 @@ export class SyncCoordinator {
       drainHaltAfter: config.drainHaltAfter,
       ...(config.principal !== undefined && { principal: config.principal }),
       reachCloud: () => this.#cloudAnswers(),
-      requestListing: () => this.#requestReconcile(),
+      requestListing: () => this.#requestReconcile('assets'),
       listingRefreshIntervalMs: () =>
         this.#changeDriven ? safetyPollBase(this.#safetyPollState()) : this.#reconcileIntervalMs,
       routesToAssets: (relPath, admission) =>
@@ -4763,11 +4763,11 @@ export class SyncCoordinator {
     this.#scheduleReconcile(0);
   }
 
-  #requestReconcile(): void {
+  #requestReconcile(scope: 'assets' | 'all' = 'all'): void {
     if (this.#stopRequested()) return;
     const now = Date.now();
     this.#signalSince ??= now;
-    this.#reconcileWanted = true;
+    if (this.#reconcileWanted !== 'all') this.#reconcileWanted = scope;
     if (!this.#reconcileArmed || this.#reconcileRunning) return;
     const due = Math.min(
       now + SERVER_SIGNAL_SETTLE_MS,
@@ -4788,7 +4788,7 @@ export class SyncCoordinator {
   }
 
   #nextReconcileDelay(): number {
-    if (this.#reconcileWanted) return SERVER_SIGNAL_SETTLE_MS;
+    if (this.#reconcileWanted !== null) return SERVER_SIGNAL_SETTLE_MS;
     if (!this.#changeDriven) return this.#reconcileIntervalMs;
     const state = this.#safetyPollState();
     const baseMs = safetyPollBase(state);
@@ -4820,8 +4820,14 @@ export class SyncCoordinator {
     this.#reconcileTimer = setTimeout(() => {
       this.#reconcileTimer = null;
       this.#reconcileDueAt = null;
-      this.#reconcileWanted = false;
+      const requested = this.#reconcileWanted;
+      this.#reconcileWanted = null;
       this.#signalSince = null;
+      if (requested === 'assets' && this.#settlingOnly()) {
+        this.#reconcileOwed = true;
+        this.#scheduleReconcile();
+        return;
+      }
       this.#reconcileRunning = true;
       void context
         .with(ROOT_CONTEXT, () => this.reconcileServerIndex())
@@ -15076,6 +15082,11 @@ export class SyncCoordinator {
             return;
           }
           if (mapping.docId !== entry.docId) return;
+          if (
+            this.#custody.readPublication(key) !== null &&
+            !(await this.#settlePendingPublication(key))
+          )
+            return;
           if (!this.#custody.hasBase(key)) {
             if (mapping.contentHash == null && this.#unlandedDownload(entry)) return 'download';
             return;

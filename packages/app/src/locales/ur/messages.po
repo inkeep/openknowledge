@@ -3616,6 +3616,9 @@ msgstr "کلاؤڈ سے رابطہ نہیں ہو رہا۔ دوبارہ کنکش�
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "کلاؤڈ سے رابطہ نہیں ہو رہا۔ خودکار طور پر دوبارہ کوشش کی جا رہی ہے۔"
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "{0} میں Git کے نظر انداز کرنے کے قواعد پڑھے نہیں جا سکے۔ اس ریپوزٹری کی Git کی ترتیبات درست کریں یا اسے دماغ کے فولڈر سے باہر منتقل کریں۔"
+
 msgid "Can't save to this brain"
 msgstr "اس دماغ میں محفوظ نہیں کیا جا سکتا"
 

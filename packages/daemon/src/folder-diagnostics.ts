@@ -1,7 +1,9 @@
+import { describeGitReadRefusal } from '@inkeep/openknowledge-core/git-repository';
 import {
   AmbiguousIgnoreDirectoryError,
   IGNORE_POLICY_UNAVAILABLE_ERRNOS,
   IgnorePolicyUnavailableError,
+  NestedGitIgnoreError,
   NonRegularIgnoreFileError,
 } from '@inkeep/openknowledge-server';
 import { AdmissionReplicaRetentionError, retentionFailureCause } from './admission-retention.ts';
@@ -9,6 +11,7 @@ import { isErrno } from './errno.ts';
 import type { DaemonLogger } from './logger.ts';
 
 export function policyFailureCause(error: unknown) {
+  if (error instanceof NestedGitIgnoreError) return describeGitReadRefusal(error.cause);
   return (
     IGNORE_POLICY_UNAVAILABLE_ERRNOS.find((code) =>
       isErrno(error instanceof IgnorePolicyUnavailableError ? error.cause : error, code),

@@ -3616,6 +3616,9 @@ msgstr "Tidak dapat menghubungi cloud. File akan dimuat saat Anda terhubung kemb
 msgid "Can't reach the cloud. Retrying automatically."
 msgstr "Tidak dapat menghubungi cloud. Mencoba lagi secara otomatis."
 
+msgid "Can't read the Git ignore rules in {0}. Fix that repository's Git settings or move it out of the brain folder."
+msgstr "Aturan pengabaian Git di {0} tidak dapat dibaca. Perbaiki pengaturan Git repositori tersebut atau pindahkan repositori ke luar folder otak."
+
 msgid "Can't save to this brain"
 msgstr "Tidak dapat menyimpan ke otak ini"
 
