@@ -5,13 +5,14 @@ import {
   findCommentThreadRangesByThread,
   LINEAGE_DOC_ID_KEY,
   LINEAGE_EPOCH_KEY,
+  structuralDivergence,
 } from '@inkeep/openknowledge-core';
 import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { withDerivedFragment } from './bash/commit-staged.ts';
 import {
@@ -160,6 +161,109 @@ function firstElementNamed(document: Y.Doc, name: string): Y.XmlElement {
   return found;
 }
 
+function* pagesOneLetterAway(page: PmNode): Generator<PmNode> {
+  const places: number[] = [];
+  page.descendants((node, pos) => {
+    if (node.isText) places.push(...Array.from(node.text ?? '', (_letter, index) => pos + index));
+  });
+  for (const place of places) {
+    yield new Transform(page).delete(place, place + 1).doc;
+    yield new Transform(page).insert(place, schema.text('k', page.resolve(place).marks())).doc;
+  }
+}
+
+const LINES_SPELLED_ANOTHER_WAY = [
+  'one **==two==** three',
+  'one *==two==* three',
+  'one ~~==two==~~ three',
+  'one <mark>two</mark> three',
+  'one [<u>two</u>](https://a.example/) three',
+];
+
+function withoutDevelopmentChecks() {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('OK_BRIDGE_THROW_ON_VIOLATION', undefined);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+}
+
+const pageOf = (document: Y.Doc): PmNode =>
+  yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema);
+
+function save(document: Y.Doc, page: PmNode): string {
+  document.transact(() => writeFragment(document, page), 'someone');
+  return document.getText('source').toString();
+}
+
+function isReadAs(markdown: string, page: PmNode): boolean {
+  const isSpelling = (name: string) => name.startsWith('source') || name === 'position';
+  return !structuralDivergence(mdManager.parse(markdown), page.toJSON(), isSpelling);
+}
+
+const ONE_MORE_PARAGRAPH = '\n\nBelow **==it==** here.\n';
+
+describe.each([
+  ['a page of one line', (source: string) => source, '\n'],
+  ['a page with more', (source: string) => source, ONE_MORE_PARAGRAPH],
+  ['a file that changed while closed', () => 'An older page.\n', ONE_MORE_PARAGRAPH],
+])('in %s', (_what, storedFor, below) => {
+  test.each(LINES_SPELLED_ANOTHER_WAY)(
+    'the first letter typed or taken out anywhere in `%s`, and taken back, is saved as it reads on the page',
+    async (line) => {
+      withoutDevelopmentChecks();
+      const source = `${line}${below}`;
+      const page = schema.nodeFromJSON(mdManager.parse(source));
+      const lineOf = new Transform(page).delete(page.child(0).nodeSize, page.content.size).doc;
+      const wrong: string[] = [];
+      for (const edited of pagesOneLetterAway(lineOf)) {
+        const { document } = await load(source, storedFor(source));
+        const next = page.copy(page.content.replaceChild(0, edited.child(0)));
+        const saved = save(document, next);
+        const undone = save(document, page);
+        if (!isReadAs(saved, next) || !saved.endsWith(below)) wrong.push(saved);
+        if (!isReadAs(undone, page)) wrong.push(undone);
+      }
+      expect(wrong).toEqual([]);
+    },
+  );
+});
+
+test.each([
+  ['a colour', 'one two\nRead <mark style="background: #fc0">later</mark> here\n'],
+  ['a highlight title', '- one\n- Read <mark title="Due">later</mark> here\n'],
+  ['a highlight that would end in three signs', 'one <mark>x=</mark> three\n'],
+])('the first edit in a block keeps %s, which our spelling loses', async (_what, block) => {
+  withoutDevelopmentChecks();
+  const source = block.trimEnd() + ONE_MORE_PARAGRAPH;
+  const { document } = await load(source, source);
+  const line = xmlTextContaining(document.getXmlFragment('default'), 'one');
+  document.transact(() => line.insert('one'.length, 's'), 'someone');
+  expect(document.getText('source').toString()).toBe(source.replace('one', 'ones'));
+});
+
+test.each([
+  ['a sign that gets a backslash', 'About ~50 more.', (page: PmNode) => page],
+  ['a comment', 'Read this.', (page: PmNode) => withThread(page, 'this', 'thread-1')],
+  ['a space at its end', 'More.', (page: PmNode) => withSpaceAtEnd(page)],
+  ['a closing tag without its start', '</Callout>', (page: PmNode) => page],
+])(
+  'the first edit is saved as it reads on the page when the block below holds %s',
+  async (_what, below, asStored) => {
+    withoutDevelopmentChecks();
+    const source = `one <mark>two</mark> three\n\n${below}\n`;
+    const page = asStored(schema.nodeFromJSON(mdManager.parseWithFallback(source)));
+    const { document } = await load(source, source, 'notes', mdManager, {}, (stored) => {
+      writeFragment(stored, page);
+    });
+    expect(pageOf(document).eq(page)).toBe(true);
+    const line = xmlTextContaining(document.getXmlFragment('default'), 'two');
+    document.transact(() => line.insert('one tw'.length, 'k'), 'someone');
+    const saved = document.getText('source').toString();
+    expect(saved).toBe(source.replace('<mark>two</mark>', '==twko=='));
+  },
+);
+
 test('attach upgrades a stored unknown component and leaves the other blocks and their attributes as they were', async () => {
   const source = 'Intro.\n\n<UnknownWidget foo="bar" />\n\n| a | b |\n| - | - |\n| c | d |\n';
   let storedParagraph: Y.XmlElement | undefined;
@@ -230,6 +334,10 @@ function withThread(doc: PmNode, phrase: string, threadId: string): PmNode {
   const transform = new Transform(doc);
   transform.addMark(from, to, schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId }));
   return transform.doc;
+}
+
+function withSpaceAtEnd(page: PmNode): PmNode {
+  return new Transform(page).insert(page.content.size - 1, schema.text(' ')).doc;
 }
 
 function threadPassages(document: Y.Doc): Record<string, string[]> {
@@ -666,6 +774,7 @@ function attachDirectly(source: string) {
     mdManager,
     schema,
     documentPath: 'notes',
+    isPageReadFromText: true,
   });
   cleanups.push(async () => detach());
   return document;

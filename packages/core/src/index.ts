@@ -125,6 +125,7 @@ export {
   fragmentHoldsPendingContent,
   type InvariantViolation,
   isParseEquivalentBridge,
+  keepsTextPastFormatSigns,
   type LfProjection,
   type LineEnding,
   locateBridgeDivergence,

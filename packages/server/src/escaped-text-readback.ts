@@ -45,7 +45,7 @@ export function readsBackAll(texts: ReadonlySet<string>, reparsed: PmStructuralN
   return true;
 }
 
-function withoutEscapeMarks(node: PMNode): PMNode {
+export function withoutEscapeMarks(node: PMNode): PMNode {
   if (node.isText) return node.mark(node.type.schema.marks.escapeMark.removeFromSet(node.marks));
   return node.copy(Fragment.fromArray(node.children.map(withoutEscapeMarks)));
 }

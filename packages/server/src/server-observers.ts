@@ -32,6 +32,7 @@ import {
   fragmentHoldsPendingContent,
   growsPastPageLine,
   isParseEquivalentBridge,
+  keepsTextPastFormatSigns,
   LEADING_LINE_BREAKS_RE,
   MIN_CARRIED_LEADING_EMPTIES,
   mergeThreeWay,
@@ -75,6 +76,7 @@ import {
   escapedTextBesideFormatting,
   readsBackAll,
   readsBackAsPage,
+  withoutEscapeMarks,
 } from './escaped-text-readback.ts';
 import { recordFrontmatterEditSurface } from './frontmatter-telemetry.ts';
 import {
@@ -196,6 +198,9 @@ export class ProducerGuardViolationError extends Error {
 }
 
 const PRODUCER_GUARD_DANGER_TYPES = new Set(['jsxComponent', 'table', 'tableCell', 'tableHeader']);
+
+const isSpellingAttr = (name: string) =>
+  name.startsWith('source') || name === 'position' || name === 'originalSpan';
 
 /**
  * Drain-count based, so it stays honest under the no-wall-clock rule (precedent #bridge-invariants-enforced(settlement-based-propagation)): the bound
@@ -530,6 +535,7 @@ export interface SetupServerObserversOpts {
   onDeriveTimingDefer?: (snapshot: { canonicalWitness: string; rawWitness: string }) => void;
   onReDeriveBackstop?: (rounds: number) => void;
   attachedFragment?: AttachedFragment;
+  isPageReadFromText?: boolean;
   parseEquivalenceMemo?: ParseEquivalenceMemo;
   __testApplyLossInjector?: (ytext: Y.Text) => void;
 }
@@ -868,6 +874,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     settlesSplitBrain(settledText, md, normMdPre, normSettledPre) &&
     !isRestingParseEquivalent(settledText, md);
 
+  const readsBackAsFragment = (canonicalMd: string): boolean => {
+    const read = schema.nodeFromJSON(
+      mdManager.parseWithFallback(parsedBodyOf(canonicalMd), observerParseOpts),
+    );
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    return !structuralDivergence(
+      withoutEscapeMarks(withPreservedFragmentOnlyState(xmlFragment, schema, read)).toJSON(),
+      withoutEscapeMarks(page).toJSON(),
+      isSpellingAttr,
+    );
+  };
+
   try {
     const attached = opts.attachedFragment;
     const initialBody =
@@ -922,6 +940,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     }
     if (settledAtInit) {
       recordSettledBaselines(canonicalInit);
+    } else if (
+      opts.isPageReadFromText &&
+      keepsTextPastFormatSigns(restingSource, canonicalInit) &&
+      readsBackAsFragment(canonicalInit)
+    ) {
+      refreshYTextWitness();
+      refreshCanonicalWitnessOnly(canonicalInit);
     } else {
       recordDivergedAttachBaselines(canonicalInit);
       textsBesideStandingPage = [ytext.toString(), restingSource];
@@ -1209,7 +1234,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         structuralDivergence(
           mdManager.parseWithFallback(printBefore, observerParseOpts),
           mdManager.parseWithFallback(parsedBodyOf(md), observerParseOpts),
-          (name) => name.startsWith('source') || name === 'position',
+          isSpellingAttr,
         ) &&
         !isRestingParseEquivalent(currentText, md);
       if (gapSplices || (inSync && !addsBlankLines(currentText, md) && !textLacksEdit())) {

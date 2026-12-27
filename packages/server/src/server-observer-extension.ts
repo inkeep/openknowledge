@@ -596,6 +596,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
           }
           compareAgain();
           let fragmentUnchanged = true;
+          const isPageReadFromText = !attachCheck.matches && !awaitsSpelling(doc);
           if (attachCheck.matches) {
             bridgeAttachChecks.set(
               doc,
@@ -642,6 +643,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
               : { onDeriveTimingDefer: () => onDeriveTimingDefer(documentName) }),
             lossRing: opts.lossRing,
             ...(fragmentUnchanged ? { attachedFragment: attachCheck.attached } : {}),
+            isPageReadFromText,
             ...(memo === undefined || attachCheck.embedsConsulted
               ? {}
               : { parseEquivalenceMemo: memo }),

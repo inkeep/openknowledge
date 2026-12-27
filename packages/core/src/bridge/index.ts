@@ -112,6 +112,7 @@ export {
 export {
   type BridgeToleranceSignal,
   isParseEquivalentBridge,
+  keepsTextPastFormatSigns,
   type MarkupSpan,
   PARSE_EQUIVALENCE_TOLERANCE,
   type RespelledMarkup,

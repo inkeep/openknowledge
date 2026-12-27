@@ -105,6 +105,16 @@ function keepsTextPastRespelledMarkup(
   );
 }
 
+const FORMAT_SIGN_RE = /<\/?(?:u|mark)\s*>|[\s*_~=<>\\]/g;
+
+export function keepsTextPastFormatSigns(source: string, canonical: string): boolean {
+  const withoutZeros = source.replace(MARKER_LINE_ZEROS_RE, '$1');
+  return isSubsequence(
+    withoutZeros.replace(FORMAT_SIGN_RE, ''),
+    canonical.replace(FORMAT_SIGN_RE, ''),
+  );
+}
+
 const MAX_WARNED_ERRORS_PER_STEP = 8;
 const warnedErrors = new Map<string, Set<string>>();
 
