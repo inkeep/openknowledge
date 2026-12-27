@@ -5,6 +5,7 @@ import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
 import type { AgentCatalog } from '@/lib/acp/catalog';
 import type { AgentThreadLaunchRequest } from '@/lib/acp/launch-agent-thread';
@@ -1124,7 +1125,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
           }),
         ),
       );
-      render(<Harness />);
+      render(
+        <TooltipProvider>
+          <Harness />
+        </TooltipProvider>,
+      );
       await screen.findByRole('tab', { name: /Chat installing/ });
 
       for (const row of rows) {
@@ -1154,7 +1159,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         makeThread({ threadId: 'expired-unseen', title: 'Expired unseen', status: 'ready' }),
         makeThread({ threadId: 'cancelled', title: 'Cancelled', status: 'ready' }),
       ]);
-      render(<Harness />);
+      render(
+        <TooltipProvider>
+          <Harness />
+        </TooltipProvider>,
+      );
 
       const expired = await screen.findByRole('tab', {
         name: /^Expired ?, Ready, stopped waiting for your approval$/,
@@ -1181,8 +1190,9 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       await page
         .getByRole('tab', { name: /^Expired ?, Ready, stopped waiting for your approval$/ })
         .hover();
-      await screen.findByRole('tooltip');
-      expect(visiblePeek('Expired')).toContain('Stopped waiting for your approval');
+      await expect
+        .poll(() => visiblePeek('Expired'))
+        .toContain('Stopped waiting for your approval');
     } finally {
       stoppedWaitingThreadIds.clear();
       unreadThreadIds.clear();
