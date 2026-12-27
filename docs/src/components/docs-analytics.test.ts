@@ -14,6 +14,8 @@ function stubEnv(env: Record<string, string | undefined>) {
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test');
   vi.stubEnv('OK_DOCS_BUILD_PROFILE', undefined);
   vi.stubEnv('NEXT_PUBLIC_OK_RUM_DISABLED', undefined);
+  vi.stubEnv('NEXT_PUBLIC_OK_RUM_BUILD_ID', undefined);
+  vi.stubEnv('NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA', undefined);
   for (const [k, v] of Object.entries(env)) {
     vi.stubEnv(k, v);
   }
@@ -170,6 +172,35 @@ test('NEXT_PUBLIC_OK_RUM_DISABLED=1 disables custom web vitals while keeping Pos
   });
   expect(init).toHaveBeenCalledOnce();
   expect(startUnifiedWebVitals).not.toHaveBeenCalled();
+});
+
+test.each([
+  [
+    'uses trimmed 12-char NEXT_PUBLIC_OK_RUM_BUILD_ID ahead of NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA',
+    {
+      NEXT_PUBLIC_OK_RUM_BUILD_ID: '  abc123def456789  ',
+      NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: '9999999999999999',
+    },
+    'abc123def456',
+  ],
+  [
+    'uses NEXT_PUBLIC_OK_RUM_BUILD_ID when NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA is unset',
+    { NEXT_PUBLIC_OK_RUM_BUILD_ID: 'fedcba9876543210' },
+    'fedcba987654',
+  ],
+  [
+    'falls back to NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA when NEXT_PUBLIC_OK_RUM_BUILD_ID is blank',
+    {
+      NEXT_PUBLIC_OK_RUM_BUILD_ID: '   ',
+      NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: '1122334455667788',
+    },
+    '112233445566',
+  ],
+  ['falls back to local when neither build ID env var is set', {}, 'local'],
+])('web vitals buildId %s', async (_label, env, expectedBuildId) => {
+  const { startUnifiedWebVitals } = await analyticsOn('/docs/changelog', env);
+  expect(startUnifiedWebVitals).toHaveBeenCalledOnce();
+  expect(startUnifiedWebVitals.mock.calls[0]?.[0]).toMatchObject({ buildId: expectedBuildId });
 });
 
 test('the configured before_send scrubs both web vitals events and leaves other events untouched', async () => {

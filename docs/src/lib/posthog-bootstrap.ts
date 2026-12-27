@@ -7,7 +7,10 @@ import {
 } from '@/lib/web-vitals-rum';
 
 const rumDisabled = process.env.NEXT_PUBLIC_OK_RUM_DISABLED === '1';
-const buildId = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || 'local';
+const buildId =
+  process.env.NEXT_PUBLIC_OK_RUM_BUILD_ID?.trim().slice(0, 12) ||
+  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.trim().slice(0, 12) ||
+  'local';
 
 let started = false;
 
