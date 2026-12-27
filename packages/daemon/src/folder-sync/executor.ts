@@ -85,7 +85,12 @@ export type StopCause =
       readonly reason: string;
     }
   | { readonly kind: 'unknown'; readonly operationId: string; readonly requiresUpgrade?: true }
-  | { readonly kind: 'failed'; readonly operationId: string; readonly message: string }
+  | {
+      readonly kind: 'failed';
+      readonly operationId: string;
+      readonly message: string;
+      readonly failure?: FolderSyncFailure;
+    }
   | {
       readonly kind: 'held';
       readonly operationId: string;
@@ -330,7 +335,7 @@ function failureStop(operationId: string, failure: FolderSyncFailure, error: unk
     case 'identity-refused':
       return { kind: 'refused', operationId, reason: failure.reason };
     default:
-      return { kind: 'failed', operationId, message: messageOf(error) };
+      return { kind: 'failed', operationId, message: messageOf(error), failure };
   }
 }
 
@@ -373,6 +378,7 @@ export class FolderSyncExecutor {
   readonly #groupingWithdrawn: () => void;
   readonly #unknownStatusLogged = new Set<string>();
   readonly #awaitingFirstAnswer = new Set<string>();
+  readonly #refusedStillOpen = new Set<string>();
 
   constructor(deps: FolderSyncExecutorDeps) {
     this.#api = deps.api;
@@ -423,9 +429,10 @@ export class FolderSyncExecutor {
     { beforeSend = false }: { readonly beforeSend?: boolean } = {},
   ): Promise<boolean> {
     const waits = delayMs !== null && attempt + 1 < attempts;
+    const answeredAt = Date.now();
     if (waits && (await this.#wait(delayMs))) return true;
     const retryAfterMs = retryAfterOf(failure);
-    if (retryAfterMs !== null) this.#retryAfter(retryAfterMs);
+    if (retryAfterMs !== null) this.#retryAfter(retryAfterMs - (Date.now() - answeredAt));
     if (waits) throw new FolderSyncNotReadyError('stopping', { beforeSend });
     return false;
   }
@@ -975,7 +982,7 @@ export class FolderSyncExecutor {
         await this.recoverRevoked(batch);
         return 'revoked';
       }
-      const registered = await this.#registerJournaled(batch);
+      const registered = await this.#registerJournaled(batch, { recovering: true });
       if (
         registered.kind === 'refused' &&
         registered.failure.kind === 'refused' &&
@@ -983,7 +990,7 @@ export class FolderSyncExecutor {
       )
         return 'revoked';
       if (registered.kind === 'refused')
-        return registered.failure.kind === 'client-outdated' ? 'unresolved' : 'resolved';
+        return registered.batch.state === 'acknowledged' ? 'resolved' : 'unresolved';
       if (registered.kind === 'unknown' || registered.kind === 'blocked') return 'unresolved';
       batch = this.#read(batchKey);
     }
@@ -1026,7 +1033,10 @@ export class FolderSyncExecutor {
     return status === 'terminal' || (batch.state === 'open' && status === 'open');
   }
 
-  async #registerJournaled(batch: JournalBatch): Promise<RegistrationResult> {
+  async #registerJournaled(
+    batch: JournalBatch,
+    { recovering = false }: { readonly recovering?: boolean } = {},
+  ): Promise<RegistrationResult> {
     const header: FolderSyncBatchHeader = {
       reviewId: batch.reviewId,
       reviewRevision: batch.reviewRevision,
@@ -1103,10 +1113,19 @@ export class FolderSyncExecutor {
           );
           return { kind: 'refused', batch: this.#read(batch.batchKey), failure };
         }
+        const maybeOpen =
+          this.#refusedStillOpen.has(batch.batchKey) ||
+          (recovering && failure.kind === 'forbidden');
         this.#log.warn(
           { batchKey: batch.batchKey, failure: failure.kind },
-          'the cloud refused the folder sync batch; nothing was registered',
+          maybeOpen
+            ? 'the cloud refused the folder sync batch and may still hold it open; recovery closes it'
+            : 'the cloud refused the folder sync batch; nothing was registered',
         );
+        if (maybeOpen) {
+          this.#registrationPending();
+          return { kind: 'refused', batch: this.#read(batch.batchKey), failure };
+        }
         this.#journal.markInterrupted(batch.batchKey);
         this.#journal.markAcknowledged(batch.batchKey);
         this.#changed();
@@ -1127,6 +1146,8 @@ export class FolderSyncExecutor {
       operations.length,
     );
     if (staged.kind !== 'staging') return staged;
+    if (this.#refusedStillOpen.has(batch.batchKey))
+      return this.#api.sealBatch(batch.identity, staged.id, batch.manifestHash);
     const size = FOLDER_SYNC_LIMITS.operationsPerBatch;
     try {
       for (let page = staged.pagesReceived; page * size < operations.length; page += 1) {
@@ -1152,10 +1173,9 @@ export class FolderSyncExecutor {
       await this.#api.sealBatch(batch.identity, batchId, batch.manifestHash);
     } catch (error) {
       if (error instanceof DaemonAuthenticationError) throw error;
-      this.#log.warn(
-        { batchKey: batch.batchKey, failure: failureOf(error)?.kind ?? 'unknown' },
-        'the refused staged folder sync batch could not be sealed; the cloud keeps it open until it is',
-      );
+      const retryAfterMs = retryAfterOf(failureOf(error));
+      if (retryAfterMs !== null) this.#retryAfter(retryAfterMs);
+      this.#refusedStillOpen.add(batch.batchKey);
     }
   }
 

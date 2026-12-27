@@ -372,6 +372,7 @@ export type AssetBaseHttp = Omit<AssetHttp, 'renamePath' | 'deletePath'>;
 export type UploadGroupMemberOutcome =
   | UploadCreateOutcome
   | { readonly kind: 'invalid-snapshot' }
+  | { readonly kind: 'rejected' }
   | { readonly kind: 'not-attempted' }
   | { readonly kind: 'changed' };
 

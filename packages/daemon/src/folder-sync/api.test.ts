@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createAuthenticatedTransport } from '../transport.ts';
-import { createFolderSyncApi, failureOf } from './api.ts';
+import { createFolderSyncApi, failureOf, refusesUnchangedRequest } from './api.ts';
 
 const URL_OF_BRAIN = 'https://cloud.test/projects/11111111-1111-4111-8111-111111111111';
 
@@ -124,6 +124,61 @@ describe('a folder sync answer with a code this version does not know', () => {
       expect(await failureFrom(status, code, {}, headers)).toMatchObject(expected);
     },
   );
+});
+
+describe('a folder sync answer with a code this version knows and data it does not', () => {
+  test.each([
+    [
+      409,
+      'FOLDER_SYNC_BATCH_ACTIVE',
+      { activeBatchId: { id: 'later' } },
+      { kind: 'refused', reason: 'batch_active', activeBatchId: null },
+    ],
+    [
+      409,
+      'FOLDER_SYNC_BINDING_NOT_CURRENT',
+      { folderSyncRefusal: 'binding_retired', committed: false },
+      {
+        kind: 'identity-refused',
+        refusal: 'binding_retired',
+        reason: 'binding_not_current',
+      },
+    ],
+    [
+      409,
+      'UPGRADE_REQUIRED',
+      { folderSyncRefusal: 'protocol_retired', committed: false, reason: 'upgrade_required' },
+      { kind: 'client-outdated' },
+    ],
+    [503, 'FOLDER_SYNC_UNAVAILABLE', { cause: 'moving' }, { kind: 'unavailable', cause: 'moving' }],
+    [
+      400,
+      'FOLDER_SYNC_MANIFEST_INVALID',
+      { problems: [{ rule: 'later_rule', detail: 'new' }] },
+      { kind: 'refused', reason: 'invalid_manifest' },
+    ],
+  ])('is still read by its code: %i %s', async (status, code, data, expected) => {
+    expect(await failureFrom(status, code, data)).toMatchObject(expected);
+  });
+});
+
+describe('whether sending a refused folder sync request again unchanged can succeed', () => {
+  test.each([
+    ['content that does not match', 400, 'CONTENT_MISMATCH', {}, {}, true],
+    ['a later rule on the request', 422, 'NEW_INPUT_RULE', {}, {}, true],
+    ['a later invalid request', 400, 'NEW_INPUT_RULE', {}, {}, true],
+    ['a later rule that asks for a wait', 422, 'NEW_LIMIT', {}, { 'retry-after': '3' }, false],
+    ['an invalid request with a wait', 400, 'NEW_LIMIT', {}, { 'retry-after': '3' }, false],
+    ['an upload that ended early', 409, 'ASSET_NOT_READY', { state: 'incomplete' }, {}, false],
+    ['a revoked binding', 409, 'FOLDER_SYNC_BINDING_REVOKED', {}, {}, false],
+    ['a closed batch', 409, 'FOLDER_SYNC_DETAILS_COMPACTED', {}, {}, false],
+    ['a full brain', 507, 'STORAGE_FULL', {}, {}, false],
+    ['a missing role', 403, 'INSUFFICIENT_ROLE', { permission: 'can_edit' }, {}, false],
+    ['an outage', 503, 'FOLDER_SYNC_UNAVAILABLE', { cause: 'busy' }, { 'retry-after': '2' }, false],
+  ])('is read from the answer to %s', async (_case, status, code, data, headers, refused) => {
+    const failure = await failureFrom(status, code, data, headers);
+    expect(failure !== null && refusesUnchangedRequest(failure)).toBe(refused);
+  });
 });
 
 describe('a folder sync write whose outcome the cloud lost', () => {

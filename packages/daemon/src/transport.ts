@@ -146,9 +146,12 @@ export function folderSyncRefusalOfBody(
   const body = recordOf(json);
   const parsed = FolderSyncRefusalFieldSchema.safeParse(recordOf(body?.data) ?? body);
   const wire = parsed.success ? parsed.data.folderSyncRefusal : undefined;
-  if (wire === undefined) return null;
-  const cause = admissionRefusalOf(wire.replaceAll('_', '-'));
-  return cause === null ? null : { kind: folderSyncRefusalClass(cause), cause };
+  const cause = wire === undefined ? null : admissionRefusalOf(wire.replaceAll('_', '-'));
+  if (cause !== null) return { kind: folderSyncRefusalClass(cause), cause };
+  if (body?.code === 'UPGRADE_REQUIRED') return { kind: FOLDER_SYNC_UPGRADE_REQUIRED, cause: null };
+  if (body?.code === 'FOLDER_SYNC_BINDING_NOT_CURRENT')
+    return { kind: FOLDER_SYNC_BINDING_NOT_CURRENT, cause: null };
+  return null;
 }
 
 type HttpRefusal =

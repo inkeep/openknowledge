@@ -52,6 +52,7 @@ import {
   type FolderSyncSnapshotSubject,
   failedOperationOf,
   failureOf,
+  refusesUnchangedRequest,
 } from './api.ts';
 import { addReferrerRepairs, contentFor } from './document-operations.ts';
 import type { ContentResult, PlannedOperation, Readmission } from './executor.ts';
@@ -80,6 +81,7 @@ const TRANSIENT = { kind: 'transient' } as const;
 const UNREACHABLE = { kind: 'transient', unreachable: true } as const;
 const NOT_ATTEMPTED = { kind: 'not-attempted' } as const;
 const CHANGED = { kind: 'changed' } as const;
+const REJECTED = { kind: 'rejected' } as const;
 
 function etagOfEntry(entry: AssetEntry): CloudEtag {
   return etagOf(entry.content.digest);
@@ -196,6 +198,7 @@ export class FolderSyncAssets {
     let fallback: UploadCreateOutcome = TRANSIENT;
     let refusal: SafetyRefusedError | null = null;
     let stoppedBy: string | null = null;
+    let rejected = false;
     try {
       stoppedBy = await this.#session.exclusive((identity) =>
         this.#publishMembers(identity, unfinished),
@@ -210,8 +213,16 @@ export class FolderSyncAssets {
         stoppedBy = error.stop.operationId;
         fallback = { kind: 'unverified' };
       } else {
-        stoppedBy = stoppingOperation(error);
-        if (![...unfinished].some((member) => member.admission.failed))
+        const stop = refusedStopOf(error);
+        const answer = stop?.kind === 'failed' ? stop.failure : stop;
+        stoppedBy = stop !== undefined && 'operationId' in stop ? stop.operationId : null;
+        rejected =
+          stop?.kind === 'failed' &&
+          stop.failure !== undefined &&
+          refusesUnchangedRequest(stop.failure);
+        if (answer?.kind === 'refused' && answer.reason === 'storage_full')
+          fallback = { kind: 'storage-full' };
+        else if (!rejected && ![...unfinished].some((member) => member.admission.failed))
           fallback = this.#failure(error);
       }
     }
@@ -226,6 +237,7 @@ export class FolderSyncAssets {
         else if (attempt?.kind === 'client-outdated') member.resolve({ kind: 'unverified' });
         else if (attempt?.kind === 'unreachable') member.resolve(UNREACHABLE);
         else if (attempt?.kind === 'changed') member.resolve(CHANGED);
+        else if (rejected && member.operationId === stoppedBy) member.resolve(REJECTED);
         else if (
           siblingStopped &&
           member.operationId !== undefined &&
@@ -817,10 +829,11 @@ function stopping(member: UploadGroupMember, signal: AbortSignal): AbortSignal {
   return stopped === undefined ? signal : AbortSignal.any([signal, stopped]);
 }
 
-function stoppingOperation(error: unknown): string | null {
-  return error instanceof FolderSyncOperationFailedError && 'operationId' in error.stop
-    ? error.stop.operationId
-    : null;
+function refusedStopOf(error: unknown): FolderSyncOperationFailedError['stop'] | undefined {
+  if (error instanceof FolderSyncOperationFailedError) return error.stop;
+  return error instanceof FolderSyncOutcomeUnknownError && error.stop?.kind === 'failed'
+    ? error.stop
+    : undefined;
 }
 
 function refusedUpload(refusal: UploadRefusal): UploadCreateOutcome {

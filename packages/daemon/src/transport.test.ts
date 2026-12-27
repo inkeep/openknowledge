@@ -442,6 +442,26 @@ test('a 409 folder sync refusal on any HTTP route is reported with the identity 
         data: { folderSyncRefusal: 'stale_incarnation', committed: false },
       },
     },
+    '/later-upgrade': {
+      type: 'application/json',
+      body: {
+        code: 'UPGRADE_REQUIRED',
+        message: 'update',
+        data: {
+          reason: 'upgrade_required',
+          folderSyncRefusal: 'protocol_retired',
+          committed: false,
+        },
+      },
+    },
+    '/later-rebind': {
+      type: 'application/json',
+      body: {
+        code: 'FOLDER_SYNC_BINDING_NOT_CURRENT',
+        message: 'rebind',
+        data: { folderSyncRefusal: 'binding_retired', committed: false },
+      },
+    },
     '/orpc-operation': {
       type: 'application/json',
       body: {
@@ -504,6 +524,8 @@ test('a 409 folder sync refusal on any HTTP route is reported with the identity 
     expect(notices).toEqual([
       { kind: 'upgrade-required', cause: 'protocol-unsupported', binding },
       { kind: 'binding-not-current', cause: 'stale-incarnation', binding },
+      { kind: 'upgrade-required', cause: null, binding },
+      { kind: 'binding-not-current', cause: null, binding },
       { kind: 'operation-required', cause: 'operation-required', binding },
     ]);
   } finally {

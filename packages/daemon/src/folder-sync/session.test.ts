@@ -468,6 +468,7 @@ describe('the folder sync session on the final wire contract', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
+  const atBatches = (seen: Seen) => seen.method === 'POST' && seen.path.endsWith('/batches');
   const capabilityReads = () =>
     cloud.requests((seen) => seen.path === '/folder-sync/capabilities').length;
   const holdDetail = (kind: string) =>
@@ -3645,7 +3646,7 @@ describe('the folder sync session on the final wire contract', () => {
     expect(resolve).toHaveBeenCalledExactlyOnceWith({ kind: 'unverified' });
   });
 
-  test('an unfamiliar execute reply pauses the sent upload and leaves its sibling unattempted', async () => {
+  function stageUploads() {
     const stage = vi.spyOn(upload, 'uploadAssetBytes').mockImplementation(async (input) => {
       const uploadId = randomUUID();
       input.onCreated?.(uploadId, 1);
@@ -3653,6 +3654,10 @@ describe('the folder sync session on the final wire contract', () => {
       return { kind: 'uploaded', uploadId, parts: 1, etag };
     });
     onTestFinished(() => stage.mockRestore());
+  }
+
+  test('an unfamiliar execute reply pauses the sent upload and leaves its sibling unattempted', async () => {
+    stageUploads();
     cloud.overrides.push((seen) =>
       seen.path.endsWith('/execute') ? Response.json({ kind: 'deferred' }) : undefined,
     );
@@ -3663,6 +3668,41 @@ describe('the folder sync session on the final wire contract', () => {
     expect(first).toHaveBeenCalledExactlyOnceWith({ kind: 'unverified' });
     expect(second).toHaveBeenCalledExactlyOnceWith({ kind: 'not-attempted' });
   });
+
+  test.each([
+    [
+      'a publication is refused and the seal after it goes unanswered',
+      (seen: Seen) => {
+        if (seen.path.endsWith('/seal')) throw new TypeError('synthetic reply lost');
+        return seen.path.endsWith('/execute') ? refusal(400, 'CONTENT_MISMATCH', {}) : undefined;
+      },
+      'rejected',
+      'not-attempted',
+    ],
+    [
+      'a full brain refuses the registration',
+      (seen: Seen) => (atBatches(seen) ? refusal(507, 'STORAGE_FULL', {}) : undefined),
+      'storage-full',
+      'storage-full',
+    ],
+    [
+      'a full brain refuses a publication',
+      (seen: Seen) =>
+        seen.path.endsWith('/execute') ? refusal(507, 'STORAGE_FULL', {}) : undefined,
+      'storage-full',
+      'not-attempted',
+    ],
+  ] as const)(
+    'when %s, the first of two attachments ends as $2 and the second as $3',
+    async (_case, answer, firstOutcome, secondOutcome) => {
+      stageUploads();
+      cloud.overrides.push((seen) => (seen.method === 'POST' ? answer(seen) : undefined));
+
+      const [first, second] = await publishGroup(['one.png', 'two.png']);
+      expect(first).toHaveBeenCalledExactlyOnceWith({ kind: firstOutcome });
+      expect(second).toHaveBeenCalledExactlyOnceWith({ kind: secondOutcome });
+    },
+  );
 
   test('a page create the cloud refuses for a reason this version does not know is not created and holds an update', async () => {
     vi.spyOn(session.api, 'snapshot').mockImplementation(async (_id, subjects) => ({
@@ -4391,6 +4431,42 @@ describe('the folder sync session on the final wire contract', () => {
     expect(registrations()).toHaveLength(1);
   });
 
+  test('a shutdown that ends a Retry-After wait part way holds the batch back only for the rest of that delay', async () => {
+    await session.ready();
+    const held = Promise.withResolvers<void>();
+    onTestFinished(() => held.resolve());
+    pause = () => held.promise;
+    let busy = 1;
+    cloud.overrides.push((seen) => {
+      if (busy === 0 || !atBatches(seen)) return undefined;
+      busy -= 1;
+      return refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '30' });
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const sending = deleteOne().catch((error: unknown) => error);
+      await vi.waitFor(() => expect(sleeps).toEqual([30_000]), { timeout: 4_000 });
+      const answeredAt = Date.now();
+      await vi.advanceTimersByTimeAsync(20_000);
+      session.endWaits();
+      expect(await sending).toBeInstanceOf(FolderSyncNotReadyError);
+
+      vi.setSystemTime(answeredAt + 29_000);
+      await expect(session.exclusive(async () => 'ran')).rejects.toThrow();
+      expect(cloud.requests(atBatches)).toHaveLength(1);
+
+      vi.setSystemTime(answeredAt + 30_000);
+      await expect(session.exclusive(async () => 'ran')).resolves.toBe('ran');
+      expect(cloud.requests(atBatches)).toHaveLength(2);
+    } finally {
+      try {
+        await session.stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
   test('a shutdown that ends a batch registration Retry-After wait reports that nothing was sent', async () => {
     await session.ready();
     const held = Promise.withResolvers<void>();
@@ -4444,35 +4520,51 @@ describe('the folder sync session on the final wire contract', () => {
     },
   );
 
-  test('a shutdown that ends the Retry-After wait of an operation a gateway answered with a plain 429 keeps it sent, because the cloud may have applied it', async () => {
-    await session.ready();
-    const held = Promise.withResolvers<void>();
-    onTestFinished(() => held.resolve());
-    pause = () => held.promise;
-    cloud.overrides.push((seen) =>
-      seen.method === 'POST' && seen.path.includes('/operations/')
-        ? new Response('Too Many Requests', {
-            status: 429,
-            headers: { 'content-type': 'text/plain', 'retry-after': '30' },
-          })
-        : undefined,
-    );
+  test.each([
+    [
+      'an operation a gateway answered with a plain 429',
+      (seen: Seen) =>
+        seen.path.includes('/operations/')
+          ? new Response('Too Many Requests', {
+              status: 429,
+              headers: { 'content-type': 'text/plain', 'retry-after': '30' },
+            })
+          : undefined,
+    ],
+    [
+      'the seal after an operation whose outcome the cloud lost',
+      (seen: Seen) =>
+        seen.path.includes('/operations/')
+          ? refusal(504, 'WRITE_OUTCOME_UNKNOWN', {})
+          : seen.path.endsWith('/seal')
+            ? refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '30' })
+            : undefined,
+    ],
+  ])(
+    'a shutdown that ends the Retry-After wait of %s keeps the operation sent, because the cloud may have applied it',
+    async (_case, answer) => {
+      await session.ready();
+      const held = Promise.withResolvers<void>();
+      onTestFinished(() => held.resolve());
+      pause = () => held.promise;
+      cloud.overrides.push((seen) => (seen.method === 'POST' ? answer(seen) : undefined));
 
-    const sending = deleteOne().then(
-      () => null,
-      (error: unknown) => error,
-    );
-    await vi.waitFor(() => expect(sleeps).toEqual([30_000]), { timeout: 4_000 });
-    session.endWaits();
+      const sending = deleteOne().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await vi.waitFor(() => expect(sleeps).toEqual([30_000]), { timeout: 4_000 });
+      session.endWaits();
 
-    const failure = await sending;
-    expect(cloud.requests((seen) => seen.path.includes('/operations/'))).toHaveLength(1);
-    expect(failure).toBeInstanceOf(FolderSyncNotReadyError);
-    expect(creationNotCommitted(failure)).toBe(false);
-    expect(session.journal.unacknowledged()).toMatchObject([
-      { state: 'open', operations: [{ remote: 'sent' }] },
-    ]);
-  });
+      const failure = await sending;
+      expect(cloud.requests((seen) => seen.path.includes('/operations/'))).toHaveLength(1);
+      expect(failure).toBeInstanceOf(FolderSyncNotReadyError);
+      expect(creationNotCommitted(failure)).toBe(false);
+      expect(session.journal.unacknowledged()).toMatchObject([
+        { state: 'open', operations: [{ remote: 'sent' }] },
+      ]);
+    },
+  );
 
   test('a shutdown that ends the Retry-After wait after a resend the cloud also refused with TOO_MANY_REQUESTS reports that nothing was committed', async () => {
     await session.ready();
@@ -4547,6 +4639,94 @@ describe('the folder sync session on the final wire contract', () => {
       cloud.requests((seen) => seen.method === 'POST' && seen.path.endsWith('/batches')),
     ).toHaveLength(1);
   });
+
+  test('a seal the cloud throttles on every attempt is left to recovery, which seals again only once the last delay has passed', async () => {
+    await restartSession([2_000]);
+    await session.ready();
+    let throttled = 3;
+    cloud.overrides.push((seen) => {
+      if (seen.path.includes('/operations/')) return refusal(504, 'WRITE_OUTCOME_UNKNOWN', {});
+      if (throttled === 0 || !seen.path.endsWith('/seal')) return undefined;
+      throttled -= 1;
+      return refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '30' });
+    });
+    const seals = () => cloud.requests((seen) => seen.path.endsWith('/seal'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      await expect(deleteOne()).rejects.toThrow(FolderSyncOutcomeUnknownError);
+      expect(sleeps).toEqual([30_000, 30_000]);
+      expect(seals()).toHaveLength(3);
+
+      await vi.advanceTimersByTimeAsync(30_000 - 1);
+      expect(seals()).toHaveLength(3);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(session.journal.unacknowledged()).toEqual([]), {
+        timeout: 4_000,
+      });
+      expect(seals()).toHaveLength(4);
+      expect(cloud.requests((seen) => seen.path.includes('/operations/'))).toHaveLength(1);
+    } finally {
+      try {
+        await session.stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  test.each(['before', 'after'] as const)(
+    'a failed reconnect is tried again after its own delay when a batch Retry-After arrives %s it',
+    async (order) => {
+      cloud.bindings.push(SECOND);
+      await session.ready();
+      const throttle = Promise.withResolvers<void>();
+      if (order === 'before') throttle.resolve();
+      cloud.overrides.push(async (seen) => {
+        if (seen.method !== 'POST' || !seen.path.endsWith('/batches')) return undefined;
+        await throttle.promise;
+        return refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '3600' });
+      });
+      let unreachable = true;
+      cloud.overrides.push((seen) => {
+        if (!unreachable || seen.path !== '/folder-sync/capabilities') return undefined;
+        unreachable = false;
+        return refusal(500, 'INTERNAL_SERVER_ERROR', {});
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const sending = deleteOne().catch((error: unknown) => error);
+        if (order === 'before') await sending;
+        else
+          await vi.waitFor(() => expect(cloud.requests(atBatches)).toHaveLength(1), {
+            timeout: 4_000,
+          });
+        const reads = capabilityReads();
+
+        session.folderSyncRefused({
+          kind: 'binding-not-current',
+          cause: 'binding-not-found',
+          binding: identityHeaderValue(FIRST),
+        });
+        await expect(session.ready()).rejects.toThrow(FolderSyncNotReadyError);
+        throttle.resolve();
+        await sending;
+        const afterFailure = capabilityReads();
+        expect(afterFailure).toBeGreaterThan(reads);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        await vi.waitFor(() => expect(identity.current).toEqual(SECOND), { timeout: 4_000 });
+        expect(cloud.requests(atBatches)).toHaveLength(1);
+      } finally {
+        throttle.resolve();
+        try {
+          await session.stop();
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    },
+  );
 
   test('a completed batch read the cloud throttles on its last attempt is left to recovery instead of waited out', async () => {
     const batchRead = (seen: Seen) => seen.method === 'GET' && /\/batches\/[^/]+$/.test(seen.path);
@@ -5971,6 +6151,112 @@ describe('the folder sync session on the final wire contract', () => {
     expect(cloud.requests((seen) => seen.path.endsWith('/seal')).map((seen) => seen.path)).toEqual([
       `/folder-sync/bindings/${FIRST.bindingId}/batches/${staged?.batchId}/seal`,
     ]);
+  });
+
+  const LOST_EDIT_ACCESS = () =>
+    refusal(403, 'INSUFFICIENT_ROLE', {
+      permission: 'can_edit',
+      reasons: ['insufficient_role'],
+    });
+
+  async function refuseStagedBatch(sealAnswer: (staged: ServerBatch | undefined) => Response) {
+    const current = await session.ready();
+    cloud.overrides.push((seen) =>
+      seen.path.endsWith('/pages') ? refusal(413, 'PAYLOAD_TOO_LARGE', {}) : undefined,
+    );
+    const stagedBatch = () => [...cloud.batches.values()][0];
+    let sealFails = true;
+    cloud.overrides.push((seen) => {
+      if (!sealFails || !seen.path.endsWith('/seal')) return undefined;
+      sealFails = false;
+      return sealAnswer(stagedBatch());
+    });
+    cloud.overrides.push((seen) =>
+      atBatches(seen) && stagedBatch()?.status === 'staging'
+        ? refusal(409, 'FOLDER_SYNC_BATCH_ACTIVE', { activeBatchId: stagedBatch()?.batchId })
+        : undefined,
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const operations = Array.from(
+      { length: FOLDER_SYNC_LIMITS.operationsPerBatch + 1 },
+      (_, index) => deleteOperation(index),
+    );
+    const registered = await session.executor.register(
+      {
+        origin: 'approved',
+        reviewId: 'review-release',
+        reviewRevision: 1,
+        safetyGeneration: gate.generation,
+        policyVersion: 1,
+        operations: operations.map((operation) => ({ operation, sourcePath: null })),
+      },
+      current,
+    );
+    expect(registered).toMatchObject({ kind: 'refused', failure: { status: 413 } });
+    expect(session.journal.unacknowledged()).toMatchObject([{ state: 'intent' }]);
+    return {
+      seals: () => cloud.requests((seen) => seen.path.endsWith('/seal')).length,
+      pages: () => cloud.requests((seen) => seen.path.endsWith('/pages')).length,
+      nextBatchGoesThrough: async () => {
+        await vi.waitFor(() => expect(session.journal.unacknowledged()).toEqual([]), {
+          timeout: 4_000,
+        });
+        expect(stagedBatch()?.status).not.toBe('staging');
+        expect(await deleteOne(1)).toMatchObject({ kind: 'applied' });
+        expect(cloud.requests((seen) => seen.path.includes('/operations/'))).toHaveLength(1);
+      },
+    };
+  }
+
+  test.each([
+    ['cannot be sealed', 60_000, () => refusal(503, 'NEW_OUTAGE', {})],
+    ['is throttled', 90_000, () => refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '90' })],
+    ['is refused with the edit access that was lost', 60_000, LOST_EDIT_ACCESS],
+    [
+      'is sealed without an answer reaching this computer',
+      60_000,
+      (staged: ServerBatch | undefined) => {
+        if (staged !== undefined) staged.status = 'sealed';
+        return refusal(504, 'WRITE_OUTCOME_UNKNOWN', {});
+      },
+    ],
+  ])(
+    'a refused staged batch whose release %s stays owed, and recovery releases it after %i ms without its pages, so the next batch goes through',
+    async (_case, delayMs, sealAnswer) => {
+      const { seals, pages, nextBatchGoesThrough } = await refuseStagedBatch(sealAnswer);
+      expect(seals()).toBe(1);
+      const requests = cloud.requests(() => true).length;
+
+      await vi.advanceTimersByTimeAsync(delayMs - 1);
+      expect(cloud.requests(() => true)).toHaveLength(requests);
+      await vi.advanceTimersByTimeAsync(1);
+      await nextBatchGoesThrough();
+      expect(pages()).toBe(1);
+    },
+  );
+
+  test('a staged batch still open after a restart stays owed when edit access is lost between the recovery binding check and its registration', async () => {
+    const { seals, nextBatchGoesThrough } = await refuseStagedBatch(LOST_EDIT_ACCESS);
+    await restartSession([60_000]);
+    let accessLost = true;
+    const staging = () =>
+      cloud.requests((seen) => seen.method === 'POST' && seen.path.endsWith('/batches/stage'));
+    cloud.overrides.push((seen) =>
+      accessLost && seen.path.endsWith('/batches/stage') ? LOST_EDIT_ACCESS() : undefined,
+    );
+    const staged = staging().length;
+
+    await expect(session.exclusive(async () => 'ran')).rejects.toThrow();
+    expect(staging().length).toBeGreaterThan(staged);
+    expect(session.journal.unacknowledged()).toMatchObject([{ state: 'intent' }]);
+
+    accessLost = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await nextBatchGoesThrough();
+    expect(seals()).toBe(2);
   });
 
   test('a manifest past the staged byte or operation cap is refused before anything is sent or journaled', async () => {

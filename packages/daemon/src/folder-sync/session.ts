@@ -1238,10 +1238,8 @@ export class FolderSyncSession {
     if (
       (failure?.kind === 'refused' || failure?.kind === 'unavailable') &&
       failure.retryAfterMs !== null
-    ) {
+    )
       this.#negotiationNotBefore = Date.now() + failure.retryAfterMs;
-      this.#retryAfter(failure.retryAfterMs);
-    }
     switch (failure?.kind) {
       case 'refused':
       case 'missing':
@@ -1561,16 +1559,15 @@ export class FolderSyncSession {
     const backoffMs =
       this.#retryDelaysMs[Math.min(this.#retryIndex, this.#retryDelaysMs.length - 1)] ?? 60_000;
     this.#retryIndex += 1;
-    this.#armRetry(
-      Math.max(backoffMs, this.#retryNotBefore - Date.now(), this.#retryBackoff.admitsInMs),
-    );
+    const notBefore = this.#negotiated ? this.#retryNotBefore : this.#negotiationNotBefore;
+    this.#armRetry(Math.max(backoffMs, notBefore - Date.now(), this.#retryBackoff.admitsInMs));
   }
 
   #retryAfter(delayMs: number): void {
     const notBefore = Date.now() + delayMs;
     if (notBefore <= this.#retryNotBefore) return;
     this.#retryNotBefore = notBefore;
-    if (this.#retryTimer === null || this.#retryDueAt >= notBefore) return;
+    if (!this.#negotiated || this.#retryTimer === null || this.#retryDueAt >= notBefore) return;
     this.#clearRetry();
     this.#armRetry(delayMs);
   }

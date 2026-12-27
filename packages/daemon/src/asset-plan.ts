@@ -2007,6 +2007,16 @@ function renameResolved(
   return held !== null && own !== null && own.hints.ino !== held.hints.ino;
 }
 
+function listsBytesAt(
+  records: ReadonlyMap<AssetId, AssetRecord>,
+  fold: PathFold,
+  sha256: Sha256Hex,
+): boolean {
+  return [...records.values()].some(
+    (record) => record.sha256 === sha256 && pathFold(record.path) === fold,
+  );
+}
+
 function fingerprintHolds(
   hold: AssetHold,
   input: AssetPlanInput,
@@ -2081,6 +2091,7 @@ function fingerprintHolds(
     case 'bytes':
       return (
         state.kind === 'present' &&
+        !listsBytesAt(records, subject.fold, fingerprint.sha256) &&
         (state.digest.kind === 'unread' ||
           (state.digest.kind === 'known' && state.digest.sha256 === fingerprint.sha256))
       );

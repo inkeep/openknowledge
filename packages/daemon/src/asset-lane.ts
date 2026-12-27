@@ -552,6 +552,12 @@ type AttemptEnd =
   | { readonly outcome: 'withdrawn' }
   | { readonly outcome: 'threw'; readonly error: string; readonly code: string };
 
+const BYTES_REFUSED_HOLDS = {
+  'too-large': 'too-large',
+  unsupported: 'unsupported-file',
+  rejected: 'cloud-rejected',
+} as const satisfies Readonly<Record<string, HoldReason>>;
+
 const CREATE_ANSWERS_NUDGE: Readonly<Record<CreateResult['kind'], boolean>> = {
   changed: true,
   damaged: true,
@@ -567,6 +573,7 @@ const CREATE_ANSWERS_NUDGE: Readonly<Record<CreateResult['kind'], boolean>> = {
   unsupported: true,
   'name-refused': true,
   'invalid-snapshot': true,
+  rejected: true,
   'reserved-path': true,
   'name-taken': false,
   'name-clash': true,
@@ -1280,6 +1287,7 @@ export class AssetLane {
   readonly #legLog: MachineTransitionLog<UploadLegStateKind, UploadLegEventKind, UploadLegRefusal>;
   #uploadsDeferred = false;
   readonly #overQuota = new Set<PathFold>();
+  readonly #refusedBytes = new Map<PathFold, Sha256Hex>();
   readonly #pathBackoff = new Map<PathFold, PathBackoff>();
   readonly #assetBackoff = new Map<AssetId, Backoff>();
   readonly #heldMoves = new Map<AssetId, HeldMove>();
@@ -2498,9 +2506,12 @@ export class AssetLane {
           upload.server !== null &&
           pathFold(upload.cloudName) === hold.subject.fold &&
           this.#now() < hold.firstSeenMs + CLOUD_UPLOAD_IDLE_EXPIRY_MS;
+        const cloudCopyKept =
+          hold.reason === 'cloud-rejected' && this.#cloudCopyListed(hold.subject.fold);
         this.#report(hold.relPath, {
           kind: 'held',
           reason: hold.reason,
+          ...(cloudCopyKept ? { cloudCopyKept } : {}),
           ...(ownsListedUpload ? { ownsListedUpload } : {}),
         });
       } else if (
@@ -2518,6 +2529,14 @@ export class AssetLane {
         this.#report(hold.relPath, { kind: 'held', reason: hold.reason, cloudCopyKept: true });
       }
     }
+  }
+
+  #cloudCopyListed(fold: PathFold): boolean {
+    const settlement = this.#custody.byFold(this.#ws, fold);
+    return (
+      settlement !== null &&
+      (this.#manifest === null || this.#manifest.byId.has(settlement.assetId))
+    );
   }
 
   #report(relPath: RelPath, status: AssetLaneUploadStatus, pendingAssetId?: AssetId): void {
@@ -2640,6 +2659,7 @@ export class AssetLane {
 
   #observedAbsent(fold: PathFold): void {
     this.#breakLineage(fold);
+    this.#refusedBytes.delete(fold);
     if (!this.#keepsCloudCopy(fold)) this.#reportGone(fold);
   }
 
@@ -5864,13 +5884,21 @@ export class AssetLane {
     return { kind: 'stale', currentEtag, staged };
   }
 
+  #firstRefusalOf(row: AssetUploadRow): boolean {
+    if (this.#refusedBytes.get(row.relPathFold) === row.sha256) return false;
+    this.#refusedBytes.set(row.relPathFold, row.sha256);
+    return true;
+  }
+
   async #commitCreate(
     row: AssetUploadRow,
-    result: CreateResult,
+    answer: CreateResult,
     permit: SafetyPermit | undefined,
   ): Promise<void> {
     const current = this.#isCurrent(row, null);
     if (current === null) return;
+    const result: CreateResult =
+      answer.kind === 'rejected' && this.#firstRefusalOf(current) ? { kind: 'transient' } : answer;
     this.#progressOf(current.relPathFold).createRefused =
       result.kind === 'throttled' ||
       result.kind === 'storage-full' ||
@@ -5978,6 +6006,7 @@ export class AssetLane {
         return;
       case 'too-large':
       case 'unsupported':
+      case 'rejected':
       case 'name-refused':
       case 'reserved-path':
       case 'name-clash':
@@ -6597,6 +6626,7 @@ export class AssetLane {
           readonly kind:
             | 'too-large'
             | 'unsupported'
+            | 'rejected'
             | 'name-refused'
             | 'reserved-path'
             | 'storage-full'
@@ -6615,10 +6645,11 @@ export class AssetLane {
     switch (result.kind) {
       case 'too-large':
       case 'unsupported':
+      case 'rejected':
         this.#openHold({
           subject: { kind: 'path', fold },
           relPath,
-          reason: result.kind === 'too-large' ? 'too-large' : 'unsupported-file',
+          reason: BYTES_REFUSED_HOLDS[result.kind],
           fingerprint: { kind: 'bytes', sha256 },
           firstSeenMs: now,
         });
@@ -6727,6 +6758,7 @@ export class AssetLane {
   #uploadSucceeded(relPath: RelPath): void {
     const fold = pathFold(relPath);
     this.#pathBackoff.delete(fold);
+    this.#refusedBytes.delete(fold);
     this.#mismatchedUnder = null;
     if (this.#overQuota.delete(fold) && this.#overQuota.size === 0) {
       this.#notice('asset-uploads-resumed', relPath, null);
@@ -7132,10 +7164,11 @@ export class AssetLane {
       const reported = this.#reported.get(subject.fold);
       if (reported?.status.kind === 'held' && reported.status.ownsListedUpload === true)
         this.#report(reported.relPath, RETRYING);
-    } else if (released !== null) this.#retireAssetHoldStatus(released);
+    }
+    if (released !== null) this.#retireKeptCopyStatus(released);
   }
 
-  #retireAssetHoldStatus(released: AssetHold): void {
+  #retireKeptCopyStatus(released: AssetHold): void {
     const fold = pathFold(released.relPath);
     const reported = this.#reported.get(fold);
     if (reported === undefined) return;

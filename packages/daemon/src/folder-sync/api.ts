@@ -9,6 +9,7 @@ import {
   type FolderSyncOperation,
   type FolderSyncOperationKind,
   type FolderSyncRefusalReason,
+  isCauseCode,
   knownRows,
   type PublicApiClient,
   publicApiBrainAddress,
@@ -171,6 +172,16 @@ export function failureOf(error: unknown): FolderSyncFailure | null {
   return error instanceof FolderSyncCallError ? error.failure : null;
 }
 
+export function refusesUnchangedRequest(failure: FolderSyncFailure): boolean {
+  if (failure.kind === 'invalid') return true;
+  return (
+    failure.kind === 'refused' &&
+    failure.retryAfterMs === null &&
+    failure.status < 500 &&
+    failure.status !== 409
+  );
+}
+
 export function failedOperationOf(error: unknown): string | null {
   return error instanceof FolderSyncCallError ? error.operation : null;
 }
@@ -233,9 +244,11 @@ function classifyFolderSyncError(error: unknown, qualification?: 'edit-access'):
     if (status >= 500 || status === 429) return { kind: 'unavailable', cause: null, retryAfterMs };
     return { kind: 'malformed', status };
   }
-  if (failure.kind === 'client-outdated') return { kind: 'client-outdated' };
+  const code: unknown = Reflect.get(Object(error), 'code');
+  const cause = isCauseCode(code) ? code : undefined;
+  if (failure.kind === 'client-outdated' || cause === 'UPGRADE_REQUIRED')
+    return { kind: 'client-outdated' };
   const data = errorData(error, failure.defined ? failure.data : undefined);
-  const { cause } = failure;
   const identityRefusal = listedFor(IDENTITY_REFUSAL_BY_CAUSE, cause);
   if (identityRefusal !== undefined)
     return {
@@ -270,7 +283,7 @@ function classifyFolderSyncError(error: unknown, qualification?: 'edit-access'):
       retryAfterMs,
     };
   const reason = listedFor(REFUSAL_BY_CAUSE, cause) ?? null;
-  if (reason === null && status === 400) return invalidRequest(error);
+  if (reason === null && status === 400 && retryAfterMs === null) return invalidRequest(error);
   if (reason === null && status === 429)
     return { kind: 'unavailable', cause: 'rate-limited', retryAfterMs };
   if (reason === null && status >= 500) return { kind: 'unavailable', cause: null, retryAfterMs };
