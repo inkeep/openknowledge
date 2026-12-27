@@ -33,7 +33,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, type TestContext, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   executableFacts,
@@ -93,6 +93,7 @@ import {
   RESUMABLE_AGENT_SOURCE,
   realNow,
   runOneTurn,
+  setup,
   testDeadline,
   tmp,
   waitUntil,
@@ -11057,16 +11058,18 @@ describe('AcpThreadManager auth classification', () => {
   }, 30_000);
 });
 
-describe('a chat whose sign-in ended in the middle', () => {
+describe.concurrent('a chat whose sign-in ended in the middle', () => {
   const CAN_RESUME = { sessionCapabilities: { resume: {} } };
   const CAN_LOAD = { loadSession: true };
 
   async function signedOutInTheMiddle(
+    ctx: TestContext,
     capabilities: Readonly<Record<string, unknown>>,
     fault?: AgentFault,
     options: Parameters<typeof makeManager>[2] = {},
     before: { readonly mode?: string; readonly queued?: string } = {},
   ) {
+    const { expect, tmp, makeManager, waitUntil } = setup(ctx);
     const localDir = tmp();
     const files = {
       memory: join(localDir, 'memory.json'),
@@ -11125,6 +11128,7 @@ describe('a chat whose sign-in ended in the middle', () => {
       threadId,
       events,
       ask,
+      waitUntil,
       signInElsewhere: () => rmSync(files.signedOut, { force: true }),
       forgetSessions: () => writeFileSync(files.memory, '{}'),
       heard: () => readFileSync(files.heard, 'utf8').trim().split('\n'),
@@ -11139,8 +11143,9 @@ describe('a chat whose sign-in ended in the middle', () => {
   ] as const)(
     'goes on in its session after Sign in: %s',
     { timeout: 60_000 },
-    async ([, capabilities, fault]) => {
-      const chat = await signedOutInTheMiddle(capabilities, fault);
+    async ([, capabilities, fault], ctx) => {
+      const { expect } = ctx;
+      const chat = await signedOutInTheMiddle(ctx, capabilities, fault);
       expect((await chat.manager.authenticateThread(chat.threadId, 'test_login')).status).toBe(
         'ready',
       );
@@ -11155,8 +11160,9 @@ describe('a chat whose sign-in ended in the middle', () => {
   ] as const)(
     'goes on in its session after Try again: %s',
     { timeout: 60_000 },
-    async ([, capabilities]) => {
-      const chat = await signedOutInTheMiddle(capabilities);
+    async ([, capabilities], ctx) => {
+      const { expect } = ctx;
+      const chat = await signedOutInTheMiddle(ctx, capabilities);
       chat.signInElsewhere();
       expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
       expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
@@ -11164,8 +11170,9 @@ describe('a chat whose sign-in ended in the middle', () => {
     },
   );
 
-  test('keeps its session when Try again comes before the sign-in', async () => {
-    const chat = await signedOutInTheMiddle(CAN_RESUME);
+  test('keeps its session when Try again comes before the sign-in', async (ctx) => {
+    const { expect } = ctx;
+    const chat = await signedOutInTheMiddle(ctx, CAN_RESUME);
     await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow();
     expect(chat.manager.getInfo(chat.threadId)?.status).toBe('auth_required');
     expect(() => chat.manager.sendPrompt(chat.threadId, 'too early')).toThrow(/no live agent/);
@@ -11175,8 +11182,9 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(0);
   }, 60_000);
 
-  test('goes on in the mode it was in', async () => {
-    const chat = await signedOutInTheMiddle(CAN_RESUME);
+  test('goes on in the mode it was in', async (ctx) => {
+    const { expect } = ctx;
+    const chat = await signedOutInTheMiddle(ctx, CAN_RESUME);
     await chat.manager.setMode(chat.threadId, 'plan');
     await chat.manager.authenticateThread(chat.threadId, 'test_login');
     expect(chat.manager.getInfo(chat.threadId)?.modes?.currentModeId).toBe('plan');
@@ -11190,9 +11198,11 @@ describe('a chat whose sign-in ended in the middle', () => {
   ] as const)(
     'keeps the session after the first Try again and starts over at the second, in the same mode, when reopening %s',
     { timeout: 60_000 },
-    async ([, fault, shown]) => {
+    async ([, fault, shown], ctx) => {
+      const { expect } = ctx;
       const lines: { obj: Record<string, unknown>; msg: string }[] = [];
       const chat = await signedOutInTheMiddle(
+        ctx,
         CAN_RESUME,
         fault,
         { retryReplyWithinMs: 6_000, log: capturingLog(lines) },
@@ -11224,8 +11234,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     },
   );
 
-  test('says after Sign in that the agent never took the mode back, and Try again then works', async () => {
+  test('says after Sign in that the agent never took the mode back, and Try again then works', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       CAN_RESUME,
       'ignores-modes-on-reopen',
       { handshakeTimeoutMs: 4_000 },
@@ -11249,9 +11261,12 @@ describe('a chat whose sign-in ended in the middle', () => {
   test.for(['Sign in', 'Try again'] as const)(
     'starts over at once when the agent no longer knows the session, and logs its answer: %s',
     { timeout: 60_000 },
-    async (way) => {
+    async (way, ctx) => {
+      const { expect } = ctx;
       const lines: { obj: Record<string, unknown>; msg: string }[] = [];
-      const chat = await signedOutInTheMiddle(CAN_RESUME, 'none', { log: capturingLog(lines) });
+      const chat = await signedOutInTheMiddle(ctx, CAN_RESUME, 'none', {
+        log: capturingLog(lines),
+      });
       chat.forgetSessions();
       if (way === 'Sign in') {
         await chat.manager.authenticateThread(chat.threadId, 'test_login');
@@ -11271,13 +11286,14 @@ describe('a chat whose sign-in ended in the middle', () => {
     },
   );
 
-  test('keeps its session when Try again replaces a sign-in whose reopening is not answered', async () => {
-    const chat = await signedOutInTheMiddle(CAN_RESUME, 'never-answers-the-first-reopen');
+  test('keeps its session when Try again replaces a sign-in whose reopening is not answered', async (ctx) => {
+    const { expect } = ctx;
+    const chat = await signedOutInTheMiddle(ctx, CAN_RESUME, 'never-answers-the-first-reopen');
     const signIn = chat.manager.authenticateThread(chat.threadId, 'test_login').then(
       () => null,
       (err: unknown) => err,
     );
-    await waitUntil(
+    await chat.waitUntil(
       () => chat.heard().at(-1) === 'session/resume',
       15_000,
       'the reopening to reach the agent',
@@ -11288,8 +11304,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(0);
   }, 60_000);
 
-  test('keeps the picked mode when Try again replaces a sign-in that is starting over', async () => {
+  test('keeps the picked mode when Try again replaces a sign-in that is starting over', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       CAN_RESUME,
       'ignores-modes-after-a-sign-in',
       {},
@@ -11300,7 +11318,7 @@ describe('a chat whose sign-in ended in the middle', () => {
       () => null,
       (err: unknown) => err,
     );
-    await waitUntil(
+    await chat.waitUntil(
       () => chat.heard().slice(-2).join() === 'session/new,mode plan',
       15_000,
       'the new session to be asked for the mode',
@@ -11313,10 +11331,12 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(1);
   }, 60_000);
 
-  test('keeps its session when a Try again runs out of time before the agent is asked to reopen it', async () => {
+  test('keeps its session when a Try again runs out of time before the agent is asked to reopen it', async (ctx) => {
+    const { expect } = ctx;
     const held = Promise.withResolvers<null>();
     let holds = false;
     const chat = await signedOutInTheMiddle(
+      ctx,
       { ...CAN_RESUME, mcpCapabilities: { http: true } },
       'none',
       { retryReplyWithinMs: 3_000, getMcpHttp: async () => (holds ? held.promise : null) },
@@ -11334,10 +11354,12 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(0);
   }, 60_000);
 
-  test('keeps its session when the agent ends before a Try again could ask it to reopen it', async () => {
+  test('keeps its session when the agent ends before a Try again could ask it to reopen it', async (ctx) => {
+    const { expect } = ctx;
     const held = Promise.withResolvers<null>();
     let holds = false;
     const chat = await signedOutInTheMiddle(
+      ctx,
       { ...CAN_RESUME, mcpCapabilities: { http: true } },
       'dies-once-after-a-relaunch',
       { getMcpHttp: async () => (holds ? held.promise : null) },
@@ -11348,7 +11370,7 @@ describe('a chat whose sign-in ended in the middle', () => {
       () => null,
       (err: unknown) => err,
     );
-    await waitUntil(
+    await chat.waitUntil(
       () => chat.manager.getInfo(chat.threadId)?.status === 'exited',
       15_000,
       'the relaunched agent to end',
@@ -11363,8 +11385,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(0);
   }, 60_000);
 
-  test('goes on in its mode when the agent replays a history for longer than the time for Try again', async () => {
+  test('goes on in its mode when the agent replays a history for longer than the time for Try again', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       CAN_LOAD,
       'replays-for-long',
       { retryReplyWithinMs: LONG_REPLAY_MS - 1_000 },
@@ -11377,8 +11401,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.startedOver()).toBe(0);
   }, 60_000);
 
-  test('keeps its session when a history that goes on after the answer leaves a Try again no time for the settings', async () => {
+  test('keeps its session when a history that goes on after the answer leaves a Try again no time for the settings', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       CAN_LOAD,
       'has-no-time-for-modes-at-first',
       { retryReplyWithinMs: LONG_REPLAY_MS - 1_000 },
@@ -11411,8 +11437,10 @@ describe('a chat whose sign-in ended in the middle', () => {
   ] as const)(
     'asks for the picked mode after starting over, before a queued message goes out, when the agent %s',
     { timeout: 60_000 },
-    async ([, fault, current, stale]) => {
+    async ([, fault, current, stale], ctx) => {
+      const { expect } = ctx;
       const chat = await signedOutInTheMiddle(
+        ctx,
         {},
         fault,
         { retryReplyWithinMs: 6_000 },
@@ -11420,7 +11448,7 @@ describe('a chat whose sign-in ended in the middle', () => {
       );
       chat.signInElsewhere();
       await chat.manager.retryThread(chat.threadId);
-      await waitUntil(
+      await chat.waitUntil(
         () => chat.heard().at(-1) === 'prompt the queued one',
         15_000,
         'the queued message to reach the agent',
@@ -11433,8 +11461,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     },
   );
 
-  test('says that the picked mode is gone when the agent reports no modes after starting over', async () => {
+  test('says that the picked mode is gone when the agent reports no modes after starting over', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       {},
       'reports-no-modes-after-a-relaunch',
       {},
@@ -11447,8 +11477,10 @@ describe('a chat whose sign-in ended in the middle', () => {
     expect(chat.heard().at(-1)).toBe('session/new');
   }, 60_000);
 
-  test('says so when the agent ends while it is asked for the picked mode after starting over, and keeps that mode', async () => {
+  test('says so when the agent ends while it is asked for the picked mode after starting over, and keeps that mode', async (ctx) => {
+    const { expect } = ctx;
     const chat = await signedOutInTheMiddle(
+      ctx,
       {},
       'dies-on-a-mode-after-a-relaunch',
       {},
@@ -11467,8 +11499,9 @@ describe('a chat whose sign-in ended in the middle', () => {
   test.for(['Sign in', 'Try again'] as const)(
     'says that the agent started over when it cannot open the session again: %s',
     { timeout: 60_000 },
-    async (way) => {
-      const chat = await signedOutInTheMiddle({});
+    async (way, ctx) => {
+      const { expect } = ctx;
+      const chat = await signedOutInTheMiddle(ctx, {});
       if (way === 'Sign in') {
         await chat.manager.authenticateThread(chat.threadId, 'test_login');
       } else {

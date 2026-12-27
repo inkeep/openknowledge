@@ -11,6 +11,7 @@ import {
   internals,
   makeManager,
   type RequestingAgentOptions,
+  setup as setupTest,
   tmp,
   waitUntil,
   writeRequestingAgentEntry,
@@ -173,6 +174,7 @@ describe('AcpThreadManager steering into the running turn', () => {
     > & { steeringBody?: (releasePath: string) => string },
     firstPrompt: string,
     extra?: Parameters<typeof makeManager>[2],
+    resources = { tmp, makeManager, waitUntil },
   ): Promise<{
     manager: AcpThreadManager;
     threadId: string;
@@ -185,6 +187,7 @@ describe('AcpThreadManager steering into the running turn', () => {
     wire: () => string[];
     received: () => string[];
   }> {
+    const { tmp, makeManager, waitUntil } = resources;
     const contentDir = tmp();
     const localDir = tmp();
     const releasePath = join(localDir, 'release-turn');
@@ -1288,12 +1291,17 @@ describe('AcpThreadManager steering into the running turn', () => {
       .map((event) => ({ setup, event })),
   );
 
-  test.each(heldCells)(
+  test.concurrent.for(heldCells)(
     'a follow-up left unsent by $setup, then $event, is kept exactly once and sent only when sent on a live connection',
-    async ({ setup, event }) => {
+    { timeout: 60_000 },
+    async ({ setup, event }, ctx) => {
+      const resources = setupTest(ctx);
+      const { expect, waitUntil } = resources;
       const { manager, threadId, events, release, received, localDir } = await runningTurn(
         { id: 'held-agent', promptBody: HELD_BODY },
         FIRST_PROMPT[setup],
+        undefined,
+        resources,
       );
       const F = 'FOLLOW-UP F';
       const rows = () =>
@@ -1440,7 +1448,6 @@ describe('AcpThreadManager steering into the running turn', () => {
 
       await manager.closeThread(threadId);
     },
-    60_000,
   );
 
   test.each(pairCells)(

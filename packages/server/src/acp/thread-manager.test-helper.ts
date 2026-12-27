@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, type TestContext, vi } from 'vitest';
 import type { AgentPresenceBroadcaster } from '../agent-presence.ts';
 import type { AgentSessionManager } from '../agent-sessions.ts';
 import type { LocalApiDispatch } from '../http/local-api-dispatch.ts';
@@ -25,8 +25,10 @@ let managers: AcpThreadManager[] = [];
 
 let fileSinkLoggers: PinoLogger[] = [];
 
+const createTempDir = () => mkdtempSync(join(tmpdir(), 'acp-thread-test-'));
+
 export function tmp(): string {
-  const d = mkdtempSync(join(tmpdir(), 'acp-thread-test-'));
+  const d = createTempDir();
   dirs.push(d);
   return d;
 }
@@ -47,7 +49,7 @@ export const realNow = performance.now.bind(performance);
 
 export let testDeadline = Number.POSITIVE_INFINITY;
 
-export function makeManager(
+function createManager(
   contentDir: AcpThreadManagerOptions['contentDir'],
   localDir: string,
   extra?: {
@@ -99,7 +101,7 @@ export function makeManager(
     maxThreads?: number;
   },
 ): AcpThreadManager {
-  const manager = new AcpThreadManager({
+  return new AcpThreadManager({
     attachmentSources: 'project',
     contentDir,
     localDir,
@@ -119,6 +121,10 @@ export function makeManager(
     resolveLoginShellPath: async () => null,
     ...extra,
   });
+}
+
+export function makeManager(...args: Parameters<typeof createManager>): AcpThreadManager {
+  const manager = createManager(...args);
   managers.push(manager);
   return manager;
 }
@@ -181,16 +187,60 @@ export function internals(manager: AcpThreadManager): {
   };
 }
 
-export async function waitUntil(pred: () => boolean, ms: number, what: string): Promise<void> {
-  const allowedMs = Math.min(ms, testDeadline - realNow());
-  if (allowedMs <= 0) {
-    throw new Error(`the test's wait budget was spent before waiting for ${what} began`);
+function waits(deadlineForTest: () => number) {
+  async function waitUntil(pred: () => boolean, ms: number, what: string): Promise<void> {
+    const allowedMs = Math.min(ms, deadlineForTest() - realNow());
+    if (allowedMs <= 0) {
+      throw new Error(`the test's wait budget was spent before waiting for ${what} began`);
+    }
+    const deadline = realNow() + allowedMs;
+    while (!pred()) {
+      if (realNow() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
   }
-  const deadline = realNow() + allowedMs;
-  while (!pred()) {
-    if (realNow() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
+
+  async function runOneTurn(
+    manager: AcpThreadManager,
+    agentId: string,
+    prompt: string,
+  ): Promise<string> {
+    const info = await manager.createThread({ agent: { source: 'custom', id: agentId } });
+    await waitUntil(
+      () => manager.getInfo(info.threadId)?.status === 'ready',
+      15_000,
+      'agent ready',
+    );
+    manager.sendPrompt(info.threadId, prompt);
+    await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'turn ended');
+    return info.threadId;
   }
+
+  return { waitUntil, runOneTurn };
+}
+
+export const { waitUntil, runOneTurn } = waits(() => testDeadline);
+
+function deadlineFrom(timeout: number): number {
+  return timeout > 0 ? realNow() + timeout - FAILURE_REPORT_RESERVE_MS : Number.POSITIVE_INFINITY;
+}
+
+export function setup({ expect, onTestFinished, task }: TestContext) {
+  const deadline = deadlineFrom(task.timeout);
+  return {
+    expect,
+    ...waits(() => deadline),
+    tmp() {
+      const dir = createTempDir();
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      return dir;
+    },
+    makeManager(...args: Parameters<typeof createManager>) {
+      const manager = createManager(...args);
+      onTestFinished(() => manager.destroy());
+      return manager;
+    },
+  };
 }
 
 const RESUMABLE_AGENT_TOOL_NAME = 'mcp__open-knowledge-cloud__projects';
@@ -588,13 +638,11 @@ export function writeRequestingAgentEntry(
 
 export function cleanUpAfterEachTest(): void {
   beforeEach(({ task }) => {
-    testDeadline =
-      task.timeout > 0
-        ? realNow() + task.timeout - FAILURE_REPORT_RESERVE_MS
-        : Number.POSITIVE_INFINITY;
+    if (!task.concurrent) testDeadline = deadlineFrom(task.timeout);
   });
 
-  afterEach(async () => {
+  afterEach(async ({ task }) => {
+    if (task.concurrent) return;
     testDeadline = Number.POSITIVE_INFINITY;
     await Promise.allSettled(managers.map((m) => m.destroy()));
     managers = [];
@@ -604,16 +652,4 @@ export function cleanUpAfterEachTest(): void {
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
     dirs = [];
   });
-}
-
-export async function runOneTurn(
-  manager: AcpThreadManager,
-  agentId: string,
-  prompt: string,
-): Promise<string> {
-  const info = await manager.createThread({ agent: { source: 'custom', id: agentId } });
-  await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'agent ready');
-  manager.sendPrompt(info.threadId, prompt);
-  await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'turn ended');
-  return info.threadId;
 }

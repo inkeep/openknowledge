@@ -1,22 +1,13 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, type TestContext, test } from 'vitest';
 import { isProcessAlive } from '../process-alive.ts';
 import type { SettledOpen } from './open-timeline.ts';
-import {
-  cleanUpAfterEachTest,
-  makeManager,
-  runOneTurn,
-  tmp,
-  waitUntil,
-  writeResumableAgentEntry,
-} from './thread-manager.test-helper.ts';
+import { setup, writeResumableAgentEntry } from './thread-manager.test-helper.ts';
 import type { AcpThreadManager } from './thread-manager.ts';
 
-cleanUpAfterEachTest();
-
 describe('AcpThreadManager persistence + resume', () => {
-  describe('a reopen whose agent stops answering', () => {
+  describe.concurrent('a reopen whose agent stops answering', () => {
     const linesIn = (path: string): string[] =>
       existsSync(path)
         ? readFileSync(path, 'utf8')
@@ -26,28 +17,22 @@ describe('AcpThreadManager persistence + resume', () => {
 
     type HungStep = 'initialize' | 'session/resume' | 'session/load' | 'session/set_config_option';
 
-    async function stuckReopen(opts: {
-      readonly caps: string;
-      readonly hangOn: HungStep;
-      readonly replayMs?: number;
-      readonly trailMs?: number;
-      readonly loadAnswersBeforeWindowEndMs?: number;
-      readonly initDelayMs?: number;
-      readonly savedModelPick?: string;
-      readonly savedModePick?: string;
-      readonly handshakeTimeoutMs: number;
-      readonly retryReplyWithinMs: number;
-    }): Promise<{
-      readonly manager: AcpThreadManager;
-      readonly reopenAfterRestart: () => Promise<AcpThreadManager>;
-      readonly opens: readonly SettledOpen[];
-      readonly threadId: string;
-      readonly failure: unknown;
-      readonly elapsedMs: number;
-      readonly hungPid: number;
-      readonly heldSteps: readonly string[];
-      readonly hangFile: string;
-    }> {
+    async function stuckReopen(
+      ctx: TestContext,
+      opts: {
+        readonly caps: string;
+        readonly hangOn: HungStep;
+        readonly replayMs?: number;
+        readonly trailMs?: number;
+        readonly loadAnswersBeforeWindowEndMs?: number;
+        readonly initDelayMs?: number;
+        readonly savedModelPick?: string;
+        readonly savedModePick?: string;
+        readonly handshakeTimeoutMs: number;
+        readonly retryReplyWithinMs: number;
+      },
+    ) {
+      const { expect, tmp, makeManager, runOneTurn, waitUntil } = setup(ctx);
       const contentDir = tmp();
       const localDir = tmp();
       const pidFile = join(localDir, 'pids.txt');
@@ -105,6 +90,8 @@ describe('AcpThreadManager persistence + resume', () => {
       if (hungPid === undefined) throw new Error('expected the reopened agent pid');
       const heldSteps = linesIn(`${hangFile}.received`);
       return {
+        expect,
+        waitUntil,
         manager,
         reopenAfterRestart,
         opens,
@@ -120,13 +107,17 @@ describe('AcpThreadManager persistence + resume', () => {
     async function expectCleanEndThenReopen(
       stuck: Awaited<ReturnType<typeof stuckReopen>>,
     ): Promise<void> {
-      const { manager, threadId } = stuck;
+      const { manager, threadId, expect } = stuck;
       expect(stuck.failure).toMatchObject({ code: 'spawn-failed' });
       expect(manager.getInfo(threadId)).toMatchObject({ archived: true, status: 'exited' });
-      await waitUntil(() => !isProcessAlive(stuck.hungPid), 10_000, 'the stuck agent stopped');
+      await stuck.waitUntil(
+        () => !isProcessAlive(stuck.hungPid),
+        10_000,
+        'the stuck agent stopped',
+      );
       rmSync(stuck.hangFile);
       await manager.resumeThread(threadId);
-      await waitUntil(
+      await stuck.waitUntil(
         () => manager.getInfo(threadId)?.status === 'ready',
         15_000,
         'the second reopen ready',
@@ -148,8 +139,9 @@ describe('AcpThreadManager persistence + resume', () => {
     ] as const)(
       'a reopen whose agent never answers $hangOn ends within the reply window and the next reopen works',
       { timeout: 45_000 },
-      async ({ hangOn, caps, message }) => {
-        const stuck = await stuckReopen({
+      async ({ hangOn, caps, message }, ctx) => {
+        const { expect } = ctx;
+        const stuck = await stuckReopen(ctx, {
           caps,
           hangOn,
           handshakeTimeoutMs: 30_000,
@@ -163,8 +155,9 @@ describe('AcpThreadManager persistence + resume', () => {
       },
     );
 
-    test('a slow initialize and a hung session/resume share one reply window', async () => {
-      const stuck = await stuckReopen({
+    test('a slow initialize and a hung session/resume share one reply window', async (ctx) => {
+      const { expect } = ctx;
+      const stuck = await stuckReopen(ctx, {
         caps: 'resume',
         hangOn: 'session/resume',
         initDelayMs: 3_000,
@@ -178,8 +171,9 @@ describe('AcpThreadManager persistence + resume', () => {
       await stuck.manager.closeThread(stuck.threadId);
     }, 45_000);
 
-    test('a session/load replay that stops well before the window ends fails at the window end', async () => {
-      const stuck = await stuckReopen({
+    test('a session/load replay that stops well before the window ends fails at the window end', async (ctx) => {
+      const { expect } = ctx;
+      const stuck = await stuckReopen(ctx, {
         caps: 'load',
         hangOn: 'session/load',
         replayMs: 5_000,
@@ -193,8 +187,9 @@ describe('AcpThreadManager persistence + resume', () => {
       await stuck.manager.closeThread(stuck.threadId);
     }, 60_000);
 
-    test('a session/load replay still sending history at the window end is not cut, and its stall then ends the reopen', async () => {
-      const stuck = await stuckReopen({
+    test('a session/load replay still sending history at the window end is not cut, and its stall then ends the reopen', async (ctx) => {
+      const { expect } = ctx;
+      const stuck = await stuckReopen(ctx, {
         caps: 'load',
         hangOn: 'session/load',
         replayMs: 4_000,
@@ -208,8 +203,9 @@ describe('AcpThreadManager persistence + resume', () => {
       await stuck.manager.closeThread(stuck.threadId);
     }, 60_000);
 
-    test('a reopen whose agent never answers a saved settings request ends, saves the chosen model and mode, and a reopen after a restart applies them', async () => {
-      const stuck = await stuckReopen({
+    test('a reopen whose agent never answers a saved settings request ends, saves the chosen model and mode, and a reopen after a restart applies them', async (ctx) => {
+      const { expect } = ctx;
+      const stuck = await stuckReopen(ctx, {
         caps: 'resume',
         hangOn: 'session/set_config_option',
         savedModelPick: 'opus',
@@ -220,7 +216,11 @@ describe('AcpThreadManager persistence + resume', () => {
       expect(stuck.heldSteps).toEqual(['session/set_config_option']);
       expect(stuck.failure).toMatchObject({ code: 'spawn-failed', message: ranOutOfTime });
       expect(stuck.elapsedMs).toBeLessThan(2_000 + 1_500);
-      await waitUntil(() => !isProcessAlive(stuck.hungPid), 10_000, 'the stuck agent stopped');
+      await stuck.waitUntil(
+        () => !isProcessAlive(stuck.hungPid),
+        10_000,
+        'the stuck agent stopped',
+      );
       const restarted = await stuck.reopenAfterRestart();
       const choices = (): unknown => {
         const info = restarted.getInfo(stuck.threadId);
@@ -232,7 +232,7 @@ describe('AcpThreadManager persistence + resume', () => {
       expect(choices()).toEqual({ model: 'opus', mode: 'plan' });
       rmSync(stuck.hangFile);
       await restarted.resumeThread(stuck.threadId);
-      await waitUntil(
+      await stuck.waitUntil(
         () => restarted.getInfo(stuck.threadId)?.status === 'ready',
         15_000,
         'the reopen after the restart ready',
@@ -241,8 +241,9 @@ describe('AcpThreadManager persistence + resume', () => {
       await restarted.closeThread(stuck.threadId);
     }, 45_000);
 
-    test('a session/load that answers inside the window gets no extra settings time when its replay quiet wait runs past the window', async () => {
-      const stuck = await stuckReopen({
+    test('a session/load that answers inside the window gets no extra settings time when its replay quiet wait runs past the window', async (ctx) => {
+      const { expect } = ctx;
+      const stuck = await stuckReopen(ctx, {
         caps: 'load',
         hangOn: 'session/set_config_option',
         savedModelPick: 'opus',
@@ -262,10 +263,15 @@ describe('AcpThreadManager persistence + resume', () => {
         archived: true,
         status: 'exited',
       });
-      await waitUntil(() => !isProcessAlive(stuck.hungPid), 10_000, 'the stuck agent stopped');
+      await stuck.waitUntil(
+        () => !isProcessAlive(stuck.hungPid),
+        10_000,
+        'the stuck agent stopped',
+      );
     }, 45_000);
 
-    test('a model picked while a reopen waits for an earlier pick to save is the model the reopen applies and keeps', async () => {
+    test('a model picked while a reopen waits for an earlier pick to save is the model the reopen applies and keeps', async (ctx) => {
+      const { expect, tmp, makeManager, runOneTurn, waitUntil } = setup(ctx);
       const contentDir = tmp();
       const localDir = tmp();
       writeResumableAgentEntry(localDir, 'pick-during-admission', {
@@ -325,7 +331,8 @@ describe('AcpThreadManager persistence + resume', () => {
       expect(model(restarted)).toBe('sonnet');
     }, 45_000);
 
-    test('a model picked after a close interrupts a reopen in its workspace step is the model the chat keeps', async () => {
+    test('a model picked after a close interrupts a reopen in its workspace step is the model the chat keeps', async (ctx) => {
+      const { expect, tmp, makeManager, runOneTurn, waitUntil } = setup(ctx);
       const contentDir = tmp();
       const localDir = tmp();
       writeResumableAgentEntry(localDir, 'pick-after-close', {
@@ -365,7 +372,8 @@ describe('AcpThreadManager persistence + resume', () => {
       expect(model(restarted)).toBe('opus');
     }, 45_000);
 
-    test('a reopen whose workspace preparation fails reports that failure, not an unsupported resume', async () => {
+    test('a reopen whose workspace preparation fails reports that failure, not an unsupported resume', async (ctx) => {
+      const { expect, tmp, makeManager, runOneTurn } = setup(ctx);
       const contentDir = tmp();
       const localDir = tmp();
       writeResumableAgentEntry(localDir, 'workspace-fails', { FAKE_CAPS: 'resume' });

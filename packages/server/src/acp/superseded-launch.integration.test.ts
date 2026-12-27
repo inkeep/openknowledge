@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { McpServerStdio } from '@agentclientprotocol/sdk';
 import { ACP_LAUNCH_FAILURE_LOG } from '@inkeep/openknowledge-core';
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, type TestContext, test, vi } from 'vitest';
 import type { AgentSessionManager } from '../agent-sessions.ts';
 import { getLogger } from '../logger.ts';
 import { waitWithinTestBudget } from '../wait-within-test-budget.test-helper.ts';
@@ -141,29 +141,28 @@ type StartedAgent = { pid: number };
 type Received = { pid: number; sessionId: string; text: string };
 type Settled = { ok: true; info: ThreadInfo } | { ok: false; error: string };
 
-let dirs: string[] = [];
-let managers: AcpThreadManager[] = [];
-let agentStates: string[] = [];
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  await Promise.allSettled(managers.map((manager) => manager.destroy()));
-  for (const state of agentStates) writeFileSync(join(state, 'shutdown'), '');
-  await waitWithinTestBudget(
-    'every scripted agent to exit',
-    () => agentStates.every((state) => startedIn(state).every(({ pid }) => processEnded(pid))),
-    { timeoutMs: 10_000 },
-  ).catch(() => {});
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  dirs = [];
-  managers = [];
-  agentStates = [];
+afterEach(({ task }) => {
+  if (!task.concurrent) vi.restoreAllMocks();
 });
 
-function tmp(): string {
+function tmp(onTestFinished: TestContext['onTestFinished']): string {
   const dir = mkdtempSync(join(tmpdir(), 'superseded-launch-'));
-  dirs.push(dir);
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+function agentState(onTestFinished: TestContext['onTestFinished']): string {
+  const state = tmp(onTestFinished);
+  onTestFinished(async () => {
+    writeFileSync(join(state, 'shutdown'), '');
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return;
+    await waitWithinTestBudget(
+      'every scripted agent to exit',
+      () => startedIn(state).every(({ pid }) => processEnded(pid)),
+      { timeoutMs: 10_000 },
+    );
+  });
+  return state;
 }
 
 function linesOf(path: string): string[] {
@@ -214,6 +213,7 @@ function quietPeriod(): Promise<void> {
 }
 
 function scriptedHarness(
+  onTestFinished: TestContext['onTestFinished'],
   env: Record<string, string> = {},
   entry: { id?: string; command?: string } = {},
   opts: {
@@ -222,10 +222,9 @@ function scriptedHarness(
     retryReplyWithinMs?: number;
   } = {},
 ) {
-  const contentDir = tmp();
-  const localDir = tmp();
-  const state = tmp();
-  agentStates.push(state);
+  const contentDir = tmp(onTestFinished);
+  const localDir = tmp(onTestFinished);
+  const state = agentState(onTestFinished);
   const agentPath = join(localDir, 'scripted-agent.mjs');
   writeFileSync(agentPath, SCRIPTED_AGENT);
   writeFileSync(
@@ -293,7 +292,7 @@ function scriptedHarness(
     ...(opts.sandboxAccess
       ? {
           agentCli: {
-            binDir: tmp(),
+            binDir: tmp(onTestFinished),
             pin: {},
             sandboxAccess: {
               wholeHosts: [],
@@ -311,7 +310,7 @@ function scriptedHarness(
         }
       : {}),
   });
-  managers.push(manager);
+  onTestFinished(() => manager.destroy());
   const started = (): StartedAgent[] => startedIn(state);
   return {
     manager,
@@ -384,10 +383,9 @@ const PI_BRIDGE_FOREIGN: PiAcpBridgeProbe = {
 };
 
 function piHarness(env: Record<string, string> = {}) {
-  const localDir = tmp();
-  const state = tmp();
-  const binDir = tmp();
-  agentStates.push(state);
+  const localDir = tmp(onTestFinished);
+  const state = agentState(onTestFinished);
+  const binDir = tmp(onTestFinished);
   const agentPath = join(localDir, 'scripted-agent.mjs');
   writeFileSync(agentPath, SCRIPTED_AGENT);
   const node = JSON.stringify(process.execPath);
@@ -409,7 +407,7 @@ function piHarness(env: Record<string, string> = {}) {
   let holding = false;
   const manager = new AcpThreadManager({
     attachmentSources: 'project',
-    contentDir: tmp(),
+    contentDir: tmp(onTestFinished),
     localDir,
     globalDir: null,
     registry: new AcpRegistry({
@@ -436,7 +434,7 @@ function piHarness(env: Record<string, string> = {}) {
       trust: 'added',
     }),
   });
-  managers.push(manager);
+  onTestFinished(() => manager.destroy());
   return {
     manager,
     holdProbes: (on: boolean) => {
@@ -553,7 +551,7 @@ async function closeAndAwaitAgentsGone(
 
 describe('a launch preparing its agent', () => {
   test('asks whether a Cloud chat needs the hosted MCP server while its agent command is still being checked', async () => {
-    const harness = scriptedHarness({}, {}, { holdCloudMcp: true });
+    const harness = scriptedHarness(onTestFinished, {}, {}, { holdCloudMcp: true });
     harness.hold(true);
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
 
@@ -576,7 +574,7 @@ describe('a launch preparing its agent', () => {
   }, 45_000);
 
   test('logs how long the Cloud MCP check took apart from how long the launch then waited on it', async () => {
-    const harness = scriptedHarness({}, {}, { holdCloudMcp: true });
+    const harness = scriptedHarness(onTestFinished, {}, {}, { holdCloudMcp: true });
     const info = vi.spyOn(log, 'info');
     onTestFinished(() => info.mockRestore());
     harness.hold(true);
@@ -614,7 +612,12 @@ describe('a launch preparing its agent', () => {
   }, 45_000);
 
   test('asks for the CLI sandbox sign-in while the login shell PATH lookup is still out', async () => {
-    const harness = scriptedHarness({}, { command: process.execPath }, { sandboxAccess: true });
+    const harness = scriptedHarness(
+      onTestFinished,
+      {},
+      { command: process.execPath },
+      { sandboxAccess: true },
+    );
     harness.hold(true);
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
 
@@ -637,6 +640,7 @@ describe('a launch preparing its agent', () => {
 
   test("that switches to the hosted Cloud MCP server still asks for the chat's sign-in, which the hosted server needs", async () => {
     const harness = scriptedHarness(
+      onTestFinished,
       {},
       { command: process.execPath },
       { holdCloudMcp: true, sandboxAccess: true },
@@ -665,6 +669,7 @@ describe('a launch preparing its agent', () => {
 
   test("abandoned while it waits for the chat's sign-in leaves the next resume's sign-in file on its MCP entry", async () => {
     const harness = scriptedHarness(
+      onTestFinished,
       { FAKE_CAPS: 'resume' },
       { command: process.execPath },
       { sandboxAccess: 'held', retryReplyWithinMs: 2_000 },
@@ -711,8 +716,9 @@ describe('a launch preparing its agent', () => {
 
   test('whose agent command is missing asks for no CLI sandbox sign-in', async () => {
     const harness = scriptedHarness(
+      onTestFinished,
       {},
-      { command: join(tmp(), 'missing-agent-command') },
+      { command: join(tmp(onTestFinished), 'missing-agent-command') },
       { sandboxAccess: true },
     );
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
@@ -730,7 +736,7 @@ describe('a launch preparing its agent', () => {
 
 describe("a launch's first message", () => {
   test('shows the words the launch names for its title while the transcript and the agent keep the whole launch prompt', async () => {
-    const harness = scriptedHarness();
+    const harness = scriptedHarness(onTestFinished);
     const typed = 'can we do some research about dragons here';
     const launchPrompt = `You're an agent working inside OpenKnowledge, with its MCP tools available to you. Let's work on @dragons.md using OpenKnowledge.\n\n> ${typed}`;
     const info = await harness.manager.createThread({
@@ -757,8 +763,11 @@ describe("a launch's first message", () => {
 });
 
 describe('a close during a thread launch', () => {
-  test('a first launch closed before it spawns starts no agent once its login shell lookup returns', async () => {
-    const harness = scriptedHarness();
+  test.concurrent('a first launch closed before it spawns starts no agent once its login shell lookup returns', async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const harness = scriptedHarness(onTestFinished);
     harness.hold(true);
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
     await waitWithinTestBudget(
@@ -775,8 +784,12 @@ describe('a close during a thread launch', () => {
     expect(harness.started()).toEqual([]);
   }, 45_000);
 
-  test('a first launch closed while its preparation is out asks for no CLI sandbox sign-in and starts no agent', async () => {
+  test.concurrent('a first launch closed while its preparation is out asks for no CLI sandbox sign-in and starts no agent', async ({
+    expect,
+    onTestFinished,
+  }) => {
     const harness = scriptedHarness(
+      onTestFinished,
       {},
       { command: process.execPath },
       { holdCloudMcp: true, sandboxAccess: true },
@@ -802,8 +815,12 @@ describe('a close during a thread launch', () => {
     expect(harness.started()).toEqual([]);
   }, 45_000);
 
-  test('a resume closed while it resolves the Cloud MCP server starts no agent once released', async () => {
+  test.concurrent('a resume closed while it resolves the Cloud MCP server starts no agent once released', async ({
+    expect,
+    onTestFinished,
+  }) => {
     const harness = scriptedHarness(
+      onTestFinished,
       { FAKE_CAPS: 'resume' },
       { command: process.execPath },
       { holdCloudMcp: true },
@@ -851,7 +868,7 @@ describe('a close during a thread launch', () => {
 
   test('a first launch closed during initialize reports no failure', async () => {
     const warn = vi.spyOn(log, 'warn');
-    const harness = scriptedHarness({ HOLD_FIRST_INIT: '1' });
+    const harness = scriptedHarness(onTestFinished, { HOLD_FIRST_INIT: '1' });
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
     const view = await observe(harness.manager, info.threadId);
     await waitWithinTestBudget(
@@ -875,7 +892,7 @@ describe('a close during a thread launch', () => {
 
   test('a first launch closed while its session opens reports no failure', async () => {
     const warn = vi.spyOn(log, 'warn');
-    const harness = scriptedHarness({ HOLD_FIRST_SESSION: '1' });
+    const harness = scriptedHarness(onTestFinished, { HOLD_FIRST_SESSION: '1' });
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
     const view = await observe(harness.manager, info.threadId);
     await waitWithinTestBudget(
@@ -899,13 +916,17 @@ describe('a close during a thread launch', () => {
 });
 
 describe('a retry superseding a thread first launch', () => {
-  test.skipIf(process.platform === 'win32')(
+  test.skipIf(process.platform === 'win32').concurrent(
     'a retry requested at the failed first launch failure report reports no failure after its own spawning status and serves the thread from one agent',
-    async () => {
-      const binDir = tmp();
+    async ({ expect, onTestFinished }) => {
+      const binDir = tmp(onTestFinished);
       const agentNode = join(binDir, 'agent-node');
       symlinkSync(process.execPath, agentNode);
-      const harness = scriptedHarness({}, { id: 'retried-agent', command: agentNode });
+      const harness = scriptedHarness(
+        onTestFinished,
+        {},
+        { id: 'retried-agent', command: agentNode },
+      );
       harness.hold(true);
       const info = await harness.manager.createThread({
         agent: { source: 'custom', id: 'retried-agent' },
@@ -952,13 +973,17 @@ describe('a retry superseding a thread first launch', () => {
     45_000,
   );
 
-  test.skipIf(process.platform === 'win32')(
+  test.skipIf(process.platform === 'win32').concurrent(
     'a retry requested at the failed first launch failure report sends no initial prompt',
-    async () => {
-      const binDir = tmp();
+    async ({ expect, onTestFinished }) => {
+      const binDir = tmp(onTestFinished);
       const agentNode = join(binDir, 'agent-node');
       symlinkSync(process.execPath, agentNode);
-      const harness = scriptedHarness({}, { id: 'retried-agent', command: agentNode });
+      const harness = scriptedHarness(
+        onTestFinished,
+        {},
+        { id: 'retried-agent', command: agentNode },
+      );
       harness.hold(true);
       const info = await harness.manager.createThread({
         agent: { source: 'custom', id: 'retried-agent' },
@@ -1083,10 +1108,14 @@ describe('a first launch that stays current', () => {
   test.skipIf(process.platform === 'win32')(
     'a retry after the first launch has failed sends no initial prompt',
     async () => {
-      const binDir = tmp();
+      const binDir = tmp(onTestFinished);
       const agentNode = join(binDir, 'agent-node');
       symlinkSync(process.execPath, agentNode);
-      const harness = scriptedHarness({}, { id: 'retried-agent', command: agentNode });
+      const harness = scriptedHarness(
+        onTestFinished,
+        {},
+        { id: 'retried-agent', command: agentNode },
+      );
       harness.hold(true);
       const info = await harness.manager.createThread({
         agent: { source: 'custom', id: 'retried-agent' },
@@ -1130,13 +1159,17 @@ describe('a first launch that stays current', () => {
 });
 
 describe('a launch requested while the thread is closing', () => {
-  test.skipIf(process.platform === 'win32')(
+  test.skipIf(process.platform === 'win32').concurrent(
     'a retry requested while the thread is closing is refused and starts no agent',
-    async () => {
-      const binDir = tmp();
+    async ({ expect, onTestFinished }) => {
+      const binDir = tmp(onTestFinished);
       const agentNode = join(binDir, 'agent-node');
       symlinkSync(process.execPath, agentNode);
-      const harness = scriptedHarness({}, { id: 'retried-agent', command: agentNode });
+      const harness = scriptedHarness(
+        onTestFinished,
+        {},
+        { id: 'retried-agent', command: agentNode },
+      );
       harness.hold(true);
       const info = await harness.manager.createThread({
         agent: { source: 'custom', id: 'retried-agent' },
@@ -1176,13 +1209,17 @@ describe('a launch requested while the thread is closing', () => {
     45_000,
   );
 
-  test.skipIf(process.platform === 'win32')(
+  test.skipIf(process.platform === 'win32').concurrent(
     'a retry requested just before a close begins is refused when its agent lookup returns and starts no agent',
-    async () => {
-      const binDir = tmp();
+    async ({ expect, onTestFinished }) => {
+      const binDir = tmp(onTestFinished);
       const agentNode = join(binDir, 'agent-node');
       symlinkSync(process.execPath, agentNode);
-      const harness = scriptedHarness({}, { id: 'retried-agent', command: agentNode });
+      const harness = scriptedHarness(
+        onTestFinished,
+        {},
+        { id: 'retried-agent', command: agentNode },
+      );
       harness.hold(true);
       const info = await harness.manager.createThread({
         agent: { source: 'custom', id: 'retried-agent' },
@@ -1222,8 +1259,11 @@ describe('a launch requested while the thread is closing', () => {
     45_000,
   );
 
-  test('a sign-in requested while the thread is closing is refused as closing, as a retry is', async () => {
-    const harness = scriptedHarness({ AUTH_MODE: '1' });
+  test.concurrent('a sign-in requested while the thread is closing is refused as closing, as a retry is', async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const harness = scriptedHarness(onTestFinished, { AUTH_MODE: '1' });
     const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
     await waitWithinTestBudget(
       'the first launch to park on a sign-in',
@@ -1243,8 +1283,11 @@ describe('a launch requested while the thread is closing', () => {
     expect(retried).toEqual({ ok: false, error: 'the thread is closing' });
   }, 45_000);
 
-  test('a resume requested while the thread is closing is refused and starts no agent', async () => {
-    const harness = scriptedHarness({ FAKE_CAPS: 'resume' });
+  test.concurrent('a resume requested while the thread is closing is refused and starts no agent', async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const harness = scriptedHarness(onTestFinished, { FAKE_CAPS: 'resume' });
     await harness.manager.init();
     const info = await harness.manager.createThread({
       agent: { source: 'custom', id: CODEX },
