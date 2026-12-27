@@ -488,6 +488,7 @@ const NOTE =
   '> [!question] Test question\n> **Who decides:** Orchid.[^1]\n\nafter\n\nEnd\n\n[^1]: A note.\n';
 
 test('text dragged out of a callout moves to where it is dropped, is copied with the copy key held, and is refused with a link only this window can open', async () => {
+  layOutEveryBlock();
   const link = 'ok-local-asset://example/staging/orchid.png';
   await open(NOTE.replace('End', `End \`${link}\``));
   await select('Orchid');

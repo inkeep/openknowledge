@@ -11,6 +11,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { markdown, mountClipboardEditor } from '../clipboard/clipboard-editor.test-helper';
 import { EditorContent } from '../EditorContent';
 import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { setEditorPath } from './doc-context';
 import { ImageInlineZoom } from './image-inline-zoom';
 
@@ -58,6 +59,7 @@ async function shownMap(): Promise<Element> {
   const picture = page.getByRole('img', { name: 'Map' });
   await expect.element(picture).toHaveProperty('naturalWidth', 8);
   await expect.poll(() => picture.element().getBoundingClientRect().width).toBe(8);
+  await expect.element(page.getByRole('status', { name: 'Loading image' })).not.toBeInTheDocument();
   return picture.element();
 }
 
@@ -92,6 +94,7 @@ test.each([
 ])(
   'dragging an inline picture from %s moves it with its relative address',
   async (where, before, after) => {
+    layOutEveryBlock();
     await imageRequestsDuring(MAP, async () => {
       const editor = await mountClipboardEditor(`${before}\n\nAfter\n`, 'journal/today');
       const offer = await dragToTheEndOf(editor, await shownMap());
