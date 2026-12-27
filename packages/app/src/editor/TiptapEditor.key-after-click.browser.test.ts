@@ -8,6 +8,7 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { initializeBrainScope } from '@/lib/brain-scope';
+import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { buildPatternDConstructorOptions } from './TiptapEditor';
 
@@ -240,6 +241,38 @@ function scrollableEditor(markdown: string) {
   view.focus();
   return { editor, view, host };
 }
+
+const LINES = Array.from({ length: 20 }, (_, i) => `Line ${i}`);
+
+test.each([
+  { what: 'empty lines', page: LINES.join('\n\n'), typed: '' },
+  { what: 'list items', page: LINES.map((line) => `- ${line}`).join('\n'), typed: 'x' },
+  { what: 'lines of a quote', page: LINES.map((line) => `> ${line}`).join('\n>\n'), typed: 'x' },
+  {
+    what: 'rows of a table',
+    page: ['| Line 0 |', '| - |', ...LINES.slice(1).map((line) => `| ${line} |`)].join('\n'),
+    typed: '',
+  },
+])('Enter for successive $what keeps the caret above the current composer inset', async (row) => {
+  const { editor, view, host } = scrollableEditor(row.page);
+  editor.commands.setTextSelection(textPosition(editor, 'Line 0') + 'Line 0'.length);
+  host.style.scrollPaddingBottom = '60px';
+  await userEvent.keyboard(`{Enter}${row.typed}`);
+  expect(host.scrollTop).toBe(0);
+
+  for (const inset of [60, 60, 60, 60, 90, 90, 0]) {
+    host.style.scrollPaddingBottom = `${inset}px`;
+    const before = { scrollTop: host.scrollTop, head: view.state.selection.head };
+    await userEvent.keyboard('{Enter}');
+    expect(view.state.selection.head).toBeGreaterThan(before.head);
+    const caret = view.coordsAtPos(view.state.selection.head);
+    const bottom = host.getBoundingClientRect().top + host.clientHeight;
+    expect(caret.bottom).toBeLessThanOrEqual(bottom - inset + 1);
+    if (inset === 0) expect(host.scrollTop).toBe(before.scrollTop);
+    if (row.typed) await userEvent.keyboard(row.typed);
+  }
+  expect(host.scrollTop).toBeGreaterThan(0);
+});
 
 test('typing skips exact caret measurement in a fully visible paragraph but scrolls to a distant one', () => {
   const { editor, view, host } = scrollableEditor(

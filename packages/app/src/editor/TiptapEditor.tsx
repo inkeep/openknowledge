@@ -39,6 +39,7 @@ import { claimRenameFocus, finishRenameFocus } from './rename-focus-intent';
 
 const editorCtorStartTimes = new WeakMap<object, number>();
 
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { type Transaction as PMTransaction, TextSelection } from '@tiptap/pm/state';
 import type { EditorView as PMEditorView } from '@tiptap/pm/view';
 import { CommentAnchorLayer } from '@/comments/anchor-decorations';
@@ -463,23 +464,37 @@ function keepTableCellUnderPointer(view: PMEditorView, event: MouseEvent): void 
   requestAnimationFrame(() => scroller.style.removeProperty('scroll-padding-bottom'));
 }
 
-function caretBlockIsVisible(view: PMEditorView): boolean {
+function topLevelLineOf(view: PMEditorView, $head: ResolvedPos): HTMLElement | null {
+  if ($head.depth !== 1) return null;
+  const block = view.nodeDOM($head.before());
+  const isLine =
+    block instanceof HTMLElement &&
+    block.parentElement === view.dom &&
+    block.matches('p,h1,h2,h3,h4,h5,h6');
+  return isLine && block.scrollWidth <= block.clientWidth ? block : null;
+}
+
+function scrollCaretIntoView(view: PMEditorView): boolean {
   const { selection } = view.state;
-  if (!(selection instanceof TextSelection) || !selection.empty || selection.$head.depth !== 1)
-    return false;
-  const block = view.nodeDOM(selection.$head.before());
-  if (
-    !(block instanceof HTMLElement) ||
-    block.parentElement !== view.dom ||
-    block.childElementCount !== 0 ||
-    !block.matches('p,h1,h2,h3,h4,h5,h6')
-  )
-    return false;
+  if (!(selection instanceof TextSelection) || !selection.empty) return false;
   const viewport = window.visualViewport;
-  if (viewport?.scale !== 1 || !editorScrollContainerOf(view.dom)) return false;
-  if (block.scrollWidth > block.clientWidth) return false;
-  const rect = block.getBoundingClientRect();
+  const pane = editorScrollContainerOf(view.dom);
+  if (viewport?.scale !== 1 || !pane) return false;
+  const line = topLevelLineOf(view, selection.$head);
+  const rect = line?.getBoundingClientRect();
+  const inset = Number.parseFloat(getComputedStyle(pane).scrollPaddingBottom);
+  if (inset > 0) {
+    const bottom = pane.getBoundingClientRect().top + pane.clientTop + pane.clientHeight - inset;
+    if (!rect || rect.bottom > bottom) {
+      const covered = view.coordsAtPos(selection.head).bottom - bottom;
+      if (covered > 0) pane.scrollTop += Math.ceil(covered);
+      return false;
+    }
+  }
   if (
+    !line ||
+    !rect ||
+    line.childElementCount !== 0 ||
     rect.left <= 0 ||
     rect.top <= 0 ||
     rect.right >= viewport.width ||
@@ -487,7 +502,7 @@ function caretBlockIsVisible(view: PMEditorView): boolean {
   )
     return false;
 
-  for (const ancestor of getOverflowAncestors(block, [], false)) {
+  for (const ancestor of getOverflowAncestors(line, [], false)) {
     if (!(ancestor instanceof Element)) continue;
     const bounds = ancestor.getBoundingClientRect();
     const left = bounds.left + ancestor.clientLeft;
@@ -532,7 +547,7 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
         ...(placeholder === undefined ? {} : { 'data-empty-placeholder': placeholder }),
       }),
       ...clipboard.editorProps,
-      handleScrollToSelection: caretBlockIsVisible,
+      handleScrollToSelection: scrollCaretIntoView,
       handleDOMEvents: {
         ...clipboard.editorProps.handleDOMEvents,
         mousedown: keepTableCellUnderPointer,

@@ -364,7 +364,7 @@ describe('from the keyboard, the toolbar', () => {
 
     await expect
       .poll(() => markdownOf(editor))
-      .toBe('### One\n\n- Two\n\n> Three\n\n1. Four\n\n```js\nFive\n```\n\n- [ ] Six');
+      .toBe('### One\n\n- Two\n\n> Three\n\n1. Four\n\n```\nFive\n```\n\n- [ ] Six');
   });
 
   test.each([

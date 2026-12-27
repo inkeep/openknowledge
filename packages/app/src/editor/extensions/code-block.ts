@@ -1,4 +1,5 @@
 import { DocumentCodeBlockFidelity as BaseDocumentCodeBlockFidelity } from '@inkeep/openknowledge-core/extensions/code-block-fidelity';
+import { Extension, getExtensionField } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { CodeBlockView } from './CodeBlockView';
 import { createCodeBlockGrammars } from './code-block-grammars';
@@ -14,6 +15,28 @@ export const DocumentCodeBlockFidelity = BaseDocumentCodeBlockFidelity.extend({
       enableTabIndentation: true,
       tabSize: 2,
     } as ReturnType<NonNullable<typeof this.parent>>;
+  },
+
+  addExtensions() {
+    const { name, options, storage } = this;
+    return [
+      Extension.create({
+        name: 'codeBlockExit',
+        addKeyboardShortcuts() {
+          const { editor } = this;
+          const shortcuts = getExtensionField<
+            NonNullable<typeof BaseDocumentCodeBlockFidelity.config.addKeyboardShortcuts>
+          >(BaseDocumentCodeBlockFidelity, 'addKeyboardShortcuts', {
+            name,
+            options,
+            storage,
+            editor,
+            type: editor.schema.nodes[name],
+          });
+          return { Enter: shortcuts().Enter };
+        },
+      }),
+    ];
   },
 
   addNodeView() {

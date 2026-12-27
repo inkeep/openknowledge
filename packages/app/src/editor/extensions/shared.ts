@@ -8,7 +8,6 @@ import { KeyboardNav } from '../block-ux/keyboard-nav';
 import { CodeFenceInputRule } from '../code-fence-input-rule';
 import { TiptapFindReplace } from '../find-replace/tiptap-find-replace-extension';
 import { GfmAutolink } from '../gfm-autolink-plugin';
-import { admitAssetUpload } from '../image-upload/index.ts';
 import { uploadTransferBreadcrumbs } from '../image-upload/upload-breadcrumbs.ts';
 import { InlineLinkInputRule } from '../inline-link-input-rule';
 import { MathInputRule } from '../math-input-rule';
@@ -41,7 +40,7 @@ import { LocalRenderDrag } from './local-render-drag';
 import { MarkdownCheckboxes } from './markdown-checkboxes';
 import { MathInline } from './math-inline';
 import { MentionSuggestionExtension } from './mention-suggestion';
-import { insertDroppedFiles, PageFolderDrop } from './page-file-drop';
+import { PageFolderDrop, takeDroppedFiles } from './page-file-drop';
 import { PastedFileUpload } from './pasted-file-upload';
 import { PastedLinkEnd } from './pasted-link-end';
 import { RawMdxFallback } from './raw-mdx-fallback';
@@ -122,12 +121,7 @@ export const sharedExtensions = [
     },
   }),
   PageFolderDrop,
-  FileHandler.configure({
-    onDrop(editor, files, pos) {
-      if (!admitAssetUpload(editor, files)) return;
-      insertDroppedFiles(editor, files, pos);
-    },
-  }),
+  FileHandler.configure({ onDrop: takeDroppedFiles }),
   PastedFileUpload,
   PastedLinkEnd,
   HeadingAnchors,

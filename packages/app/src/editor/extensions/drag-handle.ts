@@ -145,17 +145,18 @@ function posAfterOwnEdits(
 
 type Dragging = NonNullable<EditorView['dragging']> & { readonly node?: NodeSelection };
 
-function wholeBlocksIn(state: EditorState, selection: Selection): XmlElement[] {
-  const blocks: XmlElement[] = [];
+function wholeNodesIn(state: EditorState, selection: Selection): XmlElement[] {
+  const nodes: XmlElement[] = [];
   const { content, openStart, openEnd } = selection.content();
-  if (openStart > 0 || openEnd > 0 || !content.firstChild?.isBlock) return blocks;
-  state.doc.nodesBetween(selection.from, selection.to, (_block, pos) => {
+  const isWhole = selection instanceof NodeSelection || content.firstChild?.isBlock;
+  if (openStart > 0 || openEnd > 0 || !isWhole) return nodes;
+  state.doc.nodesBetween(selection.from, selection.to, (_node, pos) => {
     if (pos < selection.from) return true;
     const element = yElementAtPos(state, pos);
-    if (element) blocks.push(element);
+    if (element) nodes.push(element);
     return false;
   });
-  return blocks;
+  return nodes;
 }
 
 function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean): Plugin {
@@ -167,7 +168,7 @@ function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean
         const { state } = editorView;
         const dragged: Dragging | null = editorView.dragging;
         if (!dragged) return;
-        taken = wholeBlocksIn(state, dragged.node ?? state.selection);
+        taken = wholeNodesIn(state, dragged.node ?? state.selection);
         target?.addEventListener('dragend', letGo, { once: true });
       };
       const letGo = () => {
@@ -198,7 +199,7 @@ function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean
     props: {
       handleDOMEvents: {
         drop({ state }, event) {
-          const isGone = taken.every((block) => posOfYElement(state, block) === null);
+          const isGone = taken.every((element) => posOfYElement(state, element) === null);
           if (taken.length === 0 || !isGone) return false;
           event.preventDefault();
           return true;

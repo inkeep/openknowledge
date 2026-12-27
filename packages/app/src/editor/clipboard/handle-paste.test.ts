@@ -358,6 +358,63 @@ describe('words pasted into a block stay in that block', () => {
   });
 });
 
+const googleDocsHtml = (...runs: [text: string, weight: number][]) =>
+  `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">${runs
+    .map(
+      ([text, weight]) =>
+        `<span style="font-weight:${weight};white-space:pre-wrap;">${text}</span>`,
+    )
+    .join('')}</b>`;
+
+describe('the spaces at the ends of copied words', () => {
+  test.each<[string, Clipboard, string]>([
+    [
+      'words from Google Docs',
+      { 'text/plain': ' the red one ', 'text/html': googleDocsHtml([' the red one ', 400]) },
+      'Take the red one today\n',
+    ],
+    [
+      'words with a bold one among them',
+      {
+        'text/plain': ' the red one ',
+        'text/html': googleDocsHtml([' the ', 400], ['red', 700], [' one ', 400]),
+      },
+      'Take the **red** one today\n',
+    ],
+    ['Markdown as plain text', { 'text/plain': ' the `red` one ' }, 'Take the `red` one today\n'],
+    [
+      'words from this app, whose Markdown spells the spaces out,',
+      {
+        'text/plain': '&#x20;**the red** one&#x20;\n',
+        'text/html': '<p data-pm-slice="1 1 []"> <strong>the red</strong> one </p>',
+      },
+      'Take **the red** one today\n',
+    ],
+    [
+      'words from a web page, whose space has a name of its own,',
+      {
+        'text/plain': ' the red one',
+        'text/html': '<meta charset="utf-8"><span><span>&nbsp;</span>the red one</span>',
+      },
+      'Take\u00a0the red onetoday\n',
+    ],
+  ])('%s stand between other words with them', (_what, clipboard, saved) => {
+    const editor = editorWith('Taketoday\n');
+    selectText(editor, 'today');
+    editor.commands.setTextSelection(editor.state.selection.from);
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(savedMarkdown(editor)).toBe(saved);
+  });
+
+  test('the one in front does not begin a paragraph', () => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': ' the **red** one' })).toBe(true);
+    expect(savedMarkdown(editor)).toBe('the **red** one\n');
+  });
+});
+
 const formulaHtml = (tex: string, display = '') =>
   `<span><math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
 

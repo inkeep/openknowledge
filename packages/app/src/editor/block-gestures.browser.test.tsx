@@ -615,6 +615,54 @@ test.each([
   },
 );
 
+function someoneElsesPicture(change: (picture: Y.XmlElement) => void) {
+  someoneElse((theirs) => {
+    const [picture] = theirs.createTreeWalker(
+      (node) => node instanceof Y.XmlElement && node.nodeName === 'image',
+    );
+    assert(picture instanceof Y.XmlElement);
+    change(picture);
+  });
+}
+
+test.each([
+  {
+    happens: 'types before it and describes it anew, it is put down with that',
+    change: () => {
+      someoneElseTypesAfter('See');
+      someoneElsesPicture((picture) => picture.setAttribute('alt', 'Plan'));
+    },
+    dropped: `First![Plan](${SHOT})\n\nSee 4711 **now**  here\n`,
+  },
+  {
+    happens: 'deletes it and types elsewhere, letting go moves nothing',
+    change: () => {
+      someoneElsesPicture((picture) => {
+        const line = picture.parent;
+        assert(line instanceof Y.XmlElement);
+        line.delete(line.toArray().indexOf(picture), 1);
+      });
+      someoneElseTypesAfter('First');
+    },
+    dropped: 'First 4711\n\nSee **now**  here\n',
+  },
+])(
+  'when a picture is dragged out of a sentence and someone else $happens',
+  async ({ change, dropped }) => {
+    await open(`First\n\nSee **now** ![Map](${SHOT}) here\n`);
+    const picture = page.getByRole('img', { name: 'Map' });
+    await expect.poll(() => picture.element().getBoundingClientRect().height).toBeGreaterThan(40);
+    await select('here');
+    await drag(middle(picture.element().getBoundingClientRect()), endOf('First'), async () => {
+      await expect.poll(() => editor.view.dragging).toBeTruthy();
+      change();
+      await vi.waitFor(() => expect(rangeOf('4711')).toBeTruthy());
+    });
+    await expect.poll(() => editor.view.dragging).toBeNull();
+    expect(saved()).toBe(dropped);
+  },
+);
+
 test.each([
   {
     piece: 'selected text is given up and someone else types right after it',

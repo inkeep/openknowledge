@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { expect, onTestFinished, test } from 'vitest';
-import { cdp } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { EditorContent } from '../EditorContent';
 import { sharedExtensions } from './shared';
@@ -20,6 +20,24 @@ function mountEditor() {
   onTestFinished(() => view.unmount());
   return editor;
 }
+
+test('a third Enter after code removes the two blank lines and continues below', async () => {
+  const editor = mountEditor();
+  editor.commands.setCodeBlock();
+  editor.view.focus();
+  await userEvent.keyboard('run{Enter}{Enter}{Enter}next');
+  expect(editor.state.doc.child(0).textContent).toBe('run');
+  expect(editor.state.doc.child(1).type.name).toBe('paragraph');
+  expect(editor.state.doc.child(1).textContent).toBe('next');
+});
+
+test('Enter stays in an empty code block and before more code', async () => {
+  const editor = mountEditor();
+  editor.commands.setCodeBlock();
+  editor.view.focus();
+  await userEvent.keyboard('{Enter}end{Home}{Enter}{Enter}{Enter}more');
+  expect(editor.state.doc.child(0).textContent).toBe('\n\n\n\nmoreend');
+});
 
 test('mounts code blocks without a layout per block when the selection is empty', async () => {
   const editor = mountEditor();

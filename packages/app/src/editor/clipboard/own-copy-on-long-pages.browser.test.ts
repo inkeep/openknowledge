@@ -4,7 +4,13 @@ import {
 } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import type { Node } from '@tiptap/pm/model';
 import { NodeSelection, PluginKey } from '@tiptap/pm/state';
-import { CellSelection, cellAround } from '@tiptap/pm/tables';
+import {
+  CellSelection,
+  cellAround,
+  mergeCells,
+  setCellAttr,
+  toggleHeaderCell,
+} from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -393,12 +399,14 @@ describe('a copy made in another window', () => {
     return channel;
   }
 
-  async function copyAndHear(): Promise<{ clipboard: DataTransfer; sent: CopiedMessage }> {
+  async function copyAndHear(
+    source = SOURCE,
+  ): Promise<{ clipboard: DataTransfer; sent: CopiedMessage }> {
     const heard = Promise.withResolvers<CopiedMessage>();
     openWindow().onmessage = ({ data }: MessageEvent<CopiedMessage>) => {
       if (data.kind === 'copied') heard.resolve(data);
     };
-    const clipboard = await copy(SOURCE, everything);
+    const clipboard = await copy(source, everything);
     return { clipboard, sent: await heard.promise };
   }
 
@@ -418,6 +426,14 @@ describe('a copy made in another window', () => {
     await tell({ kind: 'copied', markdown: 'An older copy', copiedAt: sent.copiedAt });
 
     expect(saved(await pasteInto('replace me', everything, clipboard))).toBe(SOURCE);
+  });
+
+  test('keeps the picture of a page that is only a table when nothing is heard from there', async () => {
+    const table = '| Way |\n| - |\n| See ![map](./map.png) first |\n';
+    const { clipboard, sent } = await copyAndHear(table);
+    await tell({ kind: 'copied', markdown: null, copiedAt: sent.copiedAt + 1 });
+
+    expect(saved(await pasteInto('replace me', everything, clipboard))).toBe(table);
   });
 
   test('still arrives when that window runs a version with content this one does not know', async () => {
@@ -456,6 +472,140 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
       const selection = CellSelection.create(editor.state.doc, cellOf(first), cellOf(last));
       editor.view.dispatch(editor.state.tr.setSelection(selection));
     };
+
+  const copiedHeadings = () => copy('| East | West |\n| - | - |\n| x | y |', cells('East', 'West'));
+  const target = '| A | B | C |\n| :--- | ---: | :---: |\n| one | two | three |';
+
+  test('typing after a cell paste continues after the last value', async () => {
+    const page = await pasteInto(target, before('two'), await copiedHeadings());
+    await userEvent.keyboard('q');
+    expect(saved(page)).toContain('| one | East | Westq |');
+  });
+
+  test.each([
+    ['in the text before a divider that ends the last pasted cell', false, 'oneq, thematicBreak'],
+    ['in the last pasted cell when it holds only a divider', true, 'q'],
+  ])('typing goes on %s', async (_where, withoutText, expected) => {
+    const values = await copy('| a |\n| - |\n| one |', (editor) => {
+      cells('one', 'one')(editor);
+      const { $anchorCell } = editor.state.selection as CellSelection;
+      const start = textPosition(editor, 'one');
+      const behindText = start + 'one'.length + 1;
+      editor.commands.insertContentAt(behindText, { type: 'thematicBreak' });
+      if (withoutText) editor.commands.deleteRange({ from: start - 1, to: behindText });
+      const $cell = editor.state.doc.resolve($anchorCell.pos);
+      editor.view.dispatch(editor.state.tr.setSelection(new CellSelection($cell)));
+    });
+    const page = await pasteInto('| A |\n| - |\n| 1 |', before('1'), values);
+    await userEvent.keyboard('q');
+    const [heading, row] = page.state.doc.child(0).children;
+    expect(heading.textContent).toBe('A');
+    const blocks = row.child(0).children.map(({ type, textContent }) => textContent || type.name);
+    expect(blocks.join(', ')).toBe(expected);
+  });
+
+  const kinds = (page: Editor) =>
+    page.state.doc.child(0).children.map((row) => row.children.map(({ type }) => type.name));
+  const toggleHeading =
+    (text: string): Place =>
+    (editor) => {
+      cells(text, text)(editor);
+      toggleHeaderCell(editor.state, editor.view.dispatch);
+    };
+
+  test('pasted cells take the kind, alignment and width of the cells they land in', async () => {
+    const look = (page: Editor) => [
+      kinds(page),
+      page.state.doc
+        .child(0)
+        .children.map((row) => row.children.map(({ attrs }) => [attrs.align, attrs.colwidth])),
+    ];
+    const headingAndCell = await copy('| East | West |\n| - | - |\n| x | y |', (editor) => {
+      toggleHeading('West')(editor);
+      cells('East', 'West')(editor);
+    });
+    let before: ReturnType<typeof look> = [];
+    const page = await pasteInto(
+      target,
+      (editor) => {
+        cells('A', 'one')(editor);
+        setCellAttr('colwidth', [220])(editor.state, editor.view.dispatch);
+        toggleHeading('one')(editor);
+        before = look(editor);
+        cells('A', 'three')(editor);
+      },
+      headingAndCell,
+    );
+    expect(saved(page)).toContain('| East | West | East |');
+    expect(before[0]).toEqual([
+      ['tableHeader', 'tableHeader', 'tableHeader'],
+      ['tableHeader', 'tableCell', 'tableCell'],
+    ]);
+    expect(look(page)).toEqual(before);
+  });
+
+  test.each([
+    [
+      'below the last row',
+      target,
+      'three',
+      '| A | B | C |  |\n| :--- | ---: | :---: | - |\n| one | two | 1 | 2 |\n|  |  | 3 | 4 |\n',
+    ],
+    [
+      'below a lone heading',
+      '| A | B |\n| :- | -: |',
+      'B',
+      '| A | 1 | 2 |\n| :- | -: | - |\n|  | 3 | 4 |\n',
+    ],
+  ])(
+    'new cells %s take the alignment of their column and nothing else',
+    async (_where, source, first, expected) => {
+      const values = await copy('| h | i |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |', cells('1', '4'));
+      const page = await pasteInto(source, before(first), values);
+      expect(saved(page)).toBe(expected);
+      const [, ...rows] = kinds(page);
+      const pastedBelow = rows.flatMap((row) => row.slice(-2));
+      expect(new Set(pastedBelow)).toEqual(new Set(['tableCell']));
+    },
+  );
+
+  test('values copied beside merged cells stay in their columns', async () => {
+    const source = '| h | i | j |\n| - | - | - |\n| up | | right |\n| a | b | c |\n| d | e | f |';
+    const merged = await copy(source, (editor) => {
+      cells('up', 'a')(editor);
+      const { doc } = editor.state;
+      const { $anchorCell } = editor.state.selection as CellSelection;
+      const beside = doc.resolve($anchorCell.pos + ($anchorCell.nodeAfter?.nodeSize ?? 0));
+      editor.view.dispatch(editor.state.tr.setSelection(new CellSelection($anchorCell, beside)));
+      mergeCells(editor.state, editor.view.dispatch);
+      cells('a', 'd')(editor);
+      mergeCells(editor.state, editor.view.dispatch);
+      cells('up', 'f')(editor);
+    });
+    const page = await pasteInto(
+      '| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |',
+      before('1'),
+      merged,
+    );
+    expect(saved(page)).toBe(
+      '| A | B | C |\n| - | - | - |\n| up |  | right |\n| a<br />d | b | c |\n|  | e | f |\n',
+    );
+  });
+
+  test.each<[string, string, Place, string]>([
+    ['another table', target, before('two'), '| one | 1. Milk | Ann |\n|  | 2. Bread | Ben |'],
+    ['an empty page', '', everything, '| 1. Milk | Ann |\n| - | - |\n| 2. Bread | Ben |'],
+  ])('cells that read like a list stay cells in %s', async (_where, source, place, expected) => {
+    const list = '| a | b |\n| - | - |\n| 1. Milk | Ann |\n| 2. Bread | Ben |';
+    const page = await pasteInto(source, place, await copy(list, cells('1. Milk', 'Ben')));
+    expect(saved(page)).toContain(expected);
+  });
+
+  test('a selected row repeats and clips copied values before typing continues', async () => {
+    const page = await pasteInto(target, cells('one', 'three'), await copiedHeadings());
+    await userEvent.keyboard('q');
+    expect(saved(page)).toContain('| East | West | Eastq |');
+  });
 
   const readAgain = (editor: Editor) =>
     editor.schema.nodeFromJSON(markdown.parseWithFallback(saved(editor)));

@@ -6,11 +6,15 @@ import { folderDropMessage } from '../image-upload/upload-failure.ts';
 import { messageCopy, toastUploadFailure } from '../image-upload/upload-refusal-copy.ts';
 import { positionOutsideSelfClosingComponent } from './self-closing-component-selection';
 
-export function insertDroppedFiles(editor: Editor, files: readonly File[], pos: number): void {
+function insertDroppedFiles(editor: Editor, files: readonly File[], pos: number): void {
   const insertPos = positionOutsideSelfClosingComponent(editor.state.doc, pos);
   for (const file of files) {
     uploadAndInsert(file, editor, insertPos, { entry: 'drop' });
   }
+}
+
+export function takeDroppedFiles(editor: Editor, files: readonly File[], pos: number): void {
+  if (admitAssetUpload(editor, files)) insertDroppedFiles(editor, files, pos);
 }
 
 export const PageFolderDrop = Extension.create({

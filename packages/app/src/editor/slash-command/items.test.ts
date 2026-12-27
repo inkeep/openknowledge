@@ -137,7 +137,7 @@ describe('what a slash command writes', () => {
       'Ordered List': '1. \n',
       'Task List': '- [ ] &#x20;\n',
       Quote: '>\n',
-      'Code Block': '```js\n\n```\n',
+      'Code Block': '```\n\n```\n',
       Table: '|  |  |  |\n| - | - | - |\n|  |  |  |\n|  |  |  |\n',
       Separator: '---\n\n',
       Footnote: '[^1]\n\n[^1]: \n',

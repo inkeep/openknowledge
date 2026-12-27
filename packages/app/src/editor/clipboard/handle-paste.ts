@@ -9,6 +9,7 @@ import {
   Fragment,
   type Node as ProseMirrorNode,
   type ResolvedPos,
+  type Schema,
   Slice,
 } from '@tiptap/pm/model';
 import { type EditorState, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
@@ -16,8 +17,11 @@ import {
   CellSelection,
   __insertCells as insertCells,
   isInTable,
+  __pastedCells as pastedCells,
   handlePaste as pasteIntoTableCells,
   selectedRect,
+  TableMap,
+  type TableRect,
 } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
@@ -144,7 +148,7 @@ function handleDropOrPaste(
       : plain;
 
   const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
-  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source)) {
+  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
     return true;
@@ -158,7 +162,7 @@ function handleDropOrPaste(
   }
 
   const gfm = dt.getData('text/x-gfm') || (html ? '' : dt.getData('text/markdown'));
-  if (gfm && tryBranchMarkdown(view, gfm, deps, 'B', source)) {
+  if (gfm && tryBranchMarkdown(view, gfm, deps, 'B', source, plain)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
     return true;
@@ -168,14 +172,16 @@ function handleDropOrPaste(
   const early =
     html && !isFromEditor && isInOneTable(view.state) ? readClipboardHtml(view, html) : null;
   const cells = early?.mdast ? copiedCells(early.mdast, html) : null;
+  const isWholeCellsFromEditor = isFromEditor && slice !== undefined && isWholeCells(slice);
 
   if (
     plain &&
     html &&
     plainIsMarkdown &&
     !cells &&
+    !isWholeCellsFromEditor &&
     !isPageText(markdown, html, 'wysiwyg', source) &&
-    tryBranchMarkdown(view, withCallouts(view, markdown, source), deps, 'B', source)
+    tryBranchMarkdown(view, withCallouts(view, markdown, source), deps, 'B', source, plain)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
@@ -190,6 +196,13 @@ function handleDropOrPaste(
     });
     const copied = surface === 'paste' ? lastCopiedSlice(plain, view.state.schema) : undefined;
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
+    const payload = copied ?? slice;
+    const cells = payload && isInTable(view.state) && pastedCells(payload);
+    if (cells) {
+      const tr = buildCellsTr(view.state, cells.rows);
+      view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+      return true;
+    }
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
     return (
       slice !== undefined &&
@@ -208,7 +221,7 @@ function handleDropOrPaste(
   }
 
   const docBefore = view.state.doc;
-  if (mdast && tryBranchHtml(view, mdast, html, cells?.rows ?? 0, deps, source)) {
+  if (mdast && tryBranchHtml(view, mdast, html, cells?.rows ?? 0, deps, source, plain)) {
     logSourceDetected({
       view: 'wysiwyg',
       branch: 'D',
@@ -225,7 +238,7 @@ function handleDropOrPaste(
   }
 
   if (plain) {
-    if (plainIsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text')) {
+    if (plainIsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       return true;
@@ -503,6 +516,7 @@ function tryBranchMarkdown(
   deps: PasteDispatcherDeps,
   branchLabel: 'B' | 'E' | 'url' | 'internal',
   source: ClipboardSource,
+  copied = '',
 ): boolean {
   let json: JSONContent;
   try {
@@ -519,7 +533,7 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, branchLabel);
+  return applyJsonSlice(view, json, source, branchLabel, copied);
 }
 
 type ReadHtml =
@@ -555,6 +569,7 @@ function tryBranchHtml(
   copiedRows: number,
   deps: PasteDispatcherDeps,
   source: ClipboardSource,
+  copied: string,
 ): boolean {
   let markdown: string;
   try {
@@ -588,7 +603,7 @@ function tryBranchHtml(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, 'D', { bytes: html.length, copiedRows });
+  return applyJsonSlice(view, json, source, 'D', copied, { bytes: html.length, copiedRows });
 }
 
 function isParagraphOrHeading(node: ProseMirrorNode): boolean {
@@ -892,6 +907,29 @@ function buildSiblingSpliceTr(state: EditorState, docNode: ProseMirrorNode): Tra
   }
 }
 
+function withSpacesAround(
+  { schema, selection }: EditorState,
+  words: ProseMirrorNode,
+  copied: string,
+): ProseMirrorNode {
+  const text = words.textBetween(0, words.content.size, '', '\ufffc');
+  if (!text) return words;
+  const { sourceLiteral } = schema.marks;
+  const startsLine = selection.$from.parentOffset === 0;
+  const before = startsLine || /^\s/.test(text) ? undefined : /^[ \t]+/.exec(copied)?.[0];
+  const after = /\s$/.test(text) ? undefined : /[ \t]+$/.exec(copied)?.[0];
+  const inPlainText = (spaces?: string) => (spaces ? [schema.text(spaces)] : []);
+  const spelledPlainly = words.children.map((child, at) => {
+    const isAtEdge = at === words.childCount - 1 || (at === 0 && !startsLine);
+    return isAtEdge && /^[ \t]+$/.test(child.text ?? '')
+      ? child.mark(sourceLiteral.removeFromSet(child.marks))
+      : child;
+  });
+  return words.copy(
+    Fragment.from([...inPlainText(before), ...spelledPlainly, ...inPlainText(after)]),
+  );
+}
+
 function replaceSelectionWithContent(state: EditorState, node: ProseMirrorNode): Transaction {
   return state.tr.replaceSelection(node.slice(0, node.content.size));
 }
@@ -970,6 +1008,10 @@ interface CopiedCells {
   readonly rows: number;
 }
 
+function isWholeCells(slice: Slice): boolean {
+  return slice.openStart === 1 && slice.openEnd === 1 && pastedCells(slice) !== null;
+}
+
 function copiedCells(page: ClipboardMdast, html: string): CopiedCells | null {
   const [table, ...others] = page.children.filter((child) => !isBlank(child));
   if (table?.type !== 'table' || others.length > 0) return null;
@@ -995,7 +1037,7 @@ function copiedRowsOf(docNode: ProseMirrorNode, count?: number): readonly ProseM
   return row && rows.length === 2 && isBlankRow(heading) ? [row] : rows;
 }
 
-function buildCellsTr(
+function pasteTableValues(
   state: EditorState,
   docNode: ProseMirrorNode,
   copiedRows?: number,
@@ -1006,25 +1048,71 @@ function buildCellsTr(
   const loneCell = rows.length === 1 && !isRange ? onlyChildOf(rows[0]) : null;
   const loneValue = loneCell && onlyChildOf(loneCell);
   if (loneValue) return replaceSelectionWithContent(state, loneValue);
-  const { paragraph, tableCell, tableHeader } = state.schema.nodes;
-  const { tableStart, table, ...rect } = selectedRect(state);
-  const columns = Math.max(...rows.map((row) => row.childCount));
+  return buildCellsTr(
+    state,
+    rows.map((row) => row.content),
+  );
+}
+
+function valuesByColumn(rows: readonly Fragment[], { table, tableRow }: Schema['nodes']) {
+  const { map, width } = TableMap.get(
+    table.create(
+      null,
+      rows.map((cells) => tableRow.create(null, cells)),
+    ),
+  );
+  return rows.map((cells, y) => {
+    let next = 0;
+    return Array.from({ length: width }, (_column, x) => {
+      const at = y * width + x;
+      const beginsHere = map[at] > 0 && map[at] !== map[at - 1] && map[at] !== map[at - width];
+      return beginsHere ? cells.child(next++).content : undefined;
+    });
+  });
+}
+
+function lookOfCell(
+  { table, map }: TableRect,
+  x: number,
+  y: number,
+  { tableCell }: Schema['nodes'],
+) {
+  const row = Math.min(y, map.height - 1);
+  const pos = map.map[row * map.width + Math.min(x, map.width - 1)];
+  const cell = pos > 0 ? table.nodeAt(pos) : null;
+  if (!cell) return { type: tableCell, attrs: null };
+  const { align, colspan, colwidth } = cell.attrs;
+  const isFirstBelowHeading = row === 0 && y > row;
+  return {
+    type: isFirstBelowHeading ? tableCell : cell.type,
+    attrs: x < map.width ? { align, colwidth: colspan === 1 ? colwidth : null } : null,
+  };
+}
+
+function buildCellsTr(state: EditorState, rows: readonly Fragment[]): Transaction {
+  const isRange = state.selection instanceof CellSelection;
+  const { nodes } = state.schema;
+  const rect = selectedRect(state);
+  const values = valuesByColumn(rows, nodes);
+  const columns = values[0].length;
   const width = isRange ? rect.right - rect.left : columns;
   const height = isRange ? rect.bottom - rect.top : rows.length;
-  const filled = Array.from({ length: height }, (_row, y) => {
-    const type = rect.top + y === 0 ? tableHeader : tableCell;
-    const row = rows[y % rows.length];
-    return Fragment.from(
+  const filled = Array.from({ length: height }, (_row, y) =>
+    Fragment.from(
       Array.from({ length: width }, (_cell, x) => {
-        const align = table.child(0).maybeChild(rect.left + x)?.attrs.align;
-        return type.create({ align }, row.maybeChild(x % columns)?.content ?? paragraph.create());
+        const { type, attrs } = lookOfCell(rect, rect.left + x, rect.top + y, nodes);
+        return type.create(attrs, values[y % rows.length][x % columns] ?? nodes.paragraph.create());
       }),
-    );
-  });
+    ),
+  );
   const built: Transaction[] = [];
-  insertCells(state, (tr) => built.push(tr), tableStart, rect, { width, height, rows: filled });
+  const cells = { width, height, rows: filled };
+  insertCells(state, (tr) => built.push(tr), rect.tableStart, rect, cells);
   const [tr] = built;
-  return tr.setSelection(Selection.near(tr.selection.$to, -1));
+  const { $from, $to } = tr.selection;
+  const lastText = Selection.findFrom($to, -1, true);
+  const isInLastCell = lastText !== null && lastText.from > $from.pos;
+  return tr.setSelection(isInLastCell ? lastText : Selection.near($to, -1));
 }
 
 function applyJsonSlice(
@@ -1032,14 +1120,18 @@ function applyJsonSlice(
   json: JSONContent,
   source: ClipboardSource,
   branchLabel: ClipboardBranch,
+  copied: string,
   html?: { bytes: number; copiedRows: number },
 ): boolean {
   try {
     const node = view.state.schema.nodeFromJSON(json);
     const inlineParagraph = inlineParagraphPayload(view.state, node);
     const tr = inlineParagraph
-      ? replaceSelectionWithContent(view.state, inlineParagraph)
-      : (buildCellsTr(view.state, node, html?.copiedRows) ??
+      ? replaceSelectionWithContent(
+          view.state,
+          withSpacesAround(view.state, inlineParagraph, copied),
+        )
+      : (pasteTableValues(view.state, node, html?.copiedRows) ??
         buildSiblingSpliceTr(view.state, node) ??
         replaceSelectionWithBlocks(view.state, node));
     tr.setMeta('paste', true);

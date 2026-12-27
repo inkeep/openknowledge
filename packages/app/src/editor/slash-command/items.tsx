@@ -259,13 +259,13 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       label: t`Code Block`,
       icon: Code2,
       category: 'basic',
-      command: ({ chain }) => chain().toggleCodeBlock({ language: 'js' }).run(),
+      command: ({ chain }) => chain().toggleCodeBlock().run(),
       aliases: ['code', 'fence'],
       preview: {
         description: t`A block of code in a monospace font.`,
         render: () => (
           <pre className="rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-5">
-            <code>{'const greeting = "Hello";\nconsole.log(greeting);'}</code>
+            <code>2 + 3 = 5</code>
           </pre>
         ),
       },
