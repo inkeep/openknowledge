@@ -1,6 +1,7 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { page as browserPage } from 'vitest/browser';
 import {
   ThreadHistoryPanel,
   ThreadHistorySearchProvider,
@@ -71,7 +72,7 @@ async function openChatList() {
       <ThreadHistoryPanel
         sections={[{ brain: { kind: 'folder', projectId: 'wine' }, name: 'Wine', chats: [chat] }]}
         listStatus="loaded"
-        openThreadIds={new Set()}
+        openThreadIds={new Set(['listed'])}
         activeThreadId={null}
         onSelectChat={() => {}}
         mode="docked"
@@ -110,3 +111,39 @@ test.each([
   page.toggleAttribute(READ_BY_LINE, false);
   await expect.poll(skippedKinds).toEqual(skips);
 });
+
+test.each([
+  {
+    surface: 'a chat',
+    open: openChat,
+    row: '[data-turn-step]',
+    control: 'Copy Code',
+    pressed: () => browserPage.getByText('Here it is:'),
+  },
+  {
+    surface: 'the list of chats',
+    open: openChatList,
+    row: 'li',
+    control: 'Rename A listed chat',
+    pressed: () => browserPage.getByRole('button', { name: 'Delete A listed chat' }),
+  },
+])(
+  'a row of $surface stays drawn while a press in it takes the focus from its control',
+  async ({ open, row, control, pressed }) => {
+    await open();
+    const holder = screen.getByRole('button', { name: control });
+    const drawnRow = holder.closest(row);
+    const visibility = () => drawnRow && getComputedStyle(drawnRow).contentVisibility;
+    await expect.poll(visibility).toBe('auto');
+    holder.focus();
+    await expect.poll(visibility).toBe('visible');
+
+    let duringThePress: string | null | undefined;
+    drawnRow?.addEventListener('focusout', () => {
+      duringThePress = visibility();
+    });
+    await pressed().click({ force: true });
+
+    expect(duringThePress).toBe('visible');
+  },
+);
