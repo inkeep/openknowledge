@@ -15,7 +15,9 @@ export function serveDetachedLaunch(port: DetachedLaunchPort): void {
   port.once('message', ({ data: request }) => {
     let logWarning: DetachedLaunchLogWarning | undefined;
     const reply = (
-      outcome: { readonly kind: 'started' } | { readonly kind: 'failed'; readonly error: string },
+      outcome:
+        | { readonly kind: 'started'; readonly pid: number | undefined }
+        | { readonly kind: 'failed'; readonly error: string },
     ) => port.postMessage(logWarning === undefined ? outcome : { ...outcome, logWarning });
     let child: ChildProcess;
     try {
@@ -30,7 +32,7 @@ export function serveDetachedLaunch(port: DetachedLaunchPort): void {
       reply({ kind: 'failed', error: error instanceof Error ? error.message : String(error) });
       return;
     }
-    child.once('spawn', () => reply({ kind: 'started' }));
+    child.once('spawn', () => reply({ kind: 'started', pid: child.pid }));
     child.once('error', (error) => reply({ kind: 'failed', error: error.message }));
     child.unref();
   });

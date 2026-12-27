@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -28,22 +28,26 @@ function launcherReply(request: DetachedLaunchRequest): Promise<DetachedLaunchRe
   return replied;
 }
 
-test('a launch whose program starts replies that it started, with the log warning', async () => {
+test('a launch whose program starts replies that it started, with the program’s pid and the log warning', async () => {
   root = mkdtempSync(join(tmpdir(), 'ok-detached-launch-'));
   const notADirectory = join(root, 'not-a-dir');
   writeFileSync(notADirectory, '');
   const logPath = join(notADirectory, 'host.log');
-  expect(
-    await launcherReply({
-      file: process.execPath,
-      args: ['-e', ''],
-      env: process.env,
-      logPath,
-    }),
-  ).toEqual({
+  const ownPid = join(root, 'pid');
+  const reply = await launcherReply({
+    file: process.execPath,
+    args: ['-e', "require('node:fs').writeFileSync(process.argv[1], process.pid + '.')", ownPid],
+    env: process.env,
+    logPath,
+  });
+  expect(reply).toEqual({
     kind: 'started',
+    pid: expect.any(Number),
     logWarning: { message: expect.any(String), fields: { logPath, err: expect.any(String) } },
   });
+  await expect
+    .poll(() => (existsSync(ownPid) ? readFileSync(ownPid, 'utf8') : ''), { timeout: 20_000 })
+    .toBe(`${reply.kind === 'started' ? reply.pid : undefined}.`);
 });
 
 test('a launch whose program cannot be started replies that it failed, with the reason', async () => {

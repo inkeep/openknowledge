@@ -66,6 +66,7 @@ const LaunchRequestSchema = z.object({
   requestedAt: z.string(),
   by: z.enum(USER_START_SOURCES).optional(),
   id: RequestIdSchema.optional(),
+  requester: z.string().optional(),
 });
 
 export type LaunchRequest = z.infer<typeof LaunchRequestSchema>;
@@ -117,17 +118,16 @@ export function writeLaunchRequest(
     requestedAt: now.toISOString(),
     ...(request.by ? { by: request.by } : {}),
     ...(request.id === undefined ? {} : { id: request.id }),
+    ...(request.requester === undefined ? {} : { requester: request.requester }),
   };
   writePrivate(paths, paths.launchRequestPath, written);
   return written;
 }
 
-export function matchesPendingAppLaunch(
+export function readPendingLaunchRequest(
   paths: Pick<BackgroundHostPaths, 'home' | 'launchRequestPath'>,
-  id: string,
-): boolean {
-  const request = readTrusted(paths.home, paths.launchRequestPath, LaunchRequestSchema);
-  return request?.trigger === 'app' && request.id === id;
+): LaunchRequest | null {
+  return readTrusted(paths.home, paths.launchRequestPath, LaunchRequestSchema);
 }
 
 const ZONED_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -142,10 +142,7 @@ export function readLaunchRequest(
   paths: Pick<BackgroundHostPaths, 'home' | 'launchRequestPath'>,
   now: number = Date.now(),
 ): LaunchRequest | null {
-  return freshLaunchRequest(
-    readTrusted(paths.home, paths.launchRequestPath, LaunchRequestSchema),
-    now,
-  );
+  return freshLaunchRequest(readPendingLaunchRequest(paths), now);
 }
 
 export function readAndClearLaunchRequest(

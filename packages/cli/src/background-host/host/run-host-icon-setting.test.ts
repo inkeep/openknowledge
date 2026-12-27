@@ -8,6 +8,7 @@ import {
   GATEWAY_CLIENT_CWD_HEADER,
   HOLD_REQUEST,
   ICON_CLOSE_ASK,
+  ICON_CONNECTED_REQUEST,
   LOCAL_HOST_SANDBOX_MARKER,
   OK_TEST_STATE_ROOT_ENV,
   thisComputersSettingsFile,
@@ -225,6 +226,24 @@ test('a process that starts with the icon stored on does not open the icon progr
   await call(showIcon(true));
   await expect.poll(opens, SEEN_WITHIN).toBe(2);
 }, 120_000);
+
+test('the app that asks whether an icon program is connected hears of one that connects after it asked, and at once of one that is', async () => {
+  const host = startAppHost();
+  (await host.confirmed()).control.close();
+  const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    client: 'app',
+    version: PACKAGE_VERSION,
+    unprovenForTest: true,
+  });
+  try {
+    const asked = app.request(ICON_CONNECTED_REQUEST);
+    await answerAsTheIconProgram();
+    expect(await asked).toEqual({ connected: true });
+    expect(await app.request(ICON_CONNECTED_REQUEST)).toEqual({ connected: true });
+  } finally {
+    app.close();
+  }
+}, 60_000);
 
 test('a change written by hand to this computer’s settings file is acted on when the value differs, and an unreadable file changes nothing', async () => {
   const host = startAppHost();

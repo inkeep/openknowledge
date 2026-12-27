@@ -17,16 +17,21 @@ import {
 } from '@inkeep/openknowledge-core/helper-bundle';
 import {
   backgroundHostPaths,
+  ControlError,
   desktopGatewayExpectation,
   GatewayConflictError,
   type GatewayDiscovery,
   type GatewayExpectation,
+  ICON_CONNECTED_REQUEST,
   ICON_QUIT_ARGUMENT,
+  IconConnectedReplySchema,
+  isProcessAlive,
   readDesktopBuild,
   readOssServeBuild,
+  readPendingLaunchRequest,
   writeLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
-import { enrichedSpawnEnv, getMeter } from '@inkeep/openknowledge-server';
+import { enrichedSpawnEnv, getMeter, readProcessLockDetailed } from '@inkeep/openknowledge-server';
 import { withoutAppCrashHandler } from '../../app-crash-handler-env.ts';
 import { bundledCliEntry } from '../../bundle-paths.ts';
 import { desktopChannel } from '../../dev-channel.ts';
@@ -52,6 +57,7 @@ export interface AppHostLaunch {
   readonly execPath: string;
   readonly cliMjsPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly buildId?: string | undefined;
 }
 
 export function hostEnvWithCloudOrigin(
@@ -59,6 +65,11 @@ export function hostEnvWithCloudOrigin(
   cloudOrigin: string | undefined,
 ): Readonly<Record<string, string | undefined>> {
   return cloudOrigin === undefined ? env : { ...env, OK_CLOUD_ORIGIN: cloudOrigin };
+}
+
+function packagedBuildId(resourcesPath: string, channel: DesktopProductName): string | undefined {
+  if (!existsSync(join(resourcesPath, 'desktop-build.json'))) return undefined;
+  return readDesktopBuild(resourcesPath, channel).buildId;
 }
 
 export function appHostLaunchFor(input: {
@@ -74,6 +85,7 @@ export function appHostLaunchFor(input: {
     input.variant === 'oss' ? 'oss' : desktopChannel(input.isPackaged, input.variant, input.env);
   const device = channel === 'oss' && input.env.OK_DESKTOP_HOST_DEVICE === '1';
   if (device && input.explicitOrigin?.trim()) throw new GatewayConflictError();
+  const buildId = input.isPackaged ? packagedBuildId(input.resourcesPath, channel) : undefined;
   return {
     platform: process.platform,
     isPackaged: input.isPackaged,
@@ -95,6 +107,7 @@ export function appHostLaunchFor(input: {
     env: input.isPackaged
       ? input.env
       : { ...input.env, OK_SQLITE_NATIVE_ROOT: resolveDetachedSqliteNativeRoot(input) },
+    ...(buildId === undefined ? {} : { buildId }),
   };
 }
 
@@ -125,6 +138,12 @@ function serviceEnvironment(input: AppHostLaunch): Record<string, string> {
   const origin = input.expectation?.explicitOrigin;
   if (origin === null) return { OK_DESKTOP_HOST_DEVICE: '1', OK_CLOUD_ORIGIN: '' };
   return origin === undefined ? {} : { OK_CLOUD_ORIGIN: origin };
+}
+
+function launchRequester(input: AppHostLaunch, version: string): string | undefined {
+  if (input.buildId === undefined) return undefined;
+  const { OK_CLOUD_ORIGIN: server } = { ...input.env, ...serviceEnvironment(input) };
+  return JSON.stringify([version, input.buildId, server ?? null]);
 }
 
 function trayProcessSpawnArgs(input: AppHostLaunch, extra: readonly string[] = []) {
@@ -213,6 +232,17 @@ export interface BackgroundUiDeps {
   readonly spawnTray: (spec: SpawnSpec) => void;
   readonly showIcon: () => boolean;
   readonly activeTrayHost: BackgroundHostClient['activeTrayHost'];
+  readonly ask: BackgroundHostClient['ask'];
+}
+
+async function trayConnected(ask: BackgroundUiDeps['ask']): Promise<boolean> {
+  try {
+    const answer = await ask(ICON_CONNECTED_REQUEST, {});
+    return answer.answered && IconConnectedReplySchema.parse(answer.reply).connected;
+  } catch (error) {
+    if (error instanceof ControlError && error.code === 'unsupported') return false;
+    throw error;
+  }
 }
 
 export async function ensureBackgroundUiRunning(
@@ -222,6 +252,8 @@ export async function ensureBackgroundUiRunning(
   if (!deps.showIcon()) return 'off';
   if (input.platform !== 'darwin') {
     if (!input.isPackaged) return 'unavailable';
+    if (await trayConnected(deps.ask)) return 'running';
+    if (!deps.showIcon()) return 'off';
     const host = deps.activeTrayHost();
     if (!host) return 'unavailable';
     deps.spawnTray(
@@ -309,13 +341,17 @@ export function startCloudBackgroundHost(
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS[deps.launch.channel], deps.home);
   const run = deps.run ?? runFile;
   const warn: HostLog = (fields, message) => deps.logger.warn(fields, message);
-  const spawnLogged = (spec: SpawnSpec, failure: string) => {
+  const spawnLogged = (
+    spec: SpawnSpec,
+    failure: string,
+    started?: (pid: number | undefined) => void,
+  ) => {
     const childSpec = { ...spec, env: withoutAppCrashHandler(spec.env) };
     if (deps.launch.platform !== 'darwin') {
       launchThroughUtility(
         deps.forkDetachedLauncher,
         { ...childSpec, logPath: paths.logPath },
-        { warn, failed: (fields) => deps.logger.warn(fields, failure) },
+        { warn, failed: (fields) => deps.logger.warn(fields, failure), started },
       );
       return;
     }
@@ -324,6 +360,7 @@ export function startCloudBackgroundHost(
     child.unref();
     return child;
   };
+  let lastStartedPid: number | undefined;
   const spawnHost = (
     trigger: AppLaunchTrigger,
     expectation: GatewayExpectation | undefined,
@@ -335,7 +372,10 @@ export function startCloudBackgroundHost(
       paths.logPath,
       launchRequestId,
     );
-    const child = spawnLogged(spec, 'background host could not be started');
+    lastStartedPid = undefined;
+    const child = spawnLogged(spec, 'background host could not be started', (pid) => {
+      lastStartedPid = pid;
+    });
     if (child === undefined || spec.file !== SYSTEM_APP_LAUNCHER) return;
     child.on('exit', (code, signal) => {
       if (code === 0) return;
@@ -356,6 +396,19 @@ export function startCloudBackgroundHost(
     spawnTray: (spec) => spawnLogged(spec, 'tray could not be started'),
     showIcon: () => deps.iconSetting.read() ?? false,
     activeTrayHost: () => client.activeTrayHost(),
+    ask: (kind, params) => client.ask(kind, params),
+  };
+  const requester = launchRequester(deps.launch, deps.version);
+  const earlier = readPendingLaunchRequest(paths);
+  let requestId =
+    requester !== undefined && earlier?.requester === requester ? earlier.id : undefined;
+  const requestPending = () =>
+    requestId !== undefined && readPendingLaunchRequest(paths)?.id === requestId;
+  const startingHostPid = (): number | undefined => {
+    if (lastStartedPid !== undefined && isProcessAlive(lastStartedPid) && requestPending())
+      return lastStartedPid;
+    const holder = readProcessLockDetailed({ lockName: 'gateway', lockDir: paths.runDir });
+    return holder.status === 'live' ? holder.lock.pid : undefined;
   };
   const client = createBackgroundHostClient({
     replaceOtherVersion: true,
@@ -363,17 +416,30 @@ export function startCloudBackgroundHost(
     ...deps,
     paths,
     launch: (trigger, expectation) => {
-      let launchRequestId = trigger === 'app' ? randomUUID() : undefined;
-      try {
-        writeLaunchRequest(
-          paths,
-          trigger === 'user' ? { trigger, by: 'app' } : { trigger, id: launchRequestId },
+      const hostPid = trigger === 'app' ? startingHostPid() : undefined;
+      if (hostPid !== undefined) {
+        deps.logger.info(
+          { hostPid },
+          'a background host is still starting; the app waits for it and starts no other',
         );
-      } catch (err) {
-        deps.logger.warn({ err, trigger }, 'could not record the background host launch request');
-        launchRequestId = undefined;
+        return;
       }
-      spawnHost(trigger, expectation, launchRequestId);
+      const pending = requestPending();
+      if (!pending) requestId = randomUUID();
+      if (trigger === 'user' || !pending) {
+        try {
+          writeLaunchRequest(paths, {
+            trigger,
+            id: requestId,
+            ...(requester === undefined ? {} : { requester }),
+            ...(trigger === 'user' ? { by: 'app' } : {}),
+          });
+        } catch (err) {
+          deps.logger.warn({ err, trigger }, 'could not record the background host launch request');
+          if (!pending) requestId = undefined;
+        }
+      }
+      spawnHost(trigger, expectation, requestId);
     },
   });
   const iconProgram = hasIconProgram(deps.launch);

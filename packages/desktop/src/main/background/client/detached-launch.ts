@@ -13,7 +13,11 @@ export interface DetachedLaunchLogWarning {
 }
 
 export type DetachedLaunchReply =
-  | { readonly kind: 'started'; readonly logWarning?: DetachedLaunchLogWarning }
+  | {
+      readonly kind: 'started';
+      readonly pid: number | undefined;
+      readonly logWarning?: DetachedLaunchLogWarning;
+    }
   | {
       readonly kind: 'failed';
       readonly error: string;
@@ -30,7 +34,11 @@ export interface DetachedLauncher {
 export function launchThroughUtility(
   fork: () => DetachedLauncher,
   request: DetachedLaunchRequest,
-  report: { readonly warn: HostLog; readonly failed: (fields: Record<string, unknown>) => void },
+  report: {
+    readonly warn: HostLog;
+    readonly failed: (fields: Record<string, unknown>) => void;
+    readonly started?: ((pid: number | undefined) => void) | undefined;
+  },
 ): void {
   const launcher = fork();
   let replied = false;
@@ -40,6 +48,7 @@ export function launchThroughUtility(
       report.warn(reply.logWarning.fields, reply.logWarning.message);
     }
     if (reply.kind === 'failed') report.failed({ err: reply.error });
+    else report.started?.(reply.pid);
     launcher.kill();
   });
   launcher.once('exit', (code) => {

@@ -21,6 +21,7 @@ import {
   QuitReplySchema,
   type QuitRequest,
   registeredStartMs,
+  TRAY_RECONNECT_MS,
   watchControlLiveness,
   writeHostSafetyDiagnostic,
 } from '@inkeep/openknowledge-core/server';
@@ -727,7 +728,7 @@ export function runBackgroundTray(options: {
       );
     const reconnect = setInterval(
       () => void connector.connect(replacementPending ? 'menu' : null),
-      5_000,
+      TRAY_RECONNECT_MS,
     );
     reconnect.unref?.();
   });

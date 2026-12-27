@@ -1,8 +1,14 @@
-import { type ControlConnection, ICON_CLOSE_ASK } from '@inkeep/openknowledge-core/server';
+import {
+  type ControlConnection,
+  ICON_CLOSE_ASK,
+  TRAY_RECONNECT_MS,
+} from '@inkeep/openknowledge-core/server';
 
 export const ICON_SETTING = 'background.showIcon';
 
 export const ICON_ANSWER_WAIT_MS = 20_000;
+
+export const ICON_CONNECT_WAIT_MS = TRAY_RECONNECT_MS + 2_000;
 
 export const ICON_CLOSE_WAIT_MS = 5_000;
 
@@ -10,7 +16,7 @@ type IconLog = (fields: { readonly [field: string]: unknown }, message: string) 
 
 export interface IconProgram {
   open(): void;
-  answered(): Promise<boolean>;
+  answered(waitMs?: number): Promise<boolean>;
   close(only?: ControlConnection): Promise<void>;
 }
 
@@ -171,9 +177,9 @@ export function createIconProgram(deps: {
 
   return {
     open: deps.launch,
-    async answered() {
+    async answered(waitMs = ICON_ANSWER_WAIT_MS) {
       if (deps.holding()) return true;
-      await bounded(ICON_ANSWER_WAIT_MS, (settle) => {
+      await bounded(waitMs, (settle) => {
         heldWaiters.add(settle);
         return () => heldWaiters.delete(settle);
       });

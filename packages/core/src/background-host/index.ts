@@ -114,7 +114,13 @@ export {
   type ProcessLifetime,
   ProcessLifetimeSchema,
 } from './control/holds.ts';
-export { ICON_CLOSE_ASK } from './control/icon.ts';
+export {
+  ICON_CLOSE_ASK,
+  ICON_CONNECTED_REQUEST,
+  type IconConnectedReply,
+  IconConnectedReplySchema,
+  TRAY_RECONNECT_MS,
+} from './control/icon.ts';
 export {
   type CreatedLocalBrain,
   type CreateLocalBrainRefusal,
@@ -275,13 +281,13 @@ export {
   hostChildArg,
   LAUNCH_REQUEST_MAX_AGE_MS,
   type LaunchRequest,
-  matchesPendingAppLaunch,
   PIPE_RECONNECT_POLL_MS,
   REPORTED_HOST_PROCESS_KINDS,
   type ReportedHostProcess,
   readAndClearLaunchRequest,
   readClientInfo,
   readLaunchRequest,
+  readPendingLaunchRequest,
   takeStartFailure,
   USER_START_SOURCES,
   type UserStartSource,

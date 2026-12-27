@@ -399,6 +399,7 @@ test.skipIf(process.platform === 'win32')(
         spawnTray: openTray,
         showIcon: () => true,
         activeTrayHost: () => readGatewayDiscovery(paths),
+        ask: async () => ({ answered: true, reply: { connected: false } }),
       },
     );
     expect(openTray).toHaveBeenCalledOnce();

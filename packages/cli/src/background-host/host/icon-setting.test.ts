@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { createIconSetting } from './icon-setting.ts';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { createIconProgram, createIconSetting } from './icon-setting.ts';
 
 test('an off asked for while a read of the settings file is under way is not undone by what that read returns', async () => {
   const acted: string[] = [];
@@ -141,4 +141,23 @@ test('two requests whose answers settle in the other order leave the icon as the
   await setting.idle();
 
   expect(acted.at(-1)).toBe('close');
+});
+
+test('an icon program that never connects is reported missing when the wait for it is over, and not before', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const program = createIconProgram({
+    launch: () => undefined,
+    connections: () => [],
+    holding: () => false,
+    record: () => undefined,
+  });
+  const answers: boolean[] = [];
+  void program.answered(1_000).then((connected) => answers.push(connected));
+  await vi.advanceTimersByTimeAsync(999);
+  expect(answers).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(answers).toEqual([false]);
 });

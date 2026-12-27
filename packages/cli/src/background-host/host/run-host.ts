@@ -87,12 +87,13 @@ import {
   type HostStopReason,
   type HostTrigger,
   hostChildArg,
+  ICON_CONNECTED_REQUEST,
+  type IconConnectedReply,
   type LaunchRequest,
   LEAVE_BRAIN_SERVER_START_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   LOCATE_BRAIN_REQUEST,
   LocalEndpointRequestSchema,
-  matchesPendingAppLaunch,
   menuBarReply,
   menuFolderSync,
   menuLayout,
@@ -111,6 +112,7 @@ import {
   readAndClearLaunchRequest,
   readDesktopBuild,
   readFederatedMcpPointer,
+  readPendingLaunchRequest,
   rotateGatewayToken,
   type SettingsTopicEvent,
   SIMULATED_OFFLINE_REQUEST,
@@ -258,6 +260,7 @@ import { createStartupLog, openHostLog } from './host-log.ts';
 import {
   createIconProgram,
   createIconSetting,
+  ICON_CONNECT_WAIT_MS,
   ICON_SETTING,
   namesIconSetting,
 } from './icon-setting.ts';
@@ -546,10 +549,9 @@ export async function runBackgroundHost(
       : options.bundlePath;
   const bundleAtStart = bundle === null ? undefined : readHostBundle(bundle);
   const paths = backgroundHostPaths(product, options.home);
-  const launchRequestId =
-    options.kind === 'app' && options.trigger === 'app' ? options.launchRequestId : undefined;
+  const launchRequestId = options.kind === 'app' ? options.launchRequestId : undefined;
   const launchStillPending = () =>
-    launchRequestId === undefined || matchesPendingAppLaunch(paths, launchRequestId);
+    launchRequestId === undefined || readPendingLaunchRequest(paths)?.id === launchRequestId;
   if (!launchStillPending()) return 'launch-withdrawn';
   ensurePrivateRunDir(paths);
   let startup = createStartupLog({ path: paths.logPath, source: 'host', startedAt: enteredAt });
@@ -2346,6 +2348,9 @@ export async function runBackgroundHost(
         if (!replacing) iconProgram?.held();
         return held;
       },
+      [ICON_CONNECTED_REQUEST]: async (): Promise<IconConnectedReply> => ({
+        connected: await iconProgram.answered(ICON_CONNECT_WAIT_MS),
+      }),
       ...(folderSync === undefined
         ? {}
         : { [CREATE_BRAIN_FROM_FOLDER_REQUEST]: createBrainFromFolderHandler(folderSync) }),

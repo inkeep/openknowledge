@@ -14,6 +14,7 @@ import {
   ensurePrivateRunDir,
   HOLD_REQUEST,
   HOST_STOP_WAIT_MS,
+  LAUNCH_REQUEST_MAX_AGE_MS,
   QUIT_REQUEST,
   readGatewayDiscovery,
   readStartBrainServerReply,
@@ -443,10 +444,10 @@ test.skipIf(process.platform !== 'linux')(
   HOST_STOP_WAIT_MS * 3,
 );
 
-async function startAppHost(launchRequestId?: string) {
+async function startAppHost(launchRequestId?: string, trigger: 'app' | 'user' = 'app') {
   const starting = runBackgroundHost({
     kind: 'app',
-    trigger: 'app',
+    trigger,
     channel: 'cloud',
     port: 0,
     home: hostHome.home,
@@ -474,9 +475,9 @@ async function servingAppHost(launchRequestId?: string): Promise<Host> {
   return started;
 }
 
-function requestAppStart(): string {
+function requestAppStart(askedAt?: Date): string {
   const id = randomUUID();
-  writeLaunchRequest(hostHome.paths, { trigger: 'app', id });
+  writeLaunchRequest(hostHome.paths, { trigger: 'app', id }, askedAt);
   return id;
 }
 
@@ -495,16 +496,21 @@ async function quitHost(running: Host): Promise<void> {
   expect(readGatewayDiscovery(hostHome.paths)).toBeNull();
 }
 
-for (const [label, startFresh] of [
-  ['with no later request', false],
-  ['with a fresh app request also waiting', true],
+test('an app host serves however long ago the app asked for it', async () => {
+  await servingAppHost(requestAppStart(new Date(Date.now() - LAUNCH_REQUEST_MAX_AGE_MS * 2)));
+});
+
+for (const [trigger, label, startFresh] of [
+  ['app', 'with no later request', false],
+  ['app', 'with a fresh app request also waiting', true],
+  ['user', 'with no later request', false],
 ] as const) {
-  test(`an app host dispatched before accepted Quit stays down ${label}`, async () => {
+  test(`an app host dispatched by the ${trigger} before accepted Quit stays down ${label}`, async () => {
     const serving = await servingAppHost();
     const staleRequest = requestAppStart();
     await quitHost(serving);
     const freshRequest = startFresh ? requestAppStart() : undefined;
-    expect(await startAppHost(staleRequest)).toBe('launch-withdrawn');
+    expect(await startAppHost(staleRequest, trigger)).toBe('launch-withdrawn');
     expect(readGatewayDiscovery(hostHome.paths)).toBeNull();
     if (freshRequest !== undefined) await quitHost(await servingAppHost(freshRequest));
   });

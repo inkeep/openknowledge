@@ -37,6 +37,7 @@ function launch(answer: (launcher: LauncherDouble) => void) {
   const launcher = new LauncherDouble(answer);
   const warnings: [Record<string, unknown>, string][] = [];
   const failures: Record<string, unknown>[] = [];
+  const started: (number | undefined)[] = [];
   launchThroughUtility(
     () => launcher,
     {
@@ -48,16 +49,20 @@ function launch(answer: (launcher: LauncherDouble) => void) {
     {
       warn: (fields, message) => warnings.push([fields, message]),
       failed: (fields) => failures.push(fields),
+      started: (pid) => started.push(pid),
     },
   );
-  return { launcher, warnings, failures };
+  return { launcher, warnings, failures, started };
 }
 
-test('a launch the launcher reports started logs nothing and ends the launcher', async () => {
-  const { launcher, warnings, failures } = launch((it) => it.reply({ kind: 'started' }));
+test('a launch the launcher reports started names the process, logs nothing and ends the launcher', async () => {
+  const { launcher, warnings, failures, started } = launch((it) =>
+    it.reply({ kind: 'started', pid: 4321 }),
+  );
   await launcher.answered;
   expect(launcher.killed).toBe(true);
   await launcher.exited;
+  expect(started).toEqual([4321]);
   expect(failures).toEqual([]);
   expect(warnings).toEqual([]);
 });

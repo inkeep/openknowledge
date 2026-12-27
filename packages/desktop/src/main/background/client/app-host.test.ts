@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,10 +7,16 @@ import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { compile } from '@inkeep/openknowledge-core/desktop-build';
 import {
   backgroundHostPaths,
+  ControlError,
+  ensurePrivateRunDir,
+  ICON_CONNECTED_REQUEST,
   ICON_QUIT_ARGUMENT,
+  LAUNCH_REQUEST_MAX_AGE_MS,
+  LostControlCall,
   readLaunchRequest,
+  writeLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
-import { enrichedSpawnEnv } from '@inkeep/openknowledge-server';
+import { acquireProcessLock, enrichedSpawnEnv } from '@inkeep/openknowledge-server';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { serveDetachedLaunch } from '../../../utility/detached-launch.ts';
 import {
@@ -357,6 +364,170 @@ test('the app still starts the background host when the launch request cannot be
   ]);
 });
 
+function emptyHome(): string {
+  const home = mkdtempSync(join(tmpdir(), 'ok-app-host-'));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+function startingApp(
+  startedPid: number,
+  session: {
+    readonly home?: string;
+    readonly buildId?: string;
+    readonly version?: string;
+    readonly server?: string;
+  } = {},
+) {
+  const { home = emptyHome(), buildId, version = 'test', server } = session;
+  const requests: DetachedLaunchRequest[] = [];
+  const app = startCloudBackgroundHost({
+    home,
+    version,
+    launch: {
+      platform: 'linux',
+      isPackaged: false,
+      channel: 'cloud',
+      execPath: join(home, 'OpenKnowledge Cloud'),
+      cliMjsPath: '/x/cli.mjs',
+      env: { PATH: '/usr/bin', OK_CLOUD_ORIGIN: server },
+      buildId,
+    },
+    forkDetachedLauncher: () => {
+      const launcher = new EventEmitter();
+      return Object.assign(launcher, {
+        postMessage: (request: DetachedLaunchRequest) => {
+          requests.push(request);
+          launcher.emit('message', { kind: 'started', pid: startedPid });
+        },
+        kill: () => true,
+      });
+    },
+    showItemInFolder: () => undefined,
+    iconSetting: { read: () => false, subscribe: () => () => undefined },
+    answers: {
+      promptFolder: async () => null,
+      confirmSeedFolder: async () => false,
+      updateFromCli: async () => null,
+    },
+    appBindings: () => [],
+    mirrorBindings: () => undefined,
+    currentPrincipal: () => null,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    startWaitMs: 0,
+    reconnectMs: 60_000,
+  });
+  onTestFinished(() => app.close());
+  return {
+    paths: backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home),
+    firstTry: () => app.attach(),
+    tryAgainOnItsOwn: () => app.connectForOpen(),
+    pressTryAgain: () => app.start(),
+    close: () => app.close(),
+    launches: () =>
+      requests.map(({ args }) => ({
+        trigger: args[args.indexOf('--trigger') + 1],
+        id: args.includes('--launch-request-id') ? args.at(-1) : undefined,
+      })),
+  };
+}
+
+test('while the background process it started is still starting, the app starts no other on its own, and Try again does', async () => {
+  const app = startingApp(process.pid);
+  expect(await app.firstTry()).toBe('connecting');
+  const [first] = app.launches();
+  await app.tryAgainOnItsOwn();
+  await app.tryAgainOnItsOwn();
+  expect(await app.tryAgainOnItsOwn()).toMatchObject({ status: 'could-not-start' });
+  expect(app.launches()).toEqual([{ trigger: 'app', id: expect.any(String) }]);
+
+  await app.pressTryAgain();
+  expect(app.launches().slice(1)).toEqual([{ trigger: 'user', id: first?.id }]);
+  expect(readLaunchRequest(app.paths)).toMatchObject({ trigger: 'user', by: 'app', id: first?.id });
+});
+
+test('the app starts another background process, for the same request, once the one it started has ended', async () => {
+  const ended = spawnSync(process.execPath, ['-e', '0']);
+  const app = startingApp(ended.pid);
+  await app.firstTry();
+  await app.tryAgainOnItsOwn();
+  const [first, second] = app.launches();
+  expect(second).toEqual({ trigger: 'app', id: expect.any(String) });
+  expect(second?.id).toBe(first?.id);
+});
+
+test('the app starts another background process, for a new request, once the one it started has lost its request to a Quit', async () => {
+  const app = startingApp(process.pid);
+  await app.firstTry();
+  rmSync(app.paths.launchRequestPath);
+  await app.tryAgainOnItsOwn();
+  const [first, second] = app.launches();
+  expect(second).toEqual({ trigger: 'app', id: expect.any(String) });
+  expect(second?.id).not.toBe(first?.id);
+  expect(readLaunchRequest(app.paths)?.id).toBe(second?.id);
+});
+
+test('the app starts no background process beside one that holds the lock and is not serving yet, whoever started it, and starts one once that has died without releasing it', async () => {
+  const app = startingApp(process.pid);
+  ensurePrivateRunDir(app.paths);
+  const lock = acquireProcessLock({
+    lockName: 'gateway',
+    lockDir: app.paths.runDir,
+    metadata: { port: 0, worktreeRoot: app.paths.stateRoot },
+  });
+  onTestFinished(() => lock.release());
+  expect(await app.firstTry()).toBe('connecting');
+  expect(app.launches()).toEqual([]);
+  expect(existsSync(app.paths.launchRequestPath)).toBe(false);
+
+  const ended = spawnSync(process.execPath, ['-e', '0']);
+  const held = JSON.parse(readFileSync(lock.lockPath, 'utf8'));
+  writeFileSync(lock.lockPath, JSON.stringify({ ...held, pid: ended.pid }));
+  await app.tryAgainOnItsOwn();
+  expect(app.launches()).toEqual([{ trigger: 'app', id: expect.any(String) }]);
+});
+
+test('an app opened again while its background process is still starting goes on with the same request, and any other app makes its own', async () => {
+  const build = 'a'.repeat(64);
+  const server = 'https://one.example';
+  const cases = [
+    { again: { buildId: build, server }, goesOn: true },
+    { again: { buildId: build, server }, askedAgo: LAUNCH_REQUEST_MAX_AGE_MS * 2, goesOn: true },
+    { again: { buildId: 'b'.repeat(64), server }, goesOn: false },
+    { again: { buildId: build, version: 'next', server }, goesOn: false },
+    { again: { buildId: build, server: 'https://two.example' }, goesOn: false },
+    { again: { buildId: build }, goesOn: false },
+    { again: { server }, goesOn: false },
+  ];
+  for (const { again, askedAgo = 0, goesOn } of cases) {
+    const home = emptyHome();
+    const first = startingApp(process.pid, { home, buildId: build, server });
+    await first.firstTry();
+    first.close();
+    const written = readLaunchRequest(first.paths);
+    if (written === null) throw new Error('the first app left no launch request');
+    writeLaunchRequest(first.paths, written, new Date(Date.now() - askedAgo));
+    const second = startingApp(process.pid, { home, ...again });
+    await second.firstTry();
+    const [asked] = first.launches();
+    expect(asked?.id).toEqual(expect.any(String));
+    expect(second.launches()).toHaveLength(1);
+    expect(second.launches()[0]?.id === asked?.id, JSON.stringify(again)).toBe(goesOn);
+    const pending = JSON.parse(readFileSync(second.paths.launchRequestPath, 'utf8'));
+    expect(pending.id).toBe(second.launches()[0]?.id);
+  }
+});
+
+test('an app that cannot tell its build never goes on with an earlier request', async () => {
+  const home = emptyHome();
+  const first = startingApp(process.pid, { home });
+  await first.firstTry();
+  first.close();
+  const second = startingApp(process.pid, { home });
+  await second.firstTry();
+  expect(second.launches()[0]?.id).not.toBe(first.launches()[0]?.id);
+});
+
 test('an app that is quitting asks for no background host, even from a connection under way, and asks again once the quit is cancelled', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ok-app-host-'));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
@@ -409,6 +580,8 @@ test('an app that is quitting asks for no background host, even from a connectio
   expect(readLaunchRequest(paths)).toMatchObject({ trigger: 'app' });
 });
 
+const noIconConnected = async () => ({ answered: true, reply: { connected: false } }) as const;
+
 function recordingRunner(running: boolean, opens = true) {
   const calls: [string, readonly string[]][] = [];
   const spawned: { file: string; args: readonly string[] }[] = [];
@@ -425,6 +598,7 @@ function recordingRunner(running: boolean, opens = true) {
         spawned.push({ file: spec.file, args: spec.args }),
       showIcon: () => showIcon,
       activeTrayHost: () => ({ pid: process.pid, startedAt: '2026-01-01T00:00:00.000Z' }),
+      ask: noIconConnected,
     }),
   };
 }
@@ -452,7 +626,7 @@ test('with the icon setting off, opening the macOS app opens no menu bar app', a
   expect(off.calls).toEqual([]);
 });
 
-test('opening a packaged Windows or Linux app starts the tray while the icon setting is on, which a running tray takes as a second launch', async () => {
+test('opening a packaged Windows or Linux app starts the tray while the icon setting is on and no tray is connected', async () => {
   for (const platform of ['win32', 'linux'] as const) {
     const input = launch(false, true, platform);
     const on = recordingRunner(false);
@@ -465,6 +639,69 @@ test('opening a packaged Windows or Linux app starts the tray while the icon set
     expect(await ensureBackgroundUiRunning(input, off.deps(false))).toBe('off');
     expect(off.spawned).toEqual([]);
   }
+});
+
+test('opening a packaged Windows or Linux app starts nothing while a tray is connected to the background process', async () => {
+  for (const platform of ['win32', 'linux'] as const) {
+    const runner = recordingRunner(false);
+    const asked: string[] = [];
+    const outcome = await ensureBackgroundUiRunning(launch(false, true, platform), {
+      ...runner.deps(),
+      ask: async (kind) => {
+        asked.push(kind);
+        return { answered: true, reply: { connected: true } };
+      },
+    });
+    expect(outcome).toBe('running');
+    expect(asked).toEqual([ICON_CONNECTED_REQUEST]);
+    expect(runner.spawned).toEqual([]);
+  }
+});
+
+test('the tray still starts when the background process is of an earlier version and does not know the question', async () => {
+  const runner = recordingRunner(false);
+  const outcome = await ensureBackgroundUiRunning(launch(false, true, 'linux'), {
+    ...runner.deps(),
+    ask: async (kind) => {
+      throw new ControlError('unsupported', `Unknown request ${kind}.`);
+    },
+  });
+  expect(outcome).toBe('launched');
+  expect(runner.spawned).toHaveLength(1);
+});
+
+test('a tray check that gets no answer is reported and starts no tray', async () => {
+  const runner = recordingRunner(false);
+  const warned: Record<string, unknown>[] = [];
+  const lost = new LostControlCall('possibly-applied', 'Control socket closed.');
+  const reopen = backgroundUiReopener(
+    launch(false, true, 'linux'),
+    {
+      ...runner.deps(),
+      ask: async () => {
+        throw lost;
+      },
+    },
+    (fields) => warned.push(fields),
+  );
+  await reopen();
+  expect(warned).toEqual([{ err: lost }]);
+  expect(runner.spawned).toEqual([]);
+});
+
+test('no tray starts when the icon is turned off while the background process looks for one', async () => {
+  const runner = recordingRunner(false);
+  let on = true;
+  const outcome = await ensureBackgroundUiRunning(launch(false, true, 'linux'), {
+    ...runner.deps(),
+    showIcon: () => on,
+    ask: async () => {
+      on = false;
+      return noIconConnected();
+    },
+  });
+  expect(outcome).toBe('off');
+  expect(runner.spawned).toEqual([]);
 });
 
 function focusedApp(input: ReturnType<typeof launch>, runner: ReturnType<typeof recordingRunner>) {
@@ -620,6 +857,7 @@ test('OSS keeps a default for launching separate from an explicit override when 
     execPath: join(root, 'OpenKnowledge-OSS'),
     env: hostEnvWithCloudOrigin({}, 'https://internal.example'),
   } as const;
+  expect(appHostLaunchFor(base).buildId).toBe('f'.repeat(64));
   expect(appHostLaunchFor(base).expectation).toEqual({
     slot: 'oss',
     buildId: 'f'.repeat(64),
