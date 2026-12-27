@@ -1,7 +1,7 @@
 import type { Document } from '@hocuspocus/server';
 import { stripFrontmatter } from '@inkeep/openknowledge-core';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   AGENT_WRITE_ORIGIN,
@@ -10,7 +10,12 @@ import {
 } from './agent-sessions.ts';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
 import { type DeriveLossObservation, detectPairedIntakeLoss } from './bridge-loss-detector.ts';
+import { xmlTextContaining } from './fragment-text.test-helper.ts';
 import { mdManager, schema } from './md-manager.ts';
+import { setupServerObservers } from './server-observers.ts';
+
+const PICTURE = '![[a picture whose name is long enough to be stored as a text of its own.png]]';
+const TAG = `<img src="https://example.test/${'long'.repeat(16)}.png" />`;
 
 const BLOCKS = [
   '## Entry heading',
@@ -62,6 +67,13 @@ const BLOCKS = [
   '- list before blank lines\n\n\n',
   '> quote before blank lines\n\n\n',
   '    indented code before blank lines\n\n\n\n',
+  [
+    `Two ${PICTURE} in one ${PICTURE} line`,
+    `- one\n  - with ${PICTURE} inside`,
+    `| a | b |\n| --- | --- |\n| with ${PICTURE} inside | 2 |`,
+    `> [!NOTE]\n> with ${PICTURE} inside`,
+    `And a last ${PICTURE} line`,
+  ].join('\n\n'),
 ];
 
 function asDocument(ydoc: Y.Doc, name = 'log.md'): Document {
@@ -101,7 +113,11 @@ function appendedSource(current: string, markdown: string): string {
 }
 
 function fragmentJson(doc: Pick<Y.Doc, 'getXmlFragment'>): unknown {
-  return yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema).toJSON();
+  const written = doc.getXmlFragment('default').doc;
+  if (written === null) throw new Error('the page is in no document');
+  const reader = new Y.Doc();
+  Y.applyUpdate(reader, Y.encodeStateAsUpdate(written));
+  return yXmlFragmentToProseMirrorRootNode(reader.getXmlFragment('default'), schema).toJSON();
 }
 
 function derivedFromScratch(source: string): unknown {
@@ -212,6 +228,26 @@ describe('agent append derives the same page as a whole-page derive', () => {
     });
     expect(derived).toEqual(derivedFromScratch(after));
   });
+});
+
+test.each([
+  { what: 'picture in a line', appended: `See ${PICTURE} here` },
+  { what: 'tag in a line', appended: `See ${TAG} here` },
+  { what: 'picture in a list item', appended: `- one\n  - with ${PICTURE} inside` },
+])('an appended $what stays in the source when another paragraph is edited', ({ appended }) => {
+  const page = new Y.Doc();
+  const xmlFragment = page.getXmlFragment('default');
+  const ytext = page.getText('source');
+  onTestFinished(setupServerObservers({ doc: page, xmlFragment, ytext, mdManager, schema }));
+  const agent = asDocument(new Y.Doc());
+  agent.on('update', (update: Uint8Array) => Y.applyUpdate(page, update, AGENT_WRITE_ORIGIN));
+  write(agent, 'First paragraph.', 'replace');
+  write(agent, FILLER, 'append');
+  write(agent, appended, 'append');
+
+  page.transact(() => xmlTextContaining(xmlFragment, 'First').insert(0, 'Edited. '));
+
+  expect(ytext.toString()).toBe(`Edited. First paragraph.\n\n${FILLER}\n\n${appended}`);
 });
 
 describe('agent append cost', () => {

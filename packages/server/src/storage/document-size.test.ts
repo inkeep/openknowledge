@@ -201,24 +201,39 @@ test('a long append of dense blocks grows the encoded state by no more than the 
   live.destroy();
 });
 
-test('a long paragraph appended at the tail grows the encoded state by no more than the growth it admits', () => {
-  const live = liveAgentPage(seeded(2027));
-  composeAndWriteRawBody(live, '# Title\n\nBody\n', 'agent', undefined, undefined, undefined, live);
-  const paragraph = 'word '.repeat(40_000).trimEnd();
-  const next = `${live.getText('source').toString().replace(/\n+$/, '')}\n\n${paragraph}`;
-  const admitted: StateGrowth[] = [];
-  const before = stateBytes(live);
+const LONG_TAG = `<img src="https://example.test/${'wide'.repeat(5_000)}.png" />`;
 
-  composeAndWriteRawBody(live, next, 'agent', undefined, undefined, undefined, live, {
-    admit: (_source, stateGrowth) => admitted.push(stateGrowth),
-  });
+test.each([
+  { what: 'paragraph', appended: 'word '.repeat(40_000).trimEnd() },
+  { what: 'tag in a line', appended: `See ${LONG_TAG} here`, holds: LONG_TAG },
+])(
+  'a long $what appended at the tail grows the encoded state by no more than the growth it admits',
+  ({ appended, holds = appended }) => {
+    const live = liveAgentPage(seeded(2027));
+    composeAndWriteRawBody(
+      live,
+      '# Title\n\nBody\n',
+      'agent',
+      undefined,
+      undefined,
+      undefined,
+      live,
+    );
+    const next = `${live.getText('source').toString().replace(/\n+$/, '')}\n\n${appended}`;
+    const admitted: StateGrowth[] = [];
+    const before = stateBytes(live);
 
-  const [growth] = admitted;
-  if (typeof growth !== 'number') throw new Error(`the append was not measured: ${growth}`);
-  expect(live.getXmlFragment('default').toString()).toContain(paragraph);
-  expect(stateBytes(live) - before).toBeLessThanOrEqual(growth);
-  live.destroy();
-});
+    composeAndWriteRawBody(live, next, 'agent', undefined, undefined, undefined, live, {
+      admit: (_source, stateGrowth) => admitted.push(stateGrowth),
+    });
+
+    const [growth] = admitted;
+    if (typeof growth !== 'number') throw new Error(`the append was not measured: ${growth}`);
+    expect(live.getXmlFragment('default').toString()).toContain(holds);
+    expect(stateBytes(live) - before).toBeLessThanOrEqual(growth);
+    live.destroy();
+  },
+);
 
 test('every write the tail path cannot derive asks for an exact measurement before changing the page', () => {
   const live = liveAgentPage(seeded(7));

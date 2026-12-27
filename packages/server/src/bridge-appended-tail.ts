@@ -182,7 +182,7 @@ function blocksAfterWindow(
     const appendedBlocks = builtBlocks.slice(before.length);
     if (!appendedBlocks.every((block) => block instanceof Y.XmlElement)) return undefined;
     admitInserted?.(appendedBlocks);
-    return appendedBlocks.map((block) => block.clone());
+    return appendedBlocks.map(independentCopy);
   } finally {
     scratch.destroy();
   }
@@ -191,14 +191,20 @@ function blocksAfterWindow(
 function measureInsertedBlocks(blocks: readonly FragmentBlock[]): Uint8Array {
   const measure = new Y.Doc();
   try {
-    measure.getXmlFragment('default').insert(
-      0,
-      blocks.map((block) => block.clone()),
-    );
+    measure.getXmlFragment('default').insert(0, blocks.map(independentCopy));
     return Y.encodeStateAsUpdate(measure);
   } finally {
     measure.destroy();
   }
+}
+
+function independentCopy(block: FragmentBlock): FragmentBlock {
+  if (block instanceof Y.XmlText) return block.clone();
+  const copy = new Y.XmlElement(block.nodeName);
+  for (const [name, value] of Object.entries<unknown>(block.getAttributes()))
+    copy.setAttribute(name, (value instanceof Y.AbstractType ? value.clone() : value) as string);
+  copy.insert(0, (block.toArray() as FragmentBlock[]).map(independentCopy));
+  return copy;
 }
 
 function strictParse(markdown: string, parseOptions: ParseOptions): JSONContent | undefined {
