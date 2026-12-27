@@ -237,6 +237,21 @@ test.describe('Desktop chat attachments', () => {
       stagedCopyOf(directory, delivered?.params.prompt, seeded.pdf);
     });
 
+    await test.step('a click into an answer right after its Copy leaves the window running', async () => {
+      const answers = page.getByTestId('agent-thread-agent-message');
+      await expect(answers).toHaveCount(2);
+      const answer = answers.last();
+      await answer.hover();
+      await preservingClipboard(app, async () => {
+        await answer.getByRole('button', { name: 'Copy reply', exact: true }).click();
+        await expect
+          .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+          .toBe('attachment-received');
+      });
+      await answer.getByText('attachment-received').click();
+      await expect(composer).toBeVisible();
+    });
+
     const screenshot =
       await test.step('a pasted screenshot, which has no path, is saved and delivered as an image', async () => {
         const source = await pasteScreenshot(app, page, composer);

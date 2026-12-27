@@ -2203,11 +2203,12 @@ export function ThreadView({
         </StepRunRow>
       );
     }
+    // STOP: keep auto and the transition together. Without the transition, a click can crash the renderer. See "Paint locks" in editor/README.md.
     const sizing = cn(
       'flex min-w-0 flex-col',
       place === 'fold'
         ? '[content-visibility:visible]'
-        : '[contain-intrinsic-size:auto_10rem] [content-visibility:auto] focus-within:[content-visibility:visible] data-selection-start:[content-visibility:visible]',
+        : '[contain-intrinsic-size:auto_10rem] [content-visibility:auto] [transition:content-visibility_0s_32ms_allow-discrete] focus-within:[content-visibility:visible] data-selection-start:[content-visibility:visible]',
     );
     if (place !== 'own') {
       return (

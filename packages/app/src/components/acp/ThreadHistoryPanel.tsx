@@ -349,8 +349,9 @@ function ThreadHistoryRow({
   const lastActivity = timeAgo(thread.lastActivityAt, i18n.locale, peekedAt) ?? '';
   return (
     <SidebarMenuItem
+      // STOP: keep auto and the transition together. Without the transition, a click can crash the renderer. See "Paint locks" in editor/README.md.
       className={cn(
-        'rounded-md [--thread-row-destructive-foreground:var(--sidebar-hover-destructive-foreground)] [--thread-row-foreground:var(--sidebar-hover-foreground)] [--thread-row-muted-foreground:var(--sidebar-hover-muted-foreground)] [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] focus-within:z-10 focus-within:[content-visibility:visible]',
+        'rounded-md [--thread-row-destructive-foreground:var(--sidebar-hover-destructive-foreground)] [--thread-row-foreground:var(--sidebar-hover-foreground)] [--thread-row-muted-foreground:var(--sidebar-hover-muted-foreground)] [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] [transition:content-visibility_0s_32ms_allow-discrete] focus-within:z-10 focus-within:[content-visibility:visible]',
         active
           ? 'bg-[var(--thread-row-bg)] [--thread-row-bg:var(--sidebar-selected)] [--thread-row-destructive-foreground:var(--sidebar-selected-destructive-foreground)] [--thread-row-foreground:var(--sidebar-selected-foreground)] [--thread-row-muted-foreground:var(--sidebar-selected-muted-foreground)]'
           : 'hover:bg-[var(--thread-row-bg)] focus-within:bg-[var(--thread-row-bg)] [--thread-row-bg:var(--sidebar-hover)]',
