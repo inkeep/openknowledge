@@ -19,6 +19,7 @@ import {
   classifyLockHolder,
   createRecentProcessStartReader,
   isLockFromThisMachine,
+  type LockHolderAssessment,
   type LockHolderIdentity,
   type LockHolderVerdict,
   type ProcessStart,
@@ -417,6 +418,55 @@ describe('assessLockHolder', () => {
       }),
     ).toEqual({ verdict: 'replaced' });
   });
+
+  test.each<{
+    holder: string;
+    startOffsetMs: number;
+    bootOffsetMs: number;
+    machineId?: string;
+    expected: LockHolderAssessment;
+  }>([
+    {
+      holder: 'one that seems older than the writer, in a lock from before the boot',
+      startOffsetMs: -60 * 60 * 1000,
+      bootOffsetMs: THIRTY_SIX_HOURS_MS,
+      expected: { verdict: 'replaced' },
+    },
+    {
+      holder: 'one that seems older than the writer, in a lock from after the boot',
+      startOffsetMs: -60 * 60 * 1000,
+      bootOffsetMs: -THIRTY_SIX_HOURS_MS,
+      expected: { verdict: 'unverified', cause: 'process-start-mismatch' },
+    },
+    {
+      holder: 'the writer itself, although the clock now puts the boot after its lock',
+      startOffsetMs: 0,
+      bootOffsetMs: THIRTY_SIX_HOURS_MS,
+      expected: { verdict: 'writer' },
+    },
+    {
+      holder: 'one on another machine that seems older than the writer',
+      startOffsetMs: -60 * 60 * 1000,
+      bootOffsetMs: THIRTY_SIX_HOURS_MS,
+      machineId: 'another-machine',
+      expected: { verdict: 'unverified', cause: 'foreign-host' },
+    },
+  ])(
+    'on Windows the last boot frees only a lock that its writer cannot hold any more: $holder',
+    ({ startOffsetMs, bootOffsetMs, machineId = getMachineId(), expected }) => {
+      expect(
+        assessLockHolder(
+          lockWrittenAt({ machineId, processStart: { startedAtMs: WRITTEN_AT_MS } }),
+          {
+            isAlive: () => true,
+            readProcessStart: () => creationStart(startOffsetMs),
+            platform: 'win32',
+            readBootInstant: bootedAt(bootOffsetMs),
+          },
+        ),
+      ).toEqual(expected);
+    },
+  );
 
   test('an unreadable holder of a lock naming only this hostname written before boot is replaced', () => {
     expect(

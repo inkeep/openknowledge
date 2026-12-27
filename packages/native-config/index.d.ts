@@ -66,9 +66,7 @@ export declare function publishFile(from: string, to: string, replace: boolean, 
  * Read the creation time of the process at `pid`, in milliseconds since the
  * Unix epoch, for comparing a running process against the lock that claims
  * it. `None` on every platform but Windows, and on Windows when the creation
- * time predates the epoch. Throws `OpenProcess: <os error>` when the process
- * cannot be opened and `GetProcessTimes: <os error>` when the times cannot be
- * read.
+ * time predates the epoch. Throws if Windows cannot supply a creation time.
  */
 export declare function readProcessStart(pid: number): number | null
 

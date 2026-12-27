@@ -429,19 +429,19 @@ export function assessProcessIdentity(
     ? readRecentHolderStart(lock.pid, read)
     : read(lock.pid);
   if (start === null && !isAlive(lock.pid)) return { verdict: 'gone' };
+  const comparison = compareLockHolderStart(
+    lock,
+    start,
+    options.refuseHolderStartedAfterLock ?? false,
+  );
   if (
-    start === null &&
+    (start === null || comparison === MISMATCH) &&
     sameMachine &&
     (options.platform ?? process.platform) === 'win32' &&
     lockPredatesBoot(lock, options.readBootInstant ?? (() => readBootStartedAtMs()))
   ) {
     return { verdict: 'replaced' };
   }
-  const comparison = compareLockHolderStart(
-    lock,
-    start,
-    options.refuseHolderStartedAfterLock ?? false,
-  );
   if (!sameMachine) {
     return comparison.verdict === 'writer' && recordsProcessStart(lock)
       ? comparison
