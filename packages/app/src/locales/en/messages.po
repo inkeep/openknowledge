@@ -2576,6 +2576,9 @@ msgstr "Add tab"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "Add the <0>{commandName}</0> CLI command to your terminal"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "Add the files in this folder to “{brainName}”?"
+
 msgid "Add the next matching source selection."
 msgstr "Add the next matching source selection."
 
@@ -2662,6 +2665,9 @@ msgstr "Adds these folders"
 
 msgid "Admin"
 msgstr "Admin"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "Administrator authorization is not available in this session, so the update cannot be installed for you."
 
 msgid "Admins"
 msgstr "Admins"
@@ -2915,6 +2921,9 @@ msgstr "An outside change to {fileName} was not valid settings, so your settings
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "An unused cloud brain can still hold its address and count toward your plan."
+
+msgid "An update was installed."
+msgstr "An update was installed."
 
 msgid "Anchor in this page"
 msgstr "Anchor in this page"
@@ -3282,6 +3291,9 @@ msgstr "Automatic updates are not available right now"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "Automatic updates are paused until this device's settings file can be read."
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Available in every brain on this machine. Not shared through git."
 
@@ -3573,6 +3585,9 @@ msgstr "Can still appear"
 
 msgid "Can view"
 msgstr "Can view"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "Can't Confirm You're Up to Date"
 
 msgid "Can't delete this brain"
 msgstr "Can't delete this brain"
@@ -4039,6 +4054,9 @@ msgstr "Choose another video"
 msgid "Choose another workspace."
 msgstr "Choose another workspace."
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "Choose Check for Updates… to look for the latest version."
+
 msgid "Choose color"
 msgstr "Choose color"
 
@@ -4227,6 +4245,9 @@ msgstr "Cloud brains"
 
 msgid "Cloud connection"
 msgstr "Cloud connection"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
 
 msgid "Clusters"
 msgstr "Clusters"
@@ -4626,6 +4647,9 @@ msgstr "Copy code"
 msgid "Copy command"
 msgstr "Copy command"
 
+msgid "Copy Command"
+msgstr "Copy Command"
+
 msgid "Copy details"
 msgstr "Copy details"
 
@@ -4872,6 +4896,9 @@ msgstr "Couldn't change who can open {docTitle}. Try again."
 msgid "Couldn't change who has access. Try again."
 msgstr "Couldn't change who has access. Try again."
 
+msgid "Couldn't Check for Updates"
+msgstr "Couldn't Check for Updates"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "Couldn't check for updates because the update server took too long to respond."
 
@@ -5087,6 +5114,9 @@ msgstr "Couldn't display your chats"
 
 msgid "Couldn't download {name}"
 msgstr "Couldn't download {name}"
+
+msgid "Couldn't Download the Update"
+msgstr "Couldn't Download the Update"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "Couldn't duplicate {skillName}: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "Couldn't open document"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Couldn't open Stripe. Try again."
 
+msgid "Couldn’t open that file"
+msgstr "Couldn’t open that file"
+
+msgid "Couldn’t open that folder"
+msgstr "Couldn’t open that folder"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "Couldn't open the chat. Try again."
 
@@ -5535,6 +5571,9 @@ msgstr "Couldn't restart the server. Quit and reopen {productName}, then try aga
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Couldn't restart the server. Reopen the file to try again."
+
+msgid "Couldn't Restart to Update"
+msgstr "Couldn't Restart to Update"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "Couldn’t restore {0}. That name is already in use."
@@ -6224,6 +6263,9 @@ msgstr "Detected OpenKnowledge brains"
 msgid "Detecting"
 msgstr "Detecting"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "Download app"
 
 msgid "Download file"
 msgstr "Download file"
+
+msgid "Download Manually"
+msgstr "Download Manually"
 
 msgid "Download progress"
 msgstr "Download progress"
@@ -8737,6 +8782,9 @@ msgstr "It would come back as a credentials file, which the brain doesn't store.
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "It's deleted from the brain once the cloud can be reached."
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 
@@ -10776,6 +10824,9 @@ msgstr "Not moved to the Trash: {names}."
 msgid "Not now"
 msgstr "Not now"
 
+msgid "Not Now"
+msgstr "Not Now"
+
 msgid "Not on MCP"
 msgstr "Not on MCP"
 
@@ -11508,11 +11559,32 @@ msgstr "Opening..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version} couldn't be downloaded."
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "OpenKnowledge {version} couldn't be installed yet."
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version} couldn't install automatically"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "OpenKnowledge {version} installs when your agents finish."
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} is available."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} is downloaded and ready."
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} is no longer ready to install."
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} is the most current version available."
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} was downloaded."
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge can't open a brain on this computer right now."
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge can't open a PDF that needs a password."
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge can't tell whether a newer version is available."
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge checks for and downloads updates in the background."
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge couldn't check for comments, replies and comment edits tha
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge couldn't check for updates right now."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge installed a skill"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge is already restarting to install it."
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
@@ -12828,6 +12912,9 @@ msgstr "Relaunch failed — please restart manually"
 msgid "Relaunch now"
 msgstr "Relaunch now"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "Relaunch OpenKnowledge"
+
 msgid "Relaunch to finish."
 msgstr "Relaunch to finish."
 
@@ -13314,6 +13401,9 @@ msgstr "Resources"
 
 msgid "Restart folder sync"
 msgstr "Restart folder sync"
+
+msgid "Restart now"
+msgstr "Restart now"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
@@ -15710,6 +15800,9 @@ msgstr "The chat was closed before this finished."
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "The cloud brain is ready, but folder sync couldn't start. Try again."
 
@@ -15803,6 +15896,9 @@ msgstr "The cloud won't accept this file's name. Remove it and add it again with
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "The cloud won't accept this file's name. Rename it to sync it"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "The comment could not be saved on this device. Try again."
 
@@ -15878,6 +15974,9 @@ msgstr "The document will reopen automatically."
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "The downloaded Slidev files didn't pass verification. Retry the download."
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 
@@ -15904,6 +16003,9 @@ msgstr "The file is at {assetPath}. These documents still link to it by its old 
 
 msgid "The file is at {path}"
 msgstr "The file is at {path}"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
 
 msgid "The file to replace no longer exists."
 msgstr "The file to replace no longer exists."
@@ -15982,6 +16084,9 @@ msgstr "The folder on disk and the id agents use to invoke this skill."
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "The folder or the cloud changed since this review was made. It updates with the current changes."
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "The folder stays where it is and keeps syncing with the brain."
@@ -16285,6 +16390,12 @@ msgstr "The thread could not be deleted. Try again."
 
 msgid "The totals above also count any brain you can't open."
 msgstr "The totals above also count any brain you can't open."
+
+msgid "The update check failed. Try again in a moment."
+msgstr "The update check failed. Try again in a moment."
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "The update check took too long to respond. Check your connection and try again."
 
 msgid "The update couldn't be downloaded."
 msgstr "The update couldn't be downloaded."
@@ -17769,6 +17880,9 @@ msgstr "To finish an earlier move, use its original name and access."
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "To install it manually, run this in a terminal:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "To install it, download the latest build from {releasesUrl}."
 
@@ -18046,6 +18160,9 @@ msgstr "Try again, or email support@openknowledge.com and describe what happened
 
 msgid "Try again."
 msgstr "Try again."
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "Try Check for updates… again in a few minutes."
 
 msgid "Try one more time"
 msgstr "Try one more time"
@@ -18350,6 +18467,9 @@ msgstr "Untitled"
 msgid "Untitled report"
 msgstr "Untitled report"
 
+msgid "Up to Date"
+msgstr "Up to Date"
+
 msgid "Update"
 msgstr "Update"
 
@@ -18364,6 +18484,9 @@ msgstr "Update {skillName} over your edits?"
 
 msgid "Update all from this source"
 msgstr "Update all from this source"
+
+msgid "Update Available"
+msgstr "Update Available"
 
 msgid "Update card"
 msgstr "Update card"
@@ -18443,6 +18566,9 @@ msgstr "Updates"
 msgid "Updates and feedback"
 msgstr "Updates and feedback"
 
+msgid "Updates Aren't Available"
+msgstr "Updates Aren't Available"
+
 msgid "Updates paused"
 msgstr "Updates paused"
 
@@ -18494,6 +18620,9 @@ msgstr "Upload failed — please try again"
 msgid "Upload failed: {0}"
 msgstr "Upload failed: {0}"
 
+msgid "Upload folder"
+msgstr "Upload folder"
+
 msgid "Upload from computer"
 msgstr "Upload from computer"
 
@@ -18514,6 +18643,9 @@ msgstr "Upload progress"
 
 msgid "Upload skill"
 msgstr "Upload skill"
+
+msgid "Upload this folder?"
+msgstr "Upload this folder?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
@@ -19481,6 +19613,9 @@ msgstr "You don't need to do anything else. If you want, email the file to suppo
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "You have the most saved themes an account can keep. Delete one before creating another."
 
@@ -19615,6 +19750,9 @@ msgstr "You're offline, so they can only be kept for next time."
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "You're on the latest version of OpenKnowledge."
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "You're signed in as <0>{email}</0>"

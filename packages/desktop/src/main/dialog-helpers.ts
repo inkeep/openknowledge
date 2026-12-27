@@ -13,12 +13,12 @@ interface DialogLike extends ErrorDialogHost {
 
 const NO_SELECTION_COPY = {
   folder: {
-    title: 'Couldn\u2019t open that folder',
-    body: 'The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path.',
+    title: NATIVE_MENU_LABELS.pickedNoFolderTitle,
+    body: NATIVE_MENU_LABELS.pickedNoFolderDetail,
   },
   file: {
-    title: 'Couldn\u2019t open that file',
-    body: 'The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path.',
+    title: NATIVE_MENU_LABELS.pickedNoFileTitle,
+    body: NATIVE_MENU_LABELS.pickedNoFileDetail,
   },
 } as const;
 
@@ -84,7 +84,12 @@ async function runPicker(
       'picker returned no usable path',
     );
     const copy = NO_SELECTION_COPY[target];
-    void showErrorDialog(dialogModule, opts.errorParent(), copy.title, copy.body);
+    void showErrorDialog(
+      dialogModule,
+      opts.errorParent(),
+      opts.translate(copy.title),
+      opts.translate(copy.body),
+    );
     return null;
   }
   opts.lastPickedFrom.write(dirname(picked));
@@ -95,9 +100,6 @@ interface PromptForPickerOpts {
   defaultPath?: string;
   errorParent: () => BrowserWindow | null;
   lastPickedFrom: LastPickedFrom;
-}
-
-interface PromptForFolderOpts extends PromptForPickerOpts {
   translate: MenuTranslator;
 }
 
@@ -122,7 +124,7 @@ function readTestPickedPath(): string | null {
 
 export async function promptForExistingFolder(
   dialogModule: DialogLike,
-  opts: PromptForFolderOpts,
+  opts: PromptForPickerOpts,
   parent?: BrowserWindow,
 ): Promise<string | null> {
   const testSeam = readTestPickedPath();

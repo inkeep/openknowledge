@@ -2576,6 +2576,9 @@ msgstr "Dodaj kartę"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "Dodaj polecenie CLI <0>{commandName}</0> do terminala"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "Dodać pliki z tego folderu do „{brainName}”?"
+
 msgid "Add the next matching source selection."
 msgstr "Dodaj następne pasujące zaznaczenie źródłowe."
 
@@ -2662,6 +2665,9 @@ msgstr "Dodaje te foldery"
 
 msgid "Admin"
 msgstr "Administrator"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "W tej sesji nie można uzyskać autoryzacji administratora, więc aktualizacji nie da się zainstalować za Ciebie."
 
 msgid "Admins"
 msgstr "Administratorzy"
@@ -2915,6 +2921,9 @@ msgstr "Zewnętrzna zmiana w {fileName} nie zawierała prawidłowych ustawień, 
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Nieużywany mózg w chmurze może nadal zajmować swój adres i wliczać się do limitu planu."
+
+msgid "An update was installed."
+msgstr "Zainstalowano aktualizację."
 
 msgid "Anchor in this page"
 msgstr "Kotwica na tej stronie"
@@ -3282,6 +3291,9 @@ msgstr "Automatyczne aktualizacje są teraz niedostępne"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "Automatyczne aktualizacje są wstrzymane do czasu, gdy będzie można odczytać plik ustawień tego urządzenia."
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "Automatyczne aktualizacje są wyłączone, więc OpenKnowledge jej nie pobierze. Pobierz ją ze strony pobierania swojej aplikacji albo włącz „Pobieraj i instaluj aktualizacje automatycznie” w Ustawieniach > O programie i aktualizacje."
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Dostępne w każdym mózgu na tym komputerze. Nieudostępniane przez git."
 
@@ -3573,6 +3585,9 @@ msgstr "Mimo to może się pojawić"
 
 msgid "Can view"
 msgstr "Może wyświetlać"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "Nie można potwierdzić, że masz aktualną wersję"
 
 msgid "Can't delete this brain"
 msgstr "Nie można usunąć tego mózgu"
@@ -4039,6 +4054,9 @@ msgstr "Wybierz inny film"
 msgid "Choose another workspace."
 msgstr "Wybierz inny obszar roboczy."
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "Wybierz „Sprawdź aktualizacje…”, aby poszukać najnowszej wersji."
+
 msgid "Choose color"
 msgstr "Wybierz kolor"
 
@@ -4227,6 +4245,9 @@ msgstr "Mózgi w chmurze"
 
 msgid "Cloud connection"
 msgstr "Połączenie z chmurą"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "Synchronizacja w chmurze ma niezapisane zmiany. Pozostaw proces w tle uruchomiony i przywróć dostęp do lokalnej pamięci masowej, a następnie wybierz „Sprawdź aktualizacje…”, aby spróbować ponownie."
 
 msgid "Clusters"
 msgstr "Klastry"
@@ -4626,6 +4647,9 @@ msgstr "Kopiuj kod"
 msgid "Copy command"
 msgstr "Kopiuj polecenie"
 
+msgid "Copy Command"
+msgstr "Kopiuj polecenie"
+
 msgid "Copy details"
 msgstr "Kopiuj szczegóły"
 
@@ -4872,6 +4896,9 @@ msgstr "Nie udało się zmienić, kto może otworzyć {docTitle}. Spróbuj ponow
 msgid "Couldn't change who has access. Try again."
 msgstr "Nie udało się zmienić, kto ma dostęp. Spróbuj ponownie."
 
+msgid "Couldn't Check for Updates"
+msgstr "Nie udało się sprawdzić aktualizacji"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "Nie udało się sprawdzić aktualizacji, ponieważ serwer aktualizacji zbyt długo nie odpowiadał."
 
@@ -5087,6 +5114,9 @@ msgstr "Nie udało się wyświetlić Twoich czatów"
 
 msgid "Couldn't download {name}"
 msgstr "Nie udało się pobrać {name}"
+
+msgid "Couldn't Download the Update"
+msgstr "Nie udało się pobrać aktualizacji"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "Nie udało się zduplikować {skillName}: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "Nie udało się otworzyć dokumentu"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Nie udało się otworzyć Stripe. Spróbuj ponownie."
 
+msgid "Couldn’t open that file"
+msgstr "Nie udało się otworzyć tego pliku"
+
+msgid "Couldn’t open that folder"
+msgstr "Nie udało się otworzyć tego folderu"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "Nie udało się otworzyć czatu. Spróbuj ponownie."
 
@@ -5535,6 +5571,9 @@ msgstr "Nie udało się zrestartować serwera. Zamknij i ponownie otwórz {produ
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Nie udało się zrestartować serwera. Otwórz plik ponownie, aby spróbować jeszcze raz."
+
+msgid "Couldn't Restart to Update"
+msgstr "Nie udało się uruchomić ponownie, aby zaktualizować"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "Nie udało się przywrócić {0}. Ta nazwa jest już zajęta."
@@ -6224,6 +6263,9 @@ msgstr "Wykryte mózgi OpenKnowledge"
 msgid "Detecting"
 msgstr "Wykrywanie"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "Wersje deweloperskie nie otrzymują automatycznych aktualizacji. Aby zaktualizować, pobierz najnowszy kod źródłowy albo najnowsze wydanie z {releasesUrl}."
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "Pobierz aplikację"
 
 msgid "Download file"
 msgstr "Pobierz plik"
+
+msgid "Download Manually"
+msgstr "Pobierz ręcznie"
 
 msgid "Download progress"
 msgstr "Postęp pobierania"
@@ -8737,6 +8782,9 @@ msgstr "Element wróciłby jako plik z danymi uwierzytelniającymi, którego mó
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "Plik zostanie usunięty z mózgu po połączeniu z chmurą."
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "Trwa pobieranie w tle. Gdy aktualizacja będzie gotowa do instalacji, pojawi się prośba o ponowne uruchomienie."
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "Jest teraz w obszarze roboczym w chmurze, więc nie otwiera się już jako mózg lokalny na tym komputerze."
 
@@ -10776,6 +10824,9 @@ msgstr "Nie przeniesiono do Kosza: {names}."
 msgid "Not now"
 msgstr "Nie teraz"
 
+msgid "Not Now"
+msgstr "Nie teraz"
+
 msgid "Not on MCP"
 msgstr "Niedostępne przez MCP"
 
@@ -11508,11 +11559,32 @@ msgstr "Otwieranie..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "Na dysku jest zainstalowany OpenKnowledge {installedVersion}, ale to okno nadal działa w wersji {runningVersion}. Uruchom ponownie, aby dokończyć aktualizację."
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "Nie udało się pobrać OpenKnowledge {version}."
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "Nie udało się jeszcze zainstalować OpenKnowledge {version}."
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "Nie udało się automatycznie zainstalować OpenKnowledge {version}"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "OpenKnowledge {version} zainstaluje się, gdy agenci skończą."
 
+msgid "OpenKnowledge {version} is available."
+msgstr "Dostępna jest wersja OpenKnowledge {version}."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} został pobrany i jest gotowy."
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} nie jest już gotowy do instalacji."
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} to najnowsza dostępna wersja."
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "Pobrano OpenKnowledge {version}."
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge nie może teraz otworzyć mózgu na tym komputerze."
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge nie może otworzyć pliku PDF, który wymaga hasła."
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge nie może ustalić, czy dostępna jest nowsza wersja."
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge sprawdza i pobiera aktualizacje w tle."
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge nie udało się sprawdzić, czy są niewysłane komentarze
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge nie udało się sprawdzić, czy są niewysłane komentarze, odpowiedzi i zmiany w komentarzach. Wylogowanie usuwa te, do których ma dostęp."
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge nie może teraz sprawdzić aktualizacji."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge nie może sprawdzić, jakie masz narzędzia AI, więc połącz je w Ustawieniach > {agentConnectionsLabel}."
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge nie może potwierdzić zatrzymania synchronizacji w chmurze, więc aktualizacja nie została rozpoczęta. Wybierz „Sprawdź aktualizacje…”, aby spróbować ponownie."
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge nie mógł potwierdzić, że osoby z {domain} mogą samodzielnie dołączać do Twojego obszaru roboczego. Sprawdź Dostęp firmowy w Ustawienia › Członkowie."
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge zainstalowało umiejętność"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge już uruchamia się ponownie, aby ją zainstalować."
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge nadal czeka na serwer aktualizacji i nie sprawdzi ich ponownie, dopóki nie zostanie uruchomiony od nowa. Uruchom aplikację ponownie albo pobierz najnowszą wersję z {releasesUrl}."
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge jest tymczasowo niedostępny. Spróbuj ponownie za kilka minut."
@@ -12828,6 +12912,9 @@ msgstr "Nie udało się ponownie uruchomić aplikacji. Uruchom ją ręcznie"
 msgid "Relaunch now"
 msgstr "Uruchom ponownie teraz"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "Uruchom ponownie OpenKnowledge"
+
 msgid "Relaunch to finish."
 msgstr "Uruchom ponownie, aby dokończyć."
 
@@ -13314,6 +13401,9 @@ msgstr "Zasoby"
 
 msgid "Restart folder sync"
 msgstr "Uruchom ponownie synchronizację folderu"
+
+msgid "Restart now"
+msgstr "Uruchom ponownie teraz"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Uruchom ponownie OpenKnowledge, aby dokończyć aktualizację synchronizacji folderów. Do tego czasu pliki, których nie uda się zsynchronizować, nie naprawią się same."
@@ -15710,6 +15800,9 @@ msgstr "Czat został zamknięty, zanim to się skończyło."
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "Wiadomości czatu, wywołania narzędzi i ich wyniki, abyśmy zobaczyli, co zrobił agent. Może to zawierać treść dokumentów."
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "Mózg w chmurze jest pusty. Wszystkie pliki z folderu {folder}, w tym zwykły tekst, pliki danych, kod źródłowy i załączniki, zostaną przesłane i będą synchronizowane, chyba że są wykluczone. Na tym komputerze zostają pliki pomijane przez reguły wykluczania, pliki z danymi logowania rozpoznawane po nazwie (np. .env, .envrc i id_rsa), dane Gita oraz lokalny stan OpenKnowledge. OpenKnowledge pomija foldery takie jak node_modules i .worktrees oraz zawartość folderów agentów inną niż rozpoznane umiejętności. Na przykład umiejętności z .claude/skills i .agents/skills są przesyłane razem ze skryptami i plikami danych i mogą zawierać wyniki kompilacji, które gdzie indziej są zwykle wykluczane. Linki do wykluczonych plików mogą się nie wyświetlać. Jeśli podczas konfiguracji w chmurze pojawi się pasujący plik, OpenKnowledge zachowa obie kopie."
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "Mózg w chmurze jest gotowy, ale nie udało się uruchomić synchronizacji folderu. Spróbuj ponownie."
 
@@ -15803,6 +15896,9 @@ msgstr "Chmura nie akceptuje nazwy tego pliku. Usuń go i dodaj ponownie pod inn
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "Chmura nie akceptuje nazwy tego pliku. Zmień jego nazwę, aby go zsynchronizować"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "Polecenie nie zostało skopiowane. Wpisz je w terminalu samodzielnie, zamiast wklejać, bo w schowku nadal jest to, co było wcześniej."
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "Nie udało się zapisać komentarza na tym urządzeniu. Spróbuj ponownie."
 
@@ -15878,6 +15974,9 @@ msgstr "Dokument otworzy się ponownie automatycznie."
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "Pobrane pliki Slidev nie przeszły weryfikacji. Ponów pobieranie."
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "Pobrana aktualizacja pozostaje na dysku, dopóki nie zostanie zainstalowana lub zastąpiona nowszą wersją. „Uruchom ponownie OpenKnowledge” uruchamia aplikację ponownie bez względu na to, czy aktualizacja jest już zainstalowana."
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "Na dysku, na którym znajduje się {0}, nie można bezpiecznie zapisywać stron. Wybierz folder na dysku z systemem plików APFS, ext4 lub NTFS."
 
@@ -15904,6 +16003,9 @@ msgstr "Plik znajduje się w {assetPath}. Te dokumenty nadal odwołują się do 
 
 msgid "The file is at {path}"
 msgstr "Plik znajduje się w {path}"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "Okno wyboru pliku zamknęło się bez wybrania pliku. Spróbuj ponownie i zaznacz plik na liście, zamiast wpisywać jego ścieżkę."
 
 msgid "The file to replace no longer exists."
 msgstr "Plik do zastąpienia już nie istnieje."
@@ -15982,6 +16084,9 @@ msgstr "Folder na dysku oraz identyfikator, którego agenty używają do wywoły
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "Folder lub chmura zmieniły się od utworzenia tego przeglądu. Zaktualizuje się on o bieżące zmiany."
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "Okno wyboru folderu zamknęło się bez wybrania folderu. Spróbuj ponownie i zaznacz folder na liście, zamiast wpisywać jego ścieżkę."
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "Folder zostaje na miejscu i nadal synchronizuje się z mózgiem."
@@ -16285,6 +16390,12 @@ msgstr "Nie udało się usunąć wątku. Spróbuj ponownie."
 
 msgid "The totals above also count any brain you can't open."
 msgstr "Powyższe sumy obejmują też każdy mózg, którego nie możesz otworzyć."
+
+msgid "The update check failed. Try again in a moment."
+msgstr "Sprawdzanie aktualizacji nie powiodło się. Spróbuj ponownie za chwilę."
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "Sprawdzanie aktualizacji trwało zbyt długo. Sprawdź połączenie i spróbuj ponownie."
 
 msgid "The update couldn't be downloaded."
 msgstr "Nie udało się pobrać aktualizacji."
@@ -17769,6 +17880,9 @@ msgstr "Aby dokończyć wcześniejsze przenoszenie, użyj pierwotnej nazwy i pie
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "Aby pomóc w śledzeniu błędów, OpenKnowledge przechowuje 30-minutowy zapis swojego działania w tej przeglądarce. Jest wysyłany tylko wtedy, gdy dodasz go do zgłoszenia błędu, albo jako krótka notatka o stanie, gdy karta ulegnie awarii."
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "Aby zainstalować ją ręcznie, uruchom to w terminalu:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "Aby ją zainstalować, pobierz najnowszą wersję z {releasesUrl}."
 
@@ -18046,6 +18160,9 @@ msgstr "Spróbuj ponownie albo napisz na support@openknowledge.com i opisz, co s
 
 msgid "Try again."
 msgstr "Spróbuj ponownie."
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "Za kilka minut ponownie wybierz „Sprawdź aktualizacje…”."
 
 msgid "Try one more time"
 msgstr "Spróbuj jeszcze raz"
@@ -18350,6 +18467,9 @@ msgstr "Bez tytułu"
 msgid "Untitled report"
 msgstr "Raport bez tytułu"
 
+msgid "Up to Date"
+msgstr "Masz aktualną wersję"
+
 msgid "Update"
 msgstr "Aktualizuj"
 
@@ -18364,6 +18484,9 @@ msgstr "Zaktualizować {skillName} mimo Twoich zmian?"
 
 msgid "Update all from this source"
 msgstr "Zaktualizuj wszystko z tego źródła"
+
+msgid "Update Available"
+msgstr "Dostępna aktualizacja"
 
 msgid "Update card"
 msgstr "Zaktualizuj kartę"
@@ -18443,6 +18566,9 @@ msgstr "Aktualizacje"
 msgid "Updates and feedback"
 msgstr "Aktualizacje i opinie"
 
+msgid "Updates Aren't Available"
+msgstr "Aktualizacje są niedostępne"
+
 msgid "Updates paused"
 msgstr "Aktualizacje wstrzymane"
 
@@ -18494,6 +18620,9 @@ msgstr "Przesyłanie nie powiodło się — spróbuj ponownie"
 msgid "Upload failed: {0}"
 msgstr "Przesyłanie nie powiodło się: {0}"
 
+msgid "Upload folder"
+msgstr "Prześlij folder"
+
 msgid "Upload from computer"
 msgstr "Prześlij z komputera"
 
@@ -18514,6 +18643,9 @@ msgstr "Postęp przesyłania"
 
 msgid "Upload skill"
 msgstr "Prześlij umiejętność"
+
+msgid "Upload this folder?"
+msgstr "Przesłać ten folder?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "Prześlij zamienia folder w mózg o nazwie <0>{name}</0> w obszarze roboczym <1>{workspaceName}</1>."
@@ -19481,6 +19613,9 @@ msgstr "Nie musisz nic więcej robić. Jeśli chcesz, wyślij plik e-mailem na a
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "Ta umiejętność została przez Ciebie edytowana, a jej źródło się zmieniło. Weź ze źródła zastąpi Twoje zmiany wersją ze źródła."
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "Masz OpenKnowledge {version}. Na liście najnowszych wydań nie ma żadnego wydania {productName}. Wybierz „Pobierz ręcznie”, aby uzyskać najnowszą wersję."
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "Masz już maksymalną liczbę zapisanych motywów, jaką może mieć konto. Usuń jeden, zanim utworzysz kolejny."
 
@@ -19615,6 +19750,9 @@ msgstr "Jesteś offline, więc możesz je tylko zachować na następny raz."
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "Jesteś offline, więc nie można ich przesłać, dopóki nie połączysz się ponownie. Wyloguj się teraz, aby zachować je na następny raz."
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "Używasz najnowszej wersji OpenKnowledge."
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "Zalogowano jako <0>{email}</0>"

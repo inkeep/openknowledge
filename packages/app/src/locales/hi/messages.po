@@ -2576,6 +2576,9 @@ msgstr "टैब जोड़ें"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "अपने टर्मिनल में <0>{commandName}</0> CLI कमांड जोड़ें"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "इस फ़ोल्डर की फ़ाइलें “{brainName}” में जोड़ें?"
+
 msgid "Add the next matching source selection."
 msgstr "अगला मेल खाता स्रोत चयन जोड़ें।"
 
@@ -2662,6 +2665,9 @@ msgstr "ये फ़ोल्डर जोड़ता है"
 
 msgid "Admin"
 msgstr "एडमिन"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "इस सत्र में व्यवस्थापक की अनुमति उपलब्ध नहीं है, इसलिए अपडेट आपके लिए इंस्टॉल नहीं किया जा सकता।"
 
 msgid "Admins"
 msgstr "एडमिन"
@@ -2915,6 +2921,9 @@ msgstr "{fileName} में बाहर से किया गया बद�
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "इस्तेमाल में न होने पर भी क्लाउड ब्रेन अपना पता बनाए रख सकता है और आपके प्लान की सीमा में गिना जा सकता है।"
+
+msgid "An update was installed."
+msgstr "एक अपडेट इंस्टॉल हो गया।"
 
 msgid "Anchor in this page"
 msgstr "इस पेज में एंकर"
@@ -3282,6 +3291,9 @@ msgstr "स्वचालित अपडेट अभी उपलब्ध �
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "जब तक इस डिवाइस की सेटिंग्स फ़ाइल पढ़ी नहीं जा सकती, तब तक अपने आप होने वाले अपडेट रुके रहेंगे।"
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "अपने-आप होने वाले अपडेट बंद हैं, इसलिए OpenKnowledge इसे डाउनलोड नहीं करेगा। इसे अपने ऐप के डाउनलोड पेज से डाउनलोड करें, या सेटिंग > परिचय और अपडेट में “अपडेट अपने-आप डाउनलोड और इंस्टॉल करें” चालू करें।"
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "इस मशीन के हर ब्रेन में उपलब्ध। git के ज़रिए साझा नहीं।"
 
@@ -3573,6 +3585,9 @@ msgstr "फिर भी दिख सकता है"
 
 msgid "Can view"
 msgstr "देख सकते हैं"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "पुष्टि नहीं हो सकी कि आपके पास नवीनतम संस्करण है"
 
 msgid "Can't delete this brain"
 msgstr "यह ब्रेन नहीं हटाया जा सकता"
@@ -4039,6 +4054,9 @@ msgstr "दूसरा वीडियो चुनें"
 msgid "Choose another workspace."
 msgstr "कोई दूसरा कार्यक्षेत्र चुनें।"
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "नवीनतम संस्करण खोजने के लिए “अपडेट देखें…” चुनें।"
+
 msgid "Choose color"
 msgstr "रंग चुनें"
 
@@ -4227,6 +4245,9 @@ msgstr "क्लाउड ब्रेन"
 
 msgid "Cloud connection"
 msgstr "क्लाउड कनेक्शन"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "क्लाउड सिंक में बिना सहेजे बदलाव हैं। बैकग्राउंड प्रोसेस चालू रखें और स्थानीय स्टोरेज तक पहुँच बहाल करें, फिर दोबारा कोशिश करने के लिए “अपडेट देखें…” चुनें।"
 
 msgid "Clusters"
 msgstr "समूह"
@@ -4626,6 +4647,9 @@ msgstr "कोड कॉपी करें"
 msgid "Copy command"
 msgstr "कमांड कॉपी करें"
 
+msgid "Copy Command"
+msgstr "कमांड कॉपी करें"
+
 msgid "Copy details"
 msgstr "विवरण कॉपी करें"
 
@@ -4872,6 +4896,9 @@ msgstr "{docTitle} को कौन खोल सकता है, यह बद
 msgid "Couldn't change who has access. Try again."
 msgstr "पहुँच किसके पास है, यह नहीं बदला जा सका। फिर कोशिश करें।"
 
+msgid "Couldn't Check for Updates"
+msgstr "अपडेट नहीं देखे जा सके"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "अपडेट सर्वर ने जवाब देने में बहुत समय लिया, इसलिए अपडेट नहीं देखे जा सके।"
 
@@ -5087,6 +5114,9 @@ msgstr "आपकी चैट नहीं दिखाई जा सकीं"
 
 msgid "Couldn't download {name}"
 msgstr "{name} डाउनलोड नहीं हो सकी"
+
+msgid "Couldn't Download the Update"
+msgstr "अपडेट डाउनलोड नहीं हो सका"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} की नकल नहीं बनाई जा सकी: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "दस्तावेज़ नहीं खोला जा सका"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe नहीं खोला जा सका। फिर कोशिश करें।"
 
+msgid "Couldn’t open that file"
+msgstr "वह फ़ाइल नहीं खुल सकी"
+
+msgid "Couldn’t open that folder"
+msgstr "वह फ़ोल्डर नहीं खुल सका"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "चैट खोली नहीं जा सकी। फिर कोशिश करें।"
 
@@ -5535,6 +5571,9 @@ msgstr "सर्वर पुनः आरंभ नहीं किया ज�
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "सर्वर पुनः आरंभ नहीं किया जा सका। दोबारा कोशिश के लिए फ़ाइल फिर से खोलें।"
+
+msgid "Couldn't Restart to Update"
+msgstr "अपडेट करने के लिए फिर से शुरू नहीं हो सका"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "{0} बहाल नहीं किया जा सका। वह नाम पहले से उपयोग में है।"
@@ -6224,6 +6263,9 @@ msgstr "पाए गए OpenKnowledge ब्रेन"
 msgid "Detecting"
 msgstr "खोजा जा रहा है"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "डेवलपमेंट बिल्ड को अपने-आप अपडेट नहीं मिलते। अपडेट करने के लिए नवीनतम सोर्स पुल करें या {releasesUrl} से सबसे नई रिलीज़ डाउनलोड करें।"
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "ऐप डाउनलोड करें"
 
 msgid "Download file"
 msgstr "फ़ाइल डाउनलोड करें"
+
+msgid "Download Manually"
+msgstr "मैन्युअल रूप से डाउनलोड करें"
 
 msgid "Download progress"
 msgstr "डाउनलोड की प्रगति"
@@ -8737,6 +8782,9 @@ msgstr "यह एक क्रेडेंशियल फ़ाइल के �
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "क्लाउड से कनेक्शन होने पर फ़ाइल ब्रेन से हट जाएगी।"
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "यह पृष्ठभूमि में डाउनलोड हो रहा है। इंस्टॉल के लिए तैयार होने पर आपसे फिर से शुरू करने को कहा जाएगा।"
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "यह अब एक क्लाउड कार्यक्षेत्र में है, इसलिए यह इस कंप्यूटर पर अब लोकल ब्रेन के रूप में नहीं खुलता।"
 
@@ -10776,6 +10824,9 @@ msgstr "ट्रैश में नहीं ले जाया गया: {n
 msgid "Not now"
 msgstr "अभी नहीं"
 
+msgid "Not Now"
+msgstr "अभी नहीं"
+
 msgid "Not on MCP"
 msgstr "MCP पर नहीं"
 
@@ -11508,11 +11559,32 @@ msgstr "खोला जा रहा है…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion} डिस्क पर इंस्टॉल है, लेकिन यह विंडो अब भी {runningVersion} चला रही है। अपग्रेड पूरा करने के लिए फिर से शुरू करें।"
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version} डाउनलोड नहीं हो सका।"
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "OpenKnowledge {version} अभी इंस्टॉल नहीं हो सका।"
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version} अपने-आप इंस्टॉल नहीं हो सका"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "आपके एजेंटों का काम पूरा होने पर OpenKnowledge {version} इंस्टॉल होगा।"
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} उपलब्ध है।"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} डाउनलोड हो गया है और तैयार है।"
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} अब इंस्टॉल करने के लिए तैयार नहीं है।"
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} उपलब्ध सबसे नया संस्करण है।"
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} डाउनलोड हो गया।"
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge अभी इस कंप्यूटर पर कोई
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge ऐसी PDF नहीं खोल सकता जिसके लिए पासवर्ड चाहिए।"
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge यह पता नहीं लगा सकता कि कोई नया संस्करण उपलब्ध है या नहीं।"
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge पृष्ठभूमि में अपडेट देखता और डाउनलोड करता है।"
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge यह जाँच नहीं सका कि ऐस�
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge यह जाँच नहीं सका कि ऐसी टिप्पणियाँ, जवाब या टिप्पणियों के संपादन हैं या नहीं जो भेजे नहीं गए हैं। साइन आउट करने पर इनमें से वे हट जाते हैं जिन तक वह पहुँच सकता है।"
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge अभी अपडेट नहीं देख सका।"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge जाँच नहीं सका कि आपके पास कौन-से AI टूल हैं, इसलिए उन्हें सेटिंग > {agentConnectionsLabel} से जोड़ें।"
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge क्लाउड सिंक रुकने की पुष्टि नहीं कर सका, इसलिए अपडेट शुरू नहीं हुआ है। फिर से कोशिश करने के लिए “अपडेट देखें…” चुनें।"
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge पुष्टि नहीं कर सका कि {domain} के लोग खुद से आपके कार्यक्षेत्र में शामिल हो सकते हैं। सेटिंग › सदस्य में कंपनी पहुँच जाँचें।"
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge ने एक स्किल इंस्टॉल की
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge इसे इंस्टॉल करने के लिए पहले से फिर से शुरू हो रहा है।"
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge अब भी अपडेट सर्वर का इंतज़ार कर रहा है और फिर से शुरू होने तक दोबारा जाँच नहीं करेगा। ऐप फिर से शुरू करें, या {releasesUrl} से नवीनतम बिल्ड डाउनलोड करें।"
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge अस्थायी रूप से उपलब्ध नहीं है। कुछ मिनट बाद फिर कोशिश करें।"
@@ -12828,6 +12912,9 @@ msgstr "ऐप फिर से शुरू नहीं हो सका। �
 msgid "Relaunch now"
 msgstr "अभी फिर से शुरू करें"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "OpenKnowledge फिर से शुरू करें"
+
 msgid "Relaunch to finish."
 msgstr "पूरा करने के लिए फिर से शुरू करें।"
 
@@ -13314,6 +13401,9 @@ msgstr "संसाधन"
 
 msgid "Restart folder sync"
 msgstr "फ़ोल्डर सिंक फिर से शुरू करें"
+
+msgid "Restart now"
+msgstr "अभी फिर से शुरू करें"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "फ़ोल्डर सिंक का अपडेट पूरा करने के लिए OpenKnowledge फिर से शुरू करें। तब तक, सिंक न हो पाने वाली फ़ाइलें अपने-आप ठीक नहीं होंगी।"
@@ -15710,6 +15800,9 @@ msgstr "यह काम पूरा होने से पहले चैट
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "चैट के संदेश, टूल कॉल और उनका आउटपुट, ताकि हम देख सकें कि एजेंट ने क्या किया। इसमें दस्तावेज़ की सामग्री हो सकती है।"
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "क्लाउड ब्रेन खाली है। {folder} की सभी फ़ाइलें, जिनमें सादा टेक्स्ट, डेटा फ़ाइलें, सोर्स कोड और संलग्नक शामिल हैं, अपलोड और सिंक होंगी, सिवाय उनके जो बाहर रखी गई हैं। अनदेखा करने के नियमों से छोड़ी गई फ़ाइलें, नाम से पहचानी गई क्रेडेंशियल फ़ाइलें (जैसे .env, .envrc और id_rsa), Git का डेटा और OpenKnowledge की स्थानीय स्थिति इसी कंप्यूटर पर रहती हैं। node_modules और .worktrees जैसे फ़ोल्डर, और एजेंट फ़ोल्डर में पहचानी गई स्किल के अलावा बाकी सब कुछ OpenKnowledge छोड़ देता है। उदाहरण के लिए, .claude/skills और .agents/skills की स्किल अपनी स्क्रिप्ट और डेटा फ़ाइलों के साथ अपलोड होती हैं और उनमें ऐसे बिल्ड आउटपुट हो सकते हैं जो दूसरी जगहों पर आम तौर पर बाहर रखे जाते हैं। बाहर रखी गई फ़ाइलों के लिंक शायद न दिखें। अगर सेटअप के दौरान क्लाउड में कोई मेल खाती फ़ाइल आती है, तो OpenKnowledge दोनों कॉपी रखता है।"
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "क्लाउड ब्रेन तैयार है, लेकिन फ़ोल्डर सिंक शुरू नहीं हो सका। फिर से कोशिश करें।"
 
@@ -15803,6 +15896,9 @@ msgstr "क्लाउड इस फ़ाइल का नाम स्वी�
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "क्लाउड इस फ़ाइल का नाम स्वीकार नहीं करता। इसे सिंक करने के लिए इसका नाम बदलें"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "कमांड कॉपी नहीं हुई। इसे पेस्ट करने के बजाय टर्मिनल में खुद टाइप करें, क्योंकि क्लिपबोर्ड में अब भी वही है जो पहले था।"
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "टिप्पणी इस डिवाइस पर सहेजी नहीं जा सकी। फिर से कोशिश करें।"
 
@@ -15878,6 +15974,9 @@ msgstr "दस्तावेज़ अपने आप फिर से खु�
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "डाउनलोड की गई Slidev फ़ाइलें सत्यापन में पास नहीं हुईं। फिर से डाउनलोड करें।"
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "डाउनलोड किया गया अपडेट तब तक डिस्क पर रहता है जब तक वह इंस्टॉल न हो जाए या कोई नया संस्करण उसकी जगह न ले ले। आपने उसे इंस्टॉल किया हो या नहीं, “OpenKnowledge फिर से शुरू करें” ऐप को फिर से शुरू करता है।"
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "जिस ड्राइव पर {0} है, उस पर पेज सुरक्षित रूप से सेव नहीं किए जा सकते। APFS, ext4 या NTFS ड्राइव पर कोई फ़ोल्डर चुनें।"
 
@@ -15904,6 +16003,9 @@ msgstr "फ़ाइल {assetPath} पर है। ये दस्ताव�
 
 msgid "The file is at {path}"
 msgstr "फ़ाइल {path} पर है"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "फ़ाइल चुनने वाली विंडो कोई फ़ाइल चुने बिना बंद हो गई। फिर से कोशिश करें, और पाथ टाइप करने के बजाय सूची में से फ़ाइल चुनें।"
 
 msgid "The file to replace no longer exists."
 msgstr "जिस फ़ाइल को बदलना था, वह अब मौजूद नहीं है।"
@@ -15982,6 +16084,9 @@ msgstr "डिस्क का फ़ोल्डर और वह id जिस�
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "यह समीक्षा बनने के बाद फ़ोल्डर या क्लाउड बदल गया है। यह मौजूदा बदलावों के साथ अपडेट हो जाती है।"
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "फ़ोल्डर चुनने वाली विंडो कोई फ़ोल्डर चुने बिना बंद हो गई। फिर से कोशिश करें, और पाथ टाइप करने के बजाय सूची में से फ़ोल्डर चुनें।"
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "फ़ोल्डर अपनी जगह पर रहता है और ब्रेन के साथ सिंक होता रहता है।"
@@ -16285,6 +16390,12 @@ msgstr "थ्रेड मिटाया नहीं जा सका। फ�
 
 msgid "The totals above also count any brain you can't open."
 msgstr "ऊपर के कुल योग में ऐसा कोई भी ब्रेन गिना जाता है जिसे आप नहीं खोल सकते।"
+
+msgid "The update check failed. Try again in a moment."
+msgstr "अपडेट की जाँच विफल रही। कुछ देर बाद फिर कोशिश करें।"
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "अपडेट की जाँच में बहुत समय लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।"
 
 msgid "The update couldn't be downloaded."
 msgstr "अपडेट डाउनलोड नहीं हो सका।"
@@ -17769,6 +17880,9 @@ msgstr "ब्रेन को ले जाने की पिछली प्
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "बग का पता लगाने में मदद के लिए, OpenKnowledge इस ब्राउज़र में अपने चलने के तरीके की 30 मिनट की रिकॉर्डिंग रखता है। यह तभी भेजी जाती है जब आप इसे बग रिपोर्ट में जोड़ते हैं, या टैब क्रैश होने पर एक छोटे स्थिति नोट के रूप में।"
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "इसे मैन्युअल रूप से इंस्टॉल करने के लिए, टर्मिनल में यह चलाएँ:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "इसे इंस्टॉल करने के लिए {releasesUrl} से नवीनतम बिल्ड डाउनलोड करें।"
 
@@ -18046,6 +18160,9 @@ msgstr "फिर कोशिश करें, या support@openknowledge.com
 
 msgid "Try again."
 msgstr "फिर कोशिश करें।"
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "कुछ मिनट बाद फिर से “अपडेट देखें…” चुनें।"
 
 msgid "Try one more time"
 msgstr "एक बार और कोशिश करें"
@@ -18350,6 +18467,9 @@ msgstr "शीर्षक रहित"
 msgid "Untitled report"
 msgstr "बिना शीर्षक रिपोर्ट"
 
+msgid "Up to Date"
+msgstr "नवीनतम संस्करण मौजूद है"
+
 msgid "Update"
 msgstr "अपडेट करें"
 
@@ -18364,6 +18484,9 @@ msgstr "आपके बदलावों के ऊपर {skillName} अप�
 
 msgid "Update all from this source"
 msgstr "इस स्रोत से सब कुछ अपडेट करें"
+
+msgid "Update Available"
+msgstr "अपडेट उपलब्ध है"
 
 msgid "Update card"
 msgstr "कार्ड अपडेट करें"
@@ -18443,6 +18566,9 @@ msgstr "अपडेट"
 msgid "Updates and feedback"
 msgstr "अपडेट और प्रतिक्रिया"
 
+msgid "Updates Aren't Available"
+msgstr "अपडेट उपलब्ध नहीं हैं"
+
 msgid "Updates paused"
 msgstr "अपडेट रुके हुए हैं"
 
@@ -18494,6 +18620,9 @@ msgstr "अपलोड विफल — कृपया फिर कोशि�
 msgid "Upload failed: {0}"
 msgstr "अपलोड विफल: {0}"
 
+msgid "Upload folder"
+msgstr "फ़ोल्डर अपलोड करें"
+
 msgid "Upload from computer"
 msgstr "कंप्यूटर से अपलोड करें"
 
@@ -18514,6 +18643,9 @@ msgstr "अपलोड की प्रगति"
 
 msgid "Upload skill"
 msgstr "स्किल अपलोड करें"
+
+msgid "Upload this folder?"
+msgstr "यह फ़ोल्डर अपलोड करें?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "“अपलोड करें” फ़ोल्डर को <1>{workspaceName}</1> में <0>{name}</0> नाम का एक ब्रेन बना देता है।"
@@ -19481,6 +19613,9 @@ msgstr "आपको और कुछ करने की ज़रूरत न
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "आपने इस स्किल को संपादित किया है और इसका स्रोत बदल गया है। स्रोत वाला लेने पर आपके बदलावों की जगह स्रोत का संस्करण आ जाएगा।"
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "आपके पास OpenKnowledge {version} है। सबसे नई रिलीज़ की सूची में {productName} की कोई रिलीज़ नहीं है। नवीनतम संस्करण पाने के लिए “मैन्युअल रूप से डाउनलोड करें” चुनें।"
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "आपके पास पहले से उतनी सहेजी गई थीम हैं जितनी एक खाता रख सकता है। दूसरी बनाने से पहले एक हटाएँ।"
 
@@ -19615,6 +19750,9 @@ msgstr "आप ऑफ़लाइन हैं, इसलिए उन्हे�
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "आप ऑफ़लाइन हैं, इसलिए दोबारा कनेक्ट होने तक उनका अपलोड पूरा नहीं हो सकता। उन्हें अगली बार के लिए रखने के लिए अभी साइन आउट करें।"
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "आप OpenKnowledge का नवीनतम संस्करण इस्तेमाल कर रहे हैं।"
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "आप <0>{email}</0> से साइन इन हैं"

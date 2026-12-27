@@ -5008,6 +5008,7 @@ async function registerIpcHandlers() {
     const picked = await promptForExistingMarkdownFile(dialog, {
       errorParent: dialogParentWindow,
       lastPickedFrom,
+      translate: currentMenuTranslator(),
     });
     if (picked) installedLanding().routeLink({ kind: 'file', path: picked });
     return undefined;
@@ -7063,6 +7064,7 @@ function bootPrimaryInstance(): void {
                             : dialog.showMessageBox(options);
                         },
                         copyCommandToClipboard: (command) => clipboard.writeText(command),
+                        translate: currentMenuTranslator(),
                         relaunchApp: () => {
                           noteRestartPending();
                           app.relaunch();
@@ -7136,6 +7138,7 @@ function bootPrimaryInstance(): void {
           infoPlistPath,
           getCurrentVersion: () => app.getVersion(),
           dialog,
+          translate: currentMenuTranslator,
           app: {
             relaunch: (options) => {
               noteRestartPending();

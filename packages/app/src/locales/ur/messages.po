@@ -2576,6 +2576,9 @@ msgstr "ٹیب شامل کریں"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "اپنے ٹرمینل میں <0>{commandName}</0> CLI کمانڈ شامل کریں"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "اس فولڈر کی فائلیں “{brainName}” میں شامل کریں؟"
+
 msgid "Add the next matching source selection."
 msgstr "اگلا مماثل سورس انتخاب شامل کریں۔"
 
@@ -2662,6 +2665,9 @@ msgstr "یہ فولڈرز شامل کرتا ہے"
 
 msgid "Admin"
 msgstr "ایڈمن"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "اس سیشن میں منتظم کی اجازت دستیاب نہیں ہے، اس لیے اپ ڈیٹ آپ کے لیے انسٹال نہیں کی جا سکتی۔"
 
 msgid "Admins"
 msgstr "ایڈمنز"
@@ -2915,6 +2921,9 @@ msgstr "{fileName} میں باہر سے کی گئی تبدیلی درست ترت
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "غیر استعمال شدہ کلاؤڈ دماغ کا پتہ برقرار رہ سکتا ہے اور یہ آپ کے پلان کی حد میں شمار ہو سکتا ہے۔"
+
+msgid "An update was installed."
+msgstr "ایک اپ ڈیٹ انسٹال ہو گئی۔"
 
 msgid "Anchor in this page"
 msgstr "اس صفحے میں اینکر"
@@ -3282,6 +3291,9 @@ msgstr "خودکار اپ ڈیٹس ابھی دستیاب نہیں ہیں"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "جب تک اس آلے کی ترتیبات کی فائل پڑھی نہیں جا سکتی، خودکار اپ ڈیٹس رکی رہیں گی۔"
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "خودکار اپ ڈیٹس بند ہیں، اس لیے OpenKnowledge اسے ڈاؤن لوڈ نہیں کرے گا۔ اسے اپنی ایپ کے ڈاؤن لوڈ صفحے سے ڈاؤن لوڈ کریں، یا ترتیبات > تعارف اور اپ ڈیٹس میں “اپ ڈیٹس خودکار طور پر ڈاؤن لوڈ اور انسٹال کریں” آن کریں۔"
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "اس مشین کے ہر دماغ میں دستیاب۔ git کے ذریعے شیئر نہیں ہوتا۔"
 
@@ -3573,6 +3585,9 @@ msgstr "پھر بھی ظاہر ہو سکتا ہے"
 
 msgid "Can view"
 msgstr "دیکھ سکتے ہیں"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "تصدیق نہیں ہو سکی کہ آپ کے پاس تازہ ترین ورژن ہے"
 
 msgid "Can't delete this brain"
 msgstr "یہ دماغ حذف نہیں کیا جا سکتا"
@@ -4039,6 +4054,9 @@ msgstr "دوسری ویڈیو منتخب کریں"
 msgid "Choose another workspace."
 msgstr "کوئی دوسری ورک اسپیس منتخب کریں۔"
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "تازہ ترین ورژن تلاش کرنے کے لیے “اپ ڈیٹس دیکھیں…” منتخب کریں۔"
+
 msgid "Choose color"
 msgstr "رنگ منتخب کریں"
 
@@ -4227,6 +4245,9 @@ msgstr "کلاؤڈ دماغ"
 
 msgid "Cloud connection"
 msgstr "کلاؤڈ کنکشن"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "کلاؤڈ مطابقت پذیری میں غیر محفوظ شدہ ترامیم ہیں۔ بیک گراؤنڈ پروسیس چلتا رہنے دیں اور مقامی اسٹوریج تک رسائی بحال کریں، پھر دوبارہ کوشش کے لیے “اپ ڈیٹس دیکھیں…” منتخب کریں۔"
 
 msgid "Clusters"
 msgstr "کلسٹرز"
@@ -4626,6 +4647,9 @@ msgstr "کوڈ نقل کریں"
 msgid "Copy command"
 msgstr "کمانڈ کاپی کریں"
 
+msgid "Copy Command"
+msgstr "کمانڈ کاپی کریں"
+
 msgid "Copy details"
 msgstr "تفصیلات کاپی کریں"
 
@@ -4872,6 +4896,9 @@ msgstr "{docTitle} کون کھول سکتا ہے، یہ تبدیل نہیں کی
 msgid "Couldn't change who has access. Try again."
 msgstr "رسائی کس کے پاس ہے، یہ تبدیل نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't Check for Updates"
+msgstr "اپ ڈیٹس نہیں دیکھی جا سکیں"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "اپ ڈیٹ سرور نے جواب دینے میں بہت وقت لیا، اس لیے اپ ڈیٹس نہیں دیکھی جا سکیں۔"
 
@@ -5087,6 +5114,9 @@ msgstr "آپ کی چیٹس دکھائی نہیں جا سکیں"
 
 msgid "Couldn't download {name}"
 msgstr "{name} ڈاؤن لوڈ نہیں ہو سکی"
+
+msgid "Couldn't Download the Update"
+msgstr "اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکی"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} کی نقل نہیں بن سکی: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "دستاویز نہیں کھل سکی"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe نہیں کھل سکا۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn’t open that file"
+msgstr "وہ فائل نہیں کھل سکی"
+
+msgid "Couldn’t open that folder"
+msgstr "وہ فولڈر نہیں کھل سکا"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "چیٹ نہیں کھل سکی۔ دوبارہ کوشش کریں۔"
 
@@ -5535,6 +5571,9 @@ msgstr "سرور دوبارہ نہیں چل سکا۔ {productName} بند کر �
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "سرور دوبارہ نہیں چل سکا۔ دوبارہ کوشش کے لیے فائل پھر کھولیں۔"
+
+msgid "Couldn't Restart to Update"
+msgstr "اپ ڈیٹ کرنے کے لیے دوبارہ نہیں چل سکا"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "{0} بحال نہیں کیا جا سکا۔ یہ نام پہلے سے استعمال ہو رہا ہے۔"
@@ -6224,6 +6263,9 @@ msgstr "پائے گئے OpenKnowledge دماغ"
 msgid "Detecting"
 msgstr "پتا لگایا جا رہا ہے"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "ڈیولپمنٹ بلڈز کو خودکار اپ ڈیٹس نہیں ملتیں۔ اپ ڈیٹ کرنے کے لیے تازہ ترین سورس پُل کریں یا {releasesUrl} سے تازہ ترین ریلیز ڈاؤن لوڈ کریں۔"
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "ایپ ڈاؤن لوڈ کریں"
 
 msgid "Download file"
 msgstr "فائل ڈاؤن لوڈ کریں"
+
+msgid "Download Manually"
+msgstr "دستی طور پر ڈاؤن لوڈ کریں"
 
 msgid "Download progress"
 msgstr "ڈاؤن لوڈ کی پیش رفت"
@@ -8737,6 +8782,9 @@ msgstr "یہ اسناد کی ایسی فائل کے طور پر واپس آتی 
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "کلاؤڈ سے رابطہ بحال ہونے پر فائل برین سے حذف ہو جائے گی۔"
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "یہ پس منظر میں ڈاؤن لوڈ ہو رہی ہے۔ انسٹال کے لیے تیار ہونے پر آپ سے دوبارہ چلانے کو کہا جائے گا۔"
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "یہ اب ایک کلاؤڈ ورک اسپیس میں ہے، اس لیے یہ اس کمپیوٹر پر اب لوکل دماغ کے طور پر نہیں کھلتا۔"
 
@@ -10776,6 +10824,9 @@ msgstr "ردی میں منتقل نہیں ہوا: {names}۔"
 msgid "Not now"
 msgstr "ابھی نہیں"
 
+msgid "Not Now"
+msgstr "ابھی نہیں"
+
 msgid "Not on MCP"
 msgstr "MCP پر نہیں"
 
@@ -11508,11 +11559,32 @@ msgstr "کھولا جا رہا ہے..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion} ڈسک پر انسٹال ہے، لیکن یہ ونڈو ابھی بھی {runningVersion} چلا رہی ہے۔ اپ گریڈ مکمل کرنے کے لیے دوبارہ چلائیں۔"
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version} ڈاؤن لوڈ نہیں ہو سکا۔"
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "OpenKnowledge {version} ابھی انسٹال نہیں ہو سکا۔"
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version} خودکار طور پر انسٹال نہیں ہو سکا"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "آپ کے ایجنٹس کے مکمل ہونے پر OpenKnowledge {version} نصب ہوگا۔"
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} دستیاب ہے۔"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} ڈاؤن لوڈ ہو گیا ہے اور تیار ہے۔"
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} اب انسٹال کرنے کے لیے تیار نہیں ہے۔"
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} دستیاب تازہ ترین ورژن ہے۔"
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} ڈاؤن لوڈ ہو گیا۔"
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge فی الحال اس کمپیوٹر پر کوئی دماغ
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge ایسی PDF نہیں کھول سکتا جس کے لیے پاس ورڈ درکار ہو۔"
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge یہ معلوم نہیں کر سکتا کہ کوئی نیا ورژن دستیاب ہے یا نہیں۔"
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge پس منظر میں اپ ڈیٹس دیکھتا اور ڈاؤن لوڈ کرتا ہے۔"
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge یہ جانچ نہیں سکا کہ ایسے تبصرے، �
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge یہ جانچ نہیں سکا کہ ایسے تبصرے، جوابات یا تبصروں کی ترامیم ہیں یا نہیں جو بھیجے نہیں گئے۔ سائن آؤٹ کرنے پر ان میں سے وہ حذف ہو جاتے ہیں جن تک اس کی رسائی ہو۔"
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge اس وقت اپ ڈیٹس نہیں دیکھ سکا۔"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge جانچ نہیں کر سکا کہ آپ کے پاس کون سے AI ٹولز ہیں، اس لیے انہیں ترتیبات > {agentConnectionsLabel} سے جوڑیں۔"
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge تصدیق نہیں کر سکا کہ کلاؤڈ مطابقت پذیری رک گئی ہے، اس لیے اپ ڈیٹ شروع نہیں ہوئی۔ دوبارہ کوشش کے لیے “اپ ڈیٹس دیکھیں…” منتخب کریں۔"
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge تصدیق نہیں کر سکا کہ {domain} کے لوگ خود سے آپ کی ورک اسپیس میں شامل ہو سکتے ہیں۔ ترتیبات › اراکین میں کمپنی کی رسائی دیکھیں۔"
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge نے ایک اسکل انسٹال کی"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge اسے انسٹال کرنے کے لیے پہلے ہی دوبارہ شروع ہو رہا ہے۔"
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge ابھی بھی اپ ڈیٹ سرور کا انتظار کر رہا ہے اور دوبارہ چلنے تک پھر نہیں دیکھے گا۔ ایپ دوبارہ چلائیں، یا {releasesUrl} سے تازہ ترین بلڈ ڈاؤن لوڈ کریں۔"
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge عارضی طور پر دستیاب نہیں ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔"
@@ -12828,6 +12912,9 @@ msgstr "ایپ دوبارہ شروع نہیں ہو سکی۔ اسے دستی طو
 msgid "Relaunch now"
 msgstr "ابھی دوبارہ چلائیں"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "OpenKnowledge دوبارہ چلائیں"
+
 msgid "Relaunch to finish."
 msgstr "مکمل کرنے کے لیے دوبارہ چلائیں۔"
 
@@ -13314,6 +13401,9 @@ msgstr "وسائل"
 
 msgid "Restart folder sync"
 msgstr "فولڈر کی مطابقت پذیری دوبارہ شروع کریں"
+
+msgid "Restart now"
+msgstr "ابھی دوبارہ چلائیں"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "فولڈر کی مطابقت پذیری کی اپ ڈیٹ مکمل کرنے کے لیے OpenKnowledge دوبارہ شروع کریں۔ تب تک، جو فائلیں مطابق نہیں ہو پاتیں وہ خود بخود ٹھیک نہیں ہوں گی۔"
@@ -15710,6 +15800,9 @@ msgstr "یہ مکمل ہونے سے پہلے چیٹ بند ہو گئی۔"
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "چیٹ کے پیغامات، ٹول کالز اور ان کا آؤٹ پٹ، تاکہ ہم دیکھ سکیں کہ ایجنٹ نے کیا کیا۔ اس میں دستاویز کا مواد ہو سکتا ہے۔"
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "کلاؤڈ دماغ خالی ہے۔ {folder} کی تمام فائلیں، جن میں سادہ متن، ڈیٹا فائلیں، سورس کوڈ اور منسلکات شامل ہیں، اپ لوڈ اور مطابقت پذیر ہوں گی، سوائے ان کے جو خارج ہیں۔ نظر انداز کرنے کے قواعد سے چھوڑی گئی فائلیں، نام سے پہچانی گئی اسناد کی فائلیں (جیسے .env، .envrc اور id_rsa)، Git کا ڈیٹا اور OpenKnowledge کی مقامی حالت اسی کمپیوٹر پر رہتی ہیں۔ node_modules اور .worktrees جیسے فولڈر، اور ایجنٹ فولڈرز میں پہچانی گئی مہارتوں کے سوا باقی سب کچھ OpenKnowledge چھوڑ دیتا ہے۔ مثال کے طور پر .claude/skills اور .agents/skills کی مہارتیں اپنی اسکرپٹس اور ڈیٹا فائلوں کے ساتھ اپ لوڈ ہوتی ہیں اور ان میں ایسے بلڈ آؤٹ پٹ ہو سکتے ہیں جو دوسری جگہوں پر عام طور پر خارج رہتے ہیں۔ خارج کی گئی فائلوں کے لنکس شاید ظاہر نہ ہوں۔ اگر سیٹ اپ کے دوران کلاؤڈ میں کوئی مماثل فائل آ جائے تو OpenKnowledge دونوں کاپیاں رکھتا ہے۔"
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "کلاؤڈ دماغ تیار ہے، لیکن فولڈر کی مطابقت پذیری شروع نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 
@@ -15803,6 +15896,9 @@ msgstr "کلاؤڈ اس فائل کا نام قبول نہیں کرتا۔ اسے
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "کلاؤڈ اس فائل کا نام قبول نہیں کرتا۔ مطابقت پذیری کے لیے اس کا نام بدلیں"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "کمانڈ کاپی نہیں ہوئی۔ اسے پیسٹ کرنے کے بجائے ٹرمینل میں خود ٹائپ کریں، کیونکہ کلپ بورڈ میں ابھی بھی وہی ہے جو پہلے تھا۔"
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "تبصرہ اس آلے پر محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
 
@@ -15878,6 +15974,9 @@ msgstr "دستاویز خود بخود دوبارہ کھل جائے گی۔"
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "ڈاؤن لوڈ کی گئی Slidev فائلیں تصدیق میں کامیاب نہیں ہوئیں۔ دوبارہ ڈاؤن لوڈ کریں۔"
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "ڈاؤن لوڈ کی گئی اپ ڈیٹ اس وقت تک ڈسک پر رہتی ہے جب تک وہ انسٹال نہ ہو جائے یا کوئی نیا ورژن اس کی جگہ نہ لے لے۔ چاہے آپ نے اسے انسٹال کیا ہو یا نہیں، “OpenKnowledge دوبارہ چلائیں” ایپ کو دوبارہ چلاتا ہے۔"
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "جس ڈرائیو میں {0} ہے، اس پر صفحات محفوظ طریقے سے نہیں لکھے جا سکتے۔ APFS، ext4 یا NTFS ڈرائیو پر ایک فولڈر منتخب کریں۔"
 
@@ -15904,6 +16003,9 @@ msgstr "فائل {assetPath} پر ہے۔ یہ دستاویزات اب بھی ا�
 
 msgid "The file is at {path}"
 msgstr "فائل {path} پر ہے"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "فائل منتخب کرنے والی ونڈو کوئی فائل منتخب کیے بغیر بند ہو گئی۔ دوبارہ کوشش کریں، اور پاتھ ٹائپ کرنے کے بجائے فہرست میں سے فائل منتخب کریں۔"
 
 msgid "The file to replace no longer exists."
 msgstr "جس فائل کو بدلنا تھا وہ اب موجود نہیں ہے۔"
@@ -15982,6 +16084,9 @@ msgstr "ڈسک پر موجود فولڈر اور وہ شناخت جو ایجنٹ
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "یہ جائزہ بننے کے بعد فولڈر یا کلاؤڈ میں تبدیلی ہوئی۔ یہ موجودہ تبدیلیوں کے ساتھ اپ ڈیٹ ہو جاتا ہے۔"
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "فولڈر منتخب کرنے والی ونڈو کوئی فولڈر منتخب کیے بغیر بند ہو گئی۔ دوبارہ کوشش کریں، اور پاتھ ٹائپ کرنے کے بجائے فہرست میں سے فولڈر منتخب کریں۔"
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "فولڈر اپنی جگہ پر رہتا ہے اور دماغ کے ساتھ سنک ہوتا رہتا ہے۔"
@@ -16285,6 +16390,12 @@ msgstr "تھریڈ حذف نہیں ہو سکا۔ دوبارہ کوشش کریں�
 
 msgid "The totals above also count any brain you can't open."
 msgstr "اوپر کے کل میزان میں ہر وہ دماغ بھی شامل ہے جسے آپ نہیں کھول سکتے۔"
+
+msgid "The update check failed. Try again in a moment."
+msgstr "اپ ڈیٹس کی جانچ ناکام رہی۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "اپ ڈیٹس کی جانچ نے جواب دینے میں بہت وقت لیا۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔"
 
 msgid "The update couldn't be downloaded."
 msgstr "اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکی۔"
@@ -17769,6 +17880,9 @@ msgstr "پچھلی منتقلی مکمل کرنے کے لیے اصل نام او
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "بگ کا سراغ لگانے میں مدد کے لیے، OpenKnowledge اس براؤزر میں اپنے چلنے کے طریقے کی 30 منٹ کی ریکارڈنگ رکھتا ہے۔ یہ صرف تب بھیجی جاتی ہے جب آپ اسے بگ رپورٹ میں شامل کریں، یا ٹیب کریش ہونے پر ایک مختصر حالت نوٹ کے طور پر۔"
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "اسے دستی طور پر انسٹال کرنے کے لیے ٹرمینل میں یہ چلائیں:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "اسے انسٹال کرنے کے لیے {releasesUrl} سے تازہ ترین بلڈ ڈاؤن لوڈ کریں۔"
 
@@ -18046,6 +18160,9 @@ msgstr "دوبارہ کوشش کریں، یا support@openknowledge.com پر ا�
 
 msgid "Try again."
 msgstr "دوبارہ کوشش کریں۔"
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "چند منٹ بعد دوبارہ “اپ ڈیٹس دیکھیں…” منتخب کریں۔"
 
 msgid "Try one more time"
 msgstr "ایک بار اور کوشش کریں"
@@ -18350,6 +18467,9 @@ msgstr "بلا عنوان"
 msgid "Untitled report"
 msgstr "بلا عنوان رپورٹ"
 
+msgid "Up to Date"
+msgstr "تازہ ترین ورژن موجود ہے"
+
 msgid "Update"
 msgstr "اپ ڈیٹ کریں"
 
@@ -18364,6 +18484,9 @@ msgstr "آپ کی ترامیم کے اوپر {skillName} اپ ڈیٹ کریں؟"
 
 msgid "Update all from this source"
 msgstr "اس ماخذ سے سب کچھ اپ ڈیٹ کریں"
+
+msgid "Update Available"
+msgstr "اپ ڈیٹ دستیاب ہے"
 
 msgid "Update card"
 msgstr "کارڈ اپ ڈیٹ کریں"
@@ -18443,6 +18566,9 @@ msgstr "اپ ڈیٹس"
 msgid "Updates and feedback"
 msgstr "اپ ڈیٹس اور رائے"
 
+msgid "Updates Aren't Available"
+msgstr "اپ ڈیٹس دستیاب نہیں ہیں"
+
 msgid "Updates paused"
 msgstr "اپ ڈیٹس عارضی طور پر روک دی گئی ہیں"
 
@@ -18494,6 +18620,9 @@ msgstr "اپ لوڈ ناکام — براہِ کرم دوبارہ کوشش کر�
 msgid "Upload failed: {0}"
 msgstr "اپ لوڈ ناکام: {0}"
 
+msgid "Upload folder"
+msgstr "فولڈر اپ لوڈ کریں"
+
 msgid "Upload from computer"
 msgstr "کمپیوٹر سے اپ لوڈ کریں"
 
@@ -18514,6 +18643,9 @@ msgstr "اپ لوڈ کی پیش رفت"
 
 msgid "Upload skill"
 msgstr "مہارت اپ لوڈ کریں"
+
+msgid "Upload this folder?"
+msgstr "یہ فولڈر اپ لوڈ کریں؟"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "”اپ لوڈ کریں“ فولڈر کو <1>{workspaceName}</1> میں <0>{name}</0> نام کا ایک دماغ بنا دیتا ہے۔"
@@ -19481,6 +19613,9 @@ msgstr "آپ کو مزید کچھ کرنے کی ضرورت نہیں۔ چاہیں
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "آپ نے اس مہارت میں ترمیم کی ہے اور اس کا ماخذ بدل گیا ہے۔ ماخذ والی لینے سے آپ کی ترامیم کی جگہ ماخذ کا ورژن آ جائے گا۔"
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "آپ کے پاس OpenKnowledge {version} ہے۔ تازہ ترین ریلیزز کی فہرست میں {productName} کی کوئی ریلیز نہیں ہے۔ تازہ ترین ورژن حاصل کرنے کے لیے “دستی طور پر ڈاؤن لوڈ کریں” منتخب کریں۔"
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "آپ کے پاس پہلے ہی اتنی محفوظ شدہ تھیمز ہیں جتنی ایک اکاؤنٹ رکھ سکتا ہے۔ دوسری بنانے سے پہلے ایک حذف کریں۔"
 
@@ -19615,6 +19750,9 @@ msgstr "آپ آف لائن ہیں، اس لیے انہیں صرف اگلی با�
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "آپ آف لائن ہیں، اس لیے دوبارہ کنیکٹ ہونے تک ان کا اپ لوڈ مکمل نہیں ہو سکتا۔ انہیں اگلی بار کے لیے رکھنے کے لیے ابھی سائن آؤٹ کریں۔"
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "آپ OpenKnowledge کا تازہ ترین ورژن استعمال کر رہے ہیں۔"
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "آپ <0>{email}</0> سے سائن اِن ہیں"

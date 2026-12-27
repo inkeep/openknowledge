@@ -1,7 +1,12 @@
 import { fileURLToPath } from 'node:url';
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, MessageBoxOptions } from 'electron';
 import { describe, expect, test, vi } from 'vitest';
-import type { CheckNowResult } from './auto-updater.ts';
+import {
+  type CheckNowResult,
+  MANUAL_CHECK_TIMED_OUT_MESSAGE,
+  UPDATE_CHECK_FAILED_MESSAGE,
+  UPDATE_DOWNLOAD_FAILED_MESSAGE,
+} from './auto-updater.ts';
 import { showCheckNowResultDialog } from './check-now-dialog.ts';
 import { createMenuTranslator } from './main-i18n.ts';
 import { type MenuTranslator, translateEnglish } from './menu-translator.ts';
@@ -157,6 +162,77 @@ describe('showCheckNowResultDialog', () => {
       );
     },
   );
+
+  test.each(RESULTS)(
+    'the $label result is in the app language, apart from the reason a system gives',
+    ({ result }) => {
+      const translate: MenuTranslator = (message, values) =>
+        `[fr] ${translateEnglish(message, values)}`;
+      const deps = dialogDeps(null, 1, 'darwin', translate);
+      void showCheckNowResultDialog(result, deps);
+      const [[options]] = deps.host.showMessageBox.mock.calls as unknown as [[MessageBoxOptions]];
+      const { title = '', message, detail = '', buttons = [] } = options;
+      const said = [title, message, detail, ...buttons].filter((text) => text !== '');
+      const systemReason = 'message' in result ? result.message : undefined;
+      expect(
+        said.filter((text) => !text.startsWith('[fr] ') && text !== 'OK' && text !== systemReason),
+      ).toEqual([]);
+    },
+  );
+
+  test.each<{ label: string; result: CheckNowResult; says: RegExp }>([
+    {
+      label: 'a check that timed out',
+      result: { kind: 'error', reason: 'timed-out', message: MANUAL_CHECK_TIMED_OUT_MESSAGE },
+      says: /^\[fr\] The update check took too long/,
+    },
+    {
+      label: 'a check that failed without a reason',
+      result: { kind: 'error', reason: 'other', message: UPDATE_CHECK_FAILED_MESSAGE },
+      says: /^\[fr\] The update check failed\./,
+    },
+    {
+      label: 'a check that needs a restart',
+      result: { kind: 'error', reason: 'restart-needed', message: 'unused' },
+      says: /^\[fr\] OpenKnowledge is still waiting .*https:\/\/example\.test/,
+    },
+    {
+      label: 'a check that failed for a reason the system gives',
+      result: { kind: 'error', reason: 'other', message: 'offline' },
+      says: /^offline$/,
+    },
+    {
+      label: 'a download that failed',
+      result: {
+        kind: 'download-failed',
+        latestVersion: '1.5.0',
+        message: UPDATE_DOWNLOAD_FAILED_MESSAGE,
+      },
+      says: /^\[fr\] Try Check for updates/,
+    },
+    {
+      label: 'a download that failed for a reason the system gives',
+      result: { kind: 'download-failed', latestVersion: '1.5.0', message: 'disk full' },
+      says: /^disk full$/,
+    },
+    {
+      label: 'a restart held by unsaved Cloud edits',
+      result: { kind: 'relaunch-failed', stagedVersion: '1.5.0', reason: 'cloud-recovery-held' },
+      says: /^\[fr\] .*unsaved edits.*Keep the background process running/,
+    },
+    {
+      label: 'a restart while Cloud sync has not stopped',
+      result: { kind: 'relaunch-failed', stagedVersion: '1.5.0', reason: 'cloud-drain-incomplete' },
+      says: /^\[fr\] .*couldn't confirm that Cloud sync stopped/,
+    },
+  ])('$label is explained, in the app language unless the system said it', ({ result, says }) => {
+    const translate: MenuTranslator = (text, values) => `[fr] ${translateEnglish(text, values)}`;
+    const deps = dialogDeps(null, 1, 'darwin', translate);
+    void showCheckNowResultDialog(result, deps);
+    expect(deps.host.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ detail: expect.stringMatching(says) }),
+    );
+  });
 
   test('attaches the dialog to an open window', () => {
     const parent = { isDestroyed: () => false } as unknown as BrowserWindow;

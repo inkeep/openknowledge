@@ -2576,6 +2576,9 @@ msgstr "ট্যাব যোগ করুন"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "আপনার টার্মিনালে <0>{commandName}</0> CLI কমান্ড যোগ করুন"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "এই ফোল্ডারের ফাইলগুলো “{brainName}”-এ যোগ করবেন?"
+
 msgid "Add the next matching source selection."
 msgstr "পরবর্তী মিলে যাওয়া সোর্স নির্বাচন যোগ করুন।"
 
@@ -2662,6 +2665,9 @@ msgstr "এই ফোল্ডারগুলো যোগ করে"
 
 msgid "Admin"
 msgstr "অ্যাডমিন"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "এই সেশনে প্রশাসকের অনুমোদন পাওয়া যায় না, তাই আপনার হয়ে আপডেটটি ইনস্টল করা যাবে না।"
 
 msgid "Admins"
 msgstr "অ্যাডমিন"
@@ -2915,6 +2921,9 @@ msgstr "{fileName}-এ বাইরের পরিবর্তনটি বৈ�
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "অব্যবহৃত ক্লাউড ব্রেইন তার ঠিকানা ধরে রাখতে পারে এবং আপনার প্ল্যানের সীমার মধ্যে গণ্য হতে পারে।"
+
+msgid "An update was installed."
+msgstr "একটি আপডেট ইনস্টল হয়েছে।"
 
 msgid "Anchor in this page"
 msgstr "এই পাতায় অ্যাংকর"
@@ -3282,6 +3291,9 @@ msgstr "স্বয়ংক্রিয় হালনাগাদ এখন 
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "এই ডিভাইসের সেটিংস ফাইলটি পড়া না যাওয়া পর্যন্ত স্বয়ংক্রিয় আপডেট বন্ধ থাকবে।"
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "স্বয়ংক্রিয় আপডেট বন্ধ আছে, তাই OpenKnowledge এটি ডাউনলোড করবে না। আপনার অ্যাপের ডাউনলোড পৃষ্ঠা থেকে এটি ডাউনলোড করুন, অথবা সেটিং > সম্পর্কে ও হালনাগাদ থেকে “হালনাগাদ স্বয়ংক্রিয়ভাবে ডাউনলোড ও ইনস্টল করুন” চালু করুন।"
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "এই মেশিনের প্রতিটি ব্রেইনে পাওয়া যায়। git-এর মাধ্যমে ভাগ করা হয় না।"
 
@@ -3573,6 +3585,9 @@ msgstr "তবুও দেখা যেতে পারে"
 
 msgid "Can view"
 msgstr "দেখতে পারেন"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "আপনার সংস্করণটি সর্বশেষ কি না নিশ্চিত করা যায়নি"
 
 msgid "Can't delete this brain"
 msgstr "এই ব্রেইন মুছে ফেলা যাচ্ছে না"
@@ -4039,6 +4054,9 @@ msgstr "অন্য একটি ভিডিও বেছে নিন"
 msgid "Choose another workspace."
 msgstr "অন্য একটি ওয়ার্কস্পেস বেছে নিন।"
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "সর্বশেষ সংস্করণ খুঁজতে “হালনাগাদ দেখুন…” বেছে নিন।"
+
 msgid "Choose color"
 msgstr "রং বেছে নিন"
 
@@ -4227,6 +4245,9 @@ msgstr "ক্লাউড ব্রেইন"
 
 msgid "Cloud connection"
 msgstr "ক্লাউড সংযোগ"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "ক্লাউড সিঙ্কে অসংরক্ষিত পরিবর্তন আছে। ব্যাকগ্রাউন্ড প্রসেস চালু রাখুন এবং স্থানীয় স্টোরেজে প্রবেশাধিকার পুনরুদ্ধার করুন, তারপর আবার চেষ্টা করতে “হালনাগাদ দেখুন…” বেছে নিন।"
 
 msgid "Clusters"
 msgstr "গুচ্ছ"
@@ -4626,6 +4647,9 @@ msgstr "কোড কপি করুন"
 msgid "Copy command"
 msgstr "কমান্ড কপি করুন"
 
+msgid "Copy Command"
+msgstr "কমান্ড কপি করুন"
+
 msgid "Copy details"
 msgstr "বিবরণ কপি করুন"
 
@@ -4872,6 +4896,9 @@ msgstr "{docTitle} কে খুলতে পারবেন তা বদলা
 msgid "Couldn't change who has access. Try again."
 msgstr "কার অ্যাক্সেস আছে তা বদলানো যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't Check for Updates"
+msgstr "আপডেট দেখা যায়নি"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "হালনাগাদ সার্ভার সাড়া দিতে অনেক সময় নেওয়ায় হালনাগাদ দেখা যায়নি।"
 
@@ -5087,6 +5114,9 @@ msgstr "আপনার চ্যাটগুলো দেখানো যায
 
 msgid "Couldn't download {name}"
 msgstr "{name} ডাউনলোড করা যায়নি"
+
+msgid "Couldn't Download the Update"
+msgstr "আপডেট ডাউনলোড করা যায়নি"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName}-এর প্রতিলিপি বানানো যায়নি: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "নথি খোলা যায়নি"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe খোলা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn’t open that file"
+msgstr "ফাইলটি খোলা যায়নি"
+
+msgid "Couldn’t open that folder"
+msgstr "ফোল্ডারটি খোলা যায়নি"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "চ্যাটটি খোলা যায়নি। আবার চেষ্টা করুন।"
 
@@ -5535,6 +5571,9 @@ msgstr "সার্ভার পুনরায় চালু করা য�
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "সার্ভার পুনরায় চালু করা যায়নি। আবার চেষ্টা করতে ফাইলটি আবার খুলুন।"
+
+msgid "Couldn't Restart to Update"
+msgstr "আপডেট করতে আবার চালু করা যায়নি"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "{0} পুনরুদ্ধার করা যায়নি। ওই নামটি ইতিমধ্যে ব্যবহৃত হচ্ছে।"
@@ -6224,6 +6263,9 @@ msgstr "শনাক্ত হওয়া OpenKnowledge ব্রেইন"
 msgid "Detecting"
 msgstr "শনাক্ত করা হচ্ছে"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "ডেভেলপমেন্ট বিল্ড স্বয়ংক্রিয় আপডেট পায় না। আপডেট করতে সর্বশেষ সোর্স পুল করুন অথবা {releasesUrl} থেকে নতুনতম রিলিজ ডাউনলোড করুন।"
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "অ্যাপ ডাউনলোড করুন"
 
 msgid "Download file"
 msgstr "ফাইল ডাউনলোড করুন"
+
+msgid "Download Manually"
+msgstr "ম্যানুয়ালি ডাউনলোড করুন"
 
 msgid "Download progress"
 msgstr "ডাউনলোডের অগ্রগতি"
@@ -8737,6 +8782,9 @@ msgstr "এটি একটি শংসাপত্র ফাইল হিস�
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "ক্লাউডের সঙ্গে সংযোগ হলে ফাইলটি ব্রেইন থেকে মুছে যাবে।"
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "এটি পটভূমিতে ডাউনলোড হচ্ছে। ইনস্টলের জন্য প্রস্তুত হলে আপনাকে আবার চালু করতে বলা হবে।"
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "এটি এখন একটি ক্লাউড ওয়ার্কস্পেসে আছে, তাই এটি আর এই কম্পিউটারে লোকাল ব্রেইন হিসেবে খোলে না।"
 
@@ -10776,6 +10824,9 @@ msgstr "ট্র্যাশে পাঠানো হয়নি: {names}।"
 msgid "Not now"
 msgstr "এখন নয়"
 
+msgid "Not Now"
+msgstr "এখন নয়"
+
 msgid "Not on MCP"
 msgstr "MCP-তে নেই"
 
@@ -11508,11 +11559,32 @@ msgstr "খোলা হচ্ছে…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion} ডিস্কে ইনস্টল করা আছে, কিন্তু এই উইন্ডো এখনও {runningVersion} চালাচ্ছে। আপগ্রেড শেষ করতে আবার চালু করুন।"
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version} ডাউনলোড করা যায়নি।"
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "OpenKnowledge {version} এখনও ইনস্টল করা যায়নি।"
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version} স্বয়ংক্রিয়ভাবে ইনস্টল হতে পারেনি"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "আপনার এজেন্টদের কাজ শেষ হলে OpenKnowledge {version} ইনস্টল হবে।"
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} পাওয়া যাচ্ছে।"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} ডাউনলোড হয়েছে এবং প্রস্তুত।"
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} আর ইনস্টলের জন্য প্রস্তুত নয়।"
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} এখন পাওয়া সর্বশেষ সংস্করণ।"
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} ডাউনলোড হয়েছে।"
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge এখন এই কম্পিউটারে কোন�
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "পাসওয়ার্ড লাগে এমন PDF OpenKnowledge খুলতে পারে না।"
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "নতুন কোনো সংস্করণ আছে কি না OpenKnowledge জানতে পারছে না।"
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge পটভূমিতে হালনাগাদ খোঁজে এবং ডাউনলোড করে।"
@@ -11556,9 +11631,15 @@ msgstr "না-পাঠানো মন্তব্য, উত্তর ও ম
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "না-পাঠানো মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা আছে কি না, OpenKnowledge তা পরীক্ষা করতে পারেনি। সাইন আউট করলে এগুলোর মধ্যে যেগুলো OpenKnowledge নাগাল পায়, সেগুলো মুছে যায়।"
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge এই মুহূর্তে আপডেট দেখতে পারেনি।"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "আপনার কোন কোন AI টুল আছে তা OpenKnowledge যাচাই করতে পারেনি, তাই সেগুলি সেটিং > {agentConnectionsLabel} থেকে যুক্ত করুন।"
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "ক্লাউড সিঙ্ক বন্ধ হয়েছে কি না OpenKnowledge নিশ্চিত করতে পারেনি, তাই আপডেট শুরু হয়নি। আবার চেষ্টা করতে “হালনাগাদ দেখুন…” বেছে নিন।"
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "{domain}-এর লোকেরা নিজে থেকে আপনার ওয়ার্কস্পেসে যোগ দিতে পারবেন কি না, OpenKnowledge তা নিশ্চিত করতে পারেনি। সেটিং › সদস্যরা-তে কোম্পানির অ্যাক্সেস দেখুন।"
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge একটি স্কিল ইনস্টল করে�
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "এটি ইনস্টল করতে OpenKnowledge ইতিমধ্যে আবার চালু হচ্ছে।"
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge এখনও আপডেট সার্ভারের সাড়ার অপেক্ষায় আছে এবং আবার চালু না হওয়া পর্যন্ত আর দেখবে না। অ্যাপটি আবার চালু করুন, অথবা {releasesUrl} থেকে সর্বশেষ বিল্ড ডাউনলোড করুন।"
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge সাময়িকভাবে পাওয়া যাচ্ছে না। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
@@ -12828,6 +12912,9 @@ msgstr "অ্যাপটি আবার চালু করা যায়�
 msgid "Relaunch now"
 msgstr "এখনই আবার চালু করুন"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "OpenKnowledge আবার চালু করুন"
+
 msgid "Relaunch to finish."
 msgstr "শেষ করতে আবার চালু করুন।"
 
@@ -13314,6 +13401,9 @@ msgstr "সম্পদ"
 
 msgid "Restart folder sync"
 msgstr "ফোল্ডার সিঙ্ক আবার শুরু করুন"
+
+msgid "Restart now"
+msgstr "এখনই আবার চালু করুন"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "ফোল্ডার সিঙ্কের আপডেট শেষ করতে OpenKnowledge আবার শুরু করুন। ততক্ষণ পর্যন্ত, যে ফাইলগুলি সিঙ্ক হতে ব্যর্থ হয় সেগুলি নিজে থেকে ঠিক হবে না।"
@@ -15710,6 +15800,9 @@ msgstr "এটি শেষ হওয়ার আগেই চ্যাটট�
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "চ্যাটের বার্তা, টুল কল এবং সেগুলোর আউটপুট, যাতে আমরা দেখতে পারি এজেন্ট কী করেছে। এতে নথির বিষয়বস্তু থাকতে পারে।"
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "ক্লাউড ব্রেইনটি খালি। {folder}-এর সব ফাইল আপলোড ও সিঙ্ক হবে, সাধারণ টেক্সট, ডেটা ফাইল, সোর্স কোড ও সংযুক্তিসহ, শুধু যেগুলো বাদ রাখা আছে সেগুলো ছাড়া। উপেক্ষা করার নিয়মে বাদ পড়া ফাইল, নাম দেখে চেনা ক্রেডেনশিয়াল ফাইল (যেমন .env, .envrc ও id_rsa), Git-এর ডেটা এবং OpenKnowledge-এর স্থানীয় অবস্থা এই কম্পিউটারেই থাকে। node_modules ও .worktrees-এর মতো ফোল্ডার, এবং এজেন্ট ফোল্ডারে চেনা স্কিল ছাড়া বাকি সবকিছু OpenKnowledge বাদ রাখে। যেমন, .claude/skills ও .agents/skills-এর স্কিলগুলো তাদের স্ক্রিপ্ট ও ডেটা ফাইলসহ আপলোড হয়, আর তাতে এমন বিল্ড আউটপুট থাকতে পারে যা অন্য জায়গায় সাধারণত বাদ থাকে। বাদ রাখা ফাইলের লিংক নাও দেখা যেতে পারে। সেটআপের সময় ক্লাউডে মিলে যাওয়া কোনো ফাইল এলে OpenKnowledge দুটি কপিই রাখে।"
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "ক্লাউড ব্রেইন প্রস্তুত, কিন্তু ফোল্ডার সিঙ্ক শুরু করা যায়নি। আবার চেষ্টা করুন।"
 
@@ -15803,6 +15896,9 @@ msgstr "ক্লাউড এই ফাইলের নাম গ্রহণ �
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "ক্লাউড এই ফাইলের নাম গ্রহণ করে না। সিঙ্ক করতে এর নাম বদলান"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "কমান্ডটি কপি হয়নি। পেস্ট না করে নিজে টার্মিনালে টাইপ করুন, কারণ ক্লিপবোর্ডে এখনও আগের জিনিসই আছে।"
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "এই ডিভাইসে মন্তব্যটি সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।"
 
@@ -15878,6 +15974,9 @@ msgstr "নথিটি স্বয়ংক্রিয়ভাবে আব�
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "ডাউনলোড করা Slidev ফাইলগুলো যাচাইয়ে উত্তীর্ণ হয়নি। আবার ডাউনলোড করুন।"
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "ডাউনলোড করা আপডেটটি ইনস্টল না হওয়া বা নতুন কোনো সংস্করণ এর জায়গা না নেওয়া পর্যন্ত ডিস্কে থাকে। আপনি এটি ইনস্টল করে থাকুন বা না থাকুন, “OpenKnowledge আবার চালু করুন” অ্যাপটি আবার চালু করে।"
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "{0} যে ড্রাইভে আছে, সেখানে নিরাপদে পৃষ্ঠা সংরক্ষণ করা যায় না। APFS, ext4 বা NTFS ড্রাইভে একটি ফোল্ডার বেছে নিন।"
 
@@ -15904,6 +16003,9 @@ msgstr "ফাইলটি {assetPath}-এ আছে। এই নথিগু�
 
 msgid "The file is at {path}"
 msgstr "ফাইলটি {path}-এ আছে"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "কোনো ফাইল না বেছেই ফাইল বাছার উইন্ডোটি বন্ধ হয়ে গেছে। আবার চেষ্টা করুন, আর পাথ টাইপ না করে তালিকা থেকে ফাইলটি বাছুন।"
 
 msgid "The file to replace no longer exists."
 msgstr "যে ফাইলটি প্রতিস্থাপন করার কথা সেটি আর নেই।"
@@ -15982,6 +16084,9 @@ msgstr "ডিস্কের ফোল্ডার এবং এজেন্ট
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "এই পর্যালোচনা তৈরির পর ফোল্ডার বা ক্লাউড বদলে গেছে। এটি বর্তমান পরিবর্তনগুলো দিয়ে হালনাগাদ হয়।"
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "কোনো ফোল্ডার না বেছেই ফোল্ডার বাছার উইন্ডোটি বন্ধ হয়ে গেছে। আবার চেষ্টা করুন, আর পাথ টাইপ না করে তালিকা থেকে ফোল্ডারটি বাছুন।"
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "ফোল্ডারটি যেখানে আছে সেখানেই থাকে এবং ব্রেইনের সঙ্গে সিঙ্ক হতে থাকে।"
@@ -16285,6 +16390,12 @@ msgstr "থ্রেডটি মুছে ফেলা যায়নি। �
 
 msgid "The totals above also count any brain you can't open."
 msgstr "ওপরের মোট হিসাবে আপনি খুলতে পারেন না এমন যেকোনো ব্রেইনও গণনা করা হয়।"
+
+msgid "The update check failed. Try again in a moment."
+msgstr "আপডেট দেখা ব্যর্থ হয়েছে। একটু পরে আবার চেষ্টা করুন।"
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "আপডেট দেখতে অনেক বেশি সময় লেগেছে। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
 
 msgid "The update couldn't be downloaded."
 msgstr "হালনাগাদটি ডাউনলোড করা যায়নি।"
@@ -17769,6 +17880,9 @@ msgstr "আগেরবার সরানোর কাজ শেষ করত�
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "বাগ খুঁজে পেতে সাহায্য করার জন্য, OpenKnowledge এই ব্রাউজারে এটি কীভাবে চলে তার 30 মিনিটের একটি রেকর্ডিং রাখে। এটি কেবল তখনই পাঠানো হয় যখন আপনি এটি বাগ রিপোর্টে যোগ করেন, অথবা কোনো ট্যাব ক্র্যাশ করলে একটি ছোট অবস্থা-নোট হিসেবে।"
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "ম্যানুয়ালি ইনস্টল করতে টার্মিনালে এটি চালান:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "এটি ইনস্টল করতে {releasesUrl} থেকে সর্বশেষ বিল্ড ডাউনলোড করুন।"
 
@@ -18046,6 +18160,9 @@ msgstr "আবার চেষ্টা করুন, অথবা support@openk
 
 msgid "Try again."
 msgstr "আবার চেষ্টা করুন।"
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "কয়েক মিনিট পরে আবার “হালনাগাদ দেখুন…” বেছে নিন।"
 
 msgid "Try one more time"
 msgstr "আর একবার চেষ্টা করুন"
@@ -18350,6 +18467,9 @@ msgstr "শিরোনামহীন"
 msgid "Untitled report"
 msgstr "শিরোনামহীন রিপোর্ট"
 
+msgid "Up to Date"
+msgstr "সর্বশেষ সংস্করণ আছে"
+
 msgid "Update"
 msgstr "হালনাগাদ করুন"
 
@@ -18364,6 +18484,9 @@ msgstr "আপনার সম্পাদনার ওপর {skillName} হা
 
 msgid "Update all from this source"
 msgstr "এই উৎস থেকে সবকিছু আপডেট করুন"
+
+msgid "Update Available"
+msgstr "আপডেট পাওয়া যাচ্ছে"
 
 msgid "Update card"
 msgstr "কার্ড আপডেট করুন"
@@ -18443,6 +18566,9 @@ msgstr "আপডেট"
 msgid "Updates and feedback"
 msgstr "হালনাগাদ ও মতামত"
 
+msgid "Updates Aren't Available"
+msgstr "আপডেট পাওয়া যায় না"
+
 msgid "Updates paused"
 msgstr "আপডেট স্থগিত আছে"
 
@@ -18494,6 +18620,9 @@ msgstr "আপলোড ব্যর্থ — অনুগ্রহ করে �
 msgid "Upload failed: {0}"
 msgstr "আপলোড ব্যর্থ: {0}"
 
+msgid "Upload folder"
+msgstr "ফোল্ডার আপলোড করুন"
+
 msgid "Upload from computer"
 msgstr "কম্পিউটার থেকে আপলোড করুন"
 
@@ -18514,6 +18643,9 @@ msgstr "আপলোডের অগ্রগতি"
 
 msgid "Upload skill"
 msgstr "স্কিল আপলোড করুন"
+
+msgid "Upload this folder?"
+msgstr "এই ফোল্ডারটি আপলোড করবেন?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "“আপলোড করুন” ফোল্ডারটিকে <1>{workspaceName}</1>-এ <0>{name}</0> নামের একটি ব্রেইনে পরিণত করে।"
@@ -19481,6 +19613,9 @@ msgstr "আপনাকে আর কিছু করতে হবে না। 
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "আপনি এই স্কিলটি সম্পাদনা করেছেন এবং এর উৎস বদলেছে। উৎসেরটি নিলে আপনার সম্পাদনার জায়গায় উৎসের সংস্করণ বসবে।"
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "আপনার কাছে OpenKnowledge {version} আছে। নতুনতম রিলিজগুলোর তালিকায় {productName}-এর কোনো রিলিজ নেই। সর্বশেষ সংস্করণ পেতে “ম্যানুয়ালি ডাউনলোড করুন” বেছে নিন।"
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "একটি অ্যাকাউন্টে যতগুলো সংরক্ষিত থিম রাখা যায়, আপনার ততগুলোই আছে। আরেকটি তৈরি করার আগে একটি মুছুন।"
 
@@ -19615,6 +19750,9 @@ msgstr "আপনি অফলাইনে আছেন, তাই সেগু�
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "আপনি অফলাইনে আছেন, তাই আবার সংযুক্ত না হওয়া পর্যন্ত সেগুলির আপলোড শেষ হবে না। পরের বারের জন্য রেখে দিতে এখনই সাইন আউট করুন।"
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "আপনি OpenKnowledge-এর সর্বশেষ সংস্করণ ব্যবহার করছেন।"
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "আপনি <0>{email}</0> হিসেবে সাইন ইন করেছেন"

@@ -5,6 +5,7 @@ import {
   extractShortVersionFromPlist,
   startBundleReplaceWatcher,
 } from '../../src/main/bundle-replace-detector.ts';
+import { translateEnglish } from '../../src/main/menu-translator.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -175,6 +176,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.5.0',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -193,6 +195,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -209,6 +212,31 @@ describe('startBundleReplaceWatcher', () => {
     expect(fx.showMessageBox).toHaveBeenCalledTimes(1);
   });
 
+  test('the prompt is in the app language and names both versions', () => {
+    const fx = makeFixtures();
+    startBundleReplaceWatcher({
+      infoPlistPath: '/x/Info.plist',
+      getCurrentVersion: () => '0.4.1',
+      dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => (message, values) => `[fr] ${translateEnglish(message, values)}`,
+      app: { relaunch: fx.relaunch, quit: fx.quit },
+      intervalMs: 60_000,
+      processStartTimeMs: 1_000_000,
+      statSync: () => ({ mtimeMs: 2_000_000 }),
+      readOnDiskVersion: () => '0.5.0',
+      logger: fx.logger,
+    });
+    fx.tickCallback?.();
+    expect(fx.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: '[fr] An update was installed.',
+        detail:
+          '[fr] OpenKnowledge 0.5.0 is installed on disk, but this window is still running 0.4.1. Restart to finish the upgrade.',
+        buttons: ['[fr] Restart now', '[fr] Later'],
+      }),
+    );
+  });
+
   test('second tick while dialog is still pending does NOT fire a second prompt', async () => {
     const fx = makeFixtures();
     const { promise, resolve: resolveDialog } = Promise.withResolvers<DialogResult>();
@@ -217,6 +245,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -242,6 +271,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -269,6 +299,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -297,6 +328,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -329,6 +361,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -350,6 +383,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -374,6 +408,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,
@@ -392,6 +427,7 @@ describe('startBundleReplaceWatcher', () => {
       infoPlistPath: '/x/Info.plist',
       getCurrentVersion: () => '0.4.1',
       dialog: { showMessageBox: fx.showMessageBox },
+      translate: () => translateEnglish,
       app: { relaunch: fx.relaunch, quit: fx.quit },
       intervalMs: 60_000,
       processStartTimeMs: 1_000_000,

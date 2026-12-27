@@ -2576,6 +2576,9 @@ msgstr "添加标签页"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "把 <0>{commandName}</0> CLI 命令添加到你的终端"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "将此文件夹中的文件添加到“{brainName}”？"
+
 msgid "Add the next matching source selection."
 msgstr "添加下一处与所选来源匹配的内容。"
 
@@ -2662,6 +2665,9 @@ msgstr "添加这些文件夹"
 
 msgid "Admin"
 msgstr "管理员"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "此会话中无法获得管理员授权，因此无法为你安装更新。"
 
 msgid "Admins"
 msgstr "管理员"
@@ -2915,6 +2921,9 @@ msgstr "{fileName} 的外部更改不是有效的设置，因此保留了你的�
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "闲置的云端大脑仍可能占用原地址和套餐名额。"
+
+msgid "An update was installed."
+msgstr "已安装更新。"
 
 msgid "Anchor in this page"
 msgstr "本页中的锚点"
@@ -3282,6 +3291,9 @@ msgstr "目前无法自动更新"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "自动更新已暂停，直到可以读取此设备的设置文件。"
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "自动更新已关闭，因此 OpenKnowledge 不会下载它。请从你的应用的下载页面下载，或在“设置 > 关于和更新”中开启“自动下载并安装更新”。"
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "在这台电脑的每个大脑中都可用。不通过 git 共享。"
 
@@ -3573,6 +3585,9 @@ msgstr "仍可能出现"
 
 msgid "Can view"
 msgstr "可以查看"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "无法确认是否为最新版本"
 
 msgid "Can't delete this brain"
 msgstr "无法删除此大脑"
@@ -4039,6 +4054,9 @@ msgstr "选择其他视频"
 msgid "Choose another workspace."
 msgstr "请选择其他工作区。"
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "请选择“检查更新…”以查找最新版本。"
+
 msgid "Choose color"
 msgstr "选择颜色"
 
@@ -4227,6 +4245,9 @@ msgstr "云端大脑"
 
 msgid "Cloud connection"
 msgstr "云端连接"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "云端同步有尚未保存的编辑。请保持后台进程运行，并恢复对本地存储的访问，然后选择“检查更新…”重试。"
 
 msgid "Clusters"
 msgstr "聚类"
@@ -4626,6 +4647,9 @@ msgstr "复制代码"
 msgid "Copy command"
 msgstr "复制命令"
 
+msgid "Copy Command"
+msgstr "复制命令"
+
 msgid "Copy details"
 msgstr "复制详情"
 
@@ -4872,6 +4896,9 @@ msgstr "无法更改谁可以打开 {docTitle}。请重试。"
 msgid "Couldn't change who has access. Try again."
 msgstr "无法更改访问权限。请重试。"
 
+msgid "Couldn't Check for Updates"
+msgstr "无法检查更新"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "更新服务器响应时间过长，无法检查更新。"
 
@@ -5087,6 +5114,9 @@ msgstr "无法显示你的聊天"
 
 msgid "Couldn't download {name}"
 msgstr "无法下载 {name}"
+
+msgid "Couldn't Download the Update"
+msgstr "无法下载更新"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "无法复制 {skillName}：{detail}"
@@ -5362,6 +5392,12 @@ msgstr "无法打开文档"
 msgid "Couldn't open Stripe. Try again."
 msgstr "无法打开 Stripe。请重试。"
 
+msgid "Couldn’t open that file"
+msgstr "无法打开该文件"
+
+msgid "Couldn’t open that folder"
+msgstr "无法打开该文件夹"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "无法打开聊天。请重试。"
 
@@ -5535,6 +5571,9 @@ msgstr "无法重启服务器。请退出并重新打开 {productName}，然后�
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "无法重启服务器。重新打开该文件即可重试。"
+
+msgid "Couldn't Restart to Update"
+msgstr "无法重新启动以更新"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "无法恢复 {0}。该名称已被使用。"
@@ -6224,6 +6263,9 @@ msgstr "检测到的 OpenKnowledge 大脑"
 msgid "Detecting"
 msgstr "正在检测"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "开发版本不会收到自动更新。要更新，请拉取最新源代码，或从 {releasesUrl} 下载最新版本。"
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "下载应用"
 
 msgid "Download file"
 msgstr "下载文件"
+
+msgid "Download Manually"
+msgstr "手动下载"
 
 msgid "Download progress"
 msgstr "下载进度"
@@ -8737,6 +8782,9 @@ msgstr "它恢复后会成为凭据文件，而大脑不存储凭据文件。"
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "连接到云端后会从大脑中删除此文件。"
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "正在后台下载。准备好安装时，会提示你重新启动。"
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "它现在位于云端工作区中，因此不再在这台电脑上作为本地大脑打开。"
 
@@ -10776,6 +10824,9 @@ msgstr "未移到废纸篓：{names}。"
 msgid "Not now"
 msgstr "暂时不用"
 
+msgid "Not Now"
+msgstr "暂时不用"
+
 msgid "Not on MCP"
 msgstr "不在 MCP 上"
 
@@ -11508,11 +11559,32 @@ msgstr "正在打开…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "磁盘上已安装 OpenKnowledge {installedVersion}，但此窗口仍在运行 {runningVersion}。请重新启动以完成升级。"
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "无法下载 OpenKnowledge {version}。"
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "暂时无法安装 OpenKnowledge {version}。"
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "无法自动安装 OpenKnowledge {version}"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "智能体完成后将安装 OpenKnowledge {version}。"
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} 现已推出。"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} 已下载，可以安装。"
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} 已不再可供安装。"
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} 是目前可用的最新版本。"
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} 已下载。"
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge 当前无法在此电脑上打开大脑。"
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge 无法打开需要密码的 PDF。"
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge 无法判断是否有新版本。"
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge 会在后台检查并下载更新。"
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge 无法检查是否有未发送的评论、回复和评论�
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge 无法检查是否有未发送的评论、回复和评论编辑。退出登录会删除其中它能访问到的内容。"
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge 目前无法检查更新。"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge 无法检查你有哪些 AI 工具，因此请在「设置 > {agentConnectionsLabel}」中连接它们。"
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge 无法确认云端同步是否已停止，因此更新尚未开始。请选择“检查更新…”重试。"
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge 无法确认 {domain} 的成员能否自行加入你的工作区。请在“设置 › 成员”中查看“公司访问”。"
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge 安装了一个技能"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge 已在重新启动以进行安装。"
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge 仍在等待更新服务器，在重新启动之前不会再次检查。请重新启动应用，或从 {releasesUrl} 下载最新版本。"
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge 暂时不可用。请几分钟后重试。"
@@ -12828,6 +12912,9 @@ msgstr "无法重新启动应用，请手动重启"
 msgid "Relaunch now"
 msgstr "立即重新启动"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "重新启动 OpenKnowledge"
+
 msgid "Relaunch to finish."
 msgstr "重新启动以完成。"
 
@@ -13314,6 +13401,9 @@ msgstr "资源"
 
 msgid "Restart folder sync"
 msgstr "重新启动文件夹同步"
+
+msgid "Restart now"
+msgstr "立即重新启动"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "请重新启动 OpenKnowledge 以完成文件夹同步的更新。在此之前，同步失败的文件不会自动恢复。"
@@ -15710,6 +15800,9 @@ msgstr "此操作完成前，对话已关闭。"
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "对话中的消息、工具调用及其输出，方便我们了解智能体做了什么。它可能包含文档内容。"
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "云端大脑是空的。{folder} 中的所有文件，包括纯文本、数据文件、源代码和附件，除被排除的以外，都会上传并同步。被忽略规则跳过的文件、按名称识别的凭据文件（如 .env、.envrc 和 id_rsa）、Git 数据以及 OpenKnowledge 的本地状态会保留在这台电脑上。OpenKnowledge 不会包含 node_modules 和 .worktrees 等文件夹，智能体文件夹中也只包含识别出的技能。例如，.claude/skills 和 .agents/skills 中的技能会连同脚本和数据文件一起上传，其中可能包含在其他位置通常会被排除的构建产物。指向被排除文件的链接可能无法显示。如果设置期间云端出现匹配的文件，OpenKnowledge 会保留两份副本。"
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "云端大脑已就绪，但文件夹同步无法启动。请重试。"
 
@@ -15803,6 +15896,9 @@ msgstr "云端不接受此文件的名称。请移除后以其他名称重新添
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "云端不接受此文件的名称。请重命名后再同步"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "命令未能复制。请在终端中自行输入，不要粘贴，因为剪贴板中仍是之前的内容。"
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "无法在此设备上保存评论。请重试。"
 
@@ -15878,6 +15974,9 @@ msgstr "文档将自动重新打开。"
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "下载的 Slidev 文件未通过验证。请重新下载。"
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "下载的更新会保留在磁盘上，直到安装或被较新的版本取代。无论你是否已经安装该更新，“重新启动 OpenKnowledge”都会重新启动应用。"
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "包含 {0} 的磁盘无法安全保存页面。请选择 APFS、ext4 或 NTFS 磁盘上的文件夹。"
 
@@ -15904,6 +16003,9 @@ msgstr "文件位于 {assetPath}。以下文档仍通过旧路径链接到它，
 
 msgid "The file is at {path}"
 msgstr "文件位于 {path}"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "文件选择窗口已关闭，但未选择文件。请重试，并在列表中选择文件，而不要输入路径。"
 
 msgid "The file to replace no longer exists."
 msgstr "要替换的文件已不存在。"
@@ -15982,6 +16084,9 @@ msgstr "磁盘上的文件夹，以及智能体调用这个技能时使用的 id
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "自此审阅生成以来，文件夹或云端已发生更改。它会根据当前的更改自动更新。"
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "文件夹选择窗口已关闭，但未选择文件夹。请重试，并在列表中选择文件夹，而不要输入路径。"
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "文件夹保留在原处，并持续与大脑同步。"
@@ -16285,6 +16390,12 @@ msgstr "无法删除讨论串。请重试。"
 
 msgid "The totals above also count any brain you can't open."
 msgstr "上方的总量也包括你无权打开的任何大脑。"
+
+msgid "The update check failed. Try again in a moment."
+msgstr "检查更新失败。请稍后再试。"
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "检查更新的响应时间过长。请检查网络连接后重试。"
 
 msgid "The update couldn't be downloaded."
 msgstr "无法下载更新。"
@@ -17769,6 +17880,9 @@ msgstr "要完成之前的移动，请使用原来的名称和访问权限。"
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "为了帮助追踪问题，OpenKnowledge 会在此浏览器中保留一段 30 分钟的运行记录。只有在你将其添加到问题报告中时才会发送；标签页崩溃时也可能发送一条简短的状态说明。"
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "要手动安装，请在终端中运行："
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "要安装它，请从 {releasesUrl} 下载最新版本。"
 
@@ -18046,6 +18160,9 @@ msgstr "请重试，或发送邮件至 support@openknowledge.com 并描述发生
 
 msgid "Try again."
 msgstr "请重试。"
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "请过几分钟再次选择“检查更新…”。"
 
 msgid "Try one more time"
 msgstr "再试一次"
@@ -18350,6 +18467,9 @@ msgstr "无标题"
 msgid "Untitled report"
 msgstr "未命名报告"
 
+msgid "Up to Date"
+msgstr "已是最新版本"
+
 msgid "Update"
 msgstr "更新"
 
@@ -18364,6 +18484,9 @@ msgstr "要用来源版本覆盖你对{skillName}的编辑吗？"
 
 msgid "Update all from this source"
 msgstr "从此来源更新全部"
+
+msgid "Update Available"
+msgstr "有可用更新"
 
 msgid "Update card"
 msgstr "更新银行卡"
@@ -18443,6 +18566,9 @@ msgstr "更新"
 msgid "Updates and feedback"
 msgstr "更新与反馈"
 
+msgid "Updates Aren't Available"
+msgstr "无法使用更新"
+
 msgid "Updates paused"
 msgstr "更新已暂停"
 
@@ -18494,6 +18620,9 @@ msgstr "上传失败——请重试"
 msgid "Upload failed: {0}"
 msgstr "上传失败：{0}"
 
+msgid "Upload folder"
+msgstr "上传文件夹"
+
 msgid "Upload from computer"
 msgstr "从电脑上传"
 
@@ -18514,6 +18643,9 @@ msgstr "上传进度"
 
 msgid "Upload skill"
 msgstr "上传技能"
+
+msgid "Upload this folder?"
+msgstr "上传此文件夹？"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "“上传”会将此文件夹变为 <1>{workspaceName}</1> 中一个名为 <0>{name}</0> 的大脑。"
@@ -19481,6 +19613,9 @@ msgstr "你无需再做任何操作。如有需要，可将该文件通过邮件
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "你编辑过这个技能，而它的来源已更改。采用来源版本会用来源的版本替换你的编辑。"
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "你使用的是 OpenKnowledge {version}。最新发布列表中没有 {productName} 的版本。请选择“手动下载”以获取最新版本。"
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "你的已保存主题数量已达到账户上限。请先删除一个，再创建新的主题。"
 
@@ -19615,6 +19750,9 @@ msgstr "你当前处于离线状态，因此只能保留到下次。"
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "你当前处于离线状态，重新连接前这些文件无法完成上传。立即退出登录可将它们保留到下次。"
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "你正在使用最新版本的 OpenKnowledge。"
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "当前登录账户：<0>{email}</0>"

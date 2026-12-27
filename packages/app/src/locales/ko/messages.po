@@ -2576,6 +2576,9 @@ msgstr "탭 추가"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "터미널에 <0>{commandName}</0> CLI 명령 추가"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "이 폴더의 파일을 “{brainName}”에 추가할까요?"
+
 msgid "Add the next matching source selection."
 msgstr "다음으로 일치하는 소스 선택 영역 추가"
 
@@ -2662,6 +2665,9 @@ msgstr "다음 폴더를 추가합니다"
 
 msgid "Admin"
 msgstr "관리자"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "이 세션에서는 관리자 인증을 사용할 수 없어 업데이트를 대신 설치할 수 없습니다."
 
 msgid "Admins"
 msgstr "관리자"
@@ -2915,6 +2921,9 @@ msgstr "{fileName}의 외부 변경이 올바른 설정이 아니어서 기존 �
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "사용하지 않는 클라우드 브레인도 주소를 계속 차지하고 요금제 한도에 포함될 수 있습니다."
+
+msgid "An update was installed."
+msgstr "업데이트가 설치되었습니다."
 
 msgid "Anchor in this page"
 msgstr "이 페이지의 앵커"
@@ -3282,6 +3291,9 @@ msgstr "지금은 자동 업데이트를 사용할 수 없습니다"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "이 기기의 설정 파일을 읽을 수 있을 때까지 자동 업데이트가 일시 중지됩니다."
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "자동 업데이트가 꺼져 있어 OpenKnowledge가 이 버전을 다운로드하지 않습니다. 앱의 다운로드 페이지에서 다운로드하거나 설정 > 정보 및 업데이트에서 ‘업데이트를 자동으로 다운로드하고 설치’를 켜세요."
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "이 컴퓨터의 모든 브레인에서 사용할 수 있습니다. git으로 공유되지 않습니다."
 
@@ -3573,6 +3585,9 @@ msgstr "그래도 포함될 수 있음"
 
 msgid "Can view"
 msgstr "보기 가능"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "최신 버전인지 확인할 수 없음"
 
 msgid "Can't delete this brain"
 msgstr "이 브레인을 삭제할 수 없습니다"
@@ -4039,6 +4054,9 @@ msgstr "다른 동영상 선택"
 msgid "Choose another workspace."
 msgstr "다른 워크스페이스를 선택하세요."
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "최신 버전을 찾으려면 ‘업데이트 확인…’을 선택하세요."
+
 msgid "Choose color"
 msgstr "색상 선택"
 
@@ -4227,6 +4245,9 @@ msgstr "클라우드 브레인"
 
 msgid "Cloud connection"
 msgstr "클라우드 연결"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "클라우드 동기화에 저장되지 않은 편집 내용이 있습니다. 백그라운드 프로세스를 계속 실행하고 로컬 저장소 접근을 복구한 후 ‘업데이트 확인…’을 선택해 다시 시도하세요."
 
 msgid "Clusters"
 msgstr "클러스터"
@@ -4626,6 +4647,9 @@ msgstr "코드 복사"
 msgid "Copy command"
 msgstr "명령 복사"
 
+msgid "Copy Command"
+msgstr "명령 복사"
+
 msgid "Copy details"
 msgstr "세부 정보 복사"
 
@@ -4872,6 +4896,9 @@ msgstr "{docTitle}을(를) 열 수 있는 사람을 변경할 수 없습니다. 
 msgid "Couldn't change who has access. Try again."
 msgstr "접근 권한이 있는 사람을 변경할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't Check for Updates"
+msgstr "업데이트를 확인하지 못함"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "업데이트 서버의 응답이 너무 오래 걸려 업데이트를 확인하지 못했습니다."
 
@@ -5087,6 +5114,9 @@ msgstr "채팅을 표시할 수 없습니다"
 
 msgid "Couldn't download {name}"
 msgstr "{name}을 다운로드하지 못했습니다"
+
+msgid "Couldn't Download the Update"
+msgstr "업데이트를 다운로드하지 못함"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} 복제 실패: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "문서를 열지 못했습니다"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe를 열지 못했습니다. 다시 시도하세요."
 
+msgid "Couldn’t open that file"
+msgstr "파일을 열지 못했습니다"
+
+msgid "Couldn’t open that folder"
+msgstr "폴더를 열지 못했습니다"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "채팅을 열지 못했습니다. 다시 시도하세요."
 
@@ -5535,6 +5571,9 @@ msgstr "서버를 다시 시작할 수 없습니다. {productName} 앱을 종료
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "서버를 다시 시작할 수 없습니다. 다시 시도하려면 파일을 다시 여세요."
+
+msgid "Couldn't Restart to Update"
+msgstr "업데이트를 위해 다시 시작하지 못함"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "{0} 복원에 실패했습니다. 이미 사용 중인 이름입니다."
@@ -6224,6 +6263,9 @@ msgstr "감지된 OpenKnowledge 브레인"
 msgid "Detecting"
 msgstr "감지 중"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "개발 빌드는 자동 업데이트를 받지 않습니다. 업데이트하려면 최신 소스를 가져오거나 {releasesUrl}에서 최신 릴리스를 다운로드하세요."
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "앱 다운로드"
 
 msgid "Download file"
 msgstr "파일 다운로드"
+
+msgid "Download Manually"
+msgstr "수동으로 다운로드"
 
 msgid "Download progress"
 msgstr "다운로드 진행률"
@@ -8737,6 +8782,9 @@ msgstr "복원하면 자격 증명 파일이 되는데, 브레인은 자격 증�
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "클라우드에 연결되면 브레인에서 파일을 삭제합니다."
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "백그라운드에서 다운로드 중입니다. 설치할 준비가 되면 다시 시작하라는 안내가 표시됩니다."
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "이제 클라우드 워크스페이스에 있으므로 이 컴퓨터에서 더 이상 로컬 브레인으로 열리지 않습니다."
 
@@ -10776,6 +10824,9 @@ msgstr "휴지통으로 이동하지 않음: {names}."
 msgid "Not now"
 msgstr "나중에"
 
+msgid "Not Now"
+msgstr "나중에"
+
 msgid "Not on MCP"
 msgstr "MCP에 없음"
 
@@ -11508,11 +11559,32 @@ msgstr "여는 중…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion}이(가) 디스크에 설치되었지만 이 창은 아직 {runningVersion}을(를) 실행하고 있습니다. 업그레이드를 완료하려면 다시 시작하세요."
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version}을(를) 다운로드하지 못했습니다."
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "아직 OpenKnowledge {version}을(를) 설치하지 못했습니다."
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version}을(를) 자동으로 설치하지 못했습니다"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "에이전트 작업이 끝나면 OpenKnowledge {version}이(가) 설치됩니다."
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version}을(를) 사용할 수 있습니다."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version}을(를) 다운로드했으며 설치할 준비가 되었습니다."
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version}은(는) 더 이상 설치할 준비가 되어 있지 않습니다."
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version}이(가) 현재 제공되는 최신 버전입니다."
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version}을(를) 다운로드했습니다."
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge가 지금 이 컴퓨터에서 브레인을 열 수 없습�
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge에서는 암호가 필요한 PDF를 열 수 없습니다."
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge가 더 새로운 버전이 있는지 알 수 없습니다."
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge가 백그라운드에서 업데이트를 확인하고 다운로드합니다."
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge가 보내지 않은 댓글, 답글, 댓글 수정 내용�
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge가 보내지 않은 댓글, 답글, 댓글 수정 내용이 있는지 확인하지 못했습니다. 로그아웃하면 그중 OpenKnowledge가 접근할 수 있는 항목이 삭제됩니다."
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge가 지금 업데이트를 확인하지 못했습니다."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge가 어떤 AI 도구가 있는지 확인할 수 없으니 설정 > {agentConnectionsLabel}에서 연결하세요."
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge가 클라우드 동기화가 중지되었는지 확인하지 못해 업데이트가 시작되지 않았습니다. 다시 시도하려면 ‘업데이트 확인…’을 선택하세요."
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge에서 {domain} 사용자가 워크스페이스에 직접 참여할 수 있는지 확인하지 못했습니다. 설정 › 멤버에서 회사 접근 권한을 확인하세요."
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge에서 스킬 설치"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge가 설치를 위해 이미 다시 시작하는 중입니다."
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge가 아직 업데이트 서버의 응답을 기다리고 있으며, 다시 시작할 때까지 업데이트를 다시 확인하지 않습니다. 앱을 다시 시작하거나 {releasesUrl}에서 최신 빌드를 다운로드하세요."
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge를 일시적으로 사용할 수 없습니다. 몇 분 후에 다시 시도하세요."
@@ -12828,6 +12912,9 @@ msgstr "앱을 다시 시작하지 못했습니다. 수동으로 다시 시작�
 msgid "Relaunch now"
 msgstr "지금 다시 시작"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "OpenKnowledge 다시 시작"
+
 msgid "Relaunch to finish."
 msgstr "완료하려면 다시 시작하세요."
 
@@ -13314,6 +13401,9 @@ msgstr "리소스"
 
 msgid "Restart folder sync"
 msgstr "폴더 동기화 다시 시작"
+
+msgid "Restart now"
+msgstr "지금 다시 시작"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "폴더 동기화 업데이트를 마치려면 OpenKnowledge를 다시 시작하세요. 그때까지는 동기화에 실패한 파일이 자동으로 복구되지 않습니다."
@@ -15710,6 +15800,9 @@ msgstr "이 작업이 끝나기 전에 채팅이 닫혔습니다."
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "채팅 메시지, 도구 호출과 그 출력으로, 에이전트가 무엇을 했는지 확인할 수 있습니다. 문서 내용이 포함될 수 있습니다."
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "클라우드 브레인이 비어 있습니다. {folder}에 있는 모든 파일이 일반 텍스트, 데이터 파일, 소스 코드, 첨부 파일까지 포함해 업로드되고 동기화됩니다. 단, 제외된 파일은 업로드되지 않습니다. 제외 규칙에 따라 건너뛴 파일, 이름으로 알아볼 수 있는 자격 증명 파일(예: .env, .envrc, id_rsa), Git 데이터, OpenKnowledge의 로컬 상태는 이 컴퓨터에 남습니다. OpenKnowledge는 node_modules나 .worktrees 같은 폴더와, 인식된 스킬을 제외한 에이전트 폴더의 내용을 올리지 않습니다. 예를 들어 .claude/skills와 .agents/skills의 스킬은 스크립트와 데이터 파일까지 함께 업로드되며, 다른 곳에서는 보통 제외되는 빌드 결과물이 포함될 수 있습니다. 제외된 파일로 연결되는 링크는 표시되지 않을 수 있습니다. 설정 중에 일치하는 파일이 클라우드에 나타나면 OpenKnowledge가 두 사본을 모두 보관합니다."
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "클라우드 브레인이 준비되었지만 폴더 동기화를 시작할 수 없습니다. 다시 시도하세요."
 
@@ -15803,6 +15896,9 @@ msgstr "클라우드에서 이 파일 이름을 허용하지 않습니다. 파�
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "클라우드에서 이 파일 이름을 허용하지 않습니다. 동기화하려면 이름을 변경하세요"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "명령이 복사되지 않았습니다. 클립보드에는 이전 내용이 그대로 있으므로 붙여넣지 말고 터미널에 직접 입력하세요."
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "이 기기에 댓글을 저장할 수 없습니다. 다시 시도하세요."
 
@@ -15878,6 +15974,9 @@ msgstr "문서가 자동으로 다시 열립니다."
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "다운로드한 Slidev 파일이 확인을 통과하지 못했습니다. 다시 다운로드하세요."
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "다운로드한 업데이트는 설치되거나 더 새로운 버전으로 대체될 때까지 디스크에 남아 있습니다. ‘OpenKnowledge 다시 시작’을 선택하면 업데이트를 설치했는지와 관계없이 앱이 다시 시작됩니다."
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "{0} 경로가 있는 드라이브에는 페이지를 안전하게 저장할 수 없습니다. APFS, ext4 또는 NTFS 드라이브에서 폴더를 선택하세요."
 
@@ -15904,6 +16003,9 @@ msgstr "파일은 {assetPath}에 있습니다. 다음 문서는 아직 이전 �
 
 msgid "The file is at {path}"
 msgstr "파일은 {path}에 있습니다"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "파일을 선택하지 않은 채 파일 선택 창이 닫혔습니다. 다시 시도하고, 경로를 입력하는 대신 목록에서 파일을 선택하세요."
 
 msgid "The file to replace no longer exists."
 msgstr "교체할 파일이 더 이상 없습니다."
@@ -15982,6 +16084,9 @@ msgstr "디스크의 폴더와 에이전트가 이 스킬을 호출할 때 사�
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "이 검토를 만든 후 폴더나 클라우드가 변경되었습니다. 현재 변경 사항으로 업데이트됩니다."
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "폴더를 선택하지 않은 채 폴더 선택 창이 닫혔습니다. 다시 시도하고, 경로를 입력하는 대신 목록에서 폴더를 선택하세요."
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "폴더는 그대로 있고 브레인과 계속 동기화됩니다."
@@ -16285,6 +16390,12 @@ msgstr "스레드를 삭제할 수 없습니다. 다시 시도하세요."
 
 msgid "The totals above also count any brain you can't open."
 msgstr "위 합계에는 열 수 없는 브레인도 포함됩니다."
+
+msgid "The update check failed. Try again in a moment."
+msgstr "업데이트를 확인하지 못했습니다. 잠시 후 다시 시도하세요."
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "업데이트 확인의 응답이 너무 오래 걸렸습니다. 연결을 확인한 후 다시 시도하세요."
 
 msgid "The update couldn't be downloaded."
 msgstr "업데이트를 다운로드하지 못했습니다."
@@ -17769,6 +17880,9 @@ msgstr "이전에 시작한 이동을 완료하려면 원래 이름과 접근 �
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "버그 추적을 돕기 위해 OpenKnowledge는 이 브라우저에서 앱이 실행되는 방식을 30분 동안 기록합니다. 버그 신고에 추가한 경우에만 전송되며, 탭이 비정상 종료되면 짧은 상태 메모가 전송될 수 있습니다."
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "수동으로 설치하려면 터미널에서 다음을 실행하세요:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "설치하려면 {releasesUrl}에서 최신 빌드를 다운로드하세요."
 
@@ -18046,6 +18160,9 @@ msgstr "다시 시도하거나 support@openknowledge.com 주소로 이메일을 
 
 msgid "Try again."
 msgstr "다시 시도하세요."
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "몇 분 후에 ‘업데이트 확인…’을 다시 선택하세요."
 
 msgid "Try one more time"
 msgstr "한 번 더 시도"
@@ -18350,6 +18467,9 @@ msgstr "제목 없음"
 msgid "Untitled report"
 msgstr "제목 없는 보고서"
 
+msgid "Up to Date"
+msgstr "최신 상태"
+
 msgid "Update"
 msgstr "업데이트"
 
@@ -18364,6 +18484,9 @@ msgstr "편집한 내용 위에 {skillName}을(를) 업데이트할까요?"
 
 msgid "Update all from this source"
 msgstr "이 소스의 항목 모두 업데이트"
+
+msgid "Update Available"
+msgstr "업데이트 있음"
 
 msgid "Update card"
 msgstr "카드 업데이트"
@@ -18443,6 +18566,9 @@ msgstr "업데이트"
 msgid "Updates and feedback"
 msgstr "업데이트 및 피드백"
 
+msgid "Updates Aren't Available"
+msgstr "업데이트를 사용할 수 없음"
+
 msgid "Updates paused"
 msgstr "업데이트 일시 중지됨"
 
@@ -18494,6 +18620,9 @@ msgstr "업로드 실패, 다시 시도하세요"
 msgid "Upload failed: {0}"
 msgstr "업로드 실패: {0}"
 
+msgid "Upload folder"
+msgstr "폴더 업로드"
+
 msgid "Upload from computer"
 msgstr "컴퓨터에서 업로드"
 
@@ -18514,6 +18643,9 @@ msgstr "업로드 진행률"
 
 msgid "Upload skill"
 msgstr "스킬 업로드"
+
+msgid "Upload this folder?"
+msgstr "이 폴더를 업로드할까요?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "업로드를 누르면 이 폴더를 <1>{workspaceName}</1>에서 <0>{name}</0>(이)라는 브레인으로 만듭니다."
@@ -19481,6 +19613,9 @@ msgstr "더 이상 할 일은 없습니다. 원하면 이 파일을 support@open
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "이 스킬을 편집했고 소스가 변경되었습니다. 소스 버전 받기를 선택하면 편집한 내용이 소스 버전으로 대체됩니다."
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "현재 OpenKnowledge {version}을(를) 사용 중입니다. 최신 릴리스 목록에 {productName} 릴리스가 없습니다. 최신 버전을 받으려면 ‘수동으로 다운로드’를 선택하세요."
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "계정에 저장할 수 있는 최대 개수의 테마가 이미 있습니다. 새 테마를 만들려면 먼저 하나를 삭제하세요."
 
@@ -19615,6 +19750,9 @@ msgstr "오프라인 상태이므로 다음을 위해 보관만 할 수 있습�
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "오프라인 상태이므로 다시 연결될 때까지 업로드를 완료할 수 없습니다. 지금 로그아웃하면 다음을 위해 보관됩니다."
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "OpenKnowledge 최신 버전을 사용 중입니다."
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "<0>{email}</0>(으)로 로그인되어 있습니다"

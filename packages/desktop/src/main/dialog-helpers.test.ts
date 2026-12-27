@@ -43,6 +43,7 @@ function pickFolder(host: PickerHost, opts: PickerOpts = {}) {
 function pickMarkdownFile(host: PickerHost, opts: PickerOpts = {}) {
   return promptForExistingMarkdownFile(host, {
     errorParent: () => null,
+    translate: translateEnglish,
     lastPickedFrom: NOTHING_PICKED,
     ...opts,
   });
@@ -95,6 +96,20 @@ describe('promptForExistingFolder', () => {
     expect(picker.showOpenDialog).toHaveBeenCalledWith(
       expect.objectContaining({ title: '[fr] Choose folder' }),
     );
+  });
+
+  test('a picker that closed without a choice says so in the app language', async () => {
+    const translate = (message: string) => `[fr] ${message}`;
+    for (const pick of [pickFolder, pickMarkdownFile]) {
+      const picker = pickerReturning({ canceled: false, filePaths: [] });
+      await pick(picker, { translate });
+      expect(picker.showMessageBox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringMatching(/^\[fr\] Couldn’t open that/),
+          detail: expect.stringMatching(/^\[fr\] The (folder|file) picker closed/),
+        }),
+      );
+    }
   });
 
   test('a cancel returns null silently', async () => {

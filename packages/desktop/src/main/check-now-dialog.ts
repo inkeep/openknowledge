@@ -1,6 +1,12 @@
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import type { BrowserWindow, MessageBoxOptions } from 'electron';
-import type { CheckNowResult, CheckNowResultResponse } from './auto-updater.ts';
+import {
+  type CheckNowResult,
+  type CheckNowResultResponse,
+  MANUAL_CHECK_TIMED_OUT_MESSAGE,
+  UPDATE_CHECK_FAILED_MESSAGE,
+  UPDATE_DOWNLOAD_FAILED_MESSAGE,
+} from './auto-updater.ts';
 import type { ErrorDialogHost } from './error-dialog.ts';
 import type { MenuTranslator } from './menu-translator.ts';
 
@@ -27,7 +33,7 @@ export function showCheckNowResultDialog(
   ) =>
     show({
       type,
-      buttons: ['Download Manually', 'OK'],
+      buttons: [translate(NATIVE_MENU_LABELS.updateDownloadManually), 'OK'],
       defaultId: 0,
       cancelId: 1,
       ...options,
@@ -50,15 +56,20 @@ export function showCheckNowResultDialog(
       type: 'info',
       buttons: ['OK'],
       defaultId: 0,
-      title: 'Up to Date',
-      message: "You're on the latest version of OpenKnowledge.",
-      detail: `OpenKnowledge ${result.currentVersion} is the most current version available.`,
+      title: translate(NATIVE_MENU_LABELS.updateUpToDateTitle),
+      message: translate(NATIVE_MENU_LABELS.updateUpToDateMessage),
+      detail: translate(NATIVE_MENU_LABELS.updateUpToDateDetail, {
+        version: result.currentVersion,
+      }),
     });
   } else if (result.kind === 'release-not-listed') {
     return offerManualDownload({
-      title: "Can't Confirm You're Up to Date",
-      message: "OpenKnowledge can't tell whether a newer version is available.",
-      detail: `You have OpenKnowledge ${result.currentVersion}. No ${deps.productName} release is listed among the newest releases. Choose Download Manually to get the latest version.`,
+      title: translate(NATIVE_MENU_LABELS.updateNotListedTitle),
+      message: translate(NATIVE_MENU_LABELS.updateNotListedMessage),
+      detail: translate(NATIVE_MENU_LABELS.updateNotListedDetail, {
+        version: result.currentVersion,
+        productName: deps.productName,
+      }),
     });
   } else if (result.kind === 'ready-to-install') {
     switch (result.relaunch) {
@@ -123,8 +134,10 @@ export function showCheckNowResultDialog(
   } else if (result.kind === 'available') {
     if (result.download !== 'background') {
       return offerManualDownload({
-        title: 'Update Available',
-        message: `OpenKnowledge ${result.latestVersion} is available.`,
+        title: translate(NATIVE_MENU_LABELS.updateAvailableTitle),
+        message: translate(NATIVE_MENU_LABELS.updateAvailableMessage, {
+          version: result.latestVersion,
+        }),
         detail: manualOfferDetail(result.download, translate),
       });
     }
@@ -132,25 +145,29 @@ export function showCheckNowResultDialog(
       type: 'info',
       buttons: ['OK'],
       defaultId: 0,
-      title: 'Update Available',
-      message: `OpenKnowledge ${result.latestVersion} is available.`,
-      detail: `It's downloading in the background. You'll be prompted to relaunch when the install is ready.`,
+      title: translate(NATIVE_MENU_LABELS.updateAvailableTitle),
+      message: translate(NATIVE_MENU_LABELS.updateAvailableMessage, {
+        version: result.latestVersion,
+      }),
+      detail: translate(NATIVE_MENU_LABELS.updateAvailableDetail),
     });
   } else if (result.kind === 'updater-inactive') {
     void show({
       type: 'info',
       buttons: ['OK'],
       defaultId: 0,
-      title: "Updates Aren't Available",
-      message: "This copy of OpenKnowledge can't update itself.",
-      detail: `Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from ${releasesUrl}.`,
+      title: translate(NATIVE_MENU_LABELS.updateInactiveTitle),
+      message: translate(NATIVE_MENU_LABELS.updateInactiveMessage),
+      detail: translate(NATIVE_MENU_LABELS.updateInactiveDetail, { releasesUrl }),
     });
   } else if (result.kind === 'download-failed') {
     return offerManualDownload(
       {
-        title: "Couldn't Download the Update",
-        message: `OpenKnowledge ${result.latestVersion} couldn't be downloaded.`,
-        detail: result.message,
+        title: translate(NATIVE_MENU_LABELS.updateDownloadFailedTitle),
+        message: translate(NATIVE_MENU_LABELS.updateDownloadFailedMessage, {
+          version: result.latestVersion,
+        }),
+        detail: failureDetail(result.message, translate),
       },
       'warning',
     );
@@ -159,21 +176,26 @@ export function showCheckNowResultDialog(
       type: 'warning',
       buttons: ['OK'],
       defaultId: 0,
-      title: "Couldn't Restart to Update",
-      message:
+      title: translate(NATIVE_MENU_LABELS.updateRestartFailedTitle),
+      message: translate(
         result.reason === 'no-longer-pending'
-          ? `OpenKnowledge ${result.stagedVersion} is no longer ready to install.`
-          : `OpenKnowledge ${result.stagedVersion} couldn't be installed yet.`,
-      detail: relaunchFailedDetail(result.reason),
+          ? NATIVE_MENU_LABELS.updateNoLongerReadyMessage
+          : NATIVE_MENU_LABELS.updateNotInstalledMessage,
+        { version: result.stagedVersion },
+      ),
+      detail: translate(relaunchFailedDetail(result.reason)),
     });
   } else if (result.kind === 'waiting-for-agents') {
     showWaitingForAgents(result.stagedVersion);
   } else if (result.kind === 'error') {
     return offerManualDownload(
       {
-        title: "Couldn't Check for Updates",
-        message: "OpenKnowledge couldn't check for updates right now.",
-        detail: result.message,
+        title: translate(NATIVE_MENU_LABELS.updateCheckFailedTitle),
+        message: translate(NATIVE_MENU_LABELS.updateCheckFailedMessage),
+        detail:
+          result.reason === 'restart-needed'
+            ? translate(NATIVE_MENU_LABELS.updateCheckRestartDetail, { releasesUrl })
+            : failureDetail(result.message, translate),
       },
       'warning',
     );
@@ -184,16 +206,26 @@ export function showCheckNowResultDialog(
   return undefined;
 }
 
+const OUR_REASONS: ReadonlySet<string> = new Set([
+  MANUAL_CHECK_TIMED_OUT_MESSAGE,
+  UPDATE_CHECK_FAILED_MESSAGE,
+  UPDATE_DOWNLOAD_FAILED_MESSAGE,
+]);
+
+function failureDetail(message: string, translate: MenuTranslator): string {
+  return OUR_REASONS.has(message) ? translate(message) : message;
+}
+
 function relaunchFailedDetail(
   reason: Extract<CheckNowResult, { kind: 'relaunch-failed' }>['reason'],
 ): string {
   switch (reason) {
     case 'cloud-recovery-held':
-      return 'Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again.';
+      return NATIVE_MENU_LABELS.updateNotInstalledRecoveryHeld;
     case 'cloud-drain-incomplete':
-      return "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again.";
+      return NATIVE_MENU_LABELS.updateNotInstalledDrainIncomplete;
     case 'no-longer-pending':
-      return 'Choose Check for Updates… to look for the latest version.';
+      return NATIVE_MENU_LABELS.updateNoLongerReadyDetail;
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;
@@ -207,7 +239,7 @@ function manualOfferDetail(
 ): string | undefined {
   switch (download) {
     case 'manual':
-      return 'Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app\'s download page, or turn on "Download and install updates automatically" in Settings > About & updates.';
+      return translate(NATIVE_MENU_LABELS.updateAvailableDetailManual);
     case 'paused':
       return translate(NATIVE_MENU_LABELS.updateSettingsUnreadable);
     case 'unconfirmed':

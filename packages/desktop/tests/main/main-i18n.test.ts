@@ -3,6 +3,7 @@ import {
   DESKTOP_NOTIFICATION_TEXT,
   MENU_LABELS,
   NATIVE_MENU_LABELS,
+  SUPPORTED_LOCALES,
 } from '@inkeep/openknowledge-core';
 import { generateMessageId } from '@lingui/message-utils/generateMessageId';
 import { describe, expect, test, vi } from 'vitest';
@@ -109,6 +110,18 @@ describe('createMenuTranslator', () => {
       expect(translate(source)).toBe(translateEnglish(source));
     }
     expect(translate('Hide {appName}', { appName: 'OpenKnowledge' })).toBe('Hide OpenKnowledge');
+  });
+});
+
+describe('the consent to upload a folder', () => {
+  test.each(SUPPORTED_LOCALES)('names the brain and the folder in %s', (locale) => {
+    const translate = createMenuTranslator(REAL_CATALOG_DIR, locale);
+    expect(translate(NATIVE_MENU_LABELS.uploadFolderMessage, { brainName: 'Plans' })).toContain(
+      'Plans',
+    );
+    expect(translate(NATIVE_MENU_LABELS.uploadFolderDetail, { folder: '/synthetic' })).toContain(
+      '/synthetic',
+    );
   });
 });
 

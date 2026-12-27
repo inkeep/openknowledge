@@ -243,6 +243,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
       const picked = await promptForExistingMarkdownFile(d.dialog, {
         errorParent: d.errorDialogParent,
         lastPickedFrom: d.lastPickedFrom,
+        translate: d.translate ?? translateEnglish,
       });
       if (picked) {
         await d.openEphemeralFile?.(picked);

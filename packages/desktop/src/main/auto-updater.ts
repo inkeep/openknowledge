@@ -1,5 +1,6 @@
 import type { OutgoingHttpHeaders } from 'node:http';
 import { MANUAL_CHECK_WATCHDOG_MS } from '@inkeep/openknowledge-core';
+import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import {
   currentDesktopProduct,
   ISOLATED_PROFILE,
@@ -30,6 +31,7 @@ import {
   type LinuxManualInstallContext,
   manualInstallPlanFor,
 } from './linux-install-fallback.ts';
+import { translateEnglish } from './menu-translator.ts';
 import { createNativeUpdateRisk } from './native-update-risk.ts';
 import type { createMainPersonalSettings } from './personal-settings.ts';
 import type { AppState, UpdateChannel } from './state-store.ts';
@@ -314,8 +316,7 @@ export const MACOS_RELAUNCH_WATCHDOG_MS = 120_000;
 
 export const MACOS_QUIT_HANDOFF_MS = 30_000;
 
-export const MANUAL_CHECK_TIMED_OUT_MESSAGE =
-  'The update check took too long to respond. Check your connection and try again.';
+export const MANUAL_CHECK_TIMED_OUT_MESSAGE = NATIVE_MENU_LABELS.updateCheckTimedOutDetail;
 
 export const STUCK_HINT_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -345,16 +346,18 @@ export function cliUpdateNotDownloadedMessage(productName: string, version: stri
   return `${productName} ${version} could not be downloaded. Try again in a few minutes.`;
 }
 
-export const UPDATE_CHECK_FAILED_MESSAGE = 'The update check failed. Try again in a moment.';
+export const UPDATE_CHECK_FAILED_MESSAGE = NATIVE_MENU_LABELS.updateCheckFailedDetail;
 
 export function releaseNotListedMessage(productName: string, downloadUrl: string): string {
   return `No ${productName} release is listed among the newest releases, so this check cannot tell whether a newer build exists. Download the latest version from ${downloadUrl}.`;
 }
 
-export const UPDATE_DOWNLOAD_FAILED_MESSAGE = 'Try Check for updates… again in a few minutes.';
+export const UPDATE_DOWNLOAD_FAILED_MESSAGE = NATIVE_MENU_LABELS.updateDownloadFailedDetail;
 
 function updateCheckWedgedMessage(downloadUrl: string): string {
-  return `OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from ${downloadUrl}.`;
+  return translateEnglish(NATIVE_MENU_LABELS.updateCheckRestartDetail, {
+    releasesUrl: downloadUrl,
+  });
 }
 
 export const UPDATE_CHECK_WEDGED_MESSAGE = updateCheckWedgedMessage(STUCK_HINT_DOWNLOAD_URL);

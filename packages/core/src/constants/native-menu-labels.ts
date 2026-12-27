@@ -118,6 +118,69 @@ export const NATIVE_MENU_LABELS = {
   linkDestinationOpenFile: 'Open file',
   linkDestinationOpenFolder: 'Open folder',
   linkDestinationCancel: 'Cancel',
+  uploadFolderTitle: 'Upload this folder?',
+  uploadFolderMessage: 'Add the files in this folder to \u201c{brainName}\u201d?',
+  uploadFolderDetail:
+    'The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies.',
+  uploadFolderConfirm: 'Upload folder',
+  uploadFolderCancel: 'Cancel',
+  updateDownloadManually: 'Download Manually',
+  updateUpToDateTitle: 'Up to Date',
+  updateUpToDateMessage: "You're on the latest version of OpenKnowledge.",
+  updateUpToDateDetail: 'OpenKnowledge {version} is the most current version available.',
+  updateNotListedTitle: "Can't Confirm You're Up to Date",
+  updateNotListedMessage: "OpenKnowledge can't tell whether a newer version is available.",
+  updateNotListedDetail:
+    'You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version.',
+  updateAvailableTitle: 'Update Available',
+  updateAvailableMessage: 'OpenKnowledge {version} is available.',
+  updateAvailableDetail:
+    "It's downloading in the background. You'll be prompted to relaunch when the install is ready.",
+  updateAvailableDetailManual:
+    'Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app\'s download page, or turn on "Download and install updates automatically" in Settings > About & updates.',
+  updateInactiveTitle: "Updates Aren't Available",
+  updateInactiveMessage: "This copy of OpenKnowledge can't update itself.",
+  updateInactiveDetail:
+    "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}.",
+  updateDownloadFailedTitle: "Couldn't Download the Update",
+  updateDownloadFailedMessage: "OpenKnowledge {version} couldn't be downloaded.",
+  updateDownloadFailedDetail: 'Try Check for updates… again in a few minutes.',
+  updateRestartFailedTitle: "Couldn't Restart to Update",
+  updateNoLongerReadyMessage: 'OpenKnowledge {version} is no longer ready to install.',
+  updateNoLongerReadyDetail: 'Choose Check for Updates… to look for the latest version.',
+  updateNotInstalledMessage: "OpenKnowledge {version} couldn't be installed yet.",
+  updateNotInstalledRecoveryHeld:
+    'Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again.',
+  updateNotInstalledDrainIncomplete:
+    "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again.",
+  updateCheckFailedTitle: "Couldn't Check for Updates",
+  updateCheckFailedMessage: "OpenKnowledge couldn't check for updates right now.",
+  updateCheckFailedDetail: 'The update check failed. Try again in a moment.',
+  updateCheckTimedOutDetail:
+    'The update check took too long to respond. Check your connection and try again.',
+  updateCheckRestartDetail:
+    'OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}.',
+  updateReplacedMessage: 'An update was installed.',
+  updateReplacedDetail:
+    'OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade.',
+  updateReplacedRestart: 'Restart now',
+  updateManualInstallMessage: "OpenKnowledge {version} couldn't install automatically",
+  updateManualInstallReason:
+    'Administrator authorization is not available in this session, so the update cannot be installed for you.',
+  updateManualInstallRun: 'To install it manually, run this in a terminal:',
+  updateManualInstallStays:
+    'The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet.',
+  updateManualInstallNotCopied:
+    'The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before.',
+  updateManualInstallCopy: 'Copy Command',
+  updateManualInstallRelaunch: 'Relaunch OpenKnowledge',
+  updateManualInstallNotNow: 'Not Now',
+  pickedNoFolderTitle: 'Couldn\u2019t open that folder',
+  pickedNoFolderDetail:
+    'The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path.',
+  pickedNoFileTitle: 'Couldn\u2019t open that file',
+  pickedNoFileDetail:
+    'The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path.',
 } as const satisfies Record<string, string>;
 
 export type NativeMenuLabelKey = keyof typeof NATIVE_MENU_LABELS;

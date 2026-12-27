@@ -11,6 +11,7 @@ import {
   runManualInstallFallbackDialog,
   shellSingleQuote,
 } from './linux-install-fallback.ts';
+import { type MenuTranslator, translateEnglish } from './menu-translator.ts';
 
 describe('shellSingleQuote', () => {
   test('wraps plain paths', () => {
@@ -195,6 +196,7 @@ describe('runManualInstallFallbackDialog', () => {
       showDialog: shown,
       copyCommandToClipboard: copied,
       relaunchApp: relaunched,
+      translate: translateEnglish,
     };
   }
 
@@ -243,6 +245,7 @@ describe('runManualInstallFallbackDialog', () => {
       },
       copyCommandToClipboard: copied,
       relaunchApp: vi.fn(),
+      translate: translateEnglish,
     };
     await expect(runManualInstallFallbackDialog(deps, ctx)).resolves.toBe('relaunch');
     expect(shown).toHaveLength(3);
@@ -273,6 +276,7 @@ describe('runManualInstallFallbackDialog', () => {
       },
       copyCommandToClipboard: copied,
       relaunchApp: relaunched,
+      translate: translateEnglish,
     };
     await expect(runManualInstallFallbackDialog(deps, ctx)).resolves.toBe('dismissed');
     expect(copied).toHaveBeenCalledWith(ctx.command);
@@ -290,5 +294,27 @@ describe('runManualInstallFallbackDialog', () => {
     expect(request.detail).toContain(ctx.command);
     expect(request.buttons).toEqual(['Copy Command', 'Relaunch OpenKnowledge', 'Not Now']);
     expect(request.cancelId).toBe(2);
+  });
+
+  test('everything but the command is in the app language, also after a copy that failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const translate: MenuTranslator = (message, values) =>
+      `[fr] ${translateEnglish(message, values)}`;
+    const deps = { ...makeDeps([0, 2]), translate };
+    deps.copied.mockRejectedValue(new Error('clipboard unavailable'));
+    await runManualInstallFallbackDialog(deps, ctx);
+
+    const afterFailedCopy = deps.shown.mock.calls[1]?.[0] as ManualInstallDialogRequest;
+    expect(afterFailedCopy.message).toBe(
+      "[fr] OpenKnowledge 0.48.0 couldn't install automatically",
+    );
+    expect(afterFailedCopy.buttons).toEqual([
+      '[fr] Copy Command',
+      '[fr] Relaunch OpenKnowledge',
+      '[fr] Not Now',
+    ]);
+    const paragraphs = afterFailedCopy.detail.split('\n\n');
+    expect(paragraphs.filter((paragraph) => !paragraph.startsWith('[fr] '))).toEqual([ctx.command]);
   });
 });

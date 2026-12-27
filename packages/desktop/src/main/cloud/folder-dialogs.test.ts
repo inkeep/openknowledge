@@ -62,6 +62,40 @@ describe('Cloud folder dialog ownership', () => {
     expect(showOpenDialog).toHaveBeenLastCalledWith(older, expect.any(Object));
   });
 
+  test('the consent to upload a folder is asked in the app language, naming the brain and the folder', async () => {
+    const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }));
+    const window = { isDestroyed: () => false } as BrowserWindow;
+    const dialogs = createCloudFolderDialogs({
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showMessageBox,
+      },
+      showWindowFor: () => window,
+      translate: () => (message, values) => `[fr] ${translateEnglish(message, values)}`,
+      folderAnswered: async () => undefined,
+      lastPickedFrom: { read: () => null, write: () => {} },
+    });
+
+    expect(
+      await dialogs.confirmSeedFolder({
+        projectUrl: 'invoking',
+        projectName: 'Plans',
+        folder: '/synthetic',
+      }),
+    ).toBe(false);
+    expect(showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      window,
+      expect.objectContaining({
+        title: '[fr] Upload this folder?',
+        message: '[fr] Add the files in this folder to “Plans”?',
+        detail: expect.stringMatching(
+          /^\[fr\] The cloud brain is empty\. All files in \/synthetic,/,
+        ),
+        buttons: ['[fr] Upload folder', '[fr] Cancel'],
+      }),
+    );
+  });
+
   test.each([
     { window: 'is still open', closed: false, picked: '/synthetic' },
     { window: 'closed meanwhile', closed: true, picked: null },

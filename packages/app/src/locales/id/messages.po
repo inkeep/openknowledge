@@ -2576,6 +2576,9 @@ msgstr "Tambah tab"
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "Tambahkan perintah CLI <0>{commandName}</0> ke terminal Anda"
 
+msgid "Add the files in this folder to “{brainName}”?"
+msgstr "Tambahkan file di folder ini ke “{brainName}”?"
+
 msgid "Add the next matching source selection."
 msgstr "Menambahkan pilihan sumber berikutnya yang cocok."
 
@@ -2662,6 +2665,9 @@ msgstr "Menambahkan folder ini"
 
 msgid "Admin"
 msgstr "Admin"
+
+msgid "Administrator authorization is not available in this session, so the update cannot be installed for you."
+msgstr "Otorisasi administrator tidak tersedia di sesi ini, jadi pembaruan tidak dapat dipasangkan untuk Anda."
 
 msgid "Admins"
 msgstr "Admin"
@@ -2915,6 +2921,9 @@ msgstr "Perubahan dari luar pada {fileName} bukan pengaturan yang valid, jadi pe
 
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Otak di cloud yang tidak digunakan masih bisa menempati alamatnya dan dihitung dalam batas paket Anda."
+
+msgid "An update was installed."
+msgstr "Pembaruan telah dipasang."
 
 msgid "Anchor in this page"
 msgstr "Jangkar di halaman ini"
@@ -3282,6 +3291,9 @@ msgstr "Pembaruan otomatis saat ini tidak tersedia"
 msgid "Automatic updates are paused until this device's settings file can be read."
 msgstr "Pembaruan otomatis dijeda hingga berkas pengaturan perangkat ini dapat dibaca."
 
+msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
+msgstr "Pembaruan otomatis dinonaktifkan, jadi OpenKnowledge tidak akan mengunduhnya. Unduh dari halaman unduhan aplikasi Anda, atau aktifkan “Unduh dan pasang pembaruan secara otomatis” di Pengaturan > Tentang & pembaruan."
+
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Tersedia di setiap otak pada komputer ini. Tidak dibagikan lewat git."
 
@@ -3573,6 +3585,9 @@ msgstr "Masih bisa muncul"
 
 msgid "Can view"
 msgstr "Dapat melihat"
+
+msgid "Can't Confirm You're Up to Date"
+msgstr "Tidak dapat memastikan versi Anda sudah terbaru"
 
 msgid "Can't delete this brain"
 msgstr "Otak ini tidak dapat dihapus"
@@ -4039,6 +4054,9 @@ msgstr "Pilih video lain"
 msgid "Choose another workspace."
 msgstr "Pilih ruang kerja lain."
 
+msgid "Choose Check for Updates… to look for the latest version."
+msgstr "Pilih “Periksa pembaruan…” untuk mencari versi terbaru."
+
 msgid "Choose color"
 msgstr "Pilih warna"
 
@@ -4227,6 +4245,9 @@ msgstr "Otak Cloud"
 
 msgid "Cloud connection"
 msgstr "Koneksi Cloud"
+
+msgid "Cloud sync has unsaved edits. Keep the background process running and restore access to local storage, then choose Check for Updates… to try again."
+msgstr "Sinkronisasi cloud memiliki perubahan yang belum disimpan. Biarkan proses latar belakang tetap berjalan dan pulihkan akses ke penyimpanan lokal, lalu pilih “Periksa pembaruan…” untuk mencoba lagi."
 
 msgid "Clusters"
 msgstr "Klaster"
@@ -4626,6 +4647,9 @@ msgstr "Salin kode"
 msgid "Copy command"
 msgstr "Salin perintah"
 
+msgid "Copy Command"
+msgstr "Salin perintah"
+
 msgid "Copy details"
 msgstr "Salin detail"
 
@@ -4872,6 +4896,9 @@ msgstr "Tidak dapat mengubah siapa yang dapat membuka {docTitle}. Coba lagi."
 msgid "Couldn't change who has access. Try again."
 msgstr "Tidak dapat mengubah siapa yang punya akses. Coba lagi."
 
+msgid "Couldn't Check for Updates"
+msgstr "Pembaruan tidak dapat diperiksa"
+
 msgid "Couldn't check for updates because the update server took too long to respond."
 msgstr "Pembaruan tidak dapat diperiksa karena server pembaruan terlalu lama merespons."
 
@@ -5087,6 +5114,9 @@ msgstr "Chat Anda tidak dapat ditampilkan"
 
 msgid "Couldn't download {name}"
 msgstr "{name} tidak bisa diunduh"
+
+msgid "Couldn't Download the Update"
+msgstr "Pembaruan tidak dapat diunduh"
 
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} tidak bisa digandakan: {detail}"
@@ -5362,6 +5392,12 @@ msgstr "Dokumen tidak bisa dibuka"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Tidak dapat membuka Stripe. Coba lagi."
 
+msgid "Couldn’t open that file"
+msgstr "File itu tidak dapat dibuka"
+
+msgid "Couldn’t open that folder"
+msgstr "Folder itu tidak dapat dibuka"
+
 msgid "Couldn't open the chat. Try again."
 msgstr "Chat tidak dapat dibuka. Coba lagi."
 
@@ -5535,6 +5571,9 @@ msgstr "Server tidak bisa dimulai ulang. Tutup lalu buka kembali {productName}, 
 
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Server tidak bisa dimulai ulang. Buka ulang file untuk mencoba lagi."
+
+msgid "Couldn't Restart to Update"
+msgstr "Tidak dapat memulai ulang untuk memperbarui"
 
 msgid "Couldn’t restore {0}. That name is already in use."
 msgstr "{0} tidak dapat dipulihkan. Nama itu sudah digunakan."
@@ -6224,6 +6263,9 @@ msgstr "Otak OpenKnowledge yang terdeteksi"
 msgid "Detecting"
 msgstr "Mendeteksi"
 
+msgid "Development builds don't receive automatic updates. To update, pull the latest source or download the newest release from {releasesUrl}."
+msgstr "Versi pengembangan tidak menerima pembaruan otomatis. Untuk memperbarui, ambil kode sumber terbaru atau unduh rilis terbaru dari {releasesUrl}."
+
 msgid "DevOps"
 msgstr "DevOps"
 
@@ -6430,6 +6472,9 @@ msgstr "Unduh aplikasi"
 
 msgid "Download file"
 msgstr "Unduh berkas"
+
+msgid "Download Manually"
+msgstr "Unduh secara manual"
 
 msgid "Download progress"
 msgstr "Progres unduhan"
@@ -8737,6 +8782,9 @@ msgstr "Item ini akan kembali sebagai berkas kredensial, yang tidak disimpan ole
 msgid "It's deleted from the brain once the cloud can be reached."
 msgstr "File akan dihapus dari otak setelah layanan cloud dapat dijangkau."
 
+msgid "It's downloading in the background. You'll be prompted to relaunch when the install is ready."
+msgstr "Pembaruan sedang diunduh di latar belakang. Anda akan diminta memulai ulang saat sudah siap dipasang."
+
 msgid "It's in a cloud workspace now, so it no longer opens as a local brain on this computer."
 msgstr "Otak ini sekarang ada di ruang kerja cloud, jadi tidak lagi dibuka sebagai otak lokal di komputer ini."
 
@@ -10776,6 +10824,9 @@ msgstr "Tidak dipindahkan ke Tempat Sampah: {names}."
 msgid "Not now"
 msgstr "Nanti saja"
 
+msgid "Not Now"
+msgstr "Nanti saja"
+
 msgid "Not on MCP"
 msgstr "Tidak ada di MCP"
 
@@ -11508,11 +11559,32 @@ msgstr "Membuka..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {installedVersion} is installed on disk, but this window is still running {runningVersion}. Restart to finish the upgrade."
+msgstr "OpenKnowledge {installedVersion} sudah terpasang di disk, tetapi jendela ini masih menjalankan {runningVersion}. Mulai ulang untuk menyelesaikan pembaruan."
+
+msgid "OpenKnowledge {version} couldn't be downloaded."
+msgstr "OpenKnowledge {version} tidak dapat diunduh."
+
+msgid "OpenKnowledge {version} couldn't be installed yet."
+msgstr "OpenKnowledge {version} belum dapat dipasang."
+
+msgid "OpenKnowledge {version} couldn't install automatically"
+msgstr "OpenKnowledge {version} tidak dapat dipasang secara otomatis"
+
 msgid "OpenKnowledge {version} installs when your agents finish."
 msgstr "OpenKnowledge {version} dipasang setelah agen Anda selesai."
 
+msgid "OpenKnowledge {version} is available."
+msgstr "OpenKnowledge {version} tersedia."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} sudah diunduh dan siap."
+
+msgid "OpenKnowledge {version} is no longer ready to install."
+msgstr "OpenKnowledge {version} tidak lagi siap dipasang."
+
+msgid "OpenKnowledge {version} is the most current version available."
+msgstr "OpenKnowledge {version} adalah versi terbaru yang tersedia."
 
 msgid "OpenKnowledge {version} was downloaded."
 msgstr "OpenKnowledge {version} sudah diunduh."
@@ -11531,6 +11603,9 @@ msgstr "OpenKnowledge tidak dapat membuka otak di komputer ini saat ini."
 
 msgid "OpenKnowledge can't open a PDF that needs a password."
 msgstr "OpenKnowledge tidak dapat membuka PDF yang memerlukan kata sandi."
+
+msgid "OpenKnowledge can't tell whether a newer version is available."
+msgstr "OpenKnowledge tidak dapat mengetahui apakah ada versi yang lebih baru."
 
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge memeriksa dan mengunduh pembaruan di latar belakang."
@@ -11556,9 +11631,15 @@ msgstr "OpenKnowledge tidak dapat memeriksa apakah ada komentar, balasan, dan pe
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge tidak dapat memeriksa apakah ada komentar, balasan, dan perubahan komentar yang belum terkirim. Jika Anda keluar, semua yang dapat dijangkaunya akan dihapus."
 
+msgid "OpenKnowledge couldn't check for updates right now."
+msgstr "OpenKnowledge tidak dapat memeriksa pembaruan saat ini."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge tidak bisa memeriksa alat AI apa saja yang Anda miliki, jadi hubungkan dari Pengaturan > {agentConnectionsLabel}."
+
+msgid "OpenKnowledge couldn't confirm that Cloud sync stopped, so the update hasn't started. Choose Check for Updates… to try again."
+msgstr "OpenKnowledge tidak dapat memastikan bahwa sinkronisasi cloud telah berhenti, jadi pembaruan belum dimulai. Pilih “Periksa pembaruan…” untuk mencoba lagi."
 
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge tidak dapat mengonfirmasi bahwa orang di {domain} dapat bergabung sendiri ke ruang kerja Anda. Periksa Akses perusahaan di Pengaturan › Anggota."
@@ -11671,6 +11752,9 @@ msgstr "OpenKnowledge memasang sebuah keterampilan"
 
 msgid "OpenKnowledge is already restarting to install it."
 msgstr "OpenKnowledge sedang memulai ulang untuk memasangnya."
+
+msgid "OpenKnowledge is still waiting on the update server and will not check again until it restarts. Restart the app, or download the latest build from {releasesUrl}."
+msgstr "OpenKnowledge masih menunggu server pembaruan dan tidak akan memeriksa lagi sampai dimulai ulang. Mulai ulang aplikasi, atau unduh build terbaru dari {releasesUrl}."
 
 msgid "OpenKnowledge is temporarily unavailable. Try again in a few minutes."
 msgstr "OpenKnowledge untuk sementara tidak tersedia. Coba lagi dalam beberapa menit."
@@ -12828,6 +12912,9 @@ msgstr "Aplikasi gagal dimulai ulang. Mulai ulang secara manual"
 msgid "Relaunch now"
 msgstr "Mulai ulang sekarang"
 
+msgid "Relaunch OpenKnowledge"
+msgstr "Mulai ulang OpenKnowledge"
+
 msgid "Relaunch to finish."
 msgstr "Mulai ulang untuk menyelesaikan."
 
@@ -13314,6 +13401,9 @@ msgstr "Sumber daya"
 
 msgid "Restart folder sync"
 msgstr "Mulai ulang sinkronisasi folder"
+
+msgid "Restart now"
+msgstr "Mulai ulang sekarang"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Mulai ulang OpenKnowledge untuk menyelesaikan pembaruan sinkronisasi folder. Sampai saat itu, berkas yang gagal disinkronkan tidak akan pulih dengan sendirinya."
@@ -15710,6 +15800,9 @@ msgstr "Obrolan ditutup sebelum ini selesai."
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "Pesan chat, panggilan alat, dan hasilnya, agar kami bisa melihat apa yang dilakukan agen. Isinya bisa memuat isi dokumen."
 
+msgid "The cloud brain is empty. All files in {folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. If a matching cloud file appears during setup, OpenKnowledge keeps both copies."
+msgstr "Otak di cloud ini kosong. Semua file di {folder}, termasuk teks biasa, file data, kode sumber, dan lampiran, akan diunggah dan disinkronkan kecuali yang dikecualikan. File yang dilewati oleh aturan pengecualian, file kredensial yang dikenali dari namanya (seperti .env, .envrc, dan id_rsa), data Git, dan status lokal OpenKnowledge tetap di komputer ini. OpenKnowledge tidak menyertakan folder seperti node_modules dan .worktrees, serta isi folder agen selain keterampilan yang dikenali. Keterampilan di .claude/skills dan .agents/skills, misalnya, diunggah beserta skrip dan file datanya, dan dapat menyertakan hasil build yang biasanya dikecualikan di tempat lain. Tautan ke file yang dikecualikan mungkin tidak tampil. Jika file yang cocok muncul di cloud selama penyiapan, OpenKnowledge menyimpan kedua salinannya."
+
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "Otak cloud sudah siap, tetapi sinkronisasi folder tidak dapat dimulai. Coba lagi."
 
@@ -15803,6 +15896,9 @@ msgstr "Cloud tidak menerima nama berkas ini. Hapus berkas ini, lalu tambahkan l
 msgid "The cloud won't accept this file's name. Rename it to sync it"
 msgstr "Cloud tidak menerima nama berkas ini. Ganti namanya untuk menyinkronkannya"
 
+msgid "The command was not copied. Type it into the terminal yourself rather than pasting, because the clipboard still holds whatever it held before."
+msgstr "Perintah tidak tersalin. Ketik sendiri di terminal, jangan ditempel, karena papan klip masih berisi isi sebelumnya."
+
 msgid "The comment could not be saved on this device. Try again."
 msgstr "Komentar tidak dapat disimpan di perangkat ini. Coba lagi."
 
@@ -15878,6 +15974,9 @@ msgstr "Dokumen akan dibuka kembali secara otomatis."
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "File Slidev yang diunduh tidak lolos verifikasi. Coba unduh lagi."
 
+msgid "The downloaded update stays on disk until it is installed or replaced by a newer version. Relaunch restarts OpenKnowledge whether or not you have installed it yet."
+msgstr "Pembaruan yang diunduh tetap ada di disk sampai dipasang atau digantikan versi yang lebih baru. “Mulai ulang OpenKnowledge” memulai ulang aplikasi, baik pembaruan sudah Anda pasang maupun belum."
+
 msgid "The drive containing {0} can't safely save pages. Choose a folder on an APFS, ext4, or NTFS drive."
 msgstr "Drive yang berisi {0} tidak dapat menyimpan halaman dengan aman. Pilih folder pada drive APFS, ext4, atau NTFS."
 
@@ -15904,6 +16003,9 @@ msgstr "Berkas ini ada di {assetPath}. Dokumen berikut masih menautkannya lewat 
 
 msgid "The file is at {path}"
 msgstr "File ini ada di {path}"
+
+msgid "The file picker closed without choosing a file. Try again, and select the file in the list instead of typing its path."
+msgstr "Pemilih file tertutup tanpa memilih file. Coba lagi, lalu pilih file dalam daftar, bukan dengan mengetik jalurnya."
 
 msgid "The file to replace no longer exists."
 msgstr "Berkas yang akan diganti sudah tidak ada."
@@ -15982,6 +16084,9 @@ msgstr "Folder di disk dan id yang dipakai agen untuk memanggil keterampilan ini
 
 msgid "The folder or the cloud changed since this review was made. It updates with the current changes."
 msgstr "Folder atau cloud berubah sejak tinjauan ini dibuat. Tinjauan diperbarui dengan perubahan saat ini."
+
+msgid "The folder picker closed without choosing a folder. Try again, and select the folder in the list instead of typing its path."
+msgstr "Pemilih folder tertutup tanpa memilih folder. Coba lagi, lalu pilih folder dalam daftar, bukan dengan mengetik jalurnya."
 
 msgid "The folder stays where it is and keeps syncing with the brain."
 msgstr "Folder tetap di tempatnya dan terus disinkronkan dengan otak."
@@ -16285,6 +16390,12 @@ msgstr "Utas tidak dapat dihapus. Coba lagi."
 
 msgid "The totals above also count any brain you can't open."
 msgstr "Total di atas juga menghitung setiap otak yang tidak dapat Anda buka."
+
+msgid "The update check failed. Try again in a moment."
+msgstr "Pemeriksaan pembaruan gagal. Coba lagi sebentar."
+
+msgid "The update check took too long to respond. Check your connection and try again."
+msgstr "Pemeriksaan pembaruan terlalu lama merespons. Periksa koneksi Anda lalu coba lagi."
 
 msgid "The update couldn't be downloaded."
 msgstr "Pembaruan tidak dapat diunduh."
@@ -17769,6 +17880,9 @@ msgstr "Untuk menyelesaikan pemindahan sebelumnya, gunakan nama dan pengaturan a
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "Untuk membantu melacak bug, OpenKnowledge menyimpan rekaman 30 menit tentang cara aplikasi berjalan di browser ini. Rekaman hanya dikirim jika Anda menambahkannya ke laporan bug, atau sebagai catatan kondisi singkat jika tab mogok."
 
+msgid "To install it manually, run this in a terminal:"
+msgstr "Untuk memasangnya secara manual, jalankan ini di terminal:"
+
 msgid "To install it, download the latest build from {releasesUrl}."
 msgstr "Untuk memasangnya, unduh build terbaru dari {releasesUrl}."
 
@@ -18046,6 +18160,9 @@ msgstr "Coba lagi, atau kirim surel ke support@openknowledge.com dan jelaskan ap
 
 msgid "Try again."
 msgstr "Coba lagi."
+
+msgid "Try Check for updates… again in a few minutes."
+msgstr "Pilih lagi “Periksa pembaruan…” dalam beberapa menit."
 
 msgid "Try one more time"
 msgstr "Coba sekali lagi"
@@ -18350,6 +18467,9 @@ msgstr "Tanpa judul"
 msgid "Untitled report"
 msgstr "Laporan tanpa judul"
 
+msgid "Up to Date"
+msgstr "Sudah versi terbaru"
+
 msgid "Update"
 msgstr "Perbarui"
 
@@ -18364,6 +18484,9 @@ msgstr "Perbarui {skillName} menimpa suntingan Anda?"
 
 msgid "Update all from this source"
 msgstr "Perbarui semua dari sumber ini"
+
+msgid "Update Available"
+msgstr "Pembaruan tersedia"
 
 msgid "Update card"
 msgstr "Perbarui kartu"
@@ -18443,6 +18566,9 @@ msgstr "Pembaruan"
 msgid "Updates and feedback"
 msgstr "Pembaruan dan masukan"
 
+msgid "Updates Aren't Available"
+msgstr "Pembaruan tidak tersedia"
+
 msgid "Updates paused"
 msgstr "Pembaruan dijeda"
 
@@ -18494,6 +18620,9 @@ msgstr "Unggahan gagal — silakan coba lagi"
 msgid "Upload failed: {0}"
 msgstr "Unggahan gagal: {0}"
 
+msgid "Upload folder"
+msgstr "Unggah folder"
+
 msgid "Upload from computer"
 msgstr "Unggah dari komputer"
 
@@ -18514,6 +18643,9 @@ msgstr "Kemajuan unggahan"
 
 msgid "Upload skill"
 msgstr "Unggah keterampilan"
+
+msgid "Upload this folder?"
+msgstr "Unggah folder ini?"
 
 msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
 msgstr "Unggah menjadikan folder ini sebuah otak bernama <0>{name}</0> di <1>{workspaceName}</1>."
@@ -19481,6 +19613,9 @@ msgstr "Anda tidak perlu melakukan apa pun lagi. Jika mau, kirim berkas tersebut
 msgid "You edited this skill and its source has changed. Take upstream replaces your edits with the source's version."
 msgstr "Anda menyunting keterampilan ini dan sumbernya telah berubah. Ambil dari sumber mengganti suntingan Anda dengan versi dari sumber."
 
+msgid "You have OpenKnowledge {version}. No {productName} release is listed among the newest releases. Choose Download Manually to get the latest version."
+msgstr "Anda memiliki OpenKnowledge {version}. Tidak ada rilis {productName} dalam daftar rilis terbaru. Pilih “Unduh secara manual” untuk mendapatkan versi terbaru."
+
 msgid "You have the most saved themes an account can keep. Delete one before creating another."
 msgstr "Anda sudah memiliki jumlah maksimum tema tersimpan untuk satu akun. Hapus satu sebelum membuat yang lain."
 
@@ -19615,6 +19750,9 @@ msgstr "Anda sedang offline, jadi berkas hanya dapat disimpan untuk lain kali."
 
 msgid "You're offline, so they can't finish until you reconnect. Sign out now to keep them for next time."
 msgstr "Anda sedang offline, jadi berkas tidak dapat selesai diunggah sampai Anda terhubung kembali. Keluar sekarang untuk menyimpannya untuk lain kali."
+
+msgid "You're on the latest version of OpenKnowledge."
+msgstr "Anda menggunakan versi terbaru OpenKnowledge."
 
 msgid "You're signed in as <0>{email}</0>"
 msgstr "Anda masuk sebagai <0>{email}</0>"

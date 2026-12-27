@@ -1,5 +1,7 @@
 import { statSync as nodeStatSync, readFileSync } from 'node:fs';
+import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import type { App, Dialog } from 'electron';
+import type { MenuTranslator } from './menu-translator.ts';
 
 export interface BundleReplaceDetectorInput {
   infoPlistPath: string;
@@ -46,6 +48,7 @@ interface BundleReplaceWatcherDeps {
   getCurrentVersion: () => string;
   dialog: Pick<Dialog, 'showMessageBox'>;
   app: Pick<App, 'relaunch' | 'quit'>;
+  translate: () => MenuTranslator;
   intervalMs?: number;
   processStartTimeMs?: number;
   statSync?: BundleReplaceDetectorInput['statSync'];
@@ -129,14 +132,19 @@ export function startBundleReplaceWatcher(
       runningVersion: state.currentVersion,
     });
 
+    const translate = deps.translate();
     deps.dialog
       .showMessageBox({
         type: 'info',
-        message: 'An update was installed.',
-        detail:
-          `OpenKnowledge ${state.onDiskVersion} is installed on disk, but this window is still ` +
-          `running ${state.currentVersion}. Restart to finish the upgrade.`,
-        buttons: ['Restart now', 'Later'],
+        message: translate(NATIVE_MENU_LABELS.updateReplacedMessage),
+        detail: translate(NATIVE_MENU_LABELS.updateReplacedDetail, {
+          installedVersion: state.onDiskVersion,
+          runningVersion: state.currentVersion,
+        }),
+        buttons: [
+          translate(NATIVE_MENU_LABELS.updateReplacedRestart),
+          translate(NATIVE_MENU_LABELS.updateReadyLater),
+        ],
         defaultId: 0,
         cancelId: 1,
       })

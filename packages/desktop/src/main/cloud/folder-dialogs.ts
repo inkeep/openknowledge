@@ -1,3 +1,4 @@
+import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import type { BrowserWindow, Dialog } from 'electron';
 import type { AppWindowId } from '../app-windows/registry.ts';
 import { type LastPickedFrom, promptForExistingFolder } from '../dialog-helpers.ts';
@@ -59,15 +60,16 @@ export function createCloudFolderDialogs(deps: {
   }): Promise<boolean> {
     const parent = deps.showWindowFor(brainUrl);
     if (parent === null || parent.isDestroyed()) return false;
+    const translate = deps.translate();
     const { response } = await deps.dialog.showMessageBox(parent, {
       type: 'warning',
-      title: 'Upload this folder?',
-      message: `Add the existing files in “${brainName}” from this computer?`,
-      detail:
-        `The cloud brain is empty. All files in ${folder}, including plain text, data files, source code and attachments, will upload and sync unless excluded. ` +
-        'Files skipped by ignore rules, credentials files recognized by name (such as .env, .envrc and id_rsa), Git data and local OpenKnowledge state stay on this computer. OpenKnowledge leaves out folders such as node_modules and .worktrees, and agent-folder contents other than recognized skills. Skills in .claude/skills and .agents/skills, for example, upload with their scripts and data files and can include build outputs normally excluded elsewhere. Links to excluded files may not render. ' +
-        'If a matching cloud file appears during setup, OpenKnowledge keeps both copies.',
-      buttons: ['Upload folder', 'Cancel'],
+      title: translate(NATIVE_MENU_LABELS.uploadFolderTitle),
+      message: translate(NATIVE_MENU_LABELS.uploadFolderMessage, { brainName }),
+      detail: translate(NATIVE_MENU_LABELS.uploadFolderDetail, { folder }),
+      buttons: [
+        translate(NATIVE_MENU_LABELS.uploadFolderConfirm),
+        translate(NATIVE_MENU_LABELS.uploadFolderCancel),
+      ],
       defaultId: 1,
       cancelId: 1,
       noLink: true,

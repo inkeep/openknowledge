@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
+import type { MenuTranslator } from './menu-translator.ts';
 
 type LinuxPackageKind = 'deb' | 'rpm';
 
@@ -99,33 +101,34 @@ export interface ManualInstallDialogDeps {
   showDialog: (request: ManualInstallDialogRequest) => Promise<{ response: number }>;
   copyCommandToClipboard: (command: string) => Promise<void>;
   relaunchApp: () => void;
+  translate: MenuTranslator;
 }
 
 export async function runManualInstallFallbackDialog(
   deps: ManualInstallDialogDeps,
   ctx: LinuxManualInstallContext,
 ): Promise<'relaunch' | 'dismissed'> {
-  const detail =
-    'Administrator authorization is not available in this session, so the update ' +
-    'cannot be installed for you.\n\n' +
-    'To install it manually, run this in a terminal:\n\n' +
-    `${ctx.command}\n\n` +
-    'The downloaded update stays on disk until it is installed or replaced by a ' +
-    'newer version. Relaunch restarts OpenKnowledge whether or not you have ' +
-    'installed it yet.';
+  const { translate } = deps;
+  const detail = [
+    translate(NATIVE_MENU_LABELS.updateManualInstallReason),
+    translate(NATIVE_MENU_LABELS.updateManualInstallRun),
+    ctx.command,
+    translate(NATIVE_MENU_LABELS.updateManualInstallStays),
+  ].join('\n\n');
   const request: ManualInstallDialogRequest = {
-    message: `OpenKnowledge ${ctx.version} couldn't install automatically`,
+    message: translate(NATIVE_MENU_LABELS.updateManualInstallMessage, { version: ctx.version }),
     detail,
-    buttons: ['Copy Command', 'Relaunch OpenKnowledge', 'Not Now'],
+    buttons: [
+      translate(NATIVE_MENU_LABELS.updateManualInstallCopy),
+      translate(NATIVE_MENU_LABELS.updateManualInstallRelaunch),
+      translate(NATIVE_MENU_LABELS.updateManualInstallNotNow),
+    ],
     defaultId: 0,
     cancelId: 2,
   };
   const copyFailedRequest: ManualInstallDialogRequest = {
     ...request,
-    detail:
-      'The command was not copied. Type it into the terminal yourself rather than pasting, ' +
-      'because the clipboard still holds whatever it held before.\n\n' +
-      detail,
+    detail: `${translate(NATIVE_MENU_LABELS.updateManualInstallNotCopied)}\n\n${detail}`,
   };
   let copyFailed = false;
   for (;;) {
