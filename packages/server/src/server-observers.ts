@@ -769,8 +769,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
   /**
    * STOP: the Path A/B router strict-compares this witness against
-   * `ytext.toString()`, and `mergeThreeWay`'s diverged-branch base must be a
-   * true Y.Text ancestor. It must only ever hold a real Y.Text byte
+   * `ytext.toString()`, and the body of `mergeThreeWay`'s diverged-branch base
+   * must be a true Y.Text ancestor. It must only ever hold a real Y.Text byte
    * snapshot — never assign a serialized/recomposed string here.
    * `recordDivergedAttachBaselines` is the one existing exception; its
    * reason and open follow-ups are recorded under precedent #minimal-crdt-mutation-in-bridges(diff3-dmp-merge).
@@ -1466,10 +1466,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         } else if (ytextInSync && !residualMergeEligible) {
           if (!applyTarget(printFragment(), applyIncrementalDiff)) return;
         } else {
-          const mergeBase = ytextInSync ? lastSyncedCanonicalMd : preMergeBaseline;
+          const unmarked = (text: string): string => splitDocumentHeadBom(text).source;
+          const sourceText = unmarked(currentText);
+          const byteOrderMark = currentText.slice(0, currentText.length - sourceText.length);
+          const mergeBase = ytextInSync
+            ? unmarked(lastSyncedCanonicalMd)
+            : prependFrontmatter(
+                unmarked(frontmatter),
+                stripFrontmatter(unmarked(preMergeBaseline)).body,
+              );
           const boundarySpace = createMergeBoundarySpace(body);
           const projectMerged = (merged: string): string =>
-            boundarySpace.unproject(merged, currentText);
+            byteOrderMark + boundarySpace.unproject(merged, sourceText);
           const mergeThreeWayFn = opts.mergeThreeWay ?? mergeThreeWay;
           let mergedText: string;
           let loss: BridgeMergeContentLossError | undefined;
@@ -1478,8 +1486,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               projectMerged(
                 mergeThreeWayFn(
                   boundarySpace.project(mergeBase),
-                  boundarySpace.project(md),
-                  boundarySpace.project(currentText),
+                  boundarySpace.project(unmarked(md)),
+                  boundarySpace.project(sourceText),
                 ),
               ),
             );

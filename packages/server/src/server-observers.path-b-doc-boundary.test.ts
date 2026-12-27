@@ -1,12 +1,15 @@
 import {
   BridgeMergeContentLossError,
+  bindFrontmatterDoc,
   createMergeBoundarySpace,
+  type FrontmatterPatch,
   MarkdownManager,
   prependFrontmatter,
   sharedExtensions,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
+import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
@@ -328,6 +331,158 @@ describe('Path B doc-boundary alignment: content-loss recovery arm re-brains the
     expect(getMetrics().bridgeMergeContentLoss).toBe(1);
     expect(ytext.toString()).toBe(asComputedMergeSpace);
 
+    cleanup();
+  });
+});
+
+interface OneStep {
+  name: string;
+  source: string;
+  writtenWhileOpen?: boolean;
+  edit: (fragment: Y.XmlFragment, source: Y.Text) => void;
+  properties?: FrontmatterPatch;
+  saved: string;
+}
+
+describe('page, properties and source edited in one update', () => {
+  function rewrite(fragment: Y.XmlFragment, from: string, to: string): void {
+    const text = findTextNodeContaining(fragment, from);
+    if (!text) throw new Error(`no fragment text node containing ${JSON.stringify(from)}`);
+    const at = text.toString().indexOf(from);
+    text.delete(at, from.length);
+    text.insert(at, to);
+  }
+
+  function writeInSource(source: Y.Text, before: string, added: string): void {
+    source.insert(source.toString().indexOf(before), added);
+  }
+
+  function fromOnePerson(doc: Y.Doc, { edit, properties }: OneStep): void {
+    const editor = new Y.Doc();
+    Y.applyUpdate(editor, Y.encodeStateAsUpdate(doc));
+    const known = Y.encodeStateVector(editor);
+    editor.transact(() => edit(editor.getXmlFragment('default'), editor.getText('source')));
+    if (properties) {
+      const panel = bindFrontmatterDoc({ document: editor, on: () => {}, off: () => {} });
+      expect(panel.patch(properties).ok).toBe(true);
+      panel.dispose();
+    }
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(editor, known), USER_TYPING_ORIGIN);
+  }
+
+  function shownBy(doc: Y.Doc): string {
+    const page = yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema);
+    return mdManager.serialize(page.toJSON());
+  }
+
+  function shownAfterReading(source: string): string {
+    const doc = new Y.Doc();
+    composeAndWriteRawBody(doc, source, 'file-watcher');
+    return shownBy(doc);
+  }
+
+  test.each<OneStep>([
+    {
+      name: 'letters typed after the first one stay when the only property goes',
+      source: '---\nstatus: draft\n---\n\nNapproved.\n',
+      edit: (fragment) => rewrite(fragment, 'Napproved', 'Not approved'),
+      properties: { status: null },
+      saved: '\nNot approved.\n',
+    },
+    {
+      name: 'a replaced word keeps no letter of the old one when the only property goes',
+      source: '---\nstatus: draft\n---\n\napproved now.\n',
+      edit: (fragment) => rewrite(fragment, 'approved', 'rejected'),
+      properties: { status: null },
+      saved: '\nrejected now.\n',
+    },
+    {
+      name: 'a list keeps its marker when the last two properties go',
+      source: '---\nstatus: draft\nowner: Ada\n---\n\n- on\n- two\n',
+      edit: (fragment) => rewrite(fragment, 'on', 'one'),
+      properties: { status: null, owner: null },
+      saved: '\n- one\n- two\n',
+    },
+    {
+      name: 'a deleted paragraph stays deleted when the only property goes',
+      source: '---\nstatus: draft\n---\n\napproved now.\n\nNotes.\n',
+      edit: (fragment) => fragment.delete(0, 1),
+      properties: { status: null },
+      saved: '\nNotes.\n',
+    },
+    {
+      name: 'a first property is written once when the first paragraph is deleted',
+      source: 'approved now.\n\nNotes.\n',
+      edit: (fragment) => fragment.delete(0, 1),
+      properties: { status: 'draft' },
+      saved: '---\nstatus: draft\n---\nNotes.\n',
+    },
+    {
+      name: 'a first property leaves both empty lines on top',
+      source: '\n\napproved now.\n\nNotes.\n',
+      edit: (fragment) => rewrite(fragment, 'Notes', 'More notes'),
+      properties: { status: 'draft' },
+      saved: '---\nstatus: draft\n---\n\n\n\napproved now.\n\nMore notes.\n',
+    },
+    {
+      name: 'an edit of another paragraph in the source stays when the only property goes',
+      source: '---\nstatus: draft\n---\n\napproved now.\n\nNotes.\n',
+      edit: (fragment, source) => {
+        rewrite(fragment, 'approved', 'rejected');
+        writeInSource(source, 'Notes', 'More ');
+      },
+      properties: { status: null },
+      saved: '\nrejected now.\n\nMore Notes.\n',
+    },
+    {
+      name: 'a line and a paragraph deleted on top stay deleted beside an edit in the source',
+      source: '\n---\n\napproved now.\n\nKeep.\n\n---\n\nNotes.\n',
+      writtenWhileOpen: true,
+      edit: (fragment, source) => {
+        fragment.delete(0, 2);
+        writeInSource(source, 'Notes', 'More ');
+      },
+      saved: 'Keep.\n\n---\n\nMore Notes.\n',
+    },
+    {
+      name: 'a first property leaves the first line of a page with a byte order mark whole',
+      source: '\uFEFF- on\n- two\n',
+      edit: (fragment) => rewrite(fragment, 'on', 'Not on'),
+      properties: { status: 'draft' },
+      saved: '\uFEFF---\nstatus: draft\n---\n- Not on\n- two\n',
+    },
+    {
+      name: 'a deleted paragraph stays deleted on a page with a byte order mark',
+      source: '\uFEFF---\nstatus: draft\n---\napproved now.\n\nNotes.\n',
+      edit: (fragment) => fragment.delete(0, 1),
+      properties: { status: null },
+      saved: '\uFEFFNotes.\n',
+    },
+    {
+      name: 'both edits show at once on a page with a byte order mark, and the mark stays',
+      source: '\uFEFFapproved now.\n\nNotes.\n',
+      edit: (fragment, source) => {
+        rewrite(fragment, 'approved', 'rejected');
+        writeInSource(source, 'Notes', 'More ');
+      },
+      saved: '\uFEFFrejected now.\n\nMore Notes.\n',
+    },
+  ])('$name', (step) => {
+    const { doc, ytext, cleanup } = seedThenAttach(
+      step.writtenWhileOpen ? '' : step.source,
+      'one-update',
+    );
+    if (step.writtenWhileOpen) {
+      doc.transact(
+        () => composeAndWriteRawBody(doc, step.source, 'file-watcher'),
+        FILE_WATCHER_ORIGIN,
+      );
+    }
+
+    fromOnePerson(doc, step);
+
+    expect(ytext.toString()).toBe(step.saved);
+    expect(shownBy(doc)).toBe(shownAfterReading(step.saved));
     cleanup();
   });
 });

@@ -1,3 +1,5 @@
+import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
+
 const TABLE_ROW_RE = /^[ \t>]*\|(?:.*[^ \t])?$/s;
 
 function withoutEmptyLastCells(line: string): string {
@@ -9,7 +11,7 @@ function withoutEmptyLastCells(line: string): string {
 
 export function rawLineCounts(doc: string): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const spelled of doc.split(/\r?\n/)) {
+  for (const spelled of splitDocumentHeadBom(doc).source.split(/\r?\n/)) {
     if (spelled.trim() === '') continue;
     const line = withoutEmptyLastCells(spelled);
     counts.set(line, (counts.get(line) ?? 0) + 1);
