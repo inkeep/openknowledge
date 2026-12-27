@@ -248,10 +248,6 @@ export function delivered(
   return deliveriesFor(reports, path).includes(content);
 }
 
-export function unlinked(reports: readonly WatcherProcessReport[], path: string): boolean {
-  return reports.some((report) => report.kind === 'unlink' && report.path === path);
-}
-
 interface WatcherProcessExit {
   code: number | null;
   signal: NodeJS.Signals | null;
@@ -260,6 +256,7 @@ interface WatcherProcessExit {
 export interface ForkedWatcherProcess {
   reports(): readonly WatcherProcessReport[];
   exitStatus(): WatcherProcessExit | undefined;
+  stderr(): string;
   until(
     what: string,
     condition: (reports: readonly WatcherProcessReport[]) => boolean,
@@ -368,6 +365,7 @@ export function forkWatcherProcess(
   return {
     reports: () => reports,
     exitStatus: () => exitStatus,
+    stderr: () => stderr,
     until: (what, condition) =>
       waitWithinTestBudget(
         what,

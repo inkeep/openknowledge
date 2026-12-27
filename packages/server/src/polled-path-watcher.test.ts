@@ -2,14 +2,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, type TestContext, test } from 'vitest';
 import { logsCurrentPath } from './telemetry-file-sink.ts';
 
 const PRIMITIVE = new URL('./polled-path-watcher.ts', import.meta.url).href;
 const LOGGER = new URL('./logger.ts', import.meta.url).href;
 
 const WATCHER_WITH_A_THROWING_ON_ERROR = `
-const [primitive, logger, dir, listFailure] = process.argv.slice(1);
+const [primitive, dir, logger, listFailure] = process.argv.slice(1);
 const { startPolledPathWatcher } = await import(primitive);
 const { loggerFactory } = await import(logger);
 const { writeFileSync } = await import('node:fs');
@@ -94,27 +94,35 @@ if (stampsAhead === 'mtime') {
 const stamped = await fs.promises.stat(watched, { bigint: true });
 const nowNs = BigInt(Date.now()) * 1_000_000n;
 const readsAtSample = [];
+const events = [];
+let revision = 0;
 const stop = await startPolledPathWatcher({
   listPaths: async () => {
     readsAtSample.push(reads);
-    if (readsAtSample.length === SAMPLES + 1) fs.writeFileSync(watched, 'BEFORE');
+    if (readsAtSample.length === SAMPLES + 1 || readsAtSample.length === SAMPLES + 6) {
+      fs.writeFileSync(watched, revision === 0 ? 'BEFORE' : 'before');
+      revision += 1;
+    }
     return [watched];
   },
   onEvent: (event, path) => {
-    if (event !== 'change' || path !== watched || readsAtSample.length <= SAMPLES) return;
-    process.stdout.write(
-      JSON.stringify({
-        mtimeAheadOfNowS: Number((stamped.mtimeNs - nowNs) / NS_PER_S),
-        mtimeAheadOfCtimeS: Number((stamped.mtimeNs - stamped.ctimeNs) / NS_PER_S),
-        readsInEarlySamples: readsAtSample[6] - readsAtSample[1],
-        readsInLateSamples: readsAtSample[SAMPLES] - readsAtSample[SAMPLES - 5],
-      }) + '\\n',
-    );
-    void stop();
+    events.push({ event, path, revision });
+    if (revision === 2) void stop();
   },
   onError: (err) => {
     process.stderr.write(String(err) + '\\n');
+    process.exitCode = 1;
   },
+});
+process.once('beforeExit', () => {
+  process.stdout.write(JSON.stringify({
+    mtimeAheadOfNowS: Number((stamped.mtimeNs - nowNs) / NS_PER_S),
+    ctimeAheadOfNowS: Number((stamped.ctimeNs - nowNs) / NS_PER_S),
+    mtimeAheadOfCtimeS: Number((stamped.mtimeNs - stamped.ctimeNs) / NS_PER_S),
+    readsInEarlySamples: readsAtSample[6] - readsAtSample[1],
+    readsInLateSamples: readsAtSample[SAMPLES] - readsAtSample[SAMPLES - 5],
+    events,
+  }) + '\\n');
 });
 `;
 
@@ -123,16 +131,12 @@ type ListFailure = 'serializable' | 'unserializable';
 type StampsAhead = 'mtime' | 'mtime and ctime';
 
 interface StampedAheadReport {
+  events: { event: string; path: string; revision: number }[];
+  ctimeAheadOfNowS: number;
   mtimeAheadOfNowS: number;
   mtimeAheadOfCtimeS: number;
   readsInEarlySamples: number;
   readsInLateSamples: number;
-}
-
-interface ChildOutcome {
-  code: number | null;
-  stdout: string[];
-  stderr: string;
 }
 
 interface LoggedError {
@@ -147,52 +151,79 @@ interface PrimitiveLogRecord {
   error?: LoggedError;
 }
 
-function runChild(script: string, args: readonly string[]): Promise<ChildOutcome> {
+async function runChild(
+  { onTestFinished, expect }: TestContext,
+  script: string,
+  ...args: string[]
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'ok-polled-watcher-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home');
+  const ownedScript = `process.stdin.once('end', () => process.exit(1)).resume().unref();\n${script}`;
   const child = spawn(
     process.execPath,
-    ['--conditions=@inkeep/source', '--input-type=module', '--eval', script, ...args],
+    [
+      '--conditions=@inkeep/source',
+      '--input-type=module',
+      '--eval',
+      ownedScript,
+      PRIMITIVE,
+      dir,
+      ...args,
+    ],
     {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, OK_CONSOLE_LEVEL: 'silent', OK_FILE_LEVEL: 'trace' },
+      env: {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        OK_CONSOLE_LEVEL: 'silent',
+        OK_FILE_LEVEL: 'trace',
+      },
     },
   );
   let stdout = '';
   let stderr = '';
-  child.stdout.on('data', (chunk) => {
-    stdout += String(chunk);
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdout += chunk;
   });
-  child.stderr.on('data', (chunk) => {
-    stderr += String(chunk);
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
   });
-  return new Promise((resolveOutcome) => {
-    child.once('close', (code) => {
-      resolveOutcome({ code, stdout: stdout.split('\n').filter(Boolean), stderr });
-    });
+  child.once('error', (error) => {
+    stderr += error.message;
   });
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  onTestFinished(async () => {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
+      child.kill('SIGKILL');
+    await closed;
+  });
+  expect(await closed, `the watcher process exit code; stderr: ${stderr}`).toBe(0);
+  return { dir, home, stdout: stdout.split('\n').filter(Boolean), stderr };
 }
 
-function runWatcherWithAThrowingOnError(
-  dir: string,
-  listFailure: ListFailure,
-): Promise<ChildOutcome> {
-  return runChild(WATCHER_WITH_A_THROWING_ON_ERROR, [PRIMITIVE, LOGGER, dir, listFailure]);
-}
-
-async function watchAFileStampedAhead(
-  dir: string,
-  stampsAhead: StampsAhead,
-): Promise<StampedAheadReport> {
-  const outcome = await runChild(WATCHER_OF_A_FILE_STAMPED_AHEAD, [PRIMITIVE, dir, stampsAhead]);
-  expect(outcome.code, `the watcher process exit code; stderr: ${outcome.stderr}`).toBe(0);
+async function watchAFileStampedAhead(context: TestContext, stampsAhead: StampsAhead) {
+  const { expect } = context;
+  const { dir, stdout, stderr } = await runChild(
+    context,
+    WATCHER_OF_A_FILE_STAMPED_AHEAD,
+    stampsAhead,
+  );
+  expect(stdout, `expected one watcher report; stderr: ${stderr}`).toHaveLength(1);
+  const report: StampedAheadReport = JSON.parse(stdout.join(''));
+  const path = join(dir, 'watched.txt');
+  expect(report.events).toEqual([
+    { event: 'change', path, revision: 1 },
+    { event: 'change', path, revision: 2 },
+  ]);
   expect(
-    outcome.stdout,
-    `the watcher process must report once, after the same-size rewrite is delivered; stderr: ${outcome.stderr}`,
-  ).toHaveLength(1);
-  return JSON.parse(outcome.stdout[0] ?? 'null');
+    report.mtimeAheadOfNowS,
+    'seconds the modification time lies ahead of the host clock',
+  ).toBeGreaterThan(3);
+  return report;
 }
 
-function primitiveLogRecords(dir: string): PrimitiveLogRecord[] {
-  const logPath = logsCurrentPath(dir);
+function primitiveLogRecords(logPath: string): PrimitiveLogRecord[] {
   if (!existsSync(logPath)) return [];
   return readFileSync(logPath, 'utf-8')
     .split('\n')
@@ -201,48 +232,38 @@ function primitiveLogRecords(dir: string): PrimitiveLogRecord[] {
     .filter((record) => record.name === 'polled-path-watcher');
 }
 
-let dir: string;
-
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'ok-polled-watcher-'));
-  vi.stubEnv('HOME', join(dir, 'home'));
-  vi.stubEnv('USERPROFILE', join(dir, 'home'));
-});
-afterEach(() => {
-  vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
-});
-
 describe('startPolledPathWatcher when its onError callback throws', () => {
-  test.each<[string, ListFailure]>([
+  test.for<[string, ListFailure]>([
     ['a failing path and a failing listPaths', 'serializable'],
     ['a failing path and a failing listPaths whose error cannot be serialized', 'unserializable'],
-  ])('keeps the process alive and keeps polling through %s', async (_, listFailure) => {
-    const outcome = await runWatcherWithAThrowingOnError(dir, listFailure);
+  ])('keeps the process alive and keeps polling through %s', async ([, listFailure], context) => {
+    const { expect } = context;
+    const { dir, home, stdout, stderr } = await runChild(
+      context,
+      WATCHER_WITH_A_THROWING_ON_ERROR,
+      LOGGER,
+      listFailure,
+    );
 
     expect(
-      outcome.stdout,
-      `the watcher process must report both errors and then deliver the later edit; stderr: ${outcome.stderr}`,
+      stdout,
+      `the watcher process must report both errors and then deliver the later edit; stderr: ${stderr}`,
     ).toEqual([
       'started',
       'path-error-reported ENAMETOOLONG',
       'list-error-reported listPaths failed',
       'edit-delivered',
     ]);
-    expect(outcome.code, `the watcher process exit code; stderr: ${outcome.stderr}`).toBe(0);
-  });
+    if (listFailure !== 'serializable') return;
 
-  test('logs each error it was reporting together with the exception its onError threw', async () => {
-    const outcome = await runWatcherWithAThrowingOnError(dir, 'serializable');
-    expect(outcome.code, `the watcher process exit code; stderr: ${outcome.stderr}`).toBe(0);
-
+    const logPath = logsCurrentPath(dir, home);
     expect(
-      primitiveLogRecords(dir).map(({ err, error, path }) => ({
+      primitiveLogRecords(logPath).map(({ err, error, path }) => ({
         reported: err?.code ?? err?.message,
         path,
         thrown: error?.message,
       })),
-      `the records the primitive wrote to ${logsCurrentPath(dir)}`,
+      `the records the primitive wrote to ${logPath}`,
     ).toEqual([
       { reported: 'ENAMETOOLONG', path: join(dir, 'x'.repeat(300)), thrown: 'onError threw' },
       { reported: 'listPaths failed', path: undefined, thrown: 'onError threw' },
@@ -251,13 +272,10 @@ describe('startPolledPathWatcher when its onError callback throws', () => {
 });
 
 describe('startPolledPathWatcher on a file whose timestamps lie ahead of the host clock', () => {
-  test('stops reading the file once its change time is past the timestamp bound when only its modification time was set ahead, and still reports a later same-size rewrite', async () => {
-    const report = await watchAFileStampedAhead(dir, 'mtime');
+  test.concurrent('stops reading the file once its change time is past the timestamp bound when only its modification time was set ahead, and still reports a later same-size rewrite', async (context) => {
+    const { expect } = context;
+    const report = await watchAFileStampedAhead(context, 'mtime');
 
-    expect(
-      report.mtimeAheadOfNowS,
-      'seconds the modification time lies ahead of the host clock',
-    ).toBeGreaterThan(3);
     expect(
       report.mtimeAheadOfCtimeS,
       'seconds the modification time lies ahead of the change time',
@@ -272,12 +290,13 @@ describe('startPolledPathWatcher on a file whose timestamps lie ahead of the hos
     ).toBe(0);
   });
 
-  test('keeps reading the file while its change time lies ahead as well (both timestamps modelled a day ahead at the stat seam)', async () => {
-    const report = await watchAFileStampedAhead(dir, 'mtime and ctime');
+  test.concurrent('keeps reading the file while its change time lies ahead as well (both timestamps modelled a day ahead at the stat seam)', async (context) => {
+    const { expect } = context;
+    const report = await watchAFileStampedAhead(context, 'mtime and ctime');
 
     expect(
-      report.mtimeAheadOfNowS,
-      'seconds the modification time lies ahead of the host clock',
+      report.ctimeAheadOfNowS,
+      'seconds the change time lies ahead of the host clock',
     ).toBeGreaterThan(3);
     expect(report.readsInLateSamples, 'reads of the file in samples 25-29').toBeGreaterThan(0);
   });

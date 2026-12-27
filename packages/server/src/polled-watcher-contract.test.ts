@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   type ContractSpec,
   delivered,
@@ -26,7 +26,6 @@ import {
   type ReadinessScenario,
   type Recovery,
   reportOf,
-  unlinked,
   type WatcherEntry,
   type WatcherProcessReport,
 } from './forked-watcher-process.test-helper.ts';
@@ -155,32 +154,64 @@ async function watchFrom(
   return run;
 }
 
-function unreadableScope({ watch, target }: WatchedFile): { dir: string; failing: string[] } {
-  return { dir: dirname(target), failing: watch };
-}
-
-function accessDenials(logged: readonly LoggedError[] = []): LoggedError[] {
-  return logged.filter((entry) => entry.code === 'EACCES');
-}
-
 function asLogLines(logged: readonly LoggedError[]): string[] {
   return logged.map((entry) => `${entry.level} ${entry.code} ${entry.path}: ${entry.message}`);
 }
 
-function reportsFor(
-  logged: readonly LoggedError[] | undefined,
-  code: string,
-  path: string,
-): LoggedError[] {
-  return (logged ?? []).filter((entry) => entry.code === code && entry.path === path);
+async function finishErrorScenario<Kind extends WatcherProcessReport['kind']>(
+  run: ForkedContractProcess,
+  kind: Kind,
+  what: string,
+) {
+  await run.until(what, (reports) => reportOf(reports, kind) !== undefined);
+  await run.close();
+  expect(
+    run.exitStatus(),
+    `the watcher process must shut down cleanly after its report; stderr: ${run.stderr()}`,
+  ).toEqual({ code: 0, signal: null });
+  const reports = run.reports();
+  expect(reports.filter(({ kind }) => kind === 'change' || kind === 'unlink')).toEqual([]);
+  const report = reportOf(reports, kind);
+  assert.isDefined(report);
+  return report;
 }
 
-function reportsBefore(
-  reports: readonly WatcherProcessReport[],
-  kind: WatcherProcessReport['kind'],
-): readonly WatcherProcessReport[] {
-  const at = reports.findIndex((report) => report.kind === kind);
-  return at === -1 ? reports : reports.slice(0, at);
+function expectOneErrorPerPath(
+  logs: readonly LoggedError[],
+  paths: readonly string[],
+  code: string,
+  phase: string,
+) {
+  const errors = logs.filter((entry) => entry.code === code);
+  for (const path of paths) {
+    expect(
+      errors.filter((entry) => entry.path === path),
+      `expected one ${code} for ${path} ${phase}`,
+    ).toHaveLength(1);
+  }
+  return errors;
+}
+
+async function checkRecovery({ entry, recovery }: RecoveryCase) {
+  const file = watchedFile(entry, 'edit');
+  const dir = dirname(file.target);
+  const run = await watchFrom(entry, file.watch);
+  madeUnreadable.push(dir);
+  run.send({
+    op: 'unreadable-again-after-recovery',
+    dir,
+    failingAt: file.target,
+    sampledEveryPoll: file.target,
+    recovery,
+    aside: join(fixture, 'aside'),
+  });
+  const episodes = await finishErrorScenario(
+    run,
+    'error-reports-across-recovery',
+    `a poll in each unreadable episode of ${dir} and during recovery (${recovery})`,
+  );
+  expectOneErrorPerPath(episodes.firstEpisode, file.watch, 'EACCES', 'before recovery');
+  expectOneErrorPerPath(episodes.afterRecovery, file.watch, 'EACCES', `after ${recovery}`);
 }
 
 describe('a file written in two steps is reported only once its size holds', () => {
@@ -294,36 +325,29 @@ describe.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)(
       '$watcher reports the EACCES of every path it cannot read while its $unreadable is unreadable, at least once, and not again in a further poll',
       async (unreadableCase) => {
         const file = watchedFile(unreadableCase.entry, 'edit');
-        const { dir, failing } = unreadableScope(file);
+        const dir = dirname(file.target);
         const run = await watchFrom(unreadableCase.entry, file.watch);
 
         madeUnreadable.push(dir);
         run.send({ op: 'unreadable-across-polls', dir, path: file.target });
-        await run.until(
-          `the watcher to sample ${file.target} in polls that fail with EACCES, until a poll begun with the ${unreadableCase.unreadable} already unreadable and one more poll have both settled`,
-          (reports) => {
-            expect(
-              unlinked(reports, file.target),
-              `onUnlink reported ${file.target} although only its ${unreadableCase.unreadable} was unreadable: ` +
-                'the watcher read the EACCES as a deletion instead of keeping the last observation and reporting the error',
-            ).toBe(false);
-            return reportOf(reports, 'error-reports') !== undefined;
-          },
+        const errors = await finishErrorScenario(
+          run,
+          'error-reports',
+          `an established EACCES for ${file.target} and a further failing poll`,
         );
-
-        const errorReports = reportOf(run.reports(), 'error-reports');
-        const onceEstablished = accessDenials(errorReports?.onceEstablished);
-        const afterAnotherPoll = accessDenials(errorReports?.afterAnotherPoll);
-        for (const path of failing) {
-          expect(
-            afterAnotherPoll.filter((entry) => entry.path === path),
-            `the watcher never reported the EACCES of ${path} at any logger level: an error it keeps silent to its callers must be reported, not swallowed`,
-          ).not.toEqual([]);
-        }
-        expect(
-          asLogLines(afterAnotherPoll),
-          'the watcher reported the EACCES again in a further poll while it persisted, instead of once per path and error code',
-        ).toEqual(asLogLines(onceEstablished));
+        const established = expectOneErrorPerPath(
+          errors.onceEstablished,
+          file.watch,
+          'EACCES',
+          'while unreadable',
+        );
+        const after = expectOneErrorPerPath(
+          errors.afterAnotherPoll,
+          file.watch,
+          'EACCES',
+          'after a further poll',
+        );
+        expect(asLogLines(after)).toEqual(asLogLines(established));
       },
     );
   },
@@ -334,48 +358,7 @@ describe.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)(
   () => {
     test.each(RECOVERY_CASES)(
       '$watcher reports the EACCES of every path it cannot read in each episode when its $unreadable is unreadable, then $recovery, then unreadable once more',
-      async (recoveryCase) => {
-        const { unreadable, recovery } = recoveryCase;
-        const file = watchedFile(recoveryCase.entry, 'edit');
-        const { dir, failing } = unreadableScope(file);
-        const run = await watchFrom(recoveryCase.entry, file.watch);
-
-        madeUnreadable.push(dir);
-        run.send({
-          op: 'unreadable-again-after-recovery',
-          dir,
-          failingAt: file.target,
-          sampledEveryPoll: file.target,
-          recovery,
-          aside: join(fixture, 'aside'),
-        });
-        await run.until(
-          `the watcher to sample through an unreadable episode of its ${unreadable}, its recovery (${recovery}) and a second unreadable episode, each established by a poll begun with it in place`,
-          (reports) => {
-            expect(
-              unlinked(reportsBefore(reports, 'removed'), file.target),
-              `onUnlink reported ${file.target} while its ${unreadable} was only unreadable: ` +
-                'the watcher read the EACCES as a deletion instead of keeping the last observation and reporting the error',
-            ).toBe(false);
-            return reportOf(reports, 'error-reports-across-recovery') !== undefined;
-          },
-        );
-
-        const episodes = reportOf(run.reports(), 'error-reports-across-recovery');
-        for (const path of failing) {
-          expect(
-            reportsFor(episodes?.firstEpisode, 'EACCES', path),
-            `the watcher never reported the EACCES of ${path} in the first unreadable episode, at any logger level`,
-          ).not.toEqual([]);
-        }
-        for (const path of failing) {
-          expect(
-            reportsFor(episodes?.afterRecovery, 'EACCES', path),
-            `the watcher reported the EACCES of ${path} in the first unreadable episode but not in the one after its ${unreadable} was ${recovery}: ` +
-              'a path that reads as present or absent again must have its next failure reported, or a second episode is kept silent',
-          ).not.toEqual([]);
-        }
-      },
+      checkRecovery,
     );
   },
 );
@@ -388,7 +371,7 @@ describe.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)(
       async (unreadableCase) => {
         const { unreadable } = unreadableCase;
         const file = watchedFile(unreadableCase.entry, 'edit');
-        const { dir, failing } = unreadableScope(file);
+        const dir = dirname(file.target);
         const failingAt = file.target;
         const run = await watchFrom(unreadableCase.entry, file.watch);
 
@@ -399,34 +382,14 @@ describe.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)(
           failingAt,
           aside: join(fixture, 'aside'),
         });
-        await run.until(
-          `the watcher to sample ${failingAt} in polls that fail with EACCES and then, once the ${unreadable} is a symlink loop, with ELOOP, each established by a poll begun with it in place`,
-          (reports) => {
-            expect(
-              unlinked(reports, file.target),
-              `onUnlink reported ${file.target} while its ${unreadable} was only unreadable and then a symlink loop: ` +
-                'the watcher read EACCES or ELOOP as a deletion instead of keeping the last observation and reporting the error',
-            ).toBe(false);
-            return reportOf(reports, 'error-reports-across-code-change') !== undefined;
-          },
+        const codes = await finishErrorScenario(
+          run,
+          'error-reports-across-code-change',
+          `established EACCES and ELOOP polls when the ${unreadable} of ${failingAt} becomes a symlink loop`,
         );
-
-        const codes = reportOf(run.reports(), 'error-reports-across-code-change');
-        for (const path of failing) {
-          expect(
-            reportsFor(codes?.beforeChange, 'EACCES', path),
-            `the watcher never reported the EACCES of ${path} before its error code changed, at any logger level`,
-          ).not.toEqual([]);
-          expect(
-            reportsFor(codes?.afterChange, 'ELOOP', path),
-            `the watcher reported the EACCES of ${path} but not the ELOOP it failed with next: ` +
-              'reports are once per path and error code, so a new code on a path that keeps failing must be reported',
-          ).not.toEqual([]);
-          expect(
-            asLogLines(reportsFor(codes?.whileItPersists, 'ELOOP', path)),
-            `the watcher reported the ELOOP of ${path} again in further polls while it persisted, instead of once per path and error code`,
-          ).toEqual([]);
-        }
+        expectOneErrorPerPath(codes.beforeChange, file.watch, 'EACCES', 'before the code change');
+        expectOneErrorPerPath(codes.afterChange, file.watch, 'ELOOP', 'after the code change');
+        expect(codes.whileItPersists.filter(({ code }) => code === 'ELOOP')).toEqual([]);
       },
     );
   },
@@ -592,46 +555,7 @@ describe.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)(
   () => {
     test.each(UNREADABLE_CASES)(
       '$watcher reports the EACCES of every path it cannot read in each episode when its $unreadable is unreadable, then a regular file, then unreadable once more',
-      async (unreadableCase) => {
-        const { unreadable } = unreadableCase;
-        const file = watchedFile(unreadableCase.entry, 'edit');
-        const { dir, failing } = unreadableScope(file);
-        const run = await watchFrom(unreadableCase.entry, file.watch);
-
-        madeUnreadable.push(dir);
-        run.send({
-          op: 'unreadable-again-after-recovery',
-          dir,
-          failingAt: file.target,
-          sampledEveryPoll: file.target,
-          recovery: 'replaced-by-file',
-          aside: join(fixture, 'aside'),
-        });
-        await run.until(
-          `the watcher to sample through an unreadable episode of its ${unreadable}, a spell as a regular file and a second unreadable episode, each established by a poll begun with it in place`,
-          (reports) => {
-            expect(
-              unlinked(reportsBefore(reports, 'removed'), file.target),
-              `onUnlink reported ${file.target} while its ${unreadable} was only unreadable: ` +
-                'the watcher read the EACCES as a deletion instead of keeping the last observation and reporting the error',
-            ).toBe(false);
-            return reportOf(reports, 'error-reports-across-recovery') !== undefined;
-          },
-        );
-
-        const episodes = reportOf(run.reports(), 'error-reports-across-recovery');
-        for (const path of failing) {
-          expect(
-            reportsFor(episodes?.firstEpisode, 'EACCES', path),
-            `the watcher never reported the EACCES of ${path} in the first unreadable episode, at any logger level`,
-          ).not.toEqual([]);
-          expect(
-            reportsFor(episodes?.afterRecovery, 'EACCES', path),
-            `the watcher reported the EACCES of ${path} before its ${unreadable} was a regular file but not after: ` +
-              'a sample that fails with ENOTDIR reads as absent, so the next failure must be reported again',
-          ).not.toEqual([]);
-        }
-      },
+      (unreadableCase) => checkRecovery({ ...unreadableCase, recovery: 'replaced-by-file' }),
     );
   },
 );
