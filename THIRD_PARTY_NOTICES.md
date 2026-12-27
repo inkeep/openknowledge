@@ -12053,7 +12053,7 @@ Homepage: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/p
 
 Copyright (c) Microsoft Corporation.
 
-### `@types/react@19.2.17`
+### `@types/react@19.3.4`
 Homepage: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react
 
 Copyright (c) Microsoft Corporation.
@@ -13028,6 +13028,11 @@ Homepage: https://github.com/csstree/csstree
 Copyright (C) 2016-2026 by Roman Dvornov
 
 ### `csstype@3.2.3`
+Homepage: https://github.com/frenic/csstype
+
+Copyright (c) 2017-2018 Fredrik Nicol
+
+### `csstype@3.2.4`
 Homepage: https://github.com/frenic/csstype
 
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -15485,7 +15490,7 @@ Homepage: https://github.com/le0pard/re2js#readme
 
 Copyright (c) 2023 Oleksii Vasyliev
 
-### `react@19.2.5`
+### `react@19.3.1`
 Homepage: https://react.dev/
 
 Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -15495,7 +15500,7 @@ Homepage: https://daypicker.dev
 
 Copyright (c) 2014-2025 Giampaolo Bellavite <io@gpbl.dev> and contributors
 
-### `react-dom@19.2.5`
+### `react-dom@19.3.1`
 Homepage: https://react.dev/
 
 Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -15805,7 +15810,7 @@ Copyright 2012, the Dart project authors.
 Copyright 2019, the Dart project authors.
 Copyright 2013, the Dart project authors.
 
-### `scheduler@0.27.0`
+### `scheduler@0.28.0`
 Homepage: https://react.dev/
 
 Copyright (c) Meta Platforms, Inc. and affiliates.

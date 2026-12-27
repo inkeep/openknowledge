@@ -273,11 +273,10 @@ overrides:
   prosemirror-model: 1.25.12
   prosemirror-view: 1.44.3
   'radix-ui': 1.4.3
-  # React + the lite-YouTube facade also floated past the bun baseline; the
-  # newer React patch shifts effect/polling scheduling (breaking timing-sensitive
-  # DOM tests) and lite-youtube 3.6 changed its eager-iframe fallback heuristic.
-  react: 19.2.5
-  react-dom: 19.2.5
+  # UPSTREAM(facebook/react#36947): React 19.2 can miss store updates when a hidden page returns.
+  react: 19.3.1
+  react-dom: 19.3.1
+  # UPSTREAM(react-lite-youtube-embed@3.6.0): changed the eager iframe fallback.
   react-lite-youtube-embed: 3.5.1
 patchedDependencies:
   '@handlewithcare/remark-prosemirror@0.1.5': patches/@handlewithcare%2Fremark-prosemirror@0.1.5.patch

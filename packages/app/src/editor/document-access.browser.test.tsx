@@ -1259,14 +1259,13 @@ describe('a malformed MDX block', () => {
   test('stops taking typing while its code editor loads when access is downgraded in place', async () => {
     const { document, block } = await openMalformedPage('Project Editor');
     expect(loadingSource()).not.toBeNull();
-    act(() => workspaceBecomesReadOnly());
+    const downgrade = act(() => workspaceBecomesReadOnly());
     expect(loadingSource()).toBeNull();
     expect(block.isConnected).toBe(true);
     expect(block.querySelector('pre')?.textContent).toBe(BROKEN);
-    act(() => workspaceBecomesEditable());
-    const source = loadingSource();
-    if (source === null) throw new Error('The loading block stayed read-only after the upgrade');
-    await userEvent.click(source);
+    await downgrade;
+    await act(workspaceBecomesEditable);
+    await page.getByRole('textbox', { name: /Editing broken MDX source/ }).click();
     await userEvent.keyboard('{End} restored');
     await waitFor(() => expect(blockSource(document)).toContain(' restored'));
   });
