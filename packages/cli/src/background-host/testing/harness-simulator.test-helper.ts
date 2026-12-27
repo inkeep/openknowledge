@@ -2,7 +2,11 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { RequestId } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolResultSchema,
+  JSONRPCResultResponseSchema,
+  type RequestId,
+} from '@modelcontextprotocol/sdk/types.js';
 
 const CLOUD_APP_NAME = 'OpenKnowledge Cloud';
 
@@ -111,7 +115,6 @@ export async function startHarnessSession(
       toolsListResolvedMs,
       toolNames,
       async call(name, args = {}) {
-        const { CallToolResultSchema } = await import('@modelcontextprotocol/sdk/types.js');
         return JSON.stringify(
           await client.request(
             { method: 'tools/call', params: { name, arguments: args } },
@@ -131,7 +134,8 @@ export async function directUrlCall(
   url: string,
   token: string | null,
   body: Record<string, unknown>,
-): Promise<{ status: number; text: string }> {
+) {
+  const request = { jsonrpc: '2.0', id: 1, ...body };
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -140,7 +144,24 @@ export async function directUrlCall(
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }),
+    body: JSON.stringify(request),
   });
-  return { status: response.status, text: await response.text() };
+  const text = await response.text();
+  const eventStream = response.headers.get('content-type')?.startsWith('text/event-stream');
+  return {
+    status: response.status,
+    text,
+    toolResult() {
+      const data = eventStream
+        ? text
+            .split('\n')
+            .findLast((line) => line.startsWith('data:'))
+            ?.slice('data:'.length)
+        : text;
+      if (data === undefined) throw new Error('Missing JSON-RPC event data');
+      const reply = JSONRPCResultResponseSchema.parse(JSON.parse(data));
+      if (reply.id !== request.id) throw new Error(`Unexpected JSON-RPC response id ${reply.id}`);
+      return CallToolResultSchema.parse(reply.result);
+    },
+  };
 }
