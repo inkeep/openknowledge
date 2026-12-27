@@ -1,3 +1,12 @@
+export function sourceAsWritten({ attrs }: { readonly attrs?: Record<string, unknown> }): string {
+  const { sourceDirty, sourceRaw } = attrs ?? {};
+  return sourceDirty === false && typeof sourceRaw === 'string' ? sourceRaw : '';
+}
+
+const BEFORE_WORDS = /^(?:[\s>]|[-*+]\s|\d+[.)]\s|\[[ xX]\]\s)*/;
+
+const wordsIn = (line: string): string => line.replace(BEFORE_WORDS, '').trimEnd();
+
 interface LinesRead {
   readonly next: Map<string, LinesRead>;
   shorter: LinesRead | undefined;
@@ -19,7 +28,7 @@ function readerOf(components: readonly string[]): LinesRead {
   for (const component of components) {
     const lines = component.split('\n');
     let read = start;
-    for (const line of lines.map((line) => line.trim())) {
+    for (const line of lines.map(wordsIn)) {
       const next = read.next.get(line) ?? linesRead();
       read.next.set(line, next);
       read = next;
@@ -49,7 +58,7 @@ export function placesOfComponents(
   for (const line of text.split('\n')) {
     lineStarts.push(lineStart);
     lineStart += line.length + 1;
-    read = readOn(read, line.trim()) ?? start;
+    read = readOn(read, wordsIn(line)) ?? start;
     if (read.longestComponent > 0)
       furthestEnds[lineStarts[lineStarts.length - read.longestComponent]] = lineStart;
   }

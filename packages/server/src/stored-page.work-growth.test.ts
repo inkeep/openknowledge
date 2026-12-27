@@ -29,13 +29,23 @@ test.each<[string, (count: number) => string[]]>([
     const { result, work } = await measureWork(() => {
       const accepts = takesFromPage(
         mdManager,
-        { textInStep: text, hands: '1'.repeat(text.length + 1), holdsWholePast: true },
+        {
+          textInStep: text,
+          hands: '1'.repeat(text.length + 1),
+          holdsWholePast: true,
+          wasReadAsItStands: () => false,
+        },
         { type: 'doc', content },
+        () => false,
       );
       let at = 0;
-      return text.split(/(?<=\n)/).map((line) => {
+      return text.split(/(?<=\n)/).map((line, index) => {
+        const place = [index, index + 1] as const;
         at += line.length;
-        return accepts(at - line.length, line, `${line.trimEnd()} now\n`);
+        return accepts(at - line.length, line, `${line.trimEnd()} now\n`, {
+          inText: place,
+          ofPage: place,
+        });
       });
     });
     expect(result).toEqual(text.split(/(?<=\n)/).map((line) => line === between));

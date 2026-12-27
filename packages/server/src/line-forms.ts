@@ -9,6 +9,8 @@ export interface ChangedLines {
   nowTo: number;
 }
 
+export type LineRange = readonly [from: number, to: number];
+
 export const linesOf = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
 export function changedLines(
@@ -57,21 +59,44 @@ export interface NewForm {
   readonly now: readonly string[];
 }
 
+const isWritten = (line: string): boolean => line.trim() !== '';
+
+const linesBeside = (lines: readonly string[], from: number, to: number): string =>
+  JSON.stringify([
+    lines.slice(0, from).findLast(isWritten)?.trim(),
+    lines.slice(to).find(isWritten)?.trim(),
+  ]);
+
+export interface CarriedForms {
+  readonly standing: readonly NewForm[];
+  readonly ended: ReadonlySet<NewForm>;
+}
+
 export function carriedOver(
   forms: readonly NewForm[],
   before: string,
   text: string,
-): readonly NewForm[] {
-  if (before === text) return forms;
-  const placeOf = placesIn(linesOf(text), linesOf(before));
-  return forms.flatMap(({ from, to, now }) => {
-    const start = placeOf?.[from];
+  endedBefore: ReadonlySet<NewForm> = new Set(),
+): CarriedForms | undefined {
+  if (before === text) return { standing: forms, ended: new Set() };
+  const [inBefore, inText] = [linesOf(before), linesOf(text)];
+  const placeOf = placesIn(inText, inBefore);
+  if (placeOf === undefined) return undefined;
+  const standing: NewForm[] = [];
+  const ended = new Set<NewForm>();
+  for (const form of forms) {
+    const { from, to, now } = form;
+    const start = placeOf[from];
     const end = now.length > to - from ? to + 1 : to;
     const isWhole =
       start !== undefined &&
-      placeOf?.slice(from, end).every((place, line) => place === start + line);
-    return isWhole ? [{ from: start, to: start + to - from, now }] : [];
-  });
+      placeOf.slice(from, end).every((place, line) => place === start + line) &&
+      (!endedBefore.has(form) ||
+        linesBeside(inText, start, start + to - from) === linesBeside(inBefore, from, to));
+    if (isWhole) standing.push({ from: start, to: start + to - from, now });
+    else ended.add(form);
+  }
+  return { standing, ended };
 }
 
 export function inNewForm(text: string, forms: readonly NewForm[]): string {

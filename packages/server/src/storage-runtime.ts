@@ -39,6 +39,13 @@ export {
   withContributorReader,
 } from './identity/visible-contributor.ts';
 export {
+  blockId,
+  changedSince,
+  type LineRows,
+  rowsAfterTextEvent,
+  rowsBeforeTheLog,
+} from './line-rows.ts';
+export {
   LinkIndexBuildingError,
   LinkIndexUnavailableError,
   LinkListChangedError,

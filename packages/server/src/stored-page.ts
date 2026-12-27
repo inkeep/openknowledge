@@ -1,8 +1,9 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core';
 import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
-import type { AcceptsLines } from './changed-lines.ts';
-import { placesOfComponents } from './component-places.ts';
+import { type AcceptsLines, holdSameWords } from './changed-lines.ts';
+import { placesOfComponents, sourceAsWritten } from './component-places.ts';
+import type { WereMisread } from './misread-lines.ts';
 import type { TextAuthorship } from './storage/providers.ts';
 import { type Hand, type Hands, whoDeletedBefore, writerOf } from './written-text.ts';
 
@@ -125,9 +126,8 @@ function showsAllOf(mdManager: MarkdownManager, lines: string, now: string): boo
 }
 
 function componentsAsWritten(node: JSONContent): string[] {
-  const { sourceDirty, sourceRaw } = node.attrs ?? {};
-  if (node.content && sourceDirty === false && typeof sourceRaw === 'string' && sourceRaw)
-    return [sourceRaw];
+  const source = sourceAsWritten(node);
+  if (node.content && source !== '') return [source];
   return (node.content ?? []).flatMap(componentsAsWritten);
 }
 
@@ -141,10 +141,12 @@ export function takesFromPage(
   mdManager: MarkdownManager,
   { textInStep, hands, holdsWholePast }: TextAuthorship,
   page: JSONContent,
+  wereMisread: WereMisread,
 ): AcceptsLines {
   const isInComponent = placesOfComponents(textInStep, componentsAsWritten(page));
-  return (at, lines, now) =>
+  return (at, lines, now, places) =>
     !isInComponent(at + lengthOfSameStart(lines, now), at + lines.length) &&
     (serverWroteWhatDiffers(hands.slice(at, at + lines.length + 1), lines, now) ||
-      (!holdsWholePast && showsAllOf(mdManager, lines, now)));
+      (!holdsWholePast && showsAllOf(mdManager, lines, now))) &&
+    !(holdSameWords(lines, now) && wereMisread(places));
 }

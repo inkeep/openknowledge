@@ -15,6 +15,7 @@ import type { AdmissionRefusalReason } from '../document-admission.ts';
 import type { AllFileEntries } from '../file-watcher.ts';
 import type { BoundFolderIdentity } from '../folder-sync/admission.ts';
 import type { WriterActor } from '../identity/resolve-actor.ts';
+import type { LineRange } from '../line-forms.ts';
 import type { PairedWriteOrigin } from '../server-observers.ts';
 import type { Hands } from '../written-text.ts';
 import type { BrainCapacityReader } from './brain-capacity.ts';
@@ -1493,6 +1494,7 @@ export interface TextAuthorship {
   readonly textInStep: string;
   readonly hands: Hands;
   readonly holdsWholePast: boolean;
+  readonly wasReadAsItStands: (block: string, inText: LineRange) => boolean;
 }
 
 export type StoredStateReplay =

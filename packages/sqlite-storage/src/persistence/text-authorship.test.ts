@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  blockId,
   parseDocId,
   whoDeletedBefore,
   writerOf,
@@ -265,6 +266,209 @@ test.each([
     text: 'later earlier ',
     byServer: ['later '],
     holdsWholePast: false,
+  });
+});
+
+describe('a block of the page', () => {
+  const blockWith = (words: string): Y.XmlElement => {
+    const within = (type: unknown): Y.XmlElement[] =>
+      type instanceof Y.XmlElement ? [type, ...type.toArray().flatMap(within)] : [];
+    const found = page
+      .getXmlFragment('default')
+      .toArray()
+      .flatMap(within)
+      .findLast((block) => block.toString().includes(words));
+    if (!found) throw new Error(`The page has no block with ${words}`);
+    return found;
+  };
+  const wordsOf = (block: Y.XmlElement) => block.get(0) as Y.XmlText;
+  const wasReadFrom = async (words: string, line = `${words}\n`) => {
+    const read = await readAuthorship();
+    const at = (read?.textInStep.split(/(?<=\n)/) ?? []).lastIndexOf(line);
+    if (at < 0) throw new Error(`The text has no line ${line}`);
+    return read?.wasReadAsItStands(blockId(blockWith(words)), [at, at + 1]);
+  };
+  const lineOnBothSides = (words: string) => (doc: Y.Doc) => {
+    inText(`${words}\n`)(doc);
+    onPage(words)(doc);
+  };
+  const paragraph = (words: string) => {
+    const block = new Y.XmlElement('paragraph');
+    block.insert(0, [new Y.XmlText(words)]);
+    return block;
+  };
+  const readTwoLines = (one: string, two: string) =>
+    save('agent', (doc) => {
+      inText(`${one}\n${two}\n`)(doc);
+      doc.getXmlFragment('default').insert(0, [paragraph(one), paragraph(two)]);
+    });
+  const rewrite = (session: string, from: string, to: string) =>
+    save(session, (doc) => {
+      const text = doc.getText('source');
+      const at = text.toString().lastIndexOf(from);
+      text.delete(at, from.length);
+      text.insert(at, to);
+    });
+
+  test('was read from its line when an agent wrote both, and not when somebody typed it', async () => {
+    await save('agent', lineOnBothSides('one'));
+    await save('agent', lineOnBothSides('two'));
+    await save('editor', onPage('typed'));
+    await save(RESIDUAL_DERIVE_SESSION, inText('typed\n'));
+
+    expect(await wasReadFrom('one')).toBe(true);
+    expect(await wasReadFrom('two')).toBe(true);
+    expect(await wasReadFrom('typed')).toBe(false);
+  });
+
+  test.each([
+    ['the server put a word into', RESIDUAL_DERIVE_SESSION, 'two', 'two more'],
+    ['the server took a word out of', RESIDUAL_DERIVE_SESSION, 'two', ''],
+    ['an agent took a word out of', 'agent', 'two', ''],
+  ])('was not read from a line that %s later', async (_what, session, from, to) => {
+    await readTwoLines('one', 'and two');
+    await rewrite(session, from, to);
+    await save(RESIDUAL_DERIVE_SESSION, onPage('elsewhere'));
+
+    expect(await wasReadFrom('one', 'one\n')).toBe(true);
+    expect(await wasReadFrom('and two', `and ${to}\n`)).toBe(false);
+  });
+
+  const ONE = `one${' and more'.repeat(40)}`;
+  const inOneGo = (from: string, to: string) => (doc: Y.Doc) => {
+    const text = doc.getText('source');
+    const at = text.toString().indexOf(from);
+    text.delete(at, from.length);
+    text.insert(at, to);
+  };
+
+  test.each<[string, string, string, (doc: Y.Doc) => void]>([
+    ['a paragraph above it went', `gone\n\n${ONE}\n`, ONE, outOfText('gone\n\n')],
+    [
+      'lines above and below it changed in one go',
+      `${ONE}\n\ntwo\n`,
+      ONE,
+      (doc) => {
+        inOneGo('two', 'three')(doc);
+        inText('Some new words above\n\n')(doc);
+      },
+    ],
+    [
+      'more came below it where the text had no line end',
+      ONE,
+      ONE,
+      (doc) => doc.getText('source').insert(ONE.length, '\n\nmore\n'),
+    ],
+    [
+      'a paragraph above it that begins like it went',
+      `on it goes\n\n${ONE}\n`,
+      ONE,
+      outOfText(' it goes\n\non'),
+    ],
+    [
+      'a paragraph below it went, with the line between them',
+      `${ONE}\n\ngone\n`,
+      ONE,
+      outOfText('\ngone\n'),
+    ],
+  ])('was read from its line although %s', async (_what, text, words, change) => {
+    await save('agent', (doc) => {
+      inText(text)(doc);
+      onPage(words)(doc);
+    });
+    await save(RESIDUAL_DERIVE_SESSION, change);
+    await save(RESIDUAL_DERIVE_SESSION, onPage('elsewhere'));
+
+    expect(await wasReadFrom(words)).toBe(true);
+  });
+
+  test.each<[string, string, string, (doc: Y.Doc) => void]>([
+    ['many words went from it', `${ONE}\n`, 'one\n', outOfText(' and more'.repeat(40))],
+    [
+      'its first sign went while the line below it changed',
+      `> ${ONE}\n> two\n`,
+      `${ONE}\n`,
+      inOneGo(`> ${ONE}\n> two\n`, `${ONE}\nthree\n`),
+    ],
+    ['the line above was put in front of it', `gone\n${ONE}\n`, `gone${ONE}\n`, outOfText('\n')],
+  ])('was not read from its line as that stands since %s', async (_what, text, line, change) => {
+    await save('agent', (doc) => {
+      inText(text)(doc);
+      onPage(ONE)(doc);
+    });
+    await save(RESIDUAL_DERIVE_SESSION, change);
+    await save(RESIDUAL_DERIVE_SESSION, onPage('elsewhere'));
+
+    expect(await wasReadFrom(ONE, line)).toBe(false);
+  });
+
+  test('was read from its line although a like line came later and the whole text was written anew', async () => {
+    await readTwoLines('one', 'two');
+    await save(RESIDUAL_DERIVE_SESSION, inOneGo('two\n', 'two\n- one\n'));
+    await save(RESIDUAL_DERIVE_SESSION, inOneGo('one\ntwo\n- one\n', 'one\nthree\n- one\n'));
+    await save(RESIDUAL_DERIVE_SESSION, onPage('elsewhere'));
+
+    expect(await wasReadFrom('one')).toBe(true);
+  });
+
+  test('was not read from a line that another line was like when it was read', async () => {
+    await readTwoLines('one', 'two');
+    await rewrite(RESIDUAL_DERIVE_SESSION, 'two', 'one');
+
+    expect(await wasReadFrom('two', 'one\n')).toBe(false);
+  });
+
+  test('is ahead of the text from when somebody types in it until it is read again', async () => {
+    await save('agent', lineOnBothSides('one'));
+    await save('editor', () => wordsOf(blockWith('one')).insert(0, 'typed '));
+    expect(await wasReadFrom('one')).toBe(false);
+
+    await save(RESIDUAL_DERIVE_SESSION, inText('typed '));
+    expect(await wasReadFrom('one', 'typed one\n')).toBe(false);
+
+    await save(RESIDUAL_DERIVE_SESSION, () => wordsOf(blockWith('one')).delete(0, 1));
+    expect(await wasReadFrom('one', 'typed one\n')).toBe(true);
+  });
+
+  test.each<[string, (inline: Y.XmlElement) => void]>([
+    ['is changed', (inline) => inline.setAttribute('formula', 'a-b')],
+    ['is typed in', (inline) => (inline.get(0) as Y.XmlText).insert(0, 'typed ')],
+  ])('is ahead of the text when something inside its line %s', async (_what, change) => {
+    const inline = new Y.XmlElement('mathInline');
+    await save('agent', (doc) => {
+      lineOnBothSides('one')(doc);
+      inline.insert(0, [new Y.XmlText('within')]);
+      blockWith('one').push([inline]);
+    });
+    const block = blockId(page.getXmlFragment('default').get(0) as Y.XmlElement);
+    expect((await readAuthorship())?.wasReadAsItStands(block, [0, 1])).toBe(true);
+    await save('editor', () => change(inline));
+
+    expect((await readAuthorship())?.wasReadAsItStands(block, [0, 1])).toBe(false);
+  });
+
+  test('in a list is read or typed apart from its neighbours', async () => {
+    const item = (words: string) => {
+      const listItem = new Y.XmlElement('listItem');
+      listItem.insert(0, [paragraph(words)]);
+      return listItem;
+    };
+    await save('agent', (doc) => {
+      inText('- one\n- two\n')(doc);
+      const list = new Y.XmlElement('list');
+      list.insert(0, [item('one'), item('two')]);
+      doc.getXmlFragment('default').insert(0, [list]);
+    });
+    await save('editor', () => wordsOf(blockWith('one')).insert(0, 'typed '));
+
+    expect(await wasReadFrom('one', '- one\n')).toBe(false);
+    expect(await wasReadFrom('two', '- two\n')).toBe(true);
+  });
+
+  test('of a page that came here as one row was not read from a known text', async () => {
+    await save(RESIDUAL_DERIVE_SESSION, lineOnBothSides('earlier'));
+
+    expect(await wasReadFrom('earlier')).toBe(false);
   });
 });
 

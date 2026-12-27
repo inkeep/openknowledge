@@ -25,6 +25,8 @@ import {
   plainTextsContaining,
   xmlTextContaining,
 } from './fragment-text.test-helper.ts';
+import { linesOf } from './line-forms.ts';
+import { blockId } from './line-rows.ts';
 import { mdManager, schema, structureMdManager } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
 import {
@@ -741,7 +743,7 @@ function savedWith(textInStep: string, ...byServer: string[]): TextAuthorship {
     const at = textInStep.indexOf(words);
     hands = hands.slice(0, at) + '1'.repeat(words.length) + hands.slice(at + words.length);
   }
-  return { textInStep, hands, holdsWholePast: true };
+  return { textInStep, hands, holdsWholePast: true, wasReadAsItStands: () => false };
 }
 
 function writtenInTurn(...versions: ['server' | 'others', string][]): TextAuthorship {
@@ -756,7 +758,12 @@ function writtenInTurn(...versions: ['server' | 'others', string][]): TextAuthor
     hand = by;
     page.transact(() => applyFastDiff(text, text.toString(), version));
   }
-  return { textInStep: wholeText(written), hands: wholeHands(written), holdsWholePast: true };
+  return {
+    textInStep: wholeText(written),
+    hands: wholeHands(written),
+    holdsWholePast: true,
+    wasReadAsItStands: () => false,
+  };
 }
 
 const savedBeforeTheLog = (textInStep: string): TextAuthorship => ({
@@ -988,19 +995,70 @@ describe('a waiting line that somebody copies', () => {
     expect(withoutLinks(written)).toBe(file.replace('Last words', 'Last words, typed'));
   });
 
-  test('stands in its new form again once somebody took back what they changed in it', async () => {
+  test.each([
+    ['somebody', inMarkdownView],
+    ['an agent', byAgent],
+  ])('stands in its new form again once %s took back a change in it', async (_who, by) => {
     const textInStep = PAGES.list((name) => name);
     const { document } = await load(textInStep, PAGES.list(link), 'notes', mdManager, {
       readTextAuthorship: async () => savedWith(textInStep, 'one', 'two'),
     });
 
-    inMarkdownView(document, (text) => text.replace('one', 'once'));
-    inMarkdownView(document, (text) => text.replace('once', 'one'));
+    by(document, (text) => text.replace('one', 'once'));
+    by(document, (text) => text.replace('three', '3'));
+    by(document, (text) => text.replace('once', 'one'));
     typeBelow(document);
 
     expect(document.getText('source').toString()).toBe(
-      PAGES.list(link).replace('Last words', 'Last words, typed'),
+      PAGES.list(link).replace('three', '3').replace('Last words', 'Last words, typed'),
     );
+  });
+
+  test.each([
+    ['in another section', 'Last', '## Ben\n\nOpen the folder\n\nLast'],
+    ['above the new words', 'Use', 'Open the folder\n\nUse'],
+  ])(
+    'does not give its form to the same words that somebody writes %s once it is gone',
+    async (_where, place, words) => {
+      const file = '## Ana\n\nOpen the folder\n\nLast words\n';
+      const page = file.replace('folder', 'folder **C:\\\\ana**');
+      const { document } = await load(file, page, 'notes', mdManager, {
+        readTextAuthorship: async () => savedWith(file, file),
+      });
+
+      writeAsAgent(document, (text) => text.replace('Open the folder', 'Use the app'));
+      const { written } = writeAsAgent(document, (text) => text.replace(place, words));
+      typeBelow(document);
+
+      expect(document.getText('source').toString()).toBe(
+        written.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('stands again on a page where nothing else waited, once an agent took back their change', async () => {
+    const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+    const { document } = await loadEarlierPage(earlier, now);
+
+    byAgent(document, (text) => text.replace('our site', 'it'));
+    byAgent(document, (text) => text.replace('it', 'our site').replace('-\t', '*\t'));
+    expect(settlePendingFragmentForPublication(document)).toBe(true);
+    expect(document.getText('source').toString()).toContain(earlier);
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toContain(now);
+  });
+
+  test('stays as the file has it when the page was written before somebody took back their change', async () => {
+    const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+    const { document } = await loadEarlierPage(earlier, now);
+
+    byAgent(document, (text) => text.replace('our site', 'it'));
+    typeBelow(document);
+    byAgent(document, (text) => text.replace('it', 'our site'));
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toContain(earlier);
   });
 
   test('is there as often as in the file when the page is opened again', async () => {
@@ -1103,6 +1161,153 @@ test('two like lines that the page shows with different words follow the file, s
   );
 });
 
+describe('a line that an earlier version once read as words, stars and all', () => {
+  const LINES: [string, string][] = [
+    ['an item of a list', '- see **one**\n- see **two**\n'],
+    ['a row of a table', '| a | b |\n| - | - |\n| see **one** | c |\n| see **two** | c |\n'],
+    ['a paragraph of a quote', '> see **one**\n>\n> see **two**\n'],
+    ['a heading', '# see **one**\n\n## see **two**\n'],
+    ['a list in a quote', '> - see **one**\n> - see **two**\n'],
+    ['a paragraph with a sign of its own', 'see **one** \u{F0000}1\u{F0000}\n\nsee **two**\n'],
+    ['a line inside a paragraph', 'see **one**\n\nabove\nsee **two**\nbelow\n'],
+    [
+      'a paragraph beside a component of several lines',
+      'see **one**\n\n<Callout type="note">\n\nA tip\n\n</Callout>\n\nsee **two**\n',
+    ],
+    [
+      'a paragraph beside a callout with a title',
+      '> [!TIP] Tip with **bold** end\n> The body.\n\nsee **one**\n\nsee **two**\n',
+    ],
+  ];
+  const FILE = 'see **one**\n\nsee **two**\n';
+  const withStarsAsWords = (word: string, file: string) =>
+    file.replace(`**${word}**`, `\\*\\*${word}\\*\\*`);
+
+  function withWords(node: JSONContent, misread: readonly string[]): JSONContent {
+    const [first, bold, rest] = node.content ?? [];
+    if (bold?.text === undefined || !misread.includes(bold.text))
+      return node.content
+        ? { ...node, content: node.content.map((child) => withWords(child, misread)) }
+        : node;
+    const text = `${first.text}**${bold.text}**${rest?.text ?? ''}`;
+    return { ...node, content: [{ type: 'text', text }] };
+  }
+
+  function openMisread(file: string, wasRead: Record<string, boolean>, change = withWords) {
+    const read = new Map<string, string>();
+    const lines = linesOf(file + BELOW);
+    return load(
+      file + BELOW,
+      file + BELOW,
+      'notes',
+      mdManager,
+      {
+        readTextAuthorship: async () => ({
+          ...savedWith(file + BELOW, file),
+          wasReadAsItStands: (block, inText) => lines.slice(...inText).join('') === read.get(block),
+        }),
+      },
+      (stored) => {
+        const page = change(mdManager.parse(file + BELOW), Object.keys(wasRead));
+        writeFragment(stored, schema.nodeFromJSON(page));
+        for (const [word, asItStands] of Object.entries(wasRead)) {
+          const { parent } = xmlTextContaining(stored.getXmlFragment('default'), word);
+          const line = lines.find((text) => text.includes(word)) ?? '';
+          if (asItStands) read.set(blockId(parent as Y.XmlElement), line);
+        }
+      },
+    );
+  }
+
+  test.each(LINES)(
+    'follows the file in %s that was read as it stands, and stands where the server wrote it later',
+    async (_where, file) => {
+      const { document } = await openMisread(file, { one: false, two: true });
+
+      expect(rendered(document)).toBe(shownFor(withStarsAsWords('one', file) + BELOW));
+    },
+  );
+
+  test('follows the file in a line that is nothing but a formula', async () => {
+    const file = `$x$\n\n${BELOW}`;
+    let block = '';
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      {
+        readTextAuthorship: async () => ({
+          ...savedWith(file, file),
+          wasReadAsItStands: (id) => id === block,
+        }),
+      },
+      (stored) => {
+        const page = mdManager.parse(file);
+        const [paragraph] = page.content ?? [];
+        paragraph.content = [{ type: 'mathInline', attrs: { formula: 'x' } }];
+        writeFragment(stored, schema.nodeFromJSON(page));
+        block = blockId(stored.getXmlFragment('default').get(0) as Y.XmlElement);
+      },
+    );
+
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test('stands where it shows words that its line does not have', async () => {
+    const [file, page] = ['see one end\n', 'see **the** one end\n'];
+    const { document } = await openMisread(file, { see: true }, () =>
+      withWords(mdManager.parse(page + BELOW), ['the']),
+    );
+
+    expect(rendered(document)).toBe(shownFor(withStarsAsWords('the', page) + BELOW));
+  });
+
+  test('stands where the page does not read back with as many blocks', async () => {
+    const file = `${FILE}\n> quote\n`;
+    const withEmptyParagraph = (page: JSONContent, misread: readonly string[]) => {
+      const { content = [], ...doc } = withWords(page, misread);
+      content[2]?.content?.push({ type: 'paragraph' });
+      return { ...doc, content };
+    };
+    const { document } = await openMisread(file, { two: true }, withEmptyParagraph);
+
+    expect(rendered(document)).toContain(withStarsAsWords('two', FILE));
+  });
+});
+
+test('a link that waits stays when an agent changed the next line of its paragraph, with a comment and a blank typed at its end', async () => {
+  const file = `see our plan\nand more\n${BELOW}`;
+  const page = file.replace('our plan', '[our plan](https://example.com/a)');
+  let block = '';
+  const { document } = await load(
+    file,
+    page,
+    'notes',
+    mdManager,
+    {
+      readTextAuthorship: async () => ({
+        ...savedWith(file, 'see our plan'),
+        wasReadAsItStands: (id) => id === block,
+      }),
+    },
+    (stored) => {
+      const typed = mdManager.parse(page);
+      const lastWords = typed.content?.[0].content?.at(-1);
+      if (lastWords) lastWords.text += ' ';
+      const read = schema.nodeFromJSON(typed);
+      writeFragment(stored, withThread(read, 'and', 'a-comment'));
+      block = blockId(stored.getXmlFragment('default').get(0) as Y.XmlElement);
+    },
+  );
+
+  expect(rendered(document)).toBe(shownFor(page));
+});
+
 describe('the lines nobody touched stay as the file has them with the first change of a page', () => {
   const PRICE = 'The new price is $12, the old one was 18$ per month.\n';
   const words = (text: string): JSONContent => ({ type: 'text', text });
@@ -1190,21 +1395,18 @@ x ~ y * z _ w [ q
 Last words
 `;
   const writeWord = (text: string) => text.replace('Last words', 'Last words, typed');
-  const FIRST_CHANGES: [string, (document: Y.Doc) => void][] = [
-    ['a letter on the page', () => {}],
+  const withMore = (text: string) => `${text}\nMore\n`;
+  const FIRST_CHANGES: [string, (document: Y.Doc) => void, (file: string) => string][] = [
+    ['a letter on the page', () => {}, (file) => file],
     [
       'a change in the Markdown view',
       (document) => {
         const text = document.getText('source');
-        document.transact(() => text.insert(text.length, '\nMore\n'), 'a person');
+        document.transact(() => text.insert(text.length, withMore('')), 'a person');
       },
+      withMore,
     ],
-    [
-      'an edit by an agent',
-      (document) => {
-        writeAsAgent(document, (text) => `${text}\nMore\n`);
-      },
-    ],
+    ['an edit by an agent', (document) => writeAsAgent(document, withMore), withMore],
   ];
 
   const PAGE_IN_STEP: (typeof PAGES)[number] = [
@@ -1225,7 +1427,19 @@ Last words
     'About ~9 of them.\n\nSee [our site](https://example.com/b) now.\n',
     'href="https://example.com/b"',
   ];
+  const WORD_IN_FIRST_LINE: (typeof PAGES)[number] = [
+    'the first line lacks a word of the page',
+    'Open C:\\\\dir\\\\ please.\n',
+    ({ content = [] }) => {
+      content[0].content = mdManager.parse(
+        'Open C:\\\\dir\\\\ **now** please.\n',
+      ).content?.[0].content;
+    },
+    'Open C:\\\\dir\\\\ **now** please.\n',
+    'now</strong>',
+  ];
   const FILES: [string, (page: string) => string][] = [
+    ['has properties', (page) => `---\ntitle: One\n---\n\n${page}`],
     ['begins with a blank line', (page) => `\n${page}`],
     ['begins with a byte-order mark', (page) => `\uFEFF${page}`],
     ['has two blank lines below its properties', (page) => `---\ntitle: One\n---\n\n\n${page}`],
@@ -1236,6 +1450,7 @@ Last words
     file: string,
     [, first, misread, mended, shown]: (typeof PAGES)[number],
     change: (document: Y.Doc) => void,
+    after: (file: string) => string,
   ) {
     const { document } = await load(
       file,
@@ -1252,27 +1467,29 @@ Last words
 
     expect(document.getXmlFragment('default').toString()).toContain(shown);
     change(document);
-    const written = document.getText('source').toString();
-    expect(written.replace('\nMore\n', '')).toBe(file);
+    expect(document.getText('source').toString()).toBe(after(file));
     typeBelow(document);
 
     expect(document.getText('source').toString()).toBe(
-      writeWord(written.replace(first, () => mended)),
+      writeWord(after(file).replace(first, () => mended)),
     );
   }
 
   describe.each(PAGES)('where %s', (...page) => {
-    test.each(FIRST_CHANGES)('after %s', async (_how, change) => {
-      await expectOthersToStay(page[1] + UNTOUCHED, page, change);
+    test.each(FIRST_CHANGES)('after %s', async (_how, change, after) => {
+      await expectOthersToStay(page[1] + UNTOUCHED, page, change, after);
     });
   });
 
   describe.each(FILES)('in a file that %s', (_which, asFile) => {
-    describe.each([PAGE_IN_STEP, PAGES[0], LINK_WAITS_BELOW])('where %s', (...page) => {
-      test.each(FIRST_CHANGES)('after %s', async (_how, change) => {
-        await expectOthersToStay(asFile(page[1] + UNTOUCHED), page, change);
-      });
-    });
+    describe.each([PAGE_IN_STEP, PAGES[0], LINK_WAITS_BELOW, WORD_IN_FIRST_LINE])(
+      'where %s',
+      (...page) => {
+        test.each(FIRST_CHANGES)('after %s', async (_how, change, after) => {
+          await expectOthersToStay(asFile(page[1] + UNTOUCHED), page, change, after);
+        });
+      },
+    );
   });
 });
 
@@ -1282,7 +1499,7 @@ test.each([
   ['begins with a byte-order mark', (text: string) => `\uFEFF${text}`],
   ['has a line in its own spelling', (text: string) => `About ~250 people.\n\n${text}`],
 ])(
-  'letters typed in a callout stay when another line changes, on a page that no text gives back, in a file that %s',
+  'a callout that changed without being marked as changed, as after an undo, reaches the file when another line changes, in a file that %s',
   async (_what, inFile) => {
     const lists = (between: string) => `- one\n- two\n\n${between}- three\n- four\n`;
     const before = `> [!NOTE]\n> Remember it.\n\n${lists('Between\n\n')}\nLast words\n`;
@@ -1505,6 +1722,36 @@ test.each([
     );
   },
 );
+
+test.each([
+  ['behind the sign of a list item', '- > [!NOTE]\n  > The field user\\_id is new.\n'],
+  ['behind the number of a list item', '1. > [!NOTE]\n   > The field user\\_id is new.\n'],
+])('a callout %s stays as the file has it', async (_where, callout) => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const file = `${earlier}\n${callout}${BELOW}`;
+  const { document } = await load(
+    file,
+    file,
+    'notes',
+    mdManager,
+    { readTextAuthorship: async () => savedWith(file, file) },
+    (stored) => {
+      const page = mdManager.parse(`${now}\n${callout}${BELOW}`);
+      const withoutMarks = (node: JSONContent): JSONContent => ({
+        ...node,
+        ...(node.marks && { marks: node.marks.filter(({ type }) => type !== 'escapeMark') }),
+        ...(node.content && { content: node.content.map(withoutMarks) }),
+      });
+      writeFragment(stored, schema.nodeFromJSON(withoutMarks(page)));
+    },
+  );
+
+  typeBelow(document);
+
+  expect(document.getText('source').toString()).toBe(
+    `${now}\n${callout}${BELOW}`.replace('Last words', 'Last words, typed'),
+  );
+});
 
 test('a page with very many places to mend keeps them all through a write elsewhere', async () => {
   const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;

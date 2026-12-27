@@ -221,7 +221,7 @@ interface Change {
   readonly deleted: number;
 }
 
-function changesIn(delta: Y.YTextEvent['delta']): Change[] {
+export function changesIn(delta: Y.YTextEvent['delta']): Change[] {
   const changes: Change[] = [];
   let at = 0;
   let isTouching = false;

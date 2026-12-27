@@ -1,12 +1,18 @@
 import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { type AcceptsLines, newFormsFor } from './changed-lines.ts';
-import { carriedOver, inNewForm, linesOf } from './line-forms.ts';
+import { carriedOver, inNewForm, linesOf, type NewForm } from './line-forms.ts';
 
 const all = () => true;
 
+function weighed(...lines: Parameters<typeof newFormsFor>) {
+  const mendedText = newFormsFor(...lines);
+  if (!mendedText) throw new Error('More lines changed than can be compared');
+  return mendedText;
+}
+
 function mended(text: string, before: string, now: string, accepts: AcceptsLines) {
-  const { forms, holdsAll } = newFormsFor(text, before, now, accepts);
+  const { forms, holdsAll } = weighed(text, before, now, accepts);
   return { text: inNewForm(text, forms), holdsAll };
 }
 
@@ -38,14 +44,41 @@ test.each([
   ['a longer line of signs', 'one\n===\n', 'one\n======\n'],
   ['a line without its box', '- [ ] one\n', '  one\n'],
   ['a ticked box', '- [ ] one\n', '- [x] one\n'],
+  ['an empty line less below one of two like lines', 'a\n\nb\na\n\nc\n', 'a\nb\na\n\nc\n'],
   ['another indentation of code', '- one\n  ```\n  two\n  ```\n', '- one\n  ```\n    two\n  ```\n'],
   ['the two halves of a hidden note', '%%ask\n\npay%%\n', '<!--ask\n\npay-->\n'],
   ['words for the two halves', '<!--ask\n\npay-->\n', '&lt;!--ask\n\npay--&gt;\n'],
+  [
+    'a new spelling behind percent signs and an open note',
+    '5%% <!-- ** a**\n',
+    '5%% <!-- &#x20;**a**\n',
+  ],
+  [
+    'a new spelling behind an open note, with percent signs in both notes',
+    '<!--5%%--> <!--6%% ** a**\n',
+    '<!--5%%--> <!--6%% &#x20;**a**\n',
+  ],
+  ['a new spelling behind a note that only ends', '--> %%a%% ** b**\n', '--> %%a%% &#x20;**b**\n'],
   ['another vowel sign', 'कि\n', 'का\n'],
   [
     'a formula in place of a price',
     'Pay $12, the old one was 18$ now\n',
     'Pay $$12, the old one was 18$$ now\n',
+  ],
+  [
+    'a formula in place of a price behind dollar signs in code',
+    'Run `$$` first, pay $12, the old one was 18$ now\n',
+    'Run `$$` first, pay $$12, the old one was 18$$ now\n',
+  ],
+  [
+    'a formula in place of a price behind code in two backticks',
+    'Run `` `$$` `` first, pay $12, the old one was 18$ now\n',
+    'Run `` `$$` `` first, pay $$12, the old one was 18$$ now\n',
+  ],
+  [
+    'a formula in place of a price between two escaped backticks',
+    '\\` pay $12, the old one was 18$ \\`\n',
+    '\\` pay $$12, the old one was 18$$ \\`\n',
   ],
   ['a line in place of a table row', '| a | b |\n', 'ab\n'],
   ['a dash in place of a number', '3. one\n', '- \\[ ] one\n'],
@@ -58,6 +91,11 @@ test.each([
   ['a blank written as a sign', '** one**\n', '&#x20;**one**\n'],
   ['a formula that reads as italics between single dollars', '$a*b*c$ now\n', '$$a*b*c$$ now\n'],
   [
+    'words between two formulas that begin with an amount',
+    'Say $x$12 per month $y$\n',
+    'Say $$x$$12 per month $$y$$\n',
+  ],
+  [
     'a price that is a formula in the text as well',
     'Pay ** $$12, the old one was 18$$**\n',
     'Pay &#x20;**$$12, the old one was 18$$**\n',
@@ -68,9 +106,41 @@ test.each([
   ['an empty line inside a quote', '> one\n>  3. two\n', '> one\n>\n>  3. two\n'],
   ['an empty line less', '- one\n\n- two\n\nEnd\n', '- one\n- two\n\nEnd\n'],
   ['a hidden note in one line', '%%ask%%\n', '<!--ask-->\n'],
+  [
+    'a line with one hidden note that has two beginnings',
+    '<!-- a <!--> ** b**\n',
+    '<!-- a <!--> &#x20;**b**\n',
+  ],
+  ['a line with an arrow in a hidden note', '%%a --> b%% ** c**\n', '%%a --> b%% &#x20;**c**\n'],
   ['a to-do that begins with a quote', '- [ ] > one\n', '- [ ] &#x20;\n\n  > one\n'],
 ])('a text takes the new spelling of %s', (_what, text, now) => {
   expect(mended(text, text, now, all)).toEqual({ text: now, holdsAll: true });
+});
+
+test.each([
+  ['below a code block', '```js\none\n```\n'],
+  ['below a code block that shows the start of another', '```\n```js\n```\n'],
+  ['below a code block with a line further left', '  ```\none\n  ```\n'],
+  ['below a line that begins with code in three backticks', '```one``` two\n'],
+  ['below a formula', '$$\nx\n$$\n'],
+  ['below an item with a formula that has no end', '- $$\n  x\n'],
+  ['in a to-do below words that look like the start of a code block', '- [ ] ```\n  '],
+  ['in a to-do below words that look like the start of a formula', '- [ ] $$\n  '],
+])('a line %s takes its new form', (_where, above) => {
+  expect(mended(`${above}a\n`, `${above}a\n`, `${above}**a**\n`, all)).toEqual({
+    text: `${above}**a**\n`,
+    holdsAll: true,
+  });
+});
+
+test.each([
+  ['a code block', '```\n', '```\n'],
+  ['a code block of an item', '- ```\n  ', '  ```\n'],
+  ['a formula of an item', '- $$\n  ', '  $$\n'],
+])('a line in %s stays as it is', (_where, above, below) => {
+  const text = `${above}a*b\n${below}`;
+
+  expect(mended(text, text, `${above}a\\*b\n${below}`, all).text).toBe(text);
 });
 
 test('one line takes the words that the text never got', () => {
@@ -106,6 +176,13 @@ test.each([
   });
 });
 
+test('one of two like lines takes an empty line below it', () => {
+  const text = '- one\n  </b>\n  see c\n- two\n  </b>\n';
+  const now = text.replace('</b>', '</b>\n');
+
+  expect(mended(text, text, now, all)).toEqual({ text: now, holdsAll: true });
+});
+
 test('two like lines take the form that the page gives to both', () => {
   const now = 'Ana\n[Open](x)\nBen\n[Open](x)\n';
 
@@ -113,6 +190,40 @@ test('two like lines take the form that the page gives to both', () => {
     text: now,
     holdsAll: true,
   });
+});
+
+test('two lines take a word more each, one right below the other', () => {
+  const now = '- Open **now**\n- Run **now**\n';
+
+  expect(mended('- Open\n- Run\n', '- Open\n- Run\n', now, all)).toEqual({
+    text: now,
+    holdsAll: true,
+  });
+});
+
+test('two like paragraphs take the same word more, one below the other', () => {
+  const now = 'see **it** end\n\nsee **it** end\n';
+
+  expect(mended('see end\n\nsee end\n', 'see end\n\nsee end\n', now, all)).toEqual({
+    text: now,
+    holdsAll: true,
+  });
+});
+
+test('a word more goes into its line although another line follows the text', () => {
+  const now = 'Open **C:\\\\dir**\nkeep\nbeta\n';
+
+  expect(mended('Open\nkeep\nalpha\n', 'Open\nkeep\nalpha\n', now, all)).toEqual({
+    text: 'Open **C:\\\\dir**\nkeep\nalpha\n',
+    holdsAll: false,
+  });
+});
+
+test.each([
+  ['into another line', 'one\nkeep\ntwo three\n', 'one three\nkeep\ntwo\n\nthe hare ran there\n'],
+  ['in a script without blanks', '打开\nkeep\n文件\n', '打开文件\nkeep\n'],
+])('a word that the page has moved %s does not stand twice', (_where, text, now) => {
+  expect(mended(text, text, now, all).text).toBe(text);
 });
 
 test('an empty line below a quote stays empty when the page has one more inside the quote', () => {
@@ -129,6 +240,17 @@ test('a paragraph right below a table does not take the spelling of a row', () =
   const { text: carried } = mended(text, before, before.replace('see b', 'see [b](x)'), all);
 
   expect(carried).toContain('\nWords below\n');
+});
+
+test('words right below a table in a list item go below an empty line, whoever wrote the words', () => {
+  const text = '- one\n  | a |\n  | - |\n  | b |\n  more\n\nEnd\n';
+  const before = text.replace('one\n', 'one\n\n').replace('  more', '  | more |');
+  const now = text.replace('one\n', 'one\n\n').replace('  more', '\n  more');
+
+  expect(mended(text, before, now, (_at, lines) => !lines.includes('more'))).toEqual({
+    text: text.replace('  more', '\n  more'),
+    holdsAll: true,
+  });
 });
 
 test('a picture whose print brings an empty line of its own stands in the text once', () => {
@@ -151,10 +273,10 @@ test('a line that moves below a new empty line goes there whole or not at all', 
 
 test('a form with an empty line more ends when somebody writes right below its line', () => {
   const text = '- one\n  3. two\n';
-  const { forms } = newFormsFor(text, text, '- one\n\n  3. two\n', all);
+  const { forms } = weighed(text, text, '- one\n\n  3. two\n', all);
 
   expect(inNewForm(text, forms)).toBe('- one\n\n  3. two\n');
-  expect(carriedOver(forms, text, '- one\n  more\n  3. two\n')).toEqual([]);
+  expect(carriedOver(forms, text, '- one\n  more\n  3. two\n')?.standing).toEqual([]);
 });
 
 const WORDS = ['ask', 'ask', 'ask', 'pay', '12', '15', '===', ''];
@@ -269,16 +391,20 @@ test('what is carried stands where it was made for, has all the words of what it
           changes,
         );
         const opening = written(file);
-        const waiting = newFormsFor(opening, written(read), written(shown), accepts).forms;
+        const waiting = weighed(opening, written(read), written(shown), accepts).forms;
         const formMadeFor = (line = -1) =>
           waiting.find(({ from, to }) => from <= line && line < to)?.now;
+        let ended: ReadonlySet<NewForm> | undefined;
         for (const [at, lines] of versions.entries()) {
           const version = written(lines.map(({ text }) => text));
-          const forms = carriedOver(waiting, opening, version);
+          const carried = carriedOver(waiting, opening, version, ended);
+          const forms = carried?.standing ?? [];
+          ended = carried?.ended;
           for (const { from, to, now } of forms) {
-            for (const { text, origin } of lines.slice(from, to))
-              if (text !== '') expect(formMadeFor(origin)).toEqual(now);
             const [old, next] = [linesOf(version).slice(from, to).join(''), now.join('')];
+            const [oldLines, newLines] = [old, next].map((lines) => lines.replace(/\n+/g, '\n'));
+            for (const { text, origin } of lines.slice(from, to))
+              if (text !== '' && oldLines !== newLines) expect(formMadeFor(origin)).toEqual(now);
             expect(signsOf(next.replaceAll('<br />', '\n'))).toEqual(signsOf(old));
             if (next.includes(ONLY_ON_PAGE))
               expect([old, next].map((lines) => lines.trim().split('\n').length)).toEqual([1, 1]);
@@ -301,4 +427,42 @@ test('what is carried stands where it was made for, has all the words of what it
     },
   );
   expect(carriedForms).toBeGreaterThan(0);
+});
+
+test('no word stands more often than in the text or on the page, and no word of the text goes', () => {
+  let grownTexts = 0;
+  const words = fc.array(fc.constantFrom('ask', 'pay', 'the', 'other', '打', '开'), {
+    minLength: 1,
+    maxLength: 3,
+  });
+  const change = fc.constantFrom('none', 'none', 'more', 'less', 'gone');
+  const countsOf = (text: string) => {
+    const counts: Record<string, number> = {};
+    for (const [word] of text.matchAll(/[a-z]+|\p{Lo}/gu)) counts[word] = (counts[word] ?? 0) + 1;
+    return counts;
+  };
+  fc.assert(
+    fc.property(
+      fc.array(fc.record({ words, change, extra: words }), { minLength: 1, maxLength: 7 }),
+      (lines) => {
+        const text = written(lines.map(({ words }) => words.join(' ')));
+        const page = written(
+          lines.flatMap(({ words, change, extra }) => {
+            if (change === 'gone') return [];
+            if (change === 'less') return [words.slice(1).join(' ')];
+            return [[...words, ...(change === 'more' ? extra : [])].join(' ')];
+          }),
+        );
+        const { text: now } = mended(text, text, page, all);
+        const [inText, onPage, inNow] = [text, page, now].map(countsOf);
+        for (const [word, count] of Object.entries(inNow))
+          expect(count).toBeLessThanOrEqual(Math.max(inText[word] ?? 0, onPage[word] ?? 0));
+        for (const [word, count] of Object.entries(inText))
+          expect(inNow[word] ?? 0).toBeGreaterThanOrEqual(count);
+        if (now !== text) grownTexts += 1;
+      },
+    ),
+    { numRuns: 3_000, seed: 16036 },
+  );
+  expect(grownTexts).toBeGreaterThan(0);
 });

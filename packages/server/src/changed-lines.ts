@@ -1,36 +1,52 @@
-import { documentBodyLineEnding, spellLineEndings } from '@inkeep/openknowledge-core';
+import {
+  createCodeFenceTracker,
+  documentBodyLineEnding,
+  spellLineEndings,
+} from '@inkeep/openknowledge-core';
 import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
+import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import {
   type ChangedLines,
   changedLines,
-  inNewForm,
+  type LineRange,
   linesOf,
   type NewForm,
   placesIn,
 } from './line-forms.ts';
 
-const FENCE = /^((?:[\s>]|[-*+]\s|\d+[.)]\s|\[.\]\s)*)(`{3,}|~{3,}|\$\$(?=\s*$))/;
+const WORD = /\p{Lo}|(?:(?!\p{Lo})[\p{L}\p{M}\p{N}])+/gu;
+const FORMULA_SIGN = /^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\$\$\s*$/;
 
 function literalLines(lines: readonly string[]): boolean[] {
-  let open: { readonly column: number; readonly sign: string } | undefined;
+  const isInCode = createCodeFenceTracker();
+  let formulaColumn: number | undefined;
   return lines.map((line) => {
-    const [, lead = '', sign] = FENCE.exec(line) ?? [];
+    if (isInCode(line.replace(/\n$/, ''))) return true;
     const words = line.search(/[^\s>]/);
-    if (open && words !== -1 && words < open.column) open = undefined;
-    const isInside = open !== undefined;
-    if (open === undefined) open = sign === undefined ? undefined : { column: lead.length, sign };
-    else if (sign?.startsWith(open.sign)) open = undefined;
-    return isInside || sign !== undefined;
+    if (formulaColumn !== undefined && words !== -1 && words < formulaColumn)
+      formulaColumn = undefined;
+    const isInside = formulaColumn !== undefined;
+    const isSign = FORMULA_SIGN.test(line);
+    if (isSign) formulaColumn = isInside ? undefined : line.indexOf('$$');
+    return isInside || isSign;
   });
 }
 
 function holdsHalfANote(lines: readonly string[]): boolean {
   let isOpen = false;
-  for (const [sign] of lines.join('').matchAll(/<!--|-->/g)) {
-    if (sign === '-->' && !isOpen) return true;
-    isOpen = sign === '<!--';
+  let isHalf = false;
+  let wasHalfBeforePercents: boolean | undefined;
+  for (const [sign] of lines.join('').matchAll(/<!-->?|-->|%%/g)) {
+    if (sign !== '%%') {
+      isHalf ||= sign === '-->' && !isOpen;
+      isOpen = isOpen ? !sign.endsWith('-->') : sign !== '-->';
+    } else if (wasHalfBeforePercents !== undefined) {
+      isHalf = wasHalfBeforePercents;
+      isOpen = false;
+      wasHalfBeforePercents = undefined;
+    } else if (!isOpen) wasHalfBeforePercents = isHalf;
   }
-  return isOpen;
+  return isHalf || isOpen;
 }
 
 const markersOf = (line: string): string =>
@@ -47,14 +63,33 @@ function signsOfLine(line: string): string {
   return itemsOf(line) + (rest.replace(/[^\p{L}\p{M}\p{N}]/gu, '') || rest.replace(/[\s\\]/g, ''));
 }
 
-const signsOf = (lines: readonly string[]): string =>
+const withoutTargets = (lines: readonly string[]): string[] =>
   lines
     .join('')
     .replace(/\]\((?:\\[\s\S]?|[^\\)])*(\)|$)/g, (target, end) => (end === '' ? target : ''))
     .replace(/&(?:#x?[0-9a-f]+|[a-z]+);|\\vert\b/gi, '')
-    .split(/\r?\n|<br \/>/)
-    .map(signsOfLine)
-    .join('');
+    .split(/\r?\n|<br \/>/);
+
+const signsOf = (lines: readonly string[]): string =>
+  withoutTargets(lines).map(signsOfLine).join('');
+
+const wordsOf = (lines: readonly string[]): string[] =>
+  withoutTargets(lines).flatMap((line) => line.match(WORD) ?? []);
+
+const countOf = (words: readonly string[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
+};
+
+function wordsAdded(old: readonly string[], now: readonly string[]): string[] {
+  const left = countOf(wordsOf(old));
+  return wordsOf(now).filter((word) => {
+    const count = left.get(word) ?? 0;
+    left.set(word, count - 1);
+    return count <= 0;
+  });
+}
 
 function holdsAllOf(now: readonly string[], old: readonly string[]): boolean {
   const signs = [...signsOf(old)];
@@ -63,8 +98,23 @@ function holdsAllOf(now: readonly string[], old: readonly string[]): boolean {
   return met === signs.length;
 }
 
+export const holdSameWords = (a: string, b: string): boolean =>
+  signsOf(linesOf(a)) === signsOf(linesOf(b));
+
+function withoutCode(text: string): string {
+  const codeEndAt = inlineCodeEndScanner(text);
+  let kept = '';
+  let from = 0;
+  for (const { 0: sign, index } of text.matchAll(/\\.|`/g)) {
+    if (index < from || sign !== '`') continue;
+    kept += text.slice(from, index);
+    from = codeEndAt(index) ?? index + 1;
+  }
+  return kept + text.slice(from);
+}
+
 const pricesAsFormulasIn = (lines: readonly string[]): number =>
-  Array.from(lines.join('').matchAll(/\$\$([^$\n]+)\$\$/g)).filter(([, formula]) =>
+  Array.from(withoutCode(lines.join('')).matchAll(/\$\$([^$\n]+)\$\$/g)).filter(([, formula]) =>
     isProseAfterAmount(formula),
   ).length;
 
@@ -75,7 +125,10 @@ const isOneLineWithMore = (old: readonly string[], now: readonly string[]): bool
   /[\p{L}\p{N}]/u.test(signsOf(old)) &&
   holdsAllOf(now, old);
 
-const keyOf = (line: string): string => signsOf([line]) || line.trim();
+function keysOf(lines: readonly string[]): string[] {
+  const keys = lines.map((line) => signsOf([line]));
+  return lines.map((line, at) => keys[at] || `${line.trim()}\n${keys[at + 1] ?? ''}`);
+}
 
 const rowsOf = ({ from, to, nowFrom }: ChangedLines): ChangedLines[] =>
   Array.from({ length: to - from }, (_, row) => ({
@@ -86,15 +139,25 @@ const rowsOf = ({ from, to, nowFrom }: ChangedLines): ChangedLines[] =>
   }));
 
 function rangesOf(before: readonly string[], now: readonly string[]): ChangedLines[] | undefined {
-  const hunks = changedLines(before.map(keyOf), now.map(keyOf));
+  const hunks = changedLines(keysOf(before), keysOf(now));
   if (hunks === undefined) return undefined;
+  const linesOfRow = (row: ChangedLines): [string[], string[]] => [
+    [before[row.from]],
+    [now[row.nowFrom]],
+  ];
+  const differs = (row: ChangedLines): boolean => before[row.from] !== now[row.nowFrom];
   let [from, nowFrom] = [0, 0];
   const end = { from: before.length, to: before.length, nowFrom: now.length, nowTo: now.length };
   return [...hunks, end].flatMap((hunk) => {
     const kept = rowsOf({ from, to: hunk.from, nowFrom, nowTo: hunk.nowFrom });
     [from, nowFrom] = [hunk.to, hunk.nowTo];
-    const respelled = kept.filter((row) => before[row.from] !== now[row.nowFrom]);
-    return hunk === end ? respelled : [...respelled, hunk];
+    const changed = hunk.to - hunk.from === hunk.nowTo - hunk.nowFrom ? rowsOf(hunk) : [];
+    const isRowByRow =
+      changed.length > 0 &&
+      changed.every((row) => !differs(row) || isOneLineWithMore(...linesOfRow(row)));
+    const respelled = kept.filter(differs);
+    if (hunk === end) return respelled;
+    return [...respelled, ...(isRowByRow ? changed.filter(differs) : [hunk])];
   });
 }
 
@@ -113,17 +176,57 @@ function rangesToWeigh(
   return joined;
 }
 
-export type AcceptsLines = (at: number, lines: string, now: string) => boolean;
+export interface LinePlaces {
+  readonly inText: LineRange;
+  readonly ofPage: LineRange;
+}
+
+export type AcceptsLines = (at: number, lines: string, now: string, places: LinePlaces) => boolean;
+
+interface Part {
+  readonly form: NewForm;
+  readonly ofPage: LineRange;
+}
 
 export interface MendedText {
   readonly forms: readonly NewForm[];
   readonly holdsAll: boolean;
 }
 
+function withoutDoubledWords(
+  text: readonly string[],
+  page: readonly string[],
+  parts: readonly Part[],
+): readonly Part[] {
+  const added = new Map(
+    parts.map((part) => {
+      const { from, to, now } = part.form;
+      return [part, wordsAdded(text.slice(from, to), now)];
+    }),
+  );
+  const more = [...added.values()].flat();
+  if (more.length === 0) return parts;
+  const [inText, onPage] = [countOf(wordsOf(text)), countOf(wordsOf(page))];
+  const doubled = new Set<string>();
+  for (const [word, count] of countOf(more))
+    if ((inText.get(word) ?? 0) + count > (onPage.get(word) ?? 0)) doubled.add(word);
+  return parts.filter((part) => !added.get(part)?.some((word) => doubled.has(word)));
+}
+
+const holdsSigns = (line: string): boolean => signsOf([line]) !== '';
+
+function onlyAddsEmptyLines(text: readonly string[], { from, to, now }: NewForm): boolean {
+  const old = text.slice(from, to);
+  return (
+    now.length > old.length && now.filter(holdsSigns).join('') === old.filter(holdsSigns).join('')
+  );
+}
+
 function withoutLikeLines(text: readonly string[], forms: readonly NewForm[]): NewForm[] {
+  const rewriting = new Set(forms.filter((form) => !onlyAddsEmptyLines(text, form)));
   const numbers = new Map<string, number>();
   const formAt = new Map<number, number>();
-  for (const { from, to, now } of forms) {
+  for (const { from, to, now } of rewriting) {
     const form = JSON.stringify([text.slice(from, to), now]);
     const number = numbers.get(form) ?? numbers.size;
     numbers.set(form, number);
@@ -133,9 +236,12 @@ function withoutLikeLines(text: readonly string[], forms: readonly NewForm[]): N
   const inTwoForms = new Set<string>();
   for (const [at, line] of text.entries()) {
     if (!formOf.has(line)) formOf.set(line, formAt.get(at));
-    else if (formOf.get(line) !== formAt.get(at) && signsOf([line]) !== '') inTwoForms.add(line);
+    else if (formOf.get(line) !== formAt.get(at) && holdsSigns(line)) inTwoForms.add(line);
   }
-  return forms.filter(({ from, to }) => !text.slice(from, to).some((line) => inTwoForms.has(line)));
+  return forms.filter(
+    (form) =>
+      !rewriting.has(form) || !text.slice(form.from, form.to).some((line) => inTwoForms.has(line)),
+  );
 }
 
 export function newFormsFor(
@@ -143,7 +249,7 @@ export function newFormsFor(
   before: string,
   now: string,
   accepts: AcceptsLines,
-): MendedText {
+): MendedText | undefined {
   const lineEnd = documentBodyLineEnding(text);
   const isOpenAtEnd = !text.endsWith('\n');
   const inText = linesOf(isOpenAtEnd ? text + lineEnd : text);
@@ -151,52 +257,59 @@ export function newFormsFor(
   const printed = linesOf(now);
   const inNow = linesOf(spellLineEndings(now, lineEnd));
   const ranges = rangesOf(inBefore, printed);
-  const placeOf = placesIn(inText.map(keyOf), inBefore.map(keyOf));
-  if (ranges === undefined || placeOf === undefined) return { forms: [], holdsAll: false };
+  const placeOf = placesIn(keysOf(inText), keysOf(inBefore));
+  if (ranges === undefined || placeOf === undefined) return undefined;
   const isLiteral = literalLines(inText);
   const startOf = [0];
   for (const line of inText) startOf.push(startOf[startOf.length - 1] + line.length);
   const oldOf = ({ from, to }: NewForm): string[] => inText.slice(from, to);
-  const parts: NewForm[] = [];
+  const parts: Part[] = [];
   let end = 0;
   for (const range of rangesToWeigh(ranges, placeOf)) {
     let above = range.from - 1;
     while (above >= 0 && placeOf[above] === undefined) above -= 1;
-    const start = Math.max(end, (placeOf[above] ?? -1) + 1);
+    let start = Math.max(end, (placeOf[above] ?? -1) + 1);
     end = placeOf[range.to] ?? inText.length;
-    const next = inNow.slice(range.nowFrom, range.nowTo);
-    const isOneSided = start === end || next.length === 0;
+    let to = end;
+    let { nowFrom, nowTo } = range;
+    for (; start < to && nowFrom < nowTo && inText[start] === inNow[nowFrom]; start += 1)
+      nowFrom += 1;
+    for (; start < to && nowFrom < nowTo && inText[to - 1] === inNow[nowTo - 1]; to -= 1)
+      nowTo -= 1;
+    const ofPage: LineRange = [nowFrom, nowTo];
+    const next = inNow.slice(...ofPage);
+    const isOneSided = start === to || next.length === 0;
     const from = isOneSided ? Math.max(0, start - 1) : start;
-    const part = { from, to: end, now: [...inText.slice(from, start), ...next] };
-    if (oldOf(part).join('') !== part.now.join('')) parts.push(part);
+    const form = { from, to, now: [...inText.slice(from, start), ...next] };
+    if (oldOf(form).join('') !== form.now.join('')) parts.push({ form, ofPage });
   }
-  const mendedWith = (mayHoldMore: boolean): MendedText => {
-    const forms: NewForm[] = [];
-    let holdsAll = true;
-    for (const part of parts) {
-      const { from, to, now } = part;
-      const old = oldOf(part);
-      const isTaken =
-        old.length > 0 &&
-        (signsOf(old) === signsOf(now) || (mayHoldMore && isOneLineWithMore(old, now))) &&
-        pricesAsFormulasIn(now) <= pricesAsFormulasIn(old) &&
-        !isLiteral.slice(from, to).includes(true) &&
-        !now.some((line) => FENCE.test(line)) &&
-        ![old, now].some(holdsHalfANote) &&
-        accepts(startOf[from], old.join(''), now.join(''));
-      holdsAll &&= isTaken;
-      const last = forms.at(-1);
-      if (isTaken && (last === undefined || last.to <= from)) forms.push(part);
-      else if (isTaken && last !== undefined)
-        forms.splice(-1, 1, { ...last, to, now: [...last.now, ...now.slice(last.to - from)] });
+  const taken = parts.filter(({ form, ofPage }) => {
+    const { from, to, now } = form;
+    const old = oldOf(form);
+    return (
+      old.length > 0 &&
+      (signsOf(old) === signsOf(now) || isOneLineWithMore(old, now)) &&
+      pricesAsFormulasIn(now) <= pricesAsFormulasIn(old) &&
+      !isLiteral.slice(from, to).includes(true) &&
+      !literalLines(now).includes(true) &&
+      ![old, now].some(holdsHalfANote) &&
+      accepts(startOf[from], old.join(''), now.join(''), { inText: [from, to], ofPage })
+    );
+  });
+  const once = withoutDoubledWords(inText, inNow, taken);
+  const joined: NewForm[] = [];
+  for (const { form } of once) {
+    const last = joined.at(-1);
+    if (last === undefined || last.to <= form.from) joined.push(form);
+    else {
+      const now = [...last.now, ...form.now.slice(last.to - form.from)];
+      joined.splice(-1, 1, { from: last.from, to: form.to, now });
     }
-    const own = withoutLikeLines(inText, forms);
-    const last = own.at(-1);
-    if (isOpenAtEnd && last?.to === inText.length)
-      own.splice(-1, 1, { ...last, now: linesOf(last.now.join('').replace(/\r?\n$/, '')) });
-    return { forms: own, holdsAll: holdsAll && own.length === forms.length };
-  };
-  const mended = mendedWith(true);
-  const pageHoldsAll = holdsAllOf(inNow, linesOf(inNewForm(text, mended.forms)));
-  return pageHoldsAll ? mended : mendedWith(false);
+  }
+  const forms = withoutLikeLines(inText, joined);
+  const holdsAll = once.length === parts.length && forms.length === joined.length;
+  const last = forms.at(-1);
+  if (isOpenAtEnd && last?.to === inText.length)
+    forms.splice(-1, 1, { ...last, now: linesOf(last.now.join('').replace(/\r?\n$/, '')) });
+  return { forms, holdsAll };
 }

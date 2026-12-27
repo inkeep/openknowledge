@@ -15,7 +15,10 @@ function pageAtSync(file: string, page: JSONContent) {
     isOMark: new Map(),
   });
   const hands = '1'.repeat(file.length + 1);
-  return { page: stored, authorship: { textInStep: file, hands, holdsWholePast: true } };
+  return {
+    page: stored,
+    authorship: { textInStep: file, hands, holdsWholePast: true, wasReadAsItStands: () => false },
+  };
 }
 
 function changedCallout(source: string): JSONContent {

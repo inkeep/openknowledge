@@ -129,7 +129,12 @@ import {
 } from './pre-drain-discriminator.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
-import { awaitsSpelling, letSpellingWait, readSource } from './waiting-spelling.ts';
+import {
+  awaitsSpelling,
+  mayAwaitSpelling,
+  readSource,
+  stopSpellingWait,
+} from './waiting-spelling.ts';
 
 const log = getLogger('server-observers');
 
@@ -1835,7 +1840,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       try {
         const frontmatter = readCurrentFm();
         refreshYTextWitness();
-        textDirty ||= awaitsSpelling(doc);
+        textDirty ||= mayAwaitSpelling(doc);
         priorFmForTelemetry = frontmatter;
       } catch (err) {
         telemetry.effect(() => incrementServerObserverError('b'));
@@ -1897,7 +1902,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     const currentText = ytext.toString();
     const wasSettled = currentText === lastSyncedYTextBytes;
     const mended = readSource(doc);
-    letSpellingWait(doc, mended, []);
+    stopSpellingWait(doc);
     doc.transact(() => {
       applyFastDiff(ytext, currentText, mended);
     }, OBSERVER_SYNC_ORIGIN);
@@ -1933,7 +1938,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           fragmentMutatedSinceConverge = false;
         }
         const ranA = beforePublication || xmlDirty;
-        if (ranA && awaitsSpelling(doc)) writeWaitingSpelling();
+        if (ranA && mayAwaitSpelling(doc)) writeWaitingSpelling();
         if (ranA) {
           xmlDirty = false;
           opts.onDispatch?.('a');

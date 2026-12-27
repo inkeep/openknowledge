@@ -9,6 +9,7 @@ import {
   normalizeBridge,
   parsedBodyOf,
   splitDocumentHeadBom,
+  splitFmBoundarySlot,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
@@ -29,6 +30,7 @@ import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
+import { misreadLines } from './misread-lines.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import { getLogger } from './runtime-logger.ts';
 import {
@@ -38,7 +40,13 @@ import {
 } from './server-observers.ts';
 import type { TextAuthorship } from './storage/providers.ts';
 import { takesFromPage } from './stored-page.ts';
-import { awaitsSpelling, letSpellingWait, readSource } from './waiting-spelling.ts';
+import {
+  awaitsSpelling,
+  letSpellingWait,
+  readSource,
+  reportTooManyLines,
+  stopSpellingWait,
+} from './waiting-spelling.ts';
 
 const log = getLogger('server-observers');
 
@@ -403,29 +411,46 @@ function waitWithStoredPage(
   documentName: string,
   stored: Node,
   authorship: TextAuthorship,
-  { mdManager, resolveEmbed, resolveSize }: FragmentSourceCheck,
+  { mdManager, schema, resolveEmbed, resolveSize }: FragmentSourceCheck,
   { fragmentBody, canonicalSource }: AttachedFragment,
 ): boolean {
   const { textInStep } = authorship;
-  const { body } = stripFrontmatter(textInStep);
+  const { frontmatter, body } = stripFrontmatter(textInStep);
+  const read = (text: string) =>
+    mdManager.parseWithFallback(
+      parsedBodyOf(text),
+      resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
+    );
   const readBody =
     canonicalSource?.body === body
-      ? canonicalSource.canonical
-      : mdManager.serialize(
-          mdManager.parseWithFallback(
-            parsedBodyOf(textInStep),
-            resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
-          ),
-        );
-  const written = (printed: string) =>
-    composeWithSourceHead(textInStep, splitDocumentHeadBom(printed).source).md;
-  const { forms, holdsAll } = newFormsFor(
+      ? splitFmBoundarySlot(frontmatter, canonicalSource.canonical).body
+      : mdManager.serialize(read(textInStep));
+  const written = (printed: string) => composeWithSourceHead(textInStep, printed).md;
+  const printedPage = written(fragmentBody);
+  const mended = newFormsFor(
     textInStep,
-    written(readBody),
-    written(fragmentBody),
-    takesFromPage(mdManager, authorship, stored.toJSON()),
+    written(splitDocumentHeadBom(readBody).source),
+    printedPage,
+    takesFromPage(
+      mdManager,
+      authorship,
+      stored.toJSON(),
+      misreadLines(
+        authorship,
+        doc.getXmlFragment('default'),
+        schema,
+        printedPage,
+        (page) => written(mdManager.serialize(page)),
+        read,
+      ),
+    ),
   );
-  letSpellingWait(doc, textInStep, forms);
+  if (mended === undefined) {
+    reportTooManyLines(documentName);
+    return false;
+  }
+  const { forms, holdsAll } = mended;
+  letSpellingWait(doc, documentName, textInStep, forms);
   return holdsAll && forms.length > 0 && doc.getText('source').toString() === textInStep;
 }
 
@@ -442,7 +467,7 @@ function textWinsOnFailure(documentPath: string, doc: Y.Doc, weigh: () => boolea
   try {
     return weigh();
   } catch (err) {
-    letSpellingWait(doc, '', []);
+    stopSpellingWait(doc);
     reportTextWins(documentPath, err, 'Could not weigh the stored page against the text of');
     return false;
   }
@@ -621,6 +646,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
               ? {}
               : { parseEquivalenceMemo: memo }),
           });
+          authorship = undefined;
           cleanups.set(documentName, unsubscribe);
           bridgeAttachments.set(doc, 'attached');
           return true;

@@ -842,7 +842,8 @@ describe('through the real observers a source block someone types in', () => {
       text.delete(at, onPage.length);
       text.insert(at, inFile);
     });
-    letSpellingWait(server, source(), newFormsFor(source(), source(), mended, () => true).forms);
+    const { forms = [] } = newFormsFor(source(), source(), mended, () => true) ?? {};
+    letSpellingWait(server, 'page', source(), forms);
     onTestFinished(
       setupServerObservers({
         doc: server,

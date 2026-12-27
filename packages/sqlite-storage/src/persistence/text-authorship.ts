@@ -1,8 +1,13 @@
 import {
   afterTextEvent,
+  blockId,
   type CollaborationPersistence,
+  changedSince,
   type DocId,
   getLogger,
+  type LineRows,
+  rowsAfterTextEvent,
+  rowsBeforeTheLog,
   type TextAuthorship,
   type WrittenText,
   wholeHands,
@@ -113,6 +118,48 @@ export function readTextAuthorshipInTransaction(
   }
 }
 
+function blocksAround(inside: unknown, known: ReadonlySet<Y.XmlElement>): Y.XmlElement[] {
+  const blocks: Y.XmlElement[] = [];
+  for (let at = inside; at instanceof Y.XmlElement && !known.has(at); at = at.parent)
+    blocks.push(at);
+  return blocks;
+}
+
+function blocksIn(
+  { target, changes }: Y.YEvent<Y.XmlElement | Y.XmlText>,
+  known: ReadonlySet<Y.XmlElement>,
+): Y.XmlElement[] {
+  const within = (type: unknown): Y.XmlElement[] =>
+    type instanceof Y.XmlElement ? [type, ...type.toArray().flatMap(within)] : [];
+  const added = target instanceof Y.XmlText ? [] : [...changes.added];
+  return [
+    ...blocksAround(target instanceof Y.XmlText ? target.parent : target, known),
+    ...added.flatMap(({ content }) => content.getContent().flatMap(within)),
+  ];
+}
+
+interface TextInLog {
+  readonly written: WrittenText;
+  readonly lines: LineRows;
+}
+
+function authorshipOf(
+  { written, lines }: TextInLog,
+  rowThatRead: ReadonlyMap<string, number>,
+  holdsWholePast: boolean,
+): TextAuthorship {
+  const hasChangedSince = changedSince(lines);
+  return {
+    textInStep: wholeText(written),
+    hands: wholeHands(written),
+    holdsWholePast,
+    wasReadAsItStands: (block, inText) => {
+      const row = rowThatRead.get(block);
+      return row !== undefined && !hasChangedSince(row, inText);
+    },
+  };
+}
+
 function followLog(
   tx: BrainTransaction,
   docId: DocId,
@@ -124,39 +171,47 @@ function followLog(
     if (start >= FIRST_SEQ && !replayContiguousInTransaction(tx, page, docId, epoch, start).ok)
       return undefined;
     const source = page.getText('source');
-    let written = writtenByOthers(source.toString());
+    let text: TextInLog = {
+      written: writtenByOthers(source.toString()),
+      lines: rowsBeforeTheLog(source.toString()),
+    };
     const cameAsOneRow =
       start < FIRST_SEQ && rows[0]?.session === RESIDUAL_DERIVE_SESSION ? rows[0].seq : undefined;
-    let inStep: WrittenText | undefined = wasInStepAt(tx, docId, epoch, start)
-      ? written
-      : undefined;
+    let inStep = wasInStepAt(tx, docId, epoch, start) ? text : undefined;
     let isDerived = false;
+    let changedBlocks = new Set<Y.XmlElement>();
     let changedPage = false;
+    const rowThatRead = new Map<string, number>();
+    let row = 0;
     source.observe((event) => {
-      written = afterTextEvent(written, event, isDerived ? 'server' : 'others');
+      text = {
+        written: afterTextEvent(text.written, event, isDerived ? 'server' : 'others'),
+        lines: rowsAfterTextEvent(text.lines, event, row),
+      };
     });
-    page.getXmlFragment('default').observeDeep(() => {
+    page.getXmlFragment('default').observeDeep((events) => {
       changedPage = true;
+      for (const event of events)
+        for (const block of blocksIn(event, changedBlocks)) changedBlocks.add(block);
     });
-    let read = 0;
     for (const [from, through] of replayPages(start, rows)) {
       for (const update of readBinaryPayloadRange(tx, 'update', { docId, epoch }, from, through)) {
-        const { seq, session } = rows[read];
-        read += 1;
+        const { seq, session } = rows[row];
+        row += 1;
         isDerived = session === RESIDUAL_DERIVE_SESSION && seq !== cameAsOneRow;
         changedPage = false;
-        const earlier = written;
+        changedBlocks = new Set();
+        const earlier = text;
         applyStoredUpdate(page, update);
-        if (changedPage || (isDerived && written !== earlier)) inStep = written;
+        if (changedPage || (isDerived && text !== earlier)) inStep = text;
+        const isReading = seq !== cameAsOneRow && (isDerived || text !== earlier);
+        for (const block of changedBlocks)
+          if (isReading) rowThatRead.set(blockId(block), row);
+          else rowThatRead.delete(blockId(block));
       }
     }
-    return (
-      inStep && {
-        textInStep: wholeText(inStep),
-        hands: wholeHands(inStep),
-        holdsWholePast: start < FIRST_SEQ && cameAsOneRow === undefined,
-      }
-    );
+    if (inStep === undefined) return undefined;
+    return authorshipOf(inStep, rowThatRead, start < FIRST_SEQ && cameAsOneRow === undefined);
   } finally {
     page.destroy();
   }

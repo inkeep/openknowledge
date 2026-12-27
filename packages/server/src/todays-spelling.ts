@@ -37,7 +37,7 @@ export function inTodaysSpelling(
   )
     return undefined;
   const respell = (version: string, forms: readonly NewForm[]): string => {
-    letSpellingWait(page, base, forms);
+    letSpellingWait(page, '', base, forms);
     return withWaitingSpelling(page, version);
   };
   keepStoredPage(page, embeds, () => authorship);
