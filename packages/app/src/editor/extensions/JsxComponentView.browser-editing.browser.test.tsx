@@ -195,6 +195,41 @@ describe('typing after a change to the properties of a block component', () => {
     await expect.element(page.getByText('Inside the red callout')).toBeVisible();
   });
 
+  async function openCalloutProperties(paragraph: HTMLElement) {
+    await userEvent.hover(paragraph);
+    await userEvent.click(page.getByRole('button', { name: 'Callout properties' }));
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+  }
+
+  test('goes where a click puts the caret in a callout whose properties were just changed', async () => {
+    const editor = mountEditor(CALLOUT);
+    const paragraph = await renderedCalloutParagraph();
+    await openCalloutProperties(paragraph);
+    await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
+
+    const behindInside = editor.view.coordsAtPos(textPosition(editor, 'Inside')).left;
+    await userEvent.click(paragraph, {
+      position: { x: behindInside - paragraph.getBoundingClientRect().left, y: 8 },
+    });
+    await typeOnceClosed(editor, ' well');
+
+    await expect.element(page.getByText('Inside well the callout')).toBeVisible();
+    await expect.element(page.getByText('New', { exact: true })).toBeVisible();
+  });
+
+  test('takes out only the divider that a click selects in a callout whose properties are open', async () => {
+    const editor = mountEditor('<Callout>\n\nInside the callout\n\n---\n\n</Callout>\n');
+    await openCalloutProperties(await renderedCalloutParagraph());
+    const divider = page.getByRole('separator');
+    divider.element().setAttribute('style', 'height: 1rem');
+
+    await userEvent.click(divider, { position: { x: 4, y: 8 } });
+    await typeOnceClosed(editor, '{Backspace}');
+
+    await expect.element(divider).not.toBeInTheDocument();
+    await expect.element(page.getByText('Inside the callout')).toBeVisible();
+  });
+
   test.each([
     ['changed', 'New'],
     ['unchanged', 'Old'],

@@ -889,7 +889,13 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     setPopoverOpen(true);
   };
 
-  const moveCaretOffBlock = ({ intoContent }: { intoContent: boolean }) => {
+  const moveCaretOffBlock = ({
+    intoContent,
+    keepSelection = false,
+  }: {
+    intoContent: boolean;
+    keepSelection?: boolean;
+  }) => {
     if (!isActiveDocument) return;
     requestAnimationFrame(() => {
       try {
@@ -900,14 +906,15 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         const { selection } = editor.state;
         const isWholePage = selection instanceof AllSelection;
         const isInBlock = selection.from >= p && selection.from < p + nodeSize;
+        const isThisBlock = selection instanceof NodeSelection && selection.from === p;
         if (!isWholePage && !isInBlock) return;
+        if (keepSelection && !isWholePage && !isThisBlock) return;
         const moveCaretBelow = () =>
           placeGapCursorAfterNode(editor.view, p, nodeSize) ||
           moveCaretAfterNode(editor.view, p, nodeSize);
         if (isSelfClosingLeaf) {
           if (moveCaretBelow()) return;
         } else if (intoContent) {
-          const isThisBlock = selection instanceof NodeSelection && selection.from === p;
           if (!isWholePage && !isThisBlock) return;
           if (moveCaretIntoNode(editor.view, p, nodeSize) || moveCaretBelow()) return;
         }
@@ -927,11 +934,16 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     });
   };
 
-  const handleOpenChange = (open: boolean) => {
+  const handleOpenChange = (open: boolean, reason: BasePopover.Root.ChangeEventReason) => {
     if (!open) settleFocusedProp();
     if (open) setPanelFocusProp(undefined);
     setPopoverOpen(open);
-    if (!open) moveCaretOffBlock({ intoContent: false });
+    if (!open) {
+      moveCaretOffBlock({
+        intoContent: false,
+        keepSelection: reason === 'outside-press' || reason === 'focus-out',
+      });
+    }
   };
 
   const finishProperties = () => {
@@ -967,7 +979,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
       open={isActiveDocument && popoverOpen}
       onOpenChange={(open, details) => {
         if (!open && PANEL_LEFT_REASONS.has(details.reason)) panelInteractedOutside.current = true;
-        handleOpenChange(open);
+        handleOpenChange(open, details.reason);
       }}
     >
       <NodeViewWrapper
