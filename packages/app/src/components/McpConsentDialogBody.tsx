@@ -347,7 +347,10 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
   const skillsChecked = skillsChoice ?? (firstRun || skillsInstalled);
   const connecting = connectChecked && hasEditors;
   const installingSkills = skillsChecked && skillsOffered;
-  const [pathChecked, setPathChecked] = useState(true);
+  const [pathChoice, setPathChoice] = useState<boolean | undefined>(
+    firstRun || pathInstall.needsRepair === true ? true : undefined,
+  );
+  const pathChecked = pathChoice === true;
   const [keepRunningChecked, setKeepRunningChecked] = useState(true);
   const iconPlace = useBackgroundHostIconPlace();
   const iconOnly = startAtLoginNeedsNewerMacOS();
@@ -400,7 +403,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
     const turnOnBackground = keepRunningShown && keepRunningChecked;
     const result = await store.confirm({
       editorIds: connecting ? editors.map((e) => e.id) : [],
-      pathInstall: pathActionable ? pathChecked : undefined,
+      pathInstall: pathActionable ? pathChoice : undefined,
       skills: !skillsOffered
         ? undefined
         : skillsChecked
@@ -556,7 +559,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                       id={`${idPrefix}-path`}
                       checked={pathActionable ? pathChecked : true}
                       disabled={busy || !pathActionable}
-                      onCheckedChange={() => setPathChecked((prev) => !prev)}
+                      onCheckedChange={() => setPathChoice((prev) => !prev)}
                       data-testid="mcp-consent-path-checkbox"
                     />
                     <span className="flex min-w-0 flex-1 items-center gap-1.5 pe-28 text-sm font-medium text-foreground">

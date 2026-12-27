@@ -1456,7 +1456,7 @@ describe('computePathInstallDescriptor', () => {
 
     unlinkSync(join(h, '.openknowledge', 'bin', 'openknowledge'));
 
-    expect(descriptor().alreadyInstalled).toBe(false);
+    expect(descriptor()).toMatchObject({ alreadyInstalled: false, needsRepair: true });
   });
 
   test('fresh zsh machine: touchable rc files listed tildified, nothing installed yet', () => {
@@ -1836,6 +1836,9 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     const marker = readMarkerFile(h);
     expect(marker.rcFiles).toEqual([]);
     expect((marker.consent as { status: string }).status).toBe('declined');
+    expect(
+      computePathInstallDescriptor({ platform: 'darwin', home: h, env, executablePath: EXE }),
+    ).not.toHaveProperty('needsRepair');
     expect(marker.rcOptOuts).toEqual([]);
     expect(
       computePathInstallStatus({ executablePath: undefined, platform: 'darwin', home: h, env })

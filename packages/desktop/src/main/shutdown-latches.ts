@@ -1,6 +1,10 @@
 import type { DesktopLogger } from './desktop-logger.ts';
 
-export type ShutdownLatchReason = 'before-quit' | 'prepare-for-relaunch' | 'before-quit-for-update';
+export type ShutdownLatchReason =
+  | 'session-end'
+  | 'before-quit'
+  | 'prepare-for-relaunch'
+  | 'before-quit-for-update';
 
 export type QuitCancelSource =
   | 'person-stayed'

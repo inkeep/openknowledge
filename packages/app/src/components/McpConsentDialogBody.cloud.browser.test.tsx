@@ -107,6 +107,54 @@ test('Cloud first run leaves the MCP box unticked and the Skill ticked, and Fini
   );
 });
 
+test('reopening setup leaves the terminal command off until selected again', async () => {
+  const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
+  expect(screen.getByTestId(PATH)).not.toBeChecked();
+  await userEvent.click(screen.getByTestId(PATH));
+  await page.getByTestId('mcp-consent-add').click();
+  expect(confirms[0]?.pathInstall).toBe(true);
+});
+
+test('finishing setup leaves an untouched terminal command alone but sends an explicit withdrawal on retry', async () => {
+  const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' }, [
+    'MCP write failed',
+    'MCP write failed',
+  ]);
+  const command = page.getByTestId(PATH);
+  const finish = page.getByTestId('mcp-consent-add');
+
+  await expect.element(command).not.toBeChecked();
+  await finish.click();
+  await expect.element(command).toBeEnabled();
+  await command.click();
+  await finish.click();
+  await expect.element(command).toBeEnabled();
+  await command.click();
+  await finish.click();
+  expect(confirms.map((request) => request.pathInstall)).toEqual([undefined, true, false]);
+});
+
+test('reopening setup keeps an enabled command that needs repair selected until it is unticked', async () => {
+  const confirms = await renderCloudSetup(
+    {
+      ...PAYLOAD,
+      origin: 'reconfigure',
+      pathInstall: { ...PAYLOAD.pathInstall, needsRepair: true },
+    },
+    ['MCP write failed'],
+  );
+  const command = page.getByTestId(PATH);
+  const finish = page.getByTestId('mcp-consent-add');
+
+  await expect.element(command).toBeChecked();
+  await finish.click();
+  await expect.element(command).toBeEnabled();
+  await command.click();
+  await expect.element(command).not.toBeChecked();
+  await finish.click();
+  expect(confirms.map((request) => request.pathInstall)).toEqual([true, false]);
+});
+
 test('reopening setup without an installed Skill starts unchecked and allows installing it', async () => {
   const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
   const skill = page.getByTestId(SKILL);
@@ -114,7 +162,7 @@ test('reopening setup without an installed Skill starts unchecked and allows ins
   await skill.click();
   await page.getByTestId('mcp-consent-add').click();
   expect(confirms).toEqual([
-    { editorIds: ['claude', 'cursor'], pathInstall: true, skills: ['discovery'] },
+    { editorIds: ['claude', 'cursor'], pathInstall: undefined, skills: ['discovery'] },
   ]);
 });
 
@@ -124,7 +172,7 @@ test('reopening setup without an installed Skill and finishing for another optio
   await userEvent.click(screen.getByTestId(MCP));
   expect(screen.getByTestId(SKILL)).not.toBeChecked();
   await page.getByTestId('mcp-consent-add').click();
-  expect(confirms).toEqual([{ editorIds: [], pathInstall: true, skills: undefined }]);
+  expect(confirms).toEqual([{ editorIds: [], pathInstall: undefined, skills: undefined }]);
 });
 
 test('unticking the Skill after a refused Finish that ticked it asks to remove it', async () => {
@@ -147,17 +195,17 @@ test('reopening setup with the Skill installed allows explicitly removing it', a
     globalSkills: PAYLOAD.globalSkills.map((skill) => ({ ...skill, installed: true })),
   });
 
-  expect(screen.getByTestId(PATH)).toBeChecked();
+  expect(screen.getByTestId(PATH)).not.toBeChecked();
   expect(screen.getByTestId(MCP)).toBeChecked();
   expect(screen.getByTestId(SKILL)).toBeChecked();
 
   await userEvent.click(screen.getByTestId(MCP));
   await userEvent.click(screen.getByTestId(SKILL));
-  expect(screen.getByTestId(PATH)).toBeChecked();
+  expect(screen.getByTestId(PATH)).not.toBeChecked();
   expect(screen.getByTestId(MCP)).not.toBeChecked();
   expect(screen.getByTestId(SKILL)).not.toBeChecked();
   await page.getByTestId('mcp-consent-add').click();
-  expect(confirms).toEqual([{ editorIds: [], pathInstall: true, skills: [] }]);
+  expect(confirms).toEqual([{ editorIds: [], pathInstall: undefined, skills: [] }]);
 });
 
 test('an unticked Finish that leaves edited copies in place names each folder as a path in a notice', async () => {

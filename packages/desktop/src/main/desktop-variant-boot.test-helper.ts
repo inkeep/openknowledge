@@ -29,6 +29,7 @@ export interface VariantBootObservation {
   readonly protocolCloudProjects: boolean | null;
   readonly shellWindowMainInstalled: boolean;
   readonly landingInstalled: boolean;
+  readonly windowsSaved: Record<'whileAsking' | 'atSessionEnd', readonly number[]>;
   readonly accessibilityToldToLoadedPage: readonly unknown[];
   readonly macWindowButtonTops: Record<'pageLoad' | 'zoom' | 'leaveFullScreen', number>;
 }
@@ -75,6 +76,7 @@ export async function runDesktopVariantBoot(
   let protocolCloudBrains: boolean | null = null;
   let shellWindowMainInstalled = false;
   let landingInstalled = false;
+  const savedWindowCounts: number[] = [];
 
   const proxy = createRecursiveProxy();
 
@@ -122,7 +124,7 @@ export async function runDesktopVariantBoot(
       return v === undefined ? proxy : typeof v === 'function' ? v.bind(t) : v;
     },
   });
-  const windows: MacWindow[] = [];
+  const windows: BootWindow[] = [];
   class BrowserWindow extends EventEmitter {
     static getAllWindows() {
       return windows;
@@ -137,7 +139,7 @@ export async function runDesktopVariantBoot(
       return null;
     }
   }
-  class MacWindow extends BrowserWindow {
+  class BootWindow extends BrowserWindow {
     zoomLevel = 0;
     fullScreen = false;
     readonly toldAccessibility: unknown[] = [];
@@ -180,6 +182,7 @@ export async function runDesktopVariantBoot(
     ['./resolve-detached-spawn-args.ts', await import('./resolve-detached-spawn-args.ts')],
     ['./app-windows/renderer-dev-url.ts', await import('./app-windows/renderer-dev-url.ts')],
     ['./menu-dispatch-role.ts', await import('./menu-dispatch-role.ts')],
+    ['./shutdown-latches.ts', await import('./shutdown-latches.ts')],
     ['./single-instance.ts', await import('./single-instance.ts')],
     ['./update-preparation.ts', await import('./update-preparation.ts')],
     ['./window-chrome.ts', await import('./window-chrome.ts')],
@@ -306,7 +309,7 @@ export async function runDesktopVariantBoot(
     if (spec === './landing/install.ts')
       values.installLanding = () => {
         landingInstalled = true;
-        return proxy;
+        return { saveWindows: () => savedWindowCounts.push(windows.length) };
       };
     if (spec === './endpoint-client/account-read.ts')
       values.createAccountRead = () => ({
@@ -371,7 +374,7 @@ export async function runDesktopVariantBoot(
     await options.registerIpcHandlers();
 
     Object.defineProperty(process, 'platform', { value: 'darwin' });
-    const win = new MacWindow();
+    const win = new BootWindow();
     windows.push(win);
     app.emit('browser-window-created', {}, win);
     const zoom = (role: WindowZoom) =>
@@ -386,6 +389,18 @@ export async function runDesktopVariantBoot(
     zoom('resetZoom');
     win.fullScreen = false;
     win.emit('leave-full-screen');
+    const leaveFullScreen = win.buttonPosition.y;
+
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const end = { reasons: ['logoff'] };
+    win.emit('query-session-end', end);
+    const second = new BootWindow();
+    windows.push(second);
+    app.emit('browser-window-created', {}, second);
+    for (const window of windows) window.emit('query-session-end', end);
+    const whileAsking = [...savedWindowCounts];
+    for (const window of windows) window.emit('session-end', end);
+    const atSessionEnd = [...savedWindowCounts];
 
     return {
       variant,
@@ -398,8 +413,9 @@ export async function runDesktopVariantBoot(
       protocolCloudProjects: protocolCloudBrains,
       shellWindowMainInstalled,
       landingInstalled,
+      windowsSaved: { whileAsking, atSessionEnd },
       accessibilityToldToLoadedPage: win.toldAccessibility,
-      macWindowButtonTops: { pageLoad, zoom: zoomed, leaveFullScreen: win.buttonPosition.y },
+      macWindowButtonTops: { pageLoad, zoom: zoomed, leaveFullScreen },
     };
   } finally {
     hook.deregister();

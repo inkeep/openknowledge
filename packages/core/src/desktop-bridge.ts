@@ -3127,6 +3127,7 @@ export interface OkMcpWiringShowPayload {
     readonly rcFilesToTouch: readonly string[];
     readonly commandName?: string;
     readonly alreadyInstalled: boolean;
+    readonly needsRepair?: true;
   };
   readonly globalSkills: readonly {
     readonly installed: boolean;

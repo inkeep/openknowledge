@@ -6663,6 +6663,7 @@ function bootPrimaryInstance(): void {
     win.on('closed', refreshMenuWhenNoWindowIsFocused);
     win.on('session-end', (event) => {
       sessionEnding = true;
+      shutdownLatches.latch('session-end');
       if (crashDetection === null || osShutdownNoted) return;
       osShutdownNoted = true;
       crashDetection.noteOsShutdown(event.reasons);

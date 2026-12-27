@@ -1180,16 +1180,15 @@ export function computePathInstallDescriptor(opts: {
   const { shellDetected, rcFilesToTouch, state, needsFix, waitsForInstalledApp } =
     computePathInstallStatus(opts);
   const installerOwnsPath = (opts.platform ?? process.platform) === 'win32';
+  const commandOn = !installerOwnsPath && state !== 'not-installed' && isTerminalCommandOn(opts);
+  const alreadyInstalled =
+    installerOwnsPath || (commandOn && state === 'installed' && !needsFix && !waitsForInstalledApp);
   return {
     commandName: COMMAND,
     shellDetected,
     rcFilesToTouch,
-    alreadyInstalled:
-      installerOwnsPath ||
-      (state === 'installed' &&
-        needsFix !== true &&
-        waitsForInstalledApp !== true &&
-        isTerminalCommandOn(opts)),
+    alreadyInstalled,
+    ...(commandOn && !alreadyInstalled ? { needsRepair: true } : {}),
   };
 }
 

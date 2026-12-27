@@ -457,12 +457,7 @@ export type McpWiringEditorId = EditorId;
 export type McpWiringDetectedEditor = OkMcpWiringDetectedEditor;
 export type McpWiringDetection = OkMcpWiringDetection;
 
-export interface McpWiringPathInstallDescriptor {
-  readonly shellDetected: boolean;
-  readonly rcFilesToTouch: readonly string[];
-  readonly commandName?: string;
-  readonly alreadyInstalled: boolean;
-}
+export type McpWiringPathInstallDescriptor = OkMcpWiringShowPayload['pathInstall'];
 
 export type McpWiringConfirmRequest = OkMcpWiringConfirmRequest;
 
