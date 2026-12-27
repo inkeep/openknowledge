@@ -2184,6 +2184,9 @@ msgstr "nowy panel po lewej stronie {0}"
 msgid "a new pane to the right of {0}"
 msgstr "nowy panel po prawej stronie {0}"
 
+msgid "A new, empty place for your pages."
+msgstr "Nowe, puste miejsce na Twoje strony."
+
 msgid "A newer handoff replaced this retry."
 msgstr "Nowsze przekazanie zastąpiło tę próbę ponowienia."
 
@@ -2294,9 +2297,6 @@ msgstr "Nie można zastosować przygotowanego wyboru konfliktu. Zmień lub usuń
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "Osiągnięto limit miejsca. Plik zostanie przesłany, gdy zwolni się miejsce."
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "Baza wiedzy zespołu, osobista wiki, dokumenty projektu..."
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "Zmienna potrzebuje dwóch nawiasów klamrowych z każdej strony, na przykład {filenameVariable}."
@@ -3355,9 +3355,6 @@ msgstr "Rozliczenia obszaru {name} wymagają uwagi, więc nie możesz jeszcze do
 msgid "Billing period"
 msgstr "Okres rozliczeniowy"
 
-msgid "Bird wiki"
-msgstr "Wiki o ptakach"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "Zgłaszanie błędów wymaga aplikacji desktopowej OpenKnowledge."
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "Błędy, awarie albo sprawiało wrażenie niestabilnego"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "Zbuduj bazę wiedzy do badań konkurencji. Zacznij od strony przeglądu, a potem dodaj powiązane linkami strony dla każdej konkurencji, ich produktów i cen oraz źródeł stojących za każdym twierdzeniem."
+msgid "Build a wiki"
+msgstr "Zbuduj wiki"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "Zbuduj wiki wiedzy o różnych typach ptaków nielotnych. Zacznij od strony przeglądu, a potem dodaj powiązane linkami strony dla każdej głównej grupy (ratyty, takie jak struś, emu i kiwi; pingwiny; oraz nielotne wodniki), regionów, w których żyją, oraz osi czasu pokazującej, jak rozwinęła się utrata zdolności do lotu."
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Zbuduj wiki o ptakach nielotnych: stronę przeglądu z linkami do stron o każdej głównej grupie, o tym, gdzie żyją, i o tym, jak utraciły zdolność lotu."
 
 msgid "Bullet list"
 msgstr "Lista punktowana"
@@ -4400,8 +4397,14 @@ msgstr "Trwa włączanie dostępu firmowego dla <0>{requestedDomain}</0>."
 msgid "Company emails require a paid workspace seat."
 msgstr "Firmowe adresy e-mail wymagają płatnego miejsca w obszarze roboczym."
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Porównaj pięć popularnych narzędzi do zarządzania projektami: utwórz stronę o każdym z nich, opisującą, co robi, dla kogo jest i ile kosztuje, z linkami na stronie porównania. Informacje weź z oficjalnej strony internetowej każdego narzędzia i dodaj do niej link."
+
 msgid "Compare to current"
 msgstr "Porównaj z bieżącą stroną"
+
+msgid "Compare tools"
+msgstr "Porównaj narzędzia"
 
 msgid "Comparison"
 msgstr "Porównanie"
@@ -4430,17 +4433,11 @@ msgstr "Upłynął limit czasu porównania. Wyświetlane jest źródło."
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility musi być tekstem o długości od 1 do 500 znaków"
 
-msgid "Competitor research"
-msgstr "Analiza konkurencji"
-
 msgid "Completed:"
 msgstr "Ukończono:"
 
 msgid "Component boundary navigation"
 msgstr "Nawigacja po granicach komponentów"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "Skondensuj mój plik AGENTS.md do mniej niż 40 tys. znaków"
 
 msgid "Configure agents"
 msgstr "Konfiguracja agentów"
@@ -5799,8 +5796,14 @@ msgstr "Utwórz nowy element listy z bieżącego elementu listy."
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "Utwórz nowy mózg OpenKnowledge w wybranym folderze."
 
-msgid "Create a new spec file for my user story"
-msgstr "Utwórz nowy plik specyfikacji dla mojej historii użytkownika"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Utwórz nowy prywatny mózg o nazwie Ptaki nielotne i zbuduj w nim wiki: stronę przeglądu z linkami do stron o każdej głównej grupie, o tym, gdzie żyją, i o tym, jak utraciły zdolność lotu."
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Utwórz nowy prywatny mózg o nazwie Narzędzia do zarządzania projektami i porównaj w nim pięć popularnych narzędzi: utwórz stronę o każdym z nich, opisującą, co robi, dla kogo jest i ile kosztuje, z linkami na stronie porównania. Informacje weź z oficjalnej strony internetowej każdego narzędzia i dodaj do niej link."
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Utwórz nowy prywatny mózg o nazwie Podręcznik zespołu i napisz w nim początkowy podręcznik dla małego zespołu zdalnego: stronę główną z linkami do stron o tym, jak się komunikujemy, prowadzimy spotkania i podejmujemy decyzje, z praktycznymi poradami na każdej z nich."
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "Utwórz umiejętność osobistą, dostępną we wszystkich mózgach. Jest zapisywana w <0>{globalHome}</0>."
@@ -6150,9 +6153,6 @@ msgstr "Odmów"
 msgid "Describe the skill you want to create"
 msgstr "Opisz umiejętność, którą chcesz utworzyć"
 
-msgid "Describe what you want to create to continue"
-msgstr "Opisz, co chcesz utworzyć, aby kontynuować"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "opis"
@@ -6332,9 +6332,6 @@ msgstr "Statystyki dokumentu"
 msgid "Document suggestions"
 msgstr "Podpowiedzi dokumentów"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "Opisz architekturę tego repozytorium: utwórz stronę przeglądową prowadzącą do osobnej strony każdego głównego modułu, opisującą jego obowiązki i punkty wejścia."
-
 msgid "Documentation"
 msgstr "Dokumentacja"
 
@@ -6454,12 +6451,6 @@ msgstr "Pobieranie wersji {version}"
 
 msgid "Downloads Folder"
 msgstr "Folder Pobrane rzeczy"
-
-msgid "Draft a spec"
-msgstr "Napisz specyfikację"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "Napisz techniczną specyfikację mojego projektu. Zacznij od przeglądu, potem dodaj powiązane strony o architekturze, kluczowych modułach i otwartych pytaniach, wszystkie powiązane ze spisem specyfikacji."
 
 msgid "Drag {keyName} to reorder"
 msgstr "Przeciągnij {keyName}, aby zmienić kolejność"
@@ -6821,9 +6812,6 @@ msgstr "Kończy się wcześniej."
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "Kończy się {endDate}. Potem obszar roboczy jest tylko do odczytu, dopóki właściciel nie wykupi subskrypcji."
-
-msgid "Eng specs"
-msgstr "Specyfikacje inżynierskie"
 
 msgid "Enlarge {0}"
 msgstr "Powiększ {0}"
@@ -7377,8 +7365,14 @@ msgstr "Znajdź w pliku"
 msgid "Find next match"
 msgstr "Znajdź następne dopasowanie"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "Znajdź w tym mózgu strony o pokrewnych tematach i dodaj między nimi linki tam, gdzie czytelnik chciałby przejść dalej."
+
 msgid "Find previous match"
 msgstr "Znajdź poprzednie dopasowanie"
+
+msgid "Find what's missing"
+msgstr "Znajdź, czego brakuje"
 
 msgid "Finding a folder"
 msgstr "Szukanie folderu"
@@ -9152,6 +9146,9 @@ msgstr "Pozwól klawiszowi Tab opuścić edytor kodu zamiast wcięcia."
 msgid "Let us follow up by email"
 msgstr "Pozwól, że skontaktujemy się e-mailem"
 
+msgid "Let's build knowledge."
+msgstr "Budujmy wiedzę."
+
 msgid "Let's get set up."
 msgstr "Skonfigurujmy wszystko."
 
@@ -9181,6 +9178,9 @@ msgstr "Link"
 
 msgid "Link copied"
 msgstr "Link skopiowany"
+
+msgid "Link related pages"
+msgstr "Podlinkuj powiązane strony"
 
 msgid "Link target"
 msgstr "Cel linku"
@@ -9472,9 +9472,6 @@ msgstr "Zarządzanie połączeniami agentów jest niedostępne w tej wersji."
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "Wiele plików w tym folderze zostało jednocześnie usuniętych lub edytowanych. Nic się nie synchronizuje, dopóki ich nie przejrzysz."
-
-msgid "Map the architecture"
-msgstr "Zmapuj architekturę"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "Oznacz blok jako źródło prawdy. Lustra w innych miejscach aktualizują się na bieżąco podczas jego edycji."
@@ -11807,12 +11804,6 @@ msgstr "Lista numerowana"
 msgid "Ordered List"
 msgstr "Lista numerowana"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "Uporządkuj moje istniejące specyfikacje w powiązany indeks podzielony na obszary i oznacz te, które rozjechały się z aktualnym kodem."
-
-msgid "Organize specs"
-msgstr "Uporządkuj specyfikacje"
-
 msgid "Orphan mode"
 msgstr "Tryb osieroconych"
 
@@ -12557,8 +12548,8 @@ msgstr "Aktywuj ponownie konto"
 msgid "Reactivate your account to use it again."
 msgstr "Aktywuj ponownie swoje konto, aby znów z niego korzystać."
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "Przeanalizuj ten projekt i przygotuj specyfikację techniczną najbardziej złożonego modułu: przegląd, architekturę, kluczowe pliki i otwarte pytania, wszystkie powiązane ze strony indeksu specyfikacji."
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "Przeczytaj strony w tym mózgu i napisz stronę przeglądu, która wyjaśnia, co tu jest, grupuje strony według tematów i zawiera link do każdej z nich."
 
 msgid "Read-only"
 msgstr "Tylko do odczytu"
@@ -13228,9 +13219,6 @@ msgstr "Repozytorium"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Ponownie skanuje folder i łączy na nowo każdy plik, który nie jest synchronizowany. Nic nie jest usuwane; jeśli plik różni się od kopii w chmurze, zostaniesz zapytany, którą wersję zachować."
 
-msgid "Research the extinction of flightless birds"
-msgstr "Zbadaj wyginięcie ptaków nielotnych"
-
 msgid "Resend invite"
 msgstr "Wyślij zaproszenie ponownie"
 
@@ -13476,6 +13464,9 @@ msgstr "Przejrzyj zmiany"
 
 msgid "Review folder changes"
 msgstr "Przejrzyj zmiany w folderze"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "Przejrzyj strony w tym mózgu i napisz stronę z listą tego, czego brakuje, co jest niejasne lub nieaktualne, z linkiem do każdej strony, której to dotyczy."
 
 msgid "Review the writing"
 msgstr "Przejrzyj teksty"
@@ -14873,9 +14864,6 @@ msgstr "Rozpocznij zgłoszenie błędu ze zrzutem ekranu w jego aktualnym stanie
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "Rozpocznij czat przyciskiem ＋ albo uruchom agenta ze strony."
 
-msgid "Start a new brain from scratch."
-msgstr "Zacznij nowy mózg od zera."
-
 msgid "Start again"
 msgstr "Zacznij od nowa"
 
@@ -15129,8 +15117,8 @@ msgstr "Nawigacja w menu podpowiedzi"
 msgid "Suggestion menu open"
 msgstr "Otwarcie menu podpowiedzi"
 
-msgid "Summarize everything I changed this week"
-msgstr "Podsumuj wszystko, co zmieniłem w tym tygodniu"
+msgid "Summarize this"
+msgstr "Podsumuj to"
 
 msgid "Swap file sidebar and document panel"
 msgstr "Zamień miejscami panel plików i panel dokumentu"
@@ -18047,6 +18035,9 @@ msgstr "Włącz wtyczkę Slidev w Ustawieniach, aby zobaczyć podgląd slajdów.
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "Włącz, aby zezwolić na dostęp do czujników ruchu. Potrząśnięcie niczego nie wysyła."
 
+msgid "Turn this into a checklist"
+msgstr "Zamień to w listę kontrolną"
+
 msgid "Two of you now."
 msgstr "Widzę cię podwójnie."
 
@@ -18917,12 +18908,6 @@ msgstr "Co to robi"
 msgid "What were you doing?"
 msgstr "Co robiłeś?"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "Co chcesz utworzyć w mózgu {brainName}?"
-
-msgid "What would you like to build?"
-msgstr "Co chcesz utworzyć?"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "To, co udostępniasz, jest wysyłane do zespołu OpenKnowledge."
 
@@ -19131,8 +19116,17 @@ msgstr "Obszary robocze, do których możesz dołączyć"
 msgid "Workspaces you create or join show up here."
 msgstr "Tutaj pojawiają się obszary robocze, które tworzysz lub do których dołączasz."
 
+msgid "Write a handbook"
+msgstr "Napisz podręcznik"
+
 msgid "Write a reply"
 msgstr "Napisz odpowiedź"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Napisz początkowy podręcznik dla małego zespołu zdalnego: stronę główną z linkami do stron o tym, jak się komunikujemy, prowadzimy spotkania i podejmujemy decyzje, z praktycznymi poradami na każdej z nich."
+
+msgid "Write an overview"
+msgstr "Napisz przegląd"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Napisz opis zwykłym tekstem w jednym wierszu, bez ukrytych znaków formatowania."

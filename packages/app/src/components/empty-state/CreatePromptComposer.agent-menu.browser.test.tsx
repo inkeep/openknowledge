@@ -354,13 +354,13 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
     await pressEnterInBrief();
     expect(launchCalls).toEqual([]);
     const enterError = screen.getByTestId('create-input-required');
-    expect(enterError.textContent).toBe('Describe what you want to create to continue');
+    expect(enterError.textContent).toBe('Type a question or request to continue');
     expect(enterError.getAttribute('role')).toBe('alert');
 
     await userEvent.click(screen.getByTestId('create-with-agent'));
     expect(launchCalls).toEqual([]);
     const clickError = screen.getByTestId('create-input-required');
-    expect(clickError.textContent).toBe('Describe what you want to create to continue');
+    expect(clickError.textContent).toBe('Type a question or request to continue');
     expect(clickError).not.toBe(enterError);
 
     await userEvent.fill(briefField(), 'Build a wiki');

@@ -299,7 +299,7 @@ describe('the empty Home', () => {
     await findHomeHeading('Welcome to OpenKnowledge');
     const cards = page().getAllByRole('button');
     expect(cards.map((card) => card.textContent)).toEqual([
-      'New brainStart a new brain from scratch.',
+      'New brainA new, empty place for your pages.',
       'Open folderTurn a folder on this computer into a brain.',
       'Open fileOpen a single Markdown file.',
     ]);

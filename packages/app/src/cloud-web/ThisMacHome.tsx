@@ -364,7 +364,7 @@ function EmptyThisMacHome({
         <EmptyHomeCard
           icon={PlusIcon}
           title={<Trans>New brain</Trans>}
-          description={<Trans>Start a new brain from scratch.</Trans>}
+          description={<Trans>A new, empty place for your pages.</Trans>}
           onClick={() => newBrain()}
         />
         <EmptyHomeCard

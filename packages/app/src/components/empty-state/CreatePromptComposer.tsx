@@ -97,6 +97,7 @@ import {
   useHomeArrivalShown,
 } from '@/lib/home-ask';
 import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
+import { thisDeviceOnboardingStore, useOnboardingCardState } from '@/lib/onboarding-card-store';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { toast } from '@/lib/toast';
 import {
@@ -128,6 +129,7 @@ export type ComposerHandOffOutcome =
 
 interface CreatePromptComposerProps {
   readonly scenario: CreateScenario;
+  readonly prompts?: CreateScenario;
   readonly className?: string;
   readonly actions?: ReactNode;
   readonly target?: ReactNode;
@@ -145,6 +147,7 @@ interface CreatePromptComposerProps {
   readonly outsideApps?: boolean;
   readonly terminalCliSource?: LauncherTerminalCliSource['kind'];
   readonly pages?: MentionPageSource;
+  readonly offersPrompts?: boolean;
 }
 
 interface ArrivalInInput {
@@ -170,6 +173,7 @@ function homeStillAsks(scenario: CreateScenario, words: string): boolean {
 
 export function CreatePromptComposer({
   scenario,
+  prompts = scenario,
   className,
   actions,
   target,
@@ -187,6 +191,7 @@ export function CreatePromptComposer({
   outsideApps = true,
   terminalCliSource = 'window-terminal',
   pages = OPEN_BRAIN_PAGES,
+  offersPrompts = true,
 }: CreatePromptComposerProps) {
   const { t } = useLingui();
   const { dispatch } = useHandoffDispatch();
@@ -245,7 +250,6 @@ export function CreatePromptComposer({
   const acceptsFiles = threadSelected;
   const agentCommands = useAgentCommands(threadSelected ? selection.agent.id : null);
   const commands = agentCommands ?? SLASH_COMMANDS_OFF;
-  const asksAnything = scenario === 'home' || scenario === 'existing-repo';
   const selectedAgentId: HandoffTarget | null = launcher.selectedTarget;
   const cliSelected = selectedCli !== null;
 
@@ -340,6 +344,8 @@ export function CreatePromptComposer({
 
   function handleEmptyChange(nextEmpty: boolean) {
     setIsEmpty(nextEmpty);
+    const text = inputRef.current?.getContent().instruction.trim();
+    setHoldsOwnText(!nextEmpty && !suggestions.some(({ prompt }) => prompt === text));
     if (!nextEmpty) setEmptySends(0);
     if (nextEmpty && seedHeld.current) {
       seedHeld.current = false;
@@ -373,7 +379,9 @@ export function CreatePromptComposer({
       if (seeded.has(file)) receivedSeedFiles.current.add(file);
   }, [pendingAttachments, seedFiles, filesOf]);
 
-  const suggestions = useCreateSuggestions(scenario);
+  const suggestions = useCreateSuggestions(prompts);
+  const { usedAgents } = useOnboardingCardState(thisDeviceOnboardingStore).steps;
+  const [holdsOwnText, setHoldsOwnText] = useState(initialDraftDoc !== undefined);
 
   const launchSequence = useRef(0);
   const submissionPending = useRef(false);
@@ -1022,7 +1030,8 @@ export function CreatePromptComposer({
     );
   }
 
-  const showsSuggestions = scenario === 'new-project' && suggestions.length > 0;
+  const showsSuggestions =
+    offersPrompts && scenario !== 'skill' && (scenario === 'new-project' || !usedAgents);
   const checkingCli = cliCheckHolds?.agentName;
 
   const canCreate = pendingRecipient !== null || pickUnavailable || selection.kind !== 'none';
@@ -1077,9 +1086,7 @@ export function CreatePromptComposer({
                 placeholder={
                   scenario === 'skill'
                     ? t`A PR reviewer, a release-notes writer, a deploy checklist...`
-                    : asksAnything
-                      ? t`Ask anything, or describe what you want to make`
-                      : t`A team knowledge base, a personal wiki, project docs...`
+                    : t`Ask anything, or describe what you want to make`
                 }
                 attachmentDrop={attachmentDrop}
                 onEmptyChange={handleEmptyChange}
@@ -1198,11 +1205,7 @@ export function CreatePromptComposer({
                     className="text-1sm text-destructive"
                     data-testid="create-input-required"
                   >
-                    {asksAnything ? (
-                      <Trans>Type a question or request to continue</Trans>
-                    ) : (
-                      <Trans>Describe what you want to create to continue</Trans>
-                    )}
+                    <Trans>Type a question or request to continue</Trans>
                   </p>
                 ) : null}
               </div>
@@ -1251,9 +1254,14 @@ export function CreatePromptComposer({
           </Composer.Frame>
         </div>
         {showsSuggestions || actions !== undefined ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={cn(
+              'flex flex-wrap items-center gap-2',
+              scenario === 'home' && 'justify-center',
+            )}
+          >
             {showsSuggestions ? (
-              <>
+              <div className={cn('contents', holdsOwnText && 'invisible')}>
                 <span className="text-1sm text-muted-foreground">
                   <Trans>Try a prompt</Trans>
                 </span>
@@ -1274,7 +1282,7 @@ export function CreatePromptComposer({
                     </Button>
                   );
                 })}
-              </>
+              </div>
             ) : null}
             {actions === undefined ? null : <div className="ms-auto">{actions}</div>}
           </div>

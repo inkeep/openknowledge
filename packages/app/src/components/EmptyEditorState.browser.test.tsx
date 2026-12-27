@@ -9,8 +9,18 @@ vi.doMock('@/components/empty-state/CreatePromptComposer', async (importOriginal
     await importOriginal<typeof import('@/components/empty-state/CreatePromptComposer')>();
   return {
     ...actual,
-    CreatePromptComposer: ({ actions }: { actions?: ReactNode }) => (
-      <div data-testid="create-prompt-composer">{actions}</div>
+    CreatePromptComposer: ({
+      actions,
+      scenario,
+      prompts,
+    }: {
+      actions?: ReactNode;
+      scenario?: string;
+      prompts?: string;
+    }) => (
+      <div data-testid="create-prompt-composer" data-scenario={scenario} data-prompts={prompts}>
+        {actions}
+      </div>
     ),
   };
 });
@@ -36,17 +46,32 @@ vi.doMock('@/lib/documents-fetch', async (importOriginal) => {
 });
 
 function documentListResult(documentPaths: readonly string[], request = 1): DocumentListing {
+  const folders = new Set(
+    documentPaths.filter((path) => path.includes('/')).map((path) => path.split('/', 1)[0] ?? ''),
+  );
   return {
-    entries: documentPaths.map((documentPath) => ({
-      kind: 'document' as const,
-      documentPath,
-      docExt: '.md',
-      path: `${documentPath}.md`,
-      size: 12,
-      modified: '2026-01-01T00:00:00.000Z',
-      isSymlink: false,
-      targetPath: null,
-    })),
+    entries: [
+      ...Array.from(folders, (path) => ({
+        kind: 'folder' as const,
+        path,
+        docExt: '' as const,
+        size: 0,
+        modified: '2026-01-01T00:00:00.000Z',
+        isSymlink: false as const,
+        targetPath: null,
+        hasChildren: true,
+      })),
+      ...documentPaths.map((documentPath) => ({
+        kind: 'document' as const,
+        documentPath,
+        docExt: '.md',
+        path: `${documentPath}.md`,
+        size: 12,
+        modified: '2026-01-01T00:00:00.000Z',
+        isSymlink: false,
+        targetPath: null,
+      })),
+    ],
     request,
     listed: null,
   };
@@ -88,7 +113,7 @@ describe('EmptyEditorState file creation with session panels', () => {
     try {
       render(<EmptyEditorState />);
       expect(await screen.findByTestId('create-prompt-composer')).toBeTruthy();
-      expect(screen.getByRole('heading', { name: 'What would you like to build?' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: "Let's build knowledge." })).toBeTruthy();
       expect(screen.getByRole('link', { name: /^welcome/ })).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
@@ -136,7 +161,7 @@ describe('EmptyEditorState file creation with session panels', () => {
     try {
       const { rerender } = render(<EmptyEditorState />);
       expect(await screen.findByTestId('create-prompt-composer')).toBeTruthy();
-      expect(screen.getByRole('heading', { name: 'What would you like to build?' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: "Let's build knowledge." })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
       expect(onCreate).toHaveBeenLastCalledWith({});
       rerender(<EmptyEditorState agentsOpen />);
@@ -144,6 +169,38 @@ describe('EmptyEditorState file creation with session panels', () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  test.each([
+    {
+      pages: 'two pages',
+      documentPaths: ['welcome', 'plan'],
+      scenario: 'existing-repo',
+      prompts: 'existing-repo',
+    },
+    {
+      pages: 'one page, in a folder',
+      documentPaths: ['guides/welcome'],
+      scenario: 'existing-repo',
+      prompts: 'new-project',
+    },
+    { pages: 'no pages', documentPaths: [], scenario: 'new-project', prompts: 'new-project' },
+  ])(
+    'a brain with $pages is the $scenario scenario with the $prompts prompts',
+    async ({ documentPaths, scenario, prompts }) => {
+      fetchDocumentListShared.mockResolvedValue(documentListResult(documentPaths));
+      render(<EmptyEditorState />);
+      const composer = await screen.findByTestId('create-prompt-composer');
+      expect(composer.dataset).toMatchObject({ scenario, prompts });
+    },
+  );
+
+  test('a brain whose pages could not be listed is not taken for one without pages', async () => {
+    fetchDocumentListShared.mockRejectedValue(new Error('unreachable'));
+    render(<EmptyEditorState />);
+    expect((await screen.findByTestId('create-prompt-composer')).dataset.prompts).toBe(
+      'existing-repo',
+    );
   });
 
   test('toggling the Agents panel keeps the same composer and the create-file action', async () => {
@@ -169,7 +226,7 @@ describe('EmptyEditorState in an embedded host', () => {
     onTestFinished(subscribeToCreateTopLevelFile(onCreate));
     render(<EmptyEditorState agentsOpen />);
     const createFile = await screen.findByRole('button', { name: 'Create a new file' });
-    expect(screen.getByRole('heading', { name: 'What would you like to build?' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: "Let's build knowledge." })).toBeTruthy();
     expect(screen.queryByTestId('copyable-prompt-list')).toBeNull();
     expect(screen.queryByTestId('create-prompt-composer')).toBeNull();
     expect(screen.queryByText('Jump back in')).toBeNull();
@@ -178,7 +235,8 @@ describe('EmptyEditorState in an embedded host', () => {
   });
 
   test.each([
-    { brain: 'with files', documentPaths: ['welcome'], scenario: 'existing-repo' },
+    { brain: 'with two pages', documentPaths: ['welcome', 'plan'], scenario: 'existing-repo' },
+    { brain: 'with one page', documentPaths: ['welcome'], scenario: 'new-project' },
     { brain: 'with no files', documentPaths: [], scenario: 'new-project' },
   ])(
     'with both panels closed shows the prompts for a brain $brain and no composer',
@@ -190,7 +248,7 @@ describe('EmptyEditorState in an embedded host', () => {
       expect((await screen.findByTestId('copyable-prompt-list')).textContent).toBe(scenario);
       expect(screen.getByText('Copy a prompt and paste it into your agent.')).toBeTruthy();
       expect(screen.queryByText('Jump back in')).toBeNull();
-      expect(screen.getByRole('heading', { name: 'What would you like to build?' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: "Let's build knowledge." })).toBeTruthy();
       expect(screen.queryByTestId('create-prompt-composer')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
       expect(onCreate).toHaveBeenLastCalledWith({});

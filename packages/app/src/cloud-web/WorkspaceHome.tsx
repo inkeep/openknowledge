@@ -224,6 +224,7 @@ function HomeContent({
             {view.kind === 'listed' ? (
               <HomeComposer
                 blob={blob}
+                canCreateBrains={listed?.canCreateBrains}
                 brains={view.brains.filter(acceptsNewFiles).map((brain) => {
                   const brainId = parseCloudBrainId(brain.brainId);
                   return {

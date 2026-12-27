@@ -2184,6 +2184,9 @@ msgstr "{0} के बाईं ओर एक नया फलक"
 msgid "a new pane to the right of {0}"
 msgstr "{0} के दाईं ओर एक नया फलक"
 
+msgid "A new, empty place for your pages."
+msgstr "आपके पेजों के लिए एक नई, खाली जगह।"
+
 msgid "A newer handoff replaced this retry."
 msgstr "एक नए हैंडऑफ़ ने इस दोबारा प्रयास की जगह ले ली।"
 
@@ -2294,9 +2297,6 @@ msgstr "तैयार किया गया विरोध का चुन�
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "स्टोरेज की सीमा पूरी हो गई है। जगह मिलने पर फ़ाइल अपलोड होगी।"
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "एक टीम ज्ञान आधार, एक निजी विकी, प्रोजेक्ट दस्तावेज़…"
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "किसी वेरिएबल के हर तरफ़ दो कोष्ठक चाहिए, जैसे {filenameVariable}।"
@@ -3355,9 +3355,6 @@ msgstr "{name} की बिलिंग पर ध्यान देने क
 msgid "Billing period"
 msgstr "बिलिंग अवधि"
 
-msgid "Bird wiki"
-msgstr "पक्षी विकी"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "बग रिपोर्टिंग के लिए OpenKnowledge ड
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "बग, क्रैश, या यह भरोसेमंद नहीं लगा"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "प्रतिस्पर्धी शोध का एक ज्ञान आधार बनाएँ। एक सिंहावलोकन पेज से शुरू करें, फिर हर प्रतिस्पर्धी, उनके उत्पादों और मूल्य-निर्धारण, और हर दावे के पीछे के स्रोतों के लिए आपस में जुड़े पेज जोड़ें।"
+msgid "Build a wiki"
+msgstr "विकी बनाएँ"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "उड़ान न भरने वाले पक्षियों के विभिन्न प्रकारों पर एक ज्ञान विकी बनाएँ। एक सिंहावलोकन पेज से शुरू करें, फिर हर प्रमुख समूह (शुतुरमुर्ग, एमू और कीवी जैसे रेटाइट; पेंगुइन; और उड़ान न भरने वाले रेल), उनके रहने के क्षेत्रों, और उड़ानहीनता कैसे विकसित हुई इसकी समयरेखा के लिए आपस में जुड़े पेज जोड़ें।"
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "उड़ान न भरने वाले पक्षियों पर एक विकी बनाएँ: हर प्रमुख समूह के लिए अलग पेज बनाएँ। एक सिंहावलोकन पेज बनाएँ और उस पर हर समूह के पेज का लिंक दें। उन पेजों के लिंक भी दें जो बताते हैं कि ये पक्षी कहाँ रहते हैं और इन्होंने उड़ने की क्षमता कैसे खोई।"
 
 msgid "Bullet list"
 msgstr "बुलेट सूची"
@@ -4400,8 +4397,14 @@ msgstr "<0>{requestedDomain}</0> के लिए कंपनी पहुँ�
 msgid "Company emails require a paid workspace seat."
 msgstr "कंपनी के ईमेल के लिए कार्यक्षेत्र में सशुल्क सीट ज़रूरी है।"
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "पाँच लोकप्रिय प्रोजेक्ट प्रबंधन टूल की तुलना करें: हर टूल के लिए एक पेज जो बताए कि वह क्या करता है, किसके लिए है और उसकी कीमत क्या है। एक तुलना पेज बनाएँ और उस पर हर टूल के पेज का लिंक दें। जानकारी हर टूल की अपनी वेबसाइट से लें और उस वेबसाइट का लिंक दें।"
+
 msgid "Compare to current"
 msgstr "मौजूदा पेज से तुलना करें"
+
+msgid "Compare tools"
+msgstr "टूल की तुलना करें"
 
 msgid "Comparison"
 msgstr "तुलना"
@@ -4430,17 +4433,11 @@ msgstr "तुलना की समय सीमा समाप्त हो 
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility में 1 से 500 वर्णों का पाठ होना चाहिए"
 
-msgid "Competitor research"
-msgstr "प्रतिस्पर्धी शोध"
-
 msgid "Completed:"
 msgstr "पूर्ण हुआ:"
 
 msgid "Component boundary navigation"
 msgstr "कंपोनेंट सीमा नेविगेशन"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "मेरी AGENTS.md फ़ाइल को 40k अक्षरों से कम में समेटें"
 
 msgid "Configure agents"
 msgstr "एजेंट कॉन्फ़िगर करें"
@@ -5799,8 +5796,14 @@ msgstr "मौजूदा सूची आइटम से एक नया स
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "अपनी पसंद के फ़ोल्डर में एक नया OpenKnowledge ब्रेन बनाएँ।"
 
-msgid "Create a new spec file for my user story"
-msgstr "मेरी उपयोगकर्ता कहानी के लिए एक नई स्पेक फ़ाइल बनाएँ"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "“उड़ान न भरने वाले पक्षी” नाम का एक नया निजी ब्रेन बनाएँ और उसमें एक विकी बनाएँ: हर प्रमुख समूह के लिए अलग पेज बनाएँ। एक सिंहावलोकन पेज बनाएँ और उस पर हर समूह के पेज का लिंक दें। उन पेजों के लिंक भी दें जो बताते हैं कि ये पक्षी कहाँ रहते हैं और इन्होंने उड़ने की क्षमता कैसे खोई।"
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "“प्रोजेक्ट प्रबंधन टूल” नाम का एक नया निजी ब्रेन बनाएँ और उसमें पाँच लोकप्रिय टूल की तुलना करें: हर टूल के लिए एक पेज जो बताए कि वह क्या करता है, किसके लिए है और उसकी कीमत क्या है। एक तुलना पेज बनाएँ और उस पर हर टूल के पेज का लिंक दें। जानकारी हर टूल की अपनी वेबसाइट से लें और उस वेबसाइट का लिंक दें।"
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "“टीम हैंडबुक” नाम का एक नया निजी ब्रेन बनाएँ जिसमें एक छोटी रिमोट टीम के लिए शुरुआती हैंडबुक हो: एक होम पेज बनाएँ। उस पर उन पेजों के लिंक दें जो बताते हैं कि हम कैसे संवाद करते हैं, मीटिंग कैसे चलाते हैं और फ़ैसले कैसे लेते हैं। हर पेज पर व्यावहारिक सलाह दें।"
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "एक निजी स्किल बनाएँ, जो हर ब्रेन में उपलब्ध हो। यह <0>{globalHome}</0> में सहेजी जाती है।"
@@ -6150,9 +6153,6 @@ msgstr "अस्वीकारें"
 msgid "Describe the skill you want to create"
 msgstr "जो स्किल आप बनाना चाहते हैं उसका वर्णन करें"
 
-msgid "Describe what you want to create to continue"
-msgstr "जारी रखने के लिए बताएँ कि आप क्या बनाना चाहते हैं"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "विवरण"
@@ -6332,9 +6332,6 @@ msgstr "दस्तावेज़ आँकड़े"
 msgid "Document suggestions"
 msgstr "दस्तावेज़ सुझाव"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "इस रिपॉज़िटरी की संरचना का दस्तावेज़ीकरण करें: एक सिंहावलोकन पेज बनाएँ जो हर प्रमुख मॉड्यूल के पेज से जुड़ता हो और उसकी ज़िम्मेदारियाँ तथा प्रवेश बिंदु बताता हो।"
-
 msgid "Documentation"
 msgstr "दस्तावेज़ीकरण"
 
@@ -6454,12 +6451,6 @@ msgstr "संस्करण {version} डाउनलोड हो रहा �
 
 msgid "Downloads Folder"
 msgstr "डाउनलोड फ़ोल्डर"
-
-msgid "Draft a spec"
-msgstr "एक स्पेक का मसौदा बनाएँ"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "मेरे प्रोजेक्ट के लिए एक तकनीकी स्पेक का मसौदा बनाएँ। एक सिंहावलोकन से शुरू करें, फिर संरचना, प्रमुख मॉड्यूल और खुले प्रश्नों के लिए आपस में जुड़े पेज जोड़ें, ये सभी एक स्पेक अनुक्रमणिका से जुड़े हों।"
 
 msgid "Drag {keyName} to reorder"
 msgstr "क्रम बदलने के लिए {keyName} खींचें"
@@ -6821,9 +6812,6 @@ msgstr "समय से पहले खत्म हो जाता है।
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "{endDate} को समाप्त होगा। उसके बाद, जब तक कोई स्वामी सदस्यता नहीं लेता, कार्यक्षेत्र केवल पढ़ने के लिए रहेगा।"
-
-msgid "Eng specs"
-msgstr "इंजीनियरिंग स्पेक"
 
 msgid "Enlarge {0}"
 msgstr "{0} बड़ा करें"
@@ -7377,8 +7365,14 @@ msgstr "फ़ाइल में खोजें"
 msgid "Find next match"
 msgstr "अगला मेल खोजें"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "इस ब्रेन में मिलते-जुलते विषयों वाले पेज ढूँढें और जहाँ पाठक एक से दूसरे पर जाना चाहे, वहाँ उनके बीच लिंक जोड़ें।"
+
 msgid "Find previous match"
 msgstr "पिछला मेल खोजें"
+
+msgid "Find what's missing"
+msgstr "देखें क्या छूटा है"
 
 msgid "Finding a folder"
 msgstr "फ़ोल्डर खोजा जा रहा है"
@@ -9152,6 +9146,9 @@ msgstr "Tab को अंदर करने के बजाय स्रोत
 msgid "Let us follow up by email"
 msgstr "हमें ईमेल से आगे संपर्क करने दें"
 
+msgid "Let's build knowledge."
+msgstr "आइए ज्ञान का निर्माण करें।"
+
 msgid "Let's get set up."
 msgstr "चलिए सेटअप करते हैं।"
 
@@ -9181,6 +9178,9 @@ msgstr "लिंक"
 
 msgid "Link copied"
 msgstr "लिंक कॉपी किया गया"
+
+msgid "Link related pages"
+msgstr "संबंधित पेज लिंक करें"
 
 msgid "Link target"
 msgstr "लिंक लक्ष्य"
@@ -9472,9 +9472,6 @@ msgstr "इस बिल्ड में एजेंट कनेक्शन �
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "इस फ़ोल्डर में कई फ़ाइलें एक साथ हटाई या संपादित की गईं। आपकी समीक्षा तक कुछ भी सिंक नहीं होता।"
-
-msgid "Map the architecture"
-msgstr "संरचना का नक्शा बनाएँ"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "किसी ब्लॉक को सत्य के स्रोत के रूप में चिह्नित करें। जैसे-जैसे आप उसे संपादित करते हैं, बाकी जगहों के मिरर तुरंत अद्यतित होते हैं।"
@@ -11807,12 +11804,6 @@ msgstr "क्रमित सूची"
 msgid "Ordered List"
 msgstr "क्रमित सूची"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "मेरी मौजूदा स्पेक को क्षेत्र के अनुसार समूहित एक जुड़ी हुई अनुक्रमणिका में व्यवस्थित करें, और जो मौजूदा कोड से तालमेल खो चुकी हों उन्हें चिह्नित करें।"
-
-msgid "Organize specs"
-msgstr "स्पेक व्यवस्थित करें"
-
 msgid "Orphan mode"
 msgstr "अनाथ मोड"
 
@@ -12557,8 +12548,8 @@ msgstr "खाता फिर से सक्रिय करें"
 msgid "Reactivate your account to use it again."
 msgstr "अपना खाता फिर से इस्तेमाल करने के लिए उसे फिर से सक्रिय करें।"
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "इस कोडबेस को पढ़ें और सबसे जटिल मॉड्यूल के लिए एक तकनीकी स्पेक का मसौदा बनाएँ: एक सिंहावलोकन, संरचना, प्रमुख फ़ाइलें और खुले प्रश्न, ये सभी एक स्पेक अनुक्रमणिका पेज से जुड़े हों।"
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "इस ब्रेन के पेज पढ़ें और एक सिंहावलोकन पेज लिखें जो बताए कि यहाँ क्या है, पेजों को विषय के अनुसार समूहों में रखे और हर पेज से लिंक करे।"
 
 msgid "Read-only"
 msgstr "केवल पढ़ने के लिए"
@@ -13228,9 +13219,6 @@ msgstr "रिपॉज़िटरी"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "फ़ोल्डर को फिर से स्कैन करता है और हर उस फ़ाइल को दोबारा जोड़ता है जो सिंक नहीं हो रही। कुछ भी हटाया नहीं जाता; अगर कोई फ़ाइल उसकी क्लाउड प्रति से अलग है, तो आपसे पूछा जाएगा कि कौन-सी रखनी है।"
 
-msgid "Research the extinction of flightless birds"
-msgstr "उड़ान न भरने वाले पक्षियों के विलुप्त होने पर शोध करें"
-
 msgid "Resend invite"
 msgstr "आमंत्रण फिर से भेजें"
 
@@ -13476,6 +13464,9 @@ msgstr "बदलावों की समीक्षा करें"
 
 msgid "Review folder changes"
 msgstr "फ़ोल्डर के बदलावों की समीक्षा करें"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "इस ब्रेन के पेजों की समीक्षा करें और एक पेज लिखें जिसमें सूची हो कि क्या छूटा है, अस्पष्ट है या पुराना हो चुका है, और हर संबंधित पेज का लिंक हो।"
 
 msgid "Review the writing"
 msgstr "लिखा हुआ देखें"
@@ -14873,9 +14864,6 @@ msgstr "स्क्रीन अभी जैसी दिख रही है 
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "＋ बटन से चैट शुरू करें, या किसी पेज से एजेंट लॉन्च करें।"
 
-msgid "Start a new brain from scratch."
-msgstr "शुरू से नया ब्रेन बनाएँ।"
-
 msgid "Start again"
 msgstr "फिर से शुरू करें"
 
@@ -15129,8 +15117,8 @@ msgstr "सुझाव मेन्यू नेविगेशन"
 msgid "Suggestion menu open"
 msgstr "सुझाव मेन्यू खुला"
 
-msgid "Summarize everything I changed this week"
-msgstr "इस सप्ताह मैंने जो कुछ बदला उसका सारांश दें"
+msgid "Summarize this"
+msgstr "इसका सारांश दें"
 
 msgid "Swap file sidebar and document panel"
 msgstr "फ़ाइल साइडबार और दस्तावेज़ पैनल की जगह बदलें"
@@ -18047,6 +18035,9 @@ msgstr "स्लाइड का पूर्वावलोकन देखन
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "मोशन सेंसर की पहुँच की अनुमति देने के लिए चालू करें। हिलाने से कुछ भी नहीं भेजा जाता।"
 
+msgid "Turn this into a checklist"
+msgstr "इसे चेकलिस्ट में बदलें"
+
 msgid "Two of you now."
 msgstr "अब तुम दो दिख रहे हो।"
 
@@ -18917,12 +18908,6 @@ msgstr "यह क्या करता है"
 msgid "What were you doing?"
 msgstr "आप क्या कर रहे थे?"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "आप {brainName} में क्या बनाना चाहेंगे?"
-
-msgid "What would you like to build?"
-msgstr "आप क्या बनाना चाहेंगे?"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "आप जो साझा करते हैं वह OpenKnowledge टीम को भेजा जाता है।"
 
@@ -19131,8 +19116,17 @@ msgstr "कार्यक्षेत्र जिनसे आप जुड़
 msgid "Workspaces you create or join show up here."
 msgstr "आप जो कार्यक्षेत्र बनाते हैं या जिनसे जुड़ते हैं, वे यहाँ दिखते हैं।"
 
+msgid "Write a handbook"
+msgstr "हैंडबुक लिखें"
+
 msgid "Write a reply"
 msgstr "जवाब लिखें"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "एक छोटी रिमोट टीम के लिए शुरुआती हैंडबुक लिखें: एक होम पेज बनाएँ। उस पर उन पेजों के लिंक दें जो बताते हैं कि हम कैसे संवाद करते हैं, मीटिंग कैसे चलाते हैं और फ़ैसले कैसे लेते हैं। हर पेज पर व्यावहारिक सलाह दें।"
+
+msgid "Write an overview"
+msgstr "सिंहावलोकन लिखें"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "विवरण को एक ही पंक्ति में सादे टेक्स्ट के रूप में लिखें, बिना छिपे फ़ॉर्मैटिंग वर्णों के।"

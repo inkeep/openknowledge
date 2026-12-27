@@ -579,7 +579,7 @@ test('reports a failed refresh on Home and in the sidebar after an empty brain l
 
   const homePanel = page.getByRole('main');
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
-  const homeEmpty = homePanel.getByText('Start a new brain from scratch.');
+  const homeEmpty = homePanel.getByText('A new, empty place for your pages.');
   const sidebarEmpty = sidebar.getByText('No brains yet.');
   await expect.element(homeEmpty).toBeVisible();
   await expect.element(sidebarEmpty).toBeVisible();
@@ -645,7 +645,7 @@ test('keeps an open Invite people dialog and its addresses when a refresh of an 
   await waitFor(() =>
     expect(homeBehindDialog.getByText("Brains couldn't be loaded.")).toBeTruthy(),
   );
-  expect(homeBehindDialog.queryByText('Start a new brain from scratch.')).toBeNull();
+  expect(homeBehindDialog.queryByText('A new, empty place for your pages.')).toBeNull();
 
   const stillOpen = screen.getByRole('dialog', { name: 'Invite people to Acme' });
   expect(within(stillOpen).getByRole('textbox', { name: 'Add people by email' })).toHaveProperty(
@@ -719,7 +719,7 @@ describe('focus when an empty brain list that failed to refresh lists a brain ag
   });
 });
 
-const EMPTY_WORKSPACE_TEXT = ['No brains yet.', 'Start a new brain from scratch.'];
+const EMPTY_WORKSPACE_TEXT = ['No brains yet.', 'A new, empty place for your pages.'];
 
 function recordShownText() {
   const texts: string[] = [];

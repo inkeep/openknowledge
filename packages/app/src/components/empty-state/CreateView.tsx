@@ -14,18 +14,21 @@ interface CreateViewProps {
   readonly onRageStreak?: () => void;
   readonly recentFiles?: ReactNode;
   readonly scenario?: 'existing-repo' | 'new-project';
+  readonly prompts?: 'existing-repo' | 'new-project';
 }
 
 export function CreateView({
   onRageStreak,
   recentFiles,
   scenario = 'existing-repo',
+  prompts = scenario,
 }: CreateViewProps) {
   const blob = useHomeBlob('stay-out');
   return (
     <NewTabLayout data-testid="create-view">
       <CreatePromptComposer
         scenario={scenario}
+        prompts={prompts}
         onInputFocusChange={blob.composerFocused}
         onNoticeOnly={blob.reset}
         peek={<HomeBlobPeek blob={blob} />}

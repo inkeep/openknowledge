@@ -13,8 +13,8 @@ import {
 import { CopyablePromptList } from './CopyablePromptList';
 
 const PROMPT =
-  'Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim.';
-const COPY_PROMPT = { name: 'Copy Competitor research prompt' };
+  'Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly.';
+const COPY_PROMPT = { name: 'Copy Build a wiki prompt' };
 const MANUAL_COPY_INSTRUCTION = /^Couldn't copy\. Select the text and press .+ to copy it\.$/;
 
 afterEach(() => {
@@ -61,8 +61,8 @@ async function pointElsewhere() {
 function rowStatus() {
   const row = screen
     .getAllByRole('listitem')
-    .find((item) => within(item).queryByText('Competitor research') !== null);
-  if (row === undefined) throw new Error('no Competitor research row');
+    .find((item) => within(item).queryByText('Build a wiki') !== null);
+  if (row === undefined) throw new Error('no Build a wiki row');
   return within(row).getByRole('status');
 }
 
@@ -82,7 +82,7 @@ describe('CopyablePromptList', () => {
     const copy = screen.getByRole('button', COPY_PROMPT);
     await vi.waitFor(() => expect(shownOpacity(copy)).toBe(0));
 
-    await userEvent.hover(screen.getByText('Competitor research'));
+    await userEvent.hover(screen.getByText('Build a wiki'));
     await vi.waitFor(() => expect(shownOpacity(copy)).toBe(1));
     await pointElsewhere();
     await vi.waitFor(() => expect(shownOpacity(copy)).toBe(0));

@@ -2184,6 +2184,9 @@ msgstr "panel baru di sebelah kiri {0}"
 msgid "a new pane to the right of {0}"
 msgstr "panel baru di sebelah kanan {0}"
 
+msgid "A new, empty place for your pages."
+msgstr "Tempat baru yang kosong untuk halaman Anda."
+
 msgid "A newer handoff replaced this retry."
 msgstr "Handoff yang lebih baru menggantikan percobaan ulang ini."
 
@@ -2294,9 +2297,6 @@ msgstr "Pilihan konflik yang disiapkan tidak dapat diterapkan. Ubah atau hapus p
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "Batas penyimpanan telah tercapai. File akan diunggah saat ruang tersedia."
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "Basis pengetahuan tim, wiki pribadi, dokumentasi proyek..."
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "Variabel memerlukan dua kurung kurawal di setiap sisi, seperti {filenameVariable}."
@@ -3355,9 +3355,6 @@ msgstr "Penagihan untuk {name} perlu ditangani, jadi Anda belum dapat bergabung.
 msgid "Billing period"
 msgstr "Periode penagihan"
 
-msgid "Bird wiki"
-msgstr "Wiki burung"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "Pelaporan bug memerlukan aplikasi desktop OpenKnowledge."
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "Bug, kegagalan, atau terasa tidak andal"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "Bangun basis pengetahuan riset pesaing. Mulai dengan halaman ikhtisar, lalu tambahkan halaman yang saling tertaut untuk tiap pesaing, produk dan harganya, serta sumber di balik setiap klaim."
+msgid "Build a wiki"
+msgstr "Buat wiki"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "Bangun wiki pengetahuan tentang berbagai jenis burung yang tidak bisa terbang. Mulai dengan halaman ikhtisar, lalu tambahkan halaman yang saling tertaut untuk tiap kelompok besar (ratit seperti burung unta, emu, dan kiwi; penguin; serta mandar yang tidak bisa terbang), wilayah tempat mereka hidup, dan lini masa bagaimana ketidakmampuan terbang itu berkembang."
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Buat wiki tentang burung yang tidak bisa terbang: halaman ikhtisar yang tertaut ke halaman untuk tiap kelompok besar, tempat mereka hidup, dan bagaimana mereka kehilangan kemampuan terbang."
 
 msgid "Bullet list"
 msgstr "Daftar berpoin"
@@ -4400,8 +4397,14 @@ msgstr "Akses perusahaan untuk <0>{requestedDomain}</0> sedang diaktifkan."
 msgid "Company emails require a paid workspace seat."
 msgstr "Email perusahaan memerlukan kursi berbayar di ruang kerja."
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Bandingkan lima alat manajemen proyek populer: satu halaman untuk masing-masing yang membahas fungsinya, untuk siapa alat itu, dan harganya, tertaut dari halaman perbandingan. Ambil faktanya dari situs web resmi setiap alat dan sertakan tautan ke situs itu."
+
 msgid "Compare to current"
 msgstr "Bandingkan dengan halaman saat ini"
+
+msgid "Compare tools"
+msgstr "Bandingkan alat"
 
 msgid "Comparison"
 msgstr "Perbandingan"
@@ -4430,17 +4433,11 @@ msgstr "Waktu perbandingan habis. Menampilkan sumber."
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility harus berupa teks sepanjang 1 hingga 500 karakter"
 
-msgid "Competitor research"
-msgstr "Riset pesaing"
-
 msgid "Completed:"
 msgstr "Selesai:"
 
 msgid "Component boundary navigation"
 msgstr "Navigasi batas komponen"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "Ringkas berkas AGENTS.md saya menjadi kurang dari 40 ribu karakter"
 
 msgid "Configure agents"
 msgstr "Atur agen"
@@ -5799,8 +5796,14 @@ msgstr "Membuat item daftar baru dari item daftar saat ini."
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "Membuat otak OpenKnowledge baru di folder pilihan Anda."
 
-msgid "Create a new spec file for my user story"
-msgstr "Buat berkas spesifikasi baru untuk cerita pengguna saya"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Buat otak pribadi baru bernama Burung yang tidak bisa terbang dan bangun wiki di dalamnya: halaman ikhtisar yang tertaut ke halaman untuk tiap kelompok besar, tempat mereka hidup, dan bagaimana mereka kehilangan kemampuan terbang."
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Buat otak pribadi baru bernama Alat manajemen proyek dan bandingkan lima alat populer di dalamnya: satu halaman untuk masing-masing yang membahas fungsinya, untuk siapa alat itu, dan harganya, tertaut dari halaman perbandingan. Ambil faktanya dari situs web resmi setiap alat dan sertakan tautan ke situs itu."
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Buat otak pribadi baru bernama Buku panduan tim berisi buku panduan awal untuk tim jarak jauh yang kecil: halaman utama yang tertaut ke halaman tentang cara kita berkomunikasi, mengadakan rapat, dan mengambil keputusan, dengan saran praktis di masing-masing halaman."
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "Buat keterampilan pribadi, tersedia di semua otak. Disimpan di <0>{globalHome}</0>."
@@ -6150,9 +6153,6 @@ msgstr "Tolak"
 msgid "Describe the skill you want to create"
 msgstr "Jelaskan keterampilan yang ingin Anda buat"
 
-msgid "Describe what you want to create to continue"
-msgstr "Jelaskan apa yang ingin Anda buat untuk melanjutkan"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "deskripsi"
@@ -6332,9 +6332,6 @@ msgstr "Statistik dokumen"
 msgid "Document suggestions"
 msgstr "Saran dokumen"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "Dokumentasikan arsitektur repo ini: buat halaman ikhtisar yang menaut ke satu halaman per modul utama yang menjelaskan tanggung jawab dan titik masuknya."
-
 msgid "Documentation"
 msgstr "Dokumentasi"
 
@@ -6454,12 +6451,6 @@ msgstr "Mengunduh versi {version}"
 
 msgid "Downloads Folder"
 msgstr "Folder Unduhan"
-
-msgid "Draft a spec"
-msgstr "Susun spesifikasi"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "Susun spesifikasi teknis untuk proyek saya. Mulai dengan ikhtisar, lalu tambahkan halaman yang saling tertaut untuk arsitekturnya, modul-modul utamanya, dan pertanyaan terbuka, semuanya tertaut dari sebuah indeks spesifikasi."
 
 msgid "Drag {keyName} to reorder"
 msgstr "Seret {keyName} untuk menata ulang"
@@ -6821,9 +6812,6 @@ msgstr "Berakhir lebih awal."
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "Berakhir pada {endDate}. Setelah itu, ruang kerja menjadi hanya-baca sampai seorang pemilik berlangganan."
-
-msgid "Eng specs"
-msgstr "Spesifikasi teknik"
 
 msgid "Enlarge {0}"
 msgstr "Perbesar {0}"
@@ -7377,8 +7365,14 @@ msgstr "Cari di berkas"
 msgid "Find next match"
 msgstr "Cari kecocokan berikutnya"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "Temukan halaman di otak ini yang membahas topik terkait dan tambahkan tautan di antaranya di tempat pembaca akan ingin berpindah."
+
 msgid "Find previous match"
 msgstr "Cari kecocokan sebelumnya"
+
+msgid "Find what's missing"
+msgstr "Temukan yang kurang"
 
 msgid "Finding a folder"
 msgstr "Mencari folder"
@@ -9152,6 +9146,9 @@ msgstr "Biarkan Tab keluar dari penyunting sumber alih-alih menambah indentasi."
 msgid "Let us follow up by email"
 msgstr "Izinkan kami menindaklanjuti lewat surel"
 
+msgid "Let's build knowledge."
+msgstr "Mari membangun pengetahuan."
+
 msgid "Let's get set up."
 msgstr "Mari kita siapkan."
 
@@ -9181,6 +9178,9 @@ msgstr "Tautan"
 
 msgid "Link copied"
 msgstr "Tautan disalin"
+
+msgid "Link related pages"
+msgstr "Tautkan halaman terkait"
 
 msgid "Link target"
 msgstr "Tujuan tautan"
@@ -9472,9 +9472,6 @@ msgstr "Pengelolaan koneksi agen tidak tersedia di build ini."
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "Banyak file di folder ini dihapus atau disunting sekaligus. Tidak ada yang disinkronkan sampai Anda meninjaunya."
-
-msgid "Map the architecture"
-msgstr "Petakan arsitekturnya"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "Menandai sebuah blok sebagai sumber kebenaran. Cermin di tempat lain diperbarui langsung saat Anda menyuntingnya."
@@ -11807,12 +11804,6 @@ msgstr "Daftar berurut"
 msgid "Ordered List"
 msgstr "Daftar Berurut"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "Tata spesifikasi saya yang sudah ada menjadi indeks tertaut yang dikelompokkan per bidang, dan tandai mana saja yang sudah tidak selaras dengan kode saat ini."
-
-msgid "Organize specs"
-msgstr "Tata spesifikasi"
-
 msgid "Orphan mode"
 msgstr "Mode yatim"
 
@@ -12557,8 +12548,8 @@ msgstr "Aktifkan kembali akun"
 msgid "Reactivate your account to use it again."
 msgstr "Aktifkan kembali akun Anda untuk menggunakannya lagi."
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "Baca basis kode ini dan susun spesifikasi teknis untuk modul yang paling rumit: sebuah ikhtisar, arsitekturnya, berkas-berkas utamanya, dan pertanyaan terbuka, semuanya tertaut dari sebuah halaman indeks spesifikasi."
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "Baca halaman-halaman di otak ini dan tulis halaman ikhtisar yang menjelaskan isinya, mengelompokkan halaman menurut topik, dan menautkan ke masing-masing halaman."
 
 msgid "Read-only"
 msgstr "Hanya-baca"
@@ -13228,9 +13219,6 @@ msgstr "Repositori"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Memindai ulang folder dan menghubungkan kembali setiap berkas yang tidak tersinkronisasi. Tidak ada yang dihapus; jika sebuah berkas berbeda dari salinannya di cloud, Anda akan ditanya mana yang disimpan."
 
-msgid "Research the extinction of flightless birds"
-msgstr "Teliti kepunahan burung yang tidak bisa terbang"
-
 msgid "Resend invite"
 msgstr "Kirim ulang undangan"
 
@@ -13476,6 +13464,9 @@ msgstr "Tinjau perubahan"
 
 msgid "Review folder changes"
 msgstr "Tinjau perubahan folder"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "Tinjau halaman-halaman di otak ini dan tulis halaman yang mencantumkan apa yang kurang, tidak jelas, atau kedaluwarsa, dengan tautan ke setiap halaman yang dimaksud."
 
 msgid "Review the writing"
 msgstr "Tinjau tulisan"
@@ -14873,9 +14864,6 @@ msgstr "Memulai laporan bug dengan tangkapan layar persis seperti tampilannya sa
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "Mulai obrolan dengan tombol ＋, atau luncurkan agen dari halaman."
 
-msgid "Start a new brain from scratch."
-msgstr "Mulai otak baru dari awal."
-
 msgid "Start again"
 msgstr "Mulai lagi"
 
@@ -15129,8 +15117,8 @@ msgstr "Navigasi menu saran"
 msgid "Suggestion menu open"
 msgstr "Menu saran terbuka"
 
-msgid "Summarize everything I changed this week"
-msgstr "Ringkas semua yang saya ubah minggu ini"
+msgid "Summarize this"
+msgstr "Ringkas ini"
 
 msgid "Swap file sidebar and document panel"
 msgstr "Tukar posisi bilah sisi berkas dan panel dokumen"
@@ -18047,6 +18035,9 @@ msgstr "Aktifkan plugin Slidev di Pengaturan untuk melihat pratinjau slide."
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "Aktifkan untuk mengizinkan akses sensor gerak. Mengguncang tidak mengirim apa pun."
 
+msgid "Turn this into a checklist"
+msgstr "Ubah ini menjadi daftar periksa"
+
 msgid "Two of you now."
 msgstr "Sekarang kamu ada dua."
 
@@ -18917,12 +18908,6 @@ msgstr "Apa fungsinya"
 msgid "What were you doing?"
 msgstr "Apa yang sedang Anda lakukan?"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "Apa yang ingin Anda buat di {brainName}?"
-
-msgid "What would you like to build?"
-msgstr "Apa yang ingin Anda buat?"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "Apa yang Anda bagikan dikirim ke tim OpenKnowledge."
 
@@ -19131,8 +19116,17 @@ msgstr "Ruang kerja yang dapat Anda gabung"
 msgid "Workspaces you create or join show up here."
 msgstr "Ruang kerja yang Anda buat atau ikuti muncul di sini."
 
+msgid "Write a handbook"
+msgstr "Tulis buku panduan"
+
 msgid "Write a reply"
 msgstr "Tulis balasan"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Tulis buku panduan awal untuk tim jarak jauh yang kecil: halaman utama yang tertaut ke halaman tentang cara kita berkomunikasi, mengadakan rapat, dan mengambil keputusan, dengan saran praktis di masing-masing halaman."
+
+msgid "Write an overview"
+msgstr "Tulis ikhtisar"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Tulis deskripsi sebagai teks biasa dalam satu baris, tanpa karakter pemformatan tersembunyi."

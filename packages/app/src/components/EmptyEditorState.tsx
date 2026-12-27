@@ -14,6 +14,8 @@ import { useIsEmbedded } from '@/hooks/use-is-embedded';
 import { emitCreateTopLevelFile } from '@/lib/create-file-events';
 import { useHomeArrivalShown } from '@/lib/home-ask';
 
+const PAGES_WORTH_PROMPTS_ABOUT_THEM = 2;
+
 export function EmptyEditorState({
   agentsOpen = false,
   onRageStreak,
@@ -28,6 +30,10 @@ export function EmptyEditorState({
   const isEmbedded = useIsEmbedded();
   const brainAccess = useBrainEditAccess();
   const isOnboarding = entries != null && countEntries(entries) === 0;
+  const prompts =
+    entries != null && countPages(entries) < PAGES_WORTH_PROMPTS_ABOUT_THEM
+      ? 'new-project'
+      : 'existing-repo';
 
   if (offersOnlyNewFile && brainAccess !== 'view-only')
     return brainAccess === 'loading' ? null : (
@@ -57,11 +63,12 @@ export function EmptyEditorState({
             <CreateFileLink />
           </NewTabLayout>
         ) : isEmbedded ? (
-          <EmbeddedView scenario={isOnboarding ? 'new-project' : 'existing-repo'} />
+          <EmbeddedView scenario={prompts} />
         ) : isOnboarding ? (
           <CreateView scenario="new-project" onRageStreak={onRageStreak} />
         ) : (
           <CreateView
+            prompts={prompts}
             onRageStreak={onRageStreak}
             recentFiles={<RecentFiles entries={entries ?? []} />}
           />
@@ -71,10 +78,14 @@ export function EmptyEditorState({
   );
 }
 
-export function countEntries(
-  entries: ReadonlyArray<{ kind?: unknown; documentPath?: string; path?: string }>,
-): number {
+type CountedEntries = ReadonlyArray<{ kind?: unknown; documentPath?: string; path?: string }>;
+
+export function countEntries(entries: CountedEntries): number {
   return filterVisibleEntries(entries).filter(
     (entry) => entry.kind === 'document' || entry.kind === 'folder',
   ).length;
+}
+
+function countPages(entries: CountedEntries): number {
+  return filterVisibleEntries(entries).filter((entry) => entry.kind === 'document').length;
 }

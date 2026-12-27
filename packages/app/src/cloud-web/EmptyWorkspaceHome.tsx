@@ -81,6 +81,7 @@ export function EmptyWorkspaceHome({
         {earlier.shown ? <EarlierVersionNotice onDismiss={earlier.dismiss} /> : null}
         <HomeComposer
           brains={[]}
+          canCreateBrains={listed?.canCreateBrains}
           onOpen={() => {}}
           seedText={earlier.prefill}
           onChatStarted={earlier.shown ? earlier.dismiss : undefined}
@@ -99,7 +100,7 @@ export function EmptyWorkspaceHome({
                 ref={newBrainRef}
                 icon={PlusIcon}
                 title={<Trans>New brain</Trans>}
-                description={<Trans>Start a new brain from scratch.</Trans>}
+                description={<Trans>A new, empty place for your pages.</Trans>}
                 onClick={onNewBrain}
               />
             )}

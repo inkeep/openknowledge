@@ -519,10 +519,10 @@ export function BottomComposer({
 
   const reducedMotion = useReducedMotion();
   const suggestions = [
-    t`Research the extinction of flightless birds`,
-    t`Condense my AGENTS.md file to less than 40k characters`,
-    t`Create a new spec file for my user story`,
-    t`Summarize everything I changed this week`,
+    t`Summarize this`,
+    t`Find what's missing`,
+    t`Link related pages`,
+    t`Turn this into a checklist`,
   ];
   const placeholderPhrases = reducedMotion ? [t`Ask AI`] : suggestions;
 

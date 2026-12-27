@@ -2184,6 +2184,9 @@ msgstr "جزء جديد على يسار {0}"
 msgid "a new pane to the right of {0}"
 msgstr "جزء جديد على يمين {0}"
 
+msgid "A new, empty place for your pages."
+msgstr "مكان جديد فارغ لصفحاتك."
+
 msgid "A newer handoff replaced this retry."
 msgstr "حلّت عملية تسليم أحدث محل إعادة المحاولة هذه."
 
@@ -2294,9 +2297,6 @@ msgstr "لا يمكن تطبيق اختيار تعارض مُجهّز. غيّر 
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "تم بلوغ حد التخزين. سيُرفع الملف عند توفر مساحة."
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "قاعدة معرفة لفريق، ويكي شخصي، مستندات مشروع..."
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "يحتاج المتغير إلى قوسين معقوفين على كل جانب، مثل {filenameVariable}."
@@ -3355,9 +3355,6 @@ msgstr "تحتاج الفوترة في {name} إلى معالجة، لذا لا 
 msgid "Billing period"
 msgstr "فترة الفوترة"
 
-msgid "Bird wiki"
-msgstr "ويكي الطيور"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "يتطلب الإبلاغ عن العلل تطبيق OpenKnowledge لس�
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "علل أو أعطال أو شعور بعدم الموثوقية"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "ابنِ قاعدة معرفة لبحث المنافسين. ابدأ بصفحة نظرة عامة، ثم أضف صفحات مترابطة لكل منافس، ومنتجاته وأسعاره، والمصادر وراء كل ادعاء."
+msgid "Build a wiki"
+msgstr "أنشئ ويكي"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "ابنِ ويكي معرفيًا عن أنواع الطيور غير القادرة على الطيران. ابدأ بصفحة نظرة عامة، ثم أضف صفحات مترابطة لكل مجموعة رئيسية (الطيور الجواثم كالنعام والإيمو والكيوي؛ والبطاريق؛ والمرعات غير الطائرة)، والمناطق التي تعيش فيها، وخطًا زمنيًا لكيفية تطور فقدان الطيران."
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "أنشئ ويكي عن الطيور غير القادرة على الطيران: صفحة نظرة عامة ترتبط بصفحات عن كل مجموعة رئيسية، وأماكن عيشها، وكيف فقدت القدرة على الطيران."
 
 msgid "Bullet list"
 msgstr "قائمة نقطية"
@@ -4400,8 +4397,14 @@ msgstr "يجري تفعيل وصول الشركة لـ <0>{requestedDomain}</0>.
 msgid "Company emails require a paid workspace seat."
 msgstr "تتطلب عناوين البريد الإلكتروني للشركة مقعدًا مدفوعًا في مساحة العمل."
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "قارن بين خمس أدوات شائعة لإدارة المشاريع: صفحة لكل أداة توضح ما تفعله ولمن هي وكم تكلفتها، مع رابط إليها من صفحة مقارنة. خذ المعلومات من الموقع الرسمي لكل أداة وأضف رابطًا إليه."
+
 msgid "Compare to current"
 msgstr "قارن بالصفحة الحالية"
+
+msgid "Compare tools"
+msgstr "قارن بين الأدوات"
 
 msgid "Comparison"
 msgstr "المقارنة"
@@ -4430,17 +4433,11 @@ msgstr "انتهت مهلة المقارنة. يُعرض المصدر."
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "يجب أن يكون compatibility نصًا يتراوح طوله بين 1 و500 حرف"
 
-msgid "Competitor research"
-msgstr "بحث المنافسين"
-
 msgid "Completed:"
 msgstr "مكتمل:"
 
 msgid "Component boundary navigation"
 msgstr "التنقل بين حدود المكوّنات"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "اختصر ملف AGENTS.md لديّ إلى أقل من 40 ألف حرف"
 
 msgid "Configure agents"
 msgstr "إعداد الوكلاء"
@@ -5799,8 +5796,14 @@ msgstr "أنشئ عنصر قائمة جديدًا من عنصر القائمة �
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "أنشئ دماغ OpenKnowledge جديدًا في المجلد الذي تختاره."
 
-msgid "Create a new spec file for my user story"
-msgstr "أنشئ ملف مواصفات جديدًا لقصة المستخدم الخاصة بي"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "أنشئ دماغًا خاصًا جديدًا باسم «الطيور غير القادرة على الطيران» وأنشئ فيه ويكي: صفحة نظرة عامة ترتبط بصفحات عن كل مجموعة رئيسية، وأماكن عيشها، وكيف فقدت القدرة على الطيران."
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "أنشئ دماغًا خاصًا جديدًا باسم «أدوات إدارة المشاريع» وقارن فيه بين خمس أدوات شائعة: صفحة لكل أداة توضح ما تفعله ولمن هي وكم تكلفتها، مع رابط إليها من صفحة مقارنة. خذ المعلومات من الموقع الرسمي لكل أداة وأضف رابطًا إليه."
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "أنشئ دماغًا خاصًا جديدًا باسم «دليل الفريق» يضم دليلًا أوليًا لفريق صغير يعمل عن بُعد: صفحة رئيسية ترتبط بصفحات عن كيفية تواصلنا وإدارة اجتماعاتنا واتخاذ قراراتنا، مع نصائح عملية في كل منها."
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "أنشئ مهارة شخصية متاحة في كل الأدمغة. تُحفظ في <0>{globalHome}</0>."
@@ -6150,9 +6153,6 @@ msgstr "رفض"
 msgid "Describe the skill you want to create"
 msgstr "صِف المهارة التي تريد إنشاءها"
 
-msgid "Describe what you want to create to continue"
-msgstr "صِف ما تريد إنشاءه للمتابعة"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "وصف"
@@ -6332,9 +6332,6 @@ msgstr "إحصاءات المستند"
 msgid "Document suggestions"
 msgstr "اقتراحات المستندات"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "وثّق بنية هذا المستودع: أنشئ صفحة نظرة عامة ترتبط بصفحة لكل وحدة رئيسية تصف مسؤولياتها ونقاط دخولها."
-
 msgid "Documentation"
 msgstr "التوثيق"
 
@@ -6454,12 +6451,6 @@ msgstr "يجري تنزيل الإصدار {version}"
 
 msgid "Downloads Folder"
 msgstr "مجلد التنزيلات"
-
-msgid "Draft a spec"
-msgstr "صُغ مواصفات"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "صُغ مواصفات تقنية لمشروعي. ابدأ بنظرة عامة، ثم أضف صفحات مترابطة للبنية، والوحدات الرئيسية، والأسئلة المفتوحة، وكلها مرتبطة من فهرس المواصفات."
 
 msgid "Drag {keyName} to reorder"
 msgstr "اسحب {keyName} لإعادة الترتيب"
@@ -6821,9 +6812,6 @@ msgstr "ينتهي مبكرًا."
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "تنتهي في {endDate}. بعد ذلك تصبح مساحة العمل للقراءة فقط حتى يشترك أحد المالكين."
-
-msgid "Eng specs"
-msgstr "مواصفات هندسية"
 
 msgid "Enlarge {0}"
 msgstr "تكبير {0}"
@@ -7377,8 +7365,14 @@ msgstr "بحث في الملف"
 msgid "Find next match"
 msgstr "البحث عن التطابق التالي"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "ابحث في هذا الدماغ عن الصفحات التي تتناول موضوعات متقاربة، وأضف روابط بينها حيث قد يرغب القارئ في الانتقال."
+
 msgid "Find previous match"
 msgstr "البحث عن التطابق السابق"
+
+msgid "Find what's missing"
+msgstr "اعثر على ما ينقص"
 
 msgid "Finding a folder"
 msgstr "جارٍ البحث عن مجلد"
@@ -9152,6 +9146,9 @@ msgstr "دع مفتاح Tab يخرج من محرر المصدر بدلًا من 
 msgid "Let us follow up by email"
 msgstr "دعنا نتواصل معك بالبريد الإلكتروني"
 
+msgid "Let's build knowledge."
+msgstr "لنبنِ المعرفة."
+
 msgid "Let's get set up."
 msgstr "لنبدأ الإعداد."
 
@@ -9181,6 +9178,9 @@ msgstr "رابط"
 
 msgid "Link copied"
 msgstr "تم نسخ الرابط"
+
+msgid "Link related pages"
+msgstr "اربط الصفحات ذات الصلة"
 
 msgid "Link target"
 msgstr "وجهة الرابط"
@@ -9472,9 +9472,6 @@ msgstr "إدارة اتصالات الوكلاء غير متاحة في هذا �
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "حُذفت ملفات كثيرة في هذا المجلد أو عُدّلت دفعة واحدة. لن يُزامَن أي شيء حتى تراجعها."
-
-msgid "Map the architecture"
-msgstr "ارسم خريطة البنية"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "حدّد كتلة كمرجع أساسي. تتحدث المرايا في الأماكن الأخرى مباشرةً أثناء تحريرك لها."
@@ -11807,12 +11804,6 @@ msgstr "قائمة مرتّبة"
 msgid "Ordered List"
 msgstr "قائمة مرتّبة"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "نظّم مواصفاتي الحالية في فهرس مترابط مجمَّع حسب المجال، وأشِر إلى أي منها انحرف عن الكود الحالي."
-
-msgid "Organize specs"
-msgstr "تنظيم المواصفات"
-
 msgid "Orphan mode"
 msgstr "وضع اليتامى"
 
@@ -12557,8 +12548,8 @@ msgstr "إعادة تفعيل الحساب"
 msgid "Reactivate your account to use it again."
 msgstr "أعد تفعيل حسابك لاستخدامه مرة أخرى."
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "اقرأ مستودع الكود هذا وصُغ مواصفات تقنية لأعقد وحدة فيه: نظرة عامة، والبنية، والملفات الرئيسية، والأسئلة المفتوحة، وكلها مرتبطة من صفحة فهرس المواصفات."
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "اقرأ صفحات هذا الدماغ واكتب صفحة نظرة عامة تشرح ما هو موجود هنا، وتجمع الصفحات حسب الموضوع، وترتبط بكل منها."
 
 msgid "Read-only"
 msgstr "للقراءة فقط"
@@ -13228,9 +13219,6 @@ msgstr "المستودع"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "يعيد فحص المجلد ويعيد ربط كل ملف لا تتم مزامنته. لا يُحذف أي شيء؛ وإذا اختلف ملف عن نسخته في السحابة فسيُطلب منك اختيار النسخة التي تريد الاحتفاظ بها."
 
-msgid "Research the extinction of flightless birds"
-msgstr "ابحث في انقراض الطيور غير القادرة على الطيران"
-
 msgid "Resend invite"
 msgstr "إعادة إرسال الدعوة"
 
@@ -13476,6 +13464,9 @@ msgstr "مراجعة التغييرات"
 
 msgid "Review folder changes"
 msgstr "مراجعة تغييرات المجلد"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "راجع صفحات هذا الدماغ واكتب صفحة تسرد ما هو ناقص أو غير واضح أو قديم، مع رابط إلى كل صفحة معنية."
 
 msgid "Review the writing"
 msgstr "مراجعة الكتابة"
@@ -14873,9 +14864,6 @@ msgstr "ابدأ تقرير علة مع لقطة شاشة كما تبدو في �
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "ابدأ محادثة بزر ＋، أو شغّل وكيلاً من صفحة."
 
-msgid "Start a new brain from scratch."
-msgstr "ابدأ دماغًا جديدًا من الصفر."
-
 msgid "Start again"
 msgstr "البدء من جديد"
 
@@ -15129,8 +15117,8 @@ msgstr "التنقل في قائمة الاقتراحات"
 msgid "Suggestion menu open"
 msgstr "قائمة الاقتراحات مفتوحة"
 
-msgid "Summarize everything I changed this week"
-msgstr "لخّص كل ما غيّرته هذا الأسبوع"
+msgid "Summarize this"
+msgstr "لخّص هذا"
 
 msgid "Swap file sidebar and document panel"
 msgstr "تبديل موضعي الشريط الجانبي للملفات ولوحة المستند"
@@ -18047,6 +18035,9 @@ msgstr "فعّل ملحق Slidev في الإعدادات لمعاينة الشر
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "فعّله للسماح بالوصول إلى مستشعرات الحركة. لا يُرسل الهزّ أي شيء."
 
+msgid "Turn this into a checklist"
+msgstr "حوّل هذا إلى قائمة تحقق"
+
 msgid "Two of you now."
 msgstr "أرى منك اثنين الآن."
 
@@ -18917,12 +18908,6 @@ msgstr "ما الذي يفعله هذا"
 msgid "What were you doing?"
 msgstr "ماذا كنت تفعل؟"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "ماذا تود أن تنشئ في {brainName}؟"
-
-msgid "What would you like to build?"
-msgstr "ماذا تود أن تنشئ؟"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "ما تشاركه يُرسل إلى فريق OpenKnowledge."
 
@@ -19131,8 +19116,17 @@ msgstr "مساحات عمل يمكنك الانضمام إليها"
 msgid "Workspaces you create or join show up here."
 msgstr "تظهر هنا مساحات العمل التي تنشئها أو تنضم إليها."
 
+msgid "Write a handbook"
+msgstr "اكتب دليلًا"
+
 msgid "Write a reply"
 msgstr "اكتب ردًا"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "اكتب دليلًا أوليًا لفريق صغير يعمل عن بُعد: صفحة رئيسية ترتبط بصفحات عن كيفية تواصلنا وإدارة اجتماعاتنا واتخاذ قراراتنا، مع نصائح عملية في كل منها."
+
+msgid "Write an overview"
+msgstr "اكتب نظرة عامة"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "اكتب الوصف نصًا عاديًا في سطر واحد، دون أحرف تنسيق مخفية."

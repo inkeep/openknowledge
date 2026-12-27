@@ -2184,6 +2184,9 @@ msgstr "{0} 左侧的新窗格"
 msgid "a new pane to the right of {0}"
 msgstr "{0} 右侧的新窗格"
 
+msgid "A new, empty place for your pages."
+msgstr "一个全新的空白空间，用来存放你的页面。"
+
 msgid "A newer handoff replaced this retry."
 msgstr "新的移交操作取代了这次重试。"
 
@@ -2294,9 +2297,6 @@ msgstr "无法应用已暂存的冲突选择。请更改或移除该选择，然
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "已达到存储上限。有可用空间后会上传此文件。"
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "团队知识库、个人维基、项目文档……"
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "变量两侧各需要两个花括号，例如 {filenameVariable}。"
@@ -3355,9 +3355,6 @@ msgstr "{name} 的账单需要处理，因此你暂时无法加入。请让工�
 msgid "Billing period"
 msgstr "计费周期"
 
-msgid "Bird wiki"
-msgstr "鸟类维基"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "报告错误需要 OpenKnowledge 桌面应用。"
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "有缺陷、崩溃，或者感觉不太稳定"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "搭建一个竞品调研知识库。先写一页总览，再为每个竞争对手、他们的产品与定价，以及每条论断背后的信息来源添加相互链接的页面。"
+msgid "Build a wiki"
+msgstr "创建维基"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "搭建一个关于各种不会飞的鸟类的知识维基。先写一页总览，再为每个主要类群（鸵鸟、鸸鹋、几维鸟等平胸鸟；企鹅；以及不会飞的秧鸡）、它们的分布区域，以及失去飞行能力的演化时间线，添加相互链接的页面。"
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "创建一个关于不会飞的鸟类的维基：写一页总览，链接到每个主要类群各自的页面，以及介绍它们的栖息地和如何失去飞行能力的页面。"
 
 msgid "Bullet list"
 msgstr "无序列表"
@@ -4400,8 +4397,14 @@ msgstr "正在为 <0>{requestedDomain}</0> 开启公司访问。"
 msgid "Company emails require a paid workspace seat."
 msgstr "使用公司邮箱的用户需要占用工作区的付费席位。"
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "对比五款热门的项目管理工具：为每款工具写一页，介绍它的功能、适合谁用以及价格，并从一个对比页面链接过去。信息取自每款工具的官方网站，并附上该网站的链接。"
+
 msgid "Compare to current"
 msgstr "与当前页面比较"
+
+msgid "Compare tools"
+msgstr "比较工具"
 
 msgid "Comparison"
 msgstr "比较"
@@ -4430,17 +4433,11 @@ msgstr "比较超时。正在显示源码。"
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility 必须是 1 到 500 个字符的文本"
 
-msgid "Competitor research"
-msgstr "竞品调研"
-
 msgid "Completed:"
 msgstr "已完成："
 
 msgid "Component boundary navigation"
 msgstr "组件边界导航"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "把我的 AGENTS.md 文件精简到 4 万字符以内"
 
 msgid "Configure agents"
 msgstr "配置智能体"
@@ -5799,8 +5796,14 @@ msgstr "基于当前列表项创建一个新的列表项。"
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "在你选择的文件夹中创建一个新的 OpenKnowledge 大脑。"
 
-msgid "Create a new spec file for my user story"
-msgstr "为我的用户故事新建一个规格文件"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "新建一个名为“不会飞的鸟类”的私有大脑，并在其中创建维基：写一页总览，链接到每个主要类群各自的页面，以及介绍它们的栖息地和如何失去飞行能力的页面。"
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "新建一个名为“项目管理工具”的私有大脑，并在其中对比五款热门工具：为每款工具写一页，介绍它的功能、适合谁用以及价格，并从一个对比页面链接过去。信息取自每款工具的官方网站，并附上该网站的链接。"
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "新建一个名为“团队手册”的私有大脑，为一个小型远程团队写一份入门手册：一个主页，链接到介绍我们如何沟通、开会和做决定的页面，每页都给出实用建议。"
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "创建一个个人技能，在每个大脑中都可用。它保存在 <0>{globalHome}</0> 中。"
@@ -6150,9 +6153,6 @@ msgstr "拒绝"
 msgid "Describe the skill you want to create"
 msgstr "描述你想创建的技能"
 
-msgid "Describe what you want to create to continue"
-msgstr "请先描述你想创建的内容再继续"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "描述"
@@ -6332,9 +6332,6 @@ msgstr "文档统计"
 msgid "Document suggestions"
 msgstr "文档建议"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "记录这个仓库的架构：创建一页总览，链接到每个主要模块的页面，说明各自的职责和入口。"
-
 msgid "Documentation"
 msgstr "文档"
 
@@ -6454,12 +6451,6 @@ msgstr "正在下载版本 {version}"
 
 msgid "Downloads Folder"
 msgstr "“下载”文件夹"
-
-msgid "Draft a spec"
-msgstr "起草一份规格"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "为我的项目起草一份技术规格。先写总览，再添加相互链接的页面来介绍架构、关键模块和待解决的问题，全部从规格索引页链接过去。"
 
 msgid "Drag {keyName} to reorder"
 msgstr "拖动 {keyName} 以重新排序"
@@ -6821,9 +6812,6 @@ msgstr "提前结束。"
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "将于 {endDate} 结束。之后，在所有者订阅之前，工作区为只读。"
-
-msgid "Eng specs"
-msgstr "工程规格"
 
 msgid "Enlarge {0}"
 msgstr "放大 {0}"
@@ -7377,8 +7365,14 @@ msgstr "在文件中查找"
 msgid "Find next match"
 msgstr "查找下一处匹配"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "找出这个大脑中主题相关的页面，并在读者会想跳转的地方为它们添加相互链接。"
+
 msgid "Find previous match"
 msgstr "查找上一处匹配"
+
+msgid "Find what's missing"
+msgstr "找出缺少的内容"
 
 msgid "Finding a folder"
 msgstr "正在查找文件夹"
@@ -9152,6 +9146,9 @@ msgstr "让 Tab 键离开源码编辑器，而不是缩进。"
 msgid "Let us follow up by email"
 msgstr "允许我们通过邮件跟进"
 
+msgid "Let's build knowledge."
+msgstr "一起积累知识吧。"
+
 msgid "Let's get set up."
 msgstr "开始设置吧。"
 
@@ -9181,6 +9178,9 @@ msgstr "链接"
 
 msgid "Link copied"
 msgstr "链接已复制"
+
+msgid "Link related pages"
+msgstr "链接相关页面"
 
 msgid "Link target"
 msgstr "链接目标"
@@ -9472,9 +9472,6 @@ msgstr "此版本无法管理智能体连接。"
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "此文件夹中有大量文件被同时删除或编辑。在你审阅之前，不会同步任何内容。"
-
-msgid "Map the architecture"
-msgstr "梳理架构"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "把某个块标记为事实来源。你编辑它时，别处的镜像会实时更新。"
@@ -11807,12 +11804,6 @@ msgstr "有序列表"
 msgid "Ordered List"
 msgstr "有序列表"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "把我现有的规格整理成一个按领域分组的链接索引，并标出与当前代码脱节的部分。"
-
-msgid "Organize specs"
-msgstr "整理规格"
-
 msgid "Orphan mode"
 msgstr "孤立页模式"
 
@@ -12557,8 +12548,8 @@ msgstr "重新激活账户"
 msgid "Reactivate your account to use it again."
 msgstr "重新激活你的账户即可再次使用。"
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "通读这个代码库，为其中最复杂的模块起草一份技术规格：总览、架构、关键文件和待解决的问题，全部从规格索引页链接过去。"
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "阅读这个大脑中的页面，写一页总览，说明这里有什么，按主题归类各个页面，并链接到每个页面。"
 
 msgid "Read-only"
 msgstr "只读"
@@ -13228,9 +13219,6 @@ msgstr "仓库"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "重新扫描文件夹，并重新连接所有未在同步的文件。不会删除任何内容；如果某个文件与云端副本不同，会询问你保留哪一个。"
 
-msgid "Research the extinction of flightless birds"
-msgstr "研究不会飞的鸟类的灭绝"
-
 msgid "Resend invite"
 msgstr "重新发送邀请"
 
@@ -13476,6 +13464,9 @@ msgstr "审阅更改"
 
 msgid "Review folder changes"
 msgstr "审阅文件夹更改"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "检查这个大脑中的页面，写一页清单，列出缺少、不清楚或过时的内容，并链接到所涉及的每个页面。"
 
 msgid "Review the writing"
 msgstr "查看所写内容"
@@ -14873,9 +14864,6 @@ msgstr "发起一份错误报告，并附上此刻画面的截图。"
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "使用 ＋ 按钮开始对话，或从页面启动智能体。"
 
-msgid "Start a new brain from scratch."
-msgstr "从零开始新建大脑。"
-
 msgid "Start again"
 msgstr "重新开始"
 
@@ -15129,8 +15117,8 @@ msgstr "建议菜单导航"
 msgid "Suggestion menu open"
 msgstr "建议菜单已打开"
 
-msgid "Summarize everything I changed this week"
-msgstr "总结我这周改了些什么"
+msgid "Summarize this"
+msgstr "总结这些内容"
 
 msgid "Swap file sidebar and document panel"
 msgstr "交换文件侧边栏与文档面板的位置"
@@ -18047,6 +18035,9 @@ msgstr "请在设置中开启 Slidev 插件，以预览幻灯片。"
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "开启后将允许访问动作传感器。摇动设备不会发送任何内容。"
 
+msgid "Turn this into a checklist"
+msgstr "把这些内容变成任务清单"
+
 msgid "Two of you now."
 msgstr "现在有两个你了。"
 
@@ -18917,12 +18908,6 @@ msgstr "这会做什么"
 msgid "What were you doing?"
 msgstr "你当时在做什么？"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "你想在 {brainName} 中创建什么？"
-
-msgid "What would you like to build?"
-msgstr "你想创建什么？"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "你分享的内容会发送给 OpenKnowledge 团队。"
 
@@ -19131,8 +19116,17 @@ msgstr "你可以加入的工作区"
 msgid "Workspaces you create or join show up here."
 msgstr "你创建或加入的工作区会显示在这里。"
 
+msgid "Write a handbook"
+msgstr "编写手册"
+
 msgid "Write a reply"
 msgstr "撰写回复"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "为一个小型远程团队写一份入门手册：一个主页，链接到介绍我们如何沟通、开会和做决定的页面，每页都给出实用建议。"
+
+msgid "Write an overview"
+msgstr "写一页总览"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "请将描述写成单行纯文本，不要包含隐藏的格式字符。"

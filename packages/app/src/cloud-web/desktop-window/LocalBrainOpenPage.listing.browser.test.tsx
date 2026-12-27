@@ -111,15 +111,15 @@ test('a brain whose This Computer listing answers after it opened shows its name
   await expect.poll(() => screen.getByRole('status').textContent).toBe('Atlas in /Users/ana/Atlas');
 });
 
-test('a new tab names an opened brain in its first frame while the listing is still out', async () => {
+test('a tab headed by its brain names an opened one in its first frame while the listing is still out', async () => {
   const { open } = openBrainBeforeItIsListed();
   await act(async () => open.resolve());
   await screen.findByRole('status');
   const list = { queryKey: thisComputerBrainsReadOptions().queryKey };
   await expect.poll(() => queryClient.isFetching() - queryClient.isFetching(list)).toBe(0);
 
-  renderWithI18n(<NewTabLayout>{null}</NewTabLayout>);
+  renderWithI18n(<NewTabLayout heading="brain-name">{null}</NewTabLayout>);
 
-  expect(screen.getByRole('heading').textContent).toBe('What would you like to build in Atlas?');
+  expect(screen.getByRole('heading').textContent).toBe('Atlas');
   expect(queryClient.isFetching(list)).toBe(1);
 });

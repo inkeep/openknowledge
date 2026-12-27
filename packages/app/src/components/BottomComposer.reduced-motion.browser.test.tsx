@@ -151,19 +151,19 @@ describe('Ask AI composer reduced-motion placeholder', () => {
     renderComposer({ documentPath: 'notes', surface: 'wysiwyg' });
 
     expect(await settledPlaceholder()).toEqual({
-      text: 'Research the extinction of flightless birds',
+      text: 'Summarize this',
       opacity: '1',
     });
 
     advance(SUGGESTION_HOLD_MS);
     expect(await settledPlaceholder()).toEqual({
-      text: 'Research the extinction of flightless birds',
+      text: 'Summarize this',
       opacity: '0',
     });
 
     advance(SUGGESTION_FADE_MS);
     expect(await settledPlaceholder()).toEqual({
-      text: 'Condense my AGENTS.md file to less than 40k characters',
+      text: "Find what's missing",
       opacity: '1',
     });
 
@@ -174,13 +174,11 @@ describe('Ask AI composer reduced-motion placeholder', () => {
     expect(await settledPlaceholder()).toEqual({ text: 'Ask AI', opacity: '1' });
 
     await setReducedMotion('no-preference');
-    await expect
-      .poll(() => paintedPlaceholder().text)
-      .toBe('Research the extinction of flightless birds');
+    await expect.poll(() => paintedPlaceholder().text).toBe('Summarize this');
 
     advanceOneCycle();
     expect(await settledPlaceholder()).toEqual({
-      text: 'Condense my AGENTS.md file to less than 40k characters',
+      text: "Find what's missing",
       opacity: '1',
     });
   });

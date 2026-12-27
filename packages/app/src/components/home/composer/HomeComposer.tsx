@@ -41,6 +41,7 @@ interface HomeComposerProps {
   readonly seedText?: string;
   readonly onChatStarted?: () => void;
   readonly finishMigration?: () => void;
+  readonly canCreateBrains?: boolean;
 }
 
 function filesNeverReceived(recovered: ArrivalAsk, ask: ComposerHandOffAsk): string[] {
@@ -70,6 +71,7 @@ function HomeComposerCard({
   seedText,
   onChatStarted,
   finishMigration,
+  canCreateBrains = true,
 }: HomeComposerProps) {
   const { t } = useLingui();
   const migrationPrompt = useMigrationPrompt();
@@ -158,6 +160,7 @@ function HomeComposerCard({
         outsideApps={chosen !== null}
         terminalCliSource={terminalCliSource}
         pages={pages}
+        offersPrompts={canCreateBrains && chosen === null && !finishMigration}
       />
     </div>
   );

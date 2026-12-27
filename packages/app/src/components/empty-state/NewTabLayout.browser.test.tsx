@@ -29,8 +29,7 @@ const LOCAL_BRAIN = {
   brain: { host: 'device', brainId: BRAIN_ID },
   server: 'http://127.0.0.1:47001',
 } as const;
-const NAMED = 'What would you like to build in Field notes?';
-const UNNAMED = 'What would you like to build?';
+const NAMED = 'Field notes';
 const LIST_KEY = thisComputerBrainsReadOptions().queryKey;
 
 let endpoint: LocalEndpointStandIn;
@@ -94,10 +93,10 @@ function ReadStatus() {
   return <output>{reading ? 'reading' : `listed as ${listedName}`}</output>;
 }
 
-function renderNewTab(width = 'w-[48rem]') {
+function renderNewTab(heading?: 'brain-name', width = 'w-[48rem]') {
   renderWithI18n(
     <div className={`h-[40rem] ${width} pt-24`}>
-      <NewTabLayout>
+      <NewTabLayout heading={heading}>
         <div data-testid="composer" className="h-28 rounded-2xl border bg-card" />
       </NewTabLayout>
       <ReadStatus />
@@ -109,12 +108,12 @@ function headingText() {
   return screen.queryByRole('heading')?.textContent ?? null;
 }
 
-describe('the heading of a new tab in a Cloud brain', () => {
-  test('names the brain, and follows a rename without reopening it', async () => {
+describe('a heading that names a Cloud brain', () => {
+  test('follows a rename without reopening it', async () => {
     const brain = cloudBrain(CLOUD_BRAIN_ID);
     enterBrain({ brain, name: 'Docs' });
-    renderNewTab();
-    expect(headingText()).toBe('What would you like to build in Docs?');
+    renderNewTab('brain-name');
+    expect(headingText()).toBe('Docs');
 
     const { queryKey } = shellQueries(brain.account.accountId).brains(brain.workspaceId);
     act(() => {
@@ -123,23 +122,23 @@ describe('the heading of a new tab in a Cloud brain', () => {
       });
     });
 
-    await expect.poll(headingText).toBe('What would you like to build in Handbook?');
+    await expect.poll(headingText).toBe('Handbook');
   });
 });
 
-describe('the heading of a new tab in a brain on this computer', () => {
+describe('a heading that names a brain on this computer', () => {
   test('names a brain that is already listed in its first frame', () => {
     holdOpenBrain();
     queryClient.setQueryData(LIST_KEY, [localBrain(BRAIN_ID, 'Field notes')]);
     enterBrain(LOCAL_BRAIN);
-    renderNewTab();
+    renderNewTab('brain-name');
     expect(headingText()).toBe(NAMED);
   });
 
   test('waits for the brain to give its name, holding its place, when no list has it', async () => {
     const openBrain = holdOpenBrain();
     enterBrain(LOCAL_BRAIN);
-    renderNewTab();
+    renderNewTab('brain-name');
     expect(headingText()).toBeNull();
     const heldTop = screen.getByTestId('composer').getBoundingClientRect().top;
 
@@ -153,36 +152,41 @@ describe('the heading of a new tab in a brain on this computer', () => {
     const name = 'Field notes from the northern survey';
     holdOpenBrain().resolve(named(name));
     enterBrain(LOCAL_BRAIN);
-    renderNewTab('w-[22rem]');
-    await expect.poll(headingText).toBe(`What would you like to build in ${name}?`);
+    renderNewTab('brain-name', 'w-[22rem]');
+    await expect.poll(headingText).toBe(name);
     const top = screen.getByTestId('composer').getBoundingClientRect().top;
 
     await listTheBrainAs(name);
-    expect(headingText()).toBe(`What would you like to build in ${name}?`);
+    expect(headingText()).toBe(name);
     expect(screen.getByTestId('composer').getBoundingClientRect().top).toBe(top);
 
     await listTheBrainAs('Field notes');
     expect(headingText()).toBe(NAMED);
   });
 
-  test('leaves the name out when the brain gives no answer, also while it is asked again, until a list has it', async () => {
+  test('holds its place when the brain gives no answer, also while it is asked again, until a list has it', async () => {
     holdOpenBrain().resolve(new Response(null, { status: 503 }));
     enterBrain(LOCAL_BRAIN);
-    renderNewTab();
-    await expect.poll(headingText).toBe(UNNAMED);
+    renderNewTab('brain-name');
+    await expect.poll(() => screen.getByRole('status').textContent).toBe('listed as null');
+    expect(headingText()).toBeNull();
+    const heldTop = screen.getByTestId('composer').getBoundingClientRect().top;
 
     const askedAgain = holdOpenBrain();
     void queryClient.refetchQueries();
     await expect.poll(() => screen.getByRole('status').textContent).toBe('reading');
-    expect(headingText()).toBe(UNNAMED);
+    expect(headingText()).toBeNull();
     askedAgain.resolve(new Response(null, { status: 503 }));
 
     await listTheBrainAs('Field notes');
     expect(headingText()).toBe(NAMED);
+    expect(screen.getByTestId('composer').getBoundingClientRect().top).toBe(heldTop);
   });
 });
 
-test('the heading of a new tab leaves the name out when the page has no brain', () => {
+test('a new tab says the same in every brain, in its first frame, before the brain answers', () => {
+  holdOpenBrain();
+  enterBrain(LOCAL_BRAIN);
   renderNewTab();
-  expect(headingText()).toBe(UNNAMED);
+  expect(headingText()).toBe("Let's build knowledge.");
 });

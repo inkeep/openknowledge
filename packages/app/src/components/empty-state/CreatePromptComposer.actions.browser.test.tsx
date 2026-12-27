@@ -2,17 +2,24 @@ import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge'
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import {
+  __resetComposerDraftForTests,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
 import type { CreateScenario } from '@/components/empty-state/use-create-suggestions';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
+import { subscribeToAgentThreadLaunchRequests } from '@/components/handoff/thread-launch-events';
 import { HOME_BLOB_SIZE } from '@/components/home/blob/home-blob-size';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { subscribeToCreateTopLevelFile } from '@/lib/create-file-events';
 import { queryClient } from '@/lib/data/query-client';
+import { clearSavedOnboardingWhileShown } from '@/lib/onboarding-card-store.test-helper';
+import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 
 vi.mock('@/lib/use-brain', () => ({
@@ -59,8 +66,10 @@ function renderInApp(ui: ReactNode) {
   );
 }
 
-function renderComposer(scenario: CreateScenario) {
-  renderInApp(<CreatePromptComposer scenario={scenario} actions={<NewFileLink />} />);
+function renderComposer(scenario: CreateScenario, prompts?: CreateScenario) {
+  renderInApp(
+    <CreatePromptComposer scenario={scenario} prompts={prompts} actions={<NewFileLink />} />,
+  );
 }
 
 function answerNoAgentsInstalled() {
@@ -82,11 +91,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(clearSavedOnboardingWhileShown);
   cleanup();
   queryClient.clear();
+  __resetComposerDraftForTests();
   query.clear();
   delete window.okDesktop;
   localStorage.clear();
+  sessionStorage.clear();
   reloadRegisteredAgentsFromStorage();
 });
 
@@ -122,32 +134,115 @@ describe('the create composer offers a new file beside it', () => {
 
 describe('what the create composer asks for', () => {
   test.each([
-    {
-      scenario: 'existing-repo',
-      brain: 'a brain with files',
-      placeholder: 'Ask anything, or describe what you want to make',
-      required: 'Type a question or request to continue',
-      prompts: false,
-    },
-    {
-      scenario: 'new-project',
-      brain: 'an empty brain',
-      placeholder: 'A team knowledge base, a personal wiki, project docs...',
-      required: 'Describe what you want to create to continue',
-      prompts: true,
-    },
-  ] as const)('in $brain', async ({ scenario, placeholder, required, prompts }) => {
+    { scenario: 'existing-repo', brain: 'a brain with files' },
+    { scenario: 'new-project', brain: 'an empty brain' },
+  ] as const)('in $brain', async ({ scenario }) => {
     registerCodex();
     renderComposer(scenario);
 
     const box = await screen.findByRole('textbox', { name: 'Ask an agent' });
     await expect
       .poll(() => box.querySelector('[data-placeholder]')?.getAttribute('data-placeholder'))
-      .toBe(placeholder);
-    expect(screen.queryByText('Try a prompt') !== null).toBe(prompts);
+      .toBe('Ask anything, or describe what you want to make');
 
     await userEvent.click(await screen.findByTestId('create-with-agent'));
-    expect((await screen.findByTestId('create-input-required')).textContent).toBe(required);
+    expect((await screen.findByTestId('create-input-required')).textContent).toBe(
+      'Type a question or request to continue',
+    );
+  });
+});
+
+describe('the starter prompts under the composer', () => {
+  const promptLabels = () =>
+    screen
+      .queryAllByRole('button')
+      .filter((button) => button.dataset.testid?.startsWith('create-suggestion-'))
+      .map((button) => button.textContent);
+  const askBox = () => page.getByRole('textbox', { name: 'Ask an agent' });
+  const START_SOMETHING = ['Build a wiki', 'Compare tools', 'Write a handbook'];
+  const WORK_ON_THESE_PAGES = ['Write an overview', "Find what's missing", 'Link related pages'];
+
+  test.each([
+    { place: 'Home', scenario: 'home', prompts: 'home', before: START_SOMETHING, after: [] },
+    {
+      place: 'a brain with files',
+      scenario: 'existing-repo',
+      prompts: 'existing-repo',
+      before: WORK_ON_THESE_PAGES,
+      after: [],
+    },
+    {
+      place: 'a brain with one page',
+      scenario: 'existing-repo',
+      prompts: 'new-project',
+      before: START_SOMETHING,
+      after: [],
+    },
+    {
+      place: 'an empty brain',
+      scenario: 'new-project',
+      prompts: 'new-project',
+      before: START_SOMETHING,
+      after: START_SOMETHING,
+    },
+  ] as const)(
+    '$place offers its own, and only an empty brain keeps them once an agent has been used',
+    async ({ scenario, prompts, before, after }) => {
+      registerCodex();
+      renderComposer(scenario, prompts);
+      await expect.poll(promptLabels).toEqual(before);
+
+      act(() => recordOnboardingUsedAgents());
+
+      expect(promptLabels()).toEqual(after);
+      expect(screen.getByRole('button', { name: /or create a new file/ })).toBeVisible();
+    },
+  );
+
+  test('a click fills the box and sends nothing, and another click swaps the prompt', async () => {
+    registerCodex();
+    const launched = vi.fn();
+    onTestFinished(subscribeToAgentThreadLaunchRequests(launched));
+    renderComposer('new-project');
+
+    await page.getByRole('button', { name: 'Build a wiki' }).click();
+    await expect.element(askBox()).toMatchTextContent(/^Build a wiki about flightless birds/);
+    await expect.element(askBox()).toHaveFocus();
+
+    await page.getByRole('button', { name: 'Write a handbook' }).click();
+    await expect.element(askBox()).toMatchTextContent(/^Write a starter handbook/);
+    expect(launched).not.toHaveBeenCalled();
+  });
+
+  test("a person's own words hide them without moving what is beside them, until the box is empty again", async () => {
+    registerCodex();
+    renderComposer('new-project');
+    await expect.poll(promptLabels).toEqual(START_SOMETHING);
+    const newFile = screen.getByRole('button', { name: /or create a new file/ });
+    const place = newFile.getBoundingClientRect().toJSON();
+
+    await askBox().fill('Plan my week');
+    await expect.poll(promptLabels).toEqual([]);
+    expect(newFile.getBoundingClientRect().toJSON()).toEqual(place);
+
+    await askBox().clear();
+    await expect.poll(promptLabels).toEqual(START_SOMETHING);
+  });
+
+  test('a draft saved earlier is not offered up to be replaced', async () => {
+    registerCodex();
+    setComposerDraftDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Plan my week' }] }],
+    });
+    renderComposer('new-project');
+
+    await expect.element(askBox()).toHaveTextContent('Plan my week');
+    await screen.findByTestId('create-with-agent');
+    expect(promptLabels()).toEqual([]);
+
+    await askBox().clear();
+    await expect.poll(promptLabels).toEqual(START_SOMETHING);
   });
 });
 

@@ -2184,6 +2184,9 @@ msgstr "{0} 왼쪽의 새 패널"
 msgid "a new pane to the right of {0}"
 msgstr "{0} 오른쪽의 새 패널"
 
+msgid "A new, empty place for your pages."
+msgstr "페이지를 담을 비어 있는 새 공간입니다."
+
 msgid "A newer handoff replaced this retry."
 msgstr "새로운 핸드오프가 이 재시도를 대체했습니다."
 
@@ -2294,9 +2297,6 @@ msgstr "준비된 충돌 선택을 적용할 수 없습니다. 선택을 변경�
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "저장 공간 한도에 도달했습니다. 공간이 생기면 파일을 업로드합니다."
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "팀 지식 베이스, 개인 위키, 프로젝트 문서…"
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "변수는 양쪽에 중괄호가 두 개씩 필요합니다(예: {filenameVariable})."
@@ -3355,9 +3355,6 @@ msgstr "{name}의 결제 문제를 처리해야 하므로 아직 참여할 수 �
 msgid "Billing period"
 msgstr "청구 기간"
 
-msgid "Bird wiki"
-msgstr "조류 위키"
-
 msgid "Blob Run"
 msgstr "Blob 실행"
 
@@ -3520,11 +3517,11 @@ msgstr "버그 보고에는 OpenKnowledge 데스크톱 앱이 필요합니다."
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "버그, 충돌 또는 불안정한 동작"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "경쟁사 조사를 위한 지식 베이스를 구축합니다. 개요 페이지로 시작한 다음, 각 경쟁사와 제품 및 가격, 모든 주장에 대한 출처를 서로 연결된 페이지로 추가합니다."
+msgid "Build a wiki"
+msgstr "위키 만들기"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "날지 못하는 새의 다양한 유형에 대한 지식 위키를 구축합니다. 개요 페이지로 시작한 다음, 주요 그룹(타조, 에뮤, 키위 같은 주금류, 펭귄, 날지 못하는 뜸부기류), 서식 지역, 날지 못하는 성질이 진화한 과정을 보여 주는 타임라인을 서로 연결된 페이지로 추가합니다."
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "날지 못하는 새에 대한 위키를 만듭니다. 개요 페이지에서 주요 그룹별 페이지, 서식지 페이지, 새들이 어떻게 비행 능력을 잃었는지 설명하는 페이지로 연결합니다."
 
 msgid "Bullet list"
 msgstr "글머리 기호 목록"
@@ -4400,8 +4397,14 @@ msgstr "<0>{requestedDomain}</0>의 회사 접근 권한을 켜는 중입니다.
 msgid "Company emails require a paid workspace seat."
 msgstr "회사 이메일 주소로 가입하려면 워크스페이스의 유료 시트가 필요합니다."
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "인기 있는 프로젝트 관리 도구 다섯 가지를 비교합니다. 도구마다 기능, 대상 사용자, 가격을 다루는 페이지를 만들고 비교 페이지에서 각 페이지로 연결합니다. 정보는 각 도구의 공식 웹사이트에서 가져오고 그 웹사이트 링크를 넣습니다."
+
 msgid "Compare to current"
 msgstr "현재 페이지와 비교"
+
+msgid "Compare tools"
+msgstr "도구 비교"
 
 msgid "Comparison"
 msgstr "비교"
@@ -4430,17 +4433,11 @@ msgstr "비교 시간이 초과되었습니다. 소스를 표시합니다."
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility는 1~500자의 텍스트여야 합니다"
 
-msgid "Competitor research"
-msgstr "경쟁사 조사"
-
 msgid "Completed:"
 msgstr "완료:"
 
 msgid "Component boundary navigation"
 msgstr "구성 요소 경계 탐색"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "내 AGENTS.md 파일을 40k자 미만으로 압축"
 
 msgid "Configure agents"
 msgstr "에이전트 구성"
@@ -5799,8 +5796,14 @@ msgstr "현재 목록 항목에서 새 목록 항목을 만듭니다."
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "선택한 폴더에 새 OpenKnowledge 브레인을 만듭니다."
 
-msgid "Create a new spec file for my user story"
-msgstr "사용자 스토리용 새 사양 파일 만들기"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "‘날지 못하는 새’라는 새 비공개 브레인을 만들고 그 안에 위키를 만듭니다. 개요 페이지에서 주요 그룹별 페이지, 서식지 페이지, 새들이 어떻게 비행 능력을 잃었는지 설명하는 페이지로 연결합니다."
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "‘프로젝트 관리 도구’라는 새 비공개 브레인을 만들고 그 안에서 인기 있는 도구 다섯 가지를 비교합니다. 도구마다 기능, 대상 사용자, 가격을 다루는 페이지를 만들고 비교 페이지에서 각 페이지로 연결합니다. 정보는 각 도구의 공식 웹사이트에서 가져오고 그 웹사이트 링크를 넣습니다."
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "‘팀 핸드북’이라는 새 비공개 브레인을 만들고 소규모 원격 팀을 위한 기본 핸드북을 작성합니다. 홈 페이지에서 소통 방식, 회의 진행, 의사 결정에 관한 페이지로 연결하고 각 페이지에 실용적인 조언을 담습니다."
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "모든 브레인에서 사용할 수 있는 개인 스킬을 만듭니다. <0>{globalHome}</0>에 저장됩니다."
@@ -6150,9 +6153,6 @@ msgstr "거부"
 msgid "Describe the skill you want to create"
 msgstr "만들려는 스킬 설명"
 
-msgid "Describe what you want to create to continue"
-msgstr "계속하려면 만들려는 것을 설명하세요"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "설명"
@@ -6332,9 +6332,6 @@ msgstr "문서 통계"
 msgid "Document suggestions"
 msgstr "문서 제안"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "이 리포지토리의 아키텍처를 문서화합니다. 개요 페이지를 만들고 각 주요 모듈의 책임과 진입점을 설명하는 페이지로 연결합니다."
-
 msgid "Documentation"
 msgstr "문서"
 
@@ -6454,12 +6451,6 @@ msgstr "버전 {version} 다운로드 중"
 
 msgid "Downloads Folder"
 msgstr "다운로드 폴더"
-
-msgid "Draft a spec"
-msgstr "사양 초안 작성"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "프로젝트의 기술 사양 초안을 작성합니다. 개요로 시작한 다음 아키텍처, 주요 모듈, 미해결 질문에 대한 페이지를 추가하고 모두 사양 색인에서 연결합니다."
 
 msgid "Drag {keyName} to reorder"
 msgstr "{keyName}을 드래그하여 순서 변경"
@@ -6821,9 +6812,6 @@ msgstr "일찍 끝납니다."
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "{endDate}에 종료됩니다. 그 후에는 소유자가 구독할 때까지 워크스페이스가 읽기 전용입니다."
-
-msgid "Eng specs"
-msgstr "엔지니어링 사양"
 
 msgid "Enlarge {0}"
 msgstr "{0} 확대"
@@ -7377,8 +7365,14 @@ msgstr "파일에서 찾기"
 msgid "Find next match"
 msgstr "다음 일치 항목 찾기"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "이 브레인에서 관련 주제를 다루는 페이지를 찾아, 독자가 옮겨 가고 싶을 만한 곳에 서로 연결하는 링크를 추가합니다."
+
 msgid "Find previous match"
 msgstr "이전 일치 항목 찾기"
+
+msgid "Find what's missing"
+msgstr "빠진 내용 찾기"
 
 msgid "Finding a folder"
 msgstr "폴더 찾는 중"
@@ -9152,6 +9146,9 @@ msgstr "들여쓰기 대신 Tab 키로 소스 편집기를 빠져나갑니다."
 msgid "Let us follow up by email"
 msgstr "이메일로 후속 연락 받기"
 
+msgid "Let's build knowledge."
+msgstr "함께 지식을 만들어 보세요."
+
 msgid "Let's get set up."
 msgstr "설정을 시작해 볼까요."
 
@@ -9181,6 +9178,9 @@ msgstr "링크"
 
 msgid "Link copied"
 msgstr "링크가 복사되었습니다"
+
+msgid "Link related pages"
+msgstr "관련 페이지 연결"
 
 msgid "Link target"
 msgstr "링크 대상"
@@ -9472,9 +9472,6 @@ msgstr "이 빌드에서는 에이전트 연결 관리를 사용할 수 없습�
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "이 폴더의 파일이 한꺼번에 많이 삭제되거나 편집되었습니다. 검토하기 전까지는 아무것도 동기화되지 않습니다."
-
-msgid "Map the architecture"
-msgstr "아키텍처 매핑"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "블록을 기준 소스로 지정합니다. 편집하면 다른 곳의 미러가 실시간으로 업데이트됩니다."
@@ -11807,12 +11804,6 @@ msgstr "번호 매기기 목록"
 msgid "Ordered List"
 msgstr "번호 매기기 목록"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "기존 사양을 영역별로 그룹화한 연결된 색인으로 정리하고, 현재 코드와 동기화되지 않은 항목을 표시합니다."
-
-msgid "Organize specs"
-msgstr "사양 정리"
-
 msgid "Orphan mode"
 msgstr "고아 모드"
 
@@ -12557,8 +12548,8 @@ msgstr "계정 다시 활성화"
 msgid "Reactivate your account to use it again."
 msgstr "계정을 다시 사용하려면 다시 활성화하세요."
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "이 코드베이스를 읽고 가장 복잡한 모듈의 기술 사양 초안을 작성합니다. 개요, 아키텍처, 주요 파일, 미해결 질문을 모두 사양 색인 페이지에서 연결합니다."
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "이 브레인의 페이지를 읽고, 무엇이 있는지 설명하고 페이지를 주제별로 묶어 각 페이지로 연결하는 개요 페이지를 작성합니다."
 
 msgid "Read-only"
 msgstr "읽기 전용"
@@ -13228,9 +13219,6 @@ msgstr "저장소"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "폴더를 다시 검사하고 동기화되지 않는 모든 파일을 다시 연결합니다. 삭제되는 것은 없으며, 파일이 클라우드 사본과 다르면 어느 쪽을 유지할지 묻습니다."
 
-msgid "Research the extinction of flightless birds"
-msgstr "날지 못하는 새의 멸종 연구"
-
 msgid "Resend invite"
 msgstr "초대 다시 보내기"
 
@@ -13476,6 +13464,9 @@ msgstr "변경 사항 검토"
 
 msgid "Review folder changes"
 msgstr "폴더 변경 사항 검토"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "이 브레인의 페이지를 검토하고, 빠졌거나 불분명하거나 오래된 내용을 정리한 페이지를 작성합니다. 해당하는 각 페이지로 링크를 겁니다."
 
 msgid "Review the writing"
 msgstr "작성한 내용 보기"
@@ -14873,9 +14864,6 @@ msgstr "지금 화면에 보이는 그대로의 스크린샷과 함께 버그 �
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "＋ 버튼으로 채팅 시작하거나 페이지에서 에이전트 실행하세요."
 
-msgid "Start a new brain from scratch."
-msgstr "처음부터 새 브레인을 시작합니다."
-
 msgid "Start again"
 msgstr "다시 시작"
 
@@ -15129,8 +15117,8 @@ msgstr "제안 메뉴 탐색"
 msgid "Suggestion menu open"
 msgstr "제안 메뉴 열기"
 
-msgid "Summarize everything I changed this week"
-msgstr "이번 주 변경한 내용 모두 요약"
+msgid "Summarize this"
+msgstr "이 내용 요약"
 
 msgid "Swap file sidebar and document panel"
 msgstr "파일 사이드바와 문서 패널 위치 바꾸기"
@@ -18047,6 +18035,9 @@ msgstr "슬라이드를 미리 보려면 설정에서 Slidev 플러그인을 켜
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "켜면 동작 센서 접근을 허용합니다. 흔들기만으로는 아무것도 전송되지 않습니다."
 
+msgid "Turn this into a checklist"
+msgstr "체크리스트로 바꾸기"
+
 msgid "Two of you now."
 msgstr "이제 네가 둘이야."
 
@@ -18917,12 +18908,6 @@ msgstr "이 항목이 하는 일"
 msgid "What were you doing?"
 msgstr "무엇을 하고 있었나요?"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "{brainName}에서 무엇을 만들까요?"
-
-msgid "What would you like to build?"
-msgstr "무엇을 만들까요?"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "공유하신 내용은 OpenKnowledge 팀에 전송됩니다."
 
@@ -19131,8 +19116,17 @@ msgstr "참여할 수 있는 워크스페이스"
 msgid "Workspaces you create or join show up here."
 msgstr "만들거나 참여한 워크스페이스가 여기에 표시됩니다."
 
+msgid "Write a handbook"
+msgstr "핸드북 작성"
+
 msgid "Write a reply"
 msgstr "답글을 작성하세요"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "소규모 원격 팀을 위한 기본 핸드북을 작성합니다. 홈 페이지에서 소통 방식, 회의 진행, 의사 결정에 관한 페이지로 연결하고 각 페이지에 실용적인 조언을 담습니다."
+
+msgid "Write an overview"
+msgstr "개요 작성"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "설명은 숨겨진 서식 문자 없이 한 줄의 일반 텍스트로 작성하세요."

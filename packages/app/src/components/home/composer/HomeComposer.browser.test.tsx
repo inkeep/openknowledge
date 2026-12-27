@@ -57,6 +57,7 @@ import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/regi
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { peekHomeAsk, queueHomeArrival, rememberHomeAsk } from '@/lib/home-ask';
+import { clearSavedOnboardingWhileShown } from '@/lib/onboarding-card-store.test-helper';
 import { saveStickyAgent, terminalCliId, threadAgentId } from '@/lib/unified-agent-store';
 import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
@@ -589,6 +590,27 @@ describe('Home composer', () => {
 
     await vi.waitFor(() => expect(launches).toHaveLength(1));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  test('offers starter prompts for a new brain only while no brain is chosen', async () => {
+    installDesktopWithCodex();
+    renderComposer(BRAINS, vi.fn());
+    act(clearSavedOnboardingWhileShown);
+    const wiki = page.getByRole('button', { name: 'Build a wiki' });
+    await wiki.click();
+    await expect
+      .element(askBox())
+      .toMatchTextContent(/^Create a new private brain called Flightless birds/);
+    await askBox().clear();
+
+    await page.getByRole('button', { name: 'Choose a brain' }).click();
+    await page.getByRole('menuitemradio', { name: 'field-notes' }).click();
+    await expect.element(page.getByRole('button', { name: 'Brain: field-notes' })).toBeVisible();
+    expect(wiki.query()).toBeNull();
+
+    await page.getByRole('button', { name: 'Brain: field-notes' }).click();
+    await page.getByRole('menuitemradio', { name: 'None' }).click();
+    await expect.element(wiki).toBeVisible();
   });
 
   test('a brain picked from the menu is opened with the prompt carried into it', async () => {

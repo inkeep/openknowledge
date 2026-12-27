@@ -2184,6 +2184,9 @@ msgstr "a new pane to the left of {0}"
 msgid "a new pane to the right of {0}"
 msgstr "a new pane to the right of {0}"
 
+msgid "A new, empty place for your pages."
+msgstr "A new, empty place for your pages."
+
 msgid "A newer handoff replaced this retry."
 msgstr "A newer handoff replaced this retry."
 
@@ -2294,9 +2297,6 @@ msgstr "A staged conflict choice can't be applied. Change or remove the choice, 
 
 msgid "A storage limit has been reached. It uploads once there's room."
 msgstr "A storage limit has been reached. It uploads once there's room."
-
-msgid "A team knowledge base, a personal wiki, project docs..."
-msgstr "A team knowledge base, a personal wiki, project docs..."
 
 msgid "A variable needs two braces on each side, such as {filenameVariable}."
 msgstr "A variable needs two braces on each side, such as {filenameVariable}."
@@ -3355,9 +3355,6 @@ msgstr "Billing for {name} needs attention, so you can't join yet. Ask a workspa
 msgid "Billing period"
 msgstr "Billing period"
 
-msgid "Bird wiki"
-msgstr "Bird wiki"
-
 msgid "Blob Run"
 msgstr "Blob Run"
 
@@ -3520,11 +3517,11 @@ msgstr "Bug reporting needs the OpenKnowledge desktop app."
 msgid "Bugs, crashes, or it felt unreliable"
 msgstr "Bugs, crashes, or it felt unreliable"
 
-msgid "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
-msgstr "Build a competitor research knowledge base. Start with an overview page, then add cross-linked pages for each competitor, their products and pricing, and the sources behind every claim."
+msgid "Build a wiki"
+msgstr "Build a wiki"
 
-msgid "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
-msgstr "Build a knowledge wiki about the different types of flightless birds. Start with an overview page, then add cross-linked pages for each major group (ratites like ostriches, emus, and kiwis; penguins; and flightless rails), the regions they live in, and a timeline of how flightlessness evolved."
+msgid "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Build a wiki about flightless birds: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
 
 msgid "Bullet list"
 msgstr "Bullet list"
@@ -4400,8 +4397,14 @@ msgstr "Company access for <0>{requestedDomain}</0> is being turned on."
 msgid "Company emails require a paid workspace seat."
 msgstr "Company emails require a paid workspace seat."
 
+msgid "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Compare five popular project management tools: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+
 msgid "Compare to current"
 msgstr "Compare to current"
+
+msgid "Compare tools"
+msgstr "Compare tools"
 
 msgid "Comparison"
 msgstr "Comparison"
@@ -4430,17 +4433,11 @@ msgstr "Comparison timed out. Showing source."
 msgid "compatibility must be text of 1 to 500 characters"
 msgstr "compatibility must be text of 1 to 500 characters"
 
-msgid "Competitor research"
-msgstr "Competitor research"
-
 msgid "Completed:"
 msgstr "Completed:"
 
 msgid "Component boundary navigation"
 msgstr "Component boundary navigation"
-
-msgid "Condense my AGENTS.md file to less than 40k characters"
-msgstr "Condense my AGENTS.md file to less than 40k characters"
 
 msgid "Configure agents"
 msgstr "Configure agents"
@@ -5799,8 +5796,14 @@ msgstr "Create a new list item from the current list item."
 msgid "Create a new OpenKnowledge brain in the folder of your choice."
 msgstr "Create a new OpenKnowledge brain in the folder of your choice."
 
-msgid "Create a new spec file for my user story"
-msgstr "Create a new spec file for my user story"
+msgid "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+msgstr "Create a new private brain called Flightless birds and build a wiki in it: an overview page that links to a page for each major group, where they live, and how they lost the ability to fly."
+
+msgid "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+msgstr "Create a new private brain called Project management tools and compare five popular ones in it: a page for each covering what it does, who it is for and what it costs, linked from a comparison page. Take the facts from each tool's own website and link to it."
+
+msgid "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Create a new private brain called Team handbook with a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
 
 msgid "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
 msgstr "Create a personal skill, available across every brain. It is saved in <0>{globalHome}</0>."
@@ -6150,9 +6153,6 @@ msgstr "Deny"
 msgid "Describe the skill you want to create"
 msgstr "Describe the skill you want to create"
 
-msgid "Describe what you want to create to continue"
-msgstr "Describe what you want to create to continue"
-
 #. The skill's frontmatter description — the always-loaded tier
 msgid "description"
 msgstr "description"
@@ -6332,9 +6332,6 @@ msgstr "Document statistics"
 msgid "Document suggestions"
 msgstr "Document suggestions"
 
-msgid "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-msgstr "Document the architecture of this repo: create an overview page that links to a page per major module describing its responsibilities and entry points."
-
 msgid "Documentation"
 msgstr "Documentation"
 
@@ -6454,12 +6451,6 @@ msgstr "Downloading version {version}"
 
 msgid "Downloads Folder"
 msgstr "Downloads Folder"
-
-msgid "Draft a spec"
-msgstr "Draft a spec"
-
-msgid "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
-msgstr "Draft a technical spec for my project. Start with an overview, then add cross-linked pages for the architecture, the key modules, and the open questions, all linked from a specs index."
 
 msgid "Drag {keyName} to reorder"
 msgstr "Drag {keyName} to reorder"
@@ -6821,9 +6812,6 @@ msgstr "Ends early."
 
 msgid "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
 msgstr "Ends on {endDate}. After that, the workspace is read-only until an owner subscribes."
-
-msgid "Eng specs"
-msgstr "Eng specs"
 
 msgid "Enlarge {0}"
 msgstr "Enlarge {0}"
@@ -7377,8 +7365,14 @@ msgstr "Find in file"
 msgid "Find next match"
 msgstr "Find next match"
 
+msgid "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+msgstr "Find pages in this brain that cover related topics and add links between them where a reader would want to jump."
+
 msgid "Find previous match"
 msgstr "Find previous match"
+
+msgid "Find what's missing"
+msgstr "Find what's missing"
 
 msgid "Finding a folder"
 msgstr "Finding a folder"
@@ -9152,6 +9146,9 @@ msgstr "Let Tab leave the source editor instead of indenting."
 msgid "Let us follow up by email"
 msgstr "Let us follow up by email"
 
+msgid "Let's build knowledge."
+msgstr "Let's build knowledge."
+
 msgid "Let's get set up."
 msgstr "Let's get set up."
 
@@ -9181,6 +9178,9 @@ msgstr "Link"
 
 msgid "Link copied"
 msgstr "Link copied"
+
+msgid "Link related pages"
+msgstr "Link related pages"
 
 msgid "Link target"
 msgstr "Link target"
@@ -9472,9 +9472,6 @@ msgstr "Managing agent connections is unavailable in this build."
 
 msgid "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
 msgstr "Many files in this folder were deleted or edited at once. Nothing syncs until you review them."
-
-msgid "Map the architecture"
-msgstr "Map the architecture"
 
 msgid "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
 msgstr "Mark a block as the source of truth. Mirrors elsewhere update live as you edit it."
@@ -11807,12 +11804,6 @@ msgstr "Ordered list"
 msgid "Ordered List"
 msgstr "Ordered List"
 
-msgid "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-msgstr "Organize my existing specs into a linked index grouped by area, and flag any that have drifted out of sync with the current code."
-
-msgid "Organize specs"
-msgstr "Organize specs"
-
 msgid "Orphan mode"
 msgstr "Orphan mode"
 
@@ -12557,8 +12548,8 @@ msgstr "Reactivate account"
 msgid "Reactivate your account to use it again."
 msgstr "Reactivate your account to use it again."
 
-msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
-msgstr "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
+msgid "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
+msgstr "Read the pages in this brain and write an overview page that explains what is here, groups the pages by topic, and links to each one."
 
 msgid "Read-only"
 msgstr "Read-only"
@@ -13228,9 +13219,6 @@ msgstr "Repository"
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 
-msgid "Research the extinction of flightless birds"
-msgstr "Research the extinction of flightless birds"
-
 msgid "Resend invite"
 msgstr "Resend invite"
 
@@ -13476,6 +13464,9 @@ msgstr "Review changes"
 
 msgid "Review folder changes"
 msgstr "Review folder changes"
+
+msgid "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
+msgstr "Review the pages in this brain and write a page that lists what is missing, unclear or out of date, with a link to each page it is about."
 
 msgid "Review the writing"
 msgstr "Review the writing"
@@ -14873,9 +14864,6 @@ msgstr "Start a bug report with a screenshot of the screen as it looks right now
 msgid "Start a chat with the ＋ button, or launch an agent from a page."
 msgstr "Start a chat with the ＋ button, or launch an agent from a page."
 
-msgid "Start a new brain from scratch."
-msgstr "Start a new brain from scratch."
-
 msgid "Start again"
 msgstr "Start again"
 
@@ -15129,8 +15117,8 @@ msgstr "Suggestion menu navigation"
 msgid "Suggestion menu open"
 msgstr "Suggestion menu open"
 
-msgid "Summarize everything I changed this week"
-msgstr "Summarize everything I changed this week"
+msgid "Summarize this"
+msgstr "Summarize this"
 
 msgid "Swap file sidebar and document panel"
 msgstr "Swap file sidebar and document panel"
@@ -18047,6 +18035,9 @@ msgstr "Turn on the Slidev plugin in Settings to preview slides."
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "Turn on to allow motion access. Nothing is sent by shaking."
 
+msgid "Turn this into a checklist"
+msgstr "Turn this into a checklist"
+
 msgid "Two of you now."
 msgstr "Two of you now."
 
@@ -18917,12 +18908,6 @@ msgstr "What this does"
 msgid "What were you doing?"
 msgstr "What were you doing?"
 
-msgid "What would you like to build in {brainName}?"
-msgstr "What would you like to build in {brainName}?"
-
-msgid "What would you like to build?"
-msgstr "What would you like to build?"
-
 msgid "What you share is sent to the OpenKnowledge team."
 msgstr "What you share is sent to the OpenKnowledge team."
 
@@ -19131,8 +19116,17 @@ msgstr "Workspaces you can join"
 msgid "Workspaces you create or join show up here."
 msgstr "Workspaces you create or join show up here."
 
+msgid "Write a handbook"
+msgstr "Write a handbook"
+
 msgid "Write a reply"
 msgstr "Write a reply"
+
+msgid "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+msgstr "Write a starter handbook for a small remote team: a home page that links to pages on how we communicate, run meetings and make decisions, with practical advice on each."
+
+msgid "Write an overview"
+msgstr "Write an overview"
 
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Write the description as plain text on one line, without hidden formatting characters."
