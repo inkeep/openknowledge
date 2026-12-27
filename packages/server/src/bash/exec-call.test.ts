@@ -4,7 +4,7 @@ import { testExecDeps } from '../mcp/brain/exec-tool.test-helper.ts';
 import type { WriteAdmission } from '../mutation-gate.ts';
 import { recordingOperations } from '../operation-tracing.test-helper.ts';
 import { withOperationTracing } from '../operation-tracing.ts';
-import { runExecCall } from './exec-call.ts';
+import { ExecQueue, runExecCall } from './exec-call.ts';
 
 const attribution = { actor: 'agent-a', summary: undefined } as const;
 
@@ -16,6 +16,28 @@ function refusingAdmission(refusal: BrainOpenRefusal): WriteAdmission {
     },
   };
 }
+
+test('a read gets the next turn while a committed move waits for its file', async () => {
+  const checking = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const deps = {
+    ...testExecDeps(),
+    queue: new ExecQueue(0),
+    afterExec: async () => {
+      checking.resolve();
+      await release.promise;
+      return new Map();
+    },
+  };
+  const move = runExecCall(deps, { command: 'mv notes.md moved.md', attribution });
+  try {
+    await Promise.race([checking.promise, move]);
+    expect(await runExecCall(deps, { command: 'ls', attribution })).toMatchObject({ kind: 'ran' });
+  } finally {
+    release.resolve();
+  }
+  expect(await move).toMatchObject({ kind: 'ran', waiting: new Map() });
+});
 
 test('an exec save refused while the writes held during the open are still being applied says so and stays retryable', async () => {
   const result = await runExecCall(

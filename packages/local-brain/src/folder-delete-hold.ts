@@ -1,4 +1,5 @@
 import {
+  ContentTrashExcludedPageError,
   ContentTrashPutError,
   ContentTrashStillMovingError,
   ContentTrashUnsettledError,
@@ -31,7 +32,9 @@ export function folderDeleteHold(
   return async (path) => {
     try {
       await refuseMovingOut(options, path);
-      const unsettled = await options.files.unsettledReason();
+      const unsettled = await options.files.unsettledReason(path);
+      if (typeof unsettled === 'object')
+        throw new ContentTrashExcludedPageError(unsettled.excludedPage);
       if (unsettled !== undefined) throw new ContentTrashUnsettledError(unsettled);
     } catch (error) {
       throw new ContentTrashPutError(error);

@@ -1,11 +1,11 @@
 import { resolve } from 'node:path';
-import { isReservedConfigSegment } from '@inkeep/openknowledge-core';
 import type {
   CloudConvertInclude,
   CloudConvertWaiting,
   CloudConvertWaitingCause,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { brainSettingsFile, LOCATOR_VERSION_CEILING } from '@inkeep/openknowledge-core/server';
+import { getLogger, readSkillBaseline } from '@inkeep/openknowledge-server';
 import type {
   BrainImportBatch,
   BrainImportManifest,
@@ -14,9 +14,9 @@ import {
   bindingWorkspaceId,
   cloudExclusions,
   docMappings,
+  excludedCloudFolder,
   keptDocuments,
   type LiveFolder,
-  liveAssetParents,
   liveDocuments,
   liveFolders,
   type NativeBindingChoice,
@@ -33,7 +33,6 @@ import {
   cloudFold,
   cloudUploadScope,
   describeAttachments,
-  isDocumentLanePath,
   isOversizedPageFile,
   pageFilesOffTheFileLane,
   scanFolderForCloud,
@@ -229,14 +228,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
   try {
     const uploadScope = cloudUploadScope(runtime.project.folder, { projectDir: brainDir });
     const tolerate = (path: string): boolean => {
-      const segments = path.split('/');
-      if (segments.some(isReservedConfigSegment)) return true;
-      if (
-        segments.some((_, index) =>
-          uploadScope.isDirExcluded(segments.slice(0, index + 1).join('/')),
-        )
-      )
-        return true;
+      if (excludedCloudFolder(path, uploadScope)) return true;
       return (
         /\.mdx?$/i.test(path) &&
         (!uploadScope.admitsDocument(path) || uploadScope.route(path).route === 'file')
@@ -275,22 +267,37 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
         const localOnlyAttachments = [...scan.tooLarge, ...scan.unstorableNames]
           .filter((relPath) => !heldFiles.has(relPath))
           .sort();
-        const exclusions = cloudExclusions(
-          allDocuments,
-          folders,
-          (path) => scope.admitsDocument(path) && isDocumentLanePath(path, scope),
-          {
-            kept: movingFiles.map((attachment) => attachment.relPath),
-            local: [...localOnlyAttachments, ...keptAttachments],
-          },
-          await liveAssetParents(db),
-        );
+        const exclusions = await cloudExclusions(db, allDocuments, folders, scope, {
+          kept: movingFiles.map((attachment) => attachment.relPath).concat(scan.skillLinks),
+          local: [...localOnlyAttachments, ...keptAttachments],
+        });
         const pageFiles: PageFileObservation[] = [];
         const staged: StagedPage<Bytes>[] = [];
         const readPage = pageFileReader(folder, mapped);
         const links: BrainImportBatch[] = [];
         const plan = await planCloudImport(db, {
           onProgress: writer.onProgress,
+          includeBaseline: async (baselineRef, folders) => {
+            const baseline = await readSkillBaseline(runtime.storage.historyStore, {
+              baselineRef,
+            }).catch((err: unknown) => {
+              getLogger('local-brain').warn(
+                { err, outcome: 'skill-version-stays-local', baselineRef, folders },
+                'Could not read the stored skill version. The skill will move to Cloud without Revert.',
+              );
+            });
+            if (baseline?.ok !== true) return false;
+            const { path: recordedIn, files: stored } = baseline;
+            return (
+              !stored.some(({ path }) => scope.isIgnoredByRules(`${recordedIn}/${path}`, 'file')) &&
+              folders.every((folder) =>
+                stored.every(
+                  ({ path, bytes }) =>
+                    scope.route(`${folder}/${path}`, bytes).route !== 'out-of-scope',
+                ),
+              )
+            );
+          },
           writeBatch: async (batch) => {
             if (batch.table === 'symlinks') links.push(batch);
             return writer.writeBatch(batch);

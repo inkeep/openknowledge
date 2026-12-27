@@ -18,7 +18,8 @@ import { CLOUD_INTAKE_MAX_ASSET_BYTES } from '@inkeep/openknowledge-core';
 import { brainLockDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { CustodyStore, seedImportedBinding } from '@inkeep/openknowledge-daemon';
-import { acquireServerLock, releaseServerLock } from '@inkeep/openknowledge-server';
+import { acquireServerLock, getLogger, releaseServerLock } from '@inkeep/openknowledge-server';
+import { carryOverSkillsLock } from '@inkeep/openknowledge-server/skill-provenance';
 import {
   encodeEpochCarrier,
   MAX_DOCUMENT_STATE_BYTES,
@@ -32,6 +33,7 @@ import {
   type BrainImportManifest,
   BrainImportManifestSchema,
   computeBrainImportReceipt,
+  decodeImportValue,
   documentIdsByName,
   normalizeOwnerLocalIds,
   sealBrainImport,
@@ -42,8 +44,9 @@ import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
+import { decodeArtifactVersionId } from '@inkeep/openknowledge-sqlite-storage/history/version-id';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { TEXT_BYTES_FIXTURES } from '../../core/src/text-bytes-oracle.test-helper.ts';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
@@ -579,6 +582,53 @@ test('exporting the same stopped brain again gives the same bytes, so a resumed 
   const second = sent(await exportLocalBrainForCloud(options));
 
   expect(second).toBe(first);
+});
+
+test('an ignored folder stays local with its empty and file-only children while an empty sibling moves', async () => {
+  await mkdir(join(folder, 'archive/vault/hidden-empty'), { recursive: true });
+  await mkdir(join(folder, 'archive/vault/hidden-pictures'), { recursive: true });
+  await mkdir(join(folder, 'archive/ordinary'), { recursive: true });
+  await mkdir(join(folder, 'archive/private-empty'), { recursive: true });
+  await writeFile(join(folder, 'archive/vault/hidden-note.md'), '# Local\n');
+  await symlink('hidden-note.md', join(folder, 'archive/vault/hidden-link'));
+  await writeFile(join(folder, 'archive/vault/hidden-pictures/hidden-file.png'), PNG);
+  await startRuntime();
+  await stopRuntime();
+  await writeFile(join(folder, '.gitignore'), 'archive/vau*/\narchive/priv*/\n');
+  const options = {
+    maxFileBytes: MOVE_LIMIT_BYTES,
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+  };
+  const inventory = await inventoryLocalBrainForCloud(options);
+  expect(inventory.blockers).toEqual([]);
+  expect(inventory.staysLocal).toContainEqual(
+    expect.objectContaining({
+      kind: 'ignored-document',
+      examples: ['archive/vault/hidden-note.md'],
+    }),
+  );
+
+  const exported = await exportLocalBrainForCloud({
+    ...options,
+    include: { history: true, comments: true, attachments: true, settings: true },
+  });
+  const scratch = await applyIntoScratch(exported.manifest, exported.batches);
+  expect(scratch.receipt.counts.docs).toBe(4);
+  expect(JSON.stringify(exported.batches)).not.toMatch(/vault|hidden-|private-empty/);
+  expect(exported.attachments.map(({ relPath }) => relPath)).toEqual(['media/pic.png']);
+  const rows = (table: string) =>
+    exported.batches.filter((batch) => batch.table === table).flatMap((batch) => batch.rows);
+  const archive = rows('folders').find((row) => row.name === 'archive');
+  expect(archive).toBeDefined();
+  expect(rows('folders')).toContainEqual(
+    expect.objectContaining({ name: 'ordinary', parent_folder_id: archive?.folder_id }),
+  );
+  expect(rows('directory_revisions')).toContainEqual(
+    expect.objectContaining({ parent_folder_key: archive?.folder_id, child_count: 1 }),
+  );
 });
 
 test('documents ignored after they were imported, and a legacy skill added later, stay local instead of blocking the export', async () => {
@@ -1297,12 +1347,233 @@ test('a page whose saved text is too large to move as a file stays on this compu
   expect(exported.seeds.map((seed) => seed.relPath)).not.toContain('note.md');
 });
 
-test('a folder brain holding links and an imported skill moves its links, the skill record and the installed version, and seeds the links as already on disk', async () => {
-  await mkdir(join(folder, '.agents/skills/pdf'), { recursive: true });
-  await writeFile(
-    join(folder, '.agents/skills/pdf/SKILL.md'),
-    '---\nname: pdf\ndescription: Reads PDFs.\n---\n\n# PDF\n',
+const LOGO_MARKER = 'stored-logo-payload';
+const LOGO_BYTES = Buffer.alloc(600 * 1024, LOGO_MARKER);
+
+async function recordSkill(active: LocalBrainRuntime, name: string, path: string) {
+  const recorded = await active.storage.historyStore.recordArtifactVersion({
+    subjectKey: `skill-baseline:${path}`,
+    path,
+    createdBy: OWNER,
+    files: [
+      { path: 'SKILL.md', bytes: Buffer.from('# Read\n') },
+      { path: 'private-assets/logo.png', bytes: LOGO_BYTES },
+    ],
+  });
+  if (!recorded.ok) throw new Error('baseline was not recorded');
+  await active.storage.skillImports.change(
+    (current) => ({
+      ...current,
+      [name]: {
+        source: 'acme/skills',
+        skill: name,
+        contentHash: 'c'.repeat(64),
+        importedAt: '2026-11-01T00:00:00.000Z',
+        importedBy: OWNER,
+        baselineRef: recorded.version,
+      },
+    }),
+    undefined,
   );
+  expect(
+    (await active.project.db.query('SELECT capture_id FROM skill_baseline_chunks')).rows,
+  ).not.toHaveLength(0);
+  return recorded.version;
+}
+
+test.each([
+  { kind: 'link', from: '.claude/skills/pdf', rule: '.claude/', action: 'omits' },
+  { kind: 'link', from: '.agents/skills/pdf', rule: '.claude/', action: 'keeps' },
+  { kind: 'copy', from: '.claude/skills/pdf', rule: '.claude/', action: 'omits' },
+  { kind: 'copy', from: '.agents/skills/pdf', rule: '.claude/', action: 'keeps' },
+  {
+    kind: 'copy',
+    from: '.agents/skills/pdf',
+    rule: '.claude/skills/pdf/private-assets/',
+    action: 'omits',
+  },
+  {
+    kind: 'link',
+    from: '.claude/skills/pdf',
+    rule: '.agents/skills/pdf/private-assets/logo.png',
+    action: 'omits',
+  },
+  {
+    kind: 'link',
+    from: '.claude/skills/pdf',
+    rule: '.claude/skills/pdf/private-assets/',
+    action: 'omits',
+  },
+  { kind: 'link', from: '.claude/skills/pdf', rule: 'drafts/', action: 'keeps' },
+  { kind: 'link', from: '.agents/skills/pdf-before-rename', rule: 'drafts/', action: 'keeps' },
+  { kind: 'damaged archive', from: '.agents/skills/pdf', rule: '.claude/', action: 'omits' },
+])(
+  'the exported skill $action its version recorded in $from with a $kind and rule $rule',
+  async ({ kind, from, rule, action }) => {
+    const original = '.claude/skills/pdf';
+    const current = '.agents/skills/pdf';
+    const manifest = '---\nname: pdf\ndescription: Reads PDFs.\n---\n# PDF\n';
+    await mkdir(join(folder, current), { recursive: true });
+    await writeFile(join(folder, current, 'SKILL.md'), manifest);
+    await mkdir(join(folder, '.claude/skills'), { recursive: true });
+    if (kind === 'link') await symlink('../../.agents/skills/pdf', join(folder, original));
+    else {
+      await mkdir(join(folder, original, 'private-assets'), { recursive: true });
+      await writeFile(join(folder, original, 'private-assets/logo.png'), LOGO_BYTES);
+      await writeFile(join(folder, original, 'SKILL.md'), `${manifest}Edited.\n`);
+    }
+    const active = await startRuntime();
+    const version = await recordSkill(active, 'pdf', from);
+    if (kind === 'damaged archive')
+      await active.project.db.query(
+        'UPDATE skill_baseline_chunks SET bytes = zeroblob(length(bytes))',
+      );
+    await stopRuntime();
+    await writeFile(join(folder, '.gitignore'), `${rule}\n`);
+    const warn = vi.spyOn(getLogger('local-brain'), 'warn');
+    onTestFinished(() => warn.mockRestore());
+    const exported = await exportLocalBrainForCloud({
+      maxFileBytes: MOVE_LIMIT_BYTES,
+      contentDir: folder,
+      projectDir: folder,
+      stateRoot,
+      ownerLocalIds: [OWNER],
+      include: { history: false, comments: false, attachments: false, settings: false },
+    });
+    const scratch = await applyIntoScratch(exported.manifest, exported.batches);
+    const copies = kind === 'copy' && rule !== '.claude/' ? [current, original] : [current];
+    if (kind === 'damaged archive')
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ folders: [current], err: expect.any(Error) }),
+        expect.any(String),
+      );
+    expect(
+      exported.seeds.map((seed) => seed.relPath).filter((path) => path.endsWith('/SKILL.md')),
+    ).toEqual(copies.map((path) => `${path}/SKILL.md`));
+    expect(scratch.skills).toMatchObject([{ name: 'pdf', entry: { source: 'acme/skills' } }]);
+    const keep = action === 'keeps';
+    const values = exported.batches.flatMap(({ rows }) => rows.flatMap(Object.values));
+    expect(
+      values.some((value) => {
+        const bytes = decodeImportValue(value);
+        return Buffer.isBuffer(bytes) && bytes.includes(LOGO_MARKER);
+      }),
+    ).toBe(keep);
+    if (keep) {
+      expect(scratch.skills[0]?.entry).toHaveProperty('baselineRef', version);
+      expect(exported.manifest.counts.skill_baselines).toBe(1);
+      expect(exported.manifest.counts.skill_baseline_chunks).toBeGreaterThan(0);
+    } else {
+      expect(scratch.skills[0]?.entry).not.toHaveProperty('baselineRef');
+      expect(exported.batches.map(({ table }) => table)).not.toContain('skill_baselines');
+      expect(exported.batches.map(({ table }) => table)).not.toContain('skill_baseline_chunks');
+    }
+  },
+);
+
+test('a rule excluding a skill keeps its folder names, import and stored files local', async () => {
+  const path = '.claude/skills/private-skill';
+  await mkdir(join(folder, path, 'private-assets'), { recursive: true });
+  await writeFile(
+    join(folder, path, 'SKILL.md'),
+    '---\nname: private-skill\ndescription: Read.\n---\n# Read\n',
+  );
+  await writeFile(join(folder, path, 'private-assets/logo.png'), PNG);
+  const deleted = '.claude/skills/private-deleted';
+  await mkdir(join(folder, deleted));
+  await writeFile(join(folder, deleted, 'SKILL.md'), '# Removed\n');
+  await writeFile(join(folder, '.gitignore'), '.claude/skills/private-legacy/\n');
+  const active = await startRuntime();
+  const legacy = {
+    source: 'acme/skills',
+    contentHash: 'd'.repeat(64),
+    importedAt: '2026-11-01T00:00:00.000Z',
+  };
+  const lockDir = join(brainStateRoot(folder), '.openknowledge');
+  await mkdir(lockDir, { recursive: true });
+  await writeFile(
+    join(lockDir, 'skills-lock.json'),
+    JSON.stringify({ schema: 1, skills: { 'private-legacy': legacy } }),
+  );
+  expect(await carryOverSkillsLock(folder, active.storage.skillImports)).toBe(1);
+  await recordSkill(active, 'private-skill', path);
+  await recordSkill(active, 'private-deleted', deleted);
+  await rm(join(folder, deleted), { recursive: true });
+  await active.files.reconcile();
+  await stopRuntime();
+  await writeFile(join(folder, '.gitignore'), '.claude/skills/priv*/\n');
+  const options = {
+    maxFileBytes: MOVE_LIMIT_BYTES,
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+  };
+  const inventory = await inventoryLocalBrainForCloud(options);
+  expect(inventory.staysLocal).toContainEqual(
+    expect.objectContaining({
+      kind: 'ignored-document',
+      examples: [`${path}/SKILL.md`],
+    }),
+  );
+  const exported = await exportLocalBrainForCloud({
+    ...options,
+    include: { history: true, comments: true, attachments: true, settings: true },
+  });
+  const scratch = await applyIntoScratch(exported.manifest, exported.batches);
+  expect(scratch.skills).toEqual([]);
+  expect(exported.batches.map(({ table }) => table)).not.toContain('skill_baselines');
+  expect(exported.batches.map(({ table }) => table)).not.toContain('skill_baseline_chunks');
+  expect(JSON.stringify(exported.batches)).not.toMatch(/private-skill|private-assets/);
+  expect(exported.attachments.map(({ relPath }) => relPath)).toEqual(['media/pic.png']);
+});
+
+test.each(['.claude/', '.claude/skills/private-*'])(
+  'a skill link cannot bring back a name ignored by %s',
+  async (rule) => {
+    await mkdir(join(folder, '.claude/skills'), { recursive: true });
+    await symlink('../../guides', join(folder, '.claude/skills/private-link'));
+    await symlink('../../media', join(folder, '.claude/skills/other'));
+    const active = await startRuntime();
+    await expect
+      .poll(
+        async () =>
+          (await active.project.db.query('SELECT name FROM symlinks WHERE deleted_at IS NULL'))
+            .rows,
+      )
+      .toHaveLength(2);
+    await stopRuntime();
+    await writeFile(join(folder, '.gitignore'), `${rule}\n`);
+    const exported = await exportLocalBrainForCloud({
+      maxFileBytes: MOVE_LIMIT_BYTES,
+      contentDir: folder,
+      projectDir: folder,
+      stateRoot,
+      ownerLocalIds: [OWNER],
+      include: { history: true, comments: true, attachments: true, settings: true },
+    });
+    const scratch = await applyIntoScratch(exported.manifest, exported.batches);
+    expect(scratch.links).toEqual(
+      rule === '.claude/' ? [] : [{ name: 'other', target: '../../media' }],
+    );
+    expect(JSON.stringify(exported.batches)).not.toMatch(/private-link|\.\.\/\.\.\/guides/);
+    if (rule === '.claude/') expect(JSON.stringify(exported.batches)).not.toContain('.claude');
+    else {
+      const link = exported.batches.find((batch) => batch.table === 'symlinks')?.rows[0];
+      expect(exported.batches.flatMap((batch) => batch.rows)).toContainEqual(
+        expect.objectContaining({ parent_folder_key: link?.parent_folder_id, child_count: 1 }),
+      );
+    }
+  },
+);
+
+test('a move with history keeps both skill records, only the allowed version and the links already on disk', async () => {
+  for (const name of ['pdf', 'slides']) {
+    const dir = join(folder, '.agents/skills', name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Read.\n---\n# Read\n`);
+  }
+  await writeFile(join(folder, '.gitignore'), '.agents/skills/slides/private-assets/\n');
   await mkdir(join(folder, '.claude'));
   await symlink('../.agents/skills', join(folder, '.claude/skills'));
   await symlink('guides', join(folder, 'setup-guides'));
@@ -1318,26 +1589,8 @@ test('a folder brain holding links and an imported skill moves its links, the sk
       { timeout: 20_000 },
     )
     .toEqual(['setup-guides', 'skills']);
-  const recorded = await active.storage.historyStore.recordArtifactVersion({
-    subjectKey: 'skill-baseline:.agents/skills/pdf',
-    path: '.agents/skills/pdf',
-    createdBy: OWNER,
-    files: [{ path: 'SKILL.md', bytes: new TextEncoder().encode('# PDF\n') }],
-  });
-  if (!recorded.ok) throw new Error('baseline was not recorded');
-  await active.storage.skillImports.change(
-    () => ({
-      pdf: {
-        source: 'acme/skills',
-        skill: 'pdf',
-        contentHash: 'c'.repeat(64),
-        importedAt: '2026-11-01T00:00:00.000Z',
-        importedBy: OWNER,
-        baselineRef: recorded.version,
-      },
-    }),
-    undefined,
-  );
+  const version = await recordSkill(active, 'pdf', '.agents/skills/pdf');
+  await recordSkill(active, 'slides', '.agents/skills/slides');
   await stopRuntime();
   await markBrainConverting(folder, {
     stateRoot,
@@ -1353,7 +1606,7 @@ test('a folder brain holding links and an imported skill moves its links, the sk
     projectDir: folder,
     stateRoot,
     ownerLocalIds: [OWNER],
-    include: { history: false, comments: false, attachments: false, settings: false },
+    include: { history: true, comments: false, attachments: false, settings: false },
   });
 
   expect(exported.links).toEqual([
@@ -1362,9 +1615,15 @@ test('a folder brain holding links and an imported skill moves its links, the sk
   ]);
   expect(exported.manifest.counts).toMatchObject({
     symlinks: 2,
-    skill_imports: 1,
+    skill_imports: 2,
     skill_baselines: 1,
   });
+  for (const table of ['skill_baselines', 'skill_baseline_chunks']) {
+    const rows = exported.batches.filter((batch) => batch.table === table).flatMap((b) => b.rows);
+    expect(new Set(rows.map((row) => row.capture_id))).toEqual(
+      new Set([decodeArtifactVersionId(version)]),
+    );
+  }
   const scratch = await applyIntoScratch(exported.manifest, exported.batches);
   expect(scratch.links).toEqual([
     { name: 'setup-guides', target: 'guides' },
@@ -1373,9 +1632,11 @@ test('a folder brain holding links and an imported skill moves its links, the sk
   expect(scratch.skills).toEqual([
     {
       name: 'pdf',
-      entry: expect.objectContaining({ baselineRef: recorded.version, importedBy: OWNER_SUBJECT }),
+      entry: expect.objectContaining({ baselineRef: version, importedBy: OWNER_SUBJECT }),
     },
+    { name: 'slides', entry: expect.objectContaining({ source: 'acme/skills' }) },
   ]);
+  expect(scratch.skills[1]?.entry).not.toHaveProperty('baselineRef');
 
   const daemonState = join(base, 'daemon-state');
   const seeded = await seedImportedBinding({

@@ -10914,6 +10914,9 @@ msgstr "कुछ भी नहीं जोड़ा गया। आपने 
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "कुछ भी चार्ज नहीं किया गया। भुगतान के दौरान कोई इस कार्यक्षेत्र में शामिल हुआ या इसे छोड़ गया।"
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "कुछ भी नहीं मिटाया गया। फ़ोल्डर में {page} जैसे पेज हैं जिन्हें एक नियम के तहत बाहर रखा गया है। पहले उन पेजों को मिटाएँ या नियम हटाएँ।"
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "कुछ भी नहीं ले जाया गया, और एक की पुष्टि नहीं हो सकी। बाकी अपनी जगह पर रहे।"
 

@@ -99,6 +99,7 @@ export interface FolderRouteScopeOptions {
   readonly keepsLocal?: (relPath: string) => boolean;
   readonly secretFileHead?: (relPath: string) => ReadFileHead;
   readonly liveIgnoreFiles?: boolean;
+  readonly includeBuiltinPaths?: boolean;
   readonly projectDir: string;
   readonly listedSkillFiles?: () => Iterable<string>;
 }
@@ -136,6 +137,7 @@ function discoveryRouteScope(
   folder: string,
   keepsLocal: (relPath: string) => boolean,
   headAt: (relPath: string) => ReadFileHead,
+  includeBuiltinPaths = false,
 ): FolderDiscoveryRouteScope {
   const refusedByRules = (relPath: string, route: FileRoute): ScopeRefusal | undefined => {
     if (route === 'file') return fileRefusal(filter, folder, relPath, keepsLocal, headAt(relPath));
@@ -145,7 +147,9 @@ function discoveryRouteScope(
   return {
     isDirExcluded: (relDir) => filter.isDirExcluded(relDir),
     isIgnoredByRules: (relPath, kind) =>
-      filter.isExcludedByIgnoreFiles(kind === 'dir' ? `${relPath}/` : relPath),
+      filter.isExcludedByIgnoreFiles(kind === 'dir' ? `${relPath}/` : relPath, {
+        includeBuiltinPaths,
+      }),
     isSkillFolderFile: (relPath) =>
       !keepsLocal(relPath) &&
       !isOpenKnowledgeSidecarPath(relPath) &&
@@ -195,12 +199,13 @@ export function createFolderRouteScope(
     filter = fixed;
     discoveryFilter = () => fixed;
   }
+  const discover = (view: ContentDiscoveryFilter) =>
+    discoveryRouteScope(view, folder, keepsLocal, headAt, options.includeBuiltinPaths);
   return {
-    ...discoveryRouteScope(filter, folder, keepsLocal, headAt),
+    ...discover(filter),
     readPolicyOnce,
     refreshInPlaceSkillDirs: () => filter.refreshInPlaceSkillDirs(),
-    createDiscoveryRouteScope: () =>
-      discoveryRouteScope(discoveryFilter(), folder, keepsLocal, headAt),
+    createDiscoveryRouteScope: () => discover(discoveryFilter()),
   };
 }
 

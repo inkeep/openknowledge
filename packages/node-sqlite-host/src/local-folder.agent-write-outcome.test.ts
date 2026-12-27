@@ -16,6 +16,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { keepsBothSpellings } from '../../../test-support/capabilities.test-helper.ts';
@@ -133,17 +134,134 @@ async function documentText(host: LocalFolderHost, path = 'doc.md'): Promise<str
   return ((await response.json()) as { content: string }).content;
 }
 
-function watchUnconfirmedSaves(): () => Record<string, unknown>[] {
+function watchSaveLogs(event = 'agent-write-save-unconfirmed'): () => Record<string, unknown>[] {
   const warn = vi.spyOn(console, 'warn');
   onTestFinished(() => warn.mockRestore());
   return () =>
     warn.mock.calls
       .map(([line]) => (typeof line === 'string' && line.startsWith('{') ? JSON.parse(line) : {}))
-      .filter((entry: { event?: string }) => entry.event === 'agent-write-save-unconfirmed');
+      .filter((entry: { event?: string }) => entry.event === event);
 }
 
 const HARD_LINK_HOLD =
   'doc.md has more than one hard link; removing the extra links releases the page.';
+
+test.each(['excluded', 'hard link', 'not valid UTF-8'] as const)(
+  'exec names only the page whose file is held (%s)',
+  async (reason) => {
+    const { host, file } = await bootFolder({ 'other.md': 'Before\n' });
+    await host.opening;
+    if (reason === 'excluded') {
+      await writeFile(join(dirname(file), '.gitignore'), 'doc.md\n');
+      await host.localBrain.project.filter.rebuildIgnorePatterns();
+    } else if (reason === 'hard link') {
+      await link(file, join(dirname(file), 'twin.md'));
+    } else {
+      await writeFile(file, Buffer.from([0xff, 0x61]));
+    }
+    const original = await readFile(file);
+    await host.localBrain.files.reconcile();
+    const logs = watchSaveLogs();
+    const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+    onTestFinished(() => client.close());
+    const result = await client.callTool({
+      name: 'exec',
+      arguments: { command: 'echo Changed >> doc.md && echo Ready >> other.md' },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(await documentText(host)).toContain('Changed');
+    expect(await readFile(file)).toEqual(original);
+    expect(await readFile(join(dirname(file), 'other.md'), 'utf8')).toContain('Ready');
+    expect(logs()).toMatchObject([{ count: 1, paths: ['doc.md'] }]);
+    for (const part of ['/brain/doc.md', 'edit is kept in the document', reason]) {
+      expect(result.structuredContent).toMatchObject({
+        exitCode: 0,
+        warnings: [{ code: 'page_save_held', detail: expect.stringContaining(part) }],
+      });
+    }
+  },
+);
+
+test('exec groups excluded pages including a move and lists each blocking path separately', async () => {
+  const { host, file } = await bootFolder({ 'also.md': 'Other\n', 'x.md': SAVED, 'y.md': SAVED });
+  await host.opening;
+  for (const path of ['x.md', 'y.md'])
+    await link(join(dirname(file), path), join(dirname(file), `${path}.twin`));
+  await writeFile(join(dirname(file), '.gitignore'), 'also.md\ndoc.md\nmoved.md\n');
+  await host.localBrain.project.filter.rebuildIgnorePatterns();
+  await host.localBrain.files.reconcile();
+  const logs = watchSaveLogs();
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const result = await client.callTool({
+    name: 'exec',
+    arguments: {
+      command: 'echo Edit >> also.md && mv doc.md moved.md && echo X >> x.md && echo Y >> y.md',
+    },
+  });
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 0,
+    warnings: [
+      { code: 'page_save_held', detail: expect.stringMatching(/also\.md.*moved\.md.*excluded/) },
+      { code: 'page_save_held', detail: expect.stringContaining('x.md') },
+      { code: 'page_save_held', detail: expect.stringContaining('y.md') },
+    ],
+  });
+  expect(logs()).toMatchObject([
+    { reason: 'excluded', count: 2, paths: ['also.md', 'moved.md'] },
+    { hazard: 'hard-link', heldPath: 'x.md', count: 1, paths: ['x.md'] },
+    { hazard: 'hard-link', heldPath: 'y.md', count: 1, paths: ['y.md'] },
+  ]);
+  expect(await documentText(host, 'moved.md')).toBe(SAVED);
+  expect(await readFile(file, 'utf8')).toBe(SAVED);
+  expect(await readdir(dirname(file))).not.toContain('moved.md');
+});
+
+test('exec keeps a committed append successful when checking its file fails', async () => {
+  const paths = Array.from({ length: 10 }, (_, i) => `extra-${i}.md`);
+  const { host } = await bootFolder(Object.fromEntries(paths.map((path) => [path, SAVED])));
+  await host.opening;
+  const failures = watchSaveLogs('agent-write-settle-failed');
+  const check = vi
+    .spyOn(host.localBrain.files, 'settleExecWrites')
+    .mockRejectedValueOnce(new Error('closing'));
+  onTestFinished(() => check.mockRestore());
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const result = await client.callTool({
+    name: 'exec',
+    arguments: { command: ['doc.md', ...paths].map((path) => `echo Once >> ${path}`).join(' && ') },
+  });
+  expect(result.isError).not.toBe(true);
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 0,
+    warnings: [{ code: 'page_save_held', detail: expect.stringContaining('Do not repeat') }],
+  });
+  expect(await documentText(host)).toContain('Once');
+  expect(failures()).toMatchObject([
+    { count: 11, paths: ['doc.md', ...paths.slice(0, 9)], error: { message: 'closing' } },
+  ]);
+});
+
+test('a /v1 write keeps the edit in the page while an exclusion protects its file', async () => {
+  const { host, file } = await bootFolder();
+  await host.opening;
+  await writeFile(join(dirname(file), '.gitignore'), 'doc.md\n');
+  await host.localBrain.project.filter.rebuildIgnorePatterns();
+  await host.localBrain.files.reconcile();
+  const answer = await writeDocument(host, 'Changed.\n', 'append');
+  expect(await documentText(host)).toContain('Changed.');
+  expect(await readFile(file, 'utf8')).toBe(SAVED);
+  expect(answer).toMatchObject({
+    status: 200,
+    body: {
+      saved: false,
+      outcome: 'projection_held',
+      nextStep: 'none',
+      detail: expect.stringContaining('excluded'),
+    },
+  });
+});
 
 test('a /v1 edit to a page whose file has a second hard link answers refused with nothing to send and names the link until a person removes it', async () => {
   const { host, file } = await bootFolder();
@@ -175,7 +293,7 @@ test('a /v1 write to a page whose file has a second hard link answers refused wi
   const { host, file } = await bootFolder();
   const twin = join(dirname(file), 'twin.md');
   await link(file, twin);
-  const unconfirmedSaves = watchUnconfirmedSaves();
+  const unconfirmedSaves = watchSaveLogs();
 
   const { status, body } = await writeDocument(host, 'Agent line.\n', 'append');
 
@@ -218,7 +336,7 @@ test.skipIf(process.platform === 'win32')(
       hazard: 'symlink',
       kind: 'document',
     });
-    const unconfirmedSaves = watchUnconfirmedSaves();
+    const unconfirmedSaves = watchSaveLogs();
 
     const { status, body } = await writeDocument(host, 'Agent line.\n', 'append');
 
@@ -308,7 +426,7 @@ test('a /v1 write that creates a page whose name differs from a page on disk onl
   const { host, file } = await bootFolder({ 'STRASSE.md': '# Strasse\n' });
   await host.opening;
   await host.localBrain.files.reconcile();
-  const unconfirmedSaves = watchUnconfirmedSaves();
+  const unconfirmedSaves = watchSaveLogs();
 
   const { status, body } = await writeDocument(host, 'Agent line.\n', 'append', 'straße.md');
 
@@ -336,7 +454,7 @@ test.skipIf(!caseSensitive)(
     await host.localBrain.files.reconcile();
     await rename(join(dirname(file), 'other.md'), join(dirname(file), 'notes.md'));
     await host.localBrain.files.reconcile();
-    const unconfirmedSaves = watchUnconfirmedSaves();
+    const unconfirmedSaves = watchSaveLogs();
 
     const { status, body } = await writeDocument(host, 'Agent line.\n', 'append', 'other.md');
 
@@ -377,7 +495,7 @@ test('a /v1 write to a page whose folder was replaced by a file answers refused 
     await writeFile(sub, 'Not a folder.\n');
     return settle(name, options);
   });
-  const unconfirmedSaves = watchUnconfirmedSaves();
+  const unconfirmedSaves = watchSaveLogs();
 
   const { status, body } = await writeDocument(host, 'Agent line.\n', 'append', 'sub/inside.md');
 

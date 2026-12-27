@@ -24,6 +24,10 @@ const HELD_SAVE_RULES: Readonly<
     sentence: 'OpenKnowledge saves it to the file once that error clears.',
     reRead: true,
   },
+  'pending-excluded': {
+    sentence: 'Tell the user the file stays unchanged until they remove the exclusion rule.',
+    reRead: false,
+  },
   'pending-branch-pause': {
     sentence:
       "It is saved in the brain, not in the folder's file, and OpenKnowledge writes it to the file once folder sync resumes. File reads, such as exec, show the folder's checked-out branch, not this edit, so do not read the file to check it.",

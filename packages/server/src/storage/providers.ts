@@ -1733,6 +1733,7 @@ export interface SkillBaselineHistory {
   ): Promise<ReadonlySet<string>>;
   readArtifactVersionById(input: { readonly version: string }): Promise<
     | {
+        readonly path: string;
         readonly files: readonly {
           readonly path: string;
           readonly bytes: Uint8Array<ArrayBuffer>;

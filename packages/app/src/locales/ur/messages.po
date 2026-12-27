@@ -10914,6 +10914,9 @@ msgstr "کچھ بھی شامل نہیں ہوا۔ آپ نے {maxFiles} سے زی�
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "کوئی رقم وصول نہیں کی گئی۔ آپ کے ادائیگی کرتے وقت کوئی اس ورک اسپیس میں شامل ہوا یا اسے چھوڑ گیا۔"
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "کچھ بھی حذف نہیں ہوا۔ فولڈر میں {page} جیسے صفحات ہیں جنہیں ایک اصول کے تحت خارج کیا گیا ہے۔ پہلے ان صفحات کو حذف کریں یا اصول ہٹائیں۔"
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "کچھ بھی منتقل نہیں ہوا، اور ایک کی تصدیق نہیں ہو سکی۔ باقی اپنی جگہ پر رہے۔"
 

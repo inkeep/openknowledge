@@ -19,7 +19,6 @@ import {
   type DocumentPreflight,
   docMappings,
   keptDocuments,
-  liveAssetParents,
   liveDocuments,
   liveFolders,
   type NativeBindingChoice,
@@ -37,7 +36,6 @@ import {
   chosenBrainSettings,
   cloudUploadScope,
   countAgentConversations,
-  isDocumentLanePath,
   isOversizedPageFile,
   listLegacySkills,
   pageFilesOffTheFileLane,
@@ -178,20 +176,15 @@ export async function inventoryLocalBrainForCloud(
       new Set(documents.map((doc) => doc.path)),
     );
     const pageLane = new Set([...offTheFileLane.nonUtf8, ...offTheFileLane.unavailable]);
-    const exclusions = cloudExclusions(
-      documents,
-      await liveFolders(db),
-      (path) => scope.admitsDocument(path) && isDocumentLanePath(path, scope),
-      {
-        kept: scan.attachments
-          .map((attachment) => attachment.relPath)
-          .filter((relPath) => !pageLane.has(relPath) && !heldFiles.has(relPath)),
-        local: [...scan.tooLarge, ...scan.unstorableNames].filter(
-          (relPath) => !heldFiles.has(relPath),
-        ),
-      },
-      await liveAssetParents(db),
-    );
+    const exclusions = await cloudExclusions(db, documents, await liveFolders(db), scope, {
+      kept: scan.attachments
+        .map((attachment) => attachment.relPath)
+        .filter((relPath) => !pageLane.has(relPath) && !heldFiles.has(relPath))
+        .concat(scan.skillLinks),
+      local: [...scan.tooLarge, ...scan.unstorableNames].filter(
+        (relPath) => !heldFiles.has(relPath),
+      ),
+    });
     const observed: PageFileObservation[] = [];
     const readFile = pageFileReader(root.path, mapped);
     const pages = await preflightDocuments(

@@ -296,6 +296,18 @@ function answeredYet<T>(answer: Promise<T>): Promise<T | 'unanswered'> {
   ]);
 }
 
+test('an expired exec wait reports only the page still pending on disk', async () => {
+  const { sync, editInApp } = await syncWithSettleDocument(async () => true, {
+    prepareFolder: (folder) => writeFileSync(join(folder, 'saved.md'), '# Saved\n'),
+  });
+  await editInApp('Pending\n');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const pending = storedDocumentPath('note.md');
+  const answer = sync.settleExecWrites([pending, storedDocumentPath('saved.md')], BUDGET_MS);
+  vi.advanceTimersByTime(BUDGET_MS);
+  expect(await answer).toEqual(new Map([[pending, { saved: false, reason: 'late' }]]));
+});
+
 test('an agent-write settle already running when its budget runs out answers late before its wait ends', async () => {
   const held = holdFirstWait();
   const { sync } = await syncWithSettleDocument(held.settleDocument);

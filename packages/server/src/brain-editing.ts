@@ -47,7 +47,12 @@ import {
   snapshotBlocks,
   stagedAgentWrite,
 } from './agent-sessions.ts';
-import type { AgentWriteDisk, AgentWriteIntake, AgentWriteSettle } from './agent-write-disk.ts';
+import {
+  type AgentWriteDisk,
+  type AgentWriteIntake,
+  failedHostSave,
+  reportHostSave,
+} from './agent-write-disk.ts';
 import {
   type HeldSave,
   holdOfHostWrite,
@@ -123,7 +128,6 @@ import { agentSessionCapacityWithoutCommitClaim } from './http/agent-session-cap
 import { findMatches, matchLines } from './match-lines.ts';
 import { incrementAgentPatchFindMismatches } from './metrics.ts';
 import { buildReconcileWarning } from './reconcile-warning.ts';
-import { serializeError } from './serialize-error.ts';
 import type { StoreFileOps } from './services/store-file-ops.ts';
 import { INTERNAL_BUNDLE_SKILL_NAMES } from './skill-bundles.ts';
 import type { NamedDocument } from './stage-document.ts';
@@ -1065,34 +1069,8 @@ export async function settleHostWrite(
   const settle = await disk
     .afterWrite(name, { intake, budgetMs: AGENT_WRITE_SETTLE_BUDGET_MS })
     .then(
-      (answer) => {
-        if (!answer.saved)
-          console.warn(
-            JSON.stringify({
-              event: 'agent-write-save-unconfirmed',
-              'doc.name': name,
-              reason: answer.reason,
-              ...(answer.reason === 'conflict' && answer.intakeRefusal !== undefined
-                ? { intakeRefusal: answer.intakeRefusal }
-                : {}),
-              ...(answer.reason === 'path-held'
-                ? { hazard: answer.hazard, heldPath: answer.heldPath }
-                : {}),
-              ...(answer.reason === 'write-error' ? { heldPath: answer.heldPath } : {}),
-            }),
-          );
-        return answer;
-      },
-      (error: unknown): AgentWriteSettle => {
-        console.warn(
-          JSON.stringify({
-            event: 'agent-write-settle-failed',
-            'doc.name': name,
-            error: serializeError(error),
-          }),
-        );
-        return { saved: false, reason: 'late' };
-      },
+      (answer) => reportHostSave(name, answer),
+      (error: unknown) => failedHostSave(name, error),
     );
   const fields = outcomeOfHostWrite(before, settle, diverged);
   const detail = hostWriteHoldDetail(settle, change);

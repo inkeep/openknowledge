@@ -58,6 +58,7 @@ import {
   type KeptBlockCounts,
   type NativeFolderEvent,
   nextFreshnessDelayMs,
+  pageInScope,
   type ResidentRemoval,
   type ResidentRetirementReport,
   renamedDestinationNames,
@@ -367,6 +368,7 @@ class LockNotSaved extends Error {
 
 const NOTHING_TAKEN_IN: AgentWriteIntake = { kind: 'none' };
 const DEFERRED: AgentWriteIntake = { kind: 'deferred' };
+const SAVE_EXCLUDED: AgentWriteSettle = { saved: false, reason: 'excluded' };
 const SAVE_HELD: AgentWriteSettle = { saved: false, reason: 'held' };
 const SAVE_FENCED: AgentWriteSettle = { saved: false, reason: 'fenced' };
 const SAVE_LATE: AgentWriteSettle = { saved: false, reason: 'late' };
@@ -402,6 +404,8 @@ interface PublicationFailedHold {
   readonly kind: 'document' | 'folder';
   readonly failure: PublicationFailure;
 }
+
+type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
 
 type DocumentProjection =
   | {
@@ -788,6 +792,7 @@ export class LocalFileSync {
   #classifyAwaitingAdmission: (() => void) | undefined;
   readonly #ingested = new Map<string, string>();
   readonly #ingestedRemovals = new Set<string>();
+  #excluded = new Map<string, string>();
   #lastPass: LocalFileSyncPass | undefined;
   #tail: Promise<unknown> = Promise.resolve();
   #closed = false;
@@ -1185,9 +1190,17 @@ export class LocalFileSync {
     );
   }
 
-  unsettledReason(): Promise<ContentTrashUnsettledReason | undefined> {
+  unsettledReason(
+    deletingFolder?: string,
+  ): Promise<ContentTrashUnsettledReason | { excludedPage: string } | undefined> {
     if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
-    return this.#serial(async () => this.#unsettledReasonOf(await this.#settledPass(), {}));
+    return this.#serial(async () => {
+      const reason = await this.#unsettledReasonOf(await this.#settledPass(), {});
+      if (reason !== undefined || deletingFolder === undefined) return reason;
+      for (const path of this.#excluded.values())
+        if (pathCovers(deletingFolder, path)) return { excludedPage: path };
+      return undefined;
+    });
   }
 
   async #unsettledReasonOf(
@@ -1306,7 +1319,7 @@ export class LocalFileSync {
     const last = this.#lastPass;
     if (last === undefined || this.#passFailed) return 'no-clean-pass';
     const standing = await this.#standingConflicts();
-    if (!intakeLeftNothingHeld(last, standing)) return 'last-pass-held';
+    if (!intakeLeftNothingHeld(last, standing, this.#excluded)) return 'last-pass-held';
     if (!this.#intakeIsCurrent(standing)) return 'intake-pending';
     if (!(await this.#examineOwnWrites())) return 'outside-change-reported';
     if (!(await this.#committedPathsMatchDisk(standing))) return 'disk-differs-from-custody';
@@ -1318,7 +1331,11 @@ export class LocalFileSync {
       if (error instanceof GitTransitionDuringPass) return 'git-changed';
       throw error;
     }
-    const projection = await projector.drain({ scope: 'commits' });
+    const excluded = [...this.#excluded.values()];
+    const projection = await projector.drain({
+      scope: 'commits',
+      skip: (path) => excluded.some((held) => pathCovers(path, held) || pathCovers(held, path)),
+    });
     if (projection.stopped === true) return stoppedPass();
     if (!projectedEverything(projection, standing)) return 'projection-held';
     const pendingRetirements = this.#pendingRetirements();
@@ -1327,6 +1344,7 @@ export class LocalFileSync {
       accepted: 0,
       conflicts: [],
       namespaceChanges: [],
+      ...(last.held === undefined ? {} : { held: last.held }),
       projection,
       ...(pendingRetirements === undefined ? {} : { pendingRetirements }),
     };
@@ -1489,20 +1507,30 @@ export class LocalFileSync {
         if (custody.listPublications(workspaceId).some(({ key }) => !standing.has(key.docId)))
           return undefined;
         const pending = tx
-          .query<{ doc_id: string; rel_path: string }>(
-            `SELECT doc_id, rel_path FROM local_projection_obligations
-          WHERE binding_id = ? AND generation = ? AND binding_epoch = ?
-            AND settled_at IS NULL AND superseded_by IS NULL`,
+          .query<{ doc_id: string; rel_path: string; deleted_at: number | null }>(
+            `SELECT o.doc_id, o.rel_path, d.deleted_at FROM local_projection_obligations o
+          JOIN docs d ON d.doc_id = o.doc_id
+          WHERE o.binding_id = ? AND o.generation = ? AND o.binding_epoch = ?
+            AND o.settled_at IS NULL AND o.superseded_by IS NULL`,
             [bindingId, binding.generation, binding.bindingEpoch],
           )
-          .rows.filter((row) => !standing.has(row.doc_id));
+          .rows.filter(
+            (row) =>
+              !standing.has(row.doc_id) &&
+              (row.deleted_at !== null || this.#excluded.get(row.doc_id) !== row.rel_path),
+          );
         const onDisk = new Map<string, SyncedFile | null>();
         for (const docId of new Set(pending.map((row) => row.doc_id))) {
+          if (this.#excluded.has(docId)) return undefined;
           const key = { workspaceId, docId };
           const mapping = custody.readMapping(key);
           const base = custody.readBase(key)?.baseBytes;
           if (mapping === null) continue;
-          if (base === undefined) return undefined;
+          if (
+            base === undefined ||
+            !pageInScope(this.#options.filter, documentPathOfFile(mapping.relPath))
+          )
+            return undefined;
           onDisk.set(mapping.relPath, { bytes: base, fileIdentity: mapping.fileIdentity ?? null });
         }
         for (const { rel_path } of pending) if (!onDisk.has(rel_path)) onDisk.set(rel_path, null);
@@ -1935,6 +1963,40 @@ export class LocalFileSync {
     );
   }
 
+  async settleExecWrites(
+    paths: readonly DocumentPath[],
+    budgetMs: number,
+  ): Promise<ReadonlyMap<DocumentPath, AgentWriteSettle>> {
+    const [first] = paths;
+    if (first === undefined) return new Map();
+    const results = await this.#agentWriteWork(
+      budgetMs,
+      undefined,
+      'answer',
+      { stage: 'after-commit', path: first },
+      async () => this.#waitingWrites(paths, await this.#projectCommitted()),
+    );
+    return results ?? this.#waitingWrites(paths, undefined);
+  }
+
+  async #waitingWrites(paths: readonly DocumentPath[], pass: LocalFileSyncPass | undefined) {
+    const waiting = new Map<DocumentPath, AgentWriteSettle>();
+    const { storage, db, bindingId } = this.#options;
+    for (const path of paths) {
+      const id = storage.docRegistry.idForPath(path);
+      if (id === undefined) continue;
+      const status = await LocalProjectionJournal.status(db, bindingId, id);
+      if (status.state === 'settled' || status.state === 'unbound') continue;
+      if (pass === undefined) {
+        waiting.set(path, SAVE_LATE);
+        continue;
+      }
+      const projection = await this.#projectDocument(id, { pass, revision: status.revision });
+      waiting.set(path, await this.#saveResult(id, status, projection));
+    }
+    return waiting;
+  }
+
   #agentWriteWork<T>(
     budgetMs: number,
     expired: T,
@@ -2067,6 +2129,7 @@ export class LocalFileSync {
       )
     ).rows[0];
     if (mapping === undefined || mapping.deleted_at !== null) return NOTHING_TAKEN_IN;
+    if (!pageInScope(filter, documentPathOfFile(mapping.rel_path))) return NOTHING_TAKEN_IN;
     if ((await LocalProjectionJournal.status(db, bindingId, id)).state === 'paused')
       return DEFERRED;
     if (!(await this.#settleAppends(id, deadline))) return DEFERRED;
@@ -2185,16 +2248,26 @@ export class LocalFileSync {
     let lastIntake = intake ? await this.#takeIn(documentPath, deadline) : undefined;
     let atSave = lastIntake === undefined ? undefined : takenIn(lastIntake);
     if (!(await this.#settleAppends(id, deadline))) return SAVE_LATE;
-    let projection = await this.#projectDocument(id, deadline);
+    let projection = await this.#projectDocument(id, { deadline });
     if (!projection.projected) return projection.settle;
     let status = await LocalProjectionJournal.status(db, bindingId, id);
     if (status.state === 'conflict' && projection.conflictHold?.hazard !== 'outside-file') {
       lastIntake = await this.#takeIn(documentPath, deadline);
       atSave = takenIn(lastIntake) ?? atSave;
-      projection = await this.#projectDocument(id, deadline);
-      if (!projection.projected) return projection.settle;
+      projection = await this.#projectDocument(id, { deadline });
       status = await LocalProjectionJournal.status(db, bindingId, id);
     }
+    return this.#saveResult(id, status, projection, lastIntake, atSave);
+  }
+
+  async #saveResult(
+    id: DocId,
+    status: ProjectionStatus,
+    projection: DocumentProjection,
+    lastIntake?: AgentWriteIntake,
+    atSave?: AgentWriteTakeIn,
+  ): Promise<AgentWriteSettle> {
+    if (!projection.projected) return projection.settle;
     switch (status.state) {
       case 'settled':
       case 'unbound':
@@ -2268,9 +2341,17 @@ export class LocalFileSync {
     );
   }
 
-  async #projectDocument(id: DocId, deadline: number): Promise<DocumentProjection> {
+  async #projectDocument(
+    id: DocId,
+    source:
+      | { deadline: number }
+      | { pass: LocalFileSyncPass; revision: ProjectionStatus['revision'] },
+  ): Promise<DocumentProjection> {
     const { db, bindingId, projector, gitFence } = this.#options;
-    const revision = (await LocalProjectionJournal.status(db, bindingId, id)).revision;
+    const revision =
+      'revision' in source
+        ? source.revision
+        : (await LocalProjectionJournal.status(db, bindingId, id)).revision;
     if (revision === null)
       return {
         projected: true,
@@ -2288,7 +2369,12 @@ export class LocalFileSync {
           pause === undefined ? SAVE_FENCED : { saved: false, reason: 'branch-paused', pause },
       };
     };
-    if ((await this.#observeGitWithin(deadline))?.kind === 'busy') return fenced();
+    const pass = 'pass' in source ? source.pass : undefined;
+    if (
+      pass?.fenced !== undefined ||
+      ('deadline' in source && (await this.#observeGitWithin(source.deadline))?.kind === 'busy')
+    )
+      return fenced();
     try {
       gitFence?.assertUnchanged();
     } catch (error) {
@@ -2296,49 +2382,73 @@ export class LocalFileSync {
       throw error;
     }
     const heldElsewhere = this.#nameHeldDocs.get(id);
+    if (pass?.unreadable?.includes(relPath))
+      return {
+        projected: false,
+        settle: { saved: false, reason: 'conflict', intakeRefusal: 'invalid-utf8' },
+      };
     if (
       heldElsewhere !== undefined &&
-      (!pathCovers(heldElsewhere.relPath, relPath) || waitingForName(heldElsewhere))
+      (pass !== undefined ||
+        !pathCovers(heldElsewhere.relPath, relPath) ||
+        waitingForName(heldElsewhere))
     )
       return { projected: false, settle: savePathHeld(heldElsewhere) };
-    const publishing = await this.#options.storage.transactCanonical((tx) => {
+    const { mapped, publishing } = await this.#options.storage.transactCanonical((tx) => {
       const binding = activeBinding(tx, bindingId);
-      return binding === undefined
-        ? undefined
-        : CustodyStore.fromTransaction(tx).readPublication({
-            workspaceId: binding.workspaceId,
-            docId: id,
-          })?.relPath;
+      if (binding === undefined) return { mapped: undefined, publishing: undefined };
+      const custody = CustodyStore.fromTransaction(tx);
+      const key = { workspaceId: binding.workspaceId, docId: id };
+      return {
+        mapped: custody.readMapping(key)?.relPath,
+        publishing: custody.readPublication(key)?.relPath,
+      };
     });
+    if (mapped !== undefined && !pageInScope(this.#options.filter, documentPathOfFile(mapped)))
+      return { projected: false, settle: SAVE_EXCLUDED };
+    if (pass !== undefined && this.#heldForMarkers.has(id))
+      return {
+        projected: false,
+        settle: { saved: false, reason: 'conflict', intakeRefusal: 'conflict-markers' },
+      };
     const skip = (path: string): boolean => path !== relPath;
     try {
-      const recovered = await projector.recoverOwnedPublications({
-        skip: (path) => skip(path) && path !== publishing,
-      });
-      const drained = await projector.drain({ skip });
+      const recovered =
+        pass?.projection ??
+        (await projector.recoverOwnedPublications({
+          skip: (path) => skip(path) && path !== publishing,
+        }));
+      const drained = pass?.projection ?? (await projector.drain({ skip }));
       if (recovered.fenced || drained.fenced || recovered.stopped || drained.stopped)
         return fenced();
       const outsideFile = drained.outsideFileHolds?.find((hold) => hold.relPath === relPath);
-      const pass =
-        drained.unconfirmedMissing !== undefined ||
-        (outsideFile?.page === 'new' &&
-          (await this.#couldBeMovedPage(localCustodyKey(revision).workspaceId, relPath)))
+      const checked =
+        pass === undefined &&
+        (drained.unconfirmedMissing !== undefined ||
+          (outsideFile?.page === 'new' &&
+            (await this.#couldBeMovedPage(localCustodyKey(revision).workspaceId, relPath))))
           ? await this.#run()
           : undefined;
-      if (pass?.fenced !== undefined || pass?.projection.fenced || pass?.projection.stopped)
+      if (
+        checked?.fenced !== undefined ||
+        checked?.projection.fenced ||
+        checked?.projection.stopped
+      )
         return fenced();
-      const projected = pass?.projection ?? drained;
-      if (pass) {
+      const projected = checked?.projection ?? drained;
+      if (checked) {
         const hold =
           this.#nameHeldDocs.get(id) ??
-          pass.heldNames?.find((held) => pathCovers(held.relPath, relPath));
+          checked.heldNames?.find((held) => pathCovers(held.relPath, relPath));
         if (hold && (outsideFile === undefined || waitingForName(hold)))
           return { projected: false, settle: savePathHeld(hold) };
       }
       const recoveryHold = recovered.recoveryHolds?.find((held) => held.docId === id)?.hold;
       return {
         projected: true,
-        heldName: projected.heldNames?.find((held) => pathCovers(held.relPath, relPath)),
+        heldName: (pass?.heldNames ?? projected.heldNames)?.find((held) =>
+          pathCovers(held.relPath, relPath),
+        ),
         conflictHold:
           outsideFile !== undefined
             ? savePathHeld(outsideFile)
@@ -2533,6 +2643,8 @@ export class LocalFileSync {
           `Local document ${path()} is held because ${describeHeldName(nameHold)}`,
           nameHold,
         );
+      if (this.#excluded.has(id))
+        throw new Error(`Local document ${path()} is held because its path is excluded from sync`);
       if (held.has(id) || underHeldFolder(passHolds(pass).folders, path()))
         throw unresolvedChangesError(pass, this.#pathOf, `Local document ${path()} is held`);
       const status = await LocalProjectionJournal.status(
@@ -3159,6 +3271,7 @@ export class LocalFileSync {
       ) ||
       inImportScope(file, false);
     const held = new Set<string>();
+    const excluded = new Map<string, string>();
     const heldAliases = new Set<string>();
     const unreadable: HeldEntryUnreadable[] = [];
     const mappingsByDoc = new Map(mappings.map((mapping) => [mapping.doc_id, mapping]));
@@ -3186,11 +3299,7 @@ export class LocalFileSync {
       return true;
     };
     const excludedPath = (relPath: string): boolean =>
-      filter.isExcluded(relPath) ||
-      relPath
-        .split('/')
-        .slice(0, -1)
-        .some((_, index, parts) => filter.isDirExcluded(parts.slice(0, index + 1).join('/')));
+      !pageInScope(filter, documentPathOfFile(relPath));
     const absentFromDisk = async (relPath: string): Promise<boolean> => {
       try {
         await lstat(join(root.path, relPath));
@@ -3825,8 +3934,16 @@ export class LocalFileSync {
           isAppleDoubleSidecarPath(mapping.rel_path) && excludedPath(mapping.rel_path);
         const excludedPage = !withheldSidecar && excludedPath(mapping.rel_path);
         if (excludedPage && !(await inVanishedSkillFolder(mapping.rel_path))) {
-          namespaceChanges.push(mapping.rel_path);
-          releasedOnDisk.add(mapping.rel_path);
+          if (
+            this.#pathOf(mapping.doc_id) === mapping.rel_path &&
+            !publishing.has(mapping.doc_id) &&
+            !inWaitingFolder(mapping.rel_path)
+          ) {
+            excluded.set(mapping.doc_id, mapping.rel_path);
+          } else {
+            namespaceChanges.push(mapping.rel_path);
+            releasedOnDisk.add(mapping.rel_path);
+          }
           unplaced.add(mapping.doc_id);
           continue;
         }
@@ -3926,6 +4043,7 @@ export class LocalFileSync {
         if (
           contained.some((id) => id === undefined || unplaced.has(id) || conflicts.includes(id))
         ) {
+          if (contained.every((id) => id !== undefined && excluded.has(id))) continue;
           namespaceChanges.push(mapping.rel_path);
           if (!contained.includes(undefined)) releasedOnDisk.add(mapping.rel_path);
           continue;
@@ -4025,7 +4143,12 @@ export class LocalFileSync {
       ? namespaceChanges.filter((path) => !tolerate(path))
       : namespaceChanges;
     for (const docId of unplaced) held.add(docId);
-    const heldPaths = new Set([...undecodable, ...blocking, ...nameHeldPaths]);
+    const heldPaths = new Set([
+      ...undecodable,
+      ...blocking,
+      ...excluded.values(),
+      ...nameHeldPaths,
+    ]);
     if (heldPaths.size > 0) {
       const pending = (
         await db.query<{ doc_id: string; rel_path: string }>(
@@ -4105,6 +4228,7 @@ export class LocalFileSync {
     if (projection.fenced !== true && projection.stopped !== true)
       this.#reportHeldNames(heldNames, unreadable);
     this.#nameHeldDocs = nameHeldDocs;
+    this.#excluded = excluded;
     this.#movedAsideFolders = movedAsideFolders;
     const pendingRetirements = this.#pendingRetirements();
     const heldConflicts = [
@@ -4320,7 +4444,7 @@ const LEFT_HELD = {
   namespaceChanges: (pass) => pass.namespaceChanges.length > 0,
   toleratedNamespaceChanges: (pass) => (pass.toleratedNamespaceChanges?.length ?? 0) > 0,
   claimed: (pass) => (pass.claimed?.length ?? 0) > 0,
-  held: (pass) => (pass.held?.length ?? 0) > 0,
+  held: (pass, _standing, excluded) => pass.held?.some((id) => !excluded.has(id)) === true,
   unreadable: (pass) => (pass.unreadable?.length ?? 0) > 0,
   heldNames: (pass) => pass.heldNames?.some(({ hazard }) => hazard !== 'unreadable') === true,
   refusedLinks: () => false,
@@ -4329,11 +4453,19 @@ const LEFT_HELD = {
   projection: (pass, standing) => !projectedEverything(pass.projection, standing),
 } as const satisfies Record<
   keyof LocalFileSyncPass,
-  (pass: LocalFileSyncPass, standing: ReadonlySet<string>) => boolean
+  (
+    pass: LocalFileSyncPass,
+    standing: ReadonlySet<string>,
+    excluded: ReadonlyMap<string, string>,
+  ) => boolean
 >;
 
-function intakeLeftNothingHeld(pass: LocalFileSyncPass, standing: ReadonlySet<string>): boolean {
-  return Object.values(LEFT_HELD).every((leftHeld) => !leftHeld(pass, standing));
+function intakeLeftNothingHeld(
+  pass: LocalFileSyncPass,
+  standing: ReadonlySet<string>,
+  excluded: ReadonlyMap<string, string>,
+): boolean {
+  return Object.values(LEFT_HELD).every((leftHeld) => !leftHeld(pass, standing, excluded));
 }
 
 function projectedEverything(projection: ProjectionPass, standing: ReadonlySet<string>): boolean {

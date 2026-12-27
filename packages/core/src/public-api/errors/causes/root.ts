@@ -34,6 +34,10 @@ export const ROOT_CAUSES = {
       retryAfterSeconds: z.number().int().nonnegative().optional().meta({
         description: 'Seconds to wait before retrying. `Retry-After` carries the same value.',
       }),
+      excludedPage: z.string().optional().meta({
+        description:
+          'One page blocking a folder deletion. Delete the excluded pages first or remove the rule.',
+      }),
       stillMoving: StillMovingRefusalSchema.optional(),
       ...SKILL_MOVE_FIELDS,
       concurrencyReason: z.string().optional().meta({

@@ -10914,6 +10914,9 @@ msgstr "Nic nie zostało dodane. Upuszczono ponad {maxFiles} plików, a jednoraz
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "Nic nie zostało pobrane. Ktoś dołączył do tego obszaru roboczego lub go opuścił podczas Twojej płatności."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "Niczego nie usunięto. Folder zawiera strony wykluczone przez regułę, na przykład {page}. Najpierw usuń te strony lub usuń regułę."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "Nic nie zostało przeniesione, a jednego nie udało się potwierdzić. Pozostałe zostały na swoim miejscu."
 

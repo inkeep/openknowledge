@@ -326,6 +326,7 @@ export function brainRuntimeExecDeps(
   );
   return {
     ...deps,
+    afterExec: application.agentWriteDisk?.afterExec,
     commit: {
       ...deps.commit,
       connectionPresence: application.sessionManager,

@@ -10914,6 +10914,9 @@ msgstr "لم تتم إضافة أي شيء. أفلتَّ أكثر من {maxFiles
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "لم يُحصَّل أي مبلغ. انضم شخص إلى مساحة العمل هذه أو غادرها أثناء الدفع."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "لم يُحذف أي شيء. يحتوي المجلد على صفحات تستثنيها قاعدة، مثل {page}. احذف هذه الصفحات أولًا أو أزل القاعدة."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "لم يُنقل أي عنصر، وتعذّر تأكيد عنصر واحد. بقي الباقي في مكانه."
 

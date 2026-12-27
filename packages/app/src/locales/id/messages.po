@@ -10914,6 +10914,9 @@ msgstr "Tidak ada yang ditambahkan. Anda melepas lebih dari {maxFiles} berkas, s
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "Tidak ada yang ditagih. Seseorang bergabung atau keluar dari ruang kerja ini saat Anda membayar."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "Tidak ada yang dihapus. Folder ini berisi halaman yang dikecualikan oleh suatu aturan, seperti {page}. Hapus halaman tersebut terlebih dahulu atau hapus aturannya."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "Tidak ada yang dipindahkan, dan satu tidak dapat dikonfirmasi. Sisanya tetap di tempatnya."
 

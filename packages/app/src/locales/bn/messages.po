@@ -10914,6 +10914,9 @@ msgstr "কিছুই যোগ করা হয়নি। আপনি {max
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "কোনো টাকা নেওয়া হয়নি। আপনি পেমেন্ট করার সময় কেউ এই ওয়ার্কস্পেসে যোগ দিয়েছেন বা এটি ছেড়ে গেছেন।"
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "কিছুই মুছে ফেলা হয়নি। ফোল্ডারে {page}-এর মতো কিছু পৃষ্ঠা আছে যা একটি নিয়মের কারণে বাদ পড়েছে। আগে সেই পৃষ্ঠাগুলো মুছুন অথবা নিয়মটি সরান।"
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "কিছুই সরানো হয়নি, আর একটি নিশ্চিত করা যায়নি। বাকিগুলো আগের জায়গাতেই আছে।"
 

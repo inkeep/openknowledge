@@ -10,6 +10,7 @@ import * as Y from 'yjs';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
 import {
   type LiveDocument,
+  NO_CLOUD_EXCLUSIONS,
   planCloudImport,
   preflightDocuments,
   unresolvedCustodyRows,
@@ -418,12 +419,7 @@ test('Move to Cloud leaves out a comment thread over the import limits and still
       writeBatch: async (batch) => batch,
       onDocument: async () => {},
       documents: [document],
-      exclusions: {
-        docIds: new Set(),
-        folderIds: new Set(),
-        childDecrements: new Map(),
-        documentPaths: [],
-      },
+      exclusions: NO_CLOUD_EXCLUSIONS,
       ownerLocalIds: [],
       include: { history: true, comments: true },
     });

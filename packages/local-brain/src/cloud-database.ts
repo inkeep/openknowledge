@@ -3,6 +3,7 @@ import {
   carryLocalPrincipalId,
   documentSourceBytes,
   isReservedConfigSegment,
+  locateServedSkillPath,
   SkillLockEntrySchema,
 } from '@inkeep/openknowledge-core';
 import { ARCHIVE_MAX_TEXT_BYTES } from '@inkeep/openknowledge-core/cloud-constants';
@@ -45,10 +46,12 @@ import {
   WRITER_ATTRIBUTION_SQL_COLUMNS,
   type WriterAttributionRow,
 } from '@inkeep/openknowledge-sqlite-storage/db/writer-attribution';
+import { encodeArtifactVersionId } from '@inkeep/openknowledge-sqlite-storage/history/version-id';
 import { binaryManifest } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { documentStorageCounts } from '@inkeep/openknowledge-sqlite-storage/space-reader';
 import * as Y from 'yjs';
+import { isDocumentLanePath, type UploadScope } from './cloud-scan.ts';
 import type { WaitingRow } from './cloud-waiting.ts';
 import { lexicalDocClass } from './document-class.ts';
 import { packScratchBytes } from './scratch-bytes.ts';
@@ -205,7 +208,7 @@ export interface LiveFolder {
   readonly path: string;
 }
 
-export async function liveAssetParents(db: BrainDb): Promise<(string | null)[]> {
+async function liveAssetParents(db: BrainDb): Promise<(string | null)[]> {
   return (
     await db.query<{ parent_folder_id: string | null }>(
       'SELECT parent_folder_id FROM assets WHERE deleted_at IS NULL',
@@ -272,6 +275,7 @@ export async function liveDocuments(db: BrainDb): Promise<LiveDocument[]> {
 export interface CloudExclusions {
   readonly docIds: ReadonlySet<string>;
   readonly folderIds: ReadonlySet<string>;
+  readonly linkIds: ReadonlySet<string>;
   readonly childDecrements: ReadonlyMap<string, number>;
   readonly documentPaths: readonly string[];
 }
@@ -291,33 +295,45 @@ function ancestorFolders(paths: readonly string[]): Set<string> {
   return folders;
 }
 
-export function cloudExclusions(
+export function excludedCloudFolder(path: string, scope: UploadScope): boolean {
+  const segments = path.split('/');
+  return (
+    segments.some(isReservedConfigSegment) ||
+    segments.some((_, index) => scope.isDirExcluded(segments.slice(0, index + 1).join('/')))
+  );
+}
+
+export async function cloudExclusions(
+  db: BrainDb,
   documents: readonly LiveDocument[],
   folders: readonly LiveFolder[],
-  admitsDocument: (path: string) => boolean,
-  files: CloudFolderFiles = { kept: [], local: [] },
-  assetParents: readonly (string | null)[] = [],
-): CloudExclusions {
+  scope: UploadScope,
+  files: CloudFolderFiles,
+): Promise<CloudExclusions> {
   const docIds = new Set<string>();
   const keptPaths: string[] = [];
   const documentPaths: string[] = [];
   const filePaths = new Set([...files.kept, ...files.local]);
   for (const doc of documents) {
     if (filePaths.has(doc.path)) docIds.add(doc.docId);
-    else if (admitsDocument(doc.path)) keptPaths.push(doc.path);
+    else if (scope.admitsDocument(doc.path) && isDocumentLanePath(doc.path, scope))
+      keptPaths.push(doc.path);
     else {
       docIds.add(doc.docId);
       documentPaths.push(doc.path);
     }
   }
-  const holdsKept = ancestorFolders([...keptPaths, ...files.kept]);
   const holdsLocal = ancestorFolders([...documentPaths, ...files.local]);
-  const folderIds = new Set<string>();
+  const localFolders: LiveFolder[] = [];
   for (const folder of folders) {
-    if (holdsKept.has(folder.path)) continue;
-    if (folder.path.split('/').some(isReservedConfigSegment) || holdsLocal.has(folder.path))
-      folderIds.add(folder.folderId);
+    if (holdsLocal.has(folder.path) || excludedCloudFolder(folder.path, scope))
+      localFolders.push(folder);
+    else keptPaths.push(folder.path);
   }
+  const holdsKept = ancestorFolders([...keptPaths, ...files.kept]);
+  const folderIds = new Set<string>();
+  for (const folder of localFolders)
+    if (!holdsKept.has(folder.path)) folderIds.add(folder.folderId);
   const childDecrements = new Map<string, number>();
   const decrement = (parent: string | null): void => {
     if (parent !== null && folderIds.has(parent)) return;
@@ -325,13 +341,38 @@ export function cloudExclusions(
     childDecrements.set(key, (childDecrements.get(key) ?? 0) + 1);
   };
   for (const doc of documents) if (docIds.has(doc.docId)) decrement(doc.parentFolderId);
-  for (const parent of assetParents) decrement(parent);
-  return { docIds, folderIds, childDecrements, documentPaths: documentPaths.sort() };
+  for (const folder of folders)
+    if (folderIds.has(folder.folderId)) decrement(folder.parentFolderId);
+  for (const parent of await liveAssetParents(db)) decrement(parent);
+
+  const folderPaths = new Map(folders.map((folder) => [folder.folderId, folder.path]));
+  const linkIds = new Set<string>();
+  const links = await db.query<{
+    symlink_id: string;
+    parent_folder_id: string | null;
+    name: string;
+  }>('SELECT symlink_id, parent_folder_id, name FROM symlinks WHERE deleted_at IS NULL');
+  for (const { symlink_id, parent_folder_id, name } of links.rows) {
+    const path = parent_folder_id === null ? name : `${folderPaths.get(parent_folder_id)}/${name}`;
+    if (folderIds.has(parent_folder_id ?? '') || scope.isIgnoredByRules(path, 'file')) {
+      linkIds.add(symlink_id);
+      decrement(parent_folder_id);
+    }
+  }
+
+  return {
+    docIds,
+    folderIds,
+    linkIds,
+    childDecrements,
+    documentPaths: documentPaths.sort(),
+  };
 }
 
 export const NO_CLOUD_EXCLUSIONS: CloudExclusions = {
   docIds: new Set(),
   folderIds: new Set(),
+  linkIds: new Set(),
   childDecrements: new Map(),
   documentPaths: [],
 };
@@ -685,11 +726,24 @@ function text(row: BrainImportRow, column: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function skillImportWithoutCredentials(row: BrainImportRow): BrainImportRow {
+type IncludeBaseline = (baselineRef: string, folders: readonly string[]) => Promise<boolean>;
+
+async function exportSkillImport(
+  row: BrainImportRow,
+  folders: readonly string[],
+  baselineRefs: Set<string>,
+  includeBaseline: IncludeBaseline | undefined,
+): Promise<BrainImportRow> {
   const entry = SkillLockEntrySchema.safeParse(JSON.parse(text(row, 'entry_json') ?? 'null'));
   if (!entry.success) return row;
+  const { baselineRef } = entry.data;
+  if (baselineRef !== undefined) {
+    if (includeBaseline === undefined || (await includeBaseline(baselineRef, folders)))
+      baselineRefs.add(baselineRef);
+    else delete entry.data.baselineRef;
+  }
   const source = sourceWithoutCredentials(entry.data.source);
-  return source === entry.data.source
+  return source === entry.data.source && baselineRef === entry.data.baselineRef
     ? row
     : { ...row, entry_json: JSON.stringify({ ...entry.data, source }) };
 }
@@ -712,12 +766,19 @@ function eventSummaryWithinArchiveLimit(row: BrainImportRow): BrainImportRow {
     : row;
 }
 
-function rowFilter(exclusions: CloudExclusions) {
+function rowFilter(
+  exclusions: CloudExclusions,
+  skills: ReadonlyMap<string, readonly string[]>,
+  includeBaseline: IncludeBaseline | undefined,
+) {
+  const baselineRefs = new Set<string>();
   const excludedThreads = new Set<string>();
-  const excludedLinks = new Set<string>();
   const docExcluded = (row: BrainImportRow): boolean =>
     exclusions.docIds.has(text(row, 'doc_id') ?? '');
-  const keep = (table: BrainImportTable, row: BrainImportRow): BrainImportRow | null => {
+  const keep = (
+    table: BrainImportTable,
+    row: BrainImportRow,
+  ): BrainImportRow | Promise<BrainImportRow> | null => {
     switch (table) {
       case 'folders':
         return exclusions.folderIds.has(text(row, 'folder_id') ?? '') ? null : row;
@@ -731,13 +792,11 @@ function rowFilter(exclusions: CloudExclusions) {
           : row;
       }
       case 'symlinks':
-        if (!exclusions.folderIds.has(text(row, 'parent_folder_id') ?? '')) return row;
-        excludedLinks.add(text(row, 'symlink_id') ?? '');
-        return null;
+        return exclusions.linkIds.has(text(row, 'symlink_id') ?? '') ? null : row;
       case 'catalog_events':
         return docExcluded(row) ||
           exclusions.folderIds.has(text(row, 'folder_id') ?? '') ||
-          excludedLinks.has(text(row, 'symlink_id') ?? '')
+          exclusions.linkIds.has(text(row, 'symlink_id') ?? '')
           ? null
           : eventSummaryWithinArchiveLimit(summaryWithoutCredentials(row));
       case 'docs':
@@ -751,11 +810,16 @@ function rowFilter(exclusions: CloudExclusions) {
         return null;
       case 'comment_messages':
         return excludedThreads.has(text(row, 'thread_id') ?? '') ? null : row;
-      case 'skill_imports':
-        return skillImportWithoutCredentials(row);
-      case 'principals':
+      case 'skill_imports': {
+        const folders = skills.get(text(row, 'skill_name') ?? '');
+        return folders ? exportSkillImport(row, folders, baselineRefs, includeBaseline) : null;
+      }
       case 'skill_baselines':
       case 'skill_baseline_chunks':
+        return baselineRefs.has(encodeArtifactVersionId(text(row, 'capture_id') ?? ''))
+          ? row
+          : null;
+      case 'principals':
         return row;
     }
   };
@@ -776,6 +840,7 @@ export async function planCloudImport<Batch>(
     readonly documents: readonly LiveDocument[];
     readonly onProgress?: ((done: number, total: number) => void) | undefined;
     readonly exclusions: CloudExclusions;
+    readonly includeBaseline?: IncludeBaseline;
     readonly ownerLocalIds: readonly string[];
     readonly include: Pick<CloudConvertInclude, 'history' | 'comments'>;
     readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
@@ -784,6 +849,7 @@ export async function planCloudImport<Batch>(
 ): Promise<CloudImportPlan<Batch>> {
   const current = await importSourceVersion(db);
   const pages: MeasuredDocument[] = [];
+  const skills = new Map<string, string[]>();
   const readOnlyPages: MeasuredDocument[] = [];
   const latestOnly = new Set<string>();
   const updates = new ImportBatchWriter(DEFAULT_IMPORT_BATCH_BYTES);
@@ -817,6 +883,9 @@ export async function planCloudImport<Batch>(
       continue;
     }
     pages.push(measured);
+    const skill = locateServedSkillPath(document.path);
+    if (skill?.rel === 'SKILL.md')
+      skills.set(skill.name, [...(skills.get(skill.name) ?? []), `${skill.root}/${skill.name}`]);
     if (options.include.history && measured.keepHistory) continue;
     latestOnly.add(document.docId);
     const rows = await latestStateRows(db, page);
@@ -832,6 +901,8 @@ export async function planCloudImport<Batch>(
       options.exclusions,
       readOnlyPages.map(({ document }) => document),
     ),
+    skills,
+    options.includeBaseline,
   );
   const refusedThreads = options.include.comments
     ? await commentThreadsOverImportLimits(db)
@@ -845,7 +916,7 @@ export async function planCloudImport<Batch>(
     for (const row of batch.rows) {
       if (isHistory && latestOnly.has(text(row, 'doc_id') ?? '')) continue;
       if (isComment && refusedThreads.has(text(row, 'thread_id') ?? '')) continue;
-      const kept = keep(table, row);
+      const kept = await keep(table, row);
       if (kept) rows.push(kept);
     }
     if (rows.length)

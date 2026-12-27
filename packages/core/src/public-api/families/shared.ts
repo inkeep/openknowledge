@@ -258,6 +258,10 @@ export const OperationRefusalSchema = z
       description:
         'Documents whose links now point to the asset’s intended destination even though the move failed.',
     }),
+    excludedPage: z.string().optional().meta({
+      description:
+        'One page blocking a folder deletion. Delete the excluded pages first or remove the rule.',
+    }),
     stillMoving: StillMovingRefusalSchema.optional().meta({
       description:
         'Items still moving out of the local folder, their destinations and total count. For `busy`, wait for the moves to finish before deleting the folder again.',

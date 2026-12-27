@@ -3,6 +3,7 @@ import type { LocalDiskNameHazard } from '@inkeep/openknowledge-core/asset-namin
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { FolderSyncPause } from '@inkeep/openknowledge-core/schemas/cc1';
 import type { KeptBlockCounts } from './reconciliation.ts';
+import { serializeError } from './serialize-error.ts';
 
 export interface AgentWriteTakeIn {
   readonly kind: 'taken-in';
@@ -38,7 +39,7 @@ export type AgentWriteIntake =
 
 export type AgentWriteSettle =
   | { readonly saved: true; readonly atSave?: AgentWriteTakeIn }
-  | { readonly saved: false; readonly reason: 'held' | 'fenced' | 'late' }
+  | { readonly saved: false; readonly reason: 'held' | 'fenced' | 'late' | 'excluded' }
   | { readonly saved: false; readonly reason: 'branch-paused'; readonly pause: FolderSyncPause }
   | {
       readonly saved: false;
@@ -62,9 +63,68 @@ export type AgentWriteSettle =
     };
 
 export interface AgentWriteDisk {
+  afterExec?(paths: readonly DocumentPath[]): Promise<ReadonlyMap<DocumentPath, AgentWriteSettle>>;
   beforeWrite(path: DocumentPath, budgetMs: number): Promise<AgentWriteIntake>;
   afterWrite(
     path: DocumentPath,
     options: { readonly intake: boolean; readonly budgetMs: number },
   ): Promise<AgentWriteSettle>;
+}
+
+function saveTarget(target: DocumentPath | readonly DocumentPath[]) {
+  return typeof target === 'string'
+    ? { 'doc.name': target }
+    : { count: target.length, paths: target.slice(0, 10) };
+}
+
+function saveFields(answer: Extract<AgentWriteSettle, { saved: false }>) {
+  const { reason } = answer;
+  if (reason === 'conflict') return { reason, intakeRefusal: answer.intakeRefusal };
+  if (reason === 'path-held') return { reason, hazard: answer.hazard, heldPath: answer.heldPath };
+  if (reason === 'write-error') return { reason, heldPath: answer.heldPath };
+  return { reason };
+}
+
+export function reportExecSaves(results: ReadonlyMap<DocumentPath, AgentWriteSettle>) {
+  const groups = Map.groupBy(results, ([, answer]) =>
+    answer.saved ? undefined : JSON.stringify(saveFields(answer)),
+  );
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (first !== undefined)
+      reportHostSave(
+        group.map(([path]) => path),
+        first[1],
+      );
+  }
+  return results;
+}
+
+export function reportHostSave(
+  name: DocumentPath | readonly DocumentPath[],
+  answer: AgentWriteSettle,
+): AgentWriteSettle {
+  if (!answer.saved)
+    console.warn(
+      JSON.stringify({
+        event: 'agent-write-save-unconfirmed',
+        ...saveTarget(name),
+        ...saveFields(answer),
+      }),
+    );
+  return answer;
+}
+
+export function failedHostSave(
+  name: DocumentPath | readonly DocumentPath[],
+  error: unknown,
+): AgentWriteSettle {
+  console.warn(
+    JSON.stringify({
+      event: 'agent-write-settle-failed',
+      ...saveTarget(name),
+      error: serializeError(error),
+    }),
+  );
+  return { saved: false, reason: 'late' };
 }

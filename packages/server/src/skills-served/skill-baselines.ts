@@ -69,6 +69,7 @@ export async function readSkillBaseline(
   if (read === undefined || manifest === undefined) return { ok: false };
   return {
     ok: true,
+    path: read.path,
     skillMd: new TextDecoder('utf-8', { ignoreBOM: true }).decode(manifest.bytes),
     files: read.files,
   };

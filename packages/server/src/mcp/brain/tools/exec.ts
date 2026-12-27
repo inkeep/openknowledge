@@ -25,6 +25,7 @@ import {
   escapeNameForDisplay,
   escapeStrayTagCharactersInNames,
 } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { holdOfHostWrite } from '../../../agent-write-outcome.ts';
 import {
   ASSET_REFERENCE_NEEDLES_PER_READ,
   assetReferenceNeedles,
@@ -55,6 +56,8 @@ import type {
   CommentsApiProviders,
   CommentsAuthorityContext,
 } from '../../../comments/providers.ts';
+import { heldSaveDetail, UNNAMED_HOLD_DETAIL } from '../../../held-save-detail.ts';
+import { SAVE_HELD_TITLE } from '../../../http/agent-write-response.ts';
 import { UnconfirmedSaveError } from '../../../operation-error-kind.ts';
 import { getLogger } from '../../../runtime-logger.ts';
 import {
@@ -557,7 +560,19 @@ function resultOf(
         })),
         ADVISORY_BYTE_BUDGET,
       );
-      const notices = [
+      const waiting = Array.from(outcome.waiting ?? []).filter(([, settle]) => !settle.saved);
+      const holds = Map.groupBy(waiting, ([, settle]) => {
+        const hold = holdOfHostWrite(settle);
+        return hold === undefined ? UNNAMED_HOLD_DETAIL : heldSaveDetail(hold.cause, hold);
+      });
+      const notices: Notice[] = [
+        ...Array.from(
+          holds,
+          ([detail, pages]): Notice => ({
+            code: 'page_save_held',
+            detail: `${listPaths(pages.map(([path]) => path))}: ${SAVE_HELD_TITLE} ${detail}`,
+          }),
+        ),
         ...readNotices(run.assetReads),
         ...reportNotices(report, enriched.omitted, advised.omitted, actionRefusal),
       ];

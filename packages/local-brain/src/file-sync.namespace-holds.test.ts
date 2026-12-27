@@ -1114,7 +1114,7 @@ test('a tracked file excluded from sync holds only its own document', async () =
   const pass = await f.sync.reconcile();
   expect(pass, JSON.stringify({ root: f.root })).toMatchObject({
     conflicts: [],
-    namespaceChanges: ['kept/a.md'],
+    namespaceChanges: [],
     held: [f.id(storedDocumentPath('kept/a.md'))],
     projection: { settled: 1, conflicts: [] },
   });
@@ -1124,10 +1124,74 @@ test('a tracked file excluded from sync holds only its own document', async () =
     'A edited in the app while excluded.\n',
   );
   expect(await f.isDeleted(f.id(storedDocumentPath('kept/a.md')))).toBe(false);
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  await f.editInApp(storedDocumentPath('b.md'), 'Another edit.\n');
+  const drain = vi.spyOn(f.projector, 'drain');
+  expect(await f.sync.project()).toMatchObject({
+    held: [f.id(storedDocumentPath('kept/a.md'))],
+    projection: { settled: 1, conflicts: [] },
+  });
+  expect(drain).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scope: 'commits' }));
+  expect(await f.disk('b.md')).toBe('Another edit.\n');
+  expect(await f.disk('kept/a.md')).toBe('A edited outside while excluded.\n');
   await expect(f.sync.flushDocuments([f.id(storedDocumentPath('b.md'))])).resolves.toBeUndefined();
   await expect(f.sync.flushDocuments([f.id(storedDocumentPath('kept/a.md'))])).rejects.toThrow(
-    'Local document kept/a.md is held (unplaced paths: kept/a.md)',
+    'Local document kept/a.md is held because its path is excluded from sync',
   );
+});
+
+test('exec reports a new exclusion even if a previous pass found conflict markers', async () => {
+  let excluding = false;
+  const f = await fixture({ 'a.md': 'Original.\n' }, () => excluding);
+  const page = storedDocumentPath('a.md');
+  await f.editInApp(page, 'Edited.\n');
+  await writeFile(f.path(page), '<<<<<<< a\nmine\n=======\nother\n>>>>>>> b\n');
+  await f.sync.reconcile();
+  expect((await f.sync.settleExecWrites([page], 5000)).get(page)).toMatchObject({
+    intakeRefusal: 'conflict-markers',
+  });
+  excluding = true;
+  expect((await f.sync.settleExecWrites([page], 5000)).get(page)).toEqual({
+    saved: false,
+    reason: 'excluded',
+  });
+});
+
+test('moving a page out of an excluded folder still blocks Trash until the move can finish', async () => {
+  let excluding = false;
+  const f = await fixture({ 'kept/a.md': 'Original.\n' }, (path) => excluding && path === 'kept');
+  excluding = true;
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  expect(
+    await f.storage.docRegistry.rename({
+      scope: 'doc',
+      from: storedDocumentPath('kept/a.md'),
+      to: storedDocumentPath('moved.md'),
+      attribution,
+    }),
+  ).toMatchObject({ ok: true });
+  expect(await f.sync.settleExecWrites([storedDocumentPath('kept/a.md')], 5000)).toEqual(new Map());
+  expect(await f.sync.project()).toMatchObject({ namespaceChanges: ['kept/a.md'] });
+  expect(await f.sync.unsettledReason()).toBe('items-moving');
+  expect(await f.disk('kept/a.md')).toBe('Original.\n');
+  expect(await f.disk('moved.md')).toBeNull();
+  excluding = false;
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  expect(await f.disk('moved.md')).toBe('Original.\n');
+});
+
+test('a commit cannot write an excluded file before a full pass has seen the new rule', async () => {
+  let excluding = false;
+  const f = await fixture({ 'a.md': 'Original.\n' }, (path) => excluding && path === 'a.md');
+  await f.sync.reconcile();
+  excluding = true;
+  await f.editInApp(storedDocumentPath('a.md'), 'Edited.\n');
+  await f.sync.project();
+  expect(await f.disk('a.md')).toBe('Original.\n');
+  expect(f.sync.isHeld(storedDocumentPath('a.md'))).toBe(true);
+  excluding = false;
+  await f.sync.reconcile();
+  expect(await f.disk('a.md')).toBe('Edited.\n');
 });
 
 test('a tracked ._ sidecar the built-in rule now excludes is retired even with app edits, its file kept, while a user-excluded page stays held', async () => {
@@ -1142,7 +1206,7 @@ test('a tracked ._ sidecar the built-in rule now excludes is retired even with a
   const pass = await f.sync.reconcile();
   expect(pass, JSON.stringify({ root: f.root })).toMatchObject({
     conflicts: [],
-    namespaceChanges: ['kept/a.md'],
+    namespaceChanges: [],
     held: [f.id(storedDocumentPath('kept/a.md'))],
   });
   expect(await f.isDeleted(sidecar)).toBe(true);
@@ -1206,13 +1270,16 @@ test('a deleted folder that still holds an excluded document holds only that fol
   const pass = await f.sync.reconcile();
   expect(pass, JSON.stringify({ root: f.root })).toMatchObject({
     conflicts: [],
-    namespaceChanges: ['notes/a.md', 'notes'],
+    namespaceChanges: [],
     held: [f.id(storedDocumentPath('notes/a.md'))],
     projection: { settled: 1, conflicts: [] },
   });
   expect(await f.disk('b.md')).toBe('B edited in the app.\n');
   expect(await f.disk('notes/a.md')).toBeNull();
   expect(await f.stored(storedDocumentPath('notes/a.md'))).toBe('A base.\n');
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  expect(await f.sync.unsettledReason('notes')).toEqual({ excludedPage: 'notes/a.md' });
+  expect(await f.disk('notes')).toBeNull();
 });
 
 function skillFolderFixture() {
@@ -1308,9 +1375,10 @@ test('a skill whose folder stays on disk without its SKILL.md holds its document
   expect(await f.sync.reconcile()).toMatchObject({ namespaceChanges: [], conflicts: [] });
   await rm(f.path('.agents/skills/kept/SKILL.md'));
   const pass = await f.sync.reconcile();
-  expect(pass.namespaceChanges, JSON.stringify({ root: f.root })).toEqual(
-    expect.arrayContaining(['.agents/skills/kept/SKILL.md', '.agents/skills/kept/notes.md']),
-  );
+  expect(pass.namespaceChanges, JSON.stringify({ root: f.root })).toEqual([]);
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  expect(f.sync.isHeld(storedDocumentPath('.agents/skills/kept/SKILL.md'))).toBe(true);
+  expect(f.sync.isHeld(storedDocumentPath('.agents/skills/kept/notes.md'))).toBe(true);
   expect(pass.held).toEqual(
     expect.arrayContaining([
       f.id(storedDocumentPath('.agents/skills/kept/SKILL.md')),

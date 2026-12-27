@@ -10914,6 +10914,9 @@ msgstr "Nothing was added. This drop has more than {maxFiles} files, and drops a
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "Nothing was charged. Someone joined or left this workspace while you were paying."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 

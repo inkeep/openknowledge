@@ -1323,7 +1323,7 @@ test('excluding a tracked file does not turn absence from inventory into deletio
     await canonicalEdit('canonical edit held while the file is excluded');
     expect(await sync.reconcile()).toMatchObject({
       accepted: 0,
-      namespaceChanges: ['note.md'],
+      namespaceChanges: [],
       held: [proposal.docId],
       projection: { settled: 0, conflicts: [] },
     });

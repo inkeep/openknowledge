@@ -129,7 +129,11 @@ describe('the OK trash in a local brain', () => {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await response.text();
-    return { status: response.status, body: text.length === 0 ? undefined : JSON.parse(text) };
+    return {
+      status: response.status,
+      retryAfter: response.headers.get('retry-after'),
+      body: text.length === 0 ? undefined : JSON.parse(text),
+    };
   });
   const deletePath = (request: {
     kind: PathKind;
@@ -309,6 +313,65 @@ describe('the OK trash in a local brain', () => {
     await pass;
     release();
     expect(order).toEqual(['pass ended', 'held']);
+  });
+
+  const excludePage = async () => {
+    await server?.opening;
+    await writeFile(join(folder, '.gitignore'), 'kept/page.md\n');
+    await server?.localBrain.project.filter.rebuildIgnorePatterns();
+    expect(server?.localBrain.project.filter.isExcluded('kept/page.md')).toBe(true);
+  };
+
+  test('an excluded page leaves another folder free to go to Trash and come back', async () => {
+    await excludePage();
+    const deleted = await deletePath({ kind: 'folder', path: 'trip' });
+    expect(deleted.status).toBe(200);
+    expect(await server?.settleProjection(5000)).toBe(true);
+    await gone('trip');
+    expect(await restore(deleted.body.trashEntry.id)).toMatchObject({
+      status: 200,
+      body: { restoredPath: 'trip', filesMissing: false },
+    });
+    expect(await server?.settleProjection(5000)).toBe(true);
+    expect(await readFile(join(folder, 'trip/notes.md'), 'utf8')).toBe(notesV1);
+    expect(await readFile(join(folder, 'kept/page.md'), 'utf8')).toBe('# Page\n');
+  });
+
+  test('an excluded page can be deleted and restored, and its folder can go once the page has', async () => {
+    await excludePage();
+    const page = '# Page\n';
+    const onDisk = () => readFile(join(folder, 'kept/page.md'), 'utf8');
+    expect(await deletePath({ kind: 'folder', path: 'kept' })).toMatchObject({
+      status: 409,
+      retryAfter: null,
+      body: {
+        code: 'CONCURRENT_OPERATION',
+        data: { excludedPage: 'kept/page.md' },
+        message: expect.stringContaining(
+          'such as kept/page.md. Delete them first, or remove the rule.',
+        ),
+      },
+    });
+    expect(await onDisk()).toBe(page);
+    const deleted = await deletePath({ kind: 'file', path: 'kept/page.md' });
+    expect(deleted.status).toBe(200);
+    expect(await server?.settleProjection(5000)).toBe(true);
+    await gone('kept/page.md');
+    expect((await restore(deleted.body.trashEntry.id)).status).toBe(200);
+    expect(await onDisk()).toBe(page);
+    expect((await deletePath({ kind: 'file', path: 'kept/page.md' })).status).toBe(200);
+    expect((await deletePath({ kind: 'folder', path: 'kept' })).status).toBe(200);
+  });
+
+  test('a folder deleted before its page was excluded comes back with it and blocks no other folder', async () => {
+    const deleted = await deletePath({ kind: 'folder', path: 'kept' });
+    expect(deleted.status).toBe(200);
+    expect(await server?.settleProjection(5000)).toBe(true);
+    await gone('kept/page.md');
+    await excludePage();
+    expect((await restore(deleted.body.trashEntry.id)).status).toBe(200);
+    expect(await readFile(join(folder, 'kept/page.md'), 'utf8')).toBe('# Page\n');
+    expect((await deletePath({ kind: 'folder', path: 'trip' })).status).toBe(200);
   });
 
   test('a deleted page comes back, and a folder restored into a taken name lands under the first free name', async () => {

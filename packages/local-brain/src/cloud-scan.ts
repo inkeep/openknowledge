@@ -27,6 +27,7 @@ import {
   NAME_ONLY_SCOPE,
   type RouteVerdict,
   routeAndAdmit,
+  routedBytes,
 } from '@inkeep/openknowledge-core/route-admit';
 import {
   pathHasSecretBearingDirSegment,
@@ -41,6 +42,7 @@ import {
   type SettingValues,
   type UnreadableSettings,
 } from '@inkeep/openknowledge-core/settings';
+import { toolRootLinks } from '@inkeep/openknowledge-daemon';
 import {
   createFolderRouteScope,
   type FolderEntryKind,
@@ -70,6 +72,7 @@ export interface CloudExportAttachment {
 }
 
 export interface FolderScan {
+  readonly skillLinks: readonly string[];
   readonly documents: readonly string[];
   readonly attachments: readonly { readonly relPath: string; readonly size: number }[];
   readonly tooLarge: readonly string[];
@@ -94,7 +97,7 @@ export interface UploadScope {
   isIgnoredByRules(relPath: string, kind: FolderEntryKind): boolean;
   admitsDocument(relPath: string): boolean;
   isSkillFolderFile(relPath: string): boolean;
-  route(relPath: string): RouteVerdict;
+  route(relPath: string, bytes?: Uint8Array): RouteVerdict;
   readsAsUtf8(relPath: string): boolean | undefined;
 }
 
@@ -165,14 +168,21 @@ export function cloudUploadScope(folder: string, options: CloudScopeOptions): Up
   const scope = createFolderRouteScope(folder, {
     projectDir: options.projectDir,
     liveIgnoreFiles: true,
+    includeBuiltinPaths: true,
   });
   const utf8Cache: Utf8VerdictCache = new Map();
   return {
-    isDirExcluded: scope.isDirExcluded,
+    isDirExcluded: (path) => scope.isDirExcluded(path) || scope.isIgnoredByRules(path, 'dir'),
     isIgnoredByRules: scope.isIgnoredByRules,
     isSkillFolderFile: scope.isSkillFolderFile,
     admitsDocument: (relPath) => scope.refusal(relPath, 'page') === undefined,
-    route: (relPath) => routeAndAdmit(folderFileAt(folder, relPath, utf8Cache), scope),
+    route: (relPath, bytes) =>
+      routeAndAdmit(
+        bytes === undefined
+          ? folderFileAt(folder, relPath, utf8Cache)
+          : routedBytes(relPath, bytes),
+        scope,
+      ),
     readsAsUtf8: (relPath) => folderFileAt(folder, relPath, utf8Cache).readsAsUtf8?.(),
   };
 }
@@ -269,6 +279,7 @@ export async function scanFolderForCloud(
     }
   }
   return {
+    skillLinks: (await toolRootLinks(root)).filter((path) => !scope.isIgnoredByRules(path, 'file')),
     documents: documents.sort(),
     attachments: attachments.sort((a, b) => (a.relPath < b.relPath ? -1 : 1)),
     tooLarge: tooLarge.sort(),

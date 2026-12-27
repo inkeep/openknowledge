@@ -277,7 +277,7 @@ describe('the meanings a tool gives for each outcome and next step', () => {
 
   test('projection-held leaves re-reading to its next step, since a paused folder sends none', () => {
     expect(AGENT_WRITE_OUTCOME_MEANINGS['projection-held']).toBe(
-      'the write is in the document but not yet in its file, and OpenKnowledge saves it on its own (a held local save, a held cloud projection, or a save waiting for folder sync to resume); never retry it; follow nextStep: with re-read, re-read before the next edit',
+      'the write is in the document and reaches its file once the hold ends. Never retry it. Follow nextStep. With none, tell the user what the detail says. With re-read, re-read before the next edit',
     );
   });
 

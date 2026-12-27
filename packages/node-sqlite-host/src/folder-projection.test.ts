@@ -125,17 +125,18 @@ test('a pass the file sync stops at shutdown resolves its caller false without l
   expect(outcomes()).toEqual([]);
 });
 
-test('a pass that still projects but leaves namespace changes is logged once as held and once when they clear', async () => {
+test('when a move settles, a document held by itself no longer blocks projection', async () => {
   const outcomes = loggedOutcomes();
   const held: LocalFileSyncPass = {
     ...projected,
-    namespaceChanges: ['excluded.md'],
+    namespaceChanges: ['moving.md'],
     held: ['held-document'],
   };
   const reconcile = vi
     .fn<() => Promise<LocalFileSyncPass>>()
     .mockResolvedValueOnce(held)
     .mockResolvedValueOnce(held)
+    .mockResolvedValueOnce({ ...projected, held: ['held-document'] })
     .mockResolvedValue(projected);
   const projection = createFolderProjection({
     drain: async () => true,
@@ -147,7 +148,9 @@ test('a pass that still projects but leaves namespace changes is logged once as 
   await expect(projection.project(60_000, 0)).resolves.toBe(false);
   await expect(projection.project(60_000, 0)).resolves.toBe(false);
   await expect(projection.project(60_000, 0)).resolves.toBe(true);
-  expect(outcomes()).toEqual(['projection-held', 'projection-released']);
+  expect(outcomes()).toEqual(['projection-held', 'projection-held']);
+  await expect(projection.project(60_000, 0)).resolves.toBe(true);
+  expect(outcomes()).toEqual(['projection-held', 'projection-held', 'projection-released']);
 });
 
 test('a pass holding a document for an unreadable file reports projected, names the file, and logs again only when the hold changes', async () => {
@@ -580,7 +583,7 @@ test('closing during a pass that finishes within the budget leaves it running to
 test('settling store writes counts a pass that ran but held disk changes back, which projecting does not', async () => {
   const held: LocalFileSyncPass = {
     ...projected,
-    namespaceChanges: ['excluded.md'],
+    namespaceChanges: ['moving.md'],
     held: ['held-document'],
   };
   const fenced: LocalFileSyncPass = { ...projected, fenced: { reasons: ['MERGE_HEAD'] } };

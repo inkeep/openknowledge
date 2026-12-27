@@ -12,6 +12,7 @@ import {
   type ContentTrashKind,
   type ContentTrashStillMovingError,
   type ContentTrashUnsettledReason,
+  isContentTrashExcludedPageError,
   isContentTrashStillMovingError,
   isContentTrashUnsettledError,
 } from './content-trash.ts';
@@ -160,9 +161,16 @@ export function trashPutFailureProblem(
   target: { readonly kind: ContentTrashKind; readonly path: string },
   cause: unknown,
 ): BrainOperationError {
-  const detail = putFailureDetail(target, cause);
+  const excluded = causeOf(cause, isContentTrashExcludedPageError);
+  const detail =
+    excluded === undefined
+      ? putFailureDetail(target, cause)
+      : `The folder holds pages that a rule excludes, such as ${escapeNameForDisplay(excluded.path)}. Delete them first, or remove the rule.`;
   const moving = causeOf(cause, isContentTrashStillMovingError);
-  const { status, slug } = putFailureAnswer(cause);
+  const { status, slug } =
+    excluded === undefined
+      ? putFailureAnswer(cause)
+      : ({ status: 409, slug: OPERATION_REFUSAL_PROBLEM_TYPES.busy } as const);
   return new BrainOperationError(
     {
       status,
@@ -172,6 +180,7 @@ export function trashPutFailureProblem(
         ...(detail === undefined ? {} : { detail }),
         extensions: {
           committed: false,
+          ...(excluded === undefined ? {} : { excludedPage: excluded.path }),
           ...(moving === undefined ? {} : { stillMoving: stillMovingFacts(target.path, moving) }),
         },
       },

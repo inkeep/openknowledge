@@ -788,6 +788,7 @@ async function openLocalFolderBrain(
         );
       },
       agentWriteDisk: {
+        afterExec: (paths) => local.files.settleExecWrites(paths, PROJECTION_DEADLINE_MS),
         beforeWrite: (path, budgetMs) => local.files.takeInBeforeAgentWrite(path, budgetMs),
         afterWrite: (path, settle) => local.files.settleAfterAgentWrite(path, settle),
       },

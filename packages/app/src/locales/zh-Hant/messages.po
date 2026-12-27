@@ -10914,6 +10914,9 @@ msgstr "未新增任何內容。你拖放了超過 {maxFiles} 個檔案，每次
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "未收取任何費用。你付款期間有人加入或離開了此工作區。"
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "未刪除任何內容。資料夾裡有規則排除的頁面，例如 {page}。請先刪除這些頁面，或移除該規則。"
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "未移動任何項目，另有 1 個項目無法確認。其餘項目留在原處。"
 

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
-import { afterEach, expect, test } from 'vitest';
+import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { holdFirstOpenCheck } from './first-open-window.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
@@ -302,6 +303,18 @@ test('an agent write while the folder is on another branch is held in the brain 
     'detail',
     "The folder is on branch feature but this brain syncs from main, so folder sync is paused. The edit is kept in the document. It is saved in the brain, not in the folder's file, and OpenKnowledge writes it to the file once folder sync resumes. File reads, such as exec, show the folder's checked-out branch, not this edit, so do not read the file to check it. Ask the user to check out main, or to switch the brain to feature. Do not repeat this write.",
   );
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const result = await client.callTool({
+    name: 'exec',
+    arguments: { command: 'echo More >> plan.md' },
+  });
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 0,
+    warnings: [
+      { code: 'page_save_held', detail: expect.stringMatching(/branch feature.*check out main/) },
+    ],
+  });
 }, 30_000);
 
 test('the folder-sync read sees a checkout that changed no file, without waiting for a sync pass', async () => {

@@ -191,6 +191,10 @@ export function deleteRefusalSentence(problem: unknown): string | undefined {
   const slug = parsed.data.type.slice(PROBLEM_TYPE_PREFIX.length);
   const reason = explainedReason(OPERATION_REFUSAL_REASONS_BY_SLUG[slug]);
   if (reason === undefined) return undefined;
+  if (reason === 'busy' && typeof parsed.data.excludedPage === 'string') {
+    const page = escapeNameForDisplay(parsed.data.excludedPage);
+    return t`Nothing was deleted. The folder holds pages that a rule excludes, such as ${page}. Delete them first, or remove the rule.`;
+  }
   const moving = StillMovingRefusalSchema.safeParse(parsed.data.stillMoving);
   return reason === 'busy' && moving.success
     ? stillMovingSentence(moving.data)

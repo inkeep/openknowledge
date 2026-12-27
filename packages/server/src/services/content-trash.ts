@@ -11,6 +11,22 @@ export function isContentTrashPutError(error: unknown): error is ContentTrashPut
   return error instanceof Error && error.name === 'ContentTrashPutError';
 }
 
+export class ContentTrashExcludedPageError extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super('The folder contains a page excluded from sync');
+    this.name = 'ContentTrashExcludedPageError';
+    this.path = path;
+  }
+}
+
+export function isContentTrashExcludedPageError(
+  error: unknown,
+): error is ContentTrashExcludedPageError {
+  return error instanceof Error && error.name === 'ContentTrashExcludedPageError';
+}
+
 export interface StillMovingItem {
   readonly path: string;
   readonly movingTo: string;

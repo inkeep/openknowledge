@@ -10914,6 +10914,9 @@ msgstr "No se añadió nada. Soltaste más de {maxFiles} archivos, y cada vez se
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "No se cobró nada. Alguien se unió a este espacio de trabajo o lo dejó mientras pagabas."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "No se eliminó nada. La carpeta contiene páginas que una regla excluye, como {page}. Elimina primero esas páginas o quita la regla."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "No se movió nada y no se pudo confirmar uno. El resto se quedó donde estaba."
 

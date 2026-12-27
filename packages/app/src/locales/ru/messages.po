@@ -10916,6 +10916,9 @@ msgstr "Ничего не добавлено. Вы перетащили боль
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "Ничего не списано. Кто-то присоединился к этому рабочему пространству или покинул его во время оплаты."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "Ничего не удалено. В папке есть страницы, исключённые по правилу, например {page}. Сначала удалите эти страницы или уберите правило."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "Ничего не перемещено, и один элемент не удалось подтвердить. Остальные остались на месте."
 

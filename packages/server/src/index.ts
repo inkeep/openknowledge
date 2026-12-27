@@ -802,6 +802,7 @@ export {
 } from './server-observers.ts';
 export {
   AttachmentPutBackError,
+  ContentTrashExcludedPageError,
   type ContentTrashKind,
   ContentTrashPutError,
   ContentTrashStillMovingError,
@@ -879,6 +880,7 @@ export {
   isBrainStorageFullError,
 } from './storage/brain-capacity.ts';
 export { type DocId, docIdToString, parseDocId } from './storage/doc-id.ts';
+export { pageInScope } from './storage/first-edit-pages.ts';
 export { LocalAssetStore, type LocalAssetStoreOptions } from './storage/local-asset-store.ts';
 export { LocalLease, withLocalDiscoveryLease } from './storage/local-lease.ts';
 export { NotImplementedError } from './storage/not-implemented-error.ts';

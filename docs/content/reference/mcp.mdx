@@ -692,6 +692,8 @@ After expiry or `412 precondition-failed`, read the latest version. If the chang
 
 ## Write outcomes
 
+When `exec` returns a `page_save_held` warning, the brain kept the change, including a move. The file save is unconfirmed. Don't repeat the command. Each warning lists the affected pages for one cause. Tell the user what the warning says.
+
 For a document edit or undo, read `outcome`, `saved` and `nextStep` together. HTTP `200` can still mean the edit hasn't reached the file. When `saved` is false, the brain can already contain the change.
 
 The table uses `/v1` and hosted document operation names. The in-app agent protocol uses hyphens instead of underscores, such as `both-kept` and `re-read`.

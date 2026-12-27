@@ -245,6 +245,7 @@ export type SkillBaselineRecorder = (
 export type SkillBaselineRead =
   | {
       readonly ok: true;
+      readonly path: string;
       readonly skillMd: string;
       readonly files: readonly { readonly path: string; readonly bytes: Uint8Array<ArrayBuffer> }[];
     }

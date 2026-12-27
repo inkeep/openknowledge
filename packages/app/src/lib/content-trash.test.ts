@@ -357,6 +357,19 @@ describe('a delete refusal', () => {
     ).toBe(sentence);
   });
 
+  test('gives an example of an excluded page and explains how to delete the folder', () => {
+    expect(
+      deleteRefusalSentence({
+        type: 'urn:openknowledge:error:concurrent-operation',
+        title: SERVER_SENTENCE,
+        status: 409,
+        excludedPage: 'kept/a\u202a.md',
+      }),
+    ).toBe(
+      'Nothing was deleted. The folder holds pages that a rule excludes, such as kept/a\\u202a.md. Delete them first, or remove the rule.',
+    );
+  });
+
   test('of items still moving names them, with control and bidirectional characters made visible', () => {
     expect(
       deleteRefusalSentence({

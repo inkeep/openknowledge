@@ -425,7 +425,8 @@ function isLasting(code: CauseCode | KindCode, problem: BrainProblem): boolean {
     LASTING_SLUGS.has(problem.type.slice(PROBLEM_TYPE_PREFIX.length)) ||
     (code === 'GIT_OPERATION_IN_PROGRESS' && retryAfter === undefined) ||
     extensions?.committed === true ||
-    extensions?.assetPath !== undefined
+    extensions?.assetPath !== undefined ||
+    extensions?.excludedPage !== undefined
   );
 }
 

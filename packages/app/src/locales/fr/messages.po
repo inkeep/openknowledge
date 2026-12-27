@@ -10914,6 +10914,9 @@ msgstr "Rien n’a été ajouté. Vous avez déposé plus de {maxFiles} fichiers
 msgid "Nothing was charged. Someone joined or left this workspace while you were paying."
 msgstr "Rien n’a été débité. Quelqu’un a rejoint ou quitté cet espace de travail pendant votre paiement."
 
+msgid "Nothing was deleted. The folder holds pages that a rule excludes, such as {page}. Delete them first, or remove the rule."
+msgstr "Rien n’a été supprimé. Le dossier contient des pages exclues par une règle, comme {page}. Supprimez d’abord ces pages ou retirez la règle."
+
 msgid "Nothing was moved, and one could not be confirmed. The rest stayed where they were."
 msgstr "Rien n’a été déplacé, et un élément n’a pas pu être confirmé. Les autres sont restés à leur place."
 

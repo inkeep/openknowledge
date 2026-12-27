@@ -1914,6 +1914,10 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "excludedPage": {
+                "description": "One page blocking a folder deletion. Delete the excluded pages first or remove the rule.",
+                "type": "string"
+              },
               "stillMoving": {
                 "$ref": "#/components/schemas/StillMovingRefusal"
               },
@@ -7398,6 +7402,7 @@
               "file_not_ready",
               "file_read_failed",
               "file_not_copied",
+              "page_save_held",
               "file_not_delivered",
               "files_read_omitted",
               "site_asset_unavailable",
@@ -7464,6 +7469,7 @@
               "file_not_ready",
               "file_read_failed",
               "file_not_copied",
+              "page_save_held",
               "file_not_delivered",
               "files_read_omitted",
               "site_asset_unavailable",

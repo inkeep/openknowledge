@@ -4,6 +4,12 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { contentAddressedAssetLeaf } from '@inkeep/openknowledge-core/uploads';
 import type { RawWriterId } from '../agent-id.ts';
 import { AgentSessionCapacityError, type AgentSessionIdentity } from '../agent-sessions.ts';
+import {
+  type AgentWriteDisk,
+  type AgentWriteSettle,
+  failedHostSave,
+  reportExecSaves,
+} from '../agent-write-disk.ts';
 import type { BrainActionAccess } from '../brain-action-authority.ts';
 import { BrainOpenRefusal, type BrainOpenStage } from '../brain-open-refusal.ts';
 import type { ExecSearchLiteral } from '../exec-search-literal.ts';
@@ -183,6 +189,7 @@ export interface RemoteShell {
 type ExecSpan = { set(values: OperationAttributes): void };
 
 export interface ExecCallDeps {
+  readonly afterExec?: AgentWriteDisk['afterExec'];
   readonly store: BrainCommandInput['store'];
   readonly shell?: RemoteShell;
   readonly adviseOnRunner?: boolean;
@@ -264,7 +271,12 @@ export type ExecCallOutcome =
     }
   | { readonly kind: 'duplicate'; readonly duplicateOf: DuplicateOf; readonly message: string }
   | { readonly kind: 'refused'; readonly run: RefusedCommand }
-  | { readonly kind: 'ran'; readonly run: StagedCommand; readonly report: ExecReport };
+  | {
+      readonly kind: 'ran';
+      readonly run: StagedCommand;
+      readonly report: ExecReport;
+      readonly waiting?: ReadonlyMap<DocumentPath, AgentWriteSettle>;
+    };
 
 function duplicate(earlier: CommittedCommand): ExecCallOutcome {
   const committedAt = new Date(earlier.committedAt).toISOString();
@@ -480,10 +492,25 @@ export async function runExecShellAndSave(
         failure: error instanceof Error ? error.message : String(error),
       };
     });
+    const paths = [
+      ...new Set([
+        ...committed.committed.map(({ documentName }) => documentName),
+        ...relinkedDocs,
+        ...run.changes.movedDocs.map(({ to }) => to),
+      ]),
+    ];
+    const waiting =
+      paths.length === 0
+        ? undefined
+        : await deps.afterExec?.(paths).then(reportExecSaves, (error: unknown) => {
+            const failed = failedHostSave(paths, error);
+            return new Map(paths.map((path) => [path, failed]));
+          });
     const { links } = committed;
     return {
       kind: 'ran',
       run: ran,
+      ...(waiting === undefined ? {} : { waiting }),
       report:
         links === undefined
           ? report
@@ -903,12 +930,17 @@ async function runTracedExecCall(
       const ran = runExecShellAndSave(
         deps,
         request,
-        (commit, writes) =>
-          writes &&
-          writeAdmission !== undefined &&
-          !writeAdmission.admitsNow({ signal: request.signal })
-            ? savedLater(commit)
-            : commit(),
+        async (commit, writes) => {
+          if (
+            writes &&
+            writeAdmission !== undefined &&
+            !writeAdmission.admitsNow({ signal: request.signal })
+          )
+            return savedLater(commit);
+          const result = await commit();
+          if (writes && deps.afterExec !== undefined) released.resolve();
+          return result;
+        },
         { span },
       );
       return Promise.race([ran, released.promise.then(() => new TurnReleased(ran))]);

@@ -3,4 +3,5 @@ export type HeldSaveReason =
   | 'pending-not-utf8'
   | 'pending-held-path'
   | 'pending-write-error'
+  | 'pending-excluded'
   | 'pending-branch-pause';

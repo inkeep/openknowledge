@@ -46,7 +46,7 @@ export const AGENT_WRITE_OUTCOME_MEANINGS: Readonly<Record<AgentWriteOutcome, st
   refused:
     'not saved; OpenKnowledge saves it only after someone acts: the agent, as nextStep says, or the user; follow nextStep',
   'projection-held':
-    'the write is in the document but not yet in its file, and OpenKnowledge saves it on its own (a held local save, a held cloud projection, or a save waiting for folder sync to resume); never retry it; follow nextStep: with re-read, re-read before the next edit',
+    'the write is in the document and reaches its file once the hold ends. Never retry it. Follow nextStep. With none, tell the user what the detail says. With re-read, re-read before the next edit',
 };
 
 export const AGENT_WRITE_NEXT_STEP_MEANINGS: Readonly<Record<AgentWriteNextStep, string>> = {
