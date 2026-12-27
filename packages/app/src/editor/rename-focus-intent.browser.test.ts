@@ -497,6 +497,49 @@ describe('rename focus handoff', () => {
   });
 });
 
+describe('typing after clicking New tab while the page opens', () => {
+  function newTabButton() {
+    const button = document.createElement('button');
+    button.textContent = 'New tab';
+    document.body.append(button);
+    const created: string[] = [];
+    button.onclick = () => {
+      const documentPath = `Page ${created.length + 1}.md`;
+      created.push(documentPath);
+      beginCreatedFileFocus(documentPath);
+    };
+    return { button, created };
+  }
+
+  test('Space and Enter go into the page and a second click makes another page', async () => {
+    const { button, created } = newTabButton();
+    await userEvent.click(button);
+    await userEvent.keyboard('I ');
+    publishRenameFocusIdentity({ documentPath: 'Page 1.md', mode: 'wysiwyg' });
+    await userEvent.keyboard('see blue.{Enter}And green.');
+    expect(created).toEqual(['Page 1.md']);
+
+    await userEvent.click(button);
+    await userEvent.keyboard('Next');
+    expect(created).toEqual(['Page 1.md', 'Page 2.md']);
+    expect(takeTheCursor('Page 2.md').getText()).toBe('Next');
+    expect(takeTheCursor('Page 1.md').getHTML()).toBe('<p>I see blue.</p><p>And green.</p>');
+  });
+
+  test.each(['ArrowRight', 'Tab', 'Escape'])(
+    '%s ends the wait and keeps the earlier letters',
+    async (key) => {
+      const { button } = newTabButton();
+      const reached: (readonly [key: string, isHeld: boolean])[] = [];
+      button.onkeydown = ({ key, defaultPrevented }) => reached.push([key, defaultPrevented]);
+      await userEvent.click(button);
+      await userEvent.keyboard(`ab{${key}}cd`);
+      expect(reached[0]).toEqual([key, false]);
+      expect(takeTheCursor('Page 1.md').getText()).toBe('ab');
+    },
+  );
+});
+
 describe('typing on after Enter in the name field, before the page takes the cursor', () => {
   test('letters, Enter, Backspace and pasted text reach the new page once and in order, and none reaches Files', async () => {
     const { row, reached } = filesWithTheFocus();

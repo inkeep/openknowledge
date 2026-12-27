@@ -129,6 +129,22 @@ test('a page made from New tab before the first file list is in stays open', asy
     .not.toBeInTheDocument();
 });
 
+test('what is typed right after a click on New tab goes into the page, before the server has answered', async () => {
+  const answer = Promise.withResolvers<Response>();
+  const { release } = await enterBrainWithListingHeld([], undefined, (url, init) =>
+    init.method === 'POST' && url.pathname.endsWith('/documents') ? answer.promise : undefined,
+  );
+  await page.getByRole('button', { name: 'New tab', exact: true }).click();
+  await userEvent.keyboard(' Plan for it');
+  const written = page.getByRole('textbox', { name: 'Page content' });
+  await expect.poll(() => written.query()?.textContent).toContain(' Plan for it');
+  answer.resolve(createdDocumentAnswer('untitled.md'));
+  await expectDocumentShown('untitled.md');
+  expect(written.element().textContent).toContain(' Plan for it');
+  expect(page.getByTestId('editor-tab-close-button').elements()).toHaveLength(1);
+  release();
+});
+
 test('dotfiles stay out of the file tree until this device shows them, from the tree menu or the palette', async () => {
   await openCloudBrainPageAt(`${HANDBOOK_PATH}/`, {
     documents: ['visible.md', '.gitignore', '.github/workflows/ci.yml'],

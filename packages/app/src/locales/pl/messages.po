@@ -6257,6 +6257,9 @@ msgstr "Odrzuć kopię odzyskiwania {name}"
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "Odrzucić kopię odzyskiwania {pageName}?"
 
+msgid "Discard unsaved changes?"
+msgstr "Odrzucić niezapisane zmiany?"
+
 msgid "Discard writing"
 msgstr "Odrzuć teksty"
 
@@ -8838,6 +8841,9 @@ msgstr "Zachowaj oba jako osobne pliki"
 
 msgid "Keep copy"
 msgstr "Zachowaj kopię"
+
+msgid "Keep editing"
+msgstr "Edytuj dalej"
 
 msgid "Keep file deleted"
 msgstr "Pozostaw plik usunięty"
@@ -12307,6 +12313,9 @@ msgstr "Przygotowywanie filmu {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "Naciśnij „{finishSetup}”, aby spróbować ponownie, lub zrób to później w Ustawieniach > {agentConnectionsLabel}."
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "Naciśnij <0>Cmd/Ctrl+Enter</0>, aby zapisać."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Naciśnij <0>Spację</0> lub dotknij bloba, aby rozpocząć"
@@ -18061,9 +18070,6 @@ msgstr "Wpisz <0/>, aby potwierdzić."
 
 msgid "Type a question or request to continue"
 msgstr "Wpisz pytanie lub prośbę, aby kontynuować"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "Edytuj, wpisując tekst; <0>Cmd/Ctrl+Enter</0> zapisuje, <1>Esc</1> anuluje."
 
 msgid "Type to find a doc"
 msgstr "Wpisz, aby znaleźć dokument"

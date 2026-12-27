@@ -175,9 +175,9 @@ function holdsInputFor(event: Event): boolean {
 
 function heldKey(event: KeyboardEvent): HeldInput | null {
   const input = heldKeyInput(event, pending?.mode === 'source' || pending?.mode === 'text');
-  const movesInFiles =
-    isFileTree(event.target) && input?.kind === 'key' && !KEYS_TYPED_INTO_A_PAGE.has(input.key);
-  return movesInFiles ? null : input;
+  const onControl = isFileTree(event.target) || event.target instanceof HTMLButtonElement;
+  if (onControl && input?.kind === 'key' && !KEYS_TYPED_INTO_A_PAGE.has(input.key)) return null;
+  return input;
 }
 
 function commandsFiles({ target, key, ctrlKey, metaKey, altKey }: KeyboardEvent): boolean {
@@ -347,7 +347,7 @@ export function publishRenameFocusIdentity(identity: FocusIdentity): void {
     pending = {
       ...pending,
       mode: identity.mode,
-      sourceDom: editingDom(fromDocumentPath, identity.mode),
+      sourceDom: pending.sourceDom ?? editingDom(fromDocumentPath, identity.mode),
     };
   }
 }
@@ -426,7 +426,7 @@ export function beginCreatedFileFocus(documentPath: string): number | null {
     reason: 'explicit-ui',
     actionInFlight: true,
     sourceSelection: null,
-    sourceDom: null,
+    sourceDom: document.activeElement instanceof HTMLButtonElement ? document.activeElement : null,
   });
 }
 

@@ -6259,6 +6259,9 @@ msgstr "Удалить копию для восстановления «{name}»
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "Удалить копию для восстановления страницы {pageName}?"
 
+msgid "Discard unsaved changes?"
+msgstr "Удалить несохранённые изменения?"
+
 msgid "Discard writing"
 msgstr "Удалить текст"
 
@@ -8840,6 +8843,9 @@ msgstr "Сохранить обе версии в отдельных файла�
 
 msgid "Keep copy"
 msgstr "Оставить копию"
+
+msgid "Keep editing"
+msgstr "Продолжить редактирование"
 
 msgid "Keep file deleted"
 msgstr "Оставить файл удалённым"
@@ -12309,6 +12315,9 @@ msgstr "Подготовка видео {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "Нажмите «{finishSetup}», чтобы повторить попытку, или сделайте это позже в разделе «Настройки > {agentConnectionsLabel}»."
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "Нажмите <0>Cmd/Ctrl+Enter</0>, чтобы сохранить."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Нажмите <0>Пробел</0> или коснитесь персонажа, чтобы начать"
@@ -18063,9 +18072,6 @@ msgstr "Введите <0/> для подтверждения."
 
 msgid "Type a question or request to continue"
 msgstr "Введите вопрос или запрос, чтобы продолжить"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "Вводите текст для редактирования; <0>Cmd/Ctrl+Enter</0> — сохранить, <1>Esc</1> — отменить."
 
 msgid "Type to find a doc"
 msgstr "Начните вводить название документа"

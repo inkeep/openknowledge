@@ -28,12 +28,15 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { mermaid } from 'codemirror-lang-mermaid';
 import {
   type ReactNode,
+  type Ref,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { Button } from '@/components/ui/base-button';
 import {
   Dialog,
@@ -49,6 +52,7 @@ import {
   relabelCodeMirrorContent,
 } from '@/editor/code-mirror-content-attributes';
 import { propEditorHighlight } from './CodeMirrorPropInput';
+import { commitLabelBeingEdited } from './commit-label-being-edited';
 
 type SupportedLanguage =
   | 'html'
@@ -130,10 +134,21 @@ export interface CodePreviewEditModalProps extends CodePreviewEditorProps {
 }
 
 export function CodePreviewEditModal({ open, onOpenChange, ...editor }: CodePreviewEditModalProps) {
+  const confirmDiscard = useRef<() => boolean>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && confirmDiscard.current?.()) return;
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="flex h-[85dvh] [--ok-dialog-max-height:900px] flex-col gap-3 p-4 sm:max-w-[1400px]">
-        <CodePreviewEditor {...editor} onClose={() => onOpenChange(false)} />
+        <CodePreviewEditor
+          {...editor}
+          confirmDiscard={confirmDiscard}
+          onClose={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -150,13 +165,26 @@ function CodePreviewEditor({
   onSave,
   saveDisabled = false,
   onClose,
-}: CodePreviewEditorProps & { onClose: () => void }) {
+  confirmDiscard,
+}: CodePreviewEditorProps & { onClose: () => void; confirmDiscard: Ref<() => boolean> }) {
   const { t } = useLingui();
+  const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState(value);
   const [debouncedDraft, setDebouncedDraft] = useState(value);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<EditorView | null>(null);
   const block = useRef({ text: '', typed: ChangeSet.empty(0) });
+
+  const previewRef = useRef<HTMLDivElement>(null);
+  const fieldInUse = useRef<HTMLInputElement | null>(null);
+  useImperativeHandle(confirmDiscard, () => () => {
+    if (previewRef.current?.contains(document.activeElement)) commitLabelBeingEdited();
+    if (!view || view.state.doc.toString() === block.current.text) return false;
+    const { activeElement } = document;
+    fieldInUse.current = activeElement instanceof HTMLInputElement ? activeElement : null;
+    setConfirming(true);
+    return true;
+  });
 
   useEffect(() => {
     if (!renderPreview) return;
@@ -274,7 +302,7 @@ function CodePreviewEditor({
         ) : (
           <DialogDescription className="max-sm:pointer-coarse:sr-only">
             <Trans>
-              Type to edit; <Kbd>Cmd/Ctrl+Enter</Kbd> saves, <Kbd>Esc</Kbd> cancels.
+              Press <Kbd>Cmd/Ctrl+Enter</Kbd> to save.
             </Trans>
           </DialogDescription>
         )}
@@ -292,6 +320,7 @@ function CodePreviewEditor({
         />
         {renderPreview ? (
           <div
+            ref={previewRef}
             className="min-h-32 flex-1 overflow-auto rounded-md border border-border bg-muted/30 md:min-h-0"
             data-testid="ok-code-preview-edit-modal-preview"
           >
@@ -312,6 +341,18 @@ function CodePreviewEditor({
           <Trans>Save</Trans>
         </Button>
       </DialogFooter>
+      <ConfirmationDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t`Discard unsaved changes?`}
+        cancel={t`Keep editing`}
+        action={t`Discard`}
+        destructive
+        onConfirm={onClose}
+        finalFocus={() =>
+          (fieldInUse.current?.isConnected ? fieldInUse.current : view?.contentDOM) ?? null
+        }
+      />
     </>
   );
 }

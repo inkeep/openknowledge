@@ -6257,6 +6257,9 @@ msgstr "丢弃 {name} 的恢复副本"
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "要丢弃 {pageName} 的恢复副本吗？"
 
+msgid "Discard unsaved changes?"
+msgstr "舍弃未保存的更改？"
+
 msgid "Discard writing"
 msgstr "舍弃内容"
 
@@ -8838,6 +8841,9 @@ msgstr "将两者保留为独立文件"
 
 msgid "Keep copy"
 msgstr "保留副本"
+
+msgid "Keep editing"
+msgstr "继续编辑"
 
 msgid "Keep file deleted"
 msgstr "保持文件为已删除状态"
@@ -12307,6 +12313,9 @@ msgstr "正在准备视频 {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "请点击「{finishSetup}」重试，或稍后在「设置 > {agentConnectionsLabel}」中设置。"
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "按 <0>Cmd/Ctrl+Enter</0> 保存。"
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "按<0>空格</0>或点击 blob 开始"
@@ -18061,9 +18070,6 @@ msgstr "输入 <0/> 以确认。"
 
 msgid "Type a question or request to continue"
 msgstr "输入问题或请求以继续"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "输入即可编辑；<0>Cmd/Ctrl+Enter</0> 保存，<1>Esc</1> 取消。"
 
 msgid "Type to find a doc"
 msgstr "输入以查找文档"

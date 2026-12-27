@@ -6257,6 +6257,9 @@ msgstr "{name} की पुनर्प्राप्ति प्रति �
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "क्या {pageName} की पुनर्प्राप्ति प्रति हटाएँ?"
 
+msgid "Discard unsaved changes?"
+msgstr "बिना सहेजे गए बदलाव हटाएँ?"
+
 msgid "Discard writing"
 msgstr "लिखा हुआ हटाएँ"
 
@@ -8838,6 +8841,9 @@ msgstr "दोनों को अलग-अलग फ़ाइलों के 
 
 msgid "Keep copy"
 msgstr "प्रति रखें"
+
+msgid "Keep editing"
+msgstr "संपादन जारी रखें"
 
 msgid "Keep file deleted"
 msgstr "फ़ाइल हटी हुई ही रखें"
@@ -12307,6 +12313,9 @@ msgstr "वीडियो तैयार किया जा रहा है 
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "फिर कोशिश करने के लिए “{finishSetup}” दबाएँ, या इसे बाद में सेटिंग > {agentConnectionsLabel} में करें।"
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "सहेजने के लिए <0>Cmd/Ctrl+Enter</0> दबाएँ।"
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "शुरू करने के लिए <0>स्पेस</0> दबाएँ या blob पर टैप करें"
@@ -18061,9 +18070,6 @@ msgstr "पुष्टि करने के लिए <0/> टाइप क�
 
 msgid "Type a question or request to continue"
 msgstr "जारी रखने के लिए कोई सवाल या अनुरोध लिखें"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "संपादित करने के लिए लिखें; <0>Cmd/Ctrl+Enter</0> सहेजता है, <1>Esc</1> रद्द करता है।"
 
 msgid "Type to find a doc"
 msgstr "कोई दस्तावेज़ खोजने के लिए लिखें"

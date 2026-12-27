@@ -380,7 +380,46 @@ test('an empty Mermaid block copies the diagram of a file, and names a file it c
   await userEvent.click(field('Copy from a file'));
   await userEvent.click(offered('flow.mmd'));
   await expect.element(page.getByText('Draft-->Review')).toBeVisible();
+  await userEvent.click(field('Copy from a file'));
+  await expect.poll(offers).toContain('flow.mmd');
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(offers).toEqual([]);
+  await expect.element(field('Copy from a file')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(page.getByRole('button', { name: 'Keep editing' }));
+  await expect.element(field('Copy from a file')).toHaveFocus();
   await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
   await expect.poll(saved).toBe('Before\n\n```mermaid\ngraph LR\n  Draft-->Review\n```\n');
   expect(asked).toEqual(['re\u202eview.mmd', 'flow.mmd']);
+});
+
+test('a label being typed in the diagram counts as unsaved text, and Escape in it leaves only the label', async () => {
+  openPropertyPage(
+    'page.md',
+    'Before\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```\n',
+    inBrain,
+  );
+  await userEvent.click(page.getByRole('button', { name: 'Edit Mermaid source' }), { force: true });
+  const preview = page.getByTestId('ok-code-preview-edit-modal-preview');
+  const message = preview.getByText('Hello', { exact: true });
+  const question = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+  const isInLabel = () =>
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.isContentEditable &&
+    preview.element().contains(document.activeElement);
+  await userEvent.dblClick(message);
+  await expect.poll(isInLabel).toBe(true);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(isInLabel).toBe(false);
+  expect(question.query()).toBeNull();
+
+  await userEvent.dblClick(message);
+  await expect.poll(isInLabel).toBe(true);
+  await userEvent.keyboard('Good morning');
+  await userEvent.click(page.getByRole('button', { name: 'Close', exact: true }));
+  await userEvent.click(question.getByRole('button', { name: 'Keep editing' }));
+
+  await expect
+    .element(page.getByTestId('ok-code-preview-edit-modal-source'))
+    .toMatchTextContent('Alice->>Bob: Good morning');
 });

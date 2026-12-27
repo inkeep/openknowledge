@@ -25,6 +25,7 @@ import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
+import { commitLabelBeingEdited } from './commit-label-being-edited';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -573,10 +574,10 @@ export function MermaidView({
       if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.isContentEditable)
         e.preventDefault();
     };
-    if (fullScreen) container.addEventListener('keydown', cancelLabelCloseRequest, true);
+    container.addEventListener('keydown', cancelLabelCloseRequest, true);
     for (const type of CANVAS_CONTAINED_EVENTS) container.addEventListener(type, stop);
     return () => {
-      if (fullScreen) container.removeEventListener('keydown', cancelLabelCloseRequest, true);
+      container.removeEventListener('keydown', cancelLabelCloseRequest, true);
       for (const type of CANVAS_CONTAINED_EVENTS) container.removeEventListener(type, stop);
     };
   }, [canEdit, hasChart, fullScreen]);
@@ -696,11 +697,6 @@ function StaleChunkNotice() {
       </Button>
     </>
   );
-}
-
-function commitLabelBeingEdited() {
-  const focused = document.activeElement;
-  if (focused instanceof HTMLElement && focused.isContentEditable) focused.blur();
 }
 
 export function MermaidLightbox({

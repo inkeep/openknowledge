@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { pressBeside } from '@/components/ui/press-beside.test-helper';
 import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
@@ -39,21 +40,60 @@ function Harness(props: {
   );
 }
 
+function editablePreview(drawn: string, setValue: (value: string) => void) {
+  return (
+    <button type="button" onClick={() => setValue(`${drawn} drawn`)}>
+      preview-edit
+    </button>
+  );
+}
+
 describe('CodePreviewEditModal', () => {
   withAppStylesheet();
 
+  test('Keep editing after Escape returns to the same spot in the source', async () => {
+    const saved: string[] = [];
+    renderWithI18n(<Harness value="AB" onSave={(text) => saved.push(text)} />);
+    await userEvent.click(editor);
+    await userEvent.keyboard('{Home}{ArrowRight}x{Escape}');
+
+    await userEvent.click(page.getByRole('button', { name: 'Keep editing' }));
+    await expect.element(editor).toHaveFocus();
+    await userEvent.keyboard('y');
+    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+    expect(saved).toEqual(['AxyB']);
+  });
+
+  test('Close and a click beside the window ask before discarding an edit made in the preview', async () => {
+    const saved: string[] = [];
+    renderWithI18n(<Harness onSave={(text) => saved.push(text)} renderPreview={editablePreview} />);
+    await userEvent.click(page.getByRole('button', { name: 'preview-edit' }));
+    await userEvent.click(page.getByRole('button', { name: 'Close', exact: true }));
+    await userEvent.click(page.getByRole('button', { name: 'Keep editing' }));
+    await expect.element(editor).toHaveFocus();
+    await expect.element(editor).toHaveTextContent('<p>hello</p> drawn');
+    await pressBeside('dialog-overlay');
+    await userEvent.click(page.getByRole('button', { name: 'Discard' }));
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
+  });
+
+  test('Escape closes immediately after undoing the only local edit', async () => {
+    const modal = (value: string) => <Harness value={value} onSave={() => {}} />;
+    const { rerender } = renderWithI18n(modal('first'));
+    await userEvent.click(editor);
+    await userEvent.keyboard('{End}x');
+    rerender(modal('new first'));
+    await expect.element(editor).toHaveTextContent('new firstx');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}{Escape}');
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   test('Cancel discards what was typed and what was changed in the preview', async () => {
     const saved: string[] = [];
-    renderWithI18n(
-      <Harness
-        onSave={(text) => saved.push(text)}
-        renderPreview={(drawn, setValue) => (
-          <button type="button" onClick={() => setValue(`${drawn} drawn`)}>
-            preview-edit
-          </button>
-        )}
-      />,
-    );
+    renderWithI18n(<Harness onSave={(text) => saved.push(text)} renderPreview={editablePreview} />);
     await userEvent.fill(editor, '<p>unsaved</p>');
     await userEvent.click(page.getByRole('button', { name: 'preview-edit' }));
     await userEvent.click(page.getByRole('button', { name: 'Cancel' }));

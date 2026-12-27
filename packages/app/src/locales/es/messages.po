@@ -6257,6 +6257,9 @@ msgstr "Descartar copia de recuperación de {name}"
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "¿Descartar la copia de recuperación de {pageName}?"
 
+msgid "Discard unsaved changes?"
+msgstr "¿Descartar los cambios sin guardar?"
+
 msgid "Discard writing"
 msgstr "Descartar lo escrito"
 
@@ -8838,6 +8841,9 @@ msgstr "Conservar ambas versiones en archivos separados"
 
 msgid "Keep copy"
 msgstr "Conservar copia"
+
+msgid "Keep editing"
+msgstr "Seguir editando"
 
 msgid "Keep file deleted"
 msgstr "Mantener el archivo eliminado"
@@ -12307,6 +12313,9 @@ msgstr "Preparando el video {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "Pulsa «{finishSetup}» para intentarlo de nuevo, o hazlo más tarde en Ajustes > {agentConnectionsLabel}."
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "Pulsa <0>Cmd/Ctrl+Enter</0> para guardar."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Pulsa <0>Espacio</0> o toca el blob para empezar"
@@ -18061,9 +18070,6 @@ msgstr "Escribe <0/> para confirmar."
 
 msgid "Type a question or request to continue"
 msgstr "Escribe una pregunta o petición para continuar"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "Escribe para editar; <0>Cmd/Ctrl+Enter</0> guarda, <1>Esc</1> cancela."
 
 msgid "Type to find a doc"
 msgstr "Escribe para encontrar un documento"

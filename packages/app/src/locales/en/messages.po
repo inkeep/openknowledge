@@ -6257,6 +6257,9 @@ msgstr "Discard recovery copy of {name}"
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "Discard the recovery copy of {pageName}?"
 
+msgid "Discard unsaved changes?"
+msgstr "Discard unsaved changes?"
+
 msgid "Discard writing"
 msgstr "Discard writing"
 
@@ -8838,6 +8841,9 @@ msgstr "Keep both as separate files"
 
 msgid "Keep copy"
 msgstr "Keep copy"
+
+msgid "Keep editing"
+msgstr "Keep editing"
 
 msgid "Keep file deleted"
 msgstr "Keep file deleted"
@@ -12307,6 +12313,9 @@ msgstr "Preparing video {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "Press <0>Cmd/Ctrl+Enter</0> to save."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Press <0>Space</0> or tap the blob to start"
@@ -18061,9 +18070,6 @@ msgstr "Type <0/> to confirm."
 
 msgid "Type a question or request to continue"
 msgstr "Type a question or request to continue"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
 
 msgid "Type to find a doc"
 msgstr "Type to find a doc"

@@ -6257,6 +6257,9 @@ msgstr "تجاهل نسخة الاسترداد من {name}"
 msgid "Discard the recovery copy of {pageName}?"
 msgstr "هل تريد تجاهل نسخة الاسترداد من {pageName}؟"
 
+msgid "Discard unsaved changes?"
+msgstr "هل تريد تجاهل التغييرات غير المحفوظة؟"
+
 msgid "Discard writing"
 msgstr "تجاهل الكتابة"
 
@@ -8838,6 +8841,9 @@ msgstr "الاحتفاظ بكليهما كملفين منفصلين"
 
 msgid "Keep copy"
 msgstr "الاحتفاظ بالنسخة"
+
+msgid "Keep editing"
+msgstr "متابعة التحرير"
 
 msgid "Keep file deleted"
 msgstr "إبقاء الملف محذوفًا"
@@ -12307,6 +12313,9 @@ msgstr "جارٍ تجهيز الفيديو {elapsed} / {total}"
 #. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
 msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
 msgstr "اضغط على «{finishSetup}» لإعادة المحاولة، أو افعل ذلك لاحقًا من الإعدادات > {agentConnectionsLabel}."
+
+msgid "Press <0>Cmd/Ctrl+Enter</0> to save."
+msgstr "اضغط على <0>Cmd/Ctrl+Enter</0> للحفظ."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "اضغط <0>مسافة</0> أو انقر على الـ blob للبدء"
@@ -18061,9 +18070,6 @@ msgstr "اكتب <0/> للتأكيد."
 
 msgid "Type a question or request to continue"
 msgstr "اكتب سؤالًا أو طلبًا للمتابعة"
-
-msgid "Type to edit; <0>Cmd/Ctrl+Enter</0> saves, <1>Esc</1> cancels."
-msgstr "اكتب للتحرير؛ <0>Cmd/Ctrl+Enter</0> يحفظ، و<1>Esc</1> يلغي."
 
 msgid "Type to find a doc"
 msgstr "اكتب للعثور على مستند"
