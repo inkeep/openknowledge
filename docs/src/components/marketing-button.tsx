@@ -53,12 +53,12 @@ export function MarketingButton({
     'disabled:cursor-not-allowed disabled:opacity-60',
     variant === 'primary'
       ? [
-          'rounded-full bg-primary font-medium text-primary-foreground leading-[115%] tracking-[-0.64px] uppercase hover:-translate-y-0.5 hover:bg-blue-dark hover:shadow-lg active:scale-[0.98] dark:hover:bg-azure-300',
+          'rounded-full bg-primary font-medium text-primary-foreground tracking-(--docs-button-tracking) uppercase hover:-translate-y-0.5 hover:bg-blue-dark hover:shadow-lg active:scale-98 dark:hover:bg-azure-300',
           size === 'sm'
-            ? 'h-9 px-[22px] py-2.5 text-sm'
-            : 'h-12 px-[18px] py-[14px] text-sm sm:text-base',
+            ? 'h-9 px-(--docs-button-sm-padding-x) py-2.5 text-sm'
+            : 'h-12 px-(--docs-button-padding-x) py-(--docs-button-padding-y) text-sm sm:text-base',
         ]
-      : 'rounded border border-primary bg-transparent px-5 py-[13px] font-normal text-primary text-sm leading-[115%] tracking-normal hover:bg-primary hover:text-primary-foreground sm:text-base',
+      : 'rounded border border-primary bg-transparent px-5 py-(--docs-button-outline-padding-y) font-normal text-primary text-sm leading-(--docs-button-leading) tracking-normal hover:bg-primary hover:text-primary-foreground sm:text-base',
     showIcon && 'pr-2.5',
     className,
     disabled && 'pointer-events-none cursor-not-allowed opacity-60',
@@ -76,7 +76,7 @@ export function MarketingButton({
 
   const buttonContent = (
     <>
-      <span className="relative z-[1] whitespace-nowrap font-mono">{children}</span>
+      <span className="relative z-1 whitespace-nowrap font-mono">{children}</span>
       {showIcon && (
         <span
           aria-hidden="true"

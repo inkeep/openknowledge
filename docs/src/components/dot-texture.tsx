@@ -28,7 +28,7 @@ export function DotTexture({
         WebkitMaskSize: '100% 100%',
       }}
       className={cn(
-        'pointer-events-none absolute z-0 h-auto bg-[#c4c8cc] dark:opacity-30',
+        'pointer-events-none absolute z-0 h-auto bg-(--docs-dot-tint) dark:opacity-30',
         className,
       )}
     />

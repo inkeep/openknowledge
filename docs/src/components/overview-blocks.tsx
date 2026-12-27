@@ -40,7 +40,7 @@ export function LayerStack() {
       {LAYERS.map((layer) => (
         <div
           key={layer.k}
-          className="relative z-[1] flex items-start gap-[18px] rounded-xl border border-fd-border bg-fd-card px-[22px] py-5 shadow-sm"
+          className="relative z-1 flex items-start gap-[18px] rounded-xl border border-fd-border bg-fd-card px-[22px] py-5 shadow-sm"
         >
           <span
             className="grid size-[38px] shrink-0 place-items-center rounded-[10px] shadow-[0_0_0_5px_var(--color-fd-card)]"

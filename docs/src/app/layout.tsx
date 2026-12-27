@@ -13,6 +13,7 @@ import {
   X_URL,
 } from '@/lib/site';
 import './global.css';
+import '../design-system/primitives.css';
 import { Provider } from './provider';
 
 const orgLd = {

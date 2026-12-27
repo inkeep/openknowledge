@@ -1,0 +1,16 @@
+:root {
+  --docs-dot-tint: #c4c8cc;
+  --docs-button-leading: 115%;
+  --docs-button-tracking: -0.64px;
+  --docs-button-padding-x: 18px;
+  --docs-button-padding-y: 14px;
+  --docs-button-sm-padding-x: 22px;
+  --docs-button-outline-padding-y: 13px;
+  --docs-submenu-min-width: 96px;
+  --docs-download-menu-radius: 10px;
+  --docs-download-menu-shadow: 0 18px 48px rgba(35, 31, 32, 0.12);
+}
+
+.dark {
+  --docs-download-menu-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}

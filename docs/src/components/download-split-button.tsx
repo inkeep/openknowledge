@@ -136,8 +136,8 @@ const FOCUS_RING =
 
 const DOWNLOAD_MENU = {
   content: cn(
-    'w-auto min-w-64 rounded-[10px] border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground ring-0',
-    'shadow-[0_18px_48px_rgba(35,31,32,0.12)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.45)]',
+    'w-auto min-w-64 rounded-(--docs-download-menu-radius) border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground ring-0',
+    'shadow-(--docs-download-menu-shadow)',
   ),
   item: cn(
     'cursor-pointer rounded-md px-3 py-2 text-sm text-fd-popover-foreground whitespace-nowrap',

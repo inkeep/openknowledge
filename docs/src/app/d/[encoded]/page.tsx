@@ -55,7 +55,7 @@ export default async function LegacySharePage({ params }: LegacySharePageProps) 
       className={`relative flex min-h-screen flex-col overflow-hidden bg-slide-bg ${dmSans.className}`}
     >
       <RootFont variable="--font-jetbrains-mono" font={jetbrainsMono} />
-      <DotTexture variant="right" className="top-0 right-0 w-60 sm:w-[42.5rem]" />
+      <DotTexture variant="right" className="top-0 right-0 w-60 sm:w-170" />
       <DotTexture variant="left" className="bottom-0 left-0 w-40 sm:w-72 lg:w-[32.1875rem]" />
       <header className="relative z-10 px-6">
         <div className="container px-4 2xl:max-w-[1400px] mx-auto flex pt-8 md:pt-10">
@@ -103,7 +103,7 @@ function UpgradeCopy({ file }: { file: SharedGitHubFile | null }) {
           </svg>
         </span>
       </h1>
-      <p className="mt-5 max-w-[28rem] text-pretty text-[clamp(1.0625rem,1.5vw,1.25rem)] leading-normal text-slide-text">
+      <p className="mt-5 max-w-md text-pretty text-[clamp(1.0625rem,1.5vw,1.25rem)] leading-normal text-slide-text">
         {noticeFor(file)}
       </p>
       <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-5">
@@ -126,7 +126,7 @@ function UpgradeCopy({ file }: { file: SharedGitHubFile | null }) {
             </span>
             <ArrowUpRight
               aria-hidden="true"
-              className="size-[0.9em] shrink-0 transition-transform duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              className="size-[0.9em] shrink-0 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
             />
           </a>
         ) : (
