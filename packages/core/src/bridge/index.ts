@@ -77,11 +77,6 @@ export {
   readFmMap,
   readFmRegionWithError,
 } from './frontmatter-region.ts';
-export {
-  type FrontmatterEdit,
-  frontmatterEditOf,
-  takeBackFrontmatterEdit,
-} from './frontmatter-take-back.ts';
 export { DUPLICATION_GATE_MIN_LINE_LENGTH, overMultipliedBodyLines } from './growth-detect.ts';
 export { fnv1aDigest } from './hash-util.ts';
 export {

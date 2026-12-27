@@ -630,7 +630,6 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
           open={!collapsed}
           onOpenChange={(open) => setCollapsed(!open)}
           onClick={keepKeyboardInProperties}
-          onKeyDown={keepKeyboardInProperties}
         >
           {parseError && !readOnly ? (
             <div
@@ -661,11 +660,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
               {renderKeys.map((key, idx) => {
                 const value = map[key];
                 if (value === undefined) return null;
-                const chosen = overrides[key];
-                const declared =
-                  chosen !== undefined && frontmatterValuesEqual(coerceValue(value, chosen), value)
-                    ? chosen
-                    : inferType(value);
+                const declared = overrides[key] ?? inferType(value);
                 const renameState = renaming?.key === key ? renaming : null;
                 const isDuplicate = (dupCount.get(key) ?? 0) > 1;
                 const id = rowIds[idx];

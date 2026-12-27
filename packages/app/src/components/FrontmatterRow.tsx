@@ -248,7 +248,7 @@ export function FrontmatterRow({
 }
 
 const ROW_CLASS =
-  'group group/property @container/prow relative min-w-0 rounded-sm py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'group group/property @container/prow relative rounded-sm py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function SortableShell({
   sortableId,
@@ -298,8 +298,7 @@ function SortableShell({
     <span aria-hidden className="h-7 w-4 shrink-0" />
   ) : null;
   return (
-    <fieldset
-      aria-label={escapeNameForDisplay(keyName)}
+    <div
       tabIndex={-1}
       className={ROW_CLASS}
       data-testid="property-row"
@@ -312,7 +311,7 @@ function SortableShell({
       data-complex-value={isComplex || undefined}
     >
       {children(dragHandleSlot)}
-    </fieldset>
+    </div>
   );
 }
 
@@ -430,10 +429,9 @@ function SortableRowBody({
     </>
   );
   return (
-    <fieldset
+    <div
       ref={setNodeRef}
       style={style}
-      aria-label={keyName}
       tabIndex={-1}
       className={ROW_CLASS}
       data-testid="property-row"
@@ -446,7 +444,7 @@ function SortableRowBody({
       data-dragging={isDragging || undefined}
     >
       {children(dragHandle)}
-    </fieldset>
+    </div>
   );
 }
 
