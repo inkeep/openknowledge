@@ -138,7 +138,7 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/core/src/comments/operations.ts',
       'packages/server/src/public-api/documents.ts',
       'packages/sqlite-storage/src/history/version-id.ts',
-      'packages/daemon/src/folder-sync-binding.ts',
+      'packages/daemon/src/folder-sync-binding-machine.ts',
       'packages/desktop/src/main/cloud/local-render.ts',
       'packages/app/src/comments/v1-client.ts',
     ]) {
