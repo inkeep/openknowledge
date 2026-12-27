@@ -945,7 +945,7 @@ test('a parked page that never reached the link catalog is named by its live nam
   ).resolves.toEqual({ pages: [{ docId, path: 'folder/uncataloged.md' }], total: 1 });
 });
 
-test('a rename marker refuses reads from the catalog change until it clears or expires', async () => {
+test('a rename marker refuses reads from the catalog change until it clears or five minutes pass after it was last extended', async () => {
   await seedLinkedPages();
   await db.transaction((tx) => openLinkRenameWindow(tx, 'rename-1', clock));
   expect(await readiness()).toEqual({ kind: 'not-ready', condition: 'rename' });
@@ -953,7 +953,11 @@ test('a rename marker refuses reads from the catalog change until it clears or e
   expect(await readiness()).toEqual({ kind: 'ready' });
 
   await db.transaction((tx) => openLinkRenameWindow(tx, 'rename-2', clock));
-  clock += LINK_RENAME_WINDOW_TTL_MS;
+  clock += LINK_RENAME_WINDOW_TTL_MS - 1;
+  await db.transaction((tx) => openLinkRenameWindow(tx, 'rename-2', clock));
+  clock += LINK_RENAME_WINDOW_TTL_MS - 1;
+  expect(await readiness()).toEqual({ kind: 'not-ready', condition: 'rename' });
+  clock += 1;
   expect(await readiness()).toEqual({ kind: 'ready' });
   await db.transaction((tx) => openLinkRenameWindow(tx, 'rename-3', clock));
   expect(await rows('SELECT rename_id FROM lg_rename')).toEqual([{ rename_id: 'rename-3' }]);

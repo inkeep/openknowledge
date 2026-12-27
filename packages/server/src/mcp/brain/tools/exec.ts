@@ -310,6 +310,8 @@ const REFUSED_RELINK_REASONS: Readonly<Record<string, string>> = {
       'you lack the brain permission to edit the linking documents',
     ]),
   ),
+  'workspace-read-only':
+    'this workspace is read-only until a workspace owner subscribes in Billing',
 };
 
 const READ_NOTICES: Readonly<

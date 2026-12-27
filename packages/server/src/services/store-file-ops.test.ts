@@ -334,6 +334,7 @@ function recordingWindows(): LinkRenameWindows & { readonly events: string[] } {
       events.push('open');
       return 'window-1';
     },
+    async extend() {},
     async close(renameId) {
       events.push(`close:${renameId}`);
     },

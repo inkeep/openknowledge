@@ -3,6 +3,7 @@ import type {
   BrainActionPermission,
   DocumentPermission,
 } from '@inkeep/openknowledge-core/public-api';
+import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api/brain-action-denied';
 
 export class MissingBrainActionAuthorityError extends Error {
   constructor() {
@@ -13,6 +14,7 @@ export class MissingBrainActionAuthorityError extends Error {
 
 export interface BrainActionAuthority {
   assertCurrent(): void;
+  readonly renew?: () => Promise<void>;
 }
 
 export interface BrainPermissionAccess {
@@ -54,19 +56,56 @@ export function recordBrainActionAuthority(acquired: BrainActionAuthority | unde
   isRefusal(error: unknown): boolean;
 } {
   let refusal: { readonly error: unknown } | undefined;
+  const refused = (error: unknown): never => {
+    refusal = { error };
+    throw error;
+  };
+  const renew = acquired?.renew;
   return {
     authority: acquired && {
       assertCurrent() {
         try {
           acquired.assertCurrent();
         } catch (error) {
-          refusal = { error };
-          throw error;
+          refused(error);
         }
       },
+      ...(renew && { renew: () => renew().catch(refused) }),
     },
     isRefusal: (error) => refusal !== undefined && refusal.error === error,
   };
+}
+
+export async function holdBrainAction(
+  access: BrainActionAccess | undefined,
+): Promise<BrainActionAuthority | undefined> {
+  if (access === undefined) return undefined;
+  let held = await access.require();
+  return {
+    assertCurrent: () => held.assertCurrent(),
+    renew: async () => {
+      held = await access.require();
+    },
+  };
+}
+
+function lapsed(error: unknown): boolean {
+  if (error instanceof BrainActionDeniedError)
+    return error.reason === 'stale' || error.reason === 'superseded';
+  return error instanceof Error && lapsed(error.cause);
+}
+
+export async function withActionRenewal<T>(
+  authority: BrainActionAuthority | undefined,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (authority?.renew === undefined || !lapsed(error)) throw error;
+    await authority.renew();
+    return write();
+  }
 }
 
 export function withBrainActionScope<T>(

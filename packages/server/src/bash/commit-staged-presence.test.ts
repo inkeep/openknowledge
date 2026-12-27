@@ -1,3 +1,4 @@
+import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api/brain-action-denied';
 import { expect, test, vi } from 'vitest';
 import { type BrainPermissionAccess, withBrainActionScope } from '../brain-action-authority.ts';
 import { declaredActionAccess, ENTRY_ACTIONS } from '../entry-actions.ts';
@@ -74,6 +75,34 @@ test('writing presence starts with fresh edit authority immediately before commi
   const { deps, request, events } = fixture();
   await commitStagedChanges(deps, request);
   expect(events).toEqual(['can_edit', 'current', 'current', 'presence', 'commit']);
+});
+
+test('a second try that is cut off before its save does not say that the changes may have landed', async () => {
+  const { deps, request, events } = fixture();
+  const restarted = new Error('Durable Object reset because its code was updated.');
+  let tries = 0;
+  const runExecCommit: StagedCommitDeps['runExecCommit'] = (commit, catalog) => {
+    tries += 1;
+    return tries === 1 ? deps.runExecCommit(commit, catalog) : Promise.reject(restarted);
+  };
+  await expect(
+    commitStagedChanges(
+      {
+        ...deps,
+        runExecCommit,
+        persistence: {
+          ...deps.persistence,
+          commitStagedWrites: async () => {
+            events.push('commit');
+            throw new BrainActionDeniedError('stale');
+          },
+        },
+      },
+      request,
+    ),
+  ).rejects.toBe(restarted);
+  expect(tries).toBe(2);
+  expect(events.filter((event) => event === 'commit')).toEqual(['commit']);
 });
 
 test('a denied Viewer never starts writing presence or commits', async () => {

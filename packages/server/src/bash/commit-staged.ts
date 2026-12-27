@@ -15,7 +15,8 @@ import {
   assertBrainMutationAuthority,
   type BrainActionAccess,
   type BrainActionAuthority,
-  recordBrainActionAuthority,
+  holdBrainAction,
+  withActionRenewal,
 } from '../brain-action-authority.ts';
 import { documentNameKeys } from '../brain-admission.ts';
 import { deriveFragmentFromYtext } from '../bridge-intake.ts';
@@ -39,7 +40,7 @@ import { holdsPendingFragmentContent } from '../pending-fragment-content.ts';
 import { getLogger } from '../runtime-logger.ts';
 import type { ContentPathAdmission } from '../server-content-policy.ts';
 import { getConvergedFragmentWitness } from '../server-observers.ts';
-import { withLinkRenameWindow } from '../services/link-rename-window.ts';
+import { type OpenLinkRenameWindow, withLinkRenameWindow } from '../services/link-rename-window.ts';
 import type { StoreFileOps } from '../services/store-file-ops.ts';
 import {
   type LinkRewriteReport,
@@ -764,9 +765,7 @@ export async function commitStagedChanges(
   const { changes, attribution } = request;
   const { files } = changes;
   const mutating = stagesWrites(changes);
-  const { authority } = recordBrainActionAuthority(
-    mutating ? await request.actionAccess?.require() : undefined,
-  );
+  const authority = mutating ? await holdBrainAction(request.actionAccess) : undefined;
   if (mutating) assertBrainMutationAuthority(authority);
   const refusedBeforeStoring = stagedRefusal(deps, request);
   if (refusedBeforeStoring !== undefined) return refusedBeforeStoring;
@@ -1174,7 +1173,9 @@ async function commitStoredChanges(
         createdPaths: plan.createdPaths,
       };
     }, catalogRequest);
-  const commitAndRelink = async (): Promise<StagedCommitOutcome> => {
+  const commitAndRelink = async (
+    window: OpenLinkRenameWindow | undefined,
+  ): Promise<StagedCommitOutcome> => {
     const result = await admitStagedCommit(admission, admissionKeys, commitAdmitted, firstPath);
     if (result.kind !== 'committed' || !relink || !fileOps.rewriteRenameReferences) return result;
     if (notRewritten !== undefined) return { ...result, links: linksNotRewritten(notRewritten) };
@@ -1187,16 +1188,22 @@ async function commitStoredChanges(
       authority,
       writer &&
         ((name, document) => writer.sessions.markUncapturedWrite(name, writer.id, document)),
+      window?.extend,
     );
     return { ...result, links };
   };
-  return withLinkRenameWindow(
-    relink && notRewritten === undefined ? persistence.linkRenameWindows : undefined,
-    commitAndRelink,
-  ).catch((error: unknown) => {
-    throw saveBegan && error instanceof Error && cloudflareMessageKind(error.message) !== undefined
-      ? new UnconfirmedSaveError({ cause: error })
-      : error;
+  return withActionRenewal(authority, () => {
+    saveBegan = false;
+    return withLinkRenameWindow(
+      relink && notRewritten === undefined ? persistence.linkRenameWindows : undefined,
+      commitAndRelink,
+    ).catch((error: unknown) => {
+      throw saveBegan &&
+        error instanceof Error &&
+        cloudflareMessageKind(error.message) !== undefined
+        ? new UnconfirmedSaveError({ cause: error })
+        : error;
+    });
   });
 }
 

@@ -134,10 +134,13 @@ function closeFileMoveWindow(
 }
 
 export function linkRenameWindows(db: BrainDb): LinkRenameWindows {
+  const extend = (renameId: string) =>
+    db.transaction((tx) => openLinkRenameWindow(tx, renameId, db.now()));
   return {
+    extend,
     async open() {
       const renameId = randomUUID();
-      await db.transaction((tx) => openLinkRenameWindow(tx, renameId, db.now()));
+      await extend(renameId);
       return renameId;
     },
     async close(renameId, settlement) {

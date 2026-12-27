@@ -23,6 +23,7 @@ import {
   residentUnloadCause,
 } from './resident-retirement.ts';
 import type { ContentPathAdmission } from './server-content-policy.ts';
+import type { OpenLinkRenameWindow } from './services/link-rename-window.ts';
 import { createStoreFileOps } from './services/store-file-ops.ts';
 import type {
   LinkRewriteReport,
@@ -91,6 +92,7 @@ export interface BrainLifecycleOptions {
     authority: BrainActionAuthority | undefined,
     keepOwnLinks?: ReadonlySet<DocumentPath>,
     onUncaptured?: StagedWritesCommit['onUncaptured'],
+    extendWindow?: OpenLinkRenameWindow['extend'],
   ) => Promise<LinkRewriteReport>;
   linkRenameWindows?: LinkRenameWindows;
   removeDerivedDocument?: (name: DocumentPath) => void | Promise<void>;

@@ -6,7 +6,7 @@ import {
 } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { assetReferenceNeedles, mentionAssetReferences } from './asset-reference-candidates.ts';
-import type { BrainActionAuthority } from './brain-action-authority.ts';
+import { type BrainActionAuthority, withActionRenewal } from './brain-action-authority.ts';
 import type { BrainApplication } from './brain-application.ts';
 import { admissiblePath } from './brain-document-name.ts';
 import { reserveBrainEditDocument } from './brain-editing.ts';
@@ -22,6 +22,7 @@ import {
 } from './managed-rename-rewrite.ts';
 import type { ManagedRenameRewrittenDoc, RenamedAssetMapping } from './rename-mappings.ts';
 import { documentPathOfRoom } from './room-name.ts';
+import type { OpenLinkRenameWindow } from './services/link-rename-window.ts';
 import { foldCatalogName } from './storage/asset-naming-policy.ts';
 import {
   type DocumentCorpusReadService,
@@ -337,6 +338,7 @@ export async function writeAssetReferenceRewrites(
   attribution: AgentWriteAttribution,
   authority?: BrainActionAuthority,
   onRewriteCommitted?: (rewrite: CommittedPageRewrite) => void,
+  extendWindow?: OpenLinkRenameWindow['extend'],
 ): Promise<AssetReferenceRewriteOutcome> {
   const rewritten: ManagedRenameRewrittenDoc[] = [];
   for (const [index, session] of opened.sessions.entries()) {
@@ -344,24 +346,30 @@ export async function writeAssetReferenceRewrites(
     let rewrites = 0;
     let markdown: string | undefined;
     try {
-      await application.writeContent(
-        session,
-        entry.documentPath,
-        attribution,
-        (document) => {
-          const live = entry.edit.apply(document.getText('source').toString(), entry.documentPath);
-          rewrites = live.rewrites;
-          if (rewrites > 0) {
-            composeAndWriteRawBody(document, live.markdown, 'managed-rename');
-            markdown = live.markdown;
-          }
-        },
-        authority,
-        onRewriteCommitted &&
-          ((receipt) => {
-            if (receipt !== undefined && markdown !== undefined)
-              onRewriteCommitted({ ...receipt, markdown });
-          }),
+      await extendWindow?.();
+      await withActionRenewal(authority, () =>
+        application.writeContent(
+          session,
+          entry.documentPath,
+          attribution,
+          (document) => {
+            const live = entry.edit.apply(
+              document.getText('source').toString(),
+              entry.documentPath,
+            );
+            rewrites = live.rewrites;
+            if (rewrites > 0) {
+              composeAndWriteRawBody(document, live.markdown, 'managed-rename');
+              markdown = live.markdown;
+            }
+          },
+          authority,
+          onRewriteCommitted &&
+            ((receipt) => {
+              if (receipt !== undefined && markdown !== undefined)
+                onRewriteCommitted({ ...receipt, markdown });
+            }),
+        ),
       );
     } catch (cause) {
       return { ok: false, rewritten, cause, failedPath: entry.documentPath };

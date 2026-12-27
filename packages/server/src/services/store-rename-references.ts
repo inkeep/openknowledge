@@ -18,6 +18,7 @@ import {
   type BrainActionAuthority,
   MissingBrainActionAuthorityError,
   recordBrainActionAuthority,
+  withActionRenewal,
 } from '../brain-action-authority.ts';
 import { isLinkSourceExcludedDoc, isReservedForUserTree } from '../cc1-broadcast.ts';
 import { wikiLinkStem } from '../doc-extensions.ts';
@@ -70,6 +71,7 @@ import {
 } from '../storage/providers.ts';
 import { captureTransactionUpdate } from '../transaction-update.ts';
 import { catalogTextDocumentNames, storeFolderGraphTargets } from '../write-advisory-links.ts';
+import type { OpenLinkRenameWindow } from './link-rename-window.ts';
 
 const log = getLogger('services:store-rename-references');
 
@@ -733,6 +735,7 @@ function chunkCommitter(
     readonly movedDocs: readonly DocumentPath[];
     readonly mappings: readonly Pick<DocRenameMapping, 'from' | 'to'>[];
     readonly onUncaptured: StagedWritesCommit['onUncaptured'];
+    readonly extendWindow: OpenLinkRenameWindow['extend'] | undefined;
   },
   restage: (name: DocumentPath) => Promise<PageStage>,
 ): ChunkCommitter {
@@ -742,7 +745,8 @@ function chunkCommitter(
   const skipWith = (name: DocumentPath, reason: SkippedLinkPageReason, error: unknown) => {
     progress.skipped.push(skipPage(name, reason, { err: error }));
   };
-  const commitPages = async (writes: readonly PreparedRenameWrite[]) => {
+  const commitPagesOnce = async (writes: readonly PreparedRenameWrite[]) => {
+    await commit.extendWindow?.();
     const byName = new Map(writes.map((entry) => [entry.documentName, entry]));
     const owner = await deps.admit?.(writes.map(({ documentName }) => documentName));
     let result: StagedWritesOutcome;
@@ -788,6 +792,8 @@ function chunkCommitter(
     if (result.kind === 'committed') progress.unsettled.push(...result.unsettled);
     await releaseAdmission(owner);
   };
+  const commitPages = (writes: readonly PreparedRenameWrite[]) =>
+    withActionRenewal(commit.authority, () => commitPagesOnce(writes));
   const commitAlone = async (name: DocumentPath) => {
     for (let attempt = 1; ; attempt++) {
       const staged = await restage(name);
@@ -936,6 +942,7 @@ export async function rewriteStoreRenameReferences(
   authority: BrainActionAuthority | undefined,
   keepOwnLinks: ReadonlySet<DocumentPath> = new Set(),
   onUncaptured?: StagedWritesCommit['onUncaptured'],
+  extendWindow?: OpenLinkRenameWindow['extend'],
 ): Promise<LinkRewriteReport> {
   const renameMap = new Map(mappings.map(({ from, to }) => [from, to]));
   if (
@@ -1007,6 +1014,7 @@ export async function rewriteStoreRenameReferences(
         movedDocs: scope.movedDocs,
         mappings,
         onUncaptured,
+        extendWindow,
       },
       (name) => stagePageRewrite(deps, name, undefined, rewrite),
     );

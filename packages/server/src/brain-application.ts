@@ -9,6 +9,7 @@ import {
   type BrainActionAccess,
   type BrainActionAuthority,
   bindBrainActionMethods,
+  holdBrainAction,
 } from './brain-action-authority.ts';
 import {
   acquireDocumentAdmission,
@@ -291,6 +292,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         authority,
         keepOwnLinks,
         onUncaptured,
+        extendWindow,
       ) =>
         rewriteStoreRenameReferences(
           renameReferenceDeps,
@@ -301,6 +303,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
           authority,
           keepOwnLinks,
           onUncaptured,
+          extendWindow,
         )),
   });
   const rename = lifecycle.rename;
@@ -630,7 +633,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         renameDocuments:
           renameDocuments &&
           (async (request: Parameters<typeof renameDocuments>[0]) => {
-            const authority = await actionAccess.require();
+            const authority = await holdBrainAction(actionAccess);
             return renameDocuments({ ...request, authority });
           }),
         duplicatePath:

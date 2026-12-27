@@ -20,6 +20,7 @@ const FAILED_CLOSE_LEAVES_HOLD_OPEN = {
 
 export interface OpenLinkRenameWindow {
   readonly id: string;
+  readonly extend: () => Promise<void>;
   settle(referrers: readonly CommittedPageRewrite[]): Promise<void>;
 }
 
@@ -65,7 +66,7 @@ export async function withLinkRenameWindow<T>(
     );
   };
   try {
-    return await run({ id, settle });
+    return await run({ id, extend: () => windows.extend(id), settle });
   } finally {
     if (!settled) await close();
   }

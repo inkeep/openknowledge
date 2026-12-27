@@ -19,6 +19,7 @@ function windows(close: (settlement?: LinkRenameSettlement) => Promise<void>) {
       events.push('open');
       return 'rename-1';
     },
+    async extend() {},
     async close(renameId, settlement) {
       events.push(settlement === undefined ? `close ${renameId}` : { renameId, ...settlement });
       await close(settlement);

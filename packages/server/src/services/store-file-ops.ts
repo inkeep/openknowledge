@@ -6,6 +6,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   assertBrainMutationAuthority,
   type BrainActionAuthority,
+  withActionRenewal,
 } from '../brain-action-authority.ts';
 import { admittedFolderName, admittedNewPath, admittedPath } from '../brain-document-name.ts';
 import { isSupportedDocFile } from '../doc-extensions.ts';
@@ -47,7 +48,7 @@ import {
   runCleanupStep,
   type SettledMutation,
 } from './lifecycle-cleanup.ts';
-import { withLinkRenameWindow } from './link-rename-window.ts';
+import { type OpenLinkRenameWindow, withLinkRenameWindow } from './link-rename-window.ts';
 import type { StoreDuplicate } from './store-duplicate.ts';
 import {
   type LinkRewriteReport,
@@ -93,6 +94,7 @@ interface StoreFileOpsCleanup {
     authority: BrainActionAuthority | undefined,
     keepOwnLinks?: ReadonlySet<DocumentPath>,
     onUncaptured?: StagedWritesCommit['onUncaptured'],
+    extendWindow?: OpenLinkRenameWindow['extend'],
   ) => Promise<LinkRewriteReport>;
   readonly linkRenameWindows?: LinkRenameWindows;
   readonly renamedAssetsForFolder?: (from: string, to: string) => readonly RenamedAssetMapping[];
@@ -140,6 +142,7 @@ export interface StoreFileOps {
     keepOwnLinks: ReadonlySet<DocumentPath>,
     authority: BrainActionAuthority | undefined,
     onUncaptured?: StagedWritesCommit['onUncaptured'],
+    extendWindow?: OpenLinkRenameWindow['extend'],
   ) => Promise<LinkRewriteReport>;
   readonly tallyRenameReferences?: (
     mappings: readonly Pick<DocRenameMapping, 'from' | 'to'>[],
@@ -277,6 +280,7 @@ export function createStoreFileOps(
         keepOwnLinks,
         authority,
         onUncaptured,
+        extendWindow,
       ) =>
         serializeRename(
           async () =>
@@ -288,6 +292,7 @@ export function createStoreFileOps(
               authority,
               keepOwnLinks,
               onUncaptured,
+              extendWindow,
             )) ?? { rewritten: [], skipped: [] },
         )),
 
@@ -376,7 +381,7 @@ export function createStoreFileOps(
             await owner?.finish();
           }
         };
-        return serializeRename(async () => {
+        const renameAndRelink = async (): Promise<StoreRenameResult> => {
           const admitted = admittedRename(request);
           const { scope, from, to } = admitted;
           checkRenamePaths(cleanup, admitted);
@@ -395,7 +400,7 @@ export function createStoreFileOps(
           const rewriting = rewriteReferences !== undefined && notRewritten === undefined;
           return withLinkRenameWindow(
             rewriting ? cleanup.linkRenameWindows : undefined,
-            async (): Promise<StoreRenameResult> => {
+            async (window): Promise<StoreRenameResult> => {
               const committed = await commitRename(admitted, renamedAssets);
               if (!committed.ok || rewriteReferences === undefined) return committed;
               const links =
@@ -406,12 +411,16 @@ export function createStoreFileOps(
                       renamedFolders,
                       request.attribution,
                       request.authority,
+                      undefined,
+                      undefined,
+                      window?.extend,
                     )
                   : linksNotRewritten(notRewritten);
               return { ...committed, links };
             },
           );
-        });
+        };
+        return serializeRename(() => withActionRenewal(request.authority, renameAndRelink));
       }),
 
     delete:

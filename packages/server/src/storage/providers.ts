@@ -848,6 +848,7 @@ export interface LinkRenameSettlement {
 
 export interface LinkRenameWindows {
   open(): Promise<string>;
+  extend(renameId: string): Promise<void>;
   close(renameId: string, settlement?: LinkRenameSettlement): Promise<void>;
 }
 

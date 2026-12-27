@@ -3,7 +3,9 @@ import { hasTextDocumentExtension, type RenamePathSuccess } from '@inkeep/openkn
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { fileRouteOfName, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import {
+  holdBrainAction,
   recordBrainActionAuthority,
+  withActionRenewal,
   withAssetRenameCompensation,
 } from '../brain-action-authority.ts';
 import {
@@ -164,7 +166,7 @@ export async function moveBrainPath(
   requested: MovePathInput,
 ): Promise<RenamePathSuccess> {
   const { application } = write;
-  const recorded = recordBrainActionAuthority(await write.actionAccess?.require());
+  const recorded = recordBrainActionAuthority(await holdBrainAction(write.actionAccess));
   const { input, source } = resolveMove(application, requested);
   if (
     source === 'asset' ||
@@ -320,15 +322,17 @@ async function moveAsset(
         throw operationProblem(422, 'rename-too-many-documents', error.message);
       }
       return await withLinkRenameWindow(application.linkRenameWindows, async (window) => {
-        const outcome = await renameAsset.call(application.docRegistry, {
-          fromPath,
-          toPath,
-          attribution,
-          authority,
-          refuseDocumentName: true,
-          ...(input.assertEtag && { assertEtag: input.assertEtag }),
-          ...(input.expectedId === undefined ? {} : { expectedAssetId: input.expectedId }),
-        });
+        const outcome = await withActionRenewal(authority, () =>
+          renameAsset.call(application.docRegistry, {
+            fromPath,
+            toPath,
+            attribution,
+            authority,
+            refuseDocumentName: true,
+            ...(input.assertEtag && { assertEtag: input.assertEtag }),
+            ...(input.expectedId === undefined ? {} : { expectedAssetId: input.expectedId }),
+          }),
+        );
         if (!outcome.ok) throw assetRenameRefusal(outcome, toPath);
         const referrers: CommittedPageRewrite[] = [];
         const written = await writeAssetReferenceRewrites(
@@ -337,6 +341,7 @@ async function moveAsset(
           attribution,
           authority,
           window && ((rewrite) => referrers.push(rewrite)),
+          window?.extend,
         );
         if (written.ok) {
           const ids = documentIdsOf(
