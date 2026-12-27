@@ -14,6 +14,7 @@ import {
   cleanupIncompleteReport,
   closeAppBounded,
   closeAppsThenAwaitServerRelease,
+  processIsRunning,
   type ServerLockRecord,
 } from './electron-cleanup';
 
@@ -424,14 +425,13 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
       const app = appDouble('held-by-its-server');
       const sequence: string[] = [];
       const probesWhenTheAppExited = observeApp(app, sequence);
-      let probesWhenTheServerExited: number | undefined;
-      standIn.once('exit', () => {
-        probesWhenTheServerExited = boundary.probes.length;
-        sequence.push('server exited');
-      });
+      standIn.once('exit', () => sequence.push('server exited'));
       const { sent, kill } = groupKillRecorder(app);
       expect(process.kill).toBe(boundary.send);
 
+      let reaperWatchedTheLiveServerAfterTheAppDied = false;
+      let serverWasGoneWhenTheReaperStopped = false;
+      let appWasHeldUntilThen = false;
       const { settled, hasReturned } = track(
         () =>
           closeAppsThenAwaitServerRelease([app as unknown as ChildProcess], [root], {
@@ -440,19 +440,20 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
             serverReleaseWindowMs: STAND_IN_RELEASE_LIVENESS_BOUND_MS,
             kill,
             platform: 'linux',
+            releaseDetachedHosts: async () => {
+              serverWasGoneWhenTheReaperStopped = !processIsRunning(pid);
+            },
           }),
         sequence,
       );
-      let reaperWatchedTheLiveServerAfterTheAppDied = false;
-      let reaperLookedAgainAfterTheServerExited = false;
       try {
         reaperWatchedTheLiveServerAfterTheAppDied = await watchFor(
           () => probedSince(probesWhenTheAppExited(), pid),
           hasReturned,
         );
         standIn.stdin?.end();
-        reaperLookedAgainAfterTheServerExited = await watchFor(
-          () => probedSince(probesWhenTheServerExited, pid),
+        appWasHeldUntilThen = await watchFor(
+          () => serverWasGoneWhenTheReaperStopped && sequence.includes('server exited'),
           hasReturned,
         );
       } finally {
@@ -464,7 +465,8 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
 
       expect({
         reaperWatchedTheLiveServerAfterTheAppDied,
-        reaperLookedAgainAfterTheServerExited,
+        serverWasGoneWhenTheReaperStopped,
+        appWasHeldUntilThen,
         returned: whatTheCallReturned(outcome),
         sequence,
         groupKills: sent,
@@ -472,7 +474,8 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
         signalsThatReachedTheStandIn: signalsThatReached(standIn, logPath),
       }).toEqual({
         reaperWatchedTheLiveServerAfterTheAppDied: true,
-        reaperLookedAgainAfterTheServerExited: true,
+        serverWasGoneWhenTheReaperStopped: true,
+        appWasHeldUntilThen: true,
         returned: {
           unclosed: [],
           survivors: [],
