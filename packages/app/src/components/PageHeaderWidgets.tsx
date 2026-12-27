@@ -69,7 +69,7 @@ export function PageIconWidget({
           data-kind={resolved.kind}
           className={cn(
             'flex h-7 w-7 flex-none items-center justify-center rounded-sm text-base',
-            resolved.kind === 'unsupported' && 'text-muted-foreground/60',
+            resolved.kind === 'unsupported' && 'text-muted-foreground',
           )}
         >
           <PageIconPreviewContent resolved={resolved} assetPath={iconPath} version={iconVersion} />
@@ -90,10 +90,7 @@ export function PageIconWidget({
                 aria-label={t`Open emoji picker for ${keyName}`}
                 data-testid="page-icon-preview"
                 data-kind={resolved.kind}
-                className={cn(
-                  'text-base',
-                  resolved.kind === 'unsupported' && 'text-muted-foreground/60',
-                )}
+                className="text-base"
               />
             }
           >
@@ -225,7 +222,7 @@ export function PageCoverWidget({
             data-kind={resolved.kind}
             className={cn(
               'flex h-7 w-12 flex-none items-center justify-center overflow-hidden rounded-sm text-xs',
-              resolved.kind === 'unsupported' && 'text-muted-foreground/60',
+              resolved.kind === 'unsupported' && 'text-muted-foreground',
             )}
           >
             <PageCoverPreviewContent
@@ -262,10 +259,7 @@ export function PageCoverWidget({
               data-testid="page-cover-preview"
               data-kind={preview === null ? resolved.kind : 'picked'}
               onClick={pickFile}
-              className={cn(
-                'relative h-7 w-12 overflow-hidden rounded-sm text-xs aria-disabled:opacity-50 aria-disabled:hover:bg-transparent pointer-coarse:h-10',
-                preview === null && resolved.kind === 'unsupported' && 'text-muted-foreground/60',
-              )}
+              className="relative h-7 w-12 overflow-hidden rounded-sm text-xs aria-disabled:opacity-50 aria-disabled:hover:bg-transparent pointer-coarse:h-10"
             >
               {preview?.kind === 'picked' ? null : (
                 <PageCoverPreviewContent

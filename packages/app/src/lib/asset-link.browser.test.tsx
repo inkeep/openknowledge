@@ -717,6 +717,50 @@ describe.each([
   });
 });
 
+describe.each([
+  { kind: 'a video', path: 'media/gone.mp4', block: <Video src="/media/gone.mp4" /> },
+  { kind: 'a sound', path: 'media/gone.mp3', block: <Audio src="/media/gone.mp3" /> },
+  { kind: 'a PDF', path: 'docs/gone.pdf', block: <Pdf src="/docs/gone.pdf" /> },
+])('$kind that the listing leaves out', ({ path, block }) => {
+  test('says File not found, with its name and no Retry, once the brain gives no link for it', async () => {
+    const window = showCloudBrainInDesktopWindow();
+    window.answerLinks(() => null);
+    listFiles(pageListDouble({ assetPaths: new Set(['media/kept.mp4']) }));
+    const view = renderWithI18n(block);
+
+    const notice = within(await screen.findByRole('alert'));
+
+    expect(notice.getByText('File not found')).toBeVisible();
+    expect(notice.getByText(path.split('/').at(-1) ?? '')).toBeVisible();
+    expect(view.container.querySelector('button')).toBeNull();
+  });
+
+  test('offers Retry while the Cloud cannot be reached', async () => {
+    const window = showCloudBrainInDesktopWindow();
+    answerMemberReadsInTurn(window, [cloudUnreachable]);
+    retryReadsAtOnce();
+    listFiles(pageListDouble({ assetPaths: new Set(['media/kept.mp4']) }));
+    const view = renderWithI18n(block);
+
+    await mediaUnavailable(view.container);
+    expect(retryButton(view.container)).toBeVisible();
+  });
+});
+
+test.each([
+  { tag: 'video' as const, block: <Video src="/media/new.wav" /> },
+  { tag: 'audio' as const, block: <Audio src="/media/new.wav" /> },
+])('$tag that the listing does not have yet plays from its link', async ({ tag, block }) => {
+  const window = showCloudBrainInDesktopWindow();
+  window.answerLinks(() => objectLink(wavBytes(), 'audio/wav'));
+  listFiles(pageListDouble({ assetPaths: new Set(['media/kept.mp4']) }));
+  const view = renderWithI18n(block);
+
+  await mediaShown(view.container, tag);
+
+  expect(screen.queryByText('File not found')).toBeNull();
+});
+
 describe("an image's srcset in a desktop window on a Cloud brain", () => {
   const small = `${PIXEL_PNG}#small`;
   const large = `${PIXEL_PNG}#large`;

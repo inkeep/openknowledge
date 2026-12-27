@@ -10567,9 +10567,6 @@ msgstr "Нет недавних мозгов"
 msgid "No recent files"
 msgstr "Нет недавних файлов"
 
-msgid "No resolved comments."
-msgstr "Нет решённых комментариев."
-
 msgid "no response"
 msgstr "нет ответа"
 

@@ -10565,9 +10565,6 @@ msgstr "کوئی حالیہ دماغ نہیں"
 msgid "No recent files"
 msgstr "کوئی حالیہ فائل نہیں"
 
-msgid "No resolved comments."
-msgstr "کوئی حل شدہ تبصرہ نہیں ہے۔"
-
 msgid "no response"
 msgstr "کوئی جواب نہیں"
 

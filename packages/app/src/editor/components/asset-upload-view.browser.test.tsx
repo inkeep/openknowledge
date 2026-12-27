@@ -7,11 +7,16 @@ import type {
   UploadPartResponse,
 } from '@inkeep/openknowledge-core/uploads';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   assetBytes,
@@ -38,6 +43,9 @@ const { cloudUploadRetryingPaths, cloudUploadWaitingPaths } = await import(
 );
 const { startCloudSidebarUpload } = await import('@/components/file-tree-cloud-upload');
 const { getBrainScopeSignal } = await import('@/lib/brain-scope');
+const { LOST_CONNECTION_POLL_MS, queryClient, refreshChannelReads } = await import(
+  '@/lib/data/query-client'
+);
 
 const { BareImg } = await import('./Image');
 const { Video } = await import('./Video');
@@ -119,6 +127,7 @@ function heldSidebarUpload(cloudFetch: typeof fetch, file: File, markdown?: Clou
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   __resetCloudUploadQueueForTests();
   listing = pageListDouble();
 });
@@ -487,6 +496,103 @@ describe('editor media blocks render the not-ready states instead of the media',
     expect(container.querySelector('a.ok-file-attachment')?.getAttribute('href')).toBe(
       '/assets/report.pdf',
     );
+  });
+
+  test('of the media that the file list leaves out, only what the server does not have says File not found, until it is back', async () => {
+    const onServer = new Set(['/assets/linked.mp4', '/assets/linked.mp3']);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(String(input), window.location.href);
+      return new Response(null, { status: onServer.has(pathname) ? 206 : 404 });
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    listing = pageListDouble({ assetPaths: new Set(['assets/listed.mp4']) });
+    const { container } = renderWithI18n(
+      <>
+        <Video src="/assets/linked.mp4" />
+        <Audio src="/assets/linked.mp3" />
+        <Video src="/assets/gone.mp4" />
+        <Audio src="/assets/gone.mp3" />
+      </>,
+    );
+    const players = () => [...container.querySelectorAll('video, audio')];
+    const playing = () => players().map((player) => player.getAttribute('src'));
+
+    await waitFor(() => expect(screen.getAllByText('File not found')).toHaveLength(2));
+    for (const player of players()) fireEvent.error(player);
+    expect(playing()).toEqual(['/assets/linked.mp4', '/assets/linked.mp3']);
+
+    onServer.delete('/assets/linked.mp4');
+    onServer.add('/assets/gone.mp4');
+    refreshChannelReads(['files']);
+    await waitFor(() => expect(playing()).toEqual(['/assets/linked.mp3', '/assets/gone.mp4']));
+
+    onServer.delete('/assets/linked.mp3');
+    onServer.add('/assets/gone.mp3');
+    onTestFinished(() => focusManager.setFocused(undefined));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(playing()).toEqual(['/assets/gone.mp4', '/assets/gone.mp3']));
+  });
+
+  function cloudAnswers(...answers: (number | 'nothing')[]) {
+    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    const ask = vi.fn(async () => {
+      const answer = answers.length > 1 ? answers.shift() : answers[0];
+      if (typeof answer !== 'number') throw new TypeError('Failed to fetch');
+      return new Response(null, { status: answer });
+    });
+    vi.stubGlobal('fetch', ask);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, '', '/');
+    });
+    listing = pageListDouble({ assetPaths: new Set(['assets/listed.mp4']) });
+    return ask;
+  }
+
+  test('while its connection is lost, a Cloud brain is asked about a missing file until it answers, and then no more', async () => {
+    makeTimeSkippable();
+    const ask = cloudAnswers(404, 'nothing', 'nothing', 206);
+    renderWithI18n(<Video src="/assets/back.mp4" />);
+    expect(await screen.findByText('File not found')).toBeVisible();
+
+    refreshChannelReads(['files']);
+    await advanceTime(LOST_CONNECTION_POLL_MS);
+    expect(screen.getByText('File not found')).toBeVisible();
+
+    await advanceTime(3 * LOST_CONNECTION_POLL_MS);
+    expect(screen.queryByText('File not found')).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(4);
+  });
+
+  test('a Cloud brain that refuses to say whether a file is there is not asked again by itself, and the block stays', async () => {
+    makeTimeSkippable();
+    const ask = cloudAnswers(503, 404);
+    const { container } = renderWithI18n(<Video src="/assets/gone.mp4" />);
+
+    await advanceTime(3 * LOST_CONNECTION_POLL_MS);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(container.querySelector('video, [role="alert"]')).not.toBeNull();
+    expect(screen.queryByText('File not found')).toBeNull();
+
+    refreshChannelReads(['files']);
+    expect(await screen.findByText('File not found')).toBeVisible();
+  });
+
+  test.each([
+    { media: 'a video', tag: 'video', block: <Video src="/assets/gone.mp4" /> },
+    { media: 'a sound', tag: 'audio', block: <Audio src="/assets/gone.mp3" /> },
+  ])('Retry on $media also asks again whether its file is there', async ({ tag, block }) => {
+    cloudAnswers(503, 404);
+    const { container } = renderWithI18n(block);
+    const player = container.querySelector(tag);
+    if (player !== null) fireEvent.error(player);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('File not found')).toBeVisible();
   });
 
   test('a mounted video swaps the placeholder for the player when the upload completes', () => {

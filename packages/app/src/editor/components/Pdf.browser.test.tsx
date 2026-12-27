@@ -4,9 +4,11 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { TEST_CLOUD_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 interface FakeTask {
@@ -39,7 +41,13 @@ vi.mock('pdfjs-dist', () => ({
   },
 }));
 
-const { PdfViewer } = await import('./Pdf');
+let listing: PageList | null = null;
+vi.mock(import('@/components/PageListContext'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useOptionalPageList: () => listing,
+}));
+
+const { Pdf, PdfViewer } = await import('./Pdf');
 const { saveOfflineAsset } = await import('@/lib/offline-assets');
 await import('pdfjs-dist');
 
@@ -49,8 +57,10 @@ const OUT_OF_SCOPE_TEXT =
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   vi.unstubAllGlobals();
   savedCopies.read = undefined;
+  listing = null;
   requested.length = 0;
   scriptedTasks.length = 0;
 });
@@ -242,6 +252,49 @@ test.each([
     expect((await screen.findByRole('alert')).textContent).toBe(`${says}Retry`);
   },
 );
+
+test('a PDF says File not found only when neither the file list nor the server has it', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    if (String(input).includes('/unanswered.')) throw new TypeError('Failed to fetch');
+    return new Response(null, { status: String(input).includes('/linked.') ? 206 : 404 });
+  });
+  listing = pageListDouble({ assetPaths: new Set(['nested/listed.pdf']) });
+  pdfRefusedWith(404);
+  pdfAnswers(Promise.reject(failure('PasswordException', 'No password given')));
+  pdfRefusedWith(404);
+  pdfAnswers(Promise.reject(unreachable()));
+  renderWithI18n(
+    <>
+      <Pdf src="/nested/listed.pdf" />
+      <Pdf src="/nested/linked.pdf" />
+      <Pdf src="/nested/unanswered.pdf" />
+      <Pdf src="/nested/gone.pdf" />
+    </>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getAllByRole('alert').map((notice) => notice.textContent)).toEqual([
+      "This PDF couldn't be loaded.Retry",
+      'This PDF is protected by a password.Retry',
+      "This PDF couldn't be loaded.Retry",
+      'gone.pdfFile not found',
+    ]),
+  );
+});
+
+test('Retry on a PDF also asks again whether its file is there', async () => {
+  const answers = [503, 404];
+  vi.stubGlobal('fetch', async () => new Response(null, { status: answers.shift() ?? 404 }));
+  listing = pageListDouble({ assetPaths: new Set(['nested/listed.pdf']) });
+  pdfRefusedWith(404);
+  pdfRefusedWith(404);
+  renderWithI18n(<Pdf src="/nested/gone.pdf" />);
+  expect((await screen.findByRole('alert')).textContent).toBe("This PDF couldn't be loaded.Retry");
+
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('gone.pdfFile not found'));
+});
 
 test('a PDF saved for offline use opens from its copy when the network fails, but never hides an upload', async () => {
   const server = parseCloudServer('https://app.openknowledge.com');

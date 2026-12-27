@@ -10565,9 +10565,6 @@ msgstr "কোনো সাম্প্রতিক ব্রেইন নেই
 msgid "No recent files"
 msgstr "কোনো সাম্প্রতিক ফাইল নেই"
 
-msgid "No resolved comments."
-msgstr "সমাধান করা কোনো মন্তব্য নেই।"
-
 msgid "no response"
 msgstr "কোনো সাড়া নেই"
 

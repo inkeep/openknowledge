@@ -35,7 +35,9 @@ import {
   useAssetRequest,
   useAssetVersion,
 } from './asset-upload-view.ts';
+import { MissingMediaFile } from './File.tsx';
 import { InlinePropText } from './InlineTextEdit.tsx';
+import { useMediaFileGone } from './image-target-existence.ts';
 import { computeBaseScale, type PdfLayoutMode } from './pdf-layout.ts';
 
 interface PdfViewerProps {
@@ -47,11 +49,12 @@ interface PdfViewerProps {
   fillContainer?: boolean;
   onLinkLoaded?: (url: string) => void;
   onLinkFailed?: (url: string) => void;
+  onRetry?: () => void;
 }
 
 type PdfProps = Omit<
   PdfViewerProps,
-  'url' | 'local' | 'version' | 'onLinkLoaded' | 'onLinkFailed'
+  'url' | 'local' | 'version' | 'onLinkLoaded' | 'onLinkFailed' | 'onRetry'
 > & { src?: string };
 
 const DEFAULT_HEIGHT_PX = 600;
@@ -274,9 +277,11 @@ function PdfSource({
 }: Omit<PdfViewerProps, 'local'> & { src?: string; localUrl?: string; fileName: string }) {
   const access = useFileAccess();
   const request = useAssetRequest(src);
+  const { gone, askAgain } = useMediaFileGone(src, request);
   const localCopy = useLocalCopyAttempt(localUrl);
   const local =
     localCopy.local === undefined ? undefined : { url: localCopy.local, fail: localCopy.fail };
+  if (gone) return <MissingMediaFile fileName={props.fileName} title={props.title} />;
   if (request.failed && local === undefined)
     return <MediaUnavailable className="my-2" onRetry={request.retry} />;
   const link = request.link;
@@ -293,7 +298,7 @@ function PdfSource({
       />
     );
   }
-  if (access === null) return <PdfViewer {...props} local={local} />;
+  if (access === null) return <PdfViewer {...props} local={local} onRetry={askAgain} />;
   return <PdfViewer {...props} local={local} url={request.href} />;
 }
 
@@ -789,7 +794,10 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
                   variant="outline"
                   size="sm"
                   className="ml-2"
-                  onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                  onClick={() => {
+                    setLoadAttempt((attempt) => attempt + 1);
+                    props.onRetry?.();
+                  }}
                 >
                   <Trans>Retry</Trans>
                 </Button>

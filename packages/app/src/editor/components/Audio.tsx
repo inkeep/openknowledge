@@ -2,8 +2,10 @@ import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUpl
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
 import { useMediaRecovery } from '@/hooks/use-media-recovery';
 import { useFramedAssetRender, useLocalCopyAttempt } from './asset-render-source';
-import { useAssetFileName, useAssetRequest } from './asset-upload-view';
+import { type AssetRequest, useAssetFileName, useAssetRequest } from './asset-upload-view';
 import type { AudioProps } from './default-components.tsx';
+import { MissingMediaFile } from './File';
+import { useMediaFileGone } from './image-target-existence';
 
 function resolveControls(controls: boolean | undefined): boolean {
   return controls !== false;
@@ -14,7 +16,7 @@ export function Audio(props: AudioProps) {
   const fileName = useAssetFileName(props.src);
   if (frame.kind === 'refused') return null;
   if (frame.kind === 'not-shared') return <MediaNotShared className="my-2" />;
-  const ready = <ReadyAudio {...props} local={local} />;
+  const ready = <ReadyAudio {...props} local={local} fileName={fileName} />;
   if (frame.kind === 'bare') return ready;
   if (frame.kind === 'placeholder')
     return <AssetUploadPlaceholder view={frame.view} fileName={fileName} className="my-2" />;
@@ -25,8 +27,21 @@ export function Audio(props: AudioProps) {
   );
 }
 
-function ReadyAudio(props: AudioProps & { local: string | undefined }) {
+function ReadyAudio({
+  fileName,
+  ...props
+}: AudioProps & { local: string | undefined; fileName: string }) {
   const request = useAssetRequest(props.src);
+  const { gone, askAgain } = useMediaFileGone(props.src, request);
+  if (gone) return <MissingMediaFile fileName={fileName} title={props.title} />;
+  return <AudioPlayer {...props} request={request} onRetry={askAgain} />;
+}
+
+function AudioPlayer({
+  request,
+  onRetry,
+  ...props
+}: AudioProps & { local: string | undefined; request: AssetRequest; onRetry: () => void }) {
   const localCopy = useLocalCopyAttempt(props.local);
   const src = localCopy.local ?? request.href;
   const link = localCopy.local === undefined ? request.link : null;
@@ -49,7 +64,15 @@ function ReadyAudio(props: AudioProps & { local: string | undefined }) {
       />
     );
   if (status === 'gave-up') {
-    return <MediaUnavailable className="my-2" onRetry={retry} />;
+    return (
+      <MediaUnavailable
+        className="my-2"
+        onRetry={() => {
+          retry();
+          onRetry();
+        }}
+      />
+    );
   }
   return (
     <audio

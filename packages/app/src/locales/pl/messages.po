@@ -10565,9 +10565,6 @@ msgstr "Brak ostatnich mózgów"
 msgid "No recent files"
 msgstr "Brak ostatnich plików"
 
-msgid "No resolved comments."
-msgstr "Brak rozwiązanych komentarzy."
-
 msgid "no response"
 msgstr "brak odpowiedzi"
 

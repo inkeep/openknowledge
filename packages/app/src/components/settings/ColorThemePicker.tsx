@@ -156,11 +156,11 @@ export function ColorThemePicker({
           >
             <Button
               type="button"
-              variant="ghost"
+              variant="link-muted"
               aria-label={activeModeLabel}
               data-theme-focus-target=""
               onClick={() => onAssign(slotMode, theme.id)}
-              className="h-auto w-full cursor-pointer p-0 transition-opacity hover:bg-transparent hover:opacity-90"
+              className="h-auto w-full cursor-pointer p-0 transition-opacity hover:opacity-90"
             >
               <ThemeSwatch theme={theme} slotMode={slotMode} />
             </Button>
@@ -234,9 +234,9 @@ export function ColorThemePicker({
         <Button
           ref={createTileRef}
           type="button"
-          variant="ghost"
+          variant="link-muted"
           onClick={createControl.onCreate}
-          className="group h-auto min-w-0 flex-col items-stretch gap-1.5 rounded-lg border-2 border-transparent p-1 text-left text-muted-foreground hover:bg-transparent hover:text-foreground"
+          className="group h-auto min-w-0 flex-col items-stretch gap-1.5 rounded-lg border-2 border-transparent p-1 text-left"
         >
           <span className="flex aspect-[4/3] w-full items-center justify-center rounded-md border border-dashed border-border bg-muted/10 transition-colors group-hover:border-foreground/40">
             <Plus aria-hidden className="size-6" />

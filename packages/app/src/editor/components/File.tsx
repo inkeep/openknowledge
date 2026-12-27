@@ -1,3 +1,4 @@
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { FileUp, FileX } from 'lucide-react';
@@ -120,6 +121,14 @@ function MissingFile(props: FileProps) {
         <Trans>File not found</Trans>
       </span>
     </span>
+  );
+}
+
+export function MissingMediaFile({ fileName, title }: { fileName: string; title?: string }) {
+  return (
+    <div role="alert">
+      <MissingFile name={escapeNameForDisplay(fileName)} title={title} />
+    </div>
   );
 }
 

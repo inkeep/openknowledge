@@ -10565,9 +10565,6 @@ msgstr "لا توجد أدمغة حديثة"
 msgid "No recent files"
 msgstr "لا توجد ملفات أخيرة"
 
-msgid "No resolved comments."
-msgstr "لا توجد تعليقات تم حلها."
-
 msgid "no response"
 msgstr "لا استجابة"
 

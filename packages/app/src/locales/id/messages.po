@@ -10565,9 +10565,6 @@ msgstr "Tidak ada otak terbaru"
 msgid "No recent files"
 msgstr "Tidak ada berkas terbaru"
 
-msgid "No resolved comments."
-msgstr "Tidak ada komentar yang diselesaikan."
-
 msgid "no response"
 msgstr "tanpa respons"
 

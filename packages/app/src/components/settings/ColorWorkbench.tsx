@@ -63,7 +63,7 @@ export function ColorWorkbench({
             <Button
               key={slot}
               type="button"
-              variant="ghost"
+              variant="link-muted"
               aria-label={selectLabel(slot)}
               aria-pressed={selected}
               onClick={() => onSelectSlot(slot)}
@@ -71,7 +71,7 @@ export function ColorWorkbench({
               onMouseLeave={() => onSlotFocus(null)}
               onFocus={() => onSlotFocus(slot)}
               onBlur={() => onSlotFocus(null)}
-              className="h-auto min-w-0 flex-col gap-1.5 rounded-md p-1 text-muted-foreground hover:bg-transparent hover:text-foreground"
+              className="h-auto min-w-0 flex-col gap-1.5 rounded-md p-1 font-medium"
             >
               <span
                 aria-hidden

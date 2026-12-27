@@ -240,18 +240,27 @@ test('a list on its way says it is loading, one that fails says why, neither say
   expect(within(card('placed')).getByText('placed body')).toBeTruthy();
 });
 
-test('its author can delete a thread while the page has no rich-text editor open', async () => {
-  fixture.listThreads.mockResolvedValue(listed([thread('mine')]));
-  fixture.deleteThread.mockResolvedValue({ ok: true, value: 'mine' });
-  renderPanel();
-  await userEvent.click(await screen.findByTestId('comment-thread-mine'));
+test.each(['open', 'resolved'] as const)(
+  "its author can delete a page's last thread while no rich-text editor is open, and reads how to add a comment (%s thread)",
+  async (status) => {
+    fixture.listThreads.mockResolvedValue(listed([thread('mine', { status })]));
+    fixture.deleteThread.mockResolvedValue({ ok: true, value: 'mine' });
+    renderPanel();
+    if (status === 'resolved')
+      await userEvent.click(await screen.findByRole('button', { name: 'Show resolved' }));
+    await userEvent.click(await screen.findByTestId('comment-thread-mine'));
 
-  fixture.listThreads.mockResolvedValue(listed([]));
-  await userEvent.click(await within(card('mine')).findByRole('button', { name: 'Delete thread' }));
+    fixture.listThreads.mockResolvedValue(listed([]));
+    await userEvent.click(
+      await within(card('mine')).findByRole('button', { name: 'Delete thread' }),
+    );
 
-  expect(await screen.findByText(/No comments yet/)).toBeTruthy();
-  expect(fixture.deleteThread.mock.calls).toEqual([['mine']]);
-});
+    expect(
+      await screen.findByText('No comments yet. Select text in the document to add one.'),
+    ).toBeTruthy();
+    expect(fixture.deleteThread.mock.calls).toEqual([['mine']]);
+  },
+);
 
 test('a click on the open thread, or on empty space in the panel, closes it, and marking its text does not', async () => {
   fixture.listThreads.mockResolvedValue(listed([thread('page', { target: { kind: 'document' } })]));

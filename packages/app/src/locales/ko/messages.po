@@ -10565,9 +10565,6 @@ msgstr "최근 브레인 없음"
 msgid "No recent files"
 msgstr "최근 파일 없음"
 
-msgid "No resolved comments."
-msgstr "해결된 댓글이 없습니다."
-
 msgid "no response"
 msgstr "응답 없음"
 

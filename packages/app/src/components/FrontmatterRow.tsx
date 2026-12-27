@@ -550,12 +550,12 @@ function KeyNameButton({
   return (
     <Button
       type="button"
-      variant="ghost"
+      variant="link-muted"
       data-testid="property-name-button"
       data-key={keyName}
       onClick={onBegin}
       disabled={disabled}
-      className="block h-7 w-full truncate px-2 py-0.5 text-left text-sm rounded-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground disabled:opacity-100 disabled:cursor-default"
+      className="block h-7 w-full truncate px-2 py-0.5 text-left text-sm rounded-sm disabled:opacity-100 disabled:cursor-default"
     >
       {keyName}
     </Button>

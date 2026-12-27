@@ -2151,6 +2151,16 @@ export function DocumentProvider({
     });
     if (transition.replacedPreviewTabId !== null) markTabSessionClosedDuringRestore();
     let nextWorkspace = transition.workspace;
+    const vacatedTabId = transition.consumedNewTabId ?? transition.replacedPreviewTabId;
+    const order = visibleTabIdsByPaneRef.current.get(paneId) ?? [];
+    if (vacatedTabId !== null && !order.includes(nextTabId)) {
+      const placed = order.map((tabId) => (tabId === vacatedTabId ? nextTabId : tabId));
+      visibleTabIdsByPaneRef.current.set(paneId, placed);
+      nextWorkspace = updateEditorPane(nextWorkspace, paneId, (pane) => ({
+        ...pane,
+        openTabs: reconcileVisibleTabOrder(placed, pane.openTabs, []),
+      }));
+    }
     if (transition.replacedPreviewTabId !== null && brainCapabilities().releaseReplacedPreviewPages)
       closeProvidersWithoutOpenTabs([transition.replacedPreviewTabId], nextWorkspace);
     if (target.kind === 'skill-preview' && target.level) {

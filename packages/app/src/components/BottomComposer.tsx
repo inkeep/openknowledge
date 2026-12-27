@@ -889,14 +889,14 @@ export function BottomComposer({
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant="link-muted"
                 aria-expanded={selectionExpanded}
                 aria-label={
                   selectionExpanded ? t`Hide selection preview` : t`Show selection preview`
                 }
                 onClick={() => setSelectionExpanded((open) => !open)}
                 data-testid="composer-selection-peek"
-                className="h-auto min-h-0 min-w-0 shrink justify-start px-0 py-0 text-left font-normal text-muted-foreground text-xs hover:bg-transparent hover:text-foreground"
+                className="h-auto min-h-0 min-w-0 shrink justify-start px-0 py-0 text-left text-xs"
               >
                 <span className="min-w-0 truncate">{pinnedLabel}</span>
               </Button>

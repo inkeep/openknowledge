@@ -778,9 +778,7 @@ export function V1CommentsPanel({
               visible.length === 0 &&
               !awaitingShown && (
                 <PanelEmpty>
-                  {showResolved ? (
-                    <Trans>No resolved comments.</Trans>
-                  ) : resolvedCount > 0 ? (
+                  {resolvedCount > 0 ? (
                     <Trans>No open comments.</Trans>
                   ) : (
                     <Trans>No comments yet. Select text in the document to add one.</Trans>

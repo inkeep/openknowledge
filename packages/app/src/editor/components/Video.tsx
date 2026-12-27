@@ -12,7 +12,14 @@ import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUpl
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
 import { useMediaRecovery } from '@/hooks/use-media-recovery';
 import { useFramedAssetRender, useLocalCopyAttempt } from './asset-render-source';
-import { useAssetFileName, useAssetRequest, useAssetRequestHref } from './asset-upload-view';
+import {
+  type AssetRequest,
+  useAssetFileName,
+  useAssetRequest,
+  useAssetRequestHref,
+} from './asset-upload-view';
+import { MissingMediaFile } from './File';
+import { useMediaFileGone } from './image-target-existence';
 
 interface VideoProps {
   src?: string;
@@ -170,7 +177,7 @@ function NativeVideo(props: VideoProps) {
   const fileName = useAssetFileName(props.src);
   if (frame.kind === 'refused') return null;
   if (frame.kind === 'not-shared') return <MediaNotShared className="my-2" />;
-  const ready = <ReadyNativeVideo {...props} local={local} />;
+  const ready = <ReadyNativeVideo {...props} local={local} fileName={fileName} />;
   if (frame.kind === 'bare') return ready;
   if (frame.kind === 'placeholder')
     return <AssetUploadPlaceholder view={frame.view} fileName={fileName} className="my-2" />;
@@ -181,8 +188,21 @@ function NativeVideo(props: VideoProps) {
   );
 }
 
-function ReadyNativeVideo(props: VideoProps & { local: string | undefined }) {
+function ReadyNativeVideo({
+  fileName,
+  ...props
+}: VideoProps & { local: string | undefined; fileName: string }) {
   const request = useAssetRequest(props.src);
+  const { gone, askAgain } = useMediaFileGone(props.src, request);
+  if (gone) return <MissingMediaFile fileName={fileName} title={props.title} />;
+  return <VideoPlayer {...props} request={request} onRetry={askAgain} />;
+}
+
+function VideoPlayer({
+  request,
+  onRetry,
+  ...props
+}: VideoProps & { local: string | undefined; request: AssetRequest; onRetry: () => void }) {
   const localCopy = useLocalCopyAttempt(props.local);
   const src = localCopy.local ?? request.href;
   const link = localCopy.local === undefined ? request.link : null;
@@ -206,7 +226,15 @@ function ReadyNativeVideo(props: VideoProps & { local: string | undefined }) {
       />
     );
   if (status === 'gave-up') {
-    return <MediaUnavailable className="my-2" onRetry={retry} />;
+    return (
+      <MediaUnavailable
+        className="my-2"
+        onRetry={() => {
+          retry();
+          onRetry();
+        }}
+      />
+    );
   }
   return (
     <video

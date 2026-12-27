@@ -2,6 +2,7 @@ import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/
 import type { QueryKey } from '@tanstack/react-query';
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { assetMissingReadOptions } from '@/editor/components/image-target-existence';
 import { previewTextReadOptions } from '@/editor/link-preview/internal-doc-preview';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -72,6 +73,10 @@ const BRAIN_READS: readonly (readonly [string, () => QueryKey])[] = [
   ],
   ['the whole graph', () => linkGraphReadOptions(pageBrainReadScope(), null).queryKey],
   ['a link preview', () => previewTextReadOptions(pageBrainReadScope(), 'notes.md').queryKey],
+  [
+    'whether a file is missing',
+    () => assetMissingReadOptions(pageBrainReadScope(), '/clip.mp4').queryKey,
+  ],
   ['page headings', () => pageHeadingsReadOptions(pageBrainReadScope(), 'notes.md').queryKey],
   ['the agent catalog', () => agentCatalogReadOptions(pageBrainReadScope()).queryKey],
   ["the brain's server", () => brainServerReadOptions(pageBrainReadScope()).queryKey],

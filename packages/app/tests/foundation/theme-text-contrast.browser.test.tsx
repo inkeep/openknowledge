@@ -37,6 +37,7 @@ import { FileTreeEmptyState } from '@/components/FileTree';
 import { createFileTreeStyle, FILE_TREE_DENSITY_OPTIONS } from '@/components/file-tree-density';
 import { OK_FILE_TREE_READONLY_UNSAFE_CSS } from '@/components/file-tree-shared';
 import { MermaidDocEditor } from '@/components/MermaidDocEditor';
+import { PageCoverWidget, PageIconWidget } from '@/components/PageHeaderWidgets';
 import { ColorThemePicker } from '@/components/settings/ColorThemePicker';
 import { TerminalPanel } from '@/components/TerminalPanel';
 import { TextDocEditor } from '@/components/TextDocEditor';
@@ -700,6 +701,22 @@ describe('rendered theme text contrast', () => {
       expect(getComputedStyle(toggle).color).not.toBe(foreground);
       await page.elementLocator(toggle).hover();
       await waitFor(() => expect(getComputedStyle(toggle).color).toBe(foreground));
+    });
+
+    test(`${theme.id} the signs that stand for an empty page icon and cover can be seen`, () => {
+      const { container } = mount(
+        theme,
+        <>
+          <PageIconWidget keyName="icon" value="" onCommit={() => {}} />
+          <PageCoverWidget keyName="cover" value="" onCommit={() => {}} />
+        </>,
+      );
+      const signs = ['page-icon-preview', 'page-cover-preview'].map((preview) => {
+        const sign = container.querySelector(`[data-testid="${preview}"] svg`);
+        if (!sign) throw new Error(`${preview} shows no sign`);
+        return sign;
+      });
+      for (const sign of signs) expect(textMeasurement(sign).ratio).toBeGreaterThanOrEqual(3);
     });
 
     test(`${theme.id} keyboard hint chips are readable on the page and inside an open tooltip`, async () => {

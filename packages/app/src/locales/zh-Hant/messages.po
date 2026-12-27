@@ -10565,9 +10565,6 @@ msgstr "沒有最近的大腦"
 msgid "No recent files"
 msgstr "沒有最近的檔案"
 
-msgid "No resolved comments."
-msgstr "沒有已解決的留言。"
-
 msgid "no response"
 msgstr "沒有回應"
 

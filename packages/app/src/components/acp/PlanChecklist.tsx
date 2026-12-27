@@ -49,9 +49,9 @@ export function PlanChecklist({
     <div className="border-border/60 border-b bg-muted/30 px-3 py-1.5">
       <Button
         type="button"
-        variant="ghost"
+        variant="link-muted"
         size="sm"
-        className="h-auto w-full justify-start gap-1.5 p-0 font-medium text-muted-foreground text-xs hover:bg-transparent"
+        className="h-auto w-full justify-start gap-1.5 p-0 font-medium text-xs"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         data-testid="agent-thread-plan-toggle"

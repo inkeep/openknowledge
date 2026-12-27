@@ -5,14 +5,18 @@ import {
   extractAssetPathExtension,
   resolveAssetBrainPath,
 } from '@inkeep/openknowledge-core/utils/link-targets';
+import { queryOptions, skipToken, useQuery } from '@tanstack/react-query';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { useAssetLinkAwaitingListing } from '@/lib/arriving-asset-links';
+import { type BrainReadScope, brainReadKey, useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { channelReadPolicy, queryClient, readFailedAgain } from '@/lib/data/query-client';
 import { useLocalRenderFile } from '@/lib/local-render';
+import { statusMayClearByWaiting } from '@/lib/server-info-read';
 import { useOptionalPageList } from '../../components/PageListContext';
 import { isResolvedAssetHref } from '../extensions/link-resolution';
 import { isAuthoritativeListing, listedFileTargets } from '../listed-file-targets';
 import { mediaSrcOfAssetPath } from '../utils/media-src';
-import { useAssetRenderPath } from './asset-upload-view';
+import { type AssetRequest, useAssetRenderPath } from './asset-upload-view';
 
 export type ImageTargetExistence = 'exists' | 'missing' | 'unknown';
 
@@ -63,23 +67,24 @@ export function loneFileImageSelection(
     if (url?.origin !== origin) return undefined;
     const path = declaredPaths.get(url.pathname);
     if (path === undefined) return undefined;
-    return { path, checkMissing: (signal: AbortSignal) => checkMissing(url, signal) };
+    return {
+      path,
+      checkMissing: (signal: AbortSignal) => checkMissing(url, signal).catch(() => false),
+    };
   };
 }
 
 async function checkMissing(url: URL, signal: AbortSignal): Promise<boolean> {
-  try {
-    const response = await fetch(url, {
-      headers: { Range: 'bytes=0-0' },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(PUBLIC_API_CLIENT_TIMEOUT_MS)]),
-    });
-    void response.body?.cancel().catch(() => {});
-    return response.status === 404;
-  } catch {
-    return false;
-  }
+  const response = await fetch(url, {
+    headers: { Range: 'bytes=0-0' },
+    cache: 'no-store',
+    redirect: 'manual',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(PUBLIC_API_CLIENT_TIMEOUT_MS)]),
+  });
+  void response.body?.cancel().catch(() => {});
+  if (statusMayClearByWaiting(response.status))
+    throw new Error(`The server answered ${response.status}.`);
+  return response.status === 404;
 }
 
 export function useImageTargetExistence(src: string | undefined): ImageTargetExistence {
@@ -99,4 +104,29 @@ export function useImageTargetExistence(src: string | undefined): ImageTargetExi
     listedFileTargets(pageList),
     awaitingListing,
   );
+}
+
+export function assetMissingReadOptions(scope: BrainReadScope, href: string | undefined) {
+  const url = href ? URL.parse(href, window.location.href) : null;
+  return queryOptions({
+    ...channelReadPolicy(['files'], { diagnostic: 'asset-missing' }),
+    refetchOnWindowFocus: 'always',
+    refetchInterval: readFailedAgain,
+    queryKey: brainReadKey(scope, ['asset-missing'], { brainId: scope.brainId, href }),
+    queryFn: url === null ? skipToken : ({ signal }) => checkMissing(url, signal),
+    gcTime: 0,
+  });
+}
+
+export function useMediaFileGone(src: string | undefined, request: AssetRequest) {
+  const scope = useBrainReadScope();
+  const notListed = useImageTargetExistence(src) === 'missing';
+  const asked = notListed && request.link === null ? request.href : undefined;
+  const missing = useQuery(assetMissingReadOptions(scope, asked), queryClient);
+  return {
+    gone: notListed && (request.link === null ? missing.data === true : request.link.gone),
+    askAgain: () => {
+      if (asked !== undefined) void missing.refetch();
+    },
+  };
 }

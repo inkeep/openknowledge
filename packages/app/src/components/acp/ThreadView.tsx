@@ -3542,7 +3542,7 @@ function ThoughtLabel({ ms }: { ms: number | null }): ReactNode {
 }
 
 const THOUGHT_TOGGLE_CLASS =
-  'h-auto w-full justify-start gap-1 px-0 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent';
+  'h-auto w-full justify-start gap-1 px-0 py-0.5 font-medium text-[10px] uppercase tracking-wide';
 
 function ThoughtToggleContent({
   expanded,
@@ -3591,7 +3591,7 @@ function ThoughtBlock({
     <div data-testid="agent-thread-thought">
       <Button
         type="button"
-        variant="ghost"
+        variant="link-muted"
         size="sm"
         aria-expanded={open}
         onClick={(event) => chosen.choose(!open, event.currentTarget)}
@@ -3878,9 +3878,9 @@ function RetryFailedNotice({
         {detail !== '' ? (
           <Button
             type="button"
-            variant="ghost"
+            variant="link-muted"
             size="sm"
-            className="h-auto shrink-0 p-0 text-[11px] underline hover:bg-transparent"
+            className="h-auto shrink-0 p-0 font-medium text-[11px] underline"
             onClick={() => setShowDetail((open) => !open)}
             aria-expanded={showDetail}
             data-testid="agent-thread-retry-failed-details-toggle"
@@ -4001,9 +4001,9 @@ function ThreadNotice({
             <>
               <Button
                 type="button"
-                variant="ghost"
+                variant="link-muted"
                 size="sm"
-                className="mt-1 h-auto p-0 text-[11px] underline hover:bg-transparent"
+                className="mt-1 h-auto p-0 font-medium text-[11px] underline"
                 onClick={() => setShowDetail((open) => !open)}
                 aria-expanded={showDetail}
                 data-testid="agent-thread-notice-details-toggle"
@@ -4512,9 +4512,9 @@ function CappedToolBody({
       {showAll || overflowing !== false ? (
         <Button
           type="button"
-          variant="ghost"
+          variant="link-muted"
           size="sm"
-          className="h-auto self-start px-1 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent"
+          className="h-auto self-start px-1 py-0.5 font-medium text-[10px] uppercase tracking-wide"
           onClick={(event) =>
             chosen.choose(!showAll, showAll ? event.currentTarget : bodyRef.current)
           }
@@ -4618,7 +4618,7 @@ function StepRunRow({
             <Button
               ref={ref}
               type="button"
-              variant="ghost"
+              variant={toolRun ? 'ghost' : 'link-muted'}
               size="sm"
               aria-expanded={expanded}
               aria-controls={expanded ? stepsId : undefined}
@@ -5174,9 +5174,9 @@ function RawInputBlock({ text, chosen }: { text: string; chosen: ChosenOpen }): 
     <div data-testid="agent-thread-tool-raw-input">
       <Button
         type="button"
-        variant="ghost"
+        variant="link-muted"
         size="sm"
-        className="h-auto w-full justify-start gap-1 px-0 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent"
+        className="h-auto w-full justify-start gap-1 px-0 py-0.5 font-medium text-[10px] uppercase tracking-wide"
         onClick={(event) => chosen.choose(!open, event.currentTarget)}
         aria-expanded={open}
       >

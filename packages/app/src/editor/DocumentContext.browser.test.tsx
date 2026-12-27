@@ -384,6 +384,36 @@ function PaneWorkspaceHarness() {
       >
         Open existing third
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          ctx.openTarget({ kind: 'doc', target: 'Fourth.md', documentPath: 'Fourth.md' })
+        }
+      >
+        Open fourth
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          ctx.openTarget(
+            { kind: 'doc', target: 'Fourth.md', documentPath: 'Fourth.md' },
+            { disposition: 'preview' },
+          )
+        }
+      >
+        Preview fourth
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          ctx.openTarget(
+            { kind: 'doc', target: 'Fifth.md', documentPath: 'Fifth.md' },
+            { disposition: 'preview' },
+          )
+        }
+      >
+        Preview fifth
+      </button>
       <button type="button" onClick={() => ctx.splitTab(OTHER_TAB_ID, 'pane-left', 'right')}>
         Split other
       </button>
@@ -2486,6 +2516,39 @@ describe('DocumentContext pane workspace', () => {
       `pane-left:${PINNED_TAB_ID},new-tab:1,${THIRD_TAB_ID},${OTHER_TAB_ID}`,
     );
   });
+
+  test.each([
+    { how: 'opened to stay', steps: [['Open fourth', 'Fourth.md']] },
+    {
+      how: 'previewed, and the next one previewed,',
+      steps: [
+        ['Preview fourth', 'Fourth.md'],
+        ['Preview fifth', 'Fifth.md'],
+      ],
+    },
+  ] as const)(
+    'a page $how in a blank tab takes its place among the other tabs',
+    async ({ steps }) => {
+      mockCollabUrl = 'ws://localhost:1/collab';
+      globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
+      seedPaneWorkspaceSession();
+      render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('session-loaded').textContent).toBe('true');
+      });
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Open blank in left' }));
+      await user.click(screen.getByRole('button', { name: 'Interleave blank in left' }));
+      for (const [button, page] of steps) {
+        await user.click(screen.getByRole('button', { name: button }));
+
+        const left = `pane-left:${PINNED_TAB_ID},${docTabId(page)},${OTHER_TAB_ID}`;
+        expect(screen.getByTestId('pane-visible-tabs').textContent).toContain(left);
+        expect(screen.getByTestId('pane-tabs').textContent).toContain(left);
+      }
+    },
+  );
 
   test('reopens a background pane tab in its surviving owner pane', async () => {
     seedPaneWorkspaceSession();

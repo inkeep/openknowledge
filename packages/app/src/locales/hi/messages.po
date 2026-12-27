@@ -10565,9 +10565,6 @@ msgstr "कोई हाल का ब्रेन नहीं"
 msgid "No recent files"
 msgstr "कोई हाल की फ़ाइल नहीं"
 
-msgid "No resolved comments."
-msgstr "कोई समाधान की गई टिप्पणी नहीं है।"
-
 msgid "no response"
 msgstr "कोई प्रतिक्रिया नहीं"
 
