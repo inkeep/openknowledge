@@ -35,7 +35,7 @@ Respect `prefers-reduced-motion: reduce` across CSS utilities, programmatic scro
 - **Programmatic scrolling:** pass `behavior: smoothScrollBehavior()` from [`src/hooks/use-reduced-motion.ts`](src/hooks/use-reduced-motion.ts) instead of literal `behavior: 'smooth'`, so scrolling jumps immediately when reduced motion is enabled.
 - **JS, canvas, timer, and stylesheet motion:** gate `requestAnimationFrame` loops, `Element.animate()`, rotating placeholder/hint timers, and canvas or graph camera/birth transitions (such as `GraphView`) with `useReducedMotion()` or `prefersReducedMotion()`, and wrap CSS `@keyframes` or non-essential transitions in `@media (prefers-reduced-motion: no-preference)` or `@media (prefers-reduced-motion: reduce)` overrides. Verify non-trivial motion with real Chromium browser tests using CDP `Emulation.setEmulatedMedia`.
 
-Gates: `ok/require-reduced-motion-guard` in all of `src/` (catches unconditional `behavior: 'smooth'`, unguarded `animate-pulse`/`animate-bounce`/`animate-ping`, and unguarded `scroll-smooth`) and `ok/no-hand-rolled-spinner` (catches `animate-spin`). JS/canvas/timer and stylesheet motion cannot be decided statically and are enforced by review and tests. See the exceptions and review guidance in [`lint-plugins/ok-rules/README.md`](../../lint-plugins/ok-rules/README.md#require-reduced-motion-guard).
+Gates: `ok/require-reduced-motion-guard` in all of `src/` (catches unconditional `behavior: 'smooth'`, unguarded `animate-pulse`/`animate-bounce`/`animate-ping`, and unguarded `scroll-smooth`) and `ok/no-hand-rolled-spinner` (catches `animate-spin`). JS/canvas/timer and stylesheet motion cannot be decided statically and are enforced by review and tests.
 
 ## Buttons beside a primary
 

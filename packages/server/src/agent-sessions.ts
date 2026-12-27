@@ -84,11 +84,6 @@ export const AGENT_WRITE_ORIGIN = {
 
 export { iconFromClientName } from '@inkeep/openknowledge-core';
 
-/**
- * Y.Text-is-truth agent write composition (precedent #ytext-is-truth): compose the delta against current
- * Y.Text bytes, then route through the sibling primitive matching the caller's intent. The caller
- * must wrap this in `session.dc.document.transact(fn, session.origin)` (precedent #per-session-actor-identity).
- */
 export async function prepareAgentMarkdownParse(
   document: Document,
   markdown: string,
