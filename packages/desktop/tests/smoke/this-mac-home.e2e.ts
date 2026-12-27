@@ -27,6 +27,8 @@ const LOCAL_ENDPOINT_WAIT_MS = BACKGROUND_START_TRIES * 26_000;
 const TARGET = resolveDesktopTarget();
 const unregisteredHomes = new Set<string>();
 
+test.describe.configure({ lock: '-exclusive-' });
+
 test.describe("This Mac's Home in a signed-out window", () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);

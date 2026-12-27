@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test';
-import { expect } from './smoke-test';
+import { expect, test } from './smoke-test';
 
 export type AppMenuItemMatch =
   | { readonly label: string; readonly accelerator: null }
@@ -62,7 +62,19 @@ export function focusWindowInMain(main: MenuClickMain, windowId: number): Window
   return 'focusing';
 }
 
+export function refuseFocusBesideAnotherTest(running: {
+  readonly workers: number;
+  readonly locks: readonly string[];
+}): void {
+  if (running.workers === 1 || running.locks.includes('-exclusive-')) return;
+  throw new Error(
+    "This test takes the focus of the machine, and another test can take it back. Add test.describe.configure({ lock: '-exclusive-' }) to its file.",
+  );
+}
+
 export async function focusAppWindow(app: ElectronApplication, page: Page): Promise<number> {
+  const { config, locks } = test.info();
+  refuseFocusBesideAnotherTest({ workers: config.workers, locks });
   const targetWindow = await app.browserWindow(page);
   const windowId = await targetWindow.evaluate((win: Electron.BrowserWindow) => win.id);
   await expect(async () => {

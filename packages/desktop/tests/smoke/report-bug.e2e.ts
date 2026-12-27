@@ -74,6 +74,8 @@ async function screenshotIn(dialog: Locator, name: string): Promise<string> {
   return source;
 }
 
+test.describe.configure({ lock: '-exclusive-' });
+
 test.describe('Report-a-bug entry points', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);

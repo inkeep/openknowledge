@@ -270,6 +270,7 @@ async function expectShortcutClosesOneTab(
     await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'rawKeyDown' });
     await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'keyUp' });
     await input.detach();
+    await editor.keyboard.up('ControlOrMeta');
   }
   expect(editor.isClosed(), 'the project window stays open').toBe(false);
   await expect(tabs).toHaveCount(2);
@@ -306,6 +307,8 @@ function registerAppCleanup(
   cleanup.delete(s.tmpHome);
   cleanup.delete(s.projectDir);
 }
+
+test.describe.configure({ lock: '-exclusive-' });
 
 test.describe('Standalone terminal window — live Electron', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');

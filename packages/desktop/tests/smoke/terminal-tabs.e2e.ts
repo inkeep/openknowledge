@@ -189,6 +189,8 @@ async function clickPrintedLink(page: Page, text: string): Promise<void> {
   await page.mouse.click(x, y);
 }
 
+test.describe.configure({ lock: '-exclusive-' });
+
 test.describe('Terminal tabs — live Electron', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PTY_PLATFORM_SUPPORTED, PTY_PLATFORM_SKIP_REASON);

@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { clickMenuItemInMain, focusWindowInMain, type MenuClickMain } from './app-menu';
+import {
+  clickMenuItemInMain,
+  focusWindowInMain,
+  type MenuClickMain,
+  refuseFocusBesideAnotherTest,
+} from './app-menu';
 
 interface StandInItem {
   readonly label: string;
@@ -137,5 +142,21 @@ describe('focusWindowInMain', () => {
 
     expect(focusWindowInMain(main, 2)).toBe('window-closed');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('refuseFocusBesideAnotherTest', () => {
+  test('names the line to add when another test can run beside this one', () => {
+    for (const locks of [[], ['clipboard']])
+      expect(() => refuseFocusBesideAnotherTest({ workers: 2, locks })).toThrow(
+        "test.describe.configure({ lock: '-exclusive-' })",
+      );
+  });
+
+  test('lets a test through that has the machine to itself', () => {
+    expect(() =>
+      refuseFocusBesideAnotherTest({ workers: 2, locks: ['-exclusive-'] }),
+    ).not.toThrow();
+    expect(() => refuseFocusBesideAnotherTest({ workers: 1, locks: [] })).not.toThrow();
   });
 });
