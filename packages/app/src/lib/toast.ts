@@ -46,7 +46,7 @@ export interface Notice {
   readonly tone?: NoticeTone;
   readonly leading?:
     | { readonly avatar: ReactNode }
-    | { readonly mascot: ReactNode; readonly headroom?: boolean }
+    | { readonly mascot: ReactNode }
     | 'spinner'
     | 'lock'
     | 'none';

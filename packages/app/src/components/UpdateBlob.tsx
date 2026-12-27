@@ -61,10 +61,6 @@ function Eyes({ mood }: { mood: UpdateBlobMood }) {
   );
 }
 
-export function updateBlobDrawsAboveBody(mood: UpdateBlobMood): boolean {
-  return mood === 'hop' || mood === 'done' || mood === 'sleep';
-}
-
 const BODY_VIEWBOX = { x: 0, y: 0, width: 30, height: 30 } as const;
 const BODY_AND_SIDES_VIEWBOX = { x: -6, y: 0, width: 42, height: 30 } as const;
 

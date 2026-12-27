@@ -618,6 +618,27 @@ test.each<{ outcome: OkUpdateCheckOutcome; says: string; offers: string[] }>([
   expect(controls(await onlyToast(says)).sort()).toEqual(offers.sort());
 });
 
+test('a one-line answer sits in the middle of its toast, level with the blob and the close button', async () => {
+  const bridge = startApp({ checkNow: () => {} });
+  await ask();
+  settle(bridge, { kind: 'none-newer' });
+  const card = await onlyToast('No newer version was found.');
+  await document.fonts.ready;
+  const middle = (element: Element | null) => {
+    if (element === null) throw new Error('The toast is missing a part');
+    const { top, height } = element.getBoundingClientRect();
+    return top + height / 2;
+  };
+  const cardMiddle = middle(card);
+  const text = within(card).getByRole('heading', { name: 'No newer version was found.' });
+  expect(middle(text)).toBeCloseTo(cardMiddle, 0);
+  expect(middle(card.querySelector('[data-slot="update-blob"]'))).toBeCloseTo(cardMiddle, 0);
+  expect(middle(within(card).getByRole('button', { name: 'Close toast' }))).toBeCloseTo(
+    cardMiddle,
+    0,
+  );
+});
+
 test('a download that fails after its toast was closed still says so, and Check again asks again', async () => {
   const bridge = startApp({ checkNow: () => {} });
   await ask();

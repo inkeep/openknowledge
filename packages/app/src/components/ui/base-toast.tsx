@@ -130,8 +130,6 @@ function ToastRow({
   const icon =
     notice.leading === 'spinner' || notice.lifetime?.kind === 'loading' ? 'progress' : notice.tone;
   const stacked = typeof notice.leading === 'object' && 'mascot' in notice.leading;
-  const headroom =
-    typeof notice.leading === 'object' && 'mascot' in notice.leading && notice.leading.headroom;
   return (
     <Toast.Root
       toast={item}
@@ -164,10 +162,7 @@ function ToastRow({
       )}
       <Toast.Content
         data-slot="toast-content"
-        className={cn(
-          'col-span-full grid grid-cols-subgrid items-start gap-y-3',
-          headroom && 'pt-1',
-        )}
+        className="col-span-full grid grid-cols-subgrid items-start gap-y-3"
       >
         {typeof notice.leading === 'object' ? (
           'mascot' in notice.leading ? (
@@ -186,7 +181,7 @@ function ToastRow({
           copyable={notice.tone === 'error' || notice.tone === 'warning'}
           copyDetail={notice.copyDetail}
           controlsInert={tucked}
-          controlsOverhangOnTouch
+          controlsOverhang
           close={
             !protectedNotice &&
             !notice.quiet && (

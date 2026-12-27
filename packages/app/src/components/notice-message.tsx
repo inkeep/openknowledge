@@ -36,14 +36,14 @@ export function NoticeMessage({
   close,
   copyDetail,
   controlsInert,
-  controlsOverhangOnTouch,
+  controlsOverhang,
 }: {
   readonly children: ReactNode;
   readonly copyable: boolean;
   readonly close?: ReactNode;
   readonly copyDetail?: string;
   readonly controlsInert?: boolean;
-  readonly controlsOverhangOnTouch?: boolean;
+  readonly controlsOverhang?: boolean;
 }) {
   const { t } = useLingui();
   const valueId = useId();
@@ -90,8 +90,8 @@ export function NoticeMessage({
         <div
           inert={controlsInert}
           className={cn(
-            'col-end-[-1] row-start-1 -mb-1 ms-2 flex items-start gap-1',
-            controlsOverhangOnTouch && 'pointer-coarse:-my-2',
+            'col-end-[-1] row-start-1 ms-2 flex items-start gap-1',
+            controlsOverhang ? '-my-0.5 pointer-coarse:-my-2' : '-mb-1',
           )}
         >
           {copyable && <CopyButton label={t`Copy message`} action={copy} />}
