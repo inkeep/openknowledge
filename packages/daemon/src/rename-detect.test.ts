@@ -48,19 +48,21 @@ function lookup(recorded: Record<string, Recorded>): IdentityLookup {
 
 const nothingVacated = async (): Promise<boolean> => false;
 const noStalledRename = (): PathIdentity | null => null;
+const noRenameAwaited = (): boolean => false;
 
 function detectRenames({
   inodeOf,
   birthOf = () => null,
   ...config
-}: Omit<DetectConfig, 'vacated' | 'stalledRenameTo' | 'identityOf'> &
-  Partial<Pick<DetectConfig, 'vacated' | 'stalledRenameTo'>> & {
+}: Omit<DetectConfig, 'vacated' | 'stalledRenameTo' | 'awaitsRename' | 'identityOf'> &
+  Partial<Pick<DetectConfig, 'vacated' | 'stalledRenameTo' | 'awaitsRename'>> & {
     readonly inodeOf: (absPath: string) => FileId | null;
     readonly birthOf?: (absPath: string) => string | null;
   }): Promise<DetectedOp[]> {
   return detectOps({
     vacated: nothingVacated,
     stalledRenameTo: noStalledRename,
+    awaitsRename: noRenameAwaited,
     ...config,
     identityOf: (absPath) => ({ inode: inodeOf(absPath), fileBirth: birthOf(absPath) }),
   });
@@ -444,6 +446,74 @@ describe('detectRenames pairs an add with a mapping whose path is vacated, whate
         origin: 'vacated',
       },
     ]);
+  });
+
+  test.each([
+    { first: 'its file', batch: [add('b.md', BODY), change('a.md', '# Another page\n')] },
+    { first: 'the other file', batch: [change('a.md', '# Another page\n'), add('b.md', BODY)] },
+  ])(
+    'a page whose rename waits goes with its file and takes no text from the file at its old name, with $first first',
+    async ({ batch }) => {
+      const ops = await detectRenames({
+        batch,
+        lookup: lookup({
+          'a.md': { docId: 'doc-a', relPath: 'a.md', inode: '10', contentHash: 'stale' },
+        }),
+        inodeOf: inodes({ [abs('a.md')]: '11', [abs('b.md')]: '10' }),
+        awaitsRename: ({ docId }) => docId === 'doc-a',
+      });
+
+      expect(ops).toHaveLength(1);
+      expect(ops[0]).toMatchObject({
+        kind: 'rename',
+        docId: 'doc-a',
+        fromPath: 'a.md',
+        toPath: 'b.md',
+        content: BODY,
+      });
+    },
+  );
+
+  test.each([
+    { saved: 'another text', text: '# Another page\n', vacated: vacatedAt() },
+    { saved: 'its last synced text', text: '# Synced\n', vacated: vacatedAt('a.md') },
+  ])(
+    'a page whose rename waits goes with its own file when a new one with $saved takes the name it waits at',
+    async ({ text, vacated }) => {
+      const page: PathIdentity = {
+        docId: 'doc-a',
+        relPath: 'a.md',
+        inode: '10',
+        fileBirth: null,
+        contentHash: contentHash('# Synced\n'),
+      };
+      const ops = await detectRenames({
+        batch: [change('b.md', text), add('c.md', BODY)],
+        lookup: lookup({ 'a.md': page }),
+        inodeOf: inodes({ [abs('b.md')]: '11', [abs('c.md')]: '10' }),
+        vacated,
+        stalledRenameTo: (rel) => (rel === 'b.md' ? page : null),
+        awaitsRename: ({ docId }) => docId === 'doc-a',
+      });
+
+      expect(ops).toHaveLength(2);
+      expect(ops[0]).toMatchObject({ kind: 'rename', docId: 'doc-a', toPath: 'c.md' });
+      expect(ops[1]).toMatchObject({ kind: 'create', toPath: 'b.md' });
+    },
+  );
+
+  test('a copy of a page whose rename waits is a create', async () => {
+    const ops = await detectRenames({
+      batch: [add('c.md', BODY)],
+      lookup: lookup({
+        'a.md': { docId: 'doc-a', relPath: 'a.md', inode: '10', contentHash: contentHash(BODY) },
+      }),
+      inodeOf: inodes({ [abs('c.md')]: '12' }),
+      awaitsRename: ({ docId }) => docId === 'doc-a',
+    });
+
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ kind: 'create', toPath: 'c.md' });
   });
 
   test("an add on a vacated mapping's inode with a different birth time is a create", async () => {

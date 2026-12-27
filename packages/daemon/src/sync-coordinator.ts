@@ -7519,6 +7519,9 @@ export class SyncCoordinator {
           "a rename pairing check could not tell whether a document's file is gone; the new file syncs as a new document",
         ),
     );
+    for (const event of batch)
+      if (event.kind === 'add' || event.kind === 'change')
+        await this.#dropRenameTakenBack(event.relPath, vacated);
     const detect = (events: readonly FolderEvent[]): Promise<DetectedOp[]> =>
       detectRenames({
         batch: events,
@@ -7528,6 +7531,7 @@ export class SyncCoordinator {
         identityOf: fileIdentityHint,
         vacated,
         stalledRenameTo: (relPath) => this.#stalledRenameTo(relPath),
+        awaitsRename: (page, seenElsewhere) => this.#awaitsRename(page, seenElsewhere),
       });
     const ops = await detect(batch);
     const search = await this.#movedDestinations(batch, ops);
@@ -7552,6 +7556,57 @@ export class SyncCoordinator {
       ).length,
     });
     return classified;
+  }
+
+  #waitsAtAnotherName(docId: string, relPath: string): string | null {
+    const entry = this.#stuck.get(docId);
+    return entry?.owner === 'system' &&
+      pathFold(entry.relPath) !== pathFold(relPath) &&
+      !this.#renameInterrupted(docId)
+      ? entry.relPath
+      : null;
+  }
+
+  #takenByAnotherPage(docId: string, relPath: string): boolean {
+    const occupant = this.#mappingAt(relPath);
+    return occupant !== null && occupant.docId !== docId;
+  }
+
+  async #dropRenameTakenBack(
+    relPath: string,
+    vacated: (source: PathIdentity) => Promise<boolean>,
+  ): Promise<void> {
+    const mapped = this.#mappingAt(relPath);
+    const page = mapped === null ? this.#stalledRenameTo(relPath) : pathIdentity(mapped);
+    if (page === null || this.#waitsAtAnotherName(page.docId, page.relPath) === null) return;
+    const found = this.#hints(page.relPath);
+    if (
+      found.inode === page.inode &&
+      bornTogether(page.fileBirth, found.fileBirth) &&
+      !(await vacated(page))
+    )
+      this.#stuck.clear(page.docId, 'local');
+  }
+
+  #awaitsRename(
+    { docId, relPath, inode, fileBirth }: PathIdentity,
+    seenElsewhere: readonly FileIdentityHint[],
+  ): boolean {
+    const waitingName = this.#waitsAtAnotherName(docId, relPath);
+    return (
+      waitingName !== null &&
+      inode !== null &&
+      ((this.#hints(waitingName).inode !== null && !this.#takenByAnotherPage(docId, waitingName)) ||
+        seenElsewhere.some(
+          (file) => file.inode === inode && birthsAgree(fileBirth, file.fileBirth),
+        ))
+    );
+  }
+
+  #whereItsFileIs(relPath: string): string {
+    const page = this.#mappingAt(relPath);
+    if (page === null || !this.#awaitsRename(pathIdentity(page), [])) return relPath;
+    return this.#waitsAtAnotherName(page.docId, page.relPath) ?? relPath;
   }
 
   #stalledRenameTo(relPath: string): PathIdentity | null {
@@ -7778,9 +7833,13 @@ export class SyncCoordinator {
     const from = op.kind === 'rename' ? await this.#admitDocument(op.fromPath) : admission;
     if (from.kind !== 'admitted') return;
     switch (op.kind) {
-      case 'edit':
+      case 'edit': {
+        const waitingName = this.#waitsAtAnotherName(op.docId, admission.path);
+        if (waitingName !== null && this.#takenByAnotherPage(op.docId, waitingName))
+          this.#stuck.clear(op.docId, 'local');
         await this.#handleEdit(op.docId, admission.path, op.content, readOrder);
         return;
+      }
       case 'create':
         return this.#handleCreate(
           admission.path,
@@ -7790,10 +7849,24 @@ export class SyncCoordinator {
           'group',
           target.creation,
         );
-      case 'rename':
+      case 'rename': {
         setActiveSpanAttributes({ 'rename.match': op.pairedBy, 'rename.origin': op.origin });
-        await this.#handleRename(op.docId, from.path, admission.path, op.content, op.toInode);
+        if (this.#whereItsFileIs(admission.path) !== admission.path) {
+          for (const path of [from.path, admission.path])
+            this.#inventoryCarried.delete(pathFold(path));
+          return;
+        }
+        if (op.pairedBy === 'inode' && this.#waitsAtAnotherName(op.docId, from.path) !== null)
+          this.#stuck.relocate(op.docId, admission.path);
+        try {
+          await this.#handleRename(op.docId, from.path, admission.path, op.content, op.toInode);
+        } finally {
+          const { inode } = this.#hints(from.path);
+          if (inode !== null && inode !== op.toInode && this.#mappingAt(from.path) === null)
+            this.#carry([from.path]);
+        }
         return;
+      }
       case 'delete':
         await this.#handleDelete(op.docId, admission.path);
         return;
@@ -15054,6 +15127,11 @@ export class SyncCoordinator {
 
   #clearIfConverged(entry: StuckEntry, localContent: string): void {
     const current = this.#stuck.get(entry.docId);
+    const mapping = this.#custody.readMapping({
+      workspaceId: this.#workspaceId,
+      docId: entry.docId,
+    });
+    if (mapping !== null && this.#waitsAtAnotherName(entry.docId, mapping.relPath) !== null) return;
     if (current?.owner === 'system' && this.#matchesCurrentBase(entry.docId, localContent))
       this.#stuck.clear(entry.docId, 'retry');
   }
@@ -15316,6 +15394,7 @@ export class SyncCoordinator {
         if (content === null) continue;
         if (mapping !== null && mapping.contentHash === contentHash(content)) {
           this.#pathsAwaitingAccount.delete(fold);
+          if (this.#whereItsFileIs(relPath) !== relPath) continue;
           const key: DocKey = { workspaceId: this.#workspaceId, docId: mapping.docId };
           this.#advanceBaseline({ docId: mapping.docId, relPath: mapping.relPath }, () =>
             this.#custody.commitMapping(key, this.#nextSeq(key), {
@@ -16906,7 +16985,8 @@ export class SyncCoordinator {
     readonly changedAtMs: number | null;
   }> {
     try {
-      const admission = await this.#admitDocument(relPath);
+      const path = this.#whereItsFileIs(relPath);
+      const admission = await this.#admitDocument(path);
       if (admission.kind !== 'admitted') return { local: { kind: 'unknown' }, changedAtMs: null };
       const found = await this.#readLocal(admission.path);
       if (found === null) return { local: { kind: 'absent' }, changedAtMs: null };
@@ -16915,7 +16995,7 @@ export class SyncCoordinator {
           kind: 'present',
           digest: contentHash(found.text),
           identity: found.file.fileIdentity,
-          birth: this.#observedBirth(relPath, found.file),
+          birth: this.#observedBirth(path, found.file),
         },
         changedAtMs: Number(BigInt(found.file.mtimeNs) / 1_000_000n),
       };
@@ -16930,7 +17010,8 @@ export class SyncCoordinator {
     evidenceRead?: EvidenceRead,
   ): Promise<RecoveryEvidence['local']> {
     try {
-      const admission = await this.#admitDocument(relPath);
+      const path = this.#whereItsFileIs(relPath);
+      const admission = await this.#admitDocument(path);
       if (admission.kind !== 'admitted') return { kind: 'unknown' };
       const local = await this.#readLocal(admission.path);
       if (evidenceRead !== undefined && local !== null) evidenceRead.found = local;
@@ -16940,7 +17021,7 @@ export class SyncCoordinator {
             kind: 'present',
             digest: contentHash(local.text),
             identity: local.file.fileIdentity,
-            birth: this.#observedBirth(relPath, local.file),
+            birth: this.#observedBirth(path, local.file),
           };
     } catch (error) {
       this.#log.debug({ relPath, err: asError(error) }, 'a stopped file could not be re-read');

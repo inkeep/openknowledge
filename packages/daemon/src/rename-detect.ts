@@ -65,6 +65,10 @@ export interface DetectConfig {
   readonly identityOf: (absPath: string) => FileIdentityHint;
   readonly vacated: (source: PathIdentity) => Promise<boolean>;
   readonly stalledRenameTo: (relPath: string) => PathIdentity | null;
+  readonly awaitsRename: (
+    page: PathIdentity,
+    seenElsewhere: readonly FileIdentityHint[],
+  ) => boolean;
 }
 
 interface EnrichedAdd {
@@ -174,6 +178,8 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
     const existing = config.lookup.byPath(add.relPath);
     if (existing !== null) {
       if (existing.contentHash === add.hash) continue;
+      const elsewhere = adds.filter((other) => other !== add);
+      if (config.awaitsRename(existing, elsewhere)) continue;
       ops.push({
         kind: 'edit',
         docId: existing.docId,
@@ -183,14 +189,14 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
       });
       continue;
     }
-    const replacedBy = (source: PathIdentity) =>
-      ops.findIndex(
-        (op) => op.kind === 'rename' && pathFold(op.toPath) === pathFold(source.relPath),
-      );
-    const moved = await vacatedSource(add, claimed, config, (source) => replacedBy(source) !== -1);
+    const replaces = (op: DetectedOp, source: PathIdentity) =>
+      op.kind === 'rename' && pathFold(op.toPath) === pathFold(source.relPath);
+    const moved = await vacatedSource(add, adds, claimed, config, (source) =>
+      ops.some((op) => replaces(op, source)),
+    );
     if (moved !== null) {
       claimed.add(moved.source.docId);
-      const before = replacedBy(moved.source);
+      const before = ops.findIndex((op) => op.kind === 'create' || replaces(op, moved.source));
       const op = renameOp(moved.source, add, moved.pairedBy, 'vacated');
       ops.splice(before === -1 ? ops.length : before, 0, op);
       continue;
@@ -209,11 +215,17 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
 
 async function vacatedSource(
   add: EnrichedAdd,
+  adds: readonly EnrichedAdd[],
   claimed: ReadonlySet<string>,
-  { lookup, vacated, stalledRenameTo }: DetectConfig,
+  { lookup, vacated, stalledRenameTo, awaitsRename }: DetectConfig,
   replaced: (source: PathIdentity) => boolean,
 ): Promise<{ readonly source: PathIdentity; readonly pairedBy: RenamePairing } | null> {
   const basename = posix.basename(add.relPath);
+  const isAnotherAdd = ({ inode, fileBirth }: PathIdentity) =>
+    inode !== null &&
+    adds.some(
+      (other) => other !== add && other.inode === inode && birthsAgree(fileBirth, other.fileBirth),
+    );
   const tiers = [
     [
       'inode',
@@ -230,6 +242,7 @@ async function vacatedSource(
   for (const [pairedBy, candidates] of tiers) {
     const eligible = candidates()
       .filter((source) => !claimed.has(source.docId) && source.relPath !== add.relPath)
+      .filter((source) => pairedBy === 'inode' || !isAnotherAdd(source))
       .sort(
         (a, b) =>
           Number(posix.basename(a.relPath) !== basename) -
@@ -237,7 +250,11 @@ async function vacatedSource(
           (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0),
       );
     for (const source of eligible) {
-      if ((pairedBy === 'inode' && replaced(source)) || (await vacated(source)))
+      if (
+        (pairedBy === 'inode' && replaced(source)) ||
+        (pairedBy !== 'content-hash' && awaitsRename(source, [add])) ||
+        (await vacated(source))
+      )
         return { source, pairedBy };
     }
   }
