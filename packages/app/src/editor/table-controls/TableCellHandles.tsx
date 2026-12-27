@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { cn } from '@/lib/utils';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { handleAnchorCellPos, selectTableAxis } from './table-axis-selection';
@@ -186,7 +187,7 @@ function CellHandle({
     anchor,
     onClickGesture: () => {
       selectTableAxis(editor, anchor, axis);
-      setOpen(true);
+      setOpen((wasOpen) => !wasOpen);
     },
   });
 
@@ -254,11 +255,12 @@ function CellHandle({
               <Button
                 variant="secondary"
                 onPointerDown={drag.onPointerDown}
-                className={
+                className={cn(
+                  'relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',
                   axis === 'column'
-                    ? 'h-3 w-7 rounded-full p-0 text-foreground/70 dark:text-foreground/90 bg-foreground/10 dark:bg-foreground/20 hover:bg-foreground/15 hover:text-foreground dark:hover:bg-foreground/25 dark:hover:text-foreground relative cursor-grab before:absolute before:-inset-[6px] before:content-[""]'
-                    : 'h-7 w-3 rounded-full p-0 text-foreground/70 dark:text-foreground/90 bg-foreground/10 dark:bg-foreground/20 hover:bg-foreground/15 hover:text-foreground dark:hover:bg-foreground/25 dark:hover:text-foreground relative cursor-grab before:absolute before:-inset-[6px] before:content-[""]'
-                }
+                    ? 'h-3 w-7'
+                    : 'h-7 w-3 before:right-0 pointer-coarse:before:-left-[12px]',
+                )}
                 aria-label={axis === 'column' ? t`Column options` : t`Row options`}
               />
             }

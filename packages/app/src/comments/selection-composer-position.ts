@@ -5,6 +5,7 @@ import {
   docPosRegionAnchor,
   editorCollisionBoundary,
   SELECTION_SURFACE_GAP_PX,
+  TOUCH_SELECTION_GAP_PX,
 } from '@/editor/utils/editor-visible-region';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import type { SelectedSpan } from './selected-span';
@@ -17,7 +18,7 @@ export function commentComposerReferenceRect(selection: DOMRect, menu: DOMRect |
     menu.left >= selection.right ||
     menu.right <= selection.left ||
     menu.top < selection.top ||
-    menu.top > selection.bottom + SELECTION_SURFACE_GAP_PX * 2 ||
+    menu.top > selection.bottom + TOUCH_SELECTION_GAP_PX + SELECTION_SURFACE_GAP_PX ||
     menu.bottom <= selection.bottom
   ) {
     return selection;

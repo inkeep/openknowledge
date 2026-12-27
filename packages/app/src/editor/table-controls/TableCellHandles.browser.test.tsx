@@ -596,6 +596,27 @@ async function openTasks() {
   return { editor, rows, choose, drag, tableBox };
 }
 
+test('clicking the padding of the first cell in the active row puts typing in that cell', async () => {
+  await mountTasks();
+  await placeCaretAfter('Ada');
+  await expect.element(page.getByRole('button', { name: 'Row options' })).toBeVisible();
+  const first = page.getByRole('cell', { name: 'Prep' }).element();
+  await clickWithPointer(first, { x: 8, y: first.getBoundingClientRect().height / 2 });
+  await userEvent.keyboard('!');
+  expect(first.textContent).toBe('!Prep');
+});
+
+test('with a mouse the handle of the header row takes no clicks 8 px to its left', async () => {
+  await mountTasks();
+  await placeCaretAfter('Owner');
+  const handle = page.getByRole('button', { name: 'Row options' });
+  await expect.element(handle).toBeVisible();
+
+  const { left, top, height } = handle.element().getBoundingClientRect();
+  const besideHandle = document.elementFromPoint(left - 8, top + height / 2);
+  expect(handle.element().contains(besideHandle)).toBe(false);
+});
+
 test('each row and column option changes the table beside the cell in use', async () => {
   const { editor, rows, choose } = await openTasks();
   const selected = () =>

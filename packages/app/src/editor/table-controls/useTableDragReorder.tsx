@@ -69,6 +69,9 @@ export function useTableDragReorder({
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    if (event.pointerType === 'touch') event.preventDefault();
+    if (controllerRef.current && !event.isPrimary) return;
+    const { pointerId } = event;
 
     controllerRef.current?.abort();
 
@@ -85,7 +88,7 @@ export function useTableDragReorder({
 
     const onMove = (moveEvent: PointerEvent): void => {
       const drag = pendingDragRef.current;
-      if (!drag) return;
+      if (!drag || moveEvent.pointerId !== pointerId) return;
 
       if (!drag.isDragging) {
         const dx = moveEvent.clientX - drag.startX;
@@ -107,6 +110,7 @@ export function useTableDragReorder({
     };
 
     const onUp = (upEvent: PointerEvent): void => {
+      if (upEvent.pointerId !== pointerId) return;
       controller.abort();
       if (controllerRef.current === controller) controllerRef.current = null;
       document.body.style.cursor = '';

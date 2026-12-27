@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import { TOUCH_SELECTION_GAP_PX } from '@/editor/utils/editor-visible-region';
 import {
   __resetPaneVisibilityStoreForTests,
   paneVisibilityStore,
@@ -169,6 +170,10 @@ test('the box opens clear of a formatting bar under the selection, and right und
 
   await openingMotionEnds();
   expect(boxRect().top).toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom);
+  bar.style.top = `${shortPage.text.getBoundingClientRect().bottom + TOUCH_SELECTION_GAP_PX}px`;
+  await waitFor(() =>
+    expect(boxRect().top).toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom),
+  );
 
   const barTop = bar.getBoundingClientRect().top;
   bar.style.visibility = 'hidden';

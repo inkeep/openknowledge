@@ -9,7 +9,7 @@ import { withEmptyFileList } from '../../tests/browser/editor-files.test-helper'
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { publishAskComposerHeight } from './ask-composer-inset';
 import { BubbleMenuBar } from './bubble-menu/BubbleMenuBar';
-import { EDITOR_BUBBLE_MENU_KEY } from './bubble-menu/bubble-menu-key';
+import { placedByTiptap } from './bubble-menu/placed-by-tiptap.test-helper';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { sharedExtensions } from './extensions/shared';
 import { getSharedMarkdownManager } from './utils/md-singleton';
@@ -166,21 +166,6 @@ async function toolbarShows(): Promise<void> {
   await painted();
 }
 
-function placedByTiptap(editor: Editor): Promise<DOMRect> {
-  const bar = toolbar.element();
-  if (!(bar instanceof HTMLElement)) throw new Error('The toolbar is not an HTML element');
-  const { promise, resolve } = Promise.withResolvers<DOMRect>();
-  const placed = new MutationObserver(() => {
-    if (bar.style.width !== 'max-content') return;
-    placed.disconnect();
-    resolve(bar.getBoundingClientRect());
-  });
-  bar.style.width = `${bar.offsetWidth}px`;
-  placed.observe(bar, { attributes: true, attributeFilter: ['style'] });
-  editor.view.dispatch(editor.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'updatePosition'));
-  return promise;
-}
-
 const PLACES = [
   {
     selection: 'a selection taller than the pane that starts above it',
@@ -220,7 +205,7 @@ test.each(PLACES)(
     const placed = toolbar.element().getBoundingClientRect();
     expectInsidePane(placed);
 
-    const again = await placedByTiptap(editor);
+    const again = await placedByTiptap(editor, toolbar);
     expect(Math.abs(again.top - placed.top)).toBeLessThanOrEqual(1);
     expect(Math.abs(again.left - placed.left)).toBeLessThanOrEqual(1);
   },

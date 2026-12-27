@@ -44,6 +44,20 @@ interface EditorSizeOptions {
   apply: (state: Pick<MiddlewareState, 'elements'>) => void;
 }
 
+function visibleBottomPx({ bottom }: { bottom: number }): number {
+  const viewport = window.visualViewport;
+  if (!viewport) return Math.min(bottom, window.innerHeight);
+  const pageTop = document.documentElement.getBoundingClientRect().top;
+  return Math.min(bottom, pageTop + viewport.pageTop + viewport.height);
+}
+
+function barsAboveKeyboardPx(boundary: Element | null): number {
+  const bars = publishedAskComposerHeightPx() + readRootInlinePxVar('--conflict-footer-height');
+  if (!boundary) return bars;
+  const box = boundary.getBoundingClientRect();
+  return Math.max(0, bars - (box.bottom - visibleBottomPx(box)));
+}
+
 // precedent #floating-ui-positioning
 export function deriveEditorClipOptions(
   editor: Editor,
@@ -53,7 +67,7 @@ export function deriveEditorClipOptions(
     const boundary = resolveRegionBoundary(editor);
     const padding = {
       top: regionTopInsetPx(editor, boundary, anchor),
-      bottom: publishedAskComposerHeightPx() + readRootInlinePxVar('--conflict-footer-height'),
+      bottom: barsAboveKeyboardPx(boundary),
     };
     return boundary ? { boundary, padding } : { padding };
   };
@@ -63,7 +77,7 @@ export function editorVisibleBand(editor: Editor, pos: number): { top: number; b
   const { boundary, padding } = deriveEditorClipOptions(editor, docPosRegionAnchor(editor, pos))();
   const box = boundary?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
   const top = box.top + padding.top;
-  return { top, bottom: Math.max(top, box.bottom - padding.bottom) };
+  return { top, bottom: Math.max(top, visibleBottomPx(box) - padding.bottom) };
 }
 
 function regionTopInsetPx(editor: Editor, boundary: Element | null, anchor: RegionAnchor): number {
@@ -77,6 +91,7 @@ function resolveRegionBoundary(editor: Editor): Element | null {
 }
 
 export const SELECTION_SURFACE_GAP_PX = 8;
+export const TOUCH_SELECTION_GAP_PX = 32;
 
 const PANE_GUTTER_PX = 8;
 
@@ -122,7 +137,7 @@ export function editorShiftBounds(
   return {
     top: box.top + padding.top,
     right: box.right - padding.right,
-    bottom: box.bottom - padding.bottom,
+    bottom: visibleBottomPx(box) - padding.bottom,
     left: box.left + padding.left,
   };
 }

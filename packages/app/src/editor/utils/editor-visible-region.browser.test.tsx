@@ -1,5 +1,5 @@
 import { Editor } from '@tiptap/core';
-import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { publishAskComposerHeight } from '../ask-composer-inset';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { sharedExtensions } from '../extensions/shared';
@@ -71,6 +71,44 @@ describe('the part of the page that nothing covers', () => {
     conflictBar('auto');
     expect([covered(), inset().padding.bottom]).toEqual([0, 0]);
   });
+
+  test('ends at the keyboard where that covers the bars', () => {
+    const { editor, pane } = openPane('<p>Text</p>');
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    publishAskComposerHeight(120);
+    const { bottom } = pane.getBoundingClientRect();
+    const endsWithKeyboardAt = (height: number) => {
+      vi.stubGlobal('visualViewport', { pageTop: 0, height });
+      const { padding } = deriveEditorClipOptions(editor, () => null)();
+      return [padding.bottom, editorVisibleBand(editor, 1).bottom];
+    };
+
+    expect(endsWithKeyboardAt(bottom - 80)).toEqual([40, bottom - 120]);
+    expect(endsWithKeyboardAt(bottom - 200)).toEqual([0, bottom - 200]);
+  });
+
+  test.each([
+    { engine: 'the page', from: 0 },
+    { engine: 'its visible part, as on an iPhone', from: -150 },
+  ])(
+    'ends at the keyboard when that has moved the page up, in a browser that measures from $engine',
+    ({ from }) => {
+      const { editor, pane } = openPane('<p>Text</p>');
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+        document.documentElement.style.marginTop = '';
+      });
+      publishAskComposerHeight(120);
+      document.documentElement.style.marginTop = `${from}px`;
+      pane.style.top = `${50 + from}px`;
+      vi.stubGlobal('visualViewport', { offsetTop: 150, pageTop: 150, height: 100 });
+
+      expect(deriveEditorClipOptions(editor, () => null)().padding.bottom).toBe(20);
+      expect(editorVisibleBand(editor, 1).bottom).toBe(230 + from);
+    },
+  );
 
   test('is empty, not upside down, when the bars are taller than the pane', () => {
     const { editor } = openPane('<p>Text</p>');
