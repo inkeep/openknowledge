@@ -29,32 +29,41 @@ public enum HostState {
     _ paths: HostPaths, alive: (pid_t) -> Bool = ProcessTree.isRunning,
     startedAtMs: (pid_t) -> Int? = ProcessTree.startedAtMs
   ) -> (owner: GatewayOwner, pid: pid_t?) {
-    let unresolved: (GatewayOwner, pid_t?) = paths.oss && FileManager.default.fileExists(atPath: paths.discoveryPath)
-      ? (.unverified, nil) : (.none, nil)
+    let observed = inspectGateway(paths, alive: alive, startedAtMs: startedAtMs)
+    return (observed.owner, observed.pid)
+  }
+
+  static func inspectGateway(
+    _ paths: HostPaths, alive: (pid_t) -> Bool = ProcessTree.isRunning,
+    startedAtMs: (pid_t) -> Int? = ProcessTree.startedAtMs
+  ) -> (owner: GatewayOwner, pid: pid_t?, startedAt: String?) {
+    let unresolved: (GatewayOwner, pid_t?, String?) = paths.oss && FileManager.default.fileExists(atPath: paths.discoveryPath)
+      ? (.unverified, nil, nil) : (.none, nil, nil)
     guard let data = trustedData(paths, paths.discoveryPath),
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let version = jsonInteger(object["discoveryVersion"]), let pid = jsonInteger(object["pid"]).flatMap(pid_t.init(exactly:)),
       pid > 1
     else { return unresolved }
-    if version > SharedHost.discoveryVersion { return alive(pid) ? (.versionMismatch, pid) : (.none, nil) }
+    if version > SharedHost.discoveryVersion { return alive(pid) ? (.versionMismatch, pid, nil) : (.none, nil, nil) }
     guard version == SharedHost.discoveryVersion, let port = jsonInteger(object["port"]),
-      object["startedAt"] is String, let host = object["host"] as? String, ["app", "cli"].contains(host),
+      let startedAt = object["startedAt"] as? String, let host = object["host"] as? String, ["app", "cli"].contains(host),
       let socket = object["controlSocket"] as? String, object["tokenPath"] as? String == paths.tokenPath
     else { return unresolved }
     if port == 0 {
       guard object["url"] == nil, socket == paths.controlSocketPath, !paths.oss || host == "app"
       else { return unresolved }
-      guard alive(pid), !startedAfterRecord(object, live: startedAtMs(pid)) else { return (.none, nil) }
-      return (.unverified, pid)
+      guard alive(pid), !startedAfterRecord(object, live: startedAtMs(pid)) else { return (.none, nil, nil) }
+      return (.unverified, pid, startedAt)
     }
     guard (1...65535).contains(port), let url = object["url"] as? String, loopback(url, port: port)
     else { return unresolved }
     if paths.oss && (socket != paths.controlSocketPath || host != "app") {
-      return (.unverified, pid)
+      return (.unverified, pid, nil)
     }
-    guard alive(pid) else { return (.none, nil) }
-    if startedAfterRecord(object, live: startedAtMs(pid)) { return (.none, nil) }
-    return jsonBoolean(object["draining"]) == true ? (.none, pid) : (.unverified, pid)
+    guard alive(pid) else { return (.none, nil, nil) }
+    if startedAfterRecord(object, live: startedAtMs(pid)) { return (.none, nil, nil) }
+    if jsonBoolean(object["draining"]) == true { return (.none, pid, nil) }
+    return (.unverified, pid, socket == paths.controlSocketPath ? startedAt : nil)
   }
 
   public static func matchesOSS(_ paths: HostPaths, hello: [String: Any]) -> Bool {

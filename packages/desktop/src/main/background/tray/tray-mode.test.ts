@@ -40,7 +40,7 @@ import {
 import type { MenuItemConstructorOptions } from 'electron';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { registerWindowsProcessStartReader } from '../../../../../cli/src/commands/windows-process-start-reader.ts';
-import { BACKGROUND_START_TRIES } from '../start-tries.ts';
+import { BACKGROUND_START_TRIES, BACKGROUND_START_WAIT_MS } from '../start-tries.ts';
 import {
   olderProtocol,
   serveLiveHost,
@@ -263,9 +263,9 @@ afterEach(() => {
 });
 
 const until = async (done: () => boolean): Promise<void> => {
-  const deadline = Date.now() + 5_000;
+  const deadline = performance.now() + 5_000;
   while (!done()) {
-    if (Date.now() > deadline) throw new Error('timed out waiting for the tray');
+    if (performance.now() > deadline) throw new Error('timed out waiting for the tray');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 };
@@ -501,6 +501,9 @@ test('beside a live background process that refuses the tray protocol, the tray 
 test('beside a live background process whose control socket drops the hello, the tray shows it cannot verify the process and starts no host', async () => {
   const { home, paths } = trayHome();
   await serveLiveHostDroppingHello(paths);
+  const now = Date.now;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + BACKGROUND_START_WAIT_MS);
+  onTestFinished(() => clock.mockRestore());
   startTray(home);
   await until(() =>
     labels(fake.FakeTray.created[0]?.openMenu()).includes(
@@ -1016,15 +1019,94 @@ test('an app-opened tray reports a host it cannot verify, then exits once that h
   expect(hostLaunches()).toEqual([]);
 });
 
+const stopAnswering = async (paths: BackgroundHostPaths, host: ControlServer) => {
+  const heldSocket = `${paths.controlSocketPath}.held`;
+  renameSync(paths.controlSocketPath, heldSocket);
+  const closed = host.close();
+  renameSync(heldSocket, paths.controlSocketPath);
+  await closed;
+};
+
+const leaveUnansweredSocket = async (paths: BackgroundHostPaths) =>
+  stopAnswering(paths, await serveHostAt(paths));
+
+const UNANSWERED = { value: { kind: 'unverified', category: 'control-unanswered' } };
+
+test.skipIf(process.platform === 'win32')(
+  'the tray warns only after a new background process has had 20 seconds to answer and never starts a second one',
+  async () => {
+    const { home, paths } = trayHome();
+    await leaveUnansweredSocket(paths);
+    const started = Date.now();
+    writeDiscovery(paths, process.pid, { startedAt: new Date(started).toISOString() });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(started + 5_000);
+    onTestFinished(() => clock.mockRestore());
+
+    startTray(home);
+    await until(() => refusals() === 1);
+    const [tray] = fake.FakeTray.created;
+    expect(vi.mocked(inspectGatewayOwner).mock.settledResults.at(-1)).toMatchObject(UNANSWERED);
+    expect(tray?.toolTip).toBe('OpenKnowledge Cloud');
+    expect(labels(tray?.openMenu())).toEqual([
+      'OpenKnowledge Cloud',
+      '---',
+      'Open OpenKnowledge Cloud',
+      'Settings…',
+    ]);
+    expect(hostLaunches()).toEqual([]);
+
+    clock.mockReturnValue(started + 20_000);
+    vi.advanceTimersByTime(RECONNECT_MS);
+    await until(() => tray?.toolTip === CANNOT_VERIFY_TIP);
+    expect(hostLaunches()).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'the tray warns at once when a new background process that has answered it goes silent',
+  async () => {
+    const { home, paths } = trayHome();
+    const host = await serveHostAt(paths, { 'menu-view': () => MENU_VIEW });
+    startTray(home);
+    await until(() => subscribed(host));
+
+    await stopAnswering(paths, host);
+    await until(() => refusals() === 1);
+    expect(vi.mocked(inspectGatewayOwner).mock.settledResults.at(-1)).toMatchObject(UNANSWERED);
+    await until(() => fake.FakeTray.created[0]?.toolTip === CANNOT_VERIFY_TIP);
+    expect(hostLaunches()).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === 'win32').each([
+  ['turned it away', serveLiveHostDroppingHello, CANNOT_VERIFY_TIP],
+  ['needs a newer app', newerHost, 'OpenKnowledge Cloud, needs you: update'],
+])(
+  'the tray warns at once when a new background process that %s goes silent',
+  async (_, refuse, tip) => {
+    const { home, paths } = trayHome();
+    await refuse(paths);
+    startTray(home);
+    await until(() => fake.FakeTray.created[0]?.toolTip === tip);
+    const [tray] = fake.FakeTray.created;
+    expect.assert(tray);
+
+    rmSync(paths.controlSocketPath, { force: true });
+    await leaveUnansweredSocket(paths);
+    tray.toolTip = '';
+    vi.advanceTimersByTime(RECONNECT_MS);
+    await until(() => tray.toolTip !== '');
+    expect(vi.mocked(inspectGatewayOwner).mock.settledResults.at(-1)).toMatchObject(UNANSWERED);
+    expect(tray.toolTip).toBe(CANNOT_VERIFY_TIP);
+    expect(hostLaunches()).toEqual([]);
+  },
+);
+
 test.skipIf(process.platform === 'win32')(
   'an app-opened tray leaves running a host that stops answering before the first connection',
   async () => {
     const { home, paths } = trayHome();
-    const host = await serveHostAt(paths);
-    const heldSocket = `${paths.controlSocketPath}.held`;
-    renameSync(paths.controlSocketPath, heldSocket);
-    await host.close();
-    renameSync(heldSocket, paths.controlSocketPath);
+    await leaveUnansweredSocket(paths);
     const startedAt = new Date().toISOString();
     writeDiscovery(paths, process.pid, { startedAt });
     const inspections = vi.mocked(inspectGatewayOwner).mock;
@@ -1043,9 +1125,7 @@ test.skipIf(process.platform === 'win32')(
     startTray(home, { OK_DESKTOP_TRAY_HOST: `${process.pid}@${startedAt}` }, ['--opened-by-app']);
     await inspected(1);
     await until(() => fake.FakeTray.created[0]?.toolTip === CANNOT_VERIFY_TIP);
-    expect(inspections.settledResults.at(-1)).toMatchObject({
-      value: { kind: 'unverified', category: 'control-unanswered' },
-    });
+    expect(inspections.settledResults.at(-1)).toMatchObject(UNANSWERED);
     const polls = Math.ceil(HOST_STOP_WAIT_MS / 15_000) + 1;
     for (let poll = 1; poll <= polls; poll += 1) {
       elapsed += 15_000;

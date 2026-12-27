@@ -51,6 +51,7 @@ import {
 } from '../client/app-host.ts';
 import { type HostLog, spawnLoggedProcess } from '../client/logged-spawn.ts';
 import { answerStartAtLoginArgument, BACKGROUND_ARG } from '../login/start-at-login.ts';
+import { BACKGROUND_START_WAIT_MS, stillStarting } from '../start-tries.ts';
 import {
   createTrayHostConnector,
   parseHostStopReason,
@@ -91,8 +92,6 @@ export function trayLaunchRefusal(facts: {
   if (facts.stopping) return 'stopping';
   return null;
 }
-
-const TRAY_START_WAIT_MS = 20_000;
 
 const CRASH_HANDLER_PIPE_ENV = 'CHROME_CRASHPAD_PIPE_NAME';
 
@@ -249,10 +248,12 @@ export function runBackgroundTray(options: {
   let darkTaskbar = false;
   let control: ControlClient | null = null;
   let newerHost = false;
+  let answeredPid: number | undefined;
   let unverifiedOwner: {
     readonly pid: number;
     readonly cause: string;
     readonly diagnosticSaved: boolean;
+    readonly starting: boolean;
   } | null = null;
   let diagnosticWriteFailed = false;
   let exitedHostPid: number | undefined;
@@ -375,8 +376,8 @@ export function runBackgroundTray(options: {
     },
     facts: () => ({
       newerHost,
-      unverified: unverifiedOwner !== null,
-      launchLimit: connector.stoppedTrying(),
+      unverified: unverifiedOwner !== null && !unverifiedOwner.starting,
+      launchLimit: unverifiedOwner?.starting ? null : connector.stoppedTrying(),
     }),
     control: () => control,
     darkTaskbar: () => darkTaskbar,
@@ -472,6 +473,7 @@ export function runBackgroundTray(options: {
         ),
       );
     control = client;
+    answeredPid = client.hello.pid;
     newerHost = false;
     exitedHostPid = undefined;
     unverifiedOwner = null;
@@ -593,6 +595,11 @@ export function runBackgroundTray(options: {
         );
       newerHost = owner.kind === 'too-new';
       stoppingHostPid = owner.kind === 'stopping' ? owner.pid : null;
+      if (
+        owner.kind === 'too-new' ||
+        (owner.kind === 'unverified' && owner.category !== 'control-unanswered')
+      )
+        answeredPid = owner.pid;
       if (owner.kind === 'unverified') {
         if (unverifiedOwner?.pid !== owner.pid || unverifiedOwner.cause !== owner.cause) {
           options.log(
@@ -616,7 +623,15 @@ export function runBackgroundTray(options: {
         if (!saved && !diagnosticWriteFailed)
           options.log({}, 'the background process diagnostic could not be saved');
         diagnosticWriteFailed = !saved;
-        unverifiedOwner = { pid: owner.pid, cause: owner.cause, diagnosticSaved: saved };
+        unverifiedOwner = {
+          pid: owner.pid,
+          cause: owner.cause,
+          diagnosticSaved: saved,
+          starting:
+            firstHost === undefined &&
+            owner.pid !== answeredPid &&
+            stillStarting(paths, owner, BACKGROUND_START_WAIT_MS, Date.now()),
+        };
         if (!expected && firstHost === undefined && unansweredRecovery === null)
           unansweredRecovery = endIfUnanswered(owner)
             .catch((error: unknown) =>
@@ -659,7 +674,7 @@ export function runBackgroundTray(options: {
         options.log({ cause }, 'tray host unavailable');
       tray.disconnected();
     },
-    startWaitMs: TRAY_START_WAIT_MS,
+    startWaitMs: BACKGROUND_START_WAIT_MS,
     pollMs: 250,
   });
 

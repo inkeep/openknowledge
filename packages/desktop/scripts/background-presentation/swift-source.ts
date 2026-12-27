@@ -28,6 +28,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { SYNC_DOT_COLORS, SYNC_DOT_RING_OPACITY } from '@inkeep/openknowledge-core/sync-tone';
 import { TOKEN_TOLERANCE_MS } from '@inkeep/openknowledge-server';
+import { BACKGROUND_START_WAIT_MS } from '../../src/main/background/start-tries.ts';
 import { menuIconFiles } from '../../src/main/background/tray/icons/menu-icons.ts';
 
 export const SWIFT_PRESENTATION_PATH =
@@ -277,6 +278,7 @@ function hostEnum(): string[] {
   return [
     'public enum SharedHost {',
     `  public static let discoveryVersion = ${GATEWAY_DISCOVERY_VERSION}`,
+    `  package static let startWaitSeconds = ${BACKGROUND_START_WAIT_MS / 1000}`,
     `  public static let processStartToleranceMs = ${TOKEN_TOLERANCE_MS}`,
     `  public static let iconQuitArgument = ${swiftString(ICON_QUIT_ARGUMENT)}`,
     `  public static let iconQuitStayedSuffix = ${swiftString(ICON_QUIT_STAYED_SUFFIX)}`,

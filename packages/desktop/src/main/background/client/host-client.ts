@@ -55,7 +55,6 @@ import {
   type HostSafetyDiagnostic,
   hostShutdownCause,
   inspectGatewayOwner,
-  inspectGatewayRecord,
   isProcessAlive,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
@@ -104,6 +103,7 @@ import {
   BACKGROUND_START_TRIES,
   BACKGROUND_START_TRY_WINDOW_MS,
   BACKGROUND_START_WAIT_MS,
+  stillStarting,
 } from '../start-tries.ts';
 import type { BrainServerConnection } from './brain-server.ts';
 import { BackgroundHostDrainError } from './update-drain.ts';
@@ -416,19 +416,6 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     return saved;
   };
 
-  const stillStarting = (owner: {
-    readonly pid: number;
-    readonly category: GatewayOwnerFailure;
-  }): boolean => {
-    if (owner.category !== 'control-unanswered' || owner.pid === answeredPid) return false;
-    const listed = inspectGatewayRecord(deps.paths);
-    return (
-      listed.kind === 'host' &&
-      listed.discovery.pid === owner.pid &&
-      (deps.now ?? Date.now)() - Date.parse(listed.discovery.startedAt) < STARTING_WITHOUT_ANSWER_MS
-    );
-  };
-
   const reportUnverifiedOwner = (owner: {
     readonly pid: number;
     readonly cause: string;
@@ -459,7 +446,12 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       category: owner.category,
       diagnosticSaved: saved,
     };
-    setStatus(stillStarting(owner) ? 'connecting' : 'unverified');
+    const now = (deps.now ?? Date.now)();
+    setStatus(
+      owner.pid !== answeredPid && stillStarting(deps.paths, owner, STARTING_WITHOUT_ANSWER_MS, now)
+        ? 'connecting'
+        : 'unverified',
+    );
   };
 
   const unverifiedMessage = () => {

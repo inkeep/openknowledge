@@ -123,6 +123,15 @@ private func withoutLogPath(_ items: Any?) -> [[String: Any]] {
   }
   try HostState.writePrivate(paths, paths.discoveryPath, record())
   #expect(HostState.gatewayOwner(paths) == .unverified)
+  var requests = LaunchRequests()
+  let initial = requests.menuObservation(paths, connected: false, refusal: nil)
+  #expect(MenuMode.hostDown(initial.facts) == .starting)
+  #expect(initial.pid == nil)
+  requests.checkedForHost = true
+  let unreachable = requests.menuObservation(paths, connected: false, refusal: nil)
+  #expect(unreachable.owner == .unverified)
+  #expect(unreachable.pid == getpid())
+  #expect(requests.menuObservation(paths, connected: true, refusal: nil).owner == .none)
   #expect(HostState.gatewayOwner(paths, alive: { _ in false }) == .none)
   try HostState.writePrivate(paths, paths.discoveryPath, record(["discoveryVersion": SharedHost.discoveryVersion + 1]))
   #expect(HostState.gatewayOwner(paths) == .versionMismatch)
@@ -138,6 +147,48 @@ private func withoutLogPath(_ items: Any?) -> [[String: Any]] {
   chmod(paths.discoveryPath, 0o644)
   #expect(HostState.gatewayOwner(paths) == .none)
   #expect(ProcessTree.isRunning(getpid()))
+}
+
+@Test func aNewProcessGetsTimeToAnswerWithoutChangingOwnership() throws {
+  let started = Date(timeIntervalSince1970: 1_800_000_000)
+  let pid = getpid()
+  for home in [".openknowledge-cloud", ".openknowledge-oss"] {
+    let paths = temporaryHome("start", userHomeDirName: home)
+    defer { try? FileManager.default.removeItem(atPath: paths.home) }
+    var record: [String: Any] = [
+      "discoveryVersion": SharedHost.discoveryVersion, "pid": Int(pid), "port": 0,
+      "startedAt": HostState.timestamp(started), "host": "app", "tokenPath": paths.tokenPath,
+      "controlSocket": paths.controlSocketPath,
+    ]
+    var requests = LaunchRequests()
+    requests.checkedForHost = true
+    func menu(after seconds: TimeInterval, connected: Bool = false) -> HostDownMode {
+      let observation = requests.menuObservation(
+        paths, connected: connected, refusal: paths.oss && !connected ? .unverified : nil,
+        now: started.addingTimeInterval(seconds))
+      return MenuMode.hostDown(observation.facts)
+    }
+    for port in [0, 24819] {
+      record["port"] = port
+      if port != 0 { record["url"] = "http://127.0.0.1:24819" }
+      try HostState.writePrivate(paths, paths.discoveryPath, record)
+      let observed = HostState.gatewayOwnerObservation(paths)
+      #expect(observed.owner == .unverified)
+      #expect(requests.refusedOwnerStep(observed, waiting: "login") == .keepWaiting)
+      #expect(menu(after: 5) == .starting)
+      #expect(menu(after: 20) == .unverified)
+      #expect(menu(after: 20, connected: true) == .starting)
+      requests.greetingOverdue = true
+      #expect(menu(after: 5, connected: true) == .starting)
+      #expect(menu(after: 20, connected: true) == .unverified)
+      requests.greetingOverdue = false
+    }
+    let refused = requests.menuObservation(
+      paths, connected: true, refusal: .unverified, now: started.addingTimeInterval(5))
+    #expect(MenuMode.hostDown(refused.facts) == .unverified)
+    requests.answeredPid = pid
+    #expect(menu(after: 5) == .unverified)
+  }
 }
 
 @Test func aRecordIsUnverifiedOnlyWhileItsProcessIsTheWriterThatIsNotStoppingOrCannotBeToldApart() throws {

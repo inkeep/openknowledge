@@ -215,6 +215,7 @@ public enum SharedLayout {
 
 public enum SharedHost {
   public static let discoveryVersion = 1
+  package static let startWaitSeconds = 20
   public static let processStartToleranceMs = 1000
   public static let iconQuitArgument = "--quit-from-icon"
   public static let iconQuitStayedSuffix = ".quit-from-icon.stayed"

@@ -9,7 +9,27 @@ public struct LaunchRequests {
   public private(set) var breaker = LaunchBreaker()
   public private(set) var stoppedTrying: LaunchLimitCause?
 
+  package var checkedForHost = false
+  package var greetingOverdue = false
+  package var answeredPid: pid_t?
+
   public init() {}
+
+  package func menuObservation(
+    _ paths: HostPaths, connected: Bool, refusal: GatewayOwner?, now: Date = Date()
+  ) -> (owner: GatewayOwner, pid: pid_t?, facts: HostDownFacts) {
+    let connected = connected && !greetingOverdue
+    let observed = checkedForHost && (!connected || refusal == .unverified) ? HostState.inspectGateway(paths) : nil
+    let owner = refusal ?? observed?.owner ?? .none
+    if !connected, owner == .unverified, let observed, observed.pid != answeredPid,
+      let raw = observed.startedAt,
+      let start = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw),
+      (0..<TimeInterval(SharedHost.startWaitSeconds)).contains(now.timeIntervalSince(start))
+    {
+      return (owner, observed.pid, HostDownFacts(launchLimit: nil, owner: .none))
+    }
+    return (owner, observed?.pid, HostDownFacts(launchLimit: stoppedTrying, owner: owner))
+  }
 
   public var waitingForStart: Bool { starting }
 

@@ -1,9 +1,17 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import {
   SQLITE_DRIVER_STAGING,
   stageCloudSqliteDriver,
@@ -94,7 +102,7 @@ test.for([
     const root = mkdtempSync(join(tmpdir(), 'ok-sqlite-dir-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const nativeRoot = join(root, 'native');
-    const stagingRoot = join(root, 'drivers');
+    const stagingRoot = join(root, 'Desktop Build', 'drivers');
     const arch = process.arch;
     const source = join(nativeRoot, `${platform}-${arch}-electron-150`);
     mkdirSync(source, { recursive: true });
@@ -107,6 +115,7 @@ test.for([
       `const fs = require('node:fs');
        const { join } = require('node:path');
        exports.rebuild = ({ buildPath }) => {
+         fs.writeFileSync(join(__dirname, 'build-path'), buildPath);
          const dir = join(buildPath, 'node_modules/better-sqlite3/build/Release');
          fs.mkdirSync(dir, { recursive: true });
          fs.writeFileSync(join(dir, 'better_sqlite3.node'), 'rebuilt');
@@ -124,7 +133,11 @@ test.for([
     Object.defineProperty(process, 'platform', { value: platform });
     onTestFinished(() => {
       Object.defineProperty(process, 'platform', { value: original });
+      vi.unstubAllEnvs();
     });
+    const temporary = join(root, 'Temporary Items');
+    mkdirSync(temporary);
+    vi.stubEnv('TMPDIR', temporary);
 
     await stageCloudSqliteDrivers(['--dir', '--publish', 'never'], { nativeRoot, stagingRoot });
     expect(readdirSync(stagingRoot)).toEqual([arch]);
@@ -134,6 +147,16 @@ test.for([
       'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
     );
     expect(readFileSync(binary, 'utf8')).toBe(expected);
+    if (platform === 'darwin') {
+      const buildPath = readFileSync(join(root, 'build-path'), 'utf8');
+      expect(buildPath).not.toContain(' ');
+      expect(existsSync(buildPath)).toBe(false);
+      const modules = join(stagingRoot, arch, 'node_modules');
+      expect(readdirSync(modules)).toEqual(['better-sqlite3']);
+      const staged = join(modules, 'better-sqlite3');
+      for (const entry of ['package.json', 'lib/index.js'])
+        expect(readFileSync(join(staged, entry))).toEqual(readFileSync(join(cliDriver, entry)));
+    }
   },
 );
 

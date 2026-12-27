@@ -2,12 +2,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempDisposableSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTargetPlatform, sqliteBuildArches } from './sqlite-build-targets.mjs';
@@ -88,17 +90,22 @@ export async function stageCloudSqliteDriver({
   );
 
   rmSync(stagingRoot, { recursive: true, force: true });
-  const modules = join(stagingRoot, 'node_modules');
+  using scratch =
+    prebuiltBinding === undefined
+      ? mkdtempDisposableSync(join(tmpdir().includes(' ') ? '/tmp' : tmpdir(), 'ok-sqlite-driver-'))
+      : null;
+  const buildPath = scratch?.path ?? stagingRoot;
+  const modules = join(buildPath, 'node_modules');
   mkdirSync(join(modules, 'better-sqlite3'), { recursive: true });
   for (const entry of DRIVER_SOURCE)
     cpSync(join(driver, entry), join(modules, 'better-sqlite3', entry), { recursive: true });
 
-  const keep = join(stagingRoot, 'better_sqlite3.node');
+  const keep = join(buildPath, 'better_sqlite3.node');
   if (prebuiltBinding === undefined) {
     const nodeAddonApi = packageDir(createRequire(join(driver, 'package.json')), 'node-addon-api');
     cpSync(nodeAddonApi, join(modules, 'node-addon-api'), { recursive: true, dereference: true });
     writeFileSync(
-      join(stagingRoot, 'package.json'),
+      join(buildPath, 'package.json'),
       JSON.stringify({
         name: 'ok-cloud-sqlite-driver-staging',
         private: true,
@@ -110,7 +117,8 @@ export async function stageCloudSqliteDriver({
     );
     const { rebuild } = createRequire(join(builderLib, 'package.json'))('@electron/rebuild');
     await rebuild({
-      buildPath: stagingRoot,
+      buildPath,
+      projectRootPath: buildPath,
       electronVersion,
       arch,
       onlyModules: ['better-sqlite3'],
@@ -135,7 +143,8 @@ export async function stageCloudSqliteDriver({
   mkdirSync(join(modules, 'better-sqlite3', 'build', 'Release'), { recursive: true });
   cpSync(keep, join(modules, 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node'));
   rmSync(keep);
+  if (scratch) cpSync(buildPath, stagingRoot, { recursive: true });
   console.log(
-    `[cloud-sqlite-driver] better-sqlite3 v${version(driver)} ${prebuiltBinding === undefined ? 'built' : `staged from ${prebuiltBinding.path}`} for Electron ${electronVersion} (${arch}) → ${relative(DESKTOP_ROOT, modules)}`,
+    `[cloud-sqlite-driver] better-sqlite3 v${version(driver)} ${prebuiltBinding === undefined ? 'built' : `staged from ${prebuiltBinding.path}`} for Electron ${electronVersion} (${arch}) → ${relative(DESKTOP_ROOT, join(stagingRoot, 'node_modules'))}`,
   );
 }

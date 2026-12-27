@@ -214,7 +214,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
   private func connect(trigger: String) {
     reconnectTimer?.invalidate()
-    if let connected = try? ControlSocket(path: paths.controlSocketPath) {
+    let connected = try? ControlSocket(path: paths.controlSocketPath)
+    launchRequests.checkedForHost = true
+    if let connected {
       adopt(connected)
       return
     }
@@ -249,6 +251,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
       guard let self else { return timer.invalidate() }
       if let connected = try? ControlSocket(path: self.paths.controlSocketPath) {
         timer.invalidate()
+        self.store.refusal = nil
         return self.adopt(connected)
       }
       switch self.launchRequests.refusedOwnerStep(HostState.gatewayOwnerObservation(self.paths), waiting: trigger) {
@@ -285,6 +288,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         } else {
           self.scheduleReconnect()
         }
+      } else if attempts.isMultiple(of: 10) {
+        self.render()
       }
     }
   }
@@ -340,6 +345,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   private func adopt(_ connected: ControlSocket) {
     if let previous = socket, previous !== connected { previous.close() }
     socket = connected
+    reconnectTimer?.invalidate()
+    reconnectTimer = repeating(every: 5) { [weak self] timer in
+      guard let self else { return timer.invalidate() }
+      self.launchRequests.greetingOverdue = true
+      self.render()
+    }
     connected.onClose = { [weak self] in self?.lost(connected) }
     let expected = launchRequests.adoptedService ?? config.service
     connected.greet(client: "tray", version: config.version, holding: true, accepts: { [config, paths] hello in
@@ -354,8 +365,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         case .newerHost(let message), .unverified(let message):
           NSLog("%@", "OpenKnowledge menu bar: the background process did not accept this menu bar: \(message)")
           DispatchQueue.main.async {
-            self?.store.refusal = failure.owner
-            self?.render()
+            guard let self, self.socket === connected else { return }
+            self.greetingEnded()
+            self.store.refusal = failure.owner
+            self.render()
           }
         case .lost(let cause):
           NSLog("%@", "OpenKnowledge menu bar: the greeting to the background process failed, reconnecting: \(cause)")
@@ -368,8 +381,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
       let service = OSSService(hello: hello)
       DispatchQueue.main.async {
         guard let self, self.socket === connected else { return }
+        self.greetingEnded()
+        self.launchRequests.answeredPid = hello["pid"] as? pid_t
         self.launchRequests.connected(to: self.paths.oss ? service : nil)
         self.store.refusal = nil
+        self.render()
         connected.onEvent = { [weak self] topic, body in self?.handle(topic: topic, body: body) }
         connected.onAsk = { [weak self] kind, params in self?.answer(kind: kind, params: params) }
         connected.send(kind: "subscribe", params: ["topics": service == .device ? ["menu"] : ["folders", "menu"]])
@@ -378,9 +394,15 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func greetingEnded() {
+    reconnectTimer?.invalidate()
+    launchRequests.greetingOverdue = false
+  }
+
   private func lost(_ connection: ControlSocket) {
     guard socket === connection else { return }
     socket = nil
+    greetingEnded()
     store.view = nil
     store.layout = nil
     store.refusal = nil
@@ -478,10 +500,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   }
 
   private func render() {
-    let observation = socket == nil || store.refusal == .unverified
-      ? HostState.gatewayOwnerObservation(paths) : (owner: GatewayOwner.none, pid: nil as pid_t?)
-    let owner = store.refusal ?? observation.owner
-    if owner == .unverified, let pid = observation.pid {
+    let observation = launchRequests.menuObservation(paths, connected: socket != nil, refusal: store.refusal)
+    if observation.owner == .unverified, let pid = observation.pid {
       let cause: HostState.OwnerSafetyCause = store.refusal == .unverified
         ? .unsupportedControlProtocol : .ownerUnverified
       let diagnostic = "\(pid):\(cause.rawValue)"
@@ -498,7 +518,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
       lastSafetyDiagnostic = nil
       lastSafetyDiagnosticFailure = nil
     }
-    store.facts = HostDownFacts(launchLimit: launchRequests.stoppedTrying, owner: owner)
+    store.facts = observation.facts
     let presentation = store.presentation()
     statusItem.button?.image = StatusGlyph.image(
       for: presentation.glyph, description: presentation.accessibilityLabel(product: config.productName))
