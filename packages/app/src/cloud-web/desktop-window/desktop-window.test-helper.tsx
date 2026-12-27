@@ -12,7 +12,7 @@ import { createBrowserHistory } from '@tanstack/react-router';
 import { waitFor } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import { StrictMode } from 'react';
-import { expect, onTestFinished } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { TerminalWindowRoot } from '@/components/desktop-root-app';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -155,7 +155,7 @@ export function appMembers(
         menuListeners.delete(listener);
       };
     },
-    signalThemeApplied: () => {},
+    signalThemeApplied: vi.fn(),
     editor: { notifyViewMenuStateChanged: () => {} } as unknown as OkDesktopBridge['editor'],
   };
 }

@@ -326,7 +326,6 @@ test('files that exist, are gone or were left out on purpose each say so, and ea
     const row = await screen.findByRole('button', {
       name: 'File dist/bundle.js, line 5. Go to reference.',
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
     const firstReference = screen.getByRole('button', {
       name: 'Missing image gone.png, line 7. Go to reference.',
     });
@@ -343,7 +342,8 @@ test('files that exist, are gone or were left out on purpose each say so, and ea
       screen.getByRole('button', {
         name: 'Excluded image ignored/draft.png, line 9. Go to reference.',
       }),
-    ).toBeTruthy();
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show 1 more' })).toBeNull();
     expect(screen.getAllByText('Missing')).toHaveLength(3);
     expect(screen.getAllByText('Excluded')).toHaveLength(1);
     expect(screen.queryByText('Unresolvable')).toBeNull();

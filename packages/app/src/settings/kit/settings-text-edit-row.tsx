@@ -365,6 +365,7 @@ function SettingsTextEditForm<TIntent, TRead>({
   readonly onFinished: () => void;
   readonly blockedMessage?: string;
 }) {
+  const { t } = useLingui();
   const edited = useRef(draft !== undefined);
   const form = useForm<{ value: string }>({ defaultValues: { value: draft ?? value } });
   const { field, fieldState } = useController({
@@ -402,20 +403,19 @@ function SettingsTextEditForm<TIntent, TRead>({
   };
   const [sent, setSent] = useState<string | null>(null);
   const attempted = sent !== null;
+  const [olderValue, setOlderValue] = useState<string | null>(null);
   const typed = useWatch({ control: form.control, name: 'value' });
   const example = fieldExample?.(typed) ?? null;
-  const failedOnField =
+  const refusal =
     attempted && write.failure !== undefined && write.status === 'not-saved'
       ? (fieldFailure?.(write.failure) ?? null)
       : null;
-  useEffect(() => {
-    if (failedOnField !== null)
-      form.setError('value', { type: 'server', message: failedOnField }, { shouldFocus: true });
-  }, [form, failedOnField]);
   const failure =
-    attempted && failedOnField === null
-      ? failureMessage(failureWords, write.status, write.failure)
-      : null;
+    refusal !== null && olderValue !== null
+      ? t`Couldn't save ${olderValue}. ${refusal}`
+      : attempted && refusal === null
+        ? failureMessage(failureWords, write.status, write.failure)
+        : null;
 
   const finishUnlessEdited = (submitted: string) => {
     if (form.getValues('value') === submitted) onFinished();
@@ -461,7 +461,14 @@ function SettingsTextEditForm<TIntent, TRead>({
         release();
         finishUnlessEdited(submitted);
       },
-      onFailed: release,
+      onFailed: ({ failure: reason }) => {
+        release();
+        const older = submitted.trim();
+        const stillTyped = form.getValues('value').trim() === older;
+        setOlderValue(stillTyped ? null : older);
+        const message = stillTyped ? fieldFailure?.(reason) : null;
+        if (message) form.setError('value', { type: 'server', message }, { shouldFocus: true });
+      },
     });
     if (!committed) {
       release();

@@ -3,14 +3,16 @@ import axe from 'axe-core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { noticeTitlesUntilNow, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { readMentionPeople } from '@/lib/data/mention-people';
+import { queryClient } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
   type SettingsApiFake,
   type SettingsApiOperation,
 } from '@/lib/data/settings-api.test-helper';
+import { notePageAccountChanged, resetPageAccountForTests } from '@/lib/page-account';
 import { absoluteTime } from '@/lib/time-display';
 import { MOTIONS, preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -470,25 +472,107 @@ test('a lost invite response finds the new invitation without claiming delivery 
   );
 });
 
+const WORKSPACE_LIMIT = {
+  status: 409,
+  code: 'INVITATION_LIMIT',
+  data: { limit: 'workspace', maximum: 100, retryAt: RETRY_AT },
+} as const;
+const WORKSPACE_LIMIT_WORDS = `Not sent: this workspace reached its limit of 100 invitations in 24 hours. Try again after ${RETRY_TIME}.`;
+
 test('a refused invitation says why on the guest form and keeps the address', async () => {
   const { fake, form, input, submit } = await openPeople('team');
-  fake.failNext('workspaces.invitations.create', {
-    status: 409,
-    code: 'INVITATION_LIMIT',
-    data: { limit: 'workspace', maximum: 100, retryAt: RETRY_AT },
-  });
+  renderWithI18n(<BaseToaster />);
+  fake.failNext('workspaces.invitations.create', WORKSPACE_LIMIT);
   await userEvent.fill(input, 'guest@outside.test');
   await userEvent.click(within(form).getByRole('combobox', { name: 'Guest role' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Editor' }));
   await userEvent.click(submit);
-  expect((await within(form).findByRole('alert')).textContent).toBe(
-    `Not sent: this workspace reached its limit of 100 invitations in 24 hours. Try again after ${RETRY_TIME}.`,
-  );
+  expect((await within(form).findByRole('alert')).textContent).toBe(WORKSPACE_LIMIT_WORDS);
+  expect(await noticeTitlesUntilNow()).toEqual([]);
   expect(input).toHaveValue('guest@outside.test');
   expect(
     fake.requests.find((r) => r.operation === 'workspaces.invitations.create')?.body,
   ).toMatchObject({ role: 'editor', kind: 'brain' });
 });
+
+const INVITATION_FAILURES = {
+  'its email fails': (fake: SettingsApiFake) => {
+    fake.invitationEmail = 'failed';
+  },
+  'it is refused': (fake: SettingsApiFake) =>
+    fake.failNext('workspaces.invitations.create', WORKSPACE_LIMIT),
+};
+
+async function inviteAndHoldTheAnswer(failure: keyof typeof INVITATION_FAILURES) {
+  const { fake, form, input, submit, dialog } = await openPeople('team');
+  renderWithI18n(<BaseToaster />);
+  INVITATION_FAILURES[failure](fake);
+  const answer = fake.hold('workspaces.invitations.create');
+  onTestFinished(() => answer.release());
+  await userEvent.fill(input, 'guest@outside.test');
+  await userEvent.click(submit);
+  await answer.reached;
+  return { answer, form, dialog };
+}
+
+async function leavePeopleBeforeTheAnswer(failure: keyof typeof INVITATION_FAILURES) {
+  const { answer, form, dialog } = await inviteAndHoldTheAnswer(failure);
+  await userEvent.click(within(dialog).getByRole('link', { name: 'General' }));
+  await screen.findByRole('dialog', { name: 'General' });
+  expect(form).not.toBeInTheDocument();
+  return answer;
+}
+
+test('a guest invitation still offers its link after leaving People when its email fails', async () => {
+  const answer = await leavePeopleBeforeTheAnswer('its email fails');
+  answer.release();
+
+  const warning = await screen.findByRole('dialog', {
+    name: "Invitation created, but the email didn't send. Copy the link to share it.",
+  });
+  expect(within(warning).getByRole('button', { name: 'Copy link' })).toBeVisible();
+});
+
+test('a guest invitation refused after leaving People says why and for whom', async () => {
+  const answer = await leavePeopleBeforeTheAnswer('it is refused');
+  answer.release();
+
+  await expect
+    .poll(shownNotices)
+    .toEqual([{ type: 'error', title: WORKSPACE_LIMIT_WORDS, description: 'guest@outside.test' }]);
+});
+
+test('a guest invitation refused while settings are still closing says why and for whom', async () => {
+  await preferMotion('no-preference');
+  const slowExit = document.head.appendChild(document.createElement('style'));
+  slowExit.textContent =
+    '[data-slot="dialog-content"][data-closed]{animation-duration:60s!important}';
+  onTestFinished(() => slowExit.remove());
+  const { answer, form, dialog } = await inviteAndHoldTheAnswer('it is refused');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await expect.poll(() => dialog.hasAttribute('data-closed')).toBe(true);
+  answer.release();
+
+  await expect.poll(() => within(form).queryByRole('alert', { hidden: true })).not.toBeNull();
+  await expect
+    .poll(shownNotices)
+    .toEqual([{ type: 'error', title: WORKSPACE_LIMIT_WORDS, description: 'guest@outside.test' }]);
+});
+
+test.each(['its email fails', 'it is refused'] as const)(
+  'a guest invitation shows nothing to the next account when %s',
+  async (failure) => {
+    onTestFinished(resetPageAccountForTests);
+    const answer = await leavePeopleBeforeTheAnswer(failure);
+    notePageAccountChanged();
+    expect(queryClient.isMutating()).toBe(1);
+    answer.release();
+
+    await expect.poll(() => queryClient.isMutating()).toBe(0);
+    expect(await noticeTitlesUntilNow()).toEqual([]);
+  },
+);
+
 test('a company email stays in the guest field and opens a separate member invitation without sending it', async () => {
   const { fake, input, submit, form } = await openPeople('team');
   fake.failNext('workspaces.invitations.create', {

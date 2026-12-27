@@ -5574,6 +5574,9 @@ msgstr "Не удалось сохранить {file}: {detail}"
 msgid "Couldn't save {name}"
 msgstr "Не удалось сохранить {name}"
 
+msgid "Couldn't save {olderValue}. {refusal}"
+msgstr "Не удалось сохранить {olderValue}. {refusal}"
+
 msgid "Couldn't save a copy of {fileName} to attach it."
 msgstr "Не удалось сохранить копию файла {fileName}, чтобы прикрепить её."
 

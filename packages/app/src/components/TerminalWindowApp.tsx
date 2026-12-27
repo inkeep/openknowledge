@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { readSessionAgainOnSignals } from '@/cloud-web/desktop-window/start-desktop-window';
 import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
+import { useWindowOnlyThemeReport } from '@/hooks/use-theme-bridge';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { DeviceSettingsHost } from '@/settings/root/DeviceSettingsHost';
 import { SessionsHost } from './SessionsHost';
@@ -14,6 +15,7 @@ interface TerminalWindowAppProps {
 }
 
 export function TerminalWindowApp({ bridge }: TerminalWindowAppProps) {
+  useWindowOnlyThemeReport(bridge);
   const queries = useQueryClient();
   useEffect(() => readSessionAgainOnSignals(queries), [queries]);
   const { resolvedTheme } = useTheme();

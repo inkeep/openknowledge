@@ -151,6 +151,7 @@ test("a signed-out main window with no start target and no ready local brain lan
 
   await window.shownAt('/this-device/');
   expect(await screen.findByText(OPENED_LATER_BUT_UNAVAILABLE.name)).toBeTruthy();
+  expect(issued(globalThis.window.okDesktop).signalThemeApplied).toHaveBeenCalled();
   expect(cloudCallsThrough(window.endpoint)).toEqual([]);
 });
 
@@ -394,6 +395,7 @@ test("a note window opens its brain without the shell's frame around it", async 
 
   await window.shownAt(`/this-device/${BRAIN_ID}/`);
   await expect.poll(() => window.bridge.requests.open.length).toBe(1);
+  expect(issued(globalThis.window.okDesktop).signalThemeApplied).toHaveBeenCalled();
   expect(document.querySelector('[data-slot="shell-top-bar"]')).toBeNull();
   expect(document.querySelector('[data-slot="shell-sidebar-wrapper"]')).toBeNull();
   expect(window.bridge.requests.reports).toEqual([]);
@@ -413,6 +415,7 @@ test("a lone-file window starts at the lone file's route on its document and tak
   });
 
   await window.shownAt('/lone_file');
+  expect(issued(globalThis.window.okDesktop).signalThemeApplied).toHaveBeenCalled();
   expect(desktopWindowRouter().state.location.hash).toBe('/plans/q4 review.md');
   expect(window.bridge.requests.startTargetTaken).toBe(0);
   expect(document.querySelector('[data-slot="shell-top-bar"]')).toBeNull();
@@ -423,6 +426,9 @@ test('a terminal window runs only its terminal page: it reads its sessions and t
   const window = openTerminalWindow();
 
   await waitFor(() => expect(window.sessionListReads()).toBe(1));
+  expect(issued(globalThis.window.okDesktop).signalThemeApplied).toHaveBeenCalledWith({
+    reducedTransparency: expect.any(Boolean),
+  });
   expect(window.bridge.requests.startTargetTaken).toBe(0);
   expect(window.bridge.requests.reports).toEqual([]);
   expect(document.querySelector('[data-slot="shell-top-bar"]')).toBeNull();

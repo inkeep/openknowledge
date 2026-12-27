@@ -64,6 +64,11 @@ import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
 import { cn } from '@/lib/utils';
 
 const INITIAL_VISIBLE = 5;
+const COLLAPSE_AT = INITIAL_VISIBLE + 2;
+
+function visibleRows<T>(rows: readonly T[], expanded: boolean): readonly T[] {
+  return expanded || rows.length < COLLAPSE_AT ? rows : rows.slice(0, INITIAL_VISIBLE);
+}
 
 function compactDocPath(documentPath: string): string {
   const segments = documentPath.split('/');
@@ -111,7 +116,7 @@ function ShowMoreButton({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  if (total <= INITIAL_VISIBLE) return null;
+  if (total < COLLAPSE_AT) return null;
   const hidden = total - INITIAL_VISIBLE;
   return (
     <Button
@@ -278,7 +283,7 @@ function BacklinksSection({
     setPrevPath(documentPath);
     setExpanded(false);
   }
-  const visible = expanded ? backlinks : backlinks.slice(0, INITIAL_VISIBLE);
+  const visible = visibleRows(backlinks, expanded);
 
   return (
     <Collapsible defaultOpen>
@@ -397,7 +402,7 @@ function ForwardLinksSection({
     setExpanded(false);
     setCreatingKey(null);
   }
-  const visible = expanded ? links : links.slice(0, INITIAL_VISIBLE);
+  const visible = visibleRows(links, expanded);
 
   async function handleCreatePage(seed: CreatePageSeed, key: string) {
     if (creatingKey) return;
@@ -653,7 +658,7 @@ function LocalFilesSection({
   const rows = supported.flatMap((asset) =>
     asset.references.map((reference) => ({ asset, reference })),
   );
-  const visible = expanded ? rows : rows.slice(0, INITIAL_VISIBLE);
+  const visible = visibleRows(rows, expanded);
 
   function navigateToReference(reference: ForwardLinkAssetReference): void {
     const detail: LintNavDetail = {

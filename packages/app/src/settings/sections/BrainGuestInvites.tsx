@@ -45,6 +45,7 @@ import {
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import type { InvitationEmail } from '@/lib/invitation-email-state';
 import { announceInvitationCanceled, announceInvitationEmail } from '@/lib/invitation-email-toast';
+import { activePageAccountId } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { isInvitableEmail } from '@/lib/validate-email';
 import { SettingsInvitationPersonCell } from '@/settings/kit/settings-invitation-person-cell';
@@ -111,11 +112,13 @@ function GuestRoleSelect({
   );
 }
 
-function GuestFailure({ error }: { error: Error }) {
+function useGuestInviteFailure() {
   const { t } = useLingui();
   const refusalMessage = useGuestRefusal();
-  if (!(error instanceof BrainActionError) || error.failure.kind === 'superseded') return null;
-  return refusalMessage(error) ?? t`Check the invitation list and try again.`;
+  return (error: Error): string | null => {
+    if (!(error instanceof BrainActionError) || error.failure.kind === 'superseded') return null;
+    return refusalMessage(error) ?? t`Check the invitation list and try again.`;
+  };
 }
 
 function blockedAsCompanyEmail(error: Error): boolean {
@@ -227,6 +230,8 @@ function GuestInvitationActions({
   );
 }
 
+type GuestInvite = { email: string; role: GuestRole };
+
 export function BrainGuestInvites({
   host,
   scope,
@@ -235,7 +240,27 @@ export function BrainGuestInvites({
 }: GuestScope & { brainName: string; personal: boolean }) {
   const { t } = useLingui();
   const invitations = useQuery(brainGuestInvitationsReadOptions(host, scope));
-  const send = useMutation(brainActionOptions(host, inviteBrainGuest, scope));
+  const failureMessage = useGuestInviteFailure();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const send = useMutation<InvitationEmail | undefined, Error, GuestInvite>({
+    ...brainActionOptions(host, inviteBrainGuest, scope),
+    onSuccess: (delivery, { email }) => {
+      if (delivery && activePageAccountId() === scope.accountId)
+        announceInvitationEmail('created', email, delivery);
+    },
+    onError: (error, { email }) => {
+      const title = failureMessage(error);
+      const form = heading.current;
+      const formGone = form === null || form.closest('[data-closed]') !== null;
+      if (title !== null && formGone && activePageAccountId() === scope.accountId)
+        toast.show({
+          title,
+          description: renderEntityName(email),
+          tone: 'error',
+          lifetime: { kind: 'until-closed' },
+        });
+    },
+  });
   const {
     control,
     register,
@@ -244,26 +269,17 @@ export function BrainGuestInvites({
     formState: {
       errors: { email: invalid },
     },
-  } = useForm<{ email: string; role: GuestRole }>({ defaultValues: { email: '', role: 'viewer' } });
+  } = useForm<GuestInvite>({ defaultValues: { email: '', role: 'viewer' } });
   const {
     field: { ref, value, onChange, onBlur },
   } = useController({ control, name: 'role' });
   const roleName = useBrainRoleLabel();
   const title = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
   const errorId = useId();
   const submit = handleSubmit(({ email, role }) => {
     if (send.isPending) return;
     const address = email.trim().toLowerCase();
-    send.mutate(
-      { email: address, role },
-      {
-        onSuccess: (answer) => {
-          if (answer) announceInvitationEmail('created', address, answer);
-          reset();
-        },
-      },
-    );
+    send.mutate({ email: address, role }, { onSuccess: () => reset() });
   });
   return (
     <SettingsSearchBlock entry="brainPeople.guests">
@@ -317,7 +333,7 @@ export function BrainGuestInvites({
         {send.isError && (
           <div className="text-sm">
             <p id={errorId} role="alert">
-              <GuestFailure error={send.error} />
+              {failureMessage(send.error)}
             </p>
             {!personal && blockedAsCompanyEmail(send.error) && (
               <InviteMember

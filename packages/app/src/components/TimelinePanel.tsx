@@ -227,7 +227,7 @@ function SummaryBullets({ summaries }: SummaryBulletsProps) {
           <span aria-hidden="true">• </span>
           {first}
         </li>
-        {expanded &&
+        {(expanded || hidden === 1) &&
           keyedByOccurrence(rest).map(({ key, text }) => (
             <li key={key} className="text-xs text-foreground/90">
               <span aria-hidden="true">• </span>
@@ -235,7 +235,7 @@ function SummaryBullets({ summaries }: SummaryBulletsProps) {
             </li>
           ))}
       </ul>
-      {rest.length > 0 && (
+      {hidden > 1 && (
         <BareButton
           aria-expanded={expanded}
           aria-controls={listId}

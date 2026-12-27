@@ -5572,6 +5572,9 @@ msgstr "{file} সংরক্ষণ করা যায়নি: {detail}"
 msgid "Couldn't save {name}"
 msgstr "{name} সংরক্ষণ করা যায়নি"
 
+msgid "Couldn't save {olderValue}. {refusal}"
+msgstr "{olderValue} সংরক্ষণ করা যায়নি। {refusal}"
+
 msgid "Couldn't save a copy of {fileName} to attach it."
 msgstr "সংযুক্ত করতে {fileName}-এর একটি কপি সংরক্ষণ করা যায়নি।"
 

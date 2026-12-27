@@ -5572,6 +5572,9 @@ msgstr "无法保存 {file}：{detail}"
 msgid "Couldn't save {name}"
 msgstr "无法保存{name}"
 
+msgid "Couldn't save {olderValue}. {refusal}"
+msgstr "无法保存 {olderValue}。{refusal}"
+
 msgid "Couldn't save a copy of {fileName} to attach it."
 msgstr "无法保存 {fileName} 的副本以便附加。"
 

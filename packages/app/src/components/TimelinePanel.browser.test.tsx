@@ -75,16 +75,20 @@ function renderTimeline() {
 describe('TimelineContent summaries', () => {
   test('expands explicit summaries in submission order', async () => {
     mockHistory([
-      { ...editEntry('a'.repeat(40), 'Alice'), summaries: ['Added introduction', 'Fixed typo'] },
+      {
+        ...editEntry('a'.repeat(40), 'Alice'),
+        summaries: ['Added introduction', 'Fixed typo', 'Updated links'],
+      },
     ]);
     renderTimeline();
 
     expect(await screen.findByText('Added introduction')).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       '• Added introduction',
       '• Fixed typo',
+      '• Updated links',
     ]);
   });
 });

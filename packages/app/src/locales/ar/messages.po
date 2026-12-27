@@ -5572,6 +5572,9 @@ msgstr "تعذّر حفظ {file}: {detail}"
 msgid "Couldn't save {name}"
 msgstr "تعذّر حفظ {name}"
 
+msgid "Couldn't save {olderValue}. {refusal}"
+msgstr "تعذّر حفظ {olderValue}. {refusal}"
+
 msgid "Couldn't save a copy of {fileName} to attach it."
 msgstr "تعذّر حفظ نسخة من {fileName} لإرفاقها."
 

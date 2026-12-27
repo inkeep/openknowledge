@@ -461,6 +461,28 @@ describe('Brain details', () => {
     expect(updates(h.fake)).toEqual([{ alias: 'guides' }, { alias: 'handbook' }]);
   });
 
+  test('a URL refused after a newer draft was typed is named in the dialog, and the draft stays valid and ready to save', async () => {
+    const h = mountBrainGeneral();
+    const answer = h.fake.hold('brains.update');
+    onTestFinished(() => answer.release());
+    const field = await openEditor(h, 'URL');
+    await h.user.fill(field, 'guides');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    expect((await answer.reached).body).toEqual({ alias: 'guides' });
+    await h.user.fill(field, 'handbook');
+    expect(field).toHaveValue('handbook');
+    answer.release();
+    await h.settled();
+    await waitFor(() => expect(field.form).toHaveAttribute('aria-busy', 'false'));
+
+    expect(failureInEditor()).toBe(`Couldn't save guides. ${TAKEN}`);
+    expect(field).toHaveValue('handbook');
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    await save(h);
+    await editorClosed();
+    expect(savedBrain(h.fake).alias).toBe('handbook');
+  });
+
   test('reopening after a refused rename starts from the name that was submitted, and saving it again replaces the failure notice with the confirmation', async () => {
     const h = mountBrainGeneral();
     pauseNoticeDeadlines();

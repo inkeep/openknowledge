@@ -5572,6 +5572,9 @@ msgstr "Não deu para salvar {file}: {detail}"
 msgid "Couldn't save {name}"
 msgstr "Não foi possível salvar {name}"
 
+msgid "Couldn't save {olderValue}. {refusal}"
+msgstr "Não foi possível salvar {olderValue}. {refusal}"
+
 msgid "Couldn't save a copy of {fileName} to attach it."
 msgstr "Não foi possível salvar uma cópia de {fileName} para anexá-la."
 

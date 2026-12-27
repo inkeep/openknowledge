@@ -58,14 +58,19 @@ test('each Timeline version offers its own actions, and clicking its contributor
   stubHistory([
     {
       ...editEntry('a'.repeat(40), 'Ada'),
-      summaries: ['Added introduction', 'Fixed typo'],
+      summaries: ['Added introduction', 'Fixed typo', 'Updated links'],
     },
-    editEntry('b'.repeat(40), 'Bea'),
+    {
+      ...editEntry('b'.repeat(40), 'Bea'),
+      summaries: ['Added example', 'Edited caption'],
+    },
   ]);
   const timeline = renderTimeline();
   const contributor = await timeline.findByText('Bea', { exact: true });
   expect(timeline.getAllByTestId('timeline-entry-open')).toHaveLength(2);
-  expect(timeline.getByRole('button', { name: 'Show 1 more' })).toBeTruthy();
+  expect(timeline.getByRole('button', { name: 'Show 2 more' })).toBeVisible();
+  expect(timeline.getByText('Edited caption')).toBeVisible();
+  expect(timeline.queryByRole('button', { name: 'Show 1 more' })).toBeNull();
   const restores = timeline.getAllByRole('button', { name: 'Restore to this point' });
   expect(restores).toHaveLength(2);
   const panel = screen.getByRole('tabpanel', { name: 'Timeline' });
