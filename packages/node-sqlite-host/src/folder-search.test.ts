@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
+import { linkTablesReader } from '@inkeep/openknowledge-sqlite-storage/link-tables/reads';
 import { SearchProjection } from '@inkeep/openknowledge-sqlite-storage/search-projection';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -154,28 +155,14 @@ async function omnibar(query: string): Promise<{ path: string; title: string }[]
   return ((await response.json()) as { items: { path: string; title: string }[] }).items;
 }
 
-test('the omnibar finds a page imported from disk by its heading', async () => {
-  await expect
-    .poll(() => omnibar('Heron'), POLL)
-    .toContainEqual(expect.objectContaining({ path: 'heron.md', title: 'Heron' }));
-});
-
 test('a page stored without a search entry is indexed at the next boot', async () => {
   await expect
     .poll(() => omnibar('Heron'), POLL)
     .toContainEqual(expect.objectContaining({ title: 'Heron' }));
   await host.close();
-  const brains = join(root, 'state', 'brains');
-  const stored = (await readdir(brains, { recursive: true })).filter((path) =>
-    path.endsWith('project.sqlite'),
+  await withBrainDb((db) =>
+    db.exec('DELETE FROM search_documents; DELETE FROM search_jobs; DELETE FROM doc_md_heads;'),
   );
-  expect(stored).toHaveLength(1);
-  const db = new DatabaseSync(join(brains, stored[0] ?? ''));
-  try {
-    db.exec('DELETE FROM search_documents; DELETE FROM search_jobs; DELETE FROM doc_md_heads;');
-  } finally {
-    db.close();
-  }
 
   host = await startHost();
 
@@ -209,7 +196,7 @@ test('the omnibar follows a disk heading edit merged into an agent-edited page',
 test('the omnibar follows a heading edited on disk', async () => {
   await expect
     .poll(() => omnibar('Heron'), POLL)
-    .toContainEqual(expect.objectContaining({ title: 'Heron' }));
+    .toContainEqual(expect.objectContaining({ path: 'heron.md', title: 'Heron' }));
 
   await writeFile(join(folder, 'heron.md'), '# Grey wader\n\nWades in the shallows.\n');
 
@@ -282,7 +269,7 @@ test('drains background search and link jobs after a delayed Trash restore', asy
   });
 
   host = await startHost();
-  const db = host.localBrain.project.db;
+  const { db, projectId } = host.localBrain.project;
   const runQuery = db.query.bind(db);
   vi.spyOn(db, 'query').mockImplementation(<R>(text: string, params?: readonly unknown[]) => {
     const wake = activeWake.getStore();
@@ -373,6 +360,13 @@ test('drains background search and link jobs after a delayed Trash restore', asy
       POLL,
     )
     .toEqual({ search: [], links: [] });
+
+  expect(await search('scooping')).toEqual({ ready: true, paths: ['birds/pelican.md'] });
+  expect(await search('brine')).toEqual({ ready: true, paths: ['flamingo.md'] });
+  const backlinks = await db.transaction(
+    (tx) => linkTablesReader(tx, projectId).backlinks('heron.md').answer,
+  );
+  expect(backlinks).toMatchObject([{ source: 'flamingo.md' }]);
 });
 
 test('a document an agent creates with content after the index drains becomes searchable', async () => {
