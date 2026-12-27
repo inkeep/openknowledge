@@ -47,12 +47,12 @@ export function PreviewBlockedNotice({ blocked, truncated, onDismiss }: PreviewB
           {visible.map((b) => (
             <li key={`${b.directive} ${b.uri}`} className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="break-all font-mono">{b.uri}</span>
-              <span className="text-muted-foreground/70">{b.directive}</span>
+              <span>{b.directive}</span>
             </li>
           ))}
         </ul>
         {undisplayed ? (
-          <p className="mt-0.5 text-muted-foreground/70">
+          <p className="mt-0.5">
             <Trans>More requests were blocked.</Trans>
           </p>
         ) : null}

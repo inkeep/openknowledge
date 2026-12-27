@@ -75,7 +75,7 @@ function VersionCard({ name, failed = false }: { name: string; failed?: boolean 
   const extension = viewerExtensionOf(name);
   return (
     <div className="flex max-w-sm flex-col items-center gap-1 text-center">
-      <div className="tracking-wide text-muted-foreground/80 text-2xs font-mono uppercase">
+      <div className="tracking-wide text-muted-foreground text-2xs font-mono uppercase">
         {extension.length > 0 ? extension.toUpperCase() : t`File`}
       </div>
       <div

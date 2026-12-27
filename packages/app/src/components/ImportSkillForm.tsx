@@ -411,7 +411,7 @@ export function ImportSkillForm({
           </Field>
         ) : null}
         <div role="note" className="space-y-3" data-testid="skill-import-disclosure">
-          <p className="font-medium text-xs font-mono text-muted-foreground/80 uppercase tracking-wider">
+          <p className="font-medium text-xs font-mono text-muted-foreground uppercase tracking-wider">
             <Trans>What happens next</Trans>
           </p>
           <ul className="list-disc space-y-2.5 pl-4 text-sm text-muted-foreground marker:text-muted-foreground/50">

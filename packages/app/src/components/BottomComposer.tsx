@@ -903,7 +903,7 @@ export function BottomComposer({
             </span>
             {selectionExpanded && pinnedPreview !== '' ? (
               <p
-                className="max-h-24 w-full basis-full overflow-y-auto overscroll-contain whitespace-pre-wrap text-2xs text-muted-foreground/80 subtle-scrollbar"
+                className="max-h-24 w-full basis-full overflow-y-auto overscroll-contain whitespace-pre-wrap text-2xs text-muted-foreground subtle-scrollbar"
                 data-testid="composer-selection-preview"
               >
                 {pinnedPreview}

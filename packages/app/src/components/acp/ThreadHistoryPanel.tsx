@@ -657,7 +657,7 @@ function ThreadHistoryAside({
             <InputGroupInput
               ref={searchInputRef}
               type="search"
-              className="[&::-webkit-search-cancel-button]:hidden"
+              className="placeholder:text-desk-muted-foreground [&::-webkit-search-cancel-button]:hidden"
               name="chat-history-search"
               autoComplete="off"
               spellCheck={false}

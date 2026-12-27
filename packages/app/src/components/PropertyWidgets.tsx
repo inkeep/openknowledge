@@ -817,7 +817,7 @@ export function ComplexValueWidget({ keyName, value }: ComplexValueWidgetProps) 
       <span className="truncate font-mono text-xs text-muted-foreground" title={summary}>
         {summary}
       </span>
-      <span className="ml-2 shrink-0 text-2xs text-muted-foreground/70">
+      <span className="ml-2 shrink-0 text-2xs text-muted-foreground">
         <Trans>(read-only — edit in source mode for now)</Trans>
       </span>
     </div>

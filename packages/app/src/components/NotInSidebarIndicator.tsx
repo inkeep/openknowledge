@@ -37,7 +37,7 @@ function ShowHiddenFileButton({
       data-testid="not-in-sidebar-indicator"
       className={cn(
         'flex items-center gap-1.5',
-        inFooter ? 'min-w-0' : 'text-muted-foreground/70 text-xs',
+        inFooter ? 'min-w-0' : 'text-muted-foreground text-xs',
         className,
       )}
     >

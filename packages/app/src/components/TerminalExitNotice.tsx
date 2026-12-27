@@ -78,26 +78,30 @@ export function TerminalExitNotice({ info, onRestart, actionRef }: TerminalExitN
 
   return (
     <div className="subtle-scrollbar absolute inset-0 z-20 flex flex-col items-center justify-center-safe overflow-y-auto bg-background/90 dark:bg-transparent p-6 text-center">
-      <div role="alert" className="flex max-w-full flex-col items-center gap-3">
-        <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
-        {reasonCopy !== null ? (
-          <p className="max-w-sm text-sm text-muted-foreground/80">{reasonCopy}</p>
-        ) : info.phase === 'start' && info.detail !== undefined && info.detail !== '' ? (
-          <p className="max-w-sm break-words font-mono text-muted-foreground/80 text-xs">
-            {info.detail}
-          </p>
-        ) : null}
-        <Button
-          ref={actionRef}
-          size="sm"
-          variant="outline"
-          className="uppercase font-mono"
-          onClick={onRestart}
-        >
-          {info.phase === 'start' ? t`Try again` : t`Restart terminal`}
-        </Button>
+      <div className="flex max-w-full flex-col items-center rounded-md bg-background p-4">
+        <div role="alert" className="flex max-w-full flex-col items-center gap-3">
+          <p className="max-w-sm text-sm font-medium text-muted-foreground">{message}</p>
+          {reasonCopy !== null ? (
+            <p className="max-w-sm text-sm text-muted-foreground">{reasonCopy}</p>
+          ) : info.phase === 'start' && info.detail !== undefined && info.detail !== '' ? (
+            <p className="max-w-sm break-words font-mono text-muted-foreground text-xs">
+              {info.detail}
+            </p>
+          ) : null}
+          <Button
+            ref={actionRef}
+            size="sm"
+            variant="outline"
+            className="uppercase font-mono"
+            onClick={onRestart}
+          >
+            {info.phase === 'start' ? t`Try again` : t`Restart terminal`}
+          </Button>
+        </div>
+        {failed && isTerminalWindow() && (
+          <ReportBugAction request={{ kind: 'page' }} className="[&>[aria-live]]:static" />
+        )}
       </div>
-      {failed && isTerminalWindow() && <ReportBugAction request={{ kind: 'page' }} />}
     </div>
   );
 }

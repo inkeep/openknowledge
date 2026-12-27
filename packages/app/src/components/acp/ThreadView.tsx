@@ -3892,7 +3892,7 @@ function RetryFailedNotice({
       </div>
       {showDetail && detail !== '' ? (
         <pre
-          className="overflow-x-auto whitespace-pre-wrap font-mono text-[10px] opacity-70"
+          className="overflow-x-auto whitespace-pre-wrap font-mono text-[10px]"
           data-testid="agent-thread-retry-failed-details"
         >
           {detail}
@@ -3975,7 +3975,7 @@ function ThreadNotice({
           <p>
             {headline}
             {item.attempts > 1 ? (
-              <span className="ms-1.5 opacity-70" data-testid="agent-thread-notice-attempts">
+              <span className="ms-1.5" data-testid="agent-thread-notice-attempts">
                 {t`(${plural(item.attempts, { one: '# attempt', other: '# attempts' })})`}
               </span>
             ) : null}
@@ -3983,7 +3983,7 @@ function ThreadNotice({
           {explanation !== null ? (
             <p className="mt-1 opacity-80">{explanation}</p>
           ) : failure.agentMessage !== undefined && failure.agentMessage !== '' ? (
-            <p className="mt-1 opacity-80">{failure.agentMessage}</p>
+            <p className="mt-1">{failure.agentMessage}</p>
           ) : null}
           {failure.reason === 'exited' && failure.exit !== undefined ? (
             <p className="mt-1 opacity-80" data-testid="agent-thread-notice-exit-summary">
@@ -4013,7 +4013,7 @@ function ThreadNotice({
               </Button>
               {showDetail ? (
                 <pre
-                  className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-[10px] opacity-70"
+                  className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-[10px]"
                   data-testid="agent-thread-notice-details"
                 >
                   {highlightStderr(failure.machineDetail)}
@@ -5571,7 +5571,7 @@ function PiBridgeOutcomeRow({
         </span>
       </div>
       {outcome.detail !== null ? (
-        <div className="mt-1 break-all font-mono text-[11px] opacity-80">{outcome.detail}</div>
+        <div className="mt-1 break-all font-mono text-[11px]">{outcome.detail}</div>
       ) : null}
     </div>
   );

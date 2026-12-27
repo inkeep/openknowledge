@@ -843,7 +843,6 @@ export function V1ThreadCard({
         'flex cursor-pointer flex-col gap-3 p-3 outline-none transition-[box-shadow,border-color,background-color] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
         active && 'border-primary',
         focused && 'ring-2 ring-primary',
-        status === 'resolved' && 'opacity-75',
       )}
       aria-busy={
         controlsState === 'waiting:action' ||

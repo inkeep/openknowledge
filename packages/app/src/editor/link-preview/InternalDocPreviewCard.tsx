@@ -68,7 +68,7 @@ export function InternalDocPreviewCard({
         ) : (
           <p
             data-slot="internal-doc-preview-empty"
-            className="mt-1.5 text-xs italic text-muted-foreground/70"
+            className="mt-1.5 text-xs italic text-muted-foreground"
           >
             <Trans>No excerpt</Trans>
           </p>
@@ -78,7 +78,7 @@ export function InternalDocPreviewCard({
       {hasMeta ? (
         <div
           data-slot="internal-doc-preview-meta"
-          className="mt-1.5 flex items-center gap-2.5 text-[11px] text-muted-foreground/80"
+          className="mt-1.5 flex items-center gap-2.5 text-[11px] text-muted-foreground"
         >
           {editedAgo ? (
             <span className="flex items-center gap-1">

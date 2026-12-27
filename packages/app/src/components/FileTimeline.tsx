@@ -342,7 +342,7 @@ function VersionRow({
             </span>
             {current ? <Badge variant="secondary">{t`Current`}</Badge> : null}
             <TimelineTime
-              className="ms-auto shrink-0 text-xs text-muted-foreground/80"
+              className="ms-auto shrink-0 text-xs text-muted-foreground"
               timestamp={entry.createdAt}
             />
           </span>

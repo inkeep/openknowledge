@@ -267,7 +267,7 @@ export function ExploreSkills({
           </>
         )}
       </div>
-      <p className="-mb-3.5 shrink-0 text-center text-[11px] text-muted-foreground/80">
+      <p className="-mb-3.5 shrink-0 text-center text-[11px] text-muted-foreground">
         <Trans>
           Skill discovery powered by{' '}
           <a

@@ -1467,12 +1467,7 @@ export function EditorTabs({
                             className={cn('min-w-0 flex-1', getTabTitleOverflowClassName(isActive))}
                           >
                             {prefix ? (
-                              <span
-                                className={cn(
-                                  'text-muted-foreground/60 group-hover:text-muted-foreground group-focus-visible:text-muted-foreground @max-[5rem]/tab:hidden',
-                                  isActive && 'text-muted-foreground',
-                                )}
-                              >
+                              <span className="font-normal text-muted-foreground @max-[5rem]/tab:hidden">
                                 {prefix}
                               </span>
                             ) : null}

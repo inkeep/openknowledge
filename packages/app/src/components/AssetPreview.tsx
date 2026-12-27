@@ -508,7 +508,7 @@ export function AssetPreviewBody({
   const fileCard = (offersText: boolean, onRetry?: () => void) => (
     <div className="flex w-full max-w-sm flex-col items-center gap-8 text-center">
       <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center justify-center tracking-wide text-muted-foreground/80 text-2xs font-mono uppercase">
+        <div className="flex items-center justify-center tracking-wide text-muted-foreground text-2xs font-mono uppercase">
           {extension}
         </div>
         <div

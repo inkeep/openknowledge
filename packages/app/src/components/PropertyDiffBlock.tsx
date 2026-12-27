@@ -119,7 +119,7 @@ function ValueView({
 }) {
   if (isComplexValue(value)) {
     return (
-      <div className={removed ? 'opacity-70' : undefined}>
+      <div className={removed ? 'text-muted-foreground line-through' : undefined}>
         <ComplexValueWidget keyName={keyName} value={value} />
       </div>
     );

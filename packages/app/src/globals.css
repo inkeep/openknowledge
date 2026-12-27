@@ -1745,7 +1745,7 @@ section[data-editor-pane-id] {
 }
 .composer-slash-ghost {
   margin-left: 0.5ch;
-  color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  color: var(--muted-foreground);
   pointer-events: none;
   user-select: none;
   white-space: pre-wrap;
@@ -2331,7 +2331,7 @@ section[data-editor-pane-id] {
   pointer-events: none;
   float: left;
   height: 0;
-  @apply text-muted-foreground/60;
+  @apply text-muted-foreground;
 }
 
 .ProseMirror p.is-empty::before {
