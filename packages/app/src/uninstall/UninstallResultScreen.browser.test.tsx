@@ -17,11 +17,13 @@ test('a finished cleanup says what was kept, what was removed and what is left t
   ]);
 
   expect(screen.getByRole('button', { name: 'Reveal in Finder' })).toHaveFocus();
+  expect(screen.queryByText(/support@openknowledge\.com/)).toBeNull();
 
   view.rerender(<UninstallResultScreen outcome="failure" {...answers} />);
   expect(
     screen.getByRole('alertdialog', { name: 'Cleanup didn’t finish' }),
   ).toHaveAccessibleDescription(/^Some files may not have been removed\./);
+  expect(screen.getByText('To report a bug, email support@openknowledge.com.')).toBeVisible();
   expect(screen.queryByRole('list')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Reveal in Finder' })).toBeNull();
 });

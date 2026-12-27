@@ -75,7 +75,7 @@ describe('a brain whose folder cannot be found', () => {
       within(shownPage())
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Try again']);
+    ).toEqual(['Try again', 'Report a bug']);
     const home = screen.getByRole('link', { name: 'Go to Home' });
     expect(home).toHaveAttribute('href', '/this-device/');
     expect(home).not.toHaveAttribute('aria-current');
@@ -104,6 +104,26 @@ describe('a brain whose folder cannot be found', () => {
     view.show(inputs({ tryAgain, retryPending: false }));
     expect(button.textContent).toBe('Try again');
     expect(document.activeElement).toBe(button);
+  });
+
+  test('Delete brain and Report a bug each sit on a line of their own under the two ways on, which stay put while the route retries', async () => {
+    const deleteAction = <button type="button">Delete brain</button>;
+    const view = await showFolderMissing(inputs({ deleteAction }));
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    const box = (role: 'button' | 'link', name: string) =>
+      screen.getByRole(role, { name }).getBoundingClientRect();
+    const home = box('link', 'Go to Home');
+    const remove = box('button', 'Delete brain');
+    const report = box('button', 'Report a bug');
+    expect(home.top).toBe(retry.getBoundingClientRect().top);
+    expect(remove.top).toBeGreaterThanOrEqual(home.bottom);
+    expect(report.top).toBeGreaterThanOrEqual(remove.bottom);
+
+    const { top } = retry.getBoundingClientRect();
+    view.show(inputs({ deleteAction, retryPending: true }));
+    expect(screen.queryByRole('button', { name: 'Delete brain' })).toBeNull();
+    expect(retry).toHaveTextContent('Retrying');
+    expect(retry.getBoundingClientRect().top).toBe(top);
   });
 
   test('nothing tries again without a press, not even when the window comes back into focus', async () => {
@@ -161,7 +181,7 @@ describe('Find folder', () => {
       within(shownPage())
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Find folder', 'Try again']);
+    ).toEqual(['Find folder', 'Try again', 'Report a bug']);
     expect(mainActions().map((button) => button.textContent)).toEqual(['Find folder']);
   });
 
@@ -194,9 +214,9 @@ describe('Find folder', () => {
     expect(line.getAttribute('role')).toBe('alert');
     expect(shownPage().contains(line)).toBe(true);
     const actionsBottom = Math.max(
-      ...within(shownPage())
-        .getAllByRole('button')
-        .map((action) => action.getBoundingClientRect().bottom),
+      ...['Find folder', 'Try again'].map(
+        (name) => screen.getByRole('button', { name }).getBoundingClientRect().bottom,
+      ),
     );
     expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(actionsBottom);
     expect(screen.getByRole('region', { name: /^Notifications/ })).toBeTruthy();

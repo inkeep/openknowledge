@@ -561,6 +561,11 @@ test('a local brain asked for while the background process is already down shows
   const page = screen.getByRole('main');
   expect(within(page).getByRole('alert')).toContainElement(heading);
   expect(window.bridge.requests.open).toHaveLength(1);
+  expect(
+    within(page)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Try again', 'Go to Home', 'Report a bug']);
 
   await userEvent.click(within(page).getByRole('button', { name: 'Go to Home' }));
   await window.shownAt('/this-device/');

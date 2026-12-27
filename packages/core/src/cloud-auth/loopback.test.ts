@@ -289,12 +289,14 @@ describe('the page the browser is left on', () => {
     const page = await pageAfter('code=abc123');
     expect(heading(page)).toBe('Return to your terminal');
     expect(links(page)).toEqual([]);
+    expect(page).not.toContain('support@openknowledge.com');
   });
 
   it('offers the way back to the app when the sign-in failed', async () => {
     const page = await pageAfter('error=access_denied', DESKTOP_PRODUCTS.cloud);
     expect(heading(page)).toBe('Sign-in failed');
     expect(links(page)).toEqual([{ href: 'openknowledge-cloud://reveal', label: 'Open app' }]);
+    expect(page).toContain('To report a bug, email support@openknowledge.com.');
   });
 
   it.each([

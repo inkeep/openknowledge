@@ -25,6 +25,7 @@ import { goToThisComputerHome } from './local-brain-navigation';
 import {
   reviewingUnavailableBrain,
   UnavailableBrainDeleteButton,
+  useWindowDeletesBrains,
 } from './UnavailableBrainDeleteHost';
 import { LocalBrainDeletionHold, useLocalBrainOpen } from './use-local-brain-open';
 import { localBrainsBridge } from './window-bridge';
@@ -39,6 +40,9 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   );
   const brainName = listed?.name ?? t`this brain`;
   const goHome = () => void goToThisComputerHome(router);
+  const deleteAction = useWindowDeletesBrains() ? (
+    <UnavailableBrainDeleteButton brainId={brainId} cause="folder-missing" />
+  ) : undefined;
   const open = useLocalBrainOpen(brainId, (server) => {
     const brain = { host: 'device', brainId } as const;
     enterBrain({ brain, server });
@@ -63,6 +67,7 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
         <LocalBrainFolderMissing
           brainName={brainName}
           folder={state.retryingAfter.folder}
+          deleteAction={deleteAction}
           tryAgain={() => open.tryAgain()}
           goHome={goHome}
           retryPending
@@ -107,7 +112,7 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
         <LocalBrainFolderMissing
           brainName={brainName}
           folder={state.failure.folder}
-          deleteAction={<UnavailableBrainDeleteButton brainId={brainId} cause="folder-missing" />}
+          deleteAction={deleteAction}
           tryAgain={() => open.tryAgain()}
           goHome={goHome}
         />

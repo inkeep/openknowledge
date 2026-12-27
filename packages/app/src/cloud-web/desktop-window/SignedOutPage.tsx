@@ -18,6 +18,7 @@ export function SignedOutPage({ arrivalPath }: { arrivalPath: string }) {
   if (window.okDesktop?.config?.cloudServer === null)
     return (
       <ShellPageState
+        kind="recovery"
         icon={<LogOutIcon aria-hidden="true" />}
         arrivalPath={arrivalPath}
         title={t`Local brains only`}
@@ -28,6 +29,7 @@ export function SignedOutPage({ arrivalPath }: { arrivalPath: string }) {
     );
   return (
     <ShellPageState
+      kind={unavailable === null ? undefined : 'recovery'}
       icon={<LogOutIcon aria-hidden="true" className="rtl:-scale-x-100" />}
       arrivalPath={arrivalPath}
       title={t`You're signed out`}

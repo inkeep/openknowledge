@@ -11,4 +11,7 @@ test('Page not found is announced as a status and takes focus when it replaces t
   const heading = screen.getByRole('heading', { name: 'Page not found' });
   expect(status).toContainElement(heading);
   expect(document.activeElement).toBe(heading);
+  const report = screen.getByRole('button', { name: 'Report a bug' });
+  expect(report).toBeVisible();
+  expect(status).not.toContainElement(report);
 });

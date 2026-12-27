@@ -74,6 +74,7 @@ import { type Announce, LiveAnnouncement, useAnnouncement } from './LiveAnnounce
 import { PageHeader } from './PageHeader';
 import { type ListingRefreshOutcome, usePageList } from './PageListContext';
 import { PropertyPanel } from './PropertyPanel';
+import { ReportBugAction } from './ReportBugAction';
 import {
   clampTargetToContent,
   computeRestoreTarget,
@@ -856,26 +857,33 @@ function ServerRestartRecoveryPanel({ view }: { view: ServerRestartRecoveryView 
   return (
     <div
       data-slot="server-restart-recovery"
-      role={isFailed ? 'alert' : 'status'}
-      aria-busy={!isFailed}
       className="flex h-full flex-col items-center justify-center gap-6 p-8 text-center"
     >
-      <div className="flex size-12 items-center justify-center rounded-full border bg-muted text-muted-foreground">
-        {isFailed ? (
-          <RefreshCw className="size-5" aria-hidden="true" />
-        ) : (
-          <Spinner className="size-5" aria-hidden="true" />
-        )}
-      </div>
-      <div className="flex flex-col items-center gap-1">
-        <h2 className="text-lg font-medium">{view.title}</h2>
-        <p className="max-w-md text-sm text-muted-foreground">{view.summary}</p>
+      <div
+        role={isFailed ? 'alert' : 'status'}
+        aria-busy={!isFailed}
+        className="flex flex-col items-center gap-6"
+      >
+        <div className="flex size-12 items-center justify-center rounded-full border bg-muted text-muted-foreground">
+          {isFailed ? (
+            <RefreshCw className="size-5" aria-hidden="true" />
+          ) : (
+            <Spinner className="size-5" aria-hidden="true" />
+          )}
+        </div>
+        <div className="flex flex-col items-center gap-1">
+          <h2 className="text-lg font-medium">{view.title}</h2>
+          <p className="max-w-md text-sm text-muted-foreground">{view.summary}</p>
+        </div>
       </div>
       {isFailed ? (
-        <Button type="button" onClick={() => window.location.reload()}>
-          <RefreshCw className="size-4" aria-hidden="true" />
-          {view.actionLabel}
-        </Button>
+        <div className="w-full max-w-sm">
+          <Button type="button" onClick={() => window.location.reload()}>
+            <RefreshCw className="size-4" aria-hidden="true" />
+            {view.actionLabel}
+          </Button>
+          <ReportBugAction request={{ kind: 'page' }} />
+        </div>
       ) : null}
     </div>
   );

@@ -260,6 +260,7 @@ describe('an extensionless name listed as a text document', () => {
     await act(async () => rerender(pool()));
     const failure = await screen.findByRole('region', { name: "Couldn't open document" });
     expect(failure.textContent).toContain('Failed to load pages');
+    expect(within(failure).getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(screen.queryByRole('status', { name: 'Loading document' })).toBeNull();
     expect(textEditorContents()).toEqual([]);
     expect(within(failure).getByRole('button', { name: 'Try again' })).toBe(tryAgain());

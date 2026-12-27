@@ -12,7 +12,7 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { useRouteContext, useRouter } from '@tanstack/react-router';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { Confirmation, ConfirmationCancel } from '@/components/confirmation/confirmation';
 import { renderEntityName, renderFilePath } from '@/components/entity-name';
@@ -101,6 +101,13 @@ export function requestUnavailableDelete(
     `[data-unavailable-brain-delete="${CSS.escape(id)}"]`,
   );
   publish({ brainId, cause, restore, page, review: preview(brainId, cause) });
+}
+
+export function useWindowDeletesBrains(): boolean {
+  return useRouteContext({
+    from: '__root__',
+    select: (context) => context.windowKind === 'main',
+  });
 }
 
 export function reviewingUnavailableBrain(brainId: DeviceBrainId) {

@@ -251,6 +251,8 @@ export function desktopUninstallConfirmNotice(): DesktopUninstallNoticeSpec {
   };
 }
 
+const REPORT_BUG_BY_EMAIL = 'To report a bug, email support@openknowledge.com.';
+
 export function desktopUninstallFailureNotice(opts: {
   error: string;
   logPath: string;
@@ -259,14 +261,14 @@ export function desktopUninstallFailureNotice(opts: {
   if (opts.logText === null) {
     return {
       title: 'Cleanup didn’t finish',
-      paragraphs: ['Some files may not have been removed.', opts.error],
+      paragraphs: ['Some files may not have been removed.', opts.error, REPORT_BUG_BY_EMAIL],
       footnote: `Cleanup log (if present): ${opts.logPath}`,
       confirmLabel: 'Continue',
     };
   }
   return {
     title: 'Cleanup didn’t finish',
-    paragraphs: ['Some files may not have been removed — details below.'],
+    paragraphs: ['Some files may not have been removed — details below.', REPORT_BUG_BY_EMAIL],
     log: opts.logText,
     footnote: `Also saved to ${opts.logPath}`,
     confirmLabel: 'Continue',

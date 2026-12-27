@@ -171,6 +171,7 @@ test('a missing toolchain is named on the presentation failure page, even for co
       await f.coordinator.open(spec, 'deck', supplied);
       const page = decodeURIComponent(f.contents.getURL().split(',').slice(1).join(','));
       expect(page).toContain(`<p>${reason}</p>`);
+      expect(page).toContain(`<p>${copy.reportBug}</p>`);
       expect(page).not.toContain('undefined');
     } finally {
       await f.coordinator.closeAll();

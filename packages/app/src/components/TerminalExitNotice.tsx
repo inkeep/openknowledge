@@ -1,6 +1,8 @@
 import { useLingui } from '@lingui/react/macro';
 import type { Ref } from 'react';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
+import { isTerminalWindow } from '@/lib/note-window-mode';
 
 type TerminalStartFailureReason =
   | 'not-started'
@@ -55,10 +57,13 @@ export function TerminalExitNotice({ info, onRestart, actionRef }: TerminalExitN
     }
   };
 
+  const stoppedUnexpectedly =
+    info.phase === 'exit' && (info.error != null || info.hostExited === true);
+  const failed = info.phase === 'start' || stoppedUnexpectedly;
   let message: string;
   if (info.phase === 'start') {
     message = t`The terminal couldn't start.`;
-  } else if (info.error != null || info.hostExited === true) {
+  } else if (stoppedUnexpectedly) {
     message = t`The terminal stopped unexpectedly.`;
   } else if (info.signal != null && info.signal !== 0) {
     message = t`The terminal session ended (signal ${info.signal}).`;
@@ -72,27 +77,27 @@ export function TerminalExitNotice({ info, onRestart, actionRef }: TerminalExitN
     info.phase !== 'start' || info.reason === undefined ? null : startFailureCopy(info.reason);
 
   return (
-    <div
-      role="alert"
-      className="subtle-scrollbar absolute inset-0 z-20 flex flex-col items-center justify-center-safe gap-3 overflow-y-auto bg-background/90 dark:bg-transparent p-6 text-center"
-    >
-      <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
-      {reasonCopy !== null ? (
-        <p className="max-w-sm text-sm text-muted-foreground/80">{reasonCopy}</p>
-      ) : info.phase === 'start' && info.detail !== undefined && info.detail !== '' ? (
-        <p className="max-w-sm break-words font-mono text-muted-foreground/80 text-xs">
-          {info.detail}
-        </p>
-      ) : null}
-      <Button
-        ref={actionRef}
-        size="sm"
-        variant="outline"
-        className="uppercase font-mono"
-        onClick={onRestart}
-      >
-        {info.phase === 'start' ? t`Try again` : t`Restart terminal`}
-      </Button>
+    <div className="subtle-scrollbar absolute inset-0 z-20 flex flex-col items-center justify-center-safe overflow-y-auto bg-background/90 dark:bg-transparent p-6 text-center">
+      <div role="alert" className="flex max-w-full flex-col items-center gap-3">
+        <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
+        {reasonCopy !== null ? (
+          <p className="max-w-sm text-sm text-muted-foreground/80">{reasonCopy}</p>
+        ) : info.phase === 'start' && info.detail !== undefined && info.detail !== '' ? (
+          <p className="max-w-sm break-words font-mono text-muted-foreground/80 text-xs">
+            {info.detail}
+          </p>
+        ) : null}
+        <Button
+          ref={actionRef}
+          size="sm"
+          variant="outline"
+          className="uppercase font-mono"
+          onClick={onRestart}
+        >
+          {info.phase === 'start' ? t`Try again` : t`Restart terminal`}
+        </Button>
+      </div>
+      {failed && isTerminalWindow() && <ReportBugAction request={{ kind: 'page' }} />}
     </div>
   );
 }

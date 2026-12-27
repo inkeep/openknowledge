@@ -718,10 +718,25 @@ describe.each([
 });
 
 describe.each([
-  { kind: 'a video', path: 'media/gone.mp4', block: <Video src="/media/gone.mp4" /> },
-  { kind: 'a sound', path: 'media/gone.mp3', block: <Audio src="/media/gone.mp3" /> },
-  { kind: 'a PDF', path: 'docs/gone.pdf', block: <Pdf src="/docs/gone.pdf" /> },
-])('$kind that the listing leaves out', ({ path, block }) => {
+  {
+    kind: 'a video',
+    path: 'media/gone.mp4',
+    block: <Video src="/media/gone.mp4" />,
+    unavailable: "Couldn't load this media.",
+  },
+  {
+    kind: 'a sound',
+    path: 'media/gone.mp3',
+    block: <Audio src="/media/gone.mp3" />,
+    unavailable: "Couldn't load this media.",
+  },
+  {
+    kind: 'a PDF',
+    path: 'docs/gone.pdf',
+    block: <Pdf src="/docs/gone.pdf" />,
+    unavailable: "Couldn't load gone.pdf",
+  },
+])('$kind that the listing leaves out', ({ path, block, unavailable }) => {
   test('says File not found, with its name and no Retry, once the brain gives no link for it', async () => {
     const window = showCloudBrainInDesktopWindow();
     window.answerLinks(() => null);
@@ -742,7 +757,9 @@ describe.each([
     listFiles(pageListDouble({ assetPaths: new Set(['media/kept.mp4']) }));
     const view = renderWithI18n(block);
 
-    await mediaUnavailable(view.container);
+    await waitFor(() =>
+      expect(element(view.container, '[role="alert"]').textContent).toContain(unavailable),
+    );
     expect(retryButton(view.container)).toBeVisible();
   });
 });
@@ -1079,7 +1096,7 @@ async function pdfFailedWithRetry(container: HTMLElement, signal: AbortSignal): 
     checkViewer();
   });
   const alert = element<HTMLElement>(container, '[role="alert"]');
-  expect(alert.textContent).toContain(MEDIA_UNAVAILABLE_MESSAGE);
+  expect(alert.textContent).toContain("Couldn't load brief.pdf");
   expect(retryButton(alert)).toBeVisible();
 }
 

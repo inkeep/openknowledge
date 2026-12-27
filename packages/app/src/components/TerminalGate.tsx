@@ -1,11 +1,14 @@
 import { useLingui } from '@lingui/react/macro';
 import { Suspense } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
+import { rememberComponentStack } from '@/lib/component-stack-registry';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { isTerminalWindow } from '@/lib/note-window-mode';
 import type { TerminalCommandId } from './handoff/terminal-command-events';
 import type { TerminalLaunchIntent } from './handoff/terminal-launch-events';
 import type { TerminalRerunOffer } from './TerminalPanel';
@@ -46,6 +49,7 @@ export function TerminalGate({
     <ErrorBoundary
       fallbackRender={(props) => <TerminalErrorFallback {...props} />}
       onError={(error, info) => {
+        rememberComponentStack(error, info.componentStack);
         console.error(
           '[TerminalGate] rendered fallback for the terminal panel',
           error,
@@ -76,17 +80,23 @@ export function TerminalGate({
 
 function TerminalErrorFallback({ error }: FallbackProps) {
   const { t } = useLingui();
-  const message = isChunkLoadError(error)
+  const staleChunk = isChunkLoadError(error);
+  const message = staleChunk
     ? chunkLoadCopy().summary
     : t`Something went wrong starting the terminal.`;
   return (
-    <section
-      aria-label={t`Terminal failed to load`}
-      className="flex h-full w-full flex-col items-center justify-center gap-3 bg-background p-6 text-center"
-      role="alert"
-    >
-      <p className="max-w-sm text-sm text-foreground">{message}</p>
-      <Button onClick={() => window.location.reload()}>{t`Reload`}</Button>
-    </section>
+    <div className="flex h-full w-full flex-col items-center justify-center bg-background p-6 text-center">
+      <section
+        aria-label={t`Terminal failed to load`}
+        className="flex flex-col items-center gap-3"
+        role="alert"
+      >
+        <p className="max-w-sm text-sm text-foreground">{message}</p>
+        <Button onClick={() => window.location.reload()}>{t`Reload`}</Button>
+      </section>
+      {isTerminalWindow() && (
+        <ReportBugAction request={staleChunk ? { kind: 'page' } : { kind: 'app-crash', error }} />
+      )}
+    </div>
   );
 }

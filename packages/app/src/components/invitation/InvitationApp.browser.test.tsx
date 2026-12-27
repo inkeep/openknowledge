@@ -633,8 +633,9 @@ describe('brain invitations', () => {
     api.me = () => refusal('UNAUTHORIZED');
     api.get = () => refusal('UNAUTHORIZED');
     renderInvitation();
-    await screen.findByTestId('invitation-ended-expired');
-    expect(screen.getByRole('heading', { name: 'This invite has expired' })).toBeTruthy();
+    const card = within(await screen.findByTestId('invitation-ended-expired'));
+    expect(card.getByRole('heading', { name: 'This invite has expired' })).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(endAccountSession).toHaveBeenCalledTimes(1);
   });
 

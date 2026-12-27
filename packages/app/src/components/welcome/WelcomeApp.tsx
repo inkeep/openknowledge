@@ -25,6 +25,7 @@ import GoogleIcon from '@/components/icons/google.svg?react';
 import MicrosoftIcon from '@/components/icons/microsoft.svg?react';
 import OkIcon from '@/components/icons/ok.svg?react';
 import { PageHelpMenu } from '@/components/PageHelpMenu';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
@@ -454,12 +455,14 @@ export function WelcomeApp() {
       </SignInOption>
     );
   });
+  const noWayToSignIn =
+    state.status === 'ready' &&
+    state.methods.socialProviders.length === 0 &&
+    !state.methods.emailCode;
   const statusMessage =
     state.status === 'unavailable'
       ? t`OpenKnowledge could not be reached. Check your connection and try again.`
-      : state.status === 'ready' &&
-          state.methods.socialProviders.length === 0 &&
-          !state.methods.emailCode
+      : noWayToSignIn
         ? t`Sign-in is not available right now. Try again later.`
         : '';
 
@@ -524,10 +527,7 @@ export function WelcomeApp() {
         ) : state.status === 'loading' ? (
           <Spinner className="size-5" data-testid="welcome-loading" />
         ) : state.status === 'unavailable' ? (
-          <div
-            className="flex w-full flex-col items-center gap-3"
-            data-testid="welcome-unavailable"
-          >
+          <div className="flex w-full flex-col items-center" data-testid="welcome-unavailable">
             <Button
               ref={retry}
               type="button"
@@ -536,7 +536,10 @@ export function WelcomeApp() {
             >
               <Trans>Try again</Trans>
             </Button>
+            <ReportBugAction request={{ kind: 'page' }} className="[&>[aria-live]]:static" />
           </div>
+        ) : noWayToSignIn ? (
+          <ReportBugAction request={{ kind: 'page' }} className="[&>[aria-live]]:static" />
         ) : (
           <div className="flex w-full flex-col gap-3">
             {providerButtons}

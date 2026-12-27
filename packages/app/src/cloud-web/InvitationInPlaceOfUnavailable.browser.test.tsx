@@ -361,6 +361,9 @@ test('a file invitation that can no longer be used shows the invitation error ca
   expect(
     screen.getByText('Ask Ada Park (inviter@example.test) for a new invitation.'),
   ).toBeTruthy();
+  expect(
+    within(screen.getByRole('main')).getByRole('button', { name: 'Report a bug' }),
+  ).toBeVisible();
   expect(unavailableHeading()).toBeNull();
   expect(router.state.location.pathname).toBe('/northwind/handbook/');
   expect(acceptsOf(fake)).toHaveLength(1);

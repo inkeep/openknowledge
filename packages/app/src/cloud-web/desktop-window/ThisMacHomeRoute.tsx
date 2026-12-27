@@ -10,7 +10,7 @@ import { goToLocalBrainSettings, switchToLocalBrain } from './local-brain-naviga
 import { openNewBrainDialog } from './NewBrainDialogHost';
 import { openFolderDialog } from './OpenFolderDialogHost';
 import { useAccountSignInAction } from './sign-in-action';
-import { requestUnavailableDelete } from './UnavailableBrainDeleteHost';
+import { requestUnavailableDelete, useWindowDeletesBrains } from './UnavailableBrainDeleteHost';
 import { windowBridge } from './window-bridge';
 
 export function ThisMacHomeRoute() {
@@ -18,6 +18,7 @@ export function ThisMacHomeRoute() {
   const signIn = useAccountSignInAction();
   const account = useSignedInAccount().data;
   const bridge = windowBridge();
+  const deletesBrains = useWindowDeletesBrains();
   const arrival = useRouterState({
     select: (state) => state.location.state.thisMacArrival ?? null,
   });
@@ -33,7 +34,7 @@ export function ThisMacHomeRoute() {
       }
       openBrain={(brainId) => void switchToLocalBrain(router, { brainId, focus: 'heading' })}
       openBrainSettings={(brainId) => void goToLocalBrainSettings(router, brainId)}
-      deleteUnavailableBrain={requestUnavailableDelete}
+      deleteUnavailableBrain={deletesBrains ? requestUnavailableDelete : undefined}
       revealBrainFolder={revealLocalBrainFolder}
       openInNewWindow={openLocalBrainInNewWindow}
       homeDirectory={bridge.config.homeDirectory ?? null}

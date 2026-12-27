@@ -1,5 +1,5 @@
 import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
@@ -42,6 +42,8 @@ test('the sign-in screen says in place that sign-in is not available while OpenK
   expect(await screen.findByText("Sign-in isn't available right now")).toBeVisible();
   expect(screen.getByRole('heading', { name: "You're signed out" })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+  const shown = within(screen.getByRole('main'));
+  expect(shown.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   await waitFor(() => expect(screen.queryByText(TOAST)).toBeNull());
 
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -51,6 +53,7 @@ test('the sign-in screen says in place that sign-in is not available while OpenK
   act(() => window.endpoint.setBackgroundHostStatus('running'));
   expect(await screen.findByText('Sign in to continue')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(shown.queryByRole('button', { name: 'Report a bug' })).toBeNull();
 });
 
 test.each(['newer-host', 'unverified', 'shutdown-unconfirmed'] as const)(
@@ -72,7 +75,8 @@ test.each(['newer-host', 'unverified', 'shutdown-unconfirmed'] as const)(
 
     act(() => window.endpoint.setBackgroundHostStatus(status));
     expect(await screen.findByText(TOAST)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Report a problem' })).toBeVisible();
+    const notice = within(screen.getByRole('dialog', { name: TOAST }));
+    expect(notice.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(screen.getByText('Sign in to continue')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
     expect(screen.queryByText("Sign-in isn't available right now")).toBeNull();

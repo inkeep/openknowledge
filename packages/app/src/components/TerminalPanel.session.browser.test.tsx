@@ -14,6 +14,7 @@ import {
 
 const SHELL = 'live-terminal-1';
 const alert = page.getByRole('alert');
+const reportBug = page.getByRole('button', { name: 'Report a bug' });
 const starting = page.getByTestId('terminal-starting-notice');
 
 function heldStart() {
@@ -92,6 +93,7 @@ describe('starting', () => {
     const host = terminalHost({ create: async () => ({ ok: false, reason: 'no-project' }) });
     openTerminal({ host, onClose });
     await expect.element(alert).toMatchTextContent("a terminal can't start here");
+    await expect.element(reportBug).toBeVisible();
     await alert.getByRole('button', { name: 'Close terminal' }).click();
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -252,30 +254,42 @@ describe('ending', () => {
       await expect.element(alert).toMatchTextContent("The terminal couldn't start.");
       await expect.element(alert).toMatchTextContent(says);
       await expect.element(alert.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect.element(reportBug).toBeVisible();
       expect(onExit).not.toHaveBeenCalled();
     },
   );
 
-  test.for<{ readonly message: OkPtyExit; readonly says: string }>([
+  test.for<{ readonly message: OkPtyExit; readonly says: string; readonly reports: boolean }>([
     {
       message: { ptyId: SHELL, exitCode: 0, signal: null },
       says: 'The terminal session ended.Restart terminal',
+      reports: false,
     },
-    { message: { ptyId: SHELL, exitCode: 0, signal: 9 }, says: 'ended (signal 9)' },
+    {
+      message: { ptyId: SHELL, exitCode: 0, signal: 9 },
+      says: 'ended (signal 9)',
+      reports: false,
+    },
     {
       message: { ptyId: SHELL, exitCode: 1, signal: null, error: 'read EIO' },
       says: 'The terminal stopped unexpectedly.Restart terminal',
+      reports: true,
     },
     {
       message: { ptyId: SHELL, exitCode: 1, signal: null, hostExited: true },
       says: 'The terminal stopped unexpectedly.',
+      reports: true,
     },
-  ])('a shell that ended says "$says"', async ({ message, says }) => {
-    const terminal = openTerminal();
-    await terminal.running();
-    terminal.exit(message);
-    await expect.element(alert).toMatchTextContent(says);
-  });
+  ])(
+    'a shell that ended says "$says", with Report a bug: $reports',
+    async ({ message, says, reports }) => {
+      const terminal = openTerminal();
+      await terminal.running();
+      terminal.exit(message);
+      await expect.element(alert).toMatchTextContent(says);
+      expect(reportBug.elements()).toHaveLength(reports ? 1 : 0);
+    },
+  );
 });
 
 describe('coming back after a reload', () => {

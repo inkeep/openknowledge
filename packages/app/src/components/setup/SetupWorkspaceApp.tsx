@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { ShellSignOutQuestions, useShellSignOut } from '@/cloud-web/use-shell-sign-out';
 import { renderEntityName } from '@/components/entity-name';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -289,6 +290,10 @@ export function SetupWorkspaceApp({
             >
               <Trans>Try again</Trans>
             </Button>
+            <ReportBugAction
+              request={{ kind: 'page' }}
+              className="mx-0 text-start [&>button]:-ms-2.5"
+            />
           </div>
         </SetupShell>
       );

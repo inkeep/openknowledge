@@ -1,7 +1,6 @@
 import { Trans } from '@lingui/react/macro';
 import { Button } from '@/components/ui/base-button';
 import {
-  reportBackgroundProcessProblem,
   tryBackgroundProcessAgain,
   usePageSaysBackgroundProcessNeedsYou,
 } from './background-process-message';
@@ -17,20 +16,5 @@ export function BackgroundProcessRetry({ afterTryAgain }: { afterTryAgain?: () =
     >
       <Trans>Try again</Trans>
     </Button>
-  );
-}
-
-export function BackgroundProcessNeedsYouActions({
-  afterTryAgain,
-}: {
-  afterTryAgain?: () => void;
-}) {
-  return (
-    <>
-      <BackgroundProcessRetry afterTryAgain={afterTryAgain} />
-      <Button variant="outline-mono" onClick={reportBackgroundProcessProblem}>
-        <Trans>Report a problem</Trans>
-      </Button>
-    </>
   );
 }

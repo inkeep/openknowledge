@@ -462,6 +462,7 @@ function FileInvitationScreen({
           <MessageScreen
             key={round}
             embedded
+            kind="recovery"
             testId="page-file-invitation-accepted"
             focus
             title={sharedTitle}
@@ -474,6 +475,7 @@ function FileInvitationScreen({
           <MessageScreen
             key={round}
             embedded
+            kind="recovery"
             testId="page-file-invitation-unusable"
             focus
             title={t`This invitation is no longer valid`}
@@ -487,6 +489,7 @@ function FileInvitationScreen({
           <MessageScreen
             key={round}
             embedded
+            kind="recovery"
             testId="page-file-invitation-workspace-read-only"
             focus
             title={t`This invitation is still pending`}
@@ -497,6 +500,7 @@ function FileInvitationScreen({
           <MessageScreen
             key={round}
             embedded
+            kind="recovery"
             testId="page-file-invitation-failed"
             focus
             title={sharedTitle}

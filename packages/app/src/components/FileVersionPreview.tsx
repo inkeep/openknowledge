@@ -25,6 +25,7 @@ import { formatAbsoluteTime } from '@/components/timeline-time';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
+import { CouldNotLoadFile } from '@/components/ViewerStatusPane';
 import { PdfViewer } from '@/editor/components/Pdf';
 import { useFocusKeptAfterRemoval } from '@/hooks/use-focus-kept-after-removal';
 import { useActivityClock } from '@/lib/acp/activity-clock';
@@ -69,7 +70,7 @@ function linkedReadRefusalOf(error: Error): PreviewState {
     : readRefusalOf(error);
 }
 
-function VersionCard({ name }: { name: string }) {
+function VersionCard({ name, failed = false }: { name: string; failed?: boolean }) {
   const { t } = useLingui();
   const extension = viewerExtensionOf(name);
   return (
@@ -77,8 +78,11 @@ function VersionCard({ name }: { name: string }) {
       <div className="tracking-wide text-muted-foreground/80 text-2xs font-mono uppercase">
         {extension.length > 0 ? extension.toUpperCase() : t`File`}
       </div>
-      <div className="max-w-full text-balance break-words tracking-tight font-normal text-2xl">
-        {escapeNameForDisplay(name)}
+      <div
+        role={failed ? 'alert' : undefined}
+        className="max-w-full text-balance break-words tracking-tight font-normal text-2xl"
+      >
+        {failed ? <CouldNotLoadFile fileName={name} /> : escapeNameForDisplay(name)}
       </div>
     </div>
   );
@@ -107,7 +111,7 @@ function VersionBody({
   );
   const unavailable = (retry: () => void) => (
     <div className="flex flex-col items-center gap-3">
-      <VersionCard name={read.name} />
+      <VersionCard name={read.name} failed />
       <Button variant="outline" size="sm" onClick={retry}>
         {t`Retry`}
       </Button>

@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { LazyTextViewer } from '@/components/LazyTextViewer';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { ReadOnlyEditLimitNote } from '@/components/ReadOnlyEditLimitNote';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { followServerDocument } from '@/components/server-document-follower';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -73,19 +74,14 @@ export function LargeFileEditorState({
   }, [canGoBack]);
 
   return (
-    <Empty
-      role="status"
-      aria-labelledby={titleId}
-      data-slot="large-file-editor-state"
-      className="h-full gap-8 p-8"
-    >
+    <Empty data-slot="large-file-editor-state" className="h-full gap-8 p-8">
       <EmptyMedia
         variant="icon"
         className="mb-0 size-16 rounded-full border bg-muted/40 text-muted-foreground"
       >
         <FileWarning className="size-9" aria-hidden="true" />
       </EmptyMedia>
-      <EmptyHeader className="max-w-md gap-1">
+      <EmptyHeader role="status" aria-labelledby={titleId} className="max-w-md gap-1">
         <EmptyTitle
           render={
             <h2 ref={headingRef} id={titleId} tabIndex={canGoBack ? undefined : -1}>
@@ -101,28 +97,31 @@ export function LargeFileEditorState({
           </Trans>
         </EmptyDescription>
       </EmptyHeader>
-      {canGoBack || otherAppPath !== undefined ? (
-        <EmptyContent className="flex-row flex-wrap justify-center">
-          {canGoBack ? (
-            <Button
-              ref={backButtonRef}
-              variant="default"
-              onClick={() => backNav.onNavigateBack(backNav.previousPath)}
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              <Trans>Go back</Trans>
-            </Button>
-          ) : null}
-          {otherAppPath !== undefined ? (
-            <Button
-              variant={canGoBack ? 'outline-mono' : 'default'}
-              onClick={() => openInOtherApp(otherAppPath)}
-            >
-              <Trans>Open in default app</Trans>
-            </Button>
-          ) : null}
-        </EmptyContent>
-      ) : null}
+      <div className="w-full max-w-sm">
+        {canGoBack || otherAppPath !== undefined ? (
+          <EmptyContent className="flex-row flex-wrap justify-center">
+            {canGoBack ? (
+              <Button
+                ref={backButtonRef}
+                variant="default"
+                onClick={() => backNav.onNavigateBack(backNav.previousPath)}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                <Trans>Go back</Trans>
+              </Button>
+            ) : null}
+            {otherAppPath !== undefined ? (
+              <Button
+                variant={canGoBack ? 'outline-mono' : 'default'}
+                onClick={() => openInOtherApp(otherAppPath)}
+              >
+                <Trans>Open in default app</Trans>
+              </Button>
+            ) : null}
+          </EmptyContent>
+        ) : null}
+        <ReportBugAction request={{ kind: 'page' }} />
+      </div>
     </Empty>
   );
 }

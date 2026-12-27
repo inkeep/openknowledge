@@ -1,11 +1,10 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { FileQuestionMarkIcon, LockIcon } from 'lucide-react';
+import { CloudOffIcon, FileQuestionMarkIcon, LockIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { readOnlyDatePassed, rereadDelay } from '@/lib/workspace-access-notice';
 import { InvitationInPlaceOfUnavailable } from './InvitationInPlaceOfUnavailable';
 import { ShellLoadError } from './ShellLoadError';
-import { ShellPage, ShellPageColumn } from './ShellPage';
 import { ShellPageLoading } from './ShellPageState';
 import { ShellPageError, ShellUnavailablePage } from './ShellUnavailablePage';
 import { SwitchAccountActions } from './SwitchAccountActions';
@@ -166,14 +165,13 @@ export function WorkspaceGate({
       return searched ? (
         <SearchedWorkspaceFailed retry={relation.retry} />
       ) : (
-        <ShellPage>
-          <ShellPageColumn>
-            <ShellLoadError
-              message={<Trans>Couldn't load shared brains and pages.</Trans>}
-              onRetry={relation.retry}
-            />
-          </ShellPageColumn>
-        </ShellPage>
+        <ShellUnavailablePage
+          icon={<CloudOffIcon aria-hidden="true" />}
+          arrivalPath={null}
+          title={<Trans>Couldn't load shared brains and pages.</Trans>}
+          workspaceAlias={alias}
+          onRetry={relation.retry}
+        />
       );
     case 'lost-access':
       return searched ? null : <WorkspaceUnavailable alias={alias} lostAccess />;

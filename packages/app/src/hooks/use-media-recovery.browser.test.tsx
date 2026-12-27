@@ -106,7 +106,7 @@ const players: Player[] = [
     src: '/v1/brains/p1/assets/download?path=docs%2Fclip.mp4',
     element: <AssetPreview assetPath="docs/clip.mp4" mediaKind="video" />,
     behindSettings: 'stays paused',
-    giveUpNotice: 'file card clip.mp4: Retry, Open file, Download',
+    giveUpNotice: "file card clip.mp4: Couldn't load clip.mp4, Retry, Download, Report a bug",
   },
   {
     name: 'sidebar audio',
@@ -114,7 +114,7 @@ const players: Player[] = [
     src: '/v1/brains/p1/assets/download?path=docs%2Fclip.mp3',
     element: <AssetPreview assetPath="docs/clip.mp3" mediaKind="audio" />,
     behindSettings: 'stays paused',
-    giveUpNotice: 'file card clip.mp3: Retry, Open file, Download',
+    giveUpNotice: "file card clip.mp3: Couldn't load clip.mp3, Retry, Download, Report a bug",
   },
 ];
 
@@ -139,14 +139,13 @@ function retryOffered(): boolean {
 }
 
 function giveUpNotice(): string {
-  const alert = screen.queryByRole('alert');
-  if (alert !== null) return `alert: ${alert.textContent}`;
-  const card = screen.getByRole('region');
+  const alert = screen.getByRole('alert').textContent;
+  const card = screen.queryByRole('region');
+  if (card === null) return `alert: ${alert}`;
   const buttons = within(card)
     .getAllByRole('button')
-    .map((button) => button.textContent)
-    .join(', ');
-  return `file card ${card.getAttribute('aria-label')}: ${buttons}`;
+    .map((button) => button.textContent);
+  return `file card ${card.getAttribute('aria-label')}: ${[alert, ...buttons].join(', ')}`;
 }
 
 function outcome(element: HTMLMediaElement, state: MediaState): string {

@@ -172,6 +172,7 @@ function FileInvitationMessage({
     case 'unsupported':
       return (
         <MessageScreen
+          kind="recovery"
           testId="file-invitation-unsupported"
           focus={focus}
           title={t`We could not load this invitation`}
@@ -183,6 +184,7 @@ function FileInvitationMessage({
     case 'not-found':
       return (
         <MessageScreen
+          kind="recovery"
           testId="file-invitation-not-found"
           focus={focus}
           title={t`We could not find this invitation`}
@@ -211,6 +213,7 @@ function FileInvitationMessage({
       }[view.kind];
       return (
         <MessageScreen
+          kind="recovery"
           testId={`file-invitation-${view.kind}`}
           focus={focus}
           title={
@@ -257,6 +260,7 @@ function EndedFileInvitation({
   const inviter = preview.inviterName === null ? null : renderEntityName(preview.inviterName);
   return (
     <MessageScreen
+      kind="recovery"
       testId={`file-invitation-ended-${preview.status === 'expired' ? 'expired' : 'invalid'}`}
       focus={focus}
       title={

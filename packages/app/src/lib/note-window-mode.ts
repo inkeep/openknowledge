@@ -23,3 +23,7 @@ export function closeDesktopWindow(): void {
 export function isNoteWindow(): boolean {
   return desktopWindowKind() === 'note';
 }
+
+export function isTerminalWindow(): boolean {
+  return desktopWindowKind() === 'terminal';
+}

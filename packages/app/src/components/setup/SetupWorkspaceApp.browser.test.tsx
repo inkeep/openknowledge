@@ -2845,6 +2845,7 @@ describe('SetupWorkspaceApp', () => {
     expect((await screen.findByTestId('setup-unavailable')).textContent).toBe(
       'OpenKnowledge could not be reached. Check your connection and try again.',
     );
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(navigations.urls()).toEqual([]);
     const calls = signedIn();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));

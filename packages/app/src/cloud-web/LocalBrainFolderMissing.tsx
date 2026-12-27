@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { cn } from '@/lib/utils';
 import { isPlainActivation } from './brain-switch';
 import type { FolderMissingInputs } from './local-brain-page-inputs';
 import { ShellPageState } from './ShellPageState';
@@ -25,6 +26,7 @@ export function LocalBrainFolderMissing({
   const [refused, setRefused] = useState(false);
   return (
     <ShellPageState
+      kind="recovery"
       icon={<FolderSearchIcon aria-hidden="true" />}
       arrivalPath={brainPath}
       announcement="alert"
@@ -79,7 +81,7 @@ export function LocalBrainFolderMissing({
         <Link
           to="/this-device/"
           activeOptions={{ exact: true }}
-          className={buttonVariants({ variant: 'outline-mono' })}
+          className={cn(buttonVariants({ variant: 'outline-mono' }))}
           onClick={(event) => {
             if (!isPlainActivation(event)) return;
             event.preventDefault();
@@ -88,7 +90,6 @@ export function LocalBrainFolderMissing({
         >
           <Trans>Go to Home</Trans>
         </Link>
-        {deleteAction}
       </div>
       {refused ? (
         <p role="alert" className="text-destructive wrap-anywhere">
@@ -98,6 +99,9 @@ export function LocalBrainFolderMissing({
           </Trans>
         </p>
       ) : null}
+      {deleteAction === undefined ? null : (
+        <div className="min-h-8 pointer-coarse:min-h-11">{retryPending ? null : deleteAction}</div>
+      )}
     </ShellPageState>
   );
 }

@@ -1,7 +1,8 @@
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { LocalBrainDelete } from '@/cloud-web/desktop-window/LocalBrainDelete';
+import { useWindowDeletesBrains } from '@/cloud-web/desktop-window/UnavailableBrainDeleteHost';
 import type { SettingsWritePlace } from '@/lib/data/settings-write-notice';
 import { useSettingsWriteRun } from '@/lib/data/use-settings-write';
 import {
@@ -46,24 +47,26 @@ export function LocalBrainGeneralSection({
     <>
       <LocalBrainDetails place={place} brain={brain.data} location={location} open={open} />
       {place.brain.host === 'device' && window.okDesktop?.localBrains ? (
-        <SettingsSectionLayout entry="brainGeneral.dangerZone">
-          <SettingsActionGroup>
-            <SettingsActionRow
-              entry="brainGeneral.delete"
-              action={
-                <LocalBrainDelete
-                  brainId={place.brain.brainId}
-                  name={brain.data.name}
-                  folder={brain.data.folder}
-                />
-              }
-            >
-              <SettingsRowLabel />
-            </SettingsActionRow>
-          </SettingsActionGroup>
-        </SettingsSectionLayout>
+        <LocalBrainDangerZone
+          brainId={place.brain.brainId}
+          name={brain.data.name}
+          folder={brain.data.folder}
+        />
       ) : null}
     </>
+  );
+}
+
+function LocalBrainDangerZone(target: ComponentProps<typeof LocalBrainDelete>) {
+  if (!useWindowDeletesBrains()) return null;
+  return (
+    <SettingsSectionLayout entry="brainGeneral.dangerZone">
+      <SettingsActionGroup>
+        <SettingsActionRow entry="brainGeneral.delete" action={<LocalBrainDelete {...target} />}>
+          <SettingsRowLabel />
+        </SettingsActionRow>
+      </SettingsActionGroup>
+    </SettingsSectionLayout>
   );
 }
 

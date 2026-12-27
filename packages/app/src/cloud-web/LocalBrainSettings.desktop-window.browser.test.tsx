@@ -230,6 +230,7 @@ async function openGeneral(
   checkBrainDeletion: () => CheckBrainDeletionAnswer | Promise<CheckBrainDeletionAnswer> = () => ({
     kind: 'absent',
   }),
+  windowKind: 'main' | 'note' = 'main',
 ) {
   const sockets: FakeCollabSocket[] = [];
   const brain = { WebSocket: brainDocumentSocket('Notes', (socket) => sockets.push(socket)) };
@@ -250,7 +251,7 @@ async function openGeneral(
     nextCursor: null,
   }));
   const desktop = await openDesktopWindow({
-    windowKind: 'main',
+    windowKind,
     startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
     answers: {
       deleteOpenBrain,
@@ -299,6 +300,16 @@ test('saving a local brain name reads this computer’s brain list again', async
       .filter(({ operation }) => operation === 'brains.update')
       .map(({ url, body }) => ({ url, body })),
   ).toEqual([{ url: `${BRAIN_SERVER}/v1/brains/${BRAIN_ID}`, body: { name: 'Field guide' } }]);
+});
+
+test("General in a note's own window, which cannot delete a brain, offers no Delete brain", async () => {
+  await openGeneral(undefined, undefined, undefined, 'note');
+  const dialog = page.getByRole('dialog', { name: 'General' });
+  await expect.element(dialog.getByRole('button', { name: 'Edit description' })).toBeVisible();
+  await expect
+    .element(dialog.getByRole('button', { name: 'Delete brain' }))
+    .not.toBeInTheDocument();
+  await expect.element(dialog.getByRole('region', { name: 'Danger zone' })).not.toBeInTheDocument();
 });
 
 async function confirmDeletion() {

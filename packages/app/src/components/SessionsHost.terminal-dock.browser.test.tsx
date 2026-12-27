@@ -494,7 +494,10 @@ describe('closing', () => {
     const dock = openDock({
       host: await terminalDockHost({ create: async () => ({ ok: false, reason: 'no-project' }) }),
     });
-    await page.getByRole('button', { name: 'Close terminal', exact: true }).click();
+    const close = page.getByRole('button', { name: 'Close terminal', exact: true });
+    await expect.element(close).toBeVisible();
+    expect(page.getByRole('button', { name: 'Report a bug' }).elements()).toEqual([]);
+    await close.click();
     await expect.poll(dock.panels).toEqual([]);
   });
 });

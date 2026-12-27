@@ -21,6 +21,7 @@ export function UninstallResultScreen({
           paragraphs: [
             t`Some files may not have been removed. Open the cleanup log for details. You can reopen OpenKnowledge to try again.`,
           ],
+          footnote: t`To report a bug, email support@openknowledge.com.`,
           confirmLabel: t`Close`,
           logRevealLabel: t`Cleanup log`,
         }

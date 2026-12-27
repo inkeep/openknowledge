@@ -11489,6 +11489,9 @@ msgstr "OpenKnowledge не сможет снова выполнить прове
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge сейчас не может открыть мозг на этом компьютере."
 
+msgid "OpenKnowledge can't open a PDF that needs a password."
+msgstr "OpenKnowledge не может открыть PDF, для которого нужен пароль."
+
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge проверяет и скачивает обновления в фоновом режиме."
 
@@ -13199,9 +13202,6 @@ msgstr "Сообщить об ошибке"
 
 msgid "Report a bug…"
 msgstr "Сообщить об ошибке…"
-
-msgid "Report a problem"
-msgstr "Сообщить о проблеме"
 
 msgid "Report a problem with this chat…"
 msgstr "Сообщить о проблеме с этим чатом…"
@@ -17288,9 +17288,6 @@ msgstr "Этот компьютер"
 msgid "This PDF couldn't be loaded."
 msgstr "Не удалось загрузить этот PDF."
 
-msgid "This PDF is protected by a password."
-msgstr "Этот PDF защищён паролем."
-
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "{folder} и все идентичные копии в папках других инструментов ИИ будут удалены без возможности восстановления."
 
@@ -17755,6 +17752,13 @@ msgstr "Чтобы повысить эти лимиты, <0>свяжитесь �
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "Чтобы повысить эти лимиты, перейдите на более высокий тариф"
+
+msgid "To report a bug, email support@openknowledge.com."
+msgstr "Чтобы сообщить об ошибке, напишите на support@openknowledge.com."
+
+#. js-lingui-explicit-id
+msgid "cloud.startup.reportBug"
+msgstr "Чтобы сообщить об ошибке, напишите на support@openknowledge.com."
 
 msgid "To save this setup, turn on Global MCP server."
 msgstr "Чтобы сохранить эту настройку, включите глобальный сервер MCP."

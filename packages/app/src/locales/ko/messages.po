@@ -11487,6 +11487,9 @@ msgstr "OpenKnowledge를 다시 시작해야 다시 확인할 수 있습니다. 
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge가 지금 이 컴퓨터에서 브레인을 열 수 없습니다."
 
+msgid "OpenKnowledge can't open a PDF that needs a password."
+msgstr "OpenKnowledge에서는 암호가 필요한 PDF를 열 수 없습니다."
+
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge가 백그라운드에서 업데이트를 확인하고 다운로드합니다."
 
@@ -13197,9 +13200,6 @@ msgstr "버그 신고"
 
 msgid "Report a bug…"
 msgstr "버그 신고…"
-
-msgid "Report a problem"
-msgstr "문제 신고"
 
 msgid "Report a problem with this chat…"
 msgstr "이 채팅의 문제 신고…"
@@ -17286,9 +17286,6 @@ msgstr "이 PC"
 msgid "This PDF couldn't be loaded."
 msgstr "이 PDF를 불러오지 못했습니다."
 
-msgid "This PDF is protected by a password."
-msgstr "이 PDF는 비밀번호로 보호되어 있습니다."
-
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "{folder} 및 다른 AI 도구 폴더에 있는 동일한 사본이 영구적으로 삭제됩니다."
 
@@ -17753,6 +17750,13 @@ msgstr "한도를 늘리려면 <0>영업팀에 문의하세요</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "한도를 늘리려면 요금제를 업그레이드하세요"
+
+msgid "To report a bug, email support@openknowledge.com."
+msgstr "버그를 신고하려면 support@openknowledge.com 주소로 이메일을 보내 주세요."
+
+#. js-lingui-explicit-id
+msgid "cloud.startup.reportBug"
+msgstr "버그를 신고하려면 support@openknowledge.com 주소로 이메일을 보내 주세요."
 
 msgid "To save this setup, turn on Global MCP server."
 msgstr "이 설정을 저장하려면 전역 MCP 서버를 켜세요."

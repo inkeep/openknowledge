@@ -91,6 +91,11 @@ export function BrainAccountRecoveryDialog({
                   withoutEdits={withoutEdits}
                 />
               </DialogDescription>
+              {view.kind === 'save-failed' ? (
+                <p className="text-muted-foreground select-text">
+                  <Trans>To report a bug, email support@openknowledge.com.</Trans>
+                </p>
+              ) : null}
             </DialogHeader>
             <DialogFooter>
               <RecoveryAction kind={view.kind} dialogRef={dialogRef} />

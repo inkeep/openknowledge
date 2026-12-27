@@ -17,6 +17,7 @@ export const presentationCopy: SlidePreviewCopy = {
   outdated: 'The brain server is too old to preview slides',
   outdatedRestart: 'Restart the brain server from the editor, then try again',
   retry: 'Try again',
+  reportBug: 'To report a bug, email support@openknowledge.com.',
   offline: 'Offline',
   location: 'Line {line}, column {column}',
   locale: 'en',

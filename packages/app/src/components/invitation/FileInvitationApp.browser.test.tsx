@@ -1,6 +1,6 @@
 import { createPublicApiClient, type PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
@@ -327,6 +327,7 @@ describe('FileInvitationApp', () => {
     const card = await screen.findByTestId('file-invitation-ended-expired');
     expect(card.textContent).toContain('This invitation has expired');
     expect(card.textContent).toContain('Ask Priya Shah for a new invitation.');
+    expect(within(card).getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(api.accept).not.toHaveBeenCalled();
   });
 
@@ -468,11 +469,13 @@ describe('FileInvitationApp', () => {
     api.preview = vi.fn(() => refusal('SERVICE_UNAVAILABLE'));
     renderPage();
     const retry = await screen.findByTestId('file-invitation-retry');
-    expect(screen.getByTestId('file-invitation-unavailable')).toBeTruthy();
+    const outage = within(screen.getByTestId('file-invitation-unavailable'));
+    expect(outage.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(document.activeElement).toBe(document.body);
     api.preview = vi.fn(async () => preview());
     await userEvent.click(retry);
-    expect(await screen.findByTestId('file-invitation-signed-out')).toBeTruthy();
+    const invitation = within(await screen.findByTestId('file-invitation-signed-out'));
+    expect(invitation.queryByRole('button', { name: 'Report a bug' })).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('heading', { name: 'Priya Shah shared Q4 roadmap with you' }),

@@ -142,8 +142,10 @@ test('a link that expired is fetched again, and one that keeps expiring says so 
   pdfRefusedWith(403);
   renderWithI18n(viewer());
   const alert = await screen.findByRole('alert');
+  expect(alert).toMatchTextContent("Couldn't load report.pdf");
   expect(alert).toMatchTextContent('The link to this file expired before it finished loading.');
   expect(alert).not.toMatchTextContent('403');
+  expect(screen.queryByRole('button', { name: 'Report a bug' })).toBeNull();
 
   pdfAnswers(Promise.resolve(documentOf(1)));
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -176,6 +178,7 @@ test.each([
     renderWithI18n(viewer());
 
     const alert = await screen.findByRole('alert');
+    expect(alert).toMatchTextContent("Couldn't load report.pdf");
     expect(alert).toMatchTextContent(shown);
     expect(alert).not.toMatchTextContent(/expired|403/);
     expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
@@ -221,17 +224,20 @@ test.each([
   {
     problem: 'a server error',
     answer: () => pdfRefusedWith(500),
-    says: "This PDF couldn't be loaded.",
+    reason: '',
+    retry: true,
   },
   {
     problem: 'a damaged file',
     answer: () => pdfAnswers(Promise.reject(invalidPdf())),
-    says: "This file isn't a valid PDF.",
+    reason: "This file isn't a valid PDF.",
+    retry: true,
   },
   {
     problem: 'a file behind a password',
     answer: () => pdfAnswers(Promise.reject(failure('PasswordException', 'No password given'))),
-    says: 'This PDF is protected by a password.',
+    reason: "OpenKnowledge can't open a PDF that needs a password.",
+    retry: false,
   },
   {
     problem: 'a page that cannot be drawn',
@@ -241,15 +247,19 @@ test.each([
       const broken = { ...pdfPage, render: () => ({ promise: drawing, cancel: () => {} }) };
       pdfAnswers(Promise.resolve(documentOf(1, async () => broken)));
     },
-    says: "This PDF couldn't be loaded.",
+    reason: '',
+    retry: true,
   },
 ])(
   '$problem is told in a plain sentence, with no text of the library',
-  async ({ answer, says }) => {
+  async ({ answer, reason, retry }) => {
     answer();
     renderWithI18n(viewer());
 
-    expect((await screen.findByRole('alert')).textContent).toBe(`${says}Retry`);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `Couldn't load report.pdf${reason}`,
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
   },
 );
 
@@ -274,12 +284,13 @@ test('a PDF says File not found only when neither the file list nor the server h
 
   await waitFor(() =>
     expect(screen.getAllByRole('alert').map((notice) => notice.textContent)).toEqual([
-      "This PDF couldn't be loaded.Retry",
-      'This PDF is protected by a password.Retry',
-      "This PDF couldn't be loaded.Retry",
+      "Couldn't load listed.pdf",
+      "Couldn't load linked.pdfOpenKnowledge can't open a PDF that needs a password.",
+      "Couldn't load unanswered.pdf",
       'gone.pdfFile not found',
     ]),
   );
+  expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2);
 });
 
 test('Retry on a PDF also asks again whether its file is there', async () => {
@@ -289,7 +300,7 @@ test('Retry on a PDF also asks again whether its file is there', async () => {
   pdfRefusedWith(404);
   pdfRefusedWith(404);
   renderWithI18n(<Pdf src="/nested/gone.pdf" />);
-  expect((await screen.findByRole('alert')).textContent).toBe("This PDF couldn't be loaded.Retry");
+  expect((await screen.findByRole('alert')).textContent).toBe("Couldn't load gone.pdf");
 
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
@@ -363,6 +374,57 @@ test('a PDF saved for offline use opens from its copy when the network fails, bu
   await screen.findByLabelText('Page 1');
   expect(requested).toEqual([url, url, savedBytes]);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a PDF embedded from another site, which has no file name here, still says that it would not load', async () => {
+  pdfRefusedWith(500);
+
+  renderWithI18n(<Pdf src="https://files.example.com/report.pdf" />);
+
+  expect((await screen.findByRole('alert')).textContent).toBe("This PDF couldn't be loaded.");
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+describe('a PDF that fails is logged without the address of its file', () => {
+  const ADDRESS = 'https://ada:s3cret@files.example.com/report.pdf?X-Amz-Signature=abc123';
+
+  test.each([
+    {
+      failed: 'the browser refuses its address',
+      error: failure(
+        'UnknownErrorException',
+        `Request cannot be constructed from a URL that includes credentials: ${ADDRESS}`,
+      ),
+      logged:
+        'UnknownErrorException: Request cannot be constructed from a URL that includes credentials: [address]',
+    },
+    {
+      failed: 'the server answers with an error',
+      error: failure(
+        'ResponseException',
+        `Unexpected server response (500) while retrieving PDF "${ADDRESS}".`,
+        500,
+      ),
+      logged: 'ResponseException (status 500)',
+    },
+  ])('when $failed', async ({ error, logged }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    pdfAnswers(Promise.reject(error));
+    const plain = renderWithI18n(viewer());
+    await screen.findByRole('alert');
+    plain.unmount();
+
+    const linkFailed = vi.fn();
+    pdfAnswers(Promise.reject(error));
+    renderWithI18n(viewer({ onLinkFailed: linkFailed }));
+    await waitFor(() => expect(linkFailed).toHaveBeenCalled());
+
+    expect(warn.mock.calls).toEqual([
+      [`[Pdf] load failed: ${logged}`],
+      [`[Pdf] linked document load failed: ${logged}`],
+    ]);
+  });
 });
 
 describe('a viewer closed or moved on while its PDF loads', () => {
@@ -497,7 +559,7 @@ describe('a new version that fails to load replaces the pages and keeps the focu
 
     view.rerender(viewerAt('b'));
 
-    await waitFor(() => expect(view.container).toMatchTextContent("This file isn't a valid PDF."));
+    await waitFor(() => expect(view.container).toMatchTextContent("Couldn't load report.pdf"));
     expect(screen.queryByRole('button', { name: 'Jump to page 2' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
   });

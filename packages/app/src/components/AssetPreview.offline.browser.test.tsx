@@ -186,12 +186,17 @@ describe('the offline file image view', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  test('shows Retry and Download when no saved image exists', async () => {
+  test('says the image would not load, with Retry, Download and Report a bug, when no saved image exists', async () => {
     const completedReads = settleErrorsBeforeSavedReads();
     renderFile('images/missing.png');
 
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Download' })).toBeVisible();
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't load missing.png");
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Retry',
+      'Download',
+      'Report a bug',
+    ]);
     expect(completedReads()).toBeGreaterThan(0);
     expect(screen.queryByRole('img', { name: 'missing.png' })).toBeNull();
   });

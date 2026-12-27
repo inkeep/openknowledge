@@ -19,6 +19,10 @@ export function renderCloudStartupRecovery(): string {
             message: "OpenKnowledge couldn't start",
           }),
           reload: i18n._({ id: 'cloud.startup.reload', message: 'Reload' }),
+          reportBug: i18n._({
+            id: 'cloud.startup.reportBug',
+            message: 'To report a bug, email support@openknowledge.com.',
+          }),
         },
       ];
     }),
@@ -31,6 +35,7 @@ export function renderCloudStartupRecovery(): string {
       data-messages={JSON.stringify(copy)}
     >
       <Button type="button" variant="outline" />
+      <p className="text-sm text-muted-foreground" />
     </template>,
   );
 }

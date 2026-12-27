@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { __resetRenameSnapshotStore, storeRenameSnapshot } from '@/editor/editor-cache';
+import type { ServerRestartRecoveryState } from '@/editor/provider-pool';
 import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -20,9 +21,12 @@ interface FakePoolEntry {
 const poolEntries: FakePoolEntry[] = [];
 const suspendedDocs = new Set<string>();
 
+const IDLE: ServerRestartRecoveryState = { kind: 'idle' };
+let serverRestartRecovery: ServerRestartRecoveryState = IDLE;
+
 vi.doMock('@/editor/DocumentContext', () => ({
-  useDocumentContext: () => ({ poolEntries, serverRestartRecovery: { kind: 'idle' } }),
-  useOptionalDocumentContext: () => ({ poolEntries, serverRestartRecovery: { kind: 'idle' } }),
+  useDocumentContext: () => ({ poolEntries, serverRestartRecovery }),
+  useOptionalDocumentContext: () => ({ poolEntries, serverRestartRecovery }),
 }));
 vi.doMock('./PageListContext', () => ({
   usePageList: () => pageListDouble(),
@@ -96,6 +100,7 @@ describe('what each entry of the pool mounts', () => {
     for (const entry of poolEntries) entry.provider.document.destroy();
     poolEntries.length = 0;
     suspendedDocs.clear();
+    serverRestartRecovery = IDLE;
     __resetRenameSnapshotStore();
   });
 
@@ -113,6 +118,33 @@ describe('what each entry of the pool mounts', () => {
 
     rerender(<Pool isSourceMode={false} activePath="doc-hidden" />);
     expect(pagesShowing('tiptap-editor')).toEqual(['doc-active', 'doc-hidden']);
+  });
+
+  test('a page that cannot reconnect after a server restart offers Reload and Report a bug, and one still reconnecting offers neither', () => {
+    serverRestartRecovery = {
+      kind: 'recovering',
+      phase: 'reconnecting',
+      documentPaths: ['doc-active'],
+      failedPaths: [],
+      startedAt: 0,
+    };
+    const { rerender } = render(<Pool isSourceMode={false} activePath="doc-active" />);
+    expect(screen.getByRole('heading')).toHaveTextContent('Reconnecting after server restart');
+    expect(screen.queryByRole('button')).toBeNull();
+
+    serverRestartRecovery = {
+      kind: 'failed',
+      reason: 'clear-data-timeout',
+      documentPaths: ['doc-active'],
+      failedPaths: ['doc-active'],
+      startedAt: 0,
+    };
+    rerender(<Pool isSourceMode={false} activePath="doc-active" />);
+    expect(screen.getByRole('alert')).toMatchTextContent("Couldn't reconnect after server restart");
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Reload',
+      'Report a bug',
+    ]);
   });
 
   test('switching to source leaves a hidden large page in its visual view until it is shown', async () => {

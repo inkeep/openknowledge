@@ -11487,6 +11487,9 @@ msgstr "OpenKnowledge 需要重新啟動後才能再次檢查。請結束並重�
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge 目前無法在這部電腦上開啟大腦。"
 
+msgid "OpenKnowledge can't open a PDF that needs a password."
+msgstr "OpenKnowledge 無法開啟需要密碼的 PDF。"
+
 msgid "OpenKnowledge checks for and downloads updates in the background."
 msgstr "OpenKnowledge 會在背景檢查並下載更新。"
 
@@ -13197,9 +13200,6 @@ msgstr "回報問題"
 
 msgid "Report a bug…"
 msgstr "回報問題…"
-
-msgid "Report a problem"
-msgstr "回報問題"
 
 msgid "Report a problem with this chat…"
 msgstr "回報此對話的問題…"
@@ -17286,9 +17286,6 @@ msgstr "此電腦"
 msgid "This PDF couldn't be loaded."
 msgstr "無法載入此 PDF。"
 
-msgid "This PDF is protected by a password."
-msgstr "此 PDF 受密碼保護。"
-
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "這會永久刪除 {folder} 以及其他 AI 工具資料夾中的相同副本。"
 
@@ -17753,6 +17750,13 @@ msgstr "如要提高這些上限，請<0>聯絡業務團隊</0>"
 
 msgid "To raise these limits, upgrade the plan"
 msgstr "如要提高這些上限，請升級方案"
+
+msgid "To report a bug, email support@openknowledge.com."
+msgstr "如要回報問題，請寄送電子郵件至 support@openknowledge.com。"
+
+#. js-lingui-explicit-id
+msgid "cloud.startup.reportBug"
+msgstr "如要回報問題，請寄送電子郵件至 support@openknowledge.com。"
 
 msgid "To save this setup, turn on Global MCP server."
 msgstr "若要儲存此設定，請開啟全域 MCP 伺服器。"

@@ -8,6 +8,7 @@ import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { AssetPreview } from './AssetPreview';
+import { PDF_THAT_NEEDS_A_PASSWORD } from './password-pdf.test-helper';
 
 const { listBrainEntries } = vi.hoisted(() => ({
   listBrainEntries:
@@ -21,9 +22,12 @@ const BRAIN_ID =
 
 afterEach(() => {
   listBrainEntries.mockReset();
+  vi.unstubAllGlobals();
   switchBrainScope({ brainPath: null });
   Reflect.deleteProperty(window, 'okDesktop');
 });
+
+const SERVER_ON_A_PORT_CHROMIUM_BLOCKS = 'http://127.0.0.1:1';
 
 function showLocalBrain(openAsset: (path: string) => Promise<{ readonly ok: true }>): void {
   Object.defineProperty(window, 'okDesktop', {
@@ -33,7 +37,7 @@ function showLocalBrain(openAsset: (path: string) => Promise<{ readonly ok: true
   });
   enterListedBrain({
     brain: { host: 'device', brainId: BRAIN_ID },
-    server: 'http://127.0.0.1:52001',
+    server: SERVER_ON_A_PORT_CHROMIUM_BLOCKS,
     name: 'notes',
     folder: '/projects/notes',
   });
@@ -65,6 +69,31 @@ describe('asset preview in a desktop window showing a local brain', () => {
 
     await expect.poll(() => openAsset.mock.calls).toEqual([['docs/report.docx']]);
     expect(buttons).toEqual(['view as text', 'open file']);
+  });
+
+  test('an image that will not load says so, keeps Open file, since there is no Download, and offers Report a bug', async () => {
+    showLocalBrain(async () => ({ ok: true }));
+    renderWithI18n(<AssetPreview assetPath="photos/missing.png" mediaKind="image" />);
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't load missing.png");
+    expect(previewButtons()).toEqual(['retry', 'open file', 'report a bug']);
+  });
+
+  test('a PDF that needs a password offers Open file, which hands it to the OS, and no Download', async () => {
+    const openAsset = vi.fn(async (_path: string) => ({ ok: true }) as const);
+    showLocalBrain(openAsset);
+    const locked = Uint8Array.from(atob(PDF_THAT_NEEDS_A_PASSWORD), (char) => char.charCodeAt(0));
+    vi.stubGlobal('fetch', async () => new Response(locked));
+    renderWithI18n(<AssetPreview assetPath="files/plan.pdf" mediaKind="pdf" />);
+
+    expect(await screen.findByRole('alert')).toMatchTextContent('needs a password');
+    expect(previewButtons()).toEqual(expect.arrayContaining(['open file', 'report a bug']));
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Open file' }));
+
+    await expect.poll(() => openAsset.mock.calls).toEqual([['files/plan.pdf']]);
   });
 
   test('a file refused as not text points at Open file, the action its card offers', () => {

@@ -606,6 +606,7 @@ describe('WelcomeApp', () => {
     );
     expect(screen.getByTestId('welcome-status')).toBe(status);
     expect(screen.queryByTestId('welcome-google')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 
   test('reports a provider that could not start and stays on the page', async () => {
@@ -711,6 +712,24 @@ describe('WelcomeApp', () => {
     expect(screen.getByTestId('welcome-error').textContent).toContain('Sign-in was cancelled.');
   });
 
+  test.each([
+    ['cannot be loaded', new Response(null, { status: 503 })],
+    ['are all turned off', { socialProviders: [], emailCode: false }],
+  ])(
+    'the support address does not cover the terms when the sign-in methods %s',
+    async (_reason, methods) => {
+      server(methods);
+      renderWelcome();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Report a bug' }));
+
+      const contact = await screen.findByText(/Couldn't open the report form/);
+      expect(contact.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        screen.getByTestId('welcome-terms').getBoundingClientRect().top,
+      );
+    },
+  );
+
   test('offers a retry when the sign-in methods cannot be loaded', async () => {
     const { fetchMock } = server(new Response(null, { status: 503 }));
     renderWelcome();
@@ -719,6 +738,7 @@ describe('WelcomeApp', () => {
       'OpenKnowledge could not be reached.',
     );
     expect(screen.queryByTestId('welcome-google')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' })),

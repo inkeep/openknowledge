@@ -738,6 +738,9 @@ test.each([
     expect(screen.queryByText('Internal details')).toBeNull();
     if (build === 'self-managed')
       expect(screen.getByText(/Rebuild from newer source/)).toBeVisible();
+    await expect
+      .element(page.getByRole('main').getByRole('button', { name: 'Report a bug' }))
+      .toBeVisible();
     const remove = page.getByRole('button', { name: 'Delete brain' });
     await remove.click();
     const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });

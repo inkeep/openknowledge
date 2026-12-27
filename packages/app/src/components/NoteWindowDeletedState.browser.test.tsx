@@ -25,6 +25,7 @@ describe('NoteWindowDeletedState', () => {
     expect(screen.getByText('notes/alpha')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Close window' })).not.toBeNull();
     await expect.element(page.getByRole('button', { name: 'Close window' })).toHaveFocus();
+    await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 
   test.each([
@@ -50,6 +51,7 @@ describe('NoteWindowDeletedState', () => {
       const close = screen.queryByRole('button', { name: 'Close window' });
       expect(close !== null).toBe(closable);
       expect(document.activeElement).toBe(close ?? screen.getByRole('heading'));
+      expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     },
   );
 

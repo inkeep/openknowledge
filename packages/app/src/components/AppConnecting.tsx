@@ -1,6 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { CloudOffIcon } from 'lucide-react';
 import { ConnectingBanner, cloudGaveUpCopy } from '@/components/ConnectingBanner';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import {
   Empty,
@@ -13,15 +14,14 @@ import {
 import { ElectronDragStrip } from '@/components/ui/electron-drag-strip';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
-import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 
 function CloudGaveUp() {
   const { t } = useLingui();
   const { collabLastError, retryCollab } = useDocumentContext();
   return (
-    <Empty role="alert" className="h-dvh p-8">
+    <Empty className="h-dvh p-8">
       <ElectronDragStrip testId="cloud-gave-up-drag-strip" />
-      <EmptyHeader>
+      <EmptyHeader role="alert">
         <EmptyMedia
           variant="icon"
           className="size-11 rounded-xl text-muted-foreground [&_svg:not([class*='size-'])]:size-5.5"
@@ -34,17 +34,14 @@ function CloudGaveUp() {
         />
         <EmptyDescription>{cloudGaveUpCopy(collabLastError)}</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-        <Button onClick={retryCollab}>
-          <Trans>Try again</Trans>
-        </Button>
-        <Button
-          variant="ghost-mono"
-          onClick={() => emitLocalMenuAction('report-bug', { launcherBorne: false })}
-        >
-          <Trans>Report a problem</Trans>
-        </Button>
-      </EmptyContent>
+      <div className="w-full max-w-sm">
+        <EmptyContent>
+          <Button onClick={retryCollab}>
+            <Trans>Try again</Trans>
+          </Button>
+        </EmptyContent>
+        <ReportBugAction request={{ kind: 'page' }} />
+      </div>
     </Empty>
   );
 }

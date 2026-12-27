@@ -237,6 +237,7 @@ describe('desktop self-uninstall helpers', () => {
     });
     expect(notice.log).toContain('✗ Remove .claude/skills/pack/');
     expect(notice.footnote).toContain('/Users/alice/Library/Logs/OpenKnowledge/uninstall.log');
+    expect(notice.paragraphs).toContain('To report a bug, email support@openknowledge.com.');
 
     const noLog = desktopUninstallFailureNotice({
       error: 'cleanup process exited with code 1',
@@ -246,6 +247,7 @@ describe('desktop self-uninstall helpers', () => {
     expect(noLog.log).toBeUndefined();
     expect(noLog.paragraphs).toContain('cleanup process exited with code 1');
     expect(noLog.footnote).toContain('/log');
+    expect(noLog.paragraphs).toContain('To report a bug, email support@openknowledge.com.');
   });
 
   test('the confirmation names everything a default uninstall keeps', () => {

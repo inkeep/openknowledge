@@ -2,10 +2,18 @@ import type { UploadListingState } from '@inkeep/openknowledge-core/uploads';
 import { parsePdfAnchor } from '@inkeep/openknowledge-core/utils/pdf-anchor';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown, PanelLeft, ZoomIn, ZoomOut } from 'lucide-react';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUploadPlaceholder';
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import {
   DropdownMenu,
@@ -16,10 +24,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { CouldNotLoadFile } from '@/components/ViewerStatusPane';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { OUT_OF_SCOPE_FILE_MESSAGE } from '@/lib/asset-read-refusal-copy';
 import { forbiddenRefusal } from '@/lib/asset-text-client';
 import { readOfflineAssetForUrl } from '@/lib/offline-assets';
+import { cn } from '@/lib/utils';
 import { assetNotReadyState } from './asset-not-ready.ts';
 import {
   type LocalCopy,
@@ -47,6 +57,7 @@ interface PdfViewerProps {
   title?: string;
   anchor?: string;
   fillContainer?: boolean;
+  openElsewhere?: ReactNode;
   onLinkLoaded?: (url: string) => void;
   onLinkFailed?: (url: string) => void;
   onRetry?: () => void;
@@ -54,7 +65,7 @@ interface PdfViewerProps {
 
 type PdfProps = Omit<
   PdfViewerProps,
-  'url' | 'local' | 'version' | 'onLinkLoaded' | 'onLinkFailed' | 'onRetry'
+  'url' | 'local' | 'version' | 'openElsewhere' | 'onLinkLoaded' | 'onLinkFailed' | 'onRetry'
 > & { src?: string };
 
 const DEFAULT_HEIGHT_PX = 600;
@@ -92,6 +103,12 @@ interface PageInfo {
 
 type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
 type PdfLoadingTask = import('pdfjs-dist').PDFDocumentLoadingTask;
+
+interface PdfFailure {
+  readonly reason?: string;
+  readonly final?: true;
+  readonly needsPassword?: true;
+}
 
 type OutrightRefusal = 'refused' | 'out_of_scope';
 
@@ -283,7 +300,13 @@ function PdfSource({
     localCopy.local === undefined ? undefined : { url: localCopy.local, fail: localCopy.fail };
   if (gone) return <MissingMediaFile fileName={props.fileName} title={props.title} />;
   if (request.failed && local === undefined)
-    return <MediaUnavailable className="my-2" onRetry={request.retry} />;
+    return (
+      <MediaUnavailable
+        className="my-2"
+        onRetry={request.retry}
+        message={props.fileName === '' ? undefined : <CouldNotLoadFile fileName={props.fileName} />}
+      />
+    );
   const link = request.link;
   if (link !== null) {
     return (
@@ -302,11 +325,15 @@ function PdfSource({
   return <PdfViewer {...props} local={local} url={request.href} />;
 }
 
+const FILE_ADDRESS = /\b[a-z][a-z\d+.-]*:\/\/\S+/gi;
+
 function loadFailureOf(err: unknown): string {
   if (typeof err !== 'object' || err === null) return typeof err;
   const name = 'name' in err && typeof err.name === 'string' ? err.name : 'unknown error';
-  const status = 'status' in err && typeof err.status === 'number' ? ` (status ${err.status})` : '';
-  return `${name}${status}`;
+  if ('status' in err && typeof err.status === 'number') return `${name} (status ${err.status})`;
+  return 'message' in err && typeof err.message === 'string'
+    ? `${name}: ${err.message.replace(FILE_ADDRESS, '[address]')}`
+    : name;
 }
 
 export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
@@ -335,8 +362,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
 
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [errorIsFinal, setErrorIsFinal] = useState(false);
+  const [failure, setFailure] = useState<PdfFailure | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [notReady, setNotReady] = useState<UploadListingState | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(targetPage ?? 1);
@@ -366,8 +392,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
     const lifetime = new AbortController();
     const focusedAtStart = focusedWithin(viewerRef.current);
     setLoading(true);
-    setError(null);
-    setErrorIsFinal(false);
+    setFailure(null);
     setNotReady(null);
 
     (async () => {
@@ -423,22 +448,25 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
         if (focused !== null) focusBeforeFailure.current = focused;
         setPages([]);
         if (uploadState !== undefined) setNotReady(uploadState);
-        else if (err instanceof PdfAccessRefusedError && err.refusal === 'out_of_scope') {
-          setError(t(OUT_OF_SCOPE_FILE_MESSAGE));
-          setErrorIsFinal(true);
-        } else if (err instanceof PdfAccessRefusedError)
-          setError(t`This file could not be opened because access to it was refused.`);
+        else if (err instanceof PdfAccessRefusedError && err.refusal === 'out_of_scope')
+          setFailure({ reason: t(OUT_OF_SCOPE_FILE_MESSAGE), final: true });
+        else if (err instanceof PdfAccessRefusedError)
+          setFailure({
+            reason: t`This file could not be opened because access to it was refused.`,
+          });
         else if (isRefusedLink(err))
-          setError(t`The link to this file expired before it finished loading.`);
+          setFailure({ reason: t`The link to this file expired before it finished loading.` });
         else {
           console.warn(`[Pdf] load failed: ${loadFailureOf(err)}`);
-          setError(
-            isNamedError(err, 'PasswordException')
-              ? t`This PDF is protected by a password.`
-              : isNamedError(err, 'InvalidPDFException')
-                ? t`This file isn't a valid PDF.`
-                : t`This PDF couldn't be loaded.`,
-          );
+          if (isNamedError(err, 'PasswordException'))
+            setFailure({
+              reason: t`OpenKnowledge can't open a PDF that needs a password.`,
+              final: true,
+              needsPassword: true,
+            });
+          else if (isNamedError(err, 'InvalidPDFException'))
+            setFailure({ reason: t`This file isn't a valid PDF.` });
+          else setFailure({});
         }
         setLoading(false);
       }
@@ -507,7 +535,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
       } catch (err) {
         if (cancelled || isRenderingCancelledError(err) || docRef.current !== doc) return;
         console.warn('[Pdf] page render failed:', err);
-        setError(t`This PDF couldn't be loaded.`);
+        setFailure({});
         setLoading(false);
       }
     })();
@@ -521,7 +549,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
         activeRenderTask = null;
       }
     };
-  }, [pages, layoutMode, zoomScale, containerWidth, containerHeight, t]);
+  }, [pages, layoutMode, zoomScale, containerWidth, containerHeight]);
 
   useEffect(() => {
     if (!showThumbs) return;
@@ -785,15 +813,38 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
               />
             </div>
           )}
-          {error && (
-            <div className="ok-pdf-error" role="alert" ref={failureRef} tabIndex={-1}>
-              {error}
-              {!errorIsFinal && (
+          {failure && (
+            <div
+              className={cn(
+                'flex w-full flex-col items-center p-4 text-center',
+                props.fillContainer && 'my-auto',
+              )}
+            >
+              <div
+                className="flex max-w-full flex-col gap-2 wrap-anywhere"
+                role="alert"
+                ref={failureRef}
+                tabIndex={-1}
+              >
+                <div className="font-medium text-sm **:data-[slot=entity-name]:font-semibold">
+                  {props.fileName === '' ? (
+                    <span>
+                      <Trans>This PDF couldn't be loaded.</Trans>
+                    </span>
+                  ) : (
+                    <CouldNotLoadFile fileName={props.fileName} />
+                  )}
+                </div>
+                {failure.reason && (
+                  <div className="text-muted-foreground text-xs">{failure.reason}</div>
+                )}
+              </div>
+              {!failure.final && (
                 <Button
                   ref={retryRef}
-                  variant="outline"
+                  variant={props.fillContainer ? 'default' : 'outline'}
                   size="sm"
-                  className="ml-2"
+                  className="mt-4"
                   onClick={() => {
                     setLoadAttempt((attempt) => attempt + 1);
                     props.onRetry?.();
@@ -802,6 +853,10 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
                   <Trans>Retry</Trans>
                 </Button>
               )}
+              {failure.needsPassword && props.openElsewhere && (
+                <div className="mt-4">{props.openElsewhere}</div>
+              )}
+              {props.fillContainer && <ReportBugAction request={{ kind: 'page' }} />}
             </div>
           )}
           {Array.from({ length: totalPages }, (_, i) => {

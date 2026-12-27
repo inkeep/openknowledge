@@ -29,14 +29,13 @@ function MediaNotice({
 interface MediaUnavailableProps {
   onRetry: () => void;
   className?: string;
+  message?: ReactNode;
 }
 
-export function MediaUnavailable({ onRetry, className }: MediaUnavailableProps) {
+export function MediaUnavailable({ onRetry, className, message }: MediaUnavailableProps) {
   return (
     <MediaNotice role="alert" className={className}>
-      <span>
-        <Trans>Couldn't load this media.</Trans>
-      </span>
+      <span className="wrap-anywhere">{message ?? <Trans>Couldn't load this media.</Trans>}</span>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <Trans>Retry</Trans>
       </Button>

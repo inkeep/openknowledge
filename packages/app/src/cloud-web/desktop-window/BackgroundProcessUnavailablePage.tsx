@@ -1,6 +1,6 @@
 import { CircleAlertIcon } from 'lucide-react';
 import { ShellPageState } from '../ShellPageState';
-import { BackgroundProcessRetry } from './BackgroundProcessNeedsYouActions';
+import { BackgroundProcessRetry } from './BackgroundProcessRetry';
 import { backgroundProcessNeedsYouTitle } from './background-process-message';
 
 export function BackgroundProcessUnavailablePage({

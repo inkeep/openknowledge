@@ -244,7 +244,7 @@ test.for<{
 
     await advanceTime(1_000);
     expect(screen.getByRole('alertdialog', { name: UNAVAILABLE })).toHaveAccessibleDescription(
-      'Cleanup may still be running.',
+      'Cleanup may still be running. To report a bug, email support@openknowledge.com.',
     );
     await advanceTime(60_000);
     expect(bridge?.asked() ?? 0).toBe(asked);

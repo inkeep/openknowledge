@@ -2,6 +2,7 @@ import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
+import { CloudOffIcon } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { HomeAgentChatPage } from '@/components/home/agent-chat/HomeAgentChatPage';
 import { BrainCardList } from '@/components/home/BrainCard';
@@ -41,9 +42,9 @@ import { WorkspaceSharedWithYou } from './SharedWithYou';
 import { ShellCreateBrainDialog } from './ShellCreateBrainDialog';
 import { ShellInviteDialog } from './ShellInviteDialog';
 import { ShellLoadError } from './ShellLoadError';
-import { ShellPage, ShellPageColumn } from './ShellPage';
+import { ShellPageColumn } from './ShellPage';
 import { ShellPageLoading } from './ShellPageState';
-import { ShellPageError } from './ShellUnavailablePage';
+import { ShellPageError, ShellUnavailablePage } from './ShellUnavailablePage';
 import { writingMoveEligibility } from './setup-writing-move';
 import { useGuestWorkspace, useSharedFiles } from './shared-files';
 import { shellQueries, useSignedInAccount } from './shell-data';
@@ -463,14 +464,13 @@ function GuestOrMemberHome({
       return <ShellPageLoading className="justify-center-safe" />;
     case 'failed':
       return (
-        <ShellPage>
-          <ShellPageColumn>
-            <ShellLoadError
-              message={<Trans>Couldn't load shared brains and pages.</Trans>}
-              onRetry={guest.retry}
-            />
-          </ShellPageColumn>
-        </ShellPage>
+        <ShellUnavailablePage
+          icon={<CloudOffIcon aria-hidden="true" />}
+          arrivalPath={null}
+          title={<Trans>Couldn't load shared brains and pages.</Trans>}
+          workspaceAlias={alias}
+          onRetry={guest.retry}
+        />
       );
     case 'guest':
       return <GuestWorkspaceHome accountName={accountName} guest={guest} />;

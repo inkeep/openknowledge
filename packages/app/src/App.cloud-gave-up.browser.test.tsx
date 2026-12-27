@@ -83,7 +83,7 @@ describe('a desktop window whose collab poll has given up', () => {
     expect(dragBand.hasAttribute('data-electron-drag')).toBe(true);
     const bandBottom = dragBand.getBoundingClientRect().bottom;
     expect(bandBottom).toBeGreaterThan(0);
-    for (const name of ['Try again', 'Report a problem']) {
+    for (const name of ['Try again', 'Report a bug']) {
       expect(screen.getByRole('button', { name }).getBoundingClientRect().top).toBeGreaterThan(
         bandBottom,
       );

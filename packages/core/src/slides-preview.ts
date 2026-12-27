@@ -158,6 +158,7 @@ export const SlidePreviewCopySchema = z.strictObject({
   outdated: copyText.optional(),
   outdatedRestart: copyText.optional(),
   retry: copyText,
+  reportBug: copyText.optional(),
   offline: copyText,
   location: copyText,
   locale: z.string().min(1).max(64),

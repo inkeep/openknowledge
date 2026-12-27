@@ -22,7 +22,10 @@ describe('LargeFileEditorState', () => {
     const size = status.getByText(/big-note/);
     expect(size.textContent).toContain('768 KiB');
     expect(size.textContent).toContain('512 KiB');
-    expect(status.queryByRole('button', { name: /go back/i })).toBeNull();
+    expect(status.queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Report a bug',
+    ]);
   });
 
   test('two panes showing a large file each label their own heading', () => {

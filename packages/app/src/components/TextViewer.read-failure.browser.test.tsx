@@ -36,6 +36,7 @@ describe('TextViewer read failures', () => {
     const container = await errorPane();
     expect(container.textContent).toContain('This file could not be found.');
     expect(openFileButton(container)).toBeNull();
+    await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 
   test('a read that fails before an answer shows the failure message', async () => {
@@ -45,5 +46,6 @@ describe('TextViewer read failures', () => {
     const container = await errorPane();
     expect(container.textContent).toContain('socket hang up');
     expect(openFileButton(container)).not.toBeNull();
+    await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 });

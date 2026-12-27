@@ -27,6 +27,7 @@ export function useSlidePreviewCopy(provider?: HocuspocusProvider): Required<Sli
     outdated: t`This brain's server is running an older version of OpenKnowledge, which can't preview slides.`,
     outdatedRestart: t`In the editor, choose Restart with this app's version in the slide preview, then choose Try again here.`,
     retry: t`Try again`,
+    reportBug: t`To report a bug, email support@openknowledge.com.`,
     offline: t`Preview offline`,
     location: t`Line ${'{line}'}, column ${'{column}'}`,
     locale,

@@ -3,6 +3,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const panel = vi.hoisted(() => ({
@@ -57,4 +58,33 @@ test('a terminal says it is starting while its code loads, then why it could not
 
   await expect.element(failure).toMatchTextContent('Something went wrong starting the terminal.');
   await expect.element(failure.getByRole('button', { name: 'Reload' })).toBeVisible();
+});
+
+test('a report from a terminal window whose panel crashed carries the crash', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const create = vi.fn<(request: { note?: string }) => Promise<never>>(() => new Promise(() => {}));
+  vi.stubGlobal('okDesktop', { windowKind: 'terminal', config: {}, bugReport: { create } });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  panel.error = new TypeError("Cannot read properties of undefined (reading 'writeln')");
+  panel.code.resolve({
+    TerminalPanel: () => {
+      throw panel.error;
+    },
+  });
+  renderWithI18n(
+    <ReportWindow>
+      <TerminalGate bridge={{} as OkDesktopBridge} />
+    </ReportWindow>,
+  );
+
+  await page.getByRole('button', { name: 'Report a bug' }).click();
+  await page.getByRole('button', { name: 'Create report' }).click();
+
+  await expect.poll(() => create.mock.calls.length).toBe(1);
+  const note = create.mock.calls[0]?.[0].note ?? '';
+  expect(note).toContain("Error: Cannot read properties of undefined (reading 'writeln')");
+  expect(note).toContain('Component stack:');
 });

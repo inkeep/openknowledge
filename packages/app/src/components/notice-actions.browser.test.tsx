@@ -43,10 +43,10 @@ test('the hovered secondary action stays readable in both default themes', async
   });
   const action = page
     .getByRole('dialog', { name: "OpenKnowledge can't open a brain on this computer right now." })
-    .getByRole('button', { name: 'Report a problem' });
+    .getByRole('button', { name: 'Report a bug' });
   await action.hover();
   expect(action.element().matches(':hover')).toBe(true);
-  const label = action.getByText('Report a problem', { exact: true });
+  const label = action.getByText('Report a bug', { exact: true });
   for (const theme of THEMES) {
     applyTheme(theme);
     await settleAnimations();

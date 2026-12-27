@@ -288,7 +288,10 @@ describe('guest workspaces', () => {
       (fake) => fake.failEvery('me.sharedDocuments.list', { status: 403 }),
     );
     await leaveSpringLaunch();
-    await screen.findByText("Couldn't load shared brains and pages.");
+    await screen.findByRole('heading', { name: "Couldn't load shared brains and pages." });
+    expect(
+      within(screen.getByRole('main')).getByRole('button', { name: 'Report a bug' }),
+    ).toBeVisible();
     await expect.poll(() => queryClient.isMutating() + queryClient.isFetching()).toBe(0);
     expect(shell.router.state.location.pathname).toBe('/review-crew');
   });
@@ -960,7 +963,10 @@ describe('a guest in settings', () => {
     );
     await shell.shownAt('/review-crew/~/settings/storage');
 
-    await screen.findByText("Couldn't load shared brains and pages.");
+    await screen.findByRole('heading', { name: "Couldn't load shared brains and pages." });
+    expect(
+      within(screen.getByRole('main')).getByRole('button', { name: 'Report a bug' }),
+    ).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText("You don't have access to this page");
   });

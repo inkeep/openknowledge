@@ -1,5 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { SetupShell } from '@/components/setup/SetupShell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
@@ -69,6 +70,7 @@ export function MessageScreen({
   accountMenu,
   actions,
   testId,
+  kind,
   focus = false,
   embedded = false,
   children,
@@ -78,6 +80,7 @@ export function MessageScreen({
   accountMenu?: ReactNode;
   actions?: ReactNode;
   testId: string;
+  kind?: 'recovery';
   focus?: boolean;
   embedded?: boolean;
   children?: ReactNode;
@@ -94,7 +97,19 @@ export function MessageScreen({
       accountMenu={accountMenu}
     >
       {children}
-      {actions === undefined ? null : <InvitationActions>{actions}</InvitationActions>}
+      {(actions !== undefined || kind === 'recovery') && (
+        <div>
+          {actions !== undefined && <InvitationActions>{actions}</InvitationActions>}
+          {kind === 'recovery' && (
+            <ReportBugAction
+              request={{ kind: 'page' }}
+              className={
+                actions === undefined ? 'mx-0 mt-0 text-start [&>button]:-ms-2.5' : 'max-w-none'
+              }
+            />
+          )}
+        </div>
+      )}
     </SetupShell>
   );
 }

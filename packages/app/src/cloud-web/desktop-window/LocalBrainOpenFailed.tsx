@@ -10,9 +10,9 @@ import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { ShellPageState } from '../ShellPageState';
 import { usePresentedRoute } from '../use-shell-location';
-import { BackgroundProcessNeedsYouActions } from './BackgroundProcessNeedsYouActions';
+import { BackgroundProcessRetry } from './BackgroundProcessRetry';
 import { brainOpenFailureMessage, brainOpenFailureTitle } from './brain-open-failure-copy';
-import { UnavailableBrainDeleteButton } from './UnavailableBrainDeleteHost';
+import { UnavailableBrainDeleteButton, useWindowDeletesBrains } from './UnavailableBrainDeleteHost';
 import { goToWindowTarget } from './window-targets';
 
 export function LocalBrainOpenFailed({
@@ -32,6 +32,7 @@ export function LocalBrainOpenFailed({
 }) {
   const { brainPath } = usePresentedRoute();
   const router = useRouter();
+  const deletesBrains = useWindowDeletesBrains();
   const cause = failure.kind === 'cannot-open' ? failure.unopenableCause : undefined;
   const newer = cause === 'newer-version';
   const bridge = window.okDesktop;
@@ -47,6 +48,7 @@ export function LocalBrainOpenFailed({
   const message = brainOpenFailureMessage(failure);
   return (
     <ShellPageState
+      kind="recovery"
       icon={<CircleAlertIcon aria-hidden="true" />}
       arrivalPath={brainPath}
       announcement="alert"
@@ -118,7 +120,7 @@ export function LocalBrainOpenFailed({
           </Button>
         ) : null}
         {failure.kind === 'background-process-needs-you' ? (
-          <BackgroundProcessNeedsYouActions afterTryAgain={() => tryAgain(false)} />
+          <BackgroundProcessRetry afterTryAgain={() => tryAgain(false)} />
         ) : null}
         {failure.kind === 'moved-to-cloud' && failure.conversion.state === 'converted' ? (
           <a
@@ -133,8 +135,10 @@ export function LocalBrainOpenFailed({
         <Button variant={cause && !checks ? 'default' : 'outline-mono'} onClick={goHome}>
           <Trans>Go to Home</Trans>
         </Button>
-        {cause ? <UnavailableBrainDeleteButton brainId={brainId} cause={cause} /> : null}
       </div>
+      {cause && deletesBrains ? (
+        <UnavailableBrainDeleteButton brainId={brainId} cause={cause} />
+      ) : null}
     </ShellPageState>
   );
 }

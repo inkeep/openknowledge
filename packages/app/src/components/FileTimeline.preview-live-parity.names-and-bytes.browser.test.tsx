@@ -448,6 +448,7 @@ interface UndisplayableImageOutcome {
   readonly imagesTried: number;
   readonly placeholderShown: boolean;
   readonly cardLabel: string | null;
+  readonly cardTitle: string | null;
   readonly retryShowsTheImageAgain: boolean;
 }
 
@@ -501,11 +502,12 @@ async function undisplayableImageOutcomeIn(
     }
   }
   const tried = mounted();
-  const cardName = cardNameIn(shown, name);
+  const cardTitle = within(shown).getByRole('alert');
   const outcome = {
     imagesTried: tried.length,
     placeholderShown: placeholder() !== null,
-    cardLabel: cardName?.previousElementSibling?.textContent ?? null,
+    cardLabel: cardTitle.previousElementSibling?.textContent ?? null,
+    cardTitle: cardTitle.textContent,
   };
   fireEvent.click(retry);
   const again = await waitFor(() => {
@@ -528,6 +530,7 @@ describe('a version whose image cannot be displayed', () => {
     imagesTried: 2,
     placeholderShown: false,
     cardLabel: 'PNG',
+    cardTitle: "Couldn't load photo.png",
     retryShowsTheImageAgain: true,
   };
 

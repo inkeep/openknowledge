@@ -18,7 +18,7 @@ import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helpe
 
 const ENTRY = '/launcher-startup-entry.js';
 const RELOADED = 'ok-startup-reloaded-v1';
-const RECOVERY = `<template id="ok-cloud-startup-recovery" data-panel-class="flex" data-messages='{"en":{"status":"Not started","reload":"Reload"},"fr":{"status":"Pas démarré","reload":"Recharger"},"ar":{"status":"لم يبدأ","reload":"إعادة التحميل"}}'><button type="button"></button></template>`;
+const RECOVERY = `<template id="ok-cloud-startup-recovery" data-panel-class="flex" data-messages='{"en":{"status":"Not started","reload":"Reload","reportBug":"Write to us"},"fr":{"status":"Pas démarré","reload":"Recharger","reportBug":"Écrivez-nous"},"ar":{"status":"لم يبدأ","reload":"إعادة التحميل","reportBug":"راسلنا"}}'><button type="button"></button><p></p></template>`;
 
 withAppStylesheet();
 afterEach(cleanup);
@@ -84,6 +84,7 @@ const FRENCH = {
   dir: 'ltr',
   status: 'Pas démarré',
   reload: 'Recharger',
+  below: 'Écrivez-nous',
 };
 
 test.for([
@@ -101,7 +102,14 @@ test.for([
     stored: { locale: 'ar', dir: 'rtl' },
     setup: '',
     way: 'reload',
-    shown: { page: 'ar', lang: 'ar', dir: 'rtl', status: 'لم يبدأ', reload: 'إعادة التحميل' },
+    shown: {
+      page: 'ar',
+      lang: 'ar',
+      dir: 'rtl',
+      status: 'لم يبدأ',
+      reload: 'إعادة التحميل',
+      below: 'راسلنا',
+    },
   },
   ...[
     {
@@ -124,7 +132,7 @@ test.for([
     shown: FRENCH,
   })),
 ])(
-  'when the app cannot be loaded, a $shell page on $visit shows Reload in its language as soon as it is there, after a $way',
+  'when the app cannot be loaded, a $shell page on $visit shows Reload and the support address in its language as soon as they are there, after a $way',
   async ({ shell, stored, setup, way, shown }) => {
     sessionStorage.removeItem(RELOADED);
     onTestFinished(() => sessionStorage.removeItem(RELOADED));
@@ -150,6 +158,7 @@ test.for([
           dir: panel?.dir,
           status: panel?.querySelector('[role="status"]')?.textContent,
           reload: reload.textContent,
+          below: reload.nextElementSibling?.textContent,
           opacity: page.getComputedStyle(reload).opacity,
           way: page.performance
             .getEntriesByType('navigation')

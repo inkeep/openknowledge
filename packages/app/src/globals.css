@@ -3675,14 +3675,10 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
   border-radius: 2px;
 }
 
-.ok-pdf-loading,
-.ok-pdf-error {
+.ok-pdf-loading {
   padding: 1rem;
   font-size: 0.85rem;
   color: var(--muted-foreground);
-}
-.ok-pdf-error {
-  color: var(--destructive, #c33);
 }
 
 .ok-file-icon {

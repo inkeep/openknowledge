@@ -74,6 +74,9 @@ test('a failed recovery save on a page with no sync dot keeps a dialog with Try 
     description: failureNotice,
   });
   expect(within(failed).queryByRole('button', { name: /close/i })).toBeNull();
+  expect(
+    within(failed).getByText('To report a bug, email support@openknowledge.com.'),
+  ).toBeVisible();
   expect(failureToast()).toBeUndefined();
   await userEvent.keyboard('{Escape}');
   expect(screen.getByRole('dialog', { name: "Couldn't save your edits" })).toBeDefined();

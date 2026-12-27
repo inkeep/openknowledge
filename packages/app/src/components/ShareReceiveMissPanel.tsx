@@ -1,6 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 import { FolderOpen } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import { pushRoute } from '@/lib/app-route';
 import { hashFromFolderPath } from '@/lib/doc-hash';
@@ -32,10 +33,18 @@ export function ShareReceiveMissPanel({ nav }: { nav: PendingReceiveNav }) {
           <Trans>Document {path} could not be found.</Trans>
         )}
       </p>
-      <Button ref={buttonRef} variant="outline" aria-describedby={messageId} onClick={browseFolder}>
-        <FolderOpen className="size-4" aria-hidden="true" />
-        <Trans>Browse folder</Trans>
-      </Button>
+      <div className="w-full max-w-sm">
+        <Button
+          ref={buttonRef}
+          variant="outline"
+          aria-describedby={messageId}
+          onClick={browseFolder}
+        >
+          <FolderOpen className="size-4" aria-hidden="true" />
+          <Trans>Browse folder</Trans>
+        </Button>
+        <ReportBugAction request={{ kind: 'page' }} />
+      </div>
     </div>
   );
 }

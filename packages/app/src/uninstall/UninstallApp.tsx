@@ -111,6 +111,7 @@ export function UninstallApp() {
         notice={{
           title: t`Unable to show the cleanup result`,
           paragraphs: [t`Cleanup may still be running.`],
+          footnote: t`To report a bug, email support@openknowledge.com.`,
           confirmLabel: t`Close`,
         }}
         onConfirm={() => window.close()}

@@ -23,6 +23,7 @@ test.each([
   const browse = page.getByRole('button', { name: 'Browse folder' });
   await expect.element(browse).toHaveFocus();
   await expect.element(browse).toHaveAccessibleDescription(description);
+  await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   await browse.click();
   expect(window.location.hash).toBe('#/notes/');
 });

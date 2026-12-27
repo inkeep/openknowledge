@@ -20,7 +20,7 @@ export function tryBackgroundProcessAgain(): void {
   });
 }
 
-export function reportBackgroundProcessProblem(): void {
+function reportBackgroundProcessProblem(): void {
   emitLocalMenuAction('report-bug');
 }
 
@@ -43,7 +43,7 @@ export function showBackgroundProcessMessage(): void {
         {
           key: 'report',
           kind: 'act',
-          label: t`Report a problem`,
+          label: t`Report a bug`,
           onSelect: reportBackgroundProcessProblem,
           completion: 'keep',
         },

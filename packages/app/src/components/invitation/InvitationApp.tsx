@@ -320,6 +320,7 @@ function InvitationMessage({
     case 'unsupported':
       return (
         <MessageScreen
+          kind="recovery"
           testId="invitation-unsupported"
           focus={reload !== null}
           title={t`We could not load this invitation`}
@@ -332,6 +333,7 @@ function InvitationMessage({
     case 'not-found':
       return (
         <MessageScreen
+          kind="recovery"
           testId="invitation-not-found"
           focus={reload !== null}
           title={t`We could not find this invitation`}
@@ -344,6 +346,7 @@ function InvitationMessage({
     case 'unavailable':
       return (
         <MessageScreen
+          kind="recovery"
           testId="invitation-unavailable"
           focus={reload !== null}
           title={t`We could not load this invitation`}
@@ -429,6 +432,7 @@ function EndedInvitation({
   };
   return (
     <MessageScreen
+      kind="recovery"
       testId={`invitation-ended-${ending}`}
       title={titles[ending]}
       description={

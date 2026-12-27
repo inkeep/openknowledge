@@ -6,6 +6,7 @@ import { assetRoutePath } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AssetPreview } from './AssetPreview';
+import { PDF_THAT_NEEDS_A_PASSWORD } from './password-pdf.test-helper';
 
 withAppStylesheet();
 
@@ -47,6 +48,7 @@ async function serve(
   assetPath: string,
   contentType: string,
   body: Parameters<typeof commands.servePathBytes>[0]['body'],
+  status = 200,
 ) {
   const href = new URL(assetHref(assetPath), location.href);
   onTestFinished(async () => {
@@ -57,6 +59,7 @@ async function serve(
     pathname: href.pathname,
     contentType,
     body,
+    status,
     headers: { 'Cache-Control': 'no-store' },
   });
 }
@@ -134,10 +137,52 @@ describe('AssetPreview image loading-state placeholder (PRD-6638)', () => {
     expect(container.querySelector('img, video, audio')).toBeNull();
   });
 
+  test.each([
+    {
+      cause: 'its bytes are not a PDF',
+      status: 200,
+      says: "Couldn't load plan.pdfThis file isn't a valid PDF.",
+    },
+    {
+      cause: 'the server answers with an error',
+      status: 500,
+      says: "Couldn't load plan.pdf",
+    },
+  ])(
+    'a PDF that will not load because $cause is named in the alert above Retry and Report a bug',
+    async ({ status, says }) => {
+      const path = 'assets/plan.pdf';
+      await serve(path, 'application/pdf', 'not a PDF', status);
+      renderWithI18n(preview(path, 'pdf'));
+
+      await expect.poll(() => page.getByRole('alert').query()?.textContent).toBe(says);
+      await expect.element(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+      await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
+    },
+  );
+
+  test('a PDF that needs a password says that it cannot be opened, and offers Download and Report a bug but no Retry, which could not help', async () => {
+    const path = 'assets/plan.pdf';
+    await serve(path, 'application/pdf', { base64: PDF_THAT_NEEDS_A_PASSWORD });
+    renderWithI18n(preview(path, 'pdf'));
+
+    const alert = page.getByRole('alert');
+    await expect.element(alert).toMatchTextContent("Couldn't load plan.pdf");
+    await expect
+      .element(alert)
+      .toMatchTextContent("OpenKnowledge can't open a PDF that needs a password.");
+    await expect.element(page.getByRole('button', { name: 'Download' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
+    expect(page.getByRole('button', { name: 'Retry' }).query()).toBeNull();
+    expect(page.getByRole('button', { name: 'Open file' }).query()).toBeNull();
+  });
+
   test('renders the "Open file" fallback for mediaKind=null', () => {
     const { container } = renderWithI18n(preview('assets/data.csv', null));
 
     expect(screen.getByRole('button', { name: 'Open file' })).toBeTruthy();
+    expect(screen.getByText('data.csv')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(
       container.querySelector('a[href*="/assets/download"], img, audio, video, .ok-pdf'),
     ).toBeNull();

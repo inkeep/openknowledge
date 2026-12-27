@@ -166,13 +166,14 @@
         const copy = JSON.parse(template.dataset.messages);
         const lang = window.__OK_STARTUP_LOCALE__;
         const locale = Object.hasOwn(copy, lang) ? lang : 'en';
-        const reload = template.content.firstElementChild.cloneNode(true);
+        const [reload, reportBug] = template.content.cloneNode(true).children;
         panel.className = template.dataset.panelClass;
         panel.lang = locale;
         panel.dir = (locale === lang && document.documentElement.dir) || 'ltr';
         reload.textContent = copy[locale].reload;
         reload.addEventListener('click', () => window.location.reload());
-        panel.append(reload);
+        reportBug.textContent = copy[locale].reportBug;
+        panel.append(reload, reportBug);
         panel.querySelector('[role="status"]').textContent = copy[locale].status;
       }
     });

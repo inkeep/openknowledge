@@ -15,7 +15,8 @@ p{margin-top:.5rem;font-size:.875rem;line-height:1.25rem;color:var(--muted);text
 a{display:flex;align-items:center;justify-content:center;width:100%;height:2.75rem;margin-top:2rem;border-radius:.625rem;background:var(--primary);color:var(--primary-fg);font:500 .875rem/1.25rem "JetBrains Mono Variable","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;text-decoration:none}
 a:hover{background:color-mix(in oklab,var(--primary) 85%,var(--fg))}
 a:active{transform:translateY(1px)}
-a:focus-visible{outline:3px solid var(--ring)}`;
+a:focus-visible{outline:3px solid var(--ring)}
+.report-bug{margin-top:1.5rem}`;
 
 function escapeHtml(value: string): string {
   return value
@@ -30,11 +31,15 @@ function page(heading: string, app: SignInApp | undefined, reason?: string): str
   const detail = reason === undefined ? '' : `<p>${escapeHtml(reason)}</p>`;
   const openApp =
     app === undefined ? '' : `<a href="${appRevealUrl(app.protocolScheme)}">Open app</a>`;
+  const reportBug =
+    reason === undefined
+      ? ''
+      : '<p class="report-bug">To report a bug, email support@openknowledge.com.</p>';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading}</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO)}">
 <style>${STYLE}</style></head>
-<body><main>${LOGO}<h1>${heading}</h1>${detail}${openApp}</main></body></html>`;
+<body><main>${LOGO}<h1>${heading}</h1>${detail}${openApp}${reportBug}</main></body></html>`;
 }
 
 export function authorizationReceivedPage(app: SignInApp | undefined): string {

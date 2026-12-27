@@ -206,7 +206,6 @@ test('each place that asks for a bug report says whether it is itself in the way
   expect(Object.fromEntries(asks)).toEqual({
     'cloud-web/ReportBugSidebarItem.tsx': false,
     'cloud-web/desktop-window/background-process-message.tsx': false,
-    'components/AppConnecting.tsx': false,
     'settings/sections/FolderSyncIssues.tsx': true,
   });
 });

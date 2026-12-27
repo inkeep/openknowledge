@@ -16,10 +16,11 @@ import { LazyTextViewer } from '@/components/LazyTextViewer';
 import { MermaidFileViewer } from '@/components/MermaidFileViewer';
 import { NotInSidebarIndicator } from '@/components/NotInSidebarIndicator';
 import { ReadOnlyNote } from '@/components/ReadOnlyEditLimitNote';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { SavedImage } from '@/components/SavedImage';
 import { Button } from '@/components/ui/base-button';
 import { LoadingImage } from '@/components/ui/loading-image';
-import { ViewerLoadingPane } from '@/components/ViewerStatusPane';
+import { CouldNotLoadFile, ViewerLoadingPane } from '@/components/ViewerStatusPane';
 import {
   assetClickHandsOffToOs,
   delegatedAssetClickDownloads,
@@ -493,48 +494,49 @@ export function AssetPreviewBody({
   };
   const download = () => triggerDownload(attachmentHref(src), fileName, assetPath);
 
-  const fileActions = (
-    <>
-      {openFileDownloads ? null : (
-        <Button variant="outline-mono" size="sm" onClick={openFile}>
-          <Trans>Open file</Trans>
-        </Button>
-      )}
-      {offersDownload ? (
-        <Button variant="outline-mono" size="sm" onClick={download}>
-          <Trans>Download</Trans>
-        </Button>
-      ) : null}
-    </>
+  const openFileButton = (
+    <Button variant="outline-mono" size="sm" onClick={openFile}>
+      <Trans>Open file</Trans>
+    </Button>
+  );
+  const downloadButton = (
+    <Button variant="outline-mono" size="sm" onClick={download}>
+      <Trans>Download</Trans>
+    </Button>
   );
 
   const fileCard = (offersText: boolean, onRetry?: () => void) => (
-    <div className="flex max-w-sm flex-col items-center gap-8 text-center">
+    <div className="flex w-full max-w-sm flex-col items-center gap-8 text-center">
       <div className="flex flex-col items-center gap-1">
         <div className="flex items-center justify-center tracking-wide text-muted-foreground/80 text-2xs font-mono uppercase">
           {extension}
         </div>
-        <div className="max-w-full text-balance break-words tracking-tight font-normal text-2xl">
-          {shownName}
+        <div
+          role={onRetry ? 'alert' : undefined}
+          className="max-w-full text-balance break-words tracking-tight font-normal text-2xl"
+        >
+          {onRetry ? <CouldNotLoadFile fileName={fileName} /> : shownName}
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        {onRetry ? (
-          <Button variant="default" size="sm" className="font-mono uppercase" onClick={onRetry}>
-            <Trans>Retry</Trans>
-          </Button>
-        ) : null}
-        {offersText ? <ViewAsTextButton onClick={() => setForceText(true)} /> : null}
-        {fileActions}
+      <div className="w-full">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {onRetry ? (
+            <Button variant="default" size="sm" className="font-mono uppercase" onClick={onRetry}>
+              <Trans>Retry</Trans>
+            </Button>
+          ) : null}
+          {offersText ? <ViewAsTextButton onClick={() => setForceText(true)} /> : null}
+          {openFileDownloads || (onRetry && offersDownload) ? null : openFileButton}
+          {offersDownload ? downloadButton : null}
+        </div>
+        {onRetry ? <ReportBugAction request={{ kind: 'page' }} /> : null}
       </div>
     </div>
   );
 
   const fileActionBar = offersFileActions ? (
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b bg-background px-3 py-1.5">
-      <Button variant="outline-mono" size="sm" onClick={download}>
-        <Trans>Download</Trans>
-      </Button>
+      {downloadButton}
     </div>
   ) : undefined;
 
@@ -558,6 +560,7 @@ export function AssetPreviewBody({
             title={shownName}
             fileName={fileName}
             fillContainer
+            openElsewhere={offersDownload ? downloadButton : openFileButton}
             onLinkLoaded={link?.loaded}
             onLinkFailed={link?.loadFailed}
           />

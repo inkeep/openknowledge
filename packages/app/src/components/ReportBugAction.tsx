@@ -48,7 +48,7 @@ export function ReportContact({ pending }: { pending: boolean }) {
     </bdi>
   );
   return (
-    <div className="text-center text-sm text-muted-foreground wrap-anywhere select-text [-webkit-app-region:no-drag] [&_a]:select-text [&_a]:[-webkit-app-region:no-drag]">
+    <div className="text-sm text-muted-foreground wrap-anywhere select-text [-webkit-app-region:no-drag] [&_a]:select-text [&_a]:[-webkit-app-region:no-drag]">
       {pending ? (
         <>
           <p>

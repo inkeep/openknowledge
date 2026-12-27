@@ -1,5 +1,6 @@
 import { Trans } from '@lingui/react/macro';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import {
   Empty,
@@ -70,17 +71,20 @@ export function ListingFailedState({
         />
         <EmptyDescription>{message}</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>
-        <Button
-          ref={retryRef}
-          variant="default"
-          className="aria-disabled:opacity-50"
-          aria-disabled={retrying || undefined}
-          onClick={retry}
-        >
-          {retrying ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}
-        </Button>
-      </EmptyContent>
+      <div className="w-full max-w-sm">
+        <EmptyContent>
+          <Button
+            ref={retryRef}
+            variant="default"
+            className="aria-disabled:opacity-50"
+            aria-disabled={retrying || undefined}
+            onClick={retry}
+          >
+            {retrying ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}
+          </Button>
+        </EmptyContent>
+        <ReportBugAction request={{ kind: 'page' }} />
+      </div>
     </Empty>
   );
 }
