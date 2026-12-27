@@ -99,6 +99,7 @@ function AccountProfileContent({ section }: { readonly section: AccountPage }) {
       <AccountDeletionSection
         accountId={accountId}
         open={(place) => deletion.open(accountId, place)}
+        unsentComments={() => deletion.unsentComments(accountId)}
         deleted={() => deletion.deleted(accountId)}
         browserUrl={
           isDesktopPage()

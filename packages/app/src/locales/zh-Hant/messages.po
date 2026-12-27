@@ -4379,6 +4379,9 @@ msgstr "留言、連結、搜尋及其他大腦資料"
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "登出時，未傳送的註解、回覆和註解編輯會從這部裝置上刪除。"
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "未傳送的註解、回覆和註解編輯會從這部裝置上刪除。"
+
 msgid "Community"
 msgstr "社群"
 
@@ -11496,6 +11499,9 @@ msgstr "OpenKnowledge 無法變更 {name} 的這個檔案。"
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge 無法檢查這個大腦的資料夾同步，因此現在無法刪除它。請重新啟動 OpenKnowledge 後再試一次。"
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge 無法檢查是否有未傳送的註解、回覆和註解編輯。刪除帳戶會刪除其中它能存取的內容。"
+
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge 無法檢查是否有未傳送的註解、回覆和註解編輯。登出會刪除其中它能存取的內容。"
 
@@ -11915,10 +11921,10 @@ msgid "page-name"
 msgstr "page-name"
 
 msgid "Pages and comments you wrote in other brains stay, with your name."
-msgstr "你在其他大腦中寫的頁面和留言會保留，並帶有你的名字。"
+msgstr "你在其他大腦中寫的頁面和註解會保留，並帶有你的名字。"
 
 msgid "Pages and comments you wrote stay, with your name."
-msgstr "你寫的頁面和留言會保留，並帶有你的名字。"
+msgstr "你寫的頁面和註解會保留，並帶有你的名字。"
 
 msgid "Pages and folders ordered by inbound link count, including pages not written yet, up to {FULLSCREEN_HUB_LIMIT} results."
 msgstr "依連入連結數量排序的頁面和資料夾，包括尚未撰寫的頁面，最多 {FULLSCREEN_HUB_LIMIT} 筆結果。"

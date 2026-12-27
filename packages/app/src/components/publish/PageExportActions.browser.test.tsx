@@ -34,7 +34,7 @@ import {
 } from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
-import { printPageContent } from '@/lib/print-page';
+import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
 import { applyTheme } from '../../../tests/foundation/color-contrast.test-helper';
@@ -375,6 +375,35 @@ test('the PDF goes out without a picture that stalls only when the copy asks for
   expect(await printing).toMatchObject({ status: 'cancelled', missingImages: 1 });
 });
 
+test('an export ends once no diagram has finished for the whole limit, and only one that does starts it anew', async () => {
+  const unfinishedDiagram = () => {
+    const diagram = document.createElement('div');
+    diagram.className = 'mermaid-rendering';
+    diagram.dataset.componentType = 'mermaid';
+    return diagram;
+  };
+  const [first, second] = [unfinishedDiagram(), unfinishedDiagram()];
+  const content = document.createElement('div');
+  content.append('Notes', first, second, unfinishedDiagram());
+  document.body.append(content);
+  onTestFinished(() => content.remove());
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const ended = vi.fn();
+  void printPageContent(content, 'Notes', () => null).then(ended, ended);
+
+  await vi.advanceTimersByTimeAsync(DIAGRAM_LIMIT_MS - 1);
+  first.className = '';
+  content.append(unfinishedDiagram());
+  await vi.advanceTimersByTimeAsync(DIAGRAM_LIMIT_MS - 2);
+  second.remove();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ended).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(ended.mock.calls).toEqual([[new Error('Diagrams not drawn in time: 2')]]);
+});
+
 test('export retries distant Cloud images and counts only the one still unavailable', async () => {
   const cloud = showCloudBrainInDesktopWindow();
   cloud.answerLinks((path, read) =>
@@ -461,7 +490,7 @@ test('desktop exports keep their own frame and leave focus in the editor', async
   expect(editor).toHaveFocus();
 });
 
-test.each(['saved', 'incomplete', 'cancelled', 'failed'] as const)(
+test.each(['saved', 'incomplete', 'cancelled', 'failed', 'broken off'] as const)(
   'desktop PDF export reports the save dialog outcome (%s)',
   async (status) => {
     const host = installDesktopCloudHost({ bound: false, platform: 'linux' });
@@ -473,6 +502,7 @@ test.each(['saved', 'incomplete', 'cancelled', 'failed'] as const)(
     Object.assign(window.okDesktop.shell, {
       savePagePdf: async (title) => {
         titles.push(title);
+        if (status === 'broken off') throw new Error('The export broke off');
         return status === 'saved' || status === 'incomplete'
           ? { status: 'saved', name: 'Monday.pdf', id: 'receipt' }
           : { status };
@@ -498,7 +528,7 @@ test.each(['saved', 'incomplete', 'cancelled', 'failed'] as const)(
     await expect.element(page.getByRole('button', { name: 'Copy page' })).toHaveFocus();
     if (status === 'cancelled') {
       expect(shownNotices()).toEqual([]);
-    } else if (status === 'failed') {
+    } else if (status === 'failed' || status === 'broken off') {
       expect(
         await screen.findByRole('heading', { name: "Couldn't save the PDF. Try again." }),
       ).toBeVisible();

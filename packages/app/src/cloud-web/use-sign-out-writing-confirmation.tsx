@@ -1,11 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRef, useState } from 'react';
 import { type UnsentComments, unsentCommentsOf } from '@/comments/comment-draft-sign-out';
-import {
-  renderEntityNameList,
-  renderShortNameList,
-  SHORT_NAME_LIST_LENGTH,
-} from '@/components/entity-name';
+import { UnsentCommentDetails } from '@/comments/UnsentCommentDetails';
+import { renderEntityNameList } from '@/components/entity-name';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,11 +53,6 @@ export function useSignOutWritingConfirmation() {
   };
   const comments = question?.comments ?? 'none';
   const brains = renderEntityNameList(question?.writingBrains ?? [], i18n.locale);
-  const onPages = typeof comments === 'string' ? [] : comments.onPages;
-  const pages =
-    onPages.length > SHORT_NAME_LIST_LENGTH
-      ? renderShortNameList(onPages)
-      : renderEntityNameList(onPages, i18n.locale);
   return {
     checking,
     canSignOut,
@@ -93,16 +85,7 @@ export function useSignOutWritingConfirmation() {
                       this device when you sign out.
                     </Trans>
                   )}{' '}
-                  {onPages.length === 0 ? null : (
-                    <span>
-                      <Trans>This includes comments on {pages}.</Trans>
-                    </span>
-                  )}{' '}
-                  <span>
-                    <Trans>
-                      Any that OpenKnowledge has already tried to send stay on this device.
-                    </Trans>
-                  </span>
+                  <UnsentCommentDetails comments={comments} />
                 </span>
               )}{' '}
               {question === null || question.writingBrains.length === 0 ? null : (

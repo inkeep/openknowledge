@@ -845,13 +845,17 @@ export function skillMoveRetainedBatchToast(input: {
   toScope: SkillScope;
 }) {
   const { failures, moved, total, toScope } = input;
-  const destinations: RetainedBatch['destinations'] = new Map();
-  for (const { name, outcome } of failures) {
+  const left = failures.flatMap(({ name, outcome }) => {
     const retention = skillMoveRetentionClass(outcome);
-    if (retention !== 'none' && destinations.get(name) !== 'uncertain')
-      destinations.set(name, retention);
-  }
-  if (destinations.size === 0) return undefined;
+    return retention === 'none' ? [] : [[name, retention] as const];
+  });
+  if (left.length === 0) return undefined;
+  const earlier = isNoticeActive(skillMoveRetainedBatchToastId(toScope))
+    ? (retainedBatches.get(toScope)?.destinations ?? [])
+    : [];
+  const destinations: RetainedBatch['destinations'] = new Map();
+  for (const [name, retention] of [...left, ...earlier])
+    if (destinations.get(name) !== 'uncertain') destinations.set(name, retention);
   const title = skillMoveBatchTitle(moved, total, toScope);
   const batch = { title, destinations };
   retainedBatches.set(toScope, batch);

@@ -376,6 +376,19 @@ describe('the batch notice as its skills are dealt with', () => {
     expect([...tray]).toEqual([]);
   });
 
+  test('names an earlier batch behind the latest while it is open, a doubtful one doubtful, and starts afresh once it was closed', async () => {
+    const tray = await openTray();
+    showBatch('global', [{ name: 'alpha', outcome: RETAINED_LOSSY }, intact('beta')]);
+    showBatch('global', [intact('delta'), intact('alpha')]);
+    expect(tray.get(batchId('global'))?.text).toContain(
+      "for: delta, alpha, beta. Don't delete anything there before comparing it",
+    );
+
+    tray.get(batchId('global'))?.closeByHand();
+    showBatch('global', [intact('gamma')]);
+    expect(tray.get(batchId('global'))?.text).toContain('for: gamma. Each original');
+  });
+
   test('stays closed when the user closed it before a retry succeeds', async () => {
     const tray = await openTray();
     showBatch('global', [intact('alpha'), intact('beta')]);

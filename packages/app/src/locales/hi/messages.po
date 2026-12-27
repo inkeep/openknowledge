@@ -4379,6 +4379,9 @@ msgstr "टिप्पणियाँ, लिंक, खोज और ब्र
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "साइन आउट करने पर वे टिप्पणियाँ, जवाब और टिप्पणियों के संपादन इस डिवाइस से हट जाते हैं जो भेजे नहीं गए हैं।"
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "वे टिप्पणियाँ, जवाब और टिप्पणियों के संपादन इस डिवाइस से हट जाते हैं जो भेजे नहीं गए हैं।"
+
 msgid "Community"
 msgstr "समुदाय"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को ब�
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge यह जाँच नहीं सका कि ऐसी टिप्पणियाँ, जवाब या टिप्पणियों के संपादन हैं या नहीं जो भेजे नहीं गए हैं। आपका खाता हटाने पर इनमें से वे हट जाते हैं जिन तक वह पहुँच सकता है।"
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge यह जाँच नहीं सका कि ऐसी टिप्पणियाँ, जवाब या टिप्पणियों के संपादन हैं या नहीं जो भेजे नहीं गए हैं। साइन आउट करने पर इनमें से वे हट जाते हैं जिन तक वह पहुँच सकता है।"

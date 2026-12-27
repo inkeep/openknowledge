@@ -4379,6 +4379,9 @@ msgstr "댓글, 링크, 검색 및 기타 브레인 데이터"
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "로그아웃하면 보내지 않은 댓글, 답글, 댓글 수정 내용이 이 기기에서 삭제됩니다."
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "보내지 않은 댓글, 답글, 댓글 수정 내용이 이 기기에서 삭제됩니다."
+
 msgid "Community"
 msgstr "커뮤니티"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge가 {name}의 이 파일을 변경하지 못했습니다."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없어 지금은 삭제할 수 없습니다. OpenKnowledge를 다시 시작한 후 다시 시도하세요."
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge가 보내지 않은 댓글, 답글, 댓글 수정 내용이 있는지 확인하지 못했습니다. 계정을 삭제하면 그중 OpenKnowledge가 접근할 수 있는 항목이 삭제됩니다."
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge가 보내지 않은 댓글, 답글, 댓글 수정 내용이 있는지 확인하지 못했습니다. 로그아웃하면 그중 OpenKnowledge가 접근할 수 있는 항목이 삭제됩니다."

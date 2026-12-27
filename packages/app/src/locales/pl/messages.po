@@ -4379,6 +4379,9 @@ msgstr "Komentarze, linki, wyszukiwanie i inne dane mózgu"
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "Niewysłane komentarze, odpowiedzi i zmiany w komentarzach są usuwane z tego urządzenia po wylogowaniu."
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "Niewysłane komentarze, odpowiedzi i zmiany w komentarzach są usuwane z tego urządzenia."
+
 msgid "Community"
 msgstr "Społeczność"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge nie mogło zmienić tego pliku dla {name}."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge nie może sprawdzić synchronizacji folderu tego mózgu, więc nie można go teraz usunąć. Uruchom ponownie OpenKnowledge i spróbuj ponownie."
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge nie udało się sprawdzić, czy są niewysłane komentarze, odpowiedzi i zmiany w komentarzach. Usunięcie konta usuwa te, do których ma dostęp."
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge nie udało się sprawdzić, czy są niewysłane komentarze, odpowiedzi i zmiany w komentarzach. Wylogowanie usuwa te, do których ma dostęp."

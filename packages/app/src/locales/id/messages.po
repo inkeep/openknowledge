@@ -4379,6 +4379,9 @@ msgstr "Komentar, tautan, pencarian, dan data otak lainnya"
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "Komentar, balasan, dan perubahan komentar yang belum terkirim dihapus dari perangkat ini saat Anda keluar."
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "Komentar, balasan, dan perubahan komentar yang belum terkirim dihapus dari perangkat ini."
+
 msgid "Community"
 msgstr "Komunitas"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge tidak dapat mengubah file ini untuk {name}."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge tidak dapat memeriksa apakah ada komentar, balasan, dan perubahan komentar yang belum terkirim. Jika akun Anda dihapus, semua yang dapat dijangkaunya akan dihapus."
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge tidak dapat memeriksa apakah ada komentar, balasan, dan perubahan komentar yang belum terkirim. Jika Anda keluar, semua yang dapat dijangkaunya akan dihapus."

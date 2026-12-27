@@ -9,7 +9,18 @@ import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, ChevronRight } from 'lucide-react';
-import { type ReactNode, type Ref, useEffect, useId, useReducer, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import type { UnsentComments } from '@/comments/comment-draft-sign-out';
+import { UnsentCommentDetails } from '@/comments/UnsentCommentDetails';
 import {
   Confirmation,
   ConfirmationAction,
@@ -92,6 +103,7 @@ export type AccountDeletionPlace =
 export interface AccountDeletionSectionProps {
   readonly accountId: string;
   readonly open: (place: AccountDeletionPlace) => void;
+  readonly unsentComments: () => Promise<UnsentComments>;
   readonly deleted: () => Promise<void>;
   readonly handlesAccountAnswer: (response: Response) => boolean;
   readonly browserUrl: string | null;
@@ -140,6 +152,7 @@ function AccountDeletionInBrowser({ href }: { readonly href: string }) {
 function AccountDeletionHere({
   accountId,
   open,
+  unsentComments,
   deleted,
   handlesAccountAnswer,
 }: Omit<AccountDeletionSectionProps, 'browserUrl'>) {
@@ -185,6 +198,7 @@ function AccountDeletionHere({
               dispatch({ kind: 'dismissed' });
               open(place);
             }}
+            unsentComments={unsentComments}
             deleted={deleted}
             finalFocus={() => finalFocus.current}
           />
@@ -203,6 +217,7 @@ function AccountDeletionDialog({
   state,
   dispatch,
   go,
+  unsentComments,
   deleted,
   finalFocus,
 }: {
@@ -210,6 +225,7 @@ function AccountDeletionDialog({
   readonly state: OpenAccountDeletion;
   readonly dispatch: (event: AccountDeletionEvent) => void;
   readonly go: (place: AccountDeletionPlace) => void;
+  readonly unsentComments: () => Promise<UnsentComments>;
   readonly deleted: () => Promise<void>;
   readonly finalFocus: () => HTMLElement | null;
 }) {
@@ -217,6 +233,17 @@ function AccountDeletionDialog({
   const queryClient = useQueryClient();
   const previewRead = accountDeletionPreviewOptions(session);
   const preview = useQuery(previewRead);
+  const [unsent, setUnsent] = useState<UnsentComments>('none');
+  const readUnsentComments = useEffectEvent(unsentComments);
+  useEffect(() => {
+    let isOpen = true;
+    void readUnsentComments().then((comments) => {
+      if (isOpen) setUnsent(comments);
+    });
+    return () => {
+      isOpen = false;
+    };
+  }, []);
   const codeInput = useRef<HTMLInputElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -514,7 +541,13 @@ function AccountDeletionDialog({
           <BrainLimitNote key={workspace.workspaceId} name={workspace.name} />
         ))}
         {ownership.overWorkspaceDeletionLimit ? <WorkspaceDeletionLimitNote /> : null}
-        <Notes preview={data} ownership={ownership} pending={pending} go={go} />
+        <Notes
+          preview={data}
+          ownership={ownership}
+          unsentComments={unsent}
+          pending={pending}
+          go={go}
+        />
       </div>
       <ConfirmationStatus pending={sending} label={t`Email me a code`} />
       <ConfirmationFailure
@@ -1021,11 +1054,13 @@ function WorkspaceDeletionBlocked({
 function Notes({
   preview,
   ownership,
+  unsentComments,
   pending,
   go,
 }: {
   readonly preview: AccountDeletionPreview;
   readonly ownership: Ownership;
+  readonly unsentComments: UnsentComments;
   readonly pending: boolean;
   readonly go: (place: AccountDeletionPlace) => void;
 }) {
@@ -1186,6 +1221,22 @@ function Notes({
           )}
         </p>
       ) : null}
+      {unsentComments === 'none' ? null : (
+        <p>
+          {unsentComments === 'unknown' ? (
+            <Trans>
+              OpenKnowledge couldn't check for comments, replies and comment edits that haven't been
+              sent. Deleting your account deletes any it can reach.
+            </Trans>
+          ) : (
+            <Trans>
+              Comments, replies and comment edits that haven't been sent are deleted from this
+              device.
+            </Trans>
+          )}{' '}
+          <UnsentCommentDetails comments={unsentComments} />
+        </p>
+      )}
       <p>
         {personal.length === 0 ? (
           <Trans>You can come back by signing in with {email}.</Trans>

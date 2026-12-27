@@ -4379,6 +4379,9 @@ msgstr "تبصرے، لنکس، تلاش اور دماغ کا دیگر ڈیٹا"
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "سائن آؤٹ کرنے پر وہ تبصرے، جوابات اور تبصروں کی ترامیم اس ڈیوائس سے حذف ہو جاتے ہیں جو بھیجے نہیں گئے۔"
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "وہ تبصرے، جوابات اور تبصروں کی ترامیم اس ڈیوائس سے حذف ہو جاتے ہیں جو بھیجے نہیں گئے۔"
+
 msgid "Community"
 msgstr "کمیونٹی"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge {name} کے لیے اس فائل کو تبدیل نہیں 
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge اس دماغ کی فولڈر مطابقت پذیری کی جانچ نہیں کر سکا، اس لیے اسے ابھی حذف نہیں کیا جا سکتا۔ OpenKnowledge دوبارہ شروع کریں اور پھر دوبارہ کوشش کریں۔"
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "OpenKnowledge یہ جانچ نہیں سکا کہ ایسے تبصرے، جوابات یا تبصروں کی ترامیم ہیں یا نہیں جو بھیجے نہیں گئے۔ آپ کا اکاؤنٹ حذف کرنے پر ان میں سے وہ حذف ہو جاتے ہیں جن تک اس کی رسائی ہو۔"
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "OpenKnowledge یہ جانچ نہیں سکا کہ ایسے تبصرے، جوابات یا تبصروں کی ترامیم ہیں یا نہیں جو بھیجے نہیں گئے۔ سائن آؤٹ کرنے پر ان میں سے وہ حذف ہو جاتے ہیں جن تک اس کی رسائی ہو۔"

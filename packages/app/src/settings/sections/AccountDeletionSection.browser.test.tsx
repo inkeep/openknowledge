@@ -2,6 +2,7 @@ import {
   CLOUD_AUTH_ERROR,
   CLOUD_RESPONSE_HEADER,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { trace } from '@opentelemetry/api';
 import {
   BasicTracerProvider,
@@ -18,6 +19,12 @@ import {
   type UnroutedAnswer,
 } from '@/cloud-web/cloud-web-shell.test-helper';
 import { shellQueries } from '@/cloud-web/shell-data';
+import {
+  openCommentDraftSession,
+  purgeCommentDraftsForAccount,
+  queueCommentAwaitingDocument,
+} from '@/comments/comment-draft-repository';
+import { leaveUnfinishedComment } from '@/comments/stored-comment-draft.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -31,6 +38,7 @@ import { readLastWorkspace, rememberLastWorkspace } from '@/lib/last-open-brain'
 import { hasAccountSessionEnded } from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
+import { cloudAccountRef } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
@@ -1391,6 +1399,52 @@ describe('handing over what only you own', () => {
       'You can come back by signing in with jane@example.com.',
       'Only want to leave a workspace? Go to Workspaces. How account deletion works',
     ]);
+  });
+
+  const UNSENT_GO =
+    "Comments, replies and comment edits that haven't been sent are deleted from this device.";
+  const TRIED_STAY = 'Any that OpenKnowledge has already tried to send stay on this device.';
+
+  async function seesLine(line: string) {
+    const { dialog } = await openDialog(PLAIN_PREVIEW);
+    await waitFor(() => expect(lines(dialog)).toContain(line), { timeout: 5_000 });
+  }
+
+  test('a comment that has not been sent is named among what goes, with its page', async () => {
+    const session = await openCommentDraftSession({
+      backendId: window.location.origin,
+      brainKey: ACME.workspaceId as BrainKey,
+      principalId: JANE.id,
+      branch: 'main',
+    });
+    onTestFinished(() => purgeCommentDraftsForAccount(cloudAccountRef(JANE.id)));
+    await queueCommentAwaitingDocument(session, {
+      documentPath: 'notes/launch-plan.md',
+      draftId: crypto.randomUUID(),
+      operationId: crypto.randomUUID(),
+      clientCreatedAt: Date.now(),
+      displayDraft: { body: 'Half a thought', mentions: [], visibility: 'private' },
+    });
+
+    await seesLine(`${UNSENT_GO} This includes comments on launch-plan. ${TRIED_STAY}`);
+  });
+
+  test('an unfinished comment on a page that the app does not know is among what goes', async () => {
+    onTestFinished(() => purgeCommentDraftsForAccount(cloudAccountRef(JANE.id)));
+    await leaveUnfinishedComment(JANE.id);
+
+    await seesLine(`${UNSENT_GO} ${TRIED_STAY}`);
+  });
+
+  test('says that unsent comments go when it cannot check for them', async () => {
+    const opens = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new DOMException('Storage is blocked', 'SecurityError');
+    });
+    onTestFinished(() => opens.mockRestore());
+
+    await seesLine(
+      `OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach. ${TRIED_STAY}`,
+    );
   });
 
   test('a workspace deleted with the account takes its brains off the list, promises nothing about writing there, and names each subscription that ends', async () => {

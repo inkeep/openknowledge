@@ -1,6 +1,6 @@
 import { useRouter } from '@tanstack/react-router';
 import { beginCommentDraftSignOut } from '@/comments/comment-draft-lifecycle';
-import { purgeSignedOutCommentDrafts } from '@/comments/comment-draft-sign-out';
+import { purgeSignedOutCommentDrafts, unsentCommentsOf } from '@/comments/comment-draft-sign-out';
 import { signOutBrowser } from '@/components/launcher/web-launcher-data';
 import { accountDeletedWelcomeHref } from '@/components/welcome/welcome';
 import { endAccountSession } from '@/lib/data/end-account-session';
@@ -76,6 +76,7 @@ export function useAccountDeletionHost() {
   };
   return {
     open: (accountId: string, place: AccountDeletionPlace) => void open(accountId, place),
+    unsentComments: unsentCommentsOf,
     deleted: leaveDeletedAccount,
     handlesAccountAnswer: handleShellAccountAnswer,
   };

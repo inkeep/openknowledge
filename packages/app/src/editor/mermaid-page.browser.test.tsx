@@ -4,7 +4,7 @@ import type { Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, type Locator, page, userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
-import { printPageContent } from '@/lib/print-page';
+import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
 import { MermaidView } from './components/Mermaid';
@@ -93,6 +93,29 @@ test('a PDF waits past the image deadline for both a drawing and a diagram error
     'Mermaid diagram failed to render.',
   );
   expect(content?.querySelector('.mermaid-rendering')).toBeNull();
+});
+
+test('a PDF of a page whose diagram waits for a picture that never comes ends with an error', async () => {
+  const picture = '/notes/stalled.png';
+  onTestFinished(() => commands.stopServingPathBytes());
+  await commands.servePathBytes({
+    pathname: picture,
+    contentType: 'image/png',
+    headers: { 'Cache-Control': 'no-store' },
+    body: { pending: true },
+  });
+  const { editor } = await renderDiagramPage(
+    fence(`flowchart LR\nA@{ img: "${picture}", label: "Map", w: 60, h: 60 }`),
+  );
+  await expect.poll(() => commands.servedPathsRequested(), { timeout: 20_000 }).toContain(picture);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const ended = vi.fn();
+  void printPageContent(editor.view.dom, 'Field notes', () => null).then(ended, ended);
+
+  await vi.advanceTimersByTimeAsync(DIAGRAM_LIMIT_MS);
+
+  expect(ended.mock.calls).toEqual([[new Error('Diagrams not drawn in time: 1')]]);
 });
 
 test('draws cold inline diagrams without measuring them in the editor document', async () => {

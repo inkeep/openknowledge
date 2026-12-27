@@ -5,6 +5,8 @@ import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
+export const DIAGRAM_LIMIT_MS = 120_000;
+const UNFINISHED_DIAGRAM = '.mermaid-rendering[data-component-type="mermaid"]';
 const BUSY_IMAGE = '.ok-image-slot:has(> [aria-busy="true"])';
 const CHROME = [
   `[${OPT_OUT_ATTR}]`,
@@ -37,7 +39,27 @@ async function waitForPage(content: HTMLElement) {
   if (!content.querySelector('img, .ok-image-slot, .mermaid-rendering')) return;
   const ready = Promise.withResolvers<void>();
   let imagesTimedOut = false;
+  let unfinishedDiagrams: readonly Element[] = [];
+  let diagramTimer: ReturnType<typeof setTimeout> | undefined;
+  function limitDiagrams() {
+    const left = [...content.querySelectorAll(UNFINISHED_DIAGRAM)];
+    const hasFinishedOne = unfinishedDiagrams.some(
+      (diagram) => diagram.isConnected && !left.includes(diagram),
+    );
+    unfinishedDiagrams = left;
+    if (diagramTimer !== undefined && left.length > 0 && !hasFinishedOne) return;
+    clearTimeout(diagramTimer);
+    diagramTimer =
+      left.length === 0
+        ? undefined
+        : setTimeout(
+            () =>
+              ready.reject(new Error(`Diagrams not drawn in time: ${unfinishedDiagrams.length}`)),
+            DIAGRAM_LIMIT_MS,
+          );
+  }
   function check() {
+    limitDiagrams();
     let loading = false;
     for (const image of content.querySelectorAll('img')) {
       if (image.loading === 'lazy') image.loading = 'eager';
@@ -46,7 +68,7 @@ async function waitForPage(content: HTMLElement) {
     if (!content.checkVisibility()) {
       ready.reject(new Error('The page closed before it was ready to print'));
     } else if (
-      !content.querySelector('.mermaid-rendering[data-component-type="mermaid"]') &&
+      unfinishedDiagrams.length === 0 &&
       (imagesTimedOut || (!loading && !content.querySelector(BUSY_IMAGE)))
     ) {
       ready.resolve();
@@ -69,6 +91,7 @@ async function waitForPage(content: HTMLElement) {
     await ready.promise;
   } finally {
     clearTimeout(timer);
+    clearTimeout(diagramTimer);
     observer.disconnect();
     content.removeEventListener('load', check, true);
     content.removeEventListener('error', check, true);

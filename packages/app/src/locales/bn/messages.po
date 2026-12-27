@@ -4379,6 +4379,9 @@ msgstr "মন্তব্য, লিংক, সার্চ ও ব্রেই
 msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 msgstr "সাইন আউট করলে যেসব মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা পাঠানো হয়নি, সেগুলো এই ডিভাইস থেকে মুছে যায়।"
 
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device."
+msgstr "যেসব মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা পাঠানো হয়নি, সেগুলো এই ডিভাইস থেকে মুছে যায়।"
+
 msgid "Community"
 msgstr "সম্প্রদায়"
 
@@ -11495,6 +11498,9 @@ msgstr "OpenKnowledge {name}-এর জন্য এই ফাইলটি প�
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge এই ব্রেইনের ফোল্ডার সিঙ্ক যাচাই করতে পারেনি, তাই এটি এখন মুছে ফেলা যাবে না। OpenKnowledge আবার শুরু করে আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Deleting your account deletes any it can reach."
+msgstr "না-পাঠানো মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা আছে কি না, OpenKnowledge তা পরীক্ষা করতে পারেনি। আপনার অ্যাকাউন্ট মুছলে এগুলোর মধ্যে যেগুলো OpenKnowledge নাগাল পায়, সেগুলো মুছে যায়।"
 
 msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
 msgstr "না-পাঠানো মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা আছে কি না, OpenKnowledge তা পরীক্ষা করতে পারেনি। সাইন আউট করলে এগুলোর মধ্যে যেগুলো OpenKnowledge নাগাল পায়, সেগুলো মুছে যায়।"
