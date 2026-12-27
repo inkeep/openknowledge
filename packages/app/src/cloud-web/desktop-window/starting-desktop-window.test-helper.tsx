@@ -10,7 +10,7 @@ import type { LoneFileSession, WindowTarget } from '@inkeep/openknowledge-core/s
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserHistory } from '@tanstack/react-router';
 import { act } from '@testing-library/react';
-import { use } from 'react';
+import { use, useEffect } from 'react';
 import { expect, onTestFinished } from 'vitest';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -29,6 +29,7 @@ import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { closeShellRouter } from '../close-shell-router.test-helper';
 import { DesktopWindowPage } from './DesktopWindowPage';
 import { DesktopWindowRoot } from './DesktopWindowRoot';
 import {
@@ -145,7 +146,9 @@ export function installStartingDesktopWindow(options: StartingDesktopWindowOptio
 }
 
 function StartedWindow({ started }: { readonly started: Promise<DesktopWindowStart> }) {
-  return <DesktopWindowRoot start={use(started)} />;
+  const start = use(started);
+  useEffect(() => () => closeShellRouter(start.router), [start]);
+  return <DesktopWindowRoot start={start} />;
 }
 
 export async function openStartingDesktopWindow(

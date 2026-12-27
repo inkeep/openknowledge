@@ -20,6 +20,7 @@ import { getEditorForDoc } from './active-editor';
 import { dispatchClipboardEvent } from './clipboard/clipboard-editor.test-helper';
 import { resetPasteFailureThrottle } from './clipboard/paste-failure-toast';
 import { sharedExtensions } from './extensions/shared';
+import { layOutEveryBlock } from './lay-out-every-block.test-helper';
 import { applyRemoteChange, buildSeededPatternDProvider } from './pattern-d-provider.test-helper';
 
 const shown = vi.hoisted(() => ({ path: '' }));
@@ -725,6 +726,7 @@ test.each([
 ])(
   'when a picture is dragged out of a sentence and someone else $happens',
   async ({ change, dropped }) => {
+    layOutEveryBlock();
     await open(`First\n\nSee **now** ![Map](${SHOT}) here\n`);
     const picture = page.getByRole('img', { name: 'Map' });
     await expect.poll(() => picture.element().getBoundingClientRect().height).toBeGreaterThan(40);
