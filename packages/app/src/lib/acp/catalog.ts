@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useServerServesAgentThreads } from '@/lib/brain-capabilities';
 import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
-import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { pageBrainReadScope, useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { readAgain } from '@/lib/data/read-again';
 import { desktopHostsAgents } from './agent-host';
 import type { CatalogAgent } from './agent-source';
 import { forgetUnlistedCustomAgents, hydrateRegisteredAgentMeta } from './registered-agents';
@@ -36,6 +37,17 @@ export interface AgentCatalog extends Omit<AcpCatalogSuccess, 'agents'> {
 export function useAgentCatalogQuery(enabled = true) {
   const scope = useBrainReadScope();
   return useQuery({ ...agentCatalogReadOptions(scope), enabled }, queryClient);
+}
+
+export function useNpmHold(agentId: string): CatalogAgent['heldBackByNpm'] {
+  const { data } = useAgentCatalogQuery();
+  return data?.agents.find(({ id }) => id === agentId)?.heldBackByNpm ?? null;
+}
+
+export function readAgentCatalogOnOpen(open: boolean): void {
+  if (!open) return;
+  const { queryKey } = agentCatalogReadOptions(pageBrainReadScope());
+  void readAgain(queryClient, { queryKey });
 }
 
 export function useAgentCatalogEnabled(): boolean {

@@ -3,8 +3,8 @@ import type {
   ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { t } from '@lingui/core/macro';
-import { useLingui } from '@lingui/react/macro';
-import { cloneElement, Fragment, type ReactElement, type ReactNode } from 'react';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
+import { cloneElement, Fragment, type ReactElement, type ReactNode, useId } from 'react';
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
@@ -16,6 +16,7 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { Switch } from '@/components/ui/base-switch';
+import { useNpmHold } from '@/lib/acp/catalog';
 import {
   configValueHint,
   resolveDefaultModelName,
@@ -172,6 +173,9 @@ export function ConfigSelectSub({
   const groups = entries.filter(
     (entry): entry is Extract<(typeof entries)[number], { group: string }> => 'group' in entry,
   );
+  const npmHold = useNpmHold(agentId);
+  const npmHoldNoteId = useId();
+  const showsNpmHold = npmHold !== null && option.category === 'model';
   return (
     <DropdownMenuSub>
       <DescribedMenuItem
@@ -200,6 +204,7 @@ export function ConfigSelectSub({
           value={option.currentValue}
           onValueChange={onSelect}
           disabled={disabled}
+          aria-describedby={showsNpmHold ? npmHoldNoteId : undefined}
         >
           <DropdownMenuLabel>{option.name}</DropdownMenuLabel>
           {flat.map((entry) => (
@@ -224,6 +229,28 @@ export function ConfigSelectSub({
             ),
           )}
         </DropdownMenuRadioGroup>
+        {showsNpmHold ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel
+              id={npmHoldNoteId}
+              className="max-w-56 font-normal"
+              data-testid="agent-models-npm-hold"
+            >
+              {npmHold.waitDays === null ? (
+                <Trans>
+                  npm on this computer holds back new versions, so the newest models may not be here
+                  yet.
+                </Trans>
+              ) : (
+                <Plural
+                  value={npmHold.waitDays}
+                  one="npm on this computer holds back new versions for # day, so the newest models may not be here yet."
+                  other="npm on this computer holds back new versions for # days, so the newest models may not be here yet."
+                />
+              )}
+            </DropdownMenuLabel>
+          </DropdownMenuGroup>
+        ) : null}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );

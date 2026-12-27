@@ -287,6 +287,7 @@ const CATALOG = {
       iconUrl: null,
       website: null,
       harness: null,
+      heldBackByNpm: null,
       featured: true,
       supported: true,
     },

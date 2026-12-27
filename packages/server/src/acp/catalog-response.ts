@@ -6,6 +6,7 @@ import {
 import { z } from 'zod';
 import type { PinoLogger } from '../logger.ts';
 import { ACP_AGENT_HARNESS_CLIS, type AcpHarnessAvailability } from './harness-availability.ts';
+import { npmWaitHoldingBack } from './install-store.ts';
 import { type AgentModelCandidate, agentCapabilities } from './new-chat-settings/index.ts';
 import {
   type AcpRegistry,
@@ -30,6 +31,7 @@ export async function acpCatalogBody(deps: {
   const harnessAvailability = await deps.acpHarnessAvailability();
   const rows = (registry?.agents ?? []).map((a) => {
     const harnessCli = ACP_AGENT_HARNESS_CLIS[a.id];
+    const npmWait = npmWaitHoldingBack(a);
     return {
       id: a.id,
       name: a.name,
@@ -52,6 +54,7 @@ export async function acpCatalogBody(deps: {
               availability: harnessAvailability[harnessCli]?.availability ?? 'unknown',
               credentials: harnessAvailability[harnessCli]?.credentials ?? 'unknown',
             },
+      heldBackByNpm: npmWait === null ? null : { waitDays: npmWait.days },
     };
   });
   const testRows = testAgents.map((agent) => ({
@@ -66,6 +69,7 @@ export async function acpCatalogBody(deps: {
     supported: true,
     featured: false,
     harness: null,
+    heldBackByNpm: null,
   }));
   return {
     agents: [...rows, ...testRows],

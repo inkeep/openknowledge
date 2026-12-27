@@ -1152,6 +1152,17 @@
         "required": ["cli", "availability", "credentials"],
         "description": "The command-line harness that runs the agent, whether it is available and whether it has credentials."
       },
+      "LocalAgentNpmHold": {
+        "type": "object",
+        "properties": {
+          "waitDays": {
+            "description": "Days npm waits after a version is published. Null when npm gives no single number of days, for example when it is set to a fixed date.",
+            "type": ["number", "null"]
+          }
+        },
+        "required": ["waitDays"],
+        "description": "Set when npm's release wait made it refuse `version` at the last update check, so chats use an older one. Lasts until a later check or a change to npm's settings files. Otherwise null, including when npm does not answer."
+      },
       "LocalModelContext": {
         "type": "object",
         "properties": {
@@ -8759,6 +8770,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "heldBackByNpm": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/LocalAgentNpmHold"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -8772,7 +8793,8 @@
                           "source",
                           "supported",
                           "featured",
-                          "harness"
+                          "harness",
+                          "heldBackByNpm"
                         ]
                       }
                     },

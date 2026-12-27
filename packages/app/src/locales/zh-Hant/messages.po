@@ -144,6 +144,9 @@ msgstr "{0, plural, other {已向 # 人傳送邀請}}"
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, other {已邀請 # 人}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, other {這部電腦上的 npm 會暫緩安裝新版本 # 天，因此這裡可能還沒有最新的模型。}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, other {正在重新同步 # 個檔案}}"
 
@@ -10940,6 +10943,9 @@ msgstr "{name} 中已沒有與你分享的內容"
 
 msgid "Notifications"
 msgstr "通知"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "這部電腦上的 npm 會暫緩安裝新版本，因此這裡可能還沒有最新的模型。"
 
 msgid "Number"
 msgstr "數字"

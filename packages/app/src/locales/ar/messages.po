@@ -144,6 +144,9 @@ msgstr "{0, plural, zero {لم تُرسل دعوات} one {أُرسلت دعوة
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, zero {لم تتم دعوة أحد} one {تمت دعوة شخص واحد} two {تمت دعوة شخصين} few {تمت دعوة # أشخاص} many {تمت دعوة # شخصًا} other {تمت دعوة # شخص}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, zero {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة # يوم، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.} one {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة يوم واحد، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.} two {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة يومين، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.} few {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة # أيام، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.} many {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة # يومًا، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.} other {يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة لمدة # يوم، لذا قد لا تكون أحدث النماذج متاحة هنا بعد.}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, zero {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)} one {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)} two {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)} few {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)} many {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)} other {جارٍ إعادة محاولة مزامنة الملفات (العدد: #)}}"
 
@@ -10940,6 +10943,9 @@ msgstr "لم يعد هناك شيء مشارك معك في {name}"
 
 msgid "Notifications"
 msgstr "الإشعارات"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "يؤخّر npm على هذا الكمبيوتر تثبيت الإصدارات الجديدة، لذا قد لا تكون أحدث النماذج متاحة هنا بعد."
 
 msgid "Number"
 msgstr "رقم"

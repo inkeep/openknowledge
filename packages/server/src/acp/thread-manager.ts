@@ -183,6 +183,7 @@ import {
 } from './event-log-bounds.ts';
 import { exitFailureDetail } from './exit-diagnosis.ts';
 import { FirstMessages } from './first-message.ts';
+import { agentVersionKey } from './install-store.ts';
 import {
   AgentLaunchError,
   agentSpawnPath,
@@ -1115,10 +1116,6 @@ export function agentCliEnvFor(
 }
 
 export type OkMcpHostedMarker = 'http-header' | 'stdio-entry-env' | 'unknown' | 'none' | 'withheld';
-
-function agentVersionKey(agent: RegistryAgent): string {
-  return `${agent.id}@${agent.version}`;
-}
 
 export class AcpThreadManager {
   private readonly opts: AcpThreadManagerOptions;

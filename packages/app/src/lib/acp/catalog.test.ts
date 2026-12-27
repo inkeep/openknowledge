@@ -28,6 +28,7 @@ function agent(
     source: 'registry',
     supported,
     featured: true,
+    heldBackByNpm: null,
     harness: { cli: HARNESS_CLI[id] ?? 'claude', availability, credentials },
   };
 }

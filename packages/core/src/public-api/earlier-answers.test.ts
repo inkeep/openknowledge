@@ -34,7 +34,11 @@ const lostThreadFilled = {
 };
 
 const EARLIER_ANSWERS: readonly (readonly [string, unknown, unknown])[] = [
-  ['local_agents_catalog_get', { agents: [] }, { agents: [], registryUnreachable: false }],
+  [
+    'local_agents_catalog_get',
+    { agents: [{ id: 'claude-acp' }] },
+    { agents: [{ id: 'claude-acp', heldBackByNpm: null }], registryUnreachable: false },
+  ],
   [
     'local_agents_applyIntegrations',
     { actions: [{ action: 'written' }, { action: 'failed', errorId: 'write-failed' }] },

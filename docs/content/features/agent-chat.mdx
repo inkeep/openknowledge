@@ -73,6 +73,8 @@ Change the answer under **Brain settings > Folder sync > Agent config files**. I
 
 Click the model picker below the chat input to choose your **Agent**, **Model**, **Reasoning effort**, **Speed**, **Mode**, or **Larger context window** (for new chats). Choices carry over to future chats with that agent while signed in (including modes that bypass approvals); use **Reset to `<agent>`'s defaults** to clear them.
 
+Agents such as Claude Code and Codex are installed with npm. If npm on your computer is set to wait before installing new versions (`min-release-age`), their newest models may only appear after that wait, and the model list says so. If npm is set to a fixed date instead (`before`), newer models stay out until you change it.
+
 The agent decides which actions require approval; OpenKnowledge surfaces each prompt and cancels unanswered requests after ten minutes. Some agents can also ask structured questions as an in-chat form (**Submit**, **Skip** or **Decline**), which likewise expire after ten minutes.
 
 <PublicOnly>

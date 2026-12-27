@@ -181,6 +181,7 @@ describe('npx launches that OK installs before they start', () => {
       };
       const first = await resolve();
       expect(first.args).toContain('is-number@6.0.0');
+      await agentUpdatesSettled();
       resetAcquisitionCache();
       const second = await resolve();
       expect(second.args).toContain('is-number@6.0.0');

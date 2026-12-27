@@ -59,5 +59,6 @@ const AGENT = {
   source: 'registry',
   supported: true,
   featured: false,
+  heldBackByNpm: null,
   harness: null,
 } as const;

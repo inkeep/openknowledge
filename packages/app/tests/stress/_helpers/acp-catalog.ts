@@ -13,6 +13,7 @@ const DEFAULT_AGENT: CatalogAgent = {
   supported: true,
   featured: false,
   harness: { cli: 'claude', availability: 'present', credentials: 'present' },
+  heldBackByNpm: null,
 };
 
 export function acpCatalogBody(

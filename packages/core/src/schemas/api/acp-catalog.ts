@@ -35,6 +35,19 @@ export const AcpCatalogAgentSchema = z.object({
         'The command-line harness that runs the agent, whether it is available and whether it has credentials.',
     })
     .nullable(),
+  heldBackByNpm: z
+    .object({
+      waitDays: z.number().nullable().meta({
+        description:
+          'Days npm waits after a version is published. Null when npm gives no single number of days, for example when it is set to a fixed date.',
+      }),
+    })
+    .meta({
+      id: 'LocalAgentNpmHold',
+      description:
+        "Set when npm's release wait made it refuse `version` at the last update check, so chats use an older one. Lasts until a later check or a change to npm's settings files. Otherwise null, including when npm does not answer.",
+    })
+    .nullable(),
 });
 export type AcpCatalogAgent = z.infer<typeof AcpCatalogAgentSchema>;
 

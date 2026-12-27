@@ -144,6 +144,9 @@ msgstr "{0, plural, one {# व्यक्ति को आमंत्रण �
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, one {# व्यक्ति को आमंत्रित किया गया} other {# लोगों को आमंत्रित किया गया}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, one {इस कंप्यूटर पर npm नए संस्करणों को # दिन तक रोककर रखता है, इसलिए हो सकता है कि सबसे नए मॉडल अभी यहाँ न हों।} other {इस कंप्यूटर पर npm नए संस्करणों को # दिन तक रोककर रखता है, इसलिए हो सकता है कि सबसे नए मॉडल अभी यहाँ न हों।}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, one {सिंक करने की फिर से कोशिश हो रही है (# फ़ाइल)} other {सिंक करने की फिर से कोशिश हो रही है (# फ़ाइलें)}}"
 
@@ -10940,6 +10943,9 @@ msgstr "{name} में अब आपके साथ कुछ भी सा�
 
 msgid "Notifications"
 msgstr "सूचनाएँ"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "इस कंप्यूटर पर npm नए संस्करणों को रोककर रखता है, इसलिए हो सकता है कि सबसे नए मॉडल अभी यहाँ न हों।"
 
 msgid "Number"
 msgstr "संख्या"

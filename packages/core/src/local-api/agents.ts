@@ -33,8 +33,12 @@ const HandoffTargetNotInstalledSchema = z
     description: 'The app or command line tool the handoff needs is not installed here.',
   });
 
+const npmHoldFilledIn = nullFilledIn('agents[].heldBackByNpm');
+
 function agentCatalogFilledIn(answer: unknown) {
-  return isPublicApiAnswerObject(answer) ? { registryUnreachable: false, ...answer } : answer;
+  return npmHoldFilledIn(
+    isPublicApiAnswerObject(answer) ? { registryUnreachable: false, ...answer } : answer,
+  );
 }
 
 const getAgentCatalog = procedure(

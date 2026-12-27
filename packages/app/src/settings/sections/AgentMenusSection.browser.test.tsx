@@ -91,6 +91,7 @@ const CATALOG: AgentCatalog = {
       supported: true,
       featured: true,
       harness: { cli: 'claude', availability: 'present', credentials: 'present' },
+      heldBackByNpm: null,
     },
     {
       source: 'registry',
@@ -104,6 +105,7 @@ const CATALOG: AgentCatalog = {
       supported: true,
       featured: false,
       harness: { cli: 'codex', availability: 'not_found', credentials: 'unknown' },
+      heldBackByNpm: null,
     },
     {
       source: 'registry',
@@ -117,6 +119,7 @@ const CATALOG: AgentCatalog = {
       supported: true,
       featured: false,
       harness: null,
+      heldBackByNpm: null,
     },
   ],
   stale: false,

@@ -141,6 +141,7 @@ import {
   useComposerAttachments,
 } from '@/editor/use-composer-attachments';
 import { agentDisplayName } from '@/lib/acp/agent-display';
+import { readAgentCatalogOnOpen } from '@/lib/acp/catalog';
 import { launchChat } from '@/lib/acp/chat-launch';
 import { chatOpenTimings, clickStamp } from '@/lib/acp/chat-open-timing';
 import { exitSummary } from '@/lib/acp/exit-summary';
@@ -3071,7 +3072,7 @@ function AgentSettingsPopover({
       : t`Agent settings — ${headerSummary}`;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={readAgentCatalogOnOpen}>
       <DropdownMenuTrigger
         render={
           <ComposerSettingsTrigger

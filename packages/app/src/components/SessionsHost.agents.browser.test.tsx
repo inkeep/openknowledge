@@ -1835,6 +1835,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
           website: null,
           supported: true,
           featured: false,
+          heldBackByNpm: null,
           harness: { cli: 'claude', availability: 'unknown', credentials: 'unknown' },
         },
       ],

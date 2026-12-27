@@ -8,10 +8,11 @@ import {
   type BrainThreadServer,
   brainThreadServer,
 } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
-import { openBrainWindow } from '@/components/brain-window.test-helper';
+import { type BrainWindowOptions, openBrainWindow } from '@/components/brain-window.test-helper';
 import { forgetAgentOffersForTests } from '@/lib/acp/agent-offers';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import { acpCatalogBody } from '../../../../tests/stress/_helpers/acp-catalog';
 
 const AGENT = { source: 'custom', id: 'settings-echo', name: 'Settings Echo' } as const;
 
@@ -81,6 +82,7 @@ beforeEach(() => {
 
 async function openNewTabAfterAChat(
   earlier: ThreadInfo,
+  agentCatalog?: BrainWindowOptions['agentCatalog'],
 ): Promise<{ readonly server: BrainThreadServer; readonly endpoint: LocalEndpointStandIn }> {
   const server = brainThreadServer({ threads: [earlier], maxThreads: 8 });
   const prepared = Promise.withResolvers<LocalEndpointStandIn>();
@@ -89,6 +91,7 @@ async function openNewTabAfterAChat(
     documents: ['note.md'],
     threadServer: server,
     prepare: prepared.resolve,
+    agentCatalog,
   });
   return { server, endpoint: await prepared.promise };
 }
@@ -208,6 +211,23 @@ test('a choice removed from the settings file stops showing, and so does the val
   endpoint.sendEvent('settings');
 
   await expectLabel('Opus');
+});
+
+test('opening the menu asks again whether npm holds the agent back', async () => {
+  let heldBackByNpm: { waitDays: number } | null = null;
+  let catalogReads = 0;
+  await openNewTabAfterAChat(chat('earlier', choicesUsed('default', 'default')), () => {
+    catalogReads += 1;
+    return acpCatalogBody([{ ...AGENT, heldBackByNpm }]);
+  });
+  await expectLabel('Opus');
+  await expect.poll(() => catalogReads).toBeGreaterThan(0);
+
+  heldBackByNpm = { waitDays: 3 };
+  await openRow(/^Model\b/);
+  await expect
+    .element(page.getByText(/^npm on this computer holds back new versions for 3 days/))
+    .toBeVisible();
 });
 
 test("the agent mode row shows the latest chat's session mode, forgets it with Default, saves a pick and clears that with Default", async () => {

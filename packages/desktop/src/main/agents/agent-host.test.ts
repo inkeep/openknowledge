@@ -548,6 +548,7 @@ describe('the agent catalog read in the main process', () => {
           supported: true,
           featured: true,
           harness: null,
+          heldBackByNpm: null,
         },
       ],
       stale: false,

@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { useAgentChatValues } from '@/lib/acp/agent-chat-values';
 import { type AgentOffer, type OfferedOption, useAgentOffer } from '@/lib/acp/agent-offers';
+import { readAgentCatalogOnOpen } from '@/lib/acp/catalog';
 import { meansAgentDefault, withoutAgentDefaults } from '@/lib/acp/config-value-hints';
 import type { RegisteredAgent } from '@/lib/acp/registered-agents';
 import { formatUnitList } from '@/lib/tool-list-format';
@@ -228,7 +229,12 @@ function ComposerChatSettingsMenu({
   );
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && setMenuVisit((visit) => visit + 1)}>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setMenuVisit((visit) => visit + 1);
+        readAgentCatalogOnOpen(open);
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <ComposerSettingsTrigger

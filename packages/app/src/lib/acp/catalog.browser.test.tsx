@@ -28,6 +28,7 @@ const catalog: AgentCatalog = {
       license: null,
       website: null,
       harness: null,
+      heldBackByNpm: null,
       source: 'registry',
       supported: true,
       featured: true,

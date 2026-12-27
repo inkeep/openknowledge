@@ -144,6 +144,9 @@ msgstr "{0, plural, one {Invitation envoyée à # personne} many {Invitations en
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, one {# personne invitée} many {# personnes invitées} other {# personnes invitées}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, one {Sur cet ordinateur, npm retient les nouvelles versions pendant # jour, donc les modèles les plus récents ne sont peut-être pas encore ici.} many {Sur cet ordinateur, npm retient les nouvelles versions pendant # jours, donc les modèles les plus récents ne sont peut-être pas encore ici.} other {Sur cet ordinateur, npm retient les nouvelles versions pendant # jours, donc les modèles les plus récents ne sont peut-être pas encore ici.}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, one {Nouvelle tentative de synchronisation de # fichier} many {Nouvelle tentative de synchronisation de # fichiers} other {Nouvelle tentative de synchronisation de # fichiers}}"
 
@@ -10940,6 +10943,9 @@ msgstr "Plus rien n'est partagé avec vous dans {name}"
 
 msgid "Notifications"
 msgstr "Notifications"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "Sur cet ordinateur, npm retient les nouvelles versions, donc les modèles les plus récents ne sont peut-être pas encore ici."
 
 msgid "Number"
 msgstr "Nombre"

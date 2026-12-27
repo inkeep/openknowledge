@@ -25,6 +25,7 @@ import {
 import { localBrainHref } from '@/cloud-web/this-computer-paths';
 import type { ProviderPool } from '@/editor/provider-pool';
 import { REPLAY_OUTBOX_TIMEOUT_MS } from '@/editor/replay-outbox';
+import type { AgentCatalog } from '@/lib/acp/catalog';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import type {
@@ -50,6 +51,7 @@ export interface BrainWindowOptions {
   readonly address?: DocumentPath;
   readonly threads?: readonly ThreadInfo[];
   readonly threadServer?: BrainThreadServer;
+  readonly agentCatalog?: () => AgentCatalog;
   readonly trashRetentionDays?: number;
   readonly terminal?: OkDesktopBridge['terminal'];
   readonly members?: Partial<OkDesktopBridge>;
@@ -169,17 +171,19 @@ export async function openBrainWindow(options: BrainWindowOptions) {
           folder: '/brain',
         });
       if (url.pathname === '/v1/local/agents/catalog')
-        return Response.json({
-          agents: (threads ?? []).map((thread) => ({
-            ...thread.agent,
-            version: '1.0.0',
-            supported: true,
-            featured: false,
-          })),
-          stale: false,
-          registryUnreachable: false,
-          maxThreads: threadServer?.maxThreads ?? 1,
-        });
+        return Response.json(
+          options.agentCatalog?.() ?? {
+            agents: (threads ?? []).map((thread) => ({
+              ...thread.agent,
+              version: '1.0.0',
+              supported: true,
+              featured: false,
+            })),
+            stale: false,
+            registryUnreachable: false,
+            maxThreads: threadServer?.maxThreads ?? 1,
+          },
+        );
       if (url.pathname.endsWith('/notices')) return Response.json({ notices: [] });
       return undefined;
     },

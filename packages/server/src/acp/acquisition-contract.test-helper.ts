@@ -92,6 +92,7 @@ export function acquisitionFailureContract(
 export type AcquisitionRegistryControl = {
   closeRegistry: () => Promise<void>;
   holdTarball: (name: string, version: string) => () => void;
+  tarballRequested: (name: string, version: string) => boolean;
   corruptTarball: (name: string, version: string) => void;
 };
 
@@ -307,6 +308,7 @@ if (gate) {
     }
     const heldTarballs = new Map<string, Promise<void>>();
     const openHolds = new Set<() => void>();
+    const requestedTarballs = new Set<string>();
     const corruptTarballs = new Set<string>();
     const endpoint = createServer((req, res) => {
       const pathname = decodeURIComponent(req.url ?? '/');
@@ -348,6 +350,7 @@ if (gate) {
       if (archive) {
         const release = releases.get(archive[2]);
         const tarball = `${name}@${archive[2]}`;
+        requestedTarballs.add(tarball);
         const respond = (): void => {
           res.writeHead(release ? 200 : 404);
           res.end(corruptTarballs.has(tarball) ? 'corrupted tarball' : release?.bytes);
@@ -412,7 +415,12 @@ if (gate) {
       corruptTarballs.add(`${name}@${version}`);
     };
     try {
-      await run(home, { closeRegistry, holdTarball, corruptTarball });
+      await run(home, {
+        closeRegistry,
+        holdTarball,
+        tarballRequested: (name, version) => requestedTarballs.has(`${name}@${version}`),
+        corruptTarball,
+      });
     } finally {
       for (const release of openHolds) release();
       await agentUpdatesSettled();

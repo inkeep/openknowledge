@@ -51,6 +51,7 @@ import {
 } from './install-store.ts';
 import { mergeLoginShellPath, preferLoginShellPath } from './login-shell-path.ts';
 import type { ManagedRuntime } from './managed-runtime.ts';
+import { npmLists, readNpmWait } from './npm-release-wait.ts';
 import type { RegistryAgent, RegistryBinaryTarget, TestAgentEntry } from './registry.ts';
 import { STALE_INSTALL_ARTIFACT_AGE_MS, stagedInstall } from './staged-install.ts';
 
@@ -377,6 +378,38 @@ export async function resolveRegistryLaunch(
       });
       return start === null ? null : installed;
     };
+    const scheduleUpdate = (installedVersion: string): void =>
+      installs.scheduleUpdate(
+        agent,
+        updateKey,
+        async () => {
+          const npm = await readNpmWait(launch, exact, log);
+          const acquired = await installAllowedNpmRelease(
+            launch,
+            name,
+            version,
+            log,
+            {},
+            newerInstalledCopy,
+          );
+          if ((await incompleteRuntime(acquired)) !== null) return { kind: 'needs-foreground' };
+          if (acquired !== `${name}@${installedVersion}`)
+            await warmBundledClaudeCli(launch, name, acquired, log);
+          if (!(await rememberInstalled(acquired))) return { kind: 'unrecorded' };
+          if (acquired === exact) return { kind: 'installed' };
+          if (npm === null) return { kind: 'held-back', hold: null };
+          const { settingsUnchanged } = npm;
+          const wait =
+            npm.wait !== null && (await npmLists(launch, exact, version, log)) ? npm.wait : null;
+          const checkAfresh = () => {
+            forgetHeldNpmRelease(launch, name, version);
+            clearFinishedAgentUpdate(updateKey);
+          };
+          return { kind: 'held-back', hold: { wait, settingsUnchanged, checkAfresh } };
+        },
+        { package: exact, installedVersion },
+        log,
+      );
     if (acquisition?.install === true && acquisition.reacquire !== true) {
       const exactInstallRecorded = (keys: Set<string>) =>
         keys.has(installedKey) || earlierInstalledKeys.some((key) => keys.has(key));
@@ -439,28 +472,7 @@ export async function resolveRegistryLaunch(
           installs.learn(agent, { state: 'older' });
           if (acquisition.startUpdates !== true) return null;
         }
-        if (!foregroundUpdatePending)
-          installs.scheduleUpdate(
-            agent,
-            updateKey,
-            async () => {
-              const acquired = await installAllowedNpmRelease(
-                launch,
-                name,
-                version,
-                log,
-                {},
-                newerInstalledCopy,
-              );
-              if ((await incompleteRuntime(acquired)) !== null) return 'needs-foreground';
-              if (acquired !== `${name}@${installedVersion}`)
-                await warmBundledClaudeCli(launch, name, acquired, log);
-              if (!(await rememberInstalled(acquired))) return 'unrecorded';
-              return acquired === exact ? 'installed' : 'held-back';
-            },
-            { package: exact, installedVersion },
-            log,
-          );
+        if (!foregroundUpdatePending) scheduleUpdate(installedVersion);
         const installed = `${name}@${installedVersion}`;
         acquisition.onLaunchingInstalledVersion?.(installedVersion);
         acquisition.onResolved?.({
@@ -495,6 +507,7 @@ export async function resolveRegistryLaunch(
       await rememberInstalled(acquired);
       clearFinishedAgentUpdate(updateKey);
       if (acquired === exact) installs.learn(agent, { state: 'current' });
+      else scheduleUpdate(acquired.slice(name.length + 1));
     }
     return prepareInstalled(acquired, native, 'foreground');
   }
@@ -574,7 +587,7 @@ export async function resolveRegistryLaunch(
         ]),
         async () => {
           await ensureBinaryInstalled(agent.id, agent.version, target, binaryCacheDir, log);
-          return 'installed';
+          return { kind: 'installed' };
         },
         {
           package: `${agent.id}@${agent.version}`,
@@ -1958,13 +1971,7 @@ function npmCacheRoot(launch: ResolvedLaunch): Promise<NpmCacheLookup> {
   const key = npmCacheKey(launch);
   const known = npmCacheRoots.get(key);
   if (known !== undefined) return known;
-  const lookup = readNpmCacheRoot(launch).catch(
-    (err: unknown): NpmCacheLookup => ({
-      located: false,
-      reason: err instanceof Error ? err.message : String(err),
-      npmOutput: '',
-    }),
-  );
+  const lookup = readNpmCacheRoot(launch);
   npmCacheRoots.set(key, lookup);
   void lookup.then((found) => {
     if (!found.located && npmCacheRoots.get(key) === lookup) npmCacheRoots.delete(key);
@@ -2068,14 +2075,43 @@ async function libnpmexecInstallDir(
 }
 
 async function readNpmCacheRoot(launch: ResolvedLaunch): Promise<NpmCacheLookup> {
+  const answer = await askNpm(launch, ['config', 'get', 'cache']);
+  if (!answer.answered)
+    return { located: false, reason: answer.reason, npmOutput: answer.npmOutput };
+  const cache = answer.stdout.trim();
+  if (!isAbsolute(cache)) {
+    return {
+      located: false,
+      reason: 'npm config get cache did not print an absolute path',
+      npmOutput: answer.npmOutput,
+    };
+  }
+  return { located: true, dir: cache };
+}
+
+type NpmAnswer =
+  | { answered: true; stdout: string; npmOutput: string }
+  | { answered: false; reason: string; npmOutput: string };
+
+export function askNpm(launch: ResolvedLaunch, question: readonly string[]): Promise<NpmAnswer> {
+  return runNpmQuestion(launch, question).catch(
+    (err: unknown): NpmAnswer => ({
+      answered: false,
+      reason: err instanceof Error ? err.message : String(err),
+      npmOutput: '',
+    }),
+  );
+}
+
+async function runNpmQuestion(
+  launch: ResolvedLaunch,
+  question: readonly string[],
+): Promise<NpmAnswer> {
   const npm = await npmCommand(launch).catch(() => null);
-  if (npm === null) return { located: false, reason: 'no npm was found beside npx', npmOutput: '' };
-  const child = spawnAcpAgent({
-    ...launch,
-    kind: 'npx',
-    cmd: npm,
-    args: ['config', 'get', 'cache'],
-  });
+  if (npm === null)
+    return { answered: false, reason: 'no npm was found beside npx', npmOutput: '' };
+  const asked = `npm ${question.join(' ')}`;
+  const child = spawnAcpAgent({ ...launch, kind: 'npx', cmd: npm, args: [...question] });
   child.stdin?.end();
   let stderr = '';
   const stderrCapture = createDiagnosticStderrCapture((line) => {
@@ -2105,34 +2141,18 @@ async function readNpmCacheRoot(launch: ResolvedLaunch): Promise<NpmCacheLookup>
   const npmOutput = stderr.trim();
   if (timedOut) {
     return {
-      located: false,
-      reason: `npm config get cache did not answer within ${NPM_CONFIG_READ_TIMEOUT_MS / 1000} seconds`,
+      answered: false,
+      reason: `${asked} did not answer within ${NPM_CONFIG_READ_TIMEOUT_MS / 1000} seconds`,
       npmOutput,
     };
   }
   if ('spawnError' in exit) {
-    return {
-      located: false,
-      reason: `npm config get cache could not start: ${exit.spawnError}`,
-      npmOutput,
-    };
+    return { answered: false, reason: `${asked} could not start: ${exit.spawnError}`, npmOutput };
   }
   if (exit.code !== 0) {
-    return {
-      located: false,
-      reason: `npm config get cache exited with code ${exit.code}`,
-      npmOutput,
-    };
+    return { answered: false, reason: `${asked} exited with code ${exit.code}`, npmOutput };
   }
-  const cache = stdout.trim();
-  if (!isAbsolute(cache)) {
-    return {
-      located: false,
-      reason: 'npm config get cache did not print an absolute path',
-      npmOutput,
-    };
-  }
-  return { located: true, dir: cache };
+  return { answered: true, stdout, npmOutput };
 }
 
 type StoppedInstallCleanup =
@@ -2491,6 +2511,11 @@ function openNpmProbe(entry: AcquiredNpmPackage | undefined): Promise<NpmPackage
 
 function heldPackageStillCurrent(held: HeldNpmPackage): boolean {
   return held.outcome === 'exact' || Date.now() - held.probedAt < ACQUISITION_FRESHNESS_MS;
+}
+
+function forgetHeldNpmRelease(launch: ResolvedLaunch, name: string, ceiling: string): void {
+  for (const exemptions of ['honored', 'ignored'] as const)
+    acquiredNpmPackages.delete(acquisitionKey(launch, name, ceiling, exemptions));
 }
 
 function acquireNpmPackage(
@@ -3535,7 +3560,7 @@ export function isolatedLaunchCwd({ kind }: Pick<ResolvedLaunch, 'kind'>): strin
   return kind === 'npx' ? acpNpxIsolatedCwd() : undefined;
 }
 
-function acpNpxIsolatedCwd(): string {
+export function acpNpxIsolatedCwd(): string {
   const dir = join(openKnowledgeUserHomeDir(), 'acp-npx-cwd');
   tracedMkdirSync(dir, { recursive: true, mode: 0o700 });
   const marker = join(dir, 'package.json');

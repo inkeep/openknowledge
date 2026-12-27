@@ -83,6 +83,7 @@ const CATALOG = {
       website: null,
       harness: null,
       featured: true,
+      heldBackByNpm: null,
     },
   ],
   stale: false,

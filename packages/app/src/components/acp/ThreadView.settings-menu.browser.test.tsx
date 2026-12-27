@@ -4,9 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render as rtlRender, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { ThreadRenderModel } from '@/lib/acp/thread-event-model';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
+import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
+import { acpCatalogBody } from '../../../tests/stress/_helpers/acp-catalog';
 import { MockComposerMentionInput } from './composer-mention-input.test-helper';
 
 const render = (ui: Parameters<typeof rtlRender>[0]) => {
@@ -121,6 +126,51 @@ afterEach(() => {
 });
 
 describe('ThreadView agent settings', () => {
+  test('opening the menu asks again whether npm holds the agent back', async ({
+    onTestFinished,
+  }) => {
+    let heldBackByNpm: { waitDays: number } | null = null;
+    setBrainRuntime(false);
+    vi.stubGlobal('fetch', async () =>
+      Response.json(acpCatalogBody([{ id: 'claude', name: 'Claude Agent', heldBackByNpm }])),
+    );
+    onTestFinished(async () => {
+      cleanup();
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      vi.unstubAllGlobals();
+      __resetBrainRuntimeForTests();
+    });
+    render(
+      <ThreadView
+        info={makeInfo({
+          status: 'ready',
+          configOptions: [
+            {
+              id: 'model',
+              name: 'Model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'sonnet',
+              options: [
+                { value: 'sonnet', name: 'Sonnet' },
+                { value: 'opus', name: 'Opus' },
+              ],
+            },
+          ],
+        })}
+      />,
+    );
+    await queryClient.query(agentCatalogReadOptions(pageBrainReadScope()));
+
+    heldBackByNpm = { waitDays: 3 };
+    await page.getByTestId('agent-thread-settings').click();
+    await page.getByTestId('agent-thread-config-model').click();
+    await expect
+      .element(page.getByText(/^npm on this computer holds back new versions for 3 days/))
+      .toBeVisible();
+  });
+
   test('an archived thread keeps the menu usable and says when a pick lands', async () => {
     render(
       <ThreadView

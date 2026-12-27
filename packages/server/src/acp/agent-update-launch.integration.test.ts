@@ -14,6 +14,7 @@ import {
   ACP_FIXTURE_STARTS_ENV,
   withLocalAcquisitionRegistry,
 } from './acquisition-contract.test-helper.ts';
+import { acpCatalogBody } from './catalog-response.ts';
 import { agentUpdatesSettled } from './install-store.ts';
 import { resetAcquisitionCache } from './launch.ts';
 import { native, registryPackage } from './package-acquisition.test-helper.ts';
@@ -121,6 +122,15 @@ function chatHarness(
     },
     versionOf: (threadId: string) => manager.getInfo(threadId)?.agent.version,
     registryAgentId: () => agent.id,
+    heldBackByNpm: async () => {
+      const { agents } = await acpCatalogBody({
+        acpRegistry: registry,
+        acpHarnessAvailability: async () => ({}),
+      });
+      const listed = agents.find(({ id }) => id === agent.id);
+      if (listed === undefined) throw new Error('expected the fixture agent in the list');
+      return listed.heldBackByNpm;
+    },
     starts: () => readFileSync(startsFile, 'utf8').trim().split('\n'),
   };
 }
@@ -567,6 +577,131 @@ describe('a focus on an agent whose update was held back', () => {
   );
 });
 
+describe('the agent list while npm holds back the newest version', () => {
+  const waitDays = Math.floor((Date.now() - Date.parse('2018-04-15T00:00:00Z')) / 86_400_000);
+  const inDays = `min-release-age=${waitDays}\n`;
+  const fixedDate = 'before=2018-04-15T00:00:00Z\n';
+
+  async function newVersionUnder(home: string, npmrc: string, version = '2.0.0') {
+    const chats = chatHarness(home);
+    await chats.openReady();
+    writeFileSync(join(home, '.npmrc'), npmrc);
+    chats.pin(version);
+    await chats.openReady();
+    await updatesSettled();
+    return chats;
+  }
+
+  test.each([
+    { setting: 'a number of days', npmrc: inDays, expected: { waitDays } },
+    { setting: 'a fixed date', npmrc: fixedDate, expected: { waitDays: null } },
+  ])(
+    'says so when npm waits $setting',
+    async ({ npmrc, expected }) => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const chats = await newVersionUnder(home, npmrc);
+
+        expect(await chats.heldBackByNpm()).toEqual(expected);
+        const next = await chats.openReady();
+        expect(chats.versionOf(next.threadId)).toBe('1.1.0');
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'says so after a first install had to take an older version',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        writeFileSync(join(home, '.npmrc'), inDays);
+        const chats = chatHarness(home);
+        chats.pin('2.0.0');
+        const first = await chats.openReady();
+        await updatesSettled();
+
+        expect(chats.versionOf(first.threadId)).toBe('1.1.0');
+        expect(await chats.heldBackByNpm()).toEqual({ waitDays });
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'does not blame the wait for a version npm does not list',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const chats = await newVersionUnder(home, inDays, '1.3.0');
+
+        const next = await chats.openReady();
+        expect(chats.versionOf(next.threadId)).toBe('1.1.0');
+        expect(await chats.heldBackByNpm()).toBeNull();
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'a removed wait lets the next chats get the newest version without the usual pause',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const chats = await newVersionUnder(home, inDays);
+
+        writeFileSync(join(home, '.npmrc'), '');
+        await chats.openReady();
+        await updatesSettled();
+        const updated = await chats.openReady();
+        expect(chats.versionOf(updated.threadId)).toBe('2.0.0');
+        expect(await chats.heldBackByNpm()).toBeNull();
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'a wait removed while its check runs lets the next chats get the newest version without the usual pause',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home, registry) => {
+        const chats = chatHarness(home);
+        await chats.openReady();
+        writeFileSync(join(home, '.npmrc'), inDays);
+        chats.pin('2.0.0');
+        const releaseInstall = registry.holdTarball(ACP_FIXTURE_PACKAGE, '1.1.0');
+        await chats.openReady();
+        await expect
+          .poll(() => registry.tarballRequested(ACP_FIXTURE_PACKAGE, '1.1.0'), READY_WAIT)
+          .toBe(true);
+
+        writeFileSync(join(home, '.npmrc'), '');
+        releaseInstall();
+        await updatesSettled();
+        await chats.openReady();
+        await updatesSettled();
+        const updated = await chats.openReady();
+        expect(chats.versionOf(updated.threadId)).toBe('2.0.0');
+      }, HELD_TARBALL);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'a changed wait stops showing at once, and shows again when npm refuses the version under it',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const chats = await newVersionUnder(home, inDays);
+        expect(await chats.heldBackByNpm()).toEqual({ waitDays });
+
+        writeFileSync(join(home, '.npmrc'), `min-release-age=${waitDays - 7}\n`);
+        expect(await chats.heldBackByNpm()).toBeNull();
+
+        await chats.openReady();
+        await updatesSettled();
+        expect(await chats.heldBackByNpm()).toEqual({ waitDays: waitDays - 7 });
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
 describe('the open timeline', () => {
   test(
     'logs a failed open, a retry and a failed resume as what they are',
@@ -702,6 +837,7 @@ describe('the first chat after a new agent version', () => {
             '[acp-launch] agent update held back by the release-date policy; chats keep starting on an older release',
           ]),
         );
+        expect(await chats.heldBackByNpm()).toEqual({ waitDays: null });
 
         const npxCwd = join(openKnowledgeUserHomeDir(), 'acp-npx-cwd');
         rmSync(npxCwd, { recursive: true });

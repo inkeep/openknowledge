@@ -146,6 +146,9 @@ msgstr "{0, plural, one {Приглашение отправлено # поль�
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, one {Приглашён # человек} few {Приглашено # человека} many {Приглашено # человек} other {Приглашено # человека}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, one {npm на этом компьютере задерживает новые версии на # день, поэтому самых новых моделей здесь может ещё не быть.} few {npm на этом компьютере задерживает новые версии на # дня, поэтому самых новых моделей здесь может ещё не быть.} many {npm на этом компьютере задерживает новые версии на # дней, поэтому самых новых моделей здесь может ещё не быть.} other {npm на этом компьютере задерживает новые версии на # дня, поэтому самых новых моделей здесь может ещё не быть.}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, one {Повторная попытка синхронизации # файла} few {Повторная попытка синхронизации # файлов} many {Повторная попытка синхронизации # файлов} other {Повторная попытка синхронизации # файла}}"
 
@@ -10942,6 +10945,9 @@ msgstr "В рабочем пространстве {name} для вас боль
 
 msgid "Notifications"
 msgstr "Уведомления"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "npm на этом компьютере задерживает новые версии, поэтому самых новых моделей здесь может ещё не быть."
 
 msgid "Number"
 msgstr "Число"

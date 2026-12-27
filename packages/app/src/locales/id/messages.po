@@ -144,6 +144,9 @@ msgstr "{0, plural, other {Undangan dikirim ke # orang}}"
 msgid "{0, plural, one {Invited # person} other {Invited # people}}"
 msgstr "{0, plural, other {# orang diundang}}"
 
+msgid "{0, plural, one {npm on this computer holds back new versions for # day, so the newest models may not be here yet.} other {npm on this computer holds back new versions for # days, so the newest models may not be here yet.}}"
+msgstr "{0, plural, other {npm di komputer ini menahan versi baru selama # hari, jadi model terbaru mungkin belum ada di sini.}}"
+
 msgid "{0, plural, one {Retrying sync for # file} other {Retrying sync for # files}}"
 msgstr "{0, plural, other {Mencoba menyinkronkan kembali # berkas}}"
 
@@ -10940,6 +10943,9 @@ msgstr "Tidak ada lagi yang dibagikan dengan Anda di {name}"
 
 msgid "Notifications"
 msgstr "Notifikasi"
+
+msgid "npm on this computer holds back new versions, so the newest models may not be here yet."
+msgstr "npm di komputer ini menahan versi baru, jadi model terbaru mungkin belum ada di sini."
 
 msgid "Number"
 msgstr "Angka"

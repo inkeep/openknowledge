@@ -6,6 +6,7 @@ import {
   isExactNpxPin,
   startableInstalledBinary,
 } from './launch.ts';
+import type { NpmReleaseWait, NpmWaitReading } from './npm-release-wait.ts';
 import { type RegistryAgent, type RegistryBinaryTarget, registryPlatformKey } from './registry.ts';
 
 export type LearnedInstall =
@@ -76,6 +77,7 @@ export class AgentInstallStore {
     logContext: { readonly package: string; readonly installedVersion: string },
     log: PinoLogger,
   ): void {
+    dropOutdatedNpmHold(agent);
     const current = agentUpdates.get(key);
     if (current?.state === 'running') {
       void current.installed.then((installed) => {
@@ -89,7 +91,8 @@ export class AgentInstallStore {
       agentUpdates.set(key, { state: 'waiting', retryAt: Date.now() + ms });
     const installed = install().then(
       (outcome) => {
-        switch (outcome) {
+        npmHolds.delete(agentVersionKey(agent));
+        switch (outcome.kind) {
           case 'installed':
             agentUpdates.delete(key);
             this.learn(agent, { state: 'current' });
@@ -111,8 +114,9 @@ export class AgentInstallStore {
             return false;
           case 'held-back':
             waitFor(ACQUISITION_FRESHNESS_MS);
+            if (outcome.hold !== null) npmHolds.set(agentVersionKey(agent), outcome.hold);
             log.info(
-              logContext,
+              { ...logContext, npmWait: outcome.hold?.wait ?? null },
               '[acp-launch] agent update held back by the release-date policy; chats keep starting on an older release',
             );
             return false;
@@ -123,6 +127,7 @@ export class AgentInstallStore {
         }
       },
       (err: unknown) => {
+        npmHolds.delete(agentVersionKey(agent));
         if (repairedOnlyInForeground(err)) agentUpdates.set(key, { state: 'needs-foreground' });
         else waitFor(AGENT_UPDATE_RETRY_MS);
         log.warn(
@@ -136,6 +141,7 @@ export class AgentInstallStore {
   }
 
   learn(agent: RegistryAgent, install: LearnedInstall): void {
+    if (install.state === 'current') npmHolds.delete(agentVersionKey(agent));
     if (this.fixedState(agent) !== null) return;
     const versions = this.learned.get(agent.id) ?? new Map<string, LearnedInstall>();
     versions.set(agent.version, install);
@@ -165,7 +171,13 @@ export class AgentInstallStore {
   }
 }
 
-export type AgentUpdateOutcome = 'installed' | 'held-back' | 'needs-foreground' | 'unrecorded';
+export type AgentUpdateOutcome =
+  | { readonly kind: 'installed' }
+  | { readonly kind: 'held-back'; readonly hold: HeldBackUpdate | null }
+  | { readonly kind: 'needs-foreground' }
+  | { readonly kind: 'unrecorded' };
+
+type HeldBackUpdate = NpmWaitReading & { readonly checkAfresh: () => void };
 
 type AgentUpdate =
   | { readonly state: 'running'; readonly installed: Promise<boolean> }
@@ -176,8 +188,28 @@ const AGENT_UPDATE_RETRY_MS = 10 * 60 * 1000;
 
 const agentUpdates = new Map<string, AgentUpdate>();
 
+const npmHolds = new Map<string, HeldBackUpdate>();
+
+export function agentVersionKey(agent: RegistryAgent): string {
+  return `${agent.id}@${agent.version}`;
+}
+
 export function resetAgentUpdates(): void {
   agentUpdates.clear();
+  npmHolds.clear();
+}
+
+function dropOutdatedNpmHold(agent: RegistryAgent): void {
+  const key = agentVersionKey(agent);
+  const hold = npmHolds.get(key);
+  if (hold === undefined || hold.settingsUnchanged()) return;
+  npmHolds.delete(key);
+  hold.checkAfresh();
+}
+
+export function npmWaitHoldingBack(agent: RegistryAgent): NpmReleaseWait | null {
+  dropOutdatedNpmHold(agent);
+  return npmHolds.get(agentVersionKey(agent))?.wait ?? null;
 }
 
 export async function agentUpdatesSettled(): Promise<void> {
