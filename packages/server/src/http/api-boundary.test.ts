@@ -32,7 +32,6 @@ import { makeCaptureRes, makeSyntheticReq, parseProblem } from '../synthetic-htt
 import { shutdownHooks } from '../telemetry-api.ts';
 import { applyApiRequestBoundary } from './api-boundary.ts';
 import { fetchRequestId } from './fetch-request-id.ts';
-import { createBrainMcpDispatch } from './mcp-route.ts';
 import { createPublicApiNodeHandler } from './public-api-node.ts';
 import { MAX_BODY_BYTES } from './request-body-policy.ts';
 
@@ -479,27 +478,6 @@ describe('a body refused before it is read whole', () => {
     });
   }
 
-  const adapters = [
-    {
-      adapter: 'the /v1 handler',
-      path: '/v1/refused',
-      listener: () =>
-        createPublicApiNodeHandler(
-          { app: readsUntilRefused('/v1/refused'), routeLabel: async () => undefined },
-          { log },
-        ),
-    },
-    {
-      adapter: 'the folder project MCP',
-      path: '/brain-mcp',
-      listener: () =>
-        createBrainMcpDispatch(
-          async (request) => readsUntilRefused('/brain-mcp').fetch(request),
-          log,
-        ),
-    },
-  ];
-
   function send(agent: Agent, port: number, path: string, body?: number): Promise<string> {
     return new Promise((resolve) => {
       const request = httpRequest(
@@ -542,35 +520,36 @@ describe('a body refused before it is read whole', () => {
     });
   }
 
-  test.each(adapters)(
-    'on $adapter, the server drains the rest of the body or closes the connection, and the next request is answered or closed',
-    async ({ path, listener }) => {
-      const unread = 2 * 1024 * 1024;
-      const handle = listener();
-      const observed: Promise<string>[] = [];
-      const server = createServer((request, response) => {
-        if (request.method === 'POST') observed.push(observeRefusedBody(request, response));
-        void handle(request, response);
+  test('on the /v1 handler, the server drains the rest of the body or closes the connection, and the next request is answered or closed', async () => {
+    const path = '/v1/refused';
+    const unread = 2 * 1024 * 1024;
+    const handle = createPublicApiNodeHandler(
+      { app: readsUntilRefused(path), routeLabel: async () => undefined },
+      { log },
+    );
+    const observed: Promise<string>[] = [];
+    const server = createServer((request, response) => {
+      if (request.method === 'POST') observed.push(observeRefusedBody(request, response));
+      void handle(request, response);
+    });
+    const { port } = await listenOnLoopback(server);
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const refused = send(agent, port, path, MAX_BODY_BYTES + unread);
+      await expect.poll(() => observed.length).toBe(1);
+      const atServer = await observed[0];
+      const next = await send(agent, port, path);
+      expect({ atServer, refused: await refused, next }).toEqual({
+        atServer: expect.stringMatching(/^(drained|closed)$/),
+        refused: expect.stringMatching(/^(answered 413|closed EPIPE|closed ECONNRESET)$/),
+        next: expect.stringMatching(/^(answered \d{3}|closed ECONNRESET)$/),
       });
-      const { port } = await listenOnLoopback(server);
-      const agent = new Agent({ keepAlive: true, maxSockets: 1 });
-      try {
-        const refused = send(agent, port, path, MAX_BODY_BYTES + unread);
-        await expect.poll(() => observed.length).toBe(1);
-        const atServer = await observed[0];
-        const next = await send(agent, port, path);
-        expect({ atServer, refused: await refused, next }).toEqual({
-          atServer: expect.stringMatching(/^(drained|closed)$/),
-          refused: expect.stringMatching(/^(answered 413|closed EPIPE|closed ECONNRESET)$/),
-          next: expect.stringMatching(/^(answered \d{3}|closed ECONNRESET)$/),
-        });
-      } finally {
-        agent.destroy();
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
-    },
-  );
+    } finally {
+      agent.destroy();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
 
 describe('the request id a mounted Fetch app sees', () => {

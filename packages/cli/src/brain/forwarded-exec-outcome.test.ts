@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startNodeBrain } from '@inkeep/openknowledge-node-sqlite-host';
-import { directoryResolver, getLogger } from '@inkeep/openknowledge-server';
+import { directoryResolver, fetchRequestListener } from '@inkeep/openknowledge-server';
 import {
   type FederatedBrains,
   forwardToolCall,
@@ -17,7 +17,6 @@ import {
 } from '@inkeep/openknowledge-server/brain-mcp-transport-error';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { expect, onTestFinished, test } from 'vitest';
-import { createBrainMcpDispatch } from '../../../server/src/http/mcp-route.ts';
 import { listenOnLoopback } from '../../../server/src/loopback-rig-test-helpers.ts';
 import { createBrainCommand } from './generator/index.ts';
 
@@ -67,22 +66,28 @@ async function fixture(signal: AbortSignal) {
   });
   const host = await starting;
   signal.throwIfAborted();
-  const server = createServer((req, res) => {
-    createBrainMcpDispatch(async (request) => {
-      const failure = fault;
-      if (failure === 'access denied')
-        return mcpTransportError(403, 'brain-access-denied', 'Brain access denied');
-      const id = failure === 'access withdrawn' ? jsonRpcIdOf(await request.clone().json()) : null;
-      const answer = await host.fetch(request);
-      if (!failure) return answer;
-      downstream = await answer.clone().json();
-      if (failure === 'identity unavailable') return answer;
-      if (failure === 'access withdrawn')
-        return mcpAccessStopped({ outcome: 'lost', loss: 'access' }, id);
-      if (failure === 'socket close') res.destroy();
-      return new Response(null, { status: 502 });
-    }, getLogger('forwarded-exec-test'))(req, res);
-  });
+  const server = createServer(
+    fetchRequestListener(
+      async (request, { outgoing }) => {
+        const failure = fault;
+        if (failure === 'access denied') {
+          await request.arrayBuffer();
+          return mcpTransportError(403, 'brain-access-denied', 'Brain access denied');
+        }
+        const id =
+          failure === 'access withdrawn' ? jsonRpcIdOf(await request.clone().json()) : null;
+        const answer = await host.fetch(request);
+        if (!failure) return answer;
+        downstream = await answer.clone().json();
+        if (failure === 'identity unavailable') return answer;
+        if (failure === 'access withdrawn')
+          return mcpAccessStopped({ outcome: 'lost', loss: 'access' }, id);
+        if (failure === 'socket close') outgoing.destroy();
+        return new Response(null, { status: 502 });
+      },
+      { overrideGlobalObjects: false },
+    ),
+  );
   const listening = listenOnLoopback(server);
   stopListening = () =>
     listening.then(
