@@ -533,7 +533,7 @@ async function conflictReasons(): Promise<string[]> {
   ).rows.map((row) => row.reason);
 }
 
-test('a file deleted while an update is being written is recreated with the update on the next pass', async () => {
+test('a file deleted while an update is being written is recreated with the update once a pass has looked for it in the folder', async () => {
   await append('seen by the user');
   await projector.drain();
   await append(' and an update');
@@ -559,7 +559,16 @@ test('a file deleted while an update is being written is recreated with the upda
   expect(await LocalProjectionJournal.pending(db, binding)).toEqual([ticket]);
   expect(await baseText(ticket)).toBe('seen by the user');
   expect(await conflictReasons()).toEqual([]);
-  expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+  expect(await projector.drain()).toEqual({
+    settled: 0,
+    conflicts: [],
+    unconfirmedMissing: [doc],
+  });
+  expect(readdirSync(folder)).toEqual([]);
+  expect(await projector.drain({ confirmedMissing: new Set([doc]) })).toEqual({
+    settled: 1,
+    conflicts: [],
+  });
   expect(readdirSync(folder)).toEqual(['note.md']);
   expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('seen by the user and an update');
   expect(await LocalProjectionJournal.pending(db, binding)).toEqual([]);
@@ -624,7 +633,7 @@ test('a file deleted under a revision that renders as its baseline stays deleted
   expect(await conflictReasons()).toEqual([]);
 });
 
-test('a file already holding an update that is deleted while it is checked is recreated on the next pass', async () => {
+test('a file already holding an update that is deleted while it is checked is recreated once a pass has looked for it in the folder', async () => {
   await append('seen by the user');
   await projector.drain();
   await append(' and an update');
@@ -657,7 +666,10 @@ test('a file already holding an update that is deleted while it is checked is re
   expect(armed).toBe(false);
   expect(readdirSync(folder)).toEqual([]);
   expect(await conflictReasons()).toEqual([]);
-  expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+  expect(await projector.drain({ confirmedMissing: new Set([doc]) })).toEqual({
+    settled: 1,
+    conflicts: [],
+  });
   expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('seen by the user and an update');
   expect(await conflictReasons()).toEqual([]);
 });

@@ -97,6 +97,7 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
     passes,
     errors,
     close,
+    clock,
     letAnEarlyWriteFallDue: () => clock.advance(250),
     holdSavesOutsideAPass: () => {
       vi.spyOn(runtime.files, 'requestProjection').mockImplementation(() => {});
@@ -484,6 +485,64 @@ test('a page held by an outside edit is released and written by the pass that fi
   expect(released?.projection.conflicts).toEqual([]);
   expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
   expect(f.errors).toEqual([]);
+});
+
+test('a save missing its file after the walk is retried without a watcher event', async () => {
+  const f = await openFolder({ 'a/entry.md': '# Note\n', 'z/other.md': '# Other\n' });
+  const path = storedDocumentPath('a/entry.md');
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(path, '# Edited\n');
+  onceTheWalkReaches(f, {
+    z: () => renameSync(join(f.folder, path), join(f.folder, 'a/moved.md')),
+  });
+
+  const pass = await f.runtime.files.reconcile();
+  expect(pass.projection.unconfirmedMissing).toEqual([
+    f.runtime.storage.docRegistry.idForPath(path),
+  ]);
+  expect(await f.read('a/moved.md')).toBe('# Note\n');
+
+  f.clock.advance(1_000);
+  await f.runtime.files.forgetDisplacedVersionsForTest(path);
+  expect(await f.read('a/moved.md')).toBe('# Edited\n');
+  expect(existsSync(join(f.folder, path))).toBe(false);
+});
+
+test('an agent learns that Git interrupted the search for a missing file', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'z/other.md': '# Other\n' });
+  commitAll(f.folder);
+  await f.runtime.files.reconcile();
+  f.holdSavesOutsideAPass();
+  const path = storedDocumentPath('note.md');
+  await f.writeThroughApp(path, '# Edited\n');
+  await rm(join(f.folder, path));
+  onceTheWalkReaches(f, {
+    z: () => writeFileSync(join(f.folder, '.git', 'index.lock'), ''),
+  });
+
+  expect(
+    await f.runtime.files.settleAfterAgentWrite(path, { intake: true, budgetMs: 30_000 }),
+  ).toEqual({ saved: false, reason: 'fenced' });
+  expect(existsSync(join(f.folder, path))).toBe(false);
+});
+
+test('a refresh reports that its selected file disappeared before the edit could be saved', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n\nFirst.\n\nLast.\n' });
+  const path = storedDocumentPath('note.md');
+  f.holdSavesOutsideAPass();
+  await writeFile(join(f.folder, path), '# Note\n\nFirst, outside.\n\nLast.\n');
+  const drain = LocalProjector.prototype.drain;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementationOnce(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    await f.writeThroughApp(path, '# Note\n\nFirst, outside.\n\nLast, typed.\n');
+    await rm(join(f.folder, path));
+    return drain.call(this, options);
+  });
+
+  await expect(f.runtime.files.recheckDocuments([path])).rejects.toThrow('note.md');
+  expect(existsSync(join(f.folder, path))).toBe(false);
 });
 
 test('a page moved to another folder right after a pass wrote an edit into it keeps its identity', async () => {

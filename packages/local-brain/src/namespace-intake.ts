@@ -873,6 +873,15 @@ export function adoptUnwrittenPage(
   });
 }
 
+export function takenByAnother(
+  refusal: Extract<ExecCatalogPlan, { readonly ok: false }>,
+  from: string,
+): boolean {
+  return refusal.reason === 'case-clash'
+    ? !pathCovers(refusal.clashesWith, from)
+    : refusal.reason === 'duplicate' || refusal.reason === 'name-collision';
+}
+
 export async function renameLocalFile(
   storage: Pick<BrainStorageBundle, 'transactCanonical' | 'docRegistry'>,
   binding: LocalNamespaceBinding,
@@ -880,7 +889,7 @@ export async function renameLocalFile(
   mapping: { readonly doc_id: string; readonly rel_path: string },
   file: ImportedFile,
   content: RenamedFileContent,
-): Promise<LocalFileRename | 'diverged' | false> {
+): Promise<LocalFileRename | 'diverged' | { readonly clashesWith: string } | false> {
   const docId = parseDocId(mapping.doc_id);
   const from = storage.docRegistry.pathForId(docId);
   if (from === undefined) return false;
@@ -890,7 +899,10 @@ export async function renameLocalFile(
       : 'diverged';
   return storage.docRegistry.runExecCommit(
     async (plan) => {
-      if (!plan.ok) return false;
+      if (!plan.ok)
+        return takenByAnother(plan, mapping.rel_path)
+          ? { clashesWith: plan.reason === 'case-clash' ? plan.clashesWith : file.relPath }
+          : false;
       const outcome = await storage.transactCanonical((tx): LocalFileRename => {
         assertBinding(tx, binding);
         const key = { workspaceId: workspace(binding), docId: mapping.doc_id };

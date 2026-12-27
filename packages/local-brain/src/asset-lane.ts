@@ -31,7 +31,7 @@ import { documentPathOfFile, lexicalDocClass, READ_WITHOUT_WAITING } from './doc
 import { pathCovers } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
 import { noMoves, type RewriteMovedReferences } from './moved-references.ts';
-import { recordFoldersHolding } from './namespace-intake.ts';
+import { recordFoldersHolding, takenByAnother } from './namespace-intake.ts';
 
 type AssetScanFilter = Pick<
   ContentFilter,
@@ -105,7 +105,7 @@ interface Projected {
   readonly blocked: { readonly entry: Custody; readonly path: string }[];
 }
 
-type Committed = 'applied' | 'refused' | 'stale' | 'failed';
+type Committed = 'applied' | 'taken' | 'refused' | 'stale' | 'failed';
 
 interface PendingAsset {
   readonly assetId: string;
@@ -742,6 +742,14 @@ export class LocalAssetLane {
         if (sameFile(previous, entry)) addSource(projected.sources, entry.sha256, path);
         continue;
       }
+      if (
+        previous !== undefined &&
+        previous.inode !== entry.inode &&
+        custody.some(
+          (other) => other.inode === previous?.inode && live.get(other.asset_id) === entry.rel_path,
+        )
+      )
+        previous = undefined;
       const carried = disk.get(path);
       if (carried !== undefined && carried.inode === entry.inode) {
         if (previous?.inode === carried.inode) {
@@ -769,7 +777,7 @@ export class LocalAssetLane {
       if (previous === undefined && carried === undefined) {
         if (underAny(inventory.unread, entry.rel_path) || underAny(inventory.unread, path))
           continue;
-        projected.pending.push({ ...entry, rel_path: path });
+        projected.pending.push(entry);
         continue;
       }
       if (previous === undefined) {
@@ -1057,7 +1065,7 @@ export class LocalAssetLane {
     const nowDocuments = new Set<string>();
     for (const entry of projected.pending) {
       const current = disk.get(entry.rel_path);
-      if (current === undefined) {
+      if (current === undefined || live.get(entry.asset_id) !== entry.rel_path) {
         if (!underAny(inventory.unread, entry.rel_path)) missing.push(entry);
         continue;
       }
@@ -1102,12 +1110,26 @@ export class LocalAssetLane {
             ),
           { guard: stillAt },
         );
+        if (outcome === 'applied' || outcome === 'taken') unclaimed.delete(renamed.relPath);
+        if (
+          outcome === 'taken' &&
+          entry.rel_path !== path &&
+          stillAt() &&
+          (await this.#move(renamed.relPath, path))
+        )
+          await this.#retarget(binding, projected, entry, { ...renamed, relPath: path }, true);
         if (outcome === 'applied') {
-          unclaimed.delete(renamed.relPath);
           renamedAssets.push({ fromPath: path, toPath: renamed.relPath });
           retiredForDocument ||= nowDocuments.has(entry.asset_id);
         }
         if (outcome !== 'refused') continue;
+      }
+      const edited = projected.blocked.find(
+        ({ path }) => unclaimed.get(path)?.inode === entry.inode,
+      );
+      if (edited) {
+        unclaimed.delete(edited.path);
+        continue;
       }
       const deleted = await this.#commit(
         binding,
@@ -1250,7 +1272,10 @@ export class LocalAssetLane {
             if (options.reportRefused !== false)
               for (const relPath of relPaths)
                 this.#report('asset-intake-refused', relPath, plan.reason);
-            return 'refused';
+            const [renamed] = changes.renamedAssets ?? [];
+            return renamed !== undefined && takenByAnother(plan, renamed.from)
+              ? 'taken'
+              : 'refused';
           }
           if (options.guard && !options.guard()) return 'stale';
           await storage.transactCanonical((tx) => {

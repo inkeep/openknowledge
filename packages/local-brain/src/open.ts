@@ -117,6 +117,7 @@ import {
   adoptBrainLocatorName,
   adoptEarlierBrainLocator,
   type BrainLocator,
+  publishBrainLocator,
   readBrainLocator,
   readSetAsideLocator,
   restoreSetAsideLocator,
@@ -488,18 +489,21 @@ async function brainLocation(
   }
   const path = importMappingPath(stateRoot, root);
   const existing = await readImportMapping(path, ceiling);
-  const reusable = async (mapping: BrainLocator) => {
-    const database = brainDatabasePath(stateRoot, mapping.projectId);
-    return (
-      (await pathExists(database)) &&
-      activeBinding(database, mapping.projectId, nativeBinding, root).state !== 'replaced'
-    );
+  const reusableBinding = async ({ projectId }: BrainLocator) => {
+    const path = brainDatabasePath(stateRoot, projectId);
+    if (!(await pathExists(path))) return undefined;
+    const binding = activeBinding(path, projectId, nativeBinding, root);
+    return binding.state === 'replaced' ? undefined : binding;
   };
-  if (existing && (await reusable(existing))) {
+  const binding = existing && (await reusableBinding(existing));
+  if (existing && binding) {
     const setAside = await readSetAsideLocator(root, existing.projectId, ceiling);
     if (setAside?.generation === existing.generation) {
       own(existing);
       await restoreSetAsideLocator(root, existing, ceiling);
+    } else if (binding.state === 'bound' && binding.rootPath === root.path) {
+      own(existing);
+      await publishBrainLocator(root, existing, ceiling);
     }
     return existing;
   }
@@ -525,7 +529,7 @@ async function brainLocation(
   return writeImportMapping(path, proposed, {
     replace: existing !== null,
     ceiling,
-    adopt: reusable,
+    adopt: async (mapping) => (await reusableBinding(mapping)) !== undefined,
   });
 }
 

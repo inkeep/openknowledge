@@ -355,6 +355,8 @@ export async function openLocalBrainRuntime(
       managedCopies,
       rewriteReferences,
       retireAssetForDocument: (relPath) => assets.retireForDocument(relPath),
+      reconcileAssets: (skip) =>
+        assets.reconcile((path) => skip(path) || options.holdPublication?.(path) === true),
       retireAssetForFolder: (relPath) => assets.retireForFolder(relPath),
       ...(options.recordWatcherDecision === undefined
         ? {}

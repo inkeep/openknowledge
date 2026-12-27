@@ -189,7 +189,7 @@ To stop the earlier CLI running Git in the folder, update it.
 
 ## Deleting the brain files does not help
 
-Three files record the upgrade. The brain file and `state.json` live under `~/.openknowledge/folders/<hash>/.openknowledge/local/`. The app also records the import in `imports/` under its home folder (for example `~/.openknowledge/imports/`). If all three are deleted, nothing records the upgraded brain, and the app adopts a new brain on its next open. It finds the earlier brain's database by the folder it records, and shows a notice with that database's path. Your edits from before the deletions are in that database, not in the new brain.
+Three files record the upgrade. The brain file and `state.json` live under `~/.openknowledge/folders/<hash>/.openknowledge/local/`. The app also records the import in `imports/` under its home folder (for example `~/.openknowledge/imports/`). While one of them is left, the folder opens as the same brain and the app writes the others again. If all three are deleted, nothing records the upgraded brain, and the app adopts a new brain on its next open. It finds the earlier brain's database by the folder it records, and shows a notice with that database's path. Your edits from before the deletions are in that database, not in the new brain.
 
 Don't delete these files, except when the app refuses a brain because of its ID: then delete the files its message names, as [When the upgraded app does not open a folder](#when-the-upgraded-app-does-not-open-a-folder) says.
 

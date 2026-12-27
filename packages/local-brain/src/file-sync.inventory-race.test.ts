@@ -1,11 +1,14 @@
-import { existsSync, linkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, linkSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { stageFileContent } from '@inkeep/openknowledge-server';
+import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { afterEach, expect, test, vi } from 'vitest';
 import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
+import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { LocalFileSync } from './file-sync.ts';
 import { identifyRoot } from './inventory.ts';
@@ -26,8 +29,13 @@ afterEach(async () => {
 });
 
 type OnFolderCheck = (folder: string, check: number, content: string) => void;
+type OnInvalidation = (name: DocumentPath, content: string) => void;
 
-async function syncWithFolderChecks(files: readonly string[], onFolderCheck: OnFolderCheck) {
+async function syncWithFolderChecks(
+  files: readonly string[],
+  onFolderCheck: OnFolderCheck,
+  onInvalidation?: OnInvalidation,
+) {
   forgetNativeSubscriptions();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-inventory-race-')));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
@@ -81,11 +89,40 @@ async function syncWithFolderChecks(files: readonly string[], onFolderCheck: OnF
     publishResident: async () => undefined,
     invalidateResident: async (name, status) => {
       invalidations.push([name, status]);
+      onInvalidation?.(name, content);
     },
   });
   cleanups.push(() => sync.close());
+  const { storage } = runtime;
+  const editInApp = (path: string, text: string): Promise<void> => {
+    const docId = storage.docRegistry.idForPath(storedDocumentPath(path));
+    if (docId === undefined) throw new Error(`Missing document ${path}`);
+    return storage.transactCanonical((tx) => {
+      const row = tx.query<{ current_epoch: string; brain_id: string; update_bytes: Uint8Array }>(
+        'SELECT d.current_epoch, d.brain_id, r.update_bytes FROM docs d JOIN replica r ON r.doc_id = d.doc_id WHERE d.doc_id = ?',
+        [docId],
+      ).rows[0];
+      if (!row) throw new Error(`Missing replica for ${path}`);
+      appendLogUpdate(tx, {
+        docId,
+        epoch: row.current_epoch,
+        bytes: stageFileContent(row.update_bytes, text),
+        principal: 'user',
+        session: 'editor',
+        brainId: row.brain_id,
+        actorTimestamp: Date.now(),
+      });
+    });
+  };
+  const pages = () =>
+    storage.docRegistry
+      .folderGraph()
+      .flatMap(({ docs }) => docs)
+      .sort();
   return {
     files: sync,
+    editInApp,
+    pages,
     invalidations,
     registry: runtime.storage.docRegistry,
     root,
@@ -174,6 +211,159 @@ test('a folder moved after the walk read it to a name the walk has not reached k
   expect(f.registry.folderGraph().map(({ path }) => path)).toEqual(['', 'M', 'M/A', 'M/A/sub']);
 });
 
+const EDITED = '# A/entry.md\n\nTyped in the app.\n';
+
+test('a file moved after the walk read its folder takes an edit still waiting to save to its new name', async () => {
+  const f = await syncWithFolderChecks(
+    ['A/entry.md', 'B/other.md', 'Z/other.md'],
+    (folder, check, content) => {
+      if (folder === 'Z' && check === 1)
+        renameSync(join(content, 'A', 'entry.md'), join(content, 'B', 'entry.md'));
+    },
+  );
+  const docId = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+  await f.editInApp('A/entry.md', EDITED);
+
+  await f.files.reconcile();
+  expect(existsSync(join(f.content, 'A', 'entry.md'))).toBe(false);
+  await f.files.reconcile();
+
+  expect(f.invalidations).toEqual([['A/entry.md', { status: 'renamed', newPath: 'B/entry.md' }]]);
+  expect(f.pages()).toEqual(['B/entry.md', 'B/other.md', 'Z/other.md']);
+  expect(f.registry.idForPath(storedDocumentPath('B/entry.md'))).toBe(docId);
+  expect(await readFile(join(f.content, 'B', 'entry.md'), 'utf8')).toBe(EDITED);
+  expect(existsSync(join(f.content, 'A', 'entry.md'))).toBe(false);
+});
+
+test('a file moved away and back within one pass keeps its page, its name and an edit still waiting to save', async () => {
+  const f = await syncWithFolderChecks(
+    ['A/entry.md', 'Z/other.md'],
+    (folder, check, content) => {
+      if (folder === 'Z' && check === 1)
+        renameSync(join(content, 'A', 'entry.md'), join(content, 'Z', 'entry.md'));
+    },
+    (name, content) => {
+      if (name === 'A/entry.md')
+        renameSync(join(content, 'Z', 'entry.md'), join(content, 'A', 'entry.md'));
+    },
+  );
+  const docId = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+  await f.editInApp('A/entry.md', EDITED);
+
+  await f.files.reconcile();
+  await f.files.reconcile();
+
+  expect(f.invalidations).toEqual([
+    ['A/entry.md', { status: 'renamed', newPath: 'Z/entry.md' }],
+    ['Z/entry.md', { status: 'renamed', newPath: 'A/entry.md' }],
+  ]);
+  expect(f.pages()).toEqual(['A/entry.md', 'Z/other.md']);
+  expect(f.registry.idForPath(storedDocumentPath('A/entry.md'))).toBe(docId);
+  expect(await readFile(join(f.content, 'A', 'entry.md'), 'utf8')).toBe(EDITED);
+  expect(existsSync(join(f.content, 'Z', 'entry.md'))).toBe(false);
+});
+
+test('a file deleted after the walk read its folder comes back with an edit still waiting to save once the next pass has looked for it', async () => {
+  const f = await syncWithFolderChecks(['A/entry.md', 'Z/other.md'], (folder, check, content) => {
+    if (folder === 'Z' && check === 1) rmSync(join(content, 'A', 'entry.md'));
+  });
+  const docId = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+  await f.editInApp('A/entry.md', EDITED);
+
+  await f.files.reconcile();
+  expect(existsSync(join(f.content, 'A', 'entry.md'))).toBe(false);
+  await f.files.reconcile();
+
+  expect(f.invalidations).toEqual([]);
+  expect(f.registry.idForPath(storedDocumentPath('A/entry.md'))).toBe(docId);
+  expect(await readFile(join(f.content, 'A', 'entry.md'), 'utf8')).toBe(EDITED);
+});
+
+test('a page written back on the previous pass is looked for twice when it moves during the next walk', async () => {
+  let move = false;
+  const f = await syncWithFolderChecks(['A/other.md', 'Z/entry.md'], (folder, _check, content) => {
+    if (folder !== 'Z' || !move) return;
+    move = false;
+    renameSync(join(content, 'Z/entry.md'), join(content, 'A/entry.md'));
+  });
+  const page = storedDocumentPath('Z/entry.md');
+  const id = f.registry.idForPath(page);
+  await f.editInApp(page, 'First edit.\n');
+  rmSync(join(f.content, page));
+  await f.files.reconcile();
+  expect(await readFile(join(f.content, page), 'utf8')).toBe('First edit.\n');
+
+  await f.editInApp(page, 'Second edit.\n');
+  move = true;
+  await f.files.reconcile();
+  expect(f.registry.idForPath(storedDocumentPath('A/entry.md'))).toBe(id);
+  expect(existsSync(join(f.content, page))).toBe(false);
+  expect(await readFile(join(f.content, 'A/entry.md'), 'utf8')).toBe('Second edit.\n');
+});
+
+test.skipIf(probeCaseInsensitiveTmp())(
+  'a page moved to a folder that differs from its old one only by letter case does not wait for its own old folder',
+  async () => {
+    const f = await syncWithFolderChecks(['Docs/entry.md'], () => undefined);
+    await mkdir(join(f.content, 'docs'));
+    renameSync(join(f.content, 'Docs', 'entry.md'), join(f.content, 'docs', 'entry.md'));
+    rmdirSync(join(f.content, 'Docs'));
+
+    for (let pass = 0; pass < 3; pass++) await f.files.reconcile();
+
+    expect(f.pages()).toEqual(['docs/entry.md']);
+    expect((await f.files.reconcile()).namespaceChanges).toEqual([]);
+  },
+);
+
+test('a page that waits for a taken name is looked for twice when its file moves on during a walk', async () => {
+  let moved = false;
+  const f = await syncWithFolderChecks(['A/entry.md', 'Z/other.md'], (folder, _check, content) => {
+    if (folder !== 'Z' || moved || !existsSync(join(content, 'Z', 'made.md'))) return;
+    if (waited) {
+      moved = true;
+      renameSync(join(content, 'Z', 'made.md'), join(content, 'A', 'moved.md'));
+    }
+  });
+  let waited = false;
+  const docId = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+  expect(
+    await f.registry.create(storedDocumentPath('Z/made.md'), {
+      actor: 'user',
+      session: 'editor',
+      summary: undefined,
+    }),
+  ).toMatchObject({ ok: true });
+  renameSync(join(f.content, 'A', 'entry.md'), join(f.content, 'Z', 'made.md'));
+  await f.files.reconcile();
+  expect(f.registry.idForPath(storedDocumentPath('A/entry.md'))).toBe(docId);
+  waited = true;
+
+  await f.files.reconcile();
+
+  expect(moved).toBe(true);
+  expect(f.registry.idForPath(storedDocumentPath('A/moved.md'))).toBe(docId);
+});
+
+test('an agent write to a page whose file was just moved is saved at the new name', async () => {
+  const f = await syncWithFolderChecks(['A/entry.md', 'B/other.md'], () => undefined);
+  const docId = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+  await f.files.reconcile();
+  renameSync(join(f.content, 'A', 'entry.md'), join(f.content, 'B', 'entry.md'));
+  await f.editInApp('A/entry.md', EDITED);
+
+  const answer = await f.files.settleAfterAgentWrite(storedDocumentPath('A/entry.md'), {
+    intake: true,
+    budgetMs: 30_000,
+  });
+
+  expect(answer).toEqual({ saved: true });
+  expect(existsSync(join(f.content, 'A', 'entry.md'))).toBe(false);
+  expect(f.pages()).toEqual(['B/entry.md', 'B/other.md']);
+  expect(f.registry.idForPath(storedDocumentPath('B/entry.md'))).toBe(docId);
+  expect(await readFile(join(f.content, 'B', 'entry.md'), 'utf8')).toBe(EDITED);
+});
+
 test('a page stays at its name when another file took that name while the walk went on', async () => {
   const f = await syncWithFolderChecks(['A/entry.md', 'Z/other.md'], (folder, check, content) => {
     if (folder !== 'Z' || check !== 1) return;
@@ -215,6 +405,41 @@ test('a file removed during the walk is still deleted once a later walk confirms
 
   expect(f.invalidations).toEqual([['F copy/entry.md', { status: 'deleted-upstream' }]]);
   expect(f.registry.idForPath(storedDocumentPath('F copy/entry.md'))).toBeUndefined();
+});
+
+test("an edited page gets its file back after a move over another page's file", async () => {
+  const f = await syncWithFolderChecks(['a.md', 'b.md'], () => {});
+  const a = storedDocumentPath('a.md');
+  const b = storedDocumentPath('b.md');
+  const ids = [f.registry.idForPath(a), f.registry.idForPath(b)];
+  await changeAfterBirth(join(f.content, a));
+  await f.files.reconcile();
+  await f.editInApp(a, EDITED);
+  renameSync(join(f.content, a), join(f.content, b));
+
+  await f.files.reconcile();
+
+  expect([f.registry.idForPath(a), f.registry.idForPath(b)]).toEqual(ids);
+  expect(await readFile(join(f.content, a), 'utf8')).toBe(EDITED);
+  expect(await readFile(join(f.content, b), 'utf8')).toBe('# a.md\n');
+});
+
+test('a missing edited page is written back when another file reused its inode and its birth time is unknown', async () => {
+  const f = await syncWithFolderChecks(['note.md'], () => {});
+  await f.editInApp('note.md', EDITED);
+  rmSync(join(f.content, 'note.md'));
+  const other = join(f.content, 'other.md');
+  await writeFile(other, '# Other\n');
+  const { dev, ino } = await stat(other, { bigint: true });
+  await f.db.query(
+    'UPDATE doc_mapping SET file_identity = ?, file_birth = NULL WHERE rel_path = ?',
+    [`${dev}:${ino}`, 'note.md'],
+  );
+
+  await f.files.reconcile();
+
+  expect(await readFile(join(f.content, 'note.md'), 'utf8')).toBe(EDITED);
+  expect(await readFile(other, 'utf8')).toBe('# Other\n');
 });
 
 test('a page written back after the walk listed its folder is kept when an empty text file has its old inode', async () => {
@@ -302,3 +527,33 @@ test('a folder that vanishes during the confirming walk gets the same retries as
     ['D/d.md', { status: 'deleted-upstream' }],
   ]);
 });
+
+test.each([false, true])(
+  'an outside file blocking a new page costs at most one search per write (possible move: %s)',
+  async (possibleMove) => {
+    const f = await syncWithFolderChecks(['a.md'], () => {});
+    const b = storedDocumentPath('b.md');
+    expect(
+      await f.registry.createSeeded(
+        b,
+        { actor: 'user', session: 'editor', summary: undefined },
+        stageFileContent(undefined, 'New page.\n'),
+      ),
+    ).toMatchObject({ ok: true });
+    const file = join(f.content, b);
+    await writeFile(file, 'Outside.\n');
+    const write = () => f.files.settleAfterAgentWrite(b, { intake: true, budgetMs: 30_000 });
+    await write();
+    if (possibleMove) {
+      const { dev, ino } = await stat(file, { bigint: true });
+      await f.db.query(
+        'UPDATE doc_mapping SET file_identity = ?, file_birth = NULL WHERE rel_path = ?',
+        [`${dev}:${ino}`, 'a.md'],
+      );
+    }
+    const before = f.walks();
+    expect(await write()).toMatchObject({ reason: 'path-held', hazard: 'outside-file' });
+    expect(f.walks() - before).toBe(possibleMove ? 1 : 0);
+    expect(await readFile(file, 'utf8')).toBe('Outside.\n');
+  },
+);

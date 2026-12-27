@@ -521,6 +521,20 @@ test.each(['converting', 'converted'] as const)(
   },
 );
 
+test('a converted folder does not open as a local brain again when its locator and the record of the move are both gone', async () => {
+  const localBrainId = await importFolder();
+  const owner = { ...target, stateRoot, localBrainId };
+  await markBrainConverting(folder, owner);
+  await markBrainConverted(folder, owner);
+  await rm(brainLocatorPath(folder));
+  await rm(join(stateRoot, 'converted'), { recursive: true });
+  expect(await readBrainConversion(folder, { stateRoot })).toBeNull();
+
+  await expect(importFolder()).rejects.toThrow('Import binding identity does not match');
+
+  await expect(readFile(brainLocatorPath(folder))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 test.each([
   { state: 'converting', record: 'intact' },
   { state: 'converted', record: 'intact' },

@@ -336,6 +336,42 @@ test('renaming a folder with external state imports its notes and leaves the ori
   expect(await readdir(folder)).toEqual(['note.md']);
 });
 
+test.each([
+  ['', false],
+  [', opened as the app and the command line open it,', true],
+] as const)(
+  "a folder whose own record under the app's home folder is gone%s reopens as the same brain",
+  async (_, converges) => {
+    const openFolder = async () => {
+      const brain = await openLocalBrain({
+        projectDir: folder,
+        folder,
+        stateRoot,
+        ...(converges ? { converge: { projectDir: folder } } : {}),
+      });
+      opened.push(brain);
+      return brain;
+    };
+    const pagesOf = async (brain: OpenLocalBrain) =>
+      (await brain.db.query('SELECT doc_id, name FROM docs')).rows;
+    await writeFile(join(folder, 'note.md'), 'kept');
+    const first = await openFolder();
+    const pages = await pagesOf(first);
+    const record = await readFile(join(brainLockDir(folder), 'brain.json'), 'utf8');
+    first.close();
+    opened.splice(0);
+    await rm(brainLockDir(folder), { recursive: true });
+
+    const second = await openFolder();
+
+    expect(second.projectId).toBe(first.projectId);
+    expect(await pagesOf(second)).toEqual(pages);
+    expect(JSON.parse(await readFile(join(brainLockDir(folder), 'brain.json'), 'utf8'))).toEqual(
+      JSON.parse(record),
+    );
+  },
+);
+
 test('a different folder at the same path cannot take over the original database', async () => {
   await writeFile(join(folder, 'original.md'), '# Original');
   const first = await open();
@@ -575,6 +611,20 @@ describe('an earlier brain with a locator in its folder', () => {
       });
     },
   );
+
+  test('a surviving import record cannot restore a locator bound to a different folder', async () => {
+    const id = await importedAndClosed();
+    const moved = await elsewhere('moved');
+    await rename(folder, moved);
+    const second = await openAt(moved);
+    expect(second.projectId).toBe(id);
+    second.close();
+    opened.splice(0);
+    await rename(moved, folder);
+
+    await expect(open()).rejects.toThrow('Activated project locator is missing');
+    await expect(readFile(ownLocator())).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 
   test('a folder renamed while its brain is open is refused at the new path and the binding stays with the holder', async () => {
     await writeFile(join(folder, 'note.md'), 'kept');

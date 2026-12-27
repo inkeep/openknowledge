@@ -78,6 +78,15 @@ export function unreadHiddenText(
   };
 }
 
+export function hasReadableHiddenText(
+  root: string,
+  publication: PublicationRecord,
+  relPath: string,
+): boolean {
+  const hidden = unreadHiddenText(root, publication, relPath);
+  return hidden !== undefined && decode(hidden.bytes) !== undefined;
+}
+
 function endsBefore(bytes: Uint8Array, startedFrom: Uint8Array): boolean {
   if (equalPublicationBytes(startedFrom.subarray(0, bytes.byteLength), bytes)) return true;
   const [written, before] = [bytes, startedFrom].map((text) =>
@@ -138,7 +147,11 @@ export function takeInHiddenText(
   const base = custody.readBase(key);
   if (page === undefined || publication === undefined || mapping === null || base === null)
     return NO_HIDDEN_TEXT;
-  const hidden = unreadHiddenText(root, publication, mapping.relPath);
+  const hidden =
+    unreadHiddenText(root, publication, mapping.relPath) ??
+    (mapping.relPath === publication.relPath
+      ? undefined
+      : unreadHiddenText(root, publication, publication.relPath));
   if (hidden === undefined) return NO_HIDDEN_TEXT;
   if (hidden.mayBeUnfinished) return WAITS;
   const [since, text, standing] = [hidden.startedFrom, hidden.bytes, base.baseBytes].map(decode);

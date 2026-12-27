@@ -189,6 +189,7 @@ export interface InventoryOptions {
   readonly ownsLink?: (relPath: string) => boolean;
   readonly onLink?: (relPath: string) => void;
   readonly nameRules?: HostNameRules;
+  readonly holdsChanging?: boolean;
 }
 
 export const LOCAL_DISK_NAME_RULES: HostNameRules = hostNameRulesOf(process.platform);
@@ -382,6 +383,8 @@ export function recordedBirth(
 }
 
 export class InventoryChangedError extends Error {}
+
+class DocumentChangedError extends InventoryChangedError {}
 
 const NOT_ABOUT_THE_ENTRY: ReadonlySet<string> = new Set([
   'ENOENT',
@@ -617,6 +620,7 @@ export async function* inventoryImportedDocBatches(
     ownsLink,
     onLink,
     nameRules = LOCAL_DISK_NAME_RULES,
+    holdsChanging,
     names: pathNames = new InventoryNames(),
   }: InventoryOptions = {},
 ): AsyncGenerator<readonly ImportedFile[]> {
@@ -652,7 +656,10 @@ export async function* inventoryImportedDocBatches(
   const holdIfUnreadable =
     (relPath: string, kind: 'document' | 'folder') =>
     (error: unknown): Promise<InventoryReport> => {
-      const code = unreadableCode(error, relPath);
+      const code =
+        holdsChanging === true && error instanceof DocumentChangedError
+          ? 'changed-during-read'
+          : unreadableCode(error, relPath);
       if (code === undefined) throw error;
       return holdUnreadable(relPath, kind, code);
     };
@@ -737,7 +744,7 @@ export async function* inventoryImportedDocBatches(
         current.dev !== before.dev ||
         current.ino !== before.ino
       ) {
-        throw new InventoryChangedError(`Document changed during inventory: ${relPath}`);
+        throw new DocumentChangedError(`Document changed during inventory: ${relPath}`);
       }
       await assertRootIdentity(root);
       return {

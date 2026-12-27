@@ -78,7 +78,7 @@ import {
   replacedFolder,
 } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
-import { unreadHiddenText } from './hidden-text.ts';
+import { hasReadableHiddenText, unreadHiddenText } from './hidden-text.ts';
 import {
   BrainFolderGoneError,
   fileSignature,
@@ -103,6 +103,7 @@ import {
   wholeNamespaceClashes,
 } from './projection-namespace.ts';
 import {
+  changedDuringRead,
   classifyFileFailure,
   FailureMemory,
   type PublicationFailure,
@@ -155,7 +156,12 @@ export type HeldName = {
       readonly atNewPath?: undefined;
       readonly clashesWith?: undefined;
     }
-  | { readonly hazard: 'name-clash'; readonly atNewPath?: undefined; readonly clashesWith: string }
+  | {
+      readonly hazard: 'name-clash';
+      readonly atNewPath?: undefined;
+      readonly clashesWith: string;
+      readonly renamedFrom?: string;
+    }
 );
 
 export interface OutsideFileHold {
@@ -182,8 +188,15 @@ export interface ProjectionPass {
   readonly outsideFileHolds?: readonly OutsideFileHold[];
   readonly recoveryHolds?: readonly RecoveryHold[];
   readonly failedPublications?: readonly FailedPublication[];
+  readonly unconfirmedMissing?: readonly string[];
   readonly fenced?: boolean;
   readonly stopped?: boolean;
+}
+
+interface DrainOptions {
+  readonly skip?: (relPath: string) => boolean;
+  readonly scope?: ProjectionScope;
+  readonly confirmedMissing?: ReadonlySet<string>;
 }
 
 function withHeldFolders(pass: ProjectionPass, holds: FolderHolds): ProjectionPass {
@@ -192,7 +205,7 @@ function withHeldFolders(pass: ProjectionPass, holds: FolderHolds): ProjectionPa
 }
 
 type PublicationAdmission =
-  | { readonly kind: 'unrelated' }
+  | { readonly kind: 'unrelated' | 'changed-during-read' }
   | { readonly kind: 'accounted' | 'conflict'; readonly docId: string };
 
 type ProjectionScope = AssetReconcileScope | 'pages';
@@ -397,6 +410,7 @@ type PublishOutcome =
   | 'conflict'
   | 'stale'
   | 'deferred'
+  | 'missing'
   | 'fenced'
   | { readonly occupied: NameClash };
 
@@ -559,12 +573,7 @@ export class LocalProjector {
     };
   }
 
-  drain(
-    options: {
-      readonly skip?: (relPath: string) => boolean;
-      readonly scope?: ProjectionScope;
-    } = {},
-  ): Promise<ProjectionPass> {
+  drain(options: DrainOptions = {}): Promise<ProjectionPass> {
     return this.#enqueueProjection('drain', options);
   }
 
@@ -589,10 +598,7 @@ export class LocalProjector {
     return this.#enqueueProjection('recover', options);
   }
 
-  #enqueueProjection(
-    kind: 'drain' | 'recover',
-    options: { readonly skip?: (relPath: string) => boolean; readonly scope?: ProjectionScope },
-  ): Promise<ProjectionPass> {
+  #enqueueProjection(kind: 'drain' | 'recover', options: DrainOptions): Promise<ProjectionPass> {
     const queued = this.#queue;
     if (queued === undefined && this.#closed)
       return Promise.resolve({ settled: 0, conflicts: [], stopped: true });
@@ -620,7 +626,13 @@ export class LocalProjector {
     };
     const operation = (
       kind === 'drain'
-        ? this.#run(skip, heldByName, hold, options.scope ?? 'folder')
+        ? this.#run(
+            skip,
+            heldByName,
+            hold,
+            options.scope ?? 'folder',
+            options.confirmedMissing ?? new Set(),
+          )
         : this.#recoverOwned(skip)
     )
       .then(
@@ -652,9 +664,14 @@ export class LocalProjector {
     const queued = this.#queue;
     if (queued !== undefined)
       return queued.operation.then(() => this.admitPublicationDestination(file, ownerDocId));
-    const operation = this.#admitPublication(file, ownerDocId).finally(() => {
-      this.#queue = undefined;
-    });
+    const operation = this.#admitPublication(file, ownerDocId)
+      .catch((error: unknown): PublicationAdmission => {
+        if (changedDuringRead(error)) return { kind: 'changed-during-read' };
+        throw error;
+      })
+      .finally(() => {
+        this.#queue = undefined;
+      });
     this.#queue = { kind: 'admit', operation };
     return operation;
   }
@@ -2061,6 +2078,13 @@ export class LocalProjector {
       CustodyStore.fromTransaction(tx).readPublication(key),
     );
     if (stopped !== null) await this.#settleStoppedPublicationFile(key, stopped);
+    if (
+      stopped?.phase === 'held' &&
+      lstatSync(this.#target(stopped.relPath), { throwIfNoEntry: false }) === undefined &&
+      hasReadableHiddenText(this.#folder, stopped, stopped.relPath) &&
+      !(await this.#pageLeft(key.docId, stopped.relPath))
+    )
+      return 'conflict';
     const materializer = this.#materializer(key);
     const result = await materializer.recover(key);
     if (result === null) return undefined;
@@ -2572,6 +2596,7 @@ export class LocalProjector {
     heldByName: (relPath: string, kind: HeldEntryKind) => boolean,
     hold: (held: HeldName) => void,
     scope: ProjectionScope,
+    confirmedMissing: ReadonlySet<string>,
   ): Promise<ProjectionPass> {
     this.#assertRoot();
     await this.#transact(() => undefined);
@@ -2667,6 +2692,7 @@ export class LocalProjector {
     const heldPaths = new Set<string>();
     const attempted = new Set<number>();
     const superseded = new Set<number>();
+    const unconfirmedMissing = new Set<string>();
     const retiredByNewest = async (
       ticket: ProjectionObligation,
       mapping: DocMapping | null,
@@ -2804,6 +2830,7 @@ export class LocalProjector {
           const recovered = this.#recovered.get(ticket.docId);
           const result = await this.#publish(
             ticket,
+            confirmedMissing.has(ticket.docId),
             recovered?.workspaceId === localCustodyKey(ticket).workspaceId ? recovered : undefined,
           ).catch(async (error: unknown) => {
             if (error instanceof ProjectionPathHeld) {
@@ -2834,6 +2861,7 @@ export class LocalProjector {
           }
           if (result !== 'stale') this.#recovered.delete(ticket.docId);
           if (result === 'settled') settled++;
+          if (result === 'missing') unconfirmedMissing.add(ticket.docId);
           if (result === 'conflict') {
             conflicts.add(ticket.docId);
             heldPaths.add(ticket.relPath);
@@ -2849,6 +2877,7 @@ export class LocalProjector {
           conflicts: [...conflicts],
           ...(outsideFileHolds.length > 0 ? { outsideFileHolds } : {}),
           ...(failed.size > 0 ? { failedPublications: [...failed.values()] } : {}),
+          ...(unconfirmedMissing.size > 0 ? { unconfirmedMissing: [...unconfirmedMissing] } : {}),
         },
         holds,
       );
@@ -3029,6 +3058,7 @@ export class LocalProjector {
     ticket: ProjectionObligation,
     mapping: DocMapping,
     file: PublishedFile,
+    confirmedMissing: boolean,
     recovered: RecoveredProjection | undefined,
   ): Promise<PublishOutcome> {
     if (!(await LocalProjectionJournal.canPublish(this.#db, ticket))) return 'stale';
@@ -3054,7 +3084,7 @@ export class LocalProjector {
         throw new Error('Stale publication settlement');
       this.#assertFence();
     });
-    return this.#publish(ticket, recovered);
+    return this.#publish(ticket, confirmedMissing, recovered);
   }
 
   async #renameToSpelling(from: string, to: string): Promise<void> {
@@ -3083,6 +3113,7 @@ export class LocalProjector {
 
   async #publish(
     ticket: ProjectionObligation,
+    confirmedMissing: boolean,
     recovered?: RecoveredProjection,
   ): Promise<PublishOutcome> {
     if (!(await LocalProjectionJournal.canPublish(this.#db, ticket))) return 'stale';
@@ -3180,7 +3211,7 @@ export class LocalProjector {
       return this.#conflict(ticket, base, previous, snapshot.bytes, 'rename-versus-external-edit');
     }
     if (moving && previousFile !== null && previousFile.fileIdentity === observed?.fileIdentity)
-      return this.#respell(ticket, mapping, previousFile, recovered);
+      return this.#respell(ticket, mapping, previousFile, confirmedMissing, recovered);
     if (
       disk !== null &&
       !equalPublicationBytes(disk, snapshot.bytes) &&
@@ -3189,8 +3220,10 @@ export class LocalProjector {
     ) {
       return this.#conflict(ticket, base, disk, snapshot.bytes, 'external-edit');
     }
-    if (!moving && disk === null && base !== null && !(await this.#editedSince(ticket, base)))
-      return 'deferred';
+    if (!moving && disk === null && base !== null) {
+      if (!(await this.#editedSince(ticket, base))) return 'deferred';
+      if (!confirmedMissing) return 'missing';
+    }
 
     const keepsDisk =
       !moving &&
@@ -3386,7 +3419,7 @@ export class LocalProjector {
       const recoveredPublication = await this.#recoverPublication(key);
       return recoveredPublication === 'conflict'
         ? 'conflict'
-        : this.#publish(ticket, recoveredPublication);
+        : this.#publish(ticket, confirmedMissing, recoveredPublication);
     }
     await this.#onPublished?.(ticket, snapshot.replicaUpdate);
     return 'settled';

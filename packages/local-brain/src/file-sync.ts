@@ -11,7 +11,11 @@ import {
   LINKABLE_ASSET_EXTENSIONS,
   RECONCILE_MERGE_OUTCOMES,
 } from '@inkeep/openknowledge-core';
-import type { HostNameRules, LocalDiskNameHazard } from '@inkeep/openknowledge-core/asset-naming';
+import {
+  type HostNameRules,
+  type LocalDiskNameHazard,
+  localDiskNameHold,
+} from '@inkeep/openknowledge-core/asset-naming';
 import { GIT_INDEX_LOCK } from '@inkeep/openknowledge-core/git-repository';
 import { fileRouteOfName, NAME_ONLY_SCOPE } from '@inkeep/openknowledge-core/route-admit';
 import {
@@ -84,7 +88,7 @@ import {
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
-import { outsideEditAwaitsIntake } from './destination-holds.ts';
+import { destinationHoldPath, outsideEditAwaitsIntake } from './destination-holds.ts';
 import { forgetDisplacedVersions } from './displaced-versions.ts';
 import {
   decodesStrictly,
@@ -145,6 +149,7 @@ import {
   type InventoryReuse,
   inventoryImportedDocBatches,
   inventoryImportedDocs,
+  LOCAL_DISK_NAME_RULES,
   NO_BYTES,
   type RootIdentity,
   settledRead,
@@ -170,6 +175,7 @@ import {
 import {
   type HeldName,
   type LocalProjector,
+  localCustodyKey,
   type OutsideFileHold,
   type ProjectionPass,
   ProjectionPathHeld,
@@ -225,6 +231,7 @@ export interface LocalFileSyncOptions {
   readonly gitFence?: LocalGitFence;
   readonly onWatchedPaths?: (paths: readonly string[]) => void;
   readonly retireAssetForDocument?: (relPath: string) => Promise<void>;
+  readonly reconcileAssets?: (skip: (relPath: string) => boolean) => Promise<void>;
   readonly retireAssetForFolder?: (relPath: string) => Promise<void>;
   readonly publishResident: (
     docId: string,
@@ -377,6 +384,10 @@ interface UnreadableHold {
 }
 
 type NameHold = HeldName | UnreadableHold;
+
+function waitingForName(hold: NameHold): boolean {
+  return hold.hazard === 'name-clash' && hold.renamedFrom !== undefined;
+}
 
 interface MovedAsideFolderHold {
   readonly relPath: string;
@@ -777,7 +788,6 @@ export class LocalFileSync {
   #classifyAwaitingAdmission: (() => void) | undefined;
   readonly #ingested = new Map<string, string>();
   readonly #ingestedRemovals = new Set<string>();
-  #leftLive = new Set<string>();
   #lastPass: LocalFileSyncPass | undefined;
   #tail: Promise<unknown> = Promise.resolve();
   #closed = false;
@@ -1199,11 +1209,12 @@ export class LocalFileSync {
         (held) => held.kind !== 'file' && !tolerate(held.relPath) && !admitHeld(held),
       ) === true ||
       [...this.#nameHeldDocs].some(
-        ([docId, { relPath, hazard }]) =>
-          hazard !== 'held-unreadable' &&
-          hazard !== 'unreadable' &&
-          !pathCovers(relPath, this.#pathOf(docId)) &&
-          !tolerate(relPath),
+        ([docId, hold]) =>
+          hold.hazard !== 'held-unreadable' &&
+          hold.hazard !== 'unreadable' &&
+          !waitingForName(hold) &&
+          !pathCovers(hold.relPath, this.#pathOf(docId)) &&
+          !tolerate(hold.relPath),
       ) ||
       (await this.#moveNotOnDisk(pass.projection));
     return moving ? 'items-moving' : undefined;
@@ -1793,6 +1804,7 @@ export class LocalFileSync {
           projected.fenced ||
           recovered.stopped ||
           projected.stopped ||
+          projected.unconfirmedMissing !== undefined ||
           projected.conflicts.length > 0 ||
           replaced.length > 0 ||
           unwritten.length > 0
@@ -1801,6 +1813,9 @@ export class LocalFileSync {
             ...(recovered.fenced ? ['recovery fenced'] : []),
             ...(projected.fenced ? ['projection fenced'] : []),
             ...(recovered.stopped || projected.stopped ? ['projection stopped for shutdown'] : []),
+            ...(projected.unconfirmedMissing ?? []).map(
+              (id) => `${this.#pathOf(id)} missing until the folder is checked`,
+            ),
             ...projected.conflicts.map((id) => `conflicting document ${id}`),
             ...replaced.map((path) => describeHeldFolder(path, recovered, projected)),
             ...unwritten.map(
@@ -2173,7 +2188,7 @@ export class LocalFileSync {
     let projection = await this.#projectDocument(id, deadline);
     if (!projection.projected) return projection.settle;
     let status = await LocalProjectionJournal.status(db, bindingId, id);
-    if (status.state === 'conflict') {
+    if (status.state === 'conflict' && projection.conflictHold?.hazard !== 'outside-file') {
       lastIntake = await this.#takeIn(documentPath, deadline);
       atSave = takenIn(lastIntake) ?? atSave;
       projection = await this.#projectDocument(id, deadline);
@@ -2239,6 +2254,20 @@ export class LocalFileSync {
     }
   }
 
+  async #couldBeMovedPage(workspaceId: string, relPath: string): Promise<boolean> {
+    const { root, db } = this.#options;
+    const file = await lstat(join(root.path, relPath), { bigint: true }).catch(() => undefined);
+    if (file === undefined) return true;
+    const { rows } = await db.query<{ file_birth: string | null }>(
+      `SELECT m.file_birth FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id
+       WHERE m.workspace_id = ? AND m.file_identity = ? AND d.deleted_at IS NULL`,
+      [workspaceId, `${file.dev}:${file.ino}`],
+    );
+    return rows.some(({ file_birth }) =>
+      birthsAgree(file_birth, file.birthtimeNs > 0n ? String(file.birthtimeNs) : null),
+    );
+  }
+
   async #projectDocument(id: DocId, deadline: number): Promise<DocumentProjection> {
     const { db, bindingId, projector, gitFence } = this.#options;
     const revision = (await LocalProjectionJournal.status(db, bindingId, id)).revision;
@@ -2267,7 +2296,10 @@ export class LocalFileSync {
       throw error;
     }
     const heldElsewhere = this.#nameHeldDocs.get(id);
-    if (heldElsewhere !== undefined && !pathCovers(heldElsewhere.relPath, relPath))
+    if (
+      heldElsewhere !== undefined &&
+      (!pathCovers(heldElsewhere.relPath, relPath) || waitingForName(heldElsewhere))
+    )
       return { projected: false, settle: savePathHeld(heldElsewhere) };
     const publishing = await this.#options.storage.transactCanonical((tx) => {
       const binding = activeBinding(tx, bindingId);
@@ -2283,10 +2315,26 @@ export class LocalFileSync {
       const recovered = await projector.recoverOwnedPublications({
         skip: (path) => skip(path) && path !== publishing,
       });
-      const projected = await projector.drain({ skip });
-      if (recovered.fenced || projected.fenced || recovered.stopped || projected.stopped)
+      const drained = await projector.drain({ skip });
+      if (recovered.fenced || drained.fenced || recovered.stopped || drained.stopped)
         return fenced();
-      const outsideFile = projected.outsideFileHolds?.find((hold) => hold.relPath === relPath);
+      const outsideFile = drained.outsideFileHolds?.find((hold) => hold.relPath === relPath);
+      const pass =
+        drained.unconfirmedMissing !== undefined ||
+        (outsideFile?.page === 'new' &&
+          (await this.#couldBeMovedPage(localCustodyKey(revision).workspaceId, relPath)))
+          ? await this.#run()
+          : undefined;
+      if (pass?.fenced !== undefined || pass?.projection.fenced || pass?.projection.stopped)
+        return fenced();
+      const projected = pass?.projection ?? drained;
+      if (pass) {
+        const hold =
+          this.#nameHeldDocs.get(id) ??
+          pass.heldNames?.find((held) => pathCovers(held.relPath, relPath));
+        if (hold && (outsideFile === undefined || waitingForName(hold)))
+          return { projected: false, settle: savePathHeld(hold) };
+      }
       const recoveryHold = recovered.recoveryHolds?.find((held) => held.docId === id)?.hold;
       return {
         projected: true,
@@ -2483,6 +2531,7 @@ export class LocalFileSync {
           pass,
           this.#pathOf,
           `Local document ${path()} is held because ${describeHeldName(nameHold)}`,
+          nameHold,
         );
       if (held.has(id) || underHeldFolder(passHolds(pass).folders, path()))
         throw unresolvedChangesError(pass, this.#pathOf, `Local document ${path()} is held`);
@@ -2737,10 +2786,7 @@ export class LocalFileSync {
     leftOut: readonly string[],
     unreadable: readonly HeldEntryUnreadable[],
   ): void {
-    const key = JSON.stringify([
-      leftOut.map((name) => [name, held.get(name)?.hazard, held.get(name)?.clashesWith]),
-      unreadable,
-    ]);
+    const key = JSON.stringify([leftOut.map((name) => held.get(name)), unreadable]);
     if (key === this.#heldNames) return;
     this.#heldNames = key;
     if (leftOut.length === 0 && unreadable.length === 0) {
@@ -2751,8 +2797,10 @@ export class LocalFileSync {
       return;
     }
     const clashes = leftOut.flatMap((relPath) => {
-      const clashesWith = held.get(relPath)?.clashesWith;
-      return clashesWith === undefined ? [] : [{ relPath, clashesWith }];
+      const entry = held.get(relPath);
+      if (entry?.hazard !== 'name-clash') return [];
+      const { clashesWith, renamedFrom } = entry;
+      return [{ relPath, clashesWith, ...(renamedFrom === undefined ? {} : { renamedFrom }) }];
     });
     log.warn(
       {
@@ -3217,6 +3265,7 @@ export class LocalFileSync {
     };
     const walk = async (): Promise<void> => {
       for (let attempt = 0; ; attempt++) {
+        const lastAttempt = attempt >= 2;
         files.length = 0;
         writable.clear();
         overtaken.clear();
@@ -3273,6 +3322,7 @@ export class LocalFileSync {
                 : byPath.get(relPath)?.deleted_at === null,
             ownsLink: (relPath) => ownsDiskLink(root.path, workspaceId, ownedLinks, relPath),
             onLink: (relPath) => diskLinks.add(relPath),
+            holdsChanging: lastAttempt,
             ...(this.#options.nameRules === undefined
               ? {}
               : { nameRules: this.#options.nameRules }),
@@ -3288,7 +3338,7 @@ export class LocalFileSync {
           unreadableHold = unreadableHoldOf(unreadableEntries);
           return;
         } catch (error) {
-          if (!(error instanceof InventoryChangedError) || attempt >= 2) throw error;
+          if (!(error instanceof InventoryChangedError) || lastAttempt) throw error;
           await setImmediate();
         }
       }
@@ -3300,14 +3350,17 @@ export class LocalFileSync {
         if (mapping.file_identity === null) return false;
         byIdentity ??= new Map(files.map((file) => [`${file.device}:${file.inode}`, file]));
         const file = byIdentity.get(mapping.file_identity);
-        return file !== undefined && mayHoldFileOf(mapping, file);
+        return (
+          file !== undefined &&
+          !byPath.has(file.relPath) &&
+          bornTogether(mapping.file_birth, file.birthNs)
+        );
       };
       return new Set(
         mappings
           .filter(
             (mapping) =>
               mapping.deleted_at === null &&
-              !this.#leftLive.has(mapping.doc_id) &&
               !heldAliases.has(mapping.doc_id) &&
               nameHoldOf(mapping) === undefined &&
               !walkedPaths.has(mapping.rel_path) &&
@@ -3496,6 +3549,17 @@ export class LocalFileSync {
           storage.docRegistry.idForPath(documentPathOfFile(file.relPath)),
         );
         if (admission.kind !== 'unrelated') {
+          if (admission.kind === 'changed-during-read') {
+            unreadable.push({ relPath: file.relPath, code: admission.kind });
+            heldNames.set(file.relPath, {
+              relPath: file.relPath,
+              kind: 'document',
+              hazard: 'unreadable',
+              code: admission.kind,
+            });
+            heldIdentities.set(`${file.device}:${file.inode}`, file.relPath);
+            nameHeldPaths.add(file.relPath);
+          }
           if (admission.kind === 'accounted') settleObserved(file);
           if (admission.kind === 'conflict') conflicts.push(admission.docId);
           continue;
@@ -3528,7 +3592,33 @@ export class LocalFileSync {
               : { intake: 'take-in', embeds },
           );
           if (outcome !== 'diverged') {
-            if (outcome) {
+            if (outcome === false) namespaceChanges.push(file.relPath);
+            else if ('clashesWith' in outcome) {
+              const held: HeldName = {
+                hazard: 'name-clash',
+                kind: 'document',
+                relPath: file.relPath,
+                renamedFrom: candidate.rel_path,
+                clashesWith: outcome.clashesWith,
+              };
+              heldNames.set(file.relPath, held);
+              heldIdentities.set(`${file.device}:${file.inode}`, file.relPath);
+              nameHeldPaths.add(outcome.clashesWith);
+              const owner = storage.docRegistry.idForPath(documentPathOfFile(outcome.clashesWith));
+              if (owner !== undefined) {
+                nameHeldDocs.set(owner, held);
+                await storage.transactCanonical((tx) => {
+                  const key = { workspaceId, docId: owner };
+                  const custody = CustodyStore.fromTransaction(tx);
+                  if (
+                    custody.readMapping(key) === null &&
+                    custody.readPublication(key) === null &&
+                    destinationHoldPath(tx, bindingId, key) === file.relPath
+                  )
+                    custody.clearConflicts(key);
+                });
+              }
+            } else {
               ingest(file);
               ingestRemoval(candidate.rel_path);
               renamed.add(candidate.doc_id);
@@ -3557,7 +3647,7 @@ export class LocalFileSync {
               if (decision.kind === 'accepted') await publishResident(candidate.doc_id, decision);
               else if (decision.kind !== 'unchanged' && decision.kind !== 'held')
                 conflicts.push(candidate.doc_id);
-            } else namespaceChanges.push(file.relPath);
+            }
             continue;
           }
         }
@@ -3694,7 +3784,7 @@ export class LocalFileSync {
       writable.add(relPath);
     }
     const publishing = new Set(publications.map(({ key }) => key.docId));
-    const leftLive = new Set<string>();
+    const confirmedMissing = new Set<string>();
     const trashedThisPass: {
       readonly relPath: string;
       readonly kind: 'doc' | 'folder';
@@ -3733,11 +3823,8 @@ export class LocalFileSync {
         }
         const withheldSidecar =
           isAppleDoubleSidecarPath(mapping.rel_path) && excludedPath(mapping.rel_path);
-        if (
-          !withheldSidecar &&
-          excludedPath(mapping.rel_path) &&
-          !(await inVanishedSkillFolder(mapping.rel_path))
-        ) {
+        const excludedPage = !withheldSidecar && excludedPath(mapping.rel_path);
+        if (excludedPage && !(await inVanishedSkillFolder(mapping.rel_path))) {
           namespaceChanges.push(mapping.rel_path);
           releasedOnDisk.add(mapping.rel_path);
           unplaced.add(mapping.doc_id);
@@ -3745,14 +3832,12 @@ export class LocalFileSync {
         }
         if (publishing.has(mapping.doc_id)) {
           conflicts.push(mapping.doc_id);
-          leftLive.add(mapping.doc_id);
           continue;
         }
         if (
           this.#options.holdDocument?.(mapping.doc_id) === true ||
           inWaitingFolder(mapping.rel_path)
         ) {
-          leftLive.add(mapping.doc_id);
           namespaceChanges.push(mapping.rel_path);
           unplaced.add(mapping.doc_id);
           continue;
@@ -3766,9 +3851,9 @@ export class LocalFileSync {
               rendersAsBaseline,
               deletes: 'trash',
             });
-        if (deletion === 'kept') leftLive.add(mapping.doc_id);
-        else if (deletion === false) {
-          leftLive.add(mapping.doc_id);
+        if (deletion === 'kept') {
+          if (excludedPage || missed.has(mapping.doc_id)) confirmedMissing.add(mapping.doc_id);
+        } else if (deletion === false) {
           namespaceChanges.push(mapping.rel_path);
           unplaced.add(mapping.doc_id);
         } else {
@@ -3779,9 +3864,10 @@ export class LocalFileSync {
         }
       }
     }
-    this.#leftLive = leftLive;
     await yieldIfEventLoopStarved();
     const folderMappings = [...(await recordedFolders(db, binding, bindingId))].reverse();
+    const missingAssetFolders = new Set<string>();
+    let checkedAssets = false;
     const walkedFolders = [...directoryIdentities];
     const movedAsideFolders: MovedAsideFolderHold[] = [];
     let listingsMatch: boolean | undefined;
@@ -3815,6 +3901,24 @@ export class LocalFileSync {
         .filter(
           (folder) => folder.path === mapping.path || folder.path.startsWith(`${mapping.path}/`),
         );
+      const assets = descendants.flatMap((folder) => folder.assets ?? []);
+      if (assets.length > 0 && descendants.every((folder) => folder.docs.length === 0)) {
+        if (!checkedAssets) {
+          const replaced = replacedFolderPaths(recovered);
+          await this.#options.reconcileAssets?.(
+            (path) =>
+              tolerate?.(path) === true ||
+              insideUnreadable(path) ||
+              underHeldFolder(replaced, path) ||
+              localDiskNameHold(path, this.#options.nameRules ?? LOCAL_DISK_NAME_RULES) !== null,
+          );
+          checkedAssets = true;
+        }
+        if (assets.some(({ path }) => storage.docRegistry.resolveAssetPath(path))) {
+          missingAssetFolders.add(mapping.rel_path);
+          continue;
+        }
+      }
       if (descendants.some((folder) => folder.docs.length > 0)) {
         const contained = descendants.flatMap((folder) =>
           folder.docs.map((name) => storage.docRegistry.idForPath(name)),
@@ -3976,10 +4080,11 @@ export class LocalFileSync {
       }
     }
     const skip =
-      heldPaths.size === 0 && unreadable.length === 0
+      heldPaths.size === 0 && unreadable.length === 0 && missingAssetFolders.size === 0
         ? tolerate
         : (relPath: string) =>
             tolerate?.(relPath) === true ||
+            missingAssetFolders.has(relPath) ||
             insideUnreadable(relPath) ||
             [...heldPaths].some(
               (heldPath) => pathCovers(heldPath, relPath) || pathCovers(relPath, heldPath),
@@ -3988,7 +4093,8 @@ export class LocalFileSync {
     await this.#rewriteMovedReferences();
     guard();
     keepNewer.settle();
-    const drained = await projector.drain(skip ? { skip } : {});
+    const drained = await projector.drain({ confirmedMissing, ...(skip ? { skip } : {}) });
+    if (drained.unconfirmedMissing !== undefined) this.#unconfirmedMissing = true;
     const projection = { ...drained, settled: drained.settled + settledEarly };
     for (const held of projection.heldNames ?? []) {
       const found = heldNames.get(held.relPath);
@@ -4236,6 +4342,7 @@ function projectedEverything(projection: ProjectionPass, standing: ReadonlySet<s
     (projection.failedPublications?.length ?? 0) === 0 &&
     (projection.heldNames?.length ?? 0) === 0 &&
     (projection.heldFolders?.length ?? 0) === 0 &&
+    projection.unconfirmedMissing === undefined &&
     projection.fenced !== true &&
     projection.stopped !== true
   );
@@ -4297,6 +4404,7 @@ export function passHolds(pass: LocalFileSyncPass): {
         ...pass.conflicts,
         ...(pass.held ?? []),
         ...pass.projection.conflicts,
+        ...(pass.projection.unconfirmedMissing ?? []),
         ...(pass.projection.failedPublications?.map(({ docId }) => docId) ?? []),
         ...(pass.pendingRetirements?.blocked.flatMap((block) =>
           block.docId === undefined ? [] : [block.docId],
@@ -4485,6 +4593,7 @@ function unresolvedChangesError(
   pass: LocalFileSyncPass,
   pathOf: (id: string) => string,
   subject = 'Local files have unresolved changes',
+  described?: HeldName,
 ): Error {
   const parts: string[] = [];
   if (pass.fenced !== undefined) parts.push(describeGitFence(pass.fenced.reasons));
@@ -4523,6 +4632,10 @@ function unresolvedChangesError(
     if (held.kind === 'file') continue;
     switch (held.hazard) {
       case 'name-clash': {
+        if (held.renamedFrom !== undefined) {
+          if (held !== described) parts.push(describeHeldName(held));
+          break;
+        }
         if (held.relPath.startsWith(`${held.clashesWith}/`)) {
           inPageFolder.push(
             `${escapeNameForDisplay(held.relPath)} (in the folder ${escapeNameForDisplay(held.clashesWith)})`,
@@ -4695,6 +4808,8 @@ function describeUnreadableHold({ entries }: UnreadableHold): string {
 function describeHeldName(held: HeldName): string {
   switch (held.hazard) {
     case 'name-clash': {
+      if (held.renamedFrom !== undefined)
+        return `the file for ${escapeNameForDisplay(held.renamedFrom)} is waiting at ${escapeNameForDisplay(held.relPath)} until the page ${escapeNameForDisplay(held.clashesWith)} is renamed in the app`;
       const [relPath, clashesWith] = spellClash(held.relPath, held.clashesWith);
       return `the name ${relPath} differs from ${clashesWith} only by letter case or Unicode form; renaming one of them releases the page`;
     }

@@ -1089,14 +1089,14 @@ test.each([
     unwritten: false,
   },
   {
-    name: 'read race',
+    name: 'changed-during-read',
     failure: new PublicationFileError(
       'changed-during-read',
       'Publication file changed while being read',
     ),
     kind: 'changed-during-read',
     retained: false,
-    unwritten: false,
+    unwritten: true,
   },
   {
     name: 'non-regular target',
@@ -1149,7 +1149,7 @@ test.each([
                 docId: f.key.docId,
                 relPath: 'note.md',
                 code: name,
-                message: `Recovery failed with ${name}`,
+                message: failure.message,
               },
             ],
           }
@@ -2255,12 +2255,12 @@ test('a page saves again when its file, changed in place during a save, is repla
   expect(await artifactsIn(f.folder)).toEqual([]);
 });
 
-const heldWithHiddenChange = async () => {
+const heldWithHiddenChange = async (first: OutsideWrite = writeOutside) => {
   const f = await fixture([], dividedBase);
   await f.edit(dividedIncoming);
   const projector = f.projector(
     writingBeforeReplacements([
-      writeOutside,
+      first,
       (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
     ]),
   );
@@ -2269,14 +2269,12 @@ const heldWithHiddenChange = async () => {
   return { f, projector, both: `${dividedMerged}First.\nSecond.\n` };
 };
 
-test('a line that is typed on after a save stands once when another program wrote into the saved file in the instant it was hidden', async () => {
-  const f = await fixture([], dividedBase);
-  await f.edit(dividedIncoming);
+function writingDuringPutBack() {
   const writes: OutsideWrite[] = [
     writeOutside,
     (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
   ];
-  const projector = f.projector({
+  const adapter = {
     ...daemonFsAdapter,
     linkReplace: createLinkReplace({
       rename: async (from, to) => {
@@ -2284,7 +2282,15 @@ test('a line that is typed on after a save stands once when another program wrot
         publishFile(from, to, true);
       },
     }),
-  });
+  } satisfies PublicationFsAdapter;
+  return { adapter, writes };
+}
+
+test('a line that is typed on after a save stands once when another program wrote into the saved file in the instant it was hidden', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const { adapter, writes } = writingDuringPutBack();
+  const projector = f.projector(adapter);
   await projector.drain();
   expect(writes).toEqual([]);
   expect(await f.disk()).toBe(`${dividedOutside}First.\n`);
@@ -2299,6 +2305,54 @@ test('a line that is typed on after a save stands once when another program wrot
   expect(await f.publication()).toBeNull();
 });
 
+test.each(['free', 'taken'])(
+  'a file moved to a %s name before recovery keeps both outside writes and the app edit on one page',
+  async (name) => {
+    const f = await fixture([], dividedBase);
+    const { adapter } = writingDuringPutBack();
+    const projector = f.projector(adapter);
+    const sync = await f.files(projector);
+    await changeAfterBirth(f.folder);
+    await sync.reconcile();
+    await f.edit(dividedIncoming);
+    await projector.drain();
+    expect(await f.disk()).toBe(`${dividedOutside}First.\n`);
+
+    const moved = storedDocumentPath('moved.md');
+    const registry = f.storage.docRegistry;
+    const attribution = { actor: 'user', session: 'editor', summary: undefined } as const;
+    await rename(f.target, join(f.folder, moved));
+    if (name === 'taken') {
+      expect(
+        await registry.createSeeded(moved, attribution, stageFileContent(undefined, 'Owner.\n')),
+      ).toMatchObject({ ok: true });
+      expect(await sync.reconcile()).toMatchObject({
+        heldNames: [{ renamedFrom: 'note.md', relPath: moved }],
+      });
+      expect(
+        await registry.rename({
+          scope: 'doc',
+          from: moved,
+          to: storedDocumentPath('owner.md'),
+          attribution,
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    for (let pass = 0; pass < 3; pass++) await sync.reconcile();
+
+    expect(registry.idForPath(moved)).toBe(f.key.docId);
+    expect(registry.list().toSorted()).toEqual(
+      name === 'taken' ? ['moved.md', 'owner.md'] : ['moved.md'],
+    );
+    if (name === 'taken') expect(await f.disk('owner')).toBe('Owner.\n');
+    const lines = (await f.disk('moved')).split('\n');
+    for (const text of ['Canonical first.', 'Outside second.', 'First.', 'Second.'])
+      expect(lines.filter((line) => line === text)).toHaveLength(1);
+    expect(await f.publication()).toBeNull();
+    expect(await artifactsIn(f.folder)).toEqual([]);
+  },
+);
+
 test('an outside change in a hidden file reaches the page when its file is deleted before the page has read it', async () => {
   const { f, projector } = await heldWithHiddenChange();
   await rm(f.target);
@@ -2308,6 +2362,16 @@ test('an outside change in a hidden file reaches the page when its file is delet
   expect(await f.disk()).toBe(`${dividedMerged}First.\n`);
   expect(await f.publication()).toBeNull();
   expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test('a hidden file that is not UTF-8 goes back to the name of its page when the file there is deleted', async () => {
+  const foreign = Buffer.from([0xff, 0xfe, 0x41, 0x00]);
+  const { f, projector } = await heldWithHiddenChange((page) => writeFileSync(page, foreign));
+  await rm(f.target);
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+
+  expect(await readFile(f.target)).toEqual(foreign);
 });
 
 test('a page whose file is deleted right after it has read a hidden change gets its file back with every line once', async () => {
@@ -3032,7 +3096,11 @@ test.each(['renamed', 'linked'] as const)(
             },
           },
     );
-    await expect(interrupted.drain()).rejects.toBeInstanceOf(PublicationFileError);
+    expect(await interrupted.drain()).toMatchObject({
+      settled: 0,
+      conflicts: [],
+      failedPublications: [{ docId: f.key.docId, code: 'changed-during-read' }],
+    });
     expect(saved).toBe(true);
     expect(await f.publication()).toMatchObject({
       phase: 'prepared',

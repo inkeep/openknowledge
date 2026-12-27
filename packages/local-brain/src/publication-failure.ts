@@ -1,5 +1,8 @@
 import { getSystemErrorName } from 'node:util';
-import { NO_REPLACE_PUBLICATION_UNSUPPORTED } from '@inkeep/openknowledge-daemon';
+import {
+  NO_REPLACE_PUBLICATION_UNSUPPORTED,
+  PublicationFileError,
+} from '@inkeep/openknowledge-daemon';
 
 export interface EntriesLeft {
   readonly names: readonly string[];
@@ -104,6 +107,10 @@ function systemErrorCode(error: Error, code: string, platform: NodeJS.Platform) 
   return getSystemErrorName(-errno);
 }
 
+export function changedDuringRead(error: unknown): error is PublicationFileError {
+  return error instanceof PublicationFileError && error.kind === 'changed-during-read';
+}
+
 export function classifyFileFailure(
   error: unknown,
   platform: NodeJS.Platform = process.platform,
@@ -143,6 +150,8 @@ export function classifyFileFailure(
         waitsOn: { kind: 'folder-moving-away', movingTo: error.livePath },
       },
     };
+  if (changedDuringRead(error))
+    return { stops: 'page', failure: { code: error.kind, message: error.message } };
   if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string')
     return undefined;
   const code = error.code;

@@ -33,6 +33,7 @@ import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-sta
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { LocalFileSync } from './file-sync.ts';
 import { LocalBrainImport } from './import.ts';
 import { identifyRoot } from './inventory.ts';
@@ -604,6 +605,154 @@ test('an app rename and a different rename on disk keep both paths', async () =>
   });
 });
 
+test.each([
+  ['', 'A base.\n', undefined],
+  [' with an edit waiting to save', 'A edited in the app.\n', 'A edited in the app.\n'],
+] as const)(
+  "a page%s whose file is renamed on disk to a new page's name waits under its old name until that name is free",
+  async (_, text, edit) => {
+    const f = await fixture({ 'a.md': 'A base.\n' });
+    const a = storedDocumentPath('a.md');
+    const b = storedDocumentPath('b.md');
+    await f.seedExistingPage(b, 'B made in the app.\n');
+    if (edit !== undefined) await f.editInApp(a, edit);
+    await rename(f.path('a.md'), f.path('b.md'));
+
+    for (let pass = 0; pass < 2; pass++) {
+      await f.sync.reconcile();
+      expect({
+        page: f.storage.docRegistry.idForPath(a),
+        old: await f.disk('a.md'),
+        renamed: await f.disk('b.md'),
+        made: await f.stored(b),
+      }).toEqual({
+        page: f.id(a),
+        old: null,
+        renamed: 'A base.\n',
+        made: 'B made in the app.\n',
+      });
+    }
+
+    expect(
+      await f.storage.docRegistry.rename({
+        scope: 'doc',
+        from: b,
+        to: storedDocumentPath('c.md'),
+        attribution,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.sync.reconcile();
+    await f.sync.reconcile();
+    expect({
+      page: f.storage.docRegistry.idForPath(b),
+      pages: f.storage.docRegistry.list().toSorted(),
+      old: await f.disk('a.md'),
+      renamed: await f.disk('b.md'),
+      made: await f.disk('c.md'),
+    }).toEqual({
+      page: f.id(a),
+      pages: ['b.md', 'c.md'],
+      old: null,
+      renamed: text,
+      made: 'B made in the app.\n',
+    });
+  },
+);
+
+test.each([
+  ['a.md', false],
+  ['b.md', true],
+  ['b.md', false],
+] as const)(
+  'an agent writing %s learns which page to rename when a file moved to a taken name (already scanned: %s)',
+  async (path, scanned) => {
+    const f = await fixture({ 'a.md': 'A base.\n' });
+    const a = storedDocumentPath('a.md');
+    const b = storedDocumentPath('b.md');
+    const warn = vi.spyOn(getLogger('local-file-sync'), 'warn');
+    onTestFinished(() => warn.mockRestore());
+    expect(
+      await f.storage.docRegistry.createSeeded(
+        b,
+        attribution,
+        stageFileContent(undefined, 'B made in the app.\n'),
+      ),
+    ).toMatchObject({ ok: true });
+    await rename(f.path('a.md'), f.path('b.md'));
+    if (scanned) await f.sync.reconcile();
+    await f.editInApp(a, 'A written by an agent.\n');
+
+    const cause = 'the file for a.md is waiting at b.md until the page b.md is renamed in the app';
+    expect(
+      await f.sync.settleAfterAgentWrite(storedDocumentPath(path), {
+        intake: true,
+        budgetMs: 30_000,
+      }),
+    ).toEqual({
+      saved: false,
+      reason: 'path-held',
+      hazard: 'name-clash',
+      heldPath: 'b.md',
+      heldKind: 'file',
+      cause,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'held-names',
+        clashes: [{ relPath: 'b.md', clashesWith: 'b.md', renamedFrom: 'a.md' }],
+      }),
+      expect.stringContaining('extra hard links'),
+    );
+    await expect(f.sync.flushDocuments([f.id(a)])).rejects.toThrow(cause);
+    expect(await f.openConflicts()).toEqual([]);
+    expect(await f.sync.unsettledReason()).toBeUndefined();
+    expect(await f.disk('a.md')).toBeNull();
+    expect(await f.disk('b.md')).toBe('A base.\n');
+    expect(await f.stored(a)).toBe('A written by an agent.\n');
+    expect(await f.stored(b)).toBe('B made in the app.\n');
+    expect(
+      await f.storage.docRegistry.delete({ scope: 'doc', path: b, attribution }),
+    ).toMatchObject({ ok: true });
+    await f.sync.reconcile();
+    expect(f.storage.docRegistry.idForPath(b)).toBe(f.id(a));
+    expect(await f.disk('b.md')).toBe('A written by an agent.\n');
+  },
+);
+
+test('a moved file waiting for an empty page’s name lets unrelated saves, folder deletes and Trash restores proceed', async () => {
+  const f = await fixture({ 'a.md': 'A base.\n', 'other.md': 'Other.\n' });
+  const a = storedDocumentPath('a.md');
+  const b = storedDocumentPath('b.md');
+  expect(await f.storage.docRegistry.create(b, attribution)).toMatchObject({ ok: true });
+  await rename(f.path('a.md'), f.path('b.md'));
+  await f.editInApp(storedDocumentPath('other.md'), 'Updated.\n');
+  expect(await f.sync.unsettledReason()).toBeUndefined();
+  await f.sync.withFilesSettled(async () => {
+    expect(await f.disk('other.md')).toBe('Updated.\n');
+    expect(f.storage.docRegistry.idForPath(a)).toBe(f.id(a));
+    expect(await f.disk('b.md')).toBe('A base.\n');
+  });
+});
+
+test.skipIf(probeCaseInsensitiveTmp())(
+  'a moved file waits for a page with a name that differs only by letter case',
+  async () => {
+    const f = await fixture({ 'a.md': 'A base.\n' });
+    const a = storedDocumentPath('a.md');
+    const b = storedDocumentPath('b.md');
+    await f.seedExistingPage(b, 'B made in the app.\n');
+    await rename(f.path('a.md'), f.path('B.md'));
+
+    const pass = await f.sync.reconcile();
+    expect(f.storage.docRegistry.idForPath(a)).toBe(f.id(a));
+    expect(pass.heldNames).toMatchObject([
+      { hazard: 'name-clash', relPath: 'B.md', clashesWith: 'b.md' },
+    ]);
+    expect(await f.disk('B.md')).toBe('A base.\n');
+    expect(await f.disk('b.md')).toBeNull();
+  },
+);
+
 test('an app rename and the same rename on disk settle as one document', async () => {
   const f = await fixture({ 'a.md': 'A base.\n', 'b.md': 'B base.\n' });
   expect(
@@ -1121,6 +1270,28 @@ test('a skill folder deleted outside the app deletes its documents instead of ho
     namespaceChanges: [],
     projection: { settled: 0, conflicts: [] },
   });
+});
+
+test('a skill folder deleted outside the app comes back with its unsaved page edit', async () => {
+  const skill = skillFolderFixture();
+  const folder = '.agents/skills/vanish';
+  const page = storedDocumentPath(`${folder}/notes.md`);
+  const f = await fixture(
+    {
+      [`${folder}/SKILL.md`]: '---\nname: vanish\n---\n# Vanish\n',
+      [page]: 'Notes.\n',
+    },
+    skill.excluded,
+  );
+  skill.track(f.path(folder));
+  await f.sync.reconcile();
+  await f.editInApp(page, 'Edited notes.\n');
+  await rm(f.path(folder), { recursive: true });
+
+  await f.sync.reconcile();
+
+  expect(await f.disk(page)).toBe('Edited notes.\n');
+  expect(f.storage.docRegistry.idForPath(page)).toBe(f.id(page));
 });
 
 test('a skill whose folder stays on disk without its SKILL.md holds its documents', async () => {

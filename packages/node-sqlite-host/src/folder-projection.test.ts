@@ -247,6 +247,22 @@ test('a hold larger than the logged lists reports its full counts beside the fir
   ]);
 });
 
+test('a save waiting for the folder search is logged as held', async () => {
+  const outcomes = loggedOutcomes();
+  const projection = createFolderProjection({
+    drain: async () => true,
+    reconcile: async () => ({
+      ...projected,
+      projection: { ...projected.projection, unconfirmedMissing: ['missing'] },
+    }),
+    stop: () => undefined,
+    quiesce: async () => undefined,
+  });
+  projection.noteCommit();
+  await projection.project(60_000, 0);
+  expect(outcomes()).toEqual(['projection-held']);
+});
+
 test('a pass whose only hold is a replaced folder is logged as held and released once the folder clears', async () => {
   const log = getLogger('local-folder-host');
   const warn = vi.spyOn(log, 'warn');
