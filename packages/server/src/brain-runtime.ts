@@ -1612,6 +1612,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           if (
             firstEditView &&
             (parsed?.clientConnectionType === 'folder_sync' ||
+              parsed?.expectedDocumentId ||
               path === undefined ||
               !admitsFirstEditPage(path))
           ) {
@@ -1622,6 +1623,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
                 `text document ${name} holds bytes that are not text`,
               );
             }
+            runDocumentIdClaimGuard(room, parsed?.expectedDocumentId, storage.docRegistry);
             incrementAuthDocDeleted();
             setActiveSpanAttributes({ 'auth.reason': 'doc-deleted' });
             throw new HocuspocusAuthRejection('doc-deleted', 'Document not found.');

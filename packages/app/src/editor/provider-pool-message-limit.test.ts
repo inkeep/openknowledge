@@ -4,7 +4,6 @@ import { MESSAGE_TOO_BIG_CLOSE_CODE } from '@inkeep/openknowledge-core/collabora
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
-import { isCloudHost } from '../lib/brain-capabilities';
 import { switchBrainScope } from '../lib/brain-scope';
 import * as clientPersistence from './client-persistence';
 import {
@@ -16,6 +15,7 @@ import {
   openTab,
   recoveredCopies,
   reopened,
+  showCloudBrain,
   type Tab,
   textKeptOnDevice,
   textOf,
@@ -27,21 +27,6 @@ import * as replayOutbox from './replay-outbox';
 import { receivePageFromServer, serverPage } from './server-frames.test-helper';
 
 const LIMIT = LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT;
-
-function showCloudBrain(): void {
-  vi.stubGlobal(
-    'window',
-    Object.assign(new EventTarget(), {
-      location: { pathname: '/acme/notes' },
-      CustomEvent,
-      Event,
-    }),
-  );
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  expect(isCloudHost()).toBe(true);
-}
 
 function pasteFittingWithoutItsFrame(page: OpenPage): void {
   const { document } = page.provider;

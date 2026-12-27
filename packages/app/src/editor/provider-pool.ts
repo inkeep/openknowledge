@@ -786,6 +786,7 @@ export class ProviderPool {
   private readonly closingForRename = new Set<string>();
   private readonly renamedSourceServerHeld = new WeakMap<PoolEntry, Set<string>>();
   private readonly createdDocumentIds = new WeakMap<Y.Doc, string>();
+  private readonly pagesSentHere = new Set<string>();
   private readonly clearFailures = new Map<string, string | null>();
   private readonly persistenceFactory: ClientPersistenceFactory;
   private readonly peekStoredEpoch: PeekStoredLineageEpoch;
@@ -1868,7 +1869,7 @@ export class ProviderPool {
     const lineageEpochRecordAtOpen = lineageRecordAtOpen?.epoch ?? null;
     const tabIdentityAtOpen = this.tabIdentity;
     let claimedLineageEpoch = lineageEpochRecordAtOpen;
-    const documentIdAtOpen = lineageRecordAtOpen?.documentId ?? listedDocumentId ?? null;
+    let namesKnownPage = isCloudHost() || this.pagesSentHere.has(documentPath);
     const document = new Y.Doc();
     const provider = createCollaborationProvider(
       {
@@ -1887,8 +1888,10 @@ export class ProviderPool {
               expectedDocLineageEpoch: claimedLineageEpoch,
               expectedDocumentId:
                 this.createdDocumentIds.get(document) ??
-                documentLineageId(document) ??
-                documentIdAtOpen,
+                (namesKnownPage
+                  ? (documentLineageId(document) ?? lineageRecordAtOpen?.documentId)
+                  : null) ??
+                listedDocumentId,
             },
           ),
       },
@@ -2104,6 +2107,8 @@ export class ProviderPool {
       if (entry.syncState === 'suspended') return;
       entry.syncState = 'synced';
       entry.hasSynced = true;
+      namesKnownPage = true;
+      this.pagesSentHere.add(documentPath);
       localRevisionAtServerSync = localRevision;
       entry.localLoadedSnapshot = null;
       entry.lastServerSyncedSV = captureStateVector(provider.document);
@@ -3579,6 +3584,7 @@ export class ProviderPool {
   }
 
   closeTab(documentPath: string): void {
+    this.pagesSentHere.delete(documentPath);
     const finishClosing = () => {
       if (this.tabsClosedWhileHeld.delete(documentPath)) this.close(documentPath);
     };

@@ -1,3 +1,4 @@
+import './idb-preload';
 import {
   existsSync,
   mkdirSync,
@@ -15,17 +16,33 @@ import {
   parseAuthRejectionWire,
   resetMetrics,
 } from '@inkeep/openknowledge-server';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
+import { WebSocket } from 'ws';
 import * as Y from 'yjs';
 import { z } from 'zod';
+import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
+import { CollaborationLifecycle } from '../../src/lib/collaboration-lifecycle';
+import { CollaborationSession } from '../../src/lib/collaboration-session';
 import { isDocumentListed } from '../brain-listing.test-helper';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
   agentWriteMdRequest,
   createPageRequest,
   createTestServer,
+  documentIdOf,
   fileActionsAt,
   movePathRequest,
+  pollUntil,
+  seedPoolServerInstanceId,
   type TestServer,
 } from './test-harness';
 
@@ -45,10 +62,11 @@ async function pollUntilAsync(
 async function providerAuthOutcome(
   server: TestServer,
   documentName: string,
+  claim: { expectedDocumentId?: string; expectedDocLineageEpoch?: string } = {},
 ): Promise<HocuspocusAuthRejection | null> {
   const document = new Y.Doc();
   const provider = new HocuspocusProvider({
-    token: JSON.stringify({ clientConnectionType: 'browser' }),
+    token: JSON.stringify({ clientConnectionType: 'browser', ...claim }),
     url: `ws://127.0.0.1:${server.port}/collab`,
     name: documentName,
     document,
@@ -106,6 +124,12 @@ async function renameFolder(port: number, fromPath: string, toPath: string) {
 
 async function deletePath(port: number, path: string, kind: 'file' | 'folder' = 'file') {
   return fileActionsAt(port).delete({ kind, path });
+}
+
+async function deleteForGood(server: TestServer, path: string) {
+  const deleted = await fileActionsAt(server.port).delete({ kind: 'file', path, permanent: true });
+  expect(deleted.status).toBe(200);
+  await pollUntilAsync(async () => (await runAuthGuard(server, path)) === null, 20_000);
 }
 
 async function createPage(port: number, path: string) {
@@ -206,6 +230,62 @@ describe('removalRedirectGuard — auth-rejection mechanism', () => {
     expect(existsSync(join(server.contentDir, documentPath))).toBe(false);
     expect(getMetrics().authDocDeletedCount).toBeGreaterThanOrEqual(1);
   }, 30_000);
+
+  test('a tab whose page is deleted for good while its connection is gone is told so, and its typing does not bring the page back', async () => {
+    const documentPath = `erase-${crypto.randomUUID()}.md`;
+    await seedDoc(server, documentPath);
+    const url = `ws://127.0.0.1:${server.port}/collab`;
+    const session = new CollaborationSession(url, new CollaborationLifecycle(), {
+      websocket: { WebSocketPolyfill: WebSocket },
+    });
+    const pool = new ProviderPool(3, url, { session });
+    onTestFinished(() => {
+      pool.dispose();
+      session.dispose();
+    });
+    const told = vi.fn();
+    pool.setOnDocDeleted(told);
+    await seedPoolServerInstanceId(server, pool);
+    pool.open(documentPath);
+    pool.setActive(documentPath);
+    await pollUntil(() => pool.getActive()?.hasSynced === true, 10_000, 25, 'the page to open');
+
+    session.websocket.disconnect();
+    await pollUntil(() => pool.getActive()?.syncState === 'disconnected', 5_000, 25);
+    pool.getActive()?.provider.document.getText('source').insert(0, 'Typed meanwhile.\n');
+    await deleteForGood(server, documentPath);
+    void session.websocket.connect();
+
+    await pollUntil(() => told.mock.calls.length > 0, 10_000, 25, 'the tab to be told');
+    expect(existsSync(join(server.contentDir, documentPath))).toBe(false);
+    expect(await isDocumentListed(server.port, documentPath)).toBe(false);
+  }, 60_000);
+
+  test('a tab follows its moved page by the ID it names, also when another page had the old name since and was deleted for good', async () => {
+    const fromName = `moved-${crypto.randomUUID()}.md`;
+    const toName = `moved-${crypto.randomUUID()}.md`;
+    await seedDoc(server, fromName);
+    const expectedDocumentId = await documentIdOf(server.port, fromName);
+    await renamePath(server.port, fromName, toName);
+    expect((await createPage(server.port, fromName)).status).toBe(201);
+    await deleteForGood(server, fromName);
+
+    const rejection = await providerAuthOutcome(server, fromName, { expectedDocumentId });
+
+    expect(rejection).toMatchObject({ kind: 'rename-redirect', payload: toName });
+  }, 60_000);
+
+  test('the address of a page deleted for good is free for a window that only remembers the page', async () => {
+    const documentPath = `erase-${crypto.randomUUID()}.md`;
+    await seedDoc(server, documentPath);
+    await deleteForGood(server, documentPath);
+
+    const rejection = await providerAuthOutcome(server, documentPath, {
+      expectedDocLineageEpoch: 'remembered',
+    });
+
+    expect(rejection?.kind).toBe('doc-lineage-mismatch');
+  }, 60_000);
 
   test('QA-003: rename then create-page at OLD path admits (file-existence-first)', async () => {
     const fromName = `recreate-${crypto.randomUUID()}.md`;

@@ -16,6 +16,7 @@ import {
   recoveredCopies,
   refuse,
   reopened,
+  showCloudBrain,
   showPage,
   textOf,
   type,
@@ -38,9 +39,7 @@ describe('what a page tells the server as it connects', () => {
 
   test('who and which tab connects, the server this tab knows, and the version of the document it holds, also after a reload', async () => {
     const tab = openTab();
-    const server = serverPage('Saved text.', 'version-one');
-    server.getMap('lifecycle').set('docId', 'document-one');
-    const page = await openSavedPage(tab, { server });
+    const page = await openSavedPage(tab, { server: serverPage('Saved text.', 'version-one') });
     await leave(tab);
 
     const reloaded = openTab({ brain: tab.brain, server: 'server-two' });
@@ -51,9 +50,36 @@ describe('what a page tells the server as it connects', () => {
       tabSessionId: 'tab-two',
       expectedServerInstanceId: 'server-two',
       expectedDocLineageEpoch: 'version-one',
-      expectedDocumentId: 'document-one',
     });
   });
+
+  test.each([
+    { where: 'a brain on this computer', shows: () => {}, remembered: undefined, named: 'not' },
+    { where: 'a Cloud brain', shows: showCloudBrain, remembered: 'document-one', named: 'also' },
+  ])(
+    'the ID of the page the server has sent it, as long as its tab is open, and $named of one it only remembers in $where',
+    async ({ shows, remembered }) => {
+      shows();
+      const server = serverPage('Saved text.', 'version-one');
+      server.getMap('lifecycle').set('docId', 'document-one');
+      const { tab, page } = await openSavedCopy({}, server);
+      const named = async (shown: OpenPage) => (await claimOf(shown)).expectedDocumentId;
+      expect(await named(page)).toBe(remembered);
+
+      receivePageFromServer(page.provider, server);
+      expect(await named(page)).toBe('document-one');
+
+      tab.pool.recycleAllEntries();
+      expect(await named(await reopened(tab, page))).toBe('document-one');
+
+      for (const other of ['one.md', 'two.md', 'three.md']) showPage(tab, other);
+      expect(tab.pool.entries.has(page.documentPath)).toBe(false);
+      expect(await named(showPage(tab, page.documentPath))).toBe('document-one');
+
+      tab.pool.closeTab(page.documentPath);
+      expect(await named(showPage(tab, page.documentPath))).toBe(remembered);
+    },
+  );
 
   test.each<[string, string, string?]>([
     [

@@ -3,6 +3,7 @@ import type { ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, vi } from 'vitest';
 import * as Y from 'yjs';
+import { isCloudHost } from '../lib/brain-capabilities';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
 import { type FakeCollabSocket, fakeCollabSockets } from '../lib/fake-collab-socket.test-helper';
@@ -44,6 +45,21 @@ export interface Tab {
   readonly scope: RecoveryScope;
   readonly keepsCopies: boolean;
   readonly socket: () => FakeCollabSocket;
+}
+
+export function showCloudBrain(): void {
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), {
+      location: { pathname: '/acme/notes' },
+      CustomEvent,
+      Event,
+    }),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  expect(isCloudHost()).toBe(true);
 }
 
 export function brainOnThisComputer(): TabBrain {
