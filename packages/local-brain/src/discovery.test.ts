@@ -41,6 +41,7 @@ import {
   type CheckedImport,
   checkLocalBrainFolder,
   discoverLocalBrains,
+  listLocalBrainRecords,
   localBrainCheck,
   localBrainEntry,
   localBrainNameCandidates,
@@ -1236,7 +1237,7 @@ describe('lookupLocalBrain', () => {
   });
 
   test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-    "the id's own record folder or the projects folder, when this user cannot read it, is unreadable with the cause, not absent, while the listing still leaves it out",
+    'an unreadable record stays in both listings when its parent can be read',
     async () => {
       const { contentRoot } = await folderBrain('wiki');
       const importedId = await importFolder(contentRoot);
@@ -1251,7 +1252,20 @@ describe('lookupLocalBrain', () => {
           expect(localBrainEntry(brainId, { stateRoot })).toMatchObject({
             reason: 'record-unreadable',
           });
-          expect(discoverLocalBrains({ stateRoot })).toEqual([]);
+          const listed =
+            folder === brainsRoot()
+              ? []
+              : [
+                  expect.objectContaining({
+                    kind: 'unavailable',
+                    reason: 'record-unreadable',
+                    directory: folder,
+                    projectId: importedId,
+                    message: expect.stringContaining(folder),
+                  }),
+                ];
+          expect(discoverLocalBrains({ stateRoot })).toEqual(listed);
+          expect(listLocalBrainRecords({ stateRoot })).toEqual(listed);
         } finally {
           await chmod(folder, 0o700);
         }

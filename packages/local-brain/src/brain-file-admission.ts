@@ -61,17 +61,18 @@ function ignoredIn(filter: LiveContentFilter, parts: readonly string[]): boolean
 export async function judgeBrainFile(
   brainFolder: string,
   file: string,
+  policyRoot = brainFolder,
 ): Promise<BrainFileAdmission> {
   try {
     const folder = await realpath(brainFolder);
     const parts = relative(folder, file).split(sep);
     const withoutGitRules = await createBrainContentFilter({
-      projectDir: brainFolder,
+      projectDir: policyRoot,
       contentDir: folder,
       includeIgnoreRules: false,
     });
     if (ignoredIn(withoutGitRules, parts)) return { kind: 'ignored', by: 'built-in' };
-    const filter = await createBrainContentFilter({ projectDir: brainFolder, contentDir: folder });
+    const filter = await createBrainContentFilter({ projectDir: policyRoot, contentDir: folder });
     return ignoredIn(filter, parts) ? { kind: 'ignored', by: 'git-rule' } : { kind: 'not-ignored' };
   } catch (cause) {
     return { kind: 'undecided', cause };

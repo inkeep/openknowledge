@@ -138,7 +138,7 @@ openknowledge --brain notes open specs/
 
 `openknowledge <file>` opens a file inside a brain in the desktop app or the running browser editor. If neither is running, run `openknowledge start` first. Pass `--brain <dir>` to pick the brain's folder. A loose Markdown file opens on its own, without version history.
 
-`open [path]` opens the desktop app at a brain, a page with its extension or a folder. Its `--brain` takes a brain name or `scope/name`. On Windows, the app asks before opening a file on [another computer](./configuration.mdx#computers-that-open-without-asking), even after the command reports success.
+`open [path]` opens the desktop app at a brain, a page with its extension or a folder. Its `--brain` takes a brain name or `scope/name`. While the background process runs, `open` checks the [ignore rules](../app/folder-sync.mdx#ignore-rules-and-limits) for a file of that name in the synced folder. If one leaves the file out and the cloud brain has no page there, nothing opens and the command exits with `65`. On Windows, the app asks before opening a file on [another computer](./configuration.mdx#computers-that-open-without-asking), even after the command reports success.
 
 ## How commands take input [#command-input]
 

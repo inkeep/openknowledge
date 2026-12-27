@@ -246,9 +246,14 @@ test('a folder listing reads the sync state the background process sends, and ma
   };
   const listed = { projectUrl: state.projectUrl, folder: state.folder };
   expect(
-    readFolderListing([{ ...listed, state: { ...state, phase: 'downloading' } }]),
+    readFolderListing([
+      { ...listed, projectDir: '/work', state: { ...state, phase: 'downloading' } },
+    ]),
   ).toMatchObject([
-    { syncState: { readable: true, phase: 'downloading', progress: { done: 3, total: 4 } } },
+    {
+      projectDir: '/work',
+      syncState: { readable: true, phase: 'downloading', progress: { done: 3, total: 4 } },
+    },
   ]);
 
   expect(

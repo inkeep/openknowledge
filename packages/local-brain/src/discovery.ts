@@ -761,15 +761,25 @@ function recordKind(directory: string, name: string): 'imported' | 'legacy-named
   return record.kind === 'imported' || record.kind === 'legacy-named' ? record.kind : undefined;
 }
 
+function unreadableRecord(directory: string, name: string, error: unknown) {
+  return unavailable(
+    directory,
+    'record-unreadable',
+    `OpenKnowledge could not read the local brain record in ${directory} (${boundedCauseCode(error) ?? errorDetail(error)}). Check that you have permission to read that folder and its files.`,
+    isBrainId(name) ? { projectId: name } : {},
+  );
+}
+
 function recordFor(
   brainsRoot: string,
   name: string,
   options: DiscoveryOptions,
 ): LocalBrainRecord | undefined {
   const directory = join(brainsRoot, name);
-  const kind = recordKind(directory, name);
-  if (kind === 'legacy-named') return legacyNamedEntry(directory, name);
-  if (kind !== 'imported') return undefined;
+  const read = readRecord(directory, name);
+  if (read.kind === 'unreadable') return unreadableRecord(directory, name, read.error);
+  if (read.kind === 'legacy-named') return legacyNamedEntry(directory, name);
+  if (read.kind !== 'imported') return undefined;
   const record = importedRecord(brainsRoot, directory, name, options);
   return record.kind === 'decided'
     ? record.entry
@@ -780,9 +790,11 @@ function checkFor(
   brainsRoot: string,
   name: string,
   options: DiscoveryOptions,
-  record: RecordRead = readRecord(join(brainsRoot, name), name),
 ): CheckedLocalBrain | undefined {
   const directory = join(brainsRoot, name);
+  const record = readRecord(directory, name);
+  if (record.kind === 'unreadable')
+    return { entry: unreadableRecord(directory, name, record.error) };
   if (record.kind === 'legacy-named') return { entry: legacyNamedEntry(directory, name) };
   return record.kind === 'imported'
     ? importedCheck(brainsRoot, directory, name, options)
@@ -1199,18 +1211,7 @@ export function localBrainCheck(
 ): CheckedLocalBrain | undefined {
   const options = { ...withNativeBinding(requested), fresh: requested.fresh };
   const brainsRoot = localBrainsRoot(options.stateRoot);
-  const directory = join(brainsRoot, name);
-  const record = readRecord(directory, name);
-  if (record.kind === 'unreadable')
-    return {
-      entry: unavailable(
-        directory,
-        'record-unreadable',
-        `A local brain record could not be read (${errorDetail(record.error)}).`,
-        isBrainId(name) ? { projectId: name } : {},
-      ),
-    };
-  return checkFor(brainsRoot, name, options, record);
+  return checkFor(brainsRoot, name, options);
 }
 
 export function localBrainEntry(

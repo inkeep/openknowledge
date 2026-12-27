@@ -316,7 +316,14 @@ const folderStateSchema = z.object({
 });
 
 export const folderListingSchema = z
-  .array(z.object({ projectUrl: z.string(), folder: z.string(), state: z.unknown().optional() }))
+  .array(
+    z.object({
+      projectUrl: z.string(),
+      folder: z.string(),
+      projectDir: z.string().optional(),
+      state: z.unknown().optional(),
+    }),
+  )
   .nullable();
 
 function readFolderState(state: unknown): FolderSyncState | undefined {
@@ -346,9 +353,9 @@ function readFolderState(state: unknown): FolderSyncState | undefined {
 }
 
 export function readFolderListing(raw: unknown): FolderSyncBinding[] {
-  return (folderListingSchema.parse(raw) ?? []).map(({ projectUrl: brainUrl, folder, state }) => {
+  return (folderListingSchema.parse(raw) ?? []).map(({ state, ...binding }) => {
     const syncState = readFolderState(state);
-    return { projectUrl: brainUrl, folder, ...(syncState === undefined ? {} : { syncState }) };
+    return { ...binding, ...(syncState === undefined ? {} : { syncState }) };
   });
 }
 

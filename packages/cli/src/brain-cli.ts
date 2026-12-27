@@ -457,6 +457,18 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   );
   cli.command.addCommand(
     cloudOpenCommand({
+      folders: async () => {
+        const { folderSyncHostConnector, readFolderListing } = await import(
+          './commands/host-control.ts'
+        );
+        const host = await folderSyncHostConnector(home, pkg.version, startHost, launchEnv)(false);
+        if ('unavailable' in host) return [];
+        try {
+          return readFolderListing(await host.request('folder-states', {}, { timeoutMs: 2000 }));
+        } finally {
+          host.close();
+        }
+      },
       cwd,
       home,
       env,

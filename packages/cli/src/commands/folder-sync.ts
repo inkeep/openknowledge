@@ -126,6 +126,7 @@ export type FolderSyncState =
 export interface FolderSyncBinding {
   readonly projectUrl: string;
   readonly folder: string;
+  readonly projectDir?: string;
   readonly syncState?: FolderSyncState;
 }
 

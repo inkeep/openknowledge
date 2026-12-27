@@ -8,7 +8,10 @@ import {
   CONNECTION_TYPE_HEADER,
 } from '@inkeep/openknowledge-core/client-version';
 import { describeCloudError, isCloudUnreachableError } from '@inkeep/openknowledge-core/cloud-auth';
-import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import {
+  canonicalCloudBrainPath,
+  cloudBrainBaseUrl,
+} from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   allowsCloudContentScheme,
   CLOUD_CONTENT_ORIGIN_PATH,
@@ -25,11 +28,12 @@ import {
   unsafeSignInSocketMessage,
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
-import type { ErrorName } from '@inkeep/openknowledge-core/public-api';
+import { createPublicApiClient, type ErrorName } from '@inkeep/openknowledge-core/public-api';
 import type { AppCloudToken } from '@inkeep/openknowledge-core/server';
 import type { BrainHrefBase } from '@inkeep/openknowledge-core/utils/asset-href';
 import { isCloudMcpWithheldCall } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
+  apiCallFailed,
   brainFailure,
   type CallToolResult,
   cloudBrain,
@@ -42,6 +46,7 @@ import {
   nothingRan,
   parseCloudBrains,
   requestCloudBrainList,
+  type ToolError,
   toolError,
   toolResult,
   unknownProject,
@@ -90,6 +95,10 @@ import { catalogAccount, tokenSubject } from './token-subject.ts';
 type CliCloudAuth = {
   token(resource: string): Promise<AppCloudToken | undefined>;
 };
+
+export type DocumentLookup =
+  | { readonly kind: 'found' | 'missing' }
+  | { readonly kind: 'failed'; readonly error: ToolError };
 
 const cliSignIn = () =>
   `This CLI has no usable sign-in for this Cloud server. ${appSignInAdvice()} ${cliLoginAdvice()}`;
@@ -401,7 +410,42 @@ export function createAppCloudBrains(options: {
   };
   const openTarget = async (brain: FederatedBrain) => {
     const found = await brainHref(brain);
-    return found === undefined ? undefined : { target: found.brain.base };
+    if (found === undefined) return undefined;
+    const { base, brainId } = found.brain;
+    return {
+      target: base,
+      async lookUpDocument(path: string): Promise<DocumentLookup> {
+        try {
+          const token = await tokenForResource(found.resource);
+          if (token === undefined)
+            return {
+              kind: 'failed',
+              error: {
+                code: 'cloud-token-unavailable',
+                message: 'Cloud sign-in changed while the command was running. Run it again.',
+                retryable: true,
+              },
+            };
+          const api = createPublicApiClient({
+            origin: new URL(base).origin,
+            basePath: canonicalCloudBrainPath(brainId),
+            connection: { connectionType: agentConnectionType(agentEnv, 'cli') },
+            token: () => token,
+            fetch: send,
+            timeoutMs: 10_000,
+            validation: 'except-outputs',
+          });
+          await api.brains.documents.lookup({ brainId, path });
+          return { kind: 'found' };
+        } catch (error) {
+          if (error instanceof FederatedBrainError) return { kind: 'failed', error: error.detail };
+          const { error: refused } = apiCallFailed(error, true).structuredContent;
+          return refused.code === 'document-not-found'
+            ? { kind: 'missing' }
+            : { kind: 'failed', error: refused };
+        }
+      },
+    };
   };
   const fileAccess = async (brain: FederatedBrain): Promise<FileDownloadAccess> => {
     try {

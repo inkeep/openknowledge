@@ -1,6 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { resolve as resolvePath } from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
+import { join, resolve as resolvePath } from 'node:path';
+import { currentCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { withoutDotSegments } from '@inkeep/openknowledge-core/doc-route';
+import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
+import type { BrainFileExclusion } from '@inkeep/openknowledge-local-brain/brain-file-admission';
 import { Command } from 'commander';
 import { addBrainOption, inheritedBrainOptionValue } from '../brain/brain-option.ts';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
@@ -15,6 +19,7 @@ import {
 import { backgroundWorkingDirectory } from '../utils/background-working-directory.ts';
 import { withoutOwnRelease } from '../utils/own-release-env.ts';
 import type { DetectDeps } from './desktop-dispatch.ts';
+import type { FolderSyncBinding } from './folder-sync.ts';
 
 export interface CloudOpenDeps {
   readonly cwd: string;
@@ -24,6 +29,7 @@ export interface CloudOpenDeps {
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
   readonly launch?: (url: string, env: NodeJS.ProcessEnv) => LaunchOutcome | Promise<LaunchOutcome>;
+  readonly folders?: () => Promise<readonly FolderSyncBinding[]>;
   readonly openApp?: () => Promise<boolean>;
   readonly resolve?: typeof resolveBrainOpenTarget;
   readonly start?: Parameters<typeof resolveBrainOpenTarget>[0]['start'];
@@ -134,6 +140,39 @@ export function cloudOpenUrl(target: string, page?: { kind: 'doc' | 'folder'; pa
   return `${brainCliProduct().protocolScheme}://open?${params.toString()}`;
 }
 
+interface ExcludedPage {
+  readonly folder: string;
+  readonly by: BrainFileExclusion;
+}
+
+async function excludedPage(
+  folders: NonNullable<CloudOpenDeps['folders']>,
+  target: string,
+  path: string,
+): Promise<ExcludedPage | undefined> {
+  const bindings = await folders().catch(() => []);
+  for (const { folder, projectUrl, projectDir } of bindings) {
+    if (currentCloudBrainUrl(projectUrl) !== target) continue;
+    const root = await realpath(folder).catch(() => undefined);
+    if (root === undefined) continue;
+    const file = join(root, path);
+    if (!(await lstat(file).catch(() => undefined))?.isFile()) continue;
+    const { judgeBrainFile } = await import(
+      '@inkeep/openknowledge-local-brain/brain-file-admission'
+    );
+    const result = await judgeBrainFile(root, file, projectDir);
+    if (result.kind === 'ignored') return { folder, by: result.by };
+  }
+  return undefined;
+}
+
+function excludedMessage({ folder, by }: ExcludedPage): string {
+  const leftOut = `The brain in ${folder} leaves this file out, so OpenKnowledge cannot open it.`;
+  return by === 'git-rule'
+    ? `${leftOut} A Git ignore rule matches this file or a folder it is in. This file is in a folder that syncs with a cloud brain, so removing that rule also makes folder sync send it to that brain.`
+    : `${leftOut} OpenKnowledge's own rules skip this file or a folder it is in, and no Git ignore rule can bring it back.`;
+}
+
 export function cloudOpenCommand(deps: CloudOpenDeps): Command {
   const app = brainCliProduct().productName;
   const open = new Command('open')
@@ -208,6 +247,26 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           resolved.error.message,
           brainErrorExitCode(resolved.error.code, resolved.error.retryable, resolved.error.status),
         );
+      if (
+        kind === 'doc' &&
+        clean &&
+        isDocumentName(clean) &&
+        deps.folders &&
+        resolved.lookUpDocument
+      ) {
+        const excluded = await excludedPage(deps.folders, resolved.target, clean);
+        if (excluded !== undefined) {
+          const page = await resolved.lookUpDocument(clean);
+          if (page.kind === 'missing')
+            return fail('ignored-path', excludedMessage(excluded), EXIT.refused);
+          if (page.kind === 'failed')
+            return fail(
+              page.error.code,
+              `The brain in ${excluded.folder} leaves this file out, and OpenKnowledge could not check whether the cloud brain has a page of its own at this path. ${page.error.message}`,
+              brainErrorExitCode(page.error.code, page.error.retryable, page.error.status),
+            );
+        }
+      }
       const url = cloudOpenUrl(
         resolved.target,
         clean === undefined ? undefined : { kind, path: clean },

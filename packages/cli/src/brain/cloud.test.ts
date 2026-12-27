@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createSocketServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -368,6 +368,125 @@ describe('openknowledge open', () => {
     });
     return f;
   }
+
+  test.each([
+    {
+      path: 'private/page.md',
+      rules: 'Notes/.gitignore',
+      line: 'private/',
+      reason: 'A Git ignore rule',
+      advice: 'removing that rule also makes folder sync send it',
+    },
+    {
+      path: 'private/list.txt',
+      rules: '.gitignore',
+      line: 'Notes/private/',
+      reason: 'A Git ignore rule',
+      advice: 'removing that rule also makes folder sync send it',
+    },
+    {
+      path: 'node_modules/page.mdx',
+      rules: 'Notes/.gitignore',
+      line: 'private/',
+      reason: "OpenKnowledge's own rules",
+      advice: 'no Git ignore rule can bring it back',
+    },
+  ])(
+    'refuses an excluded copy of $path unless Cloud has the page',
+    async ({ path, rules, line, reason, advice }) => {
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      const missing = {
+        status: 404,
+        body: {
+          code: 'NOT_FOUND',
+          message: 'Document not found',
+          data: { resource: 'document' },
+        },
+      };
+      let answer: { status: number; body: unknown } = missing;
+      const f = await fixture(() => answer);
+      await f.serveToken();
+      f.projects([{ id: brainId, qualifiedName: brain }]);
+      const projectDir = join(f.home, 'work');
+      const file = join(projectDir, 'Notes', path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(join(projectDir, rules), `${line}\n`);
+      await writeFile(file, 'Only here');
+      const linked = join(f.home, 'linked');
+      await symlink(projectDir, linked, 'junction');
+      const folder = join(linked, 'Notes');
+      const projectUrl = `${new URL(f.resource).origin}/brains/${brainId}`;
+      const other = `${new URL(f.resource).origin}/brains/5b0f5a2e-3d6c-4b7a-9e1f-2c8d7a6b5e4f`;
+      const bindings = [{ folder, projectUrl, projectDir: linked }];
+      const folders = vi.fn(async () => bindings);
+      const launch = vi.fn(() => true);
+      const out = vi.fn();
+      const open = () =>
+        cloudOpenCommand({
+          cwd: f.home,
+          home: f.home,
+          env: {},
+          out,
+          err: vi.fn(),
+          launch,
+          folders,
+        })
+          .exitOverride()
+          .parseAsync([path, '--brain', brain, '--json'], { from: 'user' });
+      const refusal = () => JSON.parse(String(out.mock.lastCall?.[0])).error;
+
+      await expect(open()).rejects.toMatchObject({ exitCode: 65 });
+      expect(refusal().code).toBe('ignored-path');
+      for (const part of [folder, reason, advice]) expect(refusal().message).toContain(part);
+      const [lookup, ...rest] = f.apiRequests;
+      const asked = new URL(lookup?.url ?? '', f.resource);
+      expect(rest).toEqual([]);
+      expect(asked.pathname).toMatch(new RegExp(`/brains/${brainId}/.*/documents/lookup$`));
+      expect(asked.searchParams.get('path')).toBe(path);
+
+      const unchecked = 'could not check whether the cloud brain has a page';
+      for (const { status, body, exitCode } of [
+        { status: 429, body: { code: 'BRAIN_BUSY', message: 'Brain Busy' }, exitCode: 69 },
+        { status: 403, body: { code: 'FORBIDDEN', message: 'Forbidden' }, exitCode: 65 },
+        {
+          status: 404,
+          body: { code: 'NOT_FOUND', message: 'Brain not found', data: { resource: 'brain' } },
+          exitCode: 64,
+        },
+      ]) {
+        answer = { status, body };
+        await expect(open()).rejects.toMatchObject({ exitCode });
+        expect(refusal().message).toContain(unchecked);
+      }
+      f.whenListed(() => {
+        tokenOverride.kind = 'signed-out';
+      });
+      await expect(open()).rejects.toMatchObject({ exitCode: 69 });
+      expect(refusal()).toEqual({
+        code: 'cloud-token-signed-out',
+        message: expect.stringContaining(unchecked),
+      });
+      f.whenListed(() => {});
+      tokenOverride.kind = undefined;
+      expect(launch).not.toHaveBeenCalled();
+
+      answer = { status: 200, body: { path } };
+      await open();
+      expect(launch).toHaveBeenCalledOnce();
+      answer = missing;
+      folders.mockResolvedValueOnce([{ folder, projectUrl: other, projectDir: linked }]);
+      await open();
+      folders.mockRejectedValueOnce(new Error('Timed out'));
+      await open();
+      await rm(file);
+      await open();
+      expect(launch).toHaveBeenCalledTimes(4);
+      expect(f.apiRequests).toHaveLength(5);
+    },
+  );
 
   test.each([
     'Guide/Day One.md',
@@ -860,6 +979,43 @@ test('an unpinned terminal resolves a synced folder from its cwd, nested or spel
   expect(await resolved(unbound)).toMatchObject({ ok: false });
   expect(existsSync(join(folder, '.openknowledge'))).toBe(false);
 });
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'an unreadable record blocks the enclosing Cloud brain and its short name, but not its qualified name',
+  async () => {
+    const f = await fixture();
+    await f.serveToken();
+    f.projects([{ id: 'cloud-id', qualifiedName: 'acme/notes' }]);
+    const stateRoot = join(f.home, '.openknowledge');
+    const folder = join(f.home, 'work');
+    const local = await createLocalFolderBrain('notes', {
+      stateRoot,
+      folder: join(folder, 'notes'),
+      channel: 'stable',
+    });
+    writeSyncedFolderRegistry(stateRoot, [
+      { folder, projectUrl: 'https://cloud.invalid/projects/cloud-id' },
+    ]);
+    await chmod(local.directory, 0o000);
+    try {
+      const brains = createBrainRouting({ ...f.options, startupCwd: local.contentRoot });
+      expect(await resolveFederated(brains, undefined)).toMatchObject({
+        ok: false,
+        error: { code: 'brain-required' },
+      });
+      expect(await resolveFederated(brains, 'notes')).toMatchObject({
+        ok: false,
+        error: { code: 'ambiguous-brain' },
+      });
+      expect(await resolveFederated(brains, 'acme/notes')).toMatchObject({
+        ok: true,
+        project: { scope: 'acme', name: 'notes' },
+      });
+    } finally {
+      await chmod(local.directory, 0o700);
+    }
+  },
+);
 
 test('inside a synced folder, a local brain keeps its own tree in any spelling, also once it is unreadable', async () => {
   const f = await fixture();

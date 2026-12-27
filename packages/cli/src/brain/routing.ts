@@ -47,7 +47,7 @@ import {
   servedByBrain,
   terminalCallNeed,
 } from './call-route.ts';
-import { createAppCloudBrains } from './cloud.ts';
+import { createAppCloudBrains, type DocumentLookup } from './cloud.ts';
 import {
   blockedConnection,
   blockedConnectionError,
@@ -186,7 +186,10 @@ export async function hasBrainPin(options: BrainRoutingOptions): Promise<boolean
 const BRAIN_REQUIRED =
   'Choose a brain with --brain. The `brains` command lists the ones you can reach.';
 
-type BrainOpenTarget = { readonly target: string };
+type BrainOpenTarget = {
+  readonly target: string;
+  readonly lookUpDocument?: (path: string) => Promise<DocumentLookup>;
+};
 
 export function createBrainRouting(options: BrainRoutingOptions): FederatedBrains & {
   opens(brain: FederatedBrain): Promise<boolean>;
