@@ -1157,14 +1157,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               }));
             if (renamed.preferred) {
               try {
-                await provenance.rekey(
-                  'global',
-                  input.name,
-                  input.toName,
-                  renamed.localHash === undefined
-                    ? { kind: 'unreadable' }
-                    : { kind: 'read', contentHash: renamed.localHash },
-                );
+                await provenance.rekey('global', input.name, input.toName, renamed.hashes);
               } catch (error) {
                 failures.push({ code: 'skill_import_record_not_moved', error });
               }

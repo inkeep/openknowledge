@@ -25,6 +25,7 @@ import {
   type WarningCode,
 } from '@inkeep/openknowledge-core/public-api';
 import { fetchWebsiteSkill } from '@inkeep/openknowledge-core/server';
+import { skillBundleContentHash } from '@inkeep/openknowledge-core/skills-catalog';
 import { agentWriteSession, parseAgentBodyFields } from '../agent-id.ts';
 import { normalizeSummary } from '../agent-write-summary.ts';
 import { BrainOperationError, CommittedChangeError } from '../brain-operation-error.ts';
@@ -68,10 +69,10 @@ import {
   ownLockEntry,
   skillsLockPath,
   skillsLockRecords,
+  transferredSkillEntry,
   transferSkillLockEntry,
   updateSkillLockEntry,
 } from '../skill-provenance.ts';
-import { contentHashOf } from '../skill-reimport-plan.ts';
 import { skillFolderWithin } from '../skill-source-folders.ts';
 import type { ServedSkill } from '../skills-served/catalog.ts';
 import {
@@ -856,14 +857,22 @@ function createMachineSkillMove(
           );
     const lockEntryIn = async (scope: SkillScope, skillName: string) =>
       ownLockEntry(await lockOf(scope).read(), skillName);
+    const companions = source.companions.map(({ path, base64 }) => ({
+      relPath: path,
+      content: null,
+      bytes: Buffer.from(base64, 'base64'),
+    }));
+    const hashes = {
+      before: skillBundleContentHash(source.files[0].text, companions),
+      after: skillBundleContentHash(copied.files[0].text, companions),
+      files: source.companions.map(({ path }) => path),
+    };
     const movedEntryLanded = async () => {
       try {
         const sourceEntry = await lockEntryIn(fromScope, name);
         const landed = await lockEntryIn(toScope, toName);
         if (sourceEntry === undefined || landed === undefined) return false;
-        const expected = { ...sourceEntry };
-        if (toScope === 'global') delete expected.baselineRef;
-        return isDeepStrictEqual(landed, expected);
+        return isDeepStrictEqual(landed, transferredSkillEntry(sourceEntry, toScope, hashes));
       } catch (error) {
         log.warn(
           { event: 'skill-move-scope.lock-entry-unverified', fromScope, toScope, err: error },
@@ -886,6 +895,7 @@ function createMachineSkillMove(
               toScope,
               name,
               toName,
+              hashes,
             );
           } catch (error) {
             if (!(await movedEntryLanded())) throw error;
@@ -907,24 +917,6 @@ function createMachineSkillMove(
           }
         },
       )) === true;
-    if (lockMoved) {
-      const notRefreshed = (reason: string) =>
-        `The skill moved to ${toScope}, but its recorded version could not be refreshed (${reason}), so it may show as modified.`;
-      await afterMove('local-hash', 'skill_version_not_refreshed', notRefreshed, async () => {
-        const localHash =
-          toScope === 'project'
-            ? path === undefined || store.provenance === undefined
-              ? undefined
-              : contentHashOf(await store.provenance.storedSkill(path))
-            : operations.find(toName)?.contentHash;
-        if (localHash === undefined)
-          warnings.push({
-            code: 'skill_version_not_refreshed',
-            detail: notRefreshed('the moved skill could not be read'),
-          });
-        else await updateSkillLockEntry(lockOf(toScope), toName, { localHash });
-      });
-    }
     const movedInto = path;
     if (lockMoved && toScope === 'project' && movedInto !== undefined)
       await afterMove(
@@ -933,6 +925,8 @@ function createMachineSkillMove(
         (reason) =>
           `${toName} moved into the brain, but its installed version was not recorded (${reason}), so it cannot be reverted to its installed version.`,
         async () => {
+          const entry = await lockEntryIn(toScope, toName);
+          if (entry?.localHash !== hashes.after) return;
           const baseline = await recordMoveBaseline(store, toName, movedInto);
           if (baseline.baselineRef !== undefined)
             await updateSkillLockEntry(lockOf(toScope), toName, {

@@ -46,6 +46,7 @@ import type {
   SourceSkillResult,
   SourceSkillWanted,
 } from './local-skill-sources.ts';
+import { skillRenameHashes } from './stored-skill-provenance.ts';
 import {
   type BrainSkillImportRequest,
   BrainSkillImportRequestSchema,
@@ -5698,6 +5699,7 @@ test('an imported skill renamed afterwards updates from its upstream name', () =
       source: 'acme/tools',
       skill: 'writer',
     });
+    const hashes = await skillRenameHashes(rig.store, '.agents/skills/writer', 'my-writer');
     for (const path of rig.folderFiles('writer')) {
       const text = await rig.read(path);
       const to = path.replace('.agents/skills/writer/', '.agents/skills/my-writer/');
@@ -5709,7 +5711,7 @@ test('an imported skill renamed afterwards updates from its upstream name', () =
     }
     await rig.fs.rm('/.agents/skills/writer', { recursive: true });
     await rig.refresh();
-    await rig.store.provenance.renamed('writer', 'my-writer', '.agents/skills/my-writer');
+    await rig.store.provenance.renamed('writer', 'my-writer', hashes);
     upstream[0] = writerV2();
     const fetched = rig.acquired.length;
 

@@ -92,13 +92,18 @@ describe('skill provenance lock writes', () => {
       },
     });
 
-    await provenance().rekey('project', 'foo', 'bar', read('new'));
+    await provenance().rekey('project', 'foo', 'bar', {
+      before: 'old',
+      after: 'new',
+      files: ['guide.md'],
+    });
 
     expect(brainLock()).toEqual({
       bar: {
         source: 'acme',
         contentHash: 'c',
         localHash: 'new',
+        files: ['guide.md'],
         baselineRef: 'a.capture-1',
         importedAt: '2026-10-01T00:00:00Z',
       },
@@ -108,7 +113,7 @@ describe('skill provenance lock writes', () => {
   test('renaming a skill with no recorded import records nothing', async () => {
     writeLock(skillsLockPath(brainDir), {});
 
-    await provenance().rekey('project', 'foo', 'bar', read('new'));
+    await provenance().rekey('project', 'foo', 'bar', { before: 'old', after: 'new', files: [] });
 
     expect(brainLock()).toEqual({});
   });
@@ -116,12 +121,18 @@ describe('skill provenance lock writes', () => {
   test('a skill named like an object property is never taken for a recorded import', async () => {
     writeLock(skillsLockPath(brainDir), {});
 
-    await provenance().rekey('project', 'constructor', 'renamed', read('new'));
+    await provenance().rekey('project', 'constructor', 'renamed', {
+      before: 'old',
+      after: 'new',
+      files: [],
+    });
     const moved = await transferSkillLockEntry(
       skillsLockRecords(skillsLockPath(brainDir)),
       skillsLockRecords(skillsLockPath(home, 'global')),
       'global',
       'constructor',
+      'renamed',
+      { before: 'old', after: 'new', files: [] },
     );
 
     expect(moved).toBe(false);
@@ -160,12 +171,19 @@ describe('skill provenance lock writes', () => {
       'global',
       'foo',
       'bar',
+      { before: 'old', after: 'new', files: [] },
     );
 
     expect(moved).toBe(true);
     expect(brainLock()).toEqual({});
     expect(readSkillsLockFile(skillsLockPath(home, 'global')).skills).toEqual({
-      bar: { source: 'acme', contentHash: 'c', importedAt: '2026-10-01T00:00:00Z' },
+      bar: {
+        source: 'acme',
+        files: [],
+        contentHash: 'c',
+        localHash: 'unknown',
+        importedAt: '2026-10-01T00:00:00Z',
+      },
     });
   });
 });

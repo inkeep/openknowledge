@@ -20,6 +20,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { GIT_INDEX_LOCK } from '@inkeep/openknowledge-core/git-repository';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import { skillBundleContentHash } from '@inkeep/openknowledge-core/skills-catalog/bundle-hash';
 import {
   AcpRegistry,
   createMutationGate,
@@ -1651,11 +1652,11 @@ test("a move carries an imported skill's lock entry to the other scope, unmodifi
   const home = join(folder, '..', 'home');
   await mkdir(join(home, '.claude/skills'), { recursive: true });
   await importBrainSkill(host.url, 'notes', MOVED_SKILL);
-  await brainRecords(host).change(() => ({
+  await brainRecords(host).change(({ notes }) => ({
     notes: {
       source: ACME,
       contentHash: 'upstream-hash',
-      localHash: 'pre-move-local-hash',
+      localHash: notes.localHash,
       baselineRef: 'a.before-the-move',
       importedAt: '2026-07-29T12:00:00.000Z',
     },
@@ -1692,22 +1693,36 @@ test("a move carries an imported skill's lock entry to the other scope, unmodifi
   expect(brainRow).toMatchObject({ origin: { source: ACME }, revertable: true, modified: false });
 }, 120_000);
 
-test('a locked skill moved under a new name keeps its recorded source under that name only, unmodified in both scopes', async () => {
+test.each([false, true])(
+  'a locked skill moved under a new name keeps its source and edit status in both scopes (edited: %s)',
+  moveImportedSkill,
+  120_000,
+);
+
+async function moveImportedSkill(edited: boolean) {
   const { host, folder } = await boot();
   const home = join(folder, '..', 'home');
   const machineNotes = await seedHomeSkill(home, 'notes', {
     'SKILL.md': '---\nname: notes\ndescription: Already on the machine.\n---\n# Machine notes\n',
   });
   await importBrainSkill(host.url, 'notes', MOVED_SKILL);
-  await brainRecords(host).change(() => ({
+  await brainRecords(host).change(({ notes }) => ({
     notes: {
       source: ACME,
       contentHash: 'upstream-hash',
-      localHash: 'pre-move-local-hash',
+      localHash: notes.localHash,
       importedAt: '2026-07-29T12:00:00.000Z',
     },
   }));
 
+  if (edited) {
+    const changed = await fetch(`${host.url}/v1/brains/local/skills/notes`, {
+      method: 'PATCH',
+      headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
+      body: JSON.stringify({ body: '# Mine\n' }),
+    });
+    expect(await changed.json()).toMatchObject({ modified: true });
+  }
   const toMachine = await moveScope(host.url, {
     name: 'notes',
     toName: 'field-notes',
@@ -1719,7 +1734,7 @@ test('a locked skill moved under a new name keeps its recorded source under that
   expect(Object.keys(await lockEntries(home))).toEqual(['field-notes']);
   expect(await brainEntries(host)).toEqual({});
   const machineRow = await machineSkill(home, 'field-notes');
-  expect(machineRow).toMatchObject({ origin: { source: ACME }, modified: false });
+  expect(machineRow).toMatchObject({ origin: { source: ACME }, modified: edited });
   expect(await readFile(join(machineNotes, 'SKILL.md'), 'utf8')).toContain('# Machine notes');
 
   const toBrain = await moveScope(host.url, {
@@ -1732,15 +1747,18 @@ test('a locked skill moved under a new name keeps its recorded source under that
   expect(toBrain.status, await toBrain.clone().text()).toBe(200);
   expect(await lockEntries(home)).toEqual({});
   expect(Object.keys(await brainEntries(host))).toEqual(['trail-notes']);
-  expect((await brainEntries(host))['trail-notes']?.baselineRef).toEqual(expect.any(String));
   const listed = await fetch(`${host.url}/v1/brains/local/skills`, {
     headers: { 'openknowledge-connection-type': 'cli' },
   });
   expect(listed.status).toBe(200);
   const { items } = (await listed.json()) as { items: Record<string, unknown>[] };
   const brainRow = items.find((skill) => skill.name === 'trail-notes');
-  expect(brainRow).toMatchObject({ origin: { source: ACME }, revertable: true, modified: false });
-}, 120_000);
+  expect(brainRow).toMatchObject({
+    origin: { source: ACME },
+    revertable: !edited,
+    modified: edited,
+  });
+}
 
 test('a move whose destination skills-lock.json cannot be read still moves the skill, and names the entry it could not move', async () => {
   const { host, folder } = await boot();
@@ -1803,6 +1821,12 @@ test('a move into the brain records the installed version and links no editor', 
         notes: {
           source: ACME,
           contentHash: 'upstream-hash',
+          localHash: skillBundleContentHash(MOVED_SKILL['SKILL.md'], [
+            {
+              relPath: 'references/field notes.md',
+              content: MOVED_SKILL['references/field notes.md'],
+            },
+          ]),
           importedAt: '2026-07-29T12:00:00.000Z',
         },
       },
@@ -1822,6 +1846,7 @@ test('a move into the brain records the installed version and links no editor', 
   const entry = (await brainEntries()).notes;
   expect(entry).toMatchObject({
     source: ACME,
+    files: ['references/field notes.md'],
     localHash: expect.stringMatching(/^[0-9a-f]{64}$/),
   });
   expect(entry?.baselineRef).toEqual(expect.any(String));
@@ -1855,11 +1880,11 @@ test.each([
     }
     await importBrainSkill(host.url, 'notes', MOVED_SKILL);
     const records = brainRecords(host);
-    await records.change(() => ({
+    await records.change(({ notes }) => ({
       notes: {
         source: ACME,
         contentHash: 'upstream-hash',
-        localHash: 'pre-move-local-hash',
+        localHash: notes.localHash,
         importedAt: '2026-07-29T12:00:00.000Z',
         baselineRef: '0123456789abcdef0123456789abcdef01234567',
       },

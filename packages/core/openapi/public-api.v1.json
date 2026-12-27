@@ -12203,7 +12203,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -12496,7 +12496,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -12690,7 +12690,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -12887,7 +12887,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -13054,7 +13054,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -13235,7 +13235,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",
@@ -13405,7 +13405,7 @@
           },
           "modified": {
             "type": "boolean",
-            "description": "Whether the skill differs from its original import or plugin copy. Always false for built-in skills."
+            "description": "Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills."
           },
           "revertable": {
             "type": "boolean",

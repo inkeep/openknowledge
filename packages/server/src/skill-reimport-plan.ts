@@ -28,6 +28,27 @@ export function withStoredHash(entry: SkillLockEntry, stored: SkillContentRead):
   return stored.kind === 'read' ? { ...rest, localHash: stored.contentHash } : rest;
 }
 
+export interface SkillRenameHashes {
+  readonly before: string;
+  readonly after: string;
+  readonly files: readonly string[];
+}
+
+const UNKNOWN_INSTALLED_HASH = 'unknown';
+
+export function renamedSkillEntry(
+  entry: SkillLockEntry,
+  hashes: SkillRenameHashes | undefined,
+): SkillLockEntry {
+  if (hashes && entry.localHash === hashes.before)
+    return { ...entry, localHash: hashes.after, files: entry.files ?? [...hashes.files] };
+  return {
+    ...entry,
+    localHash: entry.localHash ?? UNKNOWN_INSTALLED_HASH,
+    files: entry.files ?? [],
+  };
+}
+
 export function differsFromImport(
   entry: Pick<SkillLockEntry, 'localHash'>,
   stored: SkillContentRead,

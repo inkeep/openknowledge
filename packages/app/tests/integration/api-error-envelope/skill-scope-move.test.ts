@@ -254,14 +254,15 @@ describe('E2: atomic skills.moveScope', () => {
     const brainRecords = await server.readSkillImports();
     expect(globalLock.skills[N]).toBeUndefined();
     expect(brainRecords[N]?.source).toBe('https://github.com/acme/skills');
-    expect(brainRecords[N]?.localHash).not.toBe('pre-move-local-hash');
+    expect(brainRecords[N]?.localHash).toBe('pre-move-local-hash');
     expect(existsSync(join(server.contentDir, '.agents', 'skills', N, 'SKILL.md'))).toBe(true);
     for (const editor of ['.claude', '.cursor'])
       expect(existsSync(join(server.contentDir, editor, 'skills', N))).toBe(false);
 
     const listed = (await cliFetch(brainApiUrl(server.port, 'skills')).then((r) => r.json())) as {
-      items: Array<{ name: string; origin: { source: string } | null }>;
+      items: Array<{ name: string; modified: boolean; origin: { source: string } | null }>;
     };
+    expect(listed.items.find((skill) => skill.name === N)?.modified).toBe(true);
     expect(listed.items.find((skill) => skill.name === N)?.origin?.source).toBe(
       'https://github.com/acme/skills',
     );

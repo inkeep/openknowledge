@@ -62,13 +62,15 @@ describe('skill rename moves, never copies (PRD-7603)', () => {
       }),
     });
     expect(created.status).toBe(201);
+    const skillMd = join(server.contentDir, '.agents/skills/foo/SKILL.md');
+    await pollUntil(() => existsSync(skillMd), 10_000, 100, 'the new skill in the folder');
 
     await server.changeSkillImports((records) => ({
       ...records,
       foo: {
         source: 'https://github.com/acme/skills',
         contentHash: 'upstream-hash',
-        localHash: 'pre-rename-local-hash',
+        localHash: skillBundleContentHash(readFileSync(skillMd, 'utf8'), []),
         importedAt: '2026-07-29T12:00:00.000Z',
       },
     }));
@@ -98,6 +100,17 @@ describe('skill rename moves, never copies (PRD-7603)', () => {
     expect(rename.status).toBe(200);
     const moved = (await rename.json()) as { name: string; path: string };
     expect(moved.name).toBe('bar');
+    await pollUntil(
+      () =>
+        (['claude', 'cursor'] as const).every(
+          (editor) =>
+            existsSync(editorCopy(editor, 'bar')) &&
+            readFileSync(editorCopy(editor, 'bar'), 'utf-8').includes('name: bar'),
+        ),
+      10_000,
+      100,
+      'the renamed skill in both editors',
+    );
 
     expect(existsSync(editorCopy('claude', 'foo'))).toBe(false);
     expect(existsSync(editorCopy('cursor', 'foo'))).toBe(false);

@@ -88,6 +88,7 @@ import {
   skillProjectionRoots,
 } from './skill-projection.ts';
 import { rewriteSkillRefsAcrossScope } from './skill-ref-rename.ts';
+import type { SkillRenameHashes } from './skill-reimport-plan.ts';
 import { skillFolderWithin } from './skill-source-folders.ts';
 import type { SkillInlineImportRequest } from './skills-served/studio-api-contract.ts';
 import { wellFormedSkillName } from './skills-served/studio-reads.ts';
@@ -560,7 +561,7 @@ type MachineSkillRename =
       readonly from: string;
       readonly to: string;
       readonly preferred: boolean;
-      readonly localHash: string | undefined;
+      readonly hashes: SkillRenameHashes | undefined;
       readonly bookkeepingFailures: readonly MachineSkillRenameFailure[];
       readonly contentEditError?: MachineSkillRenameContentError;
     };
@@ -1659,6 +1660,22 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     return changing(async (): Promise<MachineSkillRename> => {
       const failure = host === undefined ? undefined : selectionFailure(selected);
       if (failure) return failure;
+      let before: Omit<SkillRenameHashes, 'after'> | undefined;
+      if (preferred) {
+        try {
+          const bundle = parseSkillDir(fromAbs);
+          if (bundle !== null)
+            before = {
+              before: bundle.contentHash,
+              files: bundle.files.map((file) => file.relPath),
+            };
+        } catch (err) {
+          log.warn(
+            { event: 'skill-provenance.local-hash-failed', operation: 'rename', fromName, err },
+            'could not hash the Global skill before its rename; its recorded hash stays as it is',
+          );
+        }
+      }
       const moved = await applySkillMove({
         skillsRoot,
         fromName,
@@ -1791,7 +1808,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         from: skillFolderWithin(home, fromAbs),
         to: skillFolderWithin(home, toAbs),
         preferred,
-        localHash,
+        hashes: before && localHash !== undefined ? { ...before, after: localHash } : undefined,
         bookkeepingFailures,
         ...(contentEditError === null ? {} : { contentEditError }),
       };

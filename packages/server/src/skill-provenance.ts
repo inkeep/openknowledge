@@ -28,7 +28,9 @@ import { createSkillLocations, type SkillScope } from './skill-locations.ts';
 import {
   differsFromImport,
   type RecordedFolderUpdate,
+  renamedSkillEntry,
   type SkillContentRead,
+  type SkillRenameHashes,
   withRecordedFolder,
   withStoredHash,
 } from './skill-reimport-plan.ts';
@@ -117,7 +119,7 @@ export interface SkillProvenance {
     scope: SkillScope,
     fromName: string,
     toName: string,
-    stored: SkillContentRead,
+    hashes: SkillRenameHashes | undefined,
     authority?: BrainActionAuthority,
   ): Promise<void>;
   listPass(): SkillProvenanceListPass;
@@ -202,17 +204,28 @@ function withoutRecord(records: SkillImportRecords, name: string): SkillImportRe
   return rest;
 }
 
+export function transferredSkillEntry(
+  entry: SkillLockEntry,
+  toScope: SkillScope,
+  hashes: SkillRenameHashes,
+): SkillLockEntry {
+  const moved = renamedSkillEntry(entry, hashes);
+  if (toScope === 'project') return moved;
+  const { baselineRef: _projectOnly, ...global } = moved;
+  return global;
+}
+
 export async function transferSkillLockEntry(
   from: SkillImportRecordStore,
   to: SkillImportRecordStore,
   toScope: SkillScope,
   name: string,
-  toName: string = name,
+  toName: string,
+  hashes: SkillRenameHashes,
 ): Promise<boolean> {
   const entry = ownLockEntry(await from.read(), name);
   if (!entry) return false;
-  const movedEntry = { ...entry };
-  if (toScope === 'global') delete movedEntry.baselineRef;
+  const movedEntry = transferredSkillEntry(entry, toScope, hashes);
   await to.change((records) => ({ ...records, [toName]: movedEntry }));
   await from.change((records) => withoutRecord(records, name));
   return true;
@@ -331,14 +344,17 @@ export function createSkillProvenance(options: SkillProvenanceOptions): SkillPro
         target.records.change((records) => ({ ...records, [record.name]: entry }), authority),
       );
     },
-    async rekey(scope, fromName, toName, stored, authority) {
+    async rekey(scope, fromName, toName, hashes, authority) {
       const target = recordsOf(scope);
       if (target === undefined) return;
       await lockWrite('rename', scope, toName, target.where, () =>
         target.records.change((records) => {
           const entry = ownLockEntry(records, fromName);
           if (!entry) return records;
-          return { ...withoutRecord(records, fromName), [toName]: withStoredHash(entry, stored) };
+          return {
+            ...withoutRecord(records, fromName),
+            [toName]: renamedSkillEntry(entry, hashes),
+          };
         }, authority),
       );
     },

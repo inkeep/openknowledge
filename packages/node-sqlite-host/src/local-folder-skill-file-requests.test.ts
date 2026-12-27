@@ -80,6 +80,18 @@ function stubSkillsSh(files: () => Record<string, string>): void {
 const importTool = (host: LocalFolderHost) =>
   v1(host, 'POST', '/skills/import', { source: 'acme/tools', skill: 'tool' });
 
+async function importStarter(host: LocalFolderHost) {
+  const imported = await importTool(host);
+  expect(imported.status, await imported.clone().text()).toBe(201);
+  const records = host.localBrain.storage.skillImports;
+  if (!records) throw new Error('Missing skill import store');
+  await records.change(({ tool }) => {
+    const { files: _files, localHash: folderHash, ...starter } = tool;
+    if (folderHash === undefined) throw new Error('The import recorded no hash of its folder');
+    return { tool: { ...starter, contentHash: folderHash } };
+  });
+}
+
 test('a refused Markdown bundle-file write names the content control', async () => {
   const { host, skillDir } = await bootFolder();
 
@@ -304,3 +316,109 @@ test('a folder named only by a page suffix inside a skill can still be renamed',
   expect(moved.status, JSON.stringify(moved.body)).toBe(200);
   expect(readdirSync(join(skillDir, 'references')).sort()).toEqual(['notes']);
 });
+
+test.each([true, false])('a renamed import keeps its edit status (edited: %s)', async (edited) => {
+  const { host } = await bootFolder();
+  let upstream = TOOL_V1;
+  stubSkillsSh(() => ({ 'SKILL.md': upstream }));
+  const imported = await importTool(host);
+  expect(imported.status, await imported.clone().text()).toBe(201);
+  if (edited) {
+    const changed = await v1(host, 'PATCH', '/skills/tool', { body: '# Mine\n' });
+    expect(await changed.json()).toMatchObject({ modified: true });
+  }
+  const renamed = await v1(host, 'POST', '/skills/tool/rename', { toName: 'draft' });
+  expect.soft(await renamed.json()).toMatchObject({ name: 'draft', modified: edited });
+  upstream = TOOL_V2;
+  const preview = await v1(host, 'GET', '/skills/draft/upstream');
+  expect(await preview.json()).toMatchObject({ updateAvailable: true });
+  const listed = await v1(host, 'GET', '/skills/draft?includeContent=true');
+  expect.soft(await listed.json()).toMatchObject({
+    modified: edited,
+    files: [{ path: 'SKILL.md', text: expect.stringContaining(edited ? '# Mine' : '# Before') }],
+  });
+  const updated = await v1(host, 'POST', '/skills/draft/reimport', {});
+  expect(await updated.json()).toMatchObject({ updated: true, modified: false });
+  const latest = await v1(host, 'GET', '/skills/draft?includeContent=true');
+  expect(await latest.json()).toMatchObject({
+    files: [{ path: 'SKILL.md', text: expect.stringContaining('# After') }],
+  });
+});
+
+test.each([
+  { page: 'there when version 0 recorded it', renames: ['draft', 'tool'], collision: false },
+  { page: 'added before the rename', renames: ['draft'], collision: false },
+  { page: 'added before the rename', renames: ['draft'], collision: true },
+  { page: 'added after the rename', renames: ['draft'], collision: true },
+])(
+  'a starter skill renamed to $renames counts as changed and keeps a page $page (source adds the path: $collision)',
+  async ({ page, renames, collision }) => {
+    const { host } = await bootFolder();
+    const recorded = page === 'there when version 0 recorded it';
+    let upstream: Record<string, string> = {
+      'SKILL.md': TOOL_V1,
+      ...(recorded && { 'notes.md': 'Mine\n' }),
+    };
+    stubSkillsSh(() => upstream);
+    await importStarter(host);
+    const addPage = async (folder: string) => {
+      const added = await v1(host, 'POST', '/documents', {
+        path: `.agents/skills/${folder}/notes.md`,
+        content: 'Mine\n',
+      });
+      expect(added.status, await added.clone().text()).toBe(201);
+    };
+    if (page === 'added before the rename') await addPage('tool');
+    let name = 'tool';
+    for (const toName of renames) {
+      const renamed = await v1(host, 'POST', `/skills/${name}/rename`, { toName });
+      expect(await renamed.json()).toMatchObject({ name: toName, modified: true });
+      name = toName;
+    }
+    if (page === 'added after the rename') await addPage(name);
+    upstream = { 'SKILL.md': TOOL_V2, ...(collision && { 'notes.md': 'Theirs\n' }) };
+    const update = await v1(host, 'POST', `/skills/${name}/reimport`, {});
+    if (collision) {
+      expect.soft(update.status).toBe(409);
+      expect.soft(await update.text()).toContain(`.agents/skills/${name}/notes.md`);
+    } else expect(await update.json()).toMatchObject({ updated: true, modified: false });
+    const read = await v1(host, 'GET', `/skills/${name}?includeContent=true`);
+    expect(await read.json()).toMatchObject({
+      files: expect.arrayContaining([
+        { path: 'notes.md', text: 'Mine\n' },
+        { path: 'SKILL.md', text: expect.stringContaining(collision ? '# Before' : '# After') },
+      ]),
+    });
+  },
+);
+
+test.each([
+  { copy: 'second', imported: 'tool', own: 'draft' },
+  { copy: 'first', imported: 'draft', own: 'tool' },
+])(
+  'of two different skills with one name, the first keeps the import when the $copy is renamed',
+  async ({ copy, imported, own }) => {
+    const { host } = await bootFolder();
+    stubSkillsSh(() => ({ 'SKILL.md': TOOL_V1 }));
+    const send = async (method: string, path: string, body?: object) => {
+      const response = await v1(host, method, path, body);
+      expect(response.ok, await response.clone().text()).toBe(true);
+      return response.json();
+    };
+    await send('POST', '/skills/import', { source: 'acme/tools', skill: 'tool' });
+    await send('POST', '/documents', { path: '.claude/skills/tool/SKILL.md', content: TOOL_V2 });
+    const { forks } = (await send('GET', '/skills/tool')) as { forks: { folderId: string }[] };
+    expect(forks).toHaveLength(1);
+
+    await send('POST', '/skills/tool/rename', {
+      toName: 'draft',
+      ...(copy === 'second' && { folderId: forks[0].folderId }),
+    });
+
+    expect.soft(await send('GET', `/skills/${imported}`)).toMatchObject({
+      origin: { source: 'acme/tools' },
+      modified: false,
+    });
+    expect(await send('GET', `/skills/${own}`)).toMatchObject({ origin: null, modified: false });
+  },
+);

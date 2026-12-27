@@ -6,7 +6,11 @@ import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
 import type { AssetStore, SkillImportRecords } from '../storage/providers.ts';
 import { streamedAssets } from './catalog.test-helper.ts';
 import { createSkillCatalog, exceedsServingLimits, type SkillCatalog } from './catalog.ts';
-import { storedSkillBundle, storedSkillProvenanceHost } from './stored-skill-provenance.ts';
+import {
+  skillRenameHashes,
+  storedSkillBundle,
+  storedSkillProvenanceHost,
+} from './stored-skill-provenance.ts';
 
 const FOLDER = '.agents/skills/pdf';
 const SKILL_MD = '---\nname: pdf\ndescription: PDF.\n---\n\n# PDF\n';
@@ -146,9 +150,13 @@ describe('an imported skill whose folder is past the serving limits', () => {
     const { catalog, readStoredHead } = skillStore({ 'SKILL.md': SKILL_MD }, largeFiles);
     const { current, provenance } = writing({ catalog, readStoredHead }, records);
 
-    await provenance.renamed('pdf', 'pdf-forms', FOLDER);
+    await provenance.renamed(
+      'pdf',
+      'pdf-forms',
+      await skillRenameHashes({ catalog, readStoredHead }, FOLDER, 'pdf-forms'),
+    );
 
-    expect(current()).toEqual({ 'pdf-forms': records.pdf });
+    expect(current()).toEqual({ 'pdf-forms': { ...records.pdf, files: [] } });
   });
 
   test('keeps the hash its import recorded when an update leaves it past the limits', async () => {

@@ -129,6 +129,9 @@ test('a replaced skill is one trash entry at its own path, and stored files a la
   expect(await restore(replaced.id)).toMatchObject({ restoredPath: folder });
   expect(await readFile(join(rig.folder, folder, 'SKILL.md'), 'utf8')).toBe(manifest('One'));
   expect([...(await readFile(stored))]).toEqual([0, 255, 1]);
+  expect((await call(host, 'GET', 'skills/tidy')).body).toMatchObject({
+    origin: { source: 'global:tidy' },
+  });
 }, 60_000);
 
 test('a page added after install goes to the trash when the skill is reverted', async () => {

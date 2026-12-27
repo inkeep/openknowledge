@@ -254,7 +254,7 @@ export const BrainSkillMetadataSchema = z.strictObject({
   }),
   modified: z.boolean().meta({
     description:
-      'Whether the skill differs from its original import or plugin copy. Always false for built-in skills.',
+      'Whether the skill differs from its original import or plugin copy, or that original is not known after a rename or move. Always false for built-in skills.',
   }),
   revertable: z.boolean().meta({
     description:

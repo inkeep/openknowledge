@@ -12,7 +12,11 @@ import { readSkillsLockFile } from '../skills-lock-store.ts';
 import { publicSkillFetchTransports } from '../skills-marketplace/fetch-transports.test-helper.ts';
 import { catalogOfFiles } from './catalog.test-helper.ts';
 import type { ServedSkill, SkillCatalog } from './catalog.ts';
-import { studioSkillProvenanceHost } from './studio-provenance.ts';
+import { skillRenameHashes } from './stored-skill-provenance.ts';
+import {
+  type StudioSkillProvenanceWriter,
+  studioSkillProvenanceHost,
+} from './studio-provenance.ts';
 import { importStudioSkill, type StudioSkillStore } from './studio-writes.ts';
 
 const BOM = '\uFEFF';
@@ -268,43 +272,47 @@ test('a listed skill whose bytes cannot be read keeps its origin and lists witho
 });
 
 test('a rename records the hash of the stored text while the catalog still serves the old text', async () => {
-  writeLock('before-rename');
+  const imported = nodeHash();
+  assert(imported);
+  writeLock(imported);
   const renamedSkillMd = skillMd.replace('name: pdf', 'name: pdf-forms');
   const stored = new Map([
-    [`${folder}/SKILL.md`, renamedSkillMd],
+    [`${folder}/SKILL.md`, skillMd],
     [`${folder}/references/guide.md`, guide],
   ]);
-  const provenance = host().forStore({
-    catalog: serving({ 'SKILL.md': skillMd, 'references/guide.md': guide }),
+  const store: StudioSkillProvenanceWriter = {
+    catalog: serving({ 'SKILL.md': '# Stale text', 'references/guide.md': guide }),
     readStoredHead: async (name) => {
       const content = stored.get(name);
       return content === undefined ? { ok: false, reason: 'not-found' } : { ok: true, content };
     },
     importedBy: 'test-writer',
     authority: async () => undefined,
-  });
+  };
 
-  await provenance.renamed('pdf', 'pdf-forms', folder);
+  const hashes = await skillRenameHashes(store, folder, 'pdf-forms');
+  await host().forStore(store).renamed('pdf', 'pdf-forms', hashes);
 
   expect(lockedSkills()['pdf-forms']?.localHash).toBe(nodeHash(renamedSkillMd));
   expect(nodeHash(renamedSkillMd)).not.toBe(nodeHash());
 });
 
-test('a rename whose stored copy cannot be hashed drops the old local hash, so the skill does not list as Modified', async () => {
-  const oldHash = nodeHash();
-  assert(oldHash);
-  writeLock(oldHash);
-  const provenance = host().forStore({
+test('a rename whose stored copy cannot be hashed keeps the import hash so later reads show Modified', async () => {
+  const imported = nodeHash();
+  assert(imported);
+  writeLock(imported);
+  const store: StudioSkillProvenanceWriter = {
     catalog: serving({ 'SKILL.md': skillMd, 'references/guide.md': guide }),
     readStoredHead: () => Promise.reject(new Error('store unavailable')),
     importedBy: 'test-writer',
     authority: async () => undefined,
-  });
+  };
 
-  await provenance.renamed('pdf', 'pdf-forms', folder);
+  const hashes = await skillRenameHashes(store, folder, 'pdf-forms');
+  await host().forStore(store).renamed('pdf', 'pdf-forms', hashes);
 
   expect(lockedSkills()['pdf-forms']).toMatchObject({ source: 'acme/tools' });
-  expect(lockedSkills()['pdf-forms']).not.toHaveProperty('localHash');
+  expect(lockedSkills()['pdf-forms']?.localHash).toBe(imported);
   expect(
     await host()
       .forList(
@@ -315,6 +323,7 @@ test('a rename whose stored copy cannot be hashed drops the old local hash, so t
       )
       .fields({ ...pdf, name: 'pdf-forms' }),
   ).toEqual({
+    modified: true,
     origin: {
       source: 'acme/tools',
       publisher: null,
@@ -360,13 +369,20 @@ describe('an imported skill past the serving limits', () => {
   test('keeps the hash its import recorded when it is renamed', async () => {
     writeLock('as-imported');
 
-    await writer(catalogOfFiles([manifest, ...past['17 MiB']])).renamed('pdf', 'pdf-forms', folder);
+    const catalog = catalogOfFiles([manifest, ...past['17 MiB']]);
+    const hashes = await skillRenameHashes(
+      { catalog, readStoredHead: () => Promise.reject(new Error('its pages are not read')) },
+      folder,
+      'pdf-forms',
+    );
+    await writer(catalog).renamed('pdf', 'pdf-forms', hashes);
 
     expect(lockedSkills()).toEqual({
       'pdf-forms': {
         source: 'acme/tools',
         contentHash: 'upstream',
         localHash: 'as-imported',
+        files: [],
         importedAt: '2026-10-01T00:00:00.000Z',
       },
     });

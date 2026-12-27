@@ -591,15 +591,17 @@ test('a Global copy that cannot be put back after a temporary file turns up keep
   expect(readFileSync(join(claude, 'other.md'), 'utf-8')).toBe('another writer');
 });
 
-function beforeRemoval(home: string, intervene: () => void) {
+function beforeQueued(home: string, queue: 'changing' | 'removing', intervene: () => void) {
   const catalog = machineCatalog.createMachineSkillCatalog(home);
-  const removing = catalog.removing;
-  catalog.removing = (write) =>
-    removing(() => {
+  const run = catalog[queue];
+  const intervened: typeof run = (write) =>
+    run(() => {
       intervene();
       return write();
     });
-  const make = vi.spyOn(machineCatalog, 'createMachineSkillCatalog').mockReturnValueOnce(catalog);
+  const make = vi
+    .spyOn(machineCatalog, 'createMachineSkillCatalog')
+    .mockReturnValueOnce({ ...catalog, [queue]: intervened });
   onTestFinished(() => make.mockRestore());
 }
 
@@ -609,7 +611,7 @@ test('a disconnect while Global removal waits preserves the source and destinati
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'SKILL.md'), globalSkillMd('pdf'));
   const cancel = new AbortController();
-  beforeRemoval(home, () => cancel.abort());
+  beforeQueued(home, 'removing', () => cancel.abort());
   const { state, brain } = fakeBrain();
   const { handle } = createDeviceSkillsApi({ home, brain });
   await handle(new Request(globalToBrainRequest(), { signal: cancel.signal }));
@@ -1887,7 +1889,7 @@ test.each([
       change === 'edit'
         ? join(installed, 'SKILL.md')
         : join(other, change === 'draft' ? 'draft.txt' : 'SKILL.md');
-    beforeRemoval(home, () => {
+    beforeQueued(home, 'removing', () => {
       if (change !== 'edit') mkdirSync(other, { recursive: true });
       writeFileSync(file, [text, 'Saved while waiting.', ''].join('\n'));
     });
@@ -1912,7 +1914,9 @@ test('resolving a fork stops when the losing skill changes before deletion', asy
   writeFileSync(join(agents, 'SKILL.md'), text);
   const file = join(claude, 'SKILL.md');
   writeFileSync(file, [text, 'Other copy.'].join('\n'));
-  beforeRemoval(home, () => writeFileSync(file, [text, 'Saved while waiting.'].join('\n')));
+  beforeQueued(home, 'removing', () =>
+    writeFileSync(file, [text, 'Saved while waiting.'].join('\n')),
+  );
   const result = await deviceSkillRequest(home)('POST', 'pdf/resolve-fork', { keep: 'agents' });
   expect(result).toMatchObject({
     status: 409,
@@ -2440,4 +2444,55 @@ test('a tool whose identical Global copy has a SKILL.md that links out of its fo
   expect(await remove('?host=claude')).toMatchObject({ status: 200, body: { existed: false } });
   expect(exists('.claude/skills')).toBe(true);
   expect(exists('.agents/skills')).toBe(true);
+});
+
+test.each([true, false])(
+  'a renamed Global import keeps its edit status (edited: %s)',
+  async (edited) => {
+    const { dir, request, skillMd, publish } = await importedGlobalBundle();
+    if (edited) writeFileSync(join(dir, 'guide.md'), 'Mine');
+    expect(await request('GET', 'writer')).toMatchObject({ body: { modified: edited } });
+    expect.soft(await request('POST', 'writer/rename', { toName: 'draft' })).toMatchObject({
+      status: 200,
+      body: { modified: edited },
+    });
+    publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2' });
+    expect(await request('POST', 'draft/reimport', {})).toMatchObject({
+      status: 200,
+      body: { updated: true, modified: false },
+    });
+  },
+);
+
+test('rewriting skill references during a Global rename is not a local edit', async () => {
+  const home = skillCopyFixture();
+  const dir = join(home, '.agents/skills/writer');
+  mkdirSync(join(dir, 'references'), { recursive: true });
+  writeFileSync(
+    join(dir, 'SKILL.md'),
+    '---\nname: writer\ndescription: Writes.\n---\nRun /writer.\n',
+  );
+  writeFileSync(join(dir, 'references/guide.md'), 'See /writer.');
+  const request = deviceSkillRequest(home);
+  await provenance.skillsLockRecords(provenance.skillsLockPath(home, 'global')).change(() => ({
+    writer: {
+      source: 'acme/tools',
+      contentHash: 'upstream',
+      localHash: skillHash(dir),
+      importedAt: '2026-10-01T00:00:00Z',
+    },
+  }));
+  const renamed = await request('POST', 'writer/rename', { toName: 'draft' });
+  expect(readFileSync(join(home, '.agents/skills/draft/references/guide.md'), 'utf8')).toBe(
+    'See /draft.',
+  );
+  expect(renamed).toMatchObject({ status: 200, body: { modified: false } });
+});
+
+test('a save that finishes while a Global rename waits still counts as an edit', async () => {
+  const { home, dir } = await importedGlobalBundle();
+  beforeQueued(home, 'changing', () => writeFileSync(join(dir, 'guide.md'), 'Mine'));
+  const renamed = await deviceSkillRequest(home)('POST', 'writer/rename', { toName: 'draft' });
+  expect(readFileSync(join(home, '.agents/skills/draft/guide.md'), 'utf8')).toBe('Mine');
+  expect(renamed).toMatchObject({ status: 200, body: { modified: true } });
 });

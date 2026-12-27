@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { skillBundleContentHash } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import { createTestServer, fetchSkillsList, globalSkills, type TestServer } from './test-harness';
@@ -44,7 +45,9 @@ async function importGlobal(name: string, hosts: readonly string[] = []): Promis
 }
 
 function recordImport(name: string, source: string): string {
-  const localHash = 'b'.repeat(64);
+  const localHash = skillBundleContentHash(skillMdOf(name), [
+    { relPath: 'references/notes.md', content: '# Notes\n' },
+  ]);
   const path = join(home, '.openknowledge', 'skills-lock.json');
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(

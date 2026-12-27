@@ -11,7 +11,11 @@ import type {
   SkillProvenance,
   SkillReimportRecord,
 } from '../skill-provenance.ts';
-import { contentHashOf, type SkillContentRead } from '../skill-reimport-plan.ts';
+import {
+  contentHashOf,
+  type SkillContentRead,
+  type SkillRenameHashes,
+} from '../skill-reimport-plan.ts';
 import type { ServedSkill, SkillCatalog } from './catalog.ts';
 import { bundleHash, servedSkillContent, storedSkillBundle } from './stored-skill-provenance.ts';
 import type { StudioSkillStore } from './studio-writes.ts';
@@ -34,7 +38,7 @@ export interface StudioSkillProvenance {
   bundleHash(files: readonly { readonly path: string; readonly bytes: Uint8Array }[]): string;
   importedByHash(contentHash: string): Promise<string | undefined>;
   imported(record: SkillImportRecord, folder: string): Promise<void>;
-  renamed(fromName: string, toName: string, folder: string): Promise<void>;
+  renamed(fromName: string, toName: string, hashes: SkillRenameHashes | undefined): Promise<void>;
   recordedSource(name: string, folder: string): Promise<RecordedSkillSource | null>;
   storedSkill(folder: string): Promise<StoredSkillRead>;
   gitTracked(folder: string): Promise<boolean | undefined>;
@@ -67,7 +71,7 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
   const storedContent = async (
     store: StudioSkillReads,
     folder: string,
-    operation: 'import' | 'rename' | 'reimport',
+    operation: 'import' | 'reimport',
   ): Promise<SkillContentRead> => {
     try {
       return await storedSkillBundle(store, folder);
@@ -94,14 +98,8 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
           await store.authority(),
         );
       },
-      renamed: async (fromName, toName, folder) =>
-        provenance.rekey(
-          'project',
-          fromName,
-          toName,
-          await storedContent(store, folder, 'rename'),
-          await store.authority(),
-        ),
+      renamed: async (fromName, toName, hashes) =>
+        provenance.rekey('project', fromName, toName, hashes, await store.authority()),
       recordedSource: async (name, folder) => {
         const entry = await provenance.reimportEntry('project', name, absDir(folder));
         return entry === null

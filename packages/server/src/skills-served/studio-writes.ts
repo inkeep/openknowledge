@@ -129,7 +129,7 @@ import {
   UNNAMED_SOURCE_SKILL,
 } from './local-skill-sources.ts';
 import { skillLinkRefusal, skillStoreRefusal } from './skill-store-refusals.ts';
-import { bundleHash, storedSkillBundle } from './stored-skill-provenance.ts';
+import { bundleHash, skillRenameHashes, storedSkillBundle } from './stored-skill-provenance.ts';
 import type { BrainSkillImportRequest, SkillInlineImportRequest } from './studio-api-contract.ts';
 import { acquireStudioSkill, skillSourceProblem } from './studio-marketplace.ts';
 import type { RecordedSkillSource, StudioSkillProvenance } from './studio-provenance.ts';
@@ -770,7 +770,9 @@ export async function renameStudioSkill(
   };
   const summary = request.summary ?? `skill-rename: ${request.fromName} -> ${request.toName}`;
   const links = store.links;
-  const warnings = await exclusively(store, async () => {
+  const hashes = store.provenance && (await skillRenameHashes(store, source.path, request.toName));
+  const { holdsImportRecord, warnings } = await exclusively(store, async () => {
+    const [first] = await skillsNamed(store.catalog, request.fromName);
     const relinks = links === undefined ? [] : linksIntoMoves(links, moves, request);
     const renamed: FolderMove[] = [];
     const unread: string[] = [];
@@ -806,26 +808,30 @@ export async function renameStudioSkill(
         if (copies.length > 0) await store.copies?.record(request.toName, copies);
       },
     );
-    return [
-      ...unread.map(
-        (skillMd): Warning => ({
-          code: 'skill_frontmatter_not_updated',
-          detail: `${skillMd} has frontmatter that could not be read, so its name was left as it was.`,
-        }),
-      ),
-      ...linksLeftAlone,
-      ...relinked,
-      ...keptCopies.map(
-        (kept): Warning => ({
-          code: 'skill_copy_kept',
-          detail: copyKeptWarning(request.fromName, kept, 'renamed'),
-        }),
-      ),
-    ];
+    return {
+      holdsImportRecord: first?.path === source.path,
+      warnings: [
+        ...unread.map(
+          (skillMd): Warning => ({
+            code: 'skill_frontmatter_not_updated',
+            detail: `${skillMd} has frontmatter that could not be read, so its name was left as it was.`,
+          }),
+        ),
+        ...linksLeftAlone,
+        ...relinked,
+        ...keptCopies.map(
+          (kept): Warning => ({
+            code: 'skill_copy_kept',
+            detail: copyKeptWarning(request.fromName, kept, 'renamed'),
+          }),
+        ),
+      ],
+    };
   });
   const to = `${posix.dirname(source.path)}/${request.toName}`;
   try {
-    await store.provenance?.renamed(request.fromName, request.toName, to);
+    if (holdsImportRecord)
+      await store.provenance?.renamed(request.fromName, request.toName, hashes);
   } catch (error) {
     warnings.push({
       code: 'skill_import_record_not_moved',
