@@ -841,7 +841,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
 
     if (e.key === 'Backspace' || e.key === 'Delete') {
       if (!isInnermostSelected) return;
-      if (target.matches('input, textarea')) return;
+      if (target.matches('input, textarea, video, audio')) return;
       e.preventDefault();
       try {
         const targetNode = resolveActionTarget('delete-keyboard');
@@ -998,6 +998,11 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           (!isChildOfComponent
             ? { 'data-drag-handle': '', draggable: 'true' }
             : { draggable: 'false', onDragStart: (e: React.DragEvent) => e.preventDefault() }))}
+        onFocus={(event: React.FocusEvent) => {
+          if (event.target instanceof HTMLMediaElement) {
+            event.target.ownerDocument.getSelection()?.removeAllRanges();
+          }
+        }}
         onClick={handleBodyClick}
         onKeyDown={handleKeyDown}
       >

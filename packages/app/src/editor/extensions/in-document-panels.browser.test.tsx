@@ -438,6 +438,7 @@ test.each([
   ['x', 'a wiki link', `> [!note]\n> [[${URL_OF_PLANS}]]\n`, ' [data-wiki-link]', 0],
   ['{Enter}', 'a player', '<video src="/clip.mp4" controls />\n', ' video', 0],
   ['{ }', 'a player', '<video src="/clip.mp4" controls />\n', ' video', 0],
+  ['{Backspace}', 'a player', '<video src="/clip.mp4" controls />\n', ' video', 0],
 ])(
   'in a selected block, %s on %s keeps the block and does not open its properties',
   async (key, _name, markdown, control, timesFollowed) => {

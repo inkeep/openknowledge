@@ -597,11 +597,32 @@ describe('around a block without content', () => {
     expect(blocks(editor.state.doc)).toEqual(['Paragraph above', 'kiwi', 'img', 'Paragraph below']);
   });
 
+  test('a swipe starting on a video leaves typing at the caret', async () => {
+    const editor = await mount(AROUND(PLAYER));
+    const video = await shownIn(editor, 'video[controls]');
+    caretAfter(editor, 'Paragraph above');
+    const selection = document.getSelection();
+    assert(selection);
+    const { anchorNode, anchorOffset } = selection;
+    expect(editor.view.dom.contains(anchorNode)).toBe(true);
+    const touch = { bubbles: true, pointerType: 'touch' };
+    video.dispatchEvent(new PointerEvent('pointerdown', touch));
+    video.dispatchEvent(new PointerEvent('pointercancel', touch));
+    expect(selection.anchorNode).toBe(anchorNode);
+    expect(selection.anchorOffset).toBe(anchorOffset);
+    await userEvent.keyboard('x');
+    expect(blocks(editor.state.doc)).toEqual(['Paragraph abovex', 'video', 'Paragraph below']);
+  });
+
   test('keys pressed after a click on a video go to the player', async () => {
     const editor = await mount(AROUND(PLAYER));
     const video = await shownIn(editor, 'video[controls]');
     caretAfter(editor, 'Paragraph above');
+    const selection = document.getSelection();
+    assert(selection);
+    expect(editor.view.dom.contains(selection.anchorNode)).toBe(true);
     await userEvent.click(video);
+    expect(editor.view.dom.contains(selection.anchorNode)).toBe(false);
     await userEvent.keyboard('q');
     expect(blocks(editor.state.doc)).toEqual(['Paragraph above', 'video', 'Paragraph below']);
     expect(document.activeElement).toBe(video);
