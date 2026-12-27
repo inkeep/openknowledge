@@ -701,6 +701,16 @@ describe('a block two writers empty between them', () => {
     },
   );
 
+  test('after an Undo of the first letter typed there, the next one goes into the empty place of an item with a sub-item', () => {
+    const [writer] = emptiedBetweenTwo('- words\n  - deep\n');
+
+    type(writer, 'x');
+    undo(writer.editor.state);
+    type(writer, 'y');
+
+    expect(markdownOf(freshReaderDoc(writer))).toBe('- y\n  - deep\n');
+  });
+
   test('the next letter joins what the other writer has typed in the empty place', () => {
     const [writer, other] = emptiedBetweenTwo('> words\n\nBelow.\n');
 
@@ -1417,6 +1427,388 @@ describe('a writer’s caret while another writer edits the page', () => {
     type(writer, 'K');
     expectSavedAndShown(blockTexts, [writer, other], ['K'], ['Alpha.', 'KCharlie.', 'Bravo.']);
   });
+});
+
+describe('a writer’s caret when another writer rewrites its line', () => {
+  const TABLE = '| Task | Status |\n| --- | --- |\n';
+  const pageOf = (markdown: string) => schema.nodeFromJSON(mdManager.parse(markdown));
+
+  function writersWithCaretAt(marked: string): [Writer, Writer] {
+    const [writer, other] = writersOn(marked.replace('¦', ''));
+    const { doc, tr } = writer.editor.state;
+    pageOf(marked).descendants((node, pos) => {
+      const offset = node.text?.indexOf('¦') ?? -1;
+      if (offset >= 0)
+        writer.editor.dispatch(tr.setSelection(TextSelection.create(doc, pos + offset)));
+    });
+    return [writer, other];
+  }
+
+  function rewritePage({ doc }: Writer, markdown: string): void {
+    doc.transact(() => {
+      updateYFragment(doc, doc.getXmlFragment('default'), pageOf(markdown), {
+        mapping: new Map(),
+        isOMark: new Map(),
+      });
+    });
+  }
+
+  function makeHeading({ editor }: Writer, blockIndex: number): void {
+    const at = blockStart(editor.state.doc, blockIndex) + 1;
+    editor.dispatch(editor.state.tr.setBlockType(at, at, schema.nodes.heading, { level: 2 }));
+  }
+
+  function expectCaretAt(writer: Writer, marked: string): void {
+    expect(String(writer.editor.state.tr.insertText('¦').doc)).toBe(String(pageOf(marked)));
+  }
+
+  test.each([
+    ['a paragraph made into a heading', 'Bravo two¦ three four.', '## Bravo two¦ three four.'],
+    ['a paragraph made into a list item', 'Bravo two¦ three four.', '- Bravo two¦ three four.'],
+    ['a paragraph made into a quote', 'Bravo two¦ three four.', '> Bravo two¦ three four.'],
+    [
+      'a paragraph made into a code block',
+      'Bravo two¦ three four.',
+      '```\nBravo two¦ three four.\n```',
+    ],
+    [
+      'a paragraph made into a heading in title case',
+      'Bravo two¦ three four.',
+      '## Bravo Two¦ Three Four',
+    ],
+    [
+      'a paragraph made into a heading with a number',
+      'Bravo two¦ three four.',
+      '## 1. Bravo two¦ three four.',
+    ],
+    [
+      'a paragraph made into a heading with its first and last word changed',
+      'Bravo two¦ three four.',
+      '## Brave two¦ three fore.',
+    ],
+    [
+      'a paragraph made into a heading with another word before the caret',
+      'Bravo two¦, three four.',
+      '## Bravo six¦ three four.',
+    ],
+    [
+      'a paragraph with a component made into a heading',
+      'Bravo <Badge>two</Badge> three¦ four.',
+      '## Bravo <Badge>two</Badge> three¦ four.',
+    ],
+    [
+      'a paragraph made into a heading under a rewritten one',
+      'Alpha one two three four.\n\nBravo five¦ six.',
+      'Delta echo foxtrot golf hotel.\n\n## Bravo five¦ six.',
+    ],
+    [
+      'the first of two equal list items moved under the one above it',
+      '- Alpha one.\n- Bravo two¦.\n- Bravo two.',
+      '- Alpha one.\n  - Bravo two¦.\n- Bravo two.',
+    ],
+    [
+      'a list item moved out of the one above it',
+      '- Alpha one.\n  - Bravo two¦.',
+      '- Alpha one.\n- Bravo two¦.',
+    ],
+    [
+      'a paragraph made into a heading with its word before the caret moved to the front',
+      'Alpha bravo two¦ three four.',
+      '## Two alpha bravo ¦three four.',
+    ],
+    [
+      'the shorter of two paragraphs that start alike, both made into list items,',
+      'Bravo two¦\n\nBravo two three',
+      '- Bravo two¦\n- Bravo two three',
+    ],
+    [
+      'the tenth step, made into a heading together with the first,',
+      'Step 1\n\nStep 10¦',
+      '## Step 1\n\n## Step 10¦',
+    ],
+    [
+      'a paragraph that ends in a page link made into a heading',
+      'See [[Plan]]¦',
+      '## See [[Plan]]¦',
+    ],
+    [
+      'a paragraph with half a word in bold made into a heading without bold',
+      '**Bra**vo¦ two.',
+      '## Bravo¦ two.',
+    ],
+    [
+      'a paragraph made into a heading with another component before the caret',
+      'Bravo <Badge>two</Badge>¦ three four.',
+      '## Bravo <Badge>twenty-two</Badge>¦ three four.',
+    ],
+    [
+      'a paragraph made into a heading with another page link in front of the one before the caret',
+      '[[Plan]]¦ Bravo two.',
+      '## [[Budget]]/[[Plan]]¦ Bravo two.',
+    ],
+    [
+      'the second of two paragraphs that differ in their page link, both made into headings,',
+      'See [[Budget]]\n\nSee [[Plan]]¦',
+      '## See [[Budget]]\n\n## See [[Plan]]¦',
+    ],
+    [
+      'a paragraph with a Turkish capital made into a heading in capitals',
+      '\u0130stanbul two¦',
+      '## \u0130STANBUL TWO¦',
+    ],
+  ])('%s keeps the caret and the next letter beside its words', (_what, before, after) => {
+    const [writer, other] = writersWithCaretAt(`${before}\n\nCharlie.\n`);
+    rewritePage(other, `${after.replace('¦', '')}\n\nCharlie.\n`);
+
+    expectCaretAt(writer, `${after}\n\nCharlie.\n`);
+    type(writer, 'K');
+    expect(String(freshReaderDoc(other))).toBe(
+      String(pageOf(`${after.replace('¦', 'K')}\n\nCharlie.\n`)),
+    );
+  });
+
+  test.each([
+    [
+      'a heading that shares less than half with the paragraph it replaces',
+      'Bravo two three four five¦.\n\nCharlie.\n',
+      '## Delta echo golf hotel five.\n\n¦Charlie.\n',
+    ],
+    [
+      'a heading with the words of the paragraph it replaces in another order',
+      'Bravo two three four¦.\n\nCharlie.\n',
+      '## Four three two bravo.\n\n¦Charlie.\n',
+    ],
+    [
+      'a heading above a quote, both with the words of the paragraph they replace,',
+      'Bravo two¦ three four.\n\nCharlie.\n',
+      '## Bravo two three four.\n\n> Bravo two three four.\n\n¦Charlie.\n',
+    ],
+    [
+      'a changed paragraph that starts with the word of the heading removed above it',
+      '## Bravo¦\n\nBravo two three.\n\nCharlie.\n',
+      '¦Bravo two four.\n\nCharlie.\n',
+    ],
+    [
+      'a heading in the place of an empty list item',
+      'Bravo.\n\n- ¦\n\nCharlie.\n',
+      'Bravo.\n\n## Delta echo\n\n¦Charlie.\n',
+    ],
+    [
+      'a heading with only the first word of the line it replaces',
+      'Status: closed¦\n\nCharlie.\n',
+      '## Status\n\n¦Charlie.\n',
+    ],
+    [
+      'another section with the status that this one has as well',
+      '- Roof: in review\n- Garden: in review¦\n',
+      '## Roof\n\n- Status: in review\n\n## Garden\n\n- Status: in review¦\n',
+    ],
+    [
+      'the next row of a table, which gets the status of this one,',
+      `${TABLE}| Roof | In progress¦ |\n| Garden | To do |\n`,
+      `${TABLE}| Roof | ¦Done |\n| Garden | In progress |\n`,
+    ],
+    [
+      'a new row of a table with the status this one had',
+      `${TABLE}| Roof | In progress¦ |\n| Garden | To do |\n`,
+      `${TABLE}| Roof | ¦Done |\n| Shed | In progress |\n| Garden | To do |\n`,
+    ],
+    [
+      'a new row of a table with the status of the row that is taken out',
+      `${TABLE}| Roof | In progress¦ |\n| Garden | To do |\n`,
+      `${TABLE}| ¦Garden | To do |\n| Shed | In progress |\n`,
+    ],
+    [
+      'a new row of a table above an untouched one, with the status of the row that is taken out below it,',
+      `${TABLE}| Garden | To do |\n| Roof | In progress¦ |\n\nCharlie.\n`,
+      `${TABLE}| Shed | In progress |\n| Garden | To do |\n\n¦Charlie.\n`,
+    ],
+    [
+      'a new list item with the mark that this one lost',
+      '- Roof (new)¦\n- Garden\n',
+      '- Roof¦\n- Garden\n- Shed (new)\n',
+    ],
+    [
+      'a new list item with the tag and most of the words this one had',
+      '- #urgent Waiting for Ann¦\n- Garden\n',
+      '- Done¦\n- #urgent Waiting for Ben\n- Garden\n',
+    ],
+    [
+      'a heading with another page link than the only one in this line',
+      '[[Plan]]¦\n\nCharlie.\n',
+      '## [[Budget]]\n\n¦Charlie.\n',
+    ],
+    [
+      'a heading that shares only its page link with the paragraph it replaces',
+      'Approve [[Plan]]¦\n\nCharlie.\n',
+      '## Cancel [[Plan]]\n\n¦Charlie.\n',
+    ],
+    [
+      'a quote below the paragraph it repeats',
+      'Bravo two three¦\n\nCharlie.\n',
+      'Bravo no three¦\n\n> Bravo two three\n\nCharlie.\n',
+    ],
+  ])('%s does not take the caret along', (_what, before, after) => {
+    const [writer, other] = writersWithCaretAt(before);
+    rewritePage(other, after.replace('¦', ''));
+
+    expectCaretAt(writer, after);
+  });
+
+  test('a heading in capitals that are longer in small letters is shown', () => {
+    const [writer, other] = writersWithCaretAt('i\u0307zmi\u0307r¦\n');
+    rewritePage(other, '## \u0130ZM\u0130R\n');
+
+    expect(blockTexts(writer.editor.state.doc)).toEqual(['\u0130ZM\u0130R']);
+  });
+
+  test('a block shown as source with the words of the paragraph it replaces does not take the caret along', () => {
+    const [writer, other] = writersWithCaretAt('Bravo two¦ three four.\n\nCharlie.\n');
+    const { editor } = other;
+    const source = schema.nodes.rawMdxFallback.create(
+      null,
+      schema.text('<X>Bravo two three four.'),
+    );
+    editor.dispatch(editor.state.tr.replaceWith(0, blockStart(editor.state.doc, 1), source));
+
+    expect(shownWithSelection(writer)).toBe('<X>Bravo two three four. / |Charlie.');
+  });
+
+  test.each([
+    ['while the rest of a word is on its way', 'Bravo two th¦.', 'ree', 'Bravo two th¦.'],
+    ['while the rest of its only word is on its way', 'Brav¦', 'o', 'Brav¦'],
+    [
+      'while the rest of a sentence is on its way',
+      'Bravo two three.¦',
+      ' four',
+      'Bravo two three.¦',
+    ],
+    [
+      'with marks typed in front of it while a letter is on its way',
+      '##Bravo two th¦',
+      'r',
+      'Bravo two th¦',
+    ],
+  ])(
+    'a paragraph made into a heading %s keeps the caret after the letters it has',
+    (_what, before, typed, after) => {
+      const [writer, other] = writersWithCaretAt(`${before}\n\nCharlie.\n`);
+      beforeEitherHearsTheOther(() => {
+        type(writer, typed);
+        rewritePage(other, `## ${after.replace('¦', '')}\n\nCharlie.\n`);
+      });
+
+      const { selection } = writer.editor.state;
+      const { parent, parentOffset } = selection.$head;
+      const { textContent } = parent;
+      expect(selection.empty).toBe(true);
+      expect(parent.type.name).toBe('heading');
+      expect([after, after.replace('¦', `${typed}¦`)]).toContain(
+        `${textContent.slice(0, parentOffset)}¦${textContent.slice(parentOffset)}`,
+      );
+    },
+  );
+
+  test('an update that arrives while a heading is applied leaves the caret beside its words', () => {
+    const [writer, other] = writersWithCaretAt('Bravo two¦ three four.\n\nCharlie.\n');
+    undelivered = [];
+    makeHeading(other, 0);
+    typeAtEndOfBlock(other, 1, '!');
+    const [heading, arrives] = undelivered;
+    undelivered = null;
+    writer.doc.once('afterTransaction', () => arrives?.());
+    heading?.();
+
+    expectCaretAt(writer, '## Bravo two¦ three four.\n\nCharlie.!\n');
+  });
+
+  test.each<[string, [number, number], [number, number]]>([
+    ['in it', [1, 'Bravo '.length], [1, 'Bravo two three'.length]],
+    ['made backward in it', [1, 'Bravo two three'.length], [1, 'Bravo '.length]],
+    ['from the paragraph above it', [0, 'Alpha '.length], [1, 'Bravo two'.length]],
+    ['into the paragraph below it', [1, 'Bravo two'.length], [2, 'Charlie'.length]],
+  ])(
+    'a paragraph made into a heading keeps a selection %s to exactly the same words',
+    (_where, anchor, head) => {
+      const [writer, other] = writersOn('Alpha one.\n\nBravo two three four.\n\nCharlie five.\n');
+      select(writer, anchor, head);
+      const selected = selectedTextOf(writer);
+      const isForward = () => {
+        const { selection } = writer.editor.state;
+        return selection.anchor < selection.head;
+      };
+      const forward = isForward();
+      makeHeading(other, 1);
+
+      expect(selectedTextOf(writer)).toBe(selected);
+      expect(isForward()).toBe(forward);
+    },
+  );
+
+  test.each([
+    ['an embedded picture', '![[plan.png]]'],
+    ['a picture written as a tag', '<img src="plan.png" width="20" />'],
+  ])('a paragraph made into a heading keeps a selection across %s', (_what, picture) => {
+    const [writer, other] = writersOn(`Bravo ${picture} three four.\n\nCharlie.\n`);
+    const { size } = writer.editor.state.doc.child(0).content;
+    select(writer, [0, 'Bravo '.length], [0, size - ' four.'.length]);
+    const selected = writer.editor.state.selection.content().size;
+    rewritePage(other, `## Bravo ${picture} three four.\n\nCharlie.\n`);
+
+    const { $from, $to } = writer.editor.state.selection;
+    expect([$from.parent.type.name, $from.parentOffset]).toEqual(['heading', 'Bravo '.length]);
+    expect($to.parentOffset).toBe(size - ' four.'.length);
+    expect(writer.editor.state.selection.content().size).toBe(selected);
+  });
+
+  test('a paragraph made into a heading keeps a selection that starts in the source of a component changed in front of it', () => {
+    const [writer, other] = writersOn(
+      'Alpha <Badge label="old" /> one.\n\nBravo two three four.\n',
+    );
+    const component = writer.editor.state.doc.child(0).child(1);
+    const beforeItsEnd = 'Alpha '.length + 1 + component.content.size - '/>'.length;
+    select(writer, [0, beforeItsEnd], [1, 'Bravo two'.length]);
+    const selected = selectedTextOf(writer);
+    rewritePage(other, 'Alpha <Badge label="new" /> one.\n\n## Bravo two three four.\n');
+
+    expect(selected).toContain('/> one.');
+    expect(selectedTextOf(writer)).toBe(selected);
+  });
+
+  test('a word selected in a table stays out of the row that gets it, and the next letter too', () => {
+    const [writer, other] = writersWithCaretAt(
+      `${TABLE}| Roof | In progress¦ |\n| Garden | To do |\n`,
+    );
+    const { doc, selection, tr } = writer.editor.state;
+    writer.editor.dispatch(
+      tr.setSelection(
+        TextSelection.create(doc, selection.head - 'progress'.length, selection.head),
+      ),
+    );
+    rewritePage(other, `${TABLE}| Roof | Done |\n| Garden | In progress |\n`);
+
+    expectCaretAt(writer, `${TABLE}| Roof | ¦Done |\n| Garden | In progress |\n`);
+    type(writer, 'K');
+    expect(String(freshReaderDoc(other))).toBe(
+      String(pageOf(`${TABLE}| Roof | KDone |\n| Garden | In progress |\n`)),
+    );
+  });
+
+  test.each([
+    ['another word', 'two', 'six'],
+    ['another formula', '$x$', '$y$'],
+    ['another embedded picture', '![[plan.png]]', '![[budget.png]]'],
+  ])(
+    'a paragraph made into a heading with %s in the selection leaves nothing selected',
+    (_what, before, after) => {
+      const [writer, other] = writersOn(`Bravo ${before} three four.\n\nCharlie.\n`);
+      const { size } = writer.editor.state.doc.child(0).content;
+      select(writer, [0, 'Bravo '.length], [0, size - ' four.'.length]);
+      rewritePage(other, `## Bravo ${after} three four.\n\nCharlie.\n`);
+
+      expectCaretAt(writer, `## Bravo ${after} three four.\n\n¦Charlie.\n`);
+    },
+  );
 });
 
 describe('a position held on a letter while another writer edits the page', () => {
