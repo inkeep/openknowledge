@@ -26,9 +26,9 @@ export const PRIVACY_POLICY_ROUTE = `${LEGAL_ROUTE}/privacy-policy`;
 export const CHANGELOG_TIMELINE_LIMIT = 30;
 export const X_URL = `https://x.com/${TWITTER_HANDLE.slice(1)}`;
 export const SITE_DESCRIPTION =
-  'Beautiful, AI-native markdown editor for humans and agents. Build knowledge bases, LLM wikis, and agent 2nd brains.';
+  'A brain for you and your agents. Designed for teams of humans and agents.';
 
-export const SITE_HEADLINE = 'Beautiful, AI-native markdown IDE and LLM wiki.';
+export const SITE_HEADLINE = 'A brain for you and your agents';
 
 const DESCRIPTION_MAX = 160;
 
