@@ -275,6 +275,30 @@ describe('a call to this computer that fails', () => {
     ]);
   });
 
+  test('is this computer’s failure when the endpoint gives no answer in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { endpoint, clients } = desktop();
+    endpoint.answerLocal(
+      'brains.list',
+      ({ signal }) =>
+        new Promise((_answer, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+
+    const listing = settled(clients.thisComputer.api.brains.list({}));
+    await vi.advanceTimersByTimeAsync(PUBLIC_API_CLIENT_TIMEOUT_MS);
+    const error = errorOf(await listing);
+
+    expect({ lost: isLostConnection(error), here: isThisComputerFailure(error) }).toEqual({
+      lost: true,
+      here: true,
+    });
+  });
+
   test('is not this computer’s failure when the endpoint answers that the cloud is out of reach', async () => {
     const { endpoint, clients } = desktop();
     endpoint.answerLocal('account.get', () => endpoint.stateAnswer('cloud_unreachable'));

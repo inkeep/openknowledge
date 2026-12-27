@@ -13,7 +13,7 @@ import { queryOptions } from '@tanstack/react-query';
 import type { z } from 'zod';
 import { getPageListCache } from '@/editor/page-list-cache';
 import { type BrainApiConnection, callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
-import { isCloudNetworkError } from '@/lib/cloud-network-error';
+import { isCloudNetworkError, silenceMeansOffline } from '@/lib/cloud-network-error';
 import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
 import { LOST_CONNECTION_POLL_MS } from '@/lib/data/query-client';
 import { rereadWhenListChanged } from '@/lib/data/reread-changed-list';
@@ -174,7 +174,7 @@ export function documentVersionsOptions(scope: BrainReadScope, documentPath: str
           return { entries: [], nextCursor: null };
         if (!signal.aborted) logHistoryRequestFailed(documentPath, 'newest', error);
         if (refusesHistory(error)) return { entries: [], nextCursor: null, refused: true };
-        throw error;
+        return silenceMeansOffline(error);
       }
     },
     retry: false,

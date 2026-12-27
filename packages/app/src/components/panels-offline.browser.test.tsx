@@ -1,4 +1,7 @@
-import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
+import {
+  PUBLIC_API_CLIENT_TIMEOUT_MS,
+  type PublicApiOutputs,
+} from '@inkeep/openknowledge-core/public-api';
 import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -126,31 +129,35 @@ test('a read no panel shows as offline is left alone while the connection is gon
 const surfaces = [
   {
     name: 'outline',
+    requests: 1,
     messages: 1,
     ui: () => <OutlinePanel documentPath="notes.md" isSourceMode={false} />,
     empty: 'No headings yet.',
   },
   {
     name: 'links, outgoing and assets',
+    requests: 2,
     messages: 3,
     ui: () => <LinksPanel documentPath="notes.md" />,
     empty: 'No pages link here yet.',
   },
   {
     name: 'graph',
+    requests: 1,
     messages: 1,
     ui: () => <GraphView activePath="notes.md" palette={fallbackGraphPalette('light')} />,
     empty: 'No links yet. Add wiki links or markdown links to build a graph.',
   },
   {
     name: 'history',
+    requests: 1,
     messages: 1,
     ui: () => <TimelineContent documentPath="notes.md" onScreen />,
     empty: 'No history yet',
   },
 ];
 
-describe.each(surfaces)('$name offline loading', ({ ui, empty, name, messages }) => {
+describe.each(surfaces)('$name offline loading', ({ ui, empty, name, requests, messages }) => {
   async function mountAndFailTheRetry() {
     renderWithI18n(ui());
     await everyReadFailsAndIsRetried();
@@ -163,6 +170,23 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name, messages })
     failure = null;
     act(() => notifyConnectionRecovered());
     await advanceTime(LOST_CONNECTION_POLL_MS);
+    expect(
+      await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+  });
+  test('a cloud that never answers shows plain copy after one wait and loads by itself once it does', async () => {
+    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    unanswered = new Promise(() => {});
+    renderWithI18n(ui());
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(requests));
+    await advanceTime(PUBLIC_API_CLIENT_TIMEOUT_MS);
+    await waitFor(() => expect(screen.getAllByText(OFFLINE)).toHaveLength(messages));
+
+    failure = null;
+    unanswered = null;
+    await advanceTime(LOST_CONNECTION_POLL_MS);
+
     expect(
       await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
     ).toBeTruthy();

@@ -367,6 +367,12 @@ test.each([
     error: 'The server is unavailable right now. Try again in a moment.',
   },
   {
+    lookup: 'got no answer in time',
+    answer: () =>
+      Promise.reject(new DOMException('Request timed out after 30000ms', 'TimeoutError')),
+    error: 'The server is unavailable right now. Try again in a moment.',
+  },
+  {
     lookup: 'was cut off',
     answer: () =>
       new Response('{"kind":"folder","id":"', { headers: { 'content-type': 'application/json' } }),

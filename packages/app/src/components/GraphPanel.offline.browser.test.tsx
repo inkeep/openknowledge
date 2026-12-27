@@ -1,3 +1,4 @@
+import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -23,11 +24,12 @@ vi.mock('@/components/GraphView', () => ({
 }));
 
 const { GraphPanel } = await import('./GraphPanel');
-const { queryClient } = await import('@/lib/data/query-client');
+const { LOST_CONNECTION_POLL_MS, queryClient } = await import('@/lib/data/query-client');
 
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
 let failure: Error | null;
+let silent = false;
 let graphOnlyFailure = false;
 let pendingGraph: Promise<Response> | null = null;
 const SKILL_DOC = '.claude/skills/offline-team/SKILL';
@@ -51,11 +53,13 @@ beforeEach(() => {
   setBrowserBrainId(BRAIN_ID);
   window.history.replaceState(null, '', '/');
   failure = new TypeError('Failed to fetch');
+  silent = false;
   graphOnlyFailure = false;
   pendingGraph = null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
+      if (silent) return new Promise<Response>(() => {});
       const route = brainApiRoute(input);
       if (route === 'links/graph' && pendingGraph !== null) return pendingGraph;
       if (failure && (!graphOnlyFailure || route === 'links/graph')) throw failure;
@@ -139,8 +143,9 @@ async function openList(mode: string) {
   await userEvent.click(screen.getByRole('button', { name: mode }));
 }
 
-const graphReads = () =>
-  vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph').length;
+const readsOf = (route: string) =>
+  vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === route).length;
+const graphReads = () => readsOf('links/graph');
 
 test('a graph-only offline failure keeps rows and recovers without a retry control', async () => {
   window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
@@ -174,6 +179,30 @@ test.each(modes)(
     act(() => reconnectQueries());
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
     expect(await screen.findByText(empty)).toBeTruthy();
+  },
+);
+
+test.each(modes)(
+  '$mode: a cloud that never answers is explained after one wait and while it is asked again, and the list loads by itself once it answers',
+  async ({ mode, empty }) => {
+    window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
+    silent = true;
+    await openList(mode);
+    const asked = (times: number) =>
+      waitFor(() => expect(readsOf(`links/${mode.toLowerCase()}`)).toBe(times));
+    await asked(1);
+    await advanceTime(PUBLIC_API_CLIENT_TIMEOUT_MS);
+    const explanation = await screen.findByText(OFFLINE);
+
+    await advanceTime(LOST_CONNECTION_POLL_MS);
+    await asked(2);
+    expect(screen.getByText(OFFLINE)).toBe(explanation);
+
+    silent = false;
+    failure = null;
+    await advanceTime(PUBLIC_API_CLIENT_TIMEOUT_MS + LOST_CONNECTION_POLL_MS);
+    expect(await screen.findByText(empty)).toBeTruthy();
+    expect(screen.queryByText(OFFLINE)).toBeNull();
   },
 );
 

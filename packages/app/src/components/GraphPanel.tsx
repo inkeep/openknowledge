@@ -62,7 +62,7 @@ import {
 } from '@/lib/create-page';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { hubsReadOptions, linkGraphReadOptions, orphansReadOptions } from '@/lib/data/graph-reads';
-import { queryClient } from '@/lib/data/query-client';
+import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
@@ -369,12 +369,13 @@ function FullscreenOrphansView({
   onFailureLeave: () => void;
 }) {
   const { t } = useLingui();
-  const list = useQuery(orphansReadOptions(useBrainReadScope(), mode), queryClient);
+  const read = orphansReadOptions(useBrainReadScope(), mode);
+  const list = useQuery(read, queryClient);
   const entries = (list.data?.items ?? []).map(orphanEntry);
   const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
   const orphans = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
-  const error = list.error;
+  const error = heldReadFailure(list, read.queryKey) ?? null;
   const building = isLinkIndexBuilding(error);
 
   return (
@@ -456,12 +457,13 @@ function FullscreenHubsView({
   onFailureLeave: () => void;
 }) {
   const { t } = useLingui();
-  const list = useQuery(hubsReadOptions(useBrainReadScope(), FULLSCREEN_HUB_LIMIT), queryClient);
+  const read = hubsReadOptions(useBrainReadScope(), FULLSCREEN_HUB_LIMIT);
+  const list = useQuery(read, queryClient);
   const entries = knownRows(list.data?.items ?? []).map(hubEntry);
   const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
   const hubs = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
-  const error = list.error;
+  const error = heldReadFailure(list, read.queryKey) ?? null;
   const building = isLinkIndexBuilding(error);
 
   return (

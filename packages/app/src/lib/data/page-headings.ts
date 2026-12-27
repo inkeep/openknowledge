@@ -1,6 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { queryOptions } from '@tanstack/react-query';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
+import { silenceMeansOffline } from '@/lib/cloud-network-error';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
 import { publicApiCall } from '@/lib/public-api-failure';
 import { type BrainReadScope, brainReadKey } from './brain-read-scope';
@@ -33,7 +34,7 @@ export function pageHeadingsReadOptions(scope: BrainReadScope, documentPath: str
       brainId: scope.brainId,
       path: documentPath,
     }),
-    queryFn: ({ signal }) => readPageHeadings(documentPath, signal),
+    queryFn: ({ signal }) => readPageHeadings(documentPath, signal).catch(silenceMeansOffline),
     staleTime: Number.POSITIVE_INFINITY,
     refetchInterval: readFailedAgain,
     meta: { diagnostic: 'page-headings' },

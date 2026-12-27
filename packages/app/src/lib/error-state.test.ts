@@ -52,6 +52,18 @@ test.each([
     title: 'The server is unavailable right now. Try again in a moment.',
   },
   {
+    failure: 'a request that a Cloud brain never answers',
+    pathname: '/sample-space/sample-brain',
+    error: new DOMException('Request timed out after 30000ms', 'TimeoutError'),
+    title: "You're offline or can't reach the cloud. Reconnect and try again.",
+  },
+  {
+    failure: 'a request that a local brain never answers',
+    pathname: '/',
+    error: new DOMException('Request timed out after 30000ms', 'TimeoutError'),
+    title: 'The server is unavailable right now. Try again in a moment.',
+  },
+  {
     failure: 'any other failure in a Cloud brain',
     pathname: '/sample-space/sample-brain',
     error: new Error('Permission denied'),

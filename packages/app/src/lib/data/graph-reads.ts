@@ -1,5 +1,6 @@
 import type { OrphanMode } from '@inkeep/openknowledge-core/constants/graph';
 import { queryOptions, skipToken } from '@tanstack/react-query';
+import { silenceMeansOffline } from '@/lib/cloud-network-error';
 import {
   countBacklinks,
   listBacklinks,
@@ -22,7 +23,7 @@ export function backlinksReadOptions(scope: BrainReadScope, path: string) {
       brainId: scope.brainId,
       path,
     }),
-    queryFn: ({ signal }) => listBacklinks(path, signal),
+    queryFn: ({ signal }) => listBacklinks(path, signal).catch(silenceMeansOffline),
   });
 }
 
@@ -47,7 +48,7 @@ export function forwardLinksReadOptions(scope: BrainReadScope, path: string) {
       brainId: scope.brainId,
       path,
     }),
-    queryFn: ({ signal }) => listForwardLinks(path, signal),
+    queryFn: ({ signal }) => listForwardLinks(path, signal).catch(silenceMeansOffline),
   });
 }
 
@@ -58,7 +59,7 @@ export function orphansReadOptions(scope: BrainReadScope, mode: OrphanMode) {
       brainId: scope.brainId,
       mode,
     }),
-    queryFn: ({ signal }) => listOrphans(mode, signal),
+    queryFn: ({ signal }) => listOrphans(mode, signal).catch(silenceMeansOffline),
   });
 }
 
@@ -69,7 +70,7 @@ export function hubsReadOptions(scope: BrainReadScope, limit: number) {
       brainId: scope.brainId,
       limit,
     }),
-    queryFn: ({ signal }) => listHubs(limit, signal),
+    queryFn: ({ signal }) => listHubs(limit, signal).catch(silenceMeansOffline),
   });
 }
 
@@ -85,6 +86,6 @@ export function linkGraphReadOptions(scope: BrainReadScope, focus: GraphFocus | 
       brainId: scope.brainId,
       ...focus,
     }),
-    queryFn: ({ signal }) => readLinkGraph(focus, signal),
+    queryFn: ({ signal }) => readLinkGraph(focus, signal).catch(silenceMeansOffline),
   });
 }

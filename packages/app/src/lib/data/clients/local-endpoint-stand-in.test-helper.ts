@@ -828,7 +828,10 @@ export function createLocalEndpointStandIn(): LocalEndpointStandIn {
         { status: 501 },
       );
     }
-    const answer = await handler(new Request(target, { method, headers, body: init.body ?? null }));
+    const { signal } = init;
+    const answer = await handler(
+      new Request(target, { method, headers, body: init.body ?? null, signal }),
+    );
     if (answer instanceof Response) return answer;
     if (route.detailed) {
       const { status, headers, body } = answer as {
