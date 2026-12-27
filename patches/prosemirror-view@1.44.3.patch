@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 92c83e9..cb850d6 100644
+index 92c83e9..b69d7ea 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -3596,7 +3596,7 @@ var MouseDown = function () {
@@ -43,7 +43,7 @@ index 92c83e9..cb850d6 100644
      }
    }]);
  }();
-@@ -5376,7 +5385,7 @@ var EditorView = function () {
+@@ -5376,9 +5385,11 @@ var EditorView = function () {
          outerDeco = computeDocDeco(this);
        var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
        var updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -51,9 +51,23 @@ index 92c83e9..cb850d6 100644
 +      if (updateDoc || !state.selection.eq(prev.selection) || this.input.mouseSelecting && !this.domSel.synced && this.domSel.active) updateSel = true;
        var oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
        if (updateSel) this.domObserver.stopped(function () {
++        var pending = updateDoc && state.doc == prev.doc && state.selection.eq(prev.selection) &&
++            !_this14.composing && !_this14.input.mouseSelecting && _this14.hasFocus() && _this14.domSel.readRange();
          var forceSelUpdate = updateDoc && chrome && !_this14.composing && !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
+         if (updateDoc) {
+           var chromeKludge = chrome ? _this14.trackWrites = _this14.domSel.range.focusNode : null;
+@@ -5390,7 +5401,8 @@ var EditorView = function () {
+           }
+           if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites))) forceSelUpdate = true;
+         }
+-        _this14.domSel.sync(forceSelUpdate);
++        if (!pending || _this14.domSel.range.eq(pending) || !pending.eq(_this14.domSel.readRange()))
++          _this14.domSel.sync(forceSelUpdate);
+       });
+       this.updatePluginViews(prev);
+       if (((_a = this.dragging) === null || _a === void 0 ? void 0 : _a.node) && !prev.doc.eq(state.doc)) this.updateDraggedNode(this.dragging, prev);
 diff --git a/dist/index.js b/dist/index.js
-index c6d4a18..1199e53 100644
+index c6d4a18..8b5d83c 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -3729,7 +3729,8 @@ class MouseDown {
@@ -107,6 +121,25 @@ index c6d4a18..1199e53 100644
              updateSel = true;
          let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
          if (updateSel)
+@@ -5771,6 +5781,8 @@ class EditorView {
+                 // an active selection puts it into a broken state where the
+                 // thing the user sees differs from the selection reported by
+                 // the Selection object (#710, #973, #1011, #1013, #1035).
++                let pending = updateDoc && state.doc == prev.doc && state.selection.eq(prev.selection) &&
++                    !this.composing && !this.input.mouseSelecting && this.hasFocus() && this.domSel.readRange();
+                 let forceSelUpdate = updateDoc && chrome && !this.composing &&
+                     !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
+                 if (updateDoc) {
+@@ -5789,7 +5801,8 @@ class EditorView {
+                     if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
+                         forceSelUpdate = true;
+                 }
+-                this.domSel.sync(forceSelUpdate);
++                if (!pending || this.domSel.range.eq(pending) || !pending.eq(this.domSel.readRange()))
++                  this.domSel.sync(forceSelUpdate);
+             });
+         this.updatePluginViews(prev);
+         if (((_a = this.dragging) === null || _a === void 0 ? void 0 : _a.node) && !prev.doc.eq(state.doc))
 diff --git a/src/decoration.ts b/src/decoration.ts
 index 9c9dec7..e8dc37f 100644
 --- a/src/decoration.ts
@@ -151,7 +184,7 @@ index 9c9dec7..e8dc37f 100644
      for (let i = 0; i < this.local.length; i++) {
        let dec = this.local[i]
 diff --git a/src/index.ts b/src/index.ts
-index 2ee3a86..54d6e45 100644
+index 2ee3a86..0c3daeb 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -183,7 +183,7 @@ export class EditorView {
@@ -163,6 +196,23 @@ index 2ee3a86..54d6e45 100644
      let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this)
  
      if (updateSel) this.domObserver.stopped(() => {
+@@ -191,6 +191,8 @@ export class EditorView {
+       // an active selection puts it into a broken state where the
+       // thing the user sees differs from the selection reported by
+       // the Selection object (#710, #973, #1011, #1013, #1035).
++      let pending = updateDoc && state.doc == prev.doc && state.selection.eq(prev.selection) &&
++          !this.composing && !this.input.mouseSelecting && this.hasFocus() && this.domSel.readRange()
+       let forceSelUpdate = updateDoc && browser.chrome && !this.composing &&
+           !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection)
+       if (updateDoc) {
+@@ -207,5 +209,6 @@ export class EditorView {
+         }
+         if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites))) forceSelUpdate = true
+       }
+-      this.domSel.sync(forceSelUpdate)
++      if (!pending || this.domSel.range.eq(pending) || !pending.eq(this.domSel.readRange()))
++        this.domSel.sync(forceSelUpdate)
+     })
 diff --git a/src/input.ts b/src/input.ts
 index a1d7480..e5353af 100644
 --- a/src/input.ts

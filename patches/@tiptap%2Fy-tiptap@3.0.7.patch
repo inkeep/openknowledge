@@ -1,5 +1,5 @@
 diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
-index 824431ff7f54b8883442bc063c5addaa781ed5c5..986a0acbf3c2bb971c324196aa8ac89f3a2d6ca9 100644
+index 824431ff7f54b8883442bc063c5addaa781ed5c5..3cf2723c970ad6caba1899290dd0238a5e3938e8 100644
 --- a/dist/y-tiptap.cjs
 +++ b/dist/y-tiptap.cjs
 @@ -21,6 +21,7 @@ var map = require('lib0/map');
@@ -247,7 +247,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..986a0acbf3c2bb971c324196aa8ac89f
      head: absolutePositionToRelativePosition(
        state.selection.head,
        pmbinding.type,
-@@ -525,6 +548,8 @@ class ProsemirrorBinding {
+@@ -525,12 +548,14 @@ class ProsemirrorBinding {
       * current selection as relative positions in the Yjs model
       */
      this.beforeTransactionSelection = null;
@@ -255,7 +255,17 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..986a0acbf3c2bb971c324196aa8ac89f
 +    this.rangeOrigins = new WeakMap();
      this.beforeAllTransactions = () => {
        if (this.beforeTransactionSelection === null && this.prosemirrorView != null) {
-         this.beforeTransactionSelection = getRelativeSelection(
+-        this.beforeTransactionSelection = getRelativeSelection(
+-          this,
+-          this.prosemirrorView.state
+-        );
++        const view = this.prosemirrorView;
++        if (environment__namespace.isBrowser && this.doc._transaction.origin !== ySyncPluginKey && !view.composing && view.hasFocus())
++          view.domSel.onSelectionChange();
++        this.beforeTransactionSelection = getRelativeSelection(this, view.state);
+       }
+     };
+     this.afterAllTransactions = () => {
 @@ -811,9 +836,6 @@ class ProsemirrorBinding {
        );
        transaction.changed.forEach(delType);
@@ -1301,7 +1311,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..986a0acbf3c2bb971c324196aa8ac89f
      return {
        destroy: () => {
 diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
-index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..843f501f16de25d8a0109ef5db387eb962d0e85a 100644
+index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..eb207bdb0d3c8732071d39e09fde1d712de248ca 100644
 --- a/dist/y-tiptap.js
 +++ b/dist/y-tiptap.js
 @@ -19,6 +19,7 @@ import * as map from 'lib0/map';
@@ -1549,7 +1559,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..843f501f16de25d8a0109ef5db387eb9
      head: absolutePositionToRelativePosition(
        state.selection.head,
        pmbinding.type,
-@@ -491,6 +514,8 @@ class ProsemirrorBinding {
+@@ -491,12 +514,14 @@ class ProsemirrorBinding {
       * current selection as relative positions in the Yjs model
       */
      this.beforeTransactionSelection = null;
@@ -1557,7 +1567,17 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..843f501f16de25d8a0109ef5db387eb9
 +    this.rangeOrigins = new WeakMap();
      this.beforeAllTransactions = () => {
        if (this.beforeTransactionSelection === null && this.prosemirrorView != null) {
-         this.beforeTransactionSelection = getRelativeSelection(
+-        this.beforeTransactionSelection = getRelativeSelection(
+-          this,
+-          this.prosemirrorView.state
+-        );
++        const view = this.prosemirrorView;
++        if (environment.isBrowser && this.doc._transaction.origin !== ySyncPluginKey && !view.composing && view.hasFocus())
++          view.domSel.onSelectionChange();
++        this.beforeTransactionSelection = getRelativeSelection(this, view.state);
+       }
+     };
+     this.afterAllTransactions = () => {
 @@ -777,9 +802,6 @@ class ProsemirrorBinding {
        );
        transaction.changed.forEach(delType);

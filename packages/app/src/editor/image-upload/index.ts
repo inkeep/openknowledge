@@ -19,8 +19,21 @@ import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import {
+  AbstractType,
+  createAbsolutePositionFromRelativePosition,
+  type Item,
+  RelativePosition,
+} from 'yjs';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/anchored-range';
 import { renderFilePath } from '@/components/entity-name';
 import { WAITING_TO_UPLOAD_MESSAGE } from '@/components/file-status-copy';
@@ -40,13 +53,20 @@ import {
   showWorkspaceStorageRefusal,
 } from '@/lib/workspace-storage-refusal';
 import { editorTeardownCause } from '../editor-teardown.ts';
+import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
-import { isYSyncTransaction, ySyncPositions } from '../ysync-positions.ts';
+import {
+  isYSyncTransaction,
+  toAbsolutePosition,
+  toRelativePosition,
+  type YSyncPositions,
+  ySyncPositions,
+} from '../ysync-positions.ts';
 import {
   type CloudUploadResult,
   type CloudUploadTarget,
@@ -91,6 +111,9 @@ interface OwnedUploadLink {
 }
 
 interface PendingUpload {
+  readonly anchors: readonly RelativePosition[] | null;
+  readonly isWriterWaiting: boolean;
+  readonly focusedAtStart: Element | null;
   readonly pos: number;
   readonly widget: HTMLElement;
 }
@@ -132,9 +155,16 @@ function createSkeletonWidget(file?: File): HTMLElement {
 }
 
 type UploadMeta =
-  | { type: 'add'; id: string; pos: number; widget: HTMLElement }
+  | {
+      type: 'add';
+      id: string;
+      pos: number;
+      widget: HTMLElement;
+      focusedAtStart: Element | null;
+    }
   | { type: 'remove'; id: string }
   | { type: 'link'; id: string; owned: OwnedUploadLink }
+  | { type: 'retarget' }
   | { type: 'unlink'; id: string };
 
 function unanchored(from: number, to: number): AnchoredRange {
@@ -252,9 +282,13 @@ function withTextTypedAtItsEdges(
   return from === label.from && to === label.to ? label : unanchored(from, to);
 }
 
-function holdsUnanchoredLink(state: EditorState): boolean {
-  const links = uploadPluginKey.getState(state)?.links.values() ?? [];
-  for (const { label, wrapper } of links) {
+function holdsUnanchoredUpload(state: EditorState): boolean {
+  const pending = uploadPluginKey.getState(state);
+  if (!pending) return false;
+  for (const { anchors } of pending.uploads.values()) {
+    if (anchors === null) return true;
+  }
+  for (const { label, wrapper } of pending.links.values()) {
     if (label.relative === null || wrapper?.relative === null) return true;
   }
   return false;
@@ -266,6 +300,7 @@ function landingUploadOf(meta: UploadMeta | undefined): string | undefined {
     case 'link':
       return meta.id;
     case 'add':
+    case 'retarget':
     case 'unlink':
     case undefined:
       return undefined;
@@ -274,16 +309,70 @@ function landingUploadOf(meta: UploadMeta | undefined): string | undefined {
   }
 }
 
+function placeAndItsEnclosingBlocks(sync: YSyncPositions, pos: number): RelativePosition[] {
+  const place = toRelativePosition(sync, pos);
+  const anchors = [place];
+  let enclosing: Item | null =
+    createAbsolutePositionFromRelativePosition(place, sync.doc)?.type._item ?? null;
+  while (enclosing !== null) {
+    anchors.push(new RelativePosition(null, null, enclosing.id));
+    enclosing = enclosing.parent instanceof AbstractType ? enclosing.parent._item : null;
+  }
+  return anchors;
+}
+
+function innermostRemaining(
+  sync: YSyncPositions,
+  anchors: readonly RelativePosition[],
+): number | null {
+  for (const anchor of anchors) {
+    const pos = toAbsolutePosition(sync, anchor);
+    if (pos !== null) return pos;
+  }
+  return null;
+}
+
+function isStepOfWriter(tr: Transaction): boolean {
+  const origin: Transaction = tr.getMeta('appendedTransaction') ?? tr;
+  return (
+    (tr.docChanged || tr.selectionSet) &&
+    isLocalUserActivityOrigin(origin) &&
+    origin.getMeta(uploadPluginKey) === undefined
+  );
+}
+
 function pendingUploadsAfter(
   uploadsInPageOrder: ReadonlyMap<string, PendingUpload>,
   tr: Transaction,
   landing: string | undefined,
+  oldState: EditorState,
 ): Map<string, PendingUpload> {
+  const sync = ySyncPositions(oldState);
   const landingPos = landing === undefined ? undefined : uploadsInPageOrder.get(landing)?.pos;
   const [landed] = landingPos === undefined ? [] : insertedRanges(tr);
+  const isWriterBusy = isStepOfWriter(tr);
   const mapped = new Map<string, PendingUpload>();
   let shownBeforeLanding = true;
-  for (const [id, { pos, widget }] of uploadsInPageOrder) {
+  for (const [id, pending] of uploadsInPageOrder) {
+    const upload = { ...pending, isWriterWaiting: pending.isWriterWaiting && !isWriterBusy };
+    const { pos, anchors } = upload;
+    if (!tr.docChanged) {
+      const isShared = tr.getMeta('appendedTransaction') === undefined;
+      mapped.set(
+        id,
+        sync && !anchors && isShared
+          ? { ...upload, anchors: placeAndItsEnclosingBlocks(sync, pos) }
+          : upload,
+      );
+      continue;
+    }
+    if (sync && anchors && isYSyncTransaction(tr)) {
+      const moved = innermostRemaining(sync, anchors);
+      if (moved !== null) {
+        mapped.set(id, { ...upload, pos: moved });
+        continue;
+      }
+    }
     if (id === landing) shownBeforeLanding = false;
     const after =
       landed === undefined || pos !== landingPos
@@ -291,7 +380,7 @@ function pendingUploadsAfter(
         : shownBeforeLanding
           ? landed.from
           : landed.to;
-    mapped.set(id, { pos: after, widget });
+    mapped.set(id, { ...upload, pos: after, anchors: null });
   }
   return mapped;
 }
@@ -317,7 +406,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
 
   view: () => ({
     update(view) {
-      if (ySyncPositions(view.state) !== null && holdsUnanchoredLink(view.state)) {
+      if (ySyncPositions(view.state) !== null && holdsUnanchoredUpload(view.state)) {
         view.dispatch(view.state.tr);
       }
     },
@@ -330,7 +419,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
 
     apply(tr, prev, oldState) {
       const meta = tr.getMeta(uploadPluginKey) as UploadMeta | undefined;
-      const uploads = pendingUploadsAfter(prev.uploads, tr, landingUploadOf(meta));
+      const uploads = pendingUploadsAfter(prev.uploads, tr, landingUploadOf(meta), oldState);
       const links = new Map<string, OwnedUploadLink>();
       for (const [id, owned] of prev.links) {
         const moved = ownedLinkAfter(owned, tr, oldState);
@@ -339,7 +428,13 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
 
       switch (meta?.type) {
         case 'add':
-          uploads.set(meta.id, { pos: tr.mapping.map(meta.pos), widget: meta.widget });
+          uploads.set(meta.id, {
+            pos: tr.mapping.map(meta.pos),
+            widget: meta.widget,
+            anchors: null,
+            isWriterWaiting: true,
+            focusedAtStart: meta.focusedAtStart,
+          });
           break;
         case 'link':
           links.set(meta.id, meta.owned);
@@ -351,6 +446,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
         case 'unlink':
           links.delete(meta.id);
           break;
+        case 'retarget':
         case undefined:
           break;
         default:
@@ -588,6 +684,7 @@ export async function uploadAndInsert(
       id: uploadId,
       pos: insertPos,
       widget: skeletonWidget,
+      focusedAtStart: document.activeElement,
     }),
   );
 
@@ -919,6 +1016,29 @@ function insertedContent(tr: Transaction): OwnedUploadLink | undefined {
   return { label: unanchored(from, to), wrapper: null, insertedText: tr.doc.textBetween(from, to) };
 }
 
+function reportPendingSelection(view: EditorView): void {
+  if (view.hasFocus() && !view.composing)
+    view.dom.ownerDocument.dispatchEvent(new Event('selectionchange'));
+}
+
+function isKeyboardElsewhere({ dom }: EditorView, focusedAtStart: Element | null): boolean {
+  const { activeElement, body } = dom.ownerDocument;
+  if (activeElement === null || activeElement === body || activeElement === dom) return false;
+  if (activeElement !== focusedAtStart) return true;
+  const isField = activeElement.matches('input, textarea, select');
+  return isField || (activeElement instanceof HTMLElement && activeElement.isContentEditable);
+}
+
+function selectionBeside(selection: Selection, { doc, mapping }: Transaction): Selection | null {
+  if (!(selection instanceof TextSelection)) return selection.map(doc, mapping);
+  const { from, to, anchor, head } = selection;
+  if (from === to && mapping.mapResult(from).deletedAcross) return null;
+  const end = mapping.map(to, -1);
+  const start = from === to ? end : mapping.map(from, 1);
+  const [$start, $end] = [doc.resolve(start), doc.resolve(end)];
+  return anchor <= head ? TextSelection.between($start, $end) : TextSelection.between($end, $start);
+}
+
 function insertUploadedLink(
   editor: Editor,
   uploadId: string,
@@ -927,9 +1047,12 @@ function insertUploadedLink(
 ): void {
   const { fileName, fileSize, parentPath, assetContentPath, shape } = link;
   noteUploadedAssetLinks([assetContentPath]);
+  reportPendingSelection(editor.view);
   const { state } = editor;
-  const pluginState = uploadPluginKey.getState(state);
-  const mappedPos = pluginState?.uploads.get(uploadId)?.pos ?? insertPos;
+  const pending = uploadPluginKey.getState(state)?.uploads.get(uploadId);
+  const mappedPos = pending?.pos ?? insertPos;
+  const isWriterWaiting = pending?.isWriterWaiting ?? true;
+  const focusedAtStart = pending?.focusedAtStart ?? null;
 
   const tr = state.tr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
 
@@ -945,19 +1068,19 @@ function insertUploadedLink(
   };
 
   const insertBlock = (content: JSONContent, src: string) => {
-    editor
-      .chain()
-      .command(({ tr: chainTr }) => {
-        chainTr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
-        return true;
-      })
-      .focus()
+    const landing = editor.chain().command(({ tr: chainTr }) => {
+      chainTr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
+      return true;
+    });
+    if (isWriterWaiting && !isKeyboardElsewhere(editor.view, focusedAtStart)) landing.focus();
+    landing
       .insertContentAt(mappedPos, content)
       .command(({ tr: chainTr, dispatch }) => {
         if (!dispatch) return true;
         const owned = insertedJsxNode(chainTr, src);
-        const caret = owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to));
-        if (caret) chainTr.setSelection(caret);
+        const kept = isWriterWaiting ? null : selectionBeside(state.selection, chainTr);
+        const selection = kept ?? (owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to)));
+        if (selection) chainTr.setSelection(selection);
         track(chainTr, owned);
         return true;
       })
@@ -1051,6 +1174,8 @@ function insertUploadedLink(
     }
   }
   track(tr, insertedContent(tr));
+  const kept = isWriterWaiting ? null : selectionBeside(state.selection, tr);
+  if (kept) tr.setSelection(kept);
 
   editor.view.dispatch(tr);
 }
@@ -1162,7 +1287,7 @@ function retargetOwnUploadLink(
     uploadedFileHref(fromPath, parentPath),
   );
   if (hit === undefined) return;
-  const tr = state.tr;
+  const tr = state.tr.setMeta(uploadPluginKey, { type: 'retarget' });
   switch (hit.kind) {
     case 'linkedText': {
       const { from, to } = owned.label;

@@ -3,7 +3,10 @@ import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bri
 import { UploadCreateRequestSchema, type UploadFetch } from '@inkeep/openknowledge-core/uploads';
 import { Editor, Extension, type JSONContent } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
@@ -13,8 +16,10 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import type { Notice } from '@/lib/toast';
+import { dispatchPaste } from '../clipboard/paste-event.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
+import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import {
   completedUploadAnswer,
   createdUploadAnswer,
@@ -118,10 +123,26 @@ const COLLABORATOR_EDIT = ' and the islands';
 
 interface SharedPage {
   readonly editor: Editor;
+  collaboratorInTheEditor(): Editor;
   collaboratorAppends(text: string): void;
+  collaboratorEditsEveryLine(alsoChange?: (blocks: Y.XmlFragment) => void): void;
   collaboratorTypesAtEndOfLink(linkText: string, typed: string): void;
   collaboratorAddsParagraphAfter(blockText: string, text: string): void;
   collaboratorAddsParagraphAfterCard(text: string): void;
+}
+
+function wordsOf(block: ProseMirrorNode): string {
+  return block.textBetween(0, block.content.size, '', (leaf) =>
+    leaf.type.name === 'wikiLink' ? `[[${leaf.attrs.target}]]` : '',
+  );
+}
+
+function blocksOf(editor: Editor): string[] {
+  return editor.state.doc.children.map((node) =>
+    node.type.name === 'paragraph'
+      ? wordsOf(node)
+      : [node.type.name, wordsOf(node)].filter(Boolean).join(' '),
+  );
 }
 
 function textOf(block: unknown): string {
@@ -162,6 +183,15 @@ function mountShared(html: string): SharedPage {
   editor.commands.setContent(html);
   return {
     editor,
+    collaboratorInTheEditor: () => {
+      const collaborator = new Editor({
+        element: null,
+        extensions: [...sharedExtensions, Collaboration.configure({ document: theirs })],
+      });
+      collaborator.mount(document.body.appendChild(document.createElement('div')));
+      onTestFinished(() => collaborator.destroy());
+      return collaborator;
+    },
     collaboratorAppends: (text) => {
       const blocks = theirs.getXmlFragment('default');
       const last = blocks.get(blocks.length - 1);
@@ -169,6 +199,16 @@ function mountShared(html: string): SharedPage {
       const run = last.get(0);
       if (!(run instanceof Y.XmlText)) throw new Error('expected text in the last block');
       run.insert(run.length, text);
+    },
+    collaboratorEditsEveryLine: (alsoChange) => {
+      theirs.transact(() => {
+        const blocks = theirs.getXmlFragment('default');
+        for (const block of blocks.toArray()) {
+          const run = block instanceof Y.XmlElement ? block.get(0) : undefined;
+          if (run instanceof Y.XmlText) run.insert(0, 'The ');
+        }
+        alsoChange?.(blocks);
+      });
     },
     collaboratorTypesAtEndOfLink: (linkText, typed) => {
       const blocks = theirs.getXmlFragment('default');
@@ -866,7 +906,473 @@ describe('a dropped file a Desktop cloud window hands to the folder daemon', () 
     expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
     editor.destroy();
   });
+
+  test('a waiting writer types behind the pasted picture, even if an earlier file got a new name meanwhile', async () => {
+    host = installDesktopCloudHost({ bound: true });
+    host.answer(({ file }) => ({ ok: true, path: `docs/${file.name}`, deduped: false }));
+    const editor = mount(PARAGRAPHS);
+    const at = await pointFor(editor, 'inside a paragraph');
+    const reserve = (name: string, reserved: string, uploadId: string) =>
+      host.emit({
+        kind: 'created',
+        root: 'folder',
+        relPath: `docs/${name}`,
+        reservedPath: `docs/${reserved}`,
+        uploadId,
+        deduped: false,
+      });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    dropFile(editor, at);
+    await vi.waitFor(() => expect(host.statusListenerCount()).toBe(1));
+    await vi.advanceTimersByTimeAsync(CLOUD_ASSET_LINK_WAIT_MS);
+    await vi.waitFor(() => expect(linksIn(editor)).toHaveLength(1));
+
+    editor.commands.setTextSelection(startOf(editor, 'Southern') + 'Southern'.length);
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+    await vi.waitFor(() => expect(host.writes).toHaveLength(2));
+    reserve(DROPPED, 'parcel-1.dat', 'u1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
+    expect(blocksOf(editor)).not.toContain('jsxComponent');
+    reserve('photo.png', 'photo.png', 'u2');
+    await vi.waitFor(() => expect(blocksOf(editor)).toContain('jsxComponent'));
+    editor.commands.insertContent('!');
+
+    expect(blocksOf(editor).slice(1)).toEqual(['Southern', 'jsxComponent', '! coast']);
+    editor.destroy();
+  });
 });
+
+test.each([
+  { site: 'inside a paragraph', html: PARAGRAPHS, before: 'Northern', after: ' coast' },
+  {
+    site: 'on an empty line',
+    html: '<p>Northern coast</p><p></p><p>Southern coast</p>',
+    before: 'Northern coast',
+    after: '',
+  },
+])(
+  'a picture pasted $site keeps its place while a collaborator edits above and below it during upload',
+  async ({ html, before, after }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor, collaboratorEditsEveryLine } = mountShared(html);
+    editor.commands.setTextSelection(
+      after ? before.length + 1 : editor.state.doc.child(0).nodeSize + 1,
+    );
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+    expect(editor.view.dom.querySelector('[data-upload-widget]')).not.toBeNull();
+
+    collaboratorEditsEveryLine();
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+    expect(blocksOf(editor)).toEqual([
+      `The ${before}`,
+      'jsxComponent',
+      ...(after ? [after] : []),
+      'The Southern coast',
+    ]);
+    const { $head } = editor.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([2, 0]);
+    editor.destroy();
+  },
+);
+
+test('a picture keeps its place when its writer pastes a link above it during upload', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const { editor, collaboratorAppends } = mountShared(`<p>See:</p>${PARAGRAPHS}`);
+  const { schema } = editor.state;
+  editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 'Northern'.length + 1);
+  dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+  const link = schema.text('the map', [schema.marks.link.create({ href: 'https://a.example' })]);
+  editor.commands.setTextSelection('See:'.length + 1);
+  editor.view.dispatch(editor.state.tr.replaceSelectionWith(link, false).setMeta('paste', true));
+  collaboratorAppends(COLLABORATOR_EDIT);
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+  expect(blocksOf(editor)).toEqual([
+    'See:the map',
+    'Northern',
+    'jsxComponent',
+    ' coast',
+    `Southern coast${COLLABORATOR_EDIT}`,
+  ]);
+  editor.destroy();
+});
+
+test.each([
+  {
+    change: 'its line becomes a heading',
+    line: '<p></p>',
+    wordsAfter: '',
+    alsoChange: (blocks: Y.XmlFragment) => {
+      const heading = new Y.XmlElement<{ level: number }>('heading');
+      heading.setAttribute('level', 2);
+      heading.insert(0, [new Y.XmlText('Trip')]);
+      blocks.delete(1, 1);
+      blocks.insert(1, [heading as Y.XmlElement]);
+    },
+    left: ['heading Trip'],
+  },
+  {
+    change: 'its line is deleted',
+    line: '<p>Eastern coast</p>',
+    wordsAfter: ' coast',
+    alsoChange: (blocks: Y.XmlFragment) => blocks.delete(1, 1),
+    left: [],
+  },
+  {
+    change: 'the words after it are deleted',
+    line: '<p>Read <span data-wiki-link data-target="Map"></span> notes</p>',
+    wordsAfter: ' notes',
+    alsoChange: (blocks: Y.XmlFragment) => {
+      const line = blocks.get(1);
+      if (!(line instanceof Y.XmlElement)) throw new Error('expected the line with the link');
+      line.delete(2, 1);
+    },
+    left: ['The Read [[Map]]'],
+  },
+])(
+  'a picture stays between its neighbours when $change and every other line is edited during upload',
+  async ({ line, wordsAfter, alsoChange, left }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor, collaboratorEditsEveryLine } = mountShared(
+      `<p>Northern coast</p>${line}<p>Southern coast</p><p>Islands</p>`,
+    );
+    const { doc } = editor.state;
+    editor.commands.setTextSelection(
+      doc.child(0).nodeSize + doc.child(1).nodeSize - 1 - wordsAfter.length,
+    );
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+    collaboratorEditsEveryLine(alsoChange);
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+    expect(blocksOf(editor)).toEqual([
+      'The Northern coast',
+      ...left,
+      'jsxComponent',
+      'The Southern coast',
+      'The Islands',
+    ]);
+    const { $head } = editor.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([left.length + 2, 0]);
+    editor.destroy();
+  },
+);
+
+function startOf(editor: Editor, text: string): number {
+  let start: number | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    const offset = node.text?.indexOf(text) ?? -1;
+    if (start === undefined && offset !== -1) start = pos + offset;
+  });
+  if (start === undefined) throw new Error(`no text ${text} in the page`);
+  return start;
+}
+
+const LINE_WITH_LINK = '<p>Read <span data-wiki-link data-target="Map"></span> northern coast</p>';
+
+test.each([
+  {
+    change: 'deletes a page link',
+    line: LINE_WITH_LINK,
+    edit: (peer: Editor) => {
+      const link = startOf(peer, ' northern') - 1;
+      peer.commands.deleteRange({ from: link, to: link + 1 });
+    },
+    page: ['See', 'Read  northern coast', 'jsxComponent', 'Islands'],
+  },
+  {
+    change: 'adds a page link',
+    line: '<p>Read northern coast</p>',
+    edit: (peer: Editor) =>
+      peer.commands.insertContentAt(startOf(peer, 'northern'), {
+        type: 'wikiLink',
+        attrs: { target: 'Map', alias: null, anchor: null },
+      }),
+    page: ['See', 'Read ', 'jsxComponent', '[[Map]]northern coast', 'Islands'],
+  },
+  {
+    change: 'starts a new line',
+    line: '<p>Read northern coast</p>',
+    edit: (peer: Editor) =>
+      peer.chain().setTextSelection(startOf(peer, ' northern')).splitBlock().run(),
+    page: ['See', 'Read', 'jsxComponent', ' northern coast', 'Islands'],
+  },
+  {
+    change: 'joins the line to the one above',
+    line: '<p>Read northern coast</p>',
+    edit: (peer: Editor) =>
+      peer.chain().setTextSelection(startOf(peer, 'Read')).joinBackward().run(),
+    page: ['SeeRead northern coast', 'jsxComponent', 'Islands'],
+  },
+])(
+  'a picture stays by its line when a collaborator $change in front of it during upload',
+  async ({ line, edit, page }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor, collaboratorInTheEditor, collaboratorAppends } = mountShared(
+      `<p>See</p>${line}<p>Islands</p>`,
+    );
+    const peer = collaboratorInTheEditor();
+    editor.commands.setTextSelection(startOf(editor, 'northern') + 'northern'.length);
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+    edit(peer);
+    collaboratorAppends(' too');
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+    expect(blocksOf(editor)).toEqual([...page.slice(0, -1), 'Islands too']);
+    const { $head } = editor.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([page.indexOf('jsxComponent') + 1, 0]);
+    editor.destroy();
+  },
+);
+
+test('a picture goes along when a collaborator moves its line up during upload', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const { editor, collaboratorInTheEditor } = mountShared(PARAGRAPHS);
+  const peer = collaboratorInTheEditor();
+  editor.commands.setTextSelection(startOf(editor, 'Southern') + 'Southern'.length);
+  dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+  const { doc, tr } = peer.state;
+  peer.view.dispatch(tr.replaceWith(0, doc.content.size, [doc.child(1), doc.child(0)]));
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+  expect(blocksOf(editor)).toEqual(['Southern', 'jsxComponent', ' coast', 'Northern coast']);
+  const { $head } = editor.state.selection;
+  expect([$head.index(0), $head.parentOffset]).toEqual([2, 0]);
+  editor.destroy();
+});
+
+const BEHIND_NORTHERN = 'Northern'.length + 1;
+
+const TYPING_ON = {
+  whileItUploads: (editor: Editor) => editor.commands.insertContent(' se'),
+  onceItIsThere: (editor: Editor) => editor.commands.insertContent('a'),
+};
+
+test.each([
+  {
+    file: 'photo.png',
+    doing: 'typing on in front of it',
+    ...TYPING_ON,
+    page: ['Northern sea', 'jsxComponent', ' coast', 'Southern coast and the islands'],
+  },
+  {
+    file: DROPPED,
+    doing: 'typing on in front of it',
+    ...TYPING_ON,
+    page: [`Northern sea${DROPPED} coast`, 'Southern coast and the islands'],
+  },
+  {
+    file: 'photo.png',
+    doing: 'selecting the words in front of it',
+    whileItUploads: (editor: Editor) =>
+      editor.commands.setTextSelection({ from: BEHIND_NORTHERN, to: 1 }),
+    onceItIsThere: (editor: Editor) => {
+      const { anchor, head } = editor.state.selection;
+      expect([anchor, head]).toEqual([BEHIND_NORTHERN, 1]);
+      editor.commands.deleteSelection();
+    },
+    page: ['', 'jsxComponent', ' coast', 'Southern coast and the islands'],
+  },
+  {
+    file: 'photo.png',
+    doing: 'selecting words further down',
+    whileItUploads: (editor: Editor) => {
+      const start = editor.state.doc.child(0).nodeSize + 1;
+      editor.commands.setTextSelection({ from: start, to: start + 'Southern'.length });
+    },
+    onceItIsThere: (editor: Editor) => editor.commands.deleteSelection(),
+    page: ['Northern', 'jsxComponent', ' coast', ' coast and the islands'],
+  },
+])(
+  '$file, once uploaded, leaves the cursor of somebody $doing where it is',
+  async ({ file, whileItUploads, onceItIsThere, page }) => {
+    const network = installQueue(cloudNaming(() => `docs/${file}`));
+    const { editor, collaboratorAppends } = mountShared(PARAGRAPHS);
+    editor.commands.setTextSelection(BEHIND_NORTHERN);
+    dispatchPaste(editor, {}, [new File([BYTES], file)]);
+
+    whileItUploads(editor);
+    collaboratorAppends(COLLABORATOR_EDIT);
+    await expect.poll(() => network.queue.jobForPath(`docs/${file}`)?.phase.kind).toBe('done');
+    onceItIsThere(editor);
+
+    expect(blocksOf(editor)).toEqual(page);
+    editor.destroy();
+  },
+);
+
+test.each(['undo', 'redo'] as const)(
+  'a picture, once uploaded, leaves the cursor where the %s of its writer put it',
+  async (step) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor } = mountShared(PARAGRAPHS);
+    const end = startOf(editor, 'Southern coast') + 'Southern coast'.length;
+    runAsOwnUndoStep(undoManagerOf(editor.state), () =>
+      editor.chain().setTextSelection(end).insertContent(' line').run(),
+    );
+    if (step === 'redo') editor.commands.undo();
+    editor.commands.setTextSelection(BEHIND_NORTHERN);
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+    editor.commands[step]();
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    editor.commands.insertContent('!');
+
+    const southern = step === 'undo' ? 'Southern coast!' : 'Southern coast line!';
+    expect(blocksOf(editor)).toEqual(['Northern', 'jsxComponent', ' coast', southern]);
+    editor.destroy();
+  },
+);
+
+test('a selection the browser has not reported yet survives a picture that finishes uploading', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const { editor } = mountShared(PARAGRAPHS);
+  editor.view.focus();
+  editor.commands.setTextSelection(BEHIND_NORTHERN);
+  dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+  const unreported = (event: Event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  };
+  window.addEventListener('selectionchange', unreported, { capture: true });
+  onTestFinished(() =>
+    window.removeEventListener('selectionchange', unreported, { capture: true }),
+  );
+
+  const start = startOf(editor, 'Southern');
+  const from = editor.view.domAtPos(start);
+  const to = editor.view.domAtPos(start + 'Southern'.length);
+  document.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+  expect(editor.state.selection.empty).toBe(true);
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+  editor.commands.deleteSelection();
+
+  expect(blocksOf(editor)).toEqual(['Northern', 'jsxComponent', ' coast', ' coast']);
+  editor.destroy();
+});
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+function inThePage(editor: Editor, control: HTMLElement): HTMLElement {
+  const strip = document.createElement('div');
+  strip.contentEditable = 'false';
+  strip.append(control);
+  editor.registerPlugin(
+    new Plugin({
+      props: {
+        decorations: ({ doc }) =>
+          DecorationSet.create(doc, [
+            Decoration.widget(doc.content.size, strip, {
+              key: 'strip',
+              stopEvent: () => true,
+              ignoreSelection: true,
+            }),
+          ]),
+      },
+    }),
+  );
+  return control;
+}
+
+function fieldInThePage(editor: Editor): HTMLElement {
+  const field = document.createElement('span');
+  field.contentEditable = 'plaintext-only';
+  return inThePage(editor, field);
+}
+
+function inputElsewhere(): HTMLElement {
+  return document.body.appendChild(document.createElement('input'));
+}
+
+function typedInto(holder: HTMLElement): string | null {
+  return holder instanceof HTMLInputElement ? holder.value : holder.textContent;
+}
+
+test.each([
+  { holder: 'a field elsewhere', mountHolder: inputElsewhere, text: 'map' },
+  { holder: 'a title in the page', mountHolder: fieldInThePage, text: 'map' },
+  {
+    holder: 'a button',
+    mountHolder: () => document.body.appendChild(document.createElement('button')),
+    text: '',
+  },
+])(
+  'a picture, once uploaded, leaves the keyboard to $holder its writer went to',
+  async ({ mountHolder, text }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor } = mountShared(PARAGRAPHS);
+    const holder = mountHolder(editor);
+    editor.view.focus();
+    editor.commands.setTextSelection(BEHIND_NORTHERN);
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+
+    holder.focus();
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    await nextFrame();
+    expect(document.activeElement).toBe(holder);
+    await userEvent.keyboard('map');
+
+    expect(blocksOf(editor)).toEqual(['Northern', 'jsxComponent', ' coast', 'Southern coast']);
+    expect(typedInto(holder)).toBe(text);
+    editor.destroy();
+  },
+);
+
+test.each([
+  {
+    holder: 'a button elsewhere',
+    mountButton: () => document.body.appendChild(document.createElement('button')),
+  },
+  {
+    holder: 'a tab in the page',
+    mountButton: (editor: Editor) => inThePage(editor, document.createElement('button')),
+  },
+])(
+  'what the writer types after dropping a picture stands behind it, even if $holder had the focus',
+  async ({ mountButton }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor } = mountShared(PARAGRAPHS);
+    const button = mountButton(editor);
+    const at = await insideText(editor, 'Northern coast', 8);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    dropFile(editor, at, 'photo.png');
+
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    await nextFrame();
+    await userEvent.keyboard('map');
+
+    expect(blocksOf(editor)).toEqual(['Northern', 'jsxComponent', 'map coast', 'Southern coast']);
+    editor.destroy();
+  },
+);
+
+test.each([
+  { holder: 'a title in the page', mountHolder: fieldInThePage },
+  { holder: 'a field elsewhere', mountHolder: inputElsewhere },
+])(
+  '$holder that had the focus when a picture was dropped keeps the keyboard',
+  async ({ mountHolder }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const { editor } = mountShared(PARAGRAPHS);
+    const holder = mountHolder(editor);
+    const at = await insideText(editor, 'Northern coast', 8);
+    holder.focus();
+    dropFile(editor, at, 'photo.png');
+
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    await nextFrame();
+    await userEvent.keyboard('map');
+
+    expect(typedInto(holder)).toBe('map');
+    expect(blocksOf(editor)).toEqual(['Northern', 'jsxComponent', ' coast', 'Southern coast']);
+    editor.destroy();
+  },
+);
 
 describe('a dropped file linked in a shared page while a collaborator edits it', () => {
   test('dropped inside a paragraph, its link follows the new name the Cloud stores it under', async () => {

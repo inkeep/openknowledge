@@ -12,6 +12,7 @@ import {
   textPosition,
   untilLaidOut,
 } from './editor-rig.test-helper';
+import { chunkWrapperDecorationKey } from './extensions/chunk-wrapper-decoration';
 import { sharedExtensions } from './extensions/shared';
 import {
   buildSeededPatternDProvider,
@@ -88,6 +89,62 @@ function deleteBlock(editor: Editor, index: number): void {
 }
 
 const WORDS = 'Alpha\n\nBravo\n\nDelta\n\nSouth\n';
+
+test.each([
+  { key: 'Home', extend: false, input: 'K', line: 'KDelta' },
+  { key: 'Shift+Home', extend: true, input: '{Delete}', line: '' },
+])(
+  'a peer edit between $key and selectionchange preserves the next key’s target',
+  async ({ extend, input, line }) => {
+    const { writer, peer } = openForTwoWriters(WORDS);
+    const start = textPosition(writer, 'Delta');
+    const end = start + 'Delta'.length;
+    writer.commands.setTextSelection(end);
+    const anchor = writer.view.domAtPos(extend ? end : start);
+    const head = writer.view.domAtPos(start);
+    document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+    expect(writer.state.selection.head).toBe(end);
+
+    deleteBlock(peer, 0);
+    expect(writer.state.selection.$head.parentOffset).toBe(0);
+    expect(writer.state.selection.$anchor.parentOffset).toBe(extend ? 'Delta'.length : 0);
+    await userEvent.keyboard(input);
+
+    expect(blocks(writer)).toEqual(['Bravo', line, 'South']);
+    expect(blocks(peer)).toEqual(blocks(writer));
+  },
+);
+
+test('the redraw after a peer adds a paragraph keeps a newly selected line', async () => {
+  const { writer, peer } = openForTwoWriters(WORDS);
+  writer.commands.setTextSelection(textPosition(writer, 'Delta') + 'Delta'.length);
+  peer.commands.insertContentAt(0, '<p>North</p>');
+  const start = textPosition(writer, 'Delta');
+  const { node, offset } = writer.view.domAtPos(start);
+  document.getSelection()?.extend(node, offset);
+  expect(document.getSelection()?.toString()).toBe('Delta');
+
+  writer.view.dispatch(writer.state.tr.setMeta(chunkWrapperDecorationKey, { releaseFresh: true }));
+  expect(document.getSelection()?.toString()).toBe('Delta');
+  await userEvent.keyboard('{Delete}');
+  expect(blocks(peer)).toEqual(['North', 'Alpha', 'Bravo', '', 'South']);
+});
+
+test('a peer edit does not pick up the temporary selection of a composition', () => {
+  const { writer, peer } = openForTwoWriters(WORDS);
+  const start = textPosition(writer, 'Delta');
+  writer.commands.setTextSelection(start + 'Delta'.length);
+  writer.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+  expect(writer.view.composing).toBe(true);
+  const { node, offset } = writer.view.domAtPos(start);
+  document.getSelection()?.extend(node, offset);
+  expect(document.getSelection()?.toString()).toBe('Delta');
+
+  deleteBlock(peer, 0);
+  expect(blocks(writer)).toEqual(['Bravo', 'Delta', 'South']);
+  expect(writer.state.selection.empty).toBe(true);
+  expect(writer.state.selection.$head.parentOffset).toBe('Delta'.length);
+});
 
 test.each<{
   name: string;
