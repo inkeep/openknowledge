@@ -14,6 +14,8 @@ export const ROUND_READS = {
   reads:
     'the sanctioned writer files whose directives it counts and replays, among every package TypeScript file in the rule scope, which it reads for its directive census, and the rule, its fixture, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read and the config reader it calls',
   include: [
+    '.gitignore',
+    'packages/**/.gitignore',
     ...SANCTIONED_WRITERS,
     'packages/**/*.{ts,tsx,mts,cts}',
     'lint-plugins/no-comments/**',

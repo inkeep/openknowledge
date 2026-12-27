@@ -7,6 +7,7 @@ export const ROUND_READS = {
     'packages/app/tests/stress/_helpers/setup-non-result-reporter.ts',
     'packages/app/tests/stress/_helpers/worker-server-group-leader.cjs',
     'packages/app/tests/stress/_helpers/worker-server-lifetime.cjs',
+    'packages/app/tests/stress/_helpers/worker-content-request-recorder.cjs',
   ],
   include: [
     'package.json',

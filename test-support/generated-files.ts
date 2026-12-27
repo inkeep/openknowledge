@@ -11,6 +11,16 @@ export const namedNotOpened = <Value>(value: Value): Value => value;
 
 export const GENERATED_FILES: readonly GeneratedFiles[] = namedNotOpened([
   {
+    producer: 'docs/scripts/generate-code-pages.ts',
+    sources: [
+      'docs/scripts/generate-code-pages.ts',
+      'docs/src/lib/code-pages.ts',
+      'packages/core/src/public-api/errors/names.ts',
+      'packages/core/src/public-api/warning-codes.ts',
+    ],
+    outputs: ['docs/content/errors.mdx', 'docs/content/warnings.mdx'],
+  },
+  {
     producer: 'packages/app/scripts/compile-i18n-catalogs.ts',
     sources: [
       'packages/app/src/locales/*/messages.po',

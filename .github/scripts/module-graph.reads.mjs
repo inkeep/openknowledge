@@ -19,6 +19,7 @@ export const ROUND_READS = {
     'every script under .github/scripts and scripts, which it imports under real node, and the files those scripts read as they load',
   include: [
     ...MODULE_GRAPH_ROOTS.map((root) => `${root}/*.mjs`),
+    'lint-plugins/ok-rules/docs.mjs',
     'no-comments.config.jsonc',
     'pnpm-workspace.yaml',
     'test-support/*.json',

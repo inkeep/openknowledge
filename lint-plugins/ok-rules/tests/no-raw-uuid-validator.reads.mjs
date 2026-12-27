@@ -22,6 +22,8 @@ export const ROUND_READS = {
   reads:
     'every package source file in the rule scope, which it reads for its directive census, among them the exempt sites it counts, and the rule, its fixture, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read, the config reader it calls, and the package manifests, TypeScript configs, shadcn registry and stylesheets the shadcn plugin reads when it lints an app file',
   include: [
+    '.gitignore',
+    'packages/**/.gitignore',
     ...Object.keys(EXEMPT_SITES),
     'packages/**/*.{ts,tsx,mts,cts,mjs}',
     'lint-plugins/no-comments/**',
