@@ -27,6 +27,7 @@ import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
+import { useHarnessTerminalCli } from '@/lib/acp/harness-terminal-cli';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { stubImageCanvas } from '@/lib/acp/image-canvas.test-helper';
 import type { QueuedEditOutcome } from '@/lib/acp/thread-client';
@@ -2805,6 +2806,93 @@ describe('ThreadView auth-required dead ends', () => {
       Reflect.deleteProperty(window, 'okDesktop');
     }
   });
+
+  test.for([
+    { agent: { id: 'own-agent', name: 'Own Agent', source: 'custom' as const }, installed: {} },
+    {
+      agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' as const },
+      installed: { claude: true },
+    },
+  ])(
+    'a terminal sign-in of $agent.name beside a browser one has its own button, second to it, and closing its terminal leaves the browser one running',
+    async ({ agent, installed }) => {
+      const launches: unknown[] = [];
+      const onLaunch = (event: Event) => launches.push((event as CustomEvent).detail);
+      window.addEventListener('openknowledge:terminal-launch', onLaunch);
+      vi.stubGlobal('okDesktop', {
+        config: { ptyAvailable: true, capabilities: { localFs: true } },
+        terminal: { cliInstalledMap: () => Promise.resolve(installed) },
+      });
+      onTestFinished(() => {
+        window.removeEventListener('openknowledge:terminal-launch', onLaunch);
+        vi.unstubAllGlobals();
+      });
+      model = makeModel({
+        turnActive: false,
+        items: [
+          authNotice({
+            authMethods: [
+              {
+                id: 'command',
+                name: 'Company account',
+                kind: 'terminal',
+                terminalLaunchAvailable: true,
+              },
+              { id: 'browser', name: 'Personal plan' },
+              { id: 'key', name: 'API key', kind: 'env_var' },
+            ],
+          }),
+        ],
+      });
+      const HarnessCli = () => (
+        <output data-testid="harness-cli">{useHarnessTerminalCli(agent.id) ?? 'none'}</output>
+      );
+      const chat = (status: ThreadInfo['status']) => (
+        <>
+          <ThreadView info={makeInfo({ archived: false, status, agent })} />
+          <HarnessCli />
+        </>
+      );
+      const view = render(chat('auth_required'));
+      await waitFor(() =>
+        expect(screen.getByTestId('harness-cli').textContent).toBe(
+          installed.claude === true ? 'claude' : 'none',
+        ),
+      );
+
+      const surface = within(authSurface());
+      const names = (testId: string) =>
+        surface.getAllByTestId(testId).map((item) => item.textContent);
+      await waitFor(() =>
+        expect(names('agent-thread-auth-method')).toEqual(['Personal plan', 'Company account']),
+      );
+      expect(names('agent-thread-auth-manual')).toEqual(['API key']);
+
+      await userEvent.click(surface.getByRole('button', { name: 'Company account' }));
+      await waitFor(() =>
+        expect(launches).toEqual([
+          {
+            kind: 'command',
+            label: 'Company account',
+            command: FIXTURE_TERMINAL_LAUNCH,
+            signInThreadId: 'thread-1',
+          },
+        ]),
+      );
+      expect(terminalAuthLaunch.mock.calls).toEqual([['thread-1', 'command']]);
+      expect(authenticateThread).not.toHaveBeenCalled();
+
+      await userEvent.click(surface.getByRole('button', { name: 'Personal plan' }));
+      expect(authenticateThread.mock.calls).toEqual([['thread-1', 'browser']]);
+      expect(terminalAuthLaunch).toHaveBeenCalledOnce();
+
+      view.rerender(chat('authenticating'));
+      act(() => {
+        notifySignInTerminalExited('thread-1');
+      });
+      expect(retryThread).not.toHaveBeenCalled();
+    },
+  );
 
   test('a sign-in launch the server refuses becomes a toast, never a terminal', async () => {
     renderWithI18n(<BaseToaster />);

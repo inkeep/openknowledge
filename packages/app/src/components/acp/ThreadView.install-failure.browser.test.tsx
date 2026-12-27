@@ -227,6 +227,21 @@ test('Claude sign-in guidance at startup', async () => {
   await expectConditionalTerminalHelp(mountClaude('spawning'), 1);
 });
 
+test('Claude sign-in guidance beside a browser sign-in describes the terminal button only', async () => {
+  const notice = await receiveAuthRequired(
+    mountClaude('spawning'),
+    [{ id: 'browser', name: 'Browser' }, incompleteMethod],
+    1,
+  );
+  const offer = within(notice);
+  const guidance = offer.getByText(/can['’]t find Claude/i);
+  expect(guidance).toBeVisible();
+  expect(offer.getByRole('button', { name: 'Claude Subscription' })).toHaveAccessibleDescription(
+    guidance.textContent,
+  );
+  expect(offer.getByRole('button', { name: 'Browser' })).not.toHaveAccessibleDescription();
+});
+
 test('Claude sign-in guidance after a prompt', async () => {
   const info = mountClaude('ready');
   const prompt = 'Summarize this note';

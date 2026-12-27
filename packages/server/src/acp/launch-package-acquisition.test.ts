@@ -1,3 +1,4 @@
+import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -9,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -72,7 +74,9 @@ import {
   writeExecutable,
 } from './package-acquisition.test-helper.ts';
 
-const recordReads = vi.hoisted(() => ({ afterNext: new Map<string, () => void>() }));
+const recordReads = vi.hoisted(() => ({
+  afterNext: new Map<string, () => void | Promise<void>>(),
+}));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -87,7 +91,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         const after = recordReads.afterNext.get(path);
         if (after !== undefined) {
           recordReads.afterNext.delete(path);
-          after();
+          await after();
         }
       }
     },
@@ -494,6 +498,79 @@ describe('last-installed versions recorded at the same time', () => {
       );
 
       expect(startedOn).toEqual([argvProbe, 'is-number@7.0.0']);
+    });
+  }, 90_000);
+
+  test('a process that records an install while another is between reading and writing the record waits, and both keep theirs', async ({
+    signal,
+  }) => {
+    await withLocalAcquisitionRegistry(async (home) => {
+      const cacheDir = join(home, 'agent-launch-cache');
+      const lastInstalledRecord = join(cacheDir, 'npx-last-installed.json');
+      const start = (spec: string) =>
+        resolveRegistryLaunch(
+          registryPackage(spec),
+          null,
+          log,
+          cacheDir,
+          async (prepared) => prepared,
+          { install: true },
+        );
+      const argvProbe = `${ARGV_PROBE_PACKAGE}@${ARGV_PROBE_VERSION}`;
+      await start(argvProbe);
+      await start('is-number@7.0.0');
+      const bothInstalls = JSON.parse(readFileSync(lastInstalledRecord, 'utf8'));
+      expect(Object.values(bothInstalls).sort()).toEqual([ARGV_PROBE_VERSION, '7.0.0'].sort());
+      rmSync(lastInstalledRecord);
+      resetAcquisitionCache();
+
+      let otherServerClosed: Promise<unknown[]> | undefined;
+      const startOtherServerOnceLocked = async () => {
+        if (!existsSync(`${lastInstalledRecord}.lock`)) {
+          recordReads.afterNext.set(lastInstalledRecord, startOtherServerOnceLocked);
+          return;
+        }
+        const otherServer = fork(
+          new URL('./launch-in-own-process.test-helper.ts', import.meta.url),
+          ['is-number@7.0.0', cacheDir],
+          { execArgv: ['--conditions=@inkeep/source'], signal },
+        );
+        otherServerClosed = once(otherServer, 'close');
+        await Promise.race([once(otherServer, 'message'), otherServerClosed]);
+      };
+      onTestFinished(() => recordReads.afterNext.clear());
+      recordReads.afterNext.set(lastInstalledRecord, startOtherServerOnceLocked);
+      await start(argvProbe);
+
+      expect(await otherServerClosed).toEqual([0, null]);
+      expect(JSON.parse(readFileSync(lastInstalledRecord, 'utf8'))).toEqual(bothInstalls);
+    });
+  }, 90_000);
+
+  test('a chat starts, and skips the record, while another process keeps the record locked', async () => {
+    await withLocalAcquisitionRegistry(async (home) => {
+      const cacheDir = join(home, 'agent-launch-cache');
+      const lastInstalledRecord = join(cacheDir, 'npx-last-installed.json');
+      const start = () =>
+        resolveRegistryLaunch(
+          registryPackage(`${ARGV_PROBE_PACKAGE}@${ARGV_PROBE_VERSION}`),
+          null,
+          log,
+          cacheDir,
+          async (prepared) => prepared,
+          { install: true },
+        );
+      const launch = await start();
+      rmSync(lastInstalledRecord);
+      resetAcquisitionCache();
+      const lock = `${lastInstalledRecord}.lock`;
+      const neverStale = new Date(Date.now() + 3_600_000);
+      writeFileSync(lock, '');
+      utimesSync(lock, neverStale, neverStale);
+
+      expect(await start()).toEqual(launch);
+      expect(existsSync(lastInstalledRecord)).toBe(false);
+      expect(existsSync(lock)).toBe(true);
     });
   }, 90_000);
 

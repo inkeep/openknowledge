@@ -93,13 +93,18 @@ let unsaved: Offers = {};
 // precedent #project-scope-as-one-unit app-wide: the offers this window saved, which describe this computer's agents, not the open brain
 let reported: Offers = {};
 // precedent #project-scope-as-one-unit app-wide: the last decoded read of the app-wide offers item
-let view: { raw: string | null; unsaved: Offers; offers: Offers } | null = null;
+let view: {
+  raw: string | null;
+  reported: Offers;
+  unsaved: Offers;
+  offers: Offers;
+} | null = null;
 const listeners = new Set<() => void>();
 
 function snapshot(): Offers {
   const raw = stored.read();
-  if (view === null || view.raw !== raw || view.unsaved !== unsaved) {
-    view = { raw, unsaved, offers: { ...decodeAll(raw), ...unsaved } };
+  if (view === null || view.raw !== raw || view.reported !== reported || view.unsaved !== unsaved) {
+    view = { raw, reported, unsaved, offers: { ...reported, ...decodeAll(raw), ...unsaved } };
   }
   return view.offers;
 }
@@ -133,11 +138,14 @@ export function rememberAgentOffer(info: ThreadInfo): void {
   const offer = decodeOffer({ configOptions: info.configOptions, modes: info.modes });
   if (offer === null) return;
   const agentId = info.agent.id;
-  if (JSON.stringify(snapshot()[agentId]) === JSON.stringify(offer)) return;
+  const saved = storedRecord(stored.read());
+  if (!Object.hasOwn(unsaved, agentId) && JSON.stringify(saved[agentId]) === JSON.stringify(offer))
+    return;
   reported = { ...reported, [agentId]: offer };
   const { [agentId]: _replaced, ...otherUnsaved } = unsaved;
-  const saved = stored.write(JSON.stringify({ ...storedRecord(stored.read()), [agentId]: offer }));
-  unsaved = saved ? otherUnsaved : { ...otherUnsaved, [agentId]: offer };
+  const kept = stored.write(JSON.stringify({ ...saved, [agentId]: offer }));
+  unsaved =
+    kept || !Object.hasOwn(saved, agentId) ? otherUnsaved : { ...otherUnsaved, [agentId]: offer };
   for (const listener of listeners) listener();
 }
 

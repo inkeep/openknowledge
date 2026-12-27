@@ -20,7 +20,13 @@ export type ThreadAuthOfferWithoutSignIn =
 
 export type ThreadAuthOffer =
   | ThreadAuthOfferWithoutSignIn
-  | { readonly kind: 'sign-in'; readonly headline: string; readonly actionLabel: string };
+  | {
+      readonly kind: 'sign-in';
+      readonly headline: string;
+      readonly actionLabel: string;
+      readonly guidance?: string;
+      readonly terminalMethods: readonly ThreadAuthMethod[];
+    };
 
 export interface ThreadAuthOfferInput {
   readonly archived: boolean;
@@ -78,6 +84,14 @@ function threadAuthNewChatOffer(agentName: string): ThreadAuthOfferWithoutSignIn
   };
 }
 
+function terminalGuidance(terminalMethods?: readonly ThreadAuthMethod[]): { guidance?: string } {
+  return terminalMethods?.[0]?.incompleteClaudeRuntime
+    ? {
+        guidance: t`If the terminal can't find Claude, the Claude adapter installation is incomplete.`,
+      }
+    : {};
+}
+
 function threadAuthTerminalOffer(
   agentName: string,
   terminalMethods?: readonly ThreadAuthMethod[],
@@ -87,11 +101,7 @@ function threadAuthTerminalOffer(
     headline: t`${agentName} needs you to sign in.`,
     actionLabel: t`Open terminal to sign in`,
     terminalMethods,
-    ...(terminalMethods?.[0]?.incompleteClaudeRuntime
-      ? {
-          guidance: t`If the terminal can't find Claude, the Claude adapter installation is incomplete.`,
-        }
-      : {}),
+    ...terminalGuidance(terminalMethods),
   };
 }
 
@@ -160,18 +170,19 @@ export function threadAuthOffer({
   ThreadAuthOfferInput,
   'authMethods' | 'agentName' | 'terminalCli' | 'terminalAvailable'
 >): ThreadAuthOffer {
+  const terminalMethods = terminalAvailable ? terminalAuthMethods(authMethods) : [];
   if (clickableAuthMethods(authMethods).length > 0) {
     return {
       kind: 'sign-in',
       headline: t`Sign in to ${agentName} to continue.`,
       actionLabel: t`Sign in`,
+      terminalMethods,
+      ...terminalGuidance(terminalMethods),
     };
   }
   if (terminalCli != null) return threadAuthTerminalOffer(agentName);
-  if (terminalAvailable && terminalCli === null) {
-    const terminalMethods = terminalAuthMethods(authMethods);
-    if (terminalMethods.length > 0) return threadAuthTerminalOffer(agentName, terminalMethods);
-  }
+  if (terminalCli === null && terminalMethods.length > 0)
+    return threadAuthTerminalOffer(agentName, terminalMethods);
   if (manualAuthMethods(authMethods).length > 0) {
     return { kind: 'none', headline: t`${agentName} needs you to sign in.`, actionLabel: null };
   }

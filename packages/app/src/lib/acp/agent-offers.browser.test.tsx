@@ -1,6 +1,6 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type AgentOffer,
   forgetAgentOffersForTests,
@@ -43,6 +43,18 @@ function savedOffers(): unknown {
 function anotherWindowSaves(offers: Record<string, AgentOffer>): void {
   const saved = JSON.stringify(offers);
   localStorage.setItem(STORAGE_KEY, saved);
+  anotherWindowSaved(saved);
+}
+
+function storageRefusesWrites() {
+  const refusal = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  onTestFinished(() => refusal.mockRestore());
+  return refusal;
+}
+
+function anotherWindowSaved(saved: string): void {
   act(() => {
     window.dispatchEvent(
       new StorageEvent('storage', { key: STORAGE_KEY, newValue: saved, storageArea: localStorage }),
@@ -82,6 +94,43 @@ test("an offer another window's save dropped comes back beside that window's own
     claude: FAST_MODE,
     codex: FAST_MODE,
   });
+});
+
+test("an offer another window's save dropped stays in this window while storage refuses to keep it", () => {
+  const { result } = renderHook(() => useAgentOffer('claude-acp'));
+  act(() => rememberAgentOffer(claudeChat));
+  const dropping = JSON.stringify({ 'codex-acp': FAST_MODE });
+  localStorage.setItem(STORAGE_KEY, dropping);
+  const refusal = storageRefusesWrites();
+
+  anotherWindowSaved(dropping);
+
+  expect(refusal).toHaveBeenCalled();
+  expect({ claude: result.current, codex: getAgentOffer('codex-acp') }).toEqual({
+    claude: FAST_MODE,
+    codex: FAST_MODE,
+  });
+
+  act(() => rememberAgentOffer(claudeChat));
+  refusal.mockRestore();
+  const newer: AgentOffer = { configOptions: [{ ...FAST_OPTION, name: 'Faster mode' }] };
+  anotherWindowSaves({ 'claude-acp': newer });
+  expect(result.current).toEqual(newer);
+});
+
+test('an offer storage refused is saved once the agent reports it again and there is room', () => {
+  rememberAgentOffer(claudeChat);
+  const dropping = JSON.stringify({ 'codex-acp': FAST_MODE });
+  localStorage.setItem(STORAGE_KEY, dropping);
+  const refusal = storageRefusesWrites();
+  anotherWindowSaved(dropping);
+  rememberAgentOffer(claudeChat);
+  expect(savedOffers()).toEqual({ 'codex-acp': FAST_MODE });
+
+  refusal.mockRestore();
+  rememberAgentOffer(claudeChat);
+
+  expect(savedOffers()).toEqual({ 'codex-acp': FAST_MODE, 'claude-acp': FAST_MODE });
 });
 
 test('a different offer another window saves stays as saved while an offer that save dropped comes back', () => {

@@ -1829,7 +1829,7 @@ export function ThreadView({
   };
 
   const retryAfterSignInTerminal = useEffectEvent(() => {
-    if (awaitingSignIn) retryThread();
+    if (status === 'auth_required') retryThread();
   });
   useEffect(
     () =>
@@ -1904,11 +1904,10 @@ export function ThreadView({
         startFreshThread();
         return;
       case 'terminal-sign-in':
-        if (terminalCli != null) {
-          requestTerminalLaunch('', terminalCli, { signInThreadId: info.threadId });
-          return;
-        }
-        if (terminalMethod !== undefined) {
+        if (terminalMethod === undefined) {
+          if (terminalCli != null)
+            requestTerminalLaunch('', terminalCli, { signInThreadId: info.threadId });
+        } else {
           void client
             .terminalAuthLaunch(info.threadId, terminalMethod.id)
             .then((launch) => {
@@ -3669,7 +3668,7 @@ function SignInMethodButtons({
   methods: readonly ThreadAuthMethod[];
   pendingId?: string | null;
   disabled: boolean;
-  describedBy?: string;
+  describedBy: (method: ThreadAuthMethod) => string | undefined;
   onChoose: (method: ThreadAuthMethod) => void;
 }): ReactNode {
   const { t } = useLingui();
@@ -3683,7 +3682,7 @@ function SignInMethodButtons({
           variant={index === 0 ? 'default' : 'outline-mono'}
           className="h-auto min-h-(--btn-h) w-full whitespace-normal py-0.5 wrap-anywhere"
           disabled={disabled}
-          aria-describedby={describedBy}
+          aria-describedby={describedBy(method)}
           onClick={() => onChoose(method)}
           data-testid="agent-thread-auth-method"
           data-auth-method-id={method.id}
@@ -3727,8 +3726,12 @@ function ThreadAuthPrompt({
   const guidanceId = useId();
   const authMethods = failure.authMethods ?? [];
   const signInMethods = clickableAuthMethods(authMethods);
-  const terminalMethods = offer.kind === 'terminal-sign-in' ? (offer.terminalMethods ?? []) : [];
-  const terminalChoices = terminalMethods.length > 1 ? terminalMethods : [];
+  const terminalMethods = offer.kind === 'none' ? [] : (offer.terminalMethods ?? []);
+  const terminalChoices =
+    offer.kind === 'sign-in' || terminalMethods.length > 1 ? terminalMethods : [];
+  const buttonMethods = [...signInMethods, ...terminalChoices];
+  const guidance = offer.kind === 'none' ? undefined : offer.guidance;
+  const describedBy = guidance === undefined ? undefined : guidanceId;
   const manualMethods = manualAuthMethods(authMethods).filter(
     (method) => !terminalChoices.includes(method),
   );
@@ -3765,37 +3768,31 @@ function ThreadAuthPrompt({
           </>
         )}
       </div>
-      {!signingIn && signInMethods.length > 0 ? (
+      {!signingIn && buttonMethods.length > 0 ? (
         <SignInMethodButtons
-          methods={signInMethods}
+          methods={buttonMethods}
           pendingId={authPending}
-          disabled={authPending !== null}
-          onChoose={(method) => signIn(method.id)}
+          disabled={authPending !== null || runningAuthAction !== null}
+          describedBy={(method) => (terminalChoices.includes(method) ? describedBy : undefined)}
+          onChoose={(method) =>
+            terminalChoices.includes(method)
+              ? onAuthAction('terminal-sign-in', method)
+              : signIn(method.id)
+          }
         />
       ) : null}
-      {!signingIn && signInMethods.length === 0 && offer.kind === 'terminal-sign-in' ? (
-        <>
-          {terminalChoices.length > 0 ? (
-            <SignInMethodButtons
-              methods={terminalChoices}
-              disabled={runningAuthAction !== null}
-              describedBy={offer.guidance !== undefined ? guidanceId : undefined}
-              onChoose={(method) => onAuthAction(offer.kind, method)}
-            />
-          ) : (
-            <ThreadAuthOfferButton
-              offer={offer}
-              describedBy={offer.guidance !== undefined ? guidanceId : undefined}
-              runningAuthAction={runningAuthAction}
-              onAction={(kind) => onAuthAction(kind, terminalMethods[0])}
-            />
-          )}
-          {offer.guidance !== undefined ? (
-            <p id={guidanceId} className="select-text text-muted-foreground text-xs wrap-anywhere">
-              {offer.guidance}
-            </p>
-          ) : null}
-        </>
+      {!signingIn && buttonMethods.length === 0 && offer.kind === 'terminal-sign-in' ? (
+        <ThreadAuthOfferButton
+          offer={offer}
+          describedBy={describedBy}
+          runningAuthAction={runningAuthAction}
+          onAction={(kind) => onAuthAction(kind, terminalMethods[0])}
+        />
+      ) : null}
+      {!signingIn && guidance !== undefined ? (
+        <p id={guidanceId} className="select-text text-muted-foreground text-xs wrap-anywhere">
+          {guidance}
+        </p>
       ) : null}
       {!signingIn && manualMethods.length > 0 ? (
         <ul className="flex flex-col gap-1 text-muted-foreground text-xs">

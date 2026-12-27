@@ -60,12 +60,15 @@ const TERMINAL = {
   headline: 'Claude needs you to sign in.',
   actionLabel: 'Open terminal to sign in',
 };
+const INCOMPLETE_GUIDANCE =
+  "If the terminal can't find Claude, the Claude adapter installation is incomplete.";
 const DESCRIBED = { kind: 'none', headline: 'Claude needs you to sign in.', actionLabel: null };
 const HISTORY = { kind: 'none', headline: 'Claude needed you to sign in.', actionLabel: null };
 const SIGN_IN = {
   kind: 'sign-in',
   headline: 'Sign in to Claude to continue.',
   actionLabel: 'Sign in',
+  terminalMethods: [],
 };
 
 test('each way to sign in is a button, an entry the person follows, or a command for the terminal', () => {
@@ -97,7 +100,7 @@ describe('what a chat waiting for sign-in offers', () => {
       methods: [LAUNCHABLE, OAUTH],
       cli: 'claude',
       terminal: true,
-      offer: SIGN_IN,
+      offer: { ...SIGN_IN, terminalMethods: [LAUNCHABLE] },
     },
     {
       given: 'a terminal command and no harness CLI',
@@ -112,8 +115,7 @@ describe('what a chat waiting for sign-in offers', () => {
       offer: {
         ...TERMINAL,
         terminalMethods: [INCOMPLETE],
-        guidance:
-          "If the terminal can't find Claude, the Claude adapter installation is incomplete.",
+        guidance: INCOMPLETE_GUIDANCE,
       },
     },
     {
@@ -126,6 +128,11 @@ describe('what a chat waiting for sign-in offers', () => {
       given: 'a method to click beside an incomplete terminal command',
       methods: [OAUTH, INCOMPLETE],
       terminal: true,
+      offer: { ...SIGN_IN, terminalMethods: [INCOMPLETE], guidance: INCOMPLETE_GUIDANCE },
+    },
+    {
+      given: 'a method to click beside a terminal command and no terminal',
+      methods: [OAUTH, LAUNCHABLE],
       offer: SIGN_IN,
     },
     { given: 'a terminal command and no terminal', methods: [LAUNCHABLE], offer: DESCRIBED },

@@ -17,7 +17,7 @@ import { hashFromDocPath } from '@/lib/doc-hash';
 
 export type DocPathResolver = (candidate: string, isFullPath?: boolean) => DocumentPath | null;
 
-const PATH_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_./@-])`;
+const PATH_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_.\\/@-])`;
 const ANCHOR_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_-])`;
 const WORD_CHAR = String.raw`[\p{L}\p{M}\p{N}_]`;
 const PAGE_END = `\\.(?:md|mdx|html|htm)(?!${WORD_CHAR})(?:#${ANCHOR_CHAR}+(?!${ANCHOR_CHAR}))?`;

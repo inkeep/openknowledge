@@ -22,7 +22,7 @@ import {
   LOOPBACK_VIA_SANDBOX_PROXY_ENV,
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
-import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
+import { openKnowledgeUserHomeDir, withFileLock } from '@inkeep/openknowledge-core/server';
 import { z } from 'zod';
 import {
   tracedAtomicWriteFileSync,
@@ -1087,14 +1087,14 @@ async function readNpxInstalled(record: string): Promise<Set<string>> {
 }
 
 function rememberNpxInstalled(record: string, key: string, log: PinoLogger): Promise<boolean> {
-  return serializeNpxRecordUpdate(record, async () => {
-    const parsed = await readNpxRecordForUpdate(record, log);
-    if (parsed === UNREADABLE_NPX_RECORD) return false;
-    const keys = npxInstalledKeys(parsed);
-    if (keys.has(key)) return true;
-    keys.add(key);
-    return writeNpxRecord(record, [...keys], log);
-  });
+  return updateNpxRecord(
+    record,
+    (parsed) => {
+      const keys = npxInstalledKeys(parsed);
+      return keys.has(key) ? null : [...keys, key];
+    },
+    log,
+  );
 }
 
 const npxLastInstalled = z.record(z.string(), z.string().regex(STABLE_VERSION));
@@ -1127,12 +1127,7 @@ function updateNpxLastInstalled(
   update: (versions: Record<string, string>) => Record<string, string> | null,
   log: PinoLogger,
 ): Promise<boolean> {
-  return serializeNpxRecordUpdate(record, async () => {
-    const parsed = await readNpxRecordForUpdate(record, log);
-    if (parsed === UNREADABLE_NPX_RECORD) return false;
-    const next = update(npxLastInstalledVersions(parsed));
-    return next === null || writeNpxRecord(record, next, log);
-  });
+  return updateNpxRecord(record, (parsed) => update(npxLastInstalledVersions(parsed)), log);
 }
 
 function rememberNpxLastInstalled(
@@ -1176,24 +1171,56 @@ async function promoteNpxLastInstalled(
 }
 
 const serializeNpxRecordUpdate = createKeyedSerializer();
+const NPX_RECORD_LOCK_TIMEOUT_MS = 1_000;
 
-async function writeNpxRecord(record: string, content: unknown, log: PinoLogger): Promise<boolean> {
+function updateNpxRecord(
+  record: string,
+  changed: (parsed: unknown) => readonly string[] | Record<string, string> | null,
+  log: PinoLogger,
+): Promise<boolean> {
+  const update = async (write: (content: unknown) => Promise<boolean>): Promise<boolean> => {
+    const parsed = await readNpxRecordForUpdate(record, log);
+    if (parsed === UNREADABLE_NPX_RECORD) return false;
+    const content = changed(parsed);
+    return content === null || write(content);
+  };
+  return serializeNpxRecordUpdate(record, () =>
+    update(async () => {
+      try {
+        await tracedMkdir(dirname(record), {
+          recursive: true,
+          mode: cloudStateDirectoryMode(dirname(record)),
+        });
+        return await withFileLock(
+          `${record}.lock`,
+          () => update((content) => writeNpxRecord(record, content)),
+          {
+            timeoutMs: NPX_RECORD_LOCK_TIMEOUT_MS,
+            onWarn: (message, context) => {
+              log.warn({ ...context, record: basename(record) }, `[acp-launch] ${message}`);
+            },
+          },
+        );
+      } catch (err) {
+        log.warn(
+          { err, record: basename(record) },
+          '[acp-launch] could not record the installed agent package',
+        );
+        return false;
+      }
+    }),
+  );
+}
+
+async function writeNpxRecord(record: string, content: unknown): Promise<true> {
   const tmp = `${record}.${process.pid}-${randomUUID()}.tmp`;
   try {
-    await tracedMkdir(dirname(record), {
-      recursive: true,
-      mode: cloudStateDirectoryMode(dirname(record)),
-    });
     await tracedWriteFile(tmp, JSON.stringify(content));
     await tracedRename(tmp, record);
     return true;
   } catch (err) {
-    log.warn(
-      { err, record: basename(record) },
-      '[acp-launch] could not record the installed agent package',
-    );
     await tracedRm(tmp, { force: true }).catch(() => {});
-    return false;
+    throw err;
   }
 }
 

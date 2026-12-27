@@ -519,6 +519,9 @@ describe('remarkDocPathLinks', () => {
     ['C:/notes/a.html', windowsWorkspace],
     ['C:/notes/b.md', windowsWorkspace],
     ['C:\\other\\b.md', windowsWorkspace],
+    ['C:\\Program Files\\other\\b.md', windowsWorkspace],
+    ['C:\\data (old)\\notes\\b.md', windowsWorkspace],
+    ['\\\\server\\share\\notes\\b.md', windowsWorkspace],
   ])('the full address %s never links to a brain page that only ends like it', (address, on) => {
     const children = [
       { type: 'text', value: `Wrote ${address} today, ` },
@@ -596,6 +599,23 @@ describe('remarkDocPathLinks', () => {
         title: null,
         children: [{ type: 'text', value: 'reports/foo/REPORT.md' }],
       },
+    ]);
+  });
+
+  test('a relative Windows path links as a whole', () => {
+    const tree = makeTree([
+      { type: 'paragraph', children: [{ type: 'text', value: 'Wrote foo\\REPORT.md today' }] },
+    ]);
+    rewrite(tree, resolve);
+    expect(tree.children?.[0]?.children).toEqual([
+      { type: 'text', value: 'Wrote ' },
+      {
+        type: 'link',
+        url: '#/reports/foo/REPORT.md',
+        title: null,
+        children: [{ type: 'text', value: 'foo\\REPORT.md' }],
+      },
+      { type: 'text', value: ' today' },
     ]);
   });
 
