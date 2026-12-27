@@ -1,10 +1,12 @@
 'use client';
 
 import type { Framework } from 'fumadocs-core/framework';
+import type { DefaultSearchDialogProps } from 'fumadocs-ui/components/dialog/search-default';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useState } from 'react';
+import { lazy, type ReactNode, useEffect, useState } from 'react';
 import { ISOLATED } from '@/lib/site';
+import { captureLocalSearchKey } from './local-search-key';
 import { SearchDialog } from './search-dialog';
 import { isComposing } from './search-focus';
 import { searchProfile } from './search-intent';
@@ -48,6 +50,16 @@ const hotKey = [
   { key: 'k', display: 'K' },
 ];
 
+const DefaultSearchDialog = lazy(() => import('fumadocs-ui/components/dialog/search-default'));
+
+function LocalSearchDialog(props: DefaultSearchDialogProps) {
+  return (
+    <div className="contents" onKeyDownCapture={captureLocalSearchKey}>
+      <DefaultSearchDialog {...props} />
+    </div>
+  );
+}
+
 export function DocsProvider({ children }: { children: ReactNode }) {
   return (
     <RootProvider
@@ -55,7 +67,7 @@ export function DocsProvider({ children }: { children: ReactNode }) {
       theme={{ enabled: false }}
       search={
         profile === 'local'
-          ? { hotKey }
+          ? { SearchDialog: LocalSearchDialog, hotKey }
           : profile === 'disabled'
             ? { enabled: false }
             : { SearchDialog, hotKey }
