@@ -150,12 +150,12 @@ function nothingCommitted(batch: JournalBatch | null): boolean {
   );
 }
 
+function settledAfterRun(op: JournalOperation): boolean {
+  return op.receipt !== null && !isPageOverTextSibling(op.kind, op.receipt);
+}
+
 function deliveredByReturn(op: JournalOperation): boolean {
-  return (
-    op.receipt !== null &&
-    !ASSET_OPERATION_KINDS.has(op.kind) &&
-    !isPageOverTextSibling(op.kind, op.receipt)
-  );
+  return settledAfterRun(op) && !ASSET_OPERATION_KINDS.has(op.kind);
 }
 
 class SerialSlot {
@@ -788,7 +788,7 @@ export class FolderSyncSession {
       const batch = this.#journal.readBatch(batchKey);
       if (
         batch?.operations.every(
-          (op) => op.remote === 'applied' && (op.localPhase !== 'pending' || deliveredByReturn(op)),
+          (op) => op.remote === 'applied' && (op.localPhase !== 'pending' || settledAfterRun(op)),
         )
       ) {
         this.#log.warn(
@@ -796,7 +796,11 @@ export class FolderSyncSession {
           'a folder sync batch failed after every operation was applied; its result was taken from the journal',
         );
         await handOver(batch);
-        this.holdOutcomeChecking();
+        try {
+          await this.#recordAttachments(batchKey);
+        } finally {
+          this.holdOutcomeChecking();
+        }
         return { kind: 'applied', receipts: receiptsOf(batch) };
       }
       if (batch !== null && hooks.acceptOutcome) await handOver(batch);
@@ -874,12 +878,25 @@ export class FolderSyncSession {
   async #acknowledgeDecided(batchKey: string): Promise<void> {
     let acknowledged = false;
     try {
+      await this.#recordAttachments(batchKey);
       acknowledged = await this.#executor.acknowledge(batchKey);
     } catch (error) {
       if (!(error instanceof DaemonAuthenticationError)) throw error;
     } finally {
       if (!acknowledged) this.holdOutcomeChecking();
     }
+  }
+
+  async #recordAttachments(batchKey: string): Promise<void> {
+    for (const op of this.#journal.readBatch(batchKey)?.operations ?? [])
+      if (
+        op.receipt !== null &&
+        op.localPhase === 'pending' &&
+        ASSET_OPERATION_KINDS.has(op.kind)
+      ) {
+        const phase = await this.#recoverAutomatic(op, op.receipt, batchKey);
+        this.#journal.markLocalPhase(batchKey, op.position, phase);
+      }
   }
 
   async #settleAutomatic(
@@ -889,7 +906,7 @@ export class FolderSyncSession {
   ): Promise<LocalPhase> {
     if (isPageOverTextSibling(operation.kind, receipt))
       return this.#settlePageOverTextSibling(operation, receipt, batchKey);
-    return ASSET_OPERATION_KINDS.has(operation.kind) ? 'not-required' : 'pending';
+    return 'pending';
   }
 
   async #recoverAutomatic(

@@ -66,6 +66,8 @@ export type LinkInput = Pick<
   readonly localHints?: StatHints;
 };
 
+export type UnrepairedPage = Pick<LinkInput, 'documentPath' | 'pageId' | 'createdMs'>;
+
 export interface DivergenceOpening {
   readonly divergence: AssetDivergence;
   readonly opened: boolean;
@@ -701,22 +703,28 @@ export class AssetCustody {
     assetId: AssetId,
     from: string,
     to: RelPath,
-    refusedPages: readonly Pick<LinkInput, 'documentPath' | 'pageId' | 'createdMs'>[] = [],
+    unrepairedPages: readonly UnrepairedPage[] = [],
   ): boolean {
     return this.#transaction(() => {
       const prior = this.byAssetId(workspaceId, assetId);
-      if (prior === null || !cloudEquivalent(cloudSpelling(prior), from)) return false;
-      for (const page of refusedPages)
+      if (prior === null) return false;
+      const alreadyMoved = cloudEquivalent(cloudSpelling(prior), to);
+      if (!alreadyMoved && !cloudEquivalent(cloudSpelling(prior), from)) return false;
+      const earlier = alreadyMoved ? (from as RelPath) : prior.relPath;
+      const earlierFold = pathFold(earlier);
+      for (const page of unrepairedPages) {
+        if (this.linkAt(workspaceId, earlierFold, page.documentPath)?.fix) continue;
         this.recordLink(workspaceId, {
           ...page,
-          relPath: prior.relPath,
+          relPath: earlier,
           sha256: prior.sha256,
           ...(prior.hints === null ? {} : { localHints: prior.hints }),
         });
-      const links = this.linksOf(workspaceId, prior.relPathFold).filter(
+      }
+      const links = this.linksOf(workspaceId, earlierFold).filter(
         (link) =>
           !link.removing &&
-          link.localFold === prior.relPathFold &&
+          link.localFold === earlierFold &&
           link.sha256 === prior.sha256 &&
           cloudEquivalent(link.fix?.to ?? link.relPath, from),
       );

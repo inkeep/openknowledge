@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -640,3 +640,37 @@ test('the default adapter keeps the page on disk whenever the git fence looks', 
   expect(seen.length).toBeGreaterThan(0);
   expect(seen).not.toContain(false);
 });
+
+test
+  .skipIf(process.platform === 'win32' || process.getuid?.() === 0)
+  .for<{ readonly way: string; readonly adapter: () => PublicationFsAdapter }>([
+    { way: 'a swap', adapter: () => ({ ...daemonFsAdapter, exchange: onMacOS() }) },
+    {
+      way: 'a hard link and one rename',
+      adapter: () => ({ ...daemonFsAdapter, linkReplace: createLinkReplace() }),
+    },
+  ])(
+  'a read-only page keeps its text when a save would replace it by $way',
+  async ({ adapter }) => {
+    const f = await fixture();
+    await f.edit(earlier);
+    chmodSync(f.target, 0o444);
+
+    const pass = await f.projector({ fsAdapter: adapter() }).drain();
+
+    expect(pass).toMatchObject({
+      settled: 0,
+      conflicts: [],
+      failedPublications: [
+        { relPath: 'note.md', message: expect.stringMatching(/permission denied/i) },
+      ],
+    });
+    expect(await f.disk()).toBe(base);
+    expect(lstatSync(f.target).mode & 0o777).toBe(0o444);
+
+    chmodSync(f.target, 0o644);
+    expect(await f.projector({ fsAdapter: adapter() }).drain()).toMatchObject({ settled: 1 });
+    expect(await f.disk()).toBe(earlier);
+    expect(f.leftovers()).toEqual([]);
+  },
+);

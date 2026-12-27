@@ -51,8 +51,19 @@ fn publication_error(error: std::io::Error) -> napi::Error<String> {
 }
 
 #[napi]
-pub fn publish_file(from: String, to: String, replace: bool) -> napi::Result<(), String> {
-    file_publish::publish_file(Path::new(&from), Path::new(&to), replace).map_err(publication_error)
+pub fn publish_file(
+    from: String,
+    to: String,
+    replace: bool,
+    accept_read_only: Option<bool>,
+) -> napi::Result<(), String> {
+    file_publish::publish_file(
+        Path::new(&from),
+        Path::new(&to),
+        replace,
+        accept_read_only.unwrap_or(false),
+    )
+    .map_err(publication_error)
 }
 
 #[napi]
@@ -102,8 +113,8 @@ pub fn file_identity_at_path(path: String) -> napi::Result<FileIdentity, String>
 }
 
 #[napi]
-pub fn sync_file_and_parents(path: String) -> napi::Result<()> {
-    file_publish::sync_file_and_parents(Path::new(&path))
+pub fn sync_file_and_parents(path: String, accept_read_only: Option<bool>) -> napi::Result<()> {
+    file_publish::sync_file_and_parents(Path::new(&path), accept_read_only.unwrap_or(false))
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 

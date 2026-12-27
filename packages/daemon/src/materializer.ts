@@ -105,9 +105,9 @@ export interface PublicationFsAdapter extends AtomicWriteFsAdapter {
     content: string | Uint8Array,
     opts: { encoding?: 'utf-8'; mode?: number; flushedByFolder?: boolean },
   ): Promise<void>;
-  publish?(from: string, to: string): Promise<void>;
+  publish?(from: string, to: string, acceptReadOnly?: boolean): Promise<void>;
   unlink?(path: string, ownedPair?: OwnedPublicationLink): Promise<void>;
-  sync?(path: string): Promise<void>;
+  sync?(path: string, acceptReadOnly?: boolean): Promise<void>;
   readonly exchange?: PublicationExchange;
   readonly linkReplace?: PublicationLinkReplace;
 }
@@ -120,8 +120,8 @@ export const daemonFsAdapter: PublicationFsAdapter = {
       flush: !flushedByFolder,
     }),
   rename: (from, to) => nodeRename(from, to),
-  publish: async (from, to) => {
-    publishFile(from, to, false);
+  publish: async (from, to, acceptReadOnly) => {
+    publishFile(from, to, false, acceptReadOnly);
   },
 };
 
@@ -243,6 +243,7 @@ export type MaterializeResult =
 export interface MaterializerConfig {
   readonly boundFolder: string;
   readonly custody: MaterializationCustody;
+  readonly acceptReadOnly?: boolean;
   readonly fsAdapter?: PublicationFsAdapter;
   readonly ensureDirectory?: (path: string) => Promise<void>;
   readonly ownDirectory?: (absDir: string) => void;
@@ -318,12 +319,14 @@ export class Materializer {
   readonly #directorySyncs = new DirectorySyncs();
   #folderSynced: Promise<unknown> | undefined;
   readonly #keepsModes: boolean;
+  readonly #acceptReadOnly: boolean;
   readonly #log: Pick<DaemonLogger, 'warn'>;
 
   constructor(config: MaterializerConfig) {
     this.#assertAdmitted = config.assertAdmitted;
     this.#boundFolder = config.boundFolder;
     this.#custody = config.custody;
+    this.#acceptReadOnly = config.acceptReadOnly ?? false;
     this.#fs = config.fsAdapter ?? daemonFsAdapter;
     this.#ensureDirectory =
       config.ensureDirectory ??
@@ -519,6 +522,7 @@ export class Materializer {
     }
     let retained =
       exchanged === null ? await this.#read(record, paths.capture) : exchanged.retained;
+    let mode = exchanged?.mode ?? null;
     record = {
       ...record,
       phase: 'captured',
@@ -532,13 +536,7 @@ export class Materializer {
     }
     if (exchanged === null) {
       try {
-        const mode = await this.#publishedMode(
-          record,
-          paths.stage,
-          paths.capture,
-          retained,
-          permit,
-        );
+        mode = await this.#publishedMode(record, paths.stage, paths.capture, retained, permit);
         if (mode !== null) await this.#chmodStaged(record, paths.stage, mode, permit);
         await this.#verifyStaged(record, paths.stage);
         if (!linked) await this.#publish(paths.stage, paths.target, record, permit);
@@ -615,10 +613,12 @@ export class Materializer {
         remaining?.bytes ?? null,
         permit,
       );
+    if (remaining !== null && mode !== null)
+      await this.#carryLateMode(record, paths, remaining, mode, permit);
     const current = await this.#readSettled(record, paths.target);
     if (current === null || !this.#isPublished(current, record))
       return this.#hold(input.key, record, 'destination-recreated', current?.bytes ?? null, permit);
-    await this.#removeOwned(input.key, record, current, permit);
+    await this.#removeOwned(input.key, record, current, permit, true);
     return this.#commitPublished(input, record, paths.target, current, permit);
   }
 
@@ -837,7 +837,7 @@ export class Materializer {
     record: PublicationRecord,
     current: PublishedFile,
     permit: SafetyPermit | undefined,
-  ): Promise<{ readonly retained: PublishedFile | null } | null> {
+  ): Promise<{ readonly retained: PublishedFile | null; readonly mode: number | null } | null> {
     const exchange = this.#fs.exchange;
     if (exchange === undefined) return null;
     const paths = this.#paths(record);
@@ -861,7 +861,7 @@ export class Materializer {
     }
     if (swapped) {
       const retained = await this.#read(record, paths.capture);
-      if (retained?.fileIdentity !== record.stagedIdentity) return { retained };
+      if (retained?.fileIdentity !== record.stagedIdentity) return { retained, mode };
     }
     await this.#unparkStaged(record, permit);
     return null;
@@ -1083,11 +1083,25 @@ export class Materializer {
     return replacedFileMode(await crossWith(permit, () => lstat(capture)), staged.gid);
   }
 
+  async #carryLateMode(
+    record: PublicationRecord,
+    { target, capture }: { readonly target: string; readonly capture: string },
+    retained: PublishedFile,
+    copied: number,
+    permit: SafetyPermit | undefined,
+  ): Promise<void> {
+    if ((await this.#identity(target)) !== record.stagedIdentity) return;
+    const latest = await this.#publishedMode(record, target, capture, retained, permit);
+    if (latest !== null && latest !== copied)
+      await this.#chmodStaged(record, target, latest, permit, copied);
+  }
+
   async #chmodStaged(
     record: PublicationRecord,
     stage: string,
     mode: number,
     permit: SafetyPermit | undefined,
+    replaces?: number,
   ): Promise<void> {
     this.#checkAdmission(record);
     const handle = await crossWith(permit, () =>
@@ -1097,6 +1111,8 @@ export class Materializer {
       const staged = await crossWith(permit, () => handle.stat({ bigint: true }));
       if (`${staged.dev}:${staged.ino}` !== record.stagedIdentity)
         throw new Error('Staged publication differs from its candidate');
+      if (replaces !== undefined && (Number(staged.mode) & FILE_PERMISSION_BITS) !== replaces)
+        return;
       await crossWith(permit, () => handle.chmod(mode));
     } finally {
       await handle.close();
@@ -1494,15 +1510,19 @@ export class Materializer {
   ): Promise<void> {
     if (record !== undefined) this.#checkAdmission(record);
     await crossWith(permit, () => {
-      if (this.#fs.publish) return this.#fs.publish(from, to);
-      publishFile(from, to, false);
+      if (this.#fs.publish) return this.#fs.publish(from, to, this.#acceptReadOnly);
+      publishFile(from, to, false, this.#acceptReadOnly);
     });
   }
 
-  async #sync(path: string, record: PublicationRecord): Promise<void> {
+  async #sync(
+    path: string,
+    record: PublicationRecord,
+    acceptReadOnly = this.#acceptReadOnly,
+  ): Promise<void> {
     try {
-      if (this.#fs.sync) await this.#fs.sync(path);
-      else syncFileAndParents(path);
+      if (this.#fs.sync) await this.#fs.sync(path, acceptReadOnly);
+      else syncFileAndParents(path, acceptReadOnly);
     } catch (error) {
       if (await this.#exists(path)) throw error;
       this.#log.warn(
@@ -1557,6 +1577,7 @@ export class Materializer {
     record: PublicationRecord,
     candidateObservation: PublishedFile | null = null,
     permit?: SafetyPermit,
+    acceptReadOnly = this.#acceptReadOnly,
   ): Promise<void> {
     const paths = this.#paths(record);
     await this.#removeArtifacts(key, record, paths, permit);
@@ -1564,7 +1585,7 @@ export class Materializer {
     if (current === null) return;
     if (!equalPublishedFiles(current, candidateObservation))
       await this.#custody.captureFile(key, record.relPath, current.bytes, 'publication-retirement');
-    await this.#sync(paths.target, record);
+    await this.#sync(paths.target, record, acceptReadOnly);
   }
 
   async #removeArtifacts(

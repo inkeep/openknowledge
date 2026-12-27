@@ -17669,6 +17669,61 @@ describe('AssetLane upload groups', () => {
 
     expect(groups).toEqual([['first.bin'], ['drop.png'], ['a.bin', 'b.bin']]);
   });
+
+  test('an upload recorded while a pass still reads another file is not opened again by that pass', async () => {
+    useFakeClock();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const data = bytes(165, 2_000);
+    const applied = () => {
+      const record = rig.cloud.seed('first.bin', data);
+      return {
+        assetId: record.assetId,
+        uploadId: 'first-upload',
+        path: rel('first.bin'),
+        etag: wholeFileEtag(sha256Bytes(data)),
+      };
+    };
+    let published = 0;
+    let recorded = false;
+    const rig: Rig = createRig({
+      publishGroup: async (members) => {
+        published++;
+        await held;
+        for (const { resolve } of members) resolve({ kind: 'not-attempted' });
+      },
+      fs: {
+        ...defaultAssetLaneFs,
+        readRange: async (absPath, ...range) => {
+          const row = rig.custody.uploadAt(WS, pathFold('first.bin'));
+          if (absPath.endsWith('second.bin') && row !== null && !recorded) {
+            recorded = true;
+            await rig.lane.settleRecovered(row, applied());
+          }
+          return defaultAssetLaneFs.readRange(absPath, ...range);
+        },
+      },
+    });
+    try {
+      rig.write('first.bin', data);
+      await rig.start();
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await yieldUntil(() => published === 1, 'the first upload was never published');
+
+      rig.write('second.bin', bytes(166, 2_000));
+      for (let round = 0; round < 8 && !recorded; round++) {
+        rig.lane.touch([rel('first.bin'), rel('second.bin')]);
+        await elapse(STABILITY_MS);
+        await rig.tick();
+      }
+
+      expect(recorded).toBe(true);
+      expect(rig.custody.uploads(WS).map((row) => row.relPath)).toEqual(['second.bin']);
+      expect(rig.custody.settlements(WS)).toMatchObject([{ relPath: 'first.bin' }]);
+    } finally {
+      release();
+    }
+  });
 });
 
 describe('AssetLane settlement of a recovered automatic folder sync upload', () => {
@@ -17738,7 +17793,9 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
       source: null,
       localSource: null,
       assetEtag: null,
+      uploadId: 'recovered-upload',
       assetByteLength: null,
+      unrepairedPages: [],
     });
   }
 
@@ -17770,6 +17827,23 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
     expect(rig.custody.byAssetId(WS, APPLIED_ASSET)).toMatchObject({ relPath: 'pic.png' });
     expect(rig.custody.byAssetId(WS, earlier.assetId)).toBeNull();
     expect(rig.custody.uploads(WS)).toEqual([]);
+    expect(rig.notices).toEqual([
+      { reason: 'asset-cloud-delete-reversed', relPath: 'pic.png', detail: null },
+    ]);
+    expect(
+      rig.events.filter(
+        (event) => event.kind === 'upload-created' || event.kind === 'upload-settled',
+      ),
+    ).toEqual([
+      {
+        kind: 'upload-created',
+        relPath: parked,
+        reservedPath: 'pic.png',
+        uploadId: 'recovered-upload',
+        deduped: false,
+      },
+      { kind: 'upload-settled', relPath: parked, finalPath: 'pic.png' },
+    ]);
   });
 
   test('a recovered drop a page links to leaves no unsettled link record, as when the answer arrives', async () => {

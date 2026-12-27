@@ -141,3 +141,5 @@ export interface SafetyOutcomeFields {
 }
 
 export type DaemonEventListener = (event: DaemonEvent) => void;
+
+export type RecordedAssetChange = Extract<DaemonEvent, { kind: 'renamed' | 'deleted' }>;

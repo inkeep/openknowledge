@@ -1,7 +1,10 @@
 import {
   chmodSync,
   chownSync,
+  closeSync,
+  fchmodSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -13,7 +16,14 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { CustodyStore, type DocKey } from './custody-store.ts';
-import { daemonFsAdapter, Materializer, type MaterializerConfig } from './materializer.ts';
+import {
+  daemonFsAdapter,
+  Materializer,
+  type MaterializerConfig,
+  type PublicationFsAdapter,
+} from './materializer.ts';
+import { createNativeExchange } from './publication-exchange.ts';
+import { createLinkReplace } from './publication-link-replace.ts';
 
 const key: DocKey = { workspaceId: 'mode-workspace', docId: 'scripts/run' };
 const encoder = new TextEncoder();
@@ -37,7 +47,7 @@ describe('the mode of a file the daemon publishes', () => {
   let umask: number;
 
   const materializer = (config: Partial<MaterializerConfig> = {}) =>
-    new Materializer({ boundFolder: folder, custody, ...config });
+    new Materializer({ boundFolder: folder, custody, acceptReadOnly: true, ...config });
 
   const input = (content: string, seq: number, accounted: string | null, executable?: boolean) => ({
     key,
@@ -103,6 +113,7 @@ describe('the mode of a file the daemon publishes', () => {
     ['0640', 0o640],
     ['0600', 0o600],
     ['0700', 0o700],
+    ['0444', 0o444],
   ] as const)(
     'a cloud edit to a file at %s keeps its mode and reports no bit of its own',
     async (_label, mode) => {
@@ -118,9 +129,22 @@ describe('the mode of a file the daemon publishes', () => {
     },
   );
 
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a two-step save that requires write access refuses a read-only page',
+    async () => {
+      await materializer().materialize(input('one\n', 1, null));
+      chmodSync(target, 0o444);
+
+      await expect(
+        materializer({ acceptReadOnly: false }).materialize(input('two\n', 2, 'one\n')),
+      ).rejects.toThrow(/permission denied/i);
+    },
+  );
+
   test.skipIf(process.platform === 'win32').for([
     { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
     { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+    { label: '0754', mode: 0o754, savedLabel: '0744', savedMode: 0o744 },
   ])(
     'a cloud edit to a file at $label that belongs to another group leaves it at $savedLabel, so the group of the new file gets only the access everyone else had',
     async ({ mode, savedMode }, { skip }) => {
@@ -164,6 +188,87 @@ describe('the mode of a file the daemon publishes', () => {
       expect(waiting).toEqual([0o600]);
       expect(readFileSync(target, 'utf8')).toBe('two\n');
       expect(permissions(target)).toBe(0o600);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32').for<{
+    readonly way: string;
+    readonly adapter: (late: () => void) => PublicationFsAdapter;
+  }>([
+    {
+      way: 'in two steps',
+      adapter: (late) => ({
+        ...daemonFsAdapter,
+        publish: async (from, to, acceptReadOnly) => {
+          await daemonFsAdapter.publish?.(from, to, acceptReadOnly);
+          if (to === target) late();
+        },
+      }),
+    },
+    {
+      way: 'by a hard link and one rename',
+      adapter: (late) => {
+        const linkReplace = createLinkReplace();
+        return {
+          ...daemonFsAdapter,
+          linkReplace: {
+            ...linkReplace,
+            replace: (from, to, owned, beforeRename) => {
+              late();
+              return linkReplace.replace(from, to, owned, beforeRename);
+            },
+          },
+        };
+      },
+    },
+    {
+      way: 'by a swap',
+      adapter: (late) => {
+        const exchange = createNativeExchange({ platform: 'darwin' });
+        return {
+          ...daemonFsAdapter,
+          exchange: {
+            ...exchange,
+            swap: (from, to, purpose) => {
+              late();
+              return exchange.swap(from, to, purpose);
+            },
+          },
+        };
+      },
+    },
+  ])(
+    'a file whose permissions change while it is replaced $way keeps the latest ones',
+    async ({ adapter }) => {
+      await materializer().materialize(input('text 1', 1, null, false));
+      const changes: { mode: number; change: (held: number) => void }[] = [
+        { mode: 0o700, change: (held) => fchmodSync(held, 0o700) },
+        { mode: 0o600, change: (held) => fchmodSync(held, 0o600) },
+        { mode: 0o444, change: (held) => fchmodSync(held, 0o444) },
+        {
+          mode: 0o600,
+          change: (held) => {
+            fchmodSync(held, 0o664);
+            chmodSync(target, 0o600);
+          },
+        },
+      ];
+      for (const [index, { mode, change }] of changes.entries()) {
+        chmodSync(target, 0o644);
+        const held = openSync(target, 'r');
+        try {
+          const result = await materializer({
+            acceptReadOnly: false,
+            fsAdapter: adapter(() => change(held)),
+          }).materialize(input(`text ${index + 2}`, index + 2, `text ${index + 1}`, false));
+
+          expect(result.kind).toBe('settled');
+          expect(readFileSync(target, 'utf8')).toBe(`text ${index + 2}`);
+          expect(permissions(target)).toBe(mode);
+        } finally {
+          closeSync(held);
+        }
+      }
     },
   );
 

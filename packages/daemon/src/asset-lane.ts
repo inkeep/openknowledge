@@ -149,6 +149,7 @@ import { isErrno } from './errno.ts';
 import {
   type DaemonEvent,
   OUTSTANDING_UPLOAD_STATUS,
+  type RecordedAssetChange,
   type UploadFileStatus,
   type UploadPauseCause,
 } from './events.ts';
@@ -160,6 +161,7 @@ import {
 } from './failure-classes.ts';
 import { type FileId, fileIdOf } from './file-id.ts';
 import { resolveWriteTargetWithinFolder, WriteEscapeError } from './folder-escape.ts';
+import type { RecoveredAsset } from './folder-sync/local-phases.ts';
 import { nameRouter } from './lane.ts';
 import { createDaemonLogger, type DaemonLogger } from './logger.ts';
 import { type PublishTempEntry, sweepPublishTemps } from './publish-temp-sweep.ts';
@@ -3933,8 +3935,11 @@ export class AssetLane {
       });
     }
     for (const [assetId, epoch] of this.#cloudTouchedAtEpoch) {
-      if (epoch > manifest.listedAtEpoch) busyIds.add(assetId);
-      else this.#cloudTouchedAtEpoch.delete(assetId);
+      if (epoch > manifest.listedAtEpoch) {
+        busyIds.add(assetId);
+        const fold = this.#custody.byAssetId(this.#ws, assetId)?.relPathFold;
+        if (fold !== undefined) busyFolds.add(fold);
+      } else this.#cloudTouchedAtEpoch.delete(assetId);
     }
     const pathBackoffUntilMs = new Map<PathFold, number>();
     for (const [fold, backoff] of this.#pathBackoff) pathBackoffUntilMs.set(fold, backoff.untilMs);
@@ -6857,13 +6862,18 @@ export class AssetLane {
           { fold: settlement.relPathFold, sha256: settlement.sha256 },
         );
         this.#custody.relocateLinks(this.#ws, followed, to);
+        const alreadyRecorded =
+          this.#custody.byAssetId(this.#ws, settlement.assetId)?.relPathFold === pathFold(to);
         this.#custody.move(this.#ws, settlement.assetId, to);
         this.#releaseRenameHold(settlement.assetId, to);
         this.#heldMoves.delete(settlement.assetId);
         this.#assetBackoff.delete(settlement.assetId);
-        this.#cloudChanged(settlement.assetId);
-        countAssetRenamed('local');
-        this.#emit({ kind: 'renamed', from: settlement.relPath, to, direction: 'local' });
+        this.noteCloudChange(
+          settlement.assetId,
+          alreadyRecorded
+            ? null
+            : { kind: 'renamed', from: settlement.relPath, to, direction: 'local' },
+        );
         this.#links.pump();
         return;
       }
@@ -6952,18 +6962,24 @@ export class AssetLane {
   ): void {
     switch (outcome.kind) {
       case 'deleted':
-      case 'already-gone':
+      case 'already-gone': {
+        const alreadyRecorded = this.#custody.byAssetId(this.#ws, settlement.assetId) === null;
         this.#custody.forget(this.#ws, settlement.assetId);
         this.#heldMoves.delete(settlement.assetId);
         this.#assetBackoff.delete(settlement.assetId);
-        this.#cloudChanged(settlement.assetId);
-        this.#emit({
-          kind: 'deleted',
-          relPath: settlement.relPath,
-          direction: 'local',
-          trashedPath: null,
-        });
+        this.noteCloudChange(
+          settlement.assetId,
+          alreadyRecorded
+            ? null
+            : {
+                kind: 'deleted',
+                relPath: settlement.relPath,
+                direction: 'local',
+                trashedPath: null,
+              },
+        );
         return;
+      }
       case 'refused':
         this.#log.warn(
           { reason: outcome.reason },
@@ -6994,17 +7010,21 @@ export class AssetLane {
     }
   }
 
-  noteCloudChange(assetId: AssetId): void {
+  noteCloudChange(assetId: AssetId, change: RecordedAssetChange | null = null): void {
     for (const [fold, renamed] of this.#renameHeld)
       if (renamed === assetId) this.#renameHeld.delete(fold);
     this.#cloudChanged(assetId);
+    if (change === null) return;
+    if (change.kind === 'renamed') countAssetRenamed('local');
+    this.#emit(change);
   }
 
-  async settleRecovered(
-    row: AssetUploadRow,
-    applied: { readonly assetId: AssetId; readonly path: RelPath; readonly etag: CloudEtag },
-  ): Promise<void> {
+  async settleRecovered(row: AssetUploadRow, applied: RecoveredAsset): Promise<void> {
+    this.#nudged.delete(row.relPathFold);
+    this.#uploadSucceeded(row.relPath);
+    this.#reportCreated(row, applied.path, applied.uploadId);
     await this.#settleUpload(row, applied, 'completed', undefined);
+    this.#reportCloudDeleteReversal(row, applied.path);
   }
 
   #cloudChanged(assetId: AssetId): void {

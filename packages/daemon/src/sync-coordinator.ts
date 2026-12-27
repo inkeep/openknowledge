@@ -2086,7 +2086,7 @@ export class SyncCoordinator {
         if (this.#activated()) this.#requestReconcile();
       },
       nextSeq: (key) => this.#nextSeq(key),
-      noteAssetCloudChange: (assetId) => this.#assets.noteCloudChange(assetId),
+      noteAssetCloudChange: (assetId, change) => this.#assets.noteCloudChange(assetId, change),
       settleRecoveredAsset: (upload, applied) => this.#assets.settleRecovered(upload, applied),
       dropBinding: (docId) => {
         this.#dropBinding(docId);
@@ -2127,6 +2127,7 @@ export class SyncCoordinator {
       safety: gate,
     });
     this.#materializer = new Materializer({
+      acceptReadOnly: true,
       boundFolder,
       custody,
       hostNames: this.#hostNames,
@@ -8929,47 +8930,39 @@ export class SyncCoordinator {
       const principal = this.#config.principal?.() ?? null;
       let outcome: LinkSyncOutcome;
       try {
-        if (held !== null && to !== null) {
-          outcome = await links.sync({
-            path: relPath,
-            from: held.target,
-            to: null,
-            replaceFolders: [],
-          });
-          if (outcome.kind === 'applied') {
+        replaceFolders =
+          held === null && to !== null && this.#holdsNothingUnder(relPath)
+            ? cloudFolders
+                .filter((path) => path === relPath || path.startsWith(`${relPath}/`))
+                .sort((a, b) => b.length - a.length)
+            : [];
+        outcome = await links.sync({
+          path: relPath,
+          from: () => custody.read(this.#workspaceId, relPath)?.target ?? null,
+          to,
+          replaceFolders,
+          removed: () => {
             custody.forget(this.#workspaceId, relPath);
             current.delete(fold);
-            outcome = await links.sync({ path: relPath, from: null, to, replaceFolders: [] });
-            if (outcome.kind === 'refused') {
-              const restored = await links.sync({
-                path: relPath,
-                from: null,
-                to: held.target,
-                replaceFolders: [],
-              });
-              if (restored.kind === 'applied') {
-                current.set(fold, { path: relPath, target: held.target });
-                custody.record(this.#workspaceId, { ...held, seq: held.seq + 1 });
-              } else
-                this.#log.warn(
-                  { path: relPath, outcome: restored.kind, earlierTarget: held.target },
-                  'the cloud refused a new target for a link and its earlier target did not come back',
-                );
-            }
-          }
-        } else {
-          replaceFolders =
-            held === null && to !== null && this.#holdsNothingUnder(relPath)
-              ? cloudFolders
-                  .filter((path) => path === relPath || path.startsWith(`${relPath}/`))
-                  .sort((a, b) => b.length - a.length)
-              : [];
-          outcome = await links.sync({
+          },
+        });
+        if (outcome.kind === 'refused' && outcome.removedTarget !== null) {
+          const target = outcome.removedTarget;
+          const restored = await links.sync({
             path: relPath,
-            from: held?.target ?? null,
-            to,
-            replaceFolders,
+            from: () => null,
+            to: target,
+            replaceFolders: [],
           });
+          if (restored.kind === 'applied') {
+            current.set(fold, { path: relPath, target });
+            this.#settleFolderSyncDiskLink(relPath, target);
+          } else if (restored.kind === 'waiting') outcome = restored;
+          else
+            this.#log.warn(
+              { path: relPath, outcome: restored.kind, earlierTarget: target },
+              'the cloud refused a new target for a link and its earlier target did not come back',
+            );
         }
       } catch (error) {
         if (error instanceof FolderSyncOperationFailedError && error.stop.kind === 'forbidden') {

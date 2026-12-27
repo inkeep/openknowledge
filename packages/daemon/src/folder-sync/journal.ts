@@ -486,6 +486,26 @@ export class FolderSyncJournal {
     };
   }
 
+  unfinishedRepointTarget(path: string): string | null {
+    const operations = this.#db
+      .prepare(
+        `SELECT o.* FROM folder_sync_operation o
+           JOIN folder_sync_batch b ON b.workspace_id = o.workspace_id AND b.batch_key = o.batch_key
+          WHERE o.workspace_id = ? AND o.kind LIKE 'symlink%'
+          ORDER BY b.created_at DESC, b.batch_key DESC, o.position DESC`,
+      )
+      .all(this.#workspaceId)
+      .map((row) => ({ batchKey: row.batch_key, ...this.#operationOf(row) }))
+      .filter(({ operation }) => 'path' in operation && cloudEquivalent(operation.path, path));
+    const latest = operations.find(({ remote }) => remote === 'applied');
+    if (latest?.operation.kind !== 'symlink_delete') return null;
+    return operations.some(
+      ({ batchKey, kind }) => batchKey === latest.batchKey && kind === 'symlink_create',
+    )
+      ? latest.operation.target
+      : null;
+  }
+
   unacknowledged(): JournalBatch[] {
     return this.#db
       .prepare(

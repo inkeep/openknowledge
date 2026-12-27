@@ -96,6 +96,7 @@ function automaticSettlement(entry: FolderSyncSnapshotEntry) {
   const session = {
     identity: { bindingId: 'binding-1' },
     api: { snapshot: async () => ({ entries: [entry] }) },
+    journal: { readBatch: () => null },
     set approvedLocalPhases(_phases: unknown) {},
     set automaticLocalPhases(phases: typeof applied) {
       applied = phases;
@@ -130,7 +131,7 @@ function automaticSettlement(entry: FolderSyncSnapshotEntry) {
         attempted: true,
         receipt,
         refusalReason: null,
-        uploadId: null,
+        uploadId: 'upload-1',
         uploadParts: null,
         uploadEtag,
         localPhase: 'pending',
@@ -211,7 +212,12 @@ test('a recovered automatic attachment edit hands its own upload and applied ver
     {
       relPath: 'pic.png',
       sha256: APPLIED,
-      applied: { assetId: ASSET, path: 'pic.png', etag: wholeFileEtag(APPLIED) },
+      applied: {
+        uploadId: 'upload-1',
+        assetId: ASSET,
+        path: 'pic.png',
+        etag: wholeFileEtag(APPLIED),
+      },
     },
   ]);
 });
@@ -285,7 +291,12 @@ test('a recovered automatic attachment edit hands the lane the local upload and 
     {
       relPath: 'Photo.png',
       sha256: APPLIED,
-      applied: { assetId: ASSET, path: 'photo.png', etag: wholeFileEtag(APPLIED) },
+      applied: {
+        uploadId: 'upload-1',
+        assetId: ASSET,
+        path: 'photo.png',
+        etag: wholeFileEtag(APPLIED),
+      },
     },
   ]);
 });
@@ -304,7 +315,7 @@ test('a recovered automatic parts-mode attachment edit hands the lane the etag t
     {
       relPath: 'pic.png',
       sha256: APPLIED,
-      applied: { assetId: ASSET, path: 'pic.png', etag: partsEtag },
+      applied: { uploadId: 'upload-1', assetId: ASSET, path: 'pic.png', etag: partsEtag },
     },
   ]);
 });

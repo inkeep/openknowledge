@@ -4,9 +4,10 @@ import { effectFor, type FolderSyncSession, targetPath } from './session.ts';
 
 interface LinkChange {
   readonly path: string;
-  readonly from: string | null;
+  readonly from: () => string | null;
   readonly to: string | null;
   readonly replaceFolders: readonly string[];
+  readonly removed?: () => void;
 }
 
 export type LinkSyncOutcome =
@@ -14,7 +15,11 @@ export type LinkSyncOutcome =
   | { readonly kind: 'cloud-differs'; readonly target: string | null }
   | { readonly kind: 'waiting' }
   | { readonly kind: 'folder-not-empty' }
-  | { readonly kind: 'refused'; readonly reason: FolderSyncOperationRefusalReason };
+  | {
+      readonly kind: 'refused';
+      readonly reason: FolderSyncOperationRefusalReason;
+      readonly removedTarget: string | null;
+    };
 
 export const RESNAPSHOT_REASONS: ReadonlySet<FolderSyncOperationRefusalReason> = new Set([
   'stale_version',
@@ -32,7 +37,7 @@ export class FolderSyncLinks {
   }
 
   sync(change: LinkChange): Promise<LinkSyncOutcome> {
-    const { path, from, to } = change;
+    const { path, to } = change;
     return this.#session.exclusive(async (identity) => {
       const view = new SnapshotIndex(
         (await this.#session.api.snapshot(identity, pathSubjects([path, ...change.replaceFolders])))
@@ -43,9 +48,10 @@ export class FolderSyncLinks {
         return { kind: 'waiting' };
       const cloud = entry.kind === 'symlink' ? entry.target : null;
       const occupied = entry.kind !== 'symlink' && entry.kind !== 'absent';
+      const from = change.from();
       const builder = new ManifestBuilder(view);
       try {
-        if (to !== null && cloud === to && !occupied) return { kind: 'applied' };
+        if (cloud === to && !occupied) return { kind: 'applied' };
         if (cloud !== from) return { kind: 'cloud-differs', target: cloud };
         if (occupied) {
           if (
@@ -80,12 +86,19 @@ export class FolderSyncLinks {
             permits.get(op.operationId) ??
             this.#session.gate.require(effectFor(op.kind), { relPath: targetPath(op.operation) }),
           content: async () => ({ kind: 'none' }),
+          settled: async (op) => {
+            if (op.kind === 'symlink_delete') change.removed?.();
+          },
         },
       );
       if (result.kind === 'applied') return { kind: 'applied' };
       if (result.reason === 'folder_not_empty') return { kind: 'folder-not-empty' };
       if (RESNAPSHOT_REASONS.has(result.reason)) return { kind: 'waiting' };
-      return { kind: 'refused', reason: result.reason };
+      return {
+        kind: 'refused',
+        reason: result.reason,
+        removedTarget: this.#session.journal.unfinishedRepointTarget(path),
+      };
     });
   }
 }

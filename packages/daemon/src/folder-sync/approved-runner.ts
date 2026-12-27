@@ -18,6 +18,7 @@ import {
   OPERATION_VARIANTS,
   requiredVariants,
 } from '../approved-batch.ts';
+import type { UnrepairedPage } from '../asset-custody.ts';
 import { type DaemonUploadChannel, etagOf, executableBitOf } from '../asset-model.ts';
 import type { SafetyGrant, SafetyPermit } from '../binding-safety/safety-model.ts';
 import { openContainedFile } from '../doc-target.ts';
@@ -1048,12 +1049,32 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
               : null,
         source,
         localSource,
+        uploadId: op.uploadId,
         assetEtag: origin === 'automatic' ? op.uploadEtag : (asset?.etag ?? null),
         assetByteLength: asset?.byteLength ?? null,
+        unrepairedPages:
+          operation.kind === 'asset_rename' ? this.#unrepairedPages(op, batchKey) : [],
       });
     } catch (error) {
       return this.#recordingFailed(error, op, batchKey);
     }
+  }
+
+  #unrepairedPages(rename: JournalOperation, batchKey: string): UnrepairedPage[] {
+    const batch = this.#session.journal.readBatch(batchKey);
+    return (batch?.operations ?? []).flatMap(({ operation, remote }) =>
+      operation.kind === 'document_update' &&
+      remote !== 'applied' &&
+      operation.dependsOn.includes(rename.operationId)
+        ? [
+            {
+              documentPath: operation.path,
+              pageId: operation.item.resource.itemId,
+              createdMs: batch?.createdMs ?? 0,
+            },
+          ]
+        : [],
+    );
   }
 
   async #settleAutomatic(

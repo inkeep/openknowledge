@@ -60,7 +60,7 @@ export interface PlacedFileVersion {
   ctimeNs: bigint
 }
 
-export declare function publishFile(from: string, to: string, replace: boolean): void
+export declare function publishFile(from: string, to: string, replace: boolean, acceptReadOnly?: boolean | undefined | null): void
 
 /**
  * Read the creation time of the process at `pid`, in milliseconds since the
@@ -106,7 +106,7 @@ export interface SymlinkWritePaths {
   writePath: string
 }
 
-export declare function syncFileAndParents(path: string): void
+export declare function syncFileAndParents(path: string, acceptReadOnly?: boolean | undefined | null): void
 
 /**
  * Insert or update only `[mcp_servers.<server_name>]` from a JSON object of the

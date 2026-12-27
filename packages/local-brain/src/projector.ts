@@ -387,9 +387,9 @@ function entrySignature(path: string): string {
   return `${entry.isFile() ? 'file' : 'other'}:${fileSignature(entry)}:${entry.nlink}`;
 }
 
-function publishNatively(from: string, to: string): Promise<void> {
+function publishNatively(from: string, to: string, acceptReadOnly = false): Promise<void> {
   return tracedRename(from, to, async () => {
-    publishFile(from, to, false);
+    publishFile(from, to, false, acceptReadOnly);
   });
 }
 
@@ -399,8 +399,8 @@ function replaceNatively(from: string, to: string): Promise<void> {
   });
 }
 
-function syncNatively(path: string): Promise<void> {
-  return tracedFlush(path, async () => syncFileAndParents(path));
+function syncNatively(path: string, acceptReadOnly = false): Promise<void> {
+  return tracedFlush(path, async () => syncFileAndParents(path, acceptReadOnly));
 }
 
 type SourceRemoval = NonNullable<PublicationRecord['sourceRemoval']>;
@@ -1153,6 +1153,7 @@ export class LocalProjector {
         throw new Error('Stale publication revision');
     };
     return new Materializer({
+      acceptReadOnly: false,
       boundFolder: this.#folder,
       logger: this.#log,
       onStaged: () => {
@@ -1180,21 +1181,19 @@ export class LocalProjector {
           if (from === publishedPath()) await current?.beforeCapture?.();
           await this.#fs.rename(from, to);
         },
-        publish: async (from, to) => {
+        publish: async (from, to, acceptReadOnly) => {
           await assertMutation([from, to], true);
           if (to === publishedPath()) this.#assertFence();
-          if (this.#fs.publish) await this.#fs.publish(from, to);
-          else await publishNatively(from, to);
+          await (this.#fs.publish ?? publishNatively)(from, to, acceptReadOnly);
         },
         unlink: async (path, ownedPair) => {
           await assertMutation([path], false, ownedPair, true);
           if (this.#fs.unlink) await this.#fs.unlink(path, ownedPair);
           else await tracedRm(path);
         },
-        sync: async (path) => {
+        sync: async (path, acceptReadOnly) => {
           await assertMutation([path], false);
-          if (this.#fs.sync) await this.#fs.sync(path);
-          else await syncNatively(path);
+          await (this.#fs.sync ?? syncNatively)(path, acceptReadOnly);
         },
         ...(exchange === undefined
           ? {}

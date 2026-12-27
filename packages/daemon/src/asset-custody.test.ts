@@ -1335,6 +1335,28 @@ describe('AssetCustody', () => {
     );
   });
 
+  test('a page left unrepaired by a rename is owed the new name even when the record has already followed the file there, and still is when the rename is recovered again', () => {
+    const chart = 'chart.png' as RelPath;
+    store.assets.claim(WS, { assetId: LOGO, relPath: chart, sha256: SHA_A, byteLength: 42 });
+
+    const recover = () =>
+      store.assets.recoverRenameRepairs(WS, LOGO, 'diagram.png', chart, [
+        { documentPath: 'notes.md', pageId: 'page-notes', createdMs: 2 },
+      ]);
+    expect(recover()).toBe(true);
+    recover();
+
+    expect(store.assets.byAssetId(WS, LOGO)?.relPath).toBe(chart);
+    expect(store.assets.pendingLinkFixes(WS)).toMatchObject([
+      {
+        relPath: 'diagram.png',
+        documentPath: 'notes.md',
+        localPath: chart,
+        fix: { to: chart, trigger: 'naming' },
+      },
+    ]);
+  });
+
   const identity = (ino: FileId, size = 2_950, mtimeMs = 1_791_000_000_123.25): StatHints => ({
     ino,
     size,

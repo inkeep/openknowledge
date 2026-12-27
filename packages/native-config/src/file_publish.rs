@@ -24,15 +24,20 @@ pub fn refuses_no_replace_publication(error: &io::Error) -> bool {
         .is_some_and(|inner| inner.is::<NoReplacePublicationUnsupported>())
 }
 
-pub fn publish_file(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
+pub fn publish_file(
+    from: &Path,
+    to: &Path,
+    replace: bool,
+    accept_read_only: bool,
+) -> io::Result<()> {
     let (from, to) = (os_path(from)?, os_path(to)?);
-    sync_publication(&from, &to)?;
+    sync_publication(&from, &to, accept_read_only)?;
     publish_platform(&from, &to, replace)
 }
 
 pub fn replace_existing_file(from: &Path, to: &Path) -> io::Result<bool> {
     let (from, to) = (os_path(from)?, os_path(to)?);
-    sync_publication(&from, &to)?;
+    sync_publication(&from, &to, false)?;
     match std::fs::symlink_metadata(&to) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
@@ -42,7 +47,7 @@ pub fn replace_existing_file(from: &Path, to: &Path) -> io::Result<bool> {
 
 pub fn create_new_file(from: &Path, to: &Path) -> io::Result<bool> {
     let (from, to) = (os_path(from)?, os_path(to)?);
-    sync_publication(&from, &to)?;
+    sync_publication(&from, &to, false)?;
     match publish_platform(&from, &to, false) {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
         result => result.map(|()| true),
@@ -187,11 +192,7 @@ pub fn exchange_files(from: &Path, to: &Path) -> io::Result<bool> {
     if !exchange_supported(directory)? {
         return Ok(false);
     }
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(from)?
-        .sync_all()?;
+    flush(from, false)?;
     if let Err(error) = exchange_platform(&path_cstring(from)?, &path_cstring(to)?) {
         return if refuses_rename_flag(&error) {
             Ok(false)
@@ -312,12 +313,16 @@ fn same_directory<'a>(from: &Path, to: &'a Path) -> io::Result<&'a Path> {
     }
 }
 
-fn sync_publication(from: &Path, to: &Path) -> io::Result<()> {
+fn sync_publication(from: &Path, to: &Path, accept_read_only: bool) -> io::Result<()> {
     same_directory(from, to)?;
+    flush(from, accept_read_only)
+}
+
+fn flush(path: &Path, accept_read_only: bool) -> io::Result<()> {
     OpenOptions::new()
         .read(true)
-        .write(true)
-        .open(from)?
+        .write(cfg!(windows) || !accept_read_only)
+        .open(path)?
         .sync_all()
 }
 
@@ -368,13 +373,9 @@ fn volume_refuses_links(error: &io::Error) -> bool {
     )
 }
 
-pub fn sync_file_and_parents(path: &Path) -> io::Result<()> {
+pub fn sync_file_and_parents(path: &Path, accept_read_only: bool) -> io::Result<()> {
     let path = os_path(path)?;
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)?
-        .sync_all()?;
+    flush(&path, accept_read_only)?;
     #[cfg(unix)]
     sync_parents(
         path.parent().ok_or_else(|| {
@@ -425,15 +426,40 @@ mod tests {
         let from = root.path().join("staged");
         let to = root.path().join("target");
         fs::write(&from, "first").unwrap();
-        publish_file(&from, &to, false).unwrap();
+        publish_file(&from, &to, false, false).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "first");
         assert!(!from.exists());
         fs::write(&from, "second").unwrap();
-        assert!(publish_file(&from, &to, false).is_err());
+        assert!(publish_file(&from, &to, false, false).is_err());
         assert_eq!(fs::read_to_string(&to).unwrap(), "first");
         assert_eq!(fs::read_to_string(&from).unwrap(), "second");
-        publish_file(&from, &to, true).unwrap();
+        publish_file(&from, &to, true, false).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_file_is_published_and_flushed_only_where_the_caller_accepts_one() {
+        use super::sync_file_and_parents;
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let from = root.path().join("staged");
+        let to = root.path().join("target");
+        fs::write(&from, "first").unwrap();
+        fs::set_permissions(&from, fs::Permissions::from_mode(0o444)).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            let refusal = publish_file(&from, &to, false, false).unwrap_err();
+            assert_eq!(refusal.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(!to.exists());
+        }
+        publish_file(&from, &to, false, true).unwrap();
+        sync_file_and_parents(&to, true).unwrap();
+        assert_eq!(fs::read_to_string(&to).unwrap(), "first");
+        assert_eq!(
+            fs::metadata(&to).unwrap().permissions().mode() & 0o777,
+            0o444
+        );
+        assert!(!from.exists());
     }
 
     #[test]
@@ -442,7 +468,7 @@ mod tests {
         fs::create_dir(root.path().join("other")).unwrap();
         let from = root.path().join("staged");
         fs::write(&from, "retained").unwrap();
-        assert!(publish_file(&from, &root.path().join("other/target"), false).is_err());
+        assert!(publish_file(&from, &root.path().join("other/target"), false, false).is_err());
         assert_eq!(fs::read_to_string(from).unwrap(), "retained");
     }
 
@@ -489,11 +515,11 @@ mod tests {
         fs::write(&from, "first").unwrap();
         fs::write(root.path().join("control"), "control").unwrap();
         assert!(fs::hard_link(root.path().join("control"), root.path().join("link")).is_err());
-        publish_file(&from, &to, false).unwrap();
+        publish_file(&from, &to, false, false).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "first");
         assert!(!from.exists());
         fs::write(&from, "second").unwrap();
-        let refusal = publish_file(&from, &to, false).unwrap_err();
+        let refusal = publish_file(&from, &to, false, false).unwrap_err();
         assert_eq!(refusal.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(&to).unwrap(), "first");
         assert_eq!(fs::read_to_string(&from).unwrap(), "second");
@@ -557,9 +583,9 @@ mod tests {
         let from = root.path().join("staged");
         let to = root.path().join("target");
         fs::write(&from, "first").unwrap();
-        publish_file(&from, &to, false).unwrap();
+        publish_file(&from, &to, false, false).unwrap();
         fs::write(&from, "second").unwrap();
-        let refusal = publish_file(&from, &to, false).unwrap_err();
+        let refusal = publish_file(&from, &to, false, false).unwrap_err();
         assert!(!refuses_no_replace_publication(&refusal));
     }
 
@@ -576,7 +602,7 @@ mod tests {
         let from = folder.join("staged");
         let to = folder.join("target");
         fs::write(&from, "first").unwrap();
-        publish_file(&from, &to, false).unwrap();
+        publish_file(&from, &to, false, false).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "first");
         assert!(!from.exists());
         fs::write(&from, "second").unwrap();
@@ -588,7 +614,7 @@ mod tests {
         fs::remove_file(&to).unwrap();
         assert!(create_new_file(&from, &to).unwrap());
         assert_eq!(fs::read_to_string(&to).unwrap(), "third");
-        sync_file_and_parents(&to).unwrap();
+        sync_file_and_parents(&to, false).unwrap();
     }
 
     #[cfg(windows)]

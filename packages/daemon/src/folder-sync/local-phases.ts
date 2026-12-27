@@ -5,6 +5,7 @@ import type {
   FolderSyncOperationKind,
   FolderSyncReceipt,
 } from '@inkeep/openknowledge-core/public-api';
+import type { UnrepairedPage } from '../asset-custody.ts';
 import {
   type AssetId,
   type AssetUploadRow,
@@ -19,6 +20,7 @@ import {
 } from '../asset-model.ts';
 import { contentHash } from '../content-hash.ts';
 import { type CustodyStore, type DocKey, EMPTY_REPLICA_UPDATE } from '../custody-store.ts';
+import type { RecordedAssetChange } from '../events.ts';
 import type { FileId } from '../file-id.ts';
 import { fileStatHints } from '../fs-identity.ts';
 import type { DaemonLogger } from '../logger.ts';
@@ -51,8 +53,10 @@ export interface SettledOperation {
   readonly localPath: string | null;
   readonly source: string | null;
   readonly localSource: string | null;
+  readonly uploadId: string | null;
   readonly assetEtag: CloudEtag | null;
   readonly assetByteLength: number | null;
+  readonly unrepairedPages: readonly UnrepairedPage[];
 }
 
 export interface ApprovedLocalState {
@@ -82,6 +86,7 @@ export interface AutomaticPageReceipt {
 }
 
 export interface RecoveredAsset {
+  readonly uploadId: string | null;
   readonly assetId: AssetId;
   readonly path: RelPath;
   readonly etag: CloudEtag;
@@ -94,7 +99,7 @@ export interface LocalPhaseHost {
   readonly assertAdmitted: (relPath: string) => void;
   readonly logger: DaemonLogger;
   nextSeq(key: DocKey): number;
-  noteAssetCloudChange(assetId: AssetId): void;
+  noteAssetCloudChange(assetId: AssetId, change?: RecordedAssetChange | null): void;
   settleRecoveredAsset(upload: AssetUploadRow, applied: RecoveredAsset): Promise<void>;
   dropBinding(docId: string): void;
   clearStuck(docId: string): void;
@@ -187,6 +192,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
               receipt,
               operation,
               localPath ?? operation.path,
+              settled.uploadId,
               settled.assetEtag,
             );
       case 'asset_rename':
@@ -194,9 +200,10 @@ export class CustodyLocalPhases implements ApprovedLocalState {
           receipt,
           operation.toPath,
           settled.origin === 'automatic' ? operation.fromPath : null,
+          settled.unrepairedPages,
         );
       case 'asset_delete':
-        return this.#assetDeleted(receipt);
+        return this.#assetDeleted(receipt, settled.origin === 'automatic');
       case 'document_mode':
       case 'symlink_create':
       case 'symlink_delete':
@@ -333,6 +340,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     receipt: FolderSyncReceipt,
     operation: PublishedAssetOperation,
     localPath: string,
+    uploadId: string | null,
     uploadEtag: CloudEtag | null,
   ): Promise<LocalPhase> {
     const { custody, workspaceId } = this.#host;
@@ -343,6 +351,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     const upload = custody.assets.uploadAt(workspaceId, pathFold(localPath));
     if (upload?.sha256 !== sha256) return this.#retained('asset');
     await this.#host.settleRecoveredAsset(upload, {
+      uploadId,
       assetId,
       path: (operation.kind === 'asset_create' ? receipt.result.path : operation.path) as RelPath,
       etag: uploadEtag ?? wholeFileEtag(upload.sha256),
@@ -374,25 +383,39 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     receipt: FolderSyncReceipt,
     toPath: string,
     automaticFrom: string | null,
+    unrepairedPages: readonly UnrepairedPage[],
   ): LocalPhase {
     const assetId = parseAssetId(receipt.item.itemId);
     if (assetId === null) return this.#retained('asset');
     const { custody, workspaceId } = this.#host;
     const to = toPath as RelPath;
+    const held = automaticFrom === null ? null : custody.assets.byAssetId(workspaceId, assetId);
     if (
       automaticFrom === null ||
-      !custody.assets.recoverRenameRepairs(workspaceId, assetId, automaticFrom, to)
+      !custody.assets.recoverRenameRepairs(workspaceId, assetId, automaticFrom, to, unrepairedPages)
     )
       custody.assets.move(workspaceId, assetId, to);
-    this.#host.noteAssetCloudChange(assetId);
+    this.#host.noteAssetCloudChange(
+      assetId,
+      held === null || held.relPathFold === pathFold(to)
+        ? null
+        : { kind: 'renamed', from: held.relPath, to, direction: 'local' },
+    );
     return 'done';
   }
 
-  #assetDeleted(receipt: FolderSyncReceipt): LocalPhase {
+  #assetDeleted(receipt: FolderSyncReceipt, automatic: boolean): LocalPhase {
     const assetId = parseAssetId(receipt.item.itemId);
     if (assetId === null) return 'retained';
-    this.#host.custody.assets.forget(this.#host.workspaceId, assetId);
-    this.#host.noteAssetCloudChange(assetId);
+    const { custody, workspaceId } = this.#host;
+    const held = automatic ? custody.assets.byAssetId(workspaceId, assetId) : null;
+    custody.assets.forget(workspaceId, assetId);
+    this.#host.noteAssetCloudChange(
+      assetId,
+      held === null
+        ? null
+        : { kind: 'deleted', relPath: held.relPath, direction: 'local', trashedPath: null },
+    );
     return 'done';
   }
 
