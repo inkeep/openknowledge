@@ -254,8 +254,7 @@ describe('reload from an older persisted state, then a client re-push', () => {
     tags: ['known-bug'],
     meta: {
       issue: 'https://linear.app/inkeep/issue/PRD-9031',
-      owner: 'get-main-green',
-      until: '2026-12-31',
+      owner: 'known-reds',
     },
   }, async () => {
     const { observed, expected } = replayAfterLossyReload(KEEPS_TYPING);
