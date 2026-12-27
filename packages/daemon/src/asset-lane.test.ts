@@ -17794,6 +17794,7 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
       localSource: null,
       assetEtag: null,
       uploadId: 'recovered-upload',
+      uploadedFile: null,
       assetByteLength: null,
       unrepairedPages: [],
     });

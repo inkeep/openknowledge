@@ -44,7 +44,12 @@ import {
   type JournalOperation,
   type LocalPhase,
 } from './journal.ts';
-import { type ApprovedLocalState, type AssetOperation, isAssetOperation } from './local-phases.ts';
+import {
+  type ApprovedLocalState,
+  type AssetOperation,
+  isAssetOperation,
+  type UploadedFile,
+} from './local-phases.ts';
 import {
   type AssetContent,
   type DocumentContent,
@@ -502,6 +507,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
       };
     }
     const { batchKey } = registered.batch;
+    const uploadedFiles = new Map<string, UploadedFile>();
     const result = await this.#session.executor.run(batchKey, {
       admit: this.#session.admitting((op) =>
         gate.require(
@@ -520,7 +526,8 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         if (destination !== undefined && !planned.derivedSources.has(op.operationId))
           this.#assertPageDestination(destination.localPath);
       },
-      content: (op, journaled, permit) => this.#content(op, journaled, planned, permit),
+      content: (op, journaled, permit) =>
+        this.#content(op, journaled, planned, permit, uploadedFiles),
       applied: (op, receipt) =>
         planned.conflictOwned.has(op.operationId)
           ? Promise.resolve<LocalPhase>('not-required')
@@ -530,6 +537,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
               planned.derivedSources.get(op.operationId) ?? null,
               batchKey,
               'approved',
+              uploadedFiles.get(op.operationId),
             ),
     });
     if (result.kind === 'completed') {
@@ -928,6 +936,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     },
     planned: ApprovedPlan,
     permit: SafetyPermit,
+    uploadedFiles: Map<string, UploadedFile>,
   ): Promise<ContentResult> {
     const derived =
       planned.derivedSources.get(op.operationId) ?? planned.manualSources.get(op.operationId);
@@ -971,6 +980,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
           this.#session.journal.attachUpload(batch.batchKey, op.position, uploadId, parts),
       });
       if (uploaded.kind === 'uploaded') {
+        uploadedFiles.set(op.operationId, { path, hints: uploaded.hints });
         this.#session.journal.attachUpload(
           batch.batchKey,
           op.position,
@@ -999,6 +1009,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     derivedSource: string | null,
     batchKey: string,
     origin: 'approved' | 'automatic',
+    uploadedFile?: UploadedFile,
   ): Promise<LocalPhase> {
     if (derivedSource !== null) return 'retained';
     const operation = op.operation;
@@ -1050,6 +1061,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         source,
         localSource,
         uploadId: op.uploadId,
+        uploadedFile: uploadedFile ?? null,
         assetEtag: origin === 'automatic' ? op.uploadEtag : (asset?.etag ?? null),
         assetByteLength: asset?.byteLength ?? null,
         unrepairedPages:

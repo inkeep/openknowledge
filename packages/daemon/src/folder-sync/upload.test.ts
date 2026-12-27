@@ -330,7 +330,7 @@ describe('folder sync upload refusals', () => {
       });
     };
     try {
-      expect(await run(null)).toEqual({
+      expect(await run(null)).toMatchObject({
         kind: 'uploaded',
         uploadId: SENT_UPLOAD,
         parts: 1,
@@ -372,7 +372,7 @@ describe('folder sync upload refusals', () => {
       },
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: 'uploaded',
       uploadId: STAGED_UPLOAD,
       parts: 1,
@@ -414,7 +414,7 @@ describe('folder sync upload refusals', () => {
     });
 
     const partShas = parts.map((part) => createHash('sha256').update(part).digest('hex'));
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: 'uploaded',
       uploadId: SENT_UPLOAD,
       parts: parts.length,
@@ -520,7 +520,7 @@ describe('folder sync upload refusals', () => {
         .update(BYTES.subarray(start, start + 4))
         .digest('hex'),
     );
-    expect(await parts.run).toEqual({
+    expect(await parts.run).toMatchObject({
       kind: 'uploaded',
       uploadId: SENT_UPLOAD,
       parts: 4,
@@ -647,7 +647,7 @@ describe('folder sync upload refusals', () => {
           .update(BYTES.subarray(start, start + 4))
           .digest('hex'),
       );
-      expect(await parts.run).toEqual({
+      expect(await parts.run).toMatchObject({
         kind: 'uploaded',
         uploadId: SENT_UPLOAD,
         parts: 4,

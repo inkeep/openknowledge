@@ -26,8 +26,10 @@ import {
   type DaemonUploadChannel,
   etagOf,
   executableBitOf,
+  type StatHints,
 } from '../asset-model.ts';
 import { openContainedFile } from '../doc-target.ts';
+import { statHints } from '../settled-inventory.ts';
 import { traceHeaders } from '../telemetry.ts';
 import {
   type FolderSyncRefusalNotice,
@@ -65,6 +67,7 @@ export type UploadAttempt =
       readonly uploadId: string;
       readonly parts: number;
       readonly etag: CloudEtag;
+      readonly hints: StatHints;
     }
   | { readonly kind: 'changed' }
   | { readonly kind: 'refused'; readonly refusal: UploadRefusal }
@@ -367,10 +370,14 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
   if (opened.kind === 'undetermined') throw opened.cause;
   const { handle } = opened;
   try {
-    const stats = await handle.stat();
-    if (!stats.isFile() || stats.size !== content.length) return { kind: 'changed' };
+    const stats = await handle.stat({ bigint: true });
+    const hints = statHints(stats);
+    if (!stats.isFile() || hints.size !== content.length) return { kind: 'changed' };
     const { executable } = input.operation;
-    if (executable !== undefined && executableBitOf(stats.mode, process.platform) !== executable)
+    if (
+      executable !== undefined &&
+      executableBitOf(Number(stats.mode), process.platform) !== executable
+    )
       return { kind: 'changed' };
     if ((await input.readmit?.())?.kind === 'changed') return { kind: 'changed' };
     const created = await client.create(
@@ -481,7 +488,7 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
           return { kind: 'changed' };
         }
         const etag = etagOf(await uploadDigestOf(mode, partSha256s, partSize));
-        return { kind: 'uploaded', uploadId, parts: partCount, etag };
+        return { kind: 'uploaded', uploadId, parts: partCount, etag, hints };
       } catch (error) {
         await abandon();
         throw error;

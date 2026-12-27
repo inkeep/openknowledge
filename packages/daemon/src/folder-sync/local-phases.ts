@@ -46,6 +46,11 @@ export function isAssetOperation(operation: FolderSyncOperation): operation is A
   return ASSET_OPERATION_KINDS.has(operation.kind);
 }
 
+export interface UploadedFile {
+  readonly path: string;
+  readonly hints: StatHints;
+}
+
 export interface SettledOperation {
   readonly origin: 'approved' | 'automatic';
   readonly operation: FolderSyncOperation;
@@ -54,6 +59,7 @@ export interface SettledOperation {
   readonly source: string | null;
   readonly localSource: string | null;
   readonly uploadId: string | null;
+  readonly uploadedFile: UploadedFile | null;
   readonly assetEtag: CloudEtag | null;
   readonly assetByteLength: number | null;
   readonly unrepairedPages: readonly UnrepairedPage[];
@@ -182,12 +188,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       case 'asset_create':
       case 'asset_update':
         return settled.origin === 'approved'
-          ? this.#assetPublished(
-              receipt,
-              operation,
-              settled.assetEtag,
-              this.#diskWitness(operation.path),
-            )
+          ? this.#assetPublished(receipt, operation, settled.assetEtag, settled.uploadedFile)
           : this.#assetRecovered(
               receipt,
               operation,
@@ -329,13 +330,6 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     return 'done';
   }
 
-  #diskWitness(path: string): StatHints | null {
-    const hints = statHints(join(this.#host.boundFolder, path));
-    return hints.inode === null || hints.size === null || hints.mtimeMs === null
-      ? null
-      : { ino: hints.inode, size: hints.size, mtimeMs: hints.mtimeMs };
-  }
-
   async #assetRecovered(
     receipt: FolderSyncReceipt,
     operation: PublishedAssetOperation,
@@ -363,7 +357,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     receipt: FolderSyncReceipt,
     operation: PublishedAssetOperation,
     etag: CloudEtag | null,
-    hints: StatHints | null,
+    uploadedFile: UploadedFile | null,
   ): LocalPhase {
     const assetId = parseAssetId(receipt.item.itemId);
     if (assetId === null) return this.#retained('asset');
@@ -372,7 +366,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       relPath: operation.path as RelPath,
       sha256: hexOf(operation.content.digest) as Sha256Hex,
       byteLength: operation.content.length,
-      hints,
+      hints: uploadedFile?.path === operation.path ? uploadedFile.hints : null,
       ...(etag === null ? {} : { etag }),
     });
     this.#host.noteAssetCloudChange(assetId);

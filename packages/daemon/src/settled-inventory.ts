@@ -68,7 +68,7 @@ export class RootUnavailableError extends Error {
   }
 }
 
-function statHints(stats: BigIntStats): StatHints {
+export function statHints(stats: BigIntStats): StatHints {
   return { ino: fileIdOf(stats), size: Number(stats.size), mtimeMs: statMtimeMs(stats) };
 }
 

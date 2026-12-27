@@ -3651,7 +3651,8 @@ describe('the folder sync session on the final wire contract', () => {
       const uploadId = randomUUID();
       input.onCreated?.(uploadId, 1);
       const etag = wholeFileEtag(sha256Bytes(Buffer.from(input.relPath)));
-      return { kind: 'uploaded', uploadId, parts: 1, etag };
+      const hints = { ino: '1', size: input.operation.content.length, mtimeMs: 1 } as const;
+      return { kind: 'uploaded', uploadId, parts: 1, etag, hints };
     });
     onTestFinished(() => stage.mockRestore());
   }
