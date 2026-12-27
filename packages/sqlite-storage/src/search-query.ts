@@ -18,6 +18,7 @@ import {
   searchKey,
   searchSnippetFromExcerpt,
   searchSnippetTerm,
+  searchSnippetWithPhrase,
   splitLetters,
 } from '@inkeep/openknowledge-core';
 import {
@@ -300,12 +301,24 @@ function lexicalScoreSql(row: string, field: NameField, q: 'q' | 'folded_q'): st
   const name = field(row, 'name');
   const path = field(row, 'path');
   return `CASE WHEN ${row}.hidden=${SKILL_FOLDER_MARK} AND ${name}=${q} THEN ${NAMED_SKILL_FOLDER_SCORE} ELSE (CASE
-      WHEN ${title}=${q} OR ${name}=${q} OR ${name}=${q}||'.md' OR ${name}=${q}||'.mdx' THEN 700
+      WHEN ${row}.kind='document' AND ${name}=${q} THEN 700
+      WHEN ${title}=${q} OR ${name}=${q} OR ${name}=${q}||'.md' OR ${name}=${q}||'.mdx' THEN 699
       WHEN ${path}=${q} OR ${path}=${q}||'.md' OR ${path}=${q}||'.mdx' THEN 650
       WHEN substr(${title},1,length(${q}))=${q} OR substr(${name},1,length(${q}))=${q} THEN 600
       WHEN instr('/'||${path},'/'||${q})>0 THEN 550
       WHEN instr(${title},${q})>0 OR instr(${name},${q})>0 THEN 500
       WHEN instr(${path},${q})>0 THEN 450 ELSE 0 END) * CASE WHEN ${row}.hidden=0 THEN 1 ELSE 0.5 END END`;
+}
+
+function spellingsAfterSqlLower(text: string): string[] {
+  if (/^\p{ASCII}*$/u.test(text)) return [text];
+  const capital = (letter: string) => letter.toUpperCase();
+  return [
+    text,
+    text.replace(/\p{L}/u, capital),
+    text.replace(/(?<![\p{L}\p{M}\p{N}])\p{L}/gu, capital),
+    text.toUpperCase(),
+  ].map((form) => form.replace(/[A-Z]+/g, (letters) => letters.toLowerCase()));
 }
 
 type SearchOperator = 'AND' | 'OR' | 'NOT';
@@ -421,6 +434,7 @@ export function buildSearchQuery(
   bindings: unknown[];
   cost: SearchCost;
   snippetTerm: string | undefined;
+  phrases: readonly string[];
 } {
   // oxlint-disable-next-line ok/no-document-name-guess -- search ranks a query against the path without its extension; results carry the full path
   const input = params.query.trim().replace(/\.(?:md|mdx)$/i, '');
@@ -533,6 +547,18 @@ export function buildSearchQuery(
     orGroups: plannedGroups.filter((group) => group.operator === 'OR').length,
   };
   const plannedTerms = plannedGroups.flatMap((group) => group.terms);
+  const placeOf = (text: string, forms: readonly string[]) => {
+    const places = [...new Set(forms.flatMap(spellingsAfterSqlLower))].map(
+      (form) => `nullif(instr(lower(${text}),${bind(form)}),0)`,
+    );
+    return `coalesce(${places.join(',')},0)`;
+  };
+  const phraseChunkSql = () => {
+    const phrase = composeLetters(input).replaceAll('\0', ' ');
+    const words = termCount > 1 || (/^[\p{L}\p{N}_]+$/u.test(phrase) && !DENSE_SCRIPT.test(phrase));
+    if (!words) return 'NULL';
+    return `min(chunk_id) FILTER (WHERE chunk_id IN (SELECT rowid FROM search_fts WHERE search_fts MATCH ${bind(ftsMatch([phrase]))}))`;
+  };
   const lexicalMatch = (row: string) =>
     `EXISTS (SELECT 1 FROM json_each(t.value,'$[1]') a WHERE instr(${searchedName(row, 'title')},a.value)>0 OR instr(${searchedName(row, 'path')},a.value)>0)`;
   const nameTerms = (planned: PlannedTerm) => [
@@ -783,8 +809,8 @@ export function buildSearchQuery(
       queryCte,
       ...support,
       bodyCte(bodyMembers),
-      'body_agg AS (SELECT id,min(chunk_id) AS chunk_id,sum(DISTINCT bit) AS mask FROM body GROUP BY id)',
-      `masked AS MATERIALIZED (SELECT c.*,b.chunk_id,${lexicalMask('c')}|coalesce(b.mask,0) AS mask FROM catalog c LEFT JOIN body_agg b ON b.id=c.id)`,
+      `body_agg AS (SELECT id,min(chunk_id) AS chunk_id,${phraseChunkSql()} AS phrase_chunk,sum(DISTINCT bit) AS mask FROM body GROUP BY id)`,
+      `masked AS MATERIALIZED (SELECT c.*,b.chunk_id,b.phrase_chunk,${lexicalMask('c')}|coalesce(b.mask,0) AS mask FROM catalog c LEFT JOIN body_agg b ON b.id=c.id)`,
     );
     cost = {
       ...shape,
@@ -795,7 +821,7 @@ export function buildSearchQuery(
   } else
     ctes.push(
       queryCte,
-      `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,${lexicalMask('c')} AS mask FROM catalog c)`,
+      `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,NULL AS phrase_chunk,${lexicalMask('c')} AS mask FROM catalog c)`,
     );
   ctes.push(`ranked AS (
     SELECT m.*,${nameScore('m')} AS lexical FROM masked m CROSS JOIN query
@@ -803,10 +829,13 @@ export function buildSearchQuery(
     AND ${groupsHold(plannedGroups, 'm.mask', false)}
   )`);
   ctes.push(
-    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql} ORDER BY ${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
+    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql},phrase_chunk IS NULL ORDER BY ${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
   );
-  const contiguous = bind(params.query.trim());
-  ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 WHEN EXISTS(SELECT 1 FROM doc_md_chunks b WHERE b.chunk_id=ranked.chunk_id AND (instr(b.md_text,${contiguous})>0 OR instr(b.overlap,${contiguous})>0)) THEN 2 ELSE 1 END AS score,
+  const typed = params.query.trim();
+  const typedForms = [...new Set([typed, composeLetters(typed)].map((form) => form.toLowerCase()))];
+  const typedText = `(SELECT max(CASE WHEN instr(text,${bind(typed)})>0 THEN 4 WHEN ${placeOf('text', typedForms)}>0 THEN 2 ELSE 0 END)
+    FROM (SELECT md_text||char(10)||overlap AS text FROM doc_md_chunks WHERE chunk_id IN (ranked.chunk_id,ranked.phrase_chunk) LIMIT 2))`;
+  ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 ELSE 1+(phrase_chunk IS NOT NULL)+${typedText} END AS score,
     ${categorySql} AS category FROM bounded AS ranked)`);
   ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${resultOrderSql}) AS kind_rank,
     row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank,count(*) OVER () AS matched FROM scored)`);
@@ -821,32 +850,36 @@ export function buildSearchQuery(
     AND (kind<>'asset' OR kind_rank<=${DEFAULT_FILE_RESULT_CAP})
     AND ((category='lexical' AND category_rank<=${MAX_BRAIN_SEARCH_LIMIT}) OR (category='body' AND category_rank<=${DEFAULT_BODY_RESULT_CAP}) OR (category='path' AND category_rank<=${DEFAULT_PATH_ONLY_RESULT_CAP}))`
     : '';
-  const term = searchSnippetTerm(params.query);
-  const snippetTerm = bind(term ?? query);
-  const sql = `${catalog},${ctes.join(',')} SELECT id,kind,
-      path||path_suffix AS result_path,title,matched,
-      (SELECT CASE
+  const excerptSql = (chunk: string, forms: readonly string[]) => `(SELECT CASE
         WHEN body_at>0 THEN substr(md_text,max(body_from,body_from+body_at-1-${SEARCH_EXCERPT_BEFORE}),${SEARCH_EXCERPT_LENGTH})
         WHEN overlap_at>0 THEN substr(overlap,max(1,overlap_at-${SEARCH_EXCERPT_BEFORE}),${SEARCH_EXCERPT_LENGTH})
         ELSE substr(md_text,body_from,${SEARCH_EXCERPT_LENGTH}) END
-      FROM (SELECT md_text,overlap,body_from,instr(lower(substr(md_text,body_from)),${snippetTerm}) AS body_at,
-          instr(lower(overlap),${snippetTerm}) AS overlap_at
+      FROM (SELECT md_text,overlap,body_from,${placeOf('replace(substr(md_text,body_from),char(10),char(32))', forms)} AS body_at,
+          ${placeOf('replace(overlap,char(10),char(32))', forms)} AS overlap_at
         FROM (SELECT md_text,overlap,CASE WHEN fence_nl=0 THEN 1
             ELSE fence_nl+4+coalesce(nullif(instr(substr(md_text,fence_nl+4),char(10)),0),length(md_text)-fence_nl-3) END AS body_from
           FROM (SELECT md_text,overlap,CASE WHEN chunk_index=0
               AND rtrim(substr(md_text,1,instr(md_text,char(10))-1),' '||char(9)||char(13))='---'
               THEN coalesce(nullif(instr(substr(md_text,instr(md_text,char(10))+1),char(10)||'---'),0)+instr(md_text,char(10)),0) ELSE 0 END AS fence_nl
-            FROM (SELECT md_text,overlap,chunk_index FROM doc_md_chunks WHERE chunk_id=numbered.chunk_id LIMIT 1)
+            FROM (SELECT replace(md_text,char(13,10),char(10)) AS md_text,replace(overlap,char(13,10),char(10)) AS overlap,chunk_index FROM doc_md_chunks WHERE chunk_id=${chunk} LIMIT 1)
             LIMIT 1)
           LIMIT 1)
         LIMIT 1)
-      LIMIT 1) AS snippet
+      LIMIT 1)`;
+  const term = searchSnippetTerm(params.query);
+  const phrase = query.replace(/\s+/g, ' ');
+  const phrases = query === term ? [] : [...new Set([phrase, composeLetters(phrase)])];
+  const sql = `${catalog},${ctes.join(',')} SELECT id,kind,
+      path||path_suffix AS result_path,title,matched,
+      ${excerptSql('numbered.chunk_id', [term ?? query])} AS snippet,
+      ${phrases.length === 0 ? 'NULL' : excerptSql('coalesce(numbered.phrase_chunk,numbered.chunk_id)', phrases)} AS phrase_snippet
       FROM numbered WHERE 1 ${caps} ORDER BY ${resultOrderSql} LIMIT ${bind(limit)}`;
   if (sql.length > 90_000) throw new SearchQueryBudgetError('sql_size');
   return {
     sql,
     bindings: parameters(),
     snippetTerm: term,
+    phrases,
     cost,
   };
 }
@@ -864,6 +897,7 @@ interface SearchRow {
   title: string;
   matched: number;
   snippet: string | null;
+  phrase_snippet: string | null;
 }
 
 function lookInsideRuns(
@@ -931,9 +965,11 @@ function runWithin(
   }
   return {
     items: page.map((row) => {
-      const snippet = row.snippet
-        ? searchSnippetFromExcerpt(row.snippet, query.snippetTerm)
-        : undefined;
+      const snippet =
+        (row.phrase_snippet
+          ? searchSnippetWithPhrase(row.phrase_snippet, query.phrases)
+          : undefined) ??
+        (row.snippet ? searchSnippetFromExcerpt(row.snippet, query.snippetTerm) : undefined);
       return {
         id: row.id.slice(row.id.indexOf(':') + 1),
         kind: row.kind,

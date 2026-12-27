@@ -2033,6 +2033,7 @@ export {
   searchSnippet,
   searchSnippetFromExcerpt,
   searchSnippetTerm,
+  searchSnippetWithPhrase,
 } from './search/search-snippet.ts';
 export {
   isSecretBearingFile,

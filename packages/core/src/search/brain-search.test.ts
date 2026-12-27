@@ -55,6 +55,44 @@ describe('searchBrainDocuments', () => {
     expect(hit?.signals.lexical).toBe(lexical);
   });
 
+  test.each(['harbor', 'harbor.md', 'harbor.mdx'])(
+    'an exact page name beats an exact title for %s',
+    (query) => {
+      const pages = [
+        createBrainSearchDocument({
+          kind: 'page',
+          path: 'arrival.md',
+          title: 'Harbor',
+          modifiedTs: 10,
+        }),
+        createBrainSearchDocument({
+          kind: 'page',
+          path: 'harbor.mdx',
+          title: 'Port',
+          modifiedTs: 1,
+        }),
+      ];
+      expect(searchBrainDocuments(pages, query).map((hit) => hit.document.path)).toEqual([
+        'harbor.mdx',
+        'arrival.md',
+      ]);
+    },
+  );
+
+  test('a file name typed with its extension finds the page before a folder of that name', () => {
+    const named = [
+      createBrainSearchDocument({ kind: 'folder', path: 'harbor', modifiedTs: 2 }),
+      createBrainSearchDocument({
+        kind: 'page',
+        path: 'notes/harbor.md',
+        title: 'Port',
+        modifiedTs: 1,
+      }),
+    ];
+    const [first] = searchBrainDocuments(named, 'harbor.md', { intent: 'omnibar' });
+    expect(first?.document.path).toBe('notes/harbor.md');
+  });
+
   test('searches page and folder entities for omnibar intent', () => {
     const results = searchBrainDocuments(documents, 'arch', { intent: 'omnibar' });
 
@@ -212,7 +250,7 @@ describe('hidden / dot-path ranking — searchable but rank-deprioritized', () =
 
   const visibleConfigTwin = createBrainSearchDocument({
     kind: 'page',
-    path: 'notes/opencode',
+    path: 'notes/settings',
     title: 'opencode',
     modifiedTs: 50,
   });
@@ -227,7 +265,7 @@ describe('hidden / dot-path ranking — searchable but rank-deprioritized', () =
     const results = searchBrainDocuments([visibleConfigTwin, hiddenConfig], 'opencode', {
       intent: 'omnibar',
     });
-    const v = results.find((result) => result.document.path === 'notes/opencode');
+    const v = results.find((result) => result.document.path === 'notes/settings');
     const h = results.find((result) => result.document.path === 'opencode.json');
     expect(v?.signals.lexical).toBeGreaterThan(0);
     expect(h?.signals.lexical).toBe((v?.signals.lexical ?? 0) * 0.5);

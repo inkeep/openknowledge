@@ -346,7 +346,8 @@ function scopeAllows(document: BrainSearchDocument, scopes: ReadonlySet<BrainSea
   return document.kind === 'page' && scopes.has('content');
 }
 
-const EXACT_NAME_BRACKET = 700;
+const EXACT_PAGE_NAME_BRACKET = 700;
+const EXACT_NAME_BRACKET = 699;
 
 function lexicalBracket(document: BrainSearchDocument, query: string): number {
   const typed = nameBracket(document, normalize(query), normalize);
@@ -368,6 +369,7 @@ function nameBracket(
   const path = spell(document.path);
   const pathSegments = path.split('/');
 
+  if (document.kind === 'page' && queryForKind(name, 'page') === q) return EXACT_PAGE_NAME_BRACKET;
   if (title === q || name === q) return EXACT_NAME_BRACKET;
   if (path === q) return 650;
   if (title.startsWith(q) || name.startsWith(q)) return 600;

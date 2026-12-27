@@ -296,6 +296,37 @@ test('a name pasted with separate accents finds that name alone, however many ac
   expect((await find('cafe\u0301ine')).map((item) => item.id)).toEqual(['name']);
 });
 
+test('the exact file name of a page ranks above an exact title, and that above a folder of the name', async () => {
+  await applyLocalBrainMigrations(db);
+  await db.query("INSERT INTO brains(brain_id,name) VALUES('p','Notes')");
+  await db.query(
+    "INSERT INTO docs(doc_id,brain_id,name,current_epoch) VALUES('a','p','arrival.md','e'),('b','p','harbor.md','e'),('c','p','harbor.md.md','e')",
+  );
+  await db.query("INSERT INTO folders(folder_id,brain_id,name) VALUES('f','p','harbor')");
+  await db.query(
+    "INSERT INTO search_documents(doc_id,epoch,seq,title) VALUES('a','e',1,'Harbor'),('b','e',1,'Port'),('c','e',1,'Quay')",
+  );
+  await db.query(
+    "INSERT INTO doc_md_heads(doc_id,epoch,seq,total_bytes,chunk_count) VALUES('a','e',1,8,1)",
+  );
+  await db.query(
+    "INSERT INTO doc_md_chunks(doc_id,chunk_index,md_text,overlap) VALUES('a',0,'# Harbor','')",
+  );
+  const answer = await new SearchProjection(db, 'p').buildSearchResponse({
+    query: 'harbor',
+    intent: 'full_text',
+    ranking: 'navigation',
+    scopes: ['document', 'content', 'folder'],
+    limit: 10,
+  });
+  expect(answer.items.map((item) => item.path)).toEqual([
+    'harbor.md',
+    'arrival.md',
+    'harbor',
+    'harbor.md.md',
+  ]);
+});
+
 test('an exact name ranks ahead of a prefix, a substring and a body match across cases', async () => {
   const find = await brainWith({
     pages: [
@@ -389,7 +420,7 @@ test('equal scores at the same path come back as asset, folder, then document', 
   );
 
   const { items } = await new SearchProjection(db, 'p').buildSearchResponse({
-    query: 'handbook',
+    query: 'handb',
     intent: 'omnibar',
     ranking: undefined,
     scopes: ['document', 'folder', 'asset'],

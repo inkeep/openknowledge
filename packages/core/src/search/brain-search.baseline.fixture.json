@@ -258,9 +258,9 @@
       "expected": [
         {
           "id": "page:auth/session-token-refresh",
-          "score": 1919.9498027912073,
+          "score": 1918.9498027912073,
           "signals": {
-            "lexical": 700,
+            "lexical": 699,
             "fullText": 59.74749013956037,
             "recency": 25
           }
@@ -301,21 +301,21 @@
       },
       "expected": [
         {
-          "id": "folder:auth",
-          "score": 700001.6623001031,
-          "signals": {
-            "lexical": 700,
-            "fullText": 41.783510617663595,
-            "recency": 37.5
-          }
-        },
-        {
           "id": "page:auth",
           "score": 700001.2873001031,
           "signals": {
             "lexical": 700,
             "fullText": 41.783510617663595,
             "recency": 18.75
+          }
+        },
+        {
+          "id": "folder:auth",
+          "score": 699001.6623001031,
+          "signals": {
+            "lexical": 699,
+            "fullText": 41.783510617663595,
+            "recency": 37.5
           }
         },
         {
@@ -495,9 +495,9 @@
       "expected": [
         {
           "id": "folder:recipes",
-          "score": 700001,
+          "score": 699001,
           "signals": {
-            "lexical": 700,
+            "lexical": 699,
             "fullText": 55.43437205022377,
             "recency": 0
           }

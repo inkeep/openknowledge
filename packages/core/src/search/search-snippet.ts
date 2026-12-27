@@ -35,6 +35,18 @@ export function searchSnippetFromExcerpt(
   return (term === undefined ? undefined : snippetWindow(text, term)) ?? snippetLead(text);
 }
 
+export function searchSnippetWithPhrase(
+  excerpt: string,
+  phrases: readonly string[],
+): string | undefined {
+  const text = markdownToPlainText(excerpt).replace(/\s+/g, ' ');
+  for (const phrase of phrases) {
+    const window = snippetWindow(text, phrase);
+    if (window !== undefined) return window;
+  }
+  return undefined;
+}
+
 function snippetWindow(text: string, term: string): string | undefined {
   const index = text.toLowerCase().indexOf(term);
   if (index < 0) return undefined;
