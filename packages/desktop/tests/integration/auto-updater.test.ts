@@ -7927,16 +7927,19 @@ describe('click-gated freshness check', () => {
     expect(rig.updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
-  test('darwin: a saved version in manual mode is not ready until this session stages it', () => {
-    const { rig, handle } = makeRig({
-      platform: 'darwin',
-      versionPendingInstall: '0.3.2',
-      deviceFile: 'updates: {mode: manual}',
-    });
-    expect(handle.getUpdateStatus().outcome).toBeNull();
-    rig.updater.emit('update-downloaded', { version: '0.3.2' });
-    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
-  });
+  test.each(['darwin', 'win32', 'linux'] as const)(
+    '%s: a saved version in manual mode is not ready until this session stages it',
+    (platform) => {
+      const { rig, handle } = makeRig({
+        platform,
+        versionPendingInstall: '0.3.2',
+        deviceFile: 'updates: {mode: manual}',
+      });
+      expect(handle.getUpdateStatus().outcome).toBeNull();
+      rig.updater.emit('update-downloaded', { version: '0.3.2' });
+      expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
+    },
+  );
 
   test('darwin: a pending build this session never staged is dropped, not handed to quitAndInstall', async () => {
     const { rig } = makeRig({

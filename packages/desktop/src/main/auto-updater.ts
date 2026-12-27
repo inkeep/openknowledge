@@ -2716,7 +2716,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       if (install === 'relaunching')
         return { lastSuccessfulCheckAt, outcome: { kind: 'relaunching' } };
       const ready = relaunchableVersion();
-      if (ready && (platform !== 'darwin' || stagedThisSession === ready))
+      if (ready && stagedThisSession === ready)
         return { lastSuccessfulCheckAt, outcome: { kind: 'ready', version: ready } };
       if (stagingInFlight) {
         const { version } = stagingInFlight;
