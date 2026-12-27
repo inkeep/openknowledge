@@ -31,7 +31,12 @@ export {
   SKILL_PLACEMENTS_FILENAME,
   SKILLS_STORE_DIRNAME,
 } from './constants/shared-home-entries.ts';
-export { desktopResourceExists, readDesktopBuild, readOssServeBuild } from './desktop-install.ts';
+export {
+  desktopResourceExists,
+  packagedPageRoot,
+  readDesktopBuild,
+  readOssServeBuild,
+} from './desktop-install.ts';
 export {
   type FederatedMcpPointer,
   namesRetiredSignInService,

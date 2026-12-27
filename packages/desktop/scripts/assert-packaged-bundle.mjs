@@ -1,7 +1,8 @@
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { packagedPageRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { decodeDesktopBuild, requireMatchingBuild } from '@inkeep/openknowledge-core/desktop-build';
-import { listAsarHeaderPaths, readAsarHeader } from './lib/asar-header.mjs';
+import { listAsarHeaderPaths, readAsarFile, readAsarHeader } from './lib/asar-header.mjs';
 import { BUILDER_ARCH_NAMES } from './sqlite-build-targets.mjs';
 
 export const FORBIDDEN_BUNDLE_PATHS = [
@@ -14,13 +15,9 @@ export const FORBIDDEN_BUNDLE_PATHS = [
     reason: 'desktop package files outside out/, node_modules/ and package.json',
   },
   {
-    pattern: /^app\.asar\/out\/renderer\//,
-    reason: "a second copy of the app's bundle; out/renderer ships once, as Resources/app",
-  },
-  {
     pattern:
       /^(cli\/dist|app\.asar(\.unpacked)?\/node_modules\/@inkeep\/openknowledge\/dist)\/public\//,
-    reason: 'a second copy of the web app; Resources/app is the only one',
+    reason: "a second copy of the web app, beside the app's own page",
   },
   {
     pattern:
@@ -49,8 +46,17 @@ export const FORBIDDEN_BUNDLE_PATHS = [
   },
 ];
 
-const BUILD_REMEDY =
-  'Run `pnpm run build:desktop` before packaging: it builds out/renderer with an absolute base, and electron-builder.yml ships that folder as Resources/app.';
+const ARCHIVE = 'app.asar/';
+
+const PAGE_COPIES = /^(app|app\.asar(\.unpacked)?\/out\/renderer)\//;
+
+function pagePlace({ electronPlatformName }) {
+  return packagedPageRoot('', electronPlatformName).split(sep).join('/');
+}
+
+function buildRemedy(place) {
+  return `Run \`pnpm run build:desktop\` before packaging: it builds out/renderer with an absolute base, and electron-builder.yml ships that folder as Resources/${place}.`;
+}
 
 const WATCHER_REMEDY =
   'Run `node scripts/stage-parcel-watcher.mjs` in packages/desktop before packaging. Without this addon the server watches folders with chokidar, which misses some outside edits.';
@@ -66,16 +72,6 @@ export const REQUIRED_BUNDLE_PATHS = [
   {
     pattern: /^app\.asar\/out\/main\/desktop-build\.json$/,
     reason: 'app.asar/out/main/desktop-build.json',
-  },
-  {
-    pattern: /^app\/index\.html$/,
-    reason: "the app's main page",
-    remedy: BUILD_REMEDY,
-  },
-  {
-    pattern: /^app\/uninstall\.html$/,
-    reason: "the app's uninstall page",
-    remedy: BUILD_REMEDY,
   },
   {
     pattern: /^app\.asar\.unpacked\/node_modules\/@inkeep\/openknowledge-native-config\/index\.js$/,
@@ -167,7 +163,10 @@ export const REQUIRED_BUNDLE_PATHS = [
   },
 ];
 
-const APP_PAGES = ['app/index.html', 'app/uninstall.html'];
+const APP_PAGES = [
+  ['index.html', "the app's main page"],
+  ['uninstall.html', "the app's uninstall page"],
+];
 
 const PAGE_ADDRESS = /\b(?:src|href)=(["'])(.*?)\1/g;
 
@@ -182,34 +181,45 @@ function isPageRelative(address) {
   );
 }
 
-function findRelativePageAddresses(resourcesDir) {
-  return APP_PAGES.flatMap((page) => {
-    const path = join(resourcesDir, page);
-    if (!existsSync(path)) return [];
-    const pageRelative = [...readFileSync(path, 'utf8').matchAll(PAGE_ADDRESS)]
-      .map((match) => match[2])
-      .filter(isPageRelative);
-    return pageRelative.length === 0
-      ? []
-      : [{ page, count: pageRelative.length, example: pageRelative[0] }];
-  });
+function readPage(resourcesDir, header, page) {
+  return page.startsWith(ARCHIVE)
+    ? readAsarFile(join(resourcesDir, 'app.asar'), header, page.slice(ARCHIVE.length))
+    : readFileSync(join(resourcesDir, page));
+}
+
+function findRelativePageAddresses(resourcesDir, header, paths, context) {
+  const place = pagePlace(context);
+  return APP_PAGES.map(([name]) => `${place}/${name}`)
+    .filter((page) => paths.includes(page))
+    .flatMap((page) => {
+      const html = readPage(resourcesDir, header, page).toString('utf8');
+      const pageRelative = [...html.matchAll(PAGE_ADDRESS)]
+        .map((match) => match[2])
+        .filter(isPageRelative);
+      return pageRelative.length === 0
+        ? []
+        : [{ page, count: pageRelative.length, example: pageRelative[0] }];
+    });
 }
 
 const spacesAddon = 'out/native/macos-spaces.node';
 
 export function findForbiddenBundlePaths(paths, context) {
-  const forbidden =
-    context && context.electronPlatformName !== 'darwin'
-      ? [
-          ...FORBIDDEN_BUNDLE_PATHS,
-          {
-            pattern: /^app\.asar(?:\.unpacked)?\/out\/native\/macos-spaces\.node$/,
-            reason: 'macOS Spaces addon outside macOS',
-          },
-        ]
-      : FORBIDDEN_BUNDLE_PATHS;
-  return forbidden.flatMap(({ pattern, reason, remedy }) => {
-    const hits = paths.filter((p) => pattern.test(p));
+  const place = pagePlace(context);
+  const forbidden = [
+    ...FORBIDDEN_BUNDLE_PATHS,
+    {
+      matches: (path) => PAGE_COPIES.test(path) && !path.startsWith(`${place}/`),
+      reason: `a copy of the app's page that this system does not read; out/renderer ships only as Resources/${place}`,
+    },
+  ];
+  if (context.electronPlatformName !== 'darwin')
+    forbidden.push({
+      pattern: /^app\.asar(?:\.unpacked)?\/out\/native\/macos-spaces\.node$/,
+      reason: 'macOS Spaces addon outside macOS',
+    });
+  return forbidden.flatMap(({ pattern, matches = (p) => pattern.test(p), reason, remedy }) => {
+    const hits = paths.filter(matches);
     return hits.length === 0 ? [] : [{ reason, remedy, count: hits.length, example: hits[0] }];
   });
 }
@@ -258,6 +268,12 @@ function missingRequiredPaths(paths, context) {
   const missing = REQUIRED_BUNDLE_PATHS.filter(
     ({ pattern }) => !paths.some((p) => pattern.test(p)),
   );
+  const place = pagePlace(context);
+  for (const [name, reason] of APP_PAGES) {
+    const page = `${place}/${name}`;
+    if (!paths.includes(page))
+      missing.push({ reason: `${reason} at Resources/${page}`, remedy: buildRemedy(place) });
+  }
   const unpacked = `app.asar.unpacked/${spacesAddon}`;
   if (context.electronPlatformName === 'darwin' && !paths.includes(unpacked))
     missing.push({ reason: unpacked });
@@ -300,27 +316,6 @@ function withRemedy(line, remedy) {
   return remedy === undefined ? line : `${line}\n    ${remedy}`;
 }
 
-function readBuildManifest(archive, header, expectedSize) {
-  const entry = header.files.out.files.main.files['desktop-build.json'];
-  if (entry.unpacked || entry.size !== expectedSize || !/^\d+$/.test(entry.offset))
-    throw new Error('Invalid desktop-build.json archive entry.');
-  const fd = openSync(archive, 'r');
-  try {
-    const prefix = Buffer.alloc(8);
-    if (readSync(fd, prefix, 0, 8, 0) !== 8) throw new Error('Truncated ASAR header.');
-    const position = 8 + prefix.readUInt32LE(4) + Number(entry.offset);
-    const bytes = Buffer.alloc(expectedSize);
-    if (
-      !Number.isSafeInteger(position) ||
-      readSync(fd, bytes, 0, expectedSize, position) !== expectedSize
-    )
-      throw new Error('Truncated desktop-build.json in ASAR.');
-    return bytes;
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function checkBuild(resourcesDir, header, expectedBytes) {
   if (!expectedBytes)
     throw new Error(
@@ -329,7 +324,11 @@ function checkBuild(resourcesDir, header, expectedBytes) {
   const expected = decodeDesktopBuild(JSON.parse(expectedBytes));
   const outside = readFileSync(join(resourcesDir, 'desktop-build.json'));
   requireMatchingBuild(JSON.parse(outside.toString('utf8')), expected);
-  const inside = readBuildManifest(join(resourcesDir, 'app.asar'), header, outside.length);
+  const inside = readAsarFile(
+    join(resourcesDir, 'app.asar'),
+    header,
+    'out/main/desktop-build.json',
+  );
   requireMatchingBuild(JSON.parse(inside.toString('utf8')), expected);
   if (!inside.equals(outside)) throw new Error('The two copies of desktop-build.json differ.');
   const cli = readFileSync(join(resourcesDir, 'cli/dist/cli.mjs'));
@@ -351,7 +350,7 @@ export function assertPackagedBundle(
   const { paths, header } = listBundlePaths(resourcesDir);
   const forbidden = findForbiddenBundlePaths(paths, context);
   const missing = missingRequiredPaths(paths, context);
-  const relativeBase = findRelativePageAddresses(resourcesDir);
+  const relativeBase = findRelativePageAddresses(resourcesDir, header, paths, context);
   const problems = [
     ...forbidden.map((v) =>
       withRemedy(
@@ -363,7 +362,7 @@ export function assertPackagedBundle(
     ...relativeBase.map((v) =>
       withRemedy(
         `  - carries an app bundle built with a relative base: Resources/${v.page} names ${v.count} asset address(es) relative to the page, e.g. ${v.example}`,
-        BUILD_REMEDY,
+        buildRemedy(pagePlace(context)),
       ),
     ),
   ];

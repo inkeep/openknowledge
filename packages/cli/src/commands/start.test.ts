@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { idleShutdownToMs } from '@inkeep/openknowledge-core';
+import { packagedPageRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { LocalBrainImport, LocalFileSync } from '@inkeep/openknowledge-local-brain';
@@ -2013,8 +2014,9 @@ describe('resolveBundledReactShellDir (candidate-path probe)', () => {
     const cli = join(resources, 'cli', 'dist');
     const archive = join(resources, 'app.asar');
     mkdirSync(cli, { recursive: true });
-    mkdirSync(join(resources, 'app'));
     writeFileSync(archive, '');
+    const page = packagedPageRoot(resources);
+    if (!page.startsWith(archive)) mkdirSync(page);
     const builtin = process.getBuiltinModule;
     const fs = builtin('node:fs');
     const original = { existsSync: fs.existsSync };
@@ -2031,7 +2033,7 @@ describe('resolveBundledReactShellDir (candidate-path probe)', () => {
     expect(existsSync(archive)).toBe(true);
     expect(patched).toHaveBeenCalledWith(archive);
     patched.mockClear();
-    expect(resolveBundledReactShellDir(undefined, cli)).toBe(join(resources, 'app'));
+    expect(resolveBundledReactShellDir(undefined, cli)).toBe(page);
     expect(packagedAppRoot(join(cli, 'cli.mjs'))).toBe(resources);
     expect(patched).not.toHaveBeenCalledWith(archive);
   });
@@ -2046,14 +2048,19 @@ describe('resolveBundledReactShellDir (candidate-path probe)', () => {
     expect(resolveBundledReactShellDir(() => false)).toBeUndefined();
   });
 
-  test('inside a packaged desktop app, serves the app window bundle beside app.asar', () => {
-    const present = new Set([
-      '/OK.app/Contents/Resources/app.asar',
-      '/OK.app/Contents/Resources/app',
-    ]);
+  test.each([
+    ['darwin', ['app.asar', 'app'], 'app'],
+    ['linux', ['app.asar', 'app'], 'app'],
+    ['win32', ['app.asar'], 'app.asar/out/renderer'],
+    ['win32', ['app.asar', 'app'], 'app.asar/out/renderer'],
+    ['linux', ['app.asar'], undefined],
+    ['win32', [], undefined],
+  ] as const)('inside a packaged desktop app on %s with %j, serves %s', (platform, files, page) => {
+    const resources = resolve('/opt/OpenKnowledge/resources');
+    const present = new Set(files.map((file) => join(resources, file)));
     expect(
-      resolveBundledReactShellDir((p) => present.has(p), '/OK.app/Contents/Resources/cli/dist'),
-    ).toBe('/OK.app/Contents/Resources/app');
+      resolveBundledReactShellDir((p) => present.has(p), join(resources, 'cli/dist'), platform),
+    ).toBe(page === undefined ? undefined : join(resources, page));
   });
 
   test('outside a packaged desktop app, never serves a sibling app source dir', () => {

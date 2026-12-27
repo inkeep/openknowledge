@@ -11,6 +11,15 @@ export function desktopResourceExists(path: string): boolean {
   return (originalFs?.existsSync ?? existsSync)(path);
 }
 
+export function packagedPageRoot(
+  resources: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return platform === 'win32'
+    ? join(resources, 'app.asar', 'out', 'renderer')
+    : join(resources, 'app');
+}
+
 export function readDesktopBuild(resources: string, slot: DesktopProductName): DesktopBuild {
   return readBuild(resources, slot, 'build');
 }

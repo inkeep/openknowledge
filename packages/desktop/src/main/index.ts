@@ -54,7 +54,7 @@ import {
   type TerminalCli,
   type UninstallFeedbackAnswers,
 } from '@inkeep/openknowledge-core';
-import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { brainLockDir, packagedPageRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { DESKTOP_WINDOW_DEFAULT_SIZE } from '@inkeep/openknowledge-core/constants/chrome';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
@@ -1714,7 +1714,7 @@ function readPositiveIntEnv(envVar: string): number | undefined {
 }
 
 function rendererRoot(): string {
-  return app.isPackaged ? join(process.resourcesPath, 'app') : join(__dirname, '../renderer');
+  return app.isPackaged ? packagedPageRoot(process.resourcesPath) : join(__dirname, '../renderer');
 }
 
 let appWindows: AppWindows<BrowserWindow> | null = null;

@@ -44,6 +44,7 @@ Var setupPid
 Var reopenApp
 
 !macro customCheckAppRunning
+  ${if} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   !insertmacro IS_POWERSHELL_AVAILABLE
   ${if} $IsPowerShellAvailable == 0
     StrCpy $R2 "$INSTDIR"
@@ -103,6 +104,7 @@ Var reopenApp
       ${Loop}
     ${endIf}
     System::Call 'kernel32::SetEnvironmentVariableW(w "OK_NSIS_INSTALL_DIR", p 0)'
+  ${endIf}
   ${endIf}
 !macroend
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_SHELL_SCHEME, UNINSTALL_RESULT_WAIT_TIMEOUT_MS } from '@inkeep/openknowledge-core';
+import { packagedPageRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { app, BrowserWindow, ipcMain, nativeTheme, session } from 'electron';
 import pino from 'pino';
 import { createHandler } from '../shared/ipc-handler.ts';
@@ -27,7 +28,7 @@ export async function runDesktopUninstallResultWindow(
     await app.whenReady();
     const mainDir = dirname(fileURLToPath(import.meta.url));
     const bundleRoot = app.isPackaged
-      ? join(process.resourcesPath, 'app')
+      ? packagedPageRoot(process.resourcesPath)
       : join(mainDir, '..', 'renderer');
     session
       .fromPartition(UNINSTALL_RESULT_PARTITION)

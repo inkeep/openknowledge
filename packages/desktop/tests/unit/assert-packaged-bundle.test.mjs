@@ -16,6 +16,7 @@ import {
   NATIVE_DIRS,
   PACKAGE_NATIVE,
   SOUND_ASAR,
+  soundAsar,
   soundDisk,
 } from './packaged-bundle.test-helper.ts';
 
@@ -45,6 +46,8 @@ function appPage(base, entry) {
 const ABSOLUTE_PAGES = {
   'app/index.html': appPage('/', 'index'),
   'app/uninstall.html': appPage('/', 'uninstall'),
+  'out/renderer/index.html': appPage('/', 'index'),
+  'out/renderer/uninstall.html': appPage('/', 'uninstall'),
 };
 
 function writeTree(root, files, contents) {
@@ -68,6 +71,7 @@ function packResources({
   if (asarFiles)
     writeHeaderOnlyAsar(join(resources, 'app.asar'), asarFiles, {
       'out/main/desktop-build.json': JSON.stringify(inside),
+      ...contents,
     });
   writeTree(resources, diskFiles, { 'desktop-build.json': JSON.stringify(outside), ...contents });
   return resources;
@@ -86,13 +90,44 @@ const LAYOUT_FIX =
   'Fix the `files` / `extraResources` / `asarUnpack` rules in electron-builder.yml';
 const LAYOUT_REMEDY = `${LAYOUT_FIX}.`;
 const SCOPED_LAYOUT_REMEDY = `${LAYOUT_FIX} for each entry above that has no remedy of its own.`;
+const PAGES = ['app/index.html', 'app/uninstall.html'];
 const LINUX_X64 = { electronPlatformName: 'linux', arch: 1 };
 const SOUND_DISK = soundDisk('linux-x64-gnu');
 const SOUND_PATHS = [...SOUND_DISK, ...SOUND_ASAR.map((p) => `app.asar/${p}`)];
+const WINDOWS_X64 = { electronPlatformName: 'win32', arch: 1 };
+const WINDOWS_DISK = soundDisk('win32-x64-msvc');
+const WINDOWS_ASAR = soundAsar('win32-x64-msvc');
+const WINDOWS_PATHS = [...WINDOWS_DISK, ...WINDOWS_ASAR.map((p) => `app.asar/${p}`)];
 
 describe('findForbiddenBundlePaths', () => {
   test('passes a sound bundle', () => {
-    expect(findForbiddenBundlePaths(SOUND_PATHS)).toEqual([]);
+    expect(findForbiddenBundlePaths(SOUND_PATHS, LINUX_X64)).toEqual([]);
+    expect(findForbiddenBundlePaths(WINDOWS_PATHS, WINDOWS_X64)).toEqual([]);
+  });
+
+  test.each([
+    ['Windows', WINDOWS_PATHS, WINDOWS_X64, 'app/index.html', 'Resources/app.asar/out/renderer'],
+    [
+      'Windows',
+      WINDOWS_PATHS,
+      WINDOWS_X64,
+      'app.asar.unpacked/out/renderer/index.html',
+      'Resources/app.asar/out/renderer',
+    ],
+    ['Linux', SOUND_PATHS, LINUX_X64, 'app.asar/out/renderer/index.html', 'Resources/app'],
+    ['Linux', SOUND_PATHS, LINUX_X64, 'app.asar.unpacked/out/renderer/index.html', 'Resources/app'],
+    [
+      'macOS',
+      SOUND_PATHS,
+      { electronPlatformName: 'darwin', arch: 3 },
+      'app.asar/out/renderer/index.html',
+      'Resources/app',
+    ],
+  ])('flags a second copy of the page on %s', (_system, sound, context, path, place) => {
+    const hits = findForbiddenBundlePaths([...sound, path], context);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].reason).toContain(`only as ${place}`);
+    expect(hits[0].example).toBe(path);
   });
 
   test.each([
@@ -100,7 +135,6 @@ describe('findForbiddenBundlePaths', () => {
     ['app.asar/src/main/index.ts', 'outside out/'],
     ['app.asar/tests/e2e/app.e2e.ts', 'outside out/'],
     ['app.asar/electron-builder.yml', 'outside out/'],
-    ['app.asar/out/renderer/index.html', 'renderer'],
     ['cli/dist/public/index.html', 'web app'],
     ['app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/public/index.html', 'web app'],
     [`${PACKAGE_NATIVE}/Cargo.toml`, 'non-runtime native-config'],
@@ -117,7 +151,7 @@ describe('findForbiddenBundlePaths', () => {
     ['slidev-plugin/node_modules/@slidev/cli/package.json', 'Slidev plugin files beyond'],
     ['slidev-plugin/.npmrc', 'Slidev plugin files beyond'],
   ])('flags %s', (path, reasonFragment) => {
-    const hits = findForbiddenBundlePaths([...SOUND_PATHS, path]);
+    const hits = findForbiddenBundlePaths([...SOUND_PATHS, path], LINUX_X64);
     expect(hits).toHaveLength(1);
     expect(hits[0].reason).toContain(reasonFragment);
     expect(hits[0].example).toBe(path);
@@ -128,7 +162,7 @@ describe('findMissingBundlePaths', () => {
   test.each(NATIVE_DIRS)('rejects an x64-only addon in %s for a Windows arm64 package', (dir) => {
     const expected = `${dir}/native-config.win32-arm64-msvc.node`;
     const paths = [
-      ...SOUND_ASAR.map((p) => `app.asar/${p}`),
+      ...WINDOWS_ASAR.map((p) => `app.asar/${p}`),
       ...soundDisk('win32-arm64-msvc').map((p) =>
         p === expected ? p.replace('-arm64-', '-x64-') : p,
       ),
@@ -140,6 +174,19 @@ describe('findMissingBundlePaths', () => {
 
   test('passes a sound bundle', () => {
     expect(findMissingBundlePaths(SOUND_PATHS, LINUX_X64)).toEqual([]);
+    expect(findMissingBundlePaths(WINDOWS_PATHS, WINDOWS_X64)).toEqual([]);
+  });
+
+  test.each([
+    ['app.asar/out/renderer/index.html', "app's main page"],
+    ['app.asar/out/renderer/uninstall.html', "app's uninstall page"],
+  ])('reports a Windows bundle without %s', (dropped, reasonFragment) => {
+    expect(
+      findMissingBundlePaths(
+        WINDOWS_PATHS.filter((p) => p !== dropped),
+        WINDOWS_X64,
+      ),
+    ).toEqual([expect.stringContaining(reasonFragment)]);
   });
 
   test.each([
@@ -239,15 +286,16 @@ describe('assertPackagedBundle', () => {
         win32: 'win32-arm64-msvc',
       }[electronPlatformName];
       const disk = soundDisk(target).filter((file) => file !== unpacked);
+      const sound = soundAsar(target);
       const check = (asarFiles, diskFiles) =>
         assertPackagedBundle(packResources({ asarFiles, diskFiles }), context);
       if (electronPlatformName === 'darwin') {
-        expect(() => check([...SOUND_ASAR, addon], [...disk, unpacked])).not.toThrow();
-        expect(() => check([...SOUND_ASAR, addon], disk)).toThrow(unpacked);
+        expect(() => check([...sound, addon], [...disk, unpacked])).not.toThrow();
+        expect(() => check([...sound, addon], disk)).toThrow(unpacked);
       } else {
-        expect(() => check(SOUND_ASAR, disk)).not.toThrow();
-        expect.soft(() => check([...SOUND_ASAR, addon], disk)).toThrow(addon);
-        expect(() => check(SOUND_ASAR, [...disk, unpacked])).toThrow(addon);
+        expect(() => check(sound, disk)).not.toThrow();
+        expect.soft(() => check([...sound, addon], disk)).toThrow(addon);
+        expect(() => check(sound, [...disk, unpacked])).toThrow(addon);
       }
     },
   );
@@ -260,13 +308,13 @@ describe('assertPackagedBundle', () => {
     ['linux', 1, 'linux-x64-gnu'],
     ['linux', 3, 'linux-arm64-gnu'],
   ])('accepts the target addon for %s arch %i (%s)', (electronPlatformName, arch, target) => {
-    const resources = packResources({ asarFiles: SOUND_ASAR, diskFiles: soundDisk(target) });
+    const resources = packResources({ asarFiles: soundAsar(target), diskFiles: soundDisk(target) });
     expect(() => assertPackagedBundle(resources, { electronPlatformName, arch })).not.toThrow();
   });
 
   test('allows both Windows binaries alongside each other', () => {
     const resources = packResources({
-      asarFiles: SOUND_ASAR,
+      asarFiles: WINDOWS_ASAR,
       diskFiles: soundDisk('win32-x64-msvc', 'win32-arm64-msvc'),
     });
     for (const arch of [1, 3]) {
@@ -302,7 +350,7 @@ describe('assertPackagedBundle', () => {
 
   test('afterPack rejects a sibling-only CLI binary before touching the Windows executable', async () => {
     const resources = packResources({
-      asarFiles: SOUND_ASAR,
+      asarFiles: WINDOWS_ASAR,
       diskFiles: soundDisk('win32-arm64-msvc').map((p) =>
         p === 'cli/dist/native/native-config.win32-arm64-msvc.node'
           ? p.replace('-arm64-', '-x64-')
@@ -355,6 +403,22 @@ describe('assertPackagedBundle', () => {
     expect(() => assertPackagedBundle(resources, LINUX_X64)).not.toThrow();
   });
 
+  test("fails a Windows bundle laid out like the other systems', and the reverse", () => {
+    const loose = packResources({ asarFiles: SOUND_ASAR, diskFiles: [...WINDOWS_DISK, ...PAGES] });
+    const onWindows = failureMessage(() => assertPackagedBundle(loose, WINDOWS_X64));
+    expect(onWindows).toMatch(
+      /2 path\(s\), e\.g\. Resources\/app\/index\.html[\s\S]*lacks the app's main page at Resources\/app\.asar\/out\/renderer\/index\.html/,
+    );
+    const packed = packResources({
+      asarFiles: WINDOWS_ASAR,
+      diskFiles: SOUND_DISK.filter((p) => !PAGES.includes(p)),
+    });
+    const onLinux = failureMessage(() => assertPackagedBundle(packed, LINUX_X64));
+    expect(onLinux).toMatch(
+      /2 path\(s\), e\.g\. Resources\/app\.asar\/out\/renderer\/index\.html[\s\S]*lacks the app's main page at Resources\/app\/index\.html/,
+    );
+  });
+
   test('fails a packed bundle on dead weight inside app.asar and beside it', () => {
     const resources = packResources({
       asarFiles: [...SOUND_ASAR, 'out/renderer/index.html', 'tests/e2e/app.e2e.ts'],
@@ -362,7 +426,7 @@ describe('assertPackagedBundle', () => {
     });
     const message = failureMessage(() => assertPackagedBundle(resources, LINUX_X64));
     expect(message).toMatch(
-      /Resources\/app\.asar\/tests[\s\S]*out\/renderer\/index\.html[\s\S]*cli\/dist\/public\/index\.html/,
+      /Resources\/app\.asar\/tests[\s\S]*cli\/dist\/public\/index\.html[\s\S]*out\/renderer\/index\.html/,
     );
     expect(message).not.toMatch(/^ {4}/m);
     expect(message.split('\n').at(-1)).toBe(LAYOUT_REMEDY);
@@ -392,17 +456,34 @@ describe('assertPackagedBundle', () => {
     expect(message.split('\n').at(-1)).toBe(LAYOUT_REMEDY);
   });
 
-  test.each(['app/index.html', 'app/uninstall.html'])(
+  test.each([
+    ['app/index.html', LINUX_X64, SOUND_ASAR, SOUND_DISK, 'app/index.html'],
+    ['app/uninstall.html', LINUX_X64, SOUND_ASAR, SOUND_DISK, 'app/uninstall.html'],
+    [
+      'app.asar/out/renderer/index.html',
+      WINDOWS_X64,
+      WINDOWS_ASAR,
+      WINDOWS_DISK,
+      'out/renderer/index.html',
+    ],
+    [
+      'app.asar/out/renderer/uninstall.html',
+      WINDOWS_X64,
+      WINDOWS_ASAR,
+      WINDOWS_DISK,
+      'out/renderer/uninstall.html',
+    ],
+  ])(
     'fails a packed bundle whose %s loads its assets relative to the page',
-    (page) => {
+    (place, context, asarFiles, diskFiles, page) => {
       const resources = packResources({
-        asarFiles: SOUND_ASAR,
-        diskFiles: SOUND_DISK,
+        asarFiles,
+        diskFiles,
         contents: { ...ABSOLUTE_PAGES, [page]: appPage('./', 'index') },
       });
-      const message = failureMessage(() => assertPackagedBundle(resources, LINUX_X64));
+      const message = failureMessage(() => assertPackagedBundle(resources, context));
       expect(message).toContain(
-        `carries an app bundle built with a relative base: Resources/${page} names 4 asset address(es) relative to the page, e.g. ./favicon.svg`,
+        `carries an app bundle built with a relative base: Resources/${place} names 4 asset address(es) relative to the page, e.g. ./favicon.svg`,
       );
       expect(message.split('\n').at(-1)).toMatch(
         /^ {4}Run `pnpm run build:desktop` before packaging/,

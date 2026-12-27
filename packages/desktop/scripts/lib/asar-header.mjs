@@ -37,3 +37,25 @@ export function listAsarHeaderPaths(header) {
   visit(header, '');
   return paths.sort();
 }
+
+export function readAsarFile(asarPath, header, path) {
+  const entry = path.split('/').reduce((node, name) => node?.files?.[name], header);
+  if (entry === undefined || entry.unpacked || !/^\d+$/.test(entry.offset)) {
+    throw new Error(`${path} is not a file packed in ${asarPath}`);
+  }
+  const fd = openSync(asarPath, 'r');
+  try {
+    const prefix = Buffer.alloc(8);
+    if (readSync(fd, prefix, 0, 8, 0) !== 8) throw new Error('Truncated ASAR header.');
+    const position = 8 + prefix.readUInt32LE(4) + Number(entry.offset);
+    const bytes = Buffer.alloc(entry.size);
+    if (
+      !Number.isSafeInteger(position) ||
+      readSync(fd, bytes, 0, entry.size, position) !== entry.size
+    )
+      throw new Error(`Truncated ${path} in ASAR.`);
+    return bytes;
+  } finally {
+    closeSync(fd);
+  }
+}

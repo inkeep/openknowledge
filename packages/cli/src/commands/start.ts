@@ -35,7 +35,10 @@ import {
   SINGLE_FILE_PARENT_STOP,
   type StartLockRefusal,
 } from '@inkeep/openknowledge-core';
-import { desktopResourceExists } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  desktopResourceExists,
+  packagedPageRoot,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import { NameSchema } from '@inkeep/openknowledge-core/public-api/schemas';
 import {
   atomicWriteFileSync,
@@ -140,16 +143,18 @@ export function parseOnlyModule(value: string): OnlyModule {
 export function resolveBundledReactShellDir(
   existsFn: (path: string) => boolean = desktopResourceExists,
   cliDir: string = import.meta.dirname ?? new URL('.', import.meta.url).pathname,
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   const candidates = [
     pathResolve(cliDir, 'public'),
     pathResolve(cliDir, '../../app/dist'),
     pathResolve(cliDir, '../../../app/dist'),
   ];
-  if (existsFn(pathResolve(cliDir, '../../app.asar'))) {
-    candidates.push(pathResolve(cliDir, '../../app'));
+  const appArchive = pathResolve(cliDir, '../../app.asar');
+  if (existsFn(appArchive)) {
+    candidates.push(packagedPageRoot(dirname(appArchive), platform));
   }
-  return candidates.find((p) => existsFn(p));
+  return candidates.find((p) => existsFn(p) || p.startsWith(appArchive));
 }
 
 export function resolveStartShellDir(input: {
