@@ -14,7 +14,7 @@ import {
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
-import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
+import { htmlSayingMoreThanPlainText, isCopyOfMarkdownView } from './html-flavor.ts';
 import {
   classifyError,
   logConversionFail,
@@ -177,7 +177,7 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return true;
   }
 
-  if (plain && html && isSourceModeHtmlWrapper(html)) {
+  if (plain && html && isCopyOfMarkdownView(html)) {
     logSourceDetected({ view: 'source', branch: 'B-wrapper', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B-wrapper', source });
     return false;
@@ -238,13 +238,6 @@ function refusedForLocalRenderUrl(event: Event, transfer: DataTransfer): boolean
   event.preventDefault();
   refuseLocalRenderUrls();
   return true;
-}
-
-const SOURCE_MODE_HTML_WRAPPER_RE =
-  /<pre\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bmdx-component\b[^"']*["'])[^>]*>\s*<code\b/i;
-
-function isSourceModeHtmlWrapper(html: string): boolean {
-  return SOURCE_MODE_HTML_WRAPPER_RE.test(html);
 }
 
 function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource): boolean {

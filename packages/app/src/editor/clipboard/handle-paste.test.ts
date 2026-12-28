@@ -658,6 +658,81 @@ describe('text that reads as Markdown beside HTML', () => {
 
   test.each<[string, string, string]>([
     [
+      'a program with a comment',
+      'python',
+      'import csv\n\n# Read the rows\nwith open("beds.csv") as f:\n    for row in csv.reader(f):\n        print(row)',
+    ],
+    ['commands with a comment', 'sh', '# Fill the can\nsudo can fill --litres 5\ncan carry bed-1'],
+    ['a settings file with a list', 'yaml', 'beds:\n  - name: beans\n    litres: 5\n- name: peas'],
+    ['a program with a name in underscores', 'python', 'app = Garden(__name__)\napp.water()'],
+    ['settings that look like a page', 'yaml', '# Install the web server\n\n- hosts: all'],
+    ['settings whose page names no language', '', '# Set the port\n\nPORT=8080'],
+  ])('code copied alone from a page stays code: %s', (_what, language, source) => {
+    const editor = editorWith('');
+    const label = language && ` class="language-${language}"`;
+    const html = `<pre><code${label}>${source}</code></pre>`;
+
+    expect(paste(editor, { 'text/plain': source, 'text/html': html })).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(`\`\`\`${language}\n${source}\n\`\`\``));
+  });
+
+  test.each<[string, string, string]>([
+    ['a list', '- beans\n- peas with water', '<pre><code>- beans\n- peas with water</code></pre>'],
+    [
+      'a callout',
+      '> [!TIP]\n> Water the beds early',
+      '<pre><code>&gt; [!TIP]\n&gt; Water the beds early</code></pre>',
+    ],
+    [
+      'a table with Windows line ends',
+      '| Crop | Month |\r\n| --- | --- |\r\n| Beans | 4 |',
+      '<pre><code>| Crop | Month |\n| --- | --- |\n| Beans | 4 |</code></pre>',
+    ],
+    [
+      'a list that its page calls text',
+      '- beans\n- peas with water',
+      '<pre><code class="language-txt">- beans\n- peas with water</code></pre>',
+    ],
+    [
+      'a list that its page calls plain',
+      '- beans\n- peas with water',
+      '<pre><code class="language-plain">- beans\n- peas with water</code></pre>',
+    ],
+    [
+      'code that its page calls Markdown',
+      'Water **early**\nand stop.',
+      '<pre><code class="language-MD">Water **early**\nand stop.</code></pre>',
+    ],
+    [
+      'lines from the Markdown view',
+      'Water **early**\nand stop.',
+      '<meta charset="utf-8"><pre class="mdx-component"><code>Water **early**\nand stop.</code></pre>',
+    ],
+  ])(
+    'Markdown copied alone from a block of code is read as Markdown: %s',
+    (_what, source, html) => {
+      const editor = editorWith('');
+
+      expect(paste(editor, { 'text/plain': source, 'text/html': html })).toBe(true);
+      expect(blocksOf(editor)).toEqual(readAsMarkdown(source));
+    },
+  );
+
+  test.each<[string, string]>([
+    ['a paragraph of two lines', 'Water **early**\nand stop.'],
+    ['a quote of two lines', '> Water early\n> and stop.'],
+    ['a list item of two lines', '- Water early\n  and stop.\n- Weed'],
+    ['a block of code', '```js\nplant();\nwater();\n```'],
+  ])('Markdown with Windows line ends is saved without them: %s', (_what, source) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': source.replaceAll('\n', '\r\n') })).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(source));
+    expect(savedMarkdown(editor)).not.toContain('\r');
+  });
+
+  test.each<[string, string, string]>([
+    [
       'underlined heading',
       'Garden\n------\n\n- Order seeds',
       '<h2>Garden</h2><ul><li>Order seeds</li></ul>',
@@ -681,6 +756,11 @@ describe('text that reads as Markdown beside HTML', () => {
       'picture by reference',
       '# Garden\n\n![Beds][1]\n\n[1]: https://example.com/beds.png',
       '<h1>Garden</h1><p><img src="https://example.com/beds.png" alt="Beds"></p>',
+    ],
+    [
+      'lone picture that has a title',
+      '![Beds](beds.png "Spring planting")',
+      '<p><img src="beds.png" alt="Beds"></p>',
     ],
     [
       'picture embed',

@@ -46,7 +46,7 @@ import {
   logIfSlow,
   logSourceDetected,
 } from './instrument.ts';
-import { isMarkdown } from './is-markdown.ts';
+import { hasEnoughSigns, isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import {
@@ -56,7 +56,7 @@ import {
   isOnlyAddress,
 } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
-import { isLastCopiedMarkdown, lastEditorCopy } from './own-clipboard-text.ts';
+import { isLastCopiedMarkdown, lastEditorCopy, withUnixLineEndings } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
@@ -110,7 +110,7 @@ function handleDropOrPaste(
 
   const start = performance.now();
   const source = detectSource(dt);
-  const plain = dt.getData('text/plain');
+  const plain = withUnixLineEndings(dt.getData('text/plain'));
   const html = htmlSayingMoreThanPlainText(dt);
 
   if (surface === 'drop' && view.dragging) {
@@ -183,7 +183,7 @@ function handleDropOrPaste(
   const editor = copy?.page && (view.dom as TiptapEditorHTMLElement).editor;
   const rebase =
     copy?.page && editor && linksForPaste(copy.page, getEditorPath(editor), getPageListCache());
-  const plainIsMarkdown = isMarkdown(plain, source);
+  const plainIsMarkdown = isFromEditor ? hasEnoughSigns(plain) : isMarkdown(plain, source);
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')

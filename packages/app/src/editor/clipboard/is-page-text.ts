@@ -1,8 +1,10 @@
 import { htmlToMdast } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { normalizeCodeLanguage } from '../extensions/code-block-languages.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import type { ClipboardSource } from './detect-source.ts';
+import { isCopyOfMarkdownView } from './html-flavor.ts';
 import { type ClipboardView, classifyError, logConversionFail } from './instrument.ts';
-import { isMarkdown } from './is-markdown.ts';
+import { hasEnoughSigns, isMarkdown, isMarkdownInCodeBlock } from './is-markdown.ts';
 
 type MdastRoot = ReturnType<typeof htmlToMdast>;
 type MdastNode = MdastRoot | MdastRoot['children'][number];
@@ -35,7 +37,7 @@ export function isPageText(
   source: ClipboardSource,
 ): boolean {
   const isNotion = source === 'notion';
-  if (isNotion && isMarkdown(plain)) return false;
+  if (isNotion && hasEnoughSigns(plain)) return false;
   const isFromEditor = /data-pm-slice/i.test(html);
   if (isFromEditor && !/<pre data-pm-slice/i.test(html)) return false;
   let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
@@ -43,7 +45,11 @@ export function isPageText(
     const page = htmlToMdast(html);
     if (isFromEditor) return isNothingButCode(page, plain);
     const inPage = countFormatting(page);
-    if (inPage.size === 0 || isOnlyCode(page)) return false;
+    if (inPage.size === 0) return false;
+    if (isOnlyCode(page)) {
+      const holdsCode = inPage.has('code') || inPage.has('inlineCode');
+      return holdsCode && !isCopyOfMarkdownView(html) && !isCodeInMarkdown(page, plain);
+    }
     stage = 'mdManagerParse';
     const text = getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page));
     if (isNotion) {
@@ -65,6 +71,24 @@ export function isPageText(
     });
     return stage === 'mdManagerParse';
   }
+}
+
+const PLAIN_TEXT_LANGUAGES: ReadonlySet<string> = new Set(['plaintext', 'plain']);
+
+function isCodeInMarkdown(page: MdastRoot, plain: string): boolean {
+  const languages = languagesOf(page);
+  if (languages.has('markdown')) return true;
+  const isUnnamed = [...languages].every((language) => PLAIN_TEXT_LANGUAGES.has(language));
+  return isUnnamed && isMarkdownInCodeBlock(plain);
+}
+
+function languagesOf(page: MdastRoot): Set<string> {
+  const languages = new Set<string>();
+  walk(page, (node) => {
+    const language = node.type === 'code' && normalizeCodeLanguage(node.lang);
+    if (language) languages.add(language);
+  });
+  return languages;
 }
 
 function isOnlyCode(page: MdastRoot): boolean {

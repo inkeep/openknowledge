@@ -42,7 +42,7 @@ let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
 let copyChannel: BroadcastChannel | undefined;
 
-function withUnixLineEndings(text: string): string {
+export function withUnixLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n');
 }
 
