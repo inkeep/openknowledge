@@ -322,6 +322,7 @@ export type CloudDispatchRequest =
   | { readonly kind: 'background-host-show-log' }
   | { readonly kind: 'background-host-icon-place' }
   | { readonly kind: 'background-host-open-login-items' }
+  | { readonly kind: 'close-held'; readonly held: boolean }
   | { readonly kind: 'close-decision'; readonly decision: CloudCloseDecision }
   | { readonly kind: 'convert-preview'; readonly interactive: boolean; readonly retryOf?: string }
   | { readonly kind: 'convert-alias-preview'; readonly input: CloudConvertAliasPreviewInput }
@@ -422,6 +423,7 @@ export type CloudDispatchResult =
       readonly result: BackgroundHostIconPlace | null;
     }
   | { readonly kind: 'background-host-open-login-items'; readonly result: null }
+  | { readonly kind: 'close-held'; readonly result: null }
   | { readonly kind: 'close-decision'; readonly result: CloudCloseDecisionResult }
   | { readonly kind: 'convert-preview'; readonly result: CloudConvertPreview }
   | { readonly kind: 'convert-alias-preview'; readonly result: CloudConvertAliasPreviewResult }

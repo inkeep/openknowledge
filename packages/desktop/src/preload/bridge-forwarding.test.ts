@@ -1366,6 +1366,18 @@ describe('preload cloud local-folder marshalling', () => {
     });
   });
 
+  it('hands on whether the page holds unfinished work', async () => {
+    const bridge = await loadBridge();
+    for (const held of [true, false]) {
+      invokeMock.mockResolvedValueOnce({ kind: 'close-held', result: null });
+      await bridge.cloud.setCloseHeld(held);
+      expect(invokeMock).toHaveBeenLastCalledWith('ok:cloud:dispatch', {
+        kind: 'close-held',
+        held,
+      });
+    }
+  });
+
   it('refuses a close decision answer of a different discriminant', async () => {
     const bridge = await loadBridge();
     invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: [] });

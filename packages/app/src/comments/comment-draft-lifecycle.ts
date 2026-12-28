@@ -1,5 +1,6 @@
 import { t } from '@lingui/core/macro';
 import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
+import { holdDesktopClose } from '@/lib/desktop-close';
 import { askToLeave, currentLeaveRequests, type LeaveRequest } from '@/lib/leave-requests';
 
 type DraftFlush = () => Promise<void>;
@@ -7,12 +8,15 @@ const flushers = new Set<DraftFlush>();
 let signingOut = false;
 export function beginCommentDraftSignOut(): void {
   signingOut = true;
+  holdDesktopClose('comments', false);
 }
 
 export function registerCommentDraftFlush(flush: DraftFlush): () => void {
   flushers.add(flush);
+  holdDesktopClose('comments', hasCommentDraftFlushers());
   return () => {
     flushers.delete(flush);
+    holdDesktopClose('comments', hasCommentDraftFlushers());
   };
 }
 
@@ -106,19 +110,27 @@ export function guardCommentDraftNavigation<Args extends unknown[]>(
 
 export function closeWithoutAskingAgain(close: () => void): void {
   nextUnloadAnswered = hasCommentDraftFlushers();
+  holdDesktopClose('comments', false);
   close();
 }
 
 export function installCommentDraftUnloadHandler(): () => void {
-  const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+  const handleBeforeUnload = (event?: BeforeUnloadEvent) => {
     const answered = nextUnloadAnswered;
     nextUnloadAnswered = false;
+    if (answered) holdDesktopClose('comments', hasCommentDraftFlushers());
     if (answered || !hasCommentDraftFlushers()) return;
     void flushCommentDrafts().catch(() => {});
-    event.preventDefault();
+    event?.preventDefault();
   };
   window.addEventListener('beforeunload', handleBeforeUnload);
-  return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  const stop = window.okDesktop?.cloud?.onCloseBlocked?.(({ trigger }) => {
+    if (trigger !== 'navigate') handleBeforeUnload();
+  });
+  return () => {
+    stop?.();
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+  };
 }
 
 export function guardCommentDraftNavigationResult<Args extends unknown[], Result>(

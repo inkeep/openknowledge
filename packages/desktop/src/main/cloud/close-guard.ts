@@ -43,7 +43,7 @@ export interface CloseGuardWindow {
     on(event: 'did-fail-provisional-load', listener: ProvisionalLoadFailed): unknown;
     on(event: 'render-process-gone', listener: () => void): unknown;
   };
-  on(event: 'close', listener: () => void): unknown;
+  on(event: 'close', listener: (event: { preventDefault(): void }) => void): unknown;
   on(event: 'closed', listener: () => void): unknown;
   close(): void;
 }
@@ -54,6 +54,8 @@ export interface CloudCloseGuardDeps<W extends CloseGuardWindow> {
   readonly canAsk: (webContentsId: number) => boolean;
   readonly holdsUnload: (window: W) => Promise<boolean>;
   readonly signal: (window: W, blocked: CloudCloseBlocked) => void;
+  readonly pageRuns: (window: W) => Promise<unknown>;
+  readonly now: () => number;
   readonly bringForward: (window: W) => void;
   readonly quit: (source: 'app' | 'icon') => void;
   readonly onQuitCancelled?: (source: QuitCancelSource) => void;
@@ -61,6 +63,7 @@ export interface CloudCloseGuardDeps<W extends CloseGuardWindow> {
 }
 
 export interface CloudCloseGuard {
+  setHeld(webContentsId: number, held: boolean): void;
   decide(webContentsId: number, decision: unknown): CloudCloseDecisionResult;
   reload(window: CloseGuardWindow, reload: WindowReload): void;
   askForQuit(): Promise<QuitWindowsAnswer>;
@@ -80,6 +83,8 @@ interface GuardedWindow<W> {
   readonly window: W;
   closingFor: Exclude<CloudCloseTrigger, 'navigate'> | null;
   blockedFor: CloudCloseTrigger | null;
+  held: boolean;
+  unheardSince: number | null;
   leaving: boolean;
   navigationAllowed: boolean;
   reloadRequested: WindowReload | null;
@@ -88,6 +93,8 @@ interface GuardedWindow<W> {
 }
 
 const ERR_ABORTED = -3;
+
+const UNHEARD_QUESTION_LIMIT_MS = 15_000;
 
 const UNLOAD_HELD_PROBE = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
 
@@ -195,6 +202,25 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
     quit.waiting.clear();
   };
 
+  const askPage = (guarded: GuardedWindow<W>, trigger: 'close' | 'quit') => {
+    guarded.blockedFor = trigger;
+    guarded.replay = null;
+    deps.signal(guarded.window, { trigger });
+    if (guarded.unheardSince !== null) return;
+    guarded.unheardSince = deps.now();
+    const heard = () => {
+      guarded.unheardSince = null;
+    };
+    void deps.pageRuns(guarded.window).then(heard, heard);
+  };
+
+  const leaveQuitAsk = (id: number): boolean => {
+    if (!quitAsk?.waiting.delete(id)) return false;
+    quitAsk.agreed.add(id);
+    if (quitAsk.probed && quitAsk.waiting.size === 0) quitAsk.settle('agreed');
+    return true;
+  };
+
   const withdrawQuestion = (id: number, guarded: GuardedWindow<W>, source: QuitCancelSource) => {
     guarded.blockedFor = null;
     if (quitAsk?.waiting.delete(id)) quitAsk.settle('stayed');
@@ -204,13 +230,12 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
   };
 
   const askWindow = async (ask: QuitAsk, id: number, guarded: GuardedWindow<W>) => {
-    if (!(await deps.holdsUnload(guarded.window)) || quitAsk !== ask) return;
+    if (!guarded.held && !(await deps.holdsUnload(guarded.window))) return;
+    if (quitAsk !== ask) return;
     if (!deps.canAsk(id)) return ask.settle('stayed');
-    guarded.blockedFor = 'quit';
-    guarded.replay = null;
     ask.waiting.add(id);
     deps.bringForward(guarded.window);
-    deps.signal(guarded.window, { trigger: 'quit' });
+    askPage(guarded, 'quit');
   };
 
   deps.onBeforeQuit(() => {
@@ -224,6 +249,8 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
       window,
       closingFor: null,
       blockedFor: null,
+      held: false,
+      unheardSince: null,
       leaving: false,
       navigationAllowed: false,
       reloadRequested: null,
@@ -231,9 +258,20 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
       replay: null,
     };
     windows.set(id, guarded);
-    window.on('close', () => {
+    const ask = (trigger: 'close' | 'quit') => {
+      if (trigger === 'quit' && quit.underWay) quit.waiting.add(id);
+      askPage(guarded, trigger);
+    };
+    window.on('close', (event) => {
       const quitCloses = quit.toClose.delete(id) || (quit.underWay && quit.waiting.size === 0);
       guarded.closingFor = quitCloses ? 'quit' : 'close';
+      const askedInVain =
+        guarded.unheardSince !== null &&
+        deps.now() - guarded.unheardSince >= UNHEARD_QUESTION_LIMIT_MS;
+      if (!guarded.held || askedInVain || guarded.leaving || !deps.canAsk(id)) return;
+      event.preventDefault();
+      ask(quit.waiting.has(id) || quitAsk?.waiting.has(id) ? 'quit' : guarded.closingFor);
+      guarded.closingFor = null;
     });
     window.webContents.on('will-prevent-unload', (event) => {
       const reloadRequested = guarded.reloadRequested;
@@ -253,13 +291,7 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
         if (closing === 'quit') reportQuitCancelled('page-refused-unload');
         return;
       }
-      if (closing !== null) {
-        guarded.blockedFor = closing;
-        guarded.replay = null;
-        if (closing === 'quit') quit.waiting.add(id);
-        deps.signal(window, { trigger: closing });
-        return;
-      }
+      if (closing !== null) return ask(closing);
       if (guarded.blockedFor === 'close' || guarded.blockedFor === 'quit') return;
       const replay = replayOfHeldNavigation(window, reloadRequested, guarded.committedIndex);
       guarded.blockedFor = 'navigate';
@@ -276,7 +308,11 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
     };
     window.webContents.on('did-frame-navigate', commit);
     window.webContents.on('did-navigate-in-page', commit);
-    const pageGone = () => withdrawQuestion(id, guarded, 'question-withdrawn');
+    const pageGone = () => {
+      guarded.held = false;
+      guarded.unheardSince = null;
+      withdrawQuestion(id, guarded, 'question-withdrawn');
+    };
     window.webContents.on('did-navigate', pageGone);
     window.webContents.on(
       'did-fail-provisional-load',
@@ -288,12 +324,17 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
     window.on('closed', () => {
       windows.delete(id);
       quit.leaving.delete(id);
+      leaveQuitAsk(id);
       if (guarded.closingFor === 'quit') quit.waiting.delete(id);
       else pageGone();
     });
   });
 
   return {
+    setHeld(webContentsId, held) {
+      const guarded = windows.get(webContentsId);
+      if (guarded !== undefined) guarded.held = held;
+    },
     decide(webContentsId, decision) {
       if (!isDecision(decision)) return { ok: false, reason: 'invalid-request' };
       const guarded = windows.get(webContentsId);
@@ -308,11 +349,7 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
       }
       const trigger = guarded.blockedFor;
       guarded.blockedFor = null;
-      if (quitAsk?.waiting.delete(webContentsId)) {
-        quitAsk.agreed.add(webContentsId);
-        if (quitAsk.probed && quitAsk.waiting.size === 0) quitAsk.settle('agreed');
-        if (!quit.waiting.has(webContentsId)) return { ok: true };
-      }
+      if (leaveQuitAsk(webContentsId) && !quit.waiting.has(webContentsId)) return { ok: true };
       const partOfQuit = quit.waiting.delete(webContentsId);
       if (trigger === 'navigate') {
         guarded.navigationAllowed = true;

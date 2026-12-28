@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { holdDesktopClose } from '@/lib/desktop-close';
 import { subscribeToDocPersisted } from '@/lib/documents-events';
 import { desktopWindowKind } from '@/lib/note-window-mode';
 
@@ -59,11 +60,13 @@ function clearWriteFailure() {
   stopWatching?.();
   stopWatching = undefined;
   window.removeEventListener('beforeunload', preventClose);
+  holdDesktopClose('file', false);
 }
 
 export function holdUnwrittenFile(path: string) {
   if (stopWatching) return;
   window.addEventListener('beforeunload', preventClose);
+  holdDesktopClose('file', true);
   stopWatching = subscribeToDocPersisted((saved) => {
     if (saved === path) clearWriteFailure();
   });

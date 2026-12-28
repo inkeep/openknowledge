@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { holdDesktopClose } from '@/lib/desktop-close';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import {
+  closeWithoutAskingAgain,
   confirmCommentDraftNavigation,
   guardCommentDraftNavigation,
   guardCommentDraftNavigationResult,
@@ -109,4 +111,55 @@ test('closing the browser warns only while a comment is unsaved, and tries to st
 
   expect(closing()).toBe(true);
   expect(flush).toHaveBeenCalledOnce();
+});
+
+function desktopWindow() {
+  const setCloseHeld = vi.fn();
+  const questions = new EventTarget();
+  const onCloseBlocked = (ask: (question: { trigger: 'close' }) => void) => {
+    const listener = () => ask({ trigger: 'close' });
+    questions.addEventListener('ask', listener);
+    return () => questions.removeEventListener('ask', listener);
+  };
+  Object.defineProperty(window, 'okDesktop', {
+    configurable: true,
+    value: { cloud: { setCloseHeld, onCloseBlocked } },
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(window, 'okDesktop');
+  });
+  onTestFinished(installCommentDraftUnloadHandler());
+  return { setCloseHeld, blockClose: () => questions.dispatchEvent(new Event('ask')) };
+}
+
+test('a blocked desktop close attempts the draft and keeps the hold until the last draft leaves', () => {
+  const { setCloseHeld, blockClose } = desktopWindow();
+  const flush = vi.fn(refused);
+  const first = registerCommentDraftFlush(async () => {});
+  const last = registerCommentDraftFlush(flush);
+  first();
+  blockClose();
+  expect(flush).toHaveBeenCalledOnce();
+  expect(setCloseHeld.mock.calls).toEqual([[true]]);
+  last();
+  expect(setCloseHeld.mock.calls).toEqual([[true], [false]]);
+});
+
+test('a comment already answered releases just that close, even when another hold blocks it', () => {
+  const { setCloseHeld, blockClose } = desktopWindow();
+  const release = registerCommentDraftFlush(refused);
+
+  closeWithoutAskingAgain(() => {
+    expect(setCloseHeld.mock.calls).toEqual([[true], [false]]);
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  });
+  const sinceThatClose = [[true], [false], [true]];
+  expect(setCloseHeld.mock.calls).toEqual(sinceThatClose);
+
+  holdDesktopClose('uploads', true);
+  closeWithoutAskingAgain(blockClose);
+  holdDesktopClose('uploads', false);
+  expect(setCloseHeld.mock.calls).toEqual(sinceThatClose);
+  release();
+  expect(setCloseHeld.mock.calls).toEqual([...sinceThatClose, [false]]);
 });

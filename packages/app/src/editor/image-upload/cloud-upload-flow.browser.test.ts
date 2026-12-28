@@ -46,6 +46,7 @@ import {
 import {
   __resetCloudUploadQueueForTests,
   type CloudUploadQueue,
+  cloudUploadQueue,
   createCloudUploadQueue,
   installCloudUploadUnloadHandlers,
 } from './cloud-upload-queue.ts';
@@ -509,6 +510,25 @@ test.each(['part', 'complete'] as const)(
     ydoc.destroy();
   },
 );
+
+test('the desktop window stays held until the last pending upload is cancelled', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  onTestFinished(installDesktopCloudHost({ bound: false }).uninstall);
+  const setCloseHeld = vi.fn();
+  Object.assign(window.okDesktop?.cloud ?? expect.unreachable(), { setCloseHeld });
+  const queue = cloudUploadQueue();
+  const start = () => queue.enqueue(new File([GATE_BYTES], 'gate.png'), { parentPath: 'note.md' });
+  const first = start();
+  const second = start();
+  first.cancel();
+  expect(setCloseHeld.mock.calls).toEqual([[true]]);
+  second.cancel();
+  expect(setCloseHeld.mock.calls).toEqual([[true], [false]]);
+  expect(await Promise.all([first.settled, second.settled])).toEqual([
+    { kind: 'cancelled' },
+    { kind: 'cancelled' },
+  ]);
+});
 
 test('leaving the page warns only while an upload is pending, and pagehide ends it with keepalive', async () => {
   const part = stall();

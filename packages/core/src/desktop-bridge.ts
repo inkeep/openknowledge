@@ -4056,6 +4056,7 @@ export interface OkDesktopBridge {
       openLoginItemsSettings?(): Promise<void>;
       readonly startAtLoginNeedsNewerMacOS?: boolean;
     };
+    setCloseHeld(held: boolean): Promise<void>;
     decideClose(input: { decision: CloudCloseDecision }): Promise<CloudCloseDecisionResult>;
     onCloseBlocked(listener: (event: CloudCloseBlocked) => void): () => void;
     convertPreview(input: { interactive: boolean; retryOf?: string }): Promise<CloudConvertPreview>;

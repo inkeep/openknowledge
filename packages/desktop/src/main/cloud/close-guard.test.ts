@@ -7,7 +7,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { createUpdatePreparation } from '../update-preparation.ts';
 import { type CloseGuardWindow, installCloudCloseGuard, pageHoldsUnload } from './close-guard.ts';
 
-type Listener = () => void;
 type QuitEvent = { defaultPrevented: boolean; preventDefault(): void };
 type QuitListener = (event: QuitEvent) => void;
 interface WebContentsEvents {
@@ -33,8 +32,8 @@ class FakeWindow implements CloseGuardWindow {
   entries = 1;
   committed = 0;
   private pending: number | null = null;
-  private readonly closeListeners: Listener[] = [];
-  private readonly closedListeners: Listener[] = [];
+  private frozen: PromiseWithResolvers<void> | null = null;
+  private readonly events = new EventEmitter<{ close: [event: QuitEvent]; closed: [] }>();
   private readonly contentsEvents = new EventEmitter<WebContentsEvents>();
   private readonly electron: FakeElectron;
   readonly id: number;
@@ -58,9 +57,7 @@ class FakeWindow implements CloseGuardWindow {
     };
   }
 
-  on(event: 'close' | 'closed', listener: Listener): void {
-    (event === 'close' ? this.closeListeners : this.closedListeners).push(listener);
-  }
+  readonly on = this.events.on.bind(this.events);
 
   isDestroyed(): boolean {
     return this.destroyed;
@@ -68,7 +65,12 @@ class FakeWindow implements CloseGuardWindow {
 
   close(): void {
     if (this.destroyed) return;
-    for (const listener of this.closeListeners) listener();
+    const event = new Event('close', { cancelable: true });
+    this.events.emit('close', event);
+    if (event.defaultPrevented) {
+      this.electron.closeCancelled();
+      return;
+    }
     this.electron.later(() => {
       if (this.destroyed) return;
       if (this.unloadProceeds()) this.finish();
@@ -121,6 +123,19 @@ class FakeWindow implements CloseGuardWindow {
       this.entries = this.committed + 1;
       this.contentsEvents.emit('did-navigate-in-page');
     });
+  }
+
+  freeze(): void {
+    this.frozen ??= Promise.withResolvers();
+  }
+
+  thaw(): void {
+    this.frozen?.resolve();
+    this.frozen = null;
+  }
+
+  runs(): Promise<void> {
+    return this.frozen?.promise ?? Promise.resolve();
   }
 
   crash(): void {
@@ -199,7 +214,7 @@ class FakeWindow implements CloseGuardWindow {
 
   private finish(): void {
     this.destroyed = true;
-    for (const listener of this.closedListeners) listener();
+    this.events.emit('closed');
     this.electron.windowClosed();
   }
 }
@@ -308,6 +323,8 @@ class SilentPage extends EventEmitter {
   }
 }
 
+const promisesSettled = () => new Promise((resolve) => setImmediate(resolve));
+
 function rig(
   opts: {
     readonly unasked?: readonly number[];
@@ -322,6 +339,7 @@ function rig(
   const questions: CloudCloseBlocked[] = [];
   const broughtForward: number[] = [];
   const unasked = new Set(opts.unasked ?? []);
+  const clock = { ms: 0 };
   const guard = installCloudCloseGuard<FakeWindow>({
     onWindowCreated: (listener) => electron.onWindowCreated(listener),
     onBeforeQuit: (listener) =>
@@ -340,8 +358,11 @@ function rig(
     quit: () => electron.quit(),
     onQuitCancelled,
     onCloseDeclined,
+    pageRuns: (window) => window.runs(),
+    now: () => clock.ms,
   });
   return {
+    clock,
     electron,
     guard,
     signals,
@@ -351,6 +372,119 @@ function rig(
     onCloseDeclined,
   };
 }
+
+describe('work reported before the page stops answering', () => {
+  test('the window asks before unload and waits even if the page misses its veto', () => {
+    const { electron, guard, signals } = rig();
+    const window = electron.open(false);
+    guard.setHeld(window.id, true);
+    window.close();
+    expect(signals).toEqual([{ window: window.id, trigger: 'close' }]);
+    electron.run();
+    expect(window.destroyed).toBe(false);
+
+    guard.decide(window.id, 'stay');
+    electron.quit();
+    electron.run();
+    expect(signals.at(-1)).toEqual({ window: window.id, trigger: 'quit' });
+    expect(electron.exited).toBe(false);
+    window.close();
+    expect(signals.at(-1)?.trigger).toBe('quit');
+    guard.decide(window.id, 'leave');
+    electron.run();
+    expect(electron.exited).toBe(true);
+  });
+
+  describe.each(['close', 'quit'] as const)('while its page is frozen, a second %s', (how) => {
+    function frozenWindow() {
+      const { clock, electron, guard, signals } = rig();
+      const window = electron.open(false);
+      guard.setHeld(window.id, true);
+      window.freeze();
+      const endsAt = (ms: number) => {
+        clock.ms = ms;
+        if (how === 'close') window.close();
+        else electron.quit();
+        electron.run();
+        return window.destroyed;
+      };
+      return { electron, guard, signals, window, endsAt };
+    }
+
+    test('ends the window once the question has stood unheard for 15 seconds, not before', () => {
+      const { electron, endsAt } = frozenWindow();
+      expect(endsAt(1_000)).toBe(false);
+      expect(endsAt(15_999)).toBe(false);
+      expect(endsAt(16_000)).toBe(true);
+      expect(electron.exited).toBe(how === 'quit');
+    });
+
+    test('asks again when the page heard the question in between, however long ago', async () => {
+      const { window, endsAt } = frozenWindow();
+      expect(endsAt(0)).toBe(false);
+      window.thaw();
+      await promisesSettled();
+      window.freeze();
+      expect(endsAt(60_000)).toBe(false);
+      expect(endsAt(74_999)).toBe(false);
+    });
+
+    test('is the first to ask when only a held reload was asked about', () => {
+      const { electron, window, signals, endsAt } = frozenWindow();
+      window.guarded = true;
+      window.reload();
+      electron.run();
+      window.guarded = false;
+      expect(endsAt(20_000)).toBe(false);
+      expect(signals.map(({ trigger }) => trigger)).toEqual(['navigate', how]);
+    });
+
+    test('asks the page that replaced the one which never heard, and gives it as long', () => {
+      const { electron, guard, window, endsAt } = frozenWindow();
+      expect(endsAt(0)).toBe(false);
+      window.reload();
+      electron.run();
+      guard.setHeld(window.id, true);
+      expect(endsAt(20_000)).toBe(false);
+      expect(endsAt(35_000)).toBe(true);
+    });
+  });
+
+  test('tray Quit can ask about known work even while the page probe would hang', async () => {
+    const { electron, guard, signals } = rig({ holdsUnload: () => new Promise(() => {}) });
+    const window = electron.open(false);
+    guard.setHeld(window.id, true);
+    const answer = guard.askForQuit();
+    expect(signals).toEqual([{ window: window.id, trigger: 'quit' }]);
+    guard.decide(window.id, 'stay');
+    await expect(answer).resolves.toBe('stayed');
+  });
+
+  test('a repeated close during tray Quit leaves the quit to the tray', async () => {
+    const { electron, guard, signals } = rig();
+    const window = electron.open(false);
+    guard.setHeld(window.id, true);
+    const answer = guard.askForQuit();
+    window.close();
+    expect(signals.at(-1)?.trigger).toBe('quit');
+    guard.decide(window.id, 'leave');
+    await expect(answer).resolves.toBe('agreed');
+    expect(electron.quitRequests).toBe(0);
+  });
+
+  test.each(['saved', 'reloaded', 'crashed'] as const)('a %s page leaves no hold behind', (end) => {
+    const { electron, guard, signals } = rig();
+    const window = electron.open(false);
+    guard.setHeld(window.id, true);
+    if (end === 'saved') guard.setHeld(window.id, false);
+    if (end === 'reloaded') window.reload();
+    if (end === 'crashed') window.crash();
+    electron.run();
+    window.close();
+    electron.run();
+    expect([signals, window.destroyed]).toEqual([[], true]);
+  });
+});
 
 describe('a window whose page refuses to unload', () => {
   test('a blocked close keeps the window open and asks that window only', () => {
@@ -1502,6 +1636,30 @@ describe('a Quit chosen in the menu bar or tray, which asks the windows before a
 
     await expect(answer).resolves.toBe('stayed');
     expect(electron.quitRequests).toBe(0);
+  });
+
+  test('closing the windows that never heard the question lets the Quit go on after the last one', async () => {
+    const { clock, electron, guard } = rig();
+    const windows = [electron.open(false), electron.open(false)] as const;
+    for (const window of windows) {
+      guard.setHeld(window.id, true);
+      window.freeze();
+    }
+    const settled = vi.fn();
+    void guard.askForQuit().then(settled);
+    await promisesSettled();
+
+    clock.ms = 15_000;
+    windows[0].close();
+    electron.run();
+    await promisesSettled();
+    expect(windows[0].destroyed).toBe(true);
+    expect(settled).not.toHaveBeenCalled();
+
+    windows[1].close();
+    electron.run();
+    await promisesSettled();
+    expect(settled).toHaveBeenCalledExactlyOnceWith('agreed');
   });
 
   test('a window whose page process is gone holds nothing back', async () => {

@@ -150,7 +150,10 @@ const ASSET_LINK_LEASES_NOT_UNDER_TEST: AssetLinkLeases = {
     throw new Error('asset-link-lease is not under test here');
   },
 };
-const CLOSE_GUARD_NOT_UNDER_TEST: Pick<CloudCloseGuard, 'decide'> = {
+const CLOSE_GUARD_NOT_UNDER_TEST: Pick<CloudCloseGuard, 'decide' | 'setHeld'> = {
+  setHeld: () => {
+    throw new Error('close-held is not under test here');
+  },
   decide: () => {
     throw new Error('close-decision is not under test here');
   },
@@ -204,7 +207,7 @@ function makeRig(
   assetWriter: AssetWriter = ASSET_WRITER_NOT_UNDER_TEST,
   assetFiles: AssetFileActions = ASSET_FILES_NOT_UNDER_TEST,
   assetStatus: Pick<AssetStatusRelay, 'seed'> = ASSET_STATUS_NOT_UNDER_TEST,
-  closeGuard: Pick<CloudCloseGuard, 'decide'> = CLOSE_GUARD_NOT_UNDER_TEST,
+  closeGuard: Pick<CloudCloseGuard, 'decide' | 'setHeld'> = CLOSE_GUARD_NOT_UNDER_TEST,
   assetLinkLeases: AssetLinkLeases = ASSET_LINK_LEASES_NOT_UNDER_TEST,
   backgroundHost?: CloudIpcDeps['backgroundHost'],
   syncedFiles: SyncedFileActions = SYNCED_FILES_NOT_UNDER_TEST,
@@ -3517,7 +3520,7 @@ describe('ok:cloud:dispatch close-decision', () => {
     const closes: number[] = [];
     const hooks: {
       created?: (window: CloseGuardWindow) => void;
-      close?: () => void;
+      close?: (event: Event) => void;
     } = {};
     const contents = new EventEmitter<{
       'will-prevent-unload': [event: { preventDefault(): void }];
@@ -3532,6 +3535,8 @@ describe('ok:cloud:dispatch close-decision', () => {
       bringForward: () => {},
       signal: () => {},
       quit: () => {},
+      pageRuns: async () => {},
+      now: () => 0,
     });
     hooks.created?.({
       webContents: {
@@ -3541,14 +3546,14 @@ describe('ok:cloud:dispatch close-decision', () => {
         reloadIgnoringCache: () => {},
         on: contents.on.bind(contents),
       },
-      on: (event: 'close' | 'closed', listener: () => void) => {
+      on: (event: 'close' | 'closed', listener: (event: Event) => void) => {
         if (event === 'close') hooks.close = listener;
       },
       close: () => {
         closes.push(CLOUD_WINDOW);
       },
     });
-    hooks.close?.();
+    hooks.close?.(new Event('close', { cancelable: true }));
     contents.emit('will-prevent-unload', { preventDefault: () => {} });
     return { guard, closes };
   }
@@ -3568,6 +3573,41 @@ describe('ok:cloud:dispatch close-decision', () => {
       result: { ok: true },
     });
     expect(closes).toEqual([CLOUD_WINDOW]);
+  });
+
+  test('the page of a window reports its unfinished work, also with no Cloud origin, and a frame inside it cannot', async () => {
+    const setHeld = vi.fn();
+    makeRig(
+      'Team notes',
+      ASSET_WRITER_NOT_UNDER_TEST,
+      ASSET_FILES_NOT_UNDER_TEST,
+      ASSET_STATUS_NOT_UNDER_TEST,
+      { ...CLOSE_GUARD_NOT_UNDER_TEST, setHeld },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      null,
+      null,
+    );
+    const handler = handlers.get('ok:cloud:dispatch') ?? expect.unreachable('Dispatch missing');
+    const mainFrame = { frameTreeNodeId: 1 };
+    const report = (id: number, senderFrame: object | null, held: boolean) =>
+      handler({ sender: { id, mainFrame }, senderFrame }, { kind: 'close-held', held });
+
+    await expect(report(LOCAL_WINDOW, mainFrame, true)).resolves.toEqual({
+      kind: 'close-held',
+      result: null,
+    });
+    await report(LOCAL_WINDOW, { frameTreeNodeId: 2 }, false);
+    await report(LOCAL_WINDOW, null, false);
+    await report(HOME_WINDOW, mainFrame, false);
+
+    expect(setHeld.mock.calls).toEqual([
+      [LOCAL_WINDOW, true],
+      [HOME_WINDOW, false],
+    ]);
   });
 
   test('another window cannot decide for the blocked one', async () => {

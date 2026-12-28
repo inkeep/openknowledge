@@ -218,7 +218,7 @@ export interface CloudIpcDeps {
   localRender: (webContentsId: number) => Promise<CloudLocalRender | null>;
   assetLinkLeases: AssetLinkLeases;
   logger: Pick<DesktopLogger, 'warn'>;
-  closeGuard: Pick<CloudCloseGuard, 'decide'>;
+  closeGuard: Pick<CloudCloseGuard, 'decide' | 'setHeld'>;
   refreshAgentBrain: (brainUrl: string) => Promise<void>;
   agentsEndpoint: (event: IpcMainInvokeEvent, host?: string) => Promise<OkAgentHostAnswer>;
   agentsOpenPlace: (event: IpcMainInvokeEvent, host: string) => Promise<OkAgentPlace | null>;
@@ -474,6 +474,7 @@ const DISPATCH_COMMAND_TARGET = {
   'background-host-show-log': 'sender',
   'background-host-icon-place': 'sender',
   'background-host-open-login-items': 'sender',
+  'close-held': 'sender',
   'close-decision': 'sender',
   'convert-preview': 'sender',
   'convert-alias-preview': 'sender',
@@ -681,6 +682,7 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
     if (
       deps.cloudOrigin() === null &&
       !incoming.kind.startsWith('background-host-') &&
+      incoming.kind !== 'close-held' &&
       incoming.kind !== 'close-decision' &&
       incoming.kind !== 'agents-catalog' &&
       incoming.kind !== 'agents-chat-list' &&
@@ -1103,6 +1105,10 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
       case 'background-host-open-login-items':
         await deps.backgroundHost?.openLoginItemsSettings();
         return { kind: 'background-host-open-login-items' as const, result: null };
+      case 'close-held':
+        if (event.senderFrame === event.sender.mainFrame && typeof request.held === 'boolean')
+          deps.closeGuard.setHeld(event.sender.id, request.held);
+        return { kind: 'close-held' as const, result: null };
       case 'close-decision':
         return {
           kind: 'close-decision' as const,

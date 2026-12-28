@@ -6,7 +6,9 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { fetchApiConfig, readSharedApiConfig } from '@/lib/api-config';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { emitDocPersisted } from '@/lib/documents-events';
 import {
+  holdUnwrittenFile,
   type LocalSingleFileHost,
   readLocalSingleFileHost,
   setServedSingleFile,
@@ -94,6 +96,16 @@ afterEach(() => {
 });
 
 describe('in a desktop window', () => {
+  test('main knows about an unwritten file until that file is saved', () => {
+    const setCloseHeld = vi.fn();
+    vi.stubGlobal('okDesktop', { cloud: { setCloseHeld } });
+    holdUnwrittenFile('Notes.md');
+    emitDocPersisted('Other.md');
+    expect(setCloseHeld.mock.calls).toEqual([[true]]);
+    emitDocPersisted('Notes.md');
+    expect(setCloseHeld.mock.calls).toEqual([[true], [false]]);
+  });
+
   test('a lone-file window shows its one file from the first render, for React and editor readers, without asking the server', () => {
     const config = serveConfig(() => configBody(true));
     stubDesktopWindow('lone-file');

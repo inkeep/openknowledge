@@ -163,6 +163,8 @@ for (const platform of ['win32', 'darwin'] as const) {
         signal() {},
         bringForward() {},
         quit: preparation.requestQuit,
+        pageRuns: async () => {},
+        now: () => 0,
       });
       expect(await guard.askForQuit()).toBe('agreed');
       guard.quitAsAgreed();

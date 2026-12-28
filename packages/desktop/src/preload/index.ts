@@ -1465,6 +1465,9 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
           }
         : {}),
     },
+    setCloseHeld: async (held: boolean) => {
+      await invoke('ok:cloud:dispatch', { kind: 'close-held', held });
+    },
     decideClose: async (input: { decision: CloudCloseDecision }) => {
       const result = await invoke('ok:cloud:dispatch', {
         kind: 'close-decision',

@@ -4443,6 +4443,8 @@ async function registerIpcHandlers() {
       installerWindows.show();
       sendToRenderer(win.webContents, 'ok:cloud:close-blocked', blocked);
     },
+    pageRuns: async (win) => win.webContents.mainFrame.executeJavaScript('0'),
+    now: () => performance.now(),
     bringForward: bringBrowserWindowToFront,
     quit: updatePreparation.requestQuit,
     onQuitCancelled: handleQuitCancelled,

@@ -48,6 +48,7 @@ import { brainCapabilities, getCloudBrain } from '@/lib/brain-capabilities';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { formatLocalizedFileSize } from '@/lib/byte-size';
 import { type UploadDestination, uploadClientTo } from '@/lib/cloud-brain-uploads';
+import { holdDesktopClose } from '@/lib/desktop-close';
 import { latestDocumentListRequest } from '@/lib/document-list-requests';
 import { createKeyStillRemembered } from '@/lib/new-page-create';
 import { shownBrainPublicApiEndpoint } from '@/lib/public-api-client';
@@ -1058,7 +1059,10 @@ function brainBoundQueue(): BrainBoundQueue {
 let sharedQueue: BrainBoundQueue | undefined;
 
 export function cloudUploadQueue(): CloudUploadQueue {
-  sharedQueue ??= brainBoundQueue();
+  if (sharedQueue === undefined) {
+    sharedQueue = brainBoundQueue();
+    sharedQueue.queue.subscribe(() => holdDesktopClose('uploads', hasPendingCloudUploads()));
+  }
   return sharedQueue.queue;
 }
 
