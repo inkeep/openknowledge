@@ -1,5 +1,5 @@
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
-import { isInProperties } from '@/components/property-focus';
+import { panelBesideText } from '@/components/panel-beside-text';
 import { type FileOpDirection, hasFileOp, undoOrRedoFileOp } from '@/lib/content-trash';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { containsComposed, deepActiveElement } from '@/lib/focus-return';
@@ -32,7 +32,7 @@ function fileTreeTakesHistory(
   treeHost: Element | null,
 ): boolean {
   if (isEditableKeyboardTarget(origin ?? null)) return false;
-  if (focus.some(isInProperties)) return false;
+  if (focus.some((node) => panelBesideText(node) !== null)) return false;
   if (treeHost !== null && focus.some((node) => containsComposed(treeHost, node))) return true;
   return hasFileOp(direction) && document.querySelector(MERMAID_DOC_EDITOR_SELECTOR) === null;
 }

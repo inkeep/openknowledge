@@ -605,6 +605,26 @@ describe('a property edit is a step of its own in the history of the visual edit
   });
 });
 
+test('Undo pressed on a control in Comments leaves the page alone', async () => {
+  const opened = openVisualEditor('Meeting notes\n');
+  await typeAtEndInOneStep(opened, ' mine');
+  const typed = opened.read();
+  const comments = document.createElement('section');
+  comments.dataset.commentsState = 'ready';
+  const control = document.createElement('button');
+  comments.append(control);
+  document.body.append(comments);
+  onTestFinished(() => comments.remove());
+
+  control.focus();
+  await userEvent.keyboard(UNDO);
+  expect(opened.read()).toEqual(typed);
+
+  await userEvent.click(opened.surface);
+  await userEvent.keyboard(UNDO);
+  expect(opened.read().shown).toBe('Meeting notes');
+});
+
 test('Undo keeps working in the visual editor after a plugin is added and removed', async () => {
   const opened = openVisualEditor();
   const before = opened.read();

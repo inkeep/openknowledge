@@ -14,7 +14,7 @@ import { mermaid } from 'codemirror-lang-mermaid';
 import { useTheme } from 'next-themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
-import { isInProperties } from '@/components/property-focus';
+import { panelBesideText } from '@/components/panel-beside-text';
 import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
@@ -340,7 +340,7 @@ export function MermaidDocEditor({
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (e.defaultPrevented || !mod || shortcutKey(e) !== 'z') return;
-      if (isOverlayLayerOpen() || isInProperties(e.target)) return;
+      if (isOverlayLayerOpen() || panelBesideText(e.target) !== null) return;
       const target = e.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;

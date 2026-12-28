@@ -158,15 +158,18 @@ test('someone who can only view the document changes nothing by pressing undo or
   expect(localTransactions).toBe(0);
 });
 
-test('undo pressed in the Properties of another page leaves the diagram alone', async () => {
+test.each([
+  { place: 'the Properties of another page', mark: { testid: 'property-panel' } },
+  { place: 'Comments', mark: { commentsState: 'ready' } },
+])('undo and redo pressed in $place leave the diagram alone', async ({ mark }) => {
   const diagram = await diagramDocument({ readOnly: false });
   diagram.ownEdit('Alpha', 'Amber');
   const control = document.createElement('button');
-  const properties = document.createElement('div');
-  properties.dataset.testid = 'property-panel';
-  properties.append(control);
-  document.body.append(properties);
-  onTestFinished(() => properties.remove());
+  const panel = document.createElement('div');
+  Object.assign(panel.dataset, mark);
+  panel.append(control);
+  document.body.append(panel);
+  onTestFinished(() => panel.remove());
 
   control.focus();
   await userEvent.keyboard('{Control>}z{/Control}');
@@ -174,5 +177,9 @@ test('undo pressed in the Properties of another page leaves the diagram alone', 
 
   control.blur();
   await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Alpha] --> B[Beta]\n');
+
+  control.focus();
+  await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
   expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Alpha] --> B[Beta]\n');
 });

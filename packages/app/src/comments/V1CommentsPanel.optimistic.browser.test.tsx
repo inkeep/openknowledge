@@ -331,6 +331,7 @@ test('reopening shows the thread open with its highlight and rail marker before 
   const resolve = within(card('alpha')).getByRole('button', { name: 'Resolve' });
   expect(resolve).toHaveProperty('disabled', true);
   expect(card('alpha').getAttribute('aria-busy')).toBe('true');
+  expect(card('alpha')).toHaveFocus();
   fireEvent.click(resolve);
   expect(fixture.updateThread.mock.calls).toEqual([['alpha', { status: 'open' }]]);
 
@@ -395,6 +396,31 @@ test('a refused resolve puts the thread back where it was, with the error that e
   expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]);
 });
 
+test.each([
+  { what: 'the thread one stands in', status: 'open', control: 'Delete thread', left: false },
+  { what: 'the thread one has left', status: 'open', control: 'Delete thread', left: true },
+  { what: 'the last resolved thread', status: 'resolved', control: 'Show resolved', left: false },
+] as const)(
+  'another window deletes $what: focus returns to Comments only from inside',
+  async ({ status, control, left }) => {
+    await mountDocument([thread('alpha', status), thread('beta')]);
+    if (status === 'open') act(() => emitOpenThread('alpha'));
+    const [pressed] = screen.getAllByRole('button', { name: control });
+    act(() => {
+      pressed?.focus();
+      if (left) pressed?.blur();
+    });
+    fixture.listThreads.mockResolvedValue(listed([thread('beta')]));
+    await act(async () => {
+      await refreshCommentThreads({ workspaceId: fixture.workspace, docId: DOC_ID });
+    });
+    expect(pressed?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(
+      left ? document.body : screen.getByRole('region', { name: 'Comments' }),
+    );
+  },
+);
+
 test('deleting a thread removes it before the server answers, and a refused delete brings it back, says why and drops the cleanup it saved', async () => {
   const editor = await mountDocument([thread('alpha'), thread('beta')]);
   const answer = Promise.withResolvers<CommentsResult<string>>();
@@ -405,6 +431,7 @@ test('deleting a thread removes it before the server answers, and a refused dele
 
   await waitFor(() => expect(shownEverywhere(editor, 'alpha')).toEqual([false, false, false]));
   await waitFor(() => expect(fixture.deleteThread).toHaveBeenCalledWith('alpha'));
+  await expect.element(page.getByRole('region', { name: 'Comments' })).toHaveFocus();
   expect(fixture.saveCleanup).toHaveBeenCalledWith({}, DOC_ID, 'alpha');
 
   answer.resolve(REFUSED);
@@ -511,6 +538,7 @@ test('deleting a message removes it from the card before the server answers, and
 
   await waitFor(() => expect(within(card('alpha')).queryByText('reply 1 body')).toBeNull());
   expect(within(card('alpha')).getByText('alpha body')).toBeTruthy();
+  expect(card('alpha')).toHaveFocus();
   expect(fixture.deleteMessage).toHaveBeenCalledWith('alpha', 'alpha-reply-1');
 
   answer.resolve(NOT_AUTHOR);
@@ -519,6 +547,10 @@ test('deleting a message removes it from the card before the server answers, and
   expect(screen.getByRole('alert').textContent).toBe(
     'Only the person who wrote this comment can change or delete it.',
   );
+
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Comments' })).toHaveFocus();
 });
 
 test('an unconfirmed resolve keeps the thread resolved and its card held until the list read after it shows what the server holds', async () => {

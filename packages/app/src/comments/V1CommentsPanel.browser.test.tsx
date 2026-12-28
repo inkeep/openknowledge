@@ -268,6 +268,7 @@ test.each(['open', 'resolved'] as const)(
       await screen.findByText('No comments yet. Select text in the document to add one.'),
     ).toBeTruthy();
     expect(fixture.deleteThread.mock.calls).toEqual([['mine']]);
+    await expect.element(page.getByRole('region', { name: 'Comments' })).toHaveFocus();
   },
 );
 

@@ -272,7 +272,7 @@ export function V1CommentsPanel({
   const panelBodyRef = useRef<HTMLDivElement>(null);
   const releaseFindMatch = useCommentFindHighlights(panelBodyRef, onScreen);
   const retryRef = useRef<HTMLButtonElement>(null);
-  const focusedInBody = useRef<Element | null>(null);
+  const focusedInPanel = useRef<Element | null>(null);
   const shownStatus = useRef(snapshot.status);
   const refreshingCachedList = useDelayedBusy(snapshot.status === 'cached');
   const titleId = useId();
@@ -287,13 +287,14 @@ export function V1CommentsPanel({
   useLayoutEffect(() => {
     const previous = shownStatus.current;
     shownStatus.current = snapshot.status;
-    if (previous !== 'cached' || snapshot.status !== 'error') return;
-    const last = focusedInBody.current;
+    const last = focusedInPanel.current;
     if (last === null || last.isConnected) return;
+    focusedInPanel.current = null;
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
-    retryRef.current?.focus();
-  }, [snapshot.status]);
+    if (previous === 'cached' && snapshot.status === 'error') retryRef.current?.focus();
+    else panelRef.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (editor === null) return;
@@ -638,6 +639,7 @@ export function V1CommentsPanel({
           else cardRefs.current.delete(thread.id);
         }}
         onDeleteMessage={async (messageId) => {
+          cardRefs.current.get(thread.id)?.focus({ preventScroll: true });
           const change = showCommentThreadChange(scope, thread, {
             kind: 'delete-message',
             messageId,
@@ -645,6 +647,7 @@ export function V1CommentsPanel({
           return settle(await deleteCommentMessage(thread.id, messageId), change);
         }}
         onStatus={async (status: CommentThreadStatus) => {
+          cardRefs.current.get(thread.id)?.focus({ preventScroll: true });
           const change = showCommentThreadChange(scope, thread, {
             kind: status === 'resolved' ? 'resolve' : 'reopen',
           });
@@ -654,6 +657,7 @@ export function V1CommentsPanel({
           retryCommentAgentRequest(thread, requestMessageId, agentId)
         }
         onDeleteThread={async () => {
+          panelRef.current?.focus({ preventScroll: true });
           if (editor === null) {
             const change = showCommentThreadChange(scope, thread, { kind: 'delete-thread' });
             const result = await deleteCommentThread(thread.id);
@@ -746,6 +750,12 @@ export function V1CommentsPanel({
       aria-busy={snapshot.status === 'loading' || snapshot.refreshing}
       data-comments-state={panelState}
       data-comments-liveness={liveness}
+      onFocus={({ target }) => {
+        focusedInPanel.current = target;
+      }}
+      onBlur={({ target }) => {
+        if (document.activeElement !== target) focusedInPanel.current = null;
+      }}
     >
       <LiveAnnouncement announcement={passageAnnouncement} slot="comments-announcement" />
       <PanelHeader>
@@ -782,9 +792,6 @@ export function V1CommentsPanel({
       <PanelBody
         ref={panelBodyRef}
         className="relative flex flex-col gap-3"
-        onFocus={(event) => {
-          focusedInBody.current = event.target;
-        }}
         onClick={(event) => {
           const target = event.target;
           if (target instanceof Element && target.closest('[data-comment-thread-card]')) return;

@@ -1,4 +1,4 @@
-import { isInProperties } from '@/components/property-focus';
+import { panelBesideText } from '@/components/panel-beside-text';
 import { containsComposed, deepActiveElement } from '@/lib/focus-return';
 import { isOverlayLayerOpen, openLayerAround } from '@/lib/overlay-layers';
 
@@ -8,10 +8,11 @@ function keepFromTextBehind(event: InputEvent): void {
   const keyboard = deepActiveElement();
   if (containsComposed(text, keyboard)) return;
   const layer = openLayerAround(keyboard);
+  const panel = panelBesideText(keyboard);
   const isBehind =
     layer !== null || isOverlayLayerOpen()
       ? !layer?.contains(text)
-      : isInProperties(keyboard) && !isInProperties(text);
+      : panel !== null && panelBesideText(text) !== panel;
   if (isBehind) event.preventDefault();
 }
 

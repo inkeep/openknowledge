@@ -111,6 +111,20 @@ describe('where Cmd/Ctrl+Z undoes the last file operation', () => {
     expect(press(control)).toBe(null);
   });
 
+  test('Comments keeps both undo and redo away from file history', async () => {
+    const comments = document.createElement('section');
+    comments.dataset.commentsState = 'ready';
+    comments.tabIndex = -1;
+    const control = document.createElement('button');
+    comments.append(control);
+    fixture.append(comments);
+
+    expect.soft(press(comments)).toBe(null);
+    expect.soft(press(control)).toBe(null);
+    await moveOneStepToRedo();
+    expect(press(control, { shiftKey: true, key: 'Z' })).toBe(null);
+  });
+
   test('an empty history takes the chord only in the file tree', () => {
     __resetContentTrashForTests();
     expect(press(document.body)).toBe(null);
