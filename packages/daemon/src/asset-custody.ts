@@ -139,6 +139,7 @@ interface SettlementSnapshot {
   readonly workspaceId: string;
   readonly writes: number;
   readonly dataVersion: number;
+  readonly foldsCurrent: boolean;
   readonly rows: readonly AssetSettlement[];
 }
 
@@ -165,8 +166,24 @@ export class AssetCustody {
     }
     const writes = this.#settlementWrites;
     const rows = Object.freeze(this.#readSettlements(workspaceId));
-    this.#snapshot = { workspaceId, writes, dataVersion, rows };
+    const foldsCurrent = rows.every((row) => row.relPathFold === pathFold(row.relPath));
+    this.#snapshot = { workspaceId, writes, dataVersion, foldsCurrent, rows };
     return rows;
+  }
+
+  settlementsForFolds(workspaceId: string, folds: readonly PathFold[]): AssetSettlement[] {
+    const known = this.#snapshot;
+    if (!this.#db.isTransaction && known?.workspaceId === workspaceId && known.foldsCurrent) {
+      const rows = this.#prep(
+        `SELECT ${SETTLEMENT_READ} FROM asset_custody
+         WHERE workspace_id = ? AND rel_path_fold IN (${folds.map(() => '?').join(', ')})
+         ORDER BY +asset_id`,
+      ).all(workspaceId, ...folds);
+      if (known.dataVersion === this.#prep('PRAGMA data_version').get()?.data_version)
+        return rows.map(toSettlement);
+    }
+    const wanted = new Set(folds);
+    return this.settlements(workspaceId).filter((row) => wanted.has(pathFold(row.relPath)));
   }
 
   #readSettlements(workspaceId: string): AssetSettlement[] {

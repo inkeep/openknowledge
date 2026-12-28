@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AssetId, PathFold, RelPath, Sha256Hex, StatHints } from './asset-model.ts';
+import {
+  type AssetId,
+  type PathFold,
+  pathFold,
+  type RelPath,
+  type Sha256Hex,
+  type StatHints,
+} from './asset-model.ts';
 import type { DocKey, OrderedCommitStep, PendingOp, Settlement } from './custody-store.ts';
 import {
   CustodyStore,
@@ -945,6 +952,22 @@ describe('CustodyStore', () => {
         .sort(),
     ).toEqual(['a', 'b']);
     expect(store.findMappingsByContentHash('ws-1', 'other')).toEqual([]);
+  });
+
+  test('hinted mappings keep every matching spelling in document order within the workspace', () => {
+    const store = track();
+    const nfc = 'café.md';
+    const nfd = nfc.normalize('NFD');
+    store.commitMapping({ workspaceId: 'ws-1', docId: 'z' }, 1, { relPath: nfd });
+    store.commitMapping({ workspaceId: 'ws-1', docId: 'b' }, 1, { relPath: nfc });
+    store.commitMapping({ workspaceId: 'ws-1', docId: 'a' }, 1, { relPath: 'other.md' });
+    store.commitMapping({ workspaceId: 'ws-1', docId: 'c' }, 1, { relPath: 'Café.md' });
+    store.commitMapping({ workspaceId: 'ws-2', docId: 'x' }, 1, { relPath: nfc });
+
+    const folds = [pathFold(nfc), pathFold(nfd), pathFold('other.md')];
+    expect(store.mappingsForFolds('ws-1', folds).map((row) => row.docId)).toEqual(['a', 'b', 'z']);
+    store.commitMapping({ workspaceId: 'ws-1', docId: 'b' }, 2, { relPath: 'moved.md' });
+    expect(store.mappingsForFolds('ws-1', folds).map((row) => row.docId)).toEqual(['a', 'z']);
   });
 
   test('a fold-equal re-spelling keeps the recorded path, and a real rename replaces it', () => {

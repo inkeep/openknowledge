@@ -1034,6 +1034,7 @@ const SERVER_SIGNAL_SETTLE_MS = 500;
 const SERVER_SIGNAL_MAX_WAIT_MS = 2_000;
 
 const STARTUP_LIMITS_TIMEOUT_MS = 5_000;
+const MAX_INDEXED_SETTLEMENT_HINTS = 64;
 
 const RECONCILE_JITTER = 0.1;
 
@@ -6511,10 +6512,21 @@ export class SyncCoordinator {
     );
   }
 
-  #baselineEntities(inScope: (relPath: string) => boolean): ScopedBaseline {
+  #baselineEntities(inScope: (relPath: string) => boolean, dirty: DirtySet): ScopedBaseline {
+    const folds =
+      dirty.kind === 'hints' &&
+      dirty.hints.length > 0 &&
+      dirty.hints.length <= MAX_INDEXED_SETTLEMENT_HINTS &&
+      dirty.hints.every((hint) => hint.scope === 'path')
+        ? [...new Set(dirty.hints.map((hint) => pathFold(hint.relPath)))]
+        : null;
     const entities: BaselineEntity[] = [];
     const excluded: string[] = [];
-    for (const mapping of this.#custody.allMappings(this.#workspaceId)) {
+    const mappings =
+      folds === null
+        ? this.#custody.allMappings(this.#workspaceId)
+        : this.#custody.mappingsForFolds(this.#workspaceId, folds);
+    for (const mapping of mappings) {
       if (!inScope(mapping.relPath)) continue;
       if (!this.#scope.admits({ lane: 'document', relPath: mapping.relPath as RelPath })) {
         excluded.push(mapping.relPath);
@@ -6542,7 +6554,11 @@ export class SyncCoordinator {
       });
     }
     const heldRenames = this.#assets.heldRenames();
-    for (const settled of this.#custody.assets.settlements(this.#workspaceId)) {
+    const settlements =
+      folds === null
+        ? this.#custody.assets.settlements(this.#workspaceId)
+        : this.#custody.assets.settlementsForFolds(this.#workspaceId, folds);
+    for (const settled of settlements) {
       if (!inScope(settled.relPath)) continue;
       if (!this.#scope.admits({ lane: 'asset', relPath: settled.relPath as RelPath })) {
         excluded.push(settled.relPath);
@@ -6654,7 +6670,7 @@ export class SyncCoordinator {
                 error,
               ),
             assertAdmitted: (relPath) => this.#assertFolderPathAdmitted(relPath),
-            baseline: (inScope) => this.#baselineEntities(inScope),
+            baseline: (inScope) => this.#baselineEntities(inScope, dirty),
             lane: (relPath) => {
               const routed = this.#laneRouter.route(relPath);
               if (!this.#scope.admits(routed)) return null;

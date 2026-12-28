@@ -135,6 +135,36 @@ describe('AssetCustody', () => {
     expect(assets.bySha256(WS, SHA_B).map((s) => s.relPath)).toEqual(['moved.png']);
   });
 
+  test('hinted settlements keep colliding paths in asset order even with legacy keys from another connection', () => {
+    const assets = store.assets;
+    const file = { sha256: SHA_A, byteLength: 1 };
+    assets.claim(WS, { ...file, assetId: PHOTO, relPath: NFD_PATH });
+    assets.claim(WS, { ...file, assetId: LOGO, relPath: NFC_PATH });
+    assets.claim(WS, { ...file, assetId: 'upper' as AssetId, relPath: 'img/Café.png' as RelPath });
+    assets.claim('ws-2', { ...file, assetId: PHOTO, relPath: NFC_PATH });
+    const matches = () =>
+      assets
+        .settlementsForFolds(WS, [pathFold(NFC_PATH), pathFold(NFD_PATH)])
+        .map((s) => s.assetId);
+    expect(assets.settlements(WS)).toHaveLength(3);
+    expect(matches()).toEqual([LOGO, PHOTO]);
+    assets.move(WS, LOGO, 'new.png' as RelPath);
+    expect(matches()).toEqual([PHOTO]);
+
+    const other = new DatabaseSync(dbPath());
+    try {
+      other
+        .prepare(
+          'UPDATE asset_custody SET rel_path_fold = ? WHERE workspace_id = ? AND asset_id = ?',
+        )
+        .run('legacy', WS, PHOTO);
+      expect(matches()).toEqual([PHOTO]);
+      expect(assets.settlementsForFolds(WS, [pathFold('legacy')])).toEqual([]);
+    } finally {
+      other.close();
+    }
+  });
+
   test('the settlement list follows its own writes, a rolled-back write, another workspace and another connection', () => {
     const assets = store.assets;
     expect(assets.settlements(WS)).toEqual([]);

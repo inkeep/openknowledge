@@ -1926,6 +1926,16 @@ export class CustodyStore {
       .map(toMappingWithId);
   }
 
+  mappingsForFolds(workspaceId: string, folds: readonly PathFold[]): DocMappingWithId[] {
+    return this.#prep(
+      `SELECT ${MAPPING_COLUMNS} FROM doc_mapping
+       WHERE workspace_id = ? AND rel_path_fold IN (${folds.map(() => '?').join(', ')})
+       ORDER BY +doc_id`,
+    )
+      .all(workspaceId, ...folds)
+      .map(toMappingWithId);
+  }
+
   mappedPathFolds(workspaceId: string): Set<PathFold> {
     return new Set(
       this.#prep('SELECT rel_path_fold FROM doc_mapping WHERE workspace_id = ?')
