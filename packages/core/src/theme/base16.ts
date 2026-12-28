@@ -159,8 +159,31 @@ const CODEBLOCK_TITLE_STEP = 0.5;
 
 const TABLE_SELECTION_TINT = 0.3;
 
+const CATPPUCCIN_TEXT_COLOR_BY_PANEL_COLOR: Readonly<
+  Record<Base16Scheme['variant'], Readonly<Record<string, string>>>
+> = {
+  light: {
+    '#bcc0cc': '#7c7f93',
+    '#acb0be': '#6c6f85',
+  },
+  dark: {
+    '#51576d': '#949cbb',
+    '#626880': '#a5adce',
+    '#494d64': '#939ab7',
+    '#5b6078': '#a5adcb',
+    '#45475a': '#9399b2',
+    '#585b70': '#a6adc8',
+  },
+};
+
 export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
-  const p = scheme.palette;
+  const catppuccinTextColors = CATPPUCCIN_TEXT_COLOR_BY_PANEL_COLOR[scheme.variant];
+  const textColor = (color: string) => catppuccinTextColors[color.toLowerCase()] ?? color;
+  const p = {
+    ...scheme.palette,
+    base03: textColor(scheme.palette.base03),
+    base04: textColor(scheme.palette.base04),
+  };
   const personalWorkspace = mixHex(p.base01, p.base0D, 0.08);
   const teamWorkspace = mixHex(p.base01, p.base0E, 0.08);
   const ink = scheme.variant === 'dark' ? '#ffffff' : '#000000';
@@ -168,10 +191,12 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
   const popoverCurrentHighlight = mixHex(p.base02, ink, 0.08);
   const codeblockTitle = mixHex(p.base01, p.base02, CODEBLOCK_TITLE_STEP);
   const status = (preferred: string) => visibleColor(preferred, p.base01, p.base00);
+  const quieterText = visibleColor(p.base04, p.base01, p.base00);
   const deleteIconOn = (row: string) => visibleColor(p.base08, row, p.base01);
   const mainTextOn = (row: string) =>
     visibleColor(highestContrast(row, [p.base00, p.base05, p.base07]), row, row);
-  const quietTextOn = (row: string) => (visibleOn(row)(p.base04) ? p.base04 : mainTextOn(row));
+  const quietTextOn = (row: string) =>
+    visibleOn(row)(quieterText) ? quieterText : mainTextOn(row);
   return {
     background: p.base00,
     foreground: p.base05,
@@ -190,7 +215,7 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'workspace-team': teamWorkspace,
     'workspace-team-foreground': p.base0E,
     muted: p.base01,
-    'muted-foreground': p.base04,
+    'muted-foreground': quieterText,
     accent: p.base02,
     'accent-foreground': p.base05,
     'accent-row-foreground': visibleOn(p.base02)(p.base05) ? p.base05 : mainTextOn(p.base02),
@@ -216,7 +241,7 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'identity-4': p.base0F,
 
     sidebar: p.base01,
-    'desk-muted-foreground': p.base04,
+    'desk-muted-foreground': quieterText,
     'sidebar-inactive-foreground': p.base05,
     'sidebar-foreground': p.base05,
     'sidebar-primary': p.base0D,
@@ -262,7 +287,7 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
 
     'ok-editor-text': p.base05,
     'ok-codeblock-title-bg': codeblockTitle,
-    'ok-codeblock-title-foreground': p.base04,
+    'ok-codeblock-title-foreground': quieterText,
     'ok-comment-hue': p.base0D,
     'ok-find-match': p.base0A,
     'ok-find-match-active': p.base0D,
@@ -273,7 +298,7 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'ok-diff-del': p.base08,
     'ok-diff-del-foreground': p.base08,
     'ok-agent-thread-text': p.base05,
-    'ok-tree-muted': p.base04,
+    'ok-tree-muted': quieterText,
 
     'callout-note-color': p.base0D,
     'callout-info-color': p.base0D,

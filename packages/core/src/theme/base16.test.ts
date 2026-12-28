@@ -220,12 +220,60 @@ describe('base16ToTokens', () => {
     expect(t).not.toHaveProperty('desk');
   });
 
-  test('quieter text, links, marks and highlights take the palette color as authored, however faint it is on its surface', () => {
+  test.each([
+    {
+      flavor: 'Latte',
+      variant: 'light',
+      file: { base03: '#bcc0cc', base04: '#acb0be' },
+      comment: '#7c7f93',
+      label: '#6c6f85',
+    },
+    {
+      flavor: 'Frappé',
+      variant: 'dark',
+      file: { base03: '#51576d', base04: '#626880' },
+      comment: '#949cbb',
+      label: '#a5adce',
+    },
+    {
+      flavor: 'Macchiato',
+      variant: 'dark',
+      file: { base03: '#494d64', base04: '#5b6078' },
+      comment: '#939ab7',
+      label: '#a5adcb',
+    },
+    {
+      flavor: 'Mocha',
+      variant: 'dark',
+      file: { base03: '#45475A', base04: '#585B70' },
+      comment: '#9399b2',
+      label: '#a6adc8',
+    },
+  ] as const)(
+    'code comments and quieter text take the text colors of Catppuccin $flavor where a palette carries its panel colors',
+    ({ variant, file, comment, label }) => {
+      const palette = paletteOf(file);
+      expect(base16ToTokens({ name: 'Copy', variant, palette })).toMatchObject({
+        'syntax-comment': comment,
+        'muted-foreground': label,
+        'desk-muted-foreground': label,
+        'ok-codeblock-title-foreground': label,
+        'ok-tree-muted': label,
+      });
+    },
+  );
+
+  test('a light theme that uses a panel color of dark Catppuccin for quieter text keeps it', () => {
+    const palette = paletteOf({ base00: '#ffffff', base01: '#f0f0f0', base04: '#585b70' });
+    expect(base16ToTokens({ name: 'Copy', variant: 'light', palette })).toMatchObject({
+      'muted-foreground': '#585b70',
+    });
+  });
+
+  test('links, marks and highlights take the palette color as authored, however faint it is on its surface', () => {
     const faint = { base00: '#f0f0f0', base01: '#eeeeee', base02: '#e4e4e4' };
     const palette = paletteOf({
       ...faint,
-      base03: '#e2e0dd',
-      base04: '#dfddd9',
       base05: '#ece8e2',
       base08: '#ffdddd',
       base0A: '#fff2cc',
@@ -233,26 +281,51 @@ describe('base16ToTokens', () => {
       base0E: '#eeddff',
     });
     expect(base16ToTokens({ name: 'Pale', variant: 'light', palette })).toMatchObject({
-      'muted-foreground': palette.base04,
-      'desk-muted-foreground': palette.base04,
       'sidebar-inactive-foreground': palette.base05,
       'workspace-personal-foreground': palette.base0D,
       'workspace-team-foreground': palette.base0E,
       'link-color': palette.base0D,
       'broken-link-color': palette.base08,
       'ok-unresolved-link': palette.base08,
-      'ok-codeblock-title-foreground': palette.base04,
       'ok-comment-hue': palette.base0D,
       'ok-find-match': palette.base0A,
       'ok-find-match-active': palette.base0D,
       'ok-diff-del-foreground': palette.base08,
-      'ok-tree-muted': palette.base04,
       'avatar-foreground': palette.base05,
       'identity-1': palette.base0E,
       'identity-2': palette.base0C,
       'identity-3': palette.base09,
       'identity-4': palette.base0F,
     });
+  });
+
+  test('quieter text keeps the palette color where it is visible on the page and cards, and shifts only as far as 3:1 where it is not', () => {
+    const quieterText = [
+      'muted-foreground',
+      'desk-muted-foreground',
+      'ok-codeblock-title-foreground',
+      'ok-tree-muted',
+    ];
+    const visible = paletteOf({ base00: '#1d1f21', base01: '#282a2e', base04: '#b4b7b4' });
+    const kept = base16ToTokens({ name: 'Tomorrow Night', variant: 'dark', palette: visible });
+    for (const token of quieterText) expect(kept[token], token).toBe(visible.base04);
+
+    for (const [name, colors] of [
+      ['One Dark', { base00: '#282c34', base01: '#353b45', base04: '#565c64' }],
+      ['Brogrammer', { base00: '#1f1f1f', base01: '#f81118', base04: '#2a84d2' }],
+    ] as const) {
+      const faint = paletteOf(colors);
+      const shifted = base16ToTokens({ name, variant: 'dark', palette: faint });
+      for (const token of quieterText) {
+        const text = shifted[token] ?? '';
+        const nearest = Math.min(
+          contrastRatio(faint.base00, text),
+          contrastRatio(faint.base01, text),
+        );
+        expect(nearest, `${name} ${token}`).toBeGreaterThanOrEqual(3);
+        expect(nearest, `${name} ${token}`).toBeLessThan(3.1);
+      }
+    }
   });
 
   test.each([
@@ -334,7 +407,7 @@ describe('base16ToTokens', () => {
     ).toBeGreaterThanOrEqual(3);
   });
 
-  test('quieter text on a highlighted row keeps its palette color where that reaches 3:1 on the row, and takes the color of the main text there where it does not', () => {
+  test('quieter text on a highlighted row keeps its color where that reaches 3:1 on the row, and takes the color of the main text there where it does not', () => {
     const palette = paletteOf({
       base00: '#eff1f5',
       base02: '#ccd0da',
@@ -347,6 +420,20 @@ describe('base16ToTokens', () => {
       'sidebar-selected-muted-foreground': palette.base05,
       'popover-current-muted-foreground': palette.base05,
     });
+
+    const shifted = base16ToTokens({
+      name: 'Cupertino',
+      variant: 'light',
+      palette: paletteOf({
+        base00: '#ffffff',
+        base01: '#c0c0c0',
+        base02: '#c0c0c0',
+        base04: '#808080',
+        base05: '#404040',
+        base07: '#5e5e5e',
+      }),
+    });
+    expect(shifted['sidebar-hover-muted-foreground']).toBe(shifted['muted-foreground']);
   });
 
   test('the delete icon on a highlighted row keeps the palette red where it is visible there, and shifts only as far as 3:1 where it is not', () => {
