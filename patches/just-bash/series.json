@@ -212,12 +212,6 @@
       "source": "this queue; ls -la dates . from the stat that already read the folder. #763 also dates .., which costs a second stat of the parent folder",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/763",
       "dropWhen": "upstream ls -la shows the date of the listed folder"
-    },
-    {
-      "file": "patches/0036-sed-text-and-ranges.patch",
-      "source": "adapted from #615 for the text introducer and replacement case. This queue also handles single-character case, preserves text in script files, tracks each range separately and rejects invalid expressions before editing",
-      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/615",
-      "dropWhen": "upstream sed reads a, i and c text and escapes in order, honors -E in addresses, keeps a range open when both address patterns match the opening line, emits c text once per closed range with its newline, applies case escapes to literals, matches and groups, rejects invalid patterns and unrepresentable bytes, and for a suffix as in -i.bak edits the page and either saves the backup safely or writes none, while each letter of a word such as -Ein stays an option. It must also preserve ordinary #n-prefixed comments, validate command endings, flags and repetition counts, match leading literal operators in basic patterns, honor numbered global substitutions and refuse only unsafe empty matches inside multibyte characters. It must prepare in-place edits before saving the input pages, distinguish r from R after an edit, name failed reads, accept repeated case flags, reuse the previous expression with its flags or fail if absent, stop at q/Q and return the requested status, flush queued text before n/N read, bound l output, allow commands after labels and distinguish literal braces and end anchors in basic expressions"
     }
   ]
 }
