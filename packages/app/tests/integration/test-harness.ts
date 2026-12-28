@@ -415,7 +415,7 @@ export function prepareStoreBackedSandbox(
         ? {}
         : { holdPublication: options.holdPublication }),
       ...(options.holdIntake === undefined ? {} : { holdIntake: options.holdIntake }),
-      outsideWriteWaits: { quietMs: 100, unfinishedMs: 500 },
+      outsideWriteWaits: { blankMs: 50, quietMs: 100, unfinishedMs: 500 },
       ...(options.bridgeGuards === undefined ? {} : { bridgeGuards: options.bridgeGuards }),
       verifyNameClashes: options.verifyNameClashes ?? true,
       ...(options.keepaliveGraceMs === undefined

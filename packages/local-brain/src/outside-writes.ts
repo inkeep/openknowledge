@@ -6,17 +6,23 @@ import {
 } from '@inkeep/openknowledge-daemon';
 import { watcherClock } from '@inkeep/openknowledge-server';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
+import { isDisplacedVersion } from './displaced-versions.ts';
 import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
 import type { LocalFileProposal } from './file-intake.ts';
 import { endsBefore, SLOWEST_WRITE_MS } from './hidden-text.ts';
 import type { ImportedFile } from './inventory.ts';
 
 export interface OutsideWriteWaits {
+  readonly blankMs: number;
   readonly quietMs: number;
   readonly unfinishedMs: number;
 }
 
-const WAITS: OutsideWriteWaits = { quietMs: 2_000, unfinishedMs: SLOWEST_WRITE_MS };
+const WAITS: OutsideWriteWaits = {
+  blankMs: 1_000,
+  quietMs: 2_000,
+  unfinishedMs: SLOWEST_WRITE_MS,
+};
 const MAX_WAIT_MS = 60_000;
 
 interface OutsideWrite extends DocKey {
@@ -25,6 +31,7 @@ interface OutsideWrite extends DocKey {
   readonly identity: string;
   readonly modifiedNs: string;
   readonly hash: string;
+  newWriting: boolean;
   readonly waiting: QuietPeriod | undefined;
 }
 
@@ -32,18 +39,29 @@ interface QuietPeriod {
   readonly quietAt: number;
   saveBy: number | undefined;
   awaitedMove?: string | undefined;
-  readonly empty: boolean;
+  readonly blankAt: number | undefined;
   readonly cut: boolean;
   readonly closing?: true;
-  gitExempt: boolean;
 }
 
 function saveDeadline(waiting: QuietPeriod, empty: boolean): number {
   return empty ? Infinity : (waiting.saveBy ?? Infinity);
 }
 
+function isBlank(waiting: QuietPeriod): boolean {
+  return waiting.blankAt !== undefined;
+}
+
 function dueAt(waiting: QuietPeriod): number {
-  return Math.min(waiting.quietAt, saveDeadline(waiting, waiting.empty));
+  return Math.min(waiting.quietAt, saveDeadline(waiting, isBlank(waiting)));
+}
+
+function beginsWith(bytes: Uint8Array, start: Uint8Array): boolean {
+  return equalPublicationBytes(bytes.subarray(0, start.byteLength), start);
+}
+
+function asNewWriting(proposal: LocalFileProposal): LocalFileProposal {
+  return { ...proposal, keepNewer: { exempt: () => true } };
 }
 
 function ageOf(file: ImportedFile): number {
@@ -60,23 +78,29 @@ export class OutsideWrites {
   }
 
   rememberFile(file: ImportedFile, key: DocKey): void {
-    this.#remember(file, key, undefined);
+    const known = this.#writes.get(key.docId);
+    const newWriting = known?.newWriting === true && known.hash === file.contentHash;
+    this.#remember(file, key, undefined, newWriting);
   }
 
   rememberNewFile(file: ImportedFile, key: DocKey): void {
-    const empty = file.bytes.length === 0;
-    const quiet = empty ? this.#waits.unfinishedMs : this.#waits.quietMs;
-    const quietAt = this.#clock.monotonicNow() + quiet;
+    const cut = file.bytes.length === 0;
+    const quiet = cut ? this.#waits.unfinishedMs : this.#waits.quietMs;
+    const now = this.#clock.monotonicNow();
+    const blankAt = cut ? now : undefined;
     this.#remember(
       file,
       key,
-      ageOf(file) < quiet
-        ? { quietAt, saveBy: undefined, empty, cut: empty, gitExempt: false }
-        : undefined,
+      ageOf(file) < quiet ? { quietAt: now + quiet, saveBy: undefined, blankAt, cut } : undefined,
     );
   }
 
-  #remember(file: ImportedFile, key: DocKey, waiting: QuietPeriod | undefined): void {
+  #remember(
+    file: ImportedFile,
+    key: DocKey,
+    waiting: QuietPeriod | undefined,
+    newWriting = false,
+  ): void {
     if (file.docClass !== 'markdown') return;
     this.#writes.set(key.docId, {
       ...key,
@@ -85,6 +109,7 @@ export class OutsideWrites {
       identity: `${file.device}:${file.inode}`,
       modifiedNs: file.modifiedNs,
       hash: file.contentHash,
+      newWriting,
       waiting,
     });
   }
@@ -105,7 +130,7 @@ export class OutsideWrites {
 
   beginSingleFileClose(docId: string): void {
     const write = this.#writes.get(docId);
-    if (!write?.waiting?.cut || write.waiting.empty || write.waiting.closing) return;
+    if (!write?.waiting?.cut || isBlank(write.waiting) || write.waiting.closing) return;
     const { waiting } = write;
     const quietAt = waiting.quietAt - this.#waits.unfinishedMs + this.#waits.quietMs;
     this.#writes.set(docId, { ...write, waiting: { ...waiting, closing: true, quietAt } });
@@ -117,7 +142,8 @@ export class OutsideWrites {
   }
 
   waitingOnEmpty(docId: string): boolean {
-    return this.#writes.get(docId)?.waiting?.empty === true;
+    const waiting = this.#writes.get(docId)?.waiting;
+    return waiting !== undefined && isBlank(waiting);
   }
 
   startMoveWait(docId: string, path: string): boolean {
@@ -147,7 +173,9 @@ export class OutsideWrites {
   nextDelay(since: number): number | undefined {
     let earliest = Infinity;
     for (const { waiting } of this.#writes.values()) {
-      if (waiting && dueAt(waiting) > since) earliest = Math.min(earliest, dueAt(waiting));
+      if (!waiting) continue;
+      for (const at of [waiting.blankAt ?? Infinity, dueAt(waiting)])
+        if (at > since) earliest = Math.min(earliest, at);
     }
     return earliest === Infinity ? undefined : Math.max(0, earliest - this.#clock.monotonicNow());
   }
@@ -197,14 +225,13 @@ export class OutsideWrites {
     if (previous?.modifiedNs === file.modifiedNs && previous.hash === hash) {
       previous.relPath = relPath;
       const { waiting } = previous;
-      if (!waiting) return proposal;
-      if (now < dueAt(waiting)) {
-        if (bytes.length > 0) return proposal;
-        waiting.gitExempt ||= proposal.keepNewer?.exempt() === true;
-        return undefined;
+      if (waiting?.blankAt !== undefined) {
+        previous.newWriting ||= proposal.keepNewer?.exempt() === true;
+        if (now < waiting.blankAt) return undefined;
       }
-      if (now >= waiting.quietAt) this.#writes.set(docId, { ...previous, waiting: undefined });
-      return waiting.gitExempt ? { ...proposal, keepNewer: { exempt: () => true } } : proposal;
+      if (waiting && now >= waiting.quietAt)
+        this.#writes.set(docId, { ...previous, waiting: undefined });
+      return previous.newWriting ? asNewWriting(proposal) : proposal;
     }
 
     this.#writes.delete(docId);
@@ -241,16 +268,22 @@ export class OutsideWrites {
       (published?.fileIdentity === identity && published.mtimeNs !== file.modifiedNs);
     const empty = bytes.length === 0;
     const cut = active?.cut === true || empty || (!sameBytes && endsBefore(bytes, before));
-    const quiet = cut ? this.#waits.unfinishedMs : this.#waits.quietMs;
+    const quietAt = now + (cut ? this.#waits.unfinishedMs : this.#waits.quietMs);
+    const olderCopy =
+      (empty || !sameBytes) &&
+      isDisplacedVersion(tx, key, bytes) &&
+      proposal.keepNewer?.exempt() !== true;
+    const clearsAt = olderCopy ? quietAt : (active?.blankAt ?? now + this.#waits.blankMs);
+    const goesOn = previous?.newWriting === true && beginsWith(bytes, before);
+    const newWriting = goesOn || (!sameBytes && !olderCopy);
     const waiting =
-      changed && (active || age < quiet)
+      changed && (active || age < quietAt - now)
         ? {
-            quietAt: now + quiet,
+            quietAt,
             saveBy: active?.saveBy,
             awaitedMove: active?.awaitedMove,
-            empty,
+            blankAt: empty ? clearsAt : undefined,
             cut,
-            gitExempt: empty && proposal.keepNewer?.exempt() === true,
           }
         : undefined;
     this.#writes.set(docId, {
@@ -261,9 +294,11 @@ export class OutsideWrites {
       identity,
       modifiedNs: file.modifiedNs,
       hash,
+      newWriting,
       waiting,
     });
-    return empty && this.holds(docId) ? undefined : proposal;
+    if (waiting?.blankAt !== undefined && now < waiting.blankAt) return undefined;
+    return newWriting ? asNewWriting(proposal) : proposal;
   }
 
   mayReplace(
