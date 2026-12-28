@@ -564,7 +564,7 @@ export const PAGE_COVER_KEYS: ReadonlySet<string> = new Set(['banner', 'cover'])
 const FRONTMATTER_CLOSING_RE = /---[ \t]*(?:\r?\n)?$/;
 
 export function readFrontmatterMap(region: string): YAMLMap | null {
-  const document = parseDocument(region, { uniqueKeys: false });
+  const document = parseDocument(region, { uniqueKeys: false, prettyErrors: false });
   if (document.errors.length > 0 || !isMap(document.contents)) return null;
   return document.contents;
 }

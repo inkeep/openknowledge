@@ -1,5 +1,6 @@
-import { isMap, isScalar, parseDocument } from 'yaml';
+import { isMap, isScalar } from 'yaml';
 import { FRONTMATTER_RE, unwrapFrontmatterFences } from '../extensions/frontmatter.ts';
+import { parseYamlWithUniqueKeys } from './unique-keys.ts';
 
 export interface FrontmatterKeepBothResult {
   readonly fenced: string;
@@ -70,7 +71,7 @@ function yamlOf(fenced: string): string {
 function readEntries(fenced: string): Entries | null {
   const yaml = yamlOf(fenced);
   if (yaml.trim() === '') return { preamble: yaml, keys: [], segments: new Map() };
-  const doc = parseDocument(yaml, { uniqueKeys: true });
+  const doc = parseYamlWithUniqueKeys(yaml);
   if (doc.errors.length > 0 || !isMap(doc.contents) || doc.contents.flow) return null;
   try {
     doc.toJS();

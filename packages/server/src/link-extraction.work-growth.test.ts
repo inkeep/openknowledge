@@ -1,7 +1,10 @@
 import { Session } from 'node:inspector/promises';
 import { maskNonRenderingContexts } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { expect, test } from 'vitest';
-import { startWorkProfiler } from '../../../test-support/work-growth.vitest.test-helper.ts';
+import {
+  cpuTimeGrowth,
+  startWorkProfiler,
+} from '../../../test-support/work-growth.vitest.test-helper.ts';
 import { extractRawLinks } from './link-resolution.ts';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import {
@@ -144,6 +147,16 @@ test('restarts after many tags over unmatched backtick runs keep the server link
       .soft(largeRead.work / smallRead.work, extractor.label)
       .toBeLessThanOrEqual((large.length / small.length) ** 1.5);
   }
+});
+
+test('links of a page with many mistakes in its properties are read in steady time', () => {
+  const read = (mistakes: number) => {
+    const page = `---\na: [${','.repeat(mistakes)}]\n---\n[x](./x.md)\n`;
+    const references = () => extractRenameReferences(page).map(({ value }) => value);
+    expect(references()).toContain('./x.md');
+    return references;
+  };
+  expect(cpuTimeGrowth(read(16_000), read(128_000), 8)).toBeLessThanOrEqual(8 ** 1.5);
 });
 
 test('prose between links adds no per-character work to the line scanners', async () => {

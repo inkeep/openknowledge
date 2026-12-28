@@ -49,7 +49,7 @@ function normalizeCellValueNodes(node: { children?: Nodes[] }): void {
   for (const child of children) {
     if (child.type === 'inlineCode' || child.type === 'html') {
       if (child.value.includes('\n')) {
-        child.value = child.value.replace(/[ \t]*\n[ \t]*/g, ' ');
+        child.value = child.value.replace(/\n[ \t]+/g, '\n').replace(/(?<![ \t])[ \t]*\n/g, ' ');
       }
       if (child.type === 'html' && child.value.includes('|')) {
         child.value = escapeDecodedTableCellPipes(child.value);

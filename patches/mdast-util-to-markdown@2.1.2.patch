@@ -1,3 +1,43 @@
+diff --git a/lib/handle/inline-code.js b/lib/handle/inline-code.js
+index f2e99d5106908e80831febb6493327942ca416cd..3809582b81abe1f0d7a6960532edf1df78d5d347 100644
+--- a/lib/handle/inline-code.js
++++ b/lib/handle/inline-code.js
+@@ -19,7 +19,8 @@ export function inlineCode(node, _, state) {
+   // If there is a single grave accent on its own in the code, use a fence of
+   // two.
+   // If there are two in a row, use one.
+-  while (new RegExp('(^|[^`])' + sequence + '([^`]|$)').test(value)) {
++  const runs = new Set((value.match(/`+/g) || []).map((run) => run.length))
++  while (runs.has(sequence.length)) {
+     sequence += '`'
+   }
+ 
+@@ -50,6 +51,9 @@ export function inlineCode(node, _, state) {
+     // CR.
+     if (!pattern.atBreak) continue
+ 
++    const pieces = []
++    let from = 0
++
+     while ((match = expression.exec(value))) {
+       let position = match.index
+ 
+@@ -59,10 +63,14 @@ export function inlineCode(node, _, state) {
+         value.charCodeAt(position - 1) === 13 /* `\r` */
+       ) {
+         position--
++        expression.lastIndex++
+       }
+ 
+-      value = value.slice(0, position) + ' ' + value.slice(match.index + 1)
++      pieces.push(value.slice(from, position))
++      from = match.index + 1
+     }
++
++    value = [...pieces, value.slice(from)].join(' ')
+   }
+ 
+   return sequence + value + sequence
 diff --git a/lib/util/safe.js b/lib/util/safe.js
 index 456fe215ae3d032ffaea4590f0d097bcb9195619..9c5636ef6c0a6419dcda4b0567cdd80dd3ea6992 100644
 --- a/lib/util/safe.js
