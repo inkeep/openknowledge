@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   currentRoute,
+  letBackSkipShownEntry,
   pageHistory,
   pushRoute,
   pushRouteClosingSettings,
@@ -195,6 +196,38 @@ describe('the history of a page shown without navigating', () => {
     window.history.back();
     await back;
     expect(duringBack).toEqual(destination);
+  });
+
+  test.each([
+    ['announced', (route: string) => pushRoute(route)],
+    ['kept quiet', (route: string) => pushHashWithoutNavigation(route, 'preview')],
+  ])(
+    'a page %s takes the place of an entry Back skips, and the page after it does not',
+    (_how, open) => {
+      pushRoute('#/before');
+      const { __TSR_index: before } = pageHistory.location.state;
+      pushRoute('');
+      letBackSkipShownEntry();
+      markCurrentHashHistoryEntry();
+
+      open('#/first');
+      expect(pageHistory.location.state.__TSR_index).toBe(before + 1);
+      open('#/second');
+      expect(pageHistory.location.state.__TSR_index).toBe(before + 2);
+    },
+  );
+
+  test('an entry made from the state of one Back skips is not skipped itself', () => {
+    pushRoute('#/before');
+    pushRoute('');
+    letBackSkipShownEntry();
+    pageHistory.push('/app?settings=sync', window.history.state);
+    pageHistory.flush();
+    const { __TSR_index: settings } = pageHistory.location.state;
+
+    pushRoute('#/after');
+
+    expect(pageHistory.location.state.__TSR_index).toBe(settings + 1);
   });
 
   test('clearing the page leaves the path and the query in the same entry', () => {

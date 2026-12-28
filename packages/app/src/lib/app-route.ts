@@ -22,6 +22,7 @@ import {
 
 const ROUTE_STATE_KEY = '__okRoute';
 const ROUTE_ADDRESS_STATE_KEY = '__okRouteAddress';
+const BACK_SKIPS_STATE_KEY = '__okBackSkips';
 const SETTINGS_VIEW = 'settings';
 
 const APP_VIEW_PATHS = [
@@ -195,12 +196,26 @@ function routeState(state: unknown, route: string | null, address: string): Hist
   const next: HistoryState = isHistoryState(state) ? { ...state } : {};
   delete next[ROUTE_STATE_KEY];
   delete next[ROUTE_ADDRESS_STATE_KEY];
+  delete next[BACK_SKIPS_STATE_KEY];
   if (route === null) return next;
   return { ...next, [ROUTE_STATE_KEY]: route, [ROUTE_ADDRESS_STATE_KEY]: address };
 }
 
+function backSkipsShownEntry(): boolean {
+  const state: unknown = window.history.state;
+  if (!isHistoryState(state)) return false;
+  const skipped = state[BACK_SKIPS_STATE_KEY];
+  return skipped !== undefined && skipped === state.__TSR_index;
+}
+
+export function letBackSkipShownEntry(): void {
+  const { state } = pageHistory.location;
+  rewriteEntry({ ...state, [BACK_SKIPS_STATE_KEY]: state.__TSR_index });
+}
+
 export function pushEntry(state: HistoryState, address: string): void {
-  pageHistory.push(address, state, { ignoreBlocker: true });
+  const write = backSkipsShownEntry() ? pageHistory.replace : pageHistory.push;
+  write(address, state, { ignoreBlocker: true });
   pageHistory.flush();
 }
 

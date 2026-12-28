@@ -865,7 +865,10 @@ export function EditorTabs({
   const offersNewTab = useBrainEditAccess() !== 'view-only';
   const openNewTab = () => {
     if (newTabCreatesFile) emitCreateUntitledFile({ paneId: resolvedPaneId });
-    else context.openNewTabInPane(resolvedPaneId);
+    else
+      context.openNewTabInPane(resolvedPaneId, {
+        tabsHidden: tabless && context.panes.length === 1,
+      });
   };
   const openNewTabFromShortcut = useEffectEvent(() => {
     if (!offersNewTab) return;

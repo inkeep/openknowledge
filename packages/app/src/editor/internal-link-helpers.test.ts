@@ -49,6 +49,7 @@ function showWindow(address: string, okDesktop?: object) {
   pageHistory.replace(address);
   const shown = {
     location: new URL(address, 'http://localhost'),
+    history: { state: null },
     open: tab,
     okDesktop,
     dispatchEvent: (_event: Event) => true,

@@ -1,5 +1,5 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
-import { Editor } from '@tiptap/core';
+import { Editor, isMacOS } from '@tiptap/core';
 import { useState } from 'react';
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
@@ -136,6 +136,96 @@ test('on a phone fields are large enough that iOS does not zoom, table words sta
   await tap(page.getByRole('banner').getByRole('button', { name: /^Search/ }));
   await expect.element(page.getByRole('dialog').getByRole('combobox')).toBeVisible();
   expect(smallFields()).toEqual([]);
+});
+
+const PHONE = { width: 390, height: 844 };
+const WIDE = { width: 1280, height: 800 };
+const planText = page.getByText('Plan for tomorrow.', { exact: true });
+const lunchText = page.getByText('Soup and bread.', { exact: true });
+const emptyPage = page.getByTestId('empty-editor-state');
+const newTab = page.getByRole('button', { name: 'New tab', exact: true });
+const lunchRow = page
+  .getByRole('region', { name: 'Files', exact: true })
+  .getByRole('treeitem', { name: 'lunch.md' });
+const tabs = () => document.querySelectorAll('[data-editor-tab-sortable]');
+
+function openPlanAndLunch(viewport: { width: number; height: number }) {
+  return openWebWindow({
+    documents: { 'plan.md': 'Plan for tomorrow.', 'lunch.md': 'Soup and bread.' },
+    viewport,
+  });
+}
+
+async function openLunchFromFiles() {
+  await tap(page.getByRole('button', { name: /^Show Files \(/ }));
+  await expect.element(lunchRow).toBeVisible();
+  await tap(lunchRow);
+}
+
+async function openLunchFromSearch() {
+  await tap(page.getByRole('banner').getByRole('button', { name: /^Search/ }));
+  const search = page.getByRole('dialog');
+  await search.getByRole('combobox').fill('lunch');
+  const lunch = search.getByRole('option', { name: /lunch/ }).first();
+  await expect.element(lunch).toBeVisible();
+  await tap(lunch);
+}
+
+test.each([
+  ['Files', openLunchFromFiles],
+  ['the search', openLunchFromSearch],
+])(
+  'on a phone, plus twice opens one empty page, and after a page from %s Back and Forward pass it over',
+  async (_from, openLunch) => {
+    await openPlanAndLunch(PHONE);
+    await expect.element(planText).toBeVisible();
+    await userEvent.keyboard(isMacOS() ? '{Meta>}t{/Meta}' : '{Control>}t{/Control}');
+    await expect.element(emptyPage).toBeVisible();
+    await tap(newTab);
+    await expect.element(emptyPage).toBeVisible();
+    expect.soft(tabs(), 'the page and one empty page').toHaveLength(2);
+
+    await openLunch();
+    await expect.element(lunchText).toBeVisible();
+    history.back();
+    await expect.element(planText).toBeVisible();
+    history.forward();
+    await expect.element(lunchText).toBeVisible();
+    expect(tabs(), 'both pages stay open').toHaveLength(2);
+  },
+);
+
+test('where the tabs show, Back after plus and a page still leads to the empty page', async () => {
+  await openPlanAndLunch(WIDE);
+  await expect.element(planText).toBeVisible();
+  await tap(newTab);
+  await expect.element(emptyPage).toBeVisible();
+  const row = page.getByRole('treeitem', { name: 'lunch.md' });
+  await expect.element(row).toBeVisible();
+  await tap(row);
+  await expect.element(lunchText).toBeVisible();
+  history.back();
+  await expect.element(emptyPage).toBeVisible();
+});
+
+test('on a phone with two panes, plus twice still opens two empty pages', async () => {
+  await openPlanAndLunch(WIDE);
+  await expect.element(planText).toBeVisible();
+  const row = page.getByRole('treeitem', { name: 'lunch.md' });
+  await expect.element(row).toBeVisible();
+  await row.dblClick();
+  await expect.element(lunchText).toBeVisible();
+  await page.getByRole('button', { name: 'lunch.md', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  await expect.poll(() => document.querySelectorAll('section[data-editor-pane-id]').length).toBe(2);
+
+  await page.viewport(PHONE.width, PHONE.height);
+  await expect.element(page.getByRole('combobox', { name: 'Editor pane' })).toBeVisible();
+  await tap(newTab);
+  await expect.element(emptyPage).toBeVisible();
+  expect(tabs(), 'two pages and one empty page').toHaveLength(3);
+  await tap(newTab);
+  await expect.poll(tabs, { message: 'two pages and two empty pages' }).toHaveLength(4);
 });
 
 test.each([

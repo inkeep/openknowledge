@@ -806,6 +806,22 @@ describe('a new page', () => {
     ]);
   });
 
+  test('Back from a page made on the empty page of a phone shows the page before', async () => {
+    renderApp();
+    await shows(OPEN_PAGE);
+    act(() => shown().openNewTabInPane(shown().focusedPaneId, { tabsHidden: true }));
+    await waitFor(() => expect(window.location.hash).toBe(''));
+
+    act(() => emitCreateUntitledFile({ paneId: shown().focusedPaneId }));
+    const { path, answer } = await heldCreate(0);
+    await shows(path);
+    answer(createdAs(path));
+    await waitFor(() => expect(listing.pages.has(path)).toBe(true));
+
+    window.history.back();
+    await shows(OPEN_PAGE);
+  });
+
   test('a new file asked for in another pane opens in that pane, beside its page, even when focus moves while it is created', async () => {
     const other = 'guides/intro.md';
     showListing(listingOf([OPEN_PAGE, other]));

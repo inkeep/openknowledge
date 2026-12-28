@@ -65,6 +65,27 @@ test('on a phone a comment marker stays beside the text, and opening the comment
   expect(header.x + header.width).toBeLessThanOrEqual(PHONE.width);
 });
 
+test('reloading the empty page that plus opened on a phone leaves no empty page behind for Back', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([{ name: 'Notes', markdown: 'Buy flour.\n' }]);
+  await page.goto('/#/Notes.md');
+  await waitForActiveProviderSynced(page);
+  const notes = page.getByLabel('Page content', { exact: true }).filter({ hasText: 'Buy flour.' });
+  await page.getByRole('button', { name: 'New tab', exact: true }).tap();
+  await expect(page.getByTestId('empty-editor-state')).toBeVisible();
+  await expect(page).not.toHaveURL(/#/);
+  await page.reload();
+  await waitForActiveProviderSynced(page);
+  await expect(notes).toBeVisible();
+  await expect(page).toHaveURL(/#\/Notes\.md$/);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/Notes\.md$/);
+  await expect(notes).toBeVisible();
+});
+
 test('spreading two fingers over a sentence zooms the page', async ({ page, api }) => {
   const sentence = 'Leave the bread to cool on a rack.';
   await api.seedDocs([{ name: 'Bread', markdown: sentence }]);

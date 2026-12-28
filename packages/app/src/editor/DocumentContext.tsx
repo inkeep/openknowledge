@@ -49,7 +49,12 @@ import {
 import { newPagePathAt, pageNameAtAddress } from '@/components/page-address';
 import { consumePrewarmClick } from '@/components/prewarm-correlation';
 import { readCloudConflict, subscribeCloudConflicts } from '@/hooks/use-conflicts';
-import { currentRoute, settingsAddressShown } from '@/lib/app-route';
+import {
+  currentRoute,
+  letBackSkipShownEntry,
+  pageHistory,
+  settingsAddressShown,
+} from '@/lib/app-route';
 import { currentSettledAssetRows } from '@/lib/arriving-asset-links';
 import { currentAssetUploadPaths } from '@/lib/asset-upload-status';
 import { watchBrainCollaborationRefusals } from '@/lib/brain-admission';
@@ -243,7 +248,7 @@ export interface DocumentContextValue {
   focusPane: (paneId: EditorPaneId) => void;
   activateTabInPane: (paneId: EditorPaneId, tabId: string) => void;
   activateNewTabInPane: (paneId: EditorPaneId, tabId: string) => void;
-  openNewTabInPane: (paneId: EditorPaneId) => void;
+  openNewTabInPane: (paneId: EditorPaneId, options?: { tabsHidden: boolean }) => void;
   closeTabInPane: (paneId: EditorPaneId, tabId: string) => void;
   closeTabsInPane: (
     paneId: EditorPaneId,
@@ -2354,20 +2359,24 @@ export function DocumentProvider({
     activateOrOpenSurfaceNewTab(workspaceRef.current.focusedPaneId, 'blob-runner');
   };
 
-  const openNewTabInPaneById = (paneId: EditorPaneId) => {
+  const openNewTabInPaneById = (paneId: EditorPaneId, options?: { tabsHidden: boolean }) => {
     const pane = workspaceRef.current.panes.find((candidate) => candidate.id === paneId);
     if (!pane) return;
-    const prefix = NEW_TAB_PREFIX;
-    const nextNewTabId = `${prefix}${nextNewTabOrdinalRef.current}`;
-    nextNewTabOrdinalRef.current += 1;
-    commitWorkspace(
-      transitionEditorWorkspace(workspaceRef.current, {
+    const tabsHidden = options?.tabsHidden === true;
+    const entry = pageHistory.location;
+    let nextWorkspace = workspaceRef.current;
+    if (!tabsHidden || !pane.activeNewTabId || isBlobRunnerNewTabId(pane.activeNewTabId)) {
+      const prefix = NEW_TAB_PREFIX;
+      const nextNewTabId = `${prefix}${nextNewTabOrdinalRef.current}`;
+      nextNewTabOrdinalRef.current += 1;
+      nextWorkspace = transitionEditorWorkspace(nextWorkspace, {
         type: 'open-new-tab',
         paneId,
         tabId: nextNewTabId,
-      }).workspace,
-      true,
-    );
+      }).workspace;
+    }
+    commitWorkspace(nextWorkspace, true);
+    if (tabsHidden && pageHistory.location !== entry) letBackSkipShownEntry();
   };
   const openNewTabById = () => openNewTabInPaneById(workspaceRef.current.focusedPaneId);
 
