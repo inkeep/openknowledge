@@ -67,6 +67,22 @@ pub fn publish_file(
 }
 
 #[napi]
+pub fn copy_file_metadata(
+    source: String,
+    destination: String,
+    source_inode: String,
+    destination_inode: String,
+) -> napi::Result<()> {
+    file_publish::copy_file_metadata(
+        Path::new(&source),
+        Path::new(&destination),
+        &source_inode,
+        &destination_inode,
+    )
+    .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+#[napi]
 pub fn replace_existing_file(from: String, to: String) -> napi::Result<bool> {
     file_publish::replace_existing_file(Path::new(&from), Path::new(&to))
         .map_err(|error| napi::Error::from_reason(error.to_string()))

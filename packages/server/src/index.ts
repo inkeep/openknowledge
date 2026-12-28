@@ -335,6 +335,7 @@ export {
   tracedAppendFileSync,
   tracedAtomicFs,
   tracedCopyFile,
+  tracedCopyMetadataSync,
   tracedCp,
   tracedCreateWriteStream,
   tracedExchange,

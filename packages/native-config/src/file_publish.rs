@@ -35,6 +35,199 @@ pub fn publish_file(
     publish_platform(&from, &to, replace)
 }
 
+#[cfg(target_os = "macos")]
+const FINDER_INFO: &std::ffi::CStr = c"com.apple.FinderInfo";
+
+#[cfg(target_os = "macos")]
+const FINDER_INFO_FLAGS: usize = 8;
+
+#[cfg(target_os = "macos")]
+const HAS_CUSTOM_ICON: u8 = 0x04;
+
+#[cfg(target_os = "macos")]
+const FINDER_ATTRIBUTES: [&std::ffi::CStr; 4] = [
+    c"com.apple.metadata:_kMDItemUserTags",
+    c"com.apple.metadata:kMDItemFinderComment",
+    c"com.apple.LaunchServices.OpenWith",
+    FINDER_INFO,
+];
+
+#[cfg(target_os = "macos")]
+pub fn copy_file_metadata(
+    source: &Path,
+    destination: &Path,
+    source_inode: &str,
+    destination_inode: &str,
+) -> io::Result<()> {
+    use std::os::macos::fs::MetadataExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+
+    same_directory(source, destination)?;
+    let open = |path: &Path| {
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    };
+    let source = open(source)?;
+    let destination = open(destination)?;
+    let original = source.metadata()?;
+    let replacement = destination.metadata()?;
+    if !original.is_file()
+        || !replacement.is_file()
+        || original.st_dev() != replacement.st_dev()
+        || original.st_ino() == replacement.st_ino()
+        || replacement.st_nlink() != 1
+        || (original.st_ino() as i64).to_string() != source_inode
+        || (replacement.st_ino() as i64).to_string() != destination_inode
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "File changed before metadata copy",
+        ));
+    }
+
+    let (source, destination) = (source.as_raw_fd(), destination.as_raw_fd());
+    let mut failures = Vec::new();
+    let mut keep = |what: &str, copied: io::Result<()>| {
+        if let Err(error) = copied {
+            failures.push(format!("{what}: {error}"));
+        }
+    };
+    keep("creation date", copy_creation_date(&original, destination));
+    for name in FINDER_ATTRIBUTES {
+        keep(
+            &name.to_string_lossy(),
+            copy_attribute(source, destination, name),
+        );
+    }
+    keep("access control list", copy_acl(source, destination));
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(failures.join("; ")))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn copy_creation_date(original: &std::fs::Metadata, destination: libc::c_int) -> io::Result<()> {
+    use std::os::macos::fs::MetadataExt;
+
+    let mut request: libc::attrlist = unsafe { std::mem::zeroed() };
+    request.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    request.commonattr = libc::ATTR_CMN_CRTIME;
+    let mut birth = libc::timespec {
+        tv_sec: original.st_birthtime(),
+        tv_nsec: original.st_birthtime_nsec(),
+    };
+    succeeded(unsafe {
+        libc::fsetattrlist(
+            destination,
+            std::ptr::from_mut(&mut request).cast(),
+            std::ptr::from_mut(&mut birth).cast(),
+            std::mem::size_of::<libc::timespec>(),
+            0,
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn copy_attribute(
+    source: libc::c_int,
+    destination: libc::c_int,
+    name: &std::ffi::CStr,
+) -> io::Result<()> {
+    let read = |value: *mut libc::c_void, size: usize| {
+        usize::try_from(unsafe { libc::fgetxattr(source, name.as_ptr(), value, size, 0, 0) })
+            .map_err(|_| io::Error::last_os_error())
+    };
+    let size = match read(std::ptr::null_mut(), 0) {
+        Ok(size) => size,
+        Err(error) if error.raw_os_error() == Some(libc::ENOATTR) => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let mut value = vec![0_u8; size];
+    if size > 0 {
+        let copied = read(value.as_mut_ptr().cast(), size)?;
+        value.truncate(copied);
+    }
+    if name == FINDER_INFO {
+        if let Some(flags) = value.get_mut(FINDER_INFO_FLAGS) {
+            *flags &= !HAS_CUSTOM_ICON;
+        }
+    }
+    succeeded(unsafe {
+        libc::fsetxattr(
+            destination,
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn copy_acl(source: libc::c_int, destination: libc::c_int) -> io::Result<()> {
+    use libc::{c_int, c_void};
+    extern "C" {
+        fn acl_init(count: c_int) -> *mut c_void;
+        fn acl_get_fd(fd: c_int) -> *mut c_void;
+        fn acl_set_fd(fd: c_int, acl: *mut c_void) -> c_int;
+        fn acl_free(acl: *mut c_void) -> c_int;
+    }
+    let read = |fd: c_int| {
+        let acl = unsafe { acl_get_fd(fd) };
+        if !acl.is_null() {
+            return Ok(Some(acl));
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            Ok(None)
+        } else {
+            Err(error)
+        }
+    };
+    let acl = match read(source)? {
+        Some(acl) => acl,
+        None => {
+            let Some(inherited) = read(destination)? else {
+                return Ok(());
+            };
+            unsafe { acl_free(inherited) };
+            let empty = unsafe { acl_init(0) };
+            if empty.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            empty
+        }
+    };
+    let copied = succeeded(unsafe { acl_set_fd(destination, acl) });
+    unsafe { acl_free(acl) };
+    copied
+}
+
+#[cfg(target_os = "macos")]
+fn succeeded(status: libc::c_int) -> io::Result<()> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn copy_file_metadata(
+    _source: &Path,
+    _destination: &Path,
+    _source_inode: &str,
+    _destination_inode: &str,
+) -> io::Result<()> {
+    Ok(())
+}
+
 pub fn replace_existing_file(from: &Path, to: &Path) -> io::Result<bool> {
     let (from, to) = (os_path(from)?, os_path(to)?);
     sync_publication(&from, &to, false)?;
@@ -419,6 +612,148 @@ fn publish_platform(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
 mod tests {
     use super::{create_new_file, publish_file, replace_existing_file};
     use std::fs;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn copying_file_metadata_preserves_finder_attributes_acl_and_creation_time_only() {
+        use std::os::unix::fs::MetadataExt;
+        use std::process::Command;
+
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("page.md");
+        let stage = root.path().join("stage");
+
+        fs::write(&stage, "new").unwrap();
+        let run = |tool: &str, args: &[&str], path: &std::path::Path| {
+            let output = Command::new(tool).args(args).arg(path).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            output.stdout
+        };
+        let parent = root.path().join("incoming");
+        fs::create_dir(&parent).unwrap();
+        run(
+            "/bin/chmod",
+            &["+a", "everyone allow readattr,file_inherit"],
+            &parent,
+        );
+        let incoming = parent.join("page.md");
+        fs::write(&incoming, "the previous revision").unwrap();
+        fs::rename(incoming, &source).unwrap();
+        let tags = "com.apple.metadata:_kMDItemUserTags";
+        let app = "com.apple.LaunchServices.OpenWith";
+        run(
+            "/usr/bin/xattr",
+            &[
+                "-w",
+                tags,
+                "<plist version=\"1.0\"><array><string>Green\n2</string></array></plist>",
+            ],
+            &source,
+        );
+        run("/usr/bin/xattr", &["-w", app, "<plist version=\"1.0\"><dict><key>bundleidentifier</key><string>com.apple.TextEdit</string></dict></plist>"], &source);
+        let notes = "com.example.notes";
+        run(
+            "/usr/bin/xattr",
+            &["-w", notes, "about the old text"],
+            &source,
+        );
+        let labelled_with_icon =
+            "00 00 00 00 00 00 00 00 44 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
+        let info = "com.apple.FinderInfo";
+        run(
+            "/usr/bin/xattr",
+            &["-wx", info, labelled_with_icon],
+            &source,
+        );
+        run("/bin/chmod", &["+a", "everyone allow readextattr"], &source);
+        run("/bin/chmod", &["640"], &source);
+        run("/bin/chmod", &["600"], &stage);
+        run("/usr/bin/SetFile", &["-d", "05/12/2025 12:00:00"], &source);
+        let original = source.metadata().unwrap();
+        let staged = stage.metadata().unwrap();
+        let copy = |path: &std::path::Path| {
+            super::copy_file_metadata(
+                &source,
+                path,
+                &(original.ino() as i64).to_string(),
+                &(staged.ino() as i64).to_string(),
+            )
+        };
+        let other = root.path().join("other");
+        fs::write(&other, "unrelated").unwrap();
+        assert!(copy(&other).is_err());
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&stage, &link).unwrap();
+        assert!(copy(&link).is_err());
+        copy(&stage).unwrap();
+        let names = String::from_utf8(run("/usr/bin/xattr", &[], &stage)).unwrap();
+        assert!(!names.contains(notes), "{names}");
+        for name in [tags, app] {
+            assert_eq!(
+                run("/usr/bin/xattr", &["-px", name], &stage),
+                run("/usr/bin/xattr", &["-px", name], &source)
+            );
+        }
+        let label = String::from_utf8(run("/usr/bin/xattr", &["-px", info], &stage)).unwrap();
+        assert!(
+            label.starts_with("00 00 00 00 00 00 00 00 40 02"),
+            "{label}"
+        );
+        let acl = String::from_utf8(run("/bin/ls", &["-le"], &stage)).unwrap();
+        assert!(acl.contains("everyone allow readextattr"), "{acl}");
+        assert!(acl.contains("inherited allow readattr"), "{acl}");
+        let current = stage.metadata().unwrap();
+        assert_eq!(current.created().unwrap(), original.created().unwrap());
+        assert_eq!(current.mode(), staged.mode());
+        assert_eq!(fs::read_to_string(&stage).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(&source).unwrap(),
+            "the previous revision"
+        );
+
+        let newer = root.path().join("newer");
+        fs::write(&newer, "saved by another program").unwrap();
+        fs::rename(newer, &source).unwrap();
+        assert!(copy(&stage).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_without_an_access_list_does_not_take_that_of_its_folder() {
+        use std::os::unix::fs::MetadataExt;
+        use std::process::Command;
+
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        let grant = Command::new("/bin/chmod")
+            .args(["+a", "everyone allow read,file_inherit"])
+            .arg(&shared)
+            .status()
+            .unwrap();
+        assert!(grant.success());
+        let private = root.path().join("private.md");
+        fs::write(&private, "old").unwrap();
+        let source = shared.join("private.md");
+        fs::rename(private, &source).unwrap();
+        let stage = shared.join("stage");
+        fs::write(&stage, "new").unwrap();
+        let list = |path: &std::path::Path| {
+            let listed = Command::new("/bin/ls")
+                .arg("-le")
+                .arg(path)
+                .output()
+                .unwrap();
+            String::from_utf8(listed.stdout).unwrap()
+        };
+        assert!(!list(&source).contains("everyone"), "{}", list(&source));
+        assert!(list(&stage).contains("everyone"), "{}", list(&stage));
+        let inode = |path: &std::path::Path| (path.metadata().unwrap().ino() as i64).to_string();
+
+        super::copy_file_metadata(&source, &stage, &inode(&source), &inode(&stage)).unwrap();
+
+        assert!(!list(&stage).contains("everyone"), "{}", list(&stage));
+    }
 
     #[test]
     fn publication_preserves_existing_locator_and_can_replace_projection() {

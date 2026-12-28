@@ -33,6 +33,7 @@ import {
   type LocalImportProgressListener,
   localBrainsRoot,
   openLocalBrainRuntime,
+  preserveFileMetadata,
   readImportedMetadata,
   recordImportedBrain,
   refreshBrainSummary,
@@ -667,7 +668,7 @@ async function openLocalFolderBrain(
     });
     search = folderSearch;
     assetStore = diskBackedCatalogAssetStore(
-      new LocalAssetStore({ contentDir, uploadStagingDir }),
+      new LocalAssetStore({ contentDir, uploadStagingDir, preserveFileMetadata }),
       (sha256) => local.assets.pathsForSha256(sha256),
     );
     const registry = local.storage.docRegistry;

@@ -343,6 +343,17 @@ export function stagedFileIdentity(path: string): LandedFileIdentity {
   };
 }
 
+export function redatedFileIdentity(
+  path: string,
+  { fileIdentity }: LandedFileIdentity,
+): LandedFileIdentity {
+  const file = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  const folder = statSync(dirname(path), { bigint: true, throwIfNoEntry: false });
+  const same =
+    file !== undefined && folder !== undefined && `${file.dev}:${file.ino}` === fileIdentity;
+  return { fileIdentity, fileBirth: same ? knownBirth(file, folder) : null };
+}
+
 export async function landedFileIdentity(
   path: string,
   fileIdentity: string | null,

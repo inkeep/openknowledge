@@ -25,6 +25,10 @@ import {
 } from '@inkeep/openknowledge-core/uploads';
 import { uploadOverV1, type V1Upload } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  macFileMetadata,
+  markMacFile,
+} from '../../../test-support/mac-file-metadata.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 
 const PNG = Buffer.from(
@@ -492,6 +496,26 @@ test('a skill file saves at its exact path in a skill folder, and another file u
     field: 'target.folder',
   });
 });
+
+test.runIf(process.platform === 'darwin')(
+  'replacing a local attachment keeps its Finder metadata',
+  async () => {
+    const { folder, host } = await bootFolder();
+    const original = completedAssetResult(
+      await uploadOverV1(host.url, PNG, { name: 'chart.png', parentDocumentPath: 'welcome.md' }),
+    );
+    const path = join(folder, 'media', 'chart.png');
+    markMacFile(path);
+    const before = macFileMetadata(path);
+    completedAssetResult(
+      await uploadOverV1(host.url, OTHER_PNG, {
+        target: { kind: 'replace', assetId: original.asset.id, ifMatch: original.storedEtag },
+      }),
+    );
+    expect(await readFile(path)).toEqual(OTHER_PNG);
+    expect(macFileMetadata(path)).toEqual(before);
+  },
+);
 
 test('a replace target overwrites the file in place, and a stale ifMatch is refused', async () => {
   const { folder, host } = await bootFolder();

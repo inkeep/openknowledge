@@ -28,6 +28,7 @@ import {
 import type { DocKey, Settlement } from './custody-store.ts';
 import { isErrno } from './errno.ts';
 import { messageOf } from './error-message.ts';
+import { fileIdOfIdentity } from './file-id.ts';
 import {
   isSamePath,
   isWithinFolder,
@@ -58,6 +59,7 @@ export type {
   PublishedFile,
 } from './publication.ts';
 
+import { preserveFileMetadata } from './publication-metadata.ts';
 import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 const encoder = new TextEncoder();
@@ -108,6 +110,7 @@ export interface PublicationFsAdapter extends AtomicWriteFsAdapter {
   publish?(from: string, to: string, acceptReadOnly?: boolean): Promise<void>;
   unlink?(path: string, ownedPair?: OwnedPublicationLink): Promise<void>;
   sync?(path: string, acceptReadOnly?: boolean): Promise<void>;
+  copyMetadata?: typeof preserveFileMetadata;
   readonly exchange?: PublicationExchange;
   readonly linkReplace?: PublicationLinkReplace;
 }
@@ -318,7 +321,7 @@ export class Materializer {
   readonly #hostNames: HostNameRules;
   readonly #directorySyncs = new DirectorySyncs();
   #folderSynced: Promise<unknown> | undefined;
-  readonly #keepsModes: boolean;
+  readonly #platform: NodeJS.Platform;
   readonly #acceptReadOnly: boolean;
   readonly #log: Pick<DaemonLogger, 'warn'>;
 
@@ -339,7 +342,7 @@ export class Materializer {
     this.#safety = config.safety;
     this.#log = config.logger ?? getDaemonLogger('materializer');
     this.#hostNames = config.hostNames ?? HOST_NAME_RULES;
-    this.#keepsModes = (config.platform ?? process.platform) !== 'win32';
+    this.#platform = config.platform ?? process.platform;
   }
 
   #landing(relPath: string, cleanIncoming = false, grant?: SafetyGrant): SafetyPermit | undefined {
@@ -615,6 +618,24 @@ export class Materializer {
       );
     if (remaining !== null && mode !== null)
       await this.#carryLateMode(record, paths, remaining, mode, permit);
+    if (
+      this.#platform === 'darwin' &&
+      remaining !== null &&
+      remaining.fileIdentity === record.displacedIdentity &&
+      landed?.fileIdentity === staged.fileIdentity &&
+      equalPublicationBytes(landed.bytes, incomingBytes)
+    ) {
+      this.#checkAdmission(record);
+      crossWith(permit, () =>
+        (this.#fs.copyMetadata ?? preserveFileMetadata)(
+          paths.capture,
+          paths.target,
+          fileIdOfIdentity(remaining.fileIdentity),
+          fileIdOfIdentity(staged.fileIdentity),
+          this.#log,
+        ),
+      );
+    }
     const current = await this.#readSettled(record, paths.target);
     if (current === null || !this.#isPublished(current, record))
       return this.#hold(input.key, record, 'destination-recreated', current?.bytes ?? null, permit);
@@ -1075,7 +1096,7 @@ export class Materializer {
     retained: PublishedFile | null,
     permit: SafetyPermit | undefined,
   ): Promise<number | null> {
-    if (!this.#keepsModes) return null;
+    if (this.#platform === 'win32') return null;
     if (retained === null && record.executable !== true) return null;
     this.#checkAdmission(record);
     const staged = await crossWith(permit, () => lstat(stage));
@@ -1120,7 +1141,7 @@ export class Materializer {
   }
 
   #createdMode(record: PublicationRecord): CreatedMode {
-    return this.#keepsModes && record.displacedIdentity === null
+    return this.#platform !== 'win32' && record.displacedIdentity === null
       ? { executable: record.executable === true }
       : {};
   }
@@ -1231,7 +1252,15 @@ export class Materializer {
       return this.#hold(key, record, unaccounted.reason, unaccounted.bytes, permit);
     const latestHold = await checkDestination(await this.#readSettled(record, paths.target));
     if (latestHold !== null) return latestHold;
-    await this.#removeOwned(key, record, null, permit);
+    await this.#removeOwned(
+      key,
+      record,
+      null,
+      permit,
+      (record.publicationSucceeded &&
+        accounting.destination?.fileIdentity === record.stagedIdentity) ||
+        this.#acceptReadOnly,
+    );
     await this.#clear(key, accounting.publicationId);
     return null;
   }

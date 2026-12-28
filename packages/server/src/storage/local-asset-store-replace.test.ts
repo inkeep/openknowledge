@@ -7,14 +7,16 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { LocalAssetStore } from './local-asset-store.ts';
+import { LocalAssetStore, type LocalAssetStoreOptions } from './local-asset-store.ts';
 
 const staging = vi.hoisted(() => ({ afterCopy: undefined as (() => void) | undefined }));
 
@@ -31,12 +33,14 @@ vi.mock('../fs-traced.ts', async (importOriginal) => {
 
 const ORIGINAL = Buffer.from('original bytes');
 const REPLACEMENT = Buffer.from('replacement bytes');
+const OUTSIDE = 'outside bytes!';
+const LONG_AGO = new Date('2025-01-01T00:00:00Z');
 
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function folderWithAFile() {
+function folderWithAFile(options: Pick<LocalAssetStoreOptions, 'preserveFileMetadata'> = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-asset-replace-')));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const contentDir = join(root, 'content');
@@ -47,7 +51,7 @@ function folderWithAFile() {
   writeFileSync(target, ORIGINAL);
   const staged = join(uploadStagingDir, 'upload-staged');
   writeFileSync(staged, REPLACEMENT);
-  const store = new LocalAssetStore({ contentDir, uploadStagingDir });
+  const store = new LocalAssetStore({ contentDir, uploadStagingDir, ...options });
   const replace = (expectedSha256: string) =>
     store.replace(
       'tool.sh',
@@ -92,6 +96,31 @@ test('an edit that lands while the replacement is being copied is kept', async (
   expect(readFileSync(target, 'utf8')).toBe('edited outside');
   expect(readdirSync(contentDir)).toEqual(['tool.sh']);
 });
+
+test.each([
+  { way: 'into the same file', save: writeFileSync },
+  {
+    way: 'as a new file',
+    save: (path: string, text: string) => {
+      writeFileSync(`${path}.newer`, text);
+      renameSync(`${path}.newer`, path);
+    },
+  },
+])(
+  'a version of the same size that another program saves $way while its marks are copied is kept on a Mac',
+  async ({ save }) => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    onTestFinished(() => platform.mockRestore());
+    const { contentDir, target, replace } = folderWithAFile({
+      preserveFileMetadata: (source) => save(source, OUTSIDE),
+    });
+    utimesSync(target, LONG_AGO, LONG_AGO);
+
+    expect(await replace(sha256(ORIGINAL))).toEqual({ ok: false, reason: 'changed' });
+    expect(readFileSync(target, 'utf8')).toBe(OUTSIDE);
+    expect(readdirSync(contentDir)).toEqual(['tool.sh']);
+  },
+);
 
 test('replacing a file a folder of the same name took the place of answers changed', async () => {
   const { contentDir, target, replace } = folderWithAFile();

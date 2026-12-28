@@ -36,6 +36,7 @@ import {
   partsDigest,
   type UploadLimits,
 } from '@inkeep/openknowledge-core/uploads';
+import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import {
   type Attributes,
   type Meter,
@@ -50,6 +51,10 @@ import {
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
 import { afterAll, afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  macFileMetadata,
+  markMacFile,
+} from '../../../test-support/mac-file-metadata.test-helper.ts';
 import { offlineRenameEvent } from '../../../test-support/offline-rename.test-helper.ts';
 import type { AssetCustody } from './asset-custody.ts';
 import { storedFilesReplacedByDocuments } from './asset-document-handoff.ts';
@@ -3408,6 +3413,48 @@ describe('AssetLane', () => {
     expect(rig.cloud.pathsToSha()).toEqual({ 'good.png': sha256Bytes(synced) });
     expect(rig.cloud.deletes).toEqual([]);
     expect(rig.surface.projected).toEqual([]);
+  });
+
+  test.runIf(process.platform === 'darwin')(
+    'a new version of a synced attachment keeps its Finder metadata',
+    async () => {
+      useFakeClock();
+      const rig = createRig();
+      const record = rig.seedSettled('photo.png', bytes(44, 50));
+      const path = join(rig.folder, 'photo.png');
+      markMacFile(path);
+      const before = macFileMetadata(path);
+      const next = bytes(45, 52);
+      rig.cloud.overwrite(record.assetId, next);
+      await rig.start();
+      await rig.settle();
+      expect(hex(rig.read('photo.png'))).toBe(hex(next));
+      expect(macFileMetadata(path)).toEqual(before);
+    },
+  );
+
+  test('a version that another program saves while a new one arrives is kept on a Mac', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const record = rig.seedSettled('photo.png', bytes(44, 50));
+    const outside = bytes(46, 50);
+    const incoming = bytes(45, 52);
+    const spies = [
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin'),
+      vi.spyOn(nativeConfig, 'copyFileMetadata').mockImplementationOnce(() => {
+        rig.write('photo.png', outside);
+      }),
+    ];
+    onTestFinished(() => {
+      for (const spy of spies) spy.mockRestore();
+    });
+    rig.cloud.overwrite(record.assetId, incoming);
+    await rig.start();
+    await rig.settle();
+    const sibling = rig.files().find((f) => f.startsWith('photo.png.sync-conflict-')) ?? '';
+    expect(rig.files()).toEqual(['photo.png', sibling]);
+    expect(hex(rig.read('photo.png'))).toBe(hex(incoming));
+    expect(hex(rig.read(sibling))).toBe(hex(outside));
   });
 
   test('a re-download and a divergence keep the file mode and stage it readable by its owner only; a materialize creates with the default', async () => {

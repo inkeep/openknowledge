@@ -28,6 +28,7 @@ import {
   type PublicationFsAdapter,
   type PublicationRecord,
   type PublishedFile,
+  preserveFileMetadata,
   publicationArtifactPath,
   readPublicationFile,
   SymlinkCycleError,
@@ -40,6 +41,7 @@ import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-co
 import {
   getLogger,
   serializeError,
+  tracedCopyMetadataSync,
   tracedExchange,
   tracedFlush,
   tracedLink,
@@ -89,6 +91,7 @@ import {
   LOCAL_DISK_NAME_RULES,
   landedFileIdentity,
   type RootIdentity,
+  redatedFileIdentity,
   rootIdentityOf,
   sameRootFolder,
   spelledOnDisk,
@@ -1096,6 +1099,7 @@ export class LocalProjector {
       readonly commitBase: MaterializationCustody['commitBase'];
       readonly beforeCapture?: () => Promise<void>;
       readonly onStaged: (staged: LandedFileIdentity) => void;
+      readonly afterMetadataCopy?: () => void;
     },
   ): Materializer {
     let publication: PublicationRecord | null = null;
@@ -1194,6 +1198,12 @@ export class LocalProjector {
         sync: async (path, acceptReadOnly) => {
           await assertMutation([path], false);
           await (this.#fs.sync ?? syncNatively)(path, acceptReadOnly);
+        },
+        copyMetadata: (...copy) => {
+          tracedCopyMetadataSync(copy[1], () =>
+            (this.#fs.copyMetadata ?? preserveFileMetadata)(...copy),
+          );
+          current?.afterMetadataCopy?.();
         },
         ...(exchange === undefined
           ? {}
@@ -3282,6 +3292,10 @@ export class LocalProjector {
       ticket,
       onStaged: (file) => {
         staged = file;
+      },
+      afterMetadataCopy: () => {
+        if (staged !== undefined)
+          staged = redatedFileIdentity(this.#target(ticket.relPath), staged);
       },
       beforeCapture: async () => {
         const current = await readPublicationFile(this.#target(ticket.relPath));

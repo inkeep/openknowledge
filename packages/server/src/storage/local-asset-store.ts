@@ -21,6 +21,7 @@ import {
   normalizeFsPath,
   tracedChmodSync,
   tracedCopyFile,
+  tracedCopyMetadataSync,
   tracedCreateWriteStream,
   tracedLinkSync,
   tracedMkdirSync,
@@ -56,6 +57,13 @@ import {
 export interface LocalAssetStoreOptions {
   readonly contentDir: string;
   readonly uploadStagingDir: string;
+  readonly preserveFileMetadata?: (
+    source: string,
+    stage: string,
+    sourceInode: string,
+    stageInode: string,
+    logger: typeof storeLog,
+  ) => void;
 }
 
 const MAX_DEDUP_SCAN_CANDIDATES = 1000;
@@ -166,7 +174,10 @@ export class LocalAssetStore implements AssetStore {
   private readonly contentDir: string;
   private readonly uploadStagingDir: string;
 
+  private readonly preserveFileMetadata: LocalAssetStoreOptions['preserveFileMetadata'];
+
   constructor(options: LocalAssetStoreOptions) {
+    this.preserveFileMetadata = options.preserveFileMetadata;
     this.contentDir = resolve(options.contentDir);
     this.uploadStagingDir = resolve(options.uploadStagingDir);
   }
@@ -281,7 +292,25 @@ export class LocalAssetStore implements AssetStore {
         return { ok: false, reason: 'changed' };
       }
       const replaced = { mode: Number(current.mode), gid: Number(current.gid) };
-      tracedChmodSync(restaged, replacedFileMode(replaced, statSync(restaged).gid));
+      const staged = statSync(restaged, { bigint: true });
+      tracedChmodSync(restaged, replacedFileMode(replaced, Number(staged.gid)));
+      const { preserveFileMetadata } = this;
+      if (process.platform === 'darwin' && preserveFileMetadata !== undefined) {
+        tracedCopyMetadataSync(restaged, () =>
+          preserveFileMetadata(
+            target.absolute,
+            restaged,
+            String(current.ino),
+            String(staged.ino),
+            storeLog,
+          ),
+        );
+        const latest = statSync(target.absolute, { bigint: true, throwIfNoEntry: false });
+        if (latest === undefined || !isSameVersion(current, latest)) {
+          releasePublishCopy(restaged, record);
+          return { ok: false, reason: 'changed' };
+        }
+      }
       tracedRenameSync(restaged, target.absolute);
     } catch (err) {
       releasePublishCopy(restaged, record);

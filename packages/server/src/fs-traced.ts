@@ -60,6 +60,10 @@ export const tracedUtimesSync: typeof utimesSync = (path, atime, mtime) =>
     utimesSync(path, atime, mtime),
   );
 
+export function tracedCopyMetadataSync(path: string, copy: () => void): void {
+  withSpanSync('fs.copyMetadataSync', { attributes: buildAttrs('copyMetadataSync', path) }, copy);
+}
+
 function byteLength(data: string | Uint8Array | ArrayBufferView): number {
   if (typeof data === 'string') return Buffer.byteLength(data, 'utf-8');
   if (data instanceof Uint8Array) return data.byteLength;

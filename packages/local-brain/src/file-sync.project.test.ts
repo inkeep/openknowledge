@@ -1,14 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { publicationArtifactPath } from '@inkeep/openknowledge-daemon';
+import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import {
+  macFileMetadata,
+  markMacFile,
+} from '../../../test-support/mac-file-metadata.test-helper.ts';
 import {
   forgetNativeSubscriptions,
   nativeSubscriptionOn,
@@ -257,6 +262,56 @@ test('an outside file no watcher event has reported yet ends where a full pass e
   });
   expect(projection).toEqual(fullPass);
 });
+
+test.runIf(process.platform === 'linux')(
+  'the watcher recognizes a projected edit after the metadata copy changes the timestamps',
+  async () => {
+    const f = await openFolder({ 'note.md': '# Note\n' });
+    const path = join(f.folder, 'note.md');
+    const modified = new Date('2025-05-12T12:00:00Z');
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    vi.spyOn(nativeConfig, 'copyFileMetadata').mockImplementation((_source, destination) => {
+      utimesSync(destination, modified, modified);
+    });
+    await f.writeThroughApp(storedDocumentPath('note.md'), '# Saved\n');
+    await f.runtime.files.project();
+    expect((await stat(path)).mtime).toEqual(modified);
+    const passes = f.passes.length;
+    await f.deliver(['update', 'note.md']);
+    await f.runtime.files.project();
+    expect(f.passes).toHaveLength(passes);
+    expect(await f.read('note.md')).toBe('# Saved\n');
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test.runIf(process.platform === 'darwin')(
+  'a projected edit keeps Finder metadata and records the original creation date on the new file',
+  async () => {
+    const f = await openFolder({ 'note.md': '# Note\n' });
+    const path = join(f.folder, 'note.md');
+    markMacFile(path);
+    const before = macFileMetadata(path);
+    await f.writeThroughApp(storedDocumentPath('note.md'), '# Saved\n');
+    await f.runtime.files.project();
+
+    expect(await f.read('note.md')).toBe('# Saved\n');
+    expect(macFileMetadata(path)).toEqual(before);
+    const file = await stat(path, { bigint: true });
+    const mapping = await f.runtime.project.db.query(
+      'SELECT file_identity, file_birth FROM doc_mapping WHERE rel_path = ?',
+      ['note.md'],
+    );
+    expect(mapping.rows).toEqual([
+      { file_identity: `${file.dev}:${file.ino}`, file_birth: String(before.birth) },
+    ]);
+    const passes = f.passes.length;
+    await f.deliver(['update', 'note.md']);
+    await f.runtime.files.project();
+    expect(f.passes).toHaveLength(passes);
+    expect(f.errors).toEqual([]);
+  },
+);
 
 const STAGED_PUBLICATION = publicationArtifactPath(
   'new.md',

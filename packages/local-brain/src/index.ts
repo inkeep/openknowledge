@@ -1,4 +1,4 @@
-export { FolderLockedError } from '@inkeep/openknowledge-daemon';
+export { FolderLockedError, preserveFileMetadata } from '@inkeep/openknowledge-daemon';
 export { diskBackedCatalogAssetStore } from './asset-store.ts';
 export {
   type BrainDirectoryComparison,

@@ -29,6 +29,7 @@ const nativeConfig = loadNativeConfigOrThrow();
 
 export const FileLock = nativeConfig.FileLock;
 export const adoptSystemCrashReporter = nativeConfig.adoptSystemCrashReporter;
+export const copyFileMetadata = nativeConfig.copyFileMetadata;
 export const createNewFile = nativeConfig.createNewFile;
 export const exchangeFiles = nativeConfig.exchangeFiles;
 export const exchangeSupported = nativeConfig.exchangeSupported;

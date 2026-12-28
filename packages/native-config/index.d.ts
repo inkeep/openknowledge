@@ -7,6 +7,8 @@ export declare class FileLock {
 
 export declare function adoptSystemCrashReporter(): void
 
+export declare function copyFileMetadata(source: string, destination: string, sourceInode: string, destinationInode: string): void
+
 export declare function createNewFile(from: string, to: string): boolean
 
 export declare function exchangeFiles(from: string, to: string): boolean

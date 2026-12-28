@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   chownSync,
@@ -13,8 +14,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import {
+  macFileMetadata,
+  markMacFile,
+} from '../../../test-support/mac-file-metadata.test-helper.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import {
   daemonFsAdapter,
@@ -24,6 +29,18 @@ import {
 } from './materializer.ts';
 import { createNativeExchange } from './publication-exchange.ts';
 import { createLinkReplace } from './publication-link-replace.ts';
+
+const metadata = vi.hoisted((): { copy: (() => void) | undefined | null } => ({ copy: null }));
+
+vi.mock('@inkeep/openknowledge-native-config', async (importOriginal) => {
+  const native = await importOriginal<typeof import('@inkeep/openknowledge-native-config')>();
+  return {
+    ...native,
+    get copyFileMetadata() {
+      return metadata.copy === null ? native.copyFileMetadata : metadata.copy;
+    },
+  };
+});
 
 const key: DocKey = { workspaceId: 'mode-workspace', docId: 'scripts/run' };
 const encoder = new TextEncoder();
@@ -72,6 +89,58 @@ describe('the mode of a file the daemon publishes', () => {
     custody.close();
     rmSync(folder, { recursive: true, force: true });
   });
+
+  test.runIf(process.platform === 'darwin').for([
+    { way: 'in two steps', adapter: daemonFsAdapter },
+    {
+      way: 'by link and rename',
+      adapter: { ...daemonFsAdapter, linkReplace: createLinkReplace() },
+    },
+    { way: 'by swap', adapter: { ...daemonFsAdapter, exchange: createNativeExchange() } },
+  ])(
+    'a cloud edit published $way keeps Finder metadata, the ACL and creation date',
+    async ({ adapter }) => {
+      const writer = materializer({ fsAdapter: adapter, acceptReadOnly: false });
+      await writer.materialize(input('one', 1, null));
+      const swap = adapter.exchange && vi.spyOn(adapter.exchange, 'swap');
+      const replace = adapter.linkReplace && vi.spyOn(adapter.linkReplace, 'replace');
+      markMacFile(target);
+      execFileSync('/bin/chmod', ['+a', 'everyone deny write', target]);
+      const before = macFileMetadata(target);
+      expect((await writer.materialize(input('two', 2, 'one'))).kind).toBe('settled');
+      expect(readFileSync(target, 'utf8')).toBe('two');
+      expect(macFileMetadata(target)).toEqual(before);
+      if (swap) expect(swap).toHaveResolvedWith(true);
+      if (replace) expect(replace).toHaveResolvedWith(true);
+    },
+  );
+
+  test.for(['missing', 'refused'])(
+    'a $0 metadata operation warns once and never holds back a save',
+    async (failure) => {
+      const warn = vi.fn();
+      const writer = materializer({ platform: 'darwin', logger: { warn } });
+      const attempt = vi.fn(() => {
+        throw new Error('Metadata refused');
+      });
+      metadata.copy = failure === 'missing' ? undefined : attempt;
+      try {
+        await writer.materialize(input('one', 1, null));
+        expect(warn).not.toHaveBeenCalled();
+        expect(attempt).not.toHaveBeenCalled();
+        expect((await writer.materialize(input('two', 2, 'one'))).kind).toBe('settled');
+        expect((await writer.materialize(input('three', 3, 'two'))).kind).toBe('settled');
+        expect(readFileSync(target, 'utf8')).toBe('three');
+        rmSync(target);
+        expect((await writer.materialize(input('restored', 4, null))).kind).toBe('settled');
+        expect((await writer.materialize(input('conflict', 5, 'stale'))).kind).toBe('held');
+        expect(warn).toHaveBeenCalledTimes(1);
+        if (failure === 'refused') expect(attempt).toHaveBeenCalledTimes(2);
+      } finally {
+        metadata.copy = null;
+      }
+    },
+  );
 
   test('a file the cloud marks executable is created executable for its owner only under umask 077, and the result reports the bit', async () => {
     const result = await materializer().materialize(input('#!/bin/sh\necho hi\n', 1, null, true));
@@ -138,6 +207,37 @@ describe('the mode of a file the daemon publishes', () => {
       await expect(
         materializer({ acceptReadOnly: false }).materialize(input('two\n', 2, 'one\n')),
       ).rejects.toThrow(/permission denied/i);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a save that stopped at its last step ends after a restart also when its page is write-protected',
+    async () => {
+      await materializer().materialize(input('one\n', 1, null));
+      const stopped = new Error('Stopped at the last flush');
+      const sync = async () => {
+        throw stopped;
+      };
+      await expect(
+        materializer({ fsAdapter: { ...daemonFsAdapter, sync } }).materialize(
+          input('two\n', 2, 'one\n'),
+        ),
+      ).rejects.toBe(stopped);
+      chmodSync(target, 0o444);
+
+      const restarted = materializer({ acceptReadOnly: false });
+      const recovered = await restarted.materialize(input('two\n', 3, 'one\n'));
+
+      if (recovered.kind !== 'recovered' || recovered.file === null)
+        throw new Error('Expected the page of the stopped save');
+      expect(
+        await restarted.retirePublication(key, {
+          publicationId: recovered.publicationId,
+          versions: [recovered.file.bytes],
+          destination: recovered.file,
+        }),
+      ).toBeNull();
+      expect(readFileSync(target, 'utf8')).toBe('two\n');
     },
   );
 

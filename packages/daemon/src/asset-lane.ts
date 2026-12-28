@@ -164,6 +164,7 @@ import { resolveWriteTargetWithinFolder, WriteEscapeError } from './folder-escap
 import type { RecoveredAsset } from './folder-sync/local-phases.ts';
 import { nameRouter } from './lane.ts';
 import { createDaemonLogger, type DaemonLogger } from './logger.ts';
+import { preserveFileMetadata } from './publication-metadata.ts';
 import { type PublishTempEntry, sweepPublishTemps } from './publish-temp-sweep.ts';
 import type { StagingCopies } from './staging-copies.ts';
 import { DEFAULT_RETRY_BACKOFF_MS, jitterBackoff } from './stuck-registry.ts';
@@ -4763,14 +4764,23 @@ export class AssetLane {
   async #replaceWithStaged(
     staging: string,
     abs: string,
+    expected: StatHints,
     mode: number,
     landing: SafetyPermit | undefined,
     assertAdmitted: () => void,
-  ): Promise<StatHints> {
+  ): Promise<StatHints | null> {
     assertAdmitted();
     await this.#fs.chmod(staging, mode);
     const staged = await this.#stagedHints(staging);
     assertAdmitted();
+    if (process.platform === 'darwin') {
+      crossWith(landing, () =>
+        preserveFileMetadata(abs, staging, expected.ino, staged.ino, this.#log),
+      );
+      const latest = await this.#fs.lstat(abs);
+      if (latest.kind !== 'file' || !sameStatHints(latest.hints, expected)) return null;
+      assertAdmitted();
+    }
     await crossWith(landing, () => this.#fs.rename(staging, abs));
     return staged;
   }
@@ -5210,10 +5220,15 @@ export class AssetLane {
     const hints = await this.#replaceWithStaged(
       staging,
       abs,
+      probe.hints,
       await this.#keptMode(staging, probe, record.executable),
       landing,
       () => this.#assertAssetAdmitted(at, record.path),
     );
+    if (hints === null) {
+      this.#dirty.set(pathFold(at), at);
+      return;
+    }
     this.#custody.settleBytes(this.#ws, record.assetId, {
       sha256: fetched.sha256,
       byteLength: fetched.byteLength,

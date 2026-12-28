@@ -293,6 +293,7 @@ export {
   type LinkReplaceOptions,
   type PublicationLinkFallback,
 } from './publication-link-replace.ts';
+export { preserveFileMetadata } from './publication-metadata.ts';
 export {
   type DetectConfig,
   type DetectedOp,
