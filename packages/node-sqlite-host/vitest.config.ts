@@ -14,6 +14,7 @@ export const NODE_SQLITE_HOST_ISOLATED_TEST_FILES: readonly string[] = [
 ];
 
 const MEASURED_CI_RUNNER_CPUS = 4;
+const MEASURED_CI_PROCESSES = 8;
 
 const ciLinuxWorkersFor = (
   platform: string,
@@ -21,7 +22,7 @@ const ciLinuxWorkersFor = (
   cpus: number,
 ): { maxWorkers?: number } =>
   ci && platform === 'linux' && cpus === MEASURED_CI_RUNNER_CPUS
-    ? { maxWorkers: MEASURED_CI_RUNNER_CPUS }
+    ? { maxWorkers: MEASURED_CI_PROCESSES }
     : {};
 
 const nodeSqliteHost = withSharedWorkers(
