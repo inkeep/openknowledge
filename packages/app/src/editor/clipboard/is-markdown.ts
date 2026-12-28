@@ -1,3 +1,4 @@
+import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
 import type { ClipboardSource } from './detect-source.ts';
 
 const FENCE_RE = /^```/m;
@@ -34,13 +35,18 @@ const SIGNS_IN_TEXT = [
   BLOCKQUOTE_RE,
   INLINE_CODE_RE,
   STRONG_STAR_RE,
-  STRONG_UNDER_RE,
   STRIKE_RE,
   SINGLE_STAR_EM_RE,
   SINGLE_UNDER_EM_RE,
 ];
 const SECTION_TITLE_RE = /^#{2,6} .*\n[ \t]*$/m;
 const LIST_OR_TABLE_LINE_RE = /^[ \t]*(?:[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
+const NUMBERED_LINE_RE = /^ {0,3}(\d+)[.)] /;
+const MARKER_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
+const OPENS_TEXT_RE = /: [|>][-+]?$/;
+const SETTING_RE = /^[ \t]*[\w.-]+:(?:\s|$)/;
+const HTML_RE = /^[ \t]*<[a-z!/]/i;
+const LINK_DEFINITION_RE = /^[ \t]*\[[^\]\n]+\]:[ \t]*$/;
 const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
 const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
 const DIFF_OR_COMMENT_RE = /^(?:\+ |[ \t]*(?:\/\*|\*\/))/m;
@@ -68,8 +74,66 @@ function isWritten(line: string): boolean {
   return LIST_OR_TABLE_LINE_RE.test(line) || isSentence(line);
 }
 
+function widthOf(start: string): number {
+  return start.replaceAll('\t', '    ').length;
+}
+
+function indentation(line: string): number {
+  return widthOf(line.slice(0, line.search(/[^ \t]/)));
+}
+
+function withoutFencedCode(sample: string): string {
+  const isInFence = createCodeFenceTracker();
+  return sample
+    .split('\n')
+    .map((line) => (isInFence(line) || line.trim() === '' ? '' : line))
+    .join('\n');
+}
+
+function isNestedBelow(line: string, above: string, margin: number): boolean {
+  if (LIST_OR_TABLE_LINE_RE.test(line) || LINK_DEFINITION_RE.test(above)) return false;
+  const marker = above.match(MARKER_RE)?.[0];
+  if (marker === undefined) return indentation(line) >= Math.max(margin, indentation(above)) + 2;
+  const opensLines = OPENS_TEXT_RE.test(above) || (above.endsWith(':') && SETTING_RE.test(line));
+  return opensLines && indentation(line) >= widthOf(marker) + 2;
+}
+
+function wouldLoseIndentation(text: string): boolean {
+  const shared = filledLines(text)
+    .slice(1)
+    .reduce((least, line) => Math.min(least, indentation(line)), Infinity);
+  const margin = shared < 4 ? shared : 0;
+  return text.split(/\n{2,}/).some((block) => {
+    const lines = block.split('\n');
+    if (HTML_RE.test(block) || indentation(block) >= margin + 4) return false;
+    return lines.slice(1).some((line, index) => isNestedBelow(line, lines[index] ?? '', margin));
+  });
+}
+
+function numberedLists(text: string): number[][] {
+  const lists: number[][] = [[]];
+  let above = '';
+  for (const line of text.split('\n')) {
+    const number = line.match(NUMBERED_LINE_RE)?.[1];
+    if (number !== undefined) lists.at(-1)?.push(Number(number));
+    else if (/^#{1,6} /.test(line) || (above === '' && /^\S/.test(line))) lists.push([]);
+    above = line;
+  }
+  return lists;
+}
+
+function hasNumbersThatJump(text: string): boolean {
+  return numberedLists(withoutFencedCode(text)).some(
+    ([first = 0, ...rest]) =>
+      rest.some((number, index) => number !== first + index + 1) &&
+      rest.some((number) => number !== first),
+  );
+}
+
 function isMarkedUpText(sample: string): boolean {
   if (DIFF_OR_COMMENT_RE.test(sample)) return false;
+  const unfenced = withoutFencedCode(sample);
+  if (hasNumbersThatJump(sample) || wouldLoseIndentation(unfenced)) return false;
   if (SECTION_TITLE_RE.test(sample)) return true;
   if (!SIGNS_IN_TEXT.some((sign) => sign.test(sample))) return false;
   const lines = filledLines(sample);
@@ -104,7 +168,7 @@ export function hasEnoughSigns(text: string): boolean {
   if (FENCE_RE.test(sample)) signals++;
   if (HEADING_RE.test(sample)) signals++;
   if (BULLET_RE.test(sample)) signals++;
-  if (NUMBERED_RE.test(sample)) signals++;
+  if (NUMBERED_RE.test(sample) && !hasNumbersThatJump(sample)) signals++;
   if (INLINE_LINK_RE.test(sample)) signals++;
   if (TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample)) signals++;
   if (MATH_BLOCK_RE.test(sample)) signals++;

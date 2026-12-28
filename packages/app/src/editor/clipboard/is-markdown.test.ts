@@ -81,6 +81,59 @@ test.each([
     ),
   ],
   [
+    'an answer copied from a terminal, with a margin',
+    `Here is the plan.\n${numbered(12, (n) => `  **Step ${n}** takes a morning in the garden.`)}`,
+  ],
+  [
+    'a title, code in a fence and sentences',
+    `## Beds\n\n\`\`\`py\nfor bed in beds:\n    water(bed)\n\`\`\`\n\n${numbered(12, () => 'We watered the beds.')}`,
+  ],
+  [
+    'a title and Markdown shown in a longer fence',
+    `## Beds\n\n\`\`\`\`md\n\`\`\`py\nfor bed in beds:\n    water(bed)\n\`\`\`\n\`\`\`\`\n\n${numbered(12, () => 'We watered the beds.')}`,
+  ],
+  [
+    'a title and commands in an indented block',
+    `## Water the beds\n\nOpen the pump first:\n\n    pump open\n    if dry:\n        pump wait\n\n${numbered(9, () => 'We watered the beds.')}`,
+  ],
+  [
+    'a title and nested HTML',
+    `## Beds\n\n<p align="center">\n  <img src="beds.png">\n</p>\n\n${numbered(10, () => 'We watered the beds.')}`,
+  ],
+  [
+    'a title and link addresses on lines of their own',
+    `## Beds\n\n${numbered(10, () => 'We watered the beds.')}\n\n[plan]:\n  https://example.com/plan\n[map]:\n  https://example.com/map`,
+  ],
+  [
+    'a title and points that go on further to the right',
+    `## Beds\n\n${numbered(8, (n) => `- Bed ${n} is dry and\n    needs a lot of water.`)}`,
+  ],
+  [
+    'a title and points set in below a sentence',
+    `## Beds\n\nThese beds are dry:\n${numbered(10, (n) => `  - Bed ${n}`)}`,
+  ],
+  [
+    'points that end in a colon, each with a sentence set in below it',
+    numbered(6, (n) => `- Before bed ${n}:\n    Confirm that the pump is open.`),
+  ],
+  [
+    'two lists in a text, the second one going on',
+    '1. Open the pump\n2. Wait\n\nThen look at the beds.\n\n4. Close the pump\n5. Go home',
+  ],
+  ['a list whose numbers are all the same', '1. Open the pump\n1. Wait\n1. Close the pump'],
+  [
+    'a list and years in a fence',
+    `1. Open the pump\n2. Wait\n\n\`\`\`\n1992. Beans\n1995. Peas\nbeds = 2\nlitres = 3\npump = 1\n\`\`\``,
+  ],
+  [
+    'a title and years in a fence',
+    `## Beds\n\n\`\`\`\n1992. Beans\n1995. Peas\n\`\`\`\n\n${numbered(12, () => 'We watered the beds.')}`,
+  ],
+  [
+    'a title and points with a line below',
+    `## Beds\n\n${numbered(8, (n) => `- Bed ${n}\n\n  Bed ${n} is dry.`)}`,
+  ],
+  [
     'a Japanese text with a link',
     `${numbered(11, () => '今日は庭で豆とトマトを植えました。')}\n[地図](map.md)を見てください。今日は庭です。`,
   ],
@@ -101,6 +154,48 @@ test.each([
   [
     'a settings file with a list',
     `# When to water\nbeds:\n${numbered(6, (n) => `  - name: bed ${n}\n    litres: ${n}`)}`,
+  ],
+  [
+    'a program with a comment that looks like a title',
+    `import csv\n\n## Read the beds\n\nwith open("beds.csv") as f:\n    for bed in csv.reader(f):\n        if bed:\n            print(bed)\n\nprint("Done")`,
+  ],
+  [
+    'a function with a long description',
+    `def water(bed):\n    """Water *one* bed.\n\n${numbered(12, () => '    We watered the beds.')}\n    """\n    return pump(bed)`,
+  ],
+  [
+    'a class with a blank line below its name',
+    `class Bed:\n\n    def __init__(self):\n        self.open()\n\n${numbered(4, () => '    def water(self, gardener, pump):\n        return pump.open(self, gardener)\n')}`,
+  ],
+  [
+    'settings with a comment that looks like a title',
+    `## Water\n\non: morning\njobs:\n  water:\n    runs-on: pump\n    steps:\n      - run: open\n      - run: wait\n      - run: close`,
+  ],
+  [
+    'settings that are a list',
+    `## Water\n\n- hosts: garden\n  tasks:\n    - name: open\n      pump:\n        state: on\n${numbered(8, (n) => `    - name: bed ${n}`)}`,
+  ],
+  [
+    'settings with commands in a list',
+    `## Water\n\nsteps:\n${numbered(6, (n) => `- run: |\n    pump open ${n}\n    pump wait`)}`,
+  ],
+  [
+    'settings under names in a list',
+    `## Water\n\nsteps:\n${numbered(8, (n) => `- bed${n}:\n    litres: ${n}`)}`,
+  ],
+  [
+    'the holidays of a year',
+    '1. Januar – Neujahr\n6. Januar – Heilige Drei Könige\n1. Mai – Tag der Arbeit\n8. August – Friedensfest\n15. August – Mariä Himmelfahrt\n3. Oktober – Tag der Deutschen Einheit\n31. Oktober – Reformationstag\n1. November – Allerheiligen\n25. Dezember – Weihnachten\n26. Dezember – Zweiter Weihnachtstag',
+  ],
+  ['three dates', '3. oktober: Kari\n25. desember: Ola\n26. desember: Nils'],
+  ['the turn of a year', '30. Dezember: Ola\n31. Dezember: Nils\n1. Januar: Kari'],
+  [
+    'years that come up more than once, set in below a title',
+    `## Garden\n\n${numbered(16, (n) => `  ${2000 + Math.floor(n / 2)}. We planted another bed of beans.`)}`,
+  ],
+  [
+    'years with what happened in them',
+    `# Garden\n\n${numbered(16, (n) => `${1990 + 3 * n}. We planted another bed of beans.`)}`,
   ],
   ['a log', numbered(12, (n) => `2026-04-0${n % 10} 07:00:00 INFO bed=${n} watered in 12ms`)],
   [
