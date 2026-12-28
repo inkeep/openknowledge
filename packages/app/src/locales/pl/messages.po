@@ -812,6 +812,9 @@ msgstr "Nie zapisano {file}, ponieważ nie udało się go odczytać, aby porówn
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "Nie zapisano {file}, ponieważ plik ciągle zmieniał się poza OpenKnowledge. Twoje edycje pozostają tutaj, a zapis zostanie ponowiony."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "Nie zapisano {file}, ponieważ czegoś na stronie nie da się w nim zapisać, często tego, co wklejono jako ostatnie. Usuń to, aby zapisać stronę. Do tego czasu zachowaj kopię swoich edycji."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "Nie zapisano {file}. Plik zmieniono poza OpenKnowledge, a tej wersji nie udało się zachować w folderze kopii zapasowych, więc plik nie został nadpisany. Twoje edycje pozostają tutaj, a zapis zostanie ponowiony."
 

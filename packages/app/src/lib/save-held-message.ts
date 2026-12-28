@@ -22,6 +22,10 @@ const KNOWN_CAUSE_MESSAGES = {
     message:
       '{file} was not saved because it could not be read to compare it with outside changes, so the file was not written over. Your edits stay here, and saving is tried again.',
   }),
+  not_written: msg({
+    message:
+      "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits.",
+  }),
 } satisfies Record<KnownSaveHeldCause, MessageDescriptor>;
 
 const UNKNOWN_CAUSE_MESSAGE = msg({

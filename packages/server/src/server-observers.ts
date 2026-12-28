@@ -535,6 +535,7 @@ export interface SetupServerObserversOpts {
   lossRing?: LossCaptureSink;
   onDeriveTimingDefer?: (snapshot: { canonicalWitness: string; rawWitness: string }) => void;
   onReDeriveBackstop?: (rounds: number) => void;
+  onSaveHeld?: (isHeld: boolean) => void;
   attachedFragment?: AttachedFragment;
   isPageReadFromText?: boolean;
   parseEquivalenceMemo?: ParseEquivalenceMemo;
@@ -756,6 +757,14 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let consecutiveDeriveTimingDefers = 0;
   let pendingDuplicationRecovery = false;
   let pendingSplitBrainRederive = false;
+  let didLastWriteFail = false;
+
+  let isSaveHeld: boolean | undefined;
+  const reportSaveHeld = (isHeld: boolean): void => {
+    if (isHeld === isSaveHeld) return;
+    isSaveHeld = isHeld;
+    opts.onSaveHeld?.(isHeld);
+  };
 
   const fixedPointBackstopEnabled = opts.fixedPointBackstopEnabled !== false;
   const preDrainEnabled = opts.preDrainEnabled !== false;
@@ -1044,10 +1053,19 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     consecutiveDeriveTimingDefers = 0;
   };
 
+  const forgetLastWritten = (): void => {
+    lastSyncedCanonicalMd = '';
+    lastSyncedYTextBytes = '';
+    headWitness = undefined;
+    canonicalWitnessCoherent = false;
+  };
+
   const runObserverASyncImpl = (
     beforePublication: boolean,
     transactions: readonly Y.Transaction[] | undefined,
   ): boolean => {
+    if (didLastWriteFail && ytext.toString() !== lastSyncedYTextBytes) forgetLastWritten();
+    didLastWriteFail = false;
     try {
       const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
       const json = page.toJSON();
@@ -1641,12 +1659,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             '[Server Observer A] Baseline recovery also failed',
           ),
         );
-        if (!beforePublication) {
-          lastSyncedCanonicalMd = '';
-          lastSyncedYTextBytes = '';
-          headWitness = undefined;
-          canonicalWitnessCoherent = false;
-        }
+        didLastWriteFail = true;
+        reportSaveHeld(true);
       }
       return false;
     }
@@ -1931,13 +1945,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     } finally {
       draining = false;
       transactionsDuringDrain = [];
+      if (!didLastWriteFail || !fragmentMutatedSinceConverge) reportSaveHeld(false);
     }
   };
 
   const printsTheSame = (): boolean => {
-    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON();
-    const body = mdManager.serialize(page);
-    return composeDerivedBodyMd(readCurrentFm(), body).md === lastConvergedFragmentMd;
+    try {
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON();
+      const body = mdManager.serialize(page);
+      return composeDerivedBodyMd(readCurrentFm(), body).md === lastConvergedFragmentMd;
+    } catch {
+      return false;
+    }
   };
 
   const writeWaitingSpelling = (): void => {
@@ -2163,6 +2182,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     fragmentMutatedSinceConverge = true;
     afterAll(doc, []);
   }
+  if (!fragmentMutatedSinceConverge) reportSaveHeld(false);
 
   return () => {
     detachQuiescence();

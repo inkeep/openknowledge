@@ -812,6 +812,9 @@ msgstr "{file} tidak disimpan karena tidak bisa dibaca untuk dibandingkan dengan
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} tidak disimpan karena terus berubah dari luar OpenKnowledge. Suntingan Anda tetap di sini, dan penyimpanan akan dicoba lagi."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} tidak disimpan karena ada sesuatu di halaman yang tidak bisa ditulis ke file itu, sering kali yang terakhir ditempel. Hapus bagian itu untuk menyimpan halaman. Sampai saat itu, simpan salinan suntingan Anda."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} tidak disimpan. File ini diubah dari luar OpenKnowledge, dan versi tersebut tidak bisa disimpan di folder cadangan, jadi file tidak ditimpa. Suntingan Anda tetap di sini, dan penyimpanan akan dicoba lagi."
 

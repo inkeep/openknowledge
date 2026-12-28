@@ -1,4 +1,5 @@
 import {
+  type DocNoticeHoldCause,
   type DocNoticeWire,
   docNoticeFromRecord,
   storedDocNoticeHoldCause,
@@ -19,7 +20,11 @@ import {
 import { getLogger } from '@inkeep/openknowledge-server';
 import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 
-const REASON = 'document-not-utf8';
+const HELD_SAVE_REASONS = {
+  not_utf8: 'document-not-utf8',
+  not_written: 'document-not-written',
+} as const satisfies Partial<Record<DocNoticeHoldCause, string>>;
+type HeldSaveCause = keyof typeof HELD_SAVE_REASONS;
 const log = getLogger('store-document-notices');
 
 interface NoticeRow {
@@ -52,8 +57,14 @@ const NOTICE_ORDER = timeIdOrder(
 const SQL_DIRECTION = { asc: 'ASC', desc: 'DESC' } as const;
 const SEEK_OPERATOR = { asc: '>', desc: '<' } as const;
 const FIRST_AT_SQL = "(detail ->> 'firstAt')";
+const LISTED_REASONS = [
+  ...Object.values(HELD_SAVE_REASONS),
+  KEPT_VERSION_NOTICE_REASON,
+  HOST_DOCUMENT_NOTICE_REASON,
+] as const;
+const LISTED_REASONS_SQL = `reason IN (${LISTED_REASONS.map(() => '?').join(', ')})`;
 const LISTED_NOTICE_SQL = `SELECT id, doc_id, reason, detail, ${FIRST_AT_SQL} AS first_at FROM notice
-  WHERE workspace_id = ? AND actor = ? AND reason IN (?, ?, ?)`;
+  WHERE workspace_id = ? AND actor = ? AND ${LISTED_REASONS_SQL}`;
 const NOTICE_SEEK_SQL = `(${FIRST_AT_SQL} ${SEEK_OPERATOR[NOTICE_ORDER.time.direction]} ? OR (${FIRST_AT_SQL} = ? AND id ${SEEK_OPERATOR[NOTICE_ORDER.id.direction]} ?))`;
 const NOTICE_ORDER_SQL = `ORDER BY ${FIRST_AT_SQL} ${SQL_DIRECTION[NOTICE_ORDER.time.direction]}, id ${SQL_DIRECTION[NOTICE_ORDER.id.direction]}`;
 
@@ -77,8 +88,6 @@ interface RowNotice {
   readonly resolved: KeptVersionNoticeState | undefined;
   readonly notice: DocNoticeWire | undefined;
 }
-
-const LISTED_REASONS = [REASON, KEPT_VERSION_NOTICE_REASON, HOST_DOCUMENT_NOTICE_REASON] as const;
 
 const STORED_PATH = 'docName';
 
@@ -107,6 +116,10 @@ function detailOf(row: NoticeRow): NoticeDetail {
   return value as NoticeDetail;
 }
 
+function heldSaveCause({ reason }: ListedNoticeRow): HeldSaveCause {
+  return reason === HELD_SAVE_REASONS.not_written ? 'not_written' : 'not_utf8';
+}
+
 export class StoreDocumentNotices {
   readonly #db: BrainDb;
   readonly #brainId: string;
@@ -120,12 +133,17 @@ export class StoreDocumentNotices {
     this.#signal = signal;
   }
 
-  async observe(unreadable: readonly string[]): Promise<void> {
-    const current = new Map(unreadable.map((file) => [file, file]));
+  async observe(
+    cause: HeldSaveCause,
+    held: Iterable<string>,
+    fileOf: (documentPath: string) => string = (documentPath) => documentPath,
+  ): Promise<void> {
+    const reason = HELD_SAVE_REASONS[cause];
     const changes = await this.#db.transaction((tx) => {
+      const current = new Map(Array.from(held, (path) => [path, fileOf(path)]));
       const rows = tx.query<NoticeRow>(
         'SELECT id, detail FROM notice WHERE workspace_id = ? AND actor = ? AND reason = ? ORDER BY id',
-        [this.#workspaceId, ACTOR, REASON],
+        [this.#workspaceId, ACTOR, reason],
       ).rows;
       let raised = 0;
       let withdrawn = 0;
@@ -157,7 +175,7 @@ export class StoreDocumentNotices {
           [
             this.#workspaceId,
             ACTOR,
-            REASON,
+            reason,
             JSON.stringify({
               [STORED_PATH]: documentPath,
               file,
@@ -172,7 +190,7 @@ export class StoreDocumentNotices {
     });
     if (changes.raised + changes.withdrawn + changes.retargeted > 0) {
       log.info(
-        { ...changes, cause: storedDocNoticeHoldCause('not_utf8') },
+        { ...changes, cause: storedDocNoticeHoldCause(cause) },
         'Store document notices changed',
       );
       this.#signal();
@@ -250,6 +268,7 @@ export class StoreDocumentNotices {
         notice: 'notice' in resolved ? docNoticeFromRecord(resolved.notice) : undefined,
       };
     const detail = detailOf(row);
+    const cause = heldSaveCause(row);
     return {
       resolved,
       notice: detail.dismissed
@@ -259,7 +278,7 @@ export class StoreDocumentNotices {
             path: detail[STORED_PATH],
             file: detail.file,
             kind: 'save_held',
-            cause: 'not_utf8',
+            cause,
             createdAt: detail.firstAt,
             lastAt: detail.firstAt,
             events: 1,
@@ -280,15 +299,8 @@ export class StoreDocumentNotices {
       return false;
     const cause = await this.#db.transaction((tx): string | undefined => {
       const row = tx.query<ListedNoticeRow>(
-        'SELECT id, doc_id, reason, detail FROM notice WHERE id = ? AND workspace_id = ? AND actor = ? AND reason IN (?, ?, ?)',
-        [
-          numericId,
-          this.#workspaceId,
-          ACTOR,
-          REASON,
-          KEPT_VERSION_NOTICE_REASON,
-          HOST_DOCUMENT_NOTICE_REASON,
-        ],
+        `SELECT id, doc_id, reason, detail FROM notice WHERE id = ? AND workspace_id = ? AND actor = ? AND ${LISTED_REASONS_SQL}`,
+        [numericId, this.#workspaceId, ACTOR, ...LISTED_REASONS],
       ).rows[0];
       if (row === undefined) return undefined;
       const resolved = this.#resolved(tx, row);
@@ -311,7 +323,7 @@ export class StoreDocumentNotices {
         numericId,
         this.#workspaceId,
       ]);
-      return storedDocNoticeHoldCause('not_utf8');
+      return storedDocNoticeHoldCause(heldSaveCause(row));
     });
     if (cause === undefined) return false;
     log.info({ cause }, 'Store document notice dismissed');

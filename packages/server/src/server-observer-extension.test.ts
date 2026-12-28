@@ -886,10 +886,12 @@ function loadEarlierPage(
   {
     file = earlier + BELOW,
     authorship = savedWith(earlier + BELOW, earlier),
-  }: { file?: string; authorship?: TextAuthorship } = {},
+    ...extension
+  }: { file?: string; authorship?: TextAuthorship } & Partial<ServerObserverExtensionOptions> = {},
 ) {
   return load(file, now + BELOW, 'notes', mdManager, {
     readTextAuthorship: async () => authorship,
+    ...extension,
   });
 }
 
@@ -1107,6 +1109,132 @@ describe('a page with edits that the server never wrote into its text', () => {
 
     expect(document.getText('source').toString()).toBe(file);
     expect(rendered(document)).toBe(shownFor(file));
+  });
+});
+
+describe('a page that the server cannot write into its text', () => {
+  const file = 'Above.\n\nBelow.\n';
+  const linkWithNumberForTitle = { link: { href: 'https://a.example/', title: 2026 } };
+  const reporter = () => {
+    const reports: string[] = [];
+    const onSaveHeld = (name: string, isHeld: boolean) =>
+      reports.push(`${name} ${isHeld ? 'held' : 'written'}`);
+    return { reports, onSaveHeld };
+  };
+  const openHeld = async () => {
+    const { reports, onSaveHeld } = reporter();
+    const { document, hocuspocus } = await load(file, file, 'notes', mdManager, { onSaveHeld });
+    const page = document.getXmlFragment('default');
+    const linked = xmlTextContaining(page, 'Below.');
+    expect(reports.splice(0)).toEqual(['notes written']);
+    document.transact(() => linked.format(0, linked.length, linkWithNumberForTitle));
+    expect(reports.splice(0)).toEqual(['notes held']);
+    return { document, hocuspocus, page, linked, reports };
+  };
+
+  test('gets every edit once it can be written again, and no line twice', async () => {
+    const { document } = await load(file, file);
+    const page = document.getXmlFragment('default');
+    const below = xmlTextContaining(page, 'Below.');
+
+    document.transact(() => below.format(0, below.length, linkWithNumberForTitle));
+    document.transact(() => xmlTextContaining(page, 'Above.').insert(0, 'Typed. '));
+    expect(document.getText('source').toString()).toBe(file);
+
+    document.transact(() => below.format(0, below.length, { link: null }));
+    expect(document.getText('source').toString()).toBe(file.replace('Above.', 'Typed. Above.'));
+  });
+
+  test('keeps both forms of a line that somebody else changed in its text meanwhile', async () => {
+    withoutDevelopmentChecks();
+    const { document } = await load(file, file);
+    const page = document.getXmlFragment('default');
+    const above = xmlTextContaining(page, 'Above.');
+    const below = xmlTextContaining(page, 'Below.');
+
+    document.transact(() => below.format(0, below.length, linkWithNumberForTitle));
+    document.transact(() => {
+      above.delete(0, above.length);
+      above.insert(0, 'On the page.');
+    });
+    document.transact(() => {
+      document.getText('source').delete(0, 'Above.'.length);
+      document.getText('source').insert(0, 'In Markdown.');
+    });
+    document.transact(() => below.format(0, below.length, { link: null }));
+
+    const written = document.getText('source').toString();
+    expect(written).toContain('On the page.');
+    expect(written).toContain('In Markdown.');
+  });
+
+  test('is reported once, and reported written with the edit that takes the cause away', async () => {
+    const { document, page, linked, reports } = await openHeld();
+
+    document.transact(() => xmlTextContaining(page, 'Above.').insert(0, 'Typed. '));
+    expect(reports).toEqual([]);
+
+    document.transact(() => linked.format(0, linked.length, { link: null }));
+    expect(reports).toEqual(['notes written']);
+  });
+
+  test.each(PAGES_AN_EARLIER_VERSION_WROTE)(
+    'is reported, and gets every edit once it can be written, when it opened with %s in an earlier form',
+    async (_what, earlier, now) => {
+      const { reports, onSaveHeld } = reporter();
+      const { document } = await loadEarlierPage(earlier, now, { onSaveHeld });
+      const last = xmlTextContaining(document.getXmlFragment('default'), 'Last words');
+      expect(reports.splice(0)).toEqual(['notes written']);
+
+      document.transact(() => last.format(0, 'Last'.length, linkWithNumberForTitle));
+      expect(reports.splice(0)).toEqual(['notes held']);
+      document.transact(() => last.insert('Last words'.length, ', typed', { link: null }));
+      expect(reports).toEqual([]);
+
+      document.transact(() => last.format(0, 'Last'.length, { link: null }));
+      expect(reports).toEqual(['notes written']);
+      expect(document.getText('source').toString()).toBe(
+        now + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('is reported written with the edit that takes the cause away, however recent an edit of its text is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { reports, onSaveHeld } = reporter();
+    const { document } = await load(file, file, 'notes', mdManager, { onSaveHeld });
+    const text = document.getText('source');
+    document.transact(() => text.insert('Above'.length, ' all'), 'the Markdown view');
+    const below = xmlTextContaining(document.getXmlFragment('default'), 'Below.');
+    reports.length = 0;
+
+    document.transact(() => below.format(0, below.length, linkWithNumberForTitle));
+    document.transact(() => below.format(0, below.length, { link: null }));
+
+    expect(reports).toEqual(['notes held', 'notes written']);
+    expect(text.toString()).toBe(file.replace('Above', 'Above all'));
+  });
+
+  test('stays reported while only its text is edited', async () => {
+    const { document, reports } = await openHeld();
+
+    const text = document.getText('source');
+    document.transact(() => text.insert('Above'.length, ' all'), 'the Markdown view');
+
+    expect(reports).toEqual([]);
+  });
+
+  test('is reported written once other text takes its place', async () => {
+    const { document, reports } = await openHeld();
+
+    document.transact(() => composeAndWriteRawBody(document, 'From another program.\n', 'agent'), {
+      context: { origin: 'file-watcher', paired: true },
+    });
+    expect(reports).toEqual(['notes written']);
+    expect(rendered(document)).toBe('From another program.\n');
   });
 });
 
@@ -2479,7 +2607,7 @@ test('an observer attachment retry that admission refuses hands the document to 
   }
 });
 
-test('an observer attachment that fails again on its retry is reported once, and recovery can attach it later', async () => {
+test('an observer attachment that fails again on its retry is reported once, holds the save until then, and recovery can attach it later', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     let failures = 2;
@@ -2498,6 +2626,7 @@ test('an observer attachment that fails again on its retry is reported once, and
       },
     });
     const exhausted: Y.Doc[] = [];
+    const held = new Map<string, boolean>();
     const hocuspocus = new Hocuspocus({
       quiet: true,
       extensions: [
@@ -2505,6 +2634,7 @@ test('an observer attachment that fails again on its retry is reported once, and
           mdManager: flaky,
           schema,
           attachExhausted: (_name, document) => exhausted.push(document),
+          onSaveHeld: (name, isHeld) => held.set(name, isHeld),
         }),
       ],
     });
@@ -2518,9 +2648,11 @@ test('an observer attachment that fails again on its retry is reported once, and
     await vi.advanceTimersByTimeAsync(5_000);
     await vi.waitFor(() => expect(exhausted).toEqual([document]));
     expect(readBridgeAttachment(document)).toBe('attach-failed');
+    expect([...held]).toEqual([['notes', true]]);
 
     expect(reattachBridgeObservers(document)).toBe(true);
     expect(readBridgeAttachment(document)).toBe('attached');
+    expect([...held]).toEqual([['notes', false]]);
     expect(reattachBridgeObservers(document)).toBe(true);
     expect(exhausted).toHaveLength(1);
   } finally {

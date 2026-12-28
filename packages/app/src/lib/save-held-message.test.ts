@@ -13,9 +13,16 @@ describe('saveHeldMessage', () => {
     );
   });
 
-  test('a known cause keeps its specific reason', () => {
-    expect(i18n._({ ...saveHeldMessage('keeps_changing'), values: { file: 'notes.md' } })).toBe(
+  test.each([
+    [
+      'keeps_changing',
       'notes.md was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again.',
-    );
+    ],
+    [
+      'not_written',
+      "notes.md was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits.",
+    ],
+  ])('a save held for %s says what is known of it', (cause, words) => {
+    expect(i18n._({ ...saveHeldMessage(cause), values: { file: 'notes.md' } })).toBe(words);
   });
 });

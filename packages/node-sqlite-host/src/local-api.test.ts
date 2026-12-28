@@ -9,6 +9,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -31,8 +32,13 @@ import { createDeviceSkillsApi } from '@inkeep/openknowledge-server/device-skill
 import { createMachineSkillCatalog } from '@inkeep/openknowledge-server/machine-skill-catalog';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
+import {
+  registerExternalSkill,
+  unregisterExternalSkill,
+} from '../../server/src/external-skill-registry.ts';
 import { createHostLocalApi } from './local-api.ts';
 import {
   folderBrainOpens,
@@ -170,8 +176,10 @@ vi.mock('../../local-brain/src/inventory.ts', async (importOriginal) => {
 const roots: string[] = [];
 const hosts: LocalFolderHost[] = [];
 const closers: (() => Promise<void>)[] = [];
+const openPages = new Set<() => Promise<void>>();
 
 afterEach(async () => {
+  for (const close of openPages) await close().catch(() => undefined);
   for (const host of hosts.splice(0)) await host.close().catch(() => undefined);
   for (const close of closers.splice(0)) await close().catch(() => undefined);
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
@@ -2350,6 +2358,158 @@ test('the folder host serves document notice and refresh V1 envelopes', async ()
   ]);
 });
 
+describe('a page whose edits cannot be written', () => {
+  const headers = { 'openknowledge-connection-type': 'cli' };
+  const linkWithNumberForTitle = { link: { href: 'https://a.example/', title: 2026 } };
+  const notWritten = {
+    path: 'welcome.md',
+    file: 'welcome.md',
+    kind: 'save_held',
+    cause: 'not_written',
+  };
+  const noticesOf = async ({ url }: LocalFolderHost) => {
+    const listing = await json(await fetch(`${url}/v1/local/doc-notices`, { headers }));
+    return (listing as { items: { id: string; path: string }[] }).items;
+  };
+  const polledNotices = (host: LocalFolderHost) =>
+    expect.poll(() => noticesOf(host), { timeout: 15_000 });
+  const dismissFirst = async (host: LocalFolderHost) => {
+    const [notice] = await noticesOf(host);
+    const answer = await fetch(`${host.url}/v1/local/doc-notices/dismiss`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ path: notice?.path, id: notice?.id }),
+    });
+    expect(await answer.json()).toEqual({ dismissed: true });
+  };
+  const openHeading = async ({ runtime }: LocalFolderHost, path = 'welcome.md') => {
+    const connection = await runtime.hocuspocus.openDirectConnection(path);
+    const close = async () => {
+      openPages.delete(close);
+      await connection.disconnect();
+    };
+    openPages.add(close);
+    const { document } = connection;
+    if (!document) throw new Error('The page did not open');
+    const heading = document.getXmlFragment('default').get(0);
+    const words = heading instanceof Y.XmlElement ? heading.get(0) : undefined;
+    if (!(words instanceof Y.XmlText)) throw new Error('The page has no heading');
+    const edit = (change: (words: Y.XmlText) => void) => document.transact(() => change(words));
+    return { edit, close };
+  };
+
+  test('raises a dismissible notice until they are written, and a restart asks anew', async () => {
+    const { host, folder } = await boot();
+    await host.opening;
+    const signal = vi.spyOn(host.runtime.cc1Broadcaster, 'signal');
+    const statusSignals = () => signal.mock.calls.filter(([channel]) => channel === 'sync-status');
+
+    const { edit, close } = await openHeading(host);
+    signal.mockClear();
+    edit((words) => words.format(0, 7, linkWithNumberForTitle));
+    await polledNotices(host).toMatchObject([notWritten]);
+    await expect.poll(statusSignals, { timeout: 15_000 }).toHaveLength(1);
+    await dismissFirst(host);
+    edit((words) => words.insert(0, 'Typed '));
+    expect(await noticesOf(host)).toEqual([]);
+
+    edit((words) => words.format(0, words.length, { link: null }));
+    expect(await host.settleProjection(10_000)).toBe(true);
+    expect(await readFile(join(folder, 'welcome.md'), 'utf8')).toBe('# Typed Welcome\n');
+    edit((words) => words.format(0, 7, linkWithNumberForTitle));
+    await polledNotices(host).toMatchObject([notWritten]);
+
+    await writeFile(join(folder, 'welcome.md'), '# From outside\n');
+    await host.localBrain.files.reconcile();
+    await polledNotices(host).toEqual([]);
+    const again = await openHeading(host);
+    again.edit((words) => words.format(0, 4, linkWithNumberForTitle));
+    await polledNotices(host).toMatchObject([notWritten]);
+
+    await Promise.all([close(), again.close()]);
+    await polledNotices(host).toEqual([]);
+    const { db, projectId } = host.localBrain.project;
+    await new StoreDocumentNotices(db, projectId, () => {}).observe('not_written', ['killed.md']);
+    expect(await noticesOf(host)).toMatchObject([{ path: 'killed.md' }]);
+    await host.close();
+    const { host: reopened } = await boot({ reuse: { root: dirname(folder), folder } });
+    expect(await noticesOf(reopened)).toEqual([]);
+    await openHeading(reopened);
+    await polledNotices(reopened).toMatchObject([notWritten]);
+  });
+
+  test('has its notice only while it is open, and a dismissal ends when it closes', async () => {
+    const { host } = await boot();
+    await host.opening;
+    const page = await openHeading(host);
+    page.edit((words) => words.format(0, 7, linkWithNumberForTitle));
+    await polledNotices(host).toMatchObject([notWritten]);
+    await dismissFirst(host);
+
+    await page.close();
+    const reopened = await openHeading(host);
+    await polledNotices(host).toMatchObject([notWritten]);
+
+    await reopened.close();
+    await polledNotices(host).toEqual([]);
+  });
+
+  test.each([
+    ['renamed', (from: string, to: string) => rename(from, to)],
+    ['deleted', (from: string) => rm(from)],
+  ])('leaves no notice under its path once its file is %s', async (_what, change) => {
+    const { host, folder } = await boot();
+    await host.opening;
+    const { edit } = await openHeading(host);
+    edit((words) => words.format(0, 7, linkWithNumberForTitle));
+    await polledNotices(host).toMatchObject([notWritten]);
+
+    await change(join(folder, 'welcome.md'), join(folder, 'moved.md'));
+    await host.localBrain.files.reconcile();
+
+    await polledNotices(host).not.toContainEqual(expect.objectContaining({ path: 'welcome.md' }));
+  });
+
+  const openSkill = async (host: LocalFolderHost, folder: string) => {
+    const dir = join(dirname(folder), 'home', '.claude', 'skills', 'demo');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'SKILL.md'), '# Demo\n');
+    registerExternalSkill('demo', dir);
+    onTestFinished(() => unregisterExternalSkill('demo'));
+    return openHeading(host, '__extskill__/demo');
+  };
+
+  test('is named by its file, and can be dismissed, when it is a skill', async () => {
+    const { host, folder } = await boot();
+    await host.opening;
+    const { edit } = await openSkill(host, folder);
+    edit((words) => words.format(0, 4, linkWithNumberForTitle));
+
+    await polledNotices(host).toMatchObject([
+      { ...notWritten, path: '__extskill__/demo', file: '~/.claude/skills/demo/SKILL.md' },
+    ]);
+    await dismissFirst(host);
+    expect(await noticesOf(host)).toEqual([]);
+  });
+
+  test('has its notice also beside a skill whose folder is not known', async () => {
+    const { host, folder } = await boot();
+    await host.opening;
+    const skill = await openSkill(host, folder);
+    unregisterExternalSkill('demo');
+    skill.edit((words) => words.format(0, 4, linkWithNumberForTitle));
+    const page = await openHeading(host);
+    page.edit((words) => words.format(0, 7, linkWithNumberForTitle));
+
+    await polledNotices(host).toMatchObject([
+      notWritten,
+      { ...notWritten, path: '__extskill__/demo', file: '__extskill__/demo' },
+    ]);
+    page.edit((words) => words.format(0, 7, { link: null }));
+    await polledNotices(host).toMatchObject([{ path: '__extskill__/demo' }]);
+  });
+});
+
 test('an unreadable projected file raises a dismissible document notice', async () => {
   const { host, folder } = await boot();
   await host.opening;
@@ -3123,7 +3283,7 @@ test('held notices read in pages keep their IDs and dismissal across passes, eac
     return { notices, pages };
   };
 
-  await adapter.observe(unreadable);
+  await adapter.observe('not_utf8', unreadable);
   const first = await listed();
   expect(first.pages).toEqual([50, 50, 50, 50, 1]);
   expect(new Set(first.notices.map((notice) => notice.path)).size).toBe(201);
@@ -3141,14 +3301,14 @@ test('held notices read in pages keep their IDs and dismissal across passes, eac
     body: { dismissed: true },
   });
 
-  await adapter.observe(unreadable);
-  await adapter.observe(unreadable);
+  await adapter.observe('not_utf8', unreadable);
+  await adapter.observe('not_utf8', unreadable);
   const read = await listed();
   const after = read.notices;
   expect(read.pages).toEqual([50, 50, 50, 50]);
   expect(after.some((notice) => notice.path === held.path)).toBe(false);
   expect(after).toEqual(first.notices.filter((notice) => notice.id !== held.id));
-  await adapter.observe(unreadable);
+  await adapter.observe('not_utf8', unreadable);
   expect((await listed()).notices).toEqual(after);
 
   const malformed = await fetch(`${host.url}/v1/local/doc-notices?cursor=not-a-cursor`, {
@@ -3166,7 +3326,10 @@ test('includeTotalCount counts exactly the notices a full cursor walk lists, on 
     host.localBrain.project.projectId,
     () => {},
   );
-  await adapter.observe(Array.from({ length: 7 }, (_, index) => `held/doc-${index}.md`));
+  await adapter.observe(
+    'not_utf8',
+    Array.from({ length: 7 }, (_, index) => `held/doc-${index}.md`),
+  );
   type Page = {
     items: { id: string; path: string }[];
     nextCursor: string | null;

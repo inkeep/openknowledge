@@ -812,6 +812,9 @@ msgstr "{file} no se guardó porque no se pudo leer para compararlo con los camb
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} no se guardó porque seguía cambiando fuera de OpenKnowledge. Tus ediciones se mantienen aquí y se volverá a intentar guardar."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} no se guardó porque algo de la página no se puede escribir en él, a menudo lo último que se pegó. Quítalo para guardar la página. Hasta entonces, conserva una copia de tus ediciones."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} no se guardó. Cambió fuera de OpenKnowledge y esa versión no se pudo conservar en la carpeta de copias de seguridad, así que no se sobrescribió el archivo. Tus ediciones se mantienen aquí y se volverá a intentar guardar."
 

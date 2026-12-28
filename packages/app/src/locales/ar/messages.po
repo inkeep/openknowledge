@@ -812,6 +812,9 @@ msgstr "لم يُحفظ {file} لأنه تعذّرت قراءته لمقارنت
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "لم يُحفظ {file} لأنه ظل يتغيّر خارج OpenKnowledge. تبقى تعديلاتك هنا، وستُعاد محاولة الحفظ."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "لم يُحفظ {file} لأن شيئًا في الصفحة لا يمكن كتابته فيه، وغالبًا ما يكون آخر ما لُصق. أزِله لحفظ الصفحة. وحتى ذلك الحين، احتفظ بنسخة من تعديلاتك."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "لم يُحفظ {file}. تغيّر خارج OpenKnowledge، وتعذّر الاحتفاظ بتلك النسخة في مجلد النسخ الاحتياطية، لذا لم يُكتب فوق الملف. تبقى تعديلاتك هنا، وستُعاد محاولة الحفظ."
 

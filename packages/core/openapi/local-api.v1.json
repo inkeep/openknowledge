@@ -464,10 +464,17 @@
               "no_history_or_backup",
               "keeps_changing",
               "not_utf8",
-              "unreadable"
+              "unreadable",
+              "not_written"
             ],
-            "examples": ["no_history_or_backup", "keeps_changing", "not_utf8", "unreadable"],
-            "description": "What prevents OpenKnowledge from saving the document safely."
+            "examples": [
+              "no_history_or_backup",
+              "keeps_changing",
+              "not_utf8",
+              "unreadable",
+              "not_written"
+            ],
+            "description": "What prevents OpenKnowledge from saving the document safely. For `not_written`, an edit in OpenKnowledge added something that can't be written as Markdown. Closing the document removes this notice even if its edits were never written."
           }
         },
         "required": ["id", "path", "file", "createdAt", "lastAt", "events", "kind", "cause"],
@@ -8085,7 +8092,7 @@
       "get": {
         "operationId": "local_docNotices_list",
         "summary": "List document notices",
-        "description": "Lists unresolved notices on the current branch after external edits. A notice can indicate a conflict, a backup or a paused save.\n\nPass `nextCursor` as `cursor` on the same server. Dismissed or resolved notices disappear between pages. Restart from the first page to see new notices.\n\nDefault order: `createdAt` descending, then `id` descending as a number.\n\n### Required permissions\n\nConnect to the local brain server from this computer. No access token is required.",
+        "description": "Lists unresolved notices on the current branch. Most follow an external edit. A notice can indicate a conflict, a backup or a paused save.\n\nPass `nextCursor` as `cursor` on the same server. Dismissed or resolved notices disappear between pages. Restart from the first page to see new notices.\n\nDefault order: `createdAt` descending, then `id` descending as a number.\n\n### Required permissions\n\nConnect to the local brain server from this computer. No access token is required.",
         "tags": ["Doc notices"],
         "parameters": [
           {

@@ -812,6 +812,9 @@ msgstr "{file} 未保存，因为无法读取它来与外部更改进行比较�
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} 未保存，因为它在 OpenKnowledge 之外不断更改。你的编辑仍保留在这里，稍后会重新尝试保存。"
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} 未保存，因为页面上有内容无法写入该文件，通常是最后粘贴的内容。请移除该内容以保存页面。在此之前，请保留一份编辑内容的副本。"
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} 未保存。它在 OpenKnowledge 之外被更改，而该版本无法保存到备份文件夹中，所以没有覆盖该文件。你的编辑仍保留在这里，稍后会重新尝试保存。"
 

@@ -812,6 +812,9 @@ msgstr "{file}을(를) 외부 변경과 비교하기 위해 읽을 수 없어 �
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file}이(가) OpenKnowledge 밖에서 계속 변경되어 저장되지 않았습니다. 편집 내용은 여기에 그대로 있으며, 다시 저장을 시도합니다."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "페이지에 {file}에 쓸 수 없는 내용이 있어 저장되지 않았습니다. 마지막으로 붙여넣은 내용인 경우가 많습니다. 페이지를 저장하려면 그 내용을 제거하세요. 그때까지 편집 내용의 사본을 보관하세요."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file}이(가) 저장되지 않았습니다. OpenKnowledge 밖에서 변경되었지만 그 버전을 백업 폴더에 보관할 수 없어 파일을 덮어쓰지 않았습니다. 편집 내용은 여기에 그대로 있으며, 다시 저장을 시도합니다."
 

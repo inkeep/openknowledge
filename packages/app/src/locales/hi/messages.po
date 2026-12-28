@@ -812,6 +812,9 @@ msgstr "{file} सहेजी नहीं गई, क्योंकि बा
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} सहेजी नहीं गई, क्योंकि यह OpenKnowledge के बाहर बार-बार बदलती रही। आपके संपादन यहीं बने रहेंगे, और सहेजने की फिर से कोशिश की जाएगी।"
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} सहेजी नहीं गई, क्योंकि पेज पर मौजूद कोई चीज़ इसमें लिखी नहीं जा सकती, अक्सर वह जो आख़िर में पेस्ट की गई थी। पेज सहेजने के लिए उसे हटा दें। तब तक अपने संपादनों की एक कॉपी रखें।"
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} सहेजी नहीं गई। इसे OpenKnowledge के बाहर बदला गया, और वह संस्करण बैकअप फ़ोल्डर में नहीं रखा जा सका, इसलिए फ़ाइल को ओवरराइट नहीं किया गया। आपके संपादन यहीं बने रहेंगे, और सहेजने की फिर से कोशिश की जाएगी।"
 

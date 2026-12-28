@@ -812,6 +812,9 @@ msgstr "{file} محفوظ نہیں ہوئی، کیونکہ باہر کی تبد�
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} محفوظ نہیں ہوئی، کیونکہ یہ OpenKnowledge کے باہر بار بار بدلتی رہی۔ آپ کی ترامیم یہیں موجود ہیں، اور محفوظ کرنے کی دوبارہ کوشش کی جائے گی۔"
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} محفوظ نہیں ہوئی، کیونکہ صفحے پر موجود کوئی چیز اس میں لکھی نہیں جا سکتی، اکثر وہ جو آخر میں پیسٹ کی گئی۔ صفحہ محفوظ کرنے کے لیے اسے ہٹا دیں۔ تب تک اپنی ترامیم کی ایک نقل رکھیں۔"
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} محفوظ نہیں ہوئی۔ اسے OpenKnowledge کے باہر بدلا گیا، اور وہ ورژن بیک اپ فولڈر میں نہیں رکھا جا سکا، اس لیے فائل کو اوور رائٹ نہیں کیا گیا۔ آپ کی ترامیم یہیں موجود ہیں، اور محفوظ کرنے کی دوبارہ کوشش کی جائے گی۔"
 

@@ -627,6 +627,7 @@ export interface BrainRuntimeOptions {
   readonly maintenanceAfter?: Promise<void>;
   readonly lossRing?: LossCaptureSink;
   readonly parseEquivalenceMemo?: ParseEquivalenceMemo;
+  readonly onSaveHeld?: (documentName: string, isHeld: boolean) => void;
   readonly bridgeGuards?: {
     readonly deferGuardEnabled?: boolean;
     readonly lossDetectorEnabled?: boolean;
@@ -1721,6 +1722,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         ...(options.parseEquivalenceMemo === undefined
           ? {}
           : { parseEquivalenceMemo: options.parseEquivalenceMemo }),
+        ...(options.onSaveHeld === undefined ? {} : { onSaveHeld: options.onSaveHeld }),
         readTextAuthorship: async (documentName) => {
           const path = documentPathOfRoom(documentName);
           return path && storage.collaborationPersistence.readTextAuthorship?.(path);

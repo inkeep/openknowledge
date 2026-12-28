@@ -24,7 +24,7 @@ const listDocNotices = procedure(
     operationId: 'local_docNotices_list',
     summary: 'List document notices',
     description:
-      'Lists unresolved notices on the current branch after external edits. A notice can indicate a conflict, a backup or a paused save.\n\nPass `nextCursor` as `cursor` on the same server. Dismissed or resolved notices disappear between pages. Restart from the first page to see new notices.',
+      'Lists unresolved notices on the current branch. Most follow an external edit. A notice can indicate a conflict, a backup or a paused save.\n\nPass `nextCursor` as `cursor` on the same server. Dismissed or resolved notices disappear between pages. Restart from the first page to see new notices.',
     tags: ['Doc notices'],
   },
   {

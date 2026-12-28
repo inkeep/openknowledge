@@ -61,6 +61,7 @@ export interface ServerObserverExtensionOptions {
   fixedPointBackstopEnabled?: boolean;
   preDrainEnabled?: boolean;
   onDeriveTimingDefer?: (documentName: string) => void;
+  onSaveHeld?: (documentName: string, isHeld: boolean) => void;
   lossRing?: LossCaptureSink;
   admitAttachRetry?: (
     documentName: string,
@@ -579,7 +580,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
 
       const xmlFragment = doc.getXmlFragment('default');
       const ytext = doc.getText('source');
-      const { onDeriveTimingDefer } = opts;
+      const { onDeriveTimingDefer, onSaveHeld } = opts;
 
       let authorship: TextAuthorship | 'unknown' | undefined;
       let compared: { readonly fragment: Node; check: FragmentSourceComparison } | undefined;
@@ -679,6 +680,9 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
             ...(onDeriveTimingDefer === undefined
               ? {}
               : { onDeriveTimingDefer: () => onDeriveTimingDefer(documentName) }),
+            ...(onSaveHeld === undefined
+              ? {}
+              : { onSaveHeld: (isHeld) => onSaveHeld(documentName, isHeld) }),
             lossRing: opts.lossRing,
             ...(fragmentUnchanged ? { attachedFragment: lastWritten ?? attachCheck.attached } : {}),
             isPageReadFromText,
@@ -698,6 +702,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
           );
           incrementServerObserverError('a');
           incrementServerObserverError('b');
+          onSaveHeld?.(documentName, true);
           return false;
         }
       };
@@ -756,6 +761,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
     },
 
     async afterUnloadDocument({ documentName }) {
+      opts.onSaveHeld?.(documentName, false);
       const pending = pendingRetries.get(documentName);
       if (pending) {
         clearTimeout(pending);

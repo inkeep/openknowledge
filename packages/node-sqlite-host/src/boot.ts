@@ -160,6 +160,7 @@ export interface ComposeNodeBrainOptions
       | 'agentThreads'
       | 'localPageEditingLine'
       | 'renamedOnDiskTo'
+      | 'onSaveHeld'
     > {
   readonly lossCapture?: {
     readonly projectDir: string;
@@ -356,6 +357,7 @@ export async function composeNodeBrain(
       ...(options.renamedOnDiskTo === undefined
         ? {}
         : { renamedOnDiskTo: options.renamedOnDiskTo }),
+      ...(options.onSaveHeld === undefined ? {} : { onSaveHeld: options.onSaveHeld }),
       ...(options.linkCandidateCap === undefined
         ? {}
         : { linkCandidateCap: options.linkCandidateCap }),

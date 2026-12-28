@@ -71,6 +71,7 @@ const REFUSED_NONE: AgentWriteOutcomeFields = {
 export const SKILL_FILE_HOLD_OUTCOMES = {
   unreadable: REFUSED_NONE,
   not_utf8: REFUSED_NONE,
+  not_written: REFUSED_NONE,
   no_history_or_backup: REFUSED_NONE,
   keeps_changing: REFUSED_RE_READ,
 } as const satisfies Record<DocNoticeHoldCause, AgentWriteOutcomeFields>;

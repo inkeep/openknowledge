@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { Dirent, Stats } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
@@ -68,6 +69,7 @@ import {
   prepareBrainLogsDir,
   readServerLock,
   reclaimRecordedPublishCopies,
+  resolveHostDocumentFile,
   ServerAuthorityCollisionError,
   type ServerExitDetail,
   type ServerExitReason,
@@ -417,6 +419,22 @@ async function openLocalFolderBrain(
   let localBrain: LocalBrainRuntime;
   let documentNotices: StoreDocumentNotices | undefined;
   let unreadableFiles: readonly string[] | undefined;
+  const pagesNotWritten = new Set<string>();
+  const outsideCallerContext = AsyncLocalStorage.snapshot();
+  const updateNotWrittenNotices = async (): Promise<void> => {
+    try {
+      const location = { projectDir: brainDir, homedirOverride: hostHomeDir(options) };
+      await documentNotices?.observe('not_written', pagesNotWritten, (path) => {
+        try {
+          return resolveHostDocumentFile(path, location)?.display ?? path;
+        } catch {
+          return path;
+        }
+      });
+    } catch (error) {
+      log.warn({ err: error }, 'The notices for pages that are not saved could not be updated');
+    }
+  };
   const removedDocs = openFolderRemovedDocs(brainDir, log);
   let folderGoneReported = false;
   const reportFolderGone = (gone: BrainFolderGone): void => {
@@ -493,7 +511,7 @@ async function openLocalFolderBrain(
         if (pass.fenced !== undefined) return;
         unreadableFiles = pass.unreadable ?? [];
         try {
-          await documentNotices?.observe(unreadableFiles);
+          await documentNotices?.observe('not_utf8', unreadableFiles);
         } catch (error) {
           log.warn(
             { err: error },
@@ -630,7 +648,8 @@ async function openLocalFolderBrain(
   const stopWatcherDecisionSummary = startWatcherDecisionSummary();
   let checkEndsImportRecord = false;
   try {
-    if (unreadableFiles !== undefined) await documentNotices?.observe(unreadableFiles);
+    if (unreadableFiles !== undefined) await documentNotices?.observe('not_utf8', unreadableFiles);
+    await updateNotWrittenNotices();
     principal = local.principal ?? (await loadPrincipal(brainDir));
     if (local.storage.skillImports !== undefined)
       await carryOverSkillsLock(brainDir, local.storage.skillImports);
@@ -752,6 +771,12 @@ async function openLocalFolderBrain(
       maxResidentDocuments: UNCAPPED_RESIDENT_DOCUMENTS,
       localPageEditingLine: true,
       renamedOnDiskTo: (path) => removedDocs.renamedOnDiskTo(path),
+      onSaveHeld: (path, isHeld) => {
+        if (pagesNotWritten.has(path) === isHeld) return;
+        if (isHeld) pagesNotWritten.add(path);
+        else pagesNotWritten.delete(path);
+        void outsideCallerContext(updateNotWrittenNotices);
+      },
       ...(options.collaborationTiming === undefined
         ? {}
         : { collaborationTiming: options.collaborationTiming }),

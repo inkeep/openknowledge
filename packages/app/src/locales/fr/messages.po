@@ -812,6 +812,9 @@ msgstr "{file} n'a pas été enregistré, car il n'a pas pu être lu pour le com
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} n'a pas été enregistré, car il continuait de changer en dehors d'OpenKnowledge. Vos modifications restent ici, et l'enregistrement sera retenté."
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} n'a pas été enregistré, car un élément de la page ne peut pas y être écrit, souvent ce qui a été collé en dernier. Retirez cet élément pour enregistrer la page. D'ici là, gardez une copie de vos modifications."
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} n'a pas été enregistré. Il a été modifié en dehors d'OpenKnowledge, et cette version n'a pas pu être conservée dans le dossier de sauvegarde, donc le fichier n'a pas été écrasé. Vos modifications restent ici, et l'enregistrement sera retenté."
 

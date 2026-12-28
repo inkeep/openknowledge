@@ -812,6 +812,9 @@ msgstr "{file} সংরক্ষিত হয়নি, কারণ বাই�
 msgid "{file} was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again."
 msgstr "{file} সংরক্ষিত হয়নি, কারণ OpenKnowledge-এর বাইরে এটি বারবার বদলাচ্ছিল। আপনার সম্পাদনাগুলো এখানেই রয়েছে, এবং আবার সংরক্ষণের চেষ্টা করা হবে।"
 
+msgid "{file} was not saved because something on the page can't be written to it, often what was pasted last. Take it out to save the page. Until then, keep a copy of your edits."
+msgstr "{file} সংরক্ষিত হয়নি, কারণ পৃষ্ঠার কোনো কিছু এতে লেখা যাচ্ছে না, প্রায়ই সেটি শেষবার পেস্ট করা অংশ। পৃষ্ঠাটি সংরক্ষণ করতে সেটি সরিয়ে দিন। ততক্ষণ আপনার সম্পাদনাগুলোর একটি কপি রাখুন।"
+
 msgid "{file} was not saved. It changed outside OpenKnowledge, and that version could not be kept in the backup folder, so the file was not written over. Your edits stay here, and saving is tried again."
 msgstr "{file} সংরক্ষিত হয়নি। OpenKnowledge-এর বাইরে এটি বদলানো হয়েছে, এবং সেই সংস্করণটি ব্যাকআপ ফোল্ডারে রাখা যায়নি, তাই ফাইলটি ওভাররাইট করা হয়নি। আপনার সম্পাদনাগুলো এখানেই রয়েছে, এবং আবার সংরক্ষণের চেষ্টা করা হবে।"
 
