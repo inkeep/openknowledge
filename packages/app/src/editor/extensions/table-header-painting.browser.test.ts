@@ -160,18 +160,27 @@ test.for([
   },
 );
 
-test('a first row pins once one of its cells is a header, and then its plain cells cover the text too', async () => {
-  const table = await openTableEditor(SURVEY, PANE);
-  table.editor.commands.setTextSelection(table.editor.view.posAtDOM(table.cell(0), 0) + 1);
-  table.editor.commands.toggleHeaderRow();
-  await scrollRowTo(table, 10);
-  expect(headerOffset(table)).toBeLessThan(-100);
-  table.pane.scrollTop = 0;
-  table.editor.commands.toggleHeaderColumn();
-  expect(table.rows()[0]?.innerHTML).toContain('<th');
-  expect(table.cell(0, 1).nodeName).toBe('TD');
-  await expectNoTextThroughHeader(table, 1, [300]);
-});
+test.for([0, 5])(
+  'a first row pins with its only header in column %i and its plain cells cover the text too',
+  async (column) => {
+    const table = await openTableEditor(SURVEY, PANE);
+    const { editor } = table;
+    editor.commands.setTextSelection(editor.view.posAtDOM(table.cell(0), 0) + 1);
+    editor.commands.toggleHeaderRow();
+    await scrollRowTo(table, 10);
+    expect(headerOffset(table)).toBeLessThan(-100);
+    table.pane.scrollTop = 0;
+    if (column === 0) {
+      editor.commands.toggleHeaderColumn();
+    } else {
+      editor.commands.setTextSelection(editor.view.posAtDOM(table.cell(0, column), 0) + 1);
+      editor.commands.toggleHeaderCell();
+    }
+    expect(table.cell(0, column).nodeName).toBe('TH');
+    expect(table.cell(0, 1).nodeName).toBe('TD');
+    await expectNoTextThroughHeader(table, 1, [300]);
+  },
+);
 
 function brightnessOf({ data, width }: ImageData, row = 0): number[] {
   return Array.from({ length: width }, (_, column) => {

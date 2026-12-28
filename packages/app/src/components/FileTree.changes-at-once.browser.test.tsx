@@ -127,6 +127,85 @@ test('a Duplicate that gets no answer keeps the placeholder, says it could not c
   await expect.element(row('source.md')).toBeVisible();
 });
 
+test('cut and paste moves a file to the focused folder, and Escape cancels a cut', async ({
+  signal,
+}) => {
+  const { paths, sentPaths } = await openFilesWindow();
+  const cut = '{ControlOrMeta>}x{/ControlOrMeta}';
+  const paste = '{ControlOrMeta>}v{/ControlOrMeta}';
+
+  const pastes: KeyboardEvent[] = [];
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'v') pastes.push(event);
+    },
+    { capture: true, signal },
+  );
+
+  await row('source.md').click();
+  await userEvent.keyboard(`${cut}{Home}{Escape}${paste}`);
+  await row('other.md').click();
+  await userEvent.keyboard(`${cut}{Home}`);
+  expect(treeRoot()?.activeElement).toBe(row('notes').element());
+  await userEvent.keyboard(paste);
+
+  await expect.poll(paths).toContain('notes/other.md');
+  expect(paths()).toContain('source.md');
+  expect(paths()).not.toContain('other.md');
+  expect(sentPaths('rename')).toEqual(['notes/other.md']);
+
+  await row('source.md').click();
+  await userEvent.keyboard(cut);
+  renameFromElsewhere('source.md', 'renamed.md');
+  await expect.poll(paths).toContain('renamed.md');
+  await expect.element(row('renamed.md')).toBeVisible();
+  await row('notes').click();
+  await userEvent.keyboard(paste + paste);
+  expect(pastes.map((event) => event.defaultPrevented)).toEqual([false, true, false, false]);
+});
+
+test('pasting a cut file over a namesake explains the collision, and the cut can still go to another folder after a copy outside Files', async () => {
+  const { paths, sentPaths } = await openFilesWindow({
+    documents: ['draft.md', 'notes/draft.md', 'spare/paper.md'],
+  });
+  const paste = '{ControlOrMeta>}v{/ControlOrMeta}';
+  await row('notes').click();
+  await expect.element(row('draft.md').nth(1)).toBeVisible();
+  await row('draft.md').nth(1).click();
+  await userEvent.keyboard(`{ControlOrMeta>}x{/ControlOrMeta}{Home}${paste}`);
+
+  await expect.element(notice('Something with that name already exists.')).toBeVisible();
+  expect(sentPaths('rename')).toEqual([]);
+
+  (page.getByRole('button', { name: 'Search brain' }).element() as HTMLElement).focus();
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}{Escape}');
+  await row('spare').click();
+  await userEvent.keyboard(paste);
+
+  await expect.poll(paths).toContain('spare/draft.md');
+  expect(sentPaths('rename')).toEqual(['spare/draft.md']);
+});
+
+test('a cut folder pasted into itself or over a file of the same name stays where it is and says why', async () => {
+  const { sentPaths } = await openFilesWindow({
+    documents: ['seed.md', 'reports.md/child.md', 'archive/reports.md'],
+  });
+  const paste = '{ControlOrMeta>}v{/ControlOrMeta}';
+  await row('archive').click();
+  await expect.element(row('reports.md').nth(1)).toBeVisible();
+  await row('reports.md').nth(1).click();
+
+  await userEvent.keyboard(`{ControlOrMeta>}x{/ControlOrMeta}${paste}`);
+  await expect.element(notice('reports.md was not moved.')).toBeVisible();
+
+  await userEvent.keyboard('{Home}');
+  expect(treeRoot()?.activeElement).toBe(row('archive').element());
+  await userEvent.keyboard(paste);
+  await expect.element(notice('Something with that name already exists.')).toBeVisible();
+  expect(sentPaths('rename')).toEqual([]);
+});
+
 test('the keyboard and the app menu copy pages, folders and images', async ({ signal }) => {
   const copyChord = '{ControlOrMeta>}c{/ControlOrMeta}';
   const pasteChord = '{ControlOrMeta>}v{/ControlOrMeta}';

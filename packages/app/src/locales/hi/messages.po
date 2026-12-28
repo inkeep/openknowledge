@@ -5991,6 +5991,9 @@ msgstr "अपने OpenKnowledge अनुभव को अनुकूलि�
 msgid "Cut"
 msgstr "काटें"
 
+msgid "Cut the focused file or folder. Press Escape to cancel."
+msgstr "फ़ोकस में मौजूद फ़ाइल या फ़ोल्डर काटें। रद्द करने के लिए Escape दबाएँ।"
+
 msgid "Cut to {limit}."
 msgstr "{limit} तक छोटा किया गया।"
 
@@ -6562,9 +6565,6 @@ msgstr "चयनित फ़ाइल या फ़ोल्डर की न�
 
 msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
 msgstr "नकल बन गई पर साइडबार पुराना हो सकता है — फिर से सिंक करने के लिए ताज़ा करें"
-
-msgid "Duplicate the file-tree item copied from the Files sidebar."
-msgstr "Files साइडबार से कॉपी किए गए फ़ाइल-ट्री आइटम की नकल बनाएँ।"
 
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "जब फ़ोकस Files साइडबार में हो तब फ़ोकस किए गए फ़ाइल-ट्री आइटम की नकल बनाएँ।"
@@ -9809,6 +9809,9 @@ msgstr "{itemName} को ट्रैश में ले जाएँ"
 msgid "Move {keyName}"
 msgstr "{keyName} हिलाएँ"
 
+msgid "Move a cut item into the focused folder or duplicate a copied item."
+msgstr "काटे गए आइटम को फ़ोकस वाले फ़ोल्डर में ले जाएँ या कॉपी किए गए आइटम की प्रतिलिपि बनाएँ।"
+
 msgid "Move Agents to the bottom edge of the window"
 msgstr "एजेंट को विंडो के निचले किनारे पर ले जाएँ"
 
@@ -9961,6 +9964,9 @@ msgstr "ट्रैश में ले जाएँ"
 
 msgid "Move up"
 msgstr "ऊपर ले जाएँ"
+
+msgid "Moved {0} → {1}"
+msgstr "{0} से {1} में ले जाया गया"
 
 msgid "Moved {0} to {1}"
 msgstr "{0} को {1} में ले जाया गया"
@@ -12160,9 +12166,6 @@ msgstr "चिपकाएँ"
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "कॉपी किया गया टेक्स्ट बिना फ़ॉर्मैटिंग के चिपकाएँ। Safari में ⌥⇧⌘V दबाएँ।"
 
-msgid "Paste duplicate"
-msgstr "नकल चिपकाएँ"
-
 msgid "Paste image URL or click upload"
 msgstr "छवि URL चिपकाएँ या अपलोड पर क्लिक करें"
 
@@ -12457,6 +12460,9 @@ msgstr "शुरू करने के लिए <0>स्पेस</0> दब
 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "हर पते के बाद Enter दबाएँ या अल्पविराम लिखें, या कोई सूची पेस्ट करें।"
+
+msgid "Press Escape twice to leave the editor."
+msgstr "एडिटर से बाहर निकलने के लिए Escape दो बार दबाएँ।"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "टैब उठाने के लिए Space दबाएँ। इसे टैब पट्टी में ले जाने के लिए तीर कुंजियों का उपयोग करें, फिर छोड़ने के लिए Space या Enter दबाएँ। विभाजित करने, बंद करने, पिन करने और अन्य टैब क्रियाओं वाला संदर्भ मेनू खोलने के लिए Shift+F10 या Menu कुंजी दबाएँ।"

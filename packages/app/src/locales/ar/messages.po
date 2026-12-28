@@ -5991,6 +5991,9 @@ msgstr "خصّص تجربتك في OpenKnowledge."
 msgid "Cut"
 msgstr "قص"
 
+msgid "Cut the focused file or folder. Press Escape to cancel."
+msgstr "قص الملف أو المجلد الذي عليه التركيز. اضغط على Escape للإلغاء."
+
 msgid "Cut to {limit}."
 msgstr "تم قصّه إلى {limit}."
 
@@ -6562,9 +6565,6 @@ msgstr "تكرار الملف أو المجلد المحدد"
 
 msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
 msgstr "نجح التكرار لكن الشريط الجانبي قد يكون قديمًا — حدّث لإعادة المزامنة"
-
-msgid "Duplicate the file-tree item copied from the Files sidebar."
-msgstr "كرّر عنصر شجرة الملفات المنسوخ من شريط الملفات الجانبي."
 
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "كرّر عنصر شجرة الملفات المركَّز عليه عندما يكون التركيز في شريط الملفات الجانبي."
@@ -9809,6 +9809,9 @@ msgstr "نقل {itemName} إلى المهملات"
 msgid "Move {keyName}"
 msgstr "نقل {keyName}"
 
+msgid "Move a cut item into the focused folder or duplicate a copied item."
+msgstr "انقل العنصر المقصوص إلى المجلد الذي عليه التركيز أو أنشئ نسخة من العنصر المنسوخ."
+
 msgid "Move Agents to the bottom edge of the window"
 msgstr "نقل الوكلاء إلى الحافة السفلية للنافذة"
 
@@ -9961,6 +9964,9 @@ msgstr "النقل إلى المهملات"
 
 msgid "Move up"
 msgstr "تحريك لأعلى"
+
+msgid "Moved {0} → {1}"
+msgstr "تم النقل من {0} إلى {1}"
 
 msgid "Moved {0} to {1}"
 msgstr "تم نقل {0} إلى {1}"
@@ -12160,9 +12166,6 @@ msgstr "لصق"
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "يلصق النص المنسوخ دون تنسيقه. في Safari، اضغط ⌥⇧⌘V."
 
-msgid "Paste duplicate"
-msgstr "لصق نسخة"
-
 msgid "Paste image URL or click upload"
 msgstr "الصق رابط صورة أو انقر «رفع»"
 
@@ -12457,6 +12460,9 @@ msgstr "اضغط <0>مسافة</0> أو انقر على الـ blob للبدء"
 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "اضغط Enter أو اكتب فاصلة بعد كل عنوان، أو الصق قائمة."
+
+msgid "Press Escape twice to leave the editor."
+msgstr "لمغادرة المحرر، اضغط على مفتاح Escape مرتين."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "اضغط مفتاح المسافة لالتقاط علامة تبويب. استخدم مفاتيح الأسهم لتحريكها داخل شريط علامات التبويب، ثم اضغط المسافة أو Enter لإفلاتها. اضغط Shift+F10 أو مفتاح القائمة لفتح قائمة سياق علامة التبويب، وفيها إجراءات التقسيم والإغلاق والتثبيت وغيرها."

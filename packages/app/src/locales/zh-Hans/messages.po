@@ -5991,6 +5991,9 @@ msgstr "自定义你的 OpenKnowledge 使用体验。"
 msgid "Cut"
 msgstr "剪切"
 
+msgid "Cut the focused file or folder. Press Escape to cancel."
+msgstr "剪切当前聚焦的文件或文件夹。按 Esc 取消。"
+
 msgid "Cut to {limit}."
 msgstr "已剪短为 {limit}。"
 
@@ -6562,9 +6565,6 @@ msgstr "为选中的文件或文件夹创建副本"
 
 msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
 msgstr "副本创建成功，但侧边栏可能不是最新的——请刷新以重新同步"
-
-msgid "Duplicate the file-tree item copied from the Files sidebar."
-msgstr "为从「文件」侧边栏复制的文件树项目创建副本。"
 
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "当焦点在「文件」侧边栏时，为聚焦的文件树项目创建副本。"
@@ -9809,6 +9809,9 @@ msgstr "将 {itemName} 移到废纸篓"
 msgid "Move {keyName}"
 msgstr "移动 {keyName}"
 
+msgid "Move a cut item into the focused folder or duplicate a copied item."
+msgstr "将剪切的项目移到当前聚焦的文件夹，或为复制的项目创建副本。"
+
 msgid "Move Agents to the bottom edge of the window"
 msgstr "将「智能体」移到窗口底部边缘"
 
@@ -9961,6 +9964,9 @@ msgstr "移到废纸篓"
 
 msgid "Move up"
 msgstr "上移"
+
+msgid "Moved {0} → {1}"
+msgstr "已从 {0} 移至 {1}"
 
 msgid "Moved {0} to {1}"
 msgstr "已把{0}移动到 {1}"
@@ -12160,9 +12166,6 @@ msgstr "粘贴"
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "粘贴复制的文本，不带格式。在 Safari 中，请按 ⌥⇧⌘V。"
 
-msgid "Paste duplicate"
-msgstr "粘贴副本"
-
 msgid "Paste image URL or click upload"
 msgstr "粘贴图片 URL，或点击上传"
 
@@ -12457,6 +12460,9 @@ msgstr "按<0>空格</0>或点击 blob 开始"
 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "每输入一个地址后按 Enter 或输入逗号，也可以粘贴一个列表。"
+
+msgid "Press Escape twice to leave the editor."
+msgstr "按两次 Esc 退出编辑器。"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "按空格键拾取标签页。使用方向键在标签栏内移动，然后按空格键或回车键放下。按 Shift+F10 或菜单键打开标签页的右键菜单，其中包含拆分、关闭、固定等操作。"

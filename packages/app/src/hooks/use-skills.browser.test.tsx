@@ -458,6 +458,28 @@ describe('useSkills', () => {
     expect(maxLive).toBe(1);
   });
 
+  test('after four slow reads overtaken by changes, the open list catches up on its own', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const reads = Array.from({ length: 4 }, () => Promise.withResolvers<Response>());
+    for (const read of reads) fetchMock.mockReturnValueOnce(read.promise);
+    serve('released');
+
+    render(<SkillNames id="names" />);
+    for (const [index, read] of reads.entries()) {
+      await vi.waitFor(() => expect(skillReads()).toBe(index + 1));
+      emitSkillsChanged();
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      await act(async () => read.resolve(listed('publish')));
+    }
+
+    await showAnswersOnStoppedClock();
+    expect(screen.getByTestId('names').textContent).toBe('publish');
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await showAnswersOnStoppedClock();
+    expect(screen.getByTestId('names').textContent).toBe('released');
+    expect(skillReads()).toBe(5);
+  });
+
   test('a change signal that lands mid-request costs one more request, not two', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 

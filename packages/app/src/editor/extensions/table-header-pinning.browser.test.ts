@@ -1,5 +1,6 @@
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
+import { topmostVisiblePos, wysiwygTargetMetrics } from '../mode-switch-landing';
 import {
   centerOf,
   headerOffset,
@@ -101,6 +102,27 @@ test('the header of a long table waits for its rows to reach the top, stays ther
   const end = table.cell(-1).getBoundingClientRect().bottom;
   expect(end).toBeLessThan(table.pane.getBoundingClientRect().top + 11);
   expect(Math.abs(table.cell(0).getBoundingClientRect().bottom - end)).toBeLessThan(2);
+});
+
+test('the row right under a pinned header is the one being read, and landing on it keeps it there', async () => {
+  const table = await openTableEditor(LONG_PAGE, PANE);
+  const { view } = table.editor;
+  await scrollIntoTable(table, 260);
+  await expectPinned(table);
+  const gap = () =>
+    table.cell(20).getBoundingClientRect().top - table.cell(0).getBoundingClientRect().bottom;
+  await expect
+    .poll(async () => {
+      table.pane.scrollTop += gap();
+      await twoFrames();
+      return Math.abs(gap());
+    })
+    .toBeLessThan(1);
+
+  const reading = topmostVisiblePos(view, table.pane) ?? -1;
+  expect(table.cell(20).contains(view.domAtPos(reading).node)).toBe(true);
+  const landsAt = wysiwygTargetMetrics(view, table.pane, reading)?.top ?? 0;
+  expect(Math.abs(landsAt - table.pane.scrollTop)).toBeLessThan(2);
 });
 
 test('a pinned header prints at the top of its table', async () => {

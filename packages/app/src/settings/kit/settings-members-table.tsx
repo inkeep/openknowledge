@@ -32,7 +32,7 @@ export function SettingsMembersTable({
 }) {
   return (
     <MembersTableViewerContext value={accountId}>
-      <SettingsTable caption={caption} className="table-fixed">
+      <SettingsTable caption={caption} className="min-w-64 table-fixed">
         {children}
       </SettingsTable>
     </MembersTableViewerContext>
@@ -49,7 +49,7 @@ export function SettingsMembersTableNameHead() {
 
 export function SettingsMembersTableRoleHead() {
   return (
-    <SettingsTableHead className="w-28 sm:w-40">
+    <SettingsTableHead className="w-24 sm:w-40">
       <Trans>Role</Trans>
     </SettingsTableHead>
   );

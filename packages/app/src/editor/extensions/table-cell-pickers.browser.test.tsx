@@ -126,12 +126,15 @@ describe('pickers opened in a table cell', () => {
     expect(caretCellText(editor)).toMatch(/^one /);
   });
 
-  test('Enter finishes an open wiki link before a person picker opened inside it', async () => {
+  test('typing a wiki link keeps the person picker closed and Enter finishes the link', async () => {
     offerAlexForMentions();
     const editor = await mountTableEditor();
 
     await typeAfter(editor, 'one', ' [[[[Release notes @Al');
-    await expect.element(page.getByText('alex@example.com')).toBeVisible();
+    await expect
+      .element(page.getByRole('listbox', { name: 'Wiki link suggestions' }))
+      .toMatchTextContent('Release notes @Al');
+    expect(document.querySelectorAll('[data-suggestion-popup]')).toHaveLength(1);
     await userEvent.keyboard('{Enter}');
 
     await expect.poll(() => nodesNamed(editor, 'wikiLink').length).toBe(1);

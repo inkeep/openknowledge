@@ -192,6 +192,67 @@ test('a menu dismissed with Escape stays closed while somebody else types and th
   expect(popup()).toBeNull();
 });
 
+test('a hash inside an open wiki link leaves only the heading menu and Enter picks its heading', async () => {
+  listHeadings.mockResolvedValue([{ level: 2, text: 'Tasks #release', slug: 'tasks-release' }]);
+  const { editor, note } = await openPage(THREE_LINES, 'Target line.');
+  await userEvent.keyboard(' [[[[menu-alpha#Tasks #rel');
+  const heading = page.getByRole('option', { name: /Tasks #release/, selected: true });
+  await expect.element(heading).toBeVisible();
+  await expect.poll(() => note.getAttribute('aria-activedescendant')).toBe(heading.element().id);
+  expect(document.querySelectorAll('[data-suggestion-popup]')).toHaveLength(1);
+
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => savedMarkdown(editor))
+    .toContain('Target line. [[menu-alpha#tasks-release]]');
+});
+
+test('typing on in a draft wiki link or a plain hash that the caret returns to opens only the menu for that place', async () => {
+  listHeadings.mockResolvedValue([{ level: 2, text: 'Tasks #release', slug: 'tasks-release' }]);
+  const { putCaretAfter } = await openPage(THREE_LINES, 'Before line.');
+  const popups = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-suggestion-popup]')].map(
+      (shown) => shown.dataset.suggestionPopup,
+    );
+  await userEvent.keyboard(' #plan');
+  await expect.poll(popups).toEqual(['tag-suggestion']);
+  await putCaretAfter('Target line.');
+  await userEvent.keyboard(' [[[[menu-alpha#Tasks #rel');
+  await expect.poll(popups).toEqual(['wiki-link-suggestion']);
+
+  await putCaretAfter('#plan');
+  await userEvent.keyboard('s');
+  await expect.poll(popups).toEqual(['tag-suggestion']);
+  await putCaretAfter('#rel');
+  await userEvent.keyboard('e');
+  await expect.poll(popups).toEqual(['wiki-link-suggestion']);
+});
+
+test('Escape closes heading suggestions without opening the tag menu', async () => {
+  listHeadings.mockResolvedValue([{ level: 2, text: 'Tasks #release', slug: 'tasks-release' }]);
+  await openPage(THREE_LINES, 'Target line.');
+  await userEvent.keyboard(' [[[[menu-alpha#Tasks #rel');
+  await expect.element(page.getByRole('listbox', { name: 'Heading suggestions' })).toBeVisible();
+
+  await userEvent.keyboard('{Escape}');
+  expect(popup()).toBeNull();
+});
+
+test('after Escape dismisses a wiki link, a hash opens the tag menu', async () => {
+  const { note } = await openPage(THREE_LINES, 'Target line.');
+  await userEvent.keyboard(' [[[[menu-');
+  await expect.poll(options).toHaveLength(2);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(popup).toBeNull();
+
+  await userEvent.keyboard(' #rel');
+  await expect
+    .element(page.getByRole('listbox', { name: 'Tag suggestions' }))
+    .toMatchTextContent('rel');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => note.querySelector('[data-tag="rel"]')).not.toBeNull();
+});
+
 test('undoing a pick on a shared page brings the typed text back and no menu', async () => {
   const { editor, note } = await openPage(THREE_LINES, 'Target line.');
   await userEvent.keyboard(' [[[[menu-');

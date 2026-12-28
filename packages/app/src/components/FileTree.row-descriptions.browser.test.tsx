@@ -88,6 +88,38 @@ beforeEach(async () => {
 
 afterEach(closeCloudBrainWindow);
 
+test('a Cut or Copy on a local-only row clears an earlier cut in Files', async ({ signal }) => {
+  setBrowserBrainId(BRAIN);
+  onTestFinished(() => setBrowserBrainId(null));
+  expect(bindBrowserBrainPrincipal(brainPrincipalFor('editor', brain.account.accountId))).toBe(
+    true,
+  );
+  const client = createQueryClient();
+  onTestFinished(() => client.clear());
+  renderWithI18n(fixture(client));
+  await waitFor(() => expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION));
+  const keys: KeyboardEvent[] = [];
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'x' || event.key === 'v') keys.push(event);
+    },
+    { capture: true, signal },
+  );
+  row('.env').focus();
+  for (const key of ['x', 'c']) {
+    await userEvent.keyboard('{End}');
+    await expect.poll(() => treeRoot().activeElement).toBe(row('welcome.md'));
+    await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+    expect(keys.at(-1)?.defaultPrevented).toBe(true);
+    await userEvent.keyboard('{Home}');
+    expect(treeRoot().activeElement).toBe(row('.env'));
+    await userEvent.keyboard(`{ControlOrMeta>}${key}v{/ControlOrMeta}`);
+    expect(keys.at(-1)?.key).toBe('v');
+    expect.soft(keys.at(-1)?.defaultPrevented, key).toBe(false);
+  }
+});
+
 async function goOffline(): Promise<void> {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const timersBeforeDisconnect = vi.getTimerCount();

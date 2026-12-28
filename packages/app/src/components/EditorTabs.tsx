@@ -211,7 +211,6 @@ function SortableTab({
   children,
   className,
   dropIndicatorSide,
-  label,
   paneId,
   splittable,
   tabId,
@@ -222,7 +221,7 @@ function SortableTab({
 }: {
   activateFromKeyboard?: () => void;
   dropIndicatorSide?: 'before' | 'after';
-  label: string;
+  'aria-label': string;
   paneId: string;
   splittable: boolean;
   tabId: string;
@@ -231,13 +230,14 @@ function SortableTab({
   const { attributes, listeners, rect, setNodeRef, transform, transition, isDragging } =
     useSortable({
       animateLayoutChanges: () => false,
+      attributes: { role: 'group' },
       id: tabId,
       data: {
         kind: 'editor-tab',
         paneId,
         tabId,
         splittable,
-        label,
+        label: rest['aria-label'],
       } satisfies EditorTabDragData,
       transition: null,
     });
@@ -754,7 +754,7 @@ function EditorTabFrame({
     >
       <SortableTab
         dropIndicatorSide={dropIndicatorSide}
-        label={accessibleLabel}
+        aria-label={accessibleLabel}
         paneId={paneId}
         splittable
         tabId={tabId}
@@ -1244,7 +1244,7 @@ export function EditorTabs({
                     >
                       <SortableTab
                         dropIndicatorSide={dropIndicatorSideForTab(tabIndex)}
-                        label={t`New tab`}
+                        aria-label={t`New tab`}
                         paneId={resolvedPaneId}
                         splittable
                         tabId={tabId}

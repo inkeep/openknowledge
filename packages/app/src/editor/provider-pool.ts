@@ -3640,11 +3640,14 @@ export class ProviderPool {
     reportClearFailure = false,
     reason: RecoveredEditReason = 'merge-unavailable',
   ): Promise<void> {
+    const entry = this.entries.get(documentPath);
     try {
       await this.runCloseAndClearPersistence(documentPath, { reason });
     } catch (error) {
       if (reportClearFailure || error instanceof RecoveryPreservationError) throw error;
     }
+    if (reason === 'document-deleted' && entry && this.entries.get(documentPath) === entry)
+      this.close(documentPath);
   }
 
   private async clearAndReopen(

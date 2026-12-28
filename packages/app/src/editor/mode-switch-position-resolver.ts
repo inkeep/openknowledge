@@ -20,6 +20,8 @@ export interface BlockAnchor {
   kind: string;
   content?: string;
   selectionInBlock?: number;
+  atTextblockEnd?: boolean;
+  selectedText?: string;
 }
 
 export interface ResolvedPosition {
@@ -34,13 +36,9 @@ export interface DocSnapshot {
   doc: PmNode;
 }
 
-export interface CaptureOptions {
-  refine?: boolean;
-}
-
 export interface ModeSwitchPositionResolver {
-  captureFromWysiwyg(doc: PmNode, pos: number, opts?: CaptureOptions): BlockAnchor | null;
-  captureFromSource(source: string, fullOffset: number, opts?: CaptureOptions): BlockAnchor | null;
+  captureFromWysiwyg(doc: PmNode, pos: number): BlockAnchor | null;
+  captureFromSource(source: string, fullOffset: number): BlockAnchor | null;
   resolveInSource(anchor: BlockAnchor, snapshot: DocSnapshot): ResolvedPosition | null;
   resolveInWysiwyg(anchor: BlockAnchor, snapshot: DocSnapshot): ResolvedPosition | null;
 }
@@ -60,18 +58,8 @@ function contentMatches(anchor: BlockAnchor, target: string): boolean {
   );
 }
 
-function textOffsetFromPmPosition(node: PmNode, contentStart: number, pos: number): number | null {
-  let textOffset = 0;
-  let match: number | null = null;
-  node.descendants((child, relativePos) => {
-    if (!child.isText || match !== null) return;
-    const text = child.text ?? '';
-    const start = contentStart + relativePos;
-    const end = start + text.length;
-    if (pos >= start && pos <= end) match = textOffset + clamp(pos - start, 0, text.length);
-    textOffset += text.length;
-  });
-  return match;
+function textOffsetFromPmPosition(node: PmNode, contentStart: number, pos: number): number {
+  return node.textBetween(0, clamp(pos - contentStart, 0, node.content.size)).length;
 }
 
 function pmPositionFromTextOffset(
@@ -82,7 +70,7 @@ function pmPositionFromTextOffset(
   let textOffset = 0;
   let match: number | null = null;
   node.descendants((child, relativePos) => {
-    if (!child.isText || match !== null) return;
+    if (!child.isText || textOffset > offset) return;
     const text = child.text ?? '';
     const next = textOffset + text.length;
     if (offset >= textOffset && offset <= next) {
@@ -93,27 +81,27 @@ function pmPositionFromTextOffset(
   return match;
 }
 
-function textOffsetFromSourcePosition(block: SourceBlock, pos: number): number | null {
-  for (const segment of block.textSegments) {
-    if (pos >= segment.sourceStart && pos <= segment.sourceEnd) {
-      return (
-        segment.textStart + clamp(pos - segment.sourceStart, 0, segment.textEnd - segment.textStart)
-      );
-    }
-  }
-  return null;
+function textOffsetFromSourcePosition(
+  block: SourceBlock,
+  pos: number,
+  lineStart: number,
+): number | undefined {
+  const hit = block.textSegments.find((part) => pos >= part.sourceStart && pos < part.sourceEnd);
+  if (hit) return hit.textStart + pos - hit.sourceStart;
+  const next = block.textSegments.find((part) => part.sourceStart >= lineStart);
+  return next ? next.textStart : block.textSegments.at(-1)?.textEnd;
 }
 
-function sourcePositionFromTextOffset(block: SourceBlock, offset: number): number | null {
-  for (const segment of block.textSegments) {
-    if (offset >= segment.textStart && offset <= segment.textEnd) {
-      return (
-        segment.sourceStart +
-        clamp(offset - segment.textStart, 0, segment.sourceEnd - segment.sourceStart)
-      );
-    }
-  }
-  return null;
+function sourcePositionFromTextOffset(
+  block: SourceBlock,
+  offset: number,
+  atTextblockEnd: boolean,
+): number | null {
+  const segment = block.textSegments.findLast((part) =>
+    atTextblockEnd ? part.textStart < offset : part.textStart <= offset,
+  );
+  if (!segment || offset > segment.textEnd) return null;
+  return segment.sourceStart + offset - segment.textStart;
 }
 
 function gradeFor(
@@ -209,7 +197,7 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
   }
 
   return {
-    captureFromWysiwyg(doc, pos, opts) {
+    captureFromWysiwyg(doc, pos) {
       if (doc.childCount === 0) return null;
       const p = clamp(pos, 0, doc.content.size);
       let acc = 0;
@@ -232,14 +220,14 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
         kind: canonicalBlockKind(node.type.name),
         content: node.textContent,
       };
-      if (opts?.refine) {
-        const textOffset = textOffsetFromPmPosition(node, blockContentStart, p);
-        if (textOffset !== null) anchor.selectionInBlock = textOffset;
-      }
+      anchor.selectionInBlock = textOffsetFromPmPosition(node, blockContentStart, p);
+      const { parent, parentOffset } = doc.resolve(p);
+      anchor.atTextblockEnd =
+        parent.isTextblock && parent.textContent !== '' && parentOffset === parent.content.size;
       return anchor;
     },
 
-    captureFromSource(source, fullOffset, opts) {
+    captureFromSource(source, fullOffset) {
       const { blocks, lineStarts: offsets } = indexOf(source);
       if (blocks.length === 0) return null;
       const offset = clamp(fullOffset, 0, source.length);
@@ -254,15 +242,14 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
         kind: block.kind,
         content: block.text,
       };
-      if (opts?.refine) {
-        const textOffset = textOffsetFromSourcePosition(block, offset);
-        if (textOffset !== null) {
-          anchor.selectionInBlock = textOffset;
-        } else if (line < block.start) {
-          anchor.selectionInBlock = 0;
-        } else if (line > block.end) {
-          anchor.selectionInBlock = block.text.length;
-        }
+      if (line < block.start) anchor.selectionInBlock = 0;
+      else if (line > block.end) anchor.selectionInBlock = block.text.length;
+      else {
+        anchor.selectionInBlock = textOffsetFromSourcePosition(
+          block,
+          offset,
+          lineToOffset(offsets, line, source.length),
+        );
       }
       return anchor;
     },
@@ -290,7 +277,12 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
       });
       let point = blockStart;
       if (confidence === 'exact' && anchor.selectionInBlock !== undefined) {
-        point = sourcePositionFromTextOffset(block, anchor.selectionInBlock) ?? blockStart;
+        point =
+          sourcePositionFromTextOffset(
+            block,
+            anchor.selectionInBlock,
+            anchor.atTextblockEnd === true,
+          ) ?? blockStart;
       }
       return { blockStart, blockEnd, point, confidence };
     },

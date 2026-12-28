@@ -181,12 +181,12 @@ test.each([
     const offset = source.indexOf(caret);
     const letters = caret.replace(/\W/g, '');
 
-    const kept = present(resolver.captureFromSource(source, offset, { refine: true }));
+    const kept = present(resolver.captureFromSource(source, offset));
     const there = present(resolver.resolveInWysiwyg(kept, { source, doc }));
     expect(there.confidence).toBe('exact');
     expect(doc.textBetween(there.point, there.point + letters.length)).toBe(letters);
 
-    const seen = present(resolver.captureFromWysiwyg(doc, there.point, { refine: true }));
+    const seen = present(resolver.captureFromWysiwyg(doc, there.point));
     expect(resolver.resolveInSource(seen, { source, doc })).toMatchObject({
       point: offset,
       confidence: 'exact',

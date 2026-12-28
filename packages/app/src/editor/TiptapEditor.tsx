@@ -319,13 +319,13 @@ function isRemoteDocumentChange(transaction: PMTransaction): boolean {
 }
 
 export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[] {
-  const { provider, placeholder, prebuiltMapping, onWedged, holdUntilServerHasEdits } = args;
+  const { provider, prebuiltMapping, onWedged, holdUntilServerHasEdits } = args;
   const { collaboration, guard } = buildPrewarmBoundCollaboration(provider, prebuiltMapping);
   return [
     ...scopeExtensionsToDocument(sharedExtensions, provider.configuration.name ?? ''),
     createBareHtmlImageDecoration(provider.configuration.name ?? ''),
     Placeholder.configure({
-      placeholder: () => placeholder ?? t`Type '/' for commands`,
+      placeholder: () => t`Type '/' for commands`,
       showOnlyCurrent: true,
     }),
     SkillPathLinks.configure({ documentPath: provider.configuration.name ?? '' }),
@@ -552,6 +552,7 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': t`Page content`,
+        'aria-description': t`Press Escape twice to leave the editor.`,
         'aria-readonly': String(!created?.options.editable),
         class: 'pt-4 pb-4 h-full',
         ...(placeholder === undefined ? {} : { 'data-empty-placeholder': placeholder }),

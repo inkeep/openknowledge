@@ -34,9 +34,10 @@ import {
   isInMissingLinkBubbleMenu,
   repositionMissingLinkBubbleMenu,
 } from './missing-wiki-link-bubble-menu';
+import { wikiLinkSuggestionKey } from './suggestion-allow';
 import { WikiLinkPropPanel } from './WikiLinkPropPanel';
 import { getWikiLinkResolutionCandidates, resolveWikiLinkAssetTarget } from './wiki-link-helpers';
-import { configureWikiLinkSuggestion, wikiLinkSuggestionKey } from './wiki-link-suggestion';
+import { configureWikiLinkSuggestion } from './wiki-link-suggestion';
 
 export function resolveWikiLinkIntent(target: string, cache: PageListCacheSnapshot | null) {
   return resolveLinkTargetIntent(target, {
@@ -167,7 +168,8 @@ function syncWikiLinkResolutionState(dom: HTMLElement, state: string | null): vo
 }
 
 export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
-  priority: 200,
+  // WARN: Stay above every extension that uses suggestionAllow, which reads this menu's state in the same transaction.
+  priority: 201,
 
   addOptions() {
     return {
@@ -412,10 +414,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
     return {
       Backspace: () => {
         // WARN: Reads @tiptap/suggestion internal state — verify shape on upgrades.
-        const pluginState = wikiLinkSuggestionKey.getState(this.editor.state) as
-          | { active: boolean }
-          | undefined;
-        if (pluginState?.active) return false;
+        if (wikiLinkSuggestionKey.getState(this.editor.state)?.active) return false;
 
         const { selection } = this.editor.state;
         if (!selection.empty) return false;
@@ -429,10 +428,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         return false;
       },
       Delete: () => {
-        const pluginState = wikiLinkSuggestionKey.getState(this.editor.state) as
-          | { active: boolean }
-          | undefined;
-        if (pluginState?.active) return false;
+        if (wikiLinkSuggestionKey.getState(this.editor.state)?.active) return false;
 
         const { selection } = this.editor.state;
         if (!selection.empty) return false;

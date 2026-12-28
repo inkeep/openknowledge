@@ -5,6 +5,7 @@ import type { EditorView as ProseMirrorView } from '@tiptap/pm/view';
 import type * as Y from 'yjs';
 import { getEditorForDoc } from './active-editor';
 import { visibleEditorScrollContainer } from './editor-cache';
+import { headerHeightOverBodyRow, pinnedHeaderBands } from './frozen-header-geometry';
 import { getMarkdownSourceViewForDoc } from './full-page-cm-views';
 import { type LandingHandle, startLanding, type TargetMetrics } from './landing-controller';
 import {
@@ -39,7 +40,7 @@ export function buildSourceLandingNav(
   resolver: ModeSwitchPositionResolver,
   intent: 'toggle' | 'jump' = 'toggle',
 ): SelectionOffsetNavigation | null {
-  const anchor = resolver.captureFromWysiwyg(doc, pos, { refine: intent === 'jump' });
+  const anchor = resolver.captureFromWysiwyg(doc, pos);
   if (!anchor) return null;
   const resolved = resolver.resolveInSource(anchor, { source: ytext.toString(), doc });
   const pin = resolved
@@ -56,9 +57,15 @@ export function requestViewInSource(params: {
   const { editor, documentPath, ytext } = params;
   const view = getEditorView(editor);
   if (!view) return;
-  const pos = view.state.selection.from;
-  const nav = buildSourceLandingNav(view.state.doc, pos, ytext, getSharedResolver(), 'jump');
-  if (nav) rememberPendingSourceNavigation(documentPath, nav);
+  const { doc, selection } = view.state;
+  const nav = buildSourceLandingNav(doc, selection.from, ytext, getSharedResolver(), 'jump');
+  if (nav) {
+    if (selection.to > selection.from) {
+      nav.anchor.selectedText = doc.textBetween(selection.from, selection.to);
+      nav.anchor.atTextblockEnd = false;
+    }
+    rememberPendingSourceNavigation(documentPath, nav);
+  }
   emitViewInSource({ documentPath });
 }
 
@@ -71,45 +78,52 @@ export function buildWysiwygLandingNav(
 ): SelectionOffsetNavigation | null {
   const anchor = resolver.captureFromSource(source, fullOffset);
   if (!anchor) return null;
-  const sourceRange = pmDoc ? resolver.resolveInSource(anchor, { source, doc: pmDoc }) : null;
+  const sourceRange = pmDoc
+    ? resolver.resolveInSource(anchor, { source: ytext.toString(), doc: pmDoc })
+    : null;
   const pin = sourceRange
     ? createNavigationPin(ytext, sourceRange.blockStart, sourceRange.blockEnd)
     : undefined;
   return { kind: 'selection-offset', anchor, pin };
 }
 
+interface LandingContext {
+  source: string;
+  pmDoc: PmNode;
+  ydoc: Y.Doc;
+  resolver: ModeSwitchPositionResolver;
+}
+
+function resolveLandingTarget(
+  { anchor, pin }: SelectionOffsetNavigation,
+  { source, pmDoc: doc, ydoc, resolver }: LandingContext,
+  resolve: ModeSwitchPositionResolver['resolveInSource'],
+): ResolvedPosition | null {
+  if (!pin) return resolve(anchor, { source, doc });
+  const live = resolveNavigationPin(pin, ydoc);
+  if (live === null) {
+    const target = resolve(anchor, { source, doc });
+    return target ? { ...target, point: target.blockStart, confidence: 'clamped' } : null;
+  }
+  const block = resolver.captureFromSource(source, live);
+  return resolve(block ? { ...anchor, space: block.space, blockIndex: block.blockIndex } : anchor, {
+    source,
+    doc,
+  });
+}
+
 export function resolveWysiwygLandingTarget(
   navigation: SelectionOffsetNavigation,
-  ctx: { source: string; pmDoc: PmNode; ydoc: Y.Doc; resolver: ModeSwitchPositionResolver },
-): ResolvedPosition | null {
-  const { source, pmDoc, ydoc, resolver } = ctx;
-  if (navigation.pin) {
-    const live = resolveNavigationPin(navigation.pin, ydoc);
-    if (live === null) {
-      const resolved = resolver.resolveInWysiwyg(navigation.anchor, { source, doc: pmDoc });
-      return resolved ? { ...resolved, point: resolved.blockStart, confidence: 'clamped' } : null;
-    }
-    const liveAnchor = resolver.captureFromSource(source, live);
-    if (liveAnchor) return resolver.resolveInWysiwyg(liveAnchor, { source, doc: pmDoc });
-  }
-  return resolver.resolveInWysiwyg(navigation.anchor, { source, doc: pmDoc });
+  ctx: LandingContext,
+) {
+  return resolveLandingTarget(navigation, ctx, ctx.resolver.resolveInWysiwyg);
 }
 
 export function resolveSourceLandingTarget(
   navigation: SelectionOffsetNavigation,
-  ctx: { source: string; pmDoc: PmNode; ydoc: Y.Doc; resolver: ModeSwitchPositionResolver },
-): ResolvedPosition | null {
-  const { source, pmDoc, ydoc, resolver } = ctx;
-  if (navigation.pin) {
-    const live = resolveNavigationPin(navigation.pin, ydoc);
-    if (live === null) {
-      const resolved = resolver.resolveInSource(navigation.anchor, { source, doc: pmDoc });
-      return resolved ? { ...resolved, point: resolved.blockStart, confidence: 'clamped' } : null;
-    }
-    const liveAnchor = resolver.captureFromSource(source, live);
-    if (liveAnchor) return resolver.resolveInSource(liveAnchor, { source, doc: pmDoc });
-  }
-  return resolver.resolveInSource(navigation.anchor, { source, doc: pmDoc });
+  ctx: LandingContext,
+) {
+  return resolveLandingTarget(navigation, ctx, ctx.resolver.resolveInSource);
 }
 
 export function safeCoordsAtPos(
@@ -168,9 +182,10 @@ export function wysiwygTargetMetrics(
   const clamped = Math.max(0, Math.min(pmPos, view.state.doc.content.size));
   const el = blockElementForPos(view, clamped);
   if (!el) return null;
-  const rect = el.getBoundingClientRect();
+  const rect = (el.closest('tr') ?? el).getBoundingClientRect();
   const containerTop = container.getBoundingClientRect().top;
-  return { top: rect.top - containerTop + container.scrollTop, height: rect.height };
+  const top = rect.top - containerTop + container.scrollTop - headerHeightOverBodyRow(el);
+  return { top, height: rect.height };
 }
 
 export function findScrollContainer(): HTMLElement | null {
@@ -180,6 +195,14 @@ export function findScrollContainer(): HTMLElement | null {
 
 export function topmostVisiblePos(view: ProseMirrorView, container: HTMLElement): number | null {
   const rect = container.getBoundingClientRect();
+  const [band] = pinnedHeaderBands(container, rect.top);
+  if (band) {
+    const row = band.headerRow.getBoundingClientRect();
+    const x = (Math.max(row.left, rect.left) + Math.min(row.right, rect.right)) / 2;
+    const hit = document.elementFromPoint(x, rect.top + band.overlapPx + 1);
+    const cell = hit?.closest('tr')?.querySelector('td p');
+    if (cell && view.dom.contains(cell)) return view.posAtDOM(cell, 0);
+  }
   const x = rect.left + rect.width / 2;
   for (const dy of [1, 12, 40]) {
     const found = view.posAtCoords({ left: x, top: rect.top + dy });
@@ -233,7 +256,13 @@ function captureSourceToWysiwyg(documentPath: string, ytext: Y.Text): void {
   if (offset === null) return;
   const wysiwygEditor = getEditorForDoc(documentPath);
   const pmDoc = wysiwygEditor ? getEditorView(wysiwygEditor)?.state.doc : undefined;
-  const nav = buildWysiwygLandingNav(ytext.toString(), offset, ytext, getSharedResolver(), pmDoc);
+  const nav = buildWysiwygLandingNav(
+    view.state.doc.toString(),
+    offset,
+    ytext,
+    getSharedResolver(),
+    pmDoc,
+  );
   if (nav) rememberPendingWysiwygNavigation(documentPath, nav);
 }
 

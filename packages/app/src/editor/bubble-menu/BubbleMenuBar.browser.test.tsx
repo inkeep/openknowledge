@@ -84,20 +84,20 @@ test('typing at a caret skips formatting queries and selecting text restores the
   renderWithI18n(<DocumentWithToolbar onEditor={ready.resolve} />);
   const editor = await ready.promise;
   const toolbar = await selectFormattingText();
-  await userEvent.keyboard('{ArrowLeft}');
+  await userEvent.keyboard('{ArrowRight}');
   await expect.poll(() => toolbarIsVisible(toolbar)).toBe(false);
   expect(editor.state.selection.empty).toBe(true);
 
   const active = vi.spyOn(editor, 'isActive');
   onTestFinished(() => active.mockRestore());
-  editor.view.dispatch(editor.state.tr.insertText('New '));
-  expect(editor.state.doc.firstChild?.textContent).toBe(`New ${selectedText}`);
+  editor.view.dispatch(editor.state.tr.insertText(' updated'));
+  expect(editor.state.doc.firstChild?.textContent).toBe(`${selectedText} updated`);
   expect(active).not.toHaveBeenCalledWith('heading', expect.anything());
   expect(active).not.toHaveBeenCalledWith('strong');
 
   editor.commands.setHeading({ level: 2 });
   active.mockClear();
-  await userEvent.tripleClick(await screen.findByText(`New ${selectedText}`));
+  await userEvent.tripleClick(await screen.findByText(`${selectedText} updated`));
   await expect.element(toolbar.getByRole('button', { name: 'Heading 2' })).toBeVisible();
   await expect.element(toolbar.getByRole('button', { name: 'bold' })).toBeVisible();
   expect(active).toHaveBeenCalledWith('heading', { level: 2 });

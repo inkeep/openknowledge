@@ -414,6 +414,14 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     ],
   },
   {
+    id: 'file-tree-cut',
+    category: 'workspace',
+    title: msg`Cut`,
+    description: msg`Cut the focused file or folder. Press Escape to cancel.`,
+    scope: msg`Files sidebar`,
+    bindings: [{ mac: '⌘ X', windowsLinux: 'Ctrl X' }],
+  },
+  {
     id: 'file-tree-copy',
     category: 'workspace',
     title: msg`Copy selected file or folder`,
@@ -424,8 +432,8 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
   {
     id: 'file-tree-paste',
     category: 'workspace',
-    title: msg`Paste duplicate`,
-    description: msg`Duplicate the file-tree item copied from the Files sidebar.`,
+    title: msg`Paste`,
+    description: msg`Move a cut item into the focused folder or duplicate a copied item.`,
     scope: msg`Files sidebar`,
     bindings: [{ mac: '⌘ V', windowsLinux: 'Ctrl V' }],
   },

@@ -60,6 +60,22 @@ function mdastText(node: unknown): string {
   return '';
 }
 
+function runsInSyntax(leaf: string, syntax: string): { text: string; at: number }[] {
+  const whole = syntax.length === leaf.length ? 0 : syntax.indexOf(leaf);
+  if (whole >= 0) return [{ text: leaf, at: whole }];
+  const runs: { text: string; at: number }[] = [];
+  let next = 0;
+  for (const char of leaf) {
+    const at = syntax.indexOf(char, next);
+    if (at < 0) return [];
+    const run = runs.at(-1);
+    if (run && at === next) run.text += char;
+    else runs.push({ text: char, at });
+    next = at + char.length;
+  }
+  return runs;
+}
+
 function mdastTextSegments(node: unknown, source: string, bodyOffset: number): SourceTextSegment[] {
   const segments: SourceTextSegment[] = [];
   let textOffset = 0;
@@ -76,23 +92,19 @@ function mdastTextSegments(node: unknown, source: string, bodyOffset: number): S
         | undefined;
       const start = position?.start?.offset;
       const end = position?.end?.offset;
-      let sourceStart: number | null = null;
       if (supported && typeof start === 'number' && typeof end === 'number') {
-        if (end - start === leaf.length) {
-          sourceStart = bodyOffset + start;
-        } else {
-          const syntax = source.slice(bodyOffset + start, bodyOffset + end);
-          const relativeStart = syntax.indexOf(leaf);
-          if (relativeStart >= 0) sourceStart = bodyOffset + start + relativeStart;
+        const from = bodyOffset + start;
+        let textStart = textOffset;
+        for (const { text, at } of runsInSyntax(leaf, source.slice(from, bodyOffset + end))) {
+          const textEnd = textStart + text.length;
+          segments.push({
+            sourceStart: from + at,
+            sourceEnd: from + at + text.length,
+            textStart,
+            textEnd,
+          });
+          textStart = textEnd;
         }
-      }
-      if (sourceStart !== null) {
-        segments.push({
-          sourceStart,
-          sourceEnd: sourceStart + leaf.length,
-          textStart: textOffset,
-          textEnd: textOffset + leaf.length,
-        });
       }
       textOffset += leaf.length;
       return;

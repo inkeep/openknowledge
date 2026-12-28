@@ -311,6 +311,7 @@ describe('EditorTabs runtime behavior', () => {
     ).toBe('Meta+1 Control+1');
 
     const mdxTab = tabButton('docs/team/spec.mdx');
+    expect(screen.getByRole('group', { name: 'docs/team/spec.mdx' })).toContainElement(mdxTab);
     expect(mdxTab.textContent).toBe('spec');
     expect(mdxTab.getAttribute('title')).toBeNull();
     expect(mdxTab.closest('[data-editor-tab-sortable]')?.getAttribute('aria-current')).toBe('page');

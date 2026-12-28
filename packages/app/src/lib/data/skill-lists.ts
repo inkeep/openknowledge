@@ -104,6 +104,7 @@ function skillListOptions(scope: SkillScope, queryKey: QueryKey) {
     queryFn: async ({ client, signal }) => {
       followSkillChanges();
       const listed = await readListNotOvertaken(scope, signal);
+      if (listed.changesSeen < changes[scope]) scheduleQuietRead();
       return holdFreshSplits(listed, client.getQueryData<SkillList>(queryKey));
     },
     meta: { skillList: scope, diagnostic: `${scope}-skills` },
@@ -184,6 +185,10 @@ function skillsMayHaveChanged(scopes: readonly SkillScope[]): void {
       refetchType: 'none',
     });
   }
+  scheduleQuietRead();
+}
+
+function scheduleQuietRead(): void {
   clearTimeout(quiet);
   quiet = setTimeout(() => {
     void queryClient.refetchQueries(

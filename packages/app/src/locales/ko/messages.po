@@ -5991,6 +5991,9 @@ msgstr "OpenKnowledge 환경을 원하는 대로 설정하세요."
 msgid "Cut"
 msgstr "잘라내기"
 
+msgid "Cut the focused file or folder. Press Escape to cancel."
+msgstr "포커스가 있는 파일이나 폴더를 잘라냅니다. 취소하려면 Escape를 누르세요."
+
 msgid "Cut to {limit}."
 msgstr "{limit}(으)로 잘렸습니다."
 
@@ -6562,9 +6565,6 @@ msgstr "선택한 파일 또는 폴더를 복제합니다."
 
 msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
 msgstr "복제는 성공했지만 사이드바가 최신 상태가 아닐 수 있습니다. 다시 동기화하려면 새로 고침하세요."
-
-msgid "Duplicate the file-tree item copied from the Files sidebar."
-msgstr "파일 트리에서 복사한 항목을 복제합니다."
 
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "파일 사이드바에 포커스가 있을 때 포커스된 파일 트리 항목을 복제합니다."
@@ -9809,6 +9809,9 @@ msgstr "{itemName}을(를) 휴지통으로 이동"
 msgid "Move {keyName}"
 msgstr "{keyName} 이동"
 
+msgid "Move a cut item into the focused folder or duplicate a copied item."
+msgstr "잘라낸 항목을 포커스가 있는 폴더로 옮기거나 복사한 항목을 복제합니다."
+
 msgid "Move Agents to the bottom edge of the window"
 msgstr "에이전트를 창 아래쪽 가장자리로 이동"
 
@@ -9961,6 +9964,9 @@ msgstr "휴지통으로 이동"
 
 msgid "Move up"
 msgstr "위로 이동"
+
+msgid "Moved {0} → {1}"
+msgstr "{0}에서 {1}(으)로 이동"
 
 msgid "Moved {0} to {1}"
 msgstr "{0}을 {1}로 이동했습니다"
@@ -12160,9 +12166,6 @@ msgstr "붙여넣기"
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "복사한 텍스트를 서식 없이 붙여넣습니다. Safari에서는 ⌥⇧⌘V를 누르세요."
 
-msgid "Paste duplicate"
-msgstr "복제하여 붙여넣기"
-
 msgid "Paste image URL or click upload"
 msgstr "이미지 URL을 붙여넣거나 업로드를 클릭하세요"
 
@@ -12457,6 +12460,9 @@ msgstr "<0>스페이스</0>를 누르거나 블롭을 탭하여 시작"
 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "주소마다 Enter를 누르거나 쉼표를 입력하세요. 목록을 붙여넣어도 됩니다."
+
+msgid "Press Escape twice to leave the editor."
+msgstr "편집기에서 나가려면 Escape 키를 두 번 누르세요."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "스페이스를 눌러 탭을 집습니다. 화살표 키로 탭 스트립 안에서 이동한 다음 스페이스 또는 Enter를 눌러 놓습니다. Shift+F10 또는 Menu 키를 눌러 분할, 닫기, 고정 및 기타 탭 작업을 위한 탭 컨텍스트 메뉴를 엽니다."

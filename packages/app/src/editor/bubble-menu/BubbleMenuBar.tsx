@@ -208,7 +208,7 @@ export function BubbleMenuBar({
       aria-label={t`Selection`}
       appendTo={() => document.body}
       shouldShow={commentOnly ? shouldShowCommentOnlyBubble : shouldShowBubbleMenu}
-      updateDelay={250}
+      updateDelay={100}
       options={{
         onShow,
         onHide,

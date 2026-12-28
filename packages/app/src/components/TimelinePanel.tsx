@@ -257,14 +257,18 @@ function EntryDetail({ descriptor }: { descriptor: EntryDescriptor }) {
   const { t } = useLingui();
 
   if (descriptor.kind === 'rename') {
+    const { from, to } = descriptor;
+    const name = docLeaf(from);
     return (
       <p
-        className="flex items-center gap-1 truncate text-xs text-muted-foreground"
-        title={`${descriptor.from} → ${descriptor.to}`}
+        className="flex items-center gap-1 text-xs text-muted-foreground"
+        title={`${from} → ${to}`}
       >
         <ArrowLeftRight className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">
-          {t`Renamed ${docLeaf(descriptor.from)} → ${docLeaf(descriptor.to)}`}
+        <span className="min-w-0 wrap-anywhere">
+          {name === docLeaf(to)
+            ? t`Moved ${from.slice(0, -name.length) || '/'} → ${to.slice(0, -name.length) || '/'}`
+            : t`Renamed ${docLeaf(from)} → ${docLeaf(to)}`}
         </span>
       </p>
     );

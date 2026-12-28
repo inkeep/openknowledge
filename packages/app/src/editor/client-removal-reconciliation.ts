@@ -226,7 +226,7 @@ export function createClientRemovalReconciler(
       const wasSkillRelocating =
         skillBundle !== null && ports.isSkillRelocating('project', skillBundle.name);
       await ports.closeAndClear(documentPath, 'document-deleted');
-      if (wasSkillRelocating) return;
+      if (wasSkillRelocating || ports.hasPooledDocument(documentPath)) return;
       ports.removeDocumentTab(documentPath, sidebarActivation);
       ports.clearActiveTargetForRemoval(documentPath);
       if (wasActive && ports.showDocumentDeletedState?.(documentPath) !== true)

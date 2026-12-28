@@ -29,8 +29,9 @@ export function startSourceLanding(params: {
   const wysiwygEditor = getEditorForDoc(documentPath);
   const pmDoc = wysiwygEditor ? getEditorView(wysiwygEditor)?.state.doc : undefined;
   if (!pmDoc) return null;
+  const source = ydoc.getText('source').toString();
   const resolved = resolveSourceLandingTarget(navigation, {
-    source: view.state.doc.toString(),
+    source,
     pmDoc,
     ydoc,
     resolver: getSharedResolver(),
@@ -38,9 +39,15 @@ export function startSourceLanding(params: {
   if (!resolved) return null;
   const container = findScrollContainer();
   if (!container) return null;
-  const target = resolved;
+  const inEditor = (offset: number) => view.state.toText(source.slice(0, offset)).length;
+  const target = {
+    confidence: resolved.confidence,
+    blockStart: inEditor(resolved.blockStart),
+    blockEnd: inEditor(resolved.blockEnd),
+    point: inEditor(resolved.point),
+  };
   const isJump = navigation.intent === 'jump';
-  const landingOffset = isJump ? target.point : target.blockStart;
+  const landingOffset = navigation.anchor.selectionInBlock === 0 ? target.blockStart : target.point;
   view.dispatch({ effects: EditorView.scrollIntoView(landingOffset, { y: 'start' }) });
 
   let cancelled = false;
@@ -80,7 +87,21 @@ export function startSourceLanding(params: {
       onOutcome: isJump
         ? (outcome) => {
             if (outcome.status === 'landed') {
-              flashSourceLanding(view, target.blockStart, target.blockEnd, target.confidence);
+              const text = navigation.anchor.selectedText;
+              if (
+                text &&
+                target.confidence === 'exact' &&
+                view.state.doc.sliceString(target.point, target.point + text.length) === text
+              ) {
+                flashSourceLanding(
+                  view,
+                  target.point,
+                  target.point + text.length,
+                  target.confidence,
+                );
+              } else {
+                flashSourceLanding(view, target.blockStart, target.blockEnd, target.confidence);
+              }
             }
           }
         : undefined,

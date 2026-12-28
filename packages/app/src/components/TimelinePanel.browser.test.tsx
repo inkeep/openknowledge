@@ -97,15 +97,20 @@ describe('TimelineContent — recorded edits', () => {
   test('a rename period names the page it was renamed from and to, and an edit period names none', async () => {
     mockHistory([
       { ...editEntry('a'.repeat(40), 'Alice'), rename: { from: 'notes/old', to: 'notes/new' } },
+      {
+        ...editEntry('c'.repeat(40), 'Carla'),
+        rename: { from: 'Trips/München.md', to: 'Archive/Trips/München.md' },
+      },
       editEntry('b'.repeat(40), 'Bob'),
     ]);
 
     renderTimeline();
 
-    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
-    const [renamed, edited] = screen.getAllByTestId('timeline-entry');
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(3));
+    const [renamed, moved, edited] = screen.getAllByTestId('timeline-entry');
     expect(within(renamed).getByText('Alice')).toBeTruthy();
     expect(within(renamed).getByText('Renamed old → new')).toBeTruthy();
+    expect(within(moved).getByText('Moved Trips/ → Archive/Trips/')).toBeTruthy();
     expect(within(edited).getByText('Bob')).toBeTruthy();
     expect(within(edited).queryByText(/^Renamed /)).toBeNull();
   });

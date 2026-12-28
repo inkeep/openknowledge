@@ -5991,6 +5991,9 @@ msgstr "Personalize sua experiência no OpenKnowledge."
 msgid "Cut"
 msgstr "Recortar"
 
+msgid "Cut the focused file or folder. Press Escape to cancel."
+msgstr "Recorte o arquivo ou a pasta em foco. Pressione Esc para cancelar."
+
 msgid "Cut to {limit}."
 msgstr "Cortado para {limit}."
 
@@ -6562,9 +6565,6 @@ msgstr "Duplicar o arquivo ou a pasta selecionados"
 
 msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
 msgstr "A duplicação deu certo, mas a barra lateral pode estar desatualizada — atualize para ressincronizar"
-
-msgid "Duplicate the file-tree item copied from the Files sidebar."
-msgstr "Duplica o item da árvore de arquivos copiado da barra lateral Arquivos."
 
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Duplica o item em foco na árvore de arquivos quando o foco está na barra lateral Arquivos."
@@ -9809,6 +9809,9 @@ msgstr "Mover {itemName} para o Lixo"
 msgid "Move {keyName}"
 msgstr "Mover {keyName}"
 
+msgid "Move a cut item into the focused folder or duplicate a copied item."
+msgstr "Mova o item recortado para a pasta em foco ou duplique o item copiado."
+
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Mover Agentes para a borda inferior da janela"
 
@@ -9961,6 +9964,9 @@ msgstr "Mover para o Lixo"
 
 msgid "Move up"
 msgstr "Mover para cima"
+
+msgid "Moved {0} → {1}"
+msgstr "Movido de {0} para {1}"
 
 msgid "Moved {0} to {1}"
 msgstr "{0} movido para {1}"
@@ -12160,9 +12166,6 @@ msgstr "Colar"
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Cola o texto copiado sem a formatação. No Safari, pressione ⌥⇧⌘V."
 
-msgid "Paste duplicate"
-msgstr "Colar duplicado"
-
 msgid "Paste image URL or click upload"
 msgstr "Cole a URL da imagem ou clique em enviar"
 
@@ -12457,6 +12460,9 @@ msgstr "Pressione <0>Espaço</0> ou toque no blob para começar"
 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Pressione Enter ou digite uma vírgula depois de cada endereço, ou cole uma lista."
+
+msgid "Press Escape twice to leave the editor."
+msgstr "Pressione Esc duas vezes para sair do editor."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Pressione Espaço para pegar uma aba. Use as setas para movê-la dentro da barra de abas e pressione Espaço ou Enter para soltá-la. Pressione Shift+F10 ou a tecla Menu para abrir o menu de contexto da aba, com as ações de dividir, fechar, fixar e outras."

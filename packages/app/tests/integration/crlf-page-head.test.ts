@@ -397,9 +397,7 @@ test.for([1, 2])(
       });
       expect(headings).toHaveLength(1);
       const resolver = createApproxResolver(mdManager);
-      const anchor = resolver.captureFromWysiwyg(doc, headings[0] + 1 + 'In'.length, {
-        refine: true,
-      });
+      const anchor = resolver.captureFromWysiwyg(doc, headings[0] + 1 + 'In'.length);
       ok(anchor);
       expect(
         resolver.resolveInSource(anchor, { doc, source: peer.ytext.toString() }),

@@ -34,7 +34,7 @@ interface PaneStripDropData {
 export type EditorTabDropData = PaneEdgeDropData | PaneStripDropData;
 
 export const TAB_CLOSE_BUTTON_CLASS =
-  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted-foreground/20 hover:text-foreground hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50';
+  'flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted-foreground/20 hover:text-foreground hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50';
 export const TAB_SELECTED_MARKS_CLASS =
   '[--foreground:var(--sidebar-selected-foreground)] [--muted-foreground:var(--sidebar-selected-muted-foreground)]';
 export const TAB_HOVER_MARKS_CLASS =

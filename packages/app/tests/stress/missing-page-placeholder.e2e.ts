@@ -61,6 +61,17 @@ test('an address with no page offers to create it, leaves nothing behind when le
     await expect
       .poll(() => (existsSync(onDisk) ? readFileSync(onDisk, 'utf-8') : ''))
       .toContain('First words');
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('Enter');
+    const line = editor.locator('p').last();
+    await expect(line).toHaveText('');
+    await expect
+      .poll(() => line.evaluate((element) => getComputedStyle(element, '::before').content))
+      .toContain("Type '/' for commands");
+    await page.keyboard.insertText('Next line');
+    await expect
+      .poll(() => (existsSync(onDisk) ? readFileSync(onDisk, 'utf-8') : ''))
+      .toContain('Next line');
   } finally {
     rmSync(onDisk, { force: true });
   }

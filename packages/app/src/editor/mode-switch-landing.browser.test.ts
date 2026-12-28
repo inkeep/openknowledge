@@ -70,8 +70,10 @@ describe('captureModeSwitchAnchor', () => {
     clearPendingWysiwygNavigationsForTest();
   });
 
-  function readingTheLastBlock(documentPath: string): Y.Text {
-    const { doc, ytext, source } = setup('# A\n\nfirst\n\ntarget para');
+  function readingTheLastBlock(documentPath: string, ending = 'LF'): Y.Text {
+    const { doc, ytext, source } = setup(
+      ['# A', '', 'first', '', 'target para'].join(ending === 'CRLF' ? '\r\n' : '\n'),
+    );
     const pane = buildScrollContainer();
     const editor = {
       editorView: {
@@ -79,8 +81,10 @@ describe('captureModeSwitchAnchor', () => {
         posAtCoords: () => ({ pos: pmPosOfBlock(doc, 2), inside: -1 }),
       },
     } as unknown as Editor;
+    const state = CmEditorState.create({ doc: source });
     const sourceView = {
-      posAtCoords: () => source.indexOf('target para'),
+      state,
+      posAtCoords: () => state.doc.toString().indexOf('target para'),
     } as unknown as CodeMirrorView;
     registerEditor(documentPath, editor);
     registerFullPageCmView(documentPath, sourceView, 'sourceEditor');
@@ -94,21 +98,30 @@ describe('captureModeSwitchAnchor', () => {
 
   test.each([
     {
+      ending: 'LF',
       from: 'wysiwyg',
       to: 'source',
       queued: peekPendingSourceNavigation,
       other: peekPendingWysiwygNavigation,
     },
     {
+      ending: 'LF',
+      from: 'source',
+      to: 'wysiwyg',
+      queued: peekPendingWysiwygNavigation,
+      other: peekPendingSourceNavigation,
+    },
+    {
+      ending: 'CRLF',
       from: 'source',
       to: 'wysiwyg',
       queued: peekPendingWysiwygNavigation,
       other: peekPendingSourceNavigation,
     },
   ] as const)(
-    'leaving $from queues the block at the top of the pane for $to',
-    ({ from, to, queued, other }) => {
-      const ytext = readingTheLastBlock('doc-read');
+    'leaving $from queues the block at the top of the pane for $to ($ending)',
+    ({ from, to, queued, other, ending }) => {
+      const ytext = readingTheLastBlock('doc-read', ending);
 
       captureModeSwitchAnchor({ from, to, documentPath: 'doc-read', ytext });
 
@@ -359,6 +372,44 @@ describe('startSourceLanding', () => {
     vi.advanceTimersByTime(1);
     expect(lit()).toEqual([]);
   });
+
+  test.each([
+    { page: 'the start of an item', ending: '\n', from: 'München' },
+    { page: 'the end of the item before it', ending: '\n', from: 'end of Berlin' },
+    { page: 'the start of an item with Windows line endings', ending: '\r\n', from: 'München' },
+  ])(
+    'words selected in a list from $page are the only ones lit, with the caret before them',
+    ({ ending, from }) => {
+      const intro = Array.from({ length: 40 }, (_, at) => `intro ${at}\n\n`).join('');
+      const shown = `${intro}- Berlin\n- München\n- Rome`;
+      const { doc, ydoc, ytext } = setup(shown.replaceAll('\n', ending));
+      const starts = new Map<string, number>();
+      doc.descendants((node, pos) => {
+        if (node.isText) starts.set(node.text ?? '', pos);
+      });
+      const munich = present(starts.get('München'));
+      const endOfBerlin = present(starts.get('Berlin')) + 'Berlin'.length;
+      const selection = {
+        from: from === 'München' ? munich : endOfBerlin,
+        to: munich + 'München'.length,
+      };
+      registered = { editorView: { state: { doc, selection } } } as unknown as Editor;
+      registerEditor(DOC, registered);
+      requestViewInSource({ editor: registered, documentPath: DOC, ytext });
+      const navigation = peekPendingSourceNavigation(DOC);
+      if (navigation?.kind !== 'selection-offset') throw new Error('expected a queued landing');
+      const source = drivenSourceView(shown, container);
+
+      startSourceLanding({ view: source.view, documentPath: DOC, navigation, ydoc });
+      vi.advanceTimersByTime(SETTLE_QUIET_MS);
+
+      const start = shown.indexOf('München');
+      expect(cmFlashRanges(source.state().field(landingFlashField))).toEqual([
+        { from: start, to: start + 'München'.length },
+      ]);
+      expect(source.state().selection.main.head).toBe(start);
+    },
+  );
 
   test('a plain toggle lands without flashing and without touching the selection', () => {
     const md = '# Title\n\nfirst para\n\ntarget para';

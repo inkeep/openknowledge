@@ -17,7 +17,7 @@ import {
 import { t } from '@lingui/core/macro';
 import type { Editor, Range } from '@tiptap/core';
 import type { ResolvedPos } from '@tiptap/pm/model';
-import { type Plugin, PluginKey } from '@tiptap/pm/state';
+import type { Plugin } from '@tiptap/pm/state';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
@@ -32,10 +32,8 @@ import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-sugge
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
 import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
-import { suggestionAllow } from './suggestion-allow';
+import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
 import { buildUnresolvedWikiLinkAttrs } from './wiki-link-helpers';
-
-export const wikiLinkSuggestionKey = new PluginKey('wikiLinkSuggestion');
 
 export interface PageItem {
   kind?: 'page' | 'asset' | 'folder';

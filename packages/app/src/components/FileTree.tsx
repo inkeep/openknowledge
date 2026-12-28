@@ -25,6 +25,7 @@ import {
   type ContextMenuItem,
   type ContextMenuOpenContext,
   FILE_TREE_TAG_NAME,
+  type FileTreeDropContext,
   type FileTreeDropResult,
   type FileTreeRenameEvent,
   type FileTree as PierreFileTreeModel,
@@ -367,7 +368,7 @@ import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { sendFileDelete, sendKeyedFileChange } from '@/lib/keyed-file-change';
 import { isPagePath, pageExtensionOf } from '@/lib/listed-entry';
 import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
-import { messageContent, messageText, type ProseMessage } from '@/lib/named-message';
+import { messageContent, messageText, namedMessage, type ProseMessage } from '@/lib/named-message';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import {
   appliedBeforeFailing,
@@ -1612,7 +1613,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     () => {},
   );
   const isLocalOnlyFolderRef = useRef<(folderPath: string) => boolean>(() => false);
-  const copiedKeyboardTargetRef = useRef<FileTreeTarget | null>(null);
   const observeExpandedFolderPathsRef = useRef<(paths: readonly string[]) => void>(() => {});
   const sidebarSortRef = useRef(sidebarSort);
   const entryByTreePathRef = useRef<ReadonlyMap<string, FileEntry>>(new Map());
@@ -1808,6 +1808,20 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       fileOpForTarget('rename', assetTreePathsRef.current.has(path) ? 'asset' : 'file')
     ] === true;
 
+  function canDrop(context: FileTreeDropContext) {
+    return (
+      context.draggedPaths.every(isRowRenameAvailable) &&
+      !busyPlaces.overlaps(
+        context.draggedPaths.map((sourcePath) =>
+          computeTreeDropDestinationPath(sourcePath, context.target),
+        ),
+      ) &&
+      !context.draggedPaths.some(isPendingCreatePath) &&
+      !isPendingCreatePath(context.target.directoryPath ?? '') &&
+      !localOnlyPathsRef.current.has(context.target.directoryPath ?? '')
+    );
+  }
+
   const [treeSearch, setTreeSearch] = useState({ open: false, typed: false, matches: 0 });
   const handleSearchChangeRef = useRef<(value: string | null) => void>(() => {});
 
@@ -1840,16 +1854,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         sidebarDragInProgressRef.current = true;
         return true;
       },
-      canDrop: (context) =>
-        context.draggedPaths.every(isRowRenameAvailable) &&
-        !busyPlaces.overlaps(
-          context.draggedPaths.map((sourcePath) =>
-            computeTreeDropDestinationPath(sourcePath, context.target),
-          ),
-        ) &&
-        !context.draggedPaths.some(isPendingCreatePath) &&
-        !isPendingCreatePath(context.target.directoryPath ?? '') &&
-        !localOnlyPathsRef.current.has(context.target.directoryPath ?? ''),
+      canDrop,
       onDropComplete: (event) => handleDropCompleteRef.current(event),
       onDropError: (message) => {
         toast.show({ title: message, tone: 'error' });
@@ -4201,13 +4206,54 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     handleDropCompleteRef.current = handleDropComplete;
   });
 
+  const pasteCutItem = useEffectEvent((source: string): boolean => {
+    const item = model.getFocusedItem();
+    if (!item) return false;
+    const hoveredPath = item.getPath();
+    const parent = parentFolderPathForTreeItemDropTarget(hoveredPath, item.isDirectory());
+    const directoryPath = folderPathToTreeDirectoryPath(parent) || null;
+    const drop: FileTreeDropResult = {
+      operation: 'move',
+      draggedPaths: [source],
+      target: {
+        kind: directoryPath ? 'directory' : 'root',
+        directoryPath,
+        flattenedSegmentPath: null,
+        hoveredPath,
+      },
+    };
+    const destination = computeTreeDropDestinationPath(source, drop.target);
+    if (destination === source) return false;
+    if (
+      (source.endsWith('/') && destination.startsWith(source)) ||
+      hasConfigPathSegment(destination) ||
+      !canDrop(drop)
+    ) {
+      const name = treeDirectoryPathToFolderPath(source).split('/').at(-1) ?? source;
+      toastFileChangeFailure(
+        namedMessage(msg({ message: '{0} was not moved.' }), { 0: name }),
+        false,
+      );
+      return false;
+    }
+    if (model.getItem(treeDirectoryPathToFolderPath(destination))) {
+      toastFileChangeFailure(t`Something with that name already exists.`, false);
+      return false;
+    }
+    model.move(source, destination);
+    void handleDropComplete(drop);
+    return true;
+  });
+
   useEffect(() => {
+    let clipboard: { cut: FileEntry } | { copy: FileTreeTarget } | undefined;
     const handleKeyDown = (event: Event) => {
-      if (!(event instanceof KeyboardEvent)) return;
+      if (!(event instanceof KeyboardEvent) || isNativeImeCompositionKey(event)) return;
       const isPlatformShortcut = (event.metaKey || event.ctrlKey) && !event.altKey;
       const key = event.key.toLowerCase();
       const isSelectAll = isPlatformShortcut && key === 'a';
       const isDuplicate = isPlatformShortcut && !event.shiftKey && key === 'd';
+      const isCut = isPlatformShortcut && !event.shiftKey && key === 'x';
       const isCopy = isPlatformShortcut && !event.shiftKey && key === 'c';
       const isPaste = isPlatformShortcut && !event.shiftKey && key === 'v';
       const isDelete =
@@ -4215,7 +4261,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         !event.shiftKey &&
         ((event.metaKey && !event.ctrlKey && key === 'backspace') ||
           (!event.metaKey && !event.ctrlKey && key === 'delete'));
-      if (!isSelectAll && !isDuplicate && !isCopy && !isPaste && !isDelete) return;
+      const isCancelCut = key === 'escape' && clipboard !== undefined && 'cut' in clipboard;
+      if (
+        !isSelectAll &&
+        !isDuplicate &&
+        !isCopy &&
+        !isCut &&
+        !isCancelCut &&
+        !isPaste &&
+        !isDelete
+      )
+        return;
       if (isEditableKeyboardTarget(event.composedPath()[0] ?? event.target)) return;
 
       const host = fileTreeHostRef.current;
@@ -4224,25 +4280,42 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       const eventStartedInTree = target instanceof Node && host?.contains(target);
       const focusIsInTree = activeElement instanceof Node && host?.contains(activeElement);
       if (!eventStartedInTree && !focusIsInTree) return;
-      if ((isDuplicate || isPaste || isDelete) && !canEditRef.current) return;
+      if (isCut || isCopy || isCancelCut) clipboard = undefined;
+      if (isCancelCut) return;
+      if ((isDuplicate || isCut || isPaste || isDelete) && !canEditRef.current) return;
 
-      if (isCopy) {
+      if (isCopy || isCut) {
         const copiedTarget = resolveDuplicableKeyboardTarget(
           model,
           documentsRef.current,
           assetTreePathsRef.current,
         );
         if (!copiedTarget) return;
-        copiedKeyboardTargetRef.current = copiedTarget;
+        if (isCut) {
+          const entry = entryByTreePathRef.current.get(targetTreePath(copiedTarget));
+          if (!entry) return;
+          clipboard = { cut: entry };
+        } else {
+          clipboard = { copy: copiedTarget };
+        }
         event.preventDefault();
         event.stopPropagation();
         return;
       }
 
       if (isPaste) {
-        const copiedTarget = copiedKeyboardTargetRef.current;
-        if (!copiedTarget) return;
-        void handleDuplicateTargetRef.current(copiedTarget);
+        if (!clipboard) return;
+        if ('cut' in clipboard) {
+          const source = fileEntryToTreePath(clipboard.cut);
+          const current = entryByTreePathRef.current.get(source);
+          if (!current || current.entryKey !== clipboard.cut.entryKey || !model.getItem(source)) {
+            clipboard = undefined;
+            return;
+          }
+          if (pasteCutItem(source)) clipboard = undefined;
+        } else {
+          void handleDuplicateTargetRef.current(clipboard.copy);
+        }
         event.preventDefault();
         event.stopPropagation();
         return;

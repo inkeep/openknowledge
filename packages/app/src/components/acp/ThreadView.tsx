@@ -4364,7 +4364,7 @@ function UserMessageAttachments({
             <a
               key={key}
               href={placeIsLive ? routeHref(hashFromDocPath(path)) : hashFromDocPath(path)}
-              className="composer-mention-chip text-primary! underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="composer-mention-chip text-primary-on-tint! underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title={t`Open ${documentPath}`}
               data-attachment-kind={attachment.kind}
             >

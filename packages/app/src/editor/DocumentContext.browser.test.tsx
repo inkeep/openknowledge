@@ -2039,6 +2039,64 @@ describe('DocumentContext when a change moves the tab in front', () => {
     return result;
   }
 
+  test.each(['restored', 'still gone'])(
+    'a second open while deletion clears finds the page %s and the next open can sync',
+    async (state) => {
+      const { syncPromise } = await import('./sync-promise');
+      const { fakeCollabSockets } = await import('@/lib/fake-collab-socket.test-helper');
+      vi.stubGlobal('WebSocket', fakeCollabSockets().Socket);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const result = await openPageThenFolder('page');
+      const pool = result.current.providerPool;
+      const first = result.current.activeProvider;
+      if (!pool || !first) throw new Error('Expected an open page');
+      const evicted = Promise.withResolvers<void>();
+      const stop = pool.onEvict((name) => {
+        if (name === 'plan.md') evicted.resolve();
+      });
+      onTestFinished(stop);
+      const clearing = vi.spyOn(pool, 'closeAndClearPersistence');
+      onTestFinished(() => clearing.mockRestore());
+      await expect.poll(() => first.isAttached).toBe(true);
+      const firstAnswer = syncPromise('plan.md', first);
+      const firstRejection = expect(firstAnswer).rejects.toThrow('Document not found');
+      await act(async () => {
+        first.permissionDeniedHandler('doc-deleted');
+        await evicted.promise;
+        result.current.openDocument('plan.md');
+        const second = pool.getActive()?.provider;
+        if (!second || second === first) throw new Error('Expected a second open while clearing');
+        await Promise.resolve();
+        expect(second.isAttached).toBe(true);
+        const secondAnswer = syncPromise('plan.md', second);
+        if (state === 'restored') {
+          second.synced = true;
+          await secondAnswer;
+        } else {
+          second.permissionDeniedHandler('doc-deleted');
+          await expect(secondAnswer).rejects.toThrow('Document not found');
+        }
+        await Promise.all(clearing.mock.results.map((result) => result.value));
+      });
+      await firstRejection;
+      if (state === 'restored') {
+        expect(result.current.activePath).toBe('plan.md');
+        expect(result.current.activeProvider?.synced).toBe(true);
+        return;
+      }
+      expect(result.current.openTabs).not.toContain('plan.md');
+      act(() => result.current.openDocument('plan.md'));
+      const restored = result.current.activeProvider;
+      if (!restored) throw new Error('Expected the restored page to open');
+      await expect.poll(() => restored.isAttached).toBe(true);
+      const answer = syncPromise('plan.md', restored);
+      restored.synced = true;
+      await expect(answer).resolves.toBeUndefined();
+    },
+  );
+
   test.each([
     { change: 'deleted', by: 'someone else', automatic: true },
     { change: 'deleted', by: 'this person', automatic: false },
