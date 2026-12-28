@@ -3,7 +3,7 @@ import { isNoticeTextProperty, noticeToastBindings } from '../toast.mjs';
 
 const URL = docsUrl('no-raw-error-toast');
 
-const MESSAGE = `Raw error text in a toast. An error's \`message\` or string form is untranslatable, often an internal message, and frequently wrong for the user. Map the failure to a reason and write translated copy for it ("Couldn't {verb} {thing}."); put the raw detail behind a Show details disclosure or in Report a bug instead. See ${URL}`;
+const MESSAGE = `Raw error text in a toast. An error's \`message\` or string form is untranslatable, often an internal message, and frequently wrong for the user. Map the failure to a reason and write translated copy for it ("Couldn't {verb} {thing}"); put the raw detail behind a Show details disclosure or in Report a bug instead. See ${URL}`;
 
 const ERROR_NAMES = new Set(['err', 'error', 'e', 'ex', 'cause', 'reason']);
 const ERROR_SUFFIX = /[a-z0-9_](?:Error|Err)$/;

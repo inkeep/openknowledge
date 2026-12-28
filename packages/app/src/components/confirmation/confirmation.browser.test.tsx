@@ -145,6 +145,7 @@ describe('a confirmation while its action is pending', () => {
     expect(companion.getByText(failure).element().closest('[aria-hidden="true"]')).not.toBeNull();
     expect(companion.getByRole('button').elements()).toEqual([
       companion.getByRole('button', { name: 'Copy message' }).element(),
+      companion.getByRole('button', { name: 'Close toast' }).element(),
     ]);
     const trigger = page.getByText('Remove Ada', { exact: true });
     expect(trigger.element().closest('[aria-hidden="true"]')).not.toBeNull();

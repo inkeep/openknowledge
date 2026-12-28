@@ -238,7 +238,6 @@ describe('a banner shown as a toast', () => {
       within(front).getByRole('button', { name: 'Copy message' }),
       within(front).getByRole('button', { name: 'Open update' }),
       back,
-      within(back).getByRole('button', { name: 'Copy message' }),
       within(back).getByRole('button', { name: 'Close toast' }),
       action,
     ]) {

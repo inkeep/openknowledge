@@ -186,15 +186,11 @@ test.for(['hover', 'keyboard'])(
       await userEvent.keyboard('{F6}');
       await expect.element(tray).toHaveFocus();
       await expect.poll(open).toBe(true);
-      const pausedCopy = tray
-        .getByRole('dialog', { name: 'Connection paused' })
-        .getByRole('button', { name: 'Copy message' })
-        .element();
       const stops = tray
         .getByRole('dialog')
         .elements()
         .flatMap((card) => page.elementLocator(card).getByRole('button').elements());
-      expect(stops).toContain(pausedCopy);
+      expect(stops).toContain(action.element());
       for (const card of tray.getByRole('dialog').elements()) {
         await userEvent.tab();
         expect(card).toHaveFocus();

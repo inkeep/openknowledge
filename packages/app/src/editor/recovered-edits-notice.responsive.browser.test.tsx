@@ -196,8 +196,6 @@ test('a keyboard user returns to the tucked recovery action on Keep and a surviv
     .elements()
     .flatMap((row) => [row, ...page.elementLocator(row).getByRole('button').elements()]);
   expect(tabOrder).toContain(invoker);
-  const copy = card.getByRole('button', { name: 'Copy message' }).element();
-  expect(tabOrder.slice(0, tabOrder.indexOf(invoker))).toContain(copy);
   for (const stop of tabOrder.slice(0, tabOrder.indexOf(invoker) + 1)) {
     await userEvent.tab();
     expect(stop).toHaveFocus();

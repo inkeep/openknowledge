@@ -84,11 +84,7 @@ test('the protected recovery notice downloads its stored bytes and discards only
   });
   await expect.element(card).toBeVisible();
   await expect.element(card.getByRole('button', { name: 'Close toast' })).not.toBeInTheDocument();
-  const write = vi.spyOn(navigator.clipboard, 'writeText');
-  await card.getByRole('button', { name: 'Copy message' }).click();
-  expect(write).toHaveBeenCalledWith(
-    'Unsent edits to draft were saved on this device because the document was deleted elsewhere.',
-  );
+  await expect.element(card.getByRole('button', { name: 'Copy message' })).not.toBeInTheDocument();
   const originalCard = card.element();
   onTestFinished(() => dynamicActivate('en'));
   await dynamicActivate('es');

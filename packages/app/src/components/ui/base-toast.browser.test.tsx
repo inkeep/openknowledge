@@ -293,8 +293,6 @@ test('F6 enters the translated tray, a survivor opens its confirmation, and the 
   await userEvent.tab();
   expect(warning.element()).toHaveFocus();
   await userEvent.tab();
-  expect(warning.getByRole('button', { name: 'Copiar el mensaje' }).element()).toHaveFocus();
-  await userEvent.tab();
   expect(warning.getByRole('button', { name: 'Cerrar notificación' }).element()).toHaveFocus();
   await userEvent.keyboard('{Enter}');
   const atlas = region.getByRole('dialog', { name: 'Atlas' });

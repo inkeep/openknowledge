@@ -178,13 +178,12 @@ function ToastRow({
           <NoticeIcon kind={icon} />
         ) : null}
         <NoticeMessage
-          copyable={notice.tone === 'error' || notice.tone === 'warning'}
+          copyable={notice.tone === 'error' || notice.copyDetail !== undefined}
           copyDetail={notice.copyDetail}
           controlsInert={tucked}
           controlsOverhang
           close={
-            !protectedNotice &&
-            !notice.quiet && (
+            !protectedNotice && (
               <Toast.Close
                 render={<Button size="icon-xs" variant="ghost" />}
                 aria-label={t`Close toast`}

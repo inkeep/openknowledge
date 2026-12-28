@@ -571,11 +571,10 @@ describe('writing a brain made again could not take', () => {
     const notice = await screen.findByTestId('setup-writing-notice');
     expect(notice.dataset.type).toBe('warning');
     expect(within(notice).queryByRole('button', { name: 'Close toast' })).toBeNull();
-    const copyMessage = within(notice).getByRole('button', { name: 'Copy message' });
+    expect(within(notice).queryByRole('button', { name: 'Copy message' })).toBeNull();
     expect(
       within(notice)
         .getAllByRole('button')
-        .filter((button) => button !== copyMessage)
         .map((button) => button.textContent),
     ).toEqual(['Download', 'Discard', 'Move it here']);
   });

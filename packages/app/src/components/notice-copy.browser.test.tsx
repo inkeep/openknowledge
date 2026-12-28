@@ -105,7 +105,7 @@ test('copies the same issue from its toast and from its card under the sync dot'
 
 test.for([
   { kind: 'error', tone: 'error', offered: true },
-  { kind: 'warning', tone: 'warning', offered: true },
+  { kind: 'warning', tone: 'warning', offered: false },
   { kind: 'success', tone: 'success', offered: false },
   { kind: 'information', tone: 'info', offered: false },
   { kind: 'plain', tone: 'default', offered: false },
