@@ -1,4 +1,8 @@
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import {
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+  WebSocketStatus,
+} from '@hocuspocus/provider';
 import { Server } from '@hocuspocus/server';
 import { expect, onTestFinished, test } from 'vitest';
 import WebSocket from 'ws';
@@ -86,7 +90,9 @@ test('others see a person as who the server says they are, not once they drop, a
   await expect.poll(() => peer.sees(person)).toMatchObject(ada);
 
   person.socket.disconnect();
-  await expect.poll(() => peer.sees(person)).toBeUndefined();
+  await expect
+    .poll(() => ({ presence: peer.sees(person), socket: person.socket.status }))
+    .toStrictEqual({ presence: undefined, socket: WebSocketStatus.Disconnected });
 
   await person.socket.connect();
   await expect.poll(person.isSynced).toBe(true);
