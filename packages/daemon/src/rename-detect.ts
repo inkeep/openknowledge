@@ -3,7 +3,7 @@ import { pathFold } from './asset-model.ts';
 import { contentHash } from './content-hash.ts';
 import type { FileId } from './file-id.ts';
 import type { FolderEvent } from './folder-watcher.ts';
-import { birthsAgree } from './fs-identity.ts';
+import { birthsAgree, bornTogether } from './fs-identity.ts';
 
 export interface PathIdentity {
   readonly docId: string;
@@ -91,6 +91,12 @@ function replacesOccupant(prior: PathIdentity, add: EnrichedAdd, lookup: Identit
   return occupant !== null && occupant.docId !== prior.docId;
 }
 
+function sharesInode(page: PathIdentity, file: EnrichedAdd): boolean {
+  return (
+    page.inode !== null && page.inode === file.inode && birthsAgree(page.fileBirth, file.fileBirth)
+  );
+}
+
 export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]> {
   const adds: EnrichedAdd[] = [];
   const unlinks: EnrichedUnlink[] = [];
@@ -113,6 +119,24 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
 
   const ops: DetectedOp[] = [];
   const pairedAdd = new Set<EnrichedAdd>();
+  const isConfirmedFileOf = (page: PathIdentity, file: EnrichedAdd) =>
+    sharesInode(page, file) &&
+    (page.contentHash === file.hash ||
+      bornTogether(page.fileBirth, file.fileBirth) ||
+      config.awaitsRename(page, [file]));
+  const isNewFileWithTextOf = (page: PathIdentity, file: EnrichedAdd) =>
+    file.hash === page.contentHash &&
+    !pairedAdd.has(file) &&
+    config.lookup.byPath(file.relPath) === null &&
+    !(
+      file.inode !== null &&
+      config.lookup
+        .byInode(file.inode)
+        .some((other) => other.docId !== page.docId && isConfirmedFileOf(other, file))
+    );
+  const isFileOf = (page: PathIdentity, file: EnrichedAdd) =>
+    isConfirmedFileOf(page, file) ||
+    (sharesInode(page, file) && !adds.some((other) => isNewFileWithTextOf(page, other)));
   const pairedUnlink = new Set<EnrichedUnlink>();
 
   const addedFolds = new Set(adds.map((add) => pathFold(add.relPath)));
@@ -124,12 +148,7 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
     if (pairedUnlink.has(unlink)) continue;
     const prior = unlink.prior;
     if (prior?.inode == null) continue;
-    const match = adds.find(
-      (add) =>
-        !pairedAdd.has(add) &&
-        add.inode === prior.inode &&
-        birthsAgree(prior.fileBirth, add.fileBirth),
-    );
+    const match = adds.find((add) => !pairedAdd.has(add) && isFileOf(prior, add));
     if (match === undefined) continue;
     pairedAdd.add(match);
     pairedUnlink.add(unlink);
@@ -191,7 +210,7 @@ export async function detectRenames(config: DetectConfig): Promise<DetectedOp[]>
     }
     const replaces = (op: DetectedOp, source: PathIdentity) =>
       op.kind === 'rename' && pathFold(op.toPath) === pathFold(source.relPath);
-    const moved = await vacatedSource(add, adds, claimed, config, (source) =>
+    const moved = await vacatedSource(add, adds, claimed, config, isFileOf, (source) =>
       ops.some((op) => replaces(op, source)),
     );
     if (moved !== null) {
@@ -218,23 +237,19 @@ async function vacatedSource(
   adds: readonly EnrichedAdd[],
   claimed: ReadonlySet<string>,
   { lookup, vacated, stalledRenameTo, awaitsRename }: DetectConfig,
+  isFileOf: (page: PathIdentity, file: EnrichedAdd) => boolean,
   replaced: (source: PathIdentity) => boolean,
 ): Promise<{ readonly source: PathIdentity; readonly pairedBy: RenamePairing } | null> {
   const basename = posix.basename(add.relPath);
-  const isAnotherAdd = ({ inode, fileBirth }: PathIdentity) =>
-    inode !== null &&
-    adds.some(
-      (other) => other !== add && other.inode === inode && birthsAgree(fileBirth, other.fileBirth),
-    );
+  const isAnotherAdd = (source: PathIdentity) =>
+    adds.some((other) => other !== add && isFileOf(source, other));
   const tiers = [
     [
       'inode',
       () =>
         add.inode === null
           ? []
-          : lookup
-              .byInode(add.inode)
-              .filter((source) => birthsAgree(source.fileBirth, add.fileBirth)),
+          : lookup.byInode(add.inode).filter((source) => isFileOf(source, add)),
     ],
     ['stalled-rename', () => [stalledRenameTo(add.relPath)].filter((source) => source !== null)],
     ['content-hash', () => lookup.byContentHash(add.hash)],

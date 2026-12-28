@@ -63,7 +63,7 @@ These show no row on purpose, so look in the log.
 ## Known gaps
 
 - **A new file can take over a deleted page.**
-  Where the disk doesn't say when a file was made, sync recognizes a moved file by its inode alone, and the system gives a freed inode to new files. The deletion then looks like a rename.
+  Where the disk doesn't say when a file was made, sync recognizes a file that was moved and edited by its inode alone, and the system gives a freed inode to new files. The deletion then looks like a rename, unless another new file has the page's text.
   A stricter rule would turn a rename with an edit into a deletion and a new page (`src/rename-detect.ts`).
 - **A synced file that is replaced by a link out of the folder shows no row at once.**
   The row comes at the next start, with the next change in Cloud, or after **Try again**.

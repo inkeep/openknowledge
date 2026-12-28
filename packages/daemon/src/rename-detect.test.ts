@@ -591,6 +591,118 @@ describe('detectRenames pairs an add with a mapping whose path is vacated, whate
     expect(only(ops, 'rename')).toMatchObject({ docId: 'doc-inode', pairedBy: 'inode' });
   });
 
+  test.each([
+    { first: 'the original bytes', paths: ['copy.md', 'other.md'], gone: [] },
+    { first: 'the reused inode', paths: ['other.md', 'copy.md'], gone: [] },
+    { first: 'their unlinks', paths: ['other.md', 'copy.md'], gone: ['a.md', 'b.md'] },
+  ])('two moved pages keep their identities with $first first', async ({ paths, gone }) => {
+    const other = '# Other page\n';
+    const ops = await detectRenames({
+      batch: [
+        ...gone.map(unlink),
+        ...paths.map((path) => add(path, path === 'copy.md' ? BODY : other)),
+      ],
+      lookup: lookup({
+        'a.md': { docId: 'a', relPath: 'a.md', inode: '10', contentHash: contentHash(BODY) },
+        'b.md': { docId: 'b', relPath: 'b.md', inode: '20', contentHash: contentHash(other) },
+      }),
+      inodeOf: inodes({ [abs('copy.md')]: '30', [abs('other.md')]: '10' }),
+      vacated: vacatedAt('a.md', 'b.md'),
+    });
+
+    expect(ops).toHaveLength(2);
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'rename', docId: 'a', toPath: 'copy.md' }),
+    );
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'rename', docId: 'b', toPath: 'other.md' }),
+    );
+  });
+
+  test.each([{ gone: [] }, { gone: ['a.md'] }])(
+    'a moved page goes to the file with its text when a new file got its old inode, with $gone gone in the batch',
+    async ({ gone }) => {
+      const ops = await detectRenames({
+        batch: [...gone.map(unlink), add('new.md', '# New\n'), add('moved.md', BODY)],
+        lookup: lookup({
+          'a.md': { docId: 'a', relPath: 'a.md', inode: '10', contentHash: contentHash(BODY) },
+        }),
+        inodeOf: inodes({ [abs('new.md')]: '10', [abs('moved.md')]: '30' }),
+        vacated: vacatedAt('a.md'),
+      });
+
+      expect(only(ops, 'rename')).toMatchObject({ docId: 'a', toPath: 'moved.md' });
+      expect(only(ops, 'create')).toMatchObject({ toPath: 'new.md' });
+    },
+  );
+
+  test.each([
+    { beside: 'a copy born later', birth: '1', copyFrom: null, gone: [] },
+    { beside: 'an existing page of its text', birth: null, copyFrom: 'copy.md', gone: ['a.md'] },
+    { beside: 'a moved page of its text', birth: null, copyFrom: 'b.md', gone: [] },
+    {
+      beside: 'a moved page of its text, both gone',
+      birth: null,
+      copyFrom: 'b.md',
+      gone: ['a.md', 'b.md'],
+    },
+    {
+      beside: 'a moved page of its text, itself gone',
+      birth: null,
+      copyFrom: 'b.md',
+      gone: ['a.md'],
+    },
+    {
+      beside: 'a moved page of its text, that one gone',
+      birth: null,
+      copyFrom: 'b.md',
+      gone: ['b.md'],
+    },
+  ])('an edited move keeps its page beside $beside', async ({ birth, copyFrom, gone }) => {
+    const hash = contentHash(BODY);
+    const pages: Record<string, Recorded> = {
+      'a.md': { docId: 'a', relPath: 'a.md', inode: '10', fileBirth: birth, contentHash: hash },
+    };
+    if (copyFrom !== null)
+      pages[copyFrom] = { docId: 'b', relPath: copyFrom, inode: '30', contentHash: hash };
+    const ops = await detectRenames({
+      batch: [...gone.map(unlink), add('copy.md', BODY), add('edited.md', '# Edited\n')],
+      lookup: lookup(pages),
+      inodeOf: inodes({ [abs('copy.md')]: '30', [abs('edited.md')]: '10' }),
+      birthOf: (path) => (path === abs('edited.md') ? '1' : '2'),
+      vacated: vacatedAt('a.md', 'b.md'),
+    });
+
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'rename', docId: 'a', toPath: 'edited.md' }),
+    );
+    if (copyFrom === null) expect(only(ops, 'create')).toMatchObject({ toPath: 'copy.md' });
+    else expect(ops.filter((op) => op.kind === 'create')).toEqual([]);
+  });
+
+  test.each([{ gone: [] }, { gone: ['a.md'] }])(
+    'an edited page goes with its file when another file took the name it was refused, with $gone gone in the batch',
+    async ({ gone }) => {
+      const page: PathIdentity = {
+        docId: 'a',
+        relPath: 'a.md',
+        inode: '10',
+        fileBirth: null,
+        contentHash: contentHash(BODY),
+      };
+      const ops = await detectRenames({
+        batch: [...gone.map(unlink), add('a?.md', '# Unrelated\n'), add('b.md', '# Edited\n')],
+        lookup: lookup({ 'a.md': page }),
+        inodeOf: inodes({ [abs('a?.md')]: '11', [abs('b.md')]: '10' }),
+        vacated: vacatedAt('a.md'),
+        stalledRenameTo: (rel) => (rel === 'a?.md' ? page : null),
+      });
+
+      expect(only(ops, 'rename')).toMatchObject({ docId: 'a', toPath: 'b.md' });
+      expect(only(ops, 'create')).toMatchObject({ toPath: 'a?.md' });
+    },
+  );
+
   test('one vacated mapping becomes one rename; a second add with its bytes is a create', async () => {
     const ops = await detectRenames({
       batch: [add('b.md', BODY), add('c.md', BODY)],
