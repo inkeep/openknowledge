@@ -687,7 +687,7 @@ describe('bug report consent on the Cloud transport', () => {
     await userEvent.type(email, 'person@example');
     const { innerWidth, innerHeight } = window;
     onTestFinished(() => page.viewport(innerWidth, innerHeight));
-    await page.viewport(390, 480);
+    await page.viewport(390, 360);
     const resizing = screen.getByRole('dialog', { name: 'Report a bug' }).getAnimations();
     await Promise.all(resizing.map(({ finished }) => finished));
     screen.getByRole('textbox', { name: /what happened/i }).focus();

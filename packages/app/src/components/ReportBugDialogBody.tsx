@@ -339,6 +339,7 @@ function ReportBugDialog({
   const desktopPlatform = typeof window !== 'undefined' ? window.okDesktop?.platform : undefined;
   const [phase, setPhase] = useState<Phase>(COMPOSE_IDLE);
   useFailureToast(phase.step === 'compose' && desktop ? phase.createError : null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const createErrorRef = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState('');
   const crashDumpAvailable =
@@ -577,14 +578,23 @@ function ReportBugDialog({
     return null;
   }
 
+  function showStep(next: Phase) {
+    flushSync(() => setPhase(next));
+    popupRef.current?.scrollTo({ top: 0 });
+  }
+
+  function showCreateError(createError: string) {
+    flushSync(() => setPhase({ step: 'compose', creating: false, createError }));
+    createErrorRef.current?.scrollIntoView({ block: 'nearest' });
+  }
+
   function handleCloudSend() {
     if (!emailIsValid()) return;
     const shared = contactEmail();
     const draft = cloudDraft(shared);
     const problem = cloudDraftProblem(draft);
     if (problem !== null) {
-      flushSync(() => setPhase({ step: 'compose', creating: false, createError: problem }));
-      createErrorRef.current?.scrollIntoView({ block: 'nearest' });
+      showCreateError(problem);
       return;
     }
     if (shared !== null) commitContactEmail(true, shared);
@@ -601,11 +611,7 @@ function ReportBugDialog({
   async function handleCreate() {
     const bugReport = window.okDesktop?.bugReport;
     if (!bugReport) {
-      setPhase({
-        step: 'compose',
-        creating: false,
-        createError: t`Bug reporting needs the OpenKnowledge desktop app.`,
-      });
+      showCreateError(t`Bug reporting needs the OpenKnowledge desktop app.`);
       return;
     }
     if (!emailIsValid()) return;
@@ -675,7 +681,7 @@ function ReportBugDialog({
         handleSend(report, contact);
         return;
       }
-      setPhase({
+      showStep({
         step: 'review',
         report,
         contact,
@@ -684,7 +690,7 @@ function ReportBugDialog({
         localDiagnosticsMissing,
       });
     } else {
-      setPhase({ step: 'compose', creating: false, createError: result.error });
+      showCreateError(result.error);
     }
   }
 
@@ -770,13 +776,15 @@ function ReportBugDialog({
     <Dialog open={open && !recordingHidden} onOpenChange={(next) => handleOpenChange(next)}>
       <DialogContent
         ref={(popup) => {
+          popupRef.current = popup;
           if (popup && open && !recordingHidden && !presented.current) {
             presented.current = true;
             onPresented?.();
           }
         }}
+        data-report-bug-dialog=""
         finalFocus={recordingHidden ? false : finalFocus}
-        className="gap-2 sm:max-w-[46.25rem]"
+        className="gap-2 sm:max-w-[46.25rem] subtle-scrollbar"
         onPaste={attachmentIntake.onPaste}
       >
         {phase.step === 'compose' && (
@@ -1089,7 +1097,7 @@ function ReportBugDialog({
               )}
             </DialogBody>
             <DialogFooter className="sm:justify-between">
-              <Button variant="ghost" onClick={() => setPhase(COMPOSE_IDLE)}>
+              <Button variant="ghost" onClick={() => showStep(COMPOSE_IDLE)}>
                 <Trans>Back</Trans>
               </Button>
               <Button onClick={() => handleSend(phase.report, phase.contact)}>

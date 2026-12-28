@@ -74,7 +74,11 @@ function NewChatSettingsFooter({
         </div>
       ) : null}
       {layout.window !== null ? (
-        <LargerContextSwitch window={footer.window} settings={settings} />
+        <LargerContextSwitch
+          window={footer.window}
+          layoutWindow={layout.window}
+          settings={settings}
+        />
       ) : null}
       {layout.resetDescription !== null ? (
         <DescribedMenuItem

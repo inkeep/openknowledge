@@ -774,7 +774,7 @@ describe('recording limits follow where the report is sent', () => {
     });
     const { innerWidth, innerHeight } = window;
     onTestFinished(() => page.viewport(innerWidth, innerHeight));
-    await page.viewport(390, 480);
+    await page.viewport(390, 360);
     const request = vi.spyOn(window, 'fetch');
     renderWithI18n(<BaseToaster />);
     onTestFinished(() => toast.clearAll());
@@ -807,13 +807,11 @@ describe('recording limits follow where the report is sent', () => {
     });
     expect(shownNotices().map(({ title }) => title)).toEqual(['Earlier notice']);
     const send = page.getByRole('button', { name: 'Send report' });
-    const form = dialog.querySelector('[data-slot="dialog-body"]');
-    if (form === null) throw new Error('the form has no scrolling part');
     const reason = page.getByRole('alert');
-    form.scrollTop = form.scrollHeight;
+    dialog.scrollTop = dialog.scrollHeight;
     await send.click();
     await expect.element(reason).toBeInViewport({ ratio: 1 });
-    form.scrollTop = form.scrollHeight;
+    dialog.scrollTop = dialog.scrollHeight;
     await expect.element(reason).not.toBeInViewport();
     await send.click();
     await expect.element(reason).toBeInViewport({ ratio: 1 });

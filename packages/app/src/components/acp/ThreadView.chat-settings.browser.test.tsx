@@ -508,9 +508,15 @@ test('the larger context window applies to new chats only, and stays on for as l
   };
   const view = mountThread(info);
 
-  const row = within(await openSettings()).getByTestId('agent-thread-larger-context');
-  expect(row.textContent).toBe('Larger context window');
-  expect(row.getAttribute('title')).toBe('872k instead of 272k, for new chats');
+  const settings = await openSettings();
+  const row = within(settings).getByTestId('agent-thread-larger-context');
+  await waitFor(() => expect(settings).toContainElement(document.activeElement as HTMLElement));
+  await userEvent.keyboard('{End}');
+  await waitFor(() => expect(row).toHaveFocus());
+  expect(within(row).getByText('Larger context window')).toBeVisible();
+  expect(row).toHaveAccessibleName('Larger context window');
+  expect(row).toHaveAccessibleDescription('872k instead of 272k, for new chats');
+  expect(within(row).getByText('872k instead of 272k, for new chats')).toBeVisible();
   await userEvent.click(row);
   await vi.waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
   await userEvent.keyboard('{Escape}');

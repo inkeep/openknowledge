@@ -355,6 +355,10 @@ test('Larger context window is offered once a model with a larger window is save
   await userEvent.keyboard('{Escape}');
   await pick(/^Model\b/, 'Sonnet');
   await openGear();
+  await moveFocusByKeys('{ArrowUp}', reset(), largerContext());
+  await expect
+    .element(largerContext().getByText('1M instead of 200k, for new chats'))
+    .toBeVisible();
   await largerContext().click();
   await expect.element(largerContext()).toHaveAttribute('aria-checked', 'true');
   await userEvent.keyboard('{Escape}');
@@ -478,6 +482,30 @@ test('a setting saved elsewhere moves no row under the pointer until the pointer
   await expect.element(popup).toBeVisible();
   await expect.element(reset()).toBeVisible();
   await expect.element(reset()).toBeEnabled();
+});
+
+test('a model with one context size saved elsewhere moves no row under the pointer and hides the sizes', async () => {
+  modelCandidates.current = WINDOWS;
+  const { savedElsewhere } = await renderGear(
+    { configOptions: [MODEL] },
+    { 'agents.newChats': { 'claude-acp': { configOptions: { model: 'sonnet' } } } },
+  );
+  await openGear();
+  const sizes = largerContext().getByText('1M instead of 200k, for new chats');
+  await expect.element(sizes).toBeVisible();
+  await reset().hover();
+  const target = reset().element();
+  const top = target.getBoundingClientRect().top;
+
+  await savedElsewhere({
+    'agents.newChats': { 'claude-acp': { configOptions: { model: 'opus' } } },
+  });
+  await expect.element(row(/^Model\b/)).toHaveTextContent('ModelOpus');
+  await expect.element(largerContext()).toHaveAttribute('aria-disabled', 'true');
+  await framesPainted();
+  expect(target.getBoundingClientRect().top).toBe(top);
+  await expect.element(sizes).not.toBeVisible();
+  await expect.element(largerContext()).not.toHaveAccessibleDescription();
 });
 
 test('a choice pressed while a setting saved elsewhere arrives is the one saved on release', async ({

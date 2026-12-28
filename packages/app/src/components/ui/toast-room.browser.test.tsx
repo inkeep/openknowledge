@@ -2,6 +2,8 @@ import { act, cleanup, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { ReportBugDialog } from '@/components/ReportBugDialog';
+import { UpdateNoticeToasts } from '@/components/UpdateNoticeToasts';
 import {
   AlertDialog,
   AlertDialogBody,
@@ -23,7 +25,10 @@ import {
 } from '@/components/ui/base-dialog';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
+import { BUG_REPORT_NO_CAPTURE } from '@/lib/bug-report-capture';
+import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { toast } from '@/lib/toast';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
@@ -404,4 +409,46 @@ test('on the desktop host a dialog keeps clear of the drag band, and a caller he
   renderWithI18n(<ReportDialog className="[--ok-dialog-max-height:20rem]" />);
   await settle();
   expect(dialogRect().height).toBeLessThanOrEqual(320);
+});
+
+test('a laptop keeps the bug report usable above a ready update', async ({ onTestFinished }) => {
+  await page.viewport(1024, 600);
+  const bridge = installDesktopBridgeStandIn({
+    windowKind: 'main',
+    otherMembers: { platform: 'linux', cliCommandName: 'openknowledge' },
+  });
+  installUpdateNoticesBridge();
+  onTestFinished(resetUpdateNoticesForTests);
+  renderWithI18n(
+    <>
+      <BaseToaster />
+      <UpdateNoticeToasts />
+    </>,
+  );
+  act(() => bridge.updateEvents.downloaded({ version: '9.9.9' }));
+  await screen.findByText('Version 9.9.9 is ready');
+  renderWithI18n(<ReportBugDialog capture={BUG_REPORT_NO_CAPTURE} onClose={() => {}} />);
+  const create = await screen.findByRole('button', { name: 'Create report' });
+  await page.getByRole('checkbox', { name: 'Detailed diagnostics' }).click();
+  await settle();
+  expect(reachable(create)).toBe(true);
+  act(() => showTallNotices(3));
+  await screen.findByText('Unsent edits to Outline were saved', { exact: false });
+  const note = screen.getByRole('textbox', { name: /What happened/ });
+  const title = screen.getByRole('heading', { name: 'Report a bug' });
+  for (const [width, height] of [
+    [800, 360],
+    [741, 289],
+    [480, 320],
+    [390, 500],
+  ] as const) {
+    await page.viewport(width, height);
+    await settle();
+    await page.getByRole('dialog', { name: 'Report a bug' }).wheel({ delta: { y: 5000 } });
+    await expect.poll(() => reachable(create)).toBe(true);
+    expect(create.getBoundingClientRect().bottom).toBeLessThanOrEqual(dialogRect().bottom);
+    expect(reachable(title)).toBe(false);
+    note.scrollIntoView({ block: 'center' });
+    expect(reachable(note)).toBe(true);
+  }
 });

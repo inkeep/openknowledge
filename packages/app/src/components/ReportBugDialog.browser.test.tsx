@@ -560,6 +560,41 @@ describe('ReportBugDialog', () => {
     expect(noteBox().value).toBe('my draft note');
   });
 
+  test('in a very short window a failed create shows why, and review and compose each open at their top', async ({
+    onTestFinished,
+  }) => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(480, 320);
+    const answers: OkBugReportCreateResult[] = [
+      { ok: false, error: 'zip destination not writable' },
+      CREATE_OK,
+    ];
+    installBridge({ create: async () => answers.shift() ?? CREATE_OK });
+    await renderDialog();
+    const dialog = page.getByRole('dialog').element();
+    const create = page.getByRole('button', { name: 'Create report' });
+    const reason = page.getByRole('alert');
+    const compose = page.getByRole('heading', { name: 'Report a bug' });
+    const review = page.getByRole('heading', { name: 'Review your report' });
+
+    await vi.waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    dialog.scrollTop = dialog.scrollHeight;
+    await expect.element(compose).not.toBeInViewport();
+    await create.click();
+    await expect.element(reason).toBeInViewport({ ratio: 1 });
+
+    dialog.scrollTop = dialog.scrollHeight;
+    await expect.element(reason).not.toBeInViewport();
+    await create.click();
+    await expect.element(review).toBeInViewport({ ratio: 1 });
+
+    dialog.scrollTop = dialog.scrollHeight;
+    await expect.element(review).not.toBeInViewport();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect.element(compose).toBeInViewport({ ratio: 1 });
+  });
+
   test('Send hands the reviewed zip to the background send manager and closes the dialog', async () => {
     const send = Promise.withResolvers<OkBugReportSendResult>();
     const log = installBridge({ send: () => send.promise });
