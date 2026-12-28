@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const desktopLog = vi.hoisted(() => ({
@@ -117,11 +121,52 @@ describe('emitThemeSourceRecord dual sink', () => {
     expect(JSON.parse(soleConsoleLine())).toEqual(APPLIED_RECORD);
   });
 
-  test('writes the whole record to the durable theme log under the event as message', () => {
+  test('writes the whole record to the durable theme log under the event as message', ({
+    onTestFinished,
+  }) => {
     emitThemeSourceRecord(APPLIED_RECORD);
     expect(getLogger).toHaveBeenCalledWith('theme');
     expect(desktopLog.info).toHaveBeenCalledTimes(1);
     expect(desktopLog.info.mock.calls[0]?.[0]).toEqual(APPLIED_RECORD);
     expect(desktopLog.info.mock.calls[0]?.[1]).toBe('theme-source-set');
+
+    const home = mkdtempSync(join(tmpdir(), 'ok-theme-log-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const handler = new URL('../../src/main/theme-handler.ts', import.meta.url);
+    execFileSync(
+      process.execPath,
+      [
+        '--conditions=@inkeep/source',
+        '--input-type=module',
+        '-e',
+        `import { emitThemeSourceRecord } from ${JSON.stringify(handler.href)};
+         emitThemeSourceRecord(${JSON.stringify(APPLIED_RECORD)});`,
+      ],
+      {
+        env: {
+          ...process.env,
+          HOME: home,
+          USERPROFILE: home,
+          OPENKNOWLEDGE_CHANNEL: 'stable',
+          OPENKNOWLEDGE_LOG_LEVEL: 'info',
+        },
+        stdio: 'pipe',
+        timeout: 20_000,
+      },
+    );
+    const logs = join(home, '.openknowledge', 'logs');
+    const rows = readdirSync(logs)
+      .filter((name) => name.endsWith('.log'))
+      .flatMap((name) => readFileSync(join(logs, name), 'utf8').split('\n'))
+      .filter(Boolean)
+      .map((line): unknown => JSON.parse(line))
+      .filter(
+        (row) =>
+          typeof row === 'object' &&
+          row !== null &&
+          'subsystem' in row &&
+          row.subsystem === 'theme',
+      );
+    expect(rows).toMatchObject([{ ...APPLIED_RECORD, msg: 'theme-source-set' }]);
   });
 });

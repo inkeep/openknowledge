@@ -134,16 +134,25 @@ test.skipIf(!runs)(
   60_000,
 );
 
+function expectExecOk(raw: string): void {
+  const result = JSON.parse(raw) as {
+    isError?: boolean;
+    structuredContent?: { exitCode?: number; stdout?: string };
+  };
+  expect(result.isError, raw).not.toBe(true);
+  expect(result.structuredContent, raw).toMatchObject({ exitCode: 0, stdout: 'note.md\n' });
+}
+
 test.skipIf(!runs)(
   'reconnect: after the agent process dies, a new session reaches the running host at once',
   async () => {
     const { discovery } = await startHost();
     const first = await session();
-    expect(await first.call('exec', exec)).not.toContain('"isError":true');
+    expectExecOk(await first.call('exec', exec));
     await first.close();
     const second = await session();
     const started = Date.now();
-    expect(await second.call('exec', exec)).not.toContain('"isError":true');
+    expectExecOk(await second.call('exec', exec));
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(readGatewayDiscovery(hostHome.paths)?.pid).toBe(discovery.pid);
   },
@@ -155,7 +164,7 @@ test.skipIf(!runs)(
   async () => {
     const first = await startHost();
     const started = await session();
-    expect(await started.call('exec', exec)).not.toContain('"isError":true');
+    expectExecOk(await started.call('exec', exec));
     const { control } = await first.host.confirmed();
     try {
       await control.request('stop');
@@ -164,7 +173,7 @@ test.skipIf(!runs)(
     }
     await first.host.exited;
     await startHost();
-    expect(await started.call('exec', exec)).not.toContain('"isError":true');
+    expectExecOk(await started.call('exec', exec));
     const after = readGatewayDiscovery(hostHome.paths);
     expect(after?.pid).toBeDefined();
     expect(after?.pid).not.toBe(first.discovery.pid);
@@ -183,8 +192,10 @@ test.skipIf(!runs)(
       params: { name: 'exec', arguments: { brain: 'projects/notes', command: 'ls' } },
     };
     const ok = await directUrlCall(url, token, call);
-    expect(ok.status).toBe(200);
-    expect(ok.text).not.toContain('"isError":true');
+    expect(ok.status, ok.text).toBe(200);
+    const result = ok.toolResult();
+    expect(result.isError, ok.text).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ exitCode: 0, stdout: 'note.md\n' });
     expect((await directUrlCall(url, null, call)).status).toBe(401);
   },
   120_000,

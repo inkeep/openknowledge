@@ -68,61 +68,116 @@ const plantSkill = [
   'EOF',
 ].join('\n');
 
-const sourceMcpBridge = [
-  '--conditions=development',
-  join(packageRoot, 'src/cli.ts'),
-  'mcp',
-  '--brain',
-  'projects/notes',
-];
+const sourceMcpBridge = ['--conditions=development', join(packageRoot, 'src/cli.ts'), 'mcp'];
+const builtEarlyPipe = [CLI_ENTRY, 'mcp'];
 
-const builtEarlyPipe = [CLI_ENTRY, 'mcp', '--brain', 'projects/notes'];
+async function startHost(
+  home: string,
+  env: Record<string, string>,
+  product: (typeof DESKTOP_PRODUCTS)[keyof typeof DESKTOP_PRODUCTS] = DESKTOP_PRODUCTS.cloud,
+): Promise<void> {
+  const paths = backgroundHostPaths(product, home);
+  const child = spawn(process.execPath, [CLI_ENTRY, 'host', '--host-kind', 'cli', '--port', '0'], {
+    env,
+    stdio: 'ignore',
+    detached: true,
+  });
+  child.unref();
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const owner = await confirmGatewayOwner(paths, {
+      client: 'cli',
+      version: 'test',
+      lock: gatewayLock,
+    });
+    if (owner) {
+      owner.control.close();
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error('the background host did not start');
+}
 
-async function bridgeExec(env: Record<string, string> = {}, args = sourceMcpBridge) {
+async function connectBridge(
+  entry: string[],
+  env: Record<string, string>,
+  pin?: { channel: 'cloud' | 'stable'; flag: '--brain' | '--brain-id'; runningHost?: boolean },
+) {
   const home = await mkdtemp(join(tmpdir(), 'ok-mcp-stdio-'));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
-  const { lockDir } = await createLocalFolderBrain('notes', {
-    stateRoot: join(home, DESKTOP_PRODUCTS.cloud.userHomeDirName),
-  });
-  if (lockDir === undefined) throw new Error('The folder brain has no server lock directory');
+  const channel = pin?.channel ?? 'cloud';
+  const product = DESKTOP_PRODUCTS[channel];
+  const options = { home, channel, stateRoot: join(home, product.userHomeDirName) };
+  const notes = await createLocalFolderBrain('notes', options);
+  const lockDirs = [notes.lockDir];
+  if (pin) lockDirs.push((await createLocalFolderBrain('other', options)).lockDir);
   cleanups.push(async () => {
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
     try {
-      await stopHost(home);
-      const server = readServerLock(lockDir);
-      if (server === null) return;
-      const deadlineAt = Date.now() + REGISTERED_RETIRE_WAIT_MS;
-      const retirement = await retireBrainServer(lockDir, { deadlineAt });
-      expect(
-        await waitForProcessExit(server.pid, deadlineAt),
-        `the folder server the pipe started exits (${JSON.stringify(retirement)})`,
-      ).toBe(true);
+      await stopHost(home, product);
+      for (const lockDir of lockDirs) {
+        const server = readServerLock(lockDir);
+        if (server === null) continue;
+        const deadlineAt = Date.now() + REGISTERED_RETIRE_WAIT_MS;
+        const retirement = await retireBrainServer(lockDir, { deadlineAt });
+        expect(
+          await waitForProcessExit(server.pid, deadlineAt),
+          `the folder server the pipe started exits (${JSON.stringify(retirement)})`,
+        ).toBe(true);
+      }
     } finally {
       vi.unstubAllEnvs();
     }
   });
+  const childEnv = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          entry[1] !== undefined && entry[0] !== OK_HOSTED_AGENT_ENV,
+      ),
+    ),
+    HOME: home,
+    USERPROFILE: home,
+    OPENKNOWLEDGE_CHANNEL: channel,
+    ...env,
+  };
+  if (pin?.runningHost) await startHost(home, childEnv, product);
+  const flag = pin?.flag ?? '--brain';
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args,
+    args: [...entry, flag, flag === '--brain-id' ? notes.projectId : 'projects/notes'],
     cwd: home,
-    env: {
-      ...Object.fromEntries(
-        Object.entries(process.env).filter(
-          (entry): entry is [string, string] =>
-            entry[1] !== undefined && entry[0] !== OK_HOSTED_AGENT_ENV,
-        ),
-      ),
-      HOME: home,
-      USERPROFILE: home,
-      OPENKNOWLEDGE_CHANNEL: 'cloud',
-      ...env,
-    },
+    env: childEnv,
     stderr: 'pipe',
   });
   const client = new Client({ name: 'stdio-bridge-test', version: '1.0.0' });
-  await client.connect(transport);
   cleanups.push(() => client.close());
+  await client.connect(transport);
+  return client;
+}
+
+test.each([
+  { channel: 'cloud', flag: '--brain', runningHost: false },
+  { channel: 'cloud', flag: '--brain-id', runningHost: false },
+  { channel: 'cloud', flag: '--brain', runningHost: true },
+  { channel: 'cloud', flag: '--brain-id', runningHost: true },
+  { channel: 'stable', flag: '--brain', runningHost: false },
+] as const)(
+  'the $channel source bridge uses $flag on the first exec without a selector (runningHost=$runningHost)',
+  async (pin) => {
+    const client = await connectBridge(sourceMcpBridge, {}, pin);
+    const result = await client.callTool({ name: 'exec', arguments: { command: 'cat note.md' } });
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ exitCode: 0, stdout: '# notes\n' });
+  },
+  90_000,
+);
+
+async function bridgeExec(env: Record<string, string> = {}, entry = sourceMcpBridge) {
+  const client = await connectBridge(entry, env);
   const exec = async (command: string) =>
     (await client.callTool({ name: 'exec', arguments: { command } })) as {
       isError?: boolean;
@@ -167,8 +222,8 @@ function jsonLine(line: string): unknown {
 }
 
 test.each([
-  ['the source entry', ['--conditions=development', join(packageRoot, 'src/cli.ts'), 'mcp']],
-  ['the built entry', [CLI_ENTRY, 'mcp']],
+  ['the source entry', sourceMcpBridge],
+  ['the built entry', builtEarlyPipe],
 ])(
   'through %s, the brain pipe keeps stdout to JSON-RPC lines and sends its logs and failing calls to stderr',
   async (_entry, args) => {

@@ -2250,38 +2250,39 @@ describe('runMcpWiringOnFirstLaunch — PATH consent leg', () => {
 });
 
 describe('native TOML classification', () => {
-  test.skipIf(!NATIVE_TOML_AVAILABLE)(
-    'a valid i64 Codex config reads as having no OpenKnowledge entry and stays byte-unchanged',
-    () => {
-      const dir = mkdtempSync(join(tmpdir(), 'ok-native-toml-i64-'));
-      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-      const tomlPath = join(dir, 'config.toml');
-      const original = [
-        '# my codex config — keep my comments!',
-        'model = "gpt-5"',
-        '',
-        '[mcp_servers.other]',
-        'command = "node"',
-        'startup_timeout_ms = 9223372036854775807',
-        '',
-      ].join('\n');
-      writeFileSync(tomlPath, original);
-      const target: EditorMcpTarget = {
-        id: 'codex' as McpWiringEditorId,
-        label: 'Codex',
-        format: 'toml',
-        topLevelKey: 'mcp_servers',
-        serverName: () => 'openknowledge',
-        configPath: () => tomlPath,
-        buildEntry: () => buildManagedServerEntry({ mode: 'published' }),
-        scope: 'global',
-      };
+  test('a valid i64 Codex config reads as having no OpenKnowledge entry and stays byte-unchanged', () => {
+    expect(
+      NATIVE_TOML_AVAILABLE,
+      'Build the native-config addon (pnpm --filter @inkeep/openknowledge-native-config run build) to check Codex TOML',
+    ).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'ok-native-toml-i64-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const tomlPath = join(dir, 'config.toml');
+    const original = [
+      '# my codex config — keep my comments!',
+      'model = "gpt-5"',
+      '',
+      '[mcp_servers.other]',
+      'command = "node"',
+      'startup_timeout_ms = 9223372036854775807',
+      '',
+    ].join('\n');
+    writeFileSync(tomlPath, original);
+    const target: EditorMcpTarget = {
+      id: 'codex' as McpWiringEditorId,
+      label: 'Codex',
+      format: 'toml',
+      topLevelKey: 'mcp_servers',
+      serverName: () => 'openknowledge',
+      configPath: () => tomlPath,
+      buildEntry: () => buildManagedServerEntry({ mode: 'published' }),
+      scope: 'global',
+    };
 
-      expect(classifyExistingMcpEntry(target, '', undefined, tomlPath)).toEqual({
-        kind: 'no-entry',
-      });
-      expect(readFileSync(tomlPath, 'utf8')).toBe(original);
-      expect(readdirSync(dir).some((name) => name.includes('.broken-'))).toBe(false);
-    },
-  );
+    expect(classifyExistingMcpEntry(target, '', undefined, tomlPath)).toEqual({
+      kind: 'no-entry',
+    });
+    expect(readFileSync(tomlPath, 'utf8')).toBe(original);
+    expect(readdirSync(dir).some((name) => name.includes('.broken-'))).toBe(false);
+  });
 });
