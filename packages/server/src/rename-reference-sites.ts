@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import {
   createCodeFenceTracker,
+  fmRegionSizeError,
   parseWikiLink,
   SUPPORTED_DOC_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
@@ -10,8 +11,13 @@ import {
   type TagAttr,
   type TagAttrReplacer,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
-import { type JsxSrcRefTagSpec, stripFrontmatter } from '@inkeep/openknowledge-core/rename-links';
-import { isMap, isScalar, parseDocument, type Scalar, type YAMLMap } from 'yaml';
+import {
+  type JsxSrcRefTagSpec,
+  type PropertyInlineSegment,
+  stripFrontmatter,
+  tokenizePropertyInlineLinks,
+} from '@inkeep/openknowledge-core/rename-links';
+import { isAlias, isMap, isScalar, isSeq, parseDocument, Scalar, type YAMLMap } from 'yaml';
 import {
   createJsxSrcAttrRe,
   isExternalJsxSrcValue,
@@ -576,15 +582,29 @@ interface PageFrontmatter {
   readonly map: YAMLMap;
 }
 
-export function readPageFrontmatter(markdown: string): PageFrontmatter | null {
+export function pageFrontmatterRegion(markdown: string) {
   const { frontmatter, body } = stripFrontmatter(markdown);
   const closing = FRONTMATTER_CLOSING_RE.exec(frontmatter);
   if (!closing) return null;
   const opening = frontmatter.slice(0, frontmatter.indexOf('\n') + 1);
   const region = frontmatter.slice(opening.length, closing.index);
-  const map = readFrontmatterMap(region);
-  if (map === null) return null;
-  return { opening, region, closing: frontmatter.slice(closing.index), body, map };
+  return { opening, region, closing: frontmatter.slice(closing.index), body };
+}
+
+export function readPageFrontmatter(markdown: string): PageFrontmatter | null {
+  const page = pageFrontmatterRegion(markdown);
+  if (!page) return null;
+  const map = readFrontmatterMap(page.region);
+  return map && { ...page, map };
+}
+
+function holdsPropertyLinks({ region }: Pick<PageFrontmatter, 'region'>): boolean {
+  return fmRegionSizeError(region) === null;
+}
+
+export function readPageProperties(markdown: string): PageFrontmatter | null {
+  const page = pageFrontmatterRegion(markdown);
+  return page && holdsPropertyLinks(page) ? readPageFrontmatter(markdown) : null;
 }
 
 interface PageCoverScalar {
@@ -602,6 +622,113 @@ export function pageCoverScalars(map: YAMLMap): PageCoverScalar[] {
     covers.push({ item, node: node as PageCoverScalar['node'] });
   }
   return covers;
+}
+
+const ESCAPED_LINE_BREAK_RE = /\\\r?\n[ \t]*/y;
+const BLANKS_RE = /[ \t\r\n]+/y;
+const BLANK_RE = /[ \t\r\n]/;
+
+function matchAt(pattern: RegExp, text: string, at: number): string | undefined {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0];
+}
+
+export function scalarPositions(
+  region: string,
+  node: Scalar<string>,
+  range: NonNullable<Scalar['range']>,
+) {
+  const single = node.type === Scalar.QUOTE_SINGLE;
+  const double = node.type === Scalar.QUOTE_DOUBLE;
+  const block = node.type === Scalar.BLOCK_FOLDED || node.type === Scalar.BLOCK_LITERAL;
+  let written = block ? region.indexOf('\n', range[0]) : range[0] + Number(single || double);
+  if (block && !BLANK_RE.test(node.value[0] ?? '')) {
+    while (written < range[1] && BLANK_RE.test(region[written])) written++;
+  }
+  let decoded = 0;
+  const endAt = (offset: number) => {
+    while (decoded < offset && written < range[1]) {
+      const ch = region[written];
+      const escapedBreak = double ? matchAt(ESCAPED_LINE_BREAK_RE, region, written) : undefined;
+      const blanks = block ? undefined : matchAt(BLANKS_RE, region, written);
+      if (escapedBreak) {
+        written += escapedBreak.length;
+      } else if (blanks) {
+        const breaks = blanks.split('\n').length - 1;
+        const kept = Math.min(blanks.length, offset - decoded);
+        written += breaks ? blanks.length : kept;
+        decoded += breaks ? Math.max(1, breaks - 1) : kept;
+      } else if (double && ch === '\\') {
+        const code = region[written + 1];
+        written += code === 'U' ? 10 : code === 'u' ? 6 : code === 'x' ? 4 : 2;
+        decoded +=
+          code === 'U' && Number.parseInt(region.slice(written - 8, written), 16) > 0xffff ? 2 : 1;
+      } else if (ch === '\r' || ch === '\n') {
+        while (written < range[1] && BLANK_RE.test(region[written])) written++;
+        while (decoded < offset && BLANK_RE.test(node.value[decoded])) decoded++;
+      } else {
+        written += single && ch === "'" ? 2 : 1;
+        decoded++;
+      }
+    }
+    return written;
+  };
+  const startAt = (offset: number) => {
+    endAt(offset);
+    while (double) {
+      const escapedBreak = matchAt(ESCAPED_LINE_BREAK_RE, region, written);
+      if (!escapedBreak) break;
+      written += escapedBreak.length;
+    }
+    return written;
+  };
+  return { startAt, endAt };
+}
+
+export type PropertyLink = Extract<PropertyInlineSegment, { type: 'wikilink' | 'link' }>;
+interface PropertyScalar {
+  name: string;
+  node: Scalar<string>;
+  range: NonNullable<Scalar['range']>;
+  links: { segment: Exclude<PropertyInlineSegment, { type: 'text' }>; offset: number }[];
+}
+
+export function* propertyLinks(map: YAMLMap): Generator<PropertyScalar> {
+  const visible = new Map(
+    map.items.map(({ key, value }) => [isScalar(key) ? String(key.value) : null, value]),
+  );
+  for (const { key, value } of map.items) {
+    if (!isScalar(key)) continue;
+    const name = String(key.value);
+    if (visible.get(name) !== value || name === 'icon' || PAGE_COVER_KEYS.has(name)) continue;
+    if (isMap(value)) {
+      yield* propertyLinks(value);
+      continue;
+    }
+    if (isSeq(value)) {
+      if (value.items.every(isMap)) {
+        for (const entry of value.items) yield* propertyLinks(entry);
+        continue;
+      }
+      if (!value.items.every((item) => isScalar(item) || isAlias(item))) continue;
+    }
+    for (const node of isSeq(value) ? value.items : [value]) {
+      if (
+        !isScalar<string>(node) ||
+        typeof node.value !== 'string' ||
+        !node.range ||
+        (!node.value.includes('[') && !/https?:\/\//i.test(node.value))
+      )
+        continue;
+      const links: PropertyScalar['links'] = [];
+      let offset = 0;
+      for (const segment of tokenizePropertyInlineLinks(node.value)) {
+        if (segment.type !== 'text') links.push({ segment, offset });
+        offset += segment.type === 'text' ? segment.value.length : segment.raw.length;
+      }
+      if (links.length) yield { name, node, range: node.range, links };
+    }
+  }
 }
 
 export function coverBrainPath(reference: string): string | null {
@@ -670,6 +797,14 @@ export function extractRenameReferences(markdown: string): RenameReference[] {
   for (const { node } of page === null ? [] : pageCoverScalars(page.map)) {
     const path = coverValuePath(node.value);
     if (path !== null) out.push({ form: 'page-cover', value: node.value, target: path });
+  }
+
+  if (page && holdsPropertyLinks(page)) {
+    for (const { links } of propertyLinks(page.map))
+      for (const { segment } of links) {
+        if (segment.type === 'wikilink') add('wiki-target', segment.target);
+        else if (segment.type === 'link') add('markdown-href', segment.url);
+      }
   }
 
   const addTagAttr = (value: string) => add('tag-attribute', value);

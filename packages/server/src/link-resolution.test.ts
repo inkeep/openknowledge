@@ -11,6 +11,7 @@ import {
   fileDependencyKeys,
   pageCatalogKeys,
   pageDependencyKeys,
+  resolveClassifiedLinks,
   resolveRawLinks,
 } from './link-resolution.ts';
 import { ReferenceLinkStore } from './reference-link-store.test-helper.ts';
@@ -457,4 +458,64 @@ test('classifyPageLinks keeps repeated JSX links in order after preferred wiki l
       column: 0,
     })),
   ]);
+});
+
+test('only displayed property links contribute context and the body keeps the first mention', () => {
+  const markdown = [
+    '---',
+    'route:',
+    '  - stop: "See [[Bay|the bay]]"',
+    '  - stop: "[map](./Hill.md)"',
+    'also: "[[Dock.md#Pier]]"',
+    'icon: "[[Hidden]]"',
+    'cover: "[[Image]]"',
+    'unused: "[[Old]]"',
+    'unused: plain # [[Comment]]',
+    '---',
+    'See [dock](./Dock.md#Boat).',
+  ].join('\n');
+  const store = storeWith(
+    ['Bay.md', 'Hill.md', 'Dock.md'].map((name) => ({ kind: 'write-page', name, markdown: '' })),
+  );
+  const { links, linksByTarget } = classifyPageLinks(markdown, 'Day.md', undefined);
+  expect(linksByTarget.filter((link) => link.target === 'Dock.md')).toMatchObject([
+    { anchor: 'Boat', snippet: 'See dock.', line: 10 },
+  ]);
+  expect(resolveClassifiedLinks(links, store.catalog).edges).toMatchObject([
+    { target: 'Dock.md', anchor: 'Boat', snippet: 'See dock.', line: 10 },
+    { target: 'Bay.md', snippet: 'stop: See [[Bay|the bay]]' },
+    { target: 'Hill.md', snippet: 'stop: [map](./Hill.md)' },
+  ]);
+});
+
+test('unreadable properties do not hide body links or contribute partial links', () => {
+  const content = '---\nstop: "[[Bay]]"\nother: [\n---\n[[Hill]]';
+  expect(
+    extractRawLinks(content.replace('other: [', 'other: []')).map(
+      (link) => link.form === 'wiki' && link.target,
+    ),
+  ).toEqual(['Hill', 'Bay']);
+  expect(extractRawLinks(content)).toEqual([
+    { form: 'wiki', target: 'Hill', anchor: null, snippet: null },
+  ]);
+});
+
+test('property web links count once and keep the body label', () => {
+  const markdown =
+    '---\nsee: "[other](https://example.org) https://example.net [Manual](https://example.com) https://example.com"\n---\n[site](https://example.org)';
+  expect(
+    resolveRawLinks(extractRawLinks(markdown), 'Day.md', storeWith([]).catalog).externals,
+  ).toEqual([
+    { url: 'https://example.org', label: 'site', snippet: null },
+    { url: 'https://example.net', label: null, snippet: null },
+    { url: 'https://example.com', label: 'Manual', snippet: null },
+  ]);
+});
+
+test('properties above the size limit contribute no links', () => {
+  const page = (length: number) => `---\nsee: "[[Bay]] ${'x'.repeat(length)}"\n---\n[[Hill]]`;
+  const targets = (markdown: string) =>
+    extractRawLinks(markdown).map((link) => link.form === 'wiki' && link.target);
+  expect(targets(page(100))).toEqual(['Hill', 'Bay']);
+  expect(targets(page(65_536))).toEqual(['Hill']);
 });

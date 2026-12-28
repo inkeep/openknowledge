@@ -213,6 +213,23 @@ function mirroredMarkdown(tx: BrainTransaction, docId: string, now: number): str
   }
 }
 
+function reindexPage(tx: BrainTransaction, docId: string, mdText: string, now: number): void {
+  clearPageLinks(tx, docId);
+  writePageLinks(tx, { docId, mdText, now });
+  writeHeadPageMeta(tx, docId, mdText);
+  if (
+    tx.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_documents'").rowCount
+  ) {
+    tx.query(
+      `UPDATE search_documents AS s SET title = coalesce(h.page_title, '')
+       FROM doc_md_heads AS h
+       WHERE s.doc_id = ? AND h.doc_id = s.doc_id AND h.epoch = s.epoch AND h.seq = s.seq
+         AND s.title <> coalesce(h.page_title, '')`,
+      [docId],
+    );
+  }
+}
+
 function indexStep(
   tx: BrainTransaction,
   cursor: IndexCursor,
@@ -228,9 +245,7 @@ function indexStep(
     const mdText = mirroredMarkdown(tx, page.docId, now);
     if (mdText === undefined) continue;
     bytes += mdText.length;
-    clearPageLinks(tx, page.docId);
-    writePageLinks(tx, { docId: page.docId, mdText, now });
-    writeHeadPageMeta(tx, page.docId, mdText);
+    reindexPage(tx, page.docId, mdText, now);
   }
   const done = pages.length < limit && visited.length === pages.length;
   advance(tx, cursor, visited, done);
@@ -243,9 +258,7 @@ function rebuildPage(tx: BrainTransaction, docId: string, now: number): void {
   if (tx.query('SELECT 1 FROM lg_doc WHERE doc_id = ?', [docId]).rowCount === 0) return;
   const mdText = mirroredMarkdown(tx, docId, now);
   if (mdText === undefined) return;
-  clearPageLinks(tx, docId);
-  writePageLinks(tx, { docId, mdText, now });
-  writeHeadPageMeta(tx, docId, mdText);
+  reindexPage(tx, docId, mdText, now);
 }
 
 function retryStep(tx: BrainTransaction, now: number): LinkTablesBackfillStep {

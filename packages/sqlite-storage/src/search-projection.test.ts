@@ -11,6 +11,7 @@ import type { BrainDb, BrainTransaction } from './db/contract.ts';
 import { applyLocalBrainMigrations } from './db/migrate.ts';
 import { migrations } from './db/migrations.generated.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from './db/open.ts';
+import { runLinkTablesBackfill } from './link-tables/backfill.ts';
 import { UpdateAppender } from './persistence/append.ts';
 import * as payloads from './persistence/payloads.ts';
 import { readMarkdownChunks } from './persistence/payloads.ts';
@@ -1279,3 +1280,20 @@ test('the skill head backfill migration queues each live skill entry that has no
     (await db.query('SELECT total_bytes FROM doc_md_heads WHERE doc_id=?', [skillMd])).rows,
   ).toEqual([{ total_bytes: Buffer.byteLength('skillneedle steps') }]);
 });
+
+test.each([
+  ['the first heading', '# Commands\n', 'Commands'],
+  ['the file name of a page without a heading', '', 'Run'],
+])(
+  'rebuilding links replaces a code comment stored as a search title by %s',
+  async (_, end, title) => {
+    await createDoc('Run', `Instructions\n\n\`\`\`sh\n# Start\n\`\`\`\n${end}`);
+    await runDueJobs();
+    await db.query("UPDATE search_documents SET title='Start'");
+    await db.query("DELETE FROM lg_state WHERE key='built_version'");
+    expect((await search('Instructions')).items).toMatchObject([{ title: 'Start' }]);
+    await runLinkTablesBackfill(db, { budgetMs: 0 });
+    expect((await runLinkTablesBackfill(db, { budgetMs: 0 })).settled).toBe(true);
+    expect((await search('Instructions')).items).toMatchObject([{ title }]);
+  },
+);

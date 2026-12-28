@@ -34,6 +34,7 @@ import {
 } from './link-syntax.ts';
 import { extractLocalTargetOccurrences, markdownReferences } from './local-target-occurrences.ts';
 import { structureMdManager } from './md-manager.ts';
+import { propertyLinks, readPageProperties } from './rename-reference-sites.ts';
 
 interface InlineWikiLinkOccurrence {
   target: string;
@@ -1109,5 +1110,14 @@ export function computeBrokenOutboundLinks(
     }
   }
 
+  const page = readPageProperties(markdown);
+  if (page) {
+    for (const { links } of propertyLinks(page.map)) {
+      for (const { segment } of links) {
+        if (segment.type === 'wikilink') recordWikiLink(segment.target, segment.anchor);
+        else if (segment.type === 'link') recordMarkdownLink(segment.url);
+      }
+    }
+  }
   return broken;
 }

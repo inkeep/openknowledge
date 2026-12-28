@@ -663,7 +663,7 @@ test('backlink counts answer both spellings of one page and count a skill refere
   });
 });
 
-test('external body links appear in Outgoing on their source page and in its neighbour’s graph', async () => {
+test('external body and property links appear in Outgoing on their source page and in its neighbour’s graph', async () => {
   await createPage(storedDocumentPath('index.md'), '[Source](source.md)\n');
   await createPage(
     storedDocumentPath('source.md'),
@@ -699,6 +699,7 @@ test('external body links appear in Outgoing on their source page and in its nei
     'https://example.org/collapsed',
     'https://example.org/full',
     'https://example.org/inline',
+    'https://example.org/metadata',
     'https://example.org/shortcut',
     'https://example.org/typed',
     'https://example.org/wiki',
@@ -2011,4 +2012,34 @@ test('a skill whose only reference is a text file has a backlink from it and is 
   });
   expect(orphans.items.map(({ path }) => path)).toEqual([data]);
   expect(orphans.totalCount).toBe(1);
+});
+
+test('property links connect stored pages and follow a missing target as it appears', async () => {
+  await createPage(storedDocumentPath('Bay.md'), '# Bay');
+  await createPage(
+    storedDocumentPath('trips/Day.md'),
+    '---\nstops: ["[[Bay#Map|shore]]", "[next](../Hill.md)"]\n---\nWalk.',
+  );
+  await settle();
+  const reads = createStoredLinkGraph(storedLinkReads(db, brainId));
+  expect.soft((await reads.forwardLinks('trips/Day.md')).items).toMatchObject([
+    { kind: 'document', path: 'Bay.md', anchor: 'Map' },
+    { kind: 'missing_document', target: 'Hill.md' },
+  ]);
+  expect
+    .soft((await reads.backlinks('Bay.md')).items.map((row) => row.path))
+    .toEqual(['trips/Day.md']);
+  expect.soft((await reads.graph({})).links).toContainEqual({ from: 'trips/Day.md', to: 'Bay.md' });
+  expect.soft((await reads.orphans('both')).items).toEqual([]);
+  expect
+    .soft((await reads.deadLinks(undefined)).items.map((row) => row.target))
+    .toEqual(['Hill.md']);
+  await createPage(storedDocumentPath('Hill.md'), '# Hill');
+  await settle();
+  expect(
+    (await linkGraphBacklinks(reads)([storedDocumentPath('Hill.md')]))?.get(
+      storedDocumentPath('Hill.md'),
+    ),
+  ).toEqual(['trips/Day.md']);
+  expect((await reads.deadLinks(undefined)).items).toEqual([]);
 });

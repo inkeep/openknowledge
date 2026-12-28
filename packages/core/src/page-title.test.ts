@@ -31,3 +31,19 @@ describe('titles that fall back to the file name', () => {
     expect(documentNotificationTitle(null)).toBeNull();
   });
 });
+
+test.each([
+  ['backticks', '```sh\n# Start\n```', 'Run'],
+  ['a longer tilde fence', '  ~~~~sh\n~~~\n# Start\n~~~~\n# Commands', 'Commands'],
+  ['an unfinished block', '```\n# Start', 'Run'],
+  [
+    'a list followed by a code block',
+    '- ```\n  # List\n  ```\n\n```sh\n# Start\n```\n# Commands',
+    'Commands',
+  ],
+  ['a quote followed by a code block', '> ~~~\n> # Quote\n> ~~~\n\n~~~\n# Start\n~~~', 'Run'],
+  ['indented code', '    # Indented\n\n```\n# Start\n```\n# Commands', 'Commands'],
+  ['Windows line endings', '```sh\r\n# Start\r\n```\r\n# Commands', 'Commands'],
+])('a comment in %s cannot name a page', (_, example, title) => {
+  expect(extractPageTitle(`Run it.\n\n${example}\n`, 'Run.md')).toBe(title);
+});

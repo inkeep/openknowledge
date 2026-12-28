@@ -60,8 +60,12 @@ function applyRenameMapRenameByRename(
   const { frontmatter, body } = stripFrontmatter(content);
   const wiki = rewriteWikiLinksForRenameMap(body, currentPath, wikiContext);
   const canonical = canonicalPathBeforeRename(wikiContext);
-  let markdown = prependFrontmatter(frontmatter, wiki.markdown);
-  let rewrites = wiki.rewrites;
+  const title = wikiContext.renames.get('docs/a') ?? 'docs/a';
+  let markdown = prependFrontmatter(
+    frontmatter.replace('[x](/docs/a)', `[x](/${title})`),
+    wiki.markdown,
+  );
+  let rewrites = wiki.rewrites + Number(title !== 'docs/a');
   let selfRenamedTo: string | undefined;
   const otherRenames: [string, string][] = [];
   for (const [from, to] of wikiContext.renames) {
@@ -304,15 +308,16 @@ describe('a folder renamed onto the name of a page that stays put', () => {
   );
 
   test('a bare folder link from an outside page keeps naming the folder', () => {
+    const page = (links: string) => `---\nsee: "${links}"\n---\n${links}\n`;
     const { markdown } = applyRenameMap(
-      '[bare](moving) [root](/moving) [slash](moving/) [page](moved)\n',
+      page('[bare](moving) [root](/moving) [slash](moving/) [page](moved)'),
       'hub',
       context,
       new Map(),
       folders,
     );
 
-    expect(markdown).toBe('[bare](moved/) [root](/moved/) [slash](moved/) [page](moved)\n');
+    expect(markdown).toBe(page('[bare](moved/) [root](/moved/) [slash](moved/) [page](moved)'));
   });
 
   test('a bare folder link from a carried page keeps naming the folder', () => {
@@ -496,4 +501,146 @@ test('a rename leaves the code in a quote as it was and follows the links around
     markdown: page(code, '[[Roadmap|Plan]]', '[c](./Roadmap.md)'),
     rewrites: 2,
   });
+});
+
+describe('page links in properties', () => {
+  function move(markdown: string, from: string, to: string, source = 'Start.md') {
+    return applyRenameMap(
+      markdown,
+      source,
+      createWikiRenameContext([source, from, 'Keep.md'], new Map([[from, to]])),
+    );
+  }
+
+  test('a move and its inverse change only destinations in the written YAML', () => {
+    const page = (wiki: string, href: string) =>
+      [
+        '---',
+        `parent:  "[[${wiki}]]"  # [[Trail]]`,
+        `stops: ['it''s [[${wiki.replaceAll("'", "''")}#map|Trail]]',  '[Trail](<${href}.md#map> "a title")']`,
+        'paths:',
+        `  - "caf\\u00e9 [[Keep]] then [[${wiki}]] and [go](${href}.md)"`,
+        "  - 'this",
+        `    [[${wiki.replaceAll("'", "''")}]]'`,
+        'more:',
+        '  - nested: |- # [[Trail]]',
+        `      Trail [[${wiki}]]`,
+        `      [walk](${href}.md?mode=1#top)`,
+        `plain: see [[${wiki}]]`,
+        'icon: "[[Trail]]"',
+        'cover: "[[Trail]]"',
+        'banner: "[[Trail]]"',
+        'mixed: ["[[Trail]]", {name: "[[Trail]]"}]',
+        'ignore: "Trail.md [[Keep|Trail]] [[Missing]] [no](missing/Trail.md) [out](https://example.com/Trail.md)"',
+        '---',
+        '',
+      ].join('\r\n');
+    const before = page('Trail', 'Trail');
+    const after = page("New/Hiker's Path", 'New/Hiker%27s%20Path');
+    const moved = move(before, 'Trail.md', "New/Hiker's Path.md");
+    expect.soft(moved).toEqual({ markdown: after, rewrites: 9 });
+    expect(move(moved.markdown, "New/Hiker's Path.md", 'Trail.md')).toEqual({
+      markdown: before,
+      rewrites: 9,
+    });
+  });
+
+  test('moving the referring page keeps the same relative destinations as the body', () => {
+    const page = (prefix: string) => {
+      const links = `[x](${prefix}Keep.md) [no](${prefix}missing.md) [folder](${prefix}maps/) [file](${prefix}map.pdf#page=2) [spaced](<${prefix}my%20map.pdf>)`;
+      return `---\nsee: "${links}"\n---\n${links}\n`;
+    };
+    expect(move(page(''), 'Start.md', 'new/Start.md').markdown).toBe(page('../'));
+  });
+
+  test('a file that moves together with the referring page keeps its property link', () => {
+    const page = (href: string) => `---\nsee: "[file](${href})"\n---\n[file](${href})\n`;
+    const context = createWikiRenameContext(['Start.md'], new Map([['Start.md', 'new/Start.md']]));
+    const files = new Map([['map.pdf', 'files/map.pdf']]);
+    expect(applyRenameMap(page('map.pdf'), 'Start.md', context, files).markdown).toBe(
+      page('../files/map.pdf'),
+    );
+  });
+
+  test.each([
+    [
+      'a long value wrapped by PyYAML',
+      'see: "caf\\xE9 and a walk\\\n  \\ to [[Trail]] today"',
+      'see: "caf\\xE9 and a walk\\\n  \\ to [[Forest]] today"',
+    ],
+    [
+      'a value with blanks before its line break',
+      'see: "a walk  \n  to [[Trail]]"',
+      'see: "a walk  \n  to [[Forest]]"',
+    ],
+    [
+      'a value with an empty line and a written line break',
+      'see: \'a walk \n\n  to [[Trail]]\'\nmore: "a\n  \\n[[Trail]]"',
+      'see: \'a walk \n\n  to [[Forest]]\'\nmore: "a\n  \\n[[Forest]]"',
+    ],
+    [
+      'a block value whose lines begin with a wide or a no-break blank',
+      'see: |-\n  \u3000a walk\n  \u3000to [[Trail]]\nmore: >-\n  a walk\n  \u00a0to [[Trail]]',
+      'see: |-\n  \u3000a walk\n  \u3000to [[Forest]]\nmore: >-\n  a walk\n  \u00a0to [[Forest]]',
+    ],
+    [
+      'a block with an alias that names nothing',
+      'status: *draft*\nsee: "[[Trail]]"',
+      'status: *draft*\nsee: "[[Forest]]"',
+    ],
+    [
+      'a list beside an alias',
+      'label: &label "[[Trail]]"\nsee: [*label, "[[Trail]]"]',
+      'label: &label "[[Forest]]"\nsee: [*label, "[[Forest]]"]',
+    ],
+  ])('%s keeps its spelling around the renamed link', (_, before, after) => {
+    const page = (yaml: string) => `---\nrel: "[[Trail]]"\n${yaml}\n---\n`;
+    expect(move(page(before), 'Trail.md', 'Forest.md').markdown).toBe(
+      page(after).replace('rel: "[[Trail]]"', 'rel: "[[Forest]]"'),
+    );
+  });
+
+  test('only a value that cannot hold the new name as written is written in quotes', () => {
+    const before = '---\nnote: see [[Trail]] # why\nrel: "[[Trail]]"\nplain: at [[Keep]]\n---\n';
+    expect(move(before, 'Trail.md', 'Plan: 2025.md').markdown).toBe(
+      '---\nnote: "see [[Plan: 2025]]" # why\nrel: "[[Plan: 2025]]"\nplain: at [[Keep]]\n---\n',
+    );
+  });
+
+  test('a wiki link becomes a Markdown link when the new name cannot stand in it', () => {
+    const page = (first: string, second: string) =>
+      `---\nup: "a walk to\\\n  ${first}\\\n  today"\nnote: see ${second}\n---\n`;
+    const moved = move(page('[[Trail]]', '[[Trail#Top Hill|the map]]'), 'Trail.md', 'Plan #2.md');
+    expect(moved.markdown).toBe(
+      page('[Trail](./Plan%20%232.md)', '[the map](./Plan%20%232.md#top-hill)'),
+    );
+    expect(move(moved.markdown, 'Plan #2.md', 'Forest.md').markdown).toBe(
+      page('[Trail](./Forest.md)', '[the map](./Forest.md#top-hill)'),
+    );
+  });
+
+  test('only the displayed value of a repeated key changes', () => {
+    const page = (target: string) =>
+      `---\nup: "[[Trail]]"\nup: "[[Keep]]"\nsee: "[[${target}]]"\n---\n`;
+    expect(move(page('Trail'), 'Trail.md', 'Forest.md').markdown).toBe(page('Forest'));
+  });
+
+  test('the heading in a Markdown property link keeps its YAML escapes', () => {
+    const page = (target: string) => `---\nsee: "[walk](${target}.md#caf\\u00e9)"\n---\n`;
+    expect(move(page('Trail'), 'Trail.md', 'Forest.md').markdown).toBe(page('Forest'));
+  });
+});
+
+test('a short property link stays short when it still picks the renamed page', () => {
+  const page = (name: string) => `---\nsee: "[[${name}#Top|path]] [[Missing]]"\n---\n`;
+  function rename(content: string, from: string, to: string, others: string[] = []) {
+    const context = createWikiRenameContext([from, ...others], new Map([[from, to]]));
+    return applyRenameMap(content, 'Start.md', context).markdown;
+  }
+  const moved = rename(page('Trail'), 'notes/Trail.md', 'notes/Forest.md');
+  expect.soft(moved).toBe(page('Forest'));
+  expect.soft(rename(moved, 'notes/Forest.md', 'notes/Trail.md')).toBe(page('Trail'));
+  expect(rename(page('Trail'), 'notes/Trail.md', 'notes/Forest.md', ['Forest.md'])).toBe(
+    page('notes/Forest'),
+  );
 });
