@@ -12,7 +12,12 @@ import {
   type UploadExistingDocument,
   type UploadProblemType,
 } from '../schemas/api/uploads.ts';
-import type { UploadCallFailure, UploadCallResult, UploadClient } from './client.ts';
+import {
+  isUnconfirmedUploadStep,
+  type UploadCallFailure,
+  type UploadCallResult,
+  type UploadClient,
+} from './client.ts';
 import { sameUploadDigest, sha256Hex, uploadDigestOf } from './digest.ts';
 import { type UploadPartRange, type UploadPlan, uploadPartRange } from './plan.ts';
 import { UPLOAD_PROBLEM_CODES } from './problem-answer.ts';
@@ -183,12 +188,18 @@ function completedOrCompleting(failure: UploadCallFailure): boolean {
   return uploadAlreadyComplete(failure) || completingElsewhere(failure);
 }
 
+function waitsForCapacity(failure: UploadCallFailure): boolean {
+  return (
+    failure.kind === 'problem' &&
+    (failure.problem.type === 'urn:openknowledge:error:rate-limited' ||
+      failure.problem.concurrencyReason === 'part_busy' ||
+      failure.problem.concurrencyReason === 'brain_busy')
+  );
+}
+
 export function isCapacityWaitExhausted(outcome: RunUploadOutcome): boolean {
   return (
-    outcome.kind === 'refused' &&
-    outcome.phase !== 'create' &&
-    outcome.failure.kind === 'problem' &&
-    outcome.failure.problem.type === 'urn:openknowledge:error:rate-limited'
+    outcome.kind === 'refused' && outcome.phase !== 'create' && waitsForCapacity(outcome.failure)
   );
 }
 
@@ -228,23 +239,16 @@ export const abortableUploadSleep = (ms: number, signal?: AbortSignal): Promise<
 
 type FailureHandling =
   | { readonly kind: 'capacity'; readonly floorMs: number }
-  | { readonly kind: 'fault'; readonly hintedMs: number | undefined }
-  | { readonly kind: 'final' };
+  | { readonly kind: 'fault'; readonly hintedMs: number | undefined };
 
 function handlingOf(
   failure: UploadCallFailure,
   policy: UploadRetryPolicy,
   waitsOutCapacity: boolean,
-  final?: (failure: UploadCallFailure) => boolean,
 ): FailureHandling {
-  if (final?.(failure) || !isRetryableUploadFailure(failure)) return { kind: 'final' };
   const hintedMs =
     failure.kind === 'problem' || failure.kind === 'unexpected' ? failure.retryAfterMs : undefined;
-  if (
-    waitsOutCapacity &&
-    failure.kind === 'problem' &&
-    failure.problem.type === 'urn:openknowledge:error:rate-limited'
-  )
+  if (waitsOutCapacity && waitsForCapacity(failure))
     return { kind: 'capacity', floorMs: Math.max(policy.baseDelayMs, hintedMs ?? 0) };
   return { kind: 'fault', hintedMs };
 }
@@ -257,28 +261,24 @@ async function withRetries<T>(
   call: () => Promise<UploadCallResult<T>>,
   policy: UploadRetryPolicy,
   sleep: (ms: number) => Promise<void>,
-  waitOutCapacityWhile?: () => boolean,
-  final?: (failure: UploadCallFailure) => boolean,
+  retryable: (failure: UploadCallFailure) => boolean,
+  live?: () => boolean,
 ): Promise<UploadCallResult<T>> {
   let faults = 0;
   let capacityWaits = 0;
   let capacityWaitedMs = 0;
   for (;;) {
     const result = await call();
-    if (result.ok) return result;
-    const handling = handlingOf(result, policy, waitOutCapacityWhile !== undefined, final);
+    if (result.ok || !retryable(result) || live?.() === false) return result;
+    const handling = handlingOf(result, policy, live !== undefined);
     switch (handling.kind) {
-      case 'final':
-        return result;
       case 'capacity': {
-        if (!waitOutCapacityWhile?.()) return result;
         capacityWaits++;
         const ceiling = Math.min(policy.maxDelayMs, handling.floorMs * 2 ** capacityWaits);
         const waitMs = Math.max(handling.floorMs, jitteredUploadDelay(ceiling));
         capacityWaitedMs += waitMs;
         if (capacityWaitedMs > policy.maxCapacityWaitMs) return result;
         await sleep(waitMs);
-        if (!waitOutCapacityWhile()) return result;
         break;
       }
       case 'fault': {
@@ -297,6 +297,7 @@ async function withRetries<T>(
         return exhaustive;
       }
     }
+    if (live?.() === false) return result;
   }
 }
 
@@ -311,8 +312,19 @@ export function retryUploadCall<T>(
   options: UploadCallRetryOptions = {},
 ): Promise<UploadCallResult<T>> {
   const sleepFor = options.sleep ?? abortableUploadSleep;
-  return withRetries(call, { ...DEFAULT_UPLOAD_RETRY_POLICY, ...options.retry }, (ms) =>
-    sleepFor(ms, options.signal),
+  return withRetries(
+    call,
+    { ...DEFAULT_UPLOAD_RETRY_POLICY, ...options.retry },
+    (ms) => sleepFor(ms, options.signal),
+    isRetryableUploadFailure,
+  );
+}
+
+function canReplayUploadStep(failure: UploadCallFailure): boolean {
+  return (
+    isRetryableUploadFailure(failure) ||
+    isUnconfirmedUploadStep(failure) ||
+    (failure.kind === 'problem' && failure.problem.type === 'urn:openknowledge:error:api-timeout')
   );
 }
 
@@ -347,6 +359,7 @@ export async function runUpload(options: RunUploadOptions): Promise<RunUploadOut
         }),
       policy,
       sleep,
+      canReplayUploadStep,
     );
     if (signal?.aborted)
       return aborted(created.ok && created.value.kind === 'upload' ? created.value.id : undefined);
@@ -376,6 +389,7 @@ export async function runUpload(options: RunUploadOptions): Promise<RunUploadOut
     const sendPart = async (
       partNumber: number,
       live: () => boolean,
+      sleepWhileLive: (ms: number) => Promise<void>,
     ): Promise<UploadCallFailure | undefined> => {
       const range = uploadPartRange(plan, partNumber);
       if (range === undefined) throw new RangeError(`part ${partNumber} is outside the plan`);
@@ -389,9 +403,9 @@ export async function runUpload(options: RunUploadOptions): Promise<RunUploadOut
               ...(signal === undefined ? {} : { signal }),
             }),
           policy,
-          sleep,
+          sleepWhileLive,
+          (failure) => !completedOrCompleting(failure) && canReplayUploadStep(failure),
           live,
-          completedOrCompleting,
         );
         if (!sent.ok) {
           if (!completedOrCompleting(sent)) {
@@ -419,12 +433,20 @@ export async function runUpload(options: RunUploadOptions): Promise<RunUploadOut
       const queue = [...partNumbers];
       let refusal: UploadCallFailure | undefined;
       const live = () => refusal === undefined && !alreadyComplete && !signal?.aborted;
+      const stopWaits = new AbortController();
+      const waitSignal =
+        signal === undefined ? stopWaits.signal : AbortSignal.any([signal, stopWaits.signal]);
+      const sleepWhileLive = (ms: number) =>
+        sleepFor(ms, waitSignal).catch((error: unknown) => {
+          if (live()) throw error;
+        });
       const lane = async (): Promise<void> => {
         while ((refusal === undefined || alreadyComplete) && !signal?.aborted) {
           const next = queue.shift();
           if (next === undefined) return;
-          const failed = await sendPart(next, live);
+          const failed = await sendPart(next, live, sleepWhileLive);
           if (failed !== undefined) refusal ??= failed;
+          if (!live()) stopWaits.abort();
         }
       };
       const lanes = Math.max(1, Math.min(upload.maxConcurrentParts, partNumbers.length));
@@ -442,6 +464,7 @@ export async function runUpload(options: RunUploadOptions): Promise<RunUploadOut
         () => options.client.complete(currentId, signal === undefined ? undefined : { signal }),
         policy,
         sleep,
+        canReplayUploadStep,
         () => !signal?.aborted,
       );
       if (signal?.aborted) return aborted(currentId);

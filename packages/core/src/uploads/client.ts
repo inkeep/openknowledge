@@ -201,6 +201,20 @@ const PublicApiErrorBodySchema = z.strictObject({
   data: z.unknown().optional(),
 });
 
+export function isUnconfirmedUploadStep(failure: UploadCallFailure): boolean {
+  if (failure.kind !== 'unexpected' || ![500, 502, 503, 504].includes(failure.status)) return false;
+  if (!failure.body.trimStart().startsWith('{')) return true;
+  const json = parsedJson(failure.body);
+  if (json === undefined) return false;
+  const answer = PublicApiErrorBodySchema.loose().safeParse(json);
+  return (
+    !answer.success ||
+    (failure.status === 504 &&
+      answer.data.code === 'WRITE_OUTCOME_UNKNOWN' &&
+      answer.data.data === undefined)
+  );
+}
+
 const PublicApiClientOutdatedSchema = z
   .object({
     code: z.literal('CONFLICT'),

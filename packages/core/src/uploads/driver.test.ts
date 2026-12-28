@@ -374,6 +374,119 @@ describe('runUpload', () => {
     expect(server.requests.some((path) => path.endsWith('/complete'))).toBe(false);
   });
 
+  test('recovers unconfirmed upload steps with the same key and only resends the interrupted part', async () => {
+    const unknown = () => refusal(504, 'WRITE_OUTCOME_UNKNOWN');
+    const server = fakeServer(8, {
+      failCreate: [unknown()],
+      failPart: new Map([[2, [new Response('<h1>Bad Gateway</h1>', { status: 502 })]]]),
+      failComplete: [unknown()],
+    });
+    const outcome = await runUpload({
+      client: clientOf(server.fetch),
+      source: sourceOf(bytesOf(8)),
+      request: request(8),
+      sleep: async () => {},
+    });
+    expect(outcome.kind).toBe('completed');
+    expect(server.createBodies.map((body) => body.idempotencyKey)).toEqual([
+      expect.any(String),
+      server.createBodies[0]?.idempotencyKey,
+    ]);
+    expect(server.requests.slice(2).sort()).toEqual([
+      `POST ${UPLOADS}/${U1}/complete`,
+      `POST ${UPLOADS}/${U1}/complete`,
+      `PUT ${UPLOADS}/${U1}/parts/1`,
+      `PUT ${UPLOADS}/${U1}/parts/2`,
+      `PUT ${UPLOADS}/${U1}/parts/2`,
+    ]);
+  });
+
+  test.each(['part_busy', 'brain_busy'])(
+    'an interrupted part waits the full delay for %s before resending',
+    async (concurrencyReason) => {
+      const waits: number[] = [];
+      const held = refusal(409, 'CONCURRENT_OPERATION', {
+        concurrencyReason,
+        retryAfterSeconds: 96,
+      });
+      const server = fakeServer(4, {
+        failPart: new Map([[1, [new Response(null, { status: 502 }), held]]]),
+      });
+      const outcome = await runUpload({
+        client: clientOf(server.fetch),
+        source: sourceOf(bytesOf(4)),
+        request: request(4),
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      });
+      expect(waits).toEqual([expect.any(Number), 96_000]);
+      expect(outcome.kind).toBe('completed');
+    },
+  );
+
+  test.each(['part_busy', 'brain_busy'])(
+    'a part refused with %s for longer than the wait budget is read as a wait for capacity that ran out',
+    async (concurrencyReason) => {
+      const held = () =>
+        refusal(409, 'CONCURRENT_OPERATION', { concurrencyReason, retryAfterSeconds: 96 });
+      const server = fakeServer(4, {
+        failPart: new Map([[1, Array.from({ length: 50 }, held)]]),
+      });
+      const outcome = await runUpload({
+        client: clientOf(server.fetch),
+        source: sourceOf(bytesOf(4)),
+        request: request(4),
+        sleep: async () => {},
+      });
+      expect(outcome).toMatchObject({ kind: 'refused', phase: 'part', failure: { status: 409 } });
+      expect(isCapacityWaitExhausted(outcome)).toBe(true);
+    },
+  );
+
+  test('goes on after a step that Cloud answered with a timeout of its own', async () => {
+    const timedOut = () => refusal(504, 'GATEWAY_TIMEOUT');
+    const server = fakeServer(4, {
+      failCreate: [timedOut()],
+      failPart: new Map([[1, [timedOut()]]]),
+      failComplete: [timedOut()],
+    });
+    const outcome = await runUpload({
+      client: clientOf(server.fetch),
+      source: sourceOf(bytesOf(4)),
+      request: request(4),
+      sleep: async () => {},
+    });
+    expect(outcome.kind).toBe('completed');
+  });
+
+  test('gateway errors share the fault budget and leave the last answer intact', async () => {
+    const server = fakeServer(4, {
+      failComplete: [500, 502, 503, 504, 502].map((status) => new Response(null, { status })),
+    });
+    const outcome = await runUpload({
+      client: clientOf(server.fetch),
+      source: sourceOf(bytesOf(4)),
+      request: request(4),
+      sleep: async () => {},
+    });
+    expect(outcome).toMatchObject({ kind: 'refused', phase: 'complete', failure: { status: 502 } });
+    expect(server.requests.filter((path) => path.endsWith('/complete'))).toHaveLength(5);
+  });
+
+  test('a new API refusal without a retry delay stops a gateway retry', async () => {
+    const server = fakeServer(4, {
+      failCreate: [new Response(null, { status: 502 }), refusal(503, 'NEW_REFUSAL')],
+    });
+    const outcome = await runUpload({
+      client: clientOf(server.fetch),
+      source: sourceOf(bytesOf(4)),
+      request: request(4),
+      sleep: async () => {},
+    });
+    expect(outcome).toMatchObject({ kind: 'refused', phase: 'create', failure: { status: 503 } });
+  });
+
   test('retries only completion when the response stream breaks after HTTP 200', async () => {
     const interrupted = new ReadableStream({
       pull(controller) {
@@ -1078,9 +1191,11 @@ describe('runUpload while the cloud has no free part slot', () => {
     expect(afterSlotWaits).toEqual([2000, 4000, ...faultAlone]);
   });
 
-  test('cancelling while a part waits for a slot ends the run as aborted and sends nothing more', async () => {
+  test('cancelling while a part waits for a slot ends the wait and the run as aborted and sends nothing more', async () => {
     const controller = new AbortController();
-    const server = fakeServer(10, { failPart: new Map([[1, answers(50, noFreeSlot)]]) });
+    const longWait = () =>
+      refusal(429, 'TOO_MANY_REQUESTS', { type: RATE_LIMITED }, { 'retry-after': '98' });
+    const server = fakeServer(4, { failPart: new Map([[1, answers(50, longWait)]]) });
     const cancelOnceRefused: UploadFetch = async (input, init) => {
       const response = await server.fetch(input, init);
       if (response.status === 429) setTimeout(() => controller.abort(), 0);
@@ -1088,8 +1203,8 @@ describe('runUpload while the cloud has no free part slot', () => {
     };
     const outcome = await runUpload({
       client: clientOf(cancelOnceRefused),
-      source: sourceOf(bytesOf(10)),
-      request: request(10),
+      source: sourceOf(bytesOf(4)),
+      request: request(4),
       signal: controller.signal,
     });
     expect(outcome).toEqual({ kind: 'aborted', uploadId: U1 });
@@ -1215,66 +1330,130 @@ describe('runUpload while the cloud has no free part slot', () => {
     expect(waits).toEqual([500, 2000, 1000, 4000, 2000, 8000, 4000, 16_000]);
   });
 
-  test('a part waiting for a slot stops once another part of the upload is refused for good', async () => {
-    const PART_2 = `PUT ${UPLOADS}/${U1}/parts/2`;
-    const events: string[] = [];
-    const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-    const part1Refused = Promise.withResolvers<void>();
-    const part2Refused = Promise.withResolvers<void>();
+  test.each([
+    { waitingAfter: 'a refusal for want of a slot', answer: noFreeSlot },
+    { waitingAfter: 'a gateway error', answer: () => new Response(null, { status: 502 }) },
+  ])(
+    'a part waiting after $waitingAfter is not sent again once another part of the upload is refused for good',
+    async ({ answer }) => {
+      const PART_2 = `PUT ${UPLOADS}/${U1}/parts/2`;
+      const events: string[] = [];
+      const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const part1Refused = Promise.withResolvers<void>();
+      const part2Refused = Promise.withResolvers<void>();
+      const server = fakeServer(8, {
+        maxConcurrentParts: 2,
+        failPart: new Map([
+          [1, [refusal(415, 'UNSUPPORTED_ASSET_TYPE')]],
+          [2, answers(8, answer)],
+        ]),
+      });
+      const holdPart1: UploadFetch = async (input, init) => {
+        const response = await server.fetch(input, init);
+        if (new URL(input).pathname.endsWith('/parts/1')) {
+          await part2Refused.promise;
+          await nextTurn();
+        }
+        return response;
+      };
+      const client = clientOf(holdPart1);
+      const watched: UploadClient = {
+        ...client,
+        putPart: async (uploadId, partNumber, bytes, options) => {
+          const result = await client.putPart(uploadId, partNumber, bytes, options);
+          if (!result.ok) {
+            events.push(`part ${partNumber} refused`);
+            (partNumber === 1 ? part1Refused : part2Refused).resolve();
+          }
+          return result;
+        },
+      };
+      let held = false;
+      const outcome = await runUpload({
+        client: watched,
+        source: sourceOf(bytesOf(8)),
+        request: request(8),
+        sleep: async () => {
+          events.push('waiting');
+          if (!held) {
+            held = true;
+            await part1Refused.promise;
+            await nextTurn();
+          }
+          events.push('woken');
+        },
+      });
+      expect(events.slice(0, 4)).toEqual(['part 2 refused', 'waiting', 'part 1 refused', 'woken']);
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        phase: 'part',
+        uploadId: U1,
+        failure: {
+          kind: 'problem',
+          status: 415,
+          problem: { type: 'urn:openknowledge:error:unsupported-asset-type' },
+        },
+      });
+      expect(server.requests.filter((line) => line === PART_2)).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { ending: 'is refused for good', status: 415, code: 'UNSUPPORTED_ASSET_TYPE', data: undefined },
+    {
+      ending: 'learns that the upload is already complete',
+      status: 409,
+      code: 'UPLOAD_STATE_CONFLICT',
+      data: { state: 'complete' },
+    },
+  ])('a part’s wait ends as soon as another part $ending', async ({ status, code, data }) => {
+    const part2Waiting = Promise.withResolvers<void>();
+    const part1Answered = Promise.withResolvers<void>();
     const server = fakeServer(8, {
       maxConcurrentParts: 2,
       failPart: new Map([
-        [1, [refusal(415, 'UNSUPPORTED_ASSET_TYPE')]],
-        [2, answers(8, noFreeSlot)],
+        [1, [refusal(status, code, data)]],
+        [
+          2,
+          [
+            refusal(409, 'CONCURRENT_OPERATION', {
+              concurrencyReason: 'part_busy',
+              retryAfterSeconds: 98,
+            }),
+          ],
+        ],
       ]),
+      failComplete: [refusal(415, 'UNSUPPORTED_ASSET_TYPE')],
     });
-    const holdPart1: UploadFetch = async (input, init) => {
+    const client = clientOf(async (input, init) => {
       const response = await server.fetch(input, init);
-      if (new URL(input).pathname.endsWith('/parts/1')) {
-        await part2Refused.promise;
-        await nextTurn();
-      }
+      if (new URL(input).pathname.endsWith('/parts/1')) await part2Waiting.promise;
       return response;
-    };
-    const client = clientOf(holdPart1);
-    const watched: UploadClient = {
-      ...client,
-      putPart: async (uploadId, partNumber, bytes, options) => {
-        const result = await client.putPart(uploadId, partNumber, bytes, options);
-        if (!result.ok) {
-          events.push(`part ${partNumber} refused`);
-          (partNumber === 1 ? part1Refused : part2Refused).resolve();
-        }
-        return result;
+    });
+    const waits: { readonly ms: number; readonly ended: 'early' | 'slept out' }[] = [];
+    await runUpload({
+      client: {
+        ...client,
+        putPart: async (uploadId, partNumber, bytes, options) => {
+          const result = await client.putPart(uploadId, partNumber, bytes, options);
+          if (partNumber === 1) setTimeout(part1Answered.resolve, 0);
+          return result;
+        },
       },
-    };
-    let held = false;
-    const outcome = await runUpload({
-      client: watched,
       source: sourceOf(bytesOf(8)),
       request: request(8),
-      sleep: async () => {
-        events.push('waiting');
-        if (!held) {
-          held = true;
-          await part1Refused.promise;
-          await nextTurn();
-        }
-        events.push('woken');
+      sleep: async (ms, signal) => {
+        const stopped = new Promise<'early'>((resolve) =>
+          signal?.addEventListener('abort', () => resolve('early'), { once: true }),
+        );
+        part2Waiting.resolve();
+        const sleptOut = part1Answered.promise.then(() => 'slept out' as const);
+        const ended = await Promise.race([stopped, sleptOut]);
+        waits.push({ ms, ended });
+        if (ended === 'early') throw new Error('The wait was stopped');
       },
     });
-    expect(events.slice(0, 4)).toEqual(['part 2 refused', 'waiting', 'part 1 refused', 'woken']);
-    expect(outcome).toMatchObject({
-      kind: 'refused',
-      phase: 'part',
-      uploadId: U1,
-      failure: {
-        kind: 'problem',
-        status: 415,
-        problem: { type: 'urn:openknowledge:error:unsupported-asset-type' },
-      },
-    });
-    expect(server.requests.filter((line) => line === PART_2)).toHaveLength(1);
+    expect(waits).toEqual([{ ms: 98_000, ended: 'early' }]);
   });
 
   test('a part told the same request is already in progress stays a fault even with a Retry-After, and ends the upload after the fault budget', async () => {
@@ -1298,6 +1477,7 @@ describe('runUpload while the cloud has no free part slot', () => {
       uploadId: U1,
       failure: { kind: 'problem', status: 409, problem: { type: CONCURRENT_OPERATION } },
     });
+    expect(isCapacityWaitExhausted(outcome)).toBe(false);
     expect(server.requests.filter((line) => line === PART_1)).toHaveLength(5);
     expect(waits).toEqual([1000, 1000, 1000, 1000]);
   });

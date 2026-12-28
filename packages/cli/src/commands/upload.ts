@@ -676,8 +676,9 @@ function refusalExit(
       exit: EXIT.outdated,
       detail: { retryable },
     });
-  const rawExit =
-    failure.kind === 'problem'
+  const rawExit = isCapacityWaitExhausted(outcome)
+    ? EXIT.retry
+    : failure.kind === 'problem'
       ? exitForUploadProblem(failure.problem.type)
       : exitForStatus(failure.status);
   const exit =
