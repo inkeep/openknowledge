@@ -273,6 +273,13 @@ export function createWikiAssetResolver(
   };
 }
 
+export function wikiEmbedNamesPlace(target: string): boolean {
+  return (
+    target.trim().startsWith('/') ||
+    resolveAssetBrainPath(target, '', { literal: true })?.includes('/') === true
+  );
+}
+
 export function createWikiEmbedResolver(
   paths: Iterable<string>,
   { exactNamesOnly = false } = {},
@@ -284,7 +291,7 @@ export function createWikiEmbedResolver(
   return (target, sourcePath) => {
     const exact = resolveAssetBrainPath(target, '', { literal: true });
     const decoded = resolveAssetBrainPath(target, '', { literal: false });
-    const namesPlace = target.trim().startsWith('/') || exact?.includes('/') === true;
+    const namesPlace = wikiEmbedNamesPlace(target);
     const fileNamed = namesPlace
       ? resolvePath
       : (name: string) => basenames.resolveEmbed(name, sourcePath);
