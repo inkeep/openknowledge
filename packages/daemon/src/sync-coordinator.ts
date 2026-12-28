@@ -7676,7 +7676,7 @@ export class SyncCoordinator {
     );
     for (const event of batch)
       if (event.kind === 'add' || event.kind === 'change')
-        await this.#dropRenameTakenBack(event.relPath, vacated);
+        await this.#dropRenameTakenBack(event.relPath);
     const detect = (events: readonly FolderEvent[]): Promise<DetectedOp[]> =>
       detectRenames({
         batch: events,
@@ -7727,19 +7727,19 @@ export class SyncCoordinator {
     return occupant !== null && occupant.docId !== docId;
   }
 
-  async #dropRenameTakenBack(
-    relPath: string,
-    vacated: (source: PathIdentity) => Promise<boolean>,
-  ): Promise<void> {
+  async #dropRenameTakenBack(relPath: string): Promise<void> {
     const mapped = this.#mappingAt(relPath);
     const page = mapped === null ? this.#stalledRenameTo(relPath) : pathIdentity(mapped);
-    if (page === null || this.#waitsAtAnotherName(page.docId, page.relPath) === null) return;
+    if (page === null) return;
+    const waitingName = this.#waitsAtAnotherName(page.docId, page.relPath);
+    if (waitingName === null) return;
     const found = this.#hints(page.relPath);
-    if (
-      found.inode === page.inode &&
-      bornTogether(page.fileBirth, found.fileBirth) &&
-      !(await vacated(page))
-    )
+    const isItsOwnFile =
+      found.inode === page.inode && bornTogether(page.fileBirth, found.fileBirth);
+    const bothNamesReachIt = found.inode !== null && found.inode === this.#hints(waitingName).inode;
+    if (!isItsOwnFile && !bothNamesReachIt) return;
+    const listed = await resolveDiskSpelling(this.#boundFolder, page.relPath);
+    if (listed.kind === 'found' && pathFold(listed.relPath) === pathFold(page.relPath))
       this.#stuck.clear(page.docId, 'local');
   }
 
@@ -15205,6 +15205,7 @@ export class SyncCoordinator {
         }
         const local = await this.#readPage(entry.relPath);
         const mapping = this.#custody.readMapping(key);
+        if (mapping !== null) await this.#dropRenameTakenBack(mapping.relPath);
         if (
           local !== null &&
           mapping !== null &&
