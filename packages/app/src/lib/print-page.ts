@@ -56,14 +56,21 @@ const PRINT_STYLE = [
   ':root .tableWrapper :is(td, th) > p { zoom: calc(1 / var(--pdf-scale, 1)); font-size: calc(var(--pdf-font) * var(--pdf-scale, 1)); }',
   ':root .tableWrapper :is(td, th) > p :is(.ok-image-slot, img:not(.ok-image-slot img)) { zoom: var(--pdf-scale, 1); }',
   ':root .tableWrapper :is(td, th) { min-width: 80px !important; }',
+  ':root { --pdf-gap: 1.25rem; --pdf-sheet: calc(max(100vh, 172mm) - var(--pdf-gap)); }',
+  ':root .ProseMirror .jsx-component-wrapper { margin-bottom: var(--pdf-gap); }',
+  ':root .ProseMirror .jsx-component-wrapper::after { inset-block: 0; }',
+  ':root .ProseMirror .jsx-component-wrapper:has(> .ok-image-slot)::after { content: none; }',
+  ':root .ProseMirror .jsx-component-wrapper > .ok-image-slot img { margin-block: 0; }',
+  ':root .ProseMirror :is(.callout, .accordion, .tabs) { --pdf-inset: calc(0.75rem + 1px); }',
+  ':root .ProseMirror :is(.callout-body, .accordion-body, .tabs-content, .tab-panel) > .component-children > * > .node-jsxComponent:last-child > .jsx-component-wrapper { margin-bottom: 0; }',
   '.pdf-snapshot { break-inside: avoid; overflow-wrap: anywhere; }',
-  '.pdf-snapshot canvas { display: block; max-width: 100%; max-height: 210mm; margin-inline: auto; }',
+  '.pdf-snapshot canvas { display: block; max-width: 100%; max-height: min(210mm, var(--pdf-sheet) - var(--pdf-inset, 0px) - 1lh); margin-inline: auto; }',
   ':root .katex-html { text-rendering: geometricPrecision; }',
   ':root .katex-display > .katex { white-space: normal; }',
   ':root .ProseMirror .ok-chunk-wrapper { content-visibility: visible; }',
   ':root .ProseMirror [data-component-type="mermaid"], :root .ProseMirror .mw-svg-host { height: auto; min-height: 0; }',
   ':root .ProseMirror [data-component-type="mermaid"] { break-inside: avoid; }',
-  ':root .ProseMirror .mw-svg-host > svg { height: auto; max-height: max(100vh - 2px, 172mm); transform: none !important; }',
+  ':root .ProseMirror .mw-svg-host > svg { height: auto; max-height: calc(var(--pdf-sheet) - var(--pdf-inset, 0px) - 2px); transform: none !important; }',
 ].join('\n');
 
 function settled(target: EventTarget): Promise<void> {
@@ -158,6 +165,12 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   for (const attr of ['role', 'aria-label', 'aria-multiline', 'aria-readonly'])
     copy.removeAttribute(attr);
   for (const chrome of copy.querySelectorAll(CHROME)) chrome.remove();
+  while (
+    copy.lastElementChild?.matches('p') &&
+    [...copy.lastElementChild.childNodes].every((node) => node.nodeName === 'BR')
+  ) {
+    copy.lastElementChild.remove();
+  }
   for (const selection of copy.querySelectorAll('.collaboration-cursor__selection'))
     selection.classList.remove('collaboration-cursor__selection');
   for (const details of copy.querySelectorAll('details')) {

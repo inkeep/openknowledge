@@ -22,8 +22,10 @@ import { EditorContent } from '@/editor/EditorContent';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import {
   deadObjectLink,
+  onePagePdf,
   PIXEL_PNG,
   showCloudBrainInDesktopWindow,
+  stubContentHost,
 } from '@/lib/cloud-media-window.test-helper';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import {
@@ -601,11 +603,67 @@ test.each(['\\\\', '\\newline'])(
   },
 );
 
-test('a tall diagram fits one printable sheet in either orientation', async () => {
+test('printing drops blank paragraphs after the last words and keeps the ones between them', async () => {
+  const editor = openEditor('end', 'First\n\n<br />\n\nLast<br />\n\n<br />');
+  const printed = catchPrints();
+  await printPageContent(editor, 'End', () => null);
+  const paragraphs = printed[0].contentDocument?.querySelectorAll('.ProseMirror > p');
+  if (!paragraphs) throw new Error('Missing page');
+  expect([...paragraphs].map((p) => p.textContent)).toEqual(['First', '', 'Last']);
+});
+
+test('a printed picture ends at the edge of the image', async () => {
+  const { container: editor } = render(
+    <div className="jsx-component-wrapper">
+      <I18nProvider i18n={i18n}>
+        <LoadingImage src={PIXEL_PNG} alt="Map" />
+      </I18nProvider>
+    </div>,
+  );
+  editor.className = 'ProseMirror';
+  const printed = catchPrints();
+  await printPageContent(editor, 'Map', () => null);
+  const image = printed[0].contentDocument?.images[0];
+  const slot = image?.closest('.ok-image-slot');
+  if (!slot || !image) throw new Error('Missing picture');
+  expect.soft(slot.getBoundingClientRect().height).toBe(image.getBoundingClientRect().height);
+  const sheet = image.ownerDocument.documentElement;
+  expect.soft(sheet.scrollWidth).toBe(sheet.clientWidth);
+});
+
+test.each([
+  ['on its own', (pdf: string) => pdf],
+  ['inside a sentence', (pdf: string) => `See ${pdf} before the visit.`],
+])('an embedded PDF %s fits one sheet with its file name', async (_place, write) => {
+  const survey = stubContentHost().link(
+    onePagePdf().replace('72 72]', '72 99]'),
+    'application/pdf',
+  );
+  const editor = openEditor('survey', write(`<Pdf src="${survey}" title="Survey.pdf" />`));
+  await expect.element(page.getByLabelText('Page 1', { exact: true })).toBeInTheDocument();
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const [frame] = printed;
+  const picture = frame.contentDocument?.querySelector('canvas');
+  const snapshot = picture?.parentElement;
+  if (!picture || !snapshot) throw new Error('Missing PDF');
+  for (const height of [1000, 670]) {
+    frame.style.height = `${height}px`;
+    expect.soft(snapshot.getBoundingClientRect().height).toBeLessThanOrEqual(height);
+    expect.soft(picture.getBoundingClientRect().height).toBeLessThanOrEqual((210 / 25.4) * 96);
+  }
+});
+
+test.each([
+  ['the page', '', ''],
+  ['a callout', '<Callout>', '</Callout>'],
+  ['an accordion', '<Accordion title="Route" defaultOpen={true}>', '</Accordion>'],
+  ['a tab', '<Tabs>\n\n<Tab label="Route">', '</Tab>\n\n</Tabs>'],
+])('a tall diagram at the end of %s leaves no sheet behind it', async (_place, open, close) => {
   const steps = Array.from({ length: 30 }, (_, i) => `S${i}[Station ${i}]`);
   const editor = openEditor(
     'route',
-    ['```mermaid', 'flowchart TD', steps.join(' --> '), '```'].join('\n'),
+    [open, '', '```mermaid', 'flowchart TD', steps.join(' --> '), '```', '', close].join('\n'),
   );
   const station = page.getByText('Station 29', { exact: true });
   await expect.element(station).toBeInTheDocument();
@@ -621,9 +679,13 @@ test('a tall diagram fits one printable sheet in either orientation', async () =
   for (const height of [1000, 670]) {
     frame.style.height = `${height}px`;
     expect.soft(chart.getBoundingClientRect().height).toBeLessThanOrEqual(height);
+    const sheetEnd = chart.getBoundingClientRect().top + height;
+    expect
+      .soft(chart.ownerDocument.documentElement.scrollHeight)
+      .toBeLessThanOrEqual(Math.ceil(sheetEnd));
     const drawnHeight = drawing.getBoundingClientRect().height;
     expect.soft(drawnHeight).toBeLessThanOrEqual(height);
-    expect.soft(drawnHeight).toBeGreaterThan(height * 0.95);
+    expect.soft(drawnHeight).toBeGreaterThan(height - 36);
   }
   frame.style.height = '0';
   expect.soft(drawing.getBoundingClientRect().height).toBeGreaterThan(600);
