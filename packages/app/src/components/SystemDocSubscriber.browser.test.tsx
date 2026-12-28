@@ -275,7 +275,7 @@ test('a channel refused for another account resumes as the first one, leaving op
   expect(openPage.isAttached).toBe(true);
 });
 
-test('an agent reply raises a desktop banner only while the window is unfocused', () => {
+test('agent replies notify an unfocused desktop window but never a note window', () => {
   const show = vi.fn(async () => {});
   vi.stubGlobal('okDesktop', { notifications: { show, withdraw: async () => {} } });
   const hasFocus = vi.spyOn(document, 'hasFocus');
@@ -302,6 +302,11 @@ test('an agent reply raises a desktop banner only while the window is unfocused'
       thread: 'thread-7',
     },
   });
+
+  channel.close();
+  vi.stubGlobal('okDesktop', { windowKind: 'note', notifications: { show } });
+  openSystemChannel().receive(reply);
+  expect(show).toHaveBeenCalledOnce();
 });
 
 test('how far the brain is in opening reaches the window, and a phase it cannot read leaves the brain editable', () => {

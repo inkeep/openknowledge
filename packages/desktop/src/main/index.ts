@@ -3040,6 +3040,7 @@ async function runApplicationMenuRefresh(): Promise<void> {
       ? {}
       : {
           onNewWindow: () => installedLanding().openNewWindow(),
+          onNewProject: () => sendMenuAction('new-project'),
           onOpenFolder: () =>
             openFolderRequests.request(mainWindowOf(BrowserWindow.getFocusedWindow()?.webContents)),
           getRecentBrains: () =>
@@ -3101,7 +3102,6 @@ async function runApplicationMenuRefresh(): Promise<void> {
     canEdit: serverCapabilities.canEdit,
     onNewFile: (origin) => sendMenuAction('new-doc', null, origin),
     onNewFolder: () => sendMenuAction('new-folder'),
-    onNewProject: () => sendMenuAction('new-project'),
     onRename: () => sendMenuAction('rename'),
     onDuplicate: (origin) => sendMenuAction('duplicate', null, origin),
     onMoveToTrash: (origin) => sendMenuAction('move-to-trash', null, origin),
@@ -3530,6 +3530,12 @@ function sendMenuAction(
   origin: OkMenuActionOrigin = LAUNCHER_FREE_ORIGIN,
 ): void {
   const target = resolveMenuActionTarget(sender, {
+    action,
+    windowKind: (win) => installedAppWindows().registry.byWebContents(win.webContents.id)?.kind,
+    openMainWindow: () => {
+      const id = installedLanding().openNewWindow();
+      return installedAppWindows().registry.window(id)?.window ?? null;
+    },
     fromWebContents: (contents) => BrowserWindow.fromWebContents(contents),
     getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
     getAllWindows: () => BrowserWindow.getAllWindows(),

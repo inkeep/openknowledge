@@ -419,6 +419,19 @@ describe('CommandPalette DOM behavior', () => {
     expect(toggle).toHaveBeenCalledOnce();
   });
 
+  test('New brain from a lone file asks Desktop to open the dialog in a main window', async () => {
+    const bridge = showLocalBrainWindow({ windowKind: 'lone-file' });
+    const { onOpenChange } = renderPalette(bridge, { loneFile: true });
+
+    await userEvent.click(await screen.findByTestId('command-palette-new-project'));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(bridge.menu.dispatch).toHaveBeenCalledWith({
+      kind: 'menu-action',
+      action: 'new-project',
+    });
+  });
+
   test('routes brain commands through runtime bridge entry points and offers no Switch brain', async () => {
     const bridge = showLocalBrainWindow();
     const { onOpenChange } = renderPalette(bridge);

@@ -339,6 +339,13 @@ const COMMAND_DISPATCH: Record<string, (ctx: PaletteCommandContext) => void> = {
     ctx.createBlankSkill();
   },
   'new-project': (ctx) => {
+    const bridge = ctx.bridge;
+    if (bridge?.windowKind === 'lone-file') {
+      ctx.runAction(async () => {
+        await bridge.menu.dispatch({ kind: 'menu-action', action: 'new-project' });
+      });
+      return;
+    }
     ctx.emitMenuAction('new-project');
   },
   'open-folder': (ctx) => {

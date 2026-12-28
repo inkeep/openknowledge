@@ -158,7 +158,7 @@ export interface Landing<Id> {
   openMarkdownFile(path: string): Promise<MarkdownFileOpening>;
   land(target: WindowTarget, externalOpen?: ExternalOpen): void;
   landIn(window: Id, target: WindowTarget): void;
-  openNewWindow(): void;
+  openNewWindow(): Id;
   openSettings(sender?: { readonly id: number }, section?: OkSettingsSection): void;
   recentBrains(): readonly RecentBrain[];
   openRecentBrain(brain: BrainIdentity): void;
@@ -516,9 +516,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     landIn: (window, target) => {
       if (allowTarget(target)) core.landIn(window, target);
     },
-    openNewWindow: () => {
-      core.openNewWindow();
-    },
+    openNewWindow: () => core.openNewWindow(),
     openSettings: (sender, section) =>
       openSettingsTarget(
         section === undefined ? { kind: 'settings' } : { kind: 'settings', section },

@@ -1,5 +1,5 @@
 import { Trans } from '@lingui/react/macro';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { ReportBugAction } from '@/components/ReportBugAction';
 import { UserText } from '@/components/UserText';
 import { Button } from '@/components/ui/base-button';
@@ -7,10 +7,10 @@ import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
 
 export function NoteWindowDeletedState({ documentPath }: { documentPath: string }) {
   const singleFileHost = useLocalSingleFileHost();
+  const pathId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    (closeButtonRef.current ?? headingRef.current)?.focus();
+    headingRef.current?.focus();
   }, []);
 
   return (
@@ -20,6 +20,7 @@ export function NoteWindowDeletedState({ documentPath }: { documentPath: string 
     >
       <h2
         ref={headingRef}
+        aria-describedby={pathId}
         tabIndex={-1}
         className="font-medium text-base text-foreground outline-none"
       >
@@ -29,13 +30,12 @@ export function NoteWindowDeletedState({ documentPath }: { documentPath: string 
           <Trans>This file was moved or deleted</Trans>
         )}
       </h2>
-      <p className="max-w-md break-all text-muted-foreground text-sm">
+      <p id={pathId} className="max-w-md break-all text-muted-foreground text-sm">
         <UserText>{documentPath}</UserText>
       </p>
       <div className="w-full max-w-sm">
         {singleFileHost !== 'browser' && (
           <Button
-            ref={closeButtonRef}
             variant="secondary"
             onClick={() => {
               window.close();

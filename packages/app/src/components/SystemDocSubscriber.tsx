@@ -24,6 +24,7 @@ import {
   createCollaborationProvider,
   manageCollaborationProvider,
 } from '@/lib/managed-collaboration-provider';
+import { isNoteWindow } from '@/lib/note-window-mode';
 import { resumePollingQueries } from '@/lib/page-polling';
 import { noteServerContentChanged } from '@/lib/server-content-changes';
 import { createSyncedReconnectGate } from '@/lib/server-info-refresh';
@@ -91,7 +92,7 @@ export function SystemDocSubscriber() {
             },
             onAgentReply: (reply) => {
               const notifications = window.okDesktop?.notifications;
-              if (notifications === undefined) return;
+              if (notifications === undefined || isNoteWindow()) return;
               raiseAgentReplyBanner(reply, { notifications, isFocused: () => document.hasFocus() });
             },
             onContent: (content) => {

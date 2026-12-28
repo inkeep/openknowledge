@@ -1,11 +1,15 @@
 import type { KeyboardEvent } from 'electron';
 import type {
+  OkDesktopWindowKind,
   OkMenuAction,
   OkMenuActionOrigin,
   OkMenuDispatchRequest,
 } from '../shared/bridge-contract.ts';
 
 interface MenuActionTargetDeps<TSender, TWindow> {
+  action: OkMenuAction;
+  windowKind: (window: TWindow) => OkDesktopWindowKind | undefined;
+  openMainWindow: () => TWindow | null;
   fromWebContents: (sender: TSender) => TWindow | null;
   getFocusedWindow: () => TWindow | null;
   getAllWindows: () => readonly TWindow[];
@@ -15,11 +19,13 @@ export function resolveMenuActionTarget<TSender, TWindow>(
   sender: TSender | null,
   deps: MenuActionTargetDeps<TSender, TWindow>,
 ): TWindow | null {
-  if (sender != null) {
-    const senderWindow = deps.fromWebContents(sender);
-    if (senderWindow != null) return senderWindow;
-  }
-  return deps.getFocusedWindow() ?? deps.getAllWindows()[0] ?? null;
+  const target =
+    (sender === null ? null : deps.fromWebContents(sender)) ??
+    deps.getFocusedWindow() ??
+    deps.getAllWindows()[0] ??
+    null;
+  if (deps.action !== 'new-project') return target;
+  return target !== null && deps.windowKind(target) === 'main' ? target : deps.openMainWindow();
 }
 
 interface CloseCommandDeps<TContents> {

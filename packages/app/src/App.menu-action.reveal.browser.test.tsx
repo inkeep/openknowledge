@@ -8,6 +8,7 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { replaceRoute } from '@/lib/app-route';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import type { DesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
@@ -275,20 +276,26 @@ const { getCloudFolderState } = await import('@/lib/cloud-folder-state');
 const { subscribeSyncedFolderActive, syncedFolderActive } = await import('@/lib/synced-folder');
 const { __resetLocalMenuActionBusForTests } = await import('@/lib/local-menu-action-bus');
 const { __resetFileOpsCapabilityStoreForTests } = await import('@/lib/file-ops-capability-store');
+const { markNoteWindowDocDeleted, __resetNoteWindowDeletedForTests } = await import(
+  '@/lib/note-window-deleted-store'
+);
 
 type MenuCallback = (action: string, origin: { launcherBorne: boolean }) => void;
 
 let menuCallback: MenuCallback | null = null;
 const showItemInFolder = vi.fn((_path: string) => Promise.resolve());
+const writeText = vi.fn((_text: string) => Promise.resolve());
+const notifyActiveTargetChanged = vi.fn();
 
 function windowBridgeExtras() {
   return {
     editor: {
-      notifyActiveTargetChanged: () => {},
+      notifyActiveTargetChanged,
       notifyServerCapabilitiesChanged: () => {},
       notifyViewMenuStateChanged: () => {},
     },
     shell: { showItemInFolder },
+    clipboard: { writeText },
     state: { query: () => Promise.resolve({}) },
     onMenuAction: (callback: MenuCallback) => {
       menuCallback = callback;
@@ -316,13 +323,15 @@ function installCloudWindow(windowKind: 'note' | 'main'): DesktopCloudHost {
   return host;
 }
 
-function installLocalEditorWindow(): { readonly syncedReveals: unknown[] } {
+function installLocalEditorWindow(windowKind: 'main' | 'note'): {
+  readonly syncedReveals: unknown[];
+} {
   const syncedReveals: unknown[] = [];
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     value: {
       ...windowBridgeExtras(),
-      windowKind: 'main',
+      windowKind,
       config: { ptyAvailable: false },
       cloud: {
         convertStatus: async () => null,
@@ -366,7 +375,7 @@ function chooseFileMenuItem(action: string): void {
 async function dispatchSettled(): Promise<void> {
   await act(async () => {});
 }
-describe('App menu actions: reveal-in-finder by window kind', () => {
+describe('File menu paths and Reveal by window kind', () => {
   beforeEach(() => {
     cleanup();
     __resetLocalMenuActionBusForTests();
@@ -376,6 +385,8 @@ describe('App menu actions: reveal-in-finder by window kind', () => {
     activeTarget = NOTE_DOCUMENT;
     menuCallback = null;
     showItemInFolder.mockClear();
+    writeText.mockClear();
+    notifyActiveTargetChanged.mockClear();
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))),
@@ -386,6 +397,7 @@ describe('App menu actions: reveal-in-finder by window kind', () => {
     toast.clearAll();
     queryClient.clear();
     cleanup();
+    __resetNoteWindowDeletedForTests();
     __resetLocalMenuActionBusForTests();
     __resetFileOpsCapabilityStoreForTests();
     vi.unstubAllGlobals();
@@ -433,19 +445,59 @@ describe('App menu actions: reveal-in-finder by window kind', () => {
     },
   );
 
-  test('a local editor window reveals its active document on disk exactly once', async () => {
-    const local = installLocalEditorWindow();
+  test('the deleted page view clears the menu target even while the page is still listed', () => {
+    installLocalEditorWindow('note');
+    replaceRoute('#/showcase.md');
     renderWindow();
-    await screen.findByTestId('file-tree');
+    expect(notifyActiveTargetChanged).toHaveBeenLastCalledWith({
+      kind: 'doc',
+      identifier: 'showcase.md',
+    });
+
+    act(() => {
+      markNoteWindowDocDeleted(NOTE_DOCUMENT.documentPath);
+    });
+    expect(notifyActiveTargetChanged).toHaveBeenLastCalledWith({ kind: null });
+  });
+
+  test('a Cloud note window copies its relative path with or without folder sync', async () => {
+    const host = installCloudWindow('note');
+    renderWindow();
+    await waitFor(() => expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)).not.toBeUndefined());
     await menuForwarderAttached();
 
-    chooseFileMenuItem('reveal-in-finder');
-    await waitFor(() => expect(showItemInFolder).toHaveBeenCalled());
+    chooseFileMenuItem('copy-relative-path');
     await dispatchSettled();
+    expect(writeText.mock.calls).toEqual([['showcase.md']]);
 
-    expect(showItemInFolder.mock.calls).toEqual([[`${LOCAL_BRAIN_DIR}/showcase.md`]]);
-    expect(local.syncedReveals).toEqual([]);
+    act(() => host.setBound(true));
+    await waitFor(() => expect(syncedFolderActive()).toBe(true));
+    chooseFileMenuItem('copy-relative-path');
+    await dispatchSettled();
+    expect(writeText.mock.calls).toEqual([['showcase.md'], ['showcase.md']]);
   });
+
+  test.each(['main', 'note'] as const)(
+    'a local %s window reveals its active document once and copies both paths',
+    async (windowKind) => {
+      const local = installLocalEditorWindow(windowKind);
+      renderWindow();
+      if (windowKind === 'main') await screen.findByTestId('file-tree');
+      await menuForwarderAttached();
+
+      chooseFileMenuItem('reveal-in-finder');
+      await waitFor(() => expect(showItemInFolder).toHaveBeenCalled());
+      await dispatchSettled();
+
+      expect(showItemInFolder.mock.calls).toEqual([[`${LOCAL_BRAIN_DIR}/showcase.md`]]);
+      expect(local.syncedReveals).toEqual([]);
+
+      chooseFileMenuItem('copy-full-path');
+      chooseFileMenuItem('copy-relative-path');
+      await dispatchSettled();
+      expect(writeText.mock.calls).toEqual([[`${LOCAL_BRAIN_DIR}/showcase.md`], ['showcase.md']]);
+    },
+  );
 });
 
 expectPageListDoublesToConform('useOptionalPageList', 'usePageList');

@@ -163,7 +163,6 @@ import {
   threadIdFromHash,
   urlNamesAnotherBrain,
 } from '@/lib/doc-hash';
-import { resolveActiveTargetSyncedItem } from '@/lib/file-menu-target-resolvers';
 import { useFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import {
   holdsAddressAwaitingListing,
@@ -177,12 +176,12 @@ import { installMenuActionShortcuts } from '@/lib/menu-action-shortcuts';
 import { isExplicitInitialDocumentNavigation } from '@/lib/narrow-workspace-session';
 import { NEW_DOC_HASH, takeNewDocumentIntent } from '@/lib/new-doc-intent';
 import { createKeyStillRemembered, type NewPageCreateKey } from '@/lib/new-page-create';
+import { getNoteWindowDeletedDoc, useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { mark, ProfilerBoundary } from '@/lib/perf';
 import { revealEditor } from '@/lib/reveal-editor';
 import { SingleFileModeProvider, useSingleFileMode } from '@/lib/single-file-mode';
-import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
 import { consumeHashNavigationSuppression } from '@/lib/tab-session-restore-suppression';
 import { toast, toastId } from '@/lib/toast';
 import {
@@ -463,6 +462,10 @@ function NavigationHandler({
         sidebarDeliberateForRewrite(route) ??
         (deliberate || deliberateRouteUrlRef.current === window.location.href);
       const sidebarActivation = sidebarDeliberate ? 'deliberate' : 'automatic';
+      if (isNoteWindow() && getNoteWindowDeletedDoc() !== null) {
+        clearTarget(sidebarActivation);
+        return;
+      }
       const sidebarOptions =
         sidebarDeliberate === deliberate ? {} : ({ sidebarActivation } as const);
       const rewriteRoute = (nextRoute: string) => {
@@ -898,7 +901,9 @@ function ActiveTargetBridgePush() {
   const { activeTarget } = useDocumentContext();
   const { documentIndex } = usePageList();
   const bridge = typeof window !== 'undefined' ? (window.okDesktop ?? null) : null;
-  const snapshot = activeTargetSnapshot(activeTarget, documentIndex);
+  const deletedPath = useNoteWindowDeletedDoc();
+  const menuTarget = isNoteWindow() && deletedPath !== null ? null : activeTarget;
+  const snapshot = activeTargetSnapshot(menuTarget, documentIndex);
   const notifiedRef = useRef<OkEditorActiveTargetSnapshot | null>(null);
 
   useEffect(() => {
@@ -909,25 +914,6 @@ function ActiveTargetBridgePush() {
     notifiedRef.current = snapshot;
     notify(snapshot);
   }, [bridge, snapshot]);
-
-  return null;
-}
-
-function NoteWindowSyncedRevealHandler() {
-  const { activeTarget } = useDocumentContext();
-  const offersSyncedReveal = useSyncedFolderActive();
-  const revealActiveTarget = useEffectEvent(() => {
-    if (!offersSyncedReveal) return;
-    void revealSyncedItem(resolveActiveTargetSyncedItem(activeTarget));
-  });
-
-  useEffect(
-    () =>
-      subscribeLocalMenuAction(['reveal-in-finder'], () => {
-        revealActiveTarget();
-      }),
-    [],
-  );
 
   return null;
 }
@@ -1228,7 +1214,6 @@ export function AppBody() {
           <NavigationHandler onInitialSelectionSettled={() => setInitialSelectionPending(false)} />
         )}
         <ActiveTargetBridgePush />
-        {noteWindow && <NoteWindowSyncedRevealHandler />}
         <ServerCapabilitiesBridgePush />
         {brainEdit && <NewItemShortcutHandler />}
         <HiddenFilesMenuState hasTree={brainAccess && showAppHeader && !singleFile} />
@@ -1254,7 +1239,7 @@ export function AppBody() {
           />
         )}
         <DesktopTerminalLaunchProvider bridge={desktopBridge}>
-          {brainAccess && !noteWindow && <FileTargetMenuActionHandler />}
+          {brainAccess && <FileTargetMenuActionHandler />}
           {brainAccess && !noteWindow && <AgentFollowHost />}
           {showAppHeader && (
             <AppHeader

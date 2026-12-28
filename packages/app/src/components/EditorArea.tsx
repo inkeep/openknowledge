@@ -98,10 +98,11 @@ import type { DockNode } from '@/lib/dock-tree';
 import { EMPTY_STATS } from '@/lib/document-stats';
 import { focusAwayFromHiddenEditor, focusWaitsForEditor } from '@/lib/editor-hidden-focus';
 import { type EditorSidebar, resolveEditorSidebarFit } from '@/lib/editor-sidebar-fit';
-import { subscribeShownPageFocus } from '@/lib/focus-return';
+import { subscribeShownPageFocus, useHandFocusOn } from '@/lib/focus-return';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import type { PaneId } from '@/lib/pane-visibility-store';
@@ -593,6 +594,7 @@ function EditorAreaInner({
   const terminalAvailable = terminalBridge != null;
   const initialSelectionPending = use(InitialDocumentSelectionPendingContext);
   const route = useCurrentRoute();
+  const deletedPath = useNoteWindowDeletedDoc();
   const {
     activePath,
     activeProvider,
@@ -666,6 +668,10 @@ function EditorAreaInner({
     completion: 'synced' | 'navigated';
   } | null>(null);
   const [destinationFocusPath, setDestinationFocusPath] = useState<string | null>(null);
+  const deletedStateRef = useHandFocusOn(() => {
+    if (noteWindow)
+      setDestinationFocusPath(documentPathFromHash(currentRoute(), currentDocumentIndex()));
+  });
   const [focusPageAfterAddressWait, setFocusPageAfterAddressWait] = useState(false);
   const pendingDocPanelDestinationRef = useRef(pendingDocPanelDestination);
   useLayoutEffect(() => {
@@ -1553,7 +1559,7 @@ function EditorAreaInner({
         docSlotHeldForLoad = true;
       }
       skeletonReplacesWorkspace =
-        routeNamesDocument && (terminalBridge == null || !everHadProvider);
+        deletedPath === null && routeNamesDocument && (terminalBridge == null || !everHadProvider);
     } else if (isBlobRunnerNewTabId(activeNewTabId)) {
       viewContent = <OkBlobRunnerPage />;
     } else {
@@ -2062,6 +2068,7 @@ function EditorAreaInner({
         <EditorContentOnScreenContext value={!docPanelCoversEditor && !filesCover}>
           <BeginPageActionContext value={actionLayout.begin}>
             <EditorWorkspace
+              deletedStateRef={deletedStateRef}
               stackedPanel={
                 stackedActions
                   ? {

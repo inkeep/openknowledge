@@ -86,7 +86,11 @@ import {
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { parseBrainSkillContentPath } from '@/lib/managed-artifact-doc-name';
-import { markNoteWindowDocDeleted, takeReturnedDoc } from '@/lib/note-window-deleted-store';
+import {
+  getNoteWindowDeletedDoc,
+  markNoteWindowDocDeleted,
+  takeReturnedDoc,
+} from '@/lib/note-window-deleted-store';
 import { closeDesktopWindow, isNoteWindow, showsOneDocument } from '@/lib/note-window-mode';
 import { followPagesMadeDuringSetup } from '@/lib/pending-brain-pages';
 import { mark } from '@/lib/perf';
@@ -2258,15 +2262,15 @@ export function DocumentProvider({
     );
   };
   const reopenReturnedDoc = useEffectEvent(({ snapshot }: PageListRefresh) => {
-    const documentPath =
-      readLocalSingleFileHost() === null ? null : takeReturnedDoc(snapshot.pages);
+    if (!isNoteWindow() && readLocalSingleFileHost() === null) return;
+    const documentPath = takeReturnedDoc(snapshot.pages);
     if (documentPath === null) return;
     openTargetWithOptions(
       docNavigationTarget(documentPath, 'plain'),
       { deliberate: false },
       undefined,
       'activate-owner',
-      true,
+      !isNoteWindow(),
     );
   });
   useEffect(() => subscribePageListRefreshes(reopenReturnedDoc), []);
@@ -2608,6 +2612,13 @@ export function DocumentProvider({
     promoteTabInPane: promoteTabInPaneById,
     promoteAllPreviewTabs,
     clearTarget: (sidebarActivation) => {
+      const deleted = isNoteWindow() ? getNoteWindowDeletedDoc() : null;
+      if (deleted !== null) {
+        openingTabIdRef.current = docTabId(deleted);
+        setOpeningTabId(openingTabIdRef.current);
+        syncPoolToWorkspace(workspaceRef.current);
+        return;
+      }
       const pane = focusedPane(workspaceRef.current);
       if (pane.activeNewTabId !== null) return;
       if (pane.openTabs.length === 0 && pane.newTabIds.length === 0) return;

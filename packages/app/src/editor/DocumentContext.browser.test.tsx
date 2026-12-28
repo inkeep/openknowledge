@@ -21,6 +21,7 @@ import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { pushRoute } from '@/lib/app-route';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { hashFromAssetPath, hashFromFolderPath, hashFromThreadId } from '@/lib/doc-hash';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
@@ -2177,10 +2178,14 @@ describe('DocumentContext in a window with one file', () => {
     window.location.hash = '';
   });
 
-  test('says the file is gone, leaves its address, and opens it again once a later listing has it back', async () => {
+  test.each([
+    { windowKind: 'lone-file', destination: 'todo.md' },
+    { windowKind: 'note', destination: 'todo.md' },
+    { windowKind: 'note', destination: 'calendar.md' },
+  ])('$windowKind keeps $destination on restore', async ({ windowKind, destination }) => {
     Object.defineProperty(window, 'okDesktop', {
       configurable: true,
-      value: { windowKind: 'lone-file', config: {} },
+      value: { windowKind, config: {} },
     });
     mockCollabUrl = 'ws://localhost:1/collab';
     globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
@@ -2199,7 +2204,7 @@ describe('DocumentContext in a window with one file', () => {
     const readBeforeRemoval = beginPageListRefresh();
     act(() => result.current.activeProvider?.permissionDeniedHandler('doc-deleted'));
     await waitFor(() => expect(getNoteWindowDeletedDoc()).toBe('todo.md'));
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe(windowKind === 'note' ? '#/todo.md' : '');
     expect(result.current.openTabs).toEqual([]);
 
     list(['todo.md'], readBeforeRemoval);
@@ -2207,10 +2212,19 @@ describe('DocumentContext in a window with one file', () => {
     expect(getNoteWindowDeletedDoc()).toBe('todo.md');
     expect(result.current.openTabs).toEqual([]);
 
-    list(['todo.md'], beginPageListRefresh());
+    if (destination !== 'todo.md') {
+      act(() => {
+        pushRoute('#/calendar.md');
+        result.current.openTarget(docNavigationTarget(destination, 'plain'));
+      });
+      expect(result.current.activeTabId).toBe(docTabId(destination));
+    }
+    list(['todo.md', 'calendar.md'], beginPageListRefresh());
     expect(getNoteWindowDeletedDoc()).toBeNull();
-    expect(result.current.activeTabId).toBe(docTabId('todo.md'));
-    expect(window.location.hash).toBe('#/todo.md');
+    expect(result.current.activeTabId).toBe(docTabId(destination));
+    expect(window.location.hash).toBe(`#/${destination}`);
+    act(() => pushRoute('#/todo.md'));
+    expect(getNoteWindowDeletedDoc()).toBeNull();
   });
 });
 

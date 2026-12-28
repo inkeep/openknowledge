@@ -1,4 +1,8 @@
+import { useSyncExternalStore } from 'react';
 import { pageListListedRefreshAttempt, pageListRefreshAttempt } from '@/editor/page-list-cache';
+import { shownRoute, subscribeAddress } from './app-route';
+import { hashNamesDocument } from './doc-hash';
+import { isNoteWindow } from './note-window-mode';
 
 const listeners = new Set<() => void>();
 let deletedPath: string | null = null;
@@ -25,20 +29,29 @@ export function takeReturnedDoc(listedPaths: ReadonlySet<string>): string | null
     pageListListedRefreshAttempt() <= refreshAttemptAtDeletion
   )
     return null;
+  const shown = getNoteWindowDeletedDoc();
   deletedPath = null;
   emit();
-  return documentPath;
+  return shown;
 }
 
 export function getNoteWindowDeletedDoc(): string | null {
+  if (deletedPath !== null && isNoteWindow() && !hashNamesDocument(shownRoute(), deletedPath))
+    return null;
   return deletedPath;
 }
 
 export function subscribeNoteWindowDeleted(listener: () => void): () => void {
+  const unsubscribe = subscribeAddress(listener);
   listeners.add(listener);
   return () => {
+    unsubscribe();
     listeners.delete(listener);
   };
+}
+
+export function useNoteWindowDeletedDoc(): string | null {
+  return useSyncExternalStore(subscribeNoteWindowDeleted, getNoteWindowDeletedDoc, () => null);
 }
 
 export function __resetNoteWindowDeletedForTests(): void {

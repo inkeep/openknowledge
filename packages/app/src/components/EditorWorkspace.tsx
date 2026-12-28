@@ -16,6 +16,7 @@ import {
   Fragment,
   type DragEvent as ReactDragEvent,
   type ReactNode,
+  type Ref,
   type UIEvent,
   use,
   useDeferredValue,
@@ -44,10 +45,7 @@ import {
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
 } from '@/editor/sidebar-drop';
 import { isMovedTo } from '@/lib/arrival-editor-focus';
-import {
-  getNoteWindowDeletedDoc,
-  subscribeNoteWindowDeleted,
-} from '@/lib/note-window-deleted-store';
+import { useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
 import { isEditorWindow, isNoteWindow } from '@/lib/note-window-mode';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
 import { hasSidebarDragType, parseSidebarDragPayload } from '@/lib/sidebar-drag';
@@ -70,6 +68,7 @@ import { NoteWindowDeletedState } from './NoteWindowDeletedState';
 import type { PageActionHost } from './page-action-fold';
 import { BeginPageActionContext } from './page-action-interaction';
 import { bindPaneActionSlot } from './pane-action-slot';
+import { SystemDocSubscriber } from './SystemDocSubscriber';
 
 export interface EditorWorkspaceActivityBindings {
   activityHosts: ReadonlyMap<string, HTMLElement>;
@@ -88,6 +87,7 @@ export interface EditorWorkspacePaneRenderContext {
 }
 
 interface EditorWorkspaceProps {
+  deletedStateRef?: Ref<HTMLDivElement>;
   stackedPanel?: { side: 'start' | 'end'; toggle: ReactNode; tabless: boolean };
   fileActionsHost?: HTMLDivElement | null;
   renderHeader: (tabs: ReactNode) => ReactNode;
@@ -550,6 +550,7 @@ function WorkspacePane({
 }
 
 export function EditorWorkspace({
+  deletedStateRef,
   stackedPanel,
   fileActionsHost,
   renderActivityPool,
@@ -571,11 +572,7 @@ export function EditorWorkspace({
   const singleFile = useSingleFileMode();
   const singleDocumentSurface = singleFile || isNoteWindow();
   const fileSidebarSide = useFileSidebarSide();
-  const deletedPath = useSyncExternalStore(
-    subscribeNoteWindowDeleted,
-    getNoteWindowDeletedDoc,
-    () => null,
-  );
+  const deletedPath = useNoteWindowDeletedDoc();
   const desktopSessionRestorePending = !singleFile && !tabSessionLoaded && isEditorWindow();
   const [drag, setDrag] = useState<EditorTabDragData | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{
@@ -1091,7 +1088,12 @@ export function EditorWorkspace({
       return (
         <>
           {renderHeader(null)}
-          <div data-editor-workspace="" className="relative min-h-0 flex-1 overflow-hidden">
+          {isNoteWindow() && <SystemDocSubscriber />}
+          <div
+            ref={deletedStateRef}
+            data-editor-workspace=""
+            className="relative min-h-0 flex-1 overflow-hidden"
+          >
             <NoteWindowDeletedState documentPath={deletedPath} />
           </div>
         </>

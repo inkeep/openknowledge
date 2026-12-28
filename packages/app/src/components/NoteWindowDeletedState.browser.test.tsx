@@ -18,13 +18,15 @@ afterEach(() => {
 });
 
 describe('NoteWindowDeletedState', () => {
-  test('names the deleted document and focuses the close button', async () => {
+  test('names the deleted document and focuses its heading', async () => {
     render(<NoteWindowDeletedState documentPath="notes/alpha" />);
 
     expect(screen.getByTestId('note-window-deleted-state')).not.toBeNull();
     expect(screen.getByText('notes/alpha')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Close window' })).not.toBeNull();
-    await expect.element(page.getByRole('button', { name: 'Close window' })).toHaveFocus();
+    const heading = page.getByRole('heading', { name: 'This document was deleted' });
+    await expect.element(heading).toHaveFocus();
+    await expect.element(heading).toHaveAccessibleDescription('notes/alpha');
     await expect.element(page.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 
@@ -50,7 +52,7 @@ describe('NoteWindowDeletedState', () => {
       expect(screen.getByText('todo.md')).not.toBeNull();
       const close = screen.queryByRole('button', { name: 'Close window' });
       expect(close !== null).toBe(closable);
-      expect(document.activeElement).toBe(close ?? screen.getByRole('heading'));
+      expect(document.activeElement).toBe(screen.getByRole('heading'));
       expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
     },
   );
@@ -70,7 +72,7 @@ describe('NoteWindowDeletedState', () => {
     expect(close.element().tagName).toBe('BUTTON');
   });
 
-  test('closes the window when activated, rather than navigating anywhere', async () => {
+  test('typing cannot close the window until Tab reaches Close window', async () => {
     const close = vi.spyOn(window, 'close').mockImplementation(() => {});
     onTestFinished(() => {
       close.mockRestore();
@@ -78,6 +80,10 @@ describe('NoteWindowDeletedState', () => {
     render(<NoteWindowDeletedState documentPath="notes/alpha" />);
 
     const button = page.getByRole('button', { name: 'Close window' });
+    await expect.element(page.getByRole('heading')).toHaveFocus();
+    await userEvent.keyboard('more words{Enter}');
+    expect(close).not.toHaveBeenCalled();
+    await userEvent.tab();
     await expect.element(button).toHaveFocus();
     await userEvent.keyboard('{Enter}');
 

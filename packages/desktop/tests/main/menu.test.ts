@@ -2357,6 +2357,69 @@ describe('project capability gating', () => {
     }
   });
 
+  test.each(['darwin', 'win32', 'linux'] as const)(
+    'a note window on %s offers paths and Reveal without commands that need the main window',
+    (platform) => {
+      const template = buildMenuTemplateForPlatform(
+        platform,
+        localOnlyDeps({
+          noteWindow: true,
+          onNewFolder: vi.fn(),
+          onNewProject: vi.fn(),
+          onDuplicate: vi.fn(),
+          onMoveToTrash: vi.fn(),
+          onCopyRelativePath: vi.fn(),
+        }),
+      );
+      for (const label of [
+        'New file',
+        'New folder',
+        'Duplicate',
+        'Rename',
+        'Move to Trash',
+        'Open with AI',
+      ]) {
+        expect(findByLabel(template, label), label).toBeUndefined();
+      }
+      for (const label of [
+        menuLabelForPlatform('revealInFinder', platform),
+        'Full path',
+        'Relative path',
+        'New brain…',
+      ]) {
+        expect(findByLabel(template, label)?.enabled, label).toBe(true);
+      }
+      const file = findByLabel(template, 'File')?.submenu;
+      if (!Array.isArray(file)) throw new Error('File submenu missing');
+      expect(
+        file.some(
+          (item, index) => item.type === 'separator' && file[index + 1]?.type === 'separator',
+        ),
+      ).toBe(false);
+    },
+  );
+
+  test('a note window without a target offers neither Copy path nor Reveal', () => {
+    const template = buildMenuTemplate(
+      localOnlyDeps({
+        noteWindow: true,
+        activeTarget: { kind: null },
+        onCopyRelativePath: vi.fn(),
+      }),
+    );
+    expect(findByLabel(template, 'Copy path')).toBeUndefined();
+    expect(findByLabel(template, REVEAL_LABEL)).toBeUndefined();
+  });
+
+  test('a Cloud note window without folder sync grays Reveal and Full path, as a main window does', () => {
+    const template = buildMenuTemplate(
+      localOnlyDeps({ noteWindow: true, localFs: false, onCopyRelativePath: vi.fn() }),
+    );
+    expect(findByLabel(template, 'Relative path')?.enabled).toBe(true);
+    expect(findByLabel(template, 'Full path')?.enabled).toBe(false);
+    expect(findByLabel(template, REVEAL_LABEL)?.enabled).toBe(false);
+  });
+
   test('localFs:false disables the local-only commands', () => {
     const template = buildMenuTemplate(localOnlyDeps({ localFs: false }));
     for (const label of CLOUD_DISABLED_LABELS) {
@@ -2408,6 +2471,7 @@ describe('project capability gating', () => {
         localFs: false,
         syncedFolder: true,
         noteWindow: true,
+        onCopyRelativePath: vi.fn(),
         onRevealInFinder,
       }),
     );
@@ -2417,6 +2481,8 @@ describe('project capability gating', () => {
     (reveal?.click as (() => void) | undefined)?.();
 
     expect(onRevealInFinder).toHaveBeenCalledTimes(1);
+    expect(findByLabel(template, 'Relative path')?.enabled).toBe(true);
+    expect(findByLabel(template, 'Full path')?.enabled).toBe(false);
   });
 
   test('a cloud window whose folder sync is off or not running keeps Reveal disabled', () => {

@@ -11,6 +11,46 @@ import {
 } from './menu-action-target';
 
 describe('resolveMenuActionTarget', () => {
+  test.each([
+    { menu: 'native', window: 'single file', kind: 'lone-file' },
+    { menu: 'renderer', window: 'single file', kind: 'lone-file' },
+    { menu: 'native', window: 'terminal', kind: 'terminal' },
+    { menu: 'native', window: 'page', kind: 'note' },
+    { menu: 'native', window: 'slide presentation', kind: undefined },
+  ] as const)(
+    'New brain from the $menu menu of a $window window opens a fresh main window',
+    ({ menu, kind }) => {
+      const asking = { id: 1 };
+      const existing = { id: 2 };
+      const opened = { id: 3 };
+      const target = resolveMenuActionTarget(menu === 'native' ? null : asking, {
+        action: 'new-project',
+        fromWebContents: () => asking,
+        getFocusedWindow: () => (menu === 'native' ? asking : existing),
+        getAllWindows: () => [existing, asking],
+        windowKind: (window) => (window === asking ? kind : 'main'),
+        openMainWindow: () => opened,
+      });
+
+      expect(target).toBe(opened);
+    },
+  );
+
+  test('New brain with no window open opens a main window', () => {
+    const opened = { id: 1 };
+    const noWindow = (): { id: number } | null => null;
+    const target = resolveMenuActionTarget(null, {
+      action: 'new-project',
+      fromWebContents: noWindow,
+      getFocusedWindow: noWindow,
+      getAllWindows: () => [],
+      windowKind: () => undefined,
+      openMainWindow: () => opened,
+    });
+
+    expect(target).toBe(opened);
+  });
+
   test('renderer menu actions target the dispatching window before focus fallbacks', () => {
     const sender = {};
     const dispatchingWindow = { id: 2 };
@@ -20,7 +60,14 @@ describe('resolveMenuActionTarget', () => {
     const getAllWindows = vi.fn(() => [focusedWindow]);
 
     expect(
-      resolveMenuActionTarget(sender, { fromWebContents, getFocusedWindow, getAllWindows }),
+      resolveMenuActionTarget(sender, {
+        action: 'new-project',
+        windowKind: (window) => (window === focusedWindow ? 'lone-file' : 'main'),
+        openMainWindow: () => null,
+        fromWebContents,
+        getFocusedWindow,
+        getAllWindows,
+      }),
     ).toBe(dispatchingWindow);
     expect(fromWebContents).toHaveBeenCalledWith(sender);
     expect(getFocusedWindow).not.toHaveBeenCalled();
@@ -31,6 +78,9 @@ describe('resolveMenuActionTarget', () => {
     const focusedWindow = { id: 1 };
     const fallbackWindow = { id: 2 };
     const deps = {
+      action: 'close-active-tab-or-window' as const,
+      windowKind: () => 'lone-file' as const,
+      openMainWindow: () => null,
       fromWebContents: vi.fn(() => null),
       getFocusedWindow: vi.fn((): { id: number } | null => focusedWindow),
       getAllWindows: vi.fn(() => [fallbackWindow]),

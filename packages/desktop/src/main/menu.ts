@@ -201,6 +201,10 @@ const TERMINAL_SESSION_WINDOWS = [...EDITOR_PANE_WINDOWS, 'terminal', 'home'] as
 const DOCK_WINDOWS = [...EDITOR_PANE_WINDOWS, 'home'] as const;
 const NAVIGATION_WINDOWS = [...EDITOR_PANE_WINDOWS, 'note', 'home'] as const;
 
+function outsideNoteWindow(deps: MenuDeps): boolean {
+  return deps.noteWindow !== true;
+}
+
 const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   'navigate-back': {
     click: (d) => () => d.onNavigateBack?.(),
@@ -218,11 +222,13 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   },
   'new-file': {
     click: (d) => pageAction(d.onNewFile),
+    present: outsideNoteWindow,
     enabled: (d) => d.onNewFile !== undefined,
     withheldWithEditorMenu: true,
   },
   'new-folder': {
     click: (d) => () => d.onNewFolder?.(),
+    present: outsideNoteWindow,
     enabled: (d) => d.onNewFolder !== undefined,
     withheldWithEditorMenu: true,
   },
@@ -253,16 +259,19 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   },
   duplicate: {
     click: (d) => pageAction(d.onDuplicate),
+    present: outsideNoteWindow,
     enabled: (d) => d.onDuplicate !== undefined,
     withheldWithEditorMenu: true,
   },
   rename: {
     click: (d) => () => d.onRename?.(),
+    present: outsideNoteWindow,
     enabled: (d) => d.onRename !== undefined,
     withheldWithEditorMenu: true,
   },
   'move-to-trash': {
     click: (d) => pageAction(d.onMoveToTrash),
+    present: outsideNoteWindow,
     enabled: (d) => d.onMoveToTrash !== undefined,
     withheldWithEditorMenu: true,
   },
@@ -272,6 +281,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   },
   'send-to-ai': {
     click: (d) => () => d.onSendToAi?.(),
+    present: outsideNoteWindow,
     enabled: (d) => d.onSendToAi !== undefined,
   },
   'copy-full-path': {
@@ -301,7 +311,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   uninstall: { click: (d) => () => d.onUninstall?.(), present: (d) => d.onUninstall !== undefined },
   'new-terminal': {
     click: (d) => () => d.onNewTerminal?.(),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onNewTerminal !== undefined,
     viewMenuWindows: TERMINAL_SESSION_WINDOWS,
   },
@@ -311,7 +321,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   },
   'kill-terminal': {
     click: (d) => () => d.onKillTerminal?.(),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onKillTerminal !== undefined,
     viewMenuWindows: TERMINAL_SESSION_WINDOWS,
   },
@@ -322,31 +332,31 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   },
   'toggle-sidebar': {
     click: (d) => pageAction(d.onToggleSidebar),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onToggleSidebar !== undefined,
     viewMenuWindows: ['main', 'home'],
   },
   'toggle-doc-panel': {
     click: (d) => pageAction(d.onToggleDocPanel),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onToggleDocPanel !== undefined,
     viewMenuWindows: EDITOR_PANE_WINDOWS,
   },
   'toggle-terminal': {
     click: (d) => pageAction(d.onToggleTerminal),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onToggleTerminal !== undefined,
     viewMenuWindows: DOCK_WINDOWS,
   },
   'move-terminal': {
     click: (d) => () => d.onMoveTerminal?.(),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onMoveTerminal !== undefined,
     viewMenuWindows: EDITOR_PANE_WINDOWS,
   },
   'toggle-agent-panel': {
     click: (d) => pageAction(d.onToggleAgentPanel),
-    present: (d) => d.noteWindow !== true,
+    present: outsideNoteWindow,
     enabled: (d) => d.onToggleAgentPanel !== undefined && d.viewMenuWindow !== 'lone-file',
     viewMenuWindows: DOCK_WINDOWS,
   },
@@ -590,6 +600,18 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
           },
         ];
 
+  const fileTargetItems = (section: 'file-reveal' | 'file-copy-path') =>
+    deps.noteWindow && !deps.activeTarget?.kind ? [] : leafOf(section);
+  const fileActions = [...fileTargetItems('file-reveal')];
+  const copyPaths = fileTargetItems('file-copy-path');
+  if (copyPaths.length > 0) {
+    fileActions.push({
+      label: translate(MENU_LABELS.copyPath),
+      enabled: deps.onCopyFullPath !== undefined || deps.onCopyRelativePath !== undefined,
+      submenu: copyPaths,
+    });
+  }
+
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -633,15 +655,8 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
           : []),
         ...leafOf('file-project'),
         { type: 'separator' },
-        ...leafOf('file-item'),
-        { type: 'separator' },
-        ...leafOf('file-reveal'),
-        {
-          label: translate(MENU_LABELS.copyPath),
-          enabled: deps.onCopyFullPath !== undefined || deps.onCopyRelativePath !== undefined,
-          submenu: leafOf('file-copy-path'),
-        },
-        { type: 'separator' },
+        ...withTrailingSep(leafOf('file-item')),
+        ...withTrailingSep(fileActions),
         ...withTrailingSep(leafOf('file-integrations')),
         ...withTrailingSep(leafOf('file-settings')),
         ...leafOf('file-close'),
