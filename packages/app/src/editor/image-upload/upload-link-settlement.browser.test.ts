@@ -6,6 +6,8 @@ import Collaboration from '@tiptap/extension-collaboration';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { EditorContent } from '@tiptap/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -16,6 +18,7 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import type { Notice } from '@/lib/toast';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
@@ -969,20 +972,20 @@ describe('a dropped file a Desktop cloud window hands to the folder daemon', () 
 });
 
 test.each([
-  { site: 'inside a paragraph', html: PARAGRAPHS, before: 'Northern', after: ' coast' },
+  { site: 'inside a paragraph', html: PARAGRAPHS, before: 'Northern', writersLine: ' coast' },
   {
     site: 'on an empty line',
     html: '<p>Northern coast</p><p></p><p>Southern coast</p>',
     before: 'Northern coast',
-    after: '',
+    writersLine: '',
   },
 ])(
   'a picture pasted $site keeps its place while a collaborator edits above and below it during upload',
-  async ({ html, before, after }) => {
+  async ({ html, before, writersLine }) => {
     const network = installQueue(cloudNaming(() => 'docs/photo.png'));
     const { editor, collaboratorEditsEveryLine } = mountShared(html);
     editor.commands.setTextSelection(
-      after ? before.length + 1 : editor.state.doc.child(0).nodeSize + 1,
+      writersLine ? before.length + 1 : editor.state.doc.child(0).nodeSize + 1,
     );
     dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
     expect(editor.view.dom.querySelector('[data-upload-widget]')).not.toBeNull();
@@ -993,7 +996,7 @@ test.each([
     expect(blocksOf(editor)).toEqual([
       `The ${before}`,
       'jsxComponent',
-      ...(after ? [after] : []),
+      writersLine,
       'The Southern coast',
     ]);
     const { $head } = editor.state.selection;
@@ -1001,6 +1004,170 @@ test.each([
     editor.destroy();
   },
 );
+
+const PLACES = [
+  {
+    place: 'on an empty line',
+    page: '<p>Paste here</p><p></p><p>Below pier</p>',
+    saved: 'Paste here\n\nPICTURE\n\nHarbor\n\nBelow pier\n',
+  },
+  {
+    place: 'at the end of a line',
+    page: '<p>Paste here</p><p>Below pier</p>',
+    saved: 'Paste here\n\nPICTURE\n\nHarbor\n\nBelow pier\n',
+  },
+  {
+    place: 'at the end of a step',
+    page: '<ol><li><p>Paste here</p></li><li><p>Below pier</p></li></ol>',
+    saved: '1. Paste here\n   PICTURE\n   Harbor\n2. Below pier\n',
+  },
+  {
+    place: 'on an empty line further down in a step',
+    page: '<ol><li><p>Paste here</p><p></p></li><li><p>Below pier</p></li></ol>',
+    saved: '1. Paste here\n   PICTURE\n   Harbor\n2. Below pier\n',
+  },
+  {
+    place: 'on the last empty line',
+    page: '<p>Paste here</p><p></p>',
+    saved: 'Paste here\n\nPICTURE\n\nHarbor\n',
+  },
+  {
+    place: 'on the empty first line',
+    page: '<p></p><p>Below pier</p>',
+    saved: 'PICTURE\n\nHarbor\n\nBelow pier\n',
+  },
+  { place: 'in an empty page', page: '<p></p>', saved: 'PICTURE\n\nHarbor\n' },
+  {
+    place: 'on an empty line of a quote',
+    page: '<blockquote><p>Paste here</p><p></p><p>Below pier</p></blockquote>',
+    saved: '> Paste here\n>\n> PICTURE\n>\n> Harbor\n>\n> Below pier\n',
+  },
+] as const;
+
+const photo = (name = 'photo.png') => new File([BYTES], name, { type: 'image/png' });
+
+async function mountForPaste(page: string): Promise<Editor> {
+  const { editor } = mountShared(page);
+  onTestFinished(() => editor.destroy());
+  renderWithI18n(createElement(EditorContent, { editor }));
+  let caret = 1;
+  editor.state.doc.descendants((node, pos) => {
+    const isPlace = page.includes('<p></p>')
+      ? node.content.size === 0
+      : node.textContent === 'Paste here';
+    if (node.type.name === 'paragraph' && isPlace) caret = pos + node.nodeSize - 1;
+  });
+  editor.view.focus();
+  editor.commands.setTextSelection(caret);
+  await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+  return editor;
+}
+
+const savedPage = (editor: Editor) =>
+  mdManager.serialize(editor.getJSON()).replace(/<img[^>]*>|!\[[^\]]*\]\([^)]*\)/g, 'PICTURE');
+
+test.each(PLACES)(
+  'words typed once a picture pasted $place is there stand below it',
+  async ({ page, saved }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const editor = await mountForPaste(page);
+    dispatchPaste(editor, {}, [photo()]);
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+    await userEvent.keyboard('Harbor');
+
+    expect(savedPage(editor)).toBe(saved);
+  },
+);
+
+test.each(PLACES.filter(({ page }) => page.includes('<p></p>')))(
+  'words typed while a picture pasted $place waits for the network stand below it',
+  async ({ page, saved }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    network.reachable = false;
+    const editor = await mountForPaste(page);
+    dispatchPaste(editor, {}, [photo()]);
+    await vi.waitFor(() =>
+      expect(editor.view.dom.querySelector('[data-upload-widget="waiting"]')).not.toBeNull(),
+    );
+    await userEvent.keyboard('Harbor');
+    network.goOnline();
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    await userEvent.keyboard(' words');
+
+    expect(savedPage(editor)).toBe(saved.replace('Harbor', 'Harbor words'));
+  },
+);
+
+test('words typed after several pictures were pasted at the end of a line stand below the last one', async () => {
+  const paths = ['docs/one.png', 'docs/two.png', 'docs/three.png'];
+  const network = installQueue(cloudNaming((count) => paths[count - 1] ?? ''));
+  const editor = await mountForPaste('<p>Paste here</p><p>Below pier</p>');
+  dispatchPaste(editor, {}, [photo('one.png'), photo('two.png'), photo('three.png')]);
+  for (const path of paths)
+    await expect.poll(() => network.queue.jobForPath(path)?.phase.kind).toBe('done');
+
+  await userEvent.keyboard('Harbor');
+
+  expect(savedPage(editor)).toBe(
+    'Paste here\n\nPICTURE\n\nPICTURE\n\nPICTURE\n\nHarbor\n\nBelow pier\n',
+  );
+});
+
+test.each([
+  {
+    direction: 'above',
+    line: 'Up north',
+    saved: 'Up north two\n\nPaste here\n\nPICTURE\n\nBelow pier\n',
+  },
+  {
+    direction: 'below',
+    line: 'Below pier',
+    saved: 'Up north\n\nPaste here\n\nPICTURE\n\nBelow pier two\n',
+  },
+])(
+  'a picture pasted at the end of a line leaves a writer who went to a line $direction there and makes no line',
+  async ({ line, saved }) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    const editor = await mountForPaste('<p>Up north</p><p>Paste here</p><p>Below pier</p>');
+    dispatchPaste(editor, {}, [photo()]);
+    editor.commands.setTextSelection(startOf(editor, line) + line.length);
+    await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+    await userEvent.keyboard(' two');
+
+    expect(savedPage(editor)).toBe(saved);
+  },
+);
+
+test('words typed while a picture pasted on the empty first line of a step waits for the network stand above it', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  network.reachable = false;
+  const editor = await mountForPaste('<ol><li><p></p></li><li><p>Below pier</p></li></ol>');
+  dispatchPaste(editor, {}, [photo()]);
+  await vi.waitFor(() =>
+    expect(editor.view.dom.querySelector('[data-upload-widget="waiting"]')).not.toBeNull(),
+  );
+  await userEvent.keyboard('Harbor');
+  network.goOnline();
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+  expect(savedPage(editor)).toBe('1. Harbor\n   PICTURE\n2. Below pier\n');
+});
+
+test('one Undo takes a pasted picture and the line made for the cursor back', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const editor = await mountForPaste('<p>Paste here</p><p>Below pier</p>');
+  const before = pageOf(editor);
+  undoManagerOf(editor.state)?.stopCapturing();
+  dispatchPaste(editor, {}, [photo()]);
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+  expect(blocksOf(editor)).toEqual(['Paste here', 'jsxComponent', '', 'Below pier']);
+
+  editor.commands.undo();
+
+  expect(pageOf(editor)).toEqual(before);
+});
 
 test('a picture keeps its place when its writer pastes a link above it during upload', async () => {
   const network = installQueue(cloudNaming(() => 'docs/photo.png'));

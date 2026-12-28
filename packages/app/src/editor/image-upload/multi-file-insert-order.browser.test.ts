@@ -239,6 +239,32 @@ describe('files a Cloud upload carries land in the order they were selected', ()
     await expect.poll(hasPendingCloudUploads).toBe(false);
   });
 
+  test.for<[Kind, Kind, readonly Named[]]>([
+    ['plain files', 'images', ['first', 'second']],
+    ['plain files', 'images', ['second', 'first']],
+    ['images', 'plain files', ['first', 'second']],
+    ['images', 'plain files', ['second', 'first']],
+  ])(
+    '%s and then %s pasted together on an empty line, ready %s, keep that order with the cursor behind them',
+    async ([one, two, ready]) => {
+      const answers = holdCloudCreates();
+      const editor = mountUploadEditor('<p></p><p>next</p>');
+      dispatchPaste(editor, {}, [...filesNamed(['first'], one), ...filesNamed(['second'], two)]);
+      expect(pageShows(editor)).toEqual(['uploading first', 'uploading second']);
+      for (const name of ready) {
+        answers.release(name);
+        await expect.poll(() => pageOrder(editor)).toContain(name);
+      }
+      editor.commands.insertContent('typed');
+
+      expect(pageOrder(editor)).toEqual(['first', 'second']);
+      const markdown = mdManager.serialize(editor.getJSON());
+      expect(markdown.indexOf('typed')).toBeGreaterThan(markdown.indexOf('second.'));
+      expect(markdown).toMatch(/typed\n\nnext\n$/);
+      await expect.poll(hasPendingCloudUploads).toBe(false);
+    },
+  );
+
   test('a later drop higher in the page that becomes ready first leaves the earlier drop at its own place', async () => {
     const answers = holdCloudCreates();
     const editor = mountUploadEditor('<p>one</p><p>two</p>');

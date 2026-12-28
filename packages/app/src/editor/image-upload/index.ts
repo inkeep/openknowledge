@@ -59,6 +59,7 @@ import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
+import { CELL_NODES } from '../table-cell-context.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import {
   isYSyncTransaction,
@@ -113,6 +114,7 @@ interface OwnedUploadLink {
 interface PendingUpload {
   readonly anchors: readonly RelativePosition[] | null;
   readonly isWriterWaiting: boolean;
+  readonly isAtCaret: boolean;
   readonly focusedAtStart: Element | null;
   readonly pos: number;
   readonly widget: HTMLElement;
@@ -124,7 +126,8 @@ interface UploadPluginState {
   links: Map<string, OwnedUploadLink>;
 }
 
-const SKELETON_CLASS = 'image-upload-skeleton w-full h-40 rounded-md bg-foreground/10 my-2';
+const SKELETON_CLASS =
+  'image-upload-skeleton w-full h-40 rounded-md bg-foreground/10 my-2 select-none';
 
 function showSkeletonLoading(el: HTMLElement, name: string | undefined): void {
   el.className = `${SKELETON_CLASS} animate-pulse motion-reduce:animate-none`;
@@ -160,6 +163,7 @@ type UploadMeta =
       id: string;
       pos: number;
       widget: HTMLElement;
+      isAtCaret: boolean;
       focusedAtStart: Element | null;
     }
   | { type: 'remove'; id: string }
@@ -349,7 +353,7 @@ function pendingUploadsAfter(
 ): Map<string, PendingUpload> {
   const sync = ySyncPositions(oldState);
   const landingPos = landing === undefined ? undefined : uploadsInPageOrder.get(landing)?.pos;
-  const [landed] = landingPos === undefined ? [] : insertedRanges(tr);
+  const [landed] = landingPos === undefined ? [] : insertedRanges(tr, -1);
   const isWriterBusy = isStepOfWriter(tr);
   const mapped = new Map<string, PendingUpload>();
   let shownBeforeLanding = true;
@@ -433,6 +437,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
             widget: meta.widget,
             anchors: null,
             isWriterWaiting: true,
+            isAtCaret: meta.isAtCaret,
             focusedAtStart: meta.focusedAtStart,
           });
           break;
@@ -662,6 +667,25 @@ export function admitAssetUpload(editor: Editor, files?: readonly File[]): boole
   return false;
 }
 
+function aboveEmptyLine(state: EditorState, pos: number): number {
+  const $pos = state.doc.resolve(pos);
+  const { parent } = $pos;
+  const uploads = uploadPluginKey.getState(state)?.uploads.values() ?? [];
+  const isEmptyLine =
+    parent.type.name === 'paragraph' &&
+    parent.content.size === 0 &&
+    Array.from(uploads).every((upload) => upload.pos !== pos);
+  if (!isEmptyLine) return pos;
+  const container = $pos.node(-1).type.name;
+  const isFirstLineOfStep = container === 'listItem' && $pos.index(-1) === 0;
+  if (isFirstLineOfStep || CELL_NODES.has(container)) return pos;
+  return $pos.before();
+}
+
+function isOwnBlock(fileName: string): boolean {
+  return pickInsertShape(fileName).kind.startsWith('jsx-');
+}
+
 export async function uploadAndInsert(
   file: File,
   editor: Editor,
@@ -676,14 +700,20 @@ export async function uploadAndInsert(
   }
   const attempt = noteUploadAttempt(file, origin.entry, { documentPath: parentPath });
   const uploadId = attempt.id;
+  const { selection } = editor.state;
+  const { $from } = selection;
+  const isBehindAllWords = !$from.parent.isTextblock || $from.nodeAfter === null;
+  const isAtCaret = selection.empty && $from.pos === insertPos && isBehindAllWords;
+  const place = isOwnBlock(file.name) ? aboveEmptyLine(editor.state, insertPos) : insertPos;
 
   const skeletonWidget = createSkeletonWidget(file);
   editor.view.dispatch(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
       id: uploadId,
-      pos: insertPos,
+      pos: place,
       widget: skeletonWidget,
+      isAtCaret,
       focusedAtStart: document.activeElement,
     }),
   );
@@ -703,7 +733,7 @@ export async function uploadAndInsert(
       { linkedAssetPaths: () => pageLinkedAssetPaths(editor) },
     );
     if (written.kind !== 'not-active')
-      await insertDaemonWrite(editor, attempt, insertPos, file, parentPath, written);
+      await insertDaemonWrite(editor, attempt, place, file, parentPath, written);
   } finally {
     releasePage();
   }
@@ -711,7 +741,7 @@ export async function uploadAndInsert(
     await uploadCloudAndInsert(
       file,
       editor,
-      insertPos,
+      place,
       { parentPath, ...(origin.intake === undefined ? {} : { intake: origin.intake }) },
       attempt,
       skeletonWidget,
@@ -975,12 +1005,12 @@ function pagePathOf(path: string): string | undefined {
   return isPagePath(path) ? path : undefined;
 }
 
-function insertedRanges(tr: Transaction): { from: number; to: number }[] {
+function insertedRanges(tr: Transaction, endSide = 1): { from: number; to: number }[] {
   const ranges: { from: number; to: number }[] = [];
   tr.mapping.maps.forEach((stepMap, index) => {
     const later = tr.mapping.slice(index + 1);
     stepMap.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-      ranges.push({ from: later.map(newStart, -1), to: later.map(newEnd, 1) });
+      ranges.push({ from: later.map(newStart, -1), to: later.map(newEnd, endSide) });
     });
   });
   return ranges;
@@ -1039,6 +1069,20 @@ function selectionBeside(selection: Selection, { doc, mapping }: Transaction): S
   return anchor <= head ? TextSelection.between($start, $end) : TextSelection.between($end, $start);
 }
 
+function caretBehind({ doc }: Transaction, end: number): Selection | null {
+  return caretAfterBlock(doc.resolve(end));
+}
+
+function caretBelow(tr: Transaction, end: number): Selection | null {
+  const { parent } = tr.doc.resolve(end);
+  const caret = caretBehind(tr, end);
+  const runsIntoText =
+    caret instanceof TextSelection && caret.from > end && caret.$from.parent.content.size > 0;
+  if (!runsIntoText || CELL_NODES.has(parent.type.name)) return caret;
+  tr.insert(end, parent.type.schema.nodes.paragraph.create());
+  return TextSelection.create(tr.doc, end + 1);
+}
+
 function insertUploadedLink(
   editor: Editor,
   uploadId: string,
@@ -1052,6 +1096,7 @@ function insertUploadedLink(
   const pending = uploadPluginKey.getState(state)?.uploads.get(uploadId);
   const mappedPos = pending?.pos ?? insertPos;
   const isWriterWaiting = pending?.isWriterWaiting ?? true;
+  const isAtCaret = pending?.isAtCaret ?? false;
   const focusedAtStart = pending?.focusedAtStart ?? null;
 
   const tr = state.tr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
@@ -1078,8 +1123,11 @@ function insertUploadedLink(
       .command(({ tr: chainTr, dispatch }) => {
         if (!dispatch) return true;
         const owned = insertedJsxNode(chainTr, src);
-        const kept = isWriterWaiting ? null : selectionBeside(state.selection, chainTr);
-        const selection = kept ?? (owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to)));
+        const isCaretFurtherDown = isAtCaret && state.selection.from > mappedPos;
+        const staysPut = !isWriterWaiting || isCaretFurtherDown;
+        const kept = staysPut ? selectionBeside(state.selection, chainTr) : null;
+        const place = isAtCaret ? caretBelow : caretBehind;
+        const selection = kept ?? (owned && place(chainTr, owned.label.to));
         if (selection) chainTr.setSelection(selection);
         track(chainTr, owned);
         return true;

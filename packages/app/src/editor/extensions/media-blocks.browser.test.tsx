@@ -396,10 +396,7 @@ describe('page content dragged onto a block without content lands beside it', ()
 describe('an image rendered from this computer, dragged within its page', () => {
   const PAGE: JSONContent = {
     type: 'doc',
-    content: [
-      { type: 'paragraph' },
-      { type: 'paragraph', content: [{ type: 'text', text: 'Target' }] },
-    ],
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Target' }] }],
   };
 
   function endOfTarget(editor: Editor): Point {
@@ -412,7 +409,7 @@ describe('an image rendered from this computer, dragged within its page', () => 
   async function moved() {
     const host = stagingOffline();
     const editor = await mount(PAGE);
-    const image = await pasteStagedImage(editor, 1);
+    const image = await pasteStagedImage(editor, 0);
     expect(blocks(editor.state.doc)).toEqual([`img /${STAGED}`, 'Target']);
     putDown(editor, image, takeUp(image), endOfTarget(editor));
     expect(blocks(editor.state.doc)).toEqual(['Target', `img /${STAGED}`]);
@@ -431,7 +428,7 @@ describe('an image rendered from this computer, dragged within its page', () => 
   test('carries its page path and nothing of the local one, and is let go when the drag leaves', async () => {
     stagingOffline();
     const editor = await mount(PAGE);
-    const image = await pasteStagedImage(editor, 1);
+    const image = await pasteStagedImage(editor, 0);
     const left = takeUp(image);
     expect(left.types).toEqual([]);
     act(() => {
@@ -467,7 +464,7 @@ describe('an image rendered from this computer, dragged within its page', () => 
   test('is not followed onto another link to the same file once an edit deleted it', async () => {
     const host = stagingOffline({ localCopyLoads: false });
     const editor = await mount(PAGE);
-    await pasteStagedImage(editor, 1);
+    await pasteStagedImage(editor, 0);
     editor.commands.insertContentAt(
       editor.state.doc.content.size,
       buildMediaJsxNodeData('jsx-img', `/${STAGED}`),
