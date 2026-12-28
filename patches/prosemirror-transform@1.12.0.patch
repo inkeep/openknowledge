@@ -1,0 +1,69 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 41e662c..9b98f27 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -975,7 +975,7 @@ function replaceNewlines(tr, node, pos, mapFrom) {
+         newline = /\r?\n|\r/g;
+       while (m = newline.exec(child.text)) {
+         var start = tr.mapping.slice(mapFrom).map(pos + 1 + offset + m.index);
+-        tr.replaceWith(start, start + 1, node.type.schema.linebreakReplacement.create());
++        tr.replaceWith(start, start + m[0].length, node.type.schema.linebreakReplacement.create());
+       }
+     }
+   });
+@@ -1081,7 +1081,8 @@ function joinPoint(doc, pos) {
+   }
+ }
+ function _join(tr, pos, depth) {
+-  var convertNewlines = null;
++  var convertNewlines = null,
++    joinsCode = tr.doc.resolve(pos + depth).node().type.whitespace == "pre";
+   var linebreakReplacement = tr.doc.type.schema.linebreakReplacement;
+   var $before = tr.doc.resolve(pos - depth),
+     beforeType = $before.node().type;
+@@ -1099,9 +1100,9 @@ function _join(tr, pos, depth) {
+   var mapping = tr.mapping.slice(mapFrom),
+     start = mapping.map(pos - depth);
+   tr.step(new ReplaceStep(start, mapping.map(pos + depth, -1), prosemirrorModel.Slice.empty, true));
+-  if (convertNewlines === true) {
++  if (convertNewlines === true && joinsCode) {
+     var $full = tr.doc.resolve(start);
+-    replaceNewlines(tr, $full.node(), $full.before(), tr.steps.length);
++    replaceNewlines(tr, $full.node().cut($full.parentOffset), start - 1, tr.steps.length);
+   }
+   return tr;
+ }
+diff --git a/dist/index.js b/dist/index.js
+index 850a20c..c9c6063 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1119,7 +1119,7 @@ function replaceNewlines(tr, node, pos, mapFrom) {
+             let m, newline = /\r?\n|\r/g;
+             while (m = newline.exec(child.text)) {
+                 let start = tr.mapping.slice(mapFrom).map(pos + 1 + offset + m.index);
+-                tr.replaceWith(start, start + 1, node.type.schema.linebreakReplacement.create());
++                tr.replaceWith(start, start + m[0].length, node.type.schema.linebreakReplacement.create());
+             }
+         }
+     });
+@@ -1247,7 +1247,7 @@ function joinPoint(doc, pos, dir = -1) {
+     }
+ }
+ function join(tr, pos, depth) {
+-    let convertNewlines = null;
++    let convertNewlines = null, joinsCode = tr.doc.resolve(pos + depth).node().type.whitespace == "pre";
+     let { linebreakReplacement } = tr.doc.type.schema;
+     let $before = tr.doc.resolve(pos - depth), beforeType = $before.node().type;
+     if (linebreakReplacement && beforeType.inlineContent) {
+@@ -1267,9 +1267,9 @@ function join(tr, pos, depth) {
+         clearIncompatible(tr, pos + depth - 1, beforeType, $before.node().contentMatchAt($before.index()), convertNewlines == null);
+     let mapping = tr.mapping.slice(mapFrom), start = mapping.map(pos - depth);
+     tr.step(new ReplaceStep(start, mapping.map(pos + depth, -1), Slice.empty, true));
+-    if (convertNewlines === true) {
++    if (convertNewlines === true && joinsCode) {
+         let $full = tr.doc.resolve(start);
+-        replaceNewlines(tr, $full.node(), $full.before(), tr.steps.length);
++        replaceNewlines(tr, $full.node().cut($full.parentOffset), start - 1, tr.steps.length);
+     }
+     return tr;
+ }

@@ -64,7 +64,7 @@ class WrappedProseParser extends DOMParser {
   override parse(dom: Node, options: ParseOptions = {}) {
     const { context, topNode, to, findPositions } = options;
     if (
-      topNode?.type.name !== 'paragraph' ||
+      (topNode?.type.name !== 'paragraph' && topNode?.type.name !== 'heading') ||
       context?.parent !== topNode ||
       to === undefined ||
       options.preserveWhitespace !== true

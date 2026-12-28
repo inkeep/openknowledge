@@ -170,6 +170,7 @@ patchedDependencies:
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
   prosemirror-tables@1.8.5: 4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8
+  prosemirror-transform@1.12.0: 144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52
   prosemirror-view@1.44.3: c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238
   react-resizable-panels@4.12.1: bd17d922d19720e50c1805aeb59f56599bf2b15eefbb6e93fc84f7a548793f77
   signal-exit@3.0.7: 40543eecdb89f7b4311661b1031cf07c79f1fbf3e82ab326bb3f0be186859ab2
@@ -25459,7 +25460,7 @@ snapshots:
       prosemirror-schema-list: 1.5.1
       prosemirror-state: 1.4.4
       prosemirror-tables: 1.8.5(patch_hash=4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8)
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
 
   '@tiptap/react@3.30.5(patch_hash=ba0e781a191fd9bef1878a0e7e68397f1fa9b53348a3001ee6249aa209b21dd6)(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(patch_hash=11109f57ab6e17e90d137d560a3839b1e8b4e17711eaa55aaca40dcaee968009)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
@@ -25525,7 +25526,7 @@ snapshots:
       prosemirror-gapcursor: 1.4.1
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
       y-protocols: 1.0.7(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360))
       yjs: 13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360)
@@ -32416,18 +32417,18 @@ snapshots:
 
   prosemirror-changeset@2.4.1:
     dependencies:
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
 
   prosemirror-commands@1.7.1:
     dependencies:
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
 
   prosemirror-dropcursor@1.8.3:
     dependencies:
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
 
   prosemirror-gapcursor@1.4.1:
@@ -32440,14 +32441,14 @@ snapshots:
   prosemirror-history@1.5.0:
     dependencies:
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
       rope-sequence: 1.3.4
 
   prosemirror-inputrules@1.7.0:
     dependencies:
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
 
   prosemirror-keymap@1.2.3:
     dependencies:
@@ -32462,12 +32463,12 @@ snapshots:
     dependencies:
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
 
   prosemirror-state@1.4.4:
     dependencies:
       prosemirror-model: 1.25.12
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
 
   prosemirror-tables@1.8.5(patch_hash=4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8):
@@ -32475,10 +32476,10 @@ snapshots:
       prosemirror-keymap: 1.2.3
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=c93b666b0500922069d5be5fe3755b4fc0e2bd459ba59e694034ee5312a12238)
 
-  prosemirror-transform@1.12.0:
+  prosemirror-transform@1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52):
     dependencies:
       prosemirror-model: 1.25.12
 
@@ -32486,7 +32487,7 @@ snapshots:
     dependencies:
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
+      prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
 
   proto-parser@0.0.9: {}
 

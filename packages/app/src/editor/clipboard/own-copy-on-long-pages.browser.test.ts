@@ -134,6 +134,7 @@ test.each([
   ['a component in a sentence', 'Take <Widget size="2">two</Widget> first.', undefined],
   ['a footnote and its text', 'Take two[^1] first.\n\n[^1]: Or three.', undefined],
   ['a line break', 'Take two\\\nfirst.', undefined],
+  ['a line wrapped by hand', 'Take **two\nor** three\nfirst.', undefined],
   ['a tag', 'Take #two first.', undefined],
 ])('words selected around %s arrive with it', async (_what, source, expected = source) => {
   const page = `${NOTES}\n\n${source}\n\nTail words.\n\n[m]: ./map.png`;
@@ -202,6 +203,24 @@ test('pictures pasted twice onto an empty page are all kept', async () => {
 const LONG_TABLE = ['| a | b |', '| - | - |']
   .concat(Array.from({ length: 12 }, (_, i) => `| row ${i + 1} | ${i} |`))
   .join('\n');
+
+test.each(['copy', 'cut'] as const)(
+  'a paragraph wrapped by hand keeps its lines when it is moved: %s',
+  async (how) => {
+    const wrapped = 'The museum is open\nevery day until\neight.';
+    const page = await mountClipboardEditor(`${wrapped}\n\nTickets are cheap.\n`);
+
+    const clipboard = take(page, from('The museum', 'eight.'), how);
+    from('Tickets', 'cheap.')(page);
+    page.commands.setTextSelection(page.state.selection.to);
+    page.commands.splitBlock();
+    dispatchClipboardEvent(page, 'paste', clipboard);
+
+    const left = how === 'copy' ? `${wrapped}\n\n` : '';
+    expect(saved(page).trimStart()).toBe(`${left}Tickets are cheap.\n\n${wrapped}\n`);
+  },
+);
+
 test('words pasted into a sentence keep their line break', async () => {
   const clipboard = await copy('alpha\\\nbeta', from('alpha', 'beta'));
 
@@ -1060,6 +1079,14 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
       '<Callout type="tip">\n  target\n</Callout>',
       before('target'),
       'jsxComponent > paragraph: alpha {tag} one betatarget',
+    ],
+    [
+      'code across a line wrapped with CRLF, in a callout',
+      'alpha `one\r\nbeta` two',
+      from('alpha', 'beta'),
+      '<Callout type="tip">\n  target\n</Callout>',
+      before('target'),
+      'jsxComponent > paragraph: alpha one betatarget',
     ],
     [
       'indented code, in a list item',

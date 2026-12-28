@@ -51,11 +51,17 @@ export function contentHtmlWouldChange(
 
 function holdsWhatHtmlLeavesOut(content: Fragment): boolean {
   let isFound = false;
-  content.descendants((node) => {
-    isFound ||= [node, ...node.marks].some(({ type }) => LEFT_OUT_OF_HTML.has(type.name));
+  content.descendants((node, _pos, parent) => {
+    isFound ||=
+      isWrappedText(node, parent) ||
+      [node, ...node.marks].some(({ type }) => LEFT_OUT_OF_HTML.has(type.name));
     return !isFound;
   });
   return isFound;
+}
+
+function isWrappedText({ text }: Node, parent: Node | null): boolean {
+  return text !== undefined && /[\r\n]/.test(text) && !parent?.type.spec.code;
 }
 
 type Edge = 'firstChild' | 'lastChild';
@@ -111,8 +117,8 @@ function independentNode(node: Node, page: Node): Node | undefined {
 
 function withoutLineEndsInCode(node: Node): Node {
   const text = node.text ?? '';
-  const isWrappedCode = text.includes('\n') && node.marks.some((mark) => mark.type.spec.code);
-  return isWrappedCode ? node.type.schema.text(text.replaceAll('\n', ' ')) : node;
+  const isWrappedCode = /[\r\n]/.test(text) && node.marks.some((mark) => mark.type.spec.code);
+  return isWrappedCode ? node.type.schema.text(text.replace(/\r\n?|\n/g, ' ')) : node;
 }
 
 function independentMark(mark: Mark, node: Node): Mark {

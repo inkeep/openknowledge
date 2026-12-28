@@ -17904,6 +17904,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `micromark-extension-gfm-footnote@2.1.0` | `patches/micromark-extension-gfm-footnote@2.1.0.patch` |
 | `pdfjs-dist@6.2.108` | `patches/pdfjs-dist@6.2.108.patch` |
 | `prosemirror-tables@1.8.5` | `patches/prosemirror-tables@1.8.5.patch` |
+| `prosemirror-transform@1.12.0` | `patches/prosemirror-transform@1.12.0.patch` |
 | `prosemirror-view@1.44.3` | `patches/prosemirror-view@1.44.3.patch` |
 | `react-resizable-panels@4.12.1` | `patches/react-resizable-panels@4.12.1.patch` |
 | `signal-exit@3.0.7` | `patches/signal-exit@3.0.7.patch` |

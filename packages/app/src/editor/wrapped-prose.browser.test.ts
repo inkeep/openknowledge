@@ -54,6 +54,13 @@ for (const [label, ending] of [
   });
 }
 
+test('typing into a heading over two lines keeps it a heading over two lines', async () => {
+  const { editor, read } = openProse('Notes of\nthe week\n---\n');
+  editor.commands.setTextSelection(1 + 'Notes of'.length);
+  await userEvent.keyboard(' X');
+  expect(read()).toBe('Notes of X\nthe week\n---\n');
+});
+
 test('replacing a word between CRLF wraps keeps the word in order and both wraps soft', async () => {
   const { editor, read } = openProse(
     'wrapped line one\r\nwrapped line two\r\nwrapped line three\r\n',
