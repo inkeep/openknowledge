@@ -59,15 +59,17 @@ function isOverSelection(view: EditorView, { clientX }: DragEvent, pos: number):
   );
 }
 
-function linksSelectedWords(view: EditorView, event: DragEvent, pos: number): boolean {
-  if (event.shiftKey || !canLinkSelection(view.state)) return false;
-  if (!detectLoneTrustedUrl(event.dataTransfer?.getData('text/plain') ?? '')) return false;
-  return isOverSelection(view, event, pos);
-}
-
-function selectDropPoint(view: EditorView, event: DragEvent): void {
+function selectDropPoint(view: EditorView, event: DragEvent, href: string | null): void {
   const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
-  if (!hit || linksSelectedWords(view, event, hit.pos)) return;
+  if (!hit) return;
+  if (
+    href &&
+    !event.shiftKey &&
+    canLinkSelection(view.state) &&
+    isOverSelection(view, event, hit.pos)
+  ) {
+    return;
+  }
   const { doc, tr } = view.state;
   const $point = doc.resolve(positionOutsideSelfClosingComponent(doc, hit.pos));
   const selection = $point.parent.inlineContent

@@ -1276,6 +1276,12 @@ describe('cells of a spreadsheet pasted into a table', () => {
       '| Crop | Month |\n| --- | --: |\n| a1 | b1! |\n| kale | June |',
     ],
     [
+      'no neighbor that a long text only reaches over, as Gnumeric writes it',
+      'peas',
+      { 'text/html': '<table><tbody><tr><td colspan="2">a long text</td></tr></tbody></table>' },
+      '| Crop | Month |\n| --- | --: |\n| peasa long text! | May |\n| kale | June |',
+    ],
+    [
       'rows of different lengths',
       'peas',
       cellsOf(['a1', 'b1'], ['a2']),
@@ -1301,14 +1307,40 @@ describe('cells of a spreadsheet pasted into a table', () => {
     );
   });
 
-  test('are cut to the selected cells', () => {
+  test.each<[string, [string, string], Clipboard, string]>([
+    [
+      'where fewer are selected',
+      ['May', 'June'],
+      cellsOf(['a1', 'b1'], ['a2', 'b2'], ['a3', 'b3']),
+      '| Crop | Month |  |\n| --- | --: | - |\n| peas | a1 | b1 |\n| kale | a2 | b2 |\n|  | a3 | b3! |',
+    ],
+    [
+      'where only fewer columns are selected',
+      ['peas', 'kale'],
+      cellsOf(['a1', 'b1']),
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1! |\n| kale | June |',
+    ],
+    [
+      'and leave the neighbor that the last one only reaches over',
+      ['peas', 'peas'],
+      {
+        'text/plain': 'a long text',
+        'text/html': '<table><tbody><tr><td colspan="2">a long text</td></tr></tbody></table>',
+      },
+      '| Crop | Month |\n| --- | --: |\n| a long text! | May |\n| kale | June |',
+    ],
+    [
+      'and nothing else where the selection is wider but not as high',
+      ['peas', 'June'],
+      cellsOf(['a1'], ['a2'], ['a3']),
+      '| Crop | Month |\n| --- | --: |\n| a1 | May |\n| a2 | June |\n| a3! |  |',
+    ],
+  ])('all arrive %s', (_where, [first, last], clipboard, typed) => {
     const editor = editorWith(page);
-    selectCells(editor, 'May', 'June');
+    selectCells(editor, first, last);
 
-    expect(paste(editor, cellsOf(['a1', 'b1'], ['a2', 'b2'], ['a3', 'b3']))).toBe(true);
-    expect(typedInto(editor, '!')).toBe(
-      '| Crop | Month |\n| --- | --: |\n| peas | a1 |\n| kale | a2! |',
-    );
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(typedInto(editor, '!')).toBe(typed);
   });
 
   test('fill their cells, also where their text looks like Markdown', () => {

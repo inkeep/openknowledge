@@ -30,6 +30,7 @@ import {
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
+import { undoManagerOf } from '../undo-isolation.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
@@ -49,11 +50,12 @@ import {
   detectCopiedLinkHref,
   detectLoneGfmUrl,
   detectLoneTrustedUrl,
-  isLabelOfCopiedPageLink,
+  isOnlyAddress,
 } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
 import { isLastCopiedMarkdown, lastCopiedSlice } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
+import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
 import { isShiftHeld } from './shift-tracker.ts';
@@ -61,7 +63,7 @@ import { isShiftHeld } from './shift-tracker.ts';
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
   takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
-  selectDropPoint?: (view: EditorView, event: DragEvent) => void;
+  selectDropPoint?: (view: EditorView, event: DragEvent, href: string | null) => void;
 }
 
 type ClipboardMdast = ReturnType<typeof htmlToMdast>;
@@ -71,16 +73,18 @@ type ClipboardNode = ClipboardMdast['children'][number];
 type DispatchSurface = 'paste' | 'drop';
 
 export function createHandlePaste(deps: PasteDispatcherDeps) {
-  return (view: EditorView, event: ClipboardEvent, slice?: Slice): boolean =>
-    handleDropOrPaste(view, event, 'paste', deps, slice);
+  return (view: EditorView, event: ClipboardEvent, slice?: Slice): boolean => {
+    if (pastedCellsKey.getState(view.state)) undoManagerOf(view.state)?.stopCapturing();
+    return handleDropOrPaste(view, event, 'paste', deps, slice);
+  };
 }
 
 export function createHandleDrop(deps: PasteDispatcherDeps) {
-  return (view: EditorView, event: DragEvent): boolean => {
+  return (view: EditorView, event: DragEvent, slice?: Slice): boolean => {
     if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
       return false;
     }
-    return handleDropOrPaste(view, event, 'drop', deps);
+    return handleDropOrPaste(view, event, 'drop', deps, slice);
   };
 }
 
@@ -89,7 +93,7 @@ function handleDropOrPaste(
   event: ClipboardEvent | DragEvent,
   surface: DispatchSurface,
   deps: PasteDispatcherDeps,
-  slice?: Slice,
+  parsed?: Slice,
 ): boolean {
   const dt =
     surface === 'paste'
@@ -111,7 +115,16 @@ function handleDropOrPaste(
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'drag', source });
     return false;
   }
-  if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent);
+  const slice = surface === 'paste' ? parsed : undefined;
+  const isFromEditor = /data-pm-slice/i.test(html);
+  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const copied =
+    isFromEditor && surface === 'paste'
+      ? lastCopiedSlice(plain, html, view.state.schema)
+      : undefined;
+  const mayLink = !internal && (!isFromEditor || isOnlyAddress(plain, copied ?? parsed));
+  const href = mayLink && !view.state.selection.empty ? detectLoneTrustedUrl(plain) : null;
+  if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
 
   if (isPlainPasteForSurface(event, surface)) {
     if (plain) {
@@ -125,16 +138,28 @@ function handleDropOrPaste(
     return true;
   }
 
-  if (isCursorInCodeBlock(view)) {
+  const pastedBefore = surface === 'paste' ? pastedCellsKey.getState(view.state) : null;
+  const payload = copied ?? slice;
+  const ownCells =
+    isFromEditor && payload && (pastedBefore || isInTable(view.state))
+      ? pastedCells(payload)
+      : null;
+  const early =
+    html && !isFromEditor && (pastedBefore || isInOneTable(view.state))
+      ? readClipboardHtml(view, html)
+      : null;
+  const cells = early?.mdast ? copiedCells(early.mdast, html) : null;
+  const goesToPastedCells = pastedBefore && (ownCells ?? cells);
+
+  if (isCursorInCodeBlock(view) && !goesToPastedCells) {
     insertPlainText(view, plain || dt.getData('text/uri-list'));
     logSourceDetected({ view: 'wysiwyg', branch: 'codeblock', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'codeblock', source });
     return true;
   }
 
-  if (plain && !isLabelOfCopiedPageLink(plain, html)) {
+  if (plain && mayLink && !goesToPastedCells) {
     if (!view.state.selection.empty) {
-      const href = detectLoneTrustedUrl(plain);
       if (href && linkifySelection(view, detectCopiedLinkHref(plain, html) ?? href, source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
@@ -156,7 +181,6 @@ function handleDropOrPaste(
       ? plain.trim().replace(/\d+/, '$&\\')
       : plain;
 
-  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
   if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
@@ -177,10 +201,6 @@ function handleDropOrPaste(
     return true;
   }
 
-  const isFromEditor = /data-pm-slice/i.test(html);
-  const early =
-    html && !isFromEditor && isInOneTable(view.state) ? readClipboardHtml(view, html) : null;
-  const cells = early?.mdast ? copiedCells(early.mdast, html) : null;
   const isWholeCellsFromEditor = isFromEditor && slice !== undefined && isWholeCells(slice);
 
   if (
@@ -203,14 +223,11 @@ function handleDropOrPaste(
       branch: 'C',
       source,
     });
-    const copied =
-      surface === 'paste' ? lastCopiedSlice(plain, html, view.state.schema) : undefined;
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
-    const payload = copied ?? slice;
-    const cells = payload && isInTable(view.state) && pastedCells(payload);
-    if (cells) {
-      const tr = buildCellsTr(view.state, cells.rows);
-      view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    if (ownCells) {
+      const tr = buildCellsTr(view.state, ownCells.rows);
+      tr.setMeta('paste', true).setMeta('uiEvent', 'paste');
+      view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
       return true;
     }
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
@@ -245,7 +262,7 @@ function handleDropOrPaste(
       source,
       htmlBytes: html.length,
     });
-    return plain !== '' || view.state.doc !== docBefore;
+    return Boolean(goesToPastedCells) || plain !== '' || view.state.doc !== docBefore;
   }
 
   if (plain) {
@@ -1036,10 +1053,17 @@ function copiedCells(page: ClipboardMdast, html: string): CopiedCells | null {
   if (table?.type !== 'table' || others.length > 0) return null;
   const holdsTables = (html.match(/<table[\s>]/gi)?.length ?? 0) > 1;
   if (holdsTables || table.children.some((row) => row.children.some(laysOutBlocks))) return null;
-  const isInTheHtml = (row: ClipboardNode) => row.position !== undefined;
+  const isInTheHtml = (node: ClipboardNode) => node.position !== undefined;
+  const width = Math.max(
+    ...table.children.map((row) => row.children.findLastIndex(isInTheHtml) + 1),
+  );
+  const rows = table.children.map((row) => ({ ...row, children: row.children.slice(0, width) }));
   return {
-    page: { ...page, children: [table] },
-    rows: table.children.filter(isInTheHtml).length,
+    page: {
+      ...page,
+      children: [{ ...table, align: table.align?.slice(0, width), children: rows }],
+    },
+    rows: rows.filter(isInTheHtml).length,
   };
 }
 
@@ -1062,8 +1086,9 @@ function pasteTableValues(
   copiedRows?: number,
 ): Transaction | null {
   const rows = copiedRowsOf(docNode, copiedRows);
-  if (rows.length === 0 || !isInOneTable(state)) return null;
-  const isRange = state.selection instanceof CellSelection;
+  if (rows.length === 0) return null;
+  if (!isInOneTable(state)) return pastedCellsKey.getState(state) ? state.tr : null;
+  const isRange = state.selection instanceof CellSelection || pastedCellsKey.getState(state);
   const loneCell = rows.length === 1 && !isRange ? onlyChildOf(rows[0]) : null;
   const loneValue = loneCell && onlyChildOf(loneCell);
   if (loneValue) return replaceSelectionWithContent(state, loneValue);
@@ -1109,13 +1134,18 @@ function lookOfCell(
 }
 
 function buildCellsTr(state: EditorState, rows: readonly Fragment[]): Transaction {
-  const isRange = state.selection instanceof CellSelection;
+  const pastedBefore = pastedCellsKey.getState(state);
+  const again = pastedBefore && rectOfPastedCells(state, pastedBefore);
+  if (pastedBefore && !again) return state.tr;
   const { nodes } = state.schema;
-  const rect = selectedRect(state);
+  const rect = again ?? selectedRect(state);
   const values = valuesByColumn(rows, nodes);
   const columns = values[0].length;
-  const width = isRange ? rect.right - rect.left : columns;
-  const height = isRange ? rect.bottom - rect.top : rows.length;
+  const [selectedWidth, selectedHeight] = [rect.right - rect.left, rect.bottom - rect.top];
+  const isRange = again || state.selection instanceof CellSelection;
+  const fills = isRange && columns <= selectedWidth && rows.length <= selectedHeight;
+  const width = fills ? selectedWidth : columns;
+  const height = fills ? selectedHeight : rows.length;
   const filled = Array.from({ length: height }, (_row, y) =>
     Fragment.from(
       Array.from({ length: width }, (_cell, x) => {
@@ -1128,6 +1158,7 @@ function buildCellsTr(state: EditorState, rows: readonly Fragment[]): Transactio
   const cells = { width, height, rows: filled };
   insertCells(state, (tr) => built.push(tr), rect.tableStart, rect, cells);
   const [tr] = built;
+  tr.setMeta(pastedCellsKey, filled);
   const { $from, $to } = tr.selection;
   const lastText = Selection.findFrom($to, -1, true);
   const isInLastCell = lastText !== null && lastText.from > $from.pos;

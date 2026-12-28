@@ -6,6 +6,7 @@ import { msg } from '@lingui/core/macro';
 import { type AnyExtension, Extension, type Node as TiptapNode } from '@tiptap/core';
 import FileHandler from '@tiptap/extension-file-handler';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
+import { PastedCells } from '../clipboard/pasted-cells';
 import { CodeFenceInputRule } from '../code-fence-input-rule';
 import { TiptapFindReplace } from '../find-replace/tiptap-find-replace-extension';
 import { GfmAutolink } from '../gfm-autolink-plugin';
@@ -123,6 +124,7 @@ export const sharedExtensions = [
   }),
   PageFolderDrop,
   FileHandler.configure({ onDrop: takeDroppedFiles }),
+  PastedCells,
   PastedFileUpload,
   PastedLinkEnd,
   HeadingAnchors,

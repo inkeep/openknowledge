@@ -1,7 +1,6 @@
 import { isAllowedLinkUri } from '@inkeep/openknowledge-core/extensions/link-fidelity';
-import { isRelativeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
+import type { Mark, Slice } from '@tiptap/pm/model';
 import { detectGfmLinkToken, splitUrl } from '../gfm-link-detector.ts';
-import { COPIED_CELLS_ATTRIBUTE } from './own-clipboard-text.ts';
 
 const EXPLICIT_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -52,15 +51,26 @@ export function detectCopiedLinkHref(plain: string, html: string): string | null
   return labelSpellsHref(label, href) ? href : null;
 }
 
-export function isLabelOfCopiedPageLink(plain: string, html: string): boolean {
-  const token = loneToken(plain);
-  if (!token || !html.includes(COPIED_CELLS_ATTRIBUTE)) return false;
-  const { body } = new DOMParser().parseFromString(html, 'text/html');
-  const link = body.querySelector(
-    `table[${COPIED_CELLS_ATTRIBUTE}] span:is([data-wiki-link], [data-link])`,
+export function isOnlyAddress(plain: string, slice: Slice | undefined): boolean {
+  if (!slice || !detectLoneTrustedUrl(plain)) return false;
+  let { content } = slice;
+  while (content.childCount === 1 && !content.child(0).isInline) content = content.child(0).content;
+  const words = content.content;
+  return (
+    words
+      .map(({ text }) => text)
+      .join('')
+      .trim() === plain.trim() &&
+    words.every(
+      ({ isText, marks, text = '' }) => isText && !marks.some((mark) => leadsElsewhere(mark, text)),
+    )
   );
-  if (link?.textContent?.trim() !== token || body.textContent?.trim() !== token) return false;
-  return link.hasAttribute('data-wiki-link') || isRelativeUrl(link.getAttribute('href') ?? '');
+}
+
+function leadsElsewhere({ type, attrs }: Mark, label: string): boolean {
+  if (type.name !== 'link') return false;
+  const { href, title } = attrs;
+  return !!title || !(href === detectLoneTrustedUrl(label) || labelSpellsHref(label, href));
 }
 
 function labelCoversToken(label: string, token: string): boolean {

@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core';
 import { Plugin, type Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 
-function bringsSomebodyElsesChange(transaction: Transaction): boolean {
+export function bringsSomebodyElsesChange(transaction: Transaction): boolean {
   const root: Transaction = transaction.getMeta('appendedTransaction') ?? transaction;
   const sync = root.getMeta(ySyncPluginKey);
   return sync?.isChangeOrigin === true && !sync.isUndoRedoOperation;

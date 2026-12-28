@@ -12,10 +12,13 @@ import {
   toggleHeaderCell,
 } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { textPosition } from '../editor-rig.test-helper';
+import * as Y from 'yjs';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
 import { createTriggerMatcher } from '../extensions/suggestion-ime';
+import { openTableEditor, twoFrames } from '../extensions/table-editor.test-helper';
 import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { suggestionTrigger } from '../suggestion-menu/suggestion-trigger';
 import {
@@ -530,6 +533,17 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
       editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, start)));
     };
 
+  function somebodyElseOn(editor: Editor) {
+    const doc: Y.Doc = ySyncPluginKey.getState(editor.state).doc;
+    const peer = new Y.Doc();
+    onTestFinished(() => peer.destroy());
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+    return {
+      page: peer.getXmlFragment('default'),
+      send: () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer)),
+    };
+  }
+
   const copiedHeadings = () => copy('| East | West |\n| - | - |\n| x | y |', cells('East', 'West'));
   const target = '| A | B | C |\n| :--- | ---: | :---: |\n| one | two | three |';
 
@@ -576,6 +590,57 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     expect(saved(page)).toBe(`| B |\n| - |\n| ${value} |\n`);
   });
 
+  test.each([
+    ['[[budget]].pdf', from('some', 'words')],
+    ['[[River]]@example.com', before('words')],
+    ['[![map](map.png)](route.md)[[budget.pdf]]', from('some', 'words')],
+    ['[![map](map.png)](route.md)[[guide\\|https://example.com]]', before('some')],
+    ['[site.example](https://elsewhere.example)', from('some', 'words')],
+    ['[https://example.com](https://example.com "Meeting notes")', from('some', 'words')],
+    ['https://example.com %%draft%%', before('some')],
+    ['![[map.png]] https://example.com', from('some', 'words')],
+  ] as const)('a cell that looks like an address keeps %s', async (value, place) => {
+    const clipboard = await copyCellWith(value);
+    const page = await pasteInto('| B |\n| - |\n| some words |', place, clipboard);
+
+    expect(saved(page)).toBe(`| B |\n| - |\n| ${value} |\n`);
+  });
+
+  test('an address copied with a private note keeps the note', async () => {
+    const source = 'https://example.com %%draft%%';
+    const clipboard = await copy(source, everything);
+    const page = await pasteInto('some words', from('some', 'words'), clipboard);
+
+    expect(saved(page)).toBe(`${source}\n`);
+  });
+
+  test.each([
+    ['that reads like an address lands at the pointer', '[[budget]].pdf', '[[budget]].pdf'],
+    [
+      'with only an address links the selected words',
+      'https://example.com',
+      '[some words](https://example.com)',
+    ],
+  ])('a dropped cell %s', async (_what, value, expected) => {
+    layOutEveryBlock();
+    const dataTransfer = await copyCellWith(value);
+    const page = await mountClipboardEditor('some words');
+    from('some', 'words')(page);
+    const { left, top, bottom } = page.view.coordsAtPos(textPosition(page, 'words'));
+
+    page.view.dom.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer,
+        clientX: left,
+        clientY: (top + bottom) / 2,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(saved(page)).toContain(expected);
+  });
+
   test.each(['https://example.com', 'http://localhost:5173/plan'])(
     'a copied cell with only the address %s links the selected words',
     async (address) => {
@@ -587,12 +652,203 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     },
   );
 
+  test.each<[string, string, string]>([
+    ['a list item', '- see https://example.com now', 'https://example.com'],
+    ['a task', '- [ ] see https://example.com now', 'https://example.com'],
+    ['a quote', '> see https://example.com now', 'https://example.com'],
+    ['a sentence with a mail address', 'Write ann@example.com first.', 'mailto:ann@example.com'],
+  ])('an address copied out of %s links the selected words', async (_where, source, href) => {
+    const address = href.replace('mailto:', '');
+    const clipboard = await copy(source, from(address, address));
+    const page = await pasteInto('some words', from('words', 'words'), clipboard);
+
+    expect(saved(page)).toBe(`some [words](${href})\n`);
+  });
+
+  test('an address copied with the empty cell beside it brings both cells', async () => {
+    const clipboard = await copy('| A | B |\n| - | - |\n| https://example.com | |', (editor) => {
+      const { doc, tr } = editor.state;
+      const first = doc.child(0).child(0).nodeSize + 2;
+      const second = first + (doc.nodeAt(first)?.nodeSize ?? 0);
+      editor.view.dispatch(tr.setSelection(CellSelection.create(doc, first, second)));
+    });
+    const page = await pasteInto('some words', from('words', 'words'), clipboard);
+
+    expect(saved(page)).toContain('| https://example.com |  |');
+  });
+
   test('text that spells the mark of copied cells keeps its picture', async () => {
     const spelled = 'Write data-ok-copied-cells="sample" by ![map][way] here.';
     const clipboard = await copy(`${spelled}\n\n[way]: ./map.png\n`, from('Write', 'here.'));
 
     expect(clipboard.getData('text/html')).toContain('data-ok-copied-cells="sample"');
     expect(saved(await pasteInto('', everything, clipboard))).toContain('![map](./map.png)');
+  });
+
+  test('other cells pasted next replace the pasted ones, on any keyboard and after a look at another window', async () => {
+    const next = await copyCellWith('North');
+    const page = await pasteInto(target, cells('one', 'two'), await copiedHeadings());
+    const { dom } = page.view;
+
+    dom.dispatchEvent(new FocusEvent('blur'));
+    dom.dispatchEvent(new FocusEvent('focus'));
+    const russian = { key: 'м', code: 'KeyV', ctrlKey: true, bubbles: true };
+    dom.dispatchEvent(new KeyboardEvent('keydown', russian));
+    dispatchClipboardEvent(page, 'paste', next);
+
+    expect(saved(page)).toContain('| North | North | three |');
+  });
+
+  test('an address typed into a copied cell does not send the next paste elsewhere', async () => {
+    const source = await mountClipboardEditor('| A | B |\n| - | - |\n| x | y |');
+    const at = textPosition(source, 'x');
+    source.view.dispatch(source.state.tr.insertText('https://example.com', at, at + 1));
+    const pair = take(source, cells('https://example.com', 'y'), 'copy');
+    const page = await pasteInto(target, cells('one', 'two'), pair);
+    await twoFrames();
+
+    dispatchClipboardEvent(page, 'paste', await copyCellWith('North'));
+
+    expect(saved(page)).toContain('| North | North | three |');
+  });
+
+  test.each(['https://example.com', 'ann@example.com'])(
+    'a cell with only the address %s goes into the cells pasted before',
+    async (address) => {
+      const page = await pasteInto(target, cells('one', 'two'), await copiedHeadings());
+
+      dispatchClipboardEvent(page, 'paste', await copyCellWith(address));
+
+      expect(saved(page)).toContain(`| ${address} | ${address} | three |`);
+    },
+  );
+
+  test('cells pasted next go into the same cells also when the last one ends in code', async () => {
+    const source = await mountClipboardEditor('| A | B |\n| - | - |\n| x | y |');
+    source.commands.insertContentAt(textPosition(source, 'y') + 2, {
+      type: 'codeBlock',
+      content: [{ type: 'text', text: 'let z' }],
+    });
+    const page = await pasteInto(
+      target,
+      cells('one', 'two'),
+      take(source, cells('x', 'y'), 'copy'),
+    );
+    expect(page.state.selection.$from.parent.type.name).toBe('codeBlock');
+
+    dispatchClipboardEvent(page, 'paste', await copiedHeadings());
+
+    expect(saved(page)).toContain('| East | West | three |');
+  });
+
+  test('words pasted next go on behind the last pasted value', async () => {
+    const next = new DataTransfer();
+    next.setData('text/plain', 'North');
+    const page = await pasteInto(target, cells('one', 'two'), await copiedHeadings());
+
+    dispatchClipboardEvent(page, 'paste', next);
+
+    expect(saved(page)).toContain('| East | WestNorth | three |');
+  });
+
+  test('two different cell pastes can be undone separately', async () => {
+    const pair = await copiedHeadings();
+    const next = await copyCellWith('North');
+    const { editor } = await openTableEditor(target, { width: 700, height: 400 });
+    joinQuickChangesIntoOneUndoStep(editor);
+    editor.view.focus();
+    before('one')(editor);
+    dispatchClipboardEvent(editor, 'paste', pair);
+    dispatchClipboardEvent(editor, 'paste', next);
+
+    expect(saved(editor)).toContain('| North | North | three |');
+    editor.commands.undo();
+    expect(saved(editor)).toContain('| East | West | three |');
+    editor.commands.undo();
+    expect(saved(editor)).toContain('| one | two | three |');
+  });
+
+  test('a second paste follows the cells past a new row and stops if they disappear', async () => {
+    const pair = await copiedHeadings();
+    const next = await copyCellWith('North');
+    const { editor } = await openTableEditor(target, { width: 700, height: 400 });
+    editor.view.focus();
+    cells('one', 'two')(editor);
+    dispatchClipboardEvent(editor, 'paste', pair);
+
+    const { page, send } = somebodyElseOn(editor);
+    const table = page.get(0) as Y.XmlElement;
+    const row = table.get(1) as Y.XmlElement;
+    table.insert(1, [row.clone()]);
+    for (const cell of row.toArray()) (cell as Y.XmlElement).setAttribute('written', 'again');
+    send();
+    dispatchClipboardEvent(editor, 'paste', next);
+    expect(saved(editor)).toContain('| East | West | three |\n| North | North | three |');
+
+    const first = (table.get(2) as Y.XmlElement).get(0) as Y.XmlElement;
+    ((first.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(0, 'Far ');
+    send();
+    dispatchClipboardEvent(editor, 'paste', pair);
+    expect(saved(editor)).toContain('| East | West | three |\n| Far North | North | three |');
+
+    table.delete(2);
+    send();
+    dispatchClipboardEvent(editor, 'paste', next);
+    expect(saved(editor)).toBe('| A | B | C |\n| :--- | ---: | :---: |\n| East | West | three |\n');
+  });
+
+  test.each<[string, (page: Y.XmlFragment) => void, string]>([
+    [
+      'where a link in one of them leads',
+      (page) => {
+        const row = (page.get(0) as Y.XmlElement).get(1) as Y.XmlElement;
+        const words = ((row.get(0) as Y.XmlElement).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+        const { link } = words.toDelta()[0].attributes;
+        words.format(0, words.length, { link: { ...link, href: 'https://other.example' } });
+      },
+      '| [guide](https://other.example) | West | three |',
+    ],
+    ['the whole table by deleting it', (page) => page.delete(0), 'Notes.\n'],
+  ])('pasting cells again stops when somebody else changes %s', async (_what, change, expected) => {
+    const pair = await copy(
+      '| A | B |\n| - | - |\n| [guide](https://example.com/guide) | West |',
+      cells('guide', 'West'),
+    );
+    const { editor } = await openTableEditor(`${target}\n\nNotes.`, { width: 700, height: 400 });
+    editor.view.focus();
+    cells('one', 'two')(editor);
+    dispatchClipboardEvent(editor, 'paste', pair);
+
+    const { page, send } = somebodyElseOn(editor);
+    change(page);
+    send();
+    const htmlAlone = new DataTransfer();
+    htmlAlone.setData('text/html', '<table><tr><td>North</td><td>South</td></tr></table>');
+    for (const clipboard of [pair, htmlAlone]) dispatchClipboardEvent(editor, 'paste', clipboard);
+
+    expect(saved(editor)).toContain(expected);
+    expect(saved(editor)).not.toMatch(/example\.com\/guide|North/);
+  });
+
+  test('pasting cells again fills the same cells when only the spelling of a line break is new', async () => {
+    const pair = await copy(
+      '| A | B |\n| - | - |\n| East<br />side | West |',
+      cells('East', 'West'),
+    );
+    const { editor } = await openTableEditor(target, { width: 700, height: 400 });
+    editor.view.focus();
+    cells('one', 'two')(editor);
+    dispatchClipboardEvent(editor, 'paste', pair);
+
+    const { page, send } = somebodyElseOn(editor);
+    const lineBreak = page.querySelector('hardBreak') as Y.XmlElement;
+    lineBreak.setAttribute('sourceRaw', '<br />');
+    lineBreak.setAttribute('hardBreakStyle', 'html');
+    send();
+    dispatchClipboardEvent(editor, 'paste', await copiedHeadings());
+
+    expect(saved(editor)).toContain('| East | West | three |');
+    expect(saved(editor)).not.toContain('side');
   });
 
   test('typing after a cell paste continues after the last value', async () => {
