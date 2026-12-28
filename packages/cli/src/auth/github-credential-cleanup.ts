@@ -39,6 +39,7 @@ function errorName(e: unknown, fallback: string): string {
 
 export interface ClearHostSignInResult {
   removed: number;
+  secretServiceMissing?: true;
   keychainError?: string;
 }
 
@@ -63,7 +64,16 @@ export async function clearHostSignInCredentials(
       accounts = (await keyring.findCredentialsAsync(service)).map((entry) => entry.account);
     }
   } catch (e) {
-    return { removed: 0, keychainError: errorName(e, 'list-error') };
+    const secretServiceMissing =
+      platform === 'linux' &&
+      e instanceof Error &&
+      (e.message === 'no secret service provider or dbus session found' ||
+        e.message.startsWith('zbus error: org.freedesktop.DBus.Error.ServiceUnknown: ') ||
+        /^zbus error: Failed to connect to address `unix:path=[^`]+`: No such file or directory \(os error 2\)$/.test(
+          e.message,
+        ));
+    const failure = { removed: 0, keychainError: errorName(e, 'list-error') };
+    return secretServiceMissing ? { ...failure, secretServiceMissing } : failure;
   }
   for (const account of accounts) {
     try {

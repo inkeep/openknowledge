@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   BrainConvertedError,
   BrainDatabaseMissingError,
@@ -98,6 +99,8 @@ describe('brain database missing', () => {
     expect(isBrainDatabaseMissingError(new Error('ENOENT'))).toBe(false);
     const lines = formatBrainDatabaseMissing(err.databasePath);
     expect(lines.join('\n')).toContain('/home/me/.openknowledge/projects/p/project.sqlite');
+    expect(lines.join('\n')).toMatch(/backup.*new ID.*comments, version history, Trash/);
+    expect(lines.join('\n')).toContain(AGENT_ASKS_USER);
     expect(lines.at(-1)).toBe('  openknowledge start --reimport');
   });
 });

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { AGENT_ASKS_USER, brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   type FolderSystem,
   folderPermissionNotice,
@@ -20,6 +20,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { aliasBase, type LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
 import { REJECTION_REASON_COPY, type RejectionReason } from '@inkeep/openknowledge-server';
+import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import type { BrainCheckOutcome } from '../../brain-checks/ask.ts';
 import type {
   FolderMade,
@@ -27,6 +28,8 @@ import type {
   FolderPreparationRequest,
 } from '../../brain-checks/brain-folder-preparation.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
+import { BRAIN_REBUILD_LOSSES } from '../../commands/local-import-notices.ts';
+import { escapeDisplayPath } from '../../utils/escape-display-path.ts';
 import type { BrainSupervisor } from './supervisor.ts';
 
 export const FOLDER_CHECK_BOUND_MS = 30_000;
@@ -112,12 +115,16 @@ function brainOf(entry: LocalBrainEntry | undefined): CreatedLocalBrain | undefi
   };
 }
 
-function openFailure(failure: BrainServerStartFailure): CreateLocalBrainReply {
-  if (failure.kind === 'project-database-missing')
+function openFailure(failure: BrainServerStartFailure, folder: string): CreateLocalBrainReply {
+  if (failure.kind === 'project-database-missing') {
+    const { command, selection } = terminalSignInAdvice();
     return refused(
       'brain-files-missing',
-      "This folder's brain has lost its stored files, so it was not opened.",
+      `The database for ${escapeDisplayPath(folder)} is missing. Your Markdown files are unchanged. ` +
+        `${BRAIN_REBUILD_LOSSES} ` +
+        `${selection ? `${selection} ` : ''}To rebuild, run \`${command} start --reimport\` in that folder. ${AGENT_ASKS_USER}`,
     );
+  }
   return {
     kind: 'refused',
     reason: 'open-failed',
@@ -247,7 +254,7 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
     );
     if (opened.kind === 'failed')
       return {
-        reply: openFailure(opened.failure),
+        reply: openFailure(opened.failure, brainRoot),
         failed: !isTransientStartFailure(opened.failure),
       };
     const openedId = opened.kind === 'ready' ? opened.projectId : (brainId ?? null);

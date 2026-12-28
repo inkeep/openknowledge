@@ -410,6 +410,24 @@ describe('clearHostSignInCredentials', () => {
     });
   });
 
+  test.each([
+    'zbus error: org.freedesktop.DBus.Error.AccessDenied: Rejected send message',
+    'zbus error: org.freedesktop.DBus.Error.NoReply: Did not receive a reply',
+    'zbus error: Failed to connect to address `unix:path=/run/user/1000/bus`: Permission denied (os error 13)',
+    'SS Error: object locked',
+  ])('does not take a password store that refuses for a missing one: %s', async (message) => {
+    vi.doMock('@napi-rs/keyring', () => ({
+      findCredentialsAsync: async () => {
+        throw new Error(message);
+      },
+    }));
+
+    expect(await clearHostSignInCredentials('open-knowledge-host', 'linux')).toEqual({
+      removed: 0,
+      keychainError: 'Error',
+    });
+  });
+
   test('reports keyring module load failures instead of returning not-present', async () => {
     vi.doMock('@napi-rs/keyring', unavailableKeyring);
 

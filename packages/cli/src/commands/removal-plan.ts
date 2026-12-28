@@ -44,7 +44,11 @@ import {
   localBrainsFolder,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
-import { atomicWriteFileSync, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
+import {
+  atomicWriteFileSync,
+  journalHoldsSavedSignIn,
+  openKnowledgeUserHomeDir,
+} from '@inkeep/openknowledge-core/server';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   brainDirOfLockDir,
@@ -55,6 +59,7 @@ import {
   scanLockProcesses,
 } from '@inkeep/openknowledge-server';
 import {
+  type ClearHostSignInResult,
   clearHostSignInCredentials,
   clearTokenFromAllBackends,
 } from '../auth/github-credential-cleanup.ts';
@@ -147,6 +152,7 @@ export type RemovalOp = (
     }
   | {
       kind: 'terminal-sign-in-credentials';
+      signInRoots: string[];
       group: RemovalGroup;
       label: string;
       service: string;
@@ -208,6 +214,7 @@ type RemovalStatus = 'removed' | 'not-present' | 'skipped' | 'failed' | 'blocked
 interface RemovalOpResult {
   op: RemovalOp;
   status: RemovalStatus;
+  uncheckedService?: string;
   detail?: string;
 }
 
@@ -572,6 +579,9 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
     group: 'Credentials',
     label: `Remove saved ${signInTarget} terminal sign-in credentials (${terminalService}) from the OS keychain`,
     service: terminalService,
+    signInRoots: [product.userHomeDirName, ...product.retiredUserHomeDirNames].map((dir) =>
+      join(home, dir),
+    ),
     home,
     platform,
   });
@@ -882,10 +892,7 @@ interface RunRemovalSharedDeps {
     keychainServices?: string[];
     keychainOperation?: 'load' | 'open' | 'read' | 'delete';
   }>;
-  clearHostSignIn?: (service: string) => Promise<{
-    removed: number;
-    keychainError?: string;
-  }>;
+  clearHostSignIn?: (service: string) => Promise<ClearHostSignInResult>;
   stopBackgroundHost?: (home: string) => Promise<BackgroundHostStop>;
   removeStartAtLogin?: (options: RemoveStartAtLoginOptions) => Promise<StartAtLoginRemoval>;
 }
@@ -1162,6 +1169,7 @@ export async function runRemoval(
       continue;
     }
     if (op.kind === 'remove-path' && op.requiresSuccessfulCleanup) {
+      if (!op.folderPath) resolveMissingSecretService(results);
       const previousFailure = results.some((result) => {
         if (result.status !== 'failed' && result.status !== 'blocked') return false;
         if (!op.requiresStoppedServers) return true;
@@ -1511,9 +1519,41 @@ function quotedNames(singular: string, plural: string, names: readonly string[])
   return `${plural} ${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
 }
 
+function hasSavedSignIn(stateRoots: readonly string[]): boolean {
+  return stateRoots.some(
+    (root) =>
+      pathPresent(join(root, 'cloud-cli', 'account.json')) ||
+      journalHoldsSavedSignIn(join(root, 'background', 'credential-persistence')),
+  );
+}
+
+function resolveMissingSecretService(results: RemovalOpResult[]): void {
+  const signIns = results.filter(
+    ({ op }) =>
+      op.kind === 'host-sign-in-credentials' || op.kind === 'terminal-sign-in-credentials',
+  );
+  if (!signIns.every((result) => result.uncheckedService)) return;
+  const terminal = signIns.find(({ op }) => op.kind === 'terminal-sign-in-credentials')?.op;
+  if (terminal?.kind !== 'terminal-sign-in-credentials' || terminal.platform !== 'linux') return;
+  if (results.some(({ op, status }) => op.kind === 'stop-background-host' && status === 'skipped'))
+    return;
+  let kept: string | undefined;
+  try {
+    if (hasSavedSignIn(terminal.signInRoots)) kept = 'a Cloud sign-in was saved on this computer';
+  } catch {
+    kept = 'could not read whether a Cloud sign-in was saved on this computer';
+  }
+  for (const result of signIns) {
+    result.status = kept ? 'failed' : 'skipped';
+    result.detail = kept
+      ? `${kept}; start or install a Secret Service password store, then run uninstall again`
+      : `could not check for a Cloud sign-in; if you signed in here, remove manually: ${keychainApp(terminal.platform)} → service "${result.uncheckedService}"`;
+  }
+}
+
 function signInClearResult(
   op: Extract<RemovalOp, { kind: 'host-sign-in-credentials' | 'terminal-sign-in-credentials' }>,
-  { removed, keychainError }: { removed: number; keychainError?: string },
+  { removed, keychainError, secretServiceMissing }: ClearHostSignInResult,
 ): RemovalOpResult {
   if (keychainError) {
     const entries =
@@ -1521,6 +1561,7 @@ function signInClearResult(
     return {
       op,
       status: 'failed',
+      uncheckedService: secretServiceMissing ? op.service : undefined,
       detail: `keychain unreachable (${keychainError}); remove manually: ${keychainApp(op.platform)} → ${entries}`,
     };
   }

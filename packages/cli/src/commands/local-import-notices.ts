@@ -4,7 +4,10 @@ import {
   type LocalImportProgress,
   OPEN_KNOWLEDGE_DOCS_URL,
 } from '@inkeep/openknowledge-core';
-import { LOCAL_BRAIN_OPEN_ERROR_CODES } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  AGENT_ASKS_USER,
+  LOCAL_BRAIN_OPEN_ERROR_CODES,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import type { ImportAgainEvent } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 
@@ -205,12 +208,16 @@ export function formatLocalHostUpgradeNotices(facts: LocalHostUpgradeFacts): str
   return notices;
 }
 
+export const BRAIN_REBUILD_LOSSES =
+  "Check for a backup first. Rebuilding from the files gives the brain a new ID and won't restore comments, version history, Trash or edits that were never written to the files.";
+
 export function formatBrainDatabaseMissing(databasePath: string): string[] {
   return [
     "This folder's OpenKnowledge database isn't on this computer.",
     `Expected it at ${databasePath}.`,
     `This happens when a brain folder is copied or synced from another computer, or when ~/${currentDesktopProduct().userHomeDirName} was removed.`,
-    'Your Markdown files are unchanged. To rebuild the database from them, run:',
+    `Your Markdown files are unchanged. ${BRAIN_REBUILD_LOSSES}`,
+    `To rebuild, run the command below. ${AGENT_ASKS_USER}`,
     `  ${startCommand()} --reimport`,
   ];
 }

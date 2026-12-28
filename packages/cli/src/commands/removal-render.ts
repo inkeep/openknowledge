@@ -71,7 +71,15 @@ export function formatRemovalOutcome(outcome: RemovalOutcome): string {
     lines.push(`  ${warning('·')} ${r.op.label} — ${dim(indentDetail(r.detail))}`);
   }
 
+  const unchecked = skipped.flatMap(({ uncheckedService }) => uncheckedService ?? []);
+  if (unchecked.length)
+    lines.push(
+      warning(
+        `  · Could not check Cloud sign-ins. If you signed in here, use your Secret Service password manager to remove ${unchecked.join(', ')}.`,
+      ),
+    );
   for (const s of skipped) {
+    if (s.uncheckedService) continue;
     lines.push(
       `  ${warning('·')} ${s.op.kind === 'stop-server' || s.op.kind === 'stop-background-host' || s.op.kind === 'start-at-login' ? 'Skipped' : 'Left in place'}: ${s.op.label}${s.detail ? ` — ${dim(indentDetail(s.detail))}` : ''}`,
     );

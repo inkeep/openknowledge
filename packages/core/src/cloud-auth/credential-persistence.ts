@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { atomicWriteFileSync } from '../util/atomic-yaml-write.ts';
@@ -11,8 +11,28 @@ import {
 
 const SAVED_SIGN_IN = 'saved:';
 
+const DIGEST = /^[a-f0-9]{64}$/;
+
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function parseEntry(value: string): ReturnType<CloudCredentialPersistence['read']> {
+  if (value === 'cleared') return { kind: 'cleared' };
+  const savedSignIn = value.startsWith(SAVED_SIGN_IN);
+  const recorded = savedSignIn ? value.slice(SAVED_SIGN_IN.length) : value;
+  if (DIGEST.test(recorded)) return { kind: 'expected', digest: recorded, savedSignIn };
+  throw new CloudCredentialPersistenceCorruptError();
+}
+
+export function journalHoldsSavedSignIn(directory: string): boolean {
+  if (!lstatSync(directory, { throwIfNoEntry: false })) return false;
+  return readdirSync(directory)
+    .filter((name) => DIGEST.test(name))
+    .some((name) => {
+      const entry = parseEntry(readFileSync(join(directory, name), 'utf8'));
+      return entry.kind === 'expected' && entry.savedSignIn;
+    });
 }
 
 export function credentialPersistence(
@@ -33,13 +53,7 @@ export function credentialPersistence(
     },
     read(account) {
       try {
-        const value = readFileSync(pathFor(account), 'utf8');
-        if (value === 'cleared') return { kind: 'cleared' };
-        const savedSignIn = value.startsWith(SAVED_SIGN_IN);
-        const recorded = savedSignIn ? value.slice(SAVED_SIGN_IN.length) : value;
-        if (/^[a-f0-9]{64}$/.test(recorded))
-          return { kind: 'expected', digest: recorded, savedSignIn };
-        throw new CloudCredentialPersistenceCorruptError();
+        return parseEntry(readFileSync(pathFor(account), 'utf8'));
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
           return { kind: 'absent' };

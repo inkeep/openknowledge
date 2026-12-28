@@ -9,7 +9,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { brainLockDir, hasExternalBrainState } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  AGENT_ASKS_USER,
+  brainLockDir,
+  hasExternalBrainState,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import type {
   BrainServerStartFailure,
   CreateLocalBrainRequest,
@@ -981,8 +985,14 @@ describe('refusal messages', () => {
       databasePath: '/state/brain/project.db',
     };
     const r = rig({ open: () => ({ kind: 'failed', failure }) });
-    const answer = await create(r.options, { source: 'new', folder: join(root, 'notes') });
+    const folder = join(root, "Pat's notes");
+    const answer = await create(r.options, { source: 'new', folder });
     expect(answer).toMatchObject({ kind: 'refused', reason: 'brain-files-missing' });
+    expect.soft(answer).toMatchObject({ message: expect.stringContaining(folder) });
+    expect
+      .soft(answer)
+      .toMatchObject({ message: expect.stringContaining('openknowledge start --reimport') });
+    expect.soft(answer).toMatchObject({ message: expect.stringContaining(AGENT_ASKS_USER) });
     expect(JSON.stringify(answer)).not.toContain('/state/brain');
   });
 

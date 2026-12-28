@@ -385,7 +385,10 @@ export {
   LOCAL_OP_PIPE_STDIO_OPTIONS,
   withHiddenWindowsConsole,
 } from './child-process-windows-hide.ts';
-export { credentialPersistence } from './cloud-auth/credential-persistence.ts';
+export {
+  credentialPersistence,
+  journalHoldsSavedSignIn,
+} from './cloud-auth/credential-persistence.ts';
 export {
   type CloudFolderBinding,
   cloudBrainBoundFolders,

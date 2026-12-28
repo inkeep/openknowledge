@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -30,6 +31,7 @@ import {
   createCloudCredentialStore,
   type KeyringEntryLike,
 } from '@inkeep/openknowledge-core/cloud-auth';
+import { atomicTempPath, credentialPersistence } from '@inkeep/openknowledge-core/server';
 import { bindingStateDir, CustodyStore } from '@inkeep/openknowledge-daemon';
 import {
   BUNDLE_SKILL_NAME,
@@ -1287,6 +1289,63 @@ describe('runRemoval — uninstall end to end', () => {
       }
     },
   );
+
+  test.each([
+    [
+      'missing session bus',
+      'zbus error: Failed to connect to address `unix:path=/run/user/1000/bus`: No such file or directory (os error 2)',
+    ],
+    ['session bus turned off by its address', 'no secret service provider or dbus session found'],
+    [
+      'missing Secret Service',
+      'zbus error: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.secrets was not provided by any .service files',
+    ],
+    [
+      'Secret Service unknown to dbus-broker',
+      'zbus error: org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable',
+    ],
+  ])('Linux uninstall can purge local data with a %s and no sign-in', async (_, message) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const database = join(home, '.openknowledge/brains/notes/project.sqlite');
+    write(database, 'notes');
+    vi.doMock('@napi-rs/keyring', () => ({
+      findCredentialsAsync: async () => {
+        throw new Error(message);
+      },
+    }));
+    onTestFinished(() => {
+      vi.doUnmock('@napi-rs/keyring');
+    });
+    const plan = buildUninstallPlan(
+      baseInput(home, { platform: 'linux', markers: [], purgeContent: true }),
+    );
+    const services = plan.ops.flatMap((op) =>
+      op.kind === 'host-sign-in-credentials' || op.kind === 'terminal-sign-in-credentials'
+        ? [op.service]
+        : [],
+    );
+    const outcome = await runRemoval(
+      plan,
+      stubDeps({ clearHostSignIn: (service) => clearHostSignInCredentials(service, 'linux') }),
+    );
+
+    expect.soft(outcome.failed).toEqual([]);
+    expect.soft(existsSync(database)).toBe(false);
+    expect(services).toEqual(
+      expect.arrayContaining(['openknowledge-host', cliCloudKeyringService(home)]),
+    );
+    const warnings = formatRemovalOutcome(outcome)
+      .split('\n')
+      .filter((line) => line.includes('Secret Service'));
+    expect(warnings).toHaveLength(1);
+    for (const service of services) expect.soft(warnings[0]).toContain(service);
+    const json = removalOutcomeToJson(outcome);
+    assert(json.mode === 'applied');
+    const unchecked = json.skipped.filter(({ kind }) => kind.endsWith('-sign-in-credentials'));
+    expect(unchecked).toHaveLength(services.length);
+    for (const { detail } of unchecked) expect.soft(detail).toContain('if you signed in here');
+  });
 
   test('a keyring module that cannot load fails every keychain step and keeps dependent cleanup', async () => {
     vi.doMock('@napi-rs/keyring', () => {
@@ -4364,10 +4423,11 @@ describe('uninstall owns only its own channel', () => {
       return listed;
     };
     return {
-      store: (service: string) =>
+      store: (service: string, persistence?: ReturnType<typeof credentialPersistence>) =>
         createCloudCredentialStore({
           logger: { info: () => {}, warn: () => {}, debug: () => {} },
           serviceName: service,
+          persistence,
           createEntry: (name, account): KeyringEntryLike => ({
             getPassword: async () => accounts(name).get(account) ?? null,
             setPassword: async (password) => {
@@ -4394,6 +4454,166 @@ describe('uninstall owns only its own channel', () => {
     session: null,
     accountId: 'usr_terminal001',
     accountEmail: null,
+  });
+
+  async function purgeWithoutSecretService(
+    seed: (home: string) => unknown,
+    over: Partial<RunRemovalDeps> = {},
+  ) {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const database = join(home, '.openknowledge/brains/notes/project.sqlite');
+    write(database, 'notes');
+    await seed(home);
+    const outcome = await runRemoval(
+      buildUninstallPlan(baseInput(home, { platform: 'linux', markers: [], purgeContent: true })),
+      stubDeps({
+        clearHostSignIn: async () => ({
+          removed: 0,
+          keychainError: 'Error',
+          secretServiceMissing: true,
+        }),
+        ...over,
+      }),
+    );
+    const signIns = outcome.results.filter(({ op }) => op.kind.endsWith('-sign-in-credentials'));
+    return { outcome, signIns, databaseKept: existsSync(database) };
+  }
+
+  const appService = 'openknowledge-host';
+  const journalFolder = (stateRoot: string) =>
+    join(stateRoot, 'background', 'credential-persistence');
+
+  async function saveAppSignIn(stateRoot: string) {
+    const store = fakeKeychain().store(
+      appService,
+      credentialPersistence(journalFolder(stateRoot), appService),
+    );
+    expect(await store.write(issuer, resource, signIn('refresh-app'))).toBe('durable');
+    return store;
+  }
+
+  test.each<[string, (home: string) => unknown]>([
+    [
+      'nobody signed in and the status was asked for',
+      (home) => withCliAuthLock(home, async () => {}),
+    ],
+    [
+      'the app was signed in for one session only',
+      async (home) => {
+        const stateRoot = join(home, '.openknowledge');
+        const store = createCloudCredentialStore({
+          logger: { info: () => {}, warn: () => {}, debug: () => {} },
+          serviceName: appService,
+          persistence: credentialPersistence(journalFolder(stateRoot), appService),
+          loadKeyring: async () => {
+            throw new Error('no secret service provider or dbus session found');
+          },
+        });
+        expect(await store.write(issuer, resource, signIn('refresh-app'))).toBe('memory');
+        expect(readdirSync(journalFolder(stateRoot))).toHaveLength(1);
+        write(join(stateRoot, 'federated-mcp.json'), JSON.stringify({ resource, issuer }));
+      },
+    ],
+    [
+      'the app was signed out',
+      async (home) => {
+        const stateRoot = join(home, '.openknowledge');
+        await (await saveAppSignIn(stateRoot)).clear(issuer, resource);
+        expect(readdirSync(journalFolder(stateRoot))).toHaveLength(1);
+      },
+    ],
+    [
+      'an interrupted write left its temporary file after a sign-out',
+      async (home) => {
+        const stateRoot = join(home, '.openknowledge');
+        const store = await saveAppSignIn(stateRoot);
+        const [entry] = readdirSync(journalFolder(stateRoot));
+        assert(entry);
+        const saved = readFileSync(join(journalFolder(stateRoot), entry), 'utf8');
+        await store.clear(issuer, resource);
+        write(atomicTempPath(join(journalFolder(stateRoot), entry)), saved);
+      },
+    ],
+  ])('Linux uninstall without a Secret Service finishes when %s', async (_, seed) => {
+    const { outcome, databaseKept } = await purgeWithoutSecretService(seed);
+
+    expect.soft(outcome.failed).toEqual([]);
+    expect(databaseKept).toBe(false);
+  });
+
+  const savedSignIn = /^a Cloud sign-in was saved on this computer;/;
+  const unreadableSignIn = /^could not read whether a Cloud sign-in was saved on this computer;/;
+
+  test.each<[string, RegExp, (home: string) => unknown]>([
+    ['the app saved a sign-in', savedSignIn, (home) => saveAppSignIn(join(home, '.openknowledge'))],
+    [
+      'an earlier version of the app saved a sign-in',
+      savedSignIn,
+      (home) => saveAppSignIn(join(home, '.open-knowledge')),
+    ],
+    [
+      'the terminal saved a sign-in',
+      savedSignIn,
+      (home) => write(join(home, '.openknowledge/cloud-cli/account.json'), '{}'),
+    ],
+    [
+      'an earlier version of the terminal saved a sign-in',
+      savedSignIn,
+      (home) => write(join(home, '.open-knowledge/cloud-cli/account.json'), '{}'),
+    ],
+    [
+      'the journal of sign-ins cannot be read',
+      unreadableSignIn,
+      (home) => write(journalFolder(join(home, '.openknowledge')), ''),
+    ],
+    [
+      'an entry in the journal of sign-ins is damaged',
+      unreadableSignIn,
+      async (home) => {
+        const folder = journalFolder(join(home, '.openknowledge'));
+        await saveAppSignIn(join(home, '.openknowledge'));
+        for (const entry of readdirSync(folder)) write(join(folder, entry), '');
+      },
+    ],
+  ])('Linux uninstall without a Secret Service keeps data when %s', async (_, reason, seed) => {
+    const { signIns, databaseKept } = await purgeWithoutSecretService(seed);
+
+    for (const { status, detail } of signIns) {
+      expect.soft(status).toBe('failed');
+      expect.soft(detail).toMatch(reason);
+      expect.soft(detail).toContain('password store, then run uninstall again');
+    }
+    expect(databaseKept).toBe(true);
+  });
+
+  test('Linux uninstall keeps data when only some lookups find no Secret Service', async () => {
+    const { signIns, databaseKept } = await purgeWithoutSecretService(() => {}, {
+      clearHostSignIn: async (service) => ({
+        removed: 0,
+        keychainError: 'Error',
+        ...(service === appService ? {} : { secretServiceMissing: true }),
+      }),
+    });
+
+    expect.soft(signIns.map(({ status }) => status)).toContain('failed');
+    expect(databaseKept).toBe(true);
+  });
+
+  test('Linux uninstall without a Secret Service keeps data while the background process may still run', async () => {
+    const { outcome, signIns, databaseKept } = await purgeWithoutSecretService(() => {}, {
+      stopBackgroundHost: async () => ({
+        kind: 'unanswered',
+        pid: 4242,
+        cause: 'Control socket closed.',
+      }),
+    });
+
+    expect(outcome.results.find(({ op }) => op.kind === 'stop-background-host')?.status).toBe(
+      'skipped',
+    );
+    expect.soft(signIns.map(({ status }) => status)).toContain('failed');
+    expect(databaseKept).toBe(true);
   });
 
   test.each(['stable', 'beta', 'cloud'])(
