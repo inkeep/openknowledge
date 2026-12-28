@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   utimes,
@@ -32,6 +33,7 @@ import {
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
+import { LocalGitFence } from './git-fence.ts';
 import { LocalProjector } from './projector.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 import { UNREADABLE_FILES } from './unreadable-files.test-helper.ts';
@@ -225,6 +227,23 @@ async function sameEndThroughProjectionAndFullPass(
   }
   return ends;
 }
+
+test('projecting a quiet catalog checks Git the same number of times with one folder or many', async () => {
+  const checks = async (count: number) => {
+    const rig = await openFolder(
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`folder-${i}/note.md`, '# Note\n']),
+      ),
+    );
+    const observe = vi.spyOn(LocalGitFence.prototype, 'unchanged');
+    await rig.runtime.files.project();
+    const calls = observe.mock.calls.length;
+    await rig.close();
+    return calls;
+  };
+
+  expect(await checks(12)).toBe(await checks(1));
+});
 
 test('a page created in the app is on disk when its projection returns, without a full file sync pass', async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
@@ -464,7 +483,8 @@ function onceTheWalkReaches(f: Folder, acts: Readonly<Record<string, () => void>
 async function noteWhileNewFilesComeIn(
   f: Folder,
   note: string,
-  onFirstNewFile: () => Promise<void>,
+  onNewFile: () => Promise<void>,
+  atFile = 'new-1.md',
 ): Promise<Readonly<Record<string, string>>> {
   for (const name of ['new-1.md', 'new-2.md', 'new-3.md'])
     await writeFile(join(f.folder, name), `# ${name}\n`);
@@ -472,7 +492,7 @@ async function noteWhileNewFilesComeIn(
   const admit = LocalProjector.prototype.admitPublicationDestination;
   vi.spyOn(LocalProjector.prototype, 'admitPublicationDestination').mockImplementation(
     async function (this: LocalProjector, file, owner) {
-      if (file.relPath === 'new-1.md') await onFirstNewFile();
+      if (file.relPath === atFile) await onNewFile();
       f.letAnEarlyWriteFallDue();
       seen[file.relPath] = await f.read(note);
       return admit.call(this, file, owner);
@@ -481,6 +501,89 @@ async function noteWhileNewFilesComeIn(
   await f.runtime.files.reconcile();
   return seen;
 }
+
+test.each([
+  { change: 'edited', at: 'a-note.md', text: '# Note\n\nEdited outside.\n' },
+  {
+    change: 'moved and edited',
+    move: ['a-note.md', 'a-moved.md'],
+    at: 'a-moved.md',
+    text: '# Note\n\nEdited outside.\n',
+  },
+] as const)(
+  'taking in a page $change outside does not start a mid-pass save back to the folder',
+  async (row) => {
+    const f = await openFolder({ 'a-note.md': '# Note\n' });
+    const writes = earlyWrites();
+    if (row.move !== undefined)
+      await rename(join(f.folder, row.move[0]), join(f.folder, row.move[1]));
+    await writeFile(join(f.folder, row.at), row.text);
+    const taken: unknown[] = [];
+
+    const seen = await noteWhileNewFilesComeIn(f, row.at, async () => {
+      taken.push(await f.head(storedDocumentPath(row.at)));
+    });
+
+    expect(taken).toMatchObject([{ ok: true, content: row.text }]);
+    expect(seen['new-3.md']).toBe(row.text);
+    expect(writes()).toBe(0);
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test('an app edit still waiting when its page is moved outside reaches the new file during the pass', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  const typed = '# Note\n\nTyped in the app.\n';
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath('a-note.md'), typed);
+  await rename(join(f.folder, 'a-note.md'), join(f.folder, 'a-moved.md'));
+
+  const seen = await noteWhileNewFilesComeIn(f, 'a-moved.md', async () => undefined);
+
+  expect(seen['new-3.md']).toBe(typed);
+  expect(f.errors).toEqual([]);
+});
+
+test('an app edit to a page the pass found moved reaches its file during the pass', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  const typed = '# Note\n\nTyped in the app.\n';
+  await rename(join(f.folder, 'a-note.md'), join(f.folder, 'a-moved.md'));
+
+  const seen = await noteWhileNewFilesComeIn(f, 'a-moved.md', () =>
+    f.writeThroughApp(storedDocumentPath('a-moved.md'), typed),
+  );
+
+  expect(seen['new-3.md']).toBe(typed);
+  expect(f.errors).toEqual([]);
+});
+
+test('an older copy put back into a page that was moved before is replaced during the pass', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  const typed = '# Note\n\nTyped in the app.\n';
+  await f.writeThroughApp(storedDocumentPath('a-note.md'), typed);
+  await f.runtime.files.project();
+  await rename(join(f.folder, 'a-note.md'), join(f.folder, 'a-moved.md'));
+  await f.runtime.files.reconcile();
+  await writeFile(join(f.folder, 'a-moved.md'), '# Note\n');
+
+  const seen = await noteWhileNewFilesComeIn(f, 'a-moved.md', async () => undefined);
+
+  expect(seen).toEqual({ 'new-1.md': '# Note\n', 'new-2.md': typed, 'new-3.md': typed });
+  expect(f.errors).toEqual([]);
+});
+
+test('an app edit after intake of the same page still reaches disk during the pass', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  const outside = '# Note\n\nEdited outside.\n';
+  const both = `${outside}\nTyped in the app.\n`;
+  await writeFile(join(f.folder, 'a-note.md'), outside);
+
+  const seen = await noteWhileNewFilesComeIn(f, 'a-note.md', () =>
+    f.writeThroughApp(storedDocumentPath('a-note.md'), both),
+  );
+
+  expect(seen['new-2.md']).toBe(both);
+});
 
 describe.each([
   ['already looked at', 'a-note.md'],
@@ -783,7 +886,14 @@ test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
     await chmod(locked, 0o555);
     const drain = vi.spyOn(LocalProjector.prototype, 'drain');
 
-    await noteWhileNewFilesComeIn(f, 'new-1.md', async () => undefined);
+    const edit = '# First file edited in the app.\n';
+    const seen = await noteWhileNewFilesComeIn(
+      f,
+      'new-1.md',
+      () => f.writeThroughApp(storedDocumentPath('new-1.md'), edit),
+      'new-2.md',
+    );
+    expect(seen['new-3.md']).toBe(edit);
     const passes = await Promise.all(drain.mock.settledResults.map(({ value }) => value));
 
     expect(drain.mock.calls.slice(0, 3).map(([options]) => options?.scope)).toEqual([

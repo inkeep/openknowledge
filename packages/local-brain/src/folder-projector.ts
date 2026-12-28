@@ -259,6 +259,7 @@ interface ProjectedFolders {
   readonly binding: { generation: string; binding_epoch: number; brain_id: string };
   readonly folders: readonly { folder_id: string; path: string }[];
   readonly mappings: FolderMapping[];
+  readonly byId: Map<string, FolderMapping>;
 }
 
 type VerifyFolder = (folderId: string, expectedPath: string | null) => Promise<void>;
@@ -642,8 +643,7 @@ export class LocalFolderProjector {
     failure: PublicationFailure,
     report: boolean,
   ): void {
-    const mapped =
-      state.mappings.find((entry) => entry.folder_id === folder.folder_id)?.rel_path ?? folder.path;
+    const mapped = state.byId.get(folder.folder_id)?.rel_path ?? folder.path;
     const livedIn = state.folders.some(
       (other) =>
         other.folder_id !== folder.folder_id &&
@@ -659,7 +659,7 @@ export class LocalFolderProjector {
     verify: VerifyFolder,
     folder: { readonly folder_id: string; readonly path: string },
   ): Promise<void> {
-    let mapping = state.mappings.find((entry) => entry.folder_id === folder.folder_id);
+    let mapping = state.byId.get(folder.folder_id);
     const mapped = mapping?.rel_path;
     if (
       [folder.path, mapped].some(
@@ -673,6 +673,15 @@ export class LocalFolderProjector {
       )
     )
       return;
+    if (mapping?.rel_path === folder.path) {
+      const current = observedFolder(this.root, folder.path);
+      if (
+        current &&
+        this.same(current, mapping) &&
+        (mapping.birth !== null || current.birth === null)
+      )
+        return;
+    }
     const target = this.targetBesideLinks(folder.path);
     if (target === undefined) {
       holds.hold(folder.folder_id, folder.path);
@@ -717,6 +726,7 @@ export class LocalFolderProjector {
           ),
         );
         state.mappings.splice(state.mappings.indexOf(forgotten), 1);
+        state.byId.delete(forgotten.folder_id);
         mapping = undefined;
       } else {
         if (previousIdentity) {
@@ -801,7 +811,12 @@ export class LocalFolderProjector {
         'SELECT folder_id, rel_path, device, inode, birth FROM local_projected_folders WHERE binding_id = ? AND generation = ? AND binding_epoch = ?',
         [this.bindingId, binding.generation, binding.binding_epoch],
       ).rows;
-      return { binding, folders, mappings };
+      return {
+        binding,
+        folders,
+        mappings,
+        byId: new Map(mappings.map((entry) => [entry.folder_id, entry])),
+      };
     });
     const verify = (folderId: string, expectedPath: string | null) =>
       this.transact((tx) => {
@@ -827,9 +842,8 @@ export class LocalFolderProjector {
         if (current !== expectedPath)
           throw new Error('Canonical folder changed during publication');
       });
-    const mappedAt = new Set(state.mappings.map((entry) => `${entry.folder_id}/${entry.rel_path}`));
     const onDisk = (folder: { folder_id: string; path: string }): number =>
-      mappedAt.has(`${folder.folder_id}/${folder.path}`) ? 0 : 1;
+      state.byId.get(folder.folder_id)?.rel_path === folder.path ? 0 : 1;
     const names = new Map<string, string>();
     const clashing = new Set<string>();
     for (const folder of [...state.folders].sort((a, b) => onDisk(a) - onDisk(b))) {
@@ -849,7 +863,7 @@ export class LocalFolderProjector {
     );
     for (const folder of state.folders) {
       if (this.skip(folder.path) || [...clashing].some((held) => pathCovers(held, folder.path))) {
-        const mapped = state.mappings.find((entry) => entry.folder_id === folder.folder_id);
+        const mapped = state.byId.get(folder.folder_id);
         const waiting =
           this.failures.recall(folder.folder_id) ??
           (mapped !== undefined && mapped.rel_path !== folder.path
@@ -867,6 +881,7 @@ export class LocalFolderProjector {
         this.holdFailed(holds, state, folder, failed, true);
       }
     }
+    this.assertRoot();
     return async () => {
       const activeIds = new Set(state.folders.map((folder) => folder.folder_id));
       const removed = state.mappings.filter(

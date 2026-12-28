@@ -115,6 +115,7 @@ export type LocalFileDecision =
   | {
       readonly kind: 'accepted';
       readonly operationId: number;
+      readonly matchesFile: boolean;
       readonly update: Uint8Array;
       readonly seq: number;
       readonly epoch: string;
@@ -377,6 +378,7 @@ export function reconcileLocalFile(
     return {
       kind: 'accepted',
       operationId,
+      matchesFile: result.newContent === theirs,
       update,
       seq,
       epoch: doc.current_epoch,

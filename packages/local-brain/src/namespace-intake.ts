@@ -307,7 +307,7 @@ export async function createLocalFile(
   file: ImportedFile,
   embeds: LocalEmbeds | undefined,
   obligationsSeen: number,
-): Promise<boolean | LocalFileCreateClaim> {
+): Promise<number | false | LocalFileCreateClaim> {
   const path = documentPathOfFile(file.relPath);
   const docClass = importedDocClassForFile(file.relPath, file.bytes.length);
   if (docClass === undefined) throw new Error('Local file creation refuses a non-document file');
@@ -328,7 +328,7 @@ export async function createLocalFile(
               embedResolverFor(embeds, file.relPath),
             )
           : stageTextOnlyContent(undefined, content);
-      const claim = await storage.transactCanonical((tx): LocalFileCreateClaim | undefined => {
+      const result = await storage.transactCanonical((tx): number | LocalFileCreateClaim => {
         assertBinding(tx, binding);
         const since = claimedSince(tx, binding, file, obligationsSeen);
         if (since !== undefined) return since;
@@ -371,11 +371,10 @@ export async function createLocalFile(
         AND operation_id < ? AND settled_at IS NULL AND superseded_by IS NULL`,
           [operationId, binding.bindingId, lineage.id, operationId],
         );
-        return undefined;
+        return operationId;
       });
-      if (claim !== undefined) return claim;
-      plan.settle();
-      return true;
+      if (typeof result === 'number') plan.settle();
+      return result;
     },
     {
       ...catalogRequest,

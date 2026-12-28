@@ -748,6 +748,47 @@ test('undoing a waiting edit gives the next edit its own minute without ending t
   expect(await readFile(path, 'utf8')).toBe(edit);
 });
 
+test('a writer that saves the text of a waiting edit gives the next edit its own minute while the pass still runs', async () => {
+  const { rig, path, first } = await pageHeldForWriter();
+  const name = storedDocumentPath('note.md');
+  await rig.files.project();
+  for (let i = 1; i <= 7; i++) {
+    rig.advance(8_500);
+    await rig.settle();
+    await writeFile(path, first.replace('First.', `Run ${i}.`));
+    rig.files.nudge();
+    await rig.settle();
+  }
+  const page = `${first.replace('First.', 'Run 7.')}\nTyped.\n`;
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: page });
+  await writeFile(path, page);
+  const edit = page.replace('Page', 'Typed');
+  for (const file of ['z-1.md', 'z-2.md', 'z-3.md', 'z-4.md'])
+    await writeFile(join(rig.folder, file), `# ${file}\n`);
+  const seen: Record<string, string> = {};
+  const admit = LocalProjector.prototype.admitPublicationDestination;
+  const admission = vi
+    .spyOn(LocalProjector.prototype, 'admitPublicationDestination')
+    .mockImplementation(async function (this: LocalProjector, file, owner) {
+      seen[file.relPath] = await readFile(path, 'utf8');
+      if (file.relPath === 'z-2.md') {
+        await rig.writeThroughApp(name, edit);
+        rig.advance(501);
+      } else rig.advance(250);
+      return admit.call(this, file, owner);
+    });
+  onTestFinished(() => admission.mockRestore());
+
+  await rig.files.reconcileUnlessRefused(() => undefined);
+
+  expect(seen).toEqual({ 'z-1.md': page, 'z-2.md': page, 'z-3.md': page, 'z-4.md': page });
+  expect(await readFile(path, 'utf8')).toBe(page);
+  rig.advance(10_000);
+  await rig.settle();
+  expect(await readFile(path, 'utf8')).toBe(edit);
+  expect(rig.errors).toEqual([]);
+});
+
 test('another page saves without a full walk while a writer holds an empty or a partial file', async () => {
   const base = '# Page\n\nFirst.\n\nLast.\n';
   const rig = await openRig({

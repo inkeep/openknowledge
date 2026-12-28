@@ -1659,7 +1659,7 @@ export class LocalFileSync {
   }
 
   #pagesEditedInPlace(
-    mayWrite: (relPath: string) => boolean,
+    mayWrite: (relPath: string, operationId: number) => boolean,
   ): Promise<ReadonlyMap<string, SyncedFile>> {
     const { db, bindingId } = this.#options;
     return db.transaction(
@@ -1669,8 +1669,14 @@ export class LocalFileSync {
         if (binding === undefined) return edited;
         const { workspaceId } = binding;
         const custody = CustodyStore.fromTransaction(tx);
-        const pages = tx.query<{ rel_path: string; doc_id: string; file_identity: string | null }>(
-          `SELECT o.rel_path, o.doc_id, m.file_identity FROM local_projection_obligations o
+        const pages = tx.query<{
+          rel_path: string;
+          doc_id: string;
+          file_identity: string | null;
+          operation_id: number;
+        }>(
+          `SELECT o.rel_path, o.doc_id, m.file_identity, MAX(o.operation_id) AS operation_id
+          FROM local_projection_obligations o
           LEFT JOIN doc_mapping m ON m.workspace_id = ? AND m.doc_id = o.doc_id
           WHERE o.binding_id = ? AND o.generation = ? AND o.binding_epoch = ?
             AND o.settled_at IS NULL AND o.superseded_by IS NULL
@@ -1678,8 +1684,8 @@ export class LocalFileSync {
           HAVING MIN(m.rel_path IS o.rel_path) = 1 AND MAX(o.deleted) = 0`,
           [workspaceId, bindingId, binding.generation, binding.bindingEpoch],
         ).rows;
-        for (const { rel_path, doc_id, file_identity } of pages) {
-          if (!mayWrite(rel_path)) continue;
+        for (const { rel_path, doc_id, file_identity, operation_id } of pages) {
+          if (!mayWrite(rel_path, operation_id)) continue;
           const key = { workspaceId, docId: doc_id };
           const base = custody.readBase(key)?.baseBytes;
           if (base !== undefined && custody.readConflicts(key).length === 0)
@@ -3364,14 +3370,25 @@ export class LocalFileSync {
     };
     const files: ImportedFile[] = [];
     const writable = new Set<string>();
+    const operationsOnDisk = new Set<number>();
+    const publishTakenIn = async (docId: string, decision: AcceptedDecision): Promise<void> => {
+      if (decision.matchesFile) {
+        operationsOnDisk.add(decision.operationId);
+        this.#options.outsideWrites?.settledInPlace(docId);
+      }
+      await publishResident(docId, decision);
+    };
     const overtaken = new Set<string>();
     let folderRefusesWrites = false;
     let settledEarly = 0;
     const writeEditedPages = async (): Promise<void> => {
       const ready = new Set<string>();
       const edited = await this.#pagesEditedInPlace(
-        (relPath) =>
-          writable.has(relPath) && !inWaitingFolder(relPath) && tolerate?.(relPath) !== true,
+        (relPath, operationId) =>
+          !operationsOnDisk.has(operationId) &&
+          writable.has(relPath) &&
+          !inWaitingFolder(relPath) &&
+          tolerate?.(relPath) !== true,
       );
       for (const [relPath, synced] of edited)
         if (await stillHoldsSynced(join(root.path, relPath), synced)) ready.add(relPath);
@@ -3920,7 +3937,7 @@ export class LocalFileSync {
               for (const destination of renamedDestinationNames([{ from, to }]))
                 await retireUnboundResident(this.#options, destination);
               const { decision } = outcome;
-              if (decision.kind === 'accepted') await publishResident(candidate.doc_id, decision);
+              if (decision.kind === 'accepted') await publishTakenIn(candidate.doc_id, decision);
               else if (decision.kind !== 'unchanged' && decision.kind !== 'held')
                 conflicts.push(candidate.doc_id);
             }
@@ -3940,7 +3957,7 @@ export class LocalFileSync {
           if (adopted !== undefined) {
             if (adopted.kind === 'accepted') {
               accepted++;
-              await publishResident(owner, adopted);
+              await publishTakenIn(owner, adopted);
             } else if (adopted.kind !== 'unchanged') conflicts.push(owner);
             continue;
           }
@@ -3957,7 +3974,8 @@ export class LocalFileSync {
           embeds,
           obligationsSeen,
         );
-        if (created === true) {
+        if (typeof created === 'number') {
+          operationsOnDisk.add(created);
           const docId = storage.docRegistry.idForPath(documentPathOfFile(file.relPath));
           if (docId !== undefined)
             this.#options.outsideWrites?.rememberNewFile(file, { workspaceId, docId });
@@ -4049,7 +4067,7 @@ export class LocalFileSync {
         ingest(file);
         accepted++;
         writable.add(file.relPath);
-        await publishResident(docId, decision);
+        await publishTakenIn(docId, decision);
       } else if (decision.kind !== 'unchanged') conflicts.push(docId);
     }
     await yieldIfEventLoopStarved();
