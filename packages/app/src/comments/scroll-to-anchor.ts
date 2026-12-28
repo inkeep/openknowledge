@@ -3,10 +3,10 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import { headerHeightOverBodyRow } from '@/editor/frozen-header-geometry';
 import { startLanding, type TargetMetrics } from '@/editor/landing-controller';
+import { revealEditorTarget } from '@/editor/reveal-editor-target';
 import {
   claimScrollerForNavigation,
   type NavigationSeam,
-  runScrollNavigation,
 } from '@/editor/scroll-restore-coordination';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
@@ -117,9 +117,12 @@ export function scrollAnchorIntoView(
   if (!view) return false;
   let located = { doc: view.state.doc, range: locate(view.state.doc) };
   if (located.range === null) return false;
+  if (!claimScrollerForNavigation(documentPath, seam)) return false;
+  revealEditorTarget(view.domAtPos(located.range.from).node, view.dom);
   const container = findScrollContainer(view.dom);
   if (!container) {
-    return runScrollNavigation(documentPath, seam, () => editor.commands.scrollIntoView());
+    editor.commands.scrollIntoView();
+    return true;
   }
   const measure = (): AnchorViewport | null => {
     const { doc } = view.state;
@@ -129,35 +132,31 @@ export function scrollAnchorIntoView(
   const viewport = measure();
   if (viewport === null) return false;
   const delta = scrollDeltaForAnchor(viewport);
-  if (delta === 0) {
-    claimScrollerForNavigation(documentPath, seam);
-    return true;
-  }
+  if (delta === 0) return true;
   const isShown = () => view.dom.checkVisibility({ visibilityProperty: true });
   const measureTarget = (): TargetMetrics | null => {
     const current = isShown() ? measure() : null;
     return current && { top: container.scrollTop + restingDelta(current), height: 0 };
   };
   const needsLanding = !opts?.instant && Math.abs(delta) > container.clientHeight && isShown();
-  return runScrollNavigation(documentPath, seam, () => {
-    if (!needsLanding) {
-      container.scrollTo({
-        top: container.scrollTop + delta,
-        behavior: opts?.instant ? 'auto' : smoothScrollBehavior(),
-      });
-      return;
-    }
-    startLanding({
-      documentPath,
-      container,
-      contentColumn: view.dom,
-      measureTarget,
-      readyToSettle: () => measureTarget() !== null,
-      placement: 'top',
-      intent: 'toggle',
-      grade: 'exact',
-      landedMode: 'wysiwyg',
-      yieldsToNewLanding: true,
+  if (!needsLanding) {
+    container.scrollTo({
+      top: container.scrollTop + delta,
+      behavior: opts?.instant ? 'auto' : smoothScrollBehavior(),
     });
+    return true;
+  }
+  startLanding({
+    documentPath,
+    container,
+    contentColumn: view.dom,
+    measureTarget,
+    readyToSettle: () => measureTarget() !== null,
+    placement: 'top',
+    intent: 'toggle',
+    grade: 'exact',
+    landedMode: 'wysiwyg',
+    yieldsToNewLanding: true,
   });
+  return true;
 }

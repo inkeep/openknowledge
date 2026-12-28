@@ -2,7 +2,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { cleanup, fireEvent } from '@testing-library/react';
 import { Editor, isMacOS } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { FileAccessContext } from '@/cloud-web/file-access';
 import { PageListProvider } from '@/components/PageListContext';
@@ -11,6 +11,7 @@ import { BubbleMenuBar } from '@/editor/bubble-menu/BubbleMenuBar';
 import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
+import { startHeadingLanding } from '@/editor/heading-landing';
 import { InteractionLayerView } from '@/editor/interaction-layer';
 import { getInteractionLayer } from '@/editor/interaction-layer-host';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
@@ -19,6 +20,7 @@ import {
   buildSeededPatternDProvider,
   fakeClipboard,
 } from '@/editor/pattern-d-provider.test-helper';
+import { __resetScrollRestoreCoordination } from '@/editor/scroll-restore-coordination';
 import { buildPatternDConstructorOptions } from '@/editor/TiptapEditor';
 import { TableCellHandles } from '@/editor/table-controls/TableCellHandles';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
@@ -95,6 +97,64 @@ async function openPage(markdown: string) {
 function isShown(element: Element | null): boolean {
   return element?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) === true;
 }
+
+const FIND_KEYS = isMacOS() ? { metaKey: true, key: 'f' } : { ctrlKey: true, key: 'f' };
+
+test.each([
+  ['Find', FIND_KEYS],
+  ['Replace', isMacOS() ? { metaKey: true, altKey: true, key: 'f' } : { ctrlKey: true, key: 'h' }],
+] as const)('%s takes typing as soon as the shortcut returns', async (_, shortcut) => {
+  const { editor, query, paragraph, markdown } = await openPage('Spring planting.');
+  const before = markdown();
+  await userEvent.tripleClick(paragraph('Spring planting.'));
+  editor.view.dom.dispatchEvent(
+    new KeyboardEvent('keydown', { ...shortcut, bubbles: true, cancelable: true }),
+  );
+  const input = query.element();
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('Spring planting.');
+  await userEvent.keyboard('mint');
+  await expect.element(query).toHaveValue('mint');
+  expect(markdown()).toBe(before);
+});
+
+test('Find opened again right after Escape keeps the keyboard, and the page has it in between', async () => {
+  const { editor, query, paragraph } = await openPage('Spring planting.');
+  await userEvent.click(paragraph('Spring planting.'));
+  await userEvent.keyboard(FIND);
+  await expect.element(query).toHaveFocus();
+
+  fireEvent.keyDown(query.element(), { key: 'Escape' });
+  expect(query.query()).toBeNull();
+  const pageHadKeyboard = editor.view.hasFocus();
+  fireEvent.keyDown(editor.view.dom, FIND_KEYS);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+
+  expect(query.element()).toHaveFocus();
+  expect(pageHadKeyboard).toBe(true);
+});
+
+test('a match Find steps to stays in view while a jump to a heading in another tab is still settling', async () => {
+  onTestFinished(__resetScrollRestoreCoordination);
+  const { editor, bar, query, scroller } = await openPage(
+    '<Tabs>\n<Tab label="Herbs">\n\n## Basil\n\n</Tab>\n\n<Tab label="Roots">\n\nneedle\n\n</Tab>\n</Tabs>\n',
+  );
+  const heading = page.getByRole('heading', { name: 'Basil' }).element();
+  const pane = scroller.element();
+  assert(heading instanceof HTMLElement && pane instanceof HTMLElement);
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+
+  startHeadingLanding(DOC_NAME, heading, pane, editor.view.dom, 'outline');
+  fireEvent.keyDown(query.element(), { key: 'Enter' });
+  heading.dispatchEvent(new Event('load'));
+
+  expect(isShown(heading)).toBe(false);
+  await expect
+    .element(page.getByRole('tab', { name: 'Roots' }))
+    .toHaveAttribute('aria-selected', 'true');
+});
 
 test('the Find and Replace shortcuts bring typing back to an open Find, from the page and from its own fields', async () => {
   const { editor, bar, query, replacement, paragraph, markdown } = await openPage(

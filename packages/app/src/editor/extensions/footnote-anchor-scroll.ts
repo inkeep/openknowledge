@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { DOCUMENT_SCROLL_HOST_SELECTOR } from '@/editor/document-scrollports';
+import { revealEditorTarget } from '@/editor/reveal-editor-target';
 import {
   claimScrollerForNavigation,
   registerLandingScrollOwner,
@@ -67,16 +68,17 @@ export const FootnoteAnchorScroll = Extension.create({
               const targetId = href.slice(1);
               const selector = `#${CSS.escape(targetId)}`;
               if (forward) followedCitation = anchor.closest<HTMLElement>('[data-footnote-ref]');
-              const cameFrom =
-                followedCitation?.id === targetId && followedCitation.checkVisibility()
-                  ? followedCitation
-                  : null;
-              const definition = cameFrom ?? view.dom.querySelector<HTMLElement>(selector);
+              const cameFrom = followedCitation?.id === targetId ? followedCitation : null;
+              if (cameFrom) revealEditorTarget(cameFrom, view.dom);
+              const definition = cameFrom?.checkVisibility()
+                ? cameFrom
+                : view.dom.querySelector<HTMLElement>(selector);
               if (!definition) return true;
               const pane = forward ? view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) : null;
               const documentPath = pane ? getEditorPath(editor) : null;
               const claimedPath = editorHoldsDocument(editor) ? documentPath : null;
               if (claimedPath && !claimScrollerForNavigation(claimedPath, 'footnote')) return true;
+              revealEditorTarget(definition, view.dom);
               const result: unknown = definition.scrollIntoView({
                 behavior: smoothScrollBehavior(),
                 block: 'start',

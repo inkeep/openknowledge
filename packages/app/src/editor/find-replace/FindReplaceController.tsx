@@ -31,7 +31,8 @@ import { DIAGNOSTIC_PAGE, noteFindForDiagnostics } from '@/lib/local-diagnostics
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { mark } from '@/lib/perf/mark';
 import { changedRangeIsOnScreen } from '../agent-follow-scroll';
-import { runScrollNavigation } from '../scroll-restore-coordination';
+import { revealEditorTarget } from '../reveal-editor-target';
+import { claimScrollerForNavigation, runScrollNavigation } from '../scroll-restore-coordination';
 import { editorVisibleBand } from '../utils/editor-visible-region';
 import { getEditorView } from '../utils/get-editor-view';
 import { FindReplaceBar } from './FindReplaceBar';
@@ -185,13 +186,15 @@ function openFindForEditor(
   setFindState: Dispatch<SetStateAction<FindReplaceUiState>>,
 ): void {
   const selectedText = selectedTextForFind(editor);
-  setFindState((prev) => ({
-    ...prev,
-    open: true,
-    replaceOpen,
-    query: selectedText ?? prev.query,
-    activeIndex: 0,
-  }));
+  flushSync(() => {
+    setFindState((prev) => ({
+      ...prev,
+      open: true,
+      replaceOpen,
+      query: selectedText ?? prev.query,
+      activeIndex: 0,
+    }));
+  });
 }
 
 function closeFindForEditor(
@@ -203,7 +206,7 @@ function closeFindForEditor(
   const findHadFocus = document.activeElement?.closest('[data-find-overlay]') != null;
   if (editor && !editor.isDestroyed) {
     editor.commands.clearFindMatches();
-    editor.commands.focus(null, { scrollIntoView: false });
+    getEditorView(editor)?.focus();
   }
   setFindState((prev) => ({ ...prev, open: false, activeIndex: 0 }));
   setMatchSummary(EMPTY_MATCH_SUMMARY);
@@ -301,14 +304,12 @@ function revealMatch(editor: Editor, position: number): void {
   const view = getEditorView(editor);
   if (!view) return;
   const { node } = view.domAtPos(position);
-  for (let parent: Node | null = node; parent && parent !== view.dom; parent = parent.parentNode) {
-    if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true;
-  }
-  node.dispatchEvent(new Event('openknowledge:reveal-match', { bubbles: true }));
+  revealEditorTarget(node, view.dom);
 }
 
 function showActiveFindMatch(
   editor: Editor,
+  documentPath: string,
   cover: FindReplaceCover | null,
   action: 'step' | 'replace' | 'replaceAll',
 ): MatchVisit {
@@ -321,7 +322,10 @@ function showActiveFindMatch(
     requestCommentFindScroll();
     return 'seen';
   }
-  if (match && action !== 'replaceAll') revealMatch(editor, match.from);
+  if (match && action !== 'replaceAll') {
+    claimScrollerForNavigation(documentPath, 'find-match');
+    revealMatch(editor, match.from);
+  }
   cover?.onPageMatch();
   scrollActiveFindMatchIntoView(editor);
   return match && action !== 'replaceAll' ? 'seen' : 'unseen';
@@ -408,12 +412,6 @@ export function FindReplaceController({
     const control = controlsOf(barRef.current)[focusedControlRef.current];
     if (control?.matches(':disabled')) findInputRef.current?.focus();
   }, [matchSummary]);
-
-  useEffect(() => {
-    if (!findState.open || !findInputRef.current) return;
-    const handle = requestAnimationFrame(() => focusAndSelect(findInputRef.current));
-    return () => cancelAnimationFrame(handle);
-  }, [findState.open]);
 
   useEffect(() => {
     if (!findState.open || !isSourceMode) return;
@@ -516,7 +514,7 @@ export function FindReplaceController({
   }
 
   function step(previous: boolean) {
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || activePath === null) return;
     applyFindQueryToEditor();
     const isNew = visitRef.current === 'newWords';
     const isShown = visitRef.current === 'seen' || standOnShownMatch(editor, cover);
@@ -525,7 +523,7 @@ export function FindReplaceController({
       : isShown && !isNew
         ? editor.commands.selectNextFindMatch()
         : editor.commands.selectCurrentFindMatch();
-    if (didSelect) visitRef.current = showActiveFindMatch(editor, cover, 'step');
+    if (didSelect) visitRef.current = showActiveFindMatch(editor, activePath, cover, 'step');
     syncSummaryFromEditor();
   }
 
@@ -537,26 +535,13 @@ export function FindReplaceController({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!activePath || isSourceMode || event.defaultPrevented) return;
-      if (matchesKeyboardShortcut(event, 'find')) {
+      const replace = matchesKeyboardShortcut(event, 'replace');
+      if (replace || matchesKeyboardShortcut(event, 'find')) {
         if (isOverlayLayerOpen()) return;
         event.preventDefault();
-        if (findState.open) {
-          focusAndSelect(findInputRef.current);
-        } else {
-          openFindForEditor(editor, false, setFindState);
-        }
-        return;
-      }
-
-      if (matchesKeyboardShortcut(event, 'replace')) {
-        if (isOverlayLayerOpen()) return;
-        event.preventDefault();
-        if (findState.open) {
-          setFindState((prev) => ({ ...prev, replaceOpen: true }));
-          focusAndSelect(findInputRef.current);
-        } else {
-          openFindForEditor(editor, true, setFindState);
-        }
+        if (!findState.open) openFindForEditor(editor, replace, setFindState);
+        else if (replace) setFindState((prev) => ({ ...prev, replaceOpen: true }));
+        focusAndSelect(findInputRef.current);
         return;
       }
 
@@ -592,7 +577,7 @@ export function FindReplaceController({
           source?.commands?.openFind(source.view);
           return;
         }
-        if (!findState.open) flushSync(() => openFindForEditor(editor, false, setFindState));
+        if (!findState.open) openFindForEditor(editor, false, setFindState);
         focusAndSelect(findInputRef.current);
       },
     }),
@@ -604,18 +589,18 @@ export function FindReplaceController({
   }
 
   function replaceCurrent() {
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || activePath === null) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceCurrentFindMatch(findState.replacement);
-    if (didReplace) visitRef.current = showActiveFindMatch(editor, cover, 'replace');
+    if (didReplace) visitRef.current = showActiveFindMatch(editor, activePath, cover, 'replace');
     syncSummaryFromEditor();
   }
 
   function replaceAll() {
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || activePath === null) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceAllFindMatches(findState.replacement);
-    if (didReplace) visitRef.current = showActiveFindMatch(editor, cover, 'replaceAll');
+    if (didReplace) visitRef.current = showActiveFindMatch(editor, activePath, cover, 'replaceAll');
     syncSummaryFromEditor();
   }
 

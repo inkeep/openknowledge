@@ -126,7 +126,9 @@ export function Tabs({ id, children }: TabsProps) {
       const index = Array.from(root.querySelectorAll(SLOT_SELECTOR)).findIndex((slot) =>
         slot.contains(target),
       );
-      if (index >= 0) setActiveIndex(index);
+      if (index < 0) return;
+      root.dataset.activeIndex = String(index);
+      setActiveIndex(index);
     };
     root.addEventListener('openknowledge:reveal-match', revealPanel);
     return () => root.removeEventListener('openknowledge:reveal-match', revealPanel);

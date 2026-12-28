@@ -15,6 +15,7 @@ import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-
 import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
+import { createEditorClipboard } from '../clipboard';
 import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
 import { TableCellHandles } from './TableCellHandles';
@@ -809,6 +810,54 @@ describe.each(INSERTS)('$item', (insert) => {
     expect(tableText(editor)).toEqual(insert.besideMerged);
   });
 });
+
+test.each([
+  ['Row options', 'Prep\tAda\tOpen\tMay'],
+  ['Column options', 'Owner\nAda\nBo\nCy'],
+] as const)(
+  'after Escape from %s a letter leaves the marked cells as they are, Copy leaves the page where it was scrolled, and Undo brings back what Cut took out',
+  async (name, cells) => {
+    const editor = await mountTasks();
+    const clipboard = createEditorClipboard({});
+    clipboard.attach(editor.view);
+    editor.view.setProps(clipboard.editorProps);
+    await userEvent.click(page.getByText('Ada', { exact: true }));
+    const handle = page.getByRole('button', { name });
+    const menu = page.getByRole('menu', { name });
+    const table = tableText(editor);
+    await handle.click();
+    await expect.element(menu).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(menu).not.toBeInTheDocument();
+    await expect.element(handle).toHaveFocus();
+    await userEvent.keyboard('x');
+    expect(tableText(editor)).toEqual(table);
+
+    const taken: string[] = [];
+    const take = ({ type, clipboardData }: ClipboardEvent) =>
+      taken.push(`${type}: ${clipboardData?.getData('text/plain')}`);
+    editor.view.dom.addEventListener('copy', take);
+    editor.view.dom.addEventListener('cut', take);
+    editor.view.dom.style.paddingBottom = '200vh';
+    window.scrollTo(0, window.innerHeight);
+    const place = window.scrollY;
+    expect(handle.element().getBoundingClientRect().bottom).toBeLessThan(0);
+    await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+    expect(taken).toEqual([`copy: ${cells}`]);
+    await expect.element(handle).toHaveFocus();
+    expect(window.scrollY).toBe(place);
+    await userEvent.keyboard('x{Backspace}');
+    expect(tableText(editor)).toEqual(table);
+
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}x{/Shift}{/ControlOrMeta}');
+    await expect.element(handle).toHaveFocus();
+    await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+    expect(taken).toEqual([`copy: ${cells}`, `cut: ${cells}`]);
+    expect(tableText(editor).join(' ')).not.toContain('Ada');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(table);
+  },
+);
 
 test('each row and column option changes the table beside the cell in use', async () => {
   const { editor, rows } = await openTasks();

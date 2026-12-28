@@ -11,6 +11,7 @@ import { documentIndexOf } from '../document-index';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import { replayIntoProseMirror } from '../rename-focus-held-input';
+import { revealEditorTarget } from '../reveal-editor-target';
 
 vi.mock('@/lib/brain-listing', () => ({
   listBrainEntries: async () => ({ entries: [], truncated: false }),
@@ -175,6 +176,22 @@ test("a page opens on the first tab, a tab this person adds is the one shown, an
   await nextFrame();
   await nextFrame();
   await expectSelected('First');
+});
+
+test('a jump into the tab shown in place of a deleted one stays there when another tab is added', async () => {
+  const markdown = (...labels: string[]) =>
+    `<Tabs>\n${labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
+  const { editor, anotherWriterSaves } = openMarkdownPage(markdown('First', 'Second', 'Third'));
+  await tab('Third').click();
+  anotherWriterSaves(markdown('First', 'Second'));
+  await expect.element(tab('Third')).not.toBeInTheDocument();
+  await expectSelected('Second');
+
+  revealEditorTarget(page.getByText('Second text.').element(), editor.view.dom);
+  anotherWriterSaves(markdown('First', 'Second', 'Fourth'));
+
+  await expect.element(tab('Fourth')).toBeVisible();
+  await expectSelected('Second');
 });
 
 test('each block inside Tabs has one pill, blocks deeper down have none, and the pill of a block that is not a Tab opens its settings', async () => {

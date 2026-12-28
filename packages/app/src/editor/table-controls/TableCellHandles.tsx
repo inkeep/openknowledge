@@ -7,6 +7,7 @@ import {
   addColumnBefore,
   addRowAfter,
   addRowBefore,
+  CellSelection,
   type Rect,
   selectedRect,
 } from '@tiptap/pm/tables';
@@ -24,7 +25,13 @@ import {
   TableProperties,
   Trash2,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@/components/ui/base-button';
 import {
   DropdownMenu,
@@ -33,6 +40,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 import { putCursorInNewCells } from '../extensions/table-insert-commands';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
@@ -188,6 +196,19 @@ function computeActiveCell(editor: Editor): ActiveCell | null {
   };
 }
 
+function handCopyOrCutToPage(editor: Editor, event: ReactKeyboardEvent<HTMLButtonElement>): void {
+  if (!matchesPrimaryModifier(event) || event.altKey || event.shiftKey) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'c' && key !== 'x') return;
+  if (!(editor.state.selection instanceof CellSelection)) return;
+  const handle = event.currentTarget;
+  editor.view.focus();
+  if (key !== 'c') return;
+  editor.view.dom.addEventListener('copy', () => handle.focus({ preventScroll: true }), {
+    once: true,
+  });
+}
+
 function CellHandle({
   editor,
   anchor,
@@ -276,6 +297,7 @@ function CellHandle({
               <Button
                 variant="secondary"
                 onPointerDown={drag.onPointerDown}
+                onKeyDown={(event) => handCopyOrCutToPage(editor, event)}
                 className={cn(
                   'relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',
                   axis === 'column'

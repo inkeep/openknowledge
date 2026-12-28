@@ -1,5 +1,6 @@
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { type LandingHandle, startLanding } from './landing-controller';
+import { revealEditorTarget } from './reveal-editor-target';
 import { type NavigationSeam, runScrollNavigation } from './scroll-restore-coordination';
 
 function measureAutoSizedImage(image: HTMLImageElement): number {
@@ -48,6 +49,7 @@ export function startHeadingLanding(
   let landing: LandingHandle | null = null;
   const accepted = runScrollNavigation(documentPath, seam, () => {
     if (!container) {
+      revealEditorTarget(target, contentColumn);
       target.scrollIntoView({ behavior: smoothScrollBehavior(), block: 'start' });
       return;
     }
@@ -75,16 +77,15 @@ export function startHeadingLanding(
       documentPath,
       container,
       contentColumn,
-      measureTarget: () =>
-        target.isConnected
-          ? {
-              top:
-                target.getBoundingClientRect().top -
-                container.getBoundingClientRect().top +
-                container.scrollTop,
-              height: target.getBoundingClientRect().height,
-            }
-          : null,
+      measureTarget: () => {
+        if (!target.isConnected) return null;
+        if (!target.checkVisibility()) revealEditorTarget(target, contentColumn);
+        const rect = target.getBoundingClientRect();
+        return {
+          top: rect.top - container.getBoundingClientRect().top + container.scrollTop,
+          height: rect.height,
+        };
+      },
       placement: 'top',
       intent: 'toggle',
       grade: 'exact',

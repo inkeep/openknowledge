@@ -1,4 +1,10 @@
-import { expect, expectReadingPlace, test, toggleMode } from './_helpers';
+import {
+  expect,
+  expectReadingPlace,
+  test,
+  toggleMode,
+  waitForActiveProviderSynced,
+} from './_helpers';
 
 const PARAGRAPH = 'Synthetic paragraph for a section link. '.repeat(18).trim();
 const SECTIONS = Array.from(
@@ -72,4 +78,26 @@ test('a section link opens the page at its section and holds it while the page c
     { block: 'Section 20', top: 5 },
     'in Markdown, after the file list',
   );
+});
+
+test('opening a section address selects its tab as the page loads', async ({ page, api }) => {
+  await api.seedDocs([
+    {
+      name: 'planting',
+      markdown: `<Tabs>
+  <Tab label="Spring">
+    Sow seeds.
+  </Tab>
+  <Tab label="Summer">
+    ## Harvest
+
+    Pick ripe fruit.
+  </Tab>
+</Tabs>`,
+    },
+  ]);
+  await page.goto('/#/planting.md#harvest');
+  await waitForActiveProviderSynced(page);
+  const summer = page.getByRole('tabpanel', { name: 'Summer' });
+  await expect(summer.getByRole('heading', { name: 'Harvest' })).toBeInViewport();
 });
