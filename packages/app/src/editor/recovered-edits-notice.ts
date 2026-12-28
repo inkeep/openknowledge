@@ -29,6 +29,7 @@ import { type ToastAction, toast, toastId } from '../lib/toast';
 import {
   type RecoveredEdit,
   type RecoveryScope,
+  recordRecoveredEditAnnounced,
   recordRecoveredEditSaved,
   recoveredEditsDatabaseName,
   removeRecoveredEdit,
@@ -201,6 +202,15 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
   const pathKey = JSON.stringify([database ?? scope.namespace, edit.documentPath]);
   const copies = versionsByPath.get(pathKey) ?? new Set<ActiveCopy>();
   let savedPath = edit.savedPath;
+  let announced = edit.announced;
+  const onAnnounce = () => {
+    if (announced || !copies.has(activeCopy)) return;
+    announced = true;
+    render();
+    void recordRecoveredEditAnnounced(scope, edit.id).catch((error: unknown) =>
+      console.warn('[Recovery] could not record announcement', error),
+    );
+  };
   const ownBrain = resolveStorageNamespace() === scope.namespace ? getShownBrain() : null;
   let createsWithContent = false;
   let preferDownload = false;
@@ -392,7 +402,12 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
       offerRecoveryCopy(
         edit.reason === 'edit-refused'
           ? { ...offer, refused: true, detail: savedMessage }
-          : { ...offer, refused: false, detail: editMessage },
+          : {
+              ...offer,
+              refused: false,
+              detail: editMessage,
+              onAnnounce: announced ? undefined : onAnnounce,
+            },
       );
       return;
     }

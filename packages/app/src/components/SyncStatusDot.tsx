@@ -41,6 +41,7 @@ import { welcomeHref } from '@/components/welcome/welcome';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import {
   hostSyncStatus,
+  type RecoveryCopyOffer,
   recoveryCopyOffers,
   subscribeRecoveryCopyOffers,
 } from '@/editor/recovery-copy-offers';
@@ -476,14 +477,18 @@ function ManageStorageAction() {
   );
 }
 
-function RecoveryCopies() {
+function useShownRecoveries() {
   const recoveries = useSyncExternalStore(
     subscribeRecoveryCopyOffers,
     recoveryCopyOffers,
     recoveryCopyOffers,
   );
   const namespace = resolveStorageNamespace();
-  const shown = recoveries.filter((recovery) => recovery.namespace === namespace);
+  return recoveries.filter((recovery) => recovery.namespace === namespace);
+}
+
+function RecoveryCopies() {
+  const shown = useShownRecoveries();
   if (shown.length === 0) return null;
   return (
     <ul className="flex w-full flex-col gap-2" data-testid="sync-status-recovery-copies">
@@ -704,7 +709,17 @@ function openSyncStatusPopover(): void {
   for (const open of popoverOpeners) open();
 }
 
-function ShowPopoverAction() {
+function ShowPopoverAction({ kept }: { kept: readonly RecoveryCopyOffer[] }) {
+  const { saving: leaving } = useBrainNavigationState();
+  useEffect(() => {
+    const announce = () => {
+      if (leaving || document.hidden) return;
+      for (const copy of kept) copy.onAnnounce?.();
+    };
+    announce();
+    document.addEventListener('visibilitychange', announce);
+    return () => document.removeEventListener('visibilitychange', announce);
+  }, [kept, leaving]);
   return (
     <Button size="sm" variant="outline" onClick={openSyncStatusPopover}>
       <Trans>Show</Trans>
@@ -721,6 +736,7 @@ interface SyncToastRequest extends Pick<Notice, 'title' | 'description' | 'actio
   readonly content: string;
   readonly pool: SyncPool | null;
   readonly dismissible: boolean;
+  readonly kept?: readonly RecoveryCopyOffer[];
 }
 
 interface ShownSyncToast {
@@ -729,6 +745,7 @@ interface ShownSyncToast {
   pool: SyncPool | null;
   dismissed: boolean;
   changedSinceDismissed: boolean;
+  readonly announcedIds: Set<string>;
 }
 
 const shownSyncToasts = new Map<string, ShownSyncToast>();
@@ -775,7 +792,23 @@ function showSyncToasts(requests: readonly SyncToastRequest[]): void {
   for (const key of shownSyncToasts.keys()) if (!active.has(key)) closeSyncToast(key);
   for (const request of requests) {
     const { key, content, pool, title, description } = request;
-    const shown = shownSyncToasts.get(key);
+    const { kept = [] } = request;
+    let shown = shownSyncToasts.get(key);
+    const fresh = kept.filter(
+      (copy) => copy.onAnnounce !== undefined && !shown?.announcedIds.has(copy.id),
+    );
+    if (
+      kept.length > 0 &&
+      fresh.length === 0 &&
+      !kept.some((copy) => shown?.announcedIds.has(copy.id))
+    ) {
+      closeSyncToast(key);
+      continue;
+    }
+    if (fresh.length > 0 && shown?.dismissed) {
+      closeSyncToast(key);
+      shown = undefined;
+    }
     if (shown?.dismissed === true) {
       if (!shown.changedSinceDismissed && shown.content !== content) {
         shown.changedSinceDismissed = true;
@@ -783,17 +816,25 @@ function showSyncToasts(requests: readonly SyncToastRequest[]): void {
       }
       continue;
     }
-    if (shown !== undefined && shown.content === content && shown.pool === pool) continue;
+    if (
+      fresh.length === 0 &&
+      shown !== undefined &&
+      shown.content === content &&
+      shown.pool === pool
+    )
+      continue;
     const entry = shown ?? {
       id: toastId(`sync-status:${key}:${crypto.randomUUID()}`),
       content,
       pool,
       dismissed: false,
+      announcedIds: new Set<string>(),
       changedSinceDismissed: false,
     };
     entry.content = content;
     entry.pool = pool;
     shownSyncToasts.set(key, entry);
+    for (const copy of fresh) entry.announcedIds.add(copy.id);
     const onDismiss = () => {
       if (shownSyncToasts.get(key) !== entry) return;
       entry.dismissed = true;
@@ -854,13 +895,21 @@ function statusToast(
   brain: SyncBrainKind,
   pool: SyncPool | null,
   retryCreate: (documentPath: string) => void,
+  recoveries: readonly RecoveryCopyOffer[],
 ): SyncToastRequest {
+  const kept =
+    status.kind === 'edits-kept'
+      ? recoveries.filter(
+          (copy) => !copy.refused && status.documentPaths.includes(copy.documentPath),
+        )
+      : [];
   const opensPopover =
     status.kind === 'save-refused' ||
     status.kind === 'no-edit-access' ||
     status.kind === 'edits-kept';
   return {
     key: syncStatusKey(status),
+    kept,
     content: statusToastContent(status, brain),
     pool,
     title: <StatusTitle status={status} brain={brain} />,
@@ -870,7 +919,7 @@ function statusToast(
       main: {
         kind: 'owned',
         control: opensPopover ? (
-          <ShowPopoverAction />
+          <ShowPopoverAction kept={kept} />
         ) : (
           <StatusActions status={status} brain={brain} pool={pool} retryCreate={retryCreate} />
         ),
@@ -887,6 +936,7 @@ function useSyncStatusToasts(
   pool: SyncPool | null,
   retryCreate: (documentPath: string) => void,
 ): void {
+  const recoveries = useShownRecoveries();
   useEffect(() => {
     syncToastHosts += 1;
     return () => {
@@ -901,7 +951,7 @@ function useSyncStatusToasts(
       syncAlerts(issues, account).map((alert) =>
         'account' in alert
           ? accountToast(alert.account, signInUrl)
-          : statusToast(alert.status, alert.dismissible, brain, pool, retryCreate),
+          : statusToast(alert.status, alert.dismissible, brain, pool, retryCreate, recoveries),
       ),
     );
   });

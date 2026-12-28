@@ -55,6 +55,7 @@ export interface RecoveredEdit {
   branch: string;
   markdown: string;
   savedAt: number;
+  announced?: true;
   reason?: RecoveredEditReason;
   editorKind?: DocumentEditorKind;
   savedPath?: string;
@@ -229,6 +230,7 @@ export async function saveRecoveredEdit(
 async function updateRecoveredEdit(
   scope: RecoveryScope,
   id: string,
+  purpose: 'save' | 'announcement',
   update: (edit: RecoveredEdit) => void,
 ): Promise<boolean> {
   const db = await openRecoveryDb(scope);
@@ -241,7 +243,7 @@ async function updateRecoveredEdit(
       request.onsuccess = () => {
         const stored = request.result as StoredEdit | undefined;
         const edit = stored && readEdit(stored);
-        if (edit && edit.savedPath === undefined) {
+        if (edit && (purpose === 'announcement' || edit.savedPath === undefined)) {
           update(edit);
           store.put(storedEdit(edit));
           retained = true;
@@ -256,6 +258,12 @@ async function updateRecoveredEdit(
   }
 }
 
+export function recordRecoveredEditAnnounced(scope: RecoveryScope, id: string): Promise<boolean> {
+  return updateRecoveredEdit(scope, id, 'announcement', (edit) => {
+    edit.announced = true;
+  });
+}
+
 type RecoveredSaveAttempt = NonNullable<RecoveredEdit['saveAttempt']> & {
   readonly status: 'new' | 'resuming' | 'expired';
 };
@@ -266,7 +274,7 @@ export async function prepareRecoveredEditSave(
   path: string,
 ): Promise<RecoveredSaveAttempt | undefined> {
   let attempt: RecoveredSaveAttempt | undefined;
-  await updateRecoveredEdit(scope, id, (edit) => {
+  await updateRecoveredEdit(scope, id, 'save', (edit) => {
     const existing = edit.saveAttempt;
     if (existing === undefined) {
       edit.saveAttempt = { path, idempotencyKey: randomUUID(), firstSentAt: Date.now() };
@@ -289,7 +297,7 @@ export async function releaseUnappliedRecoveredEditSave(
   idempotencyKey: string,
 ): Promise<boolean> {
   let released = false;
-  await updateRecoveredEdit(scope, id, (edit) => {
+  await updateRecoveredEdit(scope, id, 'save', (edit) => {
     const attempt = edit.saveAttempt;
     if (attempt?.idempotencyKey !== idempotencyKey) return;
     const remaining = (attempt.unconfirmedSends ?? 1) - 1;
@@ -308,7 +316,7 @@ export function recordRecoveredEditSaved(
   id: string,
   documentPath: string,
 ): Promise<boolean> {
-  return updateRecoveredEdit(scope, id, (edit) => {
+  return updateRecoveredEdit(scope, id, 'save', (edit) => {
     edit.savedPath = documentPath;
     delete edit.saveAttempt;
   });

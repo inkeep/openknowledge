@@ -18,6 +18,7 @@ export interface RecoveryCopyActions {
 
 export type RecoveryCopyOffer = RecoveryCopyActions & {
   readonly id: string;
+  readonly onAnnounce?: () => void;
   readonly namespace: string | null;
 } & (
     | { readonly refused: true; readonly detail: string | ReactElement | undefined }
