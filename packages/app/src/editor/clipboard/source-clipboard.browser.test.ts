@@ -285,6 +285,17 @@ test.each([
     ofTex('\\text{$a$$b$}'),
     'Spot\n\n$$$\n\\text{$a$$b$}\n$$$\n\n finish',
   ],
+  ['one line of code', '<pre><code>ship</code></pre>', 'Spotship finish'],
+  [
+    'a command with its line ending',
+    '<pre><code>make all\n</code></pre><br class="Apple-interchange-newline">',
+    'Spotmake all finish',
+  ],
+  [
+    'a one-line command and the instruction that follows',
+    '<pre><code>make all</code></pre><p>Then restart.</p>',
+    'Spot\n\n```\nmake all\n```\n\nThen restart.\n finish',
+  ],
   ['a heading with text', '<h2>Title</h2><p>text</p>', 'Spot\n\n## Title\n\ntext\n finish'],
   [
     'text with a list',
@@ -373,6 +384,11 @@ test.each([
   ['a line with a blank line behind it', `<p>a | b</p><p>&nbsp;</p>${END_OF_LINE}`, 'a \\| b'],
   ['a formula with a line separator', ofTex('x\u2028y'), '$x\u2028y$'],
   ['formatted words', '<p>rich <b>html</b></p>', 'rich **html**'],
+  [
+    'a command with bars',
+    "<pre><code>grep 'a\\|b' log | wc</code></pre>",
+    "grep 'a\\|b' log \\| wc",
+  ],
 ])('%s pasted into a row of a table stays in its cell', (_what, html, pasted) => {
   const [before, after] = ['| a | b |\n| - | - |\n| draft', ' | kept |\n| c | d |\n'];
   const { view, ytext } = openMarkdown(before + after, { anchor: before.length });
@@ -383,6 +399,34 @@ test.each([
 });
 
 const ALIGNED = '| a | b |\n| - | - |\n';
+
+const COMMAND = '```\nship\n```';
+
+test.each([
+  ['before a heading', '‸## Release', `${COMMAND}\n\n## Release`],
+  ['before a bullet', '‸- Release', `${COMMAND}\n\n- Release`],
+  ['before a numbered item', '‸1. Release', `${COMMAND}\n\n1. Release`],
+  ['before a quote', '‸> Release', `${COMMAND}\n\n> Release`],
+  ['before a table', `‸${ALIGNED}`, `${COMMAND}\n\n${ALIGNED}`],
+  ['after a table', `${ALIGNED}| c | d |‸`, `${ALIGNED}| c | d |\n\n${COMMAND}\n`],
+  ['at an empty bullet', '- ‸', '- ```\n  ship\n  ```\n'],
+  ['behind inline code', '`make`‸', '`make`ship'],
+  ['in an empty cell', `${ALIGNED}| ‸ |  |`, `${ALIGNED}| ship |  |`],
+])('pasting a command %s keeps the surrounding Markdown', (_where, page, expected) => {
+  const { view, ytext } = openMarkdown(page.replace('‸', ''), { anchor: page.indexOf('‸') });
+
+  send(view, 'paste', clipboardWith({ 'text/html': '<pre><code>ship</code></pre>' }));
+
+  expect(ytext.toString()).toBe(expected);
+});
+
+test('a command pasted over another one stays between its backticks', () => {
+  const { view, ytext } = openMarkdown('Run `make` now.', { anchor: 5, head: 9 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': '<pre><code>ship</code></pre>' }));
+
+  expect(ytext.toString()).toBe('Run `ship` now.');
+});
 
 test.each([
   ['in the header', '| a‸ | b |\n| - | - |\n| c | d |', '| a$x$ | b |\n| - | - |\n| c | d |'],

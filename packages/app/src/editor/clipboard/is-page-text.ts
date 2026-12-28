@@ -43,6 +43,13 @@ export function isPageText(
   try {
     const page = htmlToMdast(html);
     if (isFromEditor) return isNothingButCode(page, plain);
+    if (
+      !isNotion &&
+      /<su[bp]\b|vertical-align\s*:\s*(?:super|sub)/i.test(html) &&
+      !/<su[bp]\b/i.test(plain) &&
+      scriptCount(page.children.map((block) => textOf(block)).join('\n')) > scriptCount(plain)
+    )
+      return true;
     const inPage = countFormatting(page);
     if (inPage.size === 0) return false;
     if (isOnlyCode(page)) {
@@ -70,6 +77,16 @@ export function isPageText(
     });
     return stage === 'mdManagerParse';
   }
+}
+
+function scriptCount(text: string): number {
+  let count = 0;
+  for (const [, group, digits] of text.matchAll(
+    /[¹²³\u2070-\u209f\p{Lm}]|[\^_](?:\(([^()\n]+)\)|([+−–-]?(?:\d*\.)?\d+|[+−–-])|(?=\p{L}))/gu,
+  )) {
+    count += (group ?? digits)?.length ?? 1;
+  }
+  return count;
 }
 
 const PLAIN_TEXT_LANGUAGES: ReadonlySet<string> = new Set(['plaintext', 'plain']);

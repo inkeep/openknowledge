@@ -19,6 +19,7 @@ import {
   copiedWebLine,
   htmlSayingMoreThanPlainText,
   isCopyOfMarkdownView,
+  onlyCodeIn,
   withoutLineEnd,
 } from './html-flavor.ts';
 import {
@@ -298,7 +299,13 @@ function tryBranchDHtml(
     });
     return false;
   }
-  const cell = isInCell(view.state) ? wordsForCell(mdast) : null;
+  const inCell = isInCell(view.state);
+  const code = onlyCodeIn(mdast);
+  if (code && (inCell || isBehindWords(view.state))) {
+    insertMarkdown(view, inCell ? withEscapedBars(code) : code);
+    return true;
+  }
+  const cell = inCell ? wordsForCell(mdast) : null;
   let markdown: string;
   try {
     markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
@@ -376,6 +383,17 @@ const BLOCK_LINE_RE =
   /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%\s*$)/;
 
 const LINE_START_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
+
+function withEscapedBars(code: string): string {
+  return code.replace(/(\\*)\|/g, (bar, slashes) => (slashes.length % 2 === 0 ? `\\${bar}` : bar));
+}
+
+function isBehindWords({ doc, selection }: EditorState): boolean {
+  if (selection.ranges.length > 1) return false;
+  const { from } = selection.main;
+  const before = doc.sliceString(doc.lineAt(from).from, from);
+  return /[^\s|]\s*$/.test(before.replace(LINE_START_RE, ''));
+}
 
 function keepsLineEnd({ doc, selection }: EditorState): boolean {
   if (selection.ranges.length > 1) return true;

@@ -1,4 +1,7 @@
-import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import {
+  HTML_MAX_BYTES,
+  type htmlToMdast,
+} from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { ResolvedPos } from '@tiptap/pm/model';
 
 const CLIPBOARD_WRAPPER_RE = /<!--(?:Start|End)Fragment-->|<\/?(?:html|head|body|meta)\b[^>]*>/gi;
@@ -10,6 +13,18 @@ function withoutWrapper(flavor: string): string {
 export function htmlSayingMoreThanPlainText(dt: DataTransfer): string {
   const html = dt.getData('text/html');
   return withoutWrapper(html) === withoutWrapper(dt.getData('text/plain')) ? '' : html;
+}
+
+export function onlyCodeIn({ children }: ReturnType<typeof htmlToMdast>): string {
+  const [block, end] = children;
+  if (block?.type !== 'code' || children.length > 2) return '';
+  if (end && (end.type !== 'paragraph' || end.children.length > 0)) return '';
+  return singleCodeLine(block.value);
+}
+
+export function singleCodeLine(text: string): string {
+  const line = text.replace(/\n$/, '');
+  return line.trim() && !line.includes('\n') ? line : '';
 }
 
 const MARKDOWN_VIEW_COPY_RE =
@@ -38,12 +53,20 @@ export function withoutLineEnd(plain: string): string {
   return plain.replace(/[\r\n]+$/, '');
 }
 
-export function isBeforeFirstWord({ parent, parentOffset }: ResolvedPos): boolean {
-  const textOf = (from: number, to: number) =>
-    parent.textBetween(from, to, '\n', (leaf) =>
-      leaf.type.name === 'hardBreak' ? '\n' : '\ufffc',
-    );
-  const before = textOf(0, parentOffset);
-  const isBehindWords = /\S/.test(before.slice(before.lastIndexOf('\n') + 1));
-  return !isBehindWords && /^[^\S\n]*\S/.test(textOf(parentOffset, parent.content.size));
+export function hasTextOnLine(
+  { parent, parentOffset }: ResolvedPos,
+  side: 'before' | 'after',
+): boolean {
+  const before = side === 'before';
+  const text = parent.textBetween(
+    before ? 0 : parentOffset,
+    before ? parentOffset : parent.content.size,
+    '\n',
+    (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : '\ufffc'),
+  );
+  return before ? /\S/.test(text.slice(text.lastIndexOf('\n') + 1)) : /^[^\S\n]*\S/.test(text);
+}
+
+export function isBeforeFirstWord(pos: ResolvedPos): boolean {
+  return !hasTextOnLine(pos, 'before') && hasTextOnLine(pos, 'after');
 }

@@ -425,6 +425,31 @@ const selectedFormula =
 describe('text that reads as Markdown beside HTML', () => {
   test.each<[string, Clipboard, string]>([
     [
+      'indices next to charges already written as superscripts',
+      {
+        'text/plain': '1. SO4²⁻\n\n2. NH4⁺',
+        'text/html': '<p>1. SO<sub>4</sub>²⁻</p><p>2. NH<sub>4</sub>⁺</p>',
+      },
+      '1\\. SO₄²⁻\n\n2\\. NH₄⁺',
+    ],
+    [
+      'numbered questions with powers and ordinary digits',
+      {
+        'text/plain': '1. 43 = ___\n\n2. 72 = ___',
+        'text/html': '<p>1. 4<sup>3</sup> = ___</p><p>2. 7<sup>2</sup> = ___</p>',
+      },
+      '1\\. 4³ = \\_\\_\\_\n\n2\\. 7² = \\_\\_\\_',
+    ],
+    [
+      'a list with a missing index beside an existing power',
+      {
+        'text/plain': '1. 3² or vz?\n\n2. Compare.',
+        'text/html':
+          '<p>1. 3² or v<span style="vertical-align:sub">z</span>?</p><p>2. Compare.</p>',
+      },
+      '1\\. 3² or v\\_z?\n\n2\\. Compare.',
+    ],
+    [
       'a page whose code has comments',
       {
         'text/plain': 'Water the beds:\n\n# every morning\n# and evening\nwater --all',
@@ -763,6 +788,36 @@ describe('text that reads as Markdown beside HTML', () => {
       'footnote',
       '- Order seeds[^1]\n\n[^1]: Early',
       '<ul><li>Order seeds<sup><a href="#fn-1">1</a></sup></li></ul><section><ol><li>Early</li></ol></section>',
+    ],
+    [
+      'footnote numbered in three digits',
+      '- High tide[^125]\n\n[^125]: Check again.',
+      '<ul><li>High tide<sup><a href="#fn-125">125</a></sup></li></ul><section><ol><li>Check again.</li></ol></section>',
+    ],
+    [
+      'grouped power already written with a caret',
+      '1. 4^(x+1)\n2. Compare',
+      '<p>1. 4<sup>x+1</sup></p><p>2. Compare</p>',
+    ],
+    [
+      'word already written as a power',
+      '1. e^rate\n2. Compare',
+      '<p>1. e<sup>rate</sup></p><p>2. Compare</p>',
+    ],
+    [
+      'grouped index and a negative power already written with their signs',
+      '1. a_(n-3) or 10^-3\n2. Compare',
+      '<p>1. a<sub>n-3</sub> or 10<sup>−3</sup></p><p>2. Compare</p>',
+    ],
+    [
+      'charge and a power without a leading zero already written with a caret',
+      '1. Na^+ or 10^-.5\n2. Compare',
+      '<p>1. Na<sup>+</sup> or 10<sup>−.5</sup></p><p>2. Compare</p>',
+    ],
+    [
+      'power already written with a caret',
+      '1. 10^23 km\n2. Compare',
+      '<p>1. 10<sup>23</sup> km</p><p>2. Compare</p>',
     ],
     [
       'picture by reference',
@@ -1282,9 +1337,81 @@ test.each([
 
 const fromVsCode: Clipboard = {
   'vscode-editor-data': '{"mode":"js"}',
-  'text/plain': 'blue',
+  'text/plain': 'red\nblue',
 };
 const asMarkdown = (markdown: string): Clipboard => ({ 'text/x-gfm': markdown });
+
+test.each<[string, Clipboard]>([
+  ['a manual', { 'text/html': '<pre><code>make all</code></pre>' }],
+  [
+    'a triple click in a manual',
+    {
+      'text/plain': 'make all\n',
+      'text/html': '<pre><code>make all\n</code></pre><br class="Apple-interchange-newline">',
+    },
+  ],
+  ['VS Code', { 'vscode-editor-data': '{"mode":"shellscript"}', 'text/plain': 'make all\r\n' }],
+])('a command from %s replaces a word as inline code', (_where, clipboard) => {
+  const editor = editorWith('Run this first.');
+  selectText(editor, 'this');
+  paste(editor, clipboard);
+
+  expect(typedInto(editor, '!')).toBe('Run `make all`! first.');
+});
+
+test.each([
+  ['@`make`', '`ship` `make`'],
+  ['`make`@', '`make` `ship`'],
+])('a command beside inline code stays separate in %s', (page, expected) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+  paste(editor, { 'text/html': '<pre><code>ship</code></pre>' });
+
+  expect(mdManager.serialize(editor.getJSON()).trim()).toBe(expected);
+});
+
+test.each([
+  [' then ', '`make` `ship` `test`'],
+  [' then test', '`make` `ship`'],
+  ['make', '`ship` then `test`'],
+  ['ake', '`mship` then `test`'],
+])('a command pasted over "%s" joins only the code it stands in', (words, expected) => {
+  const editor = editorWith('`make` then `test`');
+  const from = 1 + editor.state.doc.textContent.indexOf(words);
+  editor.commands.setTextSelection({ from, to: from + words.length });
+  paste(editor, { 'text/html': '<pre><code>ship</code></pre>' });
+
+  expect(mdManager.serialize(editor.getJSON()).trim()).toBe(expected);
+});
+
+test('a command on a line of spaces stays a code block', () => {
+  const editor = editorWith('');
+  editor.view.dispatch(editor.state.tr.insertText('   '));
+  paste(editor, { 'text/html': '<pre><code>ship</code></pre>' });
+
+  expect(typedInto(editor, '!')).toContain('```\nship!\n```');
+});
+
+test('a command on a blank line between hard breaks stays a code block', () => {
+  const editor = editorWith('');
+  placeCaret(editor, 'Start\\\n@\\\nEnd.');
+  paste(editor, { 'text/html': '<pre><code>ship</code></pre>' });
+
+  expect(typedInto(editor, '!')).toBe('Start<br />\n\n```\nship!\n```\n\n\\\nEnd.');
+});
+
+test.each([
+  ['one@two', 'one`blue`!two'],
+  ['one@\n\ntwo', 'one`blue`!\n\ntwo'],
+  ['one\n\n@two', 'one\n\n`blue`!two'],
+  ['## @one', '## `blue`!one'],
+])('one word from VS Code joins the text in %s', (page, expected) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+  paste(editor, { ...fromVsCode, 'text/plain': 'blue' });
+
+  expect(typedInto(editor, '!')).toBe(expected);
+});
 
 describe('plain text under the name of HTML', () => {
   const fromPdf = 'Water the beds\n and rest.\nTools & seeds';
@@ -1322,6 +1449,11 @@ describe('plain text under the name of HTML', () => {
 
 describe('typing goes on behind pasted blocks', () => {
   test.each<[string, Clipboard, string]>([
+    [
+      'a one-line command and the instruction that follows',
+      { 'text/html': '<pre><code>make all</code></pre><p>Then restart.</p>' },
+      '```\nmake all\n```\n\nThen restart.!',
+    ],
     ['two paragraphs', asMarkdown('red\n\nblue'), 'red\n\nblue!'],
     [
       'two paragraphs of a web page',
@@ -1333,7 +1465,7 @@ describe('typing goes on behind pasted blocks', () => {
     ['a quote', asMarkdown('> red\n>\n> blue'), '> red\n>\n> blue!'],
     ['a heading', asMarkdown('## blue'), '## blue!'],
     ['a code block', asMarkdown('```js\nblue\n```'), '```js\nblue!\n```'],
-    ['code from VS Code', fromVsCode, '```js\nblue!\n```'],
+    ['code from VS Code', fromVsCode, '```js\nred\nblue!\n```'],
   ])('%s', (_name, clipboard, typed) => {
     for (const page of ['one\n\n@\n\ntwo', 'one@two', 'one@\n\ntwo', 'one\n\n@two']) {
       const editor = editorWith('');
@@ -1406,7 +1538,7 @@ describe('typing goes on behind pasted blocks', () => {
     test.each<[string, Clipboard, string[]]>([
       ['two paragraphs', asMarkdown('red\n\nblue'), blocks],
       ['a list', asMarkdown('- red\n- blue'), blocks],
-      ['code from VS Code', fromVsCode, ['codeBlock: blue!']],
+      ['code from VS Code', fromVsCode, ['codeBlock: red\nblue!']],
       [
         'blocks of another editor',
         { 'text/html': fromProseMirror('<p>red</p><p>blue</p>') },

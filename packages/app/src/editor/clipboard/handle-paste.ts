@@ -39,9 +39,12 @@ import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import {
   copiedWebLine,
+  hasTextOnLine,
   htmlSayingMoreThanPlainText,
   isBeforeFirstWord,
   isCopyOfMarkdownView,
+  onlyCodeIn,
+  singleCodeLine,
   withoutLineEnd,
 } from './html-flavor.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
@@ -288,7 +291,11 @@ function handleDropOrPaste(
   }
 
   const docBefore = view.state.doc;
-  if (mdast && tryBranchHtml(view, mdast, html, cells?.rows ?? 0, deps, source, plain)) {
+  if (
+    mdast &&
+    (insertLineOfCode(view, onlyCodeIn(mdast)) ||
+      tryBranchHtml(view, mdast, html, cells?.rows ?? 0, deps, source, plain))
+  ) {
     logSourceDetected({
       view: 'wysiwyg',
       branch: 'D',
@@ -546,14 +553,36 @@ function insertPlainText(view: EditorView, text: string): void {
   view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
 
-function joinCopiedCode(view: EditorView, slice: Slice): boolean {
-  const { selection, tr } = view.state;
+function leavesText({ selection }: EditorState): boolean {
   const { $from, $to } = selection;
-  const isTextLeft = $from.parentOffset > 0 || $to.parentOffset < $to.parent.content.size;
+  return (
+    selection instanceof TextSelection &&
+    ($from.parentOffset > 0 || $to.parentOffset < $to.parent.content.size)
+  );
+}
+
+function insertLineOfCode(view: EditorView, line: string): boolean {
+  if (!line || !leavesText(view.state)) return false;
+  const { schema, tr, storedMarks, selection } = view.state;
+  const { $from, $to } = selection;
+  if (!hasTextOnLine($from, 'before') && !hasTextOnLine($to, 'after')) return false;
+  const { code } = schema.marks;
+  const isCode = (node: ProseMirrorNode | null) => code.isInSet(node?.marks ?? []) !== undefined;
+  const words = [schema.text(line, [code.create()])];
+  if (isCode($from.nodeBefore) && !isCode($from.nodeAfter)) words.unshift(schema.text(' '));
+  if (isCode($to.nodeAfter) && !isCode($to.nodeBefore)) words.push(schema.text(' '));
+  tr.replaceSelection(new Slice(Fragment.fromArray(words), 0, 0)).ensureMarks(
+    storedMarks ?? $from.marks(),
+  );
+  view.dispatch(tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+  return true;
+}
+
+function joinCopiedCode(view: EditorView, slice: Slice): boolean {
   const code = codeOfOneBlock(slice);
-  if (!code || !isTextLeft || !(selection instanceof TextSelection)) return false;
+  if (!code || !leavesText(view.state)) return false;
   view.dispatch(
-    tr
+    view.state.tr
       .replaceSelection(new Slice(code.content, 0, 0))
       .setMeta(PREVENT_AUTOLINK_META, true)
       .scrollIntoView(),
@@ -575,6 +604,7 @@ function tryBranchA(
     const lang = LANG_IDENT.test(rawLang) ? rawLang : '';
     const codeBlockType = view.state.schema.nodes.codeBlock;
     if (!codeBlockType) return false;
+    if (insertLineOfCode(view, singleCodeLine(text))) return true;
     const codeNode = codeBlockType.create(
       { language: lang },
       text ? view.state.schema.text(text) : null,

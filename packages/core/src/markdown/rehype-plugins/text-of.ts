@@ -1,6 +1,9 @@
-import type { Element, ElementContent, Root } from 'hast';
+import type { Element, ElementContent, Root, RootContent } from 'hast';
 
-export function textOf(node: ElementContent): string {
+export const BLOCK =
+  /^(?:address|article|aside|blockquote|center|d[dlt]|details|div|fieldset|figcaption|figure|footer|form|h[1-6r]|header|li|main|menu|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
+
+export function textOf(node: ElementContent | RootContent): string {
   if (node.type === 'element') return node.children.map(textOf).join('');
   return node.type === 'text' ? node.value : '';
 }

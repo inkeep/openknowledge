@@ -24,6 +24,7 @@ import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
 import { rehypeDropPicturesWithoutAddress } from './rehype-plugins/drop-pictures-without-address.ts';
 import { rehypeEndCodeLinesOnce } from './rehype-plugins/end-code-lines-once.ts';
 import { rehypeHeadFirstRow } from './rehype-plugins/head-first-row.ts';
+import { rehypeKeepTypedLines } from './rehype-plugins/keep-typed-lines.ts';
 import { rehypeLiftFormulas } from './rehype-plugins/lift-formulas.ts';
 import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
 import { rehypeNameCodeBlocks } from './rehype-plugins/name-code-blocks.ts';
@@ -398,6 +399,9 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
     processor.use(plugin);
   }
 
+  if (!options?.bounded && html.includes('\n') && /white-space/i.test(html)) {
+    processor.use(rehypeKeepTypedLines);
+  }
   processor.use(rehypeEndCodeLinesOnce);
   processor.use(rehypeNameCodeBlocks);
   processor.use(rehypeDropPicturesWithoutAddress);

@@ -233,3 +233,23 @@ describe('a block selected by its handle', () => {
     expect(marks).toBe(2);
   });
 });
+
+test.each([
+  ['mathInline', 'Speed $v=t$ here.', 'Try $v=t$ again.\n'],
+  ['footnoteReference', 'Rate[^1] now.\n\n[^1]: Price details.', 'Try [^1] again.\n'],
+])('a selected %s replaces a word inside a sentence', async (type, source, expected) => {
+  const { saved } = await pasted(
+    source,
+    (editor) => {
+      const { doc, tr } = editor.state;
+      doc.descendants((node, pos) => {
+        if (node.type.name === type)
+          editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, pos)));
+      });
+    },
+    'Try this again.',
+    range(startOf('this'), endOf('this')),
+  );
+
+  expect(saved).toBe(expected);
+});

@@ -74,6 +74,6 @@ function splitAtBlocks(paragraph: Element): Element[] {
   return blocks;
 }
 
-function isBlockFormula(node: ElementContent): node is Element {
+export function isBlockFormula(node: ElementContent): node is Element & { tagName: 'math' } {
   return node.type === 'element' && node.tagName === 'math' && node.properties.display === 'block';
 }

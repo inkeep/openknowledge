@@ -54,7 +54,11 @@ function stripMsoAttributes(el: Element): void {
 
   const style = props.style;
   if (typeof style === 'string' && /mso-/i.test(style)) {
-    delete props.style;
+    const kept = style
+      .split(';')
+      .filter((part) => /^\s*(?:white-space(?:-collapse)?|vertical-align)\s*:/i.test(part));
+    if (kept.length) props.style = kept.join(';');
+    else delete props.style;
   }
 
   for (const key of Object.keys(props)) {

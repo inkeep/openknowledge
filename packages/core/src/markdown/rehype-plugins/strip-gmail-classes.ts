@@ -1,5 +1,7 @@
 import type { Element, Root } from 'hast';
 import type { Plugin } from 'unified';
+import { styleValue } from './style-value.ts';
+import { textOf } from './text-of.ts';
 
 const GMAIL_CLASS_RE = /^gmail_/;
 
@@ -59,6 +61,11 @@ function stripGmailClasses(el: Element): void {
 function isTrivialLtrDiv(el: Element): boolean {
   if (el.tagName !== 'div') return false;
   if (el.properties?.dir !== 'ltr') return false;
+  if (
+    (styleValue(el, 'white-space') || styleValue(el, 'white-space-collapse')) &&
+    textOf(el).includes('\n')
+  )
+    return false;
   const cls = el.properties?.className;
   if (cls != null && !(Array.isArray(cls) && cls.length === 0)) return false;
   const elChildren = el.children.filter((c) => (c as Element).type === 'element');

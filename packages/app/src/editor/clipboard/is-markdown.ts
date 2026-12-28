@@ -42,6 +42,8 @@ const SIGNS_IN_TEXT = [
   SINGLE_UNDER_EM_RE,
 ];
 const SECTION_TITLE_RE = /^#{2,6} .*\n[ \t]*$/m;
+const PROSE_RE = /^[^\p{L}\p{N}]*[\p{Lu}\p{Lo}]|[\p{L}\p{N}]\.$|[!?…]$/u;
+const TITLE_ALONE_RE = /(?<=^|\n[ \t]*\n)# .*(?=\n[ \t]*\n)/g;
 const LIST_OR_TABLE_LINE_RE =
   /^[ \t]*(?:(?!(?:\*[ \t]+){3,}[^*\s])[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
 const ASSIGNMENT_RE = /^[ \t]*(?:export )?[\w.-]+[ \t]*=/;
@@ -153,7 +155,10 @@ function isMarkedUpText(sample: string): boolean {
   const isFenced = FENCE_RE.test(sample) || TILDE_FENCE_RE.test(sample);
   if (SECTION_TITLE_RE.test(sample) && (isFenced || !isMostlySettings(filled))) return true;
   if (!SIGNS_IN_TEXT.some((sign) => sign.test(sample))) return false;
-  return filled.filter(isWritten).length * 3 >= filled.length * 2;
+  const written = filled.filter(isWritten);
+  const prose = written.filter((line) => LIST_OR_TABLE_LINE_RE.test(line) || PROSE_RE.test(line));
+  const titles = Math.min(sample.match(TITLE_ALONE_RE)?.length ?? 0, prose.length);
+  return (written.length + titles) * 3 >= filled.length * 2;
 }
 
 export function isMarkdownInCodeBlock(text: string): boolean {

@@ -54,7 +54,26 @@ const numbered = (count: number, line: (n: number) => string) =>
   Array.from({ length: count }, (_, i) => line(i + 1)).join('\n');
 
 test.each([
+  ['**We watered the beds in the rain.**', true],
+  ['we watered the beds in the rain', false],
+  ['docker build .', false],
+])('single-sign titles with entries like %s', (entry, expected) => {
+  const diary = numbered(4, (n) => `# Day ${n}\n\n${entry}\n`);
+  expect(isMarkdown(diary)).toBe(expected);
+});
+
+test.each([
   ['ten points', numbered(10, (n) => `- point ${n}`)],
+  [
+    'a diary whose days are titles with a single sign',
+    ['Monday', 'Tuesday', 'Wednesday', 'Thursday']
+      .map((day) => `# ${day}\n\nWe watered the beds in the rain.`)
+      .join('\n\n'),
+  ],
+  [
+    'a talk whose slides are titles with a single sign',
+    numbered(6, (n) => `# Slide ${n}\n\nCheck the gate code first.\n\n---\n`),
+  ],
   [
     'instructions with a shared margin',
     '   Preparing the studio\n\n   1. Set up lights\n      1. Test lamps\n      2. Check cables\n   2. Focus lens',
@@ -195,6 +214,28 @@ test.each([
   [
     'a program with comments',
     numbered(14, (n) => (n % 3 ? `    total += beds[${n}]` : `# Add bed ${n} to the total`)),
+  ],
+  [
+    'commands whose comments stand alone',
+    ['Install the video tools', 'Bring the clips together', 'Clean the folder up']
+      .map(
+        (title, i) =>
+          `# ${title}\n\n${['brew install ffmpeg', 'npm run join clips', 'npm run clean'][i]}`,
+      )
+      .join('\n\n'),
+  ],
+  ['a file of comments with blank lines', numbered(8, (n) => `# Example ${n}\n`)],
+  [
+    'a program whose comments stand alone',
+    numbered(5, (n) => `# Water bed ${n}\n\npump.open(beds[${n}])\n`),
+  ],
+  [
+    'settings whose comments stand alone',
+    numbered(5, (n) => `# Bed number ${n}\n\nBED_${n}_LITRES=${n}\n`),
+  ],
+  [
+    'folders to ignore whose comments stand alone',
+    numbered(5, (n) => `# Dependencies ${n}\n\nnode_modules/${n}\ndist/${n}\n`),
   ],
   [
     'a settings file with a list',

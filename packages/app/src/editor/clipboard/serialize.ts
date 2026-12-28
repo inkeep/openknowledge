@@ -5,7 +5,7 @@ import { findParentNodeClosestToPos, type JSONContent } from '@tiptap/core';
 import type { Node, ResolvedPos, Schema, Slice } from '@tiptap/pm/model';
 import { DOMSerializer, Fragment, Slice as SliceCtor } from '@tiptap/pm/model';
 import type { EditorState, Selection } from '@tiptap/pm/state';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { normalizeListNode } from '../extensions/list-editing-helpers.ts';
@@ -166,14 +166,21 @@ export function codeOfOneBlock(slice: Slice): Node | undefined {
 
 function drawCodeWithoutBlocksAround(block: Node): DocumentFragment {
   const pre = document.createElement('pre');
-  pre.setAttribute('data-pm-slice', '1 1 []');
   const code = pre.appendChild(document.createElement('code'));
   if (block.attrs.language) code.className = `language-${block.attrs.language}`;
   code.textContent = block.textContent;
   const drawn = document.createDocumentFragment();
-  // UPSTREAM(prosemirror-view@1.44.3): a first child that is an element gets data-pm-slice with every block around the selection
-  drawn.append('', pre);
+  drawn.append(pre);
+  markAsPartOfLine(drawn);
   return drawn;
+}
+
+function markAsPartOfLine(copied: HTMLElement | DocumentFragment): void {
+  const { firstElementChild: block, childElementCount } = copied;
+  if (childElementCount !== 1 || !block?.matches('p, pre')) return;
+  block.setAttribute('data-pm-slice', '1 1 []');
+  // UPSTREAM(prosemirror-view@1.44.3): a first child that is an element gets data-pm-slice with every block around the selection
+  copied.prepend('');
 }
 
 function isBlockJsxComponent(node: Node): boolean {
@@ -341,6 +348,8 @@ class MdastClipboardSerializer extends DOMSerializer {
     target?: HTMLElement | DocumentFragment,
   ): HTMLElement | DocumentFragment {
     const serialized = this.serializeByRoute(fragment, options, target);
+    const selection = this.view?.state.selection;
+    if (selection instanceof NodeSelection && selection.node.isInline) markAsPartOfLine(serialized);
     for (const element of serialized.querySelectorAll(
       ':is(li, blockquote, .callout, .accordion-summary)[dir="auto"]',
     )) {
