@@ -938,6 +938,16 @@ test.each([
   },
 );
 
+function selectRange(editor: Editor, first: string, last: string, isBackward: boolean): void {
+  selectText(editor, first);
+  const { from } = editor.state.selection;
+  selectText(editor, last);
+  const { to } = editor.state.selection;
+  const [anchor, head] = isBackward ? [to, from] : [from, to];
+  const { tr, doc } = editor.state;
+  editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
+}
+
 test.each([
   ['above a table to a cell', 'Intro', 'draft', 'block'],
   ['a cell to the words below its table', 'draft', 'Below', 'inline'],
@@ -946,13 +956,7 @@ test.each([
   (_range, first, last, kind) => {
     const [forward, backward] = [false, true].map((isBackward) => {
       const editor = editorWith('Intro\n\n| a | b |\n| - | - |\n| c | draft |\n\nBelow');
-      selectText(editor, first);
-      const { from } = editor.state.selection;
-      selectText(editor, last);
-      const { to } = editor.state.selection;
-      const [anchor, head] = isBackward ? [to, from] : [from, to];
-      const { tr, doc } = editor.state;
-      editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
+      selectRange(editor, first, last, isBackward);
 
       const list = `<ul><li><p>so</p>${blockFormula('x')}</li></ul>`;
       expect(paste(editor, { 'text/plain': 'x', 'text/html': list })).toBe(true);
@@ -1155,6 +1159,41 @@ test('a triple-clicked web paragraph leaves the callout sentence intact', () => 
 
   expect(editor.state.selection.$from.parent.textContent).toBe('We saw red roses! today.');
 });
+
+const twelve = (line: (n: number) => string): string =>
+  Array.from({ length: 12 }, (_, i) => line(i + 1)).join('\n');
+
+test.each([
+  ['to-dos keep their ticks', twelve((n) => `- [${n % 2 ? 'x' : ' '}] Water bed ${n}`)],
+  ['days keep their numbers', twelve((n) => `1. day of month ${n}: pay the rent`)],
+  ['a table keeps to its cell', `| Bed | Litres |\n| - | - |\n${twelve((n) => `| ${n} | 5 |`)}`],
+])(
+  'a long text pasted into a table cell stays text, so %s once the page is read again',
+  (_, text) => {
+    const editor = editorWith('');
+    placeCaret(editor, '| Notes | Next |\n| - | - |\n| @ | Keep |');
+
+    paste(editor, { 'text/plain': text });
+
+    const reread = editorWith(mdManager.serialize(editor.getJSON()));
+    expect(reread.state.doc.textContent).toBe(`NotesNext${text.replaceAll('\n', '')}Keep`);
+  },
+);
+
+test.each([
+  ['above a table to a cell', 'Intro', 'draft', '- Bed 1\n- Bed 2'],
+  ['a cell to the words below its table', 'draft', 'Below', '- Bed 1<br />- Bed 2'],
+])(
+  'a long list pasted from %s goes by where the selection starts',
+  (_range, first, last, written) => {
+    for (const isBackward of [false, true]) {
+      const editor = editorWith('Intro\n\n| a | b |\n| - | - |\n| c | draft |\n\nBelow');
+      selectRange(editor, first, last, isBackward);
+      paste(editor, { 'text/plain': twelve((n) => `- Bed ${n}`) });
+      expect(mdManager.serialize(editor.getJSON())).toContain(written);
+    }
+  },
+);
 
 const tripleClicked = (line: string, plain: string): Clipboard => ({
   'text/html': `${line}<br class="Apple-interchange-newline">`,

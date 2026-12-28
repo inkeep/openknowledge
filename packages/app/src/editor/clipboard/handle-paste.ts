@@ -195,7 +195,8 @@ function handleDropOrPaste(
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
   const plainIsMarkdown = isFromEditor
     ? hasEnoughSigns(plain)
-    : isFromMarkdownView || isMarkdown(plain, source);
+    : isFromMarkdownView ||
+      isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
   const written = isFromMarkdownView ? withoutOuterIndent(plain) : plain;
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)

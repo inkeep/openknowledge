@@ -155,11 +155,15 @@ export function isMarkdownInCodeBlock(text: string): boolean {
   return signs.filter(Boolean).length >= 2;
 }
 
-export function isMarkdown(text: string, source?: ClipboardSource): boolean {
+export function isMarkdown(
+  text: string,
+  source?: ClipboardSource,
+  place: 'page' | 'tableCell' = 'page',
+): boolean {
   if (!text) return false;
   const sample = sampleForHeuristic(text);
   if (source === 'notion' && TODO_RE.test(sample)) return true;
-  return isMarkedUpText(sample) || hasEnoughSigns(sample);
+  return (place === 'page' && isMarkedUpText(sample)) || hasEnoughSigns(sample);
 }
 
 export function hasEnoughSigns(text: string): boolean {
