@@ -74,16 +74,19 @@ export function localOnlyTreePaths(entries: readonly FileEntry[]): Set<string> {
   return new Set(entries.filter((entry) => entry.localOnly).map(fileEntryToTreePath));
 }
 
-export function selectedTreePathsToDeleteTargets(
+export function selectedTreeTargets(
   selectedTreePaths: readonly string[],
   documents: readonly FileEntry[],
+  action: 'delete' | 'clipboard' = 'delete',
 ): FileTreeTarget[] {
   const uniquePaths = [...new Set(selectedTreePaths)];
-  const localOnly = localOnlyTreePaths(documents);
-  if (uniquePaths.some((treePath) => localOnly.has(treePath))) return [];
-  const uniqueDeletablePaths = uniquePaths.filter((treePath) => !hasConfigPathSegment(treePath));
-  const selectedFolderPaths = uniqueDeletablePaths.filter((treePath) => treePath.endsWith('/'));
-  return uniqueDeletablePaths
+  if (action === 'delete') {
+    const localOnly = localOnlyTreePaths(documents);
+    if (uniquePaths.some((treePath) => localOnly.has(treePath))) return [];
+  }
+  const editablePaths = uniquePaths.filter((treePath) => !hasConfigPathSegment(treePath));
+  const selectedFolderPaths = editablePaths.filter((treePath) => treePath.endsWith('/'));
+  return editablePaths
     .filter(
       (treePath) =>
         !selectedFolderPaths.some((folderPath) => isTreePathInsideFolder(treePath, folderPath)),
@@ -99,33 +102,11 @@ function normalizeTreePathFromModel(model: PierreFileTreeModel, treePath: string
     : treePath;
 }
 
-function focusedOrFirstSelectedTreePath(model: PierreFileTreeModel): string | null {
-  const selectedPath = model.getFocusedPath() ?? model.getSelectedPaths()[0] ?? null;
-  return selectedPath ? normalizeTreePathFromModel(model, selectedPath) : null;
-}
-
-export function resolveDuplicableKeyboardTarget(
-  model: PierreFileTreeModel,
-  documents: readonly FileEntry[],
-  assetTreePaths: ReadonlySet<string>,
-): FileTreeTarget | null {
-  const selectedPath = focusedOrFirstSelectedTreePath(model);
-  if (!selectedPath || hasConfigPathSegment(selectedPath)) return null;
-  if (localOnlyTreePaths(documents).has(selectedPath)) return null;
-  if (assetTreePaths.has(selectedPath)) {
-    return {
-      kind: 'asset',
-      path: selectedPath,
-      name: selectedPath.split('/').pop() ?? selectedPath,
-    };
-  }
-  return treePathToTarget(selectedPath, documents);
-}
-
-export function resolveKeyboardDeleteTargets(
+export function resolveKeyboardTargets(
   model: PierreFileTreeModel,
   documents: readonly FileEntry[],
   mirroredSelectionPath: string | null,
+  action: 'delete' | 'clipboard' = 'delete',
 ): FileTreeTarget[] {
   const selectedPaths = model.getSelectedPaths();
   const useFocus =
@@ -133,10 +114,8 @@ export function resolveKeyboardDeleteTargets(
     (selectedPaths.length === 1 && selectedPaths[0] === mirroredSelectionPath);
   const focusedPath = useFocus ? model.getFocusedPath() : null;
   const paths = focusedPath ? [focusedPath] : selectedPaths;
-  return selectedTreePathsToDeleteTargets(
-    paths.map((path) => normalizeTreePathFromModel(model, path)),
-    documents,
-  );
+  const normalized = paths.map((path) => normalizeTreePathFromModel(model, path));
+  return selectedTreeTargets(normalized, documents, action);
 }
 
 function isPathAtOrInsideFolder(path: string, folderPath: string): boolean {

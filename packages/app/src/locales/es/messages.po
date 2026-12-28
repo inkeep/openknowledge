@@ -4792,8 +4792,11 @@ msgstr "Copiar ruta relativa"
 msgid "Copy reply"
 msgstr "Copiar la respuesta"
 
-msgid "Copy selected file or folder"
-msgstr "Copiar el archivo o la carpeta seleccionados"
+msgid "Copy selected items"
+msgstr "Copiar los elementos seleccionados"
+
+msgid "Copy selected items for Paste."
+msgstr "Copiar los elementos seleccionados para pegarlos."
 
 msgid "Copy source"
 msgstr "Copiar el código fuente"
@@ -4803,9 +4806,6 @@ msgstr "Copiar texto"
 
 msgid "Copy the code {code}"
 msgstr "Copiar el código {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Copia el elemento enfocado del árbol de archivos para que Pegar pueda duplicarlo."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Copia la página antes de cerrar esta ventana para no perder los cambios."
@@ -6082,8 +6082,8 @@ msgstr "Personaliza tu experiencia en OpenKnowledge."
 msgid "Cut"
 msgstr "Cortar"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Corta el archivo o la carpeta que tiene el foco. Pulsa Esc para cancelar."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Cortar los elementos seleccionados. Pulsa Escape para cancelar."
 
 msgid "Cut to {limit}."
 msgstr "Recortado a {limit}."
@@ -6654,11 +6654,11 @@ msgstr "Duplicar no está disponible en este servidor"
 msgid "Duplicate name \"{keyName}\""
 msgstr "Nombre duplicado \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "Duplicar el archivo o la carpeta seleccionados"
+msgid "Duplicate selected items"
+msgstr "Duplicar los elementos seleccionados"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Duplica el elemento enfocado del árbol de archivos cuando el foco está en la barra lateral Archivos."
+msgid "Duplicate selected items beside the originals."
+msgstr "Duplicar los elementos seleccionados junto a los originales."
 
 msgid "Duplicate. {words}"
 msgstr "Duplicar. {words}"
@@ -9976,9 +9976,6 @@ msgstr "Mover {itemName} a la Papelera"
 msgid "Move {keyName}"
 msgstr "Mover {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Mueve el elemento cortado a la carpeta que tiene el foco o duplica el elemento copiado."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Mover Agentes al borde inferior de la ventana"
 
@@ -10005,6 +10002,9 @@ msgstr "Mover el historial de chats a la derecha"
 
 msgid "Move completed. Some links need repair."
 msgstr "Movimiento completado. Algunos enlaces necesitan reparación."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Mover los elementos cortados a la carpeta que tiene el foco o duplicar los elementos copiados junto a los originales."
 
 msgid "Move down"
 msgstr "Bajar"

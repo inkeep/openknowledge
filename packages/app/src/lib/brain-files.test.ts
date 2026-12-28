@@ -191,10 +191,14 @@ describe('duplicating', () => {
   it.each([
     ['file', documentItem('notes/plan copy.md'), `POST documents/${PLAN.id}/duplicate`],
     ['asset', assetItem('notes/photo copy.png'), `POST assets/${PHOTO.id}/duplicate`],
-  ] as const)('answers the path of a %s copied under its key', async (kind, copy, route) => {
+  ] as const)('returns the path and ID of the new copy (%s)', async (kind, copy, route) => {
     const requests = serve(() => Response.json(copy, { status: 201 }));
 
-    expect(await duplicateItem({ item: BY_ID[kind] }, KEY, {})).toEqual({ kind, path: copy.path });
+    expect(await duplicateItem({ item: BY_ID[kind] }, KEY, {})).toEqual({
+      kind,
+      id: copy.id,
+      path: copy.path,
+    });
     expect(requests).toMatchObject([{ route, body: { idempotencyKey: KEY } }]);
   });
 

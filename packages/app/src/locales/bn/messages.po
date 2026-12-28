@@ -4792,8 +4792,11 @@ msgstr "আপেক্ষিক পথ কপি করুন"
 msgid "Copy reply"
 msgstr "উত্তর কপি করুন"
 
-msgid "Copy selected file or folder"
-msgstr "নির্বাচিত ফাইল বা ফোল্ডার কপি করুন"
+msgid "Copy selected items"
+msgstr "নির্বাচিত আইটেম কপি করুন"
+
+msgid "Copy selected items for Paste."
+msgstr "পেস্ট করার জন্য নির্বাচিত আইটেম কপি করুন।"
 
 msgid "Copy source"
 msgstr "সোর্স কপি করুন"
@@ -4803,9 +4806,6 @@ msgstr "লেখা কপি করুন"
 
 msgid "Copy the code {code}"
 msgstr "{code} কোডটি কপি করুন"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "ফোকাস করা ফাইল-ট্রি আইটেমটি কপি করুন যাতে Paste সেটির প্রতিলিপি বানাতে পারে।"
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "এই উইন্ডো বন্ধ করার আগে পৃষ্ঠাটি কপি করুন, নইলে আপনার পরিবর্তনগুলো হারিয়ে যেতে পারে।"
@@ -6082,8 +6082,8 @@ msgstr "আপনার OpenKnowledge অভিজ্ঞতা নিজের �
 msgid "Cut"
 msgstr "কাটুন"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "ফোকাসে থাকা ফাইল বা ফোল্ডার কাটুন। বাতিল করতে Escape চাপুন।"
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "নির্বাচিত আইটেম কাটুন। বাতিল করতে Esc চাপুন।"
 
 msgid "Cut to {limit}."
 msgstr "{limit}-এ কাটা হয়েছে।"
@@ -6654,11 +6654,11 @@ msgstr "এই সার্ভারে প্রতিলিপি করা �
 msgid "Duplicate name \"{keyName}\""
 msgstr "একই নাম \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "নির্বাচিত ফাইল বা ফোল্ডারের প্রতিলিপি করুন"
+msgid "Duplicate selected items"
+msgstr "নির্বাচিত আইটেমের প্রতিলিপি তৈরি করুন"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "ফোকাস Files সাইডবারে থাকলে ফোকাস করা ফাইল-ট্রি আইটেমের প্রতিলিপি করুন।"
+msgid "Duplicate selected items beside the originals."
+msgstr "মূল আইটেমের পাশে নির্বাচিত আইটেমের প্রতিলিপি তৈরি করুন।"
 
 msgid "Duplicate. {words}"
 msgstr "প্রতিলিপি করুন। {words}"
@@ -9976,9 +9976,6 @@ msgstr "{itemName} ট্র্যাশে পাঠান"
 msgid "Move {keyName}"
 msgstr "{keyName} সরান"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "কাটা আইটেমটি ফোকাসে থাকা ফোল্ডারে সরান বা কপি করা আইটেমটির অনুলিপি তৈরি করুন।"
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "এজেন্ট উইন্ডোর নিচের প্রান্তে সরান"
 
@@ -10005,6 +10002,9 @@ msgstr "চ্যাটের ইতিহাস ডান দিকে সর�
 
 msgid "Move completed. Some links need repair."
 msgstr "স্থানান্তর সম্পন্ন হয়েছে। কিছু লিংক ঠিক করা প্রয়োজন।"
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "কাটা আইটেম ফোকাসে থাকা ফোল্ডারে সরান বা কপি করা আইটেমের অনুলিপি মূল আইটেমের পাশে তৈরি করুন।"
 
 msgid "Move down"
 msgstr "নিচে সরান"

@@ -190,6 +190,7 @@ export function applyDuplicateToDocuments(
     addEntry({
       kind: 'document',
       documentPath: duplicate.path,
+      entryKey: `doc:${duplicate.id}`,
       docExt: pageExtensionOf(duplicate.path),
       size: source?.size ?? 0,
       modified,
@@ -206,6 +207,7 @@ export function applyDuplicateToDocuments(
     addEntry({
       kind: 'asset',
       path: duplicate.path,
+      entryKey: `asset:${duplicate.id}`,
       assetExt: source?.assetExt ?? derivedExt,
       mediaKind: source
         ? source.mediaKind

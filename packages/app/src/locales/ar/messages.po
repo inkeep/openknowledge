@@ -4792,8 +4792,11 @@ msgstr "نسخ المسار النسبي"
 msgid "Copy reply"
 msgstr "نسخ الرد"
 
-msgid "Copy selected file or folder"
-msgstr "نسخ الملف أو المجلد المحدد"
+msgid "Copy selected items"
+msgstr "نسخ العناصر المحددة"
+
+msgid "Copy selected items for Paste."
+msgstr "نسخ العناصر المحددة للصقها."
 
 msgid "Copy source"
 msgstr "نسخ المصدر"
@@ -4803,9 +4806,6 @@ msgstr "نسخ النص"
 
 msgid "Copy the code {code}"
 msgstr "نسخ الرمز {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "انسخ عنصر شجرة الملفات المركَّز عليه ليتمكن «لصق» من تكراره."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "انسخ الصفحة قبل إغلاق هذه النافذة حتى لا تفقد تعديلاتك."
@@ -6082,8 +6082,8 @@ msgstr "خصّص تجربتك في OpenKnowledge."
 msgid "Cut"
 msgstr "قص"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "قص الملف أو المجلد الذي عليه التركيز. اضغط على Escape للإلغاء."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "قص العناصر المحددة. اضغط على Esc للإلغاء."
 
 msgid "Cut to {limit}."
 msgstr "تم قصّه إلى {limit}."
@@ -6654,11 +6654,11 @@ msgstr "التكرار غير متاح على هذا الخادم"
 msgid "Duplicate name \"{keyName}\""
 msgstr "اسم مكرر «{keyName}»"
 
-msgid "Duplicate selected file or folder"
-msgstr "تكرار الملف أو المجلد المحدد"
+msgid "Duplicate selected items"
+msgstr "تكرار العناصر المحددة"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "كرّر عنصر شجرة الملفات المركَّز عليه عندما يكون التركيز في شريط الملفات الجانبي."
+msgid "Duplicate selected items beside the originals."
+msgstr "إنشاء نسخ من العناصر المحددة بجوار العناصر الأصلية."
 
 msgid "Duplicate. {words}"
 msgstr "تكرار. {words}"
@@ -9976,9 +9976,6 @@ msgstr "نقل {itemName} إلى المهملات"
 msgid "Move {keyName}"
 msgstr "نقل {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "انقل العنصر المقصوص إلى المجلد الذي عليه التركيز أو أنشئ نسخة من العنصر المنسوخ."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "نقل الوكلاء إلى الحافة السفلية للنافذة"
 
@@ -10005,6 +10002,9 @@ msgstr "نقل سجل الدردشة إلى اليمين"
 
 msgid "Move completed. Some links need repair."
 msgstr "اكتمل النقل. تحتاج بعض الروابط إلى إصلاح."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "نقل العناصر المقصوصة إلى المجلد الذي عليه التركيز أو إنشاء نسخ من العناصر المنسوخة بجوار العناصر الأصلية."
 
 msgid "Move down"
 msgstr "تحريك لأسفل"

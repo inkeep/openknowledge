@@ -117,6 +117,7 @@ export function useSelectionMirror(
     trashConfirmationOpen = false,
     ready,
     collapsedAncestorsRef,
+    preserveDuplicateSelectionRef,
   }: {
     activeSelectionId: string | null;
     mirroredSelectionPathRef?: RefObject<string | null>;
@@ -124,6 +125,7 @@ export function useSelectionMirror(
     trashConfirmationOpen?: boolean;
     ready: boolean;
     collapsedAncestorsRef?: RefObject<Set<string>>;
+    preserveDuplicateSelectionRef?: RefObject<boolean>;
   },
 ): void {
   const lastActiveSelectionIdRef = useRef<string | null>(null);
@@ -134,7 +136,11 @@ export function useSelectionMirror(
   useEffect(() => {
     const activeSelectionChanged = lastActiveSelectionIdRef.current !== activeSelectionId;
     lastActiveSelectionIdRef.current = activeSelectionId;
-    if (activeSelectionChanged) collapsedAncestorsRef?.current.clear();
+    if (activeSelectionChanged) {
+      collapsedAncestorsRef?.current.clear();
+      if (preserveDuplicateSelectionRef) preserveDuplicateSelectionRef.current = false;
+    }
+    if (preserveDuplicateSelectionRef?.current) return;
 
     const preserveTrashSelection =
       isTrashConfirmationOpen() && (isAutomaticSidebarActivation || !activeSelectionChanged);

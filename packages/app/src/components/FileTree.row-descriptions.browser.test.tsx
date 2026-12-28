@@ -49,13 +49,17 @@ import {
   unsyncedWorkListeners,
 } from './FileTree.row-descriptions.test-helper';
 import {
+  fileDuplicatedAnswer,
   fileMovedAnswer,
   fixtureId,
   namespaceListingResponse,
+  parseFileActionRequest,
   parseNamespaceRequest,
 } from './file-tree-namespace.test-helper';
 import { holdPendingTreeRemoval } from './file-tree-pending-removals';
 import { SyncStatusIndicator } from './SyncStatusDot';
+import { BaseToaster } from './ui/base-toast';
+import { shownNotices } from './ui/base-toast.test-helper';
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({
@@ -88,7 +92,7 @@ beforeEach(async () => {
 
 afterEach(closeCloudBrainWindow);
 
-test('a Cut or Copy on a local-only row clears an earlier cut in Files', async ({ signal }) => {
+function renderLocalOnlyFiles() {
   setBrowserBrainId(BRAIN);
   onTestFinished(() => setBrowserBrainId(null));
   expect(bindBrowserBrainPrincipal(brainPrincipalFor('editor', brain.account.accountId))).toBe(
@@ -96,29 +100,80 @@ test('a Cut or Copy on a local-only row clears an earlier cut in Files', async (
   );
   const client = createQueryClient();
   onTestFinished(() => client.clear());
-  renderWithI18n(fixture(client));
-  await waitFor(() => expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION));
-  const keys: KeyboardEvent[] = [];
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key === 'x' || event.key === 'v') keys.push(event);
-    },
-    { capture: true, signal },
+  renderWithI18n(
+    <>
+      {fixture(client)}
+      <BaseToaster />
+    </>,
   );
-  row('.env').focus();
-  for (const key of ['x', 'c']) {
+}
+
+test('the keyboard menu skips a local-only row for Duplicate and offers no partial delete', async () => {
+  host.endpoint.answerCloud('brains.documents.duplicate', () => {
+    return fileDuplicatedAnswer('document', 'welcome copy.md');
+  });
+  host.endpoint.answerCloud('brains.assets.duplicate', () => {
+    return fileDuplicatedAnswer('asset', 'remote copy.pdf');
+  });
+  renderLocalOnlyFiles();
+  await waitFor(() => expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION));
+  row('welcome.md').focus();
+  await userEvent.keyboard('{End}{ControlOrMeta>}a{/ControlOrMeta}{Shift>}{F10}{/Shift}');
+  const duplicate = page.getByRole('menuitem', { name: 'Duplicate', exact: true });
+  await expect.element(duplicate).toBeVisible();
+  expect.soft(page.getByRole('menuitem', { name: /Trash|Delete/ }).elements()).toHaveLength(0);
+  await duplicate.click();
+  await expect
+    .poll(() => shownNotices())
+    .toContainEqual(expect.objectContaining({ title: 'Copied', description: '2 items' }));
+  expect(shownNotices().map((notice) => notice.description)).toContain('.env');
+});
+
+test.for(['x', 'c'])(
+  'a refused %s on a local-only row keeps an earlier cut in Files',
+  async (key, { signal }) => {
+    savePageInClosedFolder();
+    const moves: unknown[] = [];
+    host.endpoint.answerCloud('brains.documents.move', async (request) => {
+      const move = issued(
+        parseFileActionRequest(request.url, { method: request.method, body: await request.text() }),
+      );
+      moves.push(move);
+      return fileMovedAnswer(move, 'archive/welcome.md');
+    });
+    renderLocalOnlyFiles();
+    await waitFor(() =>
+      expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION),
+    );
+    const keys: KeyboardEvent[] = [];
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'x' || event.key === 'v') keys.push(event);
+      },
+      { capture: true, signal },
+    );
+    row('.env').focus();
+
     await userEvent.keyboard('{End}');
     await expect.poll(() => treeRoot().activeElement).toBe(row('welcome.md'));
     await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
     expect(keys.at(-1)?.defaultPrevented).toBe(true);
-    await userEvent.keyboard('{Home}');
+    await userEvent.keyboard('{Home}{ArrowDown}');
     expect(treeRoot().activeElement).toBe(row('.env'));
-    await userEvent.keyboard(`{ControlOrMeta>}${key}v{/ControlOrMeta}`);
+    await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`);
+    if (key === 'c')
+      await expect
+        .poll(() => shownNotices().map((notice) => notice.title))
+        .toContain("Couldn't copy");
+    await userEvent.keyboard('{Home}{ControlOrMeta>}v{/ControlOrMeta}');
     expect(keys.at(-1)?.key).toBe('v');
-    expect.soft(keys.at(-1)?.defaultPrevented, key).toBe(false);
-  }
-});
+    expect.soft(keys.at(-1)?.defaultPrevented, key).toBe(true);
+    await expect
+      .poll(() => moves)
+      .toMatchObject([{ path: 'welcome.md', body: { path: 'archive/welcome.md' } }]);
+  },
+);
 
 async function goOffline(): Promise<void> {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

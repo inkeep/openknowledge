@@ -72,8 +72,8 @@ export interface MovedItem {
 }
 
 export type DuplicatedItem =
-  | { readonly kind: 'file'; readonly path: string }
-  | { readonly kind: 'asset'; readonly path: string }
+  | { readonly kind: 'file'; readonly path: string; readonly id: string }
+  | { readonly kind: 'asset'; readonly path: string; readonly id: string }
   | {
       readonly kind: 'folder';
       readonly path: string;
@@ -346,14 +346,12 @@ export async function duplicateItem(
     case 'file': {
       const params = { brainId, documentId: id };
       const copy = await api.documents.duplicate({ params, body }, options);
-      const { path } = readAnswer(Stored, 'brains.documents.duplicate', copy);
-      return { kind: 'file', path };
+      return { kind: 'file', ...readAnswer(Stored, 'brains.documents.duplicate', copy) };
     }
     case 'asset': {
       const params = { brainId, assetId: id };
       const copy = await api.assets.duplicate({ params, body }, options);
-      const { path } = readAnswer(Stored, 'brains.assets.duplicate', copy);
-      return { kind: 'asset', path };
+      return { kind: 'asset', ...readAnswer(Stored, 'brains.assets.duplicate', copy) };
     }
     case 'folder': {
       const params = { brainId, folderId: id };

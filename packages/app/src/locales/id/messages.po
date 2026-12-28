@@ -4792,8 +4792,11 @@ msgstr "Salin jalur relatif"
 msgid "Copy reply"
 msgstr "Salin balasan"
 
-msgid "Copy selected file or folder"
-msgstr "Salin berkas atau folder terpilih"
+msgid "Copy selected items"
+msgstr "Salin item yang dipilih"
+
+msgid "Copy selected items for Paste."
+msgstr "Salin item yang dipilih untuk ditempelkan."
 
 msgid "Copy source"
 msgstr "Salin sumber"
@@ -4803,9 +4806,6 @@ msgstr "Salin teks"
 
 msgid "Copy the code {code}"
 msgstr "Salin kode {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Menyalin item pohon berkas yang sedang difokus agar Tempel bisa menggandakannya."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Salin halaman sebelum menutup jendela ini agar perubahan Anda tidak hilang."
@@ -6082,8 +6082,8 @@ msgstr "Sesuaikan pengalaman OpenKnowledge Anda."
 msgid "Cut"
 msgstr "Potong"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Potong file atau folder yang sedang difokuskan. Tekan Escape untuk membatalkan."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Potong item yang dipilih. Tekan Esc untuk membatalkan."
 
 msgid "Cut to {limit}."
 msgstr "Dipotong menjadi {limit}."
@@ -6654,11 +6654,11 @@ msgstr "Gandakan tidak tersedia di server ini"
 msgid "Duplicate name \"{keyName}\""
 msgstr "Nama ganda \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "Gandakan berkas atau folder terpilih"
+msgid "Duplicate selected items"
+msgstr "Gandakan item yang dipilih"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Menggandakan item pohon berkas yang difokus ketika fokus ada di bilah sisi Berkas."
+msgid "Duplicate selected items beside the originals."
+msgstr "Gandakan item yang dipilih di samping item asli."
 
 msgid "Duplicate. {words}"
 msgstr "Gandakan. {words}"
@@ -9976,9 +9976,6 @@ msgstr "Pindahkan {itemName} ke Tempat Sampah"
 msgid "Move {keyName}"
 msgstr "Pindahkan {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Pindahkan item yang dipotong ke folder yang sedang difokuskan atau gandakan item yang disalin."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Pindahkan Agen ke tepi bawah jendela"
 
@@ -10005,6 +10002,9 @@ msgstr "Pindahkan riwayat chat ke kanan"
 
 msgid "Move completed. Some links need repair."
 msgstr "Pemindahan selesai. Beberapa tautan perlu diperbaiki."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Pindahkan item yang dipotong ke folder yang sedang difokuskan atau duplikat item yang disalin di samping item asli."
 
 msgid "Move down"
 msgstr "Turunkan"

@@ -429,7 +429,7 @@ describe('file operations undo and redo in order', () => {
     }));
     await undoOrRedoFileOp('undo');
     expect(errorNotices).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Couldn't undo the change to 2 items: Network error" }),
+      expect.objectContaining({ title: "Couldn't undo the change to a.md: Network error" }),
     );
     await undoOrRedoFileOp('redo');
     expect(performer.move).toHaveBeenLastCalledWith([{ from: 'b.md', to: 'box/b.md' }]);

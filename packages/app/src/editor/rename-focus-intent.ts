@@ -22,6 +22,7 @@ type FocusIntent = {
   mode: RenameFocusMode | null;
   reason: 'dom-owner' | 'explicit-ui';
   actionInFlight: boolean;
+  keepTreeFocus?: boolean;
   sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
   sourceDom: HTMLElement | null;
   unsubscribeRoute: () => void;
@@ -418,12 +419,16 @@ export function isExplicitRenameOf(fromDocumentPath: string): boolean {
   return pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath;
 }
 
-export function beginExplicitRenameFocus(fromDocumentPath: string): number | null {
+export function beginExplicitRenameFocus(
+  fromDocumentPath: string,
+  keepTreeFocus = false,
+): number | null {
   cancelRenameFocusIntent();
   if (activeIdentity && activeIdentity.documentPath !== fromDocumentPath) return null;
   const mode = activeIdentity?.mode ?? null;
   return setPending({
     fromDocumentPath,
+    keepTreeFocus,
     toDocumentPath: null,
     mode,
     reason: 'explicit-ui',
@@ -487,6 +492,10 @@ export function claimRenameFocus(
     activeIdentity?.documentPath !== documentPath ||
     activeIdentity.mode !== mode
   ) {
+    return false;
+  }
+  if (pending.keepTreeFocus && heldInput.length === 0 && isFileTree(document.activeElement)) {
+    cancelRenameFocusIntent(pending.generation);
     return false;
   }
   if (lastClaimedMount === mount) {

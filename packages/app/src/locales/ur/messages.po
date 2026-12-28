@@ -4792,8 +4792,11 @@ msgstr "نسبتی راستہ نقل کریں"
 msgid "Copy reply"
 msgstr "جواب نقل کریں"
 
-msgid "Copy selected file or folder"
-msgstr "منتخب فائل یا فولڈر نقل کریں"
+msgid "Copy selected items"
+msgstr "منتخب آئٹمز کاپی کریں"
+
+msgid "Copy selected items for Paste."
+msgstr "پیسٹ کرنے کے لیے منتخب آئٹمز کاپی کریں۔"
 
 msgid "Copy source"
 msgstr "سورس نقل کریں"
@@ -4803,9 +4806,6 @@ msgstr "متن نقل کریں"
 
 msgid "Copy the code {code}"
 msgstr "کوڈ {code} کاپی کریں"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "فوکس شدہ فائل ٹری آئٹم نقل کریں تاکہ «چسپاں» اس کی نقل بنا سکے۔"
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "یہ ونڈو بند کرنے سے پہلے صفحہ کاپی کریں، ورنہ آپ کی تبدیلیاں ضائع ہو سکتی ہیں۔"
@@ -6082,8 +6082,8 @@ msgstr "اپنے OpenKnowledge تجربے کو اپنی پسند کے مطابق
 msgid "Cut"
 msgstr "کاٹیں"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "فوکس میں موجود فائل یا فولڈر کاٹیں۔ منسوخ کرنے کے لیے Escape دبائیں۔"
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "منتخب آئٹمز کٹ کریں۔ منسوخ کرنے کے لیے Esc دبائیں۔"
 
 msgid "Cut to {limit}."
 msgstr "{limit} تک کاٹ دی گئی۔"
@@ -6654,11 +6654,11 @@ msgstr "اس سرور پر نقل بنانا دستیاب نہیں ہے"
 msgid "Duplicate name \"{keyName}\""
 msgstr "دہرا نام «{keyName}»"
 
-msgid "Duplicate selected file or folder"
-msgstr "منتخب فائل یا فولڈر کی نقل بنائیں"
+msgid "Duplicate selected items"
+msgstr "منتخب آئٹمز کی نقول بنائیں"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "جب فوکس فائلوں کے سائیڈ بار میں ہو تو فوکس شدہ فائل ٹری آئٹم کی نقل بنائیں۔"
+msgid "Duplicate selected items beside the originals."
+msgstr "اصل آئٹمز کے ساتھ منتخب آئٹمز کی نقول بنائیں۔"
 
 msgid "Duplicate. {words}"
 msgstr "نقل بنائیں۔ {words}"
@@ -9976,9 +9976,6 @@ msgstr "{itemName} کو ردی میں منتقل کریں"
 msgid "Move {keyName}"
 msgstr "{keyName} منتقل کریں"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "کٹے ہوئے آئٹم کو فوکس میں موجود فولڈر میں منتقل کریں یا کاپی کیے ہوئے آئٹم کی نقل بنائیں۔"
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "ایجنٹس کو ونڈو کے نچلے کنارے پر منتقل کریں"
 
@@ -10005,6 +10002,9 @@ msgstr "چیٹ کی سرگزشت دائیں جانب منتقل کریں"
 
 msgid "Move completed. Some links need repair."
 msgstr "منتقلی مکمل ہو گئی۔ کچھ لنکس درست کرنے کی ضرورت ہے۔"
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "کٹ کیے گئے آئٹمز کو فوکس والے فولڈر میں منتقل کریں یا کاپی کیے گئے آئٹمز کی نقول اصل آئٹمز کے ساتھ بنائیں۔"
 
 msgid "Move down"
 msgstr "نیچے لے جائیں"

@@ -4792,8 +4792,11 @@ msgstr "Copy relative path"
 msgid "Copy reply"
 msgstr "Copy reply"
 
-msgid "Copy selected file or folder"
-msgstr "Copy selected file or folder"
+msgid "Copy selected items"
+msgstr "Copy selected items"
+
+msgid "Copy selected items for Paste."
+msgstr "Copy selected items for Paste."
 
 msgid "Copy source"
 msgstr "Copy source"
@@ -4803,9 +4806,6 @@ msgstr "Copy text"
 
 msgid "Copy the code {code}"
 msgstr "Copy the code {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Copy the focused file-tree item so Paste can duplicate it."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Copy the page before closing this window or you may lose your edits."
@@ -6082,8 +6082,8 @@ msgstr "Customize your OpenKnowledge experience."
 msgid "Cut"
 msgstr "Cut"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Cut the focused file or folder. Press Escape to cancel."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Cut selected items. Press Escape to cancel."
 
 msgid "Cut to {limit}."
 msgstr "Cut to {limit}."
@@ -6654,11 +6654,11 @@ msgstr "Duplicate is unavailable on this server"
 msgid "Duplicate name \"{keyName}\""
 msgstr "Duplicate name \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "Duplicate selected file or folder"
+msgid "Duplicate selected items"
+msgstr "Duplicate selected items"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Duplicate the focused file-tree item when focus is in the Files sidebar."
+msgid "Duplicate selected items beside the originals."
+msgstr "Duplicate selected items beside the originals."
 
 msgid "Duplicate. {words}"
 msgstr "Duplicate. {words}"
@@ -9976,9 +9976,6 @@ msgstr "Move {itemName} to the Trash"
 msgid "Move {keyName}"
 msgstr "Move {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Move a cut item into the focused folder or duplicate a copied item."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Move Agents to the bottom edge of the window"
 
@@ -10005,6 +10002,9 @@ msgstr "Move chat history to the right"
 
 msgid "Move completed. Some links need repair."
 msgstr "Move completed. Some links need repair."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Move cut items into the focused folder or duplicate copied items beside the originals."
 
 msgid "Move down"
 msgstr "Move down"

@@ -15,7 +15,7 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { i18n } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import { createElement, Fragment, type ReactNode, useSyncExternalStore } from 'react';
-import { renderEntityName } from '@/components/entity-name';
+import { renderEntityName, renderEntityNameList } from '@/components/entity-name';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { msUntil } from '@/lib/time';
@@ -79,8 +79,13 @@ export type FileOpStep =
 
 export type FileOpDirection = 'undo' | 'redo';
 
+type FileOpRequest = FileOpStep | 'files-keyboard';
+
 export interface FileOpPerformer {
-  readonly move: (moves: readonly TreeMove[]) => Promise<{
+  readonly move: (
+    moves: readonly TreeMove[],
+    origin?: 'files-keyboard',
+  ) => Promise<{
     readonly moved: readonly TreeMove[];
     readonly failure: string | null;
     readonly unconfirmed?: boolean;
@@ -702,18 +707,34 @@ function restoredMessage(rawLabel: string, restored: readonly RestoredItem[]) {
   return renderLocalizedMessage(msg({ message: 'Restored {label}' }), { label });
 }
 
-function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
+function flipFor(step: FileOpStep, actor: FileOpPerformer | null, fromFiles: boolean): Flip | null {
   if ('moves' in step) {
     if (actor === null) return null;
     return async (direction) => {
       const inverse = [...step.moves].reverse().map(({ from, to }) => ({ from: to, to: from }));
-      const { moved, failure, unconfirmed: moveUnconfirmed } = await actor.move(inverse);
+      const {
+        moved,
+        failure,
+        unconfirmed: moveUnconfirmed,
+      } = await (fromFiles ? actor.move(inverse, 'files-keyboard') : actor.move(inverse));
       const unconfirmed = moveUnconfirmed ? 1 : 0;
-      if (failure !== null)
-        toast.show({ title: failureMessage(stepLabel(step), direction, failure), tone: 'error' });
+      const group = step.moves.length > 1 || typeof step.label === 'number';
+      if (failure !== null) {
+        const label = group
+          ? renderEntityNameList(
+              inverse.slice(moved.length).map(({ to }) => to),
+              i18n.locale,
+            )
+          : stepLabel(step);
+        toast.show({ title: failureMessage(label, direction, failure), tone: 'error' });
+      }
       if (moved.length === 0)
         return unconfirmed ? { step: null, filesMissing: false, unconfirmed } : null;
-      return { step: { ...step, moves: moved }, filesMissing: false, unconfirmed };
+      return {
+        step: { ...step, label: group ? moved.length : step.label, moves: moved },
+        filesMissing: false,
+        unconfirmed,
+      };
     };
   }
   const place = step.place;
@@ -971,14 +992,15 @@ function showCutShort(
 async function travel(
   direction: FileOpDirection,
   scope: BrainRequestScope,
-  requested?: FileOpStep,
+  requested?: FileOpRequest,
 ): Promise<boolean> {
   if (scope.signal.aborted) return false;
   forgetExpired();
   const source = stacks[direction];
-  const step = requested ?? source.at(-1);
+  const fromFiles = requested === 'files-keyboard';
+  const step = requested === undefined || fromFiles ? source.at(-1) : requested;
   if (step === undefined || !source.includes(step)) return false;
-  const flip = flipFor(step, performer);
+  const flip = flipFor(step, performer, fromFiles);
   if (flip === null) return false;
   setStacks({ ...stacks, [direction]: source.filter((candidate) => candidate !== step) });
   const generation = getBrainScopeGeneration();
@@ -1022,9 +1044,12 @@ export function finishBeforeUndo<T>(operation: Promise<T>): Promise<T> {
   return operation;
 }
 
-export function undoOrRedoFileOp(direction: FileOpDirection, step?: FileOpStep): Promise<boolean> {
+export function undoOrRedoFileOp(
+  direction: FileOpDirection,
+  requested?: FileOpRequest,
+): Promise<boolean> {
   const scope = takeBrainRequestScope();
-  const run = queue.then(() => travel(direction, scope, step));
+  const run = queue.then(() => travel(direction, scope, requested));
   queue = run.catch(() => undefined);
   return run;
 }

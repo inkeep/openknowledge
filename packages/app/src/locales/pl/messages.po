@@ -4792,8 +4792,11 @@ msgstr "Kopiuj ścieżkę względną"
 msgid "Copy reply"
 msgstr "Kopiuj odpowiedź"
 
-msgid "Copy selected file or folder"
-msgstr "Kopiuj wybrany plik lub folder"
+msgid "Copy selected items"
+msgstr "Kopiuj zaznaczone elementy"
+
+msgid "Copy selected items for Paste."
+msgstr "Skopiuj zaznaczone elementy do wklejenia."
 
 msgid "Copy source"
 msgstr "Kopiuj źródło"
@@ -4803,9 +4806,6 @@ msgstr "Kopiuj tekst"
 
 msgid "Copy the code {code}"
 msgstr "Skopiuj kod {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Skopiuj zaznaczony element drzewa plików, aby dało się go potem wkleić."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Skopiuj stronę przed zamknięciem tego okna, aby nie stracić zmian."
@@ -6082,8 +6082,8 @@ msgstr "Dostosuj działanie OpenKnowledge."
 msgid "Cut"
 msgstr "Wytnij"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Wytnij plik lub folder, na którym jest fokus. Naciśnij Escape, aby anulować."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Wytnij zaznaczone elementy. Naciśnij Esc, aby anulować."
 
 msgid "Cut to {limit}."
 msgstr "Przycięto do {limit}."
@@ -6654,11 +6654,11 @@ msgstr "Duplikowanie jest niedostępne na tym serwerze"
 msgid "Duplicate name \"{keyName}\""
 msgstr "Zduplikowana nazwa \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "Duplikuj zaznaczony plik lub folder"
+msgid "Duplicate selected items"
+msgstr "Duplikuj zaznaczone elementy"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Duplikuje aktywny element drzewa plików, gdy fokus jest w pasku bocznym Pliki."
+msgid "Duplicate selected items beside the originals."
+msgstr "Duplikuj zaznaczone elementy obok oryginałów."
 
 msgid "Duplicate. {words}"
 msgstr "Duplikuj. {words}"
@@ -9976,9 +9976,6 @@ msgstr "Przenieś {itemName} do Kosza"
 msgid "Move {keyName}"
 msgstr "Przenieś {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Przenieś wycięty element do folderu, na którym jest fokus, lub powiel skopiowany element."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Przenieś agentów do dolnej krawędzi okna"
 
@@ -10005,6 +10002,9 @@ msgstr "Przenieś historię czatu na prawo"
 
 msgid "Move completed. Some links need repair."
 msgstr "Przenoszenie zakończone. Niektóre linki wymagają naprawy."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Przenieś wycięte elementy do folderu z fokusem lub utwórz kopie skopiowanych elementów obok oryginałów."
 
 msgid "Move down"
 msgstr "Przenieś w dół"

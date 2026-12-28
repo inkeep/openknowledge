@@ -4792,8 +4792,11 @@ msgstr "Copier le chemin relatif"
 msgid "Copy reply"
 msgstr "Copier la réponse"
 
-msgid "Copy selected file or folder"
-msgstr "Copier le fichier ou dossier sélectionné"
+msgid "Copy selected items"
+msgstr "Copier les éléments sélectionnés"
+
+msgid "Copy selected items for Paste."
+msgstr "Copier les éléments sélectionnés pour les coller."
 
 msgid "Copy source"
 msgstr "Copier la source"
@@ -4803,9 +4806,6 @@ msgstr "Copier le texte"
 
 msgid "Copy the code {code}"
 msgstr "Copier le code {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Copie l'élément de l'arborescence ayant le focus pour que Coller puisse le dupliquer."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Copiez la page avant de fermer cette fenêtre pour éviter de perdre vos modifications."
@@ -6082,8 +6082,8 @@ msgstr "Personnalisez votre expérience OpenKnowledge."
 msgid "Cut"
 msgstr "Couper"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Coupez le fichier ou le dossier qui a le focus. Appuyez sur Échap pour annuler."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Couper les éléments sélectionnés. Appuyez sur Échap pour annuler."
 
 msgid "Cut to {limit}."
 msgstr "Coupée à {limit}."
@@ -6654,11 +6654,11 @@ msgstr "Dupliquer est indisponible sur ce serveur"
 msgid "Duplicate name \"{keyName}\""
 msgstr "Nom en double « {keyName} »"
 
-msgid "Duplicate selected file or folder"
-msgstr "Dupliquer le fichier ou dossier sélectionné"
+msgid "Duplicate selected items"
+msgstr "Dupliquer les éléments sélectionnés"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Duplique l'élément de l'arborescence ayant le focus lorsque le focus est dans la barre latérale Fichiers."
+msgid "Duplicate selected items beside the originals."
+msgstr "Dupliquer les éléments sélectionnés à côté des originaux."
 
 msgid "Duplicate. {words}"
 msgstr "Dupliquer. {words}"
@@ -9976,9 +9976,6 @@ msgstr "Mettre {itemName} à la corbeille"
 msgid "Move {keyName}"
 msgstr "Déplacer {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Déplacez l’élément coupé dans le dossier qui a le focus ou dupliquez l’élément copié."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Déplacer les agents vers le bord inférieur de la fenêtre"
 
@@ -10005,6 +10002,9 @@ msgstr "Déplacer l'historique des discussions à droite"
 
 msgid "Move completed. Some links need repair."
 msgstr "Déplacement terminé. Certains liens doivent être corrigés."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Déplacer les éléments coupés dans le dossier qui a le focus ou dupliquer les éléments copiés à côté des originaux."
 
 msgid "Move down"
 msgstr "Descendre"

@@ -79,7 +79,14 @@ Click **Properties** (or **Add properties**) at the top of a page to manage YAML
 
 Press `Cmd+Option+S` to toggle the file tree. Right-click a folder or empty space to create, duplicate, rename or delete files and folders. While searching files, press `Shift+F10` or the Menu key to open the menu of the highlighted result.
 
-- To move the focused file or folder with the keyboard, press `Cmd+X`, focus the folder it should go to and press `Cmd+V` (`Ctrl+X` and `Ctrl+V` on Windows and Linux). If a file is focused instead, the item goes into that file's folder. Press `Escape` while a row in **Files** has focus to cancel a cut.
+Cut, Copy and Duplicate use the files and folders you select. If you haven't selected anything yourself, they use the focused row. Use `Ctrl` instead of `Cmd` on Windows and Linux.
+
+- **Cut and Paste** moves the selection. Press `Cmd+X`, focus the destination folder and press `Cmd+V`. If you focus a file, the selection moves into its folder. Press `Escape` while a row in **Files** has focus to cancel a cut.
+- **Copy and Paste** (`Cmd+C`, then `Cmd+V`) and **Duplicate** (`Cmd+D`) put copies beside the originals, even if you focus another folder. When you duplicate several items, Files selects the copies that have rows of their own unless you changed the selection while waiting.
+- If a page is gone when you paste a cut selection, Files names it and continues. A name conflict stops the move. If any items moved before it stopped, the notice tells you how many.
+
+In a local brain, press `Cmd+Z` in **Files** to undo the moves or copies that succeeded together. If a name is taken, the notice counts the items that moved back and names the ones left behind. In Cloud on the web, Files Undo covers moves to the Trash only.
+
 - Files with a recognized code/text extension (like `.py` or `.json`) create text documents; other names create `.md` pages.
 - Choose **Folders first, nested files** in the file tree menu to visually group sibling assets (like `architecture.png`) under `architecture.md`.
 - Press `Cmd+Shift+.` (or choose **Show hidden files**) to view dotfiles. In a synced cloud brain, excluded dotfiles appear as **Only on this computer**, with their names in gray, and don't upload.

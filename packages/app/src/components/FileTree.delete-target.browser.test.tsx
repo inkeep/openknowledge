@@ -249,3 +249,46 @@ test('while the open page is being renamed from its tab, Delete still asks about
   expect(selectedRowNames()).toEqual(['renamed.md']);
   expect(await trashQuestion()).toBe('Move neighbor.md to the Trash');
 });
+
+test.each(['{Shift>}{F10}{/Shift}', '{ContextMenu}'])(
+  '%s and Delete ask about the marked page, while right-click targets its own row',
+  async (key) => {
+    await openTreeWindow(['Index.md', 'Oak.md', 'Pine.md']);
+    await focusRow('Index.md');
+    await userEvent.keyboard('{End} ');
+    await eventually(selectedRowNames).toEqual(['Pine.md']);
+    await userEvent.keyboard('{ArrowUp}');
+    await eventually(focusedInTree).toBe('Oak.md');
+    const question = await trashQuestion();
+    expect(question).toBe('Move Pine.md to the Trash');
+    await userEvent.keyboard(key);
+    await page.getByRole('menuitem', { name: 'Move to Trash', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByRole('heading').element().textContent).toBe(question);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    await treeRow('Oak.md').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move to Trash', exact: true }).click();
+    await expect.element(dialog.getByRole('heading')).toHaveTextContent('Move Oak.md to the Trash');
+  },
+);
+
+test.each(['{Shift>}{F10}{/Shift}', '{ContextMenu}'])(
+  '%s in Search files asks to trash the result even after another page was selected',
+  async (key) => {
+    await openTreeWindow(['Index.md', 'Pine.md']);
+    await treeRow('Index.md').click();
+    await eventually(selectedRowNames).toEqual(['Index.md']);
+    await page.getByRole('button', { name: 'Search files', exact: true }).click();
+    await eventually(focusedInTree).toBe('Search files');
+    await userEvent.keyboard('pine');
+    await expect.element(treeRow('Index.md')).not.toBeInTheDocument();
+    await expect.element(treeRow('Pine.md')).toBeVisible();
+    await userEvent.keyboard(key);
+    await page.getByRole('menuitem', { name: 'Move to Trash', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByRole('heading').element().textContent).toBe('Move Pine.md to the Trash');
+  },
+);

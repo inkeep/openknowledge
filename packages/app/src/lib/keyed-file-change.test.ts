@@ -102,7 +102,7 @@ describe('sendKeyedFileChange', () => {
 
     expect(await send(rules.value)).toEqual({
       ok: true,
-      answer: { kind: 'file', path: 'Note copy.md' },
+      answer: { kind: 'file', path: 'Note copy.md', id: COPY.id },
     });
     expect(sent).toHaveLength(2);
     expect(sent[0]).toEqual({

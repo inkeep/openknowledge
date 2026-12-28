@@ -243,7 +243,7 @@ describe('a stored file whose class is not listed yet carries the same kind in t
       const copied = applyDuplicateToDocuments(
         [],
         { kind: 'asset', path: 'drafts/original', name: 'original' },
-        { kind: 'asset', path },
+        { kind: 'asset', path, id: generateResourceId('asset') },
       );
 
       expect({

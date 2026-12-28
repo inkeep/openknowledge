@@ -1054,7 +1054,7 @@ test('an undo that fails for one of two pages after the brain left the screen st
   expect(undone).toBe(2);
   expect(shownNotices()).toContainEqual({
     type: 'error',
-    title: "Couldn't undo the change to 2 items: The name is taken.",
+    title: "Couldn't undo the change to notes/source.md: The name is taken.",
     description: null,
   });
 });

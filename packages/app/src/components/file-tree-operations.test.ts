@@ -246,6 +246,7 @@ describe('file-tree-operations', () => {
       {
         kind: 'file',
         path: 'docs/source copy.mdx',
+        id: 'D2',
       },
       '2026-05-20T00:00:00.000Z',
     );
@@ -261,6 +262,7 @@ describe('file-tree-operations', () => {
       {
         kind: 'document',
         documentPath: 'docs/source copy.mdx',
+        entryKey: 'doc:D2',
         docExt: '.mdx',
         size: 42,
         modified: '2026-05-20T00:00:00.000Z',
@@ -281,7 +283,7 @@ describe('file-tree-operations', () => {
     const next = applyDuplicateToDocuments(
       [source],
       { kind: 'asset', path: 'img/john.png', name: 'john.png' },
-      { kind: 'asset', path: 'img/john copy.png' },
+      { kind: 'asset', path: 'img/john copy.png', id: 'A2' },
       '2026-05-20T00:00:00.000Z',
     );
 
@@ -290,6 +292,7 @@ describe('file-tree-operations', () => {
       {
         kind: 'asset',
         path: 'img/john copy.png',
+        entryKey: 'asset:A2',
         assetExt: '.png',
         mediaKind: 'image',
         size: 2048,
@@ -303,7 +306,7 @@ describe('file-tree-operations', () => {
     const next = applyDuplicateToDocuments(
       [],
       { kind: 'asset', path: 'img/clip.mp4', name: 'clip.mp4' },
-      { kind: 'asset', path: 'img/clip copy.mp4' },
+      { kind: 'asset', path: 'img/clip copy.mp4', id: 'A2' },
       '2026-05-20T00:00:00.000Z',
     );
 
@@ -311,6 +314,7 @@ describe('file-tree-operations', () => {
       {
         kind: 'asset',
         path: 'img/clip copy.mp4',
+        entryKey: 'asset:A2',
         assetExt: 'mp4',
         mediaKind: 'video',
         size: 0,

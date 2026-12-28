@@ -8,6 +8,7 @@ export function PageAddressNotFound() {
   const titleId = useId();
 
   useEffect(() => {
+    if (document.activeElement?.matches('file-tree-container[data-state="busy"]')) return;
     headingRef.current?.focus();
   }, []);
 

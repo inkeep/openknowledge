@@ -8,9 +8,8 @@ import {
   hasSameStemMarkdownSiblingTreePath,
   isAgentTreePath,
   parseAlreadyExistsRenamePath,
-  resolveDuplicableKeyboardTarget,
-  resolveKeyboardDeleteTargets,
-  selectedTreePathsToDeleteTargets,
+  resolveKeyboardTargets,
+  selectedTreeTargets,
 } from './file-tree-path-helpers';
 import type { FileEntry } from './file-tree-utils';
 
@@ -91,7 +90,7 @@ describe('file-tree-path-helpers', () => {
     expect(hasSameStemMarkdownSiblingTreePath('docs/other.md', paths)).toBe(false);
   });
 
-  describe('selectedTreePathsToDeleteTargets', () => {
+  describe('selectedTreeTargets', () => {
     const documents: FileEntry[] = [
       doc('docs/notes.md'),
       folder('docs'),
@@ -99,16 +98,13 @@ describe('file-tree-path-helpers', () => {
     ];
 
     test('deduplicates repeated selections', () => {
-      const targets = selectedTreePathsToDeleteTargets(
-        ['docs/notes.md', 'docs/notes.md'],
-        documents,
-      );
+      const targets = selectedTreeTargets(['docs/notes.md', 'docs/notes.md'], documents);
       expect(targets).toHaveLength(1);
       expect(targets[0].path).toBe('docs/notes.md');
     });
 
     test('excludes read-only .openknowledge rows', () => {
-      const targets = selectedTreePathsToDeleteTargets(
+      const targets = selectedTreeTargets(
         ['docs/notes.md', 'docs/.openknowledge/templates/trip.md'],
         documents,
       );
@@ -116,7 +112,7 @@ describe('file-tree-path-helpers', () => {
     });
 
     test('drops paths already covered by a selected ancestor folder', () => {
-      const targets = selectedTreePathsToDeleteTargets(['docs/', 'docs/notes.md'], documents);
+      const targets = selectedTreeTargets(['docs/', 'docs/notes.md'], documents);
       expect(targets).toHaveLength(1);
       expect(targets[0].kind).toBe('folder');
       expect(targets[0].path).toBe('docs');
@@ -129,12 +125,10 @@ describe('file-tree-path-helpers', () => {
         diskOnlyFolder('.git'),
         diskOnlyFile('.git/HEAD'),
       ];
-      expect(selectedTreePathsToDeleteTargets(['.env'], withDiskOnly)).toEqual([]);
-      expect(selectedTreePathsToDeleteTargets(['.git/'], withDiskOnly)).toEqual([]);
-      expect(selectedTreePathsToDeleteTargets(['docs/notes.md', '.env'], withDiskOnly)).toEqual([]);
-      expect(
-        selectedTreePathsToDeleteTargets(['docs/notes.md', '.git/HEAD'], withDiskOnly),
-      ).toEqual([]);
+      expect(selectedTreeTargets(['.env'], withDiskOnly)).toEqual([]);
+      expect(selectedTreeTargets(['.git/'], withDiskOnly)).toEqual([]);
+      expect(selectedTreeTargets(['docs/notes.md', '.env'], withDiskOnly)).toEqual([]);
+      expect(selectedTreeTargets(['docs/notes.md', '.git/HEAD'], withDiskOnly)).toEqual([]);
     });
   });
 
@@ -226,73 +220,52 @@ describe('file-tree-path-helpers', () => {
     });
   });
 
-  describe('resolveDuplicableKeyboardTarget', () => {
+  describe('resolveKeyboardTargets', () => {
     const documents: FileEntry[] = [
       doc('docs/notes.md', '.md'),
       folder('docs'),
       asset('docs/image.png'),
       doc('docs/.openknowledge/templates/trip.md', '.md'),
     ];
-    const assetTreePaths = new Set(['docs/image.png']);
 
-    test('a disk-only row resolves to no duplicate or copy target', () => {
+    test('a disk-only row resolves to no Delete target', () => {
       const withDiskOnly: FileEntry[] = [
         ...documents,
         diskOnlyFile('.env'),
         diskOnlyFolder('.git'),
       ];
-      const withDiskOnlyAssets = new Set([...assetTreePaths, '.env']);
-      expect(
-        resolveDuplicableKeyboardTarget(
-          treeModelFocusedOn('.env'),
-          withDiskOnly,
-          withDiskOnlyAssets,
-        ),
-      ).toBeNull();
-      expect(
-        resolveDuplicableKeyboardTarget(
-          treeModelFocusedOn('.git/'),
-          withDiskOnly,
-          withDiskOnlyAssets,
-        ),
-      ).toBeNull();
+
+      expect(resolveKeyboardTargets(treeModelFocusedOn('.env'), withDiskOnly, null)).toEqual([]);
+      expect(resolveKeyboardTargets(treeModelFocusedOn('.git/'), withDiskOnly, null)).toEqual([]);
     });
 
     test('an asset row resolves to an asset target so the shortcut is claimed', () => {
-      expect(
-        resolveDuplicableKeyboardTarget(
-          treeModelFocusedOn('docs/image.png'),
-          documents,
-          assetTreePaths,
-        ),
-      ).toEqual({ kind: 'asset', path: 'docs/image.png', name: 'image.png' });
+      expect(resolveKeyboardTargets(treeModelFocusedOn('docs/image.png'), documents, null)).toEqual(
+        [{ kind: 'asset', path: 'docs/image.png', name: 'image.png', treePath: 'docs/image.png' }],
+      );
     });
 
     test('document and folder rows keep their own target kinds', () => {
       expect(
-        resolveDuplicableKeyboardTarget(
-          treeModelFocusedOn('docs/notes.md'),
-          documents,
-          assetTreePaths,
-        ),
-      ).toMatchObject({ kind: 'file', path: 'docs/notes.md' });
-      expect(
-        resolveDuplicableKeyboardTarget(treeModelFocusedOn('docs/'), documents, assetTreePaths),
-      ).toMatchObject({ kind: 'folder', path: 'docs' });
+        resolveKeyboardTargets(treeModelFocusedOn('docs/notes.md'), documents, null),
+      ).toMatchObject([{ kind: 'file', path: 'docs/notes.md' }]);
+      expect(resolveKeyboardTargets(treeModelFocusedOn('docs/'), documents, null)).toMatchObject([
+        { kind: 'folder', path: 'docs' },
+      ]);
     });
 
     test('a .openknowledge row resolves to nothing', () => {
       expect(
-        resolveDuplicableKeyboardTarget(
+        resolveKeyboardTargets(
           treeModelFocusedOn('docs/.openknowledge/templates/trip.md'),
           documents,
-          assetTreePaths,
+          null,
         ),
-      ).toBeNull();
+      ).toEqual([]);
     });
   });
 
-  describe('resolveKeyboardDeleteTargets', () => {
+  describe('keyboard selection', () => {
     const documents: FileEntry[] = [
       folder('first-folder'),
       doc('first-folder/child.md', '.md'),
@@ -314,7 +287,7 @@ describe('file-tree-path-helpers', () => {
     test('a deliberate multi-selection is deleted as selected while focus is on another row', () => {
       const model = treeModel(['first-folder/', 'pending/restored.md'], 'guide.md');
       expect(
-        resolveKeyboardDeleteTargets(model, documents, null).map(({ kind, path }) => ({
+        resolveKeyboardTargets(model, documents, null).map(({ kind, path }) => ({
           kind,
           path,
         })),

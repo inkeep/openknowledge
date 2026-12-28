@@ -4792,8 +4792,11 @@ msgstr "复制相对路径"
 msgid "Copy reply"
 msgstr "复制回复"
 
-msgid "Copy selected file or folder"
-msgstr "复制选中的文件或文件夹"
+msgid "Copy selected items"
+msgstr "复制所选项目"
+
+msgid "Copy selected items for Paste."
+msgstr "复制所选项目以便粘贴。"
 
 msgid "Copy source"
 msgstr "复制源码"
@@ -4803,9 +4806,6 @@ msgstr "复制文字"
 
 msgid "Copy the code {code}"
 msgstr "复制代码 {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "复制文件树中当前聚焦的项目，以便用「粘贴」创建副本。"
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "请在关闭此窗口前复制页面，否则可能会丢失你的修改。"
@@ -6082,8 +6082,8 @@ msgstr "自定义你的 OpenKnowledge 使用体验。"
 msgid "Cut"
 msgstr "剪切"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "剪切当前聚焦的文件或文件夹。按 Esc 取消。"
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "剪切所选项目。按 Esc 取消。"
 
 msgid "Cut to {limit}."
 msgstr "已剪短为 {limit}。"
@@ -6654,11 +6654,11 @@ msgstr "此服务器上无法创建副本"
 msgid "Duplicate name \"{keyName}\""
 msgstr "名称重复 \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "为选中的文件或文件夹创建副本"
+msgid "Duplicate selected items"
+msgstr "创建所选项目的副本"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "当焦点在「文件」侧边栏时，为聚焦的文件树项目创建副本。"
+msgid "Duplicate selected items beside the originals."
+msgstr "在原项目旁创建所选项目的副本。"
 
 msgid "Duplicate. {words}"
 msgstr "创建副本。{words}"
@@ -9976,9 +9976,6 @@ msgstr "将 {itemName} 移到废纸篓"
 msgid "Move {keyName}"
 msgstr "移动 {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "将剪切的项目移到当前聚焦的文件夹，或为复制的项目创建副本。"
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "将「智能体」移到窗口底部边缘"
 
@@ -10005,6 +10002,9 @@ msgstr "将聊天记录移到右侧"
 
 msgid "Move completed. Some links need repair."
 msgstr "移动已完成。部分链接需要修复。"
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "将剪切的项目移到当前聚焦的文件夹，或在原项目旁创建已复制项目的副本。"
 
 msgid "Move down"
 msgstr "下移"

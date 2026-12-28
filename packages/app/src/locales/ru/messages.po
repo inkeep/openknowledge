@@ -4794,8 +4794,11 @@ msgstr "Копировать относительный путь"
 msgid "Copy reply"
 msgstr "Копировать ответ"
 
-msgid "Copy selected file or folder"
-msgstr "Копировать выбранный файл или папку"
+msgid "Copy selected items"
+msgstr "Копировать выбранные элементы"
+
+msgid "Copy selected items for Paste."
+msgstr "Скопировать выбранные элементы для вставки."
 
 msgid "Copy source"
 msgstr "Скопировать исходный код"
@@ -4805,9 +4808,6 @@ msgstr "Копировать текст"
 
 msgid "Copy the code {code}"
 msgstr "Копировать код {code}"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "Скопировать элемент дерева файлов в фокусе, чтобы создать его дубликат командой «Вставить»."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "Прежде чем закрыть это окно, скопируйте страницу, иначе вы можете потерять изменения."
@@ -6084,8 +6084,8 @@ msgstr "Настройте OpenKnowledge под себя."
 msgid "Cut"
 msgstr "Вырезать"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "Вырежьте файл или папку в фокусе. Для отмены нажмите Escape."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "Вырезать выбранные элементы. Нажмите Esc для отмены."
 
 msgid "Cut to {limit}."
 msgstr "Обрезано до {limit}."
@@ -6656,11 +6656,11 @@ msgstr "Дублирование недоступно на этом сервер
 msgid "Duplicate name \"{keyName}\""
 msgstr "Имя «{keyName}» уже используется"
 
-msgid "Duplicate selected file or folder"
-msgstr "Дублировать выбранный файл или папку"
+msgid "Duplicate selected items"
+msgstr "Дублировать выбранные элементы"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "Создать дубликат элемента дерева файлов, когда фокус находится на боковой панели «Файлы»."
+msgid "Duplicate selected items beside the originals."
+msgstr "Создать копии выбранных элементов рядом с оригиналами."
 
 msgid "Duplicate. {words}"
 msgstr "Дублировать. {words}"
@@ -9978,9 +9978,6 @@ msgstr "Переместить {itemName} в корзину"
 msgid "Move {keyName}"
 msgstr "Переместить {keyName}"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "Переместите вырезанный элемент в папку в фокусе или создайте дубликат скопированного элемента."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "Переместить панель агентов к нижнему краю окна"
 
@@ -10007,6 +10004,9 @@ msgstr "Переместить историю чатов вправо"
 
 msgid "Move completed. Some links need repair."
 msgstr "Перемещение завершено. Некоторые ссылки нужно исправить."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "Переместить вырезанные элементы в папку в фокусе или создать копии скопированных элементов рядом с оригиналами."
 
 msgid "Move down"
 msgstr "Переместить вниз"

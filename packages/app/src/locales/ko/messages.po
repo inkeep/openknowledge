@@ -4792,8 +4792,11 @@ msgstr "상대 경로 복사"
 msgid "Copy reply"
 msgstr "답변 복사"
 
-msgid "Copy selected file or folder"
-msgstr "선택한 파일 또는 폴더 복사"
+msgid "Copy selected items"
+msgstr "선택한 항목 복사"
+
+msgid "Copy selected items for Paste."
+msgstr "선택한 항목을 붙여넣을 수 있도록 복사합니다."
 
 msgid "Copy source"
 msgstr "소스 복사"
@@ -4803,9 +4806,6 @@ msgstr "텍스트 복사"
 
 msgid "Copy the code {code}"
 msgstr "코드 {code} 복사"
-
-msgid "Copy the focused file-tree item so Paste can duplicate it."
-msgstr "붙여넣기로 복제할 수 있도록 파일 트리에서 포커스된 항목을 복사합니다."
 
 msgid "Copy the page before closing this window or you may lose your edits."
 msgstr "수정한 내용이 사라질 수 있으니 이 창을 닫기 전에 페이지를 복사하세요."
@@ -6082,8 +6082,8 @@ msgstr "OpenKnowledge 환경을 원하는 대로 설정하세요."
 msgid "Cut"
 msgstr "잘라내기"
 
-msgid "Cut the focused file or folder. Press Escape to cancel."
-msgstr "포커스가 있는 파일이나 폴더를 잘라냅니다. 취소하려면 Escape를 누르세요."
+msgid "Cut selected items. Press Escape to cancel."
+msgstr "선택한 항목을 잘라냅니다. 취소하려면 Esc 키를 누르세요."
 
 msgid "Cut to {limit}."
 msgstr "{limit}(으)로 잘렸습니다."
@@ -6654,11 +6654,11 @@ msgstr "이 서버에서는 복제를 사용할 수 없습니다"
 msgid "Duplicate name \"{keyName}\""
 msgstr "중복된 이름 \"{keyName}\""
 
-msgid "Duplicate selected file or folder"
-msgstr "선택한 파일 또는 폴더를 복제합니다."
+msgid "Duplicate selected items"
+msgstr "선택한 항목 복제"
 
-msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
-msgstr "파일 사이드바에 포커스가 있을 때 포커스된 파일 트리 항목을 복제합니다."
+msgid "Duplicate selected items beside the originals."
+msgstr "선택한 항목을 원본 옆에 복제합니다."
 
 msgid "Duplicate. {words}"
 msgstr "복제. {words}"
@@ -9976,9 +9976,6 @@ msgstr "{itemName}을(를) 휴지통으로 이동"
 msgid "Move {keyName}"
 msgstr "{keyName} 이동"
 
-msgid "Move a cut item into the focused folder or duplicate a copied item."
-msgstr "잘라낸 항목을 포커스가 있는 폴더로 옮기거나 복사한 항목을 복제합니다."
-
 msgid "Move Agents to the bottom edge of the window"
 msgstr "에이전트를 창 아래쪽 가장자리로 이동"
 
@@ -10005,6 +10002,9 @@ msgstr "채팅 기록을 오른쪽으로 이동"
 
 msgid "Move completed. Some links need repair."
 msgstr "이동이 완료되었습니다. 일부 링크를 수정해야 합니다."
+
+msgid "Move cut items into the focused folder or duplicate copied items beside the originals."
+msgstr "잘라낸 항목을 포커스가 있는 폴더로 옮기거나 복사한 항목을 원본 옆에 복제합니다."
 
 msgid "Move down"
 msgstr "아래로 이동"

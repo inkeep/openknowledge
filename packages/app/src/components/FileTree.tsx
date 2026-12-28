@@ -140,9 +140,8 @@ import {
   isEditableKeyboardTarget,
   localOnlyTreePaths,
   parseAlreadyExistsRenamePath,
-  resolveDuplicableKeyboardTarget,
-  resolveKeyboardDeleteTargets,
-  selectedTreePathsToDeleteTargets,
+  resolveKeyboardTargets,
+  selectedTreeTargets,
 } from '@/components/file-tree-path-helpers';
 import {
   type HeldTreeCreate,
@@ -888,9 +887,10 @@ interface FileTreeMenuProps {
     ) => Promise<HandoffOutcome>;
   };
   model: PierreFileTreeModel;
+  mirroredSelectionPath: string | null;
   onStartCreating: (kind: 'file' | 'folder', parentDir: string) => void;
   onStartRenaming: (path: string) => void;
-  onDuplicate: (target: FileTreeTarget) => void;
+  onDuplicate: (targets: FileTreeTarget[]) => void;
   onDelete: (targets: FileTreeTarget[]) => void;
   onRemoveUpload: (relPath: string) => void;
   onExpandSubtree: (treePath: string) => void;
@@ -960,6 +960,7 @@ function FileTreeMenu({
   workspace,
   handoff,
   model,
+  mirroredSelectionPath,
   onStartCreating,
   onStartRenaming,
   onDuplicate,
@@ -982,11 +983,19 @@ function FileTreeMenu({
   const target = treeItemToTarget(item, documents);
   const isFolder = item.kind === 'directory';
   const folderPath = isFolder ? treeDirectoryPathToFolderPath(item.path) : null;
-  const selectedTreePaths = model.getSelectedPaths();
-  const selectedDeleteTargets = selectedTreePaths.includes(target.treePath)
-    ? selectedTreePathsToDeleteTargets(selectedTreePaths, documents)
-    : [];
-  const deleteTargets = selectedDeleteTargets.length > 1 ? selectedDeleteTargets : [target];
+  const [searching] = useState(() => model.isSearchOpen());
+  const [openedByKeyboard] = useState(lastInputWasKeyboard);
+  const selected = model.getSelectedPaths();
+  function targetsFor(action: 'delete' | 'clipboard') {
+    if (searching || unlistedUpload) return [target];
+    if (openedByKeyboard && (selected.length > 0 || model.getFocusedPath() !== null))
+      return resolveKeyboardTargets(model, documents, mirroredSelectionPath, action);
+    return selected.includes(target.treePath)
+      ? selectedTreeTargets(selected, documents, action)
+      : [target];
+  }
+  const deleteTargets = targetsFor('delete');
+  const duplicateTargets = targetsFor('clipboard');
   const daemonUpload = rowStatus?.daemon;
   const relativePath = daemonUpload?.relPath ?? relativePathForTreeItem(item);
   let handoffInput: HandoffDispatchInput | null = null;
@@ -1000,7 +1009,10 @@ function FileTreeMenu({
   const cloud = useControlPlane().kind === 'cloud';
   const cloudWeb = cloud && getCloudBrain() === null;
   const mutationTargetKind = isAsset ? 'asset' : target.kind;
-  const duplicateFileOp = fileOpForTarget('duplicate', mutationTargetKind);
+  const duplicateFileOp = fileOpForTarget(
+    'duplicate',
+    duplicateTargets[0]?.kind ?? mutationTargetKind,
+  );
   const link = findEntryByTreePath(target.treePath, documents)?.link;
   const isLink = link !== undefined;
 
@@ -1062,9 +1074,14 @@ function FileTreeMenu({
     onDelete(deleteTargets);
   }
   const deleteAction =
-    !canEdit || (daemonUpload !== undefined && unlistedUpload)
+    !canEdit || deleteTargets.length === 0 || (daemonUpload !== undefined && unlistedUpload)
       ? undefined
-      : mutationRowAction(fileOps, 'delete', mutationTargetKind, deleteRow);
+      : mutationRowAction(
+          fileOps,
+          'delete',
+          deleteTargets[0]?.kind ?? mutationTargetKind,
+          deleteRow,
+        );
   const deleteLabel = deleteActionLabel(deletesTo, deleteTargets.length);
 
   return (
@@ -1172,14 +1189,14 @@ function FileTreeMenu({
             : undefined
         }
         duplicate={
-          !canEdit || isLink
+          !canEdit || isLink || duplicateTargets.length === 0
             ? undefined
             : gatedRowAction(
                 fileOps[duplicateFileOp] === true,
                 duplicateFileOp,
                 () => {
                   close();
-                  onDuplicate(target);
+                  onDuplicate(duplicateTargets);
                 },
                 waitsForSetup,
               )
@@ -1217,7 +1234,16 @@ interface PendingTreeMovesBatch {
   readonly releaseAssetTab: (() => void) | null;
 }
 
+interface ClipboardTarget extends FileTreeTarget {
+  readonly entryKey: string | undefined;
+}
+
+function notMoved(path: string) {
+  return namedMessage(msg({ message: '{0} was not moved.' }), { 0: path });
+}
+
 interface DropOperation {
+  readonly cut?: ClipboardTarget;
   readonly sourcePath: string;
   readonly destinationTreePath: string;
 }
@@ -1591,6 +1617,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const skipNextResetSignatureRef = useRef<string | null>(null);
   const hoveredPrewarmDocRef = useRef<string | null>(null);
   const mirroredSelectionPathRef = useRef<string | null>(null);
+  const preserveDuplicateSelectionRef = useRef(false);
   const suppressSelectionRef = useRef(false);
   const sidebarDragInProgressRef = useRef(false);
   const sidebarDragClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2123,6 +2150,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return Promise.all([trashing, claim.waitsFor]);
   };
 
+  function movedCount(total: number) {
+    return plural(total, { one: 'Moved # item', other: 'Moved # items' });
+  }
+
   function startMoveProgress(total: number) {
     if (total < 2) return null;
     const announced = plural(total, { one: 'Moving # item', other: 'Moving # items' });
@@ -2141,25 +2172,32 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       },
       succeed() {
         toast.show({
-          title: plural(total, { one: 'Moved # item', other: 'Moved # items' }),
+          title: movedCount(total),
           tone: 'success',
           id,
         });
       },
-      fail(message: string, moved: number, cause: 'refused' | 'unknown' | 'unconfirmed') {
+      fail(
+        message: string,
+        moved: number,
+        cause: 'refused' | 'unknown' | 'unconfirmed',
+        skipped: number,
+      ) {
         if (cause === 'unconfirmed') refreshAfterUnconfirmedChange();
         const description =
-          cause === 'unconfirmed'
-            ? moved === 0
-              ? t`Nothing was moved, and one could not be confirmed. The rest stayed where they were.`
-              : moved + 1 === total
-                ? t`Moved ${moved} of ${total}. The last one could not be confirmed.`
-                : t`Moved ${moved} of ${total}. One more could not be confirmed, and the rest stayed where they were.`
-            : cause === 'unknown'
-              ? t`Moved ${moved} of ${total} before the move stopped. Refresh to see where the rest are.`
-              : moved === 0
-                ? t`Nothing was moved.`
-                : t`Moved ${moved} of ${total}. The rest stayed where they were.`;
+          skipped > 0 && moved + skipped === total
+            ? movedCount(moved)
+            : cause === 'unconfirmed'
+              ? moved === 0
+                ? t`Nothing was moved, and one could not be confirmed. The rest stayed where they were.`
+                : moved + 1 === total
+                  ? t`Moved ${moved} of ${total}. The last one could not be confirmed.`
+                  : t`Moved ${moved} of ${total}. One more could not be confirmed, and the rest stayed where they were.`
+              : cause === 'unknown'
+                ? t`Moved ${moved} of ${total} before the move stopped. Refresh to see where the rest are.`
+                : moved === 0
+                  ? t`Nothing was moved.`
+                  : t`Moved ${moved} of ${total}. The rest stayed where they were.`;
         toast.show({
           title: message,
           tone: 'error',
@@ -2264,6 +2302,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     row.release();
   }
 
+  function stillListed(target: ClipboardTarget) {
+    const path = targetTreePath(target);
+    const entry = entryByTreePathRef.current.get(path);
+    return (
+      entry &&
+      (target.entryKey === undefined ||
+        entry.entryKey === undefined ||
+        entry.entryKey === target.entryKey)
+    );
+  }
+
   function duplicatePlaceholderTreePath(target: FileTreeTarget): string {
     const sourceTreePath = targetTreePath(target);
     const name = treeLeafName(sourceTreePath);
@@ -2271,7 +2320,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return target.kind === 'folder' ? `${placeholder}/` : placeholder;
   }
 
-  async function duplicateClaimedTarget(target: FileTreeTarget) {
+  async function duplicateClaimedTarget(
+    target: FileTreeTarget,
+    requestScope: BrainRequestScope,
+    multiple: boolean,
+  ): Promise<TreeItem | 'refused' | undefined> {
     setError(null);
     const placeholderTreePath = duplicatePlaceholderTreePath(target);
     const placeholder = holdPendingTreeCreate(
@@ -2281,7 +2334,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const settleUnconfirmed = () => {
       void releaseAfterParentReread(placeholder, placeholderTreePath);
     };
-    const requestScope = takeBrainRequestScope();
+    const description = multiple ? renderFilePath(target.path) : undefined;
+    const identity = targetIdentity(target, documentsRef.current);
     const { signal } = requestScope;
     const trashing = trashesTouching([target]);
     if (trashing !== null) {
@@ -2299,7 +2353,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           item: {
             kind: target.kind,
             path: target.path,
-            ...targetIdentity(target, documentsRef.current),
+            ...identity,
           },
         },
         { scope: requestScope },
@@ -2323,11 +2377,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             lifetime: { kind: 'until-closed' },
           });
         } else {
-          toastFileChangeFailure(sent.message, sent.unconfirmed);
+          toastFileChangeFailure(sent.message, sent.unconfirmed, description);
         }
         resetModelToDocuments();
         emitDocumentsChanged(['files']);
-        return;
+        return answerMayHaveApplied(sent) ? undefined : 'refused';
       }
 
       placeholder.release();
@@ -2340,14 +2394,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       resetModelToDocuments(nextDocumentsForDuplicate);
       markNextDocumentsAsApplied(nextDocumentsForDuplicate);
       emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
-      const copyTreePath =
-        success.kind === 'folder' ? folderPathToTreeDirectoryPath(success.path) : success.path;
-      recordFileOp({
-        kind: 'create',
-        label: treePathDisplayName(copyTreePath),
-        place: { in: 'tree', items: [{ kind: success.kind, path: success.path }] },
-      });
-      if (connectionsLeft(signal)) return;
+      const copy = { kind: success.kind, path: success.path };
+      if (multiple || connectionsLeft(signal)) return copy;
 
       if (success.path !== target.path) {
         if (success.kind === 'folder') {
@@ -2367,6 +2415,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         tone: 'success',
         description: renderFilePath(success.path),
       });
+      return copy;
     } catch (err) {
       if (hasLeftBrain(signal)) {
         placeholder.release();
@@ -2375,7 +2424,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       console.warn('[FileTree] duplicate failed:', err);
       if (thrownWriteMayHaveApplied(err)) {
         settleUnconfirmed();
-        toastFileChangeFailure(unconfirmedFileChangeGuidance(), true);
+        toastFileChangeFailure(unconfirmedFileChangeGuidance(), true, description);
       } else {
         placeholder.release();
         toast.show({
@@ -2388,31 +2437,86 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
   }
 
-  async function duplicateTarget(target: FileTreeTarget) {
-    if (isPendingCreateTarget(target)) return;
-    if (isLinkRow(targetTreePath(target))) {
-      toast.show({ title: linkOnlyDeletableMessage(), tone: 'error' });
-      return;
+  function canTakeRow(target: FileTreeTarget, action: 'cut' | 'copy' | 'duplicate') {
+    const path = targetTreePath(target);
+    const link = isLinkRow(path);
+    const uploading = stillUploadingPathsRef.current.has(path);
+    if (
+      !link &&
+      !uploading &&
+      !localOnlyPaths.has(path) &&
+      !isPendingCreateTarget(target) &&
+      !rowActionsHeld(busyPlaces, [path])
+    )
+      return true;
+    const reason = link
+      ? linkOnlyDeletableMessage()
+      : uploading
+        ? assetStillUploadingMessage()
+        : action === 'cut'
+          ? notMoved(path)
+          : action === 'copy'
+            ? t`Couldn't copy`
+            : t`Could not duplicate item`;
+    toastFileChangeFailure(reason, false, renderFilePath(path));
+    return false;
+  }
+
+  async function duplicateTargets(requested: readonly (FileTreeTarget | ClipboardTarget)[]) {
+    const targets = requested.filter((target) => canTakeRow(target, 'duplicate'));
+    if (targets.length === 0) return;
+    const paths = targets.map(targetTreePath);
+    for (const target of targets) {
+      if (target.kind === 'asset' && listsDocumentAtTreePath(target.path)) return;
+      const fileOp = fileOpForTarget('duplicate', target.kind);
+      if (fileOps[fileOp] !== true) {
+        toast.show({
+          title: fileOpsWaitForSetup()
+            ? fileOpWaitsForSetupMessage(fileOp)
+            : duplicateUnavailableMessage(),
+          tone: 'error',
+        });
+        return;
+      }
     }
-    if (target.kind === 'asset' && listsDocumentAtTreePath(target.path)) return;
-    const fileOp = fileOpForTarget('duplicate', target.kind);
-    if (fileOps[fileOp] !== true) {
-      toast.show({
-        title: fileOpsWaitForSetup()
-          ? fileOpWaitsForSetupMessage(fileOp)
-          : duplicateUnavailableMessage(),
-        tone: 'error',
-      });
-      return;
+
+    await releaseWhenSettled(busyPlaces.claim(paths), duplicateClaimedTargets(targets));
+  }
+
+  async function duplicateClaimedTargets(targets: readonly (FileTreeTarget | ClipboardTarget)[]) {
+    const scope = takeBrainRequestScope();
+    const selection = treePathSignature(model.getSelectedPaths());
+    if (targets.length > 1) preserveDuplicateSelectionRef.current = true;
+    const copies: TreeItem[] = [];
+    for (const target of targets) {
+      if (hasLeftBrain(scope.signal) || connectionsLeft(scope.signal)) break;
+      if ('entryKey' in target && !stillListed(target)) {
+        toastFileChangeFailure(t`Could not duplicate item`, false, renderFilePath(target.path));
+        continue;
+      }
+      const copy = await duplicateClaimedTarget(target, scope, targets.length > 1);
+      if (copy === 'refused') continue;
+      if (!copy) break;
+      copies.push(copy);
     }
-    const sourceTreePath = targetTreePath(target);
-    if (rowActionsHeld(busyPlaces, [sourceTreePath])) return;
-    const claim = busyPlaces.claim([sourceTreePath]);
-    await releaseWhenSettled(claim, duplicateClaimedTarget(target));
+    const [first] = copies;
+    if (!first || scope.signal.aborted) return;
+    const label =
+      copies.length === 1
+        ? treePathDisplayName(targetTreePath(first))
+        : plural(copies.length, { one: '# item', other: '# items' });
+    recordFileOp({ kind: 'create', label, place: { in: 'tree', items: copies } });
+    if (targets.length === 1 || connectionsLeft(scope.signal)) return;
+    if (treePathSignature(model.getSelectedPaths()) === selection) {
+      restoreMirroredSelection(model, null, suppressSelectionRef, mirroredSelectionPathRef);
+      for (const copy of copies) model.getItem(targetTreePath(copy))?.select();
+      preserveDuplicateSelectionRef.current = true;
+    }
+    toast.show({ title: t`Copied`, description: label, tone: 'success' });
   }
 
   function handleDuplicateTarget(target: FileTreeTarget) {
-    return finishBeforeUndo(duplicateTarget(target));
+    return finishBeforeUndo(duplicateTargets([target]));
   }
 
   const handleDuplicateTargetRef = useRef(handleDuplicateTarget);
@@ -2524,6 +2628,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       mirroredSelectionPathRef,
       ready: !loading,
       collapsedAncestorsRef: collapsedActiveAncestorsRef,
+      preserveDuplicateSelectionRef,
     },
   );
 
@@ -2729,21 +2834,18 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return model.onMutation('remove', (event) => endNamingRef.current(event.path));
   }, [model]);
 
+  const coversActivePage = (path: string) => {
+    const active = activePathRef.current;
+    return active && (path.endsWith('/') ? active.startsWith(path) : active === path);
+  };
+
   const beginLocalRenameFocus = (
-    sourceTreePath: string | null,
-    isFolder: boolean,
+    movesActivePage: boolean,
     claim: BusyClaim,
+    keepTreeFocus = false,
   ): number | null => {
     const active = activePathRef.current;
-    const fromDocumentPath =
-      sourceTreePath === null
-        ? null
-        : isFolder
-          ? active?.startsWith(`${treeDirectoryPathToFolderPath(sourceTreePath)}/`)
-            ? active
-            : null
-          : sourceTreePath;
-    if (active && fromDocumentPath === active) return beginExplicitRenameFocus(active);
+    if (active && movesActivePage) return beginExplicitRenameFocus(active, keepTreeFocus);
     if (!busyPlaces.othersThan(claim)) cancelRenameFocusIntent();
     return null;
   };
@@ -2980,7 +3082,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       claim,
       resyncModel = false,
       shownAt,
-    }: { readonly claim: BusyClaim; readonly resyncModel?: boolean; readonly shownAt?: string },
+      keepTreeFocus = false,
+    }: {
+      readonly claim: BusyClaim;
+      readonly resyncModel?: boolean;
+      readonly shownAt?: string;
+      readonly keepTreeFocus?: boolean;
+    },
   ): Promise<RenameTreePathsOutcome> {
     const activeBeforeRename = {
       documentPath: activePathRef.current,
@@ -2990,10 +3098,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         activeTargetRef.current?.kind === 'asset' ? activeTargetRef.current.assetPath : null,
     };
     const [first] = moves;
+    const focusedMove = moves.find(({ from }) => coversActivePage(from));
     const renameFocusGeneration = beginLocalRenameFocus(
-      first?.from ?? null,
-      first?.from.endsWith('/') === true,
+      focusedMove !== undefined,
       claim,
+      keepTreeFocus,
     );
     const moved: TreeMove[] = [];
     const renamed: RenamedDocMapping[] = [];
@@ -3079,8 +3188,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (hasLeftBrain(signal))
         return { moved, failure: signal.aborted ? null : failure, brainLeft: true, unconfirmed };
       if (failure !== null) {
-        if (moved.length === 0 && !unconfirmed && !failure.offline)
-          dropRenameFocus(renameFocusGeneration);
+        if (moved.length === 0) {
+          if (first !== focusedMove) cancelRenameFocusIntent(renameFocusGeneration);
+          else if (!unconfirmed && !failure.offline) dropRenameFocus(renameFocusGeneration);
+        }
         resetModelToDocuments();
       }
       if (moved.length === 0) {
@@ -3414,21 +3525,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       model.move(from, to);
   });
 
-  async function moveDroppedOperations(operations: readonly DropOperation[], claim: BusyClaim) {
-    const focusedSource = operations.find((operation) => {
-      const isFolder = operation.sourcePath.endsWith('/');
-      const active = activePathRef.current;
-      return (
-        active &&
-        (isFolder
-          ? active.startsWith(`${treeDirectoryPathToFolderPath(operation.sourcePath)}/`)
-          : operation.sourcePath === active)
-      );
-    });
+  async function moveDroppedOperations(
+    operations: readonly DropOperation[],
+    claim: BusyClaim,
+    skipped: string[],
+  ) {
+    const focusedSource = operations.find(({ sourcePath }) => coversActivePage(sourcePath));
     const renameFocusGeneration = beginLocalRenameFocus(
-      focusedSource?.sourcePath ?? null,
-      focusedSource?.sourcePath.endsWith('/') === true,
+      focusedSource !== undefined,
       claim,
+      focusedSource?.cut !== undefined,
     );
     setError(null);
 
@@ -3443,7 +3549,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       signal,
     );
     await (async () => {
-      const progress = startMoveProgress(operations.length);
+      const progress = startMoveProgress(operations.length + skipped.length);
+      let attempted: DropOperation | undefined;
       const renamed: RenamedDocMapping[] = [];
       const renamedAssets: RenamedAssetMapping[] = [];
       const renamedFolders: RenamedFolderMapping[] = [];
@@ -3468,6 +3575,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       try {
         for (const operation of operations) {
           if (signal.aborted) break;
+          attempted = operation;
+          const source = findEntryByTreePath(operation.sourcePath, documentsRef.current);
+          if (operation.cut && !stillListed(operation.cut)) {
+            skipped.push(operation.cut.path);
+            attempted = undefined;
+            continue;
+          }
           const isFolder = operation.sourcePath.endsWith('/');
           const sourceIsAsset = !isFolder && isAssetTreePath(operation.sourcePath);
           const payload = isFolder
@@ -3481,9 +3595,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 fromPath: operation.sourcePath,
                 toPath: operation.destinationTreePath,
               };
-          const identity = entryIdentity(
-            findEntryByTreePath(operation.sourcePath, documentsRef.current),
-          );
+          const identity = entryIdentity(source);
 
           const { kind, fromPath, toPath } = payload;
           const sent = await sendKeyedFileChange(
@@ -3499,6 +3611,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           }
 
           if (!sent.ok) {
+            if (
+              operation.cut &&
+              !unconfirmed &&
+              (sent.refusal?.type === 'not-found' || sent.refusal?.type === 'document-not-found')
+            ) {
+              skipped.push(operation.cut.path);
+              attempted = undefined;
+              continue;
+            }
             failureMessage = renameFailureMessage(sent);
             failureUnconfirmed = sent.unconfirmed;
             if (unconfirmed) failureCause = 'unknown';
@@ -3510,6 +3631,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           if (kind === 'asset') renamedAssets.push({ fromPath, toPath: movedPath });
           if (kind === 'folder') renamedFolders.push({ fromPath, toPath });
           moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
+          attempted = undefined;
           progress?.advance(moved.length);
         }
       } catch (err) {
@@ -3526,7 +3648,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         }
       }
 
-      const unconfirmedOperation = failureUnconfirmed ? operations[moved.length] : undefined;
+      if (skipped.length > 0) {
+        const reasons = skipped.map((path) => messageText(notMoved(path)));
+        if (failureMessage !== null) reasons.push(failureMessage);
+        failureMessage = reasons.join(' ');
+      }
+      const unconfirmedOperation = failureUnconfirmed ? attempted : undefined;
       if (unconfirmedOperation !== undefined && !signal.aborted)
         keepUnconfirmedTreeMove(pendingMoves, {
           from: unconfirmedOperation.sourcePath,
@@ -3544,7 +3671,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         return;
       }
       if (failureMessage !== null) {
-        const ownMoveFailed = operations[moved.length] === focusedSource;
+        const ownMoveFailed =
+          (attempted && attempted === focusedSource) ||
+          (focusedSource?.cut && skipped.includes(focusedSource.cut.path));
         if (ownMoveFailed && failureCause === 'refused') dropRenameFocus(renameFocusGeneration);
         if (!ownMoveFailed && moved.length === 0) cancelRenameFocusIntent(renameFocusGeneration);
         resetModelToDocuments();
@@ -3553,6 +3682,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             failureMessage,
             moved.length,
             failureUnconfirmed ? 'unconfirmed' : failureCause,
+            skipped.length,
           );
         else toastFileChangeFailure(failureMessage, failureUnconfirmed);
       }
@@ -3590,13 +3720,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (!signal.aborted && moved.length > 0) recordMoves(moved);
   }
 
-  async function moveDroppedItems(event: FileTreeDropResult) {
-    const operations = event.draggedPaths
-      .map((sourcePath) => {
-        const destinationTreePath = computeTreeDropDestinationPath(sourcePath, event.target);
-        return sourcePath === destinationTreePath ? null : { sourcePath, destinationTreePath };
-      })
-      .filter((operation) => !!operation);
+  async function moveDroppedItems(operations: readonly DropOperation[], skipped: string[] = []) {
     if (operations.length === 0) return;
     if (refusePendingUpload(operations.map((operation) => operation.sourcePath))) {
       resetModelToDocuments();
@@ -3605,11 +3729,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const claim = busyPlaces.claim(
       operations.flatMap((operation) => [operation.sourcePath, operation.destinationTreePath]),
     );
-    await releaseWhenSettled(claim, moveDroppedOperations(operations, claim));
+    await releaseWhenSettled(claim, moveDroppedOperations(operations, claim, skipped));
   }
 
   function handleDropComplete(event: FileTreeDropResult) {
-    return finishBeforeUndo(moveDroppedItems(event));
+    const operations = event.draggedPaths
+      .map((sourcePath) => {
+        const destinationTreePath = computeTreeDropDestinationPath(sourcePath, event.target);
+        return sourcePath === destinationTreePath ? null : { sourcePath, destinationTreePath };
+      })
+      .filter((operation) => !!operation);
+    return finishBeforeUndo(moveDroppedItems(operations));
   }
 
   function recordMoves(moves: readonly TreeMove[]) {
@@ -4099,6 +4229,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       void uploadExternalDrop(roots, parentDir);
     };
     handleSelectionChangeRef.current = (selectedPaths) => {
+      if (selectedPaths.length < 2) preserveDuplicateSelectionRef.current = false;
       const mirrored = mirroredSelectionPathRef.current;
       const mirroredPathMoved =
         mirrored !== null && model.getItem(mirrored) === null && selectedPaths.length === 1;
@@ -4195,47 +4326,71 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     handleDropCompleteRef.current = handleDropComplete;
   });
 
-  const pasteCutItem = useEffectEvent((source: string): boolean => {
+  const pasteCutItems = useEffectEvent((targets: ClipboardTarget[]) => {
     const item = model.getFocusedItem();
-    if (!item) return false;
+    if (!item) return 'retry';
     const hoveredPath = item.getPath();
     const parent = parentFolderPathForTreeItemDropTarget(hoveredPath, item.isDirectory());
     const directoryPath = folderPathToTreeDirectoryPath(parent) || null;
-    const drop: FileTreeDropResult = {
-      operation: 'move',
-      draggedPaths: [source],
-      target: {
-        kind: directoryPath ? 'directory' : 'root',
-        directoryPath,
-        flattenedSegmentPath: null,
-        hoveredPath,
-      },
+    const target: FileTreeDropContext['target'] = {
+      kind: directoryPath ? 'directory' : 'root',
+      directoryPath,
+      flattenedSegmentPath: null,
+      hoveredPath,
     };
-    const destination = computeTreeDropDestinationPath(source, drop.target);
-    if (destination === source) return false;
-    if (
-      (source.endsWith('/') && destination.startsWith(source)) ||
-      hasConfigPathSegment(destination) ||
-      !canDrop(drop)
-    ) {
-      const name = treeDirectoryPathToFolderPath(source).split('/').at(-1) ?? source;
-      toastFileChangeFailure(
-        namedMessage(msg({ message: '{0} was not moved.' }), { 0: name }),
-        false,
-      );
-      return false;
+    const destinations = new Set<string>();
+    const operations: DropOperation[] = [];
+    const skipped: string[] = [];
+    for (const cut of targets) {
+      if (!stillListed(cut) || !model.getItem(targetTreePath(cut))) {
+        skipped.push(cut.path);
+        continue;
+      }
+      const sourcePath = targetTreePath(cut);
+      const destinationTreePath = computeTreeDropDestinationPath(sourcePath, target);
+      if (sourcePath === destinationTreePath) continue;
+      if (
+        (sourcePath.endsWith('/') && destinationTreePath.startsWith(sourcePath)) ||
+        hasConfigPathSegment(destinationTreePath) ||
+        !canDrop({ target, draggedPaths: [sourcePath] })
+      ) {
+        toastFileChangeFailure(notMoved(cut.name), false);
+        return 'retry';
+      }
+      const path = stripTrailingSlash(destinationTreePath);
+      if (destinations.has(path) || model.getItem(path)) {
+        toastFileChangeFailure(t`Something with that name already exists.`, false);
+        return 'retry';
+      }
+      destinations.add(path);
+      operations.push({ sourcePath, destinationTreePath, cut });
     }
-    if (model.getItem(treeDirectoryPathToFolderPath(destination))) {
-      toastFileChangeFailure(t`Something with that name already exists.`, false);
-      return false;
+    if (operations.length === 0) {
+      if (skipped.length > 0)
+        toastFileChangeFailure(skipped.map((path) => messageText(notMoved(path))).join(' '), false);
+      return skipped.length === targets.length ? 'gone' : 'retry';
     }
-    model.move(source, destination);
-    void handleDropComplete(drop);
-    return true;
+    model.batch(
+      operations.map(({ sourcePath, destinationTreePath }) => ({
+        type: 'move',
+        from: sourcePath,
+        to: destinationTreePath,
+      })),
+    );
+    void finishBeforeUndo(moveDroppedItems(operations, skipped));
+    return 'moved';
   });
 
+  const takeSelection = useEffectEvent((targets: FileTreeTarget[], cut: boolean) =>
+    targets.filter((target) => canTakeRow(target, cut ? 'cut' : 'copy')),
+  );
+
+  const duplicateSelection = useEffectEvent((targets: ClipboardTarget[]) =>
+    finishBeforeUndo(duplicateTargets(targets)),
+  );
+
   useEffect(() => {
-    let clipboard: { cut: FileEntry } | { copy: FileTreeTarget } | undefined;
+    let clipboard: { cut: boolean; targets: ClipboardTarget[] } | undefined;
     const handleKeyDown = (event: Event) => {
       if (!(event instanceof KeyboardEvent) || isNativeImeCompositionKey(event)) return;
       const isPlatformShortcut = (event.metaKey || event.ctrlKey) && !event.altKey;
@@ -4250,7 +4405,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         !event.shiftKey &&
         ((event.metaKey && !event.ctrlKey && key === 'backspace') ||
           (!event.metaKey && !event.ctrlKey && key === 'delete'));
-      const isCancelCut = key === 'escape' && clipboard !== undefined && 'cut' in clipboard;
+      const isCancelCut = key === 'escape' && clipboard?.cut === true;
       if (
         !isSelectAll &&
         !isDuplicate &&
@@ -4269,70 +4424,47 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       const eventStartedInTree = target instanceof Node && host?.contains(target);
       const focusIsInTree = activeElement instanceof Node && host?.contains(activeElement);
       if (!eventStartedInTree && !focusIsInTree) return;
-      if (isCut || isCopy || isCancelCut) clipboard = undefined;
+      if (isCancelCut) clipboard = undefined;
       if (isCancelCut) return;
       if ((isDuplicate || isCut || isPaste || isDelete) && !canEditRef.current) return;
 
-      if (isCopy || isCut) {
-        const copiedTarget = resolveDuplicableKeyboardTarget(
-          model,
-          documentsRef.current,
-          assetTreePathsRef.current,
-        );
-        if (!copiedTarget) return;
-        if (isCut) {
-          const entry = entryByTreePathRef.current.get(targetTreePath(copiedTarget));
-          if (!entry) return;
-          clipboard = { cut: entry };
-        } else {
-          clipboard = { copy: copiedTarget };
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-
       if (isPaste) {
         if (!clipboard) return;
-        if ('cut' in clipboard) {
-          const source = fileEntryToTreePath(clipboard.cut);
-          const current = entryByTreePathRef.current.get(source);
-          if (!current || current.entryKey !== clipboard.cut.entryKey || !model.getItem(source)) {
-            clipboard = undefined;
-            return;
-          }
-          if (pasteCutItem(source)) clipboard = undefined;
+        const { cut, targets } = clipboard;
+        if (cut) {
+          const result = pasteCutItems(targets);
+          if (result !== 'retry') clipboard = undefined;
+          if (result === 'gone') return;
         } else {
-          void handleDuplicateTargetRef.current(clipboard.copy);
+          void duplicateSelection(targets);
         }
         event.preventDefault();
         event.stopPropagation();
         return;
       }
 
-      if (isDuplicate) {
-        const duplicateTarget = resolveDuplicableKeyboardTarget(
-          model,
-          documentsRef.current,
-          assetTreePathsRef.current,
-        );
-        if (!duplicateTarget) return;
-        void handleDuplicateTargetRef.current(duplicateTarget);
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-
-      if (isDelete) {
-        const targets = resolveKeyboardDeleteTargets(
+      if (!isSelectAll) {
+        const targets = resolveKeyboardTargets(
           model,
           documentsRef.current,
           mirroredSelectionPathRef.current,
+          isDelete ? 'delete' : 'clipboard',
         );
-        if (targets.length === 0) return;
-        const deletable = targets.filter((target) => !isPendingCreateTargetRef.current(target));
-        if (rowActionsHeld(busyPlaces, deletable.map(targetTreePath))) return;
-        requestDeleteRef.current(targets);
+        if (targets.length === 0) {
+          if (isDuplicate) event.preventDefault();
+          return;
+        }
+        if (isDelete) {
+          const deletable = targets.filter((target) => !isPendingCreateTargetRef.current(target));
+          if (rowActionsHeld(busyPlaces, deletable.map(targetTreePath))) return;
+          requestDeleteRef.current(targets);
+        } else {
+          const selected = isDuplicate ? targets : takeSelection(targets, isCut);
+          if (selected.length === 0) return;
+          const items = clipboardTargets(selected, entryByTreePathRef.current);
+          if (isDuplicate) void duplicateSelection(items);
+          else clipboard = { cut: isCut, targets: items };
+        }
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -4362,7 +4494,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (direction === null) return;
       event.preventDefault();
       event.stopPropagation();
-      void undoOrRedoFileOp(direction);
+      const fromFiles = fileTreeHostRef.current?.contains(document.activeElement);
+      void undoOrRedoFileOp(direction, fromFiles ? 'files-keyboard' : undefined);
     };
     document.addEventListener('keydown', handleFileOpShortcut);
     return () => document.removeEventListener('keydown', handleFileOpShortcut);
@@ -4954,19 +5087,21 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     });
   }
 
-  const moveTreePathsForHistory = useEffectEvent(async (moves: readonly TreeMove[]) => {
-    for (const { from, to } of moves) {
-      if (model.getItem(from) && !model.getItem(to)) model.move(from, to);
-    }
-    const claim = busyPlaces.claim(moves.flatMap(({ from, to }) => [from, to]));
-    const { moved, failure, brainLeft, unconfirmed } = await releaseWhenSettled(
-      claim,
-      renameTreePaths(moves, { claim, resyncModel: true }),
-    );
-    if (brainLeft && failure === null)
-      return { moved, failure: null, unconfirmed: unconfirmed === true };
-    return { moved, failure: failure === null ? null : messageText(failure.message) };
-  });
+  const moveTreePathsForHistory = useEffectEvent(
+    async (moves: readonly TreeMove[], keepTreeFocus: boolean) => {
+      for (const { from, to } of moves) {
+        if (model.getItem(from) && !model.getItem(to)) model.move(from, to);
+      }
+      const claim = busyPlaces.claim(moves.flatMap(({ from, to }) => [from, to]));
+      const { moved, failure, brainLeft, unconfirmed } = await releaseWhenSettled(
+        claim,
+        renameTreePaths(moves, { claim, resyncModel: true, keepTreeFocus }),
+      );
+      if (brainLeft && failure === null)
+        return { moved, failure: null, unconfirmed: unconfirmed === true };
+      return { moved, failure: failure === null ? null : messageText(failure.message) };
+    },
+  );
 
   const trashTreeItemsForHistory = useEffectEvent(async (items: readonly TreeItem[]) => {
     const targets = items.map(
@@ -5009,7 +5144,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   useEffect(
     () =>
       registerFileOpPerformer({
-        move: (moves) => moveTreePathsForHistory(moves),
+        move: (moves, origin) => moveTreePathsForHistory(moves, origin === 'files-keyboard'),
         trash: (items) => trashTreeItemsForHistory(items),
       }),
     [],
@@ -5238,6 +5373,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
     if (!item) {
       if (clickIsInTreeContentArea(event.nativeEvent)) {
+        restoreMirroredSelection(model, null, suppressSelectionRef, mirroredSelectionPathRef);
         setCreationDirCleared(true);
       }
       return;
@@ -5542,9 +5678,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 workspace={workspace}
                 handoff={handoff}
                 model={model}
+                mirroredSelectionPath={mirroredSelectionPathRef.current}
                 onStartCreating={startCreating}
                 onStartRenaming={startRenamingRow}
-                onDuplicate={handleDuplicateTarget}
+                onDuplicate={(targets) =>
+                  finishBeforeUndo(
+                    duplicateTargets(clipboardTargets(targets, entryByTreePathRef.current)),
+                  )
+                }
                 onDelete={requestDelete}
                 onRemoveUpload={(relPath) => uploadRemoval.ask(relPath, null)}
                 onExpandSubtree={expandSubtree}
@@ -5689,7 +5830,17 @@ function isTargetListed(target: FileTreeTarget, entries: readonly FileEntry[]): 
   });
 }
 
-function targetTreePath(target: FileTreeTarget): string {
+function clipboardTargets(
+  targets: FileTreeTarget[],
+  entries: ReadonlyMap<string, FileEntry>,
+): ClipboardTarget[] {
+  return targets.map((target) => ({
+    ...target,
+    entryKey: entries.get(targetTreePath(target))?.entryKey,
+  }));
+}
+
+function targetTreePath(target: TreeItem): string {
   return target.kind === 'folder' ? folderPathToTreeDirectoryPath(target.path) : target.path;
 }
 

@@ -111,12 +111,12 @@ export function resolveExtensionlessAssetPath(
 }
 
 function resolveAssetTargetPath(treePath: string, documents: readonly FileEntry[]): string | null {
-  if (isPagePath(treePath)) return null;
   const direct = documents.find(
     (candidate): candidate is Extract<FileEntry, { kind: 'asset' }> =>
       isAssetEntry(candidate) && candidate.path === treePath,
   );
   if (direct) return direct.path;
+  if (isPagePath(treePath)) return null;
   if (getTreeBasename(treePath).includes('.')) return treePath;
   return resolveExtensionlessAssetPath(treePath, documents);
 }
