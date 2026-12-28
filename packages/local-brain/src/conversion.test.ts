@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -34,6 +34,7 @@ import {
   UnreadableCloudMoveError,
 } from './conversion-read.ts';
 import { backfillLocalBrainMetadata, discoverLocalBrains } from './discovery.ts';
+import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { identifyRoot } from './inventory.ts';
 import { brainLocatorPath, NewerBrainLocatorError, readBrainLocator } from './locator.ts';
 import { openLocalBrain } from './open.ts';
@@ -358,7 +359,12 @@ test('a move cannot clear a different drive with the same inode, or a replaced b
   skip,
 }) => {
   const localBrainId = await importFolder();
-  if (!(await directoryHasSecondPart())) skip();
+  if (
+    process.platform === 'linux' &&
+    (statSync(folder, { bigint: true }).birthtimeNs <= 0n || !hasBirthTimeSample())
+  )
+    skip();
+  expect(await directoryHasSecondPart()).toBe(true);
   const owner = { ...target, stateRoot, localBrainId };
   const mark = await markBrainConverting(folder, owner);
   const path = brainConversionRecordPath(stateRoot, localBrainId);
@@ -384,7 +390,12 @@ test.for(['missing', 'stale'] as const)(
   'a renamed folder stays held when its summary is %s',
   async (summary, { skip }) => {
     const localBrainId = await importFolder();
-    if (!(await directoryHasSecondPart())) skip();
+    if (
+      process.platform === 'linux' &&
+      (statSync(folder, { bigint: true }).birthtimeNs <= 0n || !hasBirthTimeSample())
+    )
+      skip();
+    expect(await directoryHasSecondPart()).toBe(true);
     const owner = { ...target, stateRoot, localBrainId };
     await markBrainConverting(folder, owner);
     const cache = join(stateRoot, 'brains', localBrainId, 'summary.json');
@@ -451,7 +462,12 @@ test.skipIf(process.platform === 'win32').for(['converting', 'converted'] as con
   'the original drive still holds and releases its %s move after its device number changes',
   async (state, { skip }) => {
     const localBrainId = await importFolder();
-    if (!(await directoryHasSecondPart())) skip();
+    if (
+      process.platform === 'linux' &&
+      (statSync(folder, { bigint: true }).birthtimeNs <= 0n || !hasBirthTimeSample())
+    )
+      skip();
+    expect(await directoryHasSecondPart()).toBe(true);
     const owner = { ...target, stateRoot, localBrainId };
     const moving = await markBrainConverting(folder, owner);
     const mark = state === 'converted' ? await markBrainConverted(folder, owner) : moving;

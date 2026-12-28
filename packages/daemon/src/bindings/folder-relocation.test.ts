@@ -15,6 +15,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { unknownRecoveryEvidence } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-state';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CustodyStore } from '../custody-store.ts';
+import { hasBirthTimeSample } from '../file-birth.test-helper.ts';
 import {
   encodeFsIdentity,
   probeFsIdentity,
@@ -110,9 +111,10 @@ function recorded(stateDir: string, recoveryBindingIds: readonly string[] = []) 
   }
 }
 
-test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
+test.skipIf(process.platform === 'linux' && !hasBirthTimeSample())(
   'the sync state of a renamed folder moves with it, keeps its open recovery work and drops the missing-folder hold',
   () => {
+    if (process.platform === 'linux') expect(statKeepsBirthTimesNow()).toBe(true);
     recordFolder();
     renameSync(folder, moved);
 
@@ -134,9 +136,10 @@ test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
   },
 );
 
-test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
+test.skipIf(process.platform === 'linux' && !hasBirthTimeSample())(
   'sync state recorded under the earlier home is found and moved inside the renamed home',
   () => {
+    if (process.platform === 'linux') expect(statKeepsBirthTimesNow()).toBe(true);
     from = join(base, '.openknowledge-cloud', 'state', 'at-notes');
     to = join(base, '.openknowledge-cloud', 'state', 'at-notes-moved');
     mkdirSync(from, { recursive: true });
@@ -203,9 +206,10 @@ test('sync state already kept for the new location is never replaced', () => {
   expect(recorded(from).rootPath).toBe(folder);
 });
 
-test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
+test.skipIf(process.platform === 'linux' && !hasBirthTimeSample())(
   'sync state returned after a move that could not be saved is back where it was, as it was',
   () => {
+    if (process.platform === 'linux') expect(statKeepsBirthTimesNow()).toBe(true);
     recordFolder();
     renameSync(folder, moved);
     const target = { fromStateDir: from, toStateDir: to, workspaceId: WORKSPACE, folder: moved };
@@ -238,9 +242,10 @@ test('a folder an earlier version recorded without its creation time is not reco
   expect(recorded(from, [from]).rootPath).toBe(folder);
 });
 
-test.skipIf(process.platform === 'linux' && !statKeepsBirthTimesNow())(
+test.skipIf(process.platform === 'linux' && !hasBirthTimeSample())(
   'after a stop between recording the new place and moving the sync state, finding the folder back at its old place keys recovery work to the sync state again',
   () => {
+    if (process.platform === 'linux') expect(statKeepsBirthTimesNow()).toBe(true);
     recordFolder();
     renameSync(folder, moved);
     const seen = probeRootIdentity(moved);

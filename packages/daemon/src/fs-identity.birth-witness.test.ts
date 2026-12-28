@@ -1,5 +1,6 @@
 import { homedir, tmpdir } from 'node:os';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { fsIdentityOf, statKeepsBirthTimesNow } from './fs-identity.ts';
 import { statx, unreadable } from './statx-refusal.test-helper.ts';
 
@@ -14,7 +15,8 @@ const WITH_BIRTH = { dev: '7', ino: '9', birth: '5000' };
 const WITHOUT_BIRTH = { dev: '7', ino: '9' };
 
 test('creation times stay on while a creation-time sample cannot be read, and turn off once a sample reads with its change time as its creation time', (ctx) => {
-  ctx.skip(!statKeepsBirthTimesNow(), 'needs a sample folder that shows a creation time');
+  ctx.skip(!hasBirthTimeSample(), 'needs a sample folder that shows a creation time');
+  expect(statKeepsBirthTimesNow()).toBe(true);
   onTestFinished(() => {
     unreadable.clear();
     statx.refused = false;

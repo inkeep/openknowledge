@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { changeAfterBirth } from './file-birth.test-helper.ts';
+import { changeAfterBirth, hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { fsIdentityOf, sameFsIdentity, statKeepsBirthTimesNow } from './fs-identity.ts';
 import { statx } from './statx-refusal.test-helper.ts';
 
@@ -22,9 +22,10 @@ test('once this process stops reading real creation times, a folder keeps its id
     rmSync(base, { recursive: true, force: true });
   });
   ctx.skip(
-    !statKeepsBirthTimesNow() || statSync(folder, { bigint: true }).birthtimeNs <= 0n,
+    !hasBirthTimeSample() || statSync(folder, { bigint: true }).birthtimeNs <= 0n,
     'needs stat to report creation times for a new folder under the temp directory',
   );
+  expect(statKeepsBirthTimesNow()).toBe(true);
   await changeAfterBirth(folder);
   const accepted = linuxIdentityAt(folder);
   expect(accepted.birth).toMatch(/^[1-9][0-9]*$/);

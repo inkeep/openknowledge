@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { CustodyStore } from '../custody-store.ts';
-import { changeAfterBirth } from '../file-birth.test-helper.ts';
+import { changeAfterBirth, hasBirthTimeSample } from '../file-birth.test-helper.ts';
 import { decodeFsIdentity, statKeepsBirthTimesNow } from '../fs-identity.ts';
 import { createDaemonLogger } from '../logger.ts';
 import { statx } from '../statx-refusal.test-helper.ts';
@@ -40,9 +40,10 @@ test('a synced folder stays intact when this process stops reading real creation
     rmSync(base, { recursive: true, force: true });
   });
   ctx.skip(
-    !statKeepsBirthTimesNow() || statSync(folder, { bigint: true }).birthtimeNs <= 0n,
+    !hasBirthTimeSample() || statSync(folder, { bigint: true }).birthtimeNs <= 0n,
     'needs stat to report creation times for a new folder under the temp directory',
   );
+  expect(statKeepsBirthTimesNow()).toBe(true);
   await changeAfterBirth(folder);
   const store = custody.safetyFor('p1');
   const gate = BindingSafetyGate.load({

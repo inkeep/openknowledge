@@ -2926,6 +2926,7 @@ test('a page saves again when the app stopped right after a save and a program t
   const f = await fixture([], dividedBase);
   await f.edit(dividedIncoming);
   const native = createLinkReplace();
+  let stoppedAfterReplace = false;
   const interrupted = f.projector({
     ...daemonFsAdapter,
     linkReplace: {
@@ -2933,6 +2934,7 @@ test('a page saves again when the app stopped right after a save and a program t
       link: (page, aside, displaced) => native.link(page, aside, displaced),
       replace: async (from, page, displaced, beforeRename) => {
         await native.replace(from, page, displaced, beforeRename);
+        stoppedAfterReplace = true;
         throw crash;
       },
     },
@@ -2940,7 +2942,10 @@ test('a page saves again when the app stopped right after a save and a program t
       throw crash;
     },
   });
-  await interrupted.drain().catch(() => undefined);
+  await expect(interrupted.drain()).rejects.toBe(crash);
+  expect(stoppedAfterReplace).toBe(true);
+  expect(await f.disk()).toBe(dividedIncoming);
+
   replaceOutside(f.target, `${dividedIncoming}Added.\n`);
   const projector = f.projector();
   await projector.drain();
@@ -2950,6 +2955,13 @@ test('a page saves again when the app stopped right after a save and a program t
   await sync.reconcile();
 
   expect(await f.disk()).toBe(dividedIncoming);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+
+  const next = `${dividedIncoming}Saved again.\n`;
+  await f.edit(next);
+  await projector.drain();
+  expect(await f.disk()).toBe(next);
   expect(await f.publication()).toBeNull();
   expect(await artifactsIn(f.folder)).toEqual([]);
 });

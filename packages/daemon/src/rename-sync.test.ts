@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { contentHash } from './content-hash.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import { DocumentAdmissionRefused } from './failure-classes.ts';
+import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { WriteEscapeError } from './folder-escape.ts';
 import { fileStatHints, statKeepsBirthTimesNow } from './fs-identity.ts';
 import { Materializer } from './materializer.ts';
@@ -389,7 +390,8 @@ describe('RenameSync', () => {
   });
 
   test('a page that waits for a choice does not take over a file that only reuses the inode number of its deleted file', async (ctx) => {
-    ctx.skip(!statKeepsBirthTimesNow(), 'needs a folder that shows creation times');
+    ctx.skip(!hasBirthTimeSample(), 'needs a folder that shows creation times');
+    expect(statKeepsBirthTimesNow()).toBe(true);
     seed('foo.md', 1);
     rmSync(join(folder, 'foo.md'));
     const landed = join(folder, 'taken.md');
