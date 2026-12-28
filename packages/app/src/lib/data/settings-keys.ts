@@ -148,6 +148,18 @@ export function workspaceReads(accountId: string): readonly QueryKey[] {
   return [keys.workspaces(), keys.workspaceDetails()];
 }
 
+export function workspacePeopleReads(accountId: string, workspaceId: string): readonly QueryKey[] {
+  const keys = settingsKeys(accountId);
+  return [
+    ...workspaceReads(accountId),
+    keys.workspaceActiveMembers(workspaceId),
+    keys.workspaceRoster(workspaceId),
+    keys.workspaceInvitations(workspaceId),
+    keys.brainMemberLists(),
+    keys.brainInvitationLists(),
+  ];
+}
+
 export function settingsKeyNamesDeletedResource(
   key: QueryKey,
   workspaceId: string,

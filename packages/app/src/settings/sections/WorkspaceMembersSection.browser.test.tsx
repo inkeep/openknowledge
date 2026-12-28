@@ -14,6 +14,8 @@ import { type ReactNode, useSyncExternalStore } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { WorkspaceSettingsPage } from '@/cloud-web/SettingsPages';
+import { ShellWorkspaceBell } from '@/cloud-web/ShellWorkspaceBell';
+import { useNotificationArrivals } from '@/cloud-web/use-notification-arrivals';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -32,7 +34,10 @@ import {
   ListedWorkspace,
   mountSettingsSection,
 } from '@/lib/data/settings-section-harness.test-helper';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { i18n } from '@/lib/i18n';
+import { notificationKeys, useNotificationsLive } from '@/notifications/notification-queries';
+import { inboxRow, personCredit } from '@/notifications/notifications-api.test-helper';
 import {
   AFTER_EMPTY_FRAME,
   arrivalOf,
@@ -579,8 +584,8 @@ function shownRows(): string[] {
     .map((row) => row.textContent ?? '');
 }
 
-function mountMembersPage(workspace: SettingsApiWorkspaceSeed) {
-  const root = createRootRoute({ component: () => <Outlet /> });
+function mountMembersPage(workspace: SettingsApiWorkspaceSeed, component = () => <Outlet />) {
+  const root = createRootRoute({ component });
   const settings = createRoute({
     getParentRoute: () => root,
     path: '/$workspace/~/settings/$',
@@ -590,7 +595,10 @@ function mountMembersPage(workspace: SettingsApiWorkspaceSeed) {
     },
   });
   const router = createRouter({
-    routeTree: root.addChildren([settings]),
+    routeTree: root.addChildren([
+      settings,
+      createRoute({ getParentRoute: () => root, path: '/$workspace', component: () => null }),
+    ]),
     history: createMemoryHistory({ initialEntries: [`/${workspace.alias}/~/settings/members`] }),
   });
   const harness = mountSettingsSection(() => <RouterProvider router={router} />, {
@@ -1617,6 +1625,122 @@ describe('WorkspaceMembersSection: inviting with a role', () => {
       expect(screen.queryByRole('button', { name: 'More actions for lee@acme.test' })).toBeNull(),
     );
   });
+});
+
+function acceptInvitation(fake: SettingsApiFake, role: 'admin' | 'member' = 'admin') {
+  const invitations = fake.invitations.get(ACME.workspaceId) ?? [];
+  fake.invitations.set(
+    ACME.workspaceId,
+    invitations.map((invite) =>
+      invite.id === 'inv_from_owner' ? { ...invite, status: 'accepted' } : invite,
+    ),
+  );
+  fake.members.set(ACME.workspaceId, [
+    ...(ACME.members ?? []),
+    teamMember('user_lee', 'Lee Park', role),
+  ]);
+}
+
+const INVITATION_ACCEPTED = {
+  eventName: 'invitation_accepted',
+  subject: { kind: 'invitation', id: 'inv_from_owner' },
+} as const;
+const JOINED_BY_DOMAIN = {
+  eventName: 'membership_joined',
+  subject: { kind: 'member', id: 'user_lee' },
+} as const;
+
+function tellThatLeeJoined(
+  { fake, notifications }: ReturnType<typeof mountMembers>,
+  event: typeof INVITATION_ACCEPTED | typeof JOINED_BY_DOMAIN,
+) {
+  acceptInvitation(fake, event === JOINED_BY_DOMAIN ? 'member' : 'admin');
+  notifications.items = inboxRow({
+    ...event,
+    actors: [personCredit({ userId: 'user_lee', name: 'Lee Park' })],
+    unreadCount: 1,
+    workspaceId: ACME.workspaceId,
+    brainId: null,
+  });
+}
+
+function expectJoined(role = 'Admin') {
+  const row = screen.getByRole('row', { name: /lee@acme\.test/ });
+  expect(within(row).getByRole('button', { name: `${role}, role for Lee Park` })).toBeEnabled();
+}
+
+function WebMembersInbox() {
+  useNotificationArrivals({
+    accountId: SETTINGS_API_ACCOUNT.id,
+    workspaceId: ACME.workspaceId,
+    openBrain: null,
+    onArrival: () => {},
+  });
+  return <MembersInbox />;
+}
+
+function MembersInbox() {
+  useNotificationsLive(SETTINGS_API_ACCOUNT.id);
+  return (
+    <>
+      <ShellWorkspaceBell />
+      <Outlet />
+    </>
+  );
+}
+
+describe('WorkspaceMembersSection: answered invitations', () => {
+  test.each(['Resend invite', 'Cancel invitation'])(
+    '%s keeps a person who joined in the list',
+    async (action) => {
+      const h = mountMembers();
+      await screen.findByRole('row', { name: /lee@acme\.test.*Invited/ });
+      acceptInvitation(h.fake);
+      await openRowAction(h, 'lee@acme.test', action);
+      if (action === 'Cancel invitation') {
+        const dialog = await screen.findByRole('alertdialog');
+        await h.user.click(within(dialog).getByRole('button', { name: action }));
+      }
+      await vi.waitFor(() => expectJoined());
+    },
+  );
+
+  test.each(['open', 'closed'])(
+    'the notice of an accepted invitation shows the new member when Members was %s',
+    async (state) => {
+      const { harness: h, router } = mountMembersPage(ACME, MembersInbox);
+      await screen.findByRole('row', { name: /lee@acme\.test.*Invited/ });
+      await screen.findByRole('button', { name: 'Inbox' });
+      if (state === 'closed') await act(() => router.navigate({ href: '/acme' }));
+      await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
+      tellThatLeeJoined(h, INVITATION_ACCEPTED);
+      act(() => emitDocumentsChanged(['notifications']));
+      await h.user.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+      const notice = await screen.findByRole('link', { name: /accepted an invitation/ });
+      expect(requestsFor(h.fake, 'workspaces.members.list')).toHaveLength(1);
+      expect(requestsFor(h.fake, 'workspaces.invitations.list')).toHaveLength(1);
+      await h.user.click(notice);
+      await vi.waitFor(() => expectJoined());
+    },
+  );
+
+  test.each([
+    ['accepted an invitation', INVITATION_ACCEPTED, 'Admin'],
+    ['joined through the company domain', JOINED_BY_DOMAIN, 'Member'],
+  ])(
+    'Members follows the notice that somebody %s as it arrives on the web',
+    async (_, event, role) => {
+      const { harness: h } = mountMembersPage(ACME, WebMembersInbox);
+      await screen.findByRole('row', { name: /lee@acme\.test.*Invited/ });
+      const queryKey = notificationKeys(SETTINGS_API_ACCOUNT.id).arrivals;
+      await vi.waitFor(() => expect(h.queries.getQueryState(queryKey)?.status).toBe('success'));
+      tellThatLeeJoined(h, event);
+      const readAt = h.queries.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+      await vi.waitUntil(() => Date.now() > readAt);
+      await h.queries.refetchQueries({ queryKey });
+      await vi.waitFor(() => expectJoined(role));
+    },
+  );
 });
 
 describe("WorkspaceMembersSection: a pending invitation's menu", () => {

@@ -30,6 +30,7 @@ import {
   settingsKeys,
   settingsScopeKey,
   signedInAccountKey,
+  workspacePeopleReads,
   workspaceReads,
 } from '@/lib/data/settings-keys';
 import { readAllPages, readWorkspaces } from '@/lib/data/settings-reads';
@@ -316,11 +317,7 @@ export const workspaceMemberRoleWrite: SettingsWrite<
 > = {
   operation: 'workspaces.members.update',
   resource: (scope) => settingsKeys(scope.accountId).workspaceRoster(scope.workspaceId),
-  staleReads: (scope) => [
-    ...memberRosterReads(scope),
-    ...workspaceReads(scope.accountId),
-    settingsKeys(scope.accountId).workspaceInvitations(scope.workspaceId),
-  ],
+  staleReads: (scope) => workspacePeopleReads(scope.accountId, scope.workspaceId),
   refusalReads: memberRosterReads,
   reread: (host, scope) =>
     readAllPages(

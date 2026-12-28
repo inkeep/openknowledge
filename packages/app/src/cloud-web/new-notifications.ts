@@ -54,6 +54,13 @@ export function membershipRefreshFor(
     : { kind: 'none' };
 }
 
+export function changesWorkspacePeople(read: ShellArrivalsRead, workspaceId: string): boolean {
+  return read.items.some((item) => {
+    const kind = notificationSubject(item)?.kind;
+    return item.workspaceId === workspaceId && (kind === 'invitation' || kind === 'member');
+  });
+}
+
 export function sharesFileWithReader(read: ShellArrivalsRead): boolean {
   return read.items.some(
     (item) => item.eventName === ('document_shared' satisfies NotificationEventName),

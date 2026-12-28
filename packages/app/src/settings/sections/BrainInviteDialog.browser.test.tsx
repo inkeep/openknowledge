@@ -960,6 +960,36 @@ describe('Invited, on People and access', () => {
     expect(screen.getByRole('heading', { name: 'People with access' })).toHaveFocus();
   });
 
+  test.each(['Resend invite', 'Cancel invitation'])(
+    '%s on an invitation that was accepted meanwhile shows the person among those with access',
+    async (action) => {
+      const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [onlyDocs()] });
+      const actions = await screen.findByRole('button', {
+        name: 'More actions for ivy@harbor.test',
+      });
+      const sentInvitations = h.fake.invitations.get(WORKSPACE_ID) ?? [];
+      h.fake.invitations.set(
+        WORKSPACE_ID,
+        sentInvitations.map((invitation) => ({ ...invitation, status: 'accepted' })),
+      );
+      h.fake.brains.get(DOCS_ID)?.people.push({
+        userId: 'user_ivy_0000000000000000000000000',
+        name: 'Ivy',
+        email: 'ivy@harbor.test',
+        workspaceIds: [WORKSPACE_ID],
+        role: 'viewer',
+      });
+      await h.user.click(actions);
+      await h.user.click(await screen.findByRole('menuitem', { name: action }));
+      if (action === 'Cancel invitation') {
+        const confirm = await screen.findByRole('alertdialog');
+        await h.user.click(within(confirm).getByRole('button', { name: action }));
+      }
+      expect(await screen.findByRole('button', { name: 'Viewer, role for Ivy' })).toBeVisible();
+      await vi.waitFor(() => expect(screen.queryByRole('table', { name: 'Invited' })).toBeNull());
+    },
+  );
+
   test('Resend is offered only when you can share every brain the invitation gives', async () => {
     const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending(), onlyDocs()] }, [
       { ...PLAYBOOK, role: 'viewer' },

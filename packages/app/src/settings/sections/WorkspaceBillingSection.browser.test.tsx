@@ -3,6 +3,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { useNotificationArrivals } from '@/cloud-web/use-notification-arrivals';
 import { Button } from '@/components/ui/base-button';
 import { recordNoticeAttachments, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
@@ -26,6 +27,8 @@ import {
   TEAMS_PRO_PLAN,
   withoutBilling,
 } from '@/lib/plan-offers.test-helper';
+import { notificationKeys } from '@/notifications/notification-queries';
+import { inboxRow, personCredit } from '@/notifications/notifications-api.test-helper';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import type { BillingArrival } from './billing-view';
@@ -1114,7 +1117,49 @@ describe('without a subscription', () => {
   });
 });
 
+function ArrivingNotices() {
+  useNotificationArrivals({
+    accountId: SCOPE.accountId,
+    workspaceId: SCOPE.workspaceId,
+    openBrain: null,
+    onArrival: () => {},
+  });
+  return null;
+}
+
 describe('a subscription', () => {
+  test('an open page counts the seat and the next bill of a person whose joining is announced', async () => {
+    const h = mountBilling({ billing: TEAM_PAID, neighboringControl: <ArrivingNotices /> });
+    const card = within(await planCard());
+    const seats = () => card.getByRole('link', { name: 'Manage' }).parentElement;
+    expect(await card.findByText(nextBill('Next billFebruary 1, 2027$30'))).toBeVisible();
+    expect(seats()).toMatchTextContent('3Manage');
+    const queryKey = notificationKeys(SCOPE.accountId).arrivals;
+    await vi.waitFor(() => expect(h.queries.getQueryState(queryKey)?.status).toBe('success'));
+
+    h.fake.members.set(SCOPE.workspaceId, [...activeMembers(4)]);
+    h.fake.setBilling(SCOPE.workspaceId, {
+      billing: {
+        ...TEAM_PAID.billing,
+        nextCharge: { ...TEAM_PAID.billing.nextCharge, amount: 4000 },
+      },
+    });
+    h.notifications.items = inboxRow({
+      eventName: 'membership_joined',
+      subject: { kind: 'member', id: 'user_seat_3' },
+      actors: [personCredit({ userId: 'user_seat_3', name: 'Person 3' })],
+      unreadCount: 1,
+      workspaceId: SCOPE.workspaceId,
+      brainId: null,
+    });
+    const readAt = h.queries.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+    await vi.waitUntil(() => Date.now() > readAt);
+    await h.queries.refetchQueries({ queryKey });
+
+    expect(await card.findByText(nextBill('Next billFebruary 1, 2027$40'))).toBeVisible();
+    await vi.waitFor(() => expect(seats()).toMatchTextContent('4Manage'));
+  });
+
   test('a team owner who added a card sees the next bill without trial wording, can think again about cancelling, and cancels in the portal', async () => {
     const h = mountBilling({ billing: CARD_ADDED });
 

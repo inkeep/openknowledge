@@ -1,12 +1,13 @@
 import { partialMatchKey, type QueryKey, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef } from 'react';
-import { queryClient } from '@/lib/data/query-client';
+import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
-import { workspaceReads } from '@/lib/data/settings-keys';
+import { workspacePeopleReads, workspaceReads } from '@/lib/data/settings-keys';
 import { notificationKeys } from '@/notifications/notification-queries';
 import {
   type ArrivedEntry,
   arrivedEntries,
+  changesWorkspacePeople,
   membershipRefreshFor,
   type QuietNotification,
   type ShellArrivalsRead,
@@ -137,6 +138,8 @@ export function useNotificationArrivals({
     if (membershipRefreshFor(read, workspaceId).kind === 'workspaces')
       for (const queryKey of workspaceReads(accountId))
         void queryClient.invalidateQueries({ queryKey });
+    if (changesWorkspacePeople(read, workspaceId))
+      refreshReads(queryClient, workspacePeopleReads(accountId, workspaceId));
     const sharedFilesRead = sharesFileWithReader(read)
       ? readAgain(queryClient, { queryKey: shellQueries(accountId).sharedFiles().queryKey })
       : Promise.resolve();

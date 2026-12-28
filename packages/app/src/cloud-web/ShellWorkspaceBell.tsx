@@ -7,6 +7,8 @@ import { createContext, type MouseEvent, use, useLayoutEffect, useState } from '
 import { Button } from '@/components/ui/base-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { isDesktopPage } from '@/lib/brain-capabilities';
+import { refreshReads } from '@/lib/data/query-client';
+import { workspacePeopleReads } from '@/lib/data/settings-keys';
 import { InboxPanel, type InboxTargetOf } from '@/notifications/InboxPanel';
 import { InboxPopover } from '@/notifications/InboxPopover';
 import { NotificationCountBadge } from '@/notifications/NotificationBell';
@@ -198,6 +200,8 @@ function WorkspaceInbox({
         event.preventDefault();
         onNavigate();
         if (destination.kind === 'page') {
+          if (destination.page === 'members')
+            refreshReads(queryClient, workspacePeopleReads(accountId, workspace.workspaceId));
           void openBellPage(router, workspace, destination);
           return;
         }

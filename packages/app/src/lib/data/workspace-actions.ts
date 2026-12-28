@@ -42,6 +42,7 @@ import {
   settingsKeyNamesDeletedResource,
   settingsKeys,
   settingsScopeKey,
+  workspacePeopleReads,
   workspaceReads,
 } from './settings-keys';
 import {
@@ -354,7 +355,7 @@ export const invitationResend: WorkspaceActionDefinition<
   InvitationEmail | { readonly kind: 'unknown' }
 > = {
   action: 'workspaces.invitations.resend',
-  staleReads: (scope) => invitationReads(scope),
+  staleReads: answeredInvitationReads,
   send: async (host, scope, { invitationId }) => {
     const resent = await host.accountApi.workspaces.invitations.resend({
       workspaceId: scope.workspaceId,
@@ -398,7 +399,7 @@ export const invitationRevocation: WorkspaceActionDefinition<
   'workspaces.invitations.delete'
 > = {
   action: 'workspaces.invitations.delete',
-  staleReads: (scope) => invitationReads(scope),
+  staleReads: answeredInvitationReads,
   send: (host, scope, { invitationId }) =>
     host.accountApi.workspaces.invitations.delete({
       workspaceId: scope.workspaceId,
@@ -666,6 +667,10 @@ function invitationLists(scope: WorkspaceScope): readonly InvitationList[] {
 
 function invitationReads(scope: WorkspaceScope): readonly QueryKey[] {
   return invitationLists(scope).map((list) => list.queryKey);
+}
+
+function answeredInvitationReads(scope: WorkspaceScope): readonly QueryKey[] {
+  return [...invitationReads(scope), ...workspacePeopleReads(scope.accountId, scope.workspaceId)];
 }
 
 export function closesActionDialog(error: unknown): boolean {
