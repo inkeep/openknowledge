@@ -537,6 +537,18 @@ describe('SourceEditor outline navigation', () => {
     expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
   });
 
+  test('a GitHub link in Markdown lands on the second matching heading', async () => {
+    const documentPath = 'source-sections.md';
+    window.history.replaceState(null, '', pageHash(documentPath, 'cicd-1'));
+    const { provider, ytext } = makeProvider(
+      documentPath,
+      '---\ntitle: Builds\n---\n\n## [CI/CD][plan]\n\n## `CI/CD`\n\n[plan]: ./plan.md',
+    );
+    const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+    const view = EditorView.findFromDOM(await findCmContent(container));
+    expect(view?.state.selection.main.head).toBe(ytext.toString().indexOf('## `'));
+  });
+
   test('a copied section hash lands when the heading arrives, before the file list has', async () => {
     const documentPath = 'source-outline-cold-link.md';
     window.history.replaceState(null, '', pageHash(documentPath, 'target'));

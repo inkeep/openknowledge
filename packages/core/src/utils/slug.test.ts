@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { getHeadingSlug, toWikiLinkSlug, wikiLinkHref } from './slug.ts';
+import { createGithubSlugger, getHeadingSlug, toWikiLinkSlug, wikiLinkHref } from './slug.ts';
 
 describe('toWikiLinkSlug', () => {
   test('normalizes ASCII names to kebab-case slugs', () => {
@@ -136,4 +136,25 @@ describe('wikiLinkHref', () => {
       expect(wikiLinkHref(target, anchor)).toBe(expected);
     }
   });
+});
+
+test('GitHub addresses preserve accents, underscores and spaces and skip occupied suffixes', () => {
+  const slug = createGithubSlugger();
+  expect(['🚀 Über_C++  设置', 'A.B', 'AB-1', 'A/B', 'AB-1'].map(slug)).toEqual([
+    '-über_c--设置',
+    'ab',
+    'ab-1',
+    'ab-2',
+    'ab-1-1',
+  ]);
+});
+
+test('GitHub addresses are made from the characters that character references stand for', () => {
+  const slug = createGithubSlugger();
+  expect(['What&rsquo;s new?', 'Q&amp;A', 'Q&#38;A', 'R&eacute;sum&#xe9;'].map(slug)).toEqual([
+    'whats-new',
+    'qa',
+    'qa-1',
+    'résumé',
+  ]);
 });

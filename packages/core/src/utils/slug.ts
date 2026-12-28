@@ -1,3 +1,5 @@
+import { decodeEntityRefs } from '../markdown/entity-ref-guard.ts';
+
 export interface HeadingEntry {
   level: number;
   text: string;
@@ -40,4 +42,20 @@ export function getHeadingSlug(text: string, slugCounts: Map<string, number>): s
 export function wikiLinkHref(target: string, anchor: string | null): string {
   const slug = toWikiLinkSlug(target);
   return anchor ? `#${slug}-${toWikiLinkSlug(anchor)}` : `#${slug}`;
+}
+
+export function createGithubSlugger(): (text: string) => string {
+  const used = new Map<string, number>();
+  return (text) => {
+    const base = decodeEntityRefs(text)
+      .toLowerCase()
+      .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc} -]/gu, '')
+      .replaceAll(' ', '-');
+    let slug = base;
+    let suffix = used.get(base) ?? 0;
+    while (used.has(slug)) slug = `${base}-${++suffix}`;
+    used.set(base, suffix);
+    used.set(slug, 0);
+    return slug;
+  };
 }

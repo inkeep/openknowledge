@@ -8,6 +8,7 @@ import {
 } from '@codemirror/state';
 import { placeholder as cmPlaceholder, EditorView, ViewPlugin } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { findMarkdownHeading } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { useLingui } from '@lingui/react/macro';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
@@ -521,10 +522,10 @@ export function SourceEditor({
       const view = viewRef.current;
       const slug = anchorFromHash(hash);
       if (!view || !slug) return;
-      const index = sourceHeadingLines(view.state.doc).findIndex(
-        (heading) => heading.slug === slug,
-      );
-      if (index < 0) return;
+      const lines = sourceHeadingLines(view.state.doc);
+      const heading = findMarkdownHeading(lines, slug, view.state.doc.toString());
+      if (!heading) return;
+      const index = lines.indexOf(heading);
       handledHash = hash;
       applyOutlineNavigation(
         view,

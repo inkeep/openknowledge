@@ -48,6 +48,18 @@ test('a markdown link with a plain slug anchor still lands on its heading', () =
   expect(landingFor('./p.md#my-heading')).toBe(heading);
 });
 
+test('a link from another page uses the GitHub address only when no local address matches', () => {
+  const dotted = mountHeading('v2-1', 'v2.1');
+  expect(landingFor('./p.md#v21')).toBe(dotted);
+  const plain = mountHeading('v21', 'v21');
+  expect(landingFor('./p.md#v21')).toBe(plain);
+});
+
+test('a GitHub link lands on a heading whose apostrophe is written as a character reference', () => {
+  const heading = mountHeading('what-rsquo-s-new', 'What&rsquo;s new?');
+  expect(landingFor('./p.md#whats-new')).toBe(heading);
+});
+
 function mount(html: string): HTMLElement {
   const root = document.createElement('div');
   root.innerHTML = html;

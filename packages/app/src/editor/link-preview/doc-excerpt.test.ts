@@ -146,6 +146,16 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).not.toContain('Paragraph number 19999.');
   });
 
+  test('previews the section named by a GitHub link', () => {
+    const md = "Overview.\n\n## What's new?\n\nUpdated.";
+    expect(extractDocExcerpt(md, { anchor: 'whats-new' })).toBe("What's new? Updated.");
+  });
+
+  test('previews the section named by a GitHub link to a heading that is a reference link', () => {
+    const md = '[notes]: ./notes.md\n\nOverview.\n\n## [v2.1][notes]\n\nUpdated.';
+    expect(extractDocExcerpt(md, { anchor: 'v21' })).toBe('v2.1 Updated.');
+  });
+
   test('previews the referenced section for an anchor target', () => {
     const md = [
       '# Title',

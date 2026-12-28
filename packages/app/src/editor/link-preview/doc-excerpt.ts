@@ -3,6 +3,7 @@ import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import {
+  findMarkdownHeading,
   type PageBlocks,
   type PageHeading,
   pageBlocks,
@@ -58,7 +59,7 @@ export function extractDocExcerpt(markdown: string, options: DocExcerptOptions =
     anchor &&
     (hasComments
       ? findShownHeading(markdown, page, anchor)
-      : findHeadingForAnchor(page.headings, anchor));
+      : findHeadingForAnchor(page.headings, anchor, body));
   const sectionLines = heading ? collectSection(lines, page, markup, heading, maxLines) : null;
   const collected = sectionLines ?? collectDocHead(lines, page, markup, maxLines);
 
@@ -176,7 +177,7 @@ function findShownHeading(
   anchor: string,
 ): PageHeading | undefined {
   const { frontmatter, body } = stripFrontmatter(markdown);
-  const target = findHeadingForAnchor(pageBlocks(body).headings, anchor);
+  const target = findHeadingForAnchor(pageBlocks(body).headings, anchor, body);
   if (!target) return;
   const lines = body.split('\n');
   for (let at = target.line; at <= target.lastLine; at++)
@@ -194,12 +195,13 @@ function withTracedTitle(line: string): string {
 function findHeadingForAnchor(
   headings: readonly PageHeading[],
   anchor: string,
+  markdown: string,
 ): PageHeading | undefined {
   const anchorSlug = toWikiLinkSlug(anchor);
   const isTarget = (slug: string) => slug !== '' && (slug === anchor || slug === anchorSlug);
   const rawSlugCounts = new Map<string, number>();
   return (
-    headings.find(({ slug }) => isTarget(slug)) ??
+    findMarkdownHeading(headings, anchor, markdown) ??
     headings.find(({ text }) => isTarget(getHeadingSlug(text, rawSlugCounts)))
   );
 }

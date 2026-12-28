@@ -1,5 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
 import type { Code, Heading, Root } from 'mdast';
+import { toString as mdastText } from 'mdast-util-to-string';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
@@ -13,6 +14,7 @@ import { dedentBlockJsxClose } from '../markdown/dedent-block-jsx-close.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 import { splitPage } from '../markdown/parse-with-fallback.ts';
 import { protectParserSource, restoreParserSource } from '../markdown/parser-reservations.ts';
+import { hoistRefDefs } from '../markdown/ref-def-hoist.ts';
 import { normalizeReferenceLabel } from '../markdown/reference-label.ts';
 import { remarkMdxAgnostic } from '../markdown/remark-mdx-agnostic.ts';
 import { isProseAfterAmount } from '../markdown/single-dollar-math-promoter.ts';
@@ -21,7 +23,7 @@ import { remarkUserMention } from '../markdown/user-mention-micromark.ts';
 import { remarkWikiLink } from '../markdown/wiki-link-micromark.ts';
 import { CONTROL_PLANE_PRINCIPAL_ID_SOURCE } from '../principal-id.ts';
 import { createCodeFenceTracker } from './code-fence-tracker.ts';
-import { getHeadingSlug, type HeadingEntry } from './slug.ts';
+import { createGithubSlugger, getHeadingSlug, type HeadingEntry, toWikiLinkSlug } from './slug.ts';
 
 const ATX_HEADING_HEAD_RE = /^(#{1,6})[ \t]+/;
 const ATX_CLOSING_MARKS_RE = /(?<!\S)#+$/;
@@ -68,6 +70,7 @@ const editorSyntax = unified()
   .freeze();
 const HARD_BREAK_RE = /(?:(?<! ) {2,}|\\)\r?\n[ \t>]*/g;
 const LINE_BREAK_RE = /\r?\n[ \t>]*/g;
+const BREAK_TAG_RE = /(?<!\\)<br[ \t]*\/?>/g;
 
 export function resolveHeadingMentions(
   text: string,
@@ -305,4 +308,39 @@ export function extractHeadings(content: string): HeadingEntry[] {
     text,
     slug,
   }));
+}
+
+function renderedTexts(headings: readonly HeadingEntry[], markdown: string): string[] {
+  const texts = headings.map(({ text }) => text);
+  const titles = texts.map((text) => `# ${text}`).join('\n');
+  const definitions = hoistRefDefs(markdown);
+  const lineAt = lineCounter(titles);
+  for (const piece of splitPage(titles, (source) => readBlocks(source, definitions))) {
+    if (piece.type !== 'read') continue;
+    const { root, carriedLines } = piece.result;
+    const firstLine = lineAt(piece.start) - carriedLines - 1;
+    visit(root, 'heading', (node) => {
+      if (!node.position || node.position.start.line <= carriedLines) return;
+      visit(node, 'text', (run) => {
+        run.value = restoreParserSource(run.value).replace(BREAK_TAG_RE, '');
+      });
+      const text = mdastText(node, { includeImageAlt: false });
+      texts[firstLine + node.position.start.line] = restoreParserSource(text);
+    });
+  }
+  return texts;
+}
+
+export function findMarkdownHeading<T extends HeadingEntry>(
+  headings: readonly T[],
+  anchor: string,
+  markdown: string,
+): T | undefined {
+  const local = toWikiLinkSlug(anchor);
+  const match = headings.find(({ slug }) => slug === anchor || slug === local);
+  if (match) return match;
+  const githubSlug = createGithubSlugger();
+  return headings[
+    renderedTexts(headings, markdown).findIndex((text) => githubSlug(text) === anchor)
+  ];
 }

@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { extractHeadings, resolveHeadingMentions, scanHeadingLine } from './heading-scan.ts';
+import {
+  extractHeadings,
+  findMarkdownHeading,
+  pageBlocks,
+  resolveHeadingMentions,
+  scanHeadingLine,
+} from './heading-scan.ts';
 
 describe('resolveHeadingMentions', () => {
   const names = new Map([
@@ -390,5 +396,42 @@ describe('extractHeadings', () => {
     expect(extractHeadings(content)).toEqual([
       { level: 1, text: 'Real Heading', slug: 'real-heading' },
     ]);
+  });
+});
+
+describe('findMarkdownHeading', () => {
+  const definition = '[plan]: ./plan.md';
+
+  test.each([
+    { heading: 'Using _Deno.run_', address: 'using-denorun' },
+    { heading: 'Using __Deno.run__ and *Node.js*', address: 'using-denorun-and-nodejs' },
+    { heading: '[1.2.0][plan]', address: '120', below: definition },
+    { heading: '[1.2.0][plan]', address: '120plan' },
+    { heading: 'Node\\.js', address: 'nodejs' },
+    { heading: '\\[2.1.0\\] - 2024-01-01', address: '210---2024-01-01' },
+    { heading: 'What&rsquo;s new?', address: 'whats-new' },
+    { heading: 'Q&amp;A v2.1', address: 'qa-v21' },
+    { heading: 'Node.js ![Badge](https://example.com/badge.svg)', address: 'nodejs-' },
+    { heading: 'Node.js ![Badge][plan]', address: 'nodejs-', below: definition },
+    { heading: 'The `my_app.run` command', address: 'the-my_apprun-command' },
+    { heading: 'Node.js<br>setup', address: 'nodejssetup' },
+    { heading: 'Node.js and `<br>`', address: 'nodejs-and-br' },
+  ])(
+    'finds both headings written as $heading by their GitHub address $address',
+    ({ heading, address, below = 'The end.' }) => {
+      const page = `# Title\n\n## ${heading}\n\n## ${heading}\n\n${below}\n`;
+      const { headings } = pageBlocks(page);
+
+      expect(findMarkdownHeading(headings, address, page)?.line).toBe(2);
+      expect(findMarkdownHeading(headings, `${address}-1`, page)?.line).toBe(4);
+      expect(findMarkdownHeading(headings, `${address}-2`, page)).toBeUndefined();
+    },
+  );
+
+  test('finds a heading by its GitHub address on a page with a broken component', () => {
+    const page = `</Note>\n\n## _Node.js_\n\n[plan]: {open\n\n<Note>\n\n## CI/CD\n`;
+    const { headings } = pageBlocks(page);
+
+    expect(findMarkdownHeading(headings, 'nodejs', page)?.line).toBe(2);
   });
 });

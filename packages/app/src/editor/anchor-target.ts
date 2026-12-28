@@ -1,4 +1,4 @@
-import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { createGithubSlugger, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { mirrorSourceNameFromAnchor } from '@/lib/doc-hash';
 
 function findById(root: ParentNode, id: string): HTMLElement | null {
@@ -16,5 +16,13 @@ export function findAnchorTarget(root: ParentNode, anchor: string): HTMLElement 
   const exact = findById(root, anchor) ?? findMirrorSource(root, anchor);
   if (exact) return exact;
   const slug = toWikiLinkSlug(anchor);
-  return slug && slug !== anchor ? findById(root, slug) : null;
+  const normalized = slug && slug !== anchor ? findById(root, slug) : null;
+  if (normalized) return normalized;
+  const githubSlug = createGithubSlugger();
+  for (const heading of root.querySelectorAll<HTMLElement>(
+    'h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]',
+  )) {
+    if (githubSlug(heading.textContent) === anchor) return heading;
+  }
+  return null;
 }
