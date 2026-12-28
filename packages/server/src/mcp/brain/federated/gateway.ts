@@ -51,6 +51,10 @@ export interface GatewayFetchOptions {
     readonly path: string;
     readonly record: (request: Request, body: unknown) => Response;
   };
+  readonly openInApp?: {
+    readonly path: string;
+    readonly open: (body: unknown, signal: AbortSignal) => Promise<boolean>;
+  };
   readonly ownerProof?: {
     readonly path: string;
     readonly answer: (requestUrl: string) => string | null;
@@ -174,6 +178,19 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
         });
       const beat = await readBody(request);
       return beat instanceof Response ? beat : options.heartbeat.record(request, beat);
+    }
+    const open = options.openInApp;
+    if (open && url.pathname === open.path) {
+      if (request.method !== 'POST')
+        return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+      const body = await readBody(request);
+      if (body instanceof Response) return body;
+      if (options.admitCall?.()) return new Response(null, { status: 503 });
+      const launch = () => open.open(body, request.signal);
+      const opened = await (chat === null
+        ? launch()
+        : asChat(chat.accountId, launch, chat.accountEmail));
+      return new Response(null, { status: opened ? 204 : 403 });
     }
     if (url.pathname !== '/mcp')
       return /^\/[^/]+\/mcp$/.test(url.pathname)

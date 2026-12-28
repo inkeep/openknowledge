@@ -1,5 +1,6 @@
 import { release } from 'node:os';
 import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
+import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   DESKTOP_PRODUCTS,
   startAtLoginNeedsNewerMacOS,
@@ -21,6 +22,7 @@ import {
   type GatewayDiscovery,
   type GatewayIdentity,
   type GatewayOwnerFailure,
+  inspectLiveGateway,
   MENU_COPY,
   ProcessLifetimeSchema,
   REPORTED_HOST_PROCESS_KINDS,
@@ -53,6 +55,7 @@ import { ossBuildFor, ossHostOrigin } from '../brain/cli-install-kind.ts';
 import { LEAVE_SANDBOX_REMEDY } from '../brain/connection-errors.ts';
 import { brainCliProduct, earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
+import { PACKAGE_VERSION } from '../constants.ts';
 import type {
   FolderSyncBinding,
   FolderSyncControl,
@@ -70,6 +73,7 @@ import type {
 } from './host.ts';
 import { stopAfterRetire } from './host.ts';
 import { describeUnconfirmedHolder, inspectLock, unconfirmedLockHolder } from './lock-state.ts';
+import { OPEN_IN_APP_PATH } from './open-in-app.ts';
 import {
   type CloudPsRunning,
   menuViewSchema,
@@ -379,6 +383,36 @@ export function controlTarget(home: string, version: string, env: NodeJS.Process
     paths: backgroundHostPaths(product, home),
     options: { client: 'cli' as const, version, expectation },
   };
+}
+
+const OPEN_ANSWER_MS = 500;
+
+export async function openThroughHost(
+  home: string,
+  env: NodeJS.ProcessEnv,
+  request: { id: string; target: string; path: string | undefined; deadline: number },
+): Promise<boolean> {
+  const { paths, options } = controlTarget(home, PACKAGE_VERSION, env);
+  const remaining = request.deadline - Date.now();
+  if (remaining <= 0) return false;
+  const signal = AbortSignal.timeout(remaining);
+  const live = await inspectLiveGateway(paths, {
+    ...options,
+    timeoutMs: Math.min(1_000, Math.ceil(remaining / 3)),
+    lock: { assess: assessLockHolder, holds: verdictHoldsLock },
+  });
+  if (live.kind !== 'live') return false;
+  const response = await fetch(new URL(OPEN_IN_APP_PATH, live.discovery.url), {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${chatGatewayBearer(live.token, env)}`,
+      'content-type': 'application/json',
+    },
+    redirect: 'error',
+    signal,
+    body: JSON.stringify({ ...request, deadline: request.deadline - OPEN_ANSWER_MS }),
+  }).catch(() => undefined);
+  return response?.status === 204;
 }
 
 async function controlOwner(

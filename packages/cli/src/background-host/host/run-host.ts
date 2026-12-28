@@ -30,8 +30,10 @@ import {
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import type { PollingState } from '@inkeep/openknowledge-core/cloud-constants';
+import { isValidCloudDocumentPath } from '@inkeep/openknowledge-core/cloud-desktop-link';
 import { CLOUD_SIGN_IN_FILE_ENV } from '@inkeep/openknowledge-core/cloud-token-client';
 import type { BackgroundHostAccountEvent } from '@inkeep/openknowledge-core/desktop-bridge';
+import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import {
   LOCAL_ENDPOINT_EVENT_TYPES,
   LOCAL_ENDPOINT_NOTICE_TYPES,
@@ -151,6 +153,7 @@ import { loadGatewayFetch, type SyncedFolder } from '@inkeep/openknowledge-serve
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { createDeviceSkillsApi } from '@inkeep/openknowledge-server/device-skills-api';
 import type { Logger } from 'pino';
+import { z } from 'zod';
 import type { HostKind } from '../../brain/cli-install-kind.ts';
 import { ossBuildFor, ossHostOrigin } from '../../brain/cli-install-kind.ts';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
@@ -159,6 +162,12 @@ import { createBrainChecks, mayBelongToLocalBrain } from '../../brain-checks/ask
 import { BRAIN_CHECK_HELPER_COMMAND } from '../../brain-checks/helper-command.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import type { CliCloudAuth } from '../../commands/cli-auth.ts';
+import {
+  cloudOpenUrl,
+  itemToOpen,
+  launchUrl,
+  OPEN_IN_APP_PATH,
+} from '../../commands/open-in-app.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import {
   cachedDiscoveryCatalog,
@@ -282,6 +291,15 @@ import {
   StartAtLoginRequestSchema,
 } from './start-at-login-request.ts';
 import { createStartRetries, type StartStep } from './start-retries.ts';
+
+const OpenInAppRequest = z.strictObject({
+  id: z.string(),
+  target: z.string(),
+  path: DocumentPathSchema.refine(
+    (path) => isValidCloudDocumentPath(path) && itemToOpen(path) === 'page',
+  ).optional(),
+  deadline: z.number().int(),
+});
 
 export const IDLE_END_UNFINISHED_REQUEST_WAIT_MS = ENDING_WAIT_MS / 2;
 const STOP_UNFINISHED_REQUEST_WAIT_MS = 2_000;
@@ -1343,6 +1361,30 @@ export async function runBackgroundHost(
     ...(identity?.slot === 'oss' && {
       tokenRecovery: `Run \`${product.cliCommandName} rotate-token\` to replace the token for all agents connected by URL. Send the new token as an Authorization: Bearer header.`,
     }),
+    openInApp: {
+      path: OPEN_IN_APP_PATH,
+      async open(body, signal) {
+        const request = OpenInAppRequest.safeParse(body);
+        if (!request.success) return false;
+        const { id, target, path, deadline } = request.data;
+        const remote = parseCloudBrainUrl(target);
+        if (remote) {
+          if (await cloudBrains?.chatRefusal?.()) return false;
+          if (remote.origin !== knownCloudOrigin()) return false;
+          const found = await cloudBrains?.findById?.(remote.projectId);
+          if (typeof found !== 'object' || !found.ok) return false;
+        } else {
+          const folder = await brainChecks.folder(id, signal);
+          if (folder.kind !== 'answered' || folder.value.kind !== 'present') return false;
+          if (folder.value.contentRoot !== target) return false;
+        }
+        const page = path === undefined ? undefined : { kind: 'doc' as const, path };
+        const url = cloudOpenUrl(remote?.projectUrl ?? target, page, product);
+        const remaining = Math.min(5_000, deadline - Date.now());
+        if (signal.aborted || remaining <= 0) return false;
+        return (await launchUrl(url, env, remaining, product)) === true;
+      },
+    },
     ownerProof: {
       path: GATEWAY_OWNER_PROOF_PATH,
       answer: (requestUrl) =>

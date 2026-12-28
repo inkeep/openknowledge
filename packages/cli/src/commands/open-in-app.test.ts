@@ -1,6 +1,6 @@
 import type { SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { backgroundWorkingDirectory } from '../utils/background-working-directory.ts';
 import { type CloudAppDeps, cloudOpenCommand, cloudOpenUrl, openCloudApp } from './open-in-app.ts';
 
@@ -207,10 +207,41 @@ describe('open-knowledge open', () => {
     expect(result.err).toContain('could not be opened');
   });
 
+  test.each([
+    [{ OK_LOOPBACK_VIA_SANDBOX_PROXY: 'codex' }, 'Plan.md', 5_000],
+    [{ CODEX_SANDBOX: 'seatbelt' }, undefined, 5_000],
+    [{ OK_LOOPBACK_VIA_SANDBOX_PROXY: 'codex' }, 'Plan.pdf', 10_000],
+    [{}, 'Plan.md', 10_000],
+  ] as const)('Mac launch with %j for %s gets %i ms', async (env, path, budget) => {
+    const platform = process.platform;
+    onTestFinished(() => {
+      Object.defineProperty(process, 'platform', { value: platform });
+    });
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const launch = vi.fn(() => true);
+    const command = cloudOpenCommand({
+      cwd: '/work',
+      home: '/home',
+      env,
+      launchEnv: env,
+      out: () => {},
+      err: () => {},
+      launch,
+      resolve: async () => cloudBrain,
+      start: async () => {
+        throw new Error('Unexpected start');
+      },
+    });
+    await command.parseAsync(path === undefined ? [] : [path], { from: 'user' });
+    expect(launch).toHaveBeenCalledExactlyOnceWith(expect.any(String), env, budget);
+  });
+
   test('reports when the app cannot be launched', async () => {
     const result = await run(['x.md'], cloudBrain, false);
     expect(result.exitCode).toBe(69);
-    expect(result.err).toContain('could not be opened');
+    expect(result.err).toBe(
+      'The page could not be opened automatically, so open it in OpenKnowledge Cloud.\n',
+    );
   });
 });
 
@@ -275,7 +306,8 @@ async function openBare(
 const openFailed = {
   error: {
     code: 'open-failed',
-    message: 'OpenKnowledge Cloud could not be opened. Check that the app is installed.',
+    message:
+      'OpenKnowledge Cloud could not be opened automatically, so open it from your applications.',
   },
 };
 

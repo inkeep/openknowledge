@@ -1,9 +1,13 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
 import { currentCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import {
+  LOOPBACK_VIA_SANDBOX_PROXY_ENV,
+  LOOPBACK_VIA_SANDBOX_PROXY_MODES,
+} from '@inkeep/openknowledge-core/cloud-token-client';
 import { withoutDotSegments } from '@inkeep/openknowledge-core/doc-route';
-import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
+import { fileRouteOfName, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import type { BrainFileExclusion } from '@inkeep/openknowledge-local-brain/brain-file-admission';
 import { LOCAL_BRAIN_SCOPE } from '@inkeep/openknowledge-server/brain-forwarding';
 import { Command } from 'commander';
@@ -35,7 +39,11 @@ export interface CloudOpenDeps {
   readonly launchEnv?: NodeJS.ProcessEnv;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
-  readonly launch?: (url: string, env: NodeJS.ProcessEnv) => LaunchOutcome | Promise<LaunchOutcome>;
+  readonly launch?: (
+    url: string,
+    env: NodeJS.ProcessEnv,
+    timeoutMs: number,
+  ) => LaunchOutcome | Promise<LaunchOutcome>;
   readonly folders?: () => Promise<readonly FolderSyncBinding[]>;
   readonly openApp?: () => Promise<boolean>;
   readonly resolve?: typeof resolveBrainOpenTarget;
@@ -87,20 +95,27 @@ async function openInstalledCloudApp(env: NodeJS.ProcessEnv): Promise<boolean> {
   return openCloudApp({ ...createRealDetectDeps(), env, spawn });
 }
 
+export const OPEN_IN_APP_PATH = '/_ok/open';
+const LAUNCH_TIMEOUT_MS = 10_000;
+
 type LaunchOutcome = boolean | 'app-not-found' | 'not-registered' | 'lookup-failed';
 
-function linuxHandlerDesktopName(): string {
-  return `${brainCliProduct().linuxExecutableName}.desktop`;
+function linuxHandlerDesktopName(product = brainCliProduct()): string {
+  return `${product.linuxExecutableName}.desktop`;
 }
 
-async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOutcome> {
+export async function launchUrl(
+  url: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  product = brainCliProduct(),
+): Promise<LaunchOutcome> {
   const [command, args] =
     process.platform === 'darwin'
       ? ['/usr/bin/open', [url]]
       : process.platform === 'win32'
         ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
         : ['xdg-open', [url]];
-  const timeoutMs = 10_000;
   if (command === 'xdg-open') {
     const { spawnDetachedScrubbedAndWait } = await import('../utils/detached-spawn.ts');
     const cwd = backgroundWorkingDirectory();
@@ -108,7 +123,7 @@ async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOut
     const deadline = performance.now() + timeoutMs;
     const handler = await linkHandler(scheme, env, timeoutMs);
     if (handler === undefined) return 'lookup-failed';
-    if (handler !== linuxHandlerDesktopName()) {
+    if (handler !== linuxHandlerDesktopName(product)) {
       const { createRealDetectDeps, installedLinuxPackage } = await import('./desktop-dispatch.ts');
       return installedLinuxPackage(createRealDetectDeps(), brainCliProductName())
         ? 'not-registered'
@@ -124,19 +139,30 @@ async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOut
     });
     return launched.ok;
   }
-  const result = spawnSync(command, args, {
-    env: withoutOwnRelease(env),
-    stdio: 'ignore',
-    timeout: timeoutMs,
-    windowsHide: true,
-  });
-  return result.error === undefined && result.status === 0;
+  return new Promise<boolean>((resolve) => {
+    const child = spawn(command, args, {
+      env: withoutOwnRelease(env),
+      stdio: 'ignore',
+      timeout: timeoutMs,
+      killSignal: 'SIGKILL',
+      windowsHide: true,
+    });
+    child.once('error', () => resolve(false));
+    child.once('exit', (code) => resolve(code === 0));
+  }).catch(() => false);
 }
 
-export function cloudOpenUrl(target: string, page?: { kind: 'doc' | 'folder'; path: string }) {
+export const itemToOpen = (path?: string, kind?: 'doc' | 'folder') =>
+  path === undefined ? 'brain' : kind === 'folder' ? 'folder' : fileRouteOfName(path);
+
+export function cloudOpenUrl(
+  target: string,
+  page?: { kind: 'doc' | 'folder'; path: string },
+  product = brainCliProduct(),
+) {
   const params = new URLSearchParams({ brain: target });
   if (page !== undefined) params.set(page.kind === 'doc' ? 'path' : 'folder', page.path);
-  return `${brainCliProduct().protocolScheme}://open?${params.toString()}`;
+  return `${product.protocolScheme}://open?${params.toString()}`;
 }
 
 interface ExcludedPage {
@@ -233,7 +259,7 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
         if (!(await (deps.openApp ?? (() => openInstalledCloudApp(deps.launchEnv ?? deps.env)))()))
           return fail(
             'open-failed',
-            `${app} could not be opened. Check that the app is installed.`,
+            `${app} could not be opened automatically, so open it from your applications.`,
             EXIT.service,
           );
         if (json) deps.out(`${JSON.stringify({ opened: true }, null, 2)}\n`);
@@ -270,7 +296,21 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
         resolved.target,
         clean === undefined ? undefined : { kind, path: clean },
       );
-      const launched = await (deps.launch ?? launchUrl)(url, deps.launchEnv ?? process.env);
+      const item = itemToOpen(clean, kind);
+      const canForward = deps.start && (item === 'page' || item === 'brain');
+      const env = deps.launchEnv ?? process.env;
+      const sandboxedMac =
+        process.platform === 'darwin' &&
+        (env.CODEX_SANDBOX === 'seatbelt' ||
+          env[LOOPBACK_VIA_SANDBOX_PROXY_ENV] === LOOPBACK_VIA_SANDBOX_PROXY_MODES.codex);
+      const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
+      const timeout = canForward && sandboxedMac ? LAUNCH_TIMEOUT_MS / 2 : LAUNCH_TIMEOUT_MS;
+      let launched = await (deps.launch ?? launchUrl)(url, env, timeout);
+      if (launched !== true && canForward && Date.now() < deadline) {
+        const { openThroughHost } = await import('./host-control.ts');
+        const request = { id: resolved.brain.id, target: resolved.target, path: clean, deadline };
+        if (await openThroughHost(deps.home, deps.env, request)) launched = true;
+      }
       if (launched === 'lookup-failed')
         return fail(
           'open-failed',
@@ -283,7 +323,7 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           product === 'oss'
             ? `Install ${app}`
             : `Install ${app} from ${brainCliDownloadUrl(product)}`;
-        const advice = [`No ${app} link handler was found. ${install}.`];
+        const advice = [`No ${app} link handler was found. ${install} if it is missing.`];
         if (resolved.brain.scope === LOCAL_BRAIN_SCOPE) {
           const { command, selection } = terminalSignInAdvice(product);
           advice.push(
@@ -302,7 +342,7 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
       if (!launched)
         return fail(
           'open-failed',
-          `${app} could not be opened. Check that the app is installed.`,
+          `The ${item} could not be opened automatically, so open it in ${app}.`,
           EXIT.service,
         );
       const qualifiedName = `${resolved.brain.scope}/${resolved.brain.name}`;
