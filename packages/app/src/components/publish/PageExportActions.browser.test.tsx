@@ -4,13 +4,13 @@ import { I18nProvider } from '@lingui/react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { LoadingImage } from '@/components/ui/loading-image';
-import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { getEditorForDoc, registerEditor, unregisterEditor } from '@/editor/active-editor';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -267,7 +267,7 @@ Download the disk image. [Guide](https://example.com/guide)
   if (paper === undefined || !content) throw new Error('The page was not printed');
   frame.style.cssText = 'position: fixed; inset: 0; width: 800px; height: 600px;';
   expect(paper.innerText).toContain('Ship the Acme beta on Monday.');
-  expect(within(paper).getByRole('tab')).toHaveTextContent('macOS');
+  expect(within(paper).getByText('macOS')).toBeVisible();
   expect(paper.innerText).toContain('Download the disk image.');
   const guide = within(paper).getByRole('link', { name: 'Guide' });
   expect(guide).toHaveAttribute('href', 'https://example.com/guide');
@@ -277,7 +277,7 @@ Download the disk image. [Guide](https://example.com/guide)
   expect(titles[0]?.getBoundingClientRect()).toMatchObject({ x: 0, width: 800 });
   expect(content.clientHeight).toBeLessThan(600);
   expect(getComputedStyle(content).color).toBe(ink);
-  expect(paper.querySelectorAll('button:not([role="tab"]), [contenteditable]')).toHaveLength(0);
+  expect(paper.querySelectorAll('button, [contenteditable]')).toHaveLength(0);
 
   frame.contentWindow?.dispatchEvent(new Event('afterprint'));
   expect(frame.isConnected).toBe(false);
@@ -314,6 +314,503 @@ function inspectDesktopCopy(inspect: (copy: Document) => void) {
     return { status: 'cancelled' };
   };
 }
+
+test('the PDF waits for math fonts first used by a late stylesheet', async () => {
+  const host = installDesktopCloudHost({ bound: false });
+  onTestFinished(() => host.uninstall());
+  const editor = openEditor('survey', '# Survey\n\n$x^2 + y^2$\n\n$$\nx^2 + y^2\n$$');
+  await vi.waitFor(() => expect(editor.querySelectorAll('.katex-html')).toHaveLength(2), {
+    timeout: 5_000,
+  });
+
+  onTestFinished(() => commands.stopServingPathBytes());
+  await commands.servePathBytes({
+    pathname: '/survey.css',
+    contentType: 'text/css',
+    body: { pending: true },
+  });
+  const initial = document.createElement('style');
+  initial.textContent = '.ProseMirror .math { display: none; }';
+  const sheet = document.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = '/survey.css';
+  document.head.append(initial, sheet);
+  onTestFinished(() => {
+    initial.remove();
+    sheet.remove();
+  });
+
+  inspectDesktopCopy((copy) => {
+    const loaded = [...copy.fonts].filter((font) => font.status === 'loaded');
+    expect(loaded.map((font) => font.family)).toEqual(
+      expect.arrayContaining(['KaTeX_Math', 'KaTeX_Main']),
+    );
+  });
+  const printing = printPageContent(editor, 'Survey', () => null);
+  const late = await vi.waitFor(() => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-ok-print-frame]');
+    const link = frame?.contentDocument?.querySelector<HTMLLinkElement>('link[href="/survey.css"]');
+    if (!link) throw new Error('Missing print stylesheet');
+    return link;
+  });
+  await late.ownerDocument.fonts.ready;
+  late.href = 'data:text/css,.ProseMirror .math { display: revert; }';
+  expect(await printing).toMatchObject({ status: 'cancelled' });
+});
+
+test('the PDF opens folded sections and labels every tab without changing the editor', async () => {
+  const editor = openEditor(
+    'survey',
+    `<details>
+<summary>Field notes</summary>
+
+Moved the gauge. %%Private reading%%
+
+<!-- Internal draft -->
+
+</details>
+
+<Accordion title="North" name="stations">
+
+North fence.
+
+</Accordion>
+
+<Accordion title="South" name="stations" defaultOpen>
+
+South fence.
+
+</Accordion>
+
+> [!tip]- Reading the scale
+> Round up.
+
+<Tabs>
+<Tab label="Ridge">
+
+Highest rainfall.
+
+</Tab>
+<Tab label="Valley">
+
+Lowest rainfall.
+
+</Tab>
+<Tab label="Coast">
+
+Steady rain.
+
+</Tab>
+</Tabs>`,
+  );
+  await userEvent.click(await within(editor).findByRole('tab', { name: 'Valley' }));
+  const before = editor.innerText;
+  expect(before).toContain('Lowest rainfall.');
+  expect(before).not.toMatch(/Moved the gauge|North fence|Round up|Highest rainfall|Steady rain/);
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const paper = printed[0].contentDocument?.body;
+  if (!paper) throw new Error('Missing print copy');
+  expect.soft(paper.innerText).toContain('Moved the gauge.');
+  expect.soft(paper.innerText).toContain('North fence.');
+  expect.soft(paper.innerText).toContain('South fence.');
+  expect.soft(paper.innerText).toContain('Round up.');
+  expect
+    .soft(paper.innerText.replace(/\s+/g, ' '))
+    .toContain('Ridge Highest rainfall. Valley Lowest rainfall. Coast Steady rain.');
+  expect(paper.textContent).not.toMatch(/Private reading|Internal draft/);
+  expect(editor.innerText).toBe(before);
+});
+
+test('the PDF waits for formulas still showing their source', async () => {
+  const printed = catchPrints();
+  const empty = <span className="math math-placeholder math-placeholder-empty">f(x)</span>;
+  const view = render(<div className="math math-placeholder">x^2</div>);
+  const printing = printPageContent(view.container, 'Survey', () => null);
+  await new Promise(requestAnimationFrame);
+  view.rerender(
+    <>
+      <div className="math math-display">
+        x<sup>2</sup>
+      </div>
+      {empty}
+    </>,
+  );
+  await new Promise(requestAnimationFrame);
+  expect(document.querySelector('iframe[data-ok-print-frame]')).toBeTruthy();
+  await printing;
+  expect(printed[0].contentDocument?.querySelector('sup')?.textContent).toBe('2');
+});
+
+test('a board in a folded section finishes drawing before the print copy is taken', async () => {
+  const printed = catchPrints();
+  const board = (busy: boolean) => (
+    <details>
+      <summary>Route</summary>
+      <div data-component-type="excalidraw" aria-busy={busy}>
+        {busy ? null : (
+          <svg>
+            <title>Map</title>
+          </svg>
+        )}
+      </div>
+    </details>
+  );
+  const view = render(board(true));
+  const printing = printPageContent(view.container, 'Route', () => null);
+  await new Promise(requestAnimationFrame);
+  view.rerender(board(false));
+  await printing;
+  expect(printed[0].contentDocument?.querySelector('details svg title')?.textContent).toBe('Map');
+});
+
+test('narrow screen cell sizes do not set the print scale', async () => {
+  const mobile = document.createElement('style');
+  mobile.textContent =
+    '@media (width < 40rem) { .ProseMirror td > p { max-inline-size: 0 !important; } }';
+  document.head.append(mobile);
+  onTestFinished(() => mobile.remove());
+  const row = (value: string) => `|${` ${value} |`.repeat(6)}`;
+  const editor = openEditor('keys', [row('Key'), row('---'), row('MOUNTAINRIDGE14')].join('\n'));
+  const printed = catchPrints();
+  await printPageContent(editor, 'Keys', () => null);
+  const frame = printed[0];
+  frame.style.width = '672px';
+  const table = frame.contentDocument?.querySelector('table');
+  expect(table?.getBoundingClientRect().right).toBeLessThanOrEqual(672);
+});
+
+test('a table exported on a touch screen keeps its last column on small paper', async () => {
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  expect(matchMedia('(pointer: coarse)').matches).toBe(true);
+  const row = (value: string) => `|${` ${value} |`.repeat(6)}`;
+  const editor = openEditor('counts', [row('Qty'), row('---'), row('14')].join('\n'));
+  const printed = catchPrints();
+  await printPageContent(editor, 'Counts', () => null);
+  const frame = printed[0];
+  frame.style.width = '438px';
+  const wrapper = frame.contentDocument?.querySelector('.tableWrapper');
+  if (!wrapper) throw new Error('Missing table');
+  expect(wrapper.scrollWidth).toBe(wrapper.clientWidth);
+});
+
+test('a long key in a folded section wraps without shrinking the table', async () => {
+  const key = 'Q'.repeat(150);
+  const editor = openEditor(
+    'keys',
+    `<Accordion title="Keys">\n\n| Label | Key |\n| --- | --- |\n| Wind | ${key} |\n\n</Accordion>`,
+  );
+  editor.style.overflowWrap = 'normal';
+  await vi.waitFor(() => expect(editor.querySelector('details table')).toBeTruthy(), {
+    timeout: 5_000,
+  });
+  const printed = catchPrints();
+  await printPageContent(editor, 'Keys', () => null);
+  const frame = printed[0];
+  frame.style.width = '672px';
+  const table = frame.contentDocument?.querySelector('details table');
+  if (!table) throw new Error('Missing table');
+  expect(getComputedStyle(table).zoom).toBe('1');
+  expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(672);
+  const printedKey = table.querySelector('td:last-child p');
+  if (!printedKey) throw new Error('Missing key');
+  const lines = table.ownerDocument.createRange();
+  lines.selectNodeContents(printedKey);
+  expect(lines.getClientRects().length).toBeGreaterThan(1);
+});
+
+test.each(['\\\\', '\\newline'])(
+  'display math measures each line separately at %s',
+  async (breakAt) => {
+    const line = Array(7).fill('1200').join(' + ');
+    const editor = openEditor('lines', `$$\n${line} ${breakAt} ${line}\n$$`);
+    await vi.waitFor(() => expect(editor.querySelector('.katex-html')).toBeTruthy(), {
+      timeout: 5_000,
+    });
+    const printed = catchPrints();
+    await printPageContent(editor, 'Lines', () => null);
+    const frame = printed[0];
+    frame.style.width = '672px';
+    const formula = frame.contentDocument?.querySelector('.katex-html');
+    if (!formula?.parentElement) throw new Error('Missing equation');
+    expect(getComputedStyle(formula).fontSize).toBe(
+      getComputedStyle(formula.parentElement).fontSize,
+    );
+  },
+);
+
+test('a twenty-column table fits including its outside border', async () => {
+  const row = (value: string) => `|${` ${value} |`.repeat(20)}`;
+  const editor = openEditor('counts', [row('Qty'), row('---'), row('1,456')].join('\n'));
+  const printed = catchPrints();
+  await printPageContent(editor, 'Counts', () => null);
+  const frame = printed[0];
+  const wrapper = frame.contentDocument?.querySelector('.tableWrapper');
+  if (!wrapper) throw new Error('Missing table');
+  const table = wrapper.querySelector('table');
+  if (!table) throw new Error('Missing table');
+  frame.style.width = '438px';
+  expect.soft(wrapper.scrollWidth).toBe(wrapper.clientWidth);
+  expect.soft(table.getBoundingClientRect().width).toBeGreaterThan(438 * 0.95);
+  for (const width of [673, 695, 935, 1002]) {
+    frame.style.width = `${width}px`;
+    expect.soft(wrapper.scrollWidth).toBe(wrapper.clientWidth);
+    expect.soft(table.getBoundingClientRect().width).toBeGreaterThan(width * 0.98);
+  }
+});
+
+test('the PDF scales the whole table when fractions push it past the margin', async () => {
+  const fraction = '$\\frac{1200+1300+1400+1500+1600+1700+1800}{12}$';
+  const editor = openEditor(
+    'survey',
+    `| Estimate | Jan | Feb | Mar | Apr | May | Jun |
+| --- | --- | --- | --- | --- | --- | --- |
+| ${fraction} | 1 | 2 | 3 | 4 | 5 | 6 |
+
+| North | South | West |
+| --- | --- | --- |
+| ${fraction} | ${fraction} | ${fraction} |
+
+| Value | Site |
+| --- | --- |
+| $\\frac{${'1200+'.repeat(15)}1300}{12}$ | Lake |`,
+  );
+  await vi.waitFor(() => expect(editor.querySelectorAll('.katex-html')).toHaveLength(5), {
+    timeout: 5_000,
+  });
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const frame = printed[0];
+  frame.style.width = '672px';
+  const copy = frame.contentDocument;
+  if (!copy) throw new Error('Missing print copy');
+  const tables = copy.querySelectorAll('table');
+  expect(tables).toHaveLength(3);
+  expect(copy.querySelectorAll('td .katex-html')).toHaveLength(5);
+  for (const table of tables) {
+    expect.soft(table.getBoundingClientRect().right).toBeLessThanOrEqual(672);
+    for (const fraction of table.querySelectorAll('.katex-html')) {
+      const cell = fraction.closest('td');
+      if (!cell) throw new Error('Missing cell');
+      expect
+        .soft(fraction.getBoundingClientRect().right)
+        .toBeLessThanOrEqual(cell.getBoundingClientRect().right);
+    }
+  }
+});
+
+test('display equations shrink before wrapping and leave room for the number', async () => {
+  const terms = Array.from({ length: 12 }, (_, i) => 1200 + i * 100).join(' + ');
+  const editor = openEditor('survey', `$$\n\\bar{x} = \\frac{${terms}}{12} = 1750 \\tag{1}\n$$`);
+  await vi.waitFor(() => expect(editor.querySelector('.katex-html')).toBeTruthy(), {
+    timeout: 5_000,
+  });
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const frame = printed[0];
+  frame.style.width = '672px';
+  const formula = frame.contentDocument?.querySelector('.katex-html');
+  const tag = formula?.querySelector('.katex-tag');
+  if (!formula || !tag) throw new Error('Missing numbered equation');
+  const termsOnPaper = Array.from(formula.querySelectorAll(':scope > .katex-base'), (part) =>
+    part.getBoundingClientRect(),
+  );
+  expect.soft(termsOnPaper.at(-1)?.left).toBeGreaterThanOrEqual(termsOnPaper[1].right);
+  for (const width of [672, 480]) {
+    frame.style.width = `${width}px`;
+    for (const part of formula.querySelectorAll(':scope > .katex-base')) {
+      expect
+        .soft(part.getBoundingClientRect().right)
+        .toBeLessThan(tag.getBoundingClientRect().left);
+    }
+  }
+});
+
+test('the PDF keeps grouped digits together across marks and leaves code untouched', async () => {
+  const printed = catchPrints();
+  const view = render(
+    <table>
+      <tbody>
+        <tr>
+          <td>
+            <strong>12</strong> 345 678,90
+          </td>
+          <td>
+            12 <span className="collaboration-cursor__selection">345</span> 678,90
+          </td>
+          <td>
+            <code>seq 1 100</code>
+          </td>
+          <td>
+            <p>
+              1 200
+              <br />3 400
+            </p>
+            <p>56</p>
+          </td>
+        </tr>
+      </tbody>
+    </table>,
+  );
+  await printPageContent(view.container, 'Amounts', () => null);
+  const cells = printed[0].contentDocument?.querySelectorAll('td');
+  expect.soft(cells?.[0].textContent).toBe('12\u00a0345\u00a0678,90');
+  expect.soft(cells?.[1].textContent).toBe('12\u00a0345\u00a0678,90');
+  expect.soft(cells?.[2].textContent).toBe('seq 1 100');
+  expect.soft(cells?.[3].textContent).toBe('1\u00a02003\u00a040056');
+});
+
+test('the PDF fits every column and both ends of wide formulas to the paper', async () => {
+  const months = 'Site Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  const table = [
+    months,
+    months.map(() => '---'),
+    ['Lake', ...months.slice(1).map(() => '1,456')],
+    ['Hill', ...months.slice(1).map(() => '$12,345.67')],
+    ['River', ...months.slice(1).map(() => '12 345 678,90')],
+  ]
+    .map((row) => `| ${row.join(' | ')} |`)
+    .join('\n');
+  const sum = Array.from({ length: 24 }, (_, i) => `r_{${i + 1}}`).join(' + ');
+  const editor = openEditor(
+    'survey',
+    `${table}\n\n$$\n${sum}\n$$\n\nTotal $\\left(${sum}\\right)$.`,
+  );
+  await vi.waitFor(() => expect(editor.querySelectorAll('.katex-html')).toHaveLength(2), {
+    timeout: 5_000,
+  });
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const frame = printed[0];
+  const copy = frame.contentDocument;
+  if (!copy) throw new Error('Missing print copy');
+  const headers = [...copy.querySelectorAll('th')];
+  expect(headers.map((header) => header.textContent)).toEqual(months);
+  const formulas = copy.querySelectorAll('.katex-html');
+  expect(formulas).toHaveLength(2);
+  const amounts = copy.querySelectorAll('td:not(:first-child) p');
+  expect(amounts).toHaveLength(36);
+  expect(Array.from(amounts, (amount) => amount.textContent.replaceAll('\u00a0', ' '))).toEqual(
+    Array.from(editor.querySelectorAll('td:not(:first-child) p'), (amount) => amount.textContent),
+  );
+  for (const width of [672, 696]) {
+    frame.style.width = `${width}px`;
+    expect.soft(headers.at(-1)?.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+    for (const amount of amounts) {
+      const line = copy.createRange();
+      line.selectNodeContents(amount);
+      expect.soft(line.getClientRects()).toHaveLength(1);
+    }
+    for (const formula of formulas) {
+      const range = copy.createRange();
+      range.selectNodeContents(formula);
+      const bounds = range.getBoundingClientRect();
+      expect.soft(bounds.width).toBeGreaterThan(0);
+      expect.soft(bounds.left).toBeGreaterThanOrEqual(0);
+      expect.soft(bounds.right).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('the PDF keeps the words another person selected without their highlight or cursor', async () => {
+  const { container } = render(
+    <p>
+      Rain at <span className="collaboration-cursor__selection">the ridge</span>
+      <span className="collaboration-cursor__caret">Guest</span>
+    </p>,
+  );
+  const printed = catchPrints();
+  await printPageContent(container, 'Weather', () => null);
+  const paragraph = printed[0].contentDocument?.querySelector('p');
+  expect(paragraph?.innerText).toBe('Rain at the ridge');
+  expect(paragraph?.querySelector('.collaboration-cursor__selection')).toBeNull();
+});
+
+test('tables keep their natural size and resized columns scale only when the paper is narrower', async () => {
+  const content = openEditor(
+    'routes',
+    `| No. | Description |
+| --- | --- |
+| 1 | Replace the gauge after the first frost. |
+
+| Site | Directions | Gate |
+| --- | --- | --- |
+| Ridge | Take the path behind the fence. | Open |`,
+  );
+  const editor = getEditorForDoc('routes');
+  if (!editor) throw new Error('Missing editor');
+  const saved = [160, 480, 160];
+  const { tr } = editor.state;
+  editor.state.doc.descendants((node, pos, parent, index) => {
+    if (parent?.childCount === saved.length && node.type.spec.tableRole?.endsWith('cell')) {
+      tr.setNodeAttribute(pos, 'colwidth', [saved[index]]);
+    }
+  });
+  editor.view.dispatch(tr);
+  const wrapper = content.parentElement;
+  if (!wrapper) throw new Error('Missing editor wrapper');
+  wrapper.classList.add('tiptap-editor');
+  wrapper.style.width = '900px';
+  const widths = (table: HTMLTableElement) =>
+    Array.from(table.rows[0].cells, (cell) => cell.getBoundingClientRect().width);
+  await document.fonts.ready;
+  const original = Array.from(content.querySelectorAll('table'), widths);
+  const printed = catchPrints();
+  await printPageContent(content, 'Routes', () => null);
+  const frame = printed[0];
+  const copy = frame.contentDocument;
+  if (!copy) throw new Error('Missing print copy');
+  const [small, resized] = copy.querySelectorAll('table');
+  frame.style.width = '900px';
+  expect.soft(widths(small)).toEqual(original[0]);
+  expect.soft(widths(resized)).toEqual(original[1]);
+  frame.style.width = '640px';
+  expect.soft(Math.ceil(resized.getBoundingClientRect().width)).toBe(640);
+  const [site, directions, gate] = widths(resized);
+  expect.soft(Math.abs(directions - 3 * site)).toBeLessThan(2);
+  expect.soft(Math.abs(directions - 3 * gate)).toBeLessThan(2);
+});
+
+test.each(['page', 'section'])(
+  'wide tables give text more room and keep formulas and pictures visible (%s)',
+  async (place) => {
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes({
+      pathname: '/notes/peak.png',
+      contentType: 'image/png',
+      body: { base64: PIXEL_PNG.replace('data:image/png;base64,', '') },
+    });
+    const table = `| $x$ | ![Peak](${PIXEL_PNG}) | Description | Jan | Feb | Mar | Apr | May | Jun | Jul |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| $x^3$ | <img src="/notes/peak.png" alt="Peak" width="160" height="120" /> | The volume of the cube, in cubic metres. | 1 | 2 | 3 | 4 | 5 | 6 | 7 |`;
+    const editor = openEditor(
+      'volumes',
+      place === 'page' ? table : `<details>\n<summary>Data</summary>\n\n${table}\n\n</details>`,
+    );
+    await vi.waitFor(() => expect(editor.querySelectorAll('.katex-html')).toHaveLength(2), {
+      timeout: 5_000,
+    });
+    const printed = catchPrints();
+    await printPageContent(editor, 'Volumes', () => null);
+    const frame = printed[0];
+    frame.style.width = '672px';
+    const row = frame.contentDocument?.querySelector('table')?.rows[1];
+    if (!row) throw new Error('Missing table');
+    expect
+      .soft(row.cells[0].querySelector('.katex-html')?.getBoundingClientRect().width)
+      .toBeGreaterThan(0);
+    const picture = row.cells[1].querySelector('img')?.getBoundingClientRect();
+    const slot = row.cells[1].querySelector('.ok-image-slot')?.getBoundingClientRect();
+    expect.soft(picture?.width).toBeGreaterThan(0);
+    expect.soft(picture?.width).toBeLessThan(160);
+    expect.soft(slot?.width).toBe(picture?.width);
+    expect.soft(row.cells[2].offsetWidth).toBeGreaterThan(row.cells[3].offsetWidth);
+    expect.soft(row.getBoundingClientRect().right).toBeLessThanOrEqual(672);
+  },
+);
 
 test('the PDF reloads a no-store picture after another picture times out', async () => {
   const host = installDesktopCloudHost({ bound: false });

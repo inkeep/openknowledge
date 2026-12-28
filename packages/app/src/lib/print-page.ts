@@ -6,15 +6,34 @@ import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
 export const DIAGRAM_LIMIT_MS = 120_000;
+const PAPER_WIDTHS = [
+  128,
+  320,
+  438,
+  480,
+  560,
+  640,
+  664,
+  672,
+  688,
+  694,
+  800,
+  920,
+  934,
+  984,
+  1000,
+  Infinity,
+];
 const UNFINISHED_DIAGRAM = '.mermaid-rendering[data-component-type="mermaid"]';
 const BUSY_IMAGE = '.ok-image-slot:has(> [aria-busy="true"])';
+const BUSY_ASSET = `${BUSY_IMAGE}, [data-component-type="excalidraw"][aria-busy="true"]`;
 const CHROME = [
   `[${OPT_OUT_ATTR}]`,
   '.collaboration-cursor__caret',
-  '.collaboration-cursor__selection',
   '.ProseMirror-gapcursor',
   '.ProseMirror-separator',
-  'button:not([role="tab"])',
+  'button',
+  '.tabs-strip',
 ].join(', ');
 const PRINT_STYLE = [
   '@page { margin: 16mm; }',
@@ -23,6 +42,19 @@ const PRINT_STYLE = [
   ':root .tiptap-editor { display: block; height: auto; overflow: visible; }',
   ':root .tiptap-editor > .ProseMirror { margin: 0; padding: 0; width: auto; height: auto; outline: none; }',
   ':root .ProseMirror a[href] { text-decoration: underline; text-underline-offset: 2px; }',
+  ':root .tabs-content > .component-children > [data-node-view-content-react] > .react-renderer { display: block; }',
+  ':root .tab-panel > strong { display: block; break-after: avoid; }',
+  ':root .ProseMirror * .tableWrapper { container-type: inline-size; }',
+  ':root .tiptap-editor .ProseMirror > .tableWrapper { --table-width: 100%; }',
+  ':root .ProseMirror .tableWrapper > table { table-layout: auto; font-size: var(--pdf-font); zoom: var(--pdf-scale, 1); }',
+  ':root .tiptap-editor .ProseMirror .tableWrapper > table > tbody > tr > :is(th, td) > * { max-inline-size: 42ch; overflow-wrap: break-word; }',
+  ':root .tiptap-editor .ProseMirror .tableWrapper :is(th, td) > :has(.math-inline) { max-inline-size: none; }',
+  ':root .ProseMirror :is(.math-display, :is(p, h1, h2, h3, h4, h5, h6):has(.math-inline)):not(table *) { container-type: inline-size; }',
+  ':root .tableWrapper :is(td, th) > p { zoom: calc(1 / var(--pdf-scale, 1)); font-size: calc(var(--pdf-font) * var(--pdf-scale, 1)); }',
+  ':root .tableWrapper :is(td, th) > p :is(.ok-image-slot, img:not(.ok-image-slot img)) { zoom: var(--pdf-scale, 1); }',
+  ':root .tableWrapper :is(td, th) { min-width: 80px !important; }',
+  ':root .katex-html { text-rendering: geometricPrecision; }',
+  ':root .katex-display > .katex { white-space: normal; }',
   ':root .ProseMirror .ok-chunk-wrapper { content-visibility: visible; }',
   ':root .ProseMirror [data-component-type="mermaid"], :root .ProseMirror .mw-svg-host { height: auto; min-height: 0; }',
   ':root .ProseMirror .mw-svg-host > svg { height: auto; }',
@@ -36,9 +68,9 @@ function settled(target: EventTarget): Promise<void> {
 }
 
 async function waitForPage(content: HTMLElement) {
-  if (!content.querySelector('img, .ok-image-slot, .mermaid-rendering')) return;
+  if (!content.querySelector(`img, ${BUSY_ASSET}, .mermaid-rendering, .math-placeholder`)) return;
   const ready = Promise.withResolvers<void>();
-  let imagesTimedOut = false;
+  let assetsTimedOut = false;
   let unfinishedDiagrams: readonly Element[] = [];
   let diagramTimer: ReturnType<typeof setTimeout> | undefined;
   function limitDiagrams() {
@@ -60,17 +92,17 @@ async function waitForPage(content: HTMLElement) {
   }
   function check() {
     limitDiagrams();
-    let loading = false;
+    let loading = [
+      ...content.querySelectorAll('.math-placeholder:not(.math-placeholder-empty)'),
+    ].some((formula) => formula.textContent.trim());
     for (const image of content.querySelectorAll('img')) {
       if (image.loading === 'lazy') image.loading = 'eager';
       if (!image.complete && !image.hidden) loading = true;
     }
+    const busy = loading || content.querySelector(BUSY_ASSET);
     if (!content.checkVisibility()) {
       ready.reject(new Error('The page closed before it was ready to print'));
-    } else if (
-      unfinishedDiagrams.length === 0 &&
-      (imagesTimedOut || (!loading && !content.querySelector(BUSY_IMAGE)))
-    ) {
+    } else if (unfinishedDiagrams.length === 0 && (assetsTimedOut || !busy)) {
       ready.resolve();
     }
   }
@@ -83,7 +115,7 @@ async function waitForPage(content: HTMLElement) {
   content.addEventListener('load', check, true);
   content.addEventListener('error', check, true);
   const timer = setTimeout(() => {
-    imagesTimedOut = true;
+    assetsTimedOut = true;
     check();
   }, LOAD_LIMIT_MS);
   try {
@@ -103,6 +135,19 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   for (const attr of ['role', 'aria-label', 'aria-multiline', 'aria-readonly'])
     copy.removeAttribute(attr);
   for (const chrome of copy.querySelectorAll(CHROME)) chrome.remove();
+  for (const selection of copy.querySelectorAll('.collaboration-cursor__selection'))
+    selection.classList.remove('collaboration-cursor__selection');
+  for (const details of copy.querySelectorAll('details')) {
+    details.removeAttribute('name');
+    details.open = true;
+  }
+  for (const panel of copy.querySelectorAll('.tab-panel[data-tab-label]')) {
+    const label = into.createElement('strong');
+    label.textContent = panel.getAttribute('data-tab-label');
+    panel.removeAttribute('role');
+    panel.removeAttribute('aria-labelledby');
+    panel.prepend(label);
+  }
   for (const node of [copy, ...copy.querySelectorAll('[contenteditable]')])
     node.removeAttribute('contenteditable');
   for (const node of copy.querySelectorAll('.is-empty, [data-placeholder]')) {
@@ -126,6 +171,22 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
       link.removeAttribute('href');
     }
   }
+  for (const cell of copy.querySelectorAll('th, td')) {
+    const nodes = into.createTreeWalker(cell);
+    const parts: { node: Node; text: string }[] = [];
+    for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      if (['#text', 'P', 'BR'].includes(node.nodeName))
+        parts.push({ node, text: node.nodeValue ?? '\n' });
+    }
+    const value = parts.map(({ text }) => text).join('');
+    const grouped = value.replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0');
+    let offset = 0;
+    for (const { node, text } of parts) {
+      const start = offset;
+      offset += text.length;
+      if (!node.parentElement?.closest('pre, code')) node.nodeValue = grouped.slice(start, offset);
+    }
+  }
   const slots = copy.querySelectorAll(`${BUSY_IMAGE}, [data-image-error]`);
   for (const slot of slots) slot.remove();
   const missing = slots.length + copy.querySelectorAll('.ok-image-unavailable').length;
@@ -144,14 +205,73 @@ function focusRestorer(resolveTrigger: () => HTMLElement | null): () => void {
   };
 }
 
+function fitToPaper(page: Document) {
+  const measure = page.createElement('style');
+  measure.textContent =
+    'body { width: 0; } :root .ProseMirror .tableWrapper :is(th, td):first-child { border-right-style: solid; }';
+  page.head.append(measure);
+  const tables = [...page.querySelectorAll<HTMLTableElement>('.tableWrapper > table')];
+  const widths = tables.map((table) => Math.ceil(table.getBoundingClientRect().width));
+  const borders = tables.map((t) => t.querySelectorAll(':scope > colgroup > col').length + 1);
+  const fonts = tables.map((table) => getComputedStyle(table).fontSize);
+  for (const [i, table] of tables.entries()) table.style.setProperty('--pdf-font', fonts[i]);
+  const style = page.createElement('style');
+  for (const paper of PAPER_WIDTHS) {
+    tables.forEach((table, i) => {
+      const scale = Math.min(1, (paper - borders[i]) / (widths[i] - borders[i]));
+      table.style.setProperty('--pdf-scale', String(scale));
+    });
+    tables.forEach((table, i) => {
+      const min = paper === PAPER_WIDTHS[0] ? 0 : table.parentElement?.scrollWidth;
+      const scale = table.style.getPropertyValue('--pdf-scale');
+      style.append(`@container (min-width: ${min}px) { .pdf-${i} { --pdf-scale: ${scale} } }`);
+    });
+  }
+  tables.forEach((table, i) => {
+    table.style.removeProperty('--pdf-scale');
+    table.classList.add(`pdf-${i}`);
+  });
+  measure.remove();
+  page.head.append(style);
+  const formulas = page.querySelectorAll<HTMLElement>('.katex-html:not(table *)');
+  const sizes = Array.from(formulas, (formula) => {
+    const em = Number.parseFloat(getComputedStyle(formula).fontSize);
+    let widest = 0;
+    let longestLine = 0;
+    let line = 0;
+    let padding = 0;
+    for (const part of formula.children) {
+      const width = part.getBoundingClientRect().width / em;
+      if (part.classList.contains('katex-newline')) {
+        line = 0;
+      } else if (part.classList.contains('katex-tag')) {
+        padding = width + 0.5;
+      } else {
+        widest = Math.max(widest, width);
+        line += width;
+        longestLine = Math.max(longestLine, line);
+      }
+    }
+    return { formula, widest, longestLine, padding };
+  });
+  sizes.forEach(({ formula, widest, longestLine, padding }) => {
+    if (!widest) return;
+    if (padding) formula.style.paddingInline = `${padding}em`;
+    const preferred = formula.closest('.katex-display')
+      ? `max(0.7em, 98cqi / ${longestLine + 2 * padding})`
+      : '1em';
+    formula.style.fontSize = `min(1em, ${preferred}, 98cqi / ${widest + 2 * padding})`;
+  });
+}
+
 async function preparePage(content: HTMLElement, page: Document, title: string) {
   page.title = title;
   page.documentElement.lang = document.documentElement.lang;
   page.documentElement.dir = document.documentElement.dir;
-  const loads: Promise<void>[] = [];
+  const styles: Promise<void>[] = [];
   for (const sheet of document.querySelectorAll('link[rel="stylesheet"], style')) {
     const copy = page.importNode(sheet, true);
-    if (copy.tagName === 'LINK') loads.push(settled(copy));
+    if (copy.tagName === 'LINK') styles.push(settled(copy));
     page.head.append(copy);
   }
   const style = page.createElement('style');
@@ -159,10 +279,12 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   page.head.append(style);
   const { wrapper, missing } = printableCopy(content, page, title);
   page.body.append(wrapper);
-  for (const image of page.images) if (!image.complete) loads.push(settled(image));
+  const fonts = Promise.all(styles).then(() => page.fonts.ready);
+  const images: Promise<void>[] = [];
+  for (const image of page.images) if (!image.complete) images.push(settled(image));
   const limit = Promise.withResolvers<void>();
   const timer = setTimeout(limit.resolve, LOAD_LIMIT_MS);
-  await Promise.race([Promise.all([...loads, page.fonts.ready]), limit.promise]).finally(() =>
+  await Promise.race([Promise.all([fonts, ...images]), limit.promise]).finally(() =>
     clearTimeout(timer),
   );
   const failed = [...page.images].filter((image) => !image.complete || !image.naturalWidth);
@@ -183,7 +305,7 @@ export async function printPageContent(
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
   frame.style.cssText =
-    'position: fixed; inset-inline-start: 0; bottom: 0; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none;';
+    'position: fixed; inset-inline-start: 0; bottom: 0; width: 210mm; height: 0; border: 0; opacity: 0; pointer-events: none;';
   const closeFrame = () => {
     frame.remove();
     restoreFocus?.();
@@ -200,6 +322,7 @@ export async function printPageContent(
     if (!view || !page) throw new Error('the print frame has no document');
     const missingImages = await preparePage(content, page, title);
     if (!frame.isConnected) return;
+    fitToPaper(page);
     if (desktop) return { ...(await desktop.shell.savePagePdf(title, frameId)), missingImages };
     view.addEventListener('afterprint', closeFrame, { once: true });
     view.focus();
