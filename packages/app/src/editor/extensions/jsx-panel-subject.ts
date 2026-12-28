@@ -200,10 +200,18 @@ function pickUploadTarget(
     (picked.node.attrs.componentName === 'img' ||
       picked.node.attrs.componentName === 'CommonMarkImage');
   let objectUrl: string | undefined;
+  let frame: HTMLSpanElement | null = null;
+  function setFrame(element: HTMLSpanElement | null) {
+    frame = element;
+  }
   let rasterPick = false;
   let pickedField = typeof picked === 'string' ? null : fieldOf(picked, propName);
   let kept = pickedField !== null;
   let ownership: UploadOwnership = 'none';
+  let closed: { target: JsxElementTarget | JsxTargetLoss; path: string | null } | undefined;
+  function rememberAtClose() {
+    closed = { target: locate(), path: documentPath() };
+  }
   function leftPage() {
     return rasterPick && (signal.aborted || documentPath() !== page);
   }
@@ -238,7 +246,8 @@ function pickUploadTarget(
   return {
     superseded,
     waiting(waiting) {
-      if (objectUrl && ownership === 'none') show({ objectUrl, url: null, waiting, dismiss });
+      if (objectUrl && ownership === 'none')
+        show({ objectUrl, setFrame, url: null, waiting, dismiss });
     },
     preview(file) {
       if (
@@ -251,9 +260,10 @@ function pickUploadTarget(
         return;
       rasterPick = true;
       if (leftPage()) return;
+      editor.on('destroy', rememberAtClose);
       signal.addEventListener('abort', release, { once: true });
       objectUrl = URL.createObjectURL(file);
-      show({ objectUrl, url: null, waiting: false, dismiss });
+      show({ objectUrl, setFrame, url: null, waiting: false, dismiss });
     },
     stillPicked: (url) => {
       if (superseded()) return false;
@@ -261,17 +271,13 @@ function pickUploadTarget(
         ownership = 'admitted';
         return true;
       }
-      if (kept) {
-        showUnusedUpload(url);
-        return false;
-      }
-      const now = locate();
+      const now = closed?.target ?? locate();
       if (typeof now === 'string') {
         onTargetLost?.(now);
         showUnusedUpload(url);
         return false;
       }
-      const use = storedFileUse(documentPath(), now, propName, url);
+      const use = storedFileUse(closed ? closed.path : documentPath(), now, propName, url);
       if (use === 'unused') showUnusedUpload(url);
       if (use === 'behind-spread') showUploadBehindSpread(url);
       return false;
@@ -284,6 +290,10 @@ function pickUploadTarget(
         const before = locate();
         if (typeof before === 'string' || fieldOf(before, propName) !== ownership.field) return;
       }
+      const size =
+        frame?.offsetWidth && frame.offsetHeight
+          ? { width: frame.offsetWidth, height: frame.offsetHeight }
+          : undefined;
       picks.writing += 1;
       try {
         write(propName, url);
@@ -293,12 +303,13 @@ function pickUploadTarget(
       const now = locate();
       if (typeof now !== 'string' && now.node.attrs.props?.[propName] === url) {
         ownership = { field: fieldOf(now, propName) };
-        if (objectUrl) show({ objectUrl, url, waiting: false, dismiss: release });
+        if (objectUrl) show({ objectUrl, setFrame, size, url, waiting: false, dismiss: release });
       } else {
         showUnusedUpload(url);
       }
     },
     release() {
+      editor.off('destroy', rememberAtClose);
       if (typeof ownership !== 'object' || !objectUrl) release();
     },
     signal,

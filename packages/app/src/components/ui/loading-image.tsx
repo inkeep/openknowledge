@@ -15,6 +15,7 @@ type LoadingImageProps = ImgHTMLAttributes<HTMLImageElement> & {
   loadingTestId?: string;
   slotTestId?: string;
   slotClassName?: string;
+  heldSize?: { readonly width: number; readonly height: number };
   targetExistence?: ImageTargetExistence;
   version?: AssetVersion;
   awaitingSource?: boolean;
@@ -64,6 +65,7 @@ export function LoadingImage({
   loadingTestId = 'image-loading-skeleton',
   slotTestId = 'image-slot',
   slotClassName,
+  heldSize,
   className,
   onClick,
   onLoad,
@@ -90,7 +92,7 @@ export function LoadingImage({
   const loading = state.kind === 'loading' || checking;
   const [reloadNonce, setReloadNonce] = useState(0);
   const intrinsic = hasIntrinsicDimensions(width, height);
-  const slotStyle = computeSlotStyle(width, height, style);
+  const slotStyle = heldSize ?? computeSlotStyle(width, height, style);
   const awaitingListing = version?.kind === 'awaiting-listing';
   const requestSrc =
     src === undefined || version?.kind !== 'known' ? src : versionedAssetHref(src, version.version);

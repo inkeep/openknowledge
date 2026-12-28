@@ -124,12 +124,11 @@ function pick(
   fireEvent.change(input);
 }
 
-function cloudDesktop(
-  imageLink = 'data:image/png;base64,',
+function answerImages(
+  installed: DesktopCloudHost,
+  imageLink: string,
   replacement?: () => Promise<void>,
-): DesktopCloudHost {
-  const installed = installDesktopCloudHost({ bound: true });
-  host = installed;
+): void {
   installed.endpoint.answerCloud('brains.assets.lookup', async (request) => {
     const path = new URL(request.url).searchParams.get('path') ?? '';
     if (path.endsWith('-green.png')) await replacement?.();
@@ -143,6 +142,15 @@ function cloudDesktop(
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
   });
+}
+
+function cloudDesktop(
+  imageLink = 'data:image/png;base64,',
+  replacement?: () => Promise<void>,
+): DesktopCloudHost {
+  const installed = installDesktopCloudHost({ bound: true });
+  host = installed;
+  answerImages(installed, imageLink, replacement);
   installed.answer((call) => ({ ok: true, path: `docs/${call.file.name}`, deduped: false }));
   enterBrain({
     brain: {
@@ -312,11 +320,15 @@ async function pickPicture(name: string) {
     picture('seagreen', 180, 540).toBlob((blob) => resolve(blob ?? expect.unreachable())),
   );
   pick(document.body, name, png);
-  const image = await vi.waitFor(() => {
+  return vi.waitFor(() => {
     const preview = document.querySelector<HTMLImageElement>('.ProseMirror img[src^="blob:"]');
-    return preview ?? expect.unreachable('no local image on the node');
+    if (!preview?.complete || !preview.naturalWidth)
+      throw new Error('No decoded replacement on the node');
+    return checkPicture(preview);
   });
-  await image.decode();
+}
+
+function checkPicture(image: HTMLImageElement) {
   const context = picture('white').getContext('2d') ?? expect.unreachable();
   context.drawImage(image, 0, 0);
   expect([...context.getImageData(90, 135, 1, 1).data]).toEqual([46, 139, 87, 255]);
@@ -392,6 +404,115 @@ test.each(['undo', 'switch brains', 'destroy editor'])(
   },
 );
 
+test.each(['local copy', 'failure', 'no answer'])(
+  'a desktop replacement waits for the local file list: %s',
+  async (outcome) => {
+    const desktop = installDesktopCloudHost({ bound: true });
+    host = desktop;
+    answerImages(desktop, picture('steelblue').toDataURL());
+    listOpenNote();
+    const write = Promise.withResolvers<{ ok: true; path: string; deduped: true }>();
+    desktop.answer(() => write.promise);
+    const { saved } = openPropertyPage('docs/note.md', OLD_IMAGE + '\n');
+    const revoked = vi.spyOn(URL, 'revokeObjectURL');
+    await screen.findByRole('button', { name: 'Expand image: a' });
+    await openProperties('img');
+    const url = await pickPicture('waiting.png');
+    await pressDone();
+    const path = 'docs/waiting.png';
+    const pending = Promise.withResolvers<void>();
+    onTestFinished(() => pending.resolve());
+    const local = picture('seagreen').toDataURL();
+    const read = vi.fn(async () => {
+      await pending.promise;
+      return { prefix: 'data:', files: [{ path, root: 'folder' as const, url: local }] };
+    });
+    desktop.renderLocally(read);
+    desktop.emit({
+      kind: 'status',
+      relPath: path,
+      root: 'folder',
+      status: { kind: 'waiting-for-connection' },
+    });
+    const size = () => {
+      const frame =
+        document.querySelector<HTMLElement>('img[src^="blob:"]')?.parentElement ??
+        expect.unreachable();
+      return [frame.offsetWidth, frame.offsetHeight];
+    };
+    const before = size();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      write.resolve({ ok: true, path, deduped: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(saved()).toContain(path);
+    expect(read).toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CLOUD_ASSET_LINK_WAIT_MS - 1);
+    });
+    expect(size()).toEqual(before);
+    expect(revoked).not.toHaveBeenCalledWith(url);
+    expect(document.querySelector('img[src^="blob:"]')?.getAttribute('src')).toBe(url);
+    if (outcome === 'failure') {
+      act(() =>
+        desktop.emit({
+          kind: 'status',
+          relPath: path,
+          root: 'folder',
+          status: { kind: 'held', reason: 'too-large' },
+        }),
+      );
+      expect(screen.getByTestId('asset-upload-failure-reason')).toBeVisible();
+    } else if (outcome === 'local copy') {
+      await act(async () => {
+        pending.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByAltText('a')).toHaveAttribute('src', local);
+    } else {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(screen.getByTestId('asset-upload-placeholder')).toHaveAttribute(
+        'data-upload-state',
+        'waiting-for-connection',
+      );
+    }
+    vi.useRealTimers();
+    await expect.poll(() => revoked.mock.calls.flat()).toContain(url);
+  },
+);
+
+test.each([
+  { start: 'same', peer: null, close: false },
+  { start: 'old', peer: 'same', close: false },
+  { start: 'same', peer: null, close: true },
+  { start: 'old', peer: 'same', close: true },
+  { start: 'same', peer: 'other', close: true },
+])(
+  'the unused notice tracks the last link after leaving: $start, peer=$peer, closed=$close',
+  async ({ start, peer, close }) => {
+    const finish = holdWrites(cloudDesktop());
+    const { PageTab, leave } = pageTab('docs/note.md');
+    const linked = (name: string) => `![a](./${name}.png)\n`;
+    const { editor, saved, otherWriter } = openPropertyPage(
+      'docs/note.md',
+      linked(start),
+      (content) => <PageTab>{content}</PageTab>,
+    );
+    const notices = recordNoticeAttachments();
+    await openProperties('CommonMarkImage');
+    await pickPicture('same.png');
+    leave();
+    if (peer) otherWriter(linked(peer));
+    if (close) editor.destroy();
+    await finish('same.png');
+    expect(saved()).toBe(linked(peer ?? start));
+    await expect.poll(notices).toEqual(peer === 'other' ? [unusedNotice('same.png')] : []);
+  },
+);
+
 test('a vector upload has no raster preview and still lands on a parked page', async () => {
   const desktop = cloudDesktop();
   const finish = holdWrites(desktop);
@@ -417,7 +538,9 @@ describe.each([
     const replacement = Promise.withResolvers<void>();
     onTestFinished(() => replacement.resolve());
     const readReplacement = vi.fn(() => replacement.promise);
-    const finish = holdWrites(cloudDesktop(picture('steelblue').toDataURL(), readReplacement));
+    const finish = holdWrites(
+      cloudDesktop(picture('steelblue', 240, 135).toDataURL(), readReplacement),
+    );
     const name = `${kind}-green.png`;
     const original = holding(OLD_IMAGE) + '\n' + OLD_IMAGE + '\n';
     const { PageTab, focusOtherPane } = pageTab('docs/note.md');
@@ -429,6 +552,9 @@ describe.each([
     editor.on('update', () => {
       changes.push(saved());
     });
+    await expect
+      .poll(() => screen.queryAllByRole('button', { name: 'Expand image: a' }).length)
+      .toBe(2);
     await openProperties('img');
     const url = await pickPicture(name);
     await pressDone();
@@ -436,6 +562,11 @@ describe.each([
     const status = screen.getByRole('status', { name: 'Uploading' });
     expect(status).toBeVisible();
     const target = status.closest<HTMLElement>('[data-component-name]') ?? expect.unreachable();
+    const size = () => {
+      const frame = within(target).getByTestId('image-slot');
+      return [frame.offsetWidth, frame.offsetHeight];
+    };
+    const pendingSize = size();
     expect(within(target).queryByRole('button', { name: 'Expand image: a' })).toBeNull();
     expect(editor.view.dom.querySelectorAll('img[src^="blob:"]')).toHaveLength(1);
     expect(saved()).toBe(original);
@@ -453,6 +584,7 @@ describe.each([
     await expect.poll(() => readReplacement.mock.calls.length).toBeGreaterThan(0);
     expect(editor.view.dom.querySelector('img[src^="blob:"]')?.getAttribute('src')).toBe(url);
     expect(revoke).not.toHaveBeenCalledWith(url);
+    expect(size()).toEqual(pendingSize);
     replacement.resolve();
     await expect.poll(() => revoke.mock.calls.flat()).toContain(url);
     expect(changes).toEqual([original.replace('old.png', name)]);

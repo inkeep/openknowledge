@@ -1,3 +1,4 @@
+import { SKILL_FILE_ASSET_EXT } from '@inkeep/openknowledge-core/asset-type';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
@@ -5,6 +6,7 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
+import { PropImagePreviewContext } from './PropImagePreview';
 
 withAppStylesheet();
 
@@ -201,6 +203,42 @@ describe('Image — target-existence wiring', () => {
       uploadStates: new Map(uploadStates),
     });
   }
+
+  test('a picked replacement covers an undrawable skill file and restores the card on withdrawal', async () => {
+    const path = 'skills/demo/readme.txt';
+    currentPageList = pageListDouble({
+      assetPaths: new Set([path]),
+      assetClasses: new Map([[path, SKILL_FILE_ASSET_EXT]]),
+    });
+    const preview = {
+      objectUrl: document.createElement('canvas').toDataURL(),
+      url: null,
+      waiting: false,
+      dismiss: vi.fn(),
+    };
+    const show = (picked: boolean) => (
+      <PropImagePreviewContext value={picked ? preview : null}>
+        <Image src={`/${path}`} alt="File" />
+      </PropImagePreviewContext>
+    );
+    const { rerender } = render(show(false));
+    fireEvent.error(screen.getByAltText('File'));
+    await screen.findByRole('link', { name: 'File' });
+    rerender(show(true));
+    expect(screen.getByRole('status', { name: 'Uploading' })).toBeVisible();
+    expect(screen.getByAltText('')).toHaveAttribute('src', preview.objectUrl);
+    const pending = screen.getByAltText('').parentElement ?? expect.unreachable();
+    const size = { width: pending.offsetWidth, height: pending.offsetHeight };
+    rerender(show(false));
+    expect(screen.getByRole('link', { name: 'File' })).toBeVisible();
+    seedInventory(['replacement.png']);
+    rerender(
+      <PropImagePreviewContext value={{ ...preview, size, url: '/replacement.png' }}>
+        <Image src="/replacement.png" alt="Replacement" width={400} height={300} />
+      </PropImagePreviewContext>,
+    );
+    expect(screen.getByTestId('image-slot').getBoundingClientRect()).toMatchObject(size);
+  });
 
   test('a src the inventory does not contain renders "Image not found" with no load attempt', () => {
     seedInventory(['images/present.png']);

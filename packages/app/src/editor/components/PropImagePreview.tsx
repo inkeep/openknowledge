@@ -4,6 +4,8 @@ import { WAITING_TO_UPLOAD_MESSAGE } from '@/components/file-status-copy';
 import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize';
 
 export interface ImagePreview {
+  readonly setFrame?: (element: HTMLSpanElement | null) => void;
+  readonly size?: { readonly width: number; readonly height: number };
   readonly objectUrl: string;
   readonly url: string | null;
   readonly waiting: boolean;
@@ -22,6 +24,7 @@ export function PropImagePreview({ preview }: { preview: ImagePreview }) {
         : t`Uploading`;
   return (
     <span
+      ref={(element) => preview.setFrame?.(element)}
       {...{ [OPT_OUT_ATTR]: 'true' }}
       contentEditable={false}
       className="absolute inset-0 z-10 flex select-none items-center justify-center overflow-hidden rounded-md bg-background"
@@ -46,7 +49,7 @@ export function PropImagePreview({ preview }: { preview: ImagePreview }) {
 
 export function StandaloneImagePreview({ preview }: { preview: ImagePreview }) {
   return (
-    <span className="relative inline-block h-32 w-56 max-w-full align-bottom">
+    <span className="relative inline-block h-32 w-56 max-w-full align-bottom" style={preview.size}>
       <PropImagePreview preview={preview} />
     </span>
   );

@@ -1,3 +1,4 @@
+import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
 import { climbsAboveTopFolder } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   formatSrcset,
@@ -10,6 +11,7 @@ import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUpl
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
 import { SavedImage } from '@/components/SavedImage';
 import { LoadingImage } from '@/components/ui/loading-image';
+import { useShownCloudBrainOnDesktop } from '@/lib/asset-link';
 import { isUndrawableSkillFile } from '@/lib/asset-view';
 import { getBrainScopeGeneration, getBrainScopeSignal, useShownBrain } from '@/lib/brain-scope';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
@@ -77,10 +79,22 @@ export function BareImg({ src, ...rest }: BareImgProps) {
   const preview = use(PropImagePreviewContext);
   const unavailable =
     frame.kind === 'refused' || frame.kind === 'not-shared' || frame.kind === 'placeholder';
+  const desktop = useShownCloudBrainOnDesktop();
+  const waitingForLocalCopy =
+    desktop !== null &&
+    frame.kind === 'placeholder' &&
+    frame.view.kind === 'waiting-for-connection';
   useEffect(() => {
-    if (unavailable && preview?.url === src) preview?.dismiss();
-  }, [unavailable, preview, src]);
-  if (unavailable && preview) return <StandaloneImagePreview preview={preview} />;
+    if (!unavailable || !preview || preview.url !== src) return;
+    if (!waitingForLocalCopy) {
+      preview.dismiss();
+      return;
+    }
+    const timeout = setTimeout(preview.dismiss, CLOUD_ASSET_LINK_WAIT_MS);
+    return () => clearTimeout(timeout);
+  }, [unavailable, waitingForLocalCopy, preview, src]);
+  if (unavailable && preview && (preview.url === null || waitingForLocalCopy))
+    return <StandaloneImagePreview preview={preview} />;
   if (frame.kind === 'refused') return null;
   if (frame.kind === 'not-shared') return <MediaNotShared className="ok-image-unavailable" />;
   const ready = (
@@ -157,16 +171,16 @@ function ReadyImg(
   const noSource = mainFailed && srcset.settled && fallbackSrcSet === undefined;
   const preview = use(PropImagePreviewContext);
   const handoff = preview?.url === props.src ? preview?.dismiss : undefined;
-  useEffect(() => {
-    if (noSource) handoff?.();
-  }, [noSource, handoff]);
-  if (preview && noSource) return <StandaloneImagePreview preview={preview} />;
-  if (
+  const showFile =
     expandable.assetPath !== null &&
     local === undefined &&
     (noSource || undisplayableSrc === props.src) &&
-    isUndrawableSkillFile(expandable.assetPath, listedClass)
-  ) {
+    isUndrawableSkillFile(expandable.assetPath, listedClass);
+  useEffect(() => {
+    if (noSource || showFile) handoff?.();
+  }, [noSource, showFile, handoff]);
+  if (preview && (noSource || showFile)) return <StandaloneImagePreview preview={preview} />;
+  if (showFile) {
     const alt = props.alt ?? '';
     return (
       <span className="inline-block max-w-full align-bottom in-data-link:pointer-events-none">
@@ -194,6 +208,7 @@ function ReadyImg(
       expandable.onExpand(event.currentTarget),
     className: 'cursor-zoom-in',
     overlay: preview && <PropImagePreview preview={preview} />,
+    heldSize: preview?.size,
     slotClassName: preview ? 'min-h-32 min-w-[min(100%,10rem)]' : undefined,
     loadedOverlay: !preview && (
       <ExpandImageButton alt={props.alt ?? ''} onExpand={expandable.onExpand} />
