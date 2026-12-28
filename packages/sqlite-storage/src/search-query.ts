@@ -489,8 +489,9 @@ export function buildSearchQuery(
   let termCount = 0;
   let expansionCount = 0;
   const body = searchesBodies(params);
+  const quoted = (text: string) => `"${text.replaceAll('"', '""')}"`;
   const ftsMatch = (alternatives: readonly string[]) =>
-    alternatives.map((alternative) => `"${alternative.replaceAll('"', '""')}"*`).join(' OR ');
+    alternatives.map((alternative) => `${quoted(alternative)}*`).join(' OR ');
   const plannedGroups: PlannedGroup[] = [];
   for (let group = 0; group < parts.length; group += 2) {
     const planned: PlannedTerm[] = [];
@@ -553,11 +554,22 @@ export function buildSearchQuery(
     );
     return `coalesce(${places.join(',')},0)`;
   };
-  const phraseChunkSql = () => {
+  const phraseChunksSql = () => {
+    const first = (table: 'search_fts' | 'search_trigram', match: string) =>
+      `min(chunk_id) FILTER (WHERE chunk_id IN (SELECT rowid FROM ${table} WHERE ${table} MATCH ${bind(match)}))`;
     const phrase = composeLetters(input).replaceAll('\0', ' ');
     const words = termCount > 1 || (/^[\p{L}\p{N}_]+$/u.test(phrase) && !DENSE_SCRIPT.test(phrase));
-    if (!words) return 'NULL';
-    return `min(chunk_id) FILTER (WHERE chunk_id IN (SELECT rowid FROM search_fts WHERE search_fts MATCH ${bind(ftsMatch([phrase]))}))`;
+    if (words)
+      return {
+        whole: first('search_fts', quoted(phrase)),
+        begun: first('search_fts', ftsMatch([phrase])),
+      };
+    if (/\s/u.test(phrase) || !/[^\p{L}\p{N}_]/u.test(phrase) || Array.from(phrase).length < 2)
+      return { whole: 'NULL', begun: 'NULL' };
+    const match =
+      termTrigrams(phrase)?.match ??
+      Array.from(' .,;:!?)/]<>*-|\n\r`\'"', (separator) => quoted(phrase + separator)).join(' OR ');
+    return { whole: first('search_trigram', match), begun: 'NULL' };
   };
   const lexicalMatch = (row: string) =>
     `EXISTS (SELECT 1 FROM json_each(t.value,'$[1]') a WHERE instr(${searchedName(row, 'title')},a.value)>0 OR instr(${searchedName(row, 'path')},a.value)>0)`;
@@ -805,12 +817,13 @@ export function buildSearchQuery(
         `SELECT 'page:'||json_extract(value,'$[0]'),json_extract(value,'$[1]'),${termBit(planned)} FROM json_each(${stage(hits)})`,
       );
     }
+    const phraseChunks = phraseChunksSql();
     ctes.push(
       queryCte,
       ...support,
       bodyCte(bodyMembers),
-      `body_agg AS (SELECT id,min(chunk_id) AS chunk_id,${phraseChunkSql()} AS phrase_chunk,sum(DISTINCT bit) AS mask FROM body GROUP BY id)`,
-      `masked AS MATERIALIZED (SELECT c.*,b.chunk_id,b.phrase_chunk,${lexicalMask('c')}|coalesce(b.mask,0) AS mask FROM catalog c LEFT JOIN body_agg b ON b.id=c.id)`,
+      `body_agg AS (SELECT id,min(chunk_id) AS chunk_id,${phraseChunks.whole} AS whole_chunk,${phraseChunks.begun} AS begun_chunk,sum(DISTINCT bit) AS mask FROM body GROUP BY id)`,
+      `masked AS MATERIALIZED (SELECT c.*,b.chunk_id,coalesce(b.whole_chunk,b.begun_chunk) AS phrase_chunk,(b.whole_chunk IS NOT NULL)+(b.begun_chunk IS NOT NULL) AS phrase,${lexicalMask('c')}|coalesce(b.mask,0) AS mask FROM catalog c LEFT JOIN body_agg b ON b.id=c.id)`,
     );
     cost = {
       ...shape,
@@ -821,7 +834,7 @@ export function buildSearchQuery(
   } else
     ctes.push(
       queryCte,
-      `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,NULL AS phrase_chunk,${lexicalMask('c')} AS mask FROM catalog c)`,
+      `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,NULL AS phrase_chunk,0 AS phrase,${lexicalMask('c')} AS mask FROM catalog c)`,
     );
   ctes.push(`ranked AS (
     SELECT m.*,${nameScore('m')} AS lexical FROM masked m CROSS JOIN query
@@ -829,13 +842,13 @@ export function buildSearchQuery(
     AND ${groupsHold(plannedGroups, 'm.mask', false)}
   )`);
   ctes.push(
-    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql},phrase_chunk IS NULL ORDER BY ${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
+    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql},phrase ORDER BY ${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
   );
   const typed = params.query.trim();
   const typedForms = [...new Set([typed, composeLetters(typed)].map((form) => form.toLowerCase()))];
-  const typedText = `(SELECT max(CASE WHEN instr(text,${bind(typed)})>0 THEN 4 WHEN ${placeOf('text', typedForms)}>0 THEN 2 ELSE 0 END)
+  const typedText = `(SELECT max(CASE WHEN instr(text,${bind(typed)})>0 THEN 6 WHEN ${placeOf('text', typedForms)}>0 THEN 3 ELSE 0 END)
     FROM (SELECT md_text||char(10)||overlap AS text FROM doc_md_chunks WHERE chunk_id IN (ranked.chunk_id,ranked.phrase_chunk) LIMIT 2))`;
-  ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 ELSE 1+(phrase_chunk IS NOT NULL)+${typedText} END AS score,
+  ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 ELSE 1+phrase+${typedText} END AS score,
     ${categorySql} AS category FROM bounded AS ranked)`);
   ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${resultOrderSql}) AS kind_rank,
     row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank,count(*) OVER () AS matched FROM scored)`);

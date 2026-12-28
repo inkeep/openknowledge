@@ -712,3 +712,27 @@ test('a page name adds no md or mdx typo term, while a text document name adds i
   expect(await expansions('yamls')).toContainEqual([[1, ['yamls', 'yaml']]]);
   expect(await expansions('setups')).toContainEqual([[1, ['setups', 'setup']]]);
 });
+
+test.each([
+  {
+    what: 'finished words and terms with signs among longer words',
+    others: 'rusty code',
+    text: 'rust and C++ and C# examples',
+    queries: ['rust', 'C++', 'C#'],
+  },
+  {
+    what: 'an unfinished word or phrase among scattered letters and words',
+    others: 'a virus in a red evening sky',
+    text: 'rust under a red sky',
+    queries: ['rus', 'red sk'],
+  },
+])('full text keeps the late page that holds $what', async ({ others, text, queries }) => {
+  const find = await brainWith({
+    pages: [
+      ...Array.from({ length: 300 }, (_, i) => [`a${i}`, `Notes ${i}.md`, others] as const),
+      ['match', 'Zebra.md', text],
+    ],
+  });
+
+  for (const query of queries) expect.soft((await find(query))[0].id, query).toBe('match');
+});
