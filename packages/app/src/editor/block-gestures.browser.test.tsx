@@ -74,6 +74,7 @@ afterEach(() => {
 });
 
 async function open(markdown: string) {
+  layOutEveryBlock();
   const seeded = buildSeededPatternDProvider('blocks', (doc) =>
     prosemirrorJSONToYXmlFragment(schema, manager.parse(markdown), doc.getXmlFragment('default')),
   );
@@ -488,7 +489,6 @@ const NOTE =
   '> [!question] Test question\n> **Who decides:** Orchid.[^1]\n\nafter\n\nEnd\n\n[^1]: A note.\n';
 
 test('text dragged out of a callout moves to where it is dropped, is copied with the copy key held, and is refused with a link only this window can open', async () => {
-  layOutEveryBlock();
   const link = 'ok-local-asset://example/staging/orchid.png';
   await open(NOTE.replace('End', `End \`${link}\``));
   await select('Orchid');
@@ -989,7 +989,6 @@ test.each([
 ])(
   'when a picture is dragged out of a sentence and someone else $happens',
   async ({ change, dropped }) => {
-    layOutEveryBlock();
     await open(`First\n\nSee **now** ![Map](${SHOT}) here\n`);
     const picture = page.getByRole('img', { name: 'Map' });
     await expect.poll(() => picture.element().getBoundingClientRect().height).toBeGreaterThan(40);
