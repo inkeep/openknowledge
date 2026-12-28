@@ -135,6 +135,17 @@ function chatHarness(
   };
 }
 
+const DAY_MS = 86_400_000;
+
+function wholeDaysSince(date: string): number {
+  return Math.floor((Date.now() - Date.parse(date)) / DAY_MS);
+}
+
+function waitForAFixedDateNear(date: string): string {
+  const halfADayOffWholeDays = (wholeDaysSince(date) - 0.5) * DAY_MS;
+  return `before=${new Date(Date.now() - halfADayOffWholeDays).toISOString()}\n`;
+}
+
 describe('a restarted host that warms agent launches', () => {
   test(
     'installs a newer catalog release of an installed agent before its first chat opens',
@@ -578,9 +589,9 @@ describe('a focus on an agent whose update was held back', () => {
 });
 
 describe('the agent list while npm holds back the newest version', () => {
-  const waitDays = Math.floor((Date.now() - Date.parse('2018-04-15T00:00:00Z')) / 86_400_000);
+  const waitDays = wholeDaysSince('2018-04-15T00:00:00Z');
   const inDays = `min-release-age=${waitDays}\n`;
-  const fixedDate = 'before=2018-04-15T00:00:00Z\n';
+  const fixedDate = waitForAFixedDateNear('2018-04-15T00:00:00Z');
 
   async function newVersionUnder(home: string, npmrc: string, version = '2.0.0') {
     const chats = chatHarness(home);
@@ -826,7 +837,8 @@ describe('the first chat after a new agent version', () => {
         chats.pin('1.1.0');
         await chats.openReady();
 
-        writeFileSync(join(home, '.npmrc'), `before=2018-02-15T00:00:00Z\n${AGENT_EXEMPTION}`);
+        const fixedDate = waitForAFixedDateNear('2018-02-15T00:00:00Z');
+        writeFileSync(join(home, '.npmrc'), `${fixedDate}${AGENT_EXEMPTION}`);
         resetAcquisitionCache();
         chats.pin('2.0.0');
         await chats.openReady();

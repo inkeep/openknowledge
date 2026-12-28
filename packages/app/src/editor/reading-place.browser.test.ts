@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { openPaneWindow } from '@/components/pane-window.test-helper';
+import { documentContent } from '@/test-utils/document-versions-fetch.test-helper';
 import { getEditorForDoc } from './active-editor';
 import { peekTiptap } from './editor-cache';
 import { getMarkdownSourceViewForDoc } from './full-page-cm-views';
@@ -40,10 +41,17 @@ const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 const markdownButton = page.getByRole('button', { name: 'Markdown editor', exact: true });
 const properties = page.getByTestId('property-panel').getByRole('button', { name: /^properties/i });
 
+function answerLinkPreview({ pathname }: URL): Response | undefined {
+  if (pathname.endsWith('/documents/content'))
+    return Response.json(documentContent('other.md', OTHER_PAGE));
+  if (pathname.endsWith('/links/backlink-counts')) return Response.json({ counts: {} });
+}
+
 async function openPages(text = LONG_PAGE) {
   await openPaneWindow({
     documents: ['long.md', 'other.md'],
     documentText: (path) => (path === 'long.md' ? text : OTHER_PAGE),
+    answerRequest: answerLinkPreview,
   });
   await row('long.md').dblClick();
   await expect.element(page.getByText(/^(Paragraph|Entry) 2\./)).toBeVisible();
