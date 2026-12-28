@@ -4,6 +4,8 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { Editor, isMacOS } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
@@ -81,6 +83,190 @@ test('macOS uses the native menubar instead of drawing one', () => {
   installBridge('darwin');
   renderMenubar();
   expect(screen.queryByRole('menubar')).toBeNull();
+});
+
+describe('Edit menu', () => {
+  async function chooseEdit(name: RegExp) {
+    await userEvent.click(within(await openMenu('Edit')).getByRole('menuitem', { name }));
+  }
+
+  function targetsOf(role: string) {
+    const targets: (Element | null)[] = [];
+    installBridge('linux').mockImplementation(async (request) => {
+      if (request.kind === 'role' && request.role === role) targets.push(document.activeElement);
+      return undefined;
+    });
+    return targets;
+  }
+
+  test.each([
+    ['Cut', 'cut'],
+    ['Copy', 'copy'],
+    ['Paste', 'paste'],
+    ['Select All', 'selectAll'],
+    ['Undo', 'undo'],
+    ['Redo', 'redo'],
+  ])('%s reaches the original field and leaves it ready for typing', async (label, role) => {
+    const targets = targetsOf(role);
+    render(<input defaultValue="abc" />);
+    renderMenubar();
+    const field = screen.getByRole('textbox');
+    await userEvent.click(field);
+    await userEvent.keyboard('{End}{Shift>}{ArrowLeft}{/Shift}');
+
+    await chooseEdit(new RegExp(`^${label}`));
+
+    expect(targets).toEqual([field]);
+    await userEvent.keyboard('d');
+    expect(field).toHaveValue('abd');
+  });
+
+  function renderDrawing() {
+    render(
+      <section data-excalidraw-doc-editor="">
+        <div data-testid="canvas" />
+        <input />
+      </section>,
+    );
+    renderMenubar();
+  }
+
+  test('Cut leaves a drawing as it is, because Paste and Undo from the menu would not bring a shape back', async () => {
+    const targets = targetsOf('cut');
+    renderDrawing();
+    const canvas = screen.getByTestId('canvas');
+    canvas.tabIndex = 0;
+    canvas.focus();
+
+    await chooseEdit(/^Cut/);
+
+    expect(targets).toHaveLength(1);
+    expect(targets).not.toContain(canvas);
+  });
+
+  test('Undo reaches a text field inside a drawing', async () => {
+    const targets = targetsOf('undo');
+    renderDrawing();
+    const field = screen.getByRole('textbox');
+    await userEvent.type(field, 'oak');
+
+    await chooseEdit(/^Undo/);
+
+    expect(targets).toEqual([field]);
+  });
+
+  test('Select All cannot select the whole window when the field has gone away', async () => {
+    const dispatch = installBridge('win32');
+    const field = render(<input />);
+    renderMenubar();
+    await userEvent.click(screen.getByRole('textbox'));
+    const menu = await openMenu('Edit');
+    field.unmount();
+
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Select All/ }));
+
+    expect(dispatch).not.toHaveBeenCalledWith({ kind: 'role', role: 'selectAll' });
+  });
+
+  test.each(['is still there', 'has gone away'])(
+    'Copy sends the words selected outside a field when the button that had the keyboard %s',
+    async (state) => {
+      const dispatch = installBridge('linux');
+      const copied: string[] = [];
+      dispatch.mockImplementation(async (request) => {
+        if (request.kind === 'role' && request.role === 'copy') {
+          copied.push(String(window.getSelection()));
+        }
+        return undefined;
+      });
+      render(
+        <p>
+          Fresh <strong>parsley</strong> today
+        </p>,
+      );
+      renderMenubar();
+      const button = render(<button type="button">Add to chat</button>);
+      screen.getByRole('button', { name: 'Add to chat' }).focus();
+      const word = screen.getByText('parsley');
+      window.getSelection()?.setBaseAndExtent(word, 0, word, 1);
+      const menu = await openMenu('Edit');
+      if (state === 'has gone away') button.unmount();
+
+      await userEvent.click(within(menu).getByRole('menuitem', { name: /^Copy/ }));
+
+      expect(copied).toEqual(['parsley']);
+    },
+  );
+
+  test('Select All outside a field still goes to the window', async () => {
+    const dispatch = installBridge('linux');
+    render(<button type="button">Action</button>);
+    renderMenubar();
+    await userEvent.click(screen.getByRole('button', { name: 'Action' }));
+    await chooseEdit(/^Select All/);
+    expect(dispatch).toHaveBeenCalledWith({ kind: 'role', role: 'selectAll' });
+  });
+
+  test('Escape gives typing back to the field after moving between menus', async () => {
+    installBridge('win32');
+    render(<input />);
+    renderMenubar();
+    const field = screen.getByRole('textbox');
+    await userEvent.click(field);
+    await userEvent.tab();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() =>
+      expect(screen.getByRole('menu', { name: 'File' })).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    );
+    await userEvent.keyboard('{ArrowRight}');
+    await screen.findByRole('menu', { name: 'Edit' });
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+    await userEvent.keyboard('x');
+    expect(field).toHaveValue('x');
+  });
+
+  test('Escape stays in the menu bar when the keyboard came from a button', async () => {
+    installBridge('win32');
+    render(<button type="button">Action</button>);
+    renderMenubar();
+    screen.getByRole('button', { name: 'Action' }).focus();
+    await userEvent.tab();
+    await userEvent.keyboard('{ArrowDown}');
+    await screen.findByRole('menu', { name: 'File' });
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'File' })).toHaveFocus());
+  });
+
+  test.skipIf(isMacOS())(
+    'the page handles Select All, Undo and Redo with its own history',
+    async () => {
+      const dispatch = installBridge('linux');
+      renderMenubar();
+      const { container } = render(<div />);
+      const editor = new Editor({
+        element: container,
+        extensions: [StarterKit],
+        content: '<p>one</p>',
+      });
+      onTestFinished(() => editor.destroy());
+      editor.view.focus();
+      editor.commands.insertContent('two ');
+
+      await chooseEdit(/^Undo/);
+      expect(editor.getText()).toBe('one');
+      await chooseEdit(/^Redo/);
+      expect(editor.getText()).toBe('two one');
+      await chooseEdit(/^Select All/);
+      expect(window.getSelection()?.toString()).toBe('two one');
+      expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'role' }));
+    },
+  );
 });
 
 describe('Help menu', () => {

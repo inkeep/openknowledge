@@ -34,6 +34,7 @@ import { duplicateUnavailableHint, duplicateUnavailableMessage } from '@/lib/fil
 import { performEditHistory } from '@/lib/file-op-shortcut';
 import { useFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { containsComposed, deepActiveElement } from '@/lib/focus-return';
+import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
 import { useNativeMenuSnapshot } from '@/lib/native-menu-snapshot';
 import { openDocInNoteWindow } from '@/lib/open-note-window';
 import { aboutAppLabel, revealInFileManagerLabel } from '@/lib/platform-labels';
@@ -52,6 +53,7 @@ const REVEAL_AVAILABILITY = commandAvailabilitySpecById('reveal-in-finder');
 const SEND_TO_AI_AVAILABILITY = commandAvailabilitySpecById('send-to-ai');
 const FULL_PATH_AVAILABILITY = commandAvailabilitySpecById('copy-full-path');
 const MENU_TRIGGER_CLASSES = 'min-w-6 justify-center px-1 py-1 text-xs font-normal';
+const DRAWING = '[data-excalidraw-doc-editor]';
 
 type MenuOpenChangeHandler = NonNullable<ComponentProps<typeof MenubarMenu>['onOpenChange']>;
 
@@ -109,10 +111,38 @@ export function AppMenubar({ className }: AppMenubarProps) {
     });
   };
 
+  const restoreFocus = () => {
+    const target = focusBeforeMenu.current;
+    if (!(target instanceof HTMLElement) || !target.isConnected) return null;
+    if (target.closest(DRAWING) !== null && !isEditableShortcutTarget(target)) return null;
+    target.focus({ preventScroll: true });
+    return deepActiveElement() === target ? target : null;
+  };
+
+  const edit = (role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'): void => {
+    const target = focusBeforeMenu.current;
+    if (!restoreFocus() && isEditableShortcutTarget(target)) return;
+    if (
+      target instanceof HTMLElement &&
+      target.isContentEditable &&
+      (role === 'undo' || role === 'redo' || role === 'selectAll')
+    ) {
+      const key = { undo: 'z', redo: 'y', selectAll: 'a' }[role];
+      const shortcut = new KeyboardEvent('keydown', {
+        key,
+        code: `Key${key.toUpperCase()}`,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      if (!target.dispatchEvent(shortcut)) return;
+    }
+    dispatch({ kind: 'role', role });
+  };
+
   const editHistory = (direction: 'undo' | 'redo'): void => {
-    performEditHistory(direction, focusBeforeMenu.current, (role) =>
-      dispatch({ kind: 'role', role }),
-    );
+    performEditHistory(direction, focusBeforeMenu.current, edit);
   };
 
   const landing = bridge.landing;
@@ -139,6 +169,11 @@ export function AppMenubar({ className }: AppMenubarProps) {
   const onMenuOpenChange: MenuOpenChangeHandler = (nextOpen, { reason }) => {
     if (reason !== 'sibling-open') setOpen(nextOpen);
     if (nextOpen) refreshSnapshot();
+    else if (
+      (reason === 'escape-key' || reason === 'trigger-press') &&
+      isEditableShortcutTarget(focusBeforeMenu.current)
+    )
+      restoreFocus();
   };
 
   const activeKind = snapshot?.activeTarget.kind ?? null;
@@ -386,19 +421,19 @@ export function AppMenubar({ className }: AppMenubarProps) {
           <MenubarShortcut>Ctrl+Y</MenubarShortcut>
         </MenubarItem>
         <MenubarSeparator />
-        <MenubarItem onClick={() => dispatch({ kind: 'role', role: 'cut' })}>
+        <MenubarItem onClick={() => edit('cut')}>
           {t`Cut`}
           <MenubarShortcut>Ctrl+X</MenubarShortcut>
         </MenubarItem>
-        <MenubarItem onClick={() => dispatch({ kind: 'role', role: 'copy' })}>
+        <MenubarItem onClick={() => edit('copy')}>
           {t`Copy`}
           <MenubarShortcut>Ctrl+C</MenubarShortcut>
         </MenubarItem>
-        <MenubarItem onClick={() => dispatch({ kind: 'role', role: 'paste' })}>
+        <MenubarItem onClick={() => edit('paste')}>
           {t`Paste`}
           <MenubarShortcut>Ctrl+V</MenubarShortcut>
         </MenubarItem>
-        <MenubarItem onClick={() => dispatch({ kind: 'role', role: 'selectAll' })}>
+        <MenubarItem onClick={() => edit('selectAll')}>
           {t`Select All`}
           <MenubarShortcut>Ctrl+A</MenubarShortcut>
         </MenubarItem>
