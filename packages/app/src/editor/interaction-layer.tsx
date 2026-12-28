@@ -58,6 +58,7 @@ interface CreateInteractionLayerParams {
 
 const HOVER_OPEN_DELAY = 300;
 export const HOVER_CLOSE_DELAY = 150;
+const DRAG_START_PX = 4;
 const LONG_PRESS_DELAY = 500;
 
 interface LayerSnapshot {
@@ -186,6 +187,12 @@ export function resolveClickTargetNodeId(
   return null;
 }
 
+function selectsWordsOfLink(target: EventTarget | null): boolean {
+  const link = target instanceof Element ? target.closest('[data-link]') : null;
+  const selection = window.getSelection();
+  return link !== null && selection?.isCollapsed === false && selection.containsNode(link, true);
+}
+
 function isLayerSpawnedDialogOpen(isPageShown: boolean): boolean {
   if (typeof document === 'undefined') return false;
   const open = '[data-ok-layer-spawned]:not([data-closed])';
@@ -258,6 +265,7 @@ export function createInteractionLayer(
   let hoverOpenTargetId: string | null = null;
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressNextClickForId: string | null = null;
+  let pressedAt: { readonly x: number; readonly y: number } | null = null;
 
   const clearHoverOpen = (): void => {
     if (hoverOpenTimer !== null) {
@@ -368,6 +376,7 @@ export function createInteractionLayer(
 
   const onPointerDown = (ev: Event): void => {
     const pe = ev as PointerEvent;
+    pressedAt = { x: pe.clientX, y: pe.clientY };
     if (pe.button === 2) return;
     const isNewTabIntent = pe.metaKey || pe.ctrlKey || pe.button === 1;
     if (isNewTabIntent) {
@@ -410,10 +419,17 @@ export function createInteractionLayer(
 
   const onMouseActivate = (ev: Event): void => {
     const me = ev as MouseEvent;
+    const from = pressedAt;
+    pressedAt = null;
     if (me.button > 1) return;
     if (me.type === 'click' && me.button === 1) return;
     const id = resolveClickTargetNodeId(ev.target, store);
     if (id === null) return;
+    const wasDragged =
+      me.button === 0 &&
+      from !== null &&
+      Math.hypot(me.clientX - from.x, me.clientY - from.y) >= DRAG_START_PX;
+    if (wasDragged && selectsWordsOfLink(ev.target)) return;
     if (suppressNextClickForId !== null) {
       const shouldSuppress = suppressNextClickForId === id;
       suppressNextClickForId = null;

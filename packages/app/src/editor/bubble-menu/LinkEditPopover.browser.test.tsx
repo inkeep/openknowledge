@@ -135,6 +135,16 @@ describe('LinkEditPopover', () => {
     expect(screen.queryByRole('combobox', { name: 'Link URL' })).toBeNull();
   });
 
+  test('turns a web address on selected text into a website link', async () => {
+    const editor = makeEditor({ active: false, selectionEmpty: false });
+    renderPopover(editor);
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    await userEvent.fill(linkInput(), 'www.garden.example');
+    await userEvent.keyboard('{Enter}');
+
+    expect(editor.getAttributes('link').href).toBe('https://www.garden.example');
+  });
+
   test('submitting an empty active collapsed link unsets it', async () => {
     const editor = makeEditor({ href: '' });
     expect(editor.isActive('link')).toBe(true);

@@ -17,7 +17,7 @@ import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page as browserPage, cdp, type Locator, userEvent } from 'vitest/browser';
+import { page as browserPage, cdp, commands, type Locator, userEvent } from 'vitest/browser';
 import { FrontmatterBindingProvider } from '@/components/FrontmatterBindingContext';
 import { PropertyInlineLinks } from '@/components/PropertyInlineLinks';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -37,6 +37,7 @@ import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { installOwnLinkHandOffInThisPage } from '@/lib/own-link-hand-off';
 import { toast } from '@/lib/toast';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
+import { dragPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { claimFileUrlLinkClick } from '../file-url-link-click';
 import { recordKeyRepeats, recordPressCounts } from '../gesture-recorder.test-helper';
@@ -82,7 +83,8 @@ function listPages(
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await commands.parkPointerOutsideViewport();
   __resetPageListCacheForTests();
   listPages([NOTE]);
   window.location.hash = NOTE_HASH;
@@ -954,6 +956,38 @@ describe('a link inside a brain', () => {
     expect(page.activeNode()).toBeNull();
     expect(desktop.requests.openLink).toEqual([]);
   });
+
+  test('to a website opens nothing when the mouse was dragged over its words', async () => {
+    const open = refuseTabs();
+    const { editor, element, target } = mountLink('[the long list](https://example.com/)');
+    await document.fonts.load('16px "Inter Variable"', 'the long list');
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    const clientY = (top + bottom) / 2;
+
+    await dragPointer({ clientX: left + 1, clientY }, { clientX: right - 1, clientY });
+    await expect
+      .poll(() => {
+        const { doc, selection } = editor.state;
+        return doc.textBetween(selection.from, selection.to);
+      })
+      .toBe('the long list');
+    expect(open).not.toHaveBeenCalled();
+
+    await userEvent.click(target);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  test.each([markdownLink('https://example.com/'), wikiLink('https://example.com/')])(
+    'to a website opens once on a double click: %s',
+    async (link) => {
+      const open = refuseTabs();
+      const { target } = mountLink(link);
+
+      await userEvent.dblClick(target);
+
+      expect(open).toHaveBeenCalledOnce();
+    },
+  );
 
   test('to a page nobody has written goes nowhere and opens its toolbar', async () => {
     listBrain();

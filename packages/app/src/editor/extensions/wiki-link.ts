@@ -228,6 +228,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           anchor: string | null;
           newTab: boolean;
           newWindow: boolean;
+          repeat: boolean;
         },
         cache: PageListCacheSnapshot | null,
       ): boolean => {
@@ -270,7 +271,8 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         }
         if (!isSafeNavigationUrl(classified.url))
           return claimUnopenableLinkClick(classified.url, activation.newTab);
-        openExternalUrl(classified.url, { newWindow: activation.newWindow });
+        if (!activation.repeat)
+          openExternalUrl(classified.url, { newWindow: activation.newWindow });
         return true;
       };
 
@@ -278,7 +280,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         const activation = pendingActivation;
         if (activation === null) return;
         clearPendingActivation();
-        activateWithCache({ ...activation, newTab: false, newWindow: false }, cache);
+        activateWithCache({ ...activation, newTab: false, newWindow: false, repeat: false }, cache);
       };
 
       const unsubscribePageListCache = subscribePageListCache(refreshResolutionState);
@@ -318,7 +320,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         if (singleFileClick !== null) return singleFileClick;
         const liveAnchor = typeof live.anchor === 'string' ? live.anchor : null;
         const cache = getPageListCache();
-        const activation = { target: liveTarget, anchor: liveAnchor, newTab, newWindow };
+        const activation = { target: liveTarget, anchor: liveAnchor, newTab, newWindow, repeat };
         const classified = resolveWikiLinkTarget(
           liveTarget,
           liveAnchor,

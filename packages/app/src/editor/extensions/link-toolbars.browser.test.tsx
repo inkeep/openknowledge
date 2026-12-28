@@ -1042,6 +1042,65 @@ test.each([
   },
 );
 
+async function linkWordsInTextToolbar(typed: string): Promise<string> {
+  const { editor } = mountNote('See hours today', { formatting: true });
+  act(() => void editor.chain().focus().setTextSelection({ from: 5, to: 10 }).run());
+  const formatting = page.getByTestId('bubble-menu-bar');
+  await formatting.getByRole('button', { name: 'Insert link' }).click();
+  await formatting.getByRole('combobox').fill(typed);
+  await userEvent.tab();
+  await formatting.getByRole('button', { name: 'Apply link' }).click();
+  return savedText(editor);
+}
+
+test.each([
+  ['garden.example', 'https://garden.example'],
+  ['www.garden.example/map.html', 'https://www.garden.example/map.html'],
+  ['mail@garden.example', 'mailto:mail@garden.example'],
+  ['garden.pl/rosliny', 'https://garden.pl/rosliny'],
+  ['www.garden.md', 'https://www.garden.md'],
+  ['mail@garden.rs', 'mailto:mail@garden.rs'],
+  ['water.sh', 'water.sh'],
+  ['Plan.MD', 'Plan.MD'],
+  ['budget.csv', 'budget.csv'],
+  ['photo.png', 'photo.png'],
+  ['photo@2x.png', 'photo@2x.png'],
+  ['v1.2', 'v1.2'],
+  ['notes/plan.md', 'notes/plan.md'],
+  ['local.example', 'local.example'],
+  ['files.example/map.html', 'files.example/map.html'],
+  ['design.example', 'design.example'],
+])('the text toolbar saves %s as %s', async (typed, saved) => {
+  listPages([NOTE, 'local.example.md'], {
+    folders: ['files.example'],
+    files: ['design.example', 'water.sh'],
+  });
+  expect(await linkWordsInTextToolbar(typed)).toBe(`See [hours](${saved}) today`);
+});
+
+test.each([
+  ['a page whose name only looks alike', NOTE, 'Harbor Example.md'],
+  ['a page of that name in another folder', NOTE, 'companies/harbor.example.md'],
+  ['a page of that name above the folder of this page', 'notes/plan.md', 'harbor.example.md'],
+])('the text toolbar links to a website beside %s', async (_, from, held) => {
+  listPages([from, held], { folders: ['companies', 'notes'] });
+  window.location.hash = `#/${from}`;
+  expect(await linkWordsInTextToolbar('harbor.example')).toBe(
+    'See [hours](https://harbor.example) today',
+  );
+});
+
+test('the text toolbar keeps the path of a page in the same folder', async () => {
+  const from = 'notes/plan.md';
+  listPages([from, 'notes/harbor.example/handbook.md'], {
+    folders: ['notes', 'notes/harbor.example'],
+  });
+  window.location.hash = `#/${from}`;
+  expect(await linkWordsInTextToolbar('harbor.example/handbook')).toBe(
+    'See [hours](harbor.example/handbook) today',
+  );
+});
+
 describe('Create page in the toolbar of a link', () => {
   test('opens the created page, past any # in its name, and points the link at it, section and all', async () => {
     const { editor } = mountNote(
@@ -1161,6 +1220,51 @@ describe('the edit dialog of a link', () => {
     await closeToolbar(editor);
     return savedText(editor);
   }
+
+  test.each([{ loading: true }, { error: 'offline' }, { savedListing: true }])(
+    'does not infer a website from a page name without a current listing (%j)',
+    async (state) => {
+      listed.pageList = pageListDouble(state);
+      const { editor } = mountNote('See [hours](./visits.md) today');
+      setPendingLinkEdit(linkIds(editor)[0] ?? '');
+      activate(editor);
+      await dialog().getByRole('combobox').first().fill('garden.example');
+      await userEvent.keyboard('{Enter}');
+      expect(savedText(editor)).toBe('See [hours](./garden.example) today');
+    },
+  );
+
+  test('replaces a page and its section with a web address', async () => {
+    const { editor } = mountNote('See [hours](./visits.md#times) today');
+    expect(await saveDestination(editor, 'garden.example/calendar.pdf?year=2026')).toBe(
+      'See [hours](https://garden.example/calendar.pdf?year=2026) today',
+    );
+  });
+
+  test('keeps the name of a page that is found by a similar name', async () => {
+    listPages([NOTE, 'Harbor Example.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See [hours](./visits.md) today');
+    expect(await saveDestination(editor, 'harbor.example')).toBe(
+      'See [hours](./Harbor%20Example.md) today',
+    );
+  });
+
+  test.each([
+    ['visits@garden.example', 'mailto:visits@garden.example'],
+    ['garden.example/calendar#week', 'https://garden.example/calendar#week'],
+    ['plans', 'plans#times'],
+    ['harbor.example', 'harbor.example#times'],
+  ])('a wiki link to a section given the target %s saves %s', async (typed, saved) => {
+    listPages([NOTE, 'Harbor Example.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See [[visits#times|hours]] today');
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('combobox', { name: /^Page/ }).fill(typed);
+    await page.getByRole('button', { name: 'Save' }).click();
+    expect(savedText(editor)).toBe(`See [[${saved}|hours]] today`);
+  });
 
   test.each([
     ['https://old.example', 'https://new.example/plan', 'https://new.example/plan'],

@@ -20,6 +20,7 @@ import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { buildCurrentRelativeMarkdownHref, openLinkInNewTab } from '../internal-link-helpers';
 import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-suggestions';
+import { inferTypedLinkHref } from '../typed-link';
 import { assertNeverAddLinkAction, resolveAddLinkShortcutAction } from './bubble-menu-state';
 
 type ClipboardPrefill = { href: string };
@@ -74,7 +75,8 @@ export function LinkEditPopover({
   const url = typeof draft === 'string' ? draft : draft.href;
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedPrefill = useRef<ClipboardPrefill | null>(null);
-  const { folderPaths, loading, pages } = usePageList();
+  const listing = usePageList();
+  const { folderPaths, loading, pages } = listing;
 
   const isLinkActive = editor.state.selection.empty && editor.isActive('link');
   const currentUrl = editor.getAttributes('link').href ?? '';
@@ -158,8 +160,13 @@ export function LinkEditPopover({
   }, [draft]);
 
   function applyLink() {
-    if (url.trim()) {
-      editor.chain().focus().setLink({ href: url.trim() }).run();
+    const target = url.trim();
+    if (target) {
+      const href =
+        isLinkActive && target === currentUrl
+          ? target
+          : (inferTypedLinkHref(target, listing, 'path') ?? target);
+      editor.chain().focus().setLink({ href }).run();
     } else if (isLinkActive) {
       editor.chain().focus().unsetLink().run();
     } else {

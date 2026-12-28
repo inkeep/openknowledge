@@ -3,15 +3,22 @@ import { type Extensions, getSchema } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { PageListProvider } from '@/components/PageListContext';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
 import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
 import { TableCellHandles } from './TableCellHandles';
+import { buildAxisSelection } from './table-axis-selection';
 
 vi.mock('@/lib/brain-listing', async () => {
   const { listingOf } = await import('@/lib/brain-listing.test-helper');
@@ -533,6 +540,14 @@ const UNEVEN_TASKS = [
   '| Ship | Lee | Next |',
 ].join('\n');
 
+async function choose(cell: string, options: string, item: string) {
+  await userEvent.click(page.getByText(cell, { exact: true }));
+  await page.getByRole('button', { name: options, exact: true }).click();
+  const menu = page.getByRole('menu', { name: options, exact: true });
+  await menu.getByRole('menuitem', { name: item, exact: true }).click();
+  await expect.element(menu).not.toBeInTheDocument();
+}
+
 async function openTasks() {
   await preferMotion('reduce');
   let mounted: Editor | undefined;
@@ -549,13 +564,6 @@ async function openTasks() {
         (cell) => cell.textContent,
       ),
     );
-  const choose = async (cell: string, options: string, item: string) => {
-    await userEvent.click(page.getByText(cell, { exact: true }));
-    await page.getByRole('button', { name: options, exact: true }).click();
-    const menu = page.getByRole('menu', { name: options, exact: true });
-    await menu.getByRole('menuitem', { name: item, exact: true }).click();
-    await expect.element(menu).not.toBeInTheDocument();
-  };
   const drag = async (
     cell: string,
     options: string,
@@ -593,7 +601,7 @@ async function openTasks() {
     if (!table) throw new Error('The table is gone');
     return table.getBoundingClientRect();
   };
-  return { editor, rows, choose, drag, tableBox };
+  return { editor, rows, drag, tableBox };
 }
 
 test('clicking the padding of the first cell in the active row puts typing in that cell', async () => {
@@ -617,8 +625,193 @@ test('with a mouse the handle of the header row takes no clicks 8 px to its left
   expect(handle.element().contains(besideHandle)).toBe(false);
 });
 
+async function resizeForThisTest(width: number, height: number): Promise<void> {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(width, height);
+}
+
+const MERGED_ACROSS =
+  '<table><tr><th colspan="2">Plan</th><th>Status</th></tr>' +
+  '<tr><td>p</td><td>q</td><td>r</td></tr></table>';
+
+const INSERTS = [
+  {
+    item: 'Insert row above',
+    options: 'Row options',
+    selected: 'column',
+    besideOne: [
+      'Task Owner Status Due',
+      'Prep Ada Open May',
+      '   ',
+      'Draft Bo Done June',
+      'Ship Cy Next July',
+    ],
+    besideAll: [
+      '   ',
+      'Task Owner Status Due',
+      'Prep Ada Open May',
+      'Draft Bo Done June',
+      'Ship Cy Next July',
+    ],
+    typedBesideAll: 'x   ',
+    merged: MERGED_DOWNWARDS,
+    caretIn: 'q',
+    pressedFrom: 'q',
+    throughMerged: ['Region Plan', 'North p', 'x', 'q'],
+    besideMerged: ['Region Plan', 'x ', 'North p', 'q'],
+  },
+  {
+    item: 'Insert row below',
+    options: 'Row options',
+    selected: 'column',
+    besideOne: [
+      'Task Owner Status Due',
+      'Prep Ada Open May',
+      'Draft Bo Done June',
+      '   ',
+      'Ship Cy Next July',
+    ],
+    besideAll: [
+      'Task Owner Status Due',
+      'Prep Ada Open May',
+      'Draft Bo Done June',
+      'Ship Cy Next July',
+      '   ',
+    ],
+    typedBesideAll: 'x   ',
+    merged: MERGED_DOWNWARDS,
+    caretIn: 'p',
+    pressedFrom: 'p',
+    throughMerged: ['Region Plan', 'North p', 'x', 'q'],
+    besideMerged: ['Region Plan', 'North p', 'q', 'x '],
+  },
+  {
+    item: 'Insert column left',
+    options: 'Column options',
+    selected: 'row',
+    besideOne: [
+      'Task  Owner Status Due',
+      'Prep  Ada Open May',
+      'Draft  Bo Done June',
+      'Ship  Cy Next July',
+    ],
+    besideAll: [
+      ' Task Owner Status Due',
+      ' Prep Ada Open May',
+      ' Draft Bo Done June',
+      ' Ship Cy Next July',
+    ],
+    typedBesideAll: 'x Task Owner Status Due',
+    merged: MERGED_ACROSS,
+    caretIn: 'q',
+    pressedFrom: 'p',
+    throughMerged: ['Plan Status', 'p x q r'],
+    besideMerged: ['x Plan Status', ' p q r'],
+  },
+  {
+    item: 'Insert column right',
+    options: 'Column options',
+    selected: 'row',
+    besideOne: [
+      'Task Owner  Status Due',
+      'Prep Ada  Open May',
+      'Draft Bo  Done June',
+      'Ship Cy  Next July',
+    ],
+    besideAll: [
+      'Task Owner Status Due ',
+      'Prep Ada Open May ',
+      'Draft Bo Done June ',
+      'Ship Cy Next July ',
+    ],
+    typedBesideAll: 'Task Owner Status Due x',
+    merged: MERGED_ACROSS,
+    caretIn: 'p',
+    pressedFrom: 'p',
+    throughMerged: ['Plan Status', 'p x q r'],
+    besideMerged: ['Plan x Status', 'p q  r'],
+  },
+] as const;
+
+async function chooseFromTheKeyboard(editor: Editor, options: string, item: string) {
+  page.getByRole('button', { name: options, exact: true }).element().focus();
+  await userEvent.keyboard('{Enter}');
+  const choice = page.getByRole('menuitem', { name: item, exact: true });
+  await expect.element(choice).toBeVisible();
+  choice.element().focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+}
+
+test('Insert row above adds a row beside a cell that spans rows and columns', async () => {
+  const editor = await mountMerged(
+    '<table><tr><th colspan="2" rowspan="2">Plan</th><th>May</th></tr>' +
+      '<tr><td>June</td></tr><tr><td>a</td><td>b</td><td>c</td></tr></table>',
+  );
+  await userEvent.click(page.getByText('June', { exact: true }));
+  await chooseFromTheKeyboard(editor, 'Row options', 'Insert row above');
+  expect(tableText(editor)).toHaveLength(4);
+});
+
+describe.each(INSERTS)('$item', (insert) => {
+  const { item, options } = insert;
+
+  test('leaves the new cells clear for typing, and goes back with one Undo', async () => {
+    await resizeForThisTest(1000, 600);
+    const editor = await mountTasks();
+    const before = tableText(editor);
+    makeTimeSkippable();
+    const bar = renderWithI18n(
+      <PageListProvider enabled={false}>
+        <BubbleMenuBar editor={editor} />
+      </PageListProvider>,
+    );
+    onTestFinished(() => bar.unmount());
+    await choose('Bo', options, item);
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await advanceTime(250);
+    expect.soft(page.getByTestId('bubble-menu-bar').query()).toBeNull();
+    await userEvent.keyboard('!');
+    expect(tableText(editor).join().match(/!/g)).toHaveLength(1);
+    expect(tableText(editor).map((row) => row.replace('!', ''))).toEqual(insert.besideOne);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(insert.besideOne);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(before);
+  });
+
+  test('goes beside all the selected cells from the keyboard', async () => {
+    const editor = await mountTasks();
+    await userEvent.click(page.getByText('Bo', { exact: true }));
+    const { doc, selection, tr } = editor.state;
+    const line = buildAxisSelection(doc, selection.from, insert.selected);
+    assert(line);
+    editor.view.dispatch(tr.setSelection(line));
+    await chooseFromTheKeyboard(editor, options, item);
+    expect(tableText(editor)).toEqual(insert.besideAll);
+    await userEvent.keyboard('x');
+    expect(tableText(editor)).toContain(insert.typedBesideAll);
+  });
+
+  test('puts the cursor past a merged cell that grows across the new cells', async () => {
+    const editor = await mountMerged(insert.merged);
+    await userEvent.click(page.getByText(insert.caretIn, { exact: true }));
+    await chooseFromTheKeyboard(editor, options, item);
+    await userEvent.keyboard('x');
+    expect(tableText(editor)).toEqual(insert.throughMerged);
+  });
+
+  test('goes beside the whole of a merged cell that its button selects', async () => {
+    const editor = await mountMerged(insert.merged);
+    await choose(insert.pressedFrom, options, item);
+    await userEvent.keyboard('x');
+    expect(tableText(editor)).toEqual(insert.besideMerged);
+  });
+});
+
 test('each row and column option changes the table beside the cell in use', async () => {
-  const { editor, rows, choose } = await openTasks();
+  const { editor, rows } = await openTasks();
   const selected = () =>
     Array.from(editor.view.dom.querySelectorAll('.selectedCell'), (cell) => cell.textContent);
   await userEvent.click(page.getByText('Ada', { exact: true }));
@@ -741,9 +934,7 @@ async function readWideTable(editable: boolean) {
 }
 
 test('a page that takes no edits gives a wide table the columns an editor sees and scrolls to its last one', async () => {
-  const { innerWidth, innerHeight } = window;
-  onTestFinished(() => page.viewport(innerWidth, innerHeight));
-  await page.viewport(1700, 600);
+  await resizeForThisTest(1700, 600);
   const editor = await readWideTable(true);
   expect(editor).toEqual({ columnWidths: expect.any(Array), codeStaysInItsCell: true });
   expect(

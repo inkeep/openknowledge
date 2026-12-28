@@ -70,6 +70,7 @@ import { InternalDocPreviewCard } from '../link-preview/InternalDocPreviewCard.t
 import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.ts';
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
+import { inferTypedLinkHref } from '../typed-link';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
 import { useHeadings } from './use-headings';
 import {
@@ -83,10 +84,6 @@ interface EditWikiLinkDialogProps {
   target: string;
   alias: string | null;
   anchor: string | null;
-  pages: ReadonlySet<string>;
-  assetPaths: ReadonlySet<string>;
-  filePaths: ReadonlySet<string>;
-  loading: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (target: string, alias: string | null, anchor: string | null) => void;
 }
@@ -96,14 +93,14 @@ function EditWikiLinkDialog({
   target,
   alias,
   anchor,
-  pages,
-  assetPaths,
-  filePaths,
-  loading,
   onOpenChange,
   onSave,
 }: EditWikiLinkDialogProps) {
-  const [editTarget, setEditTarget] = useState(target);
+  const listing = usePageList();
+  const { pages, assetPaths, filePaths, loading } = listing;
+  const [typedTarget, setTypedTarget] = useState<string | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState(target);
+  const editTarget = typedTarget ?? selectedTarget;
   const [editAlias, setEditAlias] = useState(alias ?? '');
   const [editAnchor, setEditAnchor] = useState(anchor ?? '');
   const { t } = useLingui();
@@ -124,15 +121,20 @@ function EditWikiLinkDialog({
     }
     if (prevOpenRef.current) return;
     prevOpenRef.current = true;
-    setEditTarget(target);
+    setTypedTarget(null);
+    setSelectedTarget(target);
     setEditAlias(alias ?? '');
     setEditAnchor(anchor ?? '');
   }, [open, target, alias, anchor]);
 
+  const trimmedTarget = editTarget.trim();
+  const inferred =
+    trimmedTarget === selectedTarget ? null : inferTypedLinkHref(trimmedTarget, listing, 'name');
+
   function handleSave() {
-    const trimmed = editTarget.trim();
-    if (!trimmed) return;
-    onSave(trimmed, editAlias.trim() || null, editAnchor.trim() || null);
+    if (!trimmedTarget) return;
+    const section = inferred === null ? editAnchor.trim() || null : null;
+    onSave(inferred ?? trimmedTarget, editAlias.trim() || null, section);
     onOpenChange(false);
   }
 
@@ -144,7 +146,8 @@ function EditWikiLinkDialog({
   }
 
   function handlePathSuggestionSelect(suggestion: LinkPathSuggestion) {
-    setEditTarget(
+    setTypedTarget(null);
+    setSelectedTarget(
       suggestion.kind === 'page' ? wikiLinkTargetForPage(suggestion.path, pages) : suggestion.path,
     );
     setEditAnchor('');
@@ -176,7 +179,7 @@ function EditWikiLinkDialog({
                 assetPaths={assetPaths}
                 loading={loading}
                 isAddress={isExternalWikiTarget}
-                onValueChange={setEditTarget}
+                onValueChange={setTypedTarget}
                 onSuggestionSelect={handlePathSuggestionSelect}
                 placeholder={t`page-name`}
                 autoFocus
@@ -200,12 +203,14 @@ function EditWikiLinkDialog({
               />
             </Field>
 
-            <LinkSectionField
-              value={editAnchor}
-              onValueChange={setEditAnchor}
-              headings={headings}
-              onKeyDown={handleKeyDown}
-            />
+            {inferred === null ? (
+              <LinkSectionField
+                value={editAnchor}
+                onValueChange={setEditAnchor}
+                headings={headings}
+                onKeyDown={handleKeyDown}
+              />
+            ) : null}
           </div>
         </DialogBody>
 
@@ -213,7 +218,7 @@ function EditWikiLinkDialog({
           <DialogCancel>
             <Trans>Cancel</Trans>
           </DialogCancel>
-          <Button onClick={handleSave} disabled={!editTarget.trim()}>
+          <Button onClick={handleSave} disabled={!trimmedTarget}>
             <Trans>Save</Trans>
           </Button>
         </DialogFooter>
@@ -661,10 +666,6 @@ export function WikiLinkPropPanel({
         target={target}
         alias={alias}
         anchor={anchor}
-        pages={pages}
-        assetPaths={assetPaths}
-        filePaths={filePaths}
-        loading={loading}
         onOpenChange={setEditDialogOpen}
         onSave={handleSaveEdit}
       />

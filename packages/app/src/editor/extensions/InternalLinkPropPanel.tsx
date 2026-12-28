@@ -66,6 +66,7 @@ import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
+import { inferTypedLinkHref } from '../typed-link';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
@@ -95,9 +96,6 @@ interface EditMarkdownLinkDialogProps {
   open: boolean;
   href: string;
   text: string;
-  pages: ReadonlySet<string>;
-  folderPaths: ReadonlySet<string>;
-  loading: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (href: string, text: string, labelChanged: boolean) => void;
 }
@@ -106,13 +104,14 @@ function EditMarkdownLinkDialog({
   open,
   href,
   text,
-  pages,
-  folderPaths,
-  loading,
   onOpenChange,
   onSave,
 }: EditMarkdownLinkDialogProps) {
-  const [editTarget, setEditTarget] = useState('');
+  const listing = usePageList();
+  const { pages, folderPaths, loading } = listing;
+  const [typedTarget, setTypedTarget] = useState<string | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState('');
+  const editTarget = typedTarget ?? selectedTarget;
   const [editAnchor, setEditAnchor] = useState('');
   const [editLabel, setEditLabel] = useState('');
   const [editMode, setEditMode] = useState<MarkdownLinkEditMode>('doc');
@@ -128,36 +127,39 @@ function EditMarkdownLinkDialog({
     }
     if (prevOpenRef.current) return;
     prevOpenRef.current = true;
+    setTypedTarget(null);
     labelSnapshotRef.current = text;
     setEditLabel(text);
     const classified = classifyCurrentMarkdownHref(href);
     setEditMode(getInitialMarkdownLinkEditMode(classified));
     if (classified?.kind === 'doc') {
-      setEditTarget(resolveName(pages, classified.documentPath) ?? classified.documentPath);
+      setSelectedTarget(resolveName(pages, classified.documentPath) ?? classified.documentPath);
       setEditAnchor(classified.anchor ?? '');
       return;
     }
     if (classified?.kind === 'anchor') {
-      setEditTarget(`#${classified.anchor}`);
+      setSelectedTarget(`#${classified.anchor}`);
       setEditAnchor('');
       return;
     }
-    setEditTarget(classified?.kind === 'external' ? classified.url : href);
+    setSelectedTarget(classified?.kind === 'external' ? classified.url : href);
     setEditAnchor('');
   }, [open, href, text, pages]);
 
   const docTarget = normalizeDocPathInput(editTarget);
   const targetPath = resolveWikiLinkTargetPath(docTarget, pages) ?? docTarget;
-  const docTargetMode = editMode === 'doc';
+  const trimmedTarget = editTarget.trim();
+  const inferred =
+    trimmedTarget === selectedTarget ? null : inferTypedLinkHref(trimmedTarget, listing, 'name');
+  const docTargetMode = editMode === 'doc' && inferred === null;
   const resolvedDocTarget = docTargetMode && isResolvedWikiLinkTarget(docTarget, pages);
   const headings = useHeadings(targetPath, resolvedDocTarget && open);
 
   function handleSave() {
-    const trimmedTarget = editTarget.trim();
     if (!trimmedTarget) return;
     const nextHref = docTargetMode
       ? buildCurrentRelativeMarkdownHref(targetPath, editAnchor.trim() || null)
-      : trimmedTarget;
+      : (inferred ?? trimmedTarget);
     const labelChanged = editLabel.trim() !== labelSnapshotRef.current.trim();
     onSave(nextHref, editLabel, labelChanged);
     onOpenChange(false);
@@ -171,7 +173,8 @@ function EditMarkdownLinkDialog({
   }
 
   function handlePathSuggestionSelect(suggestion: LinkPathSuggestion) {
-    setEditTarget(suggestion.path);
+    setTypedTarget(null);
+    setSelectedTarget(suggestion.path);
     setEditMode('doc');
     setEditAnchor('');
   }
@@ -199,7 +202,7 @@ function EditMarkdownLinkDialog({
               folderPaths={folderPaths}
               loading={loading}
               onValueChange={(nextValue) => {
-                setEditTarget(nextValue);
+                setTypedTarget(nextValue);
                 setEditMode((current) => getMarkdownLinkEditMode(nextValue, current));
               }}
               onSuggestionSelect={handlePathSuggestionSelect}
@@ -384,9 +387,6 @@ export function InternalLinkPropPanel({
       open={editDialogOpen}
       href={href}
       text={linkText}
-      pages={pages}
-      folderPaths={folderPaths}
-      loading={loading}
       onOpenChange={href ? setEditDialogOpen : handleEmptyHrefDialogOpenChange}
       onSave={handleSave}
     />

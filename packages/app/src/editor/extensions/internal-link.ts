@@ -136,7 +136,8 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
         cache: getPageListCache(),
       });
       return (
-        destination !== null && openMarkdownLink(destination, { documentPath, newTab, newWindow })
+        destination !== null &&
+        openMarkdownLink(destination, { documentPath, newTab, newWindow, repeat })
       );
     };
     return [

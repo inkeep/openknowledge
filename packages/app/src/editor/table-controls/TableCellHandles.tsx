@@ -2,6 +2,16 @@ import { autoUpdate, computePosition, offset } from '@floating-ui/dom';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
+import { TextSelection } from '@tiptap/pm/state';
+import {
+  addColumnAfter,
+  addColumnBefore,
+  addRowAfter,
+  addRowBefore,
+  type Rect,
+  selectedRect,
+  TableMap,
+} from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import {
   ArrowDown,
@@ -27,6 +37,7 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { cn } from '@/lib/utils';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
+import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { handleAnchorCellPos, selectTableAxis } from './table-axis-selection';
 import { useTableDragReorder } from './useTableDragReorder';
@@ -48,6 +59,25 @@ interface MenuItem {
   separatorBefore?: boolean;
 }
 
+function insertWithCursor(insert: typeof addRowBefore, edge: keyof Rect) {
+  return ({ state, view }: Editor) => {
+    insert(state, (tr) => {
+      const rect = selectedRect(state);
+      const map = TableMap.get(tr.doc.resolve(rect.tableStart).parent);
+      const at = rect[edge];
+      const added =
+        edge === 'top' || edge === 'bottom'
+          ? { left: 0, top: at, right: map.width, bottom: at + 1 }
+          : { left: at, top: 0, right: at + 1, bottom: map.height };
+      const firstCell = map.cellsInRect(added).at(0);
+      if (firstCell !== undefined)
+        tr.setSelection(TextSelection.near(tr.doc.resolve(rect.tableStart + firstCell + 1)));
+      dispatchAsOwnUndoStep(view, tr);
+      view.focus();
+    });
+  };
+}
+
 function columnItems(showHeaderToggle: boolean): MenuItem[] {
   return [
     ...(showHeaderToggle
@@ -64,13 +94,13 @@ function columnItems(showHeaderToggle: boolean): MenuItem[] {
       id: 'insert-column-left',
       label: msg`Insert column left`,
       icon: ArrowLeft,
-      run: (e) => e.chain().focus().addColumnBefore().run(),
+      run: insertWithCursor(addColumnBefore, 'left'),
     },
     {
       id: 'insert-column-right',
       label: msg`Insert column right`,
       icon: ArrowRight,
-      run: (e) => e.chain().focus().addColumnAfter().run(),
+      run: insertWithCursor(addColumnAfter, 'right'),
     },
     {
       id: 'delete-column',
@@ -104,13 +134,13 @@ function rowItems(showHeaderToggle: boolean): MenuItem[] {
       id: 'insert-row-above',
       label: msg`Insert row above`,
       icon: ArrowUp,
-      run: (e) => e.chain().focus().addRowBefore().run(),
+      run: insertWithCursor(addRowBefore, 'top'),
     },
     {
       id: 'insert-row-below',
       label: msg`Insert row below`,
       icon: ArrowDown,
-      run: (e) => e.chain().focus().addRowAfter().run(),
+      run: insertWithCursor(addRowAfter, 'bottom'),
     },
     {
       id: 'delete-row',

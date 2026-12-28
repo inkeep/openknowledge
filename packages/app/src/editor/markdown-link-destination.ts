@@ -165,7 +165,8 @@ export function openMarkdownLink(
     documentPath,
     newTab,
     newWindow = newTab,
-  }: { documentPath: string; newTab: boolean; newWindow?: boolean },
+    repeat = false,
+  }: { documentPath: string; newTab: boolean; newWindow?: boolean; repeat?: boolean },
 ): boolean {
   switch (destination.kind) {
     case 'page':
@@ -184,7 +185,7 @@ export function openMarkdownLink(
     case 'external':
       if (!isSafeNavigationUrl(destination.url))
         return claimUnopenableLinkClick(destination.url, newTab);
-      openExternalUrl(destination.url, { newWindow });
+      if (!repeat) openExternalUrl(destination.url, { newWindow });
       return true;
     case 'unlisted-page':
     case 'unlisted-file':
