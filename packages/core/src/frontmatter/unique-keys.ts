@@ -44,17 +44,28 @@ function firstRepeatedKey(yaml: string): RepeatedKey | undefined {
     if (comparable) seen.add(key.value);
     return true;
   };
-  const { errors } = parseDocument(yaml, { prettyErrors: false, uniqueKeys: reportEveryKey });
+  const lineCounter = new LineCounter();
+  const { errors } = parseDocument(yaml, {
+    prettyErrors: false,
+    uniqueKeys: reportEveryKey,
+    lineCounter,
+  });
   let compared = 0;
   for (const [index, error] of errors.entries()) {
     if (error.code !== 'DUPLICATE_KEY') continue;
-    if (repeats[compared]) return { error, errorsBefore: index - compared };
+    if (repeats[compared]) {
+      namePlace(error, yaml, lineCounter);
+      return { error, errorsBefore: index - compared };
+    }
     compared += 1;
   }
   return undefined;
 }
 
-function excerptAt(yaml: string, lineStarts: readonly number[], line: number, col: number): string {
+function namePlace(error: YAMLParseError, yaml: string, lineCounter: LineCounter): void {
+  const { lineStarts } = lineCounter;
+  const { line, col } = lineCounter.linePos(error.pos[0]);
+  const end = lineCounter.linePos(error.pos[1]);
   let column = col - 1;
   let shown = yaml.slice(lineStarts[line - 1], lineStarts[line]).replace(/(?<![\n\r])[\n\r]+$/, '');
   if (column >= 60 && shown.length > EXCERPT_WIDTH) {
@@ -67,19 +78,29 @@ function excerptAt(yaml: string, lineStarts: readonly number[], line: number, co
     const above = yaml.slice(lineStarts[line - 2], lineStarts[line - 1]);
     shown = `${above.length > EXCERPT_WIDTH ? `${above.slice(0, EXCERPT_WIDTH - 1)}…\n` : above}${shown}`;
   }
-  return `${shown}\n${' '.repeat(column)}^\n`;
+  error.message += ` at line ${line}, column ${col}`;
+  if (!/[^ ]/.test(shown)) return;
+  const marked = end.line === line ? Math.min(end.col - col, EXCERPT_WIDTH - column) : 1;
+  error.message += `:\n\n${shown}\n${' '.repeat(column)}${'^'.repeat(Math.max(1, marked))}\n`;
+}
+
+export function parseYaml(yaml: string): Document.Parsed {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(yaml, {
+    keepSourceTokens: true,
+    uniqueKeys: false,
+    prettyErrors: false,
+    lineCounter,
+  });
+  const [shownError] = doc.errors;
+  if (shownError) namePlace(shownError, yaml, lineCounter);
+  return doc;
 }
 
 export function parseYamlWithUniqueKeys(yaml: string): Document.Parsed {
-  const lineCounter = new LineCounter();
-  const doc = parseDocument(yaml, { keepSourceTokens: true, uniqueKeys: false, lineCounter });
+  const doc = parseYaml(yaml);
   if (doc.errors.length === 0 && !repeatsKey(doc.contents)) return doc;
   const repeated = firstRepeatedKey(yaml);
-  if (repeated === undefined) return doc;
-  const { error, errorsBefore } = repeated;
-  const { line, col } = lineCounter.linePos(error.pos[0]);
-  const excerpt = excerptAt(yaml, lineCounter.lineStarts, line, col);
-  error.message += ` at line ${line}, column ${col}:\n\n${excerpt}`;
-  doc.errors.splice(errorsBefore, 0, error);
+  if (repeated !== undefined) doc.errors.splice(repeated.errorsBefore, 0, repeated.error);
   return doc;
 }

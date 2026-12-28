@@ -8,7 +8,6 @@ import {
   isSeq,
   type Node,
   type Pair,
-  parseDocument,
   type Scalar,
   visit,
   YAMLMap,
@@ -27,6 +26,7 @@ import {
   frontmatterValuesEqual,
   RESERVED_FRONTMATTER_KEY,
 } from '../frontmatter/schema.ts';
+import { parseYaml } from '../frontmatter/unique-keys.ts';
 import {
   buildValueNode,
   stringifyFrontmatterDocument,
@@ -57,7 +57,7 @@ export function parseFmRegion(yamlBody: string): ParsedFmRegion {
   }
   let doc: Document;
   try {
-    doc = parseDocument(yamlBody, { keepSourceTokens: true, uniqueKeys: false });
+    doc = parseYaml(yamlBody);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { doc: new Document({}), map: null, parseError: `parse threw: ${msg}` };

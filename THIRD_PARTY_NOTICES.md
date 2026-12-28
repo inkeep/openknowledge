@@ -16478,10 +16478,10 @@ Homepage: https://github.com/vfile/vfile
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
 
-### `vfile-location@5.0.3`
+### `vfile-location@5.0.4`
 Homepage: https://github.com/vfile/vfile-location
 
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 ### `vfile-message@4.0.3`
 Homepage: https://github.com/vfile/vfile-message
@@ -17856,6 +17856,9 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `chokidar@5.0.0` | `patches/chokidar@5.0.0.patch` |
 | `electron-updater@6.8.4` | `patches/electron-updater@6.8.4.patch` |
 | `force-graph@1.51.4` | `patches/force-graph@1.51.4.patch` |
+| `hast-util-minify-whitespace@1.0.1` | `patches/hast-util-minify-whitespace@1.0.1.patch` |
+| `hast-util-to-mdast@10.1.2` | `patches/hast-util-to-mdast@10.1.2.patch` |
+| `hast-util-to-text@4.0.2` | `patches/hast-util-to-text@4.0.2.patch` |
 | `just-bash@3.6.5+902e8286c657` | `patches/just-bash/patches/0001-pipeline-streaming-foundation-pr453.patch` |
 | `just-bash@3.6.5+902e8286c657` | `patches/just-bash/patches/0002-grep-streaming-pr630.patch` |
 | `just-bash@3.6.5+902e8286c657` | `patches/just-bash/patches/0003-grep-stop-at-first-selected-line.patch` |
@@ -17903,6 +17906,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `just-bash@3.6.5+902e8286c657` | `patches/just-bash/patches/0045-tr-second-set-with-dash.patch` |
 | `just-bash@3.6.5+902e8286c657` | `patches/just-bash/patches/0046-grep-operand-names-a-file.patch` |
 | `mdast-util-gfm-autolink-literal@2.0.1` | `patches/mdast-util-gfm-autolink-literal@2.0.1.patch` |
+| `mdast-util-to-markdown@2.1.2` | `patches/mdast-util-to-markdown@2.1.2.patch` |
 | `micromark@4.0.2` | `patches/micromark@4.0.2.patch` |
 | `micromark-core-commonmark@2.0.3` | `patches/micromark-core-commonmark@2.0.3.patch` |
 | `micromark-extension-gfm-autolink-literal@2.1.0` | `patches/micromark-extension-gfm-autolink-literal@2.1.0.patch` |

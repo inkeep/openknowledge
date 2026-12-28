@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { parseDocument } from 'yaml';
+import { parseFmRegion } from '../bridge/frontmatter-region.ts';
 import {
   applyPatchToDocument,
   getDocumentKeys,
@@ -160,6 +161,26 @@ describe('parseFrontmatterYaml on a repeated key', () => {
     const [first] = parseDocument(yaml, { uniqueKeys: true }).errors;
     expect(first).toBeDefined();
     expect(parseFrontmatterYaml(yaml)).toMatchObject({ map: null, parseError: first?.message });
+  });
+
+  test.each([
+    ['two values on one line', 'title: foo: bar\n'],
+    ['an unclosed list', 'a: 1\ntags: [b, c\n'],
+    ['an unclosed quote', 'title: "Route\nday: Monday\n'],
+    ['an unknown escape', 'title: "a\\qb"\n'],
+    ['a tab as indent', 'a:\n\tb: 1\n'],
+    ['a value under a wrong indent', 'a: 1\n  b: 2\n'],
+    ['a comma too many, far along a long line', `a: [${'word, '.repeat(30)},]\n`],
+    ['a comma too many below a long line', `a: ${'v'.repeat(120)}\nb: [,]\n`],
+    ['several mistakes on one line', 'a: [,,,]\n'],
+    ['a second document', 'a: 1\n---\nb: 2\n'],
+  ])('names %s as yaml does', (_, yaml) => {
+    const { errors, warnings } = parseDocument(yaml, { uniqueKeys: true });
+    expect(warnings).toEqual([]);
+    const parseError = errors[0]?.message;
+    expect(parseError).toBeDefined();
+    expect(parseFrontmatterYaml(yaml)).toMatchObject({ map: null, parseError });
+    expect(parseFmRegion(yaml)).toMatchObject({ map: null, parseError });
   });
 
   test.each([

@@ -294,7 +294,11 @@ patchedDependencies:
   'chokidar@5.0.0': patches/chokidar@5.0.0.patch
   electron-updater@6.8.4: patches/electron-updater@6.8.4.patch
   'force-graph@1.51.4': patches/force-graph@1.51.4.patch
+  hast-util-minify-whitespace@1.0.1: patches/hast-util-minify-whitespace@1.0.1.patch
+  hast-util-to-mdast@10.1.2: patches/hast-util-to-mdast@10.1.2.patch
+  hast-util-to-text@4.0.2: patches/hast-util-to-text@4.0.2.patch
   mdast-util-gfm-autolink-literal@2.0.1: patches/mdast-util-gfm-autolink-literal@2.0.1.patch
+  mdast-util-to-markdown@2.1.2: patches/mdast-util-to-markdown@2.1.2.patch
   micromark-core-commonmark@2.0.3: patches/micromark-core-commonmark@2.0.3.patch
   micromark-extension-gfm-autolink-literal@2.1.0: patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
   micromark-extension-gfm-footnote@2.1.0: patches/micromark-extension-gfm-footnote@2.1.0.patch

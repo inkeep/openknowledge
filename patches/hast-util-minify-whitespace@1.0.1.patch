@@ -1,0 +1,133 @@
+diff --git a/lib/index.js b/lib/index.js
+index bd0ef226d8f5aa258bd20f1f9297aed2d925da46..f95aa81e07066ad2d990b0d883c7c5e20bfb8784 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -27,6 +27,8 @@
+  *
+  * @typedef State
+  *   Info passed around.
++ * @property {Map<Nodes, boolean | undefined>} boundaries
++ *   Boundaries that are known already.
+  * @property {Collapse} collapse
+  *   Collapse.
+  * @property {Whitespace} whitespace
+@@ -66,6 +68,7 @@ export function minifyWhitespace(tree, options) {
+   const settings = options || emptyOptions
+ 
+   minify(tree, {
++    boundaries: new Map(),
+     collapse: collapseFactory(
+       settings.newlines ? replaceNewlines : replaceWhitespace
+     ),
+@@ -159,59 +162,81 @@ function all(parent, state) {
+   let before = state.before
+   const after = state.after
+   const children = parent.children
+-  let length = children.length
++  const length = children.length
++  const afters = collapsableAfters(children, after, state.boundaries)
++  let kept = 0
+   let index = -1
+ 
+   while (++index < length) {
+-    const result = minify(children[index], {
+-      ...state,
+-      after: collapsableAfter(children, index, after),
+-      before
+-    })
+-
+-    if (result.remove) {
+-      children.splice(index, 1)
+-      index--
+-      length--
+-    } else if (!result.ignore) {
+-      before = result.stripAtStart
+-    }
++    const child = children[index]
++    const result = minify(child, {...state, after: afters[index], before})
++
++    if (result.remove) continue
++
++    children[kept++] = child
+ 
+     // If this element, such as a `<select>` or `<img>`, contributes content
+     // somehow, allow whitespace again.
+-    if (content(children[index])) {
++    if (content(child)) {
+       before = false
++    } else if (!result.ignore) {
++      before = result.stripAtStart
+     }
+   }
+ 
++  children.length = kept
++
+   return {ignore: false, stripAtStart: Boolean(before || after), remove: false}
+ }
+ 
+ /**
+  * @param {Array<Nodes>} nodes
+  *   Nodes.
+- * @param {number} index
+- *   Index.
+- * @param {boolean | undefined} [after]
+- *   Whether there is a break after `nodes` (default: `false`).
++ * @param {boolean | undefined} after
++ *   Whether there is a break after `nodes`.
++ * @param {State['boundaries']} boundaries
++ *   Boundaries that are known already.
++ * @returns {Array<boolean | undefined>}
++ *   For each node, whether there is a break after it.
++ */
++function collapsableAfters(nodes, after, boundaries) {
++  /** @type {Array<boolean | undefined>} */
++  const afters = []
++  let index = nodes.length
++
++  while (index--) {
++    afters[index] = after
++    after = boundary(nodes[index], boundaries) ?? after
++  }
++
++  return afters
++}
++
++/**
++ * Get the boundary of a node: its own, or the first one inside it.
++ *
++ * @param {Nodes} node
++ *   Node.
++ * @param {State['boundaries']} boundaries
++ *   Boundaries that are known already.
+  * @returns {boolean | undefined}
+- *   Whether there is a break after the node at `index`.
++ *   Boundary.
+  */
+-function collapsableAfter(nodes, index, after) {
+-  while (++index < nodes.length) {
+-    const node = nodes[index]
+-    let result = inferBoundary(node)
++function boundary(node, boundaries) {
++  if (boundaries.has(node)) return boundaries.get(node)
+ 
+-    if (result === undefined && 'children' in node && !skippable(node)) {
+-      result = collapsableAfter(node.children, -1)
+-    }
++  let result = inferBoundary(node)
+ 
+-    if (typeof result === 'boolean') {
+-      return result
++  if (result === undefined && 'children' in node && !skippable(node)) {
++    let index = -1
++
++    while (result === undefined && ++index < node.children.length) {
++      result = boundary(node.children[index], boundaries)
+     }
+   }
+ 
+-  return after
++  boundaries.set(node, result)
++  return result
+ }
+ 
+ /**

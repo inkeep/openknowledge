@@ -1,0 +1,36 @@
+diff --git a/lib/index.js b/lib/index.js
+index 4b3aab0215087f51fa1b795d0c10ff3f4c2e5f00..97b9c52b6f0cb0c8adddb84ccae30d3330624fa2 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -290,7 +290,7 @@ function collectElement(node, parent, info) {
+   const children = node.children || []
+   let index = -1
+   /** @type {Array<BreakNumber | string>} */
+-  let items = []
++  const items = []
+ 
+   // We’re ignoring point 3, and exiting without any content here, because we
+   // deviated from the spec in `toText` at step 3.
+@@ -357,14 +357,14 @@ function collectElement(node, parent, info) {
+   //     each child node of node in tree order, and then concatenating the
+   //     results to a single list.
+   while (++index < children.length) {
+-    items = items.concat(
+-      renderedTextCollection(children[index], node, {
+-        whitespace,
+-        breakBefore: index ? undefined : prefix,
+-        breakAfter:
+-          index < children.length - 1 ? br(children[index + 1]) : suffix
+-      })
+-    )
++    const collected = renderedTextCollection(children[index], node, {
++      whitespace,
++      breakBefore: index ? undefined : prefix,
++      breakAfter:
++        index < children.length - 1 ? br(children[index + 1]) : suffix
++    })
++
++    for (const item of collected) items.push(item)
+   }
+ 
+   // 6.  If node’s computed value of `display` is `table-cell`, and node’s CSS

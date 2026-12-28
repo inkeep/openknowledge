@@ -1,0 +1,123 @@
+diff --git a/lib/index.js b/lib/index.js
+index ea4b0eba8c78586380e16edaefa97a335375db2d..0596b603e59208f069b753b2b176fc41d769cebb 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,7 +1,7 @@
+ /**
+  * @import {Options} from 'hast-util-to-mdast'
+  * @import {Nodes} from 'hast'
+- * @import {Nodes as MdastNodes, RootContent as MdastRootContent} from 'mdast'
++ * @import {Nodes as MdastNodes, Parents as MdastParents, RootContent as MdastRootContent} from 'mdast'
+  */
+ 
+ import structuredClone from '@ungap/structured-clone'
+@@ -65,47 +65,74 @@ export function toMdast(tree, options) {
+   // we’re generating some whitespace too, and some nodes are in the end
+   // ignored.
+   // So clean up.
+-  visit(mdast, function (node, index, parent) {
+-    if (node.type === 'text' && index !== undefined && parent) {
+-      const previous = parent.children[index - 1]
+-
+-      if (previous && previous.type === node.type) {
+-        previous.value += node.value
+-        parent.children.splice(index, 1)
++  visit(mdast, function (node) {
++    if ('children' in node) cleanTexts(node)
++  })
+ 
+-        if (previous.position && node.position) {
+-          previous.position.end = node.position.end
+-        }
++  return mdast
++}
+ 
+-        // Iterate over the previous node again, to handle its total value.
+-        return index - 1
++/**
++ * Join text nodes that are next to each other, fix their whitespace, and drop
++ * the ones that end up empty.
++ *
++ * @param {MdastParents} parent
++ *   Parent to change.
++ * @returns {undefined}
++ *   Nothing.
++ */
++function cleanTexts(parent) {
++  // We don’t care about other phrasing nodes in between (e.g., `[ asd ]()`),
++  // as there the whitespace matters.
++  const trim =
++    parent.type === 'heading' ||
++    parent.type === 'paragraph' ||
++    parent.type === 'root'
++  /** @type {Array<MdastRootContent>} */
++  const nodes = []
++  let previousIsDropped = false
++
++  for (const node of parent.children) {
++    const previous = nodes[nodes.length - 1]
++
++    if (!previous || previous.type !== 'text' || node.type !== 'text') {
++      nodes.push(node)
++    } else if (previousIsDropped) {
++      nodes[nodes.length - 1] = node
++    } else {
++      previous.value += node.value
++
++      if (previous.position && node.position) {
++        previous.position.end = node.position.end
+       }
+ 
+-      node.value = node.value.replace(/[\t ]*(\r?\n|\r)[\t ]*/, '$1')
+-
+-      // We don’t care about other phrasing nodes in between (e.g., `[ asd ]()`),
+-      // as there the whitespace matters.
+-      if (
+-        parent &&
+-        (parent.type === 'heading' ||
+-          parent.type === 'paragraph' ||
+-          parent.type === 'root')
+-      ) {
+-        if (!index) {
+-          node.value = node.value.replace(/^[\t ]+/, '')
+-        }
+-
+-        if (index === parent.children.length - 1) {
+-          node.value = node.value.replace(/[\t ]+$/, '')
+-        }
+-      }
++      continue
++    }
+ 
+-      if (!node.value) {
+-        parent.children.splice(index, 1)
+-        return index
+-      }
++    previousIsDropped =
++      node.type === 'text' &&
++      (node.value === '' ||
++        (trim && nodes.length === 1 && /^[\t ]+$/.test(node.value)))
++  }
++
++  const children = nodes.filter(function (node, index) {
++    if (node.type !== 'text') return true
++
++    node.value = node.value.replace(
++      /(?<![\t ])[\t ]*(\r?\n|\r)[\t ]*/,
++      '$1'
++    )
++
++    if (trim && index === 0) {
++      node.value = node.value.replace(/^[\t ]+/, '')
+     }
++
++    if (trim && index === nodes.length - 1) {
++      node.value = node.value.replace(/(?<![\t ])[\t ]+$/, '')
++    }
++
++    return node.value !== ''
+   })
+ 
+-  return mdast
++  parent.children = /** @type {typeof parent.children} */ (children)
+ }

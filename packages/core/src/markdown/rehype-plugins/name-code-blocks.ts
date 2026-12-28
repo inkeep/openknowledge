@@ -9,6 +9,7 @@ const LABEL_WRAPPERS: ReadonlySet<string> = new Set(['span']);
 
 export const rehypeNameCodeBlocks: Plugin<[], Root> = () => {
   return (tree) => {
+    const labels = new Set<Root['children'][number]>();
     visit(tree, { type: 'element', tagName: 'pre' }, (pre, index, parent) => {
       const code = pre.children.find(isCode);
       const language = code?.properties.dataCodeLanguage;
@@ -16,10 +17,17 @@ export const rehypeNameCodeBlocks: Plugin<[], Root> = () => {
       if (index === undefined || !parent) return;
 
       if (language !== PLAIN_TEXT) code.properties.className = [`language-${language}`];
-      const above = parent.children.slice(0, index).findLastIndex((node) => !isBlank(node));
-      if (!isLabel(parent.children[above], language)) return SKIP;
-      parent.children.splice(above, 1);
-      return [SKIP, index];
+      let above = index - 1;
+      while (above >= 0 && isBlank(parent.children[above])) above--;
+      const node = parent.children[above];
+      if (isLabel(node, language)) labels.add(node);
+      return SKIP;
+    });
+    if (labels.size === 0) return;
+    visit(tree, (parent) => {
+      if (parent.type !== 'root' && parent.type !== 'element') return;
+      const children = parent.children as ElementContent[];
+      parent.children = children.filter((child) => !labels.has(child));
     });
   };
 };
@@ -28,7 +36,7 @@ function isCode(node: ElementContent): node is Element {
   return node.type === 'element' && node.tagName === 'code';
 }
 
-function isLabel(node: Root['children'][number] | undefined, language: string): boolean {
+function isLabel(node: Root['children'][number] | undefined, language: string): node is Element {
   return (
     node?.type === 'element' &&
     node.tagName === 'div' &&

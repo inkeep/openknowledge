@@ -9,7 +9,7 @@ import type {
   Root as MdastRoot,
   Strong,
 } from 'mdast';
-import type { Handle, Join } from 'mdast-util-to-markdown';
+import { defaultHandlers, type Handle, type Join } from 'mdast-util-to-markdown';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
@@ -444,14 +444,26 @@ function starred(marker: '*' | '**'): Handle {
   return Object.assign(write, { peek: () => '*' });
 }
 
+function onOneLineBeforeHtml(write: Handle): Handle {
+  return (node, parent, state, info) => {
+    const written = write(node, parent, state, info);
+    const next = parent?.children[(state.indexStack.at(-1) ?? 0) + 1];
+    const isInLineWithHtml = info.after === '<' && next?.type === 'html';
+    return isInLineWithHtml ? written.replace(/(?:\r?\n|\r)$/, ' ') : written;
+  };
+}
+
 const calloutTextUnderItsMarkerJoin: Join = (left, right) =>
   left.type === 'html' && left.value === '[!note]' && right.type === 'paragraph' ? 0 : undefined;
 
-export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): string {
+const MOST_OUTPUT_BYTES = 1024 ** 3;
+
+export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BYTES): string {
   flattenTableCellsInTree(tree);
-  if (maxOutputBytes !== undefined && projectMarkdownBytes(tree) > maxOutputBytes) {
+  if (projectMarkdownBytes(tree) > maxOutputBytes) {
     throw new HtmlConversionLimitError(`${maxOutputBytes} projected Markdown bytes`);
   }
+  const { text, ...formulas } = formulaHandlers(tree);
   return String(
     unified()
       .use(remarkGfm)
@@ -460,7 +472,13 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): strin
         rule: '-',
         fences: true,
         join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
-        handlers: { ...formulaHandlers(tree), emphasis: starred('*'), strong: starred('**') },
+        handlers: {
+          ...formulas,
+          text: onOneLineBeforeHtml(text),
+          break: onOneLineBeforeHtml(defaultHandlers.break),
+          emphasis: starred('*'),
+          strong: starred('**'),
+        },
       })
       .stringify(tree),
   );
