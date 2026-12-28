@@ -20282,6 +20282,9 @@ msgstr "এই ডিভাইসে আপনার সম্পাদনা �
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "এই ডিভাইসে আপনার সম্পাদনা সংরক্ষণ করা যায়নি। এই উইন্ডোটি বন্ধ করার আগে আবার চেষ্টা করুন, নইলে আপনার অসংরক্ষিত সম্পাদনা হারিয়ে যাবে।"
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "আপনার সম্পাদনাগুলো {documentPath}-এ সংরক্ষণ করা যায়নি। এই ডিভাইসে একটি পুনরুদ্ধার কপি আছে।"
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "আপনার ফাইল অপরিবর্তিত আছে। আবার যাচাই করুন প্রথমে ক্লাউডে দেখে এবং শুধু তখনই আপলোড করে যখন তাতে নথিটি দ্বিগুণ হবে না বা পরিবর্তনগুলি ওভাররাইট হবে না।"
 

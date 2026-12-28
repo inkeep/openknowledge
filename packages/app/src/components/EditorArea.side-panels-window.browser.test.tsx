@@ -1,6 +1,9 @@
-import { beforeEach, expect, onTestFinished, test } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import { useDocConflict } from '@/hooks/use-conflicts';
 import { DOCUMENT_MIN_WIDTH_PX, FILE_SIDEBAR_WIDTH_COOKIE } from '@/lib/brain-layout';
+import { readDocPanelWidth } from '@/lib/doc-panel-width-store';
+import { readPins } from '@/lib/sidebar-pin-store';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import {
@@ -26,10 +29,12 @@ import {
   widthOf,
 } from './side-panel-window.test-helper';
 
+vi.mock(import('@/hooks/use-conflicts'), { spy: true });
+
 beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
-  window.dispatchEvent(new StorageEvent('storage', { key: null }));
+  window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }));
   onTestFinished(() => cookieStore.delete(FILE_SIDEBAR_WIDTH_COOKIE));
 });
 
@@ -428,3 +433,83 @@ test('swapped sidebars keep their widths, stay hidden if they were, and resize t
   await expect.poll(filesSide).toBe('left');
   await widenFiles();
 });
+
+test('arrow keys resize the document panel and keep its width after reopening', async ({
+  signal,
+}) => {
+  await openPaneWindow({ viewport: { width: 1600, height: HEIGHT } });
+  await openPaneDocument();
+  await expectDocked('both');
+  const handle = informationDivider.element();
+  const value = () => Number(handle.getAttribute('aria-valuenow'));
+  handle.focus();
+  expect(handle).toHaveFocus();
+  const before = widthOf(informationPanel());
+  const start = value();
+  await userEvent.keyboard('{ArrowLeft}');
+  await framesPassed(signal);
+  await expect.poll(readDocPanelWidth).toBeGreaterThan(before);
+  const chosen = widthOf(informationPanel());
+  expect(chosen).toBeGreaterThan(before);
+  expect(value()).toBeGreaterThan(start);
+  await expect.poll(readDocPanelWidth).toBe(Math.round(chosen));
+  await informationToggle.click();
+  await expectDocked('files');
+  await informationToggle.click();
+  await expectWidth(informationPanel(), chosen);
+});
+
+test('a keyboard collapse returns focus to the control that reopens the panel', async () => {
+  await openPaneWindow({ viewport: { width: 1600, height: HEIGHT } });
+  await openPaneDocument();
+  await expectDocked('both');
+  informationDivider.element().focus();
+  await userEvent.keyboard('{Enter}');
+  await expectDocked('files');
+  await expect.element(informationToggle).toHaveFocus();
+  expect(readPins().right?.above).toBe('collapsed');
+});
+
+test('a keyboard collapse keeps focus in the window when no control reopens the panel', async () => {
+  vi.mocked(useDocConflict).mockImplementation((path) =>
+    path === 'note.md'
+      ? { file: 'note.md', documentPath: 'note.md', detectedAt: '2026-12-01T12:00:00.000Z' }
+      : null,
+  );
+  onTestFinished(() => {
+    vi.mocked(useDocConflict).mockReset();
+  });
+  await openPaneWindow({ viewport: { width: 1600, height: HEIGHT } });
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click();
+  await expect.element(informationDivider).toBeVisible();
+  await expect.element(informationToggle).not.toBeInTheDocument();
+  informationDivider.element().focus();
+  expect(informationDivider.element()).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => widthOf(informationPanel())).toBe(0);
+  expect(part('[data-editor-region]')).toHaveFocus();
+});
+
+test.each([
+  { width: 1150, inset: 0 },
+  { width: 1150, inset: 0.4 },
+])(
+  'the widest panel the keyboard can choose stays open ($width px window, $inset px inset)',
+  async ({ width, inset }) => {
+    const { style } = document.body;
+    style.paddingRight = `${inset}px`;
+    onTestFinished(() => {
+      style.paddingRight = '';
+    });
+    await openPaneWindow({ viewport: { width: 1600, height: HEIGHT } });
+    await openPaneDocument();
+    await page.viewport(width, HEIGHT);
+    await expectDocked('both');
+    const before = widthOf(informationPanel());
+    informationDivider.element().focus();
+    await userEvent.keyboard('{End}');
+    await expect.poll(readDocPanelWidth).toBeGreaterThan(before);
+    await expectWidth(informationPanel(), readDocPanelWidth());
+    expect(informationDivider.element()).toHaveFocus();
+  },
+);

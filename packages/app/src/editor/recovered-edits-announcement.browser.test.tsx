@@ -1,3 +1,4 @@
+import { loneFileDigest } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -5,10 +6,18 @@ import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { resolveStorageNamespace } from '@/lib/brain-capabilities';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import { navigateAfterBrainSave } from '@/lib/brain-session-ended';
+import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
+import { CollaborationSession } from '@/lib/collaboration-session';
+import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
+import { refreshServerInfo } from '@/lib/server-info-refresh';
+import { __resetStoresWrittenByServerInfoForTests } from '@/lib/server-info-refresh.test-helper';
+import { brainStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
+import { serveBrainServerReads } from '@/test-utils/brain-server-reads.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { createBrainProviderPool } from './brain-provider-pool';
 import {
   type RecoveredEditReason,
   readRecoveredEdits,
@@ -201,3 +210,46 @@ test('an announced copy retained after a save still has its own notice in a wind
   await screen.findByRole('button', { name: 'Download recovery copy of Plan' });
   expect(shownNotices()).toEqual([]);
 });
+
+test.each(['document-changed', 'merge-unavailable'] as const)(
+  'reopening a file on its own explains where its unsaved edits are kept (%s)',
+  async (reason) => {
+    const path = '/notes/Orchard.md';
+    installDesktopBridgeStandIn({ windowKind: 'lone-file' });
+    enterLoneFile(
+      { path, documentName: 'Orchard.md', fileName: 'Orchard.md', origin: 'http://127.0.0.1:4310' },
+      await loneFileDigest(path),
+    );
+    const file = { namespace: resolveStorageNamespace(), storageScope: brainStorageScope() };
+    const copy = await saveRecoveredEdit(file, {
+      documentPath: 'Orchard.md',
+      branch: 'main',
+      markdown: 'Apples',
+      reason,
+      editorKind: 'markdown',
+    });
+    serveBrainServerReads();
+    openWindow();
+    const session = new CollaborationSession(
+      'ws://localhost:1/collab',
+      new CollaborationLifecycle(),
+    );
+    const pool = createBrainProviderPool(session);
+    onTestFinished(async () => {
+      pool.dispose();
+      session.dispose();
+      vi.unstubAllGlobals();
+      __resetStoresWrittenByServerInfoForTests();
+      await removeRecoveredEdit(file, copy.id);
+    });
+    expect(await refreshServerInfo(pool)).toBe('answered');
+    await page.getByRole('button', { name: 'Show' }).click();
+    const item = page.getByTestId('sync-status-recovery-copies').getByRole('listitem');
+    await expect.element(item).toBeVisible();
+    expect(item.element().textContent).toContain(
+      'Your edits could not be saved to Orchard. A recovery copy is on this device.',
+    );
+    expect(item.getByRole('button', { name: /Download recovery copy/ }).element()).toBeVisible();
+    expect(item.getByRole('button', { name: /Save as new document/ }).query()).toBeNull();
+  },
+);

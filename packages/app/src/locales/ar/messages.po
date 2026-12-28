@@ -20282,6 +20282,9 @@ msgstr "تعذّر حفظ تعديلاتك على هذا الجهاز. أبقِ 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "تعذّر حفظ تعديلاتك على هذا الجهاز. أعد المحاولة قبل إغلاق هذه النافذة، وإلا فستُفقد تعديلاتك غير المحفوظة."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "تعذر حفظ تعديلاتك في {documentPath}. توجد نسخة استرداد على هذا الجهاز."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "لم يتغير ملفك. يبحث «تحقّق مرة أخرى» في السحابة أولاً، ولا يرفع الملف إلا إذا كان ذلك لن يؤدي إلى تكرار المستند أو الكتابة فوق التغييرات."
 

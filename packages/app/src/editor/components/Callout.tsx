@@ -102,7 +102,8 @@ function normalizeType(raw: CalloutType | string | undefined): CalloutType {
 export function Callout(props: CalloutProps) {
   const { t } = useLingui();
   const type = normalizeType(props.type);
-  const typeLabel = props.collapsible ? propertyChoices.get(type) : undefined;
+  const choice = propertyChoices.get(type);
+  const typeLabel = choice && t(choice);
   const Icon = resolveIcon(props.icon, type);
   const rootStyle: React.CSSProperties = props.color
     ? ({ ['--callout-type-color' as string]: props.color } as React.CSSProperties)
@@ -118,7 +119,7 @@ export function Callout(props: CalloutProps) {
           className="callout-title"
           ariaLabel={t`Title`}
           placeholder={t`Add title`}
-          summaryPlaceholder={typeLabel && t(typeLabel)}
+          summaryPlaceholder={props.collapsible ? typeLabel : undefined}
           insideSummary={props.collapsible === true}
         />
       </span>
@@ -144,7 +145,13 @@ export function Callout(props: CalloutProps) {
   }
 
   return (
-    <div dir="auto" className="callout callout-static" data-callout-type={type} style={rootStyle}>
+    <div
+      dir="auto"
+      {...(props.title ? {} : { role: 'group', 'aria-label': typeLabel })}
+      className="callout callout-static"
+      data-callout-type={type}
+      style={rootStyle}
+    >
       {header}
       <div className="callout-body">{props.children}</div>
     </div>

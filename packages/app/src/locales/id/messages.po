@@ -20282,6 +20282,9 @@ msgstr "Perubahan Anda tidak dapat disimpan di perangkat ini. Biarkan tab ini te
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Perubahan Anda tidak dapat disimpan di perangkat ini. Coba lagi sebelum menutup jendela ini, atau perubahan yang belum disimpan akan hilang."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "Perubahan Anda tidak dapat disimpan ke {documentPath}. Salinan pemulihan tersedia di perangkat ini."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Berkas Anda tidak berubah. Periksa lagi memeriksa cloud terlebih dahulu dan hanya mengunggah jika itu tidak dapat menduplikasi dokumen atau menimpa perubahan."
 

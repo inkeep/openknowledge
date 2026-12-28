@@ -1231,7 +1231,13 @@ function EditorAreaInner({
     informationIntentOpen: docPanelIntentOpen,
     preferredSidebar,
   };
-  function adoptDraggedDocPanelWidth(widthPx: number) {
+  function rememberDocPanelWidth(widthPx: number) {
+    docPanelWidthPxRef.current = widthPx;
+    debouncedWriteDocPanelWidth(widthPx);
+    if (!isDraggingDocHandleRef.current) {
+      setPreferredDocPanelWidthPx(widthPx);
+      return;
+    }
     const liveCardPx = liveEditorCardWidthPxRef.current ?? editorCardWidthPx;
     const liveInnerPx = liveInnerWidthPxRef.current ?? innerWidthPx;
     const crossesThreshold =
@@ -2233,11 +2239,8 @@ function EditorAreaInner({
         if (docSlotPresent) {
           setIsCollapsed(size.asPercentage === 0);
         }
-        if (size.inPixels > 0 && isDraggingDocHandleRef.current) {
-          docPanelWidthPxRef.current = size.inPixels;
-          adoptDraggedDocPanelWidth(size.inPixels);
-          debouncedWriteDocPanelWidth(size.inPixels);
-        }
+        if (size.inPixels > 0 && isDraggingDocHandleRef.current)
+          rememberDocPanelWidth(size.inPixels);
         reclaimHiddenDocPanel(docSlotPresent, size.inPixels);
       }}
       inert={!docSlotPresent || isCollapsed}
@@ -2315,6 +2318,22 @@ function EditorAreaInner({
             groupRef={innerGroupRef}
             data-editor-row="inner"
             onLayoutChange={adoptLibraryDrag}
+            onLayoutChanged={(layout, { isUserInteraction }) => {
+              if (!isUserInteraction || isDraggingDocHandleRef.current) return;
+              const percent = layout[DOC_PANEL_ID];
+              if (percent === 0) {
+                writeDocPanelIntent(false);
+                const reopener = document.querySelector<HTMLElement>('[data-doc-panel-toggle]');
+                (reopener ?? terminalEditorRegion)?.focus({ preventScroll: true });
+                return;
+              }
+              const space = resolveInnerGroupPxWidth();
+              if (space === null) return;
+              const chosenPx = Math.round((space * percent) / 100);
+              const widestDockedPx =
+                (liveInnerWidthPxRef.current ?? Infinity) - DOCUMENT_MIN_WIDTH_PX - 1;
+              rememberDocPanelWidth(Math.floor(Math.min(chosenPx, widestDockedPx)));
+            }}
             data-dragging={isDraggingDocHandle || undefined}
           >
             {docPanelSide === 'start' ? docSlot : null}

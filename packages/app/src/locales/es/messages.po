@@ -20282,6 +20282,9 @@ msgstr "No se pudieron guardar tus cambios en este dispositivo. Mantén esta pes
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "No se pudieron guardar tus cambios en este dispositivo. Inténtalo de nuevo antes de cerrar esta ventana o perderás los cambios sin guardar."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "No se pudieron guardar tus cambios en {documentPath}. Hay una copia de recuperación en este dispositivo."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Tu archivo no ha cambiado. Volver a comprobar busca primero en la nube y solo lo sube si eso no puede duplicar el documento ni sobrescribir cambios."
 

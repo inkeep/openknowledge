@@ -9,6 +9,7 @@ import { listedDocumentEditorKind } from '@/components/document-editor-kind';
 import { renderEntityName } from '@/components/entity-name';
 import { RecoveryVersionDetail, recoveredEditActions } from '@/components/RecoveredEditActions';
 import { pageLabelOf } from '@/lib/listed-entry';
+import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 import { brainCapabilities, resolveStorageNamespace } from '../lib/brain-capabilities';
@@ -122,6 +123,19 @@ type RecoverySaveStep = 'create' | 'receipt' | 'notify' | 'navigate' | 'remove';
 
 function recoveredEditMessage(edit: RecoveredEdit) {
   const documentPath = renderEntityName(pageLabelOf(edit.documentPath));
+  if (
+    readLocalSingleFileHost() !== null &&
+    (edit.reason === 'document-changed' ||
+      edit.reason === 'merge-unavailable' ||
+      edit.reason === undefined)
+  )
+    return renderLocalizedMessage(
+      msg({
+        message:
+          'Your edits could not be saved to {documentPath}. A recovery copy is on this device.',
+      }),
+      { documentPath },
+    );
   switch (edit.reason) {
     case 'edit-refused':
       return renderLocalizedMessage(

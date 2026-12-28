@@ -14,6 +14,7 @@ import {
   setRebuildBackup,
   setSetAsideBrainDatabase,
 } from './local-host-upgrade-notices';
+import { readLocalSingleFileHost } from './local-single-file-host';
 import {
   presentedPendingBrain,
   subscribePresentedPendingBrain,
@@ -170,7 +171,9 @@ async function applyShownBrainServer(
   const { answer: facts } = server;
   const editorOpenByteLimit = facts.editorOpenByteLimit ?? null;
   pool.setExpectedServerInstanceId(facts.serverInstanceId);
-  pool.setRecoveryDocumentCreation({ editorOpenByteLimit });
+  pool.setRecoveryDocumentCreation(
+    readLocalSingleFileHost() === null ? { editorOpenByteLimit } : undefined,
+  );
   observeServerVersion({
     runtimeVersion: facts.runtimeVersion,
     protocolVersion: facts.protocolVersion,

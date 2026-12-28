@@ -20282,6 +20282,9 @@ msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ نہیں ہو �
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ نہیں ہو سکیں۔ یہ ونڈو بند کرنے سے پہلے دوبارہ کوشش کریں، ورنہ آپ کی غیر محفوظ شدہ ترامیم ضائع ہو جائیں گی۔"
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "آپ کی ترامیم {documentPath} میں محفوظ نہیں ہو سکیں۔ اس ڈیوائس پر بحالی کی ایک کاپی موجود ہے۔"
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "آپ کی فائل تبدیل نہیں ہوئی۔ دوبارہ جانچیں پہلے کلاؤڈ میں دیکھتا ہے اور صرف تب اپ لوڈ کرتا ہے جب اس سے دستاویز کی نقل نہ بن سکے یا تبدیلیاں اوور رائٹ نہ ہوں۔"
 

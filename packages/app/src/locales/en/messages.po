@@ -20282,6 +20282,9 @@ msgstr "Your edits could not be saved on this device. Keep this tab open and try
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 

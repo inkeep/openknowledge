@@ -20284,6 +20284,9 @@ msgstr "Не удалось сохранить изменения на этом 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Не удалось сохранить изменения на этом устройстве. Повторите попытку, прежде чем закрывать окно, иначе несохранённые изменения будут потеряны."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "Не удалось сохранить ваши правки в {documentPath}. На этом устройстве есть копия для восстановления."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Ваш файл не изменён. «Проверить снова» сначала проверяет облако и загружает файл, только если это не может создать копию документа или перезаписать изменения."
 

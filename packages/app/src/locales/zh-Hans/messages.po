@@ -20282,6 +20282,9 @@ msgstr "无法将你的编辑保存到此设备。请保持此标签页打开，
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "无法将你的编辑保存到此设备。请在关闭此窗口前重试，否则未保存的编辑将会丢失。"
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "无法将你的编辑保存到{documentPath}。此设备上有一份恢复副本。"
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "你的文件没有变化。“重新检查”会先查看云端，只有在不会产生重复文档或覆盖更改时才会上传。"
 

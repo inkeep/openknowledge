@@ -20282,6 +20282,9 @@ msgstr "Vos modifications n’ont pas pu être enregistrées sur cet appareil. G
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Vos modifications n’ont pas pu être enregistrées sur cet appareil. Réessayez avant de fermer cette fenêtre, sinon vos modifications non enregistrées seront perdues."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "Vos modifications n’ont pas pu être enregistrées dans {documentPath}. Une copie de récupération se trouve sur cet appareil."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Votre fichier n’a pas changé. Vérifier à nouveau regarde d'abord dans le cloud et ne l'envoie que si cela ne peut ni dupliquer le document ni écraser des modifications."
 

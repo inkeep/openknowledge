@@ -318,3 +318,16 @@ test('properties left open when the right to edit ends stay closed when it comes
     .toBeInTheDocument();
   expect(properties.query()).toBeNull();
 });
+
+test('an untitled warning names the group in the app language before its text', async () => {
+  mountEditor(
+    '> [!WARNING]\n> Steep trail.\n\n> [!NOTE] Note\n> Pack water.\n\n> [!TIP]+\n> Take breaks.\n',
+  );
+  await expect.element(page.getByText('Take breaks.')).toBeVisible();
+  expect(page.getByRole('group', { name: /^(Warning|Note|Tip)$/ }).elements()).toHaveLength(1);
+  const warning = page.getByRole('group', { name: 'Warning' });
+  expect(warning.element().textContent).toContain('Steep trail.');
+  onTestFinished(() => dynamicActivate('en'));
+  await act(() => dynamicActivate('fr'));
+  await expect.element(page.getByRole('group', { name: 'Avertissement' })).toBeVisible();
+});

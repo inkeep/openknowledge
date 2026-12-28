@@ -20282,6 +20282,9 @@ msgstr "Nie udało się zapisać Twoich zmian na tym urządzeniu. Pozostaw tę k
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Nie udało się zapisać Twoich zmian na tym urządzeniu. Spróbuj ponownie przed zamknięciem tego okna, w przeciwnym razie niezapisane zmiany zostaną utracone."
 
+msgid "Your edits could not be saved to {documentPath}. A recovery copy is on this device."
+msgstr "Nie udało się zapisać zmian w {documentPath}. Na tym urządzeniu jest kopia odzyskiwania."
+
 msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 msgstr "Twój plik się nie zmienił. Sprawdź ponownie najpierw sprawdza chmurę i wysyła plik tylko wtedy, gdy nie może to zduplikować dokumentu ani nadpisać zmian."
 
