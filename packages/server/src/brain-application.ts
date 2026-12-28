@@ -44,6 +44,7 @@ import {
   type DocumentAdmission,
   namespaceAdmissionKey,
 } from './document-admission.ts';
+import type { SettleReceivedEdits } from './received-edits.ts';
 import type { RecentlyRemovedDocs } from './recently-removed-docs.ts';
 import { endedResident } from './resident-binding.ts';
 import type { ContentPathAdmission } from './server-content-policy.ts';
@@ -145,6 +146,7 @@ export function writeBrainContent(
 }
 
 interface BrainApplicationBaseOptions {
+  settleReceivedEdits: SettleReceivedEdits;
   assetStore?: Pick<AssetStore, 'get'>;
   searchService?: SearchService;
   hocuspocus: Hocuspocus;
@@ -224,6 +226,12 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         owner,
         ended,
       ));
+  const admitEdit =
+    admitResident &&
+    (async (name: DocumentPath, document: Document) => {
+      await options.settleReceivedEdits(name);
+      return admitResident(name, document);
+    });
   const documentReadService = createDocumentReadService({
     hocuspocus,
     docRegistry,
@@ -450,6 +458,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
           persistence,
           historyStore,
           residentCapacity: options.residentCapacity,
+          settleReceivedEdits: options.settleReceivedEdits,
           ...(admitResident === undefined ? {} : { admitDocument: admitResident }),
         },
         resolveEmbed && !input.embedResolver
@@ -542,7 +551,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
     settleExecCommit: lifecycle.settleExecCommit,
     rewriteRenameReferences: lifecycle.rewriteRenameReferences,
     tallyRenameReferences: lifecycle.tallyRenameReferences,
-    admitDocument: admitResident,
+    admitDocument: admitEdit,
     writeContent: async (
       session: Parameters<typeof writeBrainContent>[1],
       name: DocumentPath,
@@ -676,7 +685,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
           persistence,
           docRegistry,
           resolveEmbed,
-          ...(admitResident === undefined ? {} : { admitDocument: admitResident }),
+          ...(admitEdit === undefined ? {} : { admitDocument: admitEdit }),
           ...(options.agentWriteDisk === undefined
             ? {}
             : { agentWriteDisk: options.agentWriteDisk }),

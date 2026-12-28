@@ -11,6 +11,7 @@ import { replaceRawBody } from './bridge-intake.ts';
 import { isTextOnlyDoc } from './cc1-broadcast.ts';
 import type { AdmissionOwner } from './document-admission.ts';
 import type { precomputeParse } from './parse-pool.ts';
+import type { SettleReceivedEdits } from './received-edits.ts';
 import { ResidentLimitError } from './resident-limit.ts';
 import type { PairedWriteOrigin } from './server-observers.ts';
 import { StageDocument } from './stage-document.ts';
@@ -48,6 +49,7 @@ export async function rollbackBrainDocument(
     residentCapacity:
       | Pick<BrainResidentCapacity, 'loadingCharge' | 'reserve' | 'refuseVersionRestore'>
       | undefined;
+    settleReceivedEdits: SettleReceivedEdits;
     admitDocument?: (name: DocumentPath, document: Document) => Promise<AdmissionOwner>;
   },
   input: BrainRollbackRequest,
@@ -75,6 +77,7 @@ export async function rollbackBrainDocument(
   }
   const capture = deps.persistence.captureAgentWrite;
   if (!capture) return { ok: false, reason: 'not-configured' } as const;
+  await deps.settleReceivedEdits(path);
   const open = deps.hocuspocus.documents.get(path);
   const capacity = open ? undefined : deps.residentCapacity;
   const loadingBytes = capacity && (await capacity.loadingCharge(path));

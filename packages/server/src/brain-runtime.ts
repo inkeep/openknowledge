@@ -182,7 +182,11 @@ import {
   brainPublicApiFamilyOf,
 } from './public-api/host.ts';
 import { publicBrainActions } from './public-brain-actions.ts';
-import { type ReleaseHeldEdits, settleReceivedEditsOf } from './received-edits.ts';
+import {
+  type ReleaseHeldEdits,
+  settleReceivedEditsOf,
+  trackClosingEdits,
+} from './received-edits.ts';
 import { RecentlyRemovedDocs } from './recently-removed-docs.ts';
 import {
   createReleasedDocumentGrace,
@@ -1262,6 +1266,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       });
     if (embedRefresh) startupCleanup.push(() => embedRefresh.close());
     const application = createBrainApplication({
+      settleReceivedEdits,
       readOnlySkillNames:
         options.localSkills === undefined
           ? HOSTED_READ_ONLY_SKILL_NAMES
@@ -1484,6 +1489,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         },
         async connected({ connection, documentName }) {
           if (!isSystemDoc(documentName)) {
+            trackClosingEdits(connection);
             connection.sendStateless(fragmentFormatNotice(fragmentFormat));
             return;
           }

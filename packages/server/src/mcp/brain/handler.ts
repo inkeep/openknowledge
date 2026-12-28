@@ -329,6 +329,7 @@ export function brainRuntimeExecDeps(
     afterExec: application.agentWriteDisk?.afterExec,
     commit: {
       ...deps.commit,
+      settleReceivedEdits: runtime.settleReceivedEdits,
       connectionPresence: application.sessionManager,
       agentCreates: application.sessionManager,
       ...(runtime.admission === undefined ? {} : { admission: runtime.admission }),

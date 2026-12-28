@@ -37,6 +37,7 @@ import {
 } from '../document-admission.ts';
 import { cloudflareMessageKind, UnconfirmedSaveError } from '../operation-error-kind.ts';
 import { holdsPendingFragmentContent } from '../pending-fragment-content.ts';
+import type { SettleReceivedEdits } from '../received-edits.ts';
 import { getLogger } from '../runtime-logger.ts';
 import type { ContentPathAdmission } from '../server-content-policy.ts';
 import { getConvergedFragmentWitness } from '../server-observers.ts';
@@ -126,6 +127,7 @@ export interface StagedCommitDeps {
     request: ExecCatalogRequest,
   ) => Promise<T>;
   readonly admission?: DocumentAdmission;
+  readonly settleReceivedEdits?: SettleReceivedEdits;
   readonly findSymlink?: SymlinkFinder;
   readonly findDiskLink?: DiskLinkFinder;
   readonly docsThroughLink?: (linkPath: string) => readonly string[];
@@ -937,6 +939,8 @@ async function commitStoredChanges(
   }[] = [];
   let encodedBytes = 0;
   for (const document of documents) {
+    if (document.documentPath !== undefined)
+      await deps.settleReceivedEdits?.(document.documentPath);
     const documentName = document.path;
     const writerEpoch =
       writer?.paths.has(documentName) === true &&
