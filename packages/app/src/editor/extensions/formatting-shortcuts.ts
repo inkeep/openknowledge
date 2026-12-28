@@ -1,8 +1,9 @@
 import { type Editor, Extension, getMarkType } from '@tiptap/core';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, Selection } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
-import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
+import { dispatchAsOwnUndoStep, runAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
 
 const CLEARABLE_FORMAT_MARKS = [
   'strong',
@@ -81,6 +82,30 @@ export const FormattingShortcuts = Extension.create({
 
   onCreate() {
     watchKeyboardLayout();
+  },
+
+  dispatchTransaction({ transaction, next }) {
+    if (transaction.steps.length < 2) return next(transaction);
+    const [input, ...format] = transaction.steps;
+    if (!(input instanceof ReplaceStep) || input.slice.size !== 1) return next(transaction);
+    const { state } = this.editor;
+    const rules = state.plugins.find(
+      (plugin) => plugin.spec.isInputRules && transaction.getMeta(plugin),
+    );
+    const manager = undoManagerOf(state);
+    if (!rules || !manager || !/^[*`_~=]$/.test(transaction.getMeta(rules).text))
+      return next(transaction);
+
+    const typed = state.tr.step(input);
+    if (!state.applyTransaction(typed).state.doc.eq(typed.doc)) return next(transaction);
+
+    next(typed);
+    const tr = this.editor.state.tr;
+    for (const step of format) tr.step(step);
+    tr.setSelection(Selection.fromJSON(tr.doc, transaction.selection.toJSON()));
+    tr.setStoredMarks(transaction.storedMarks);
+    tr.setMeta(rules, transaction.getMeta(rules));
+    runAsOwnUndoStep(manager, () => next(tr));
   },
 
   addKeyboardShortcuts() {

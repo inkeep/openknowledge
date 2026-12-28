@@ -120,6 +120,17 @@ describe('typing after a change to the properties of a block component', () => {
     await userEvent.keyboard(text);
   }
 
+  test('inserts a whole word inside a title', async () => {
+    const editor = mountEditor('<Callout title="Team trip">\n\nInside\n\n</Callout>\n');
+    await renderedCalloutParagraph();
+    await selectAndOpen(editor, 'Callout');
+    const title = page.getByRole('dialog').getByRole('textbox', { name: 'Title' });
+    await userEvent.click(title);
+    await userEvent.keyboard('{End}{ArrowLeft>4/}ski ');
+
+    expect(manager.serialize(editor.getJSON())).toContain('title="Team ski trip"');
+  });
+
   test.each([
     ['below text, inserted and closed with Escape', 'Notes\n\n', openAsAnInsertDoes, pressEscape],
     ['below text, inserted and closed with Enter', 'Notes\n\n', openAsAnInsertDoes, pressEnter],

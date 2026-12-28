@@ -1,16 +1,24 @@
 import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import { createElement } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import {
   dispatchClipboardEvent,
   markdown,
   mountClipboardEditor,
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
 import { createEditorClipboard } from '../../src/editor/clipboard/editor-clipboard';
-import { insertLocal, textPosition } from '../../src/editor/editor-rig.test-helper';
+import { EditorContent } from '../../src/editor/EditorContent';
+import {
+  insertLocal,
+  joinQuickChangesIntoOneUndoStep,
+  textPosition,
+} from '../../src/editor/editor-rig.test-helper';
 import { headingAnchorTargets } from '../../src/editor/extensions/heading-anchors';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
@@ -1019,4 +1027,126 @@ describe.each<[string, Shown[]]>([
 
     expect(shown(editor)).toEqual(converted);
   });
+});
+
+test.each([
+  ['**ten**', 'strong'],
+  ['__ten__', 'strong'],
+  ['*ten*', 'emphasis'],
+  ['_ten_', 'emphasis'],
+  ['`ten`', 'code'],
+  ['~~ten~~', 'strike'],
+  ['==ten==', 'highlight'],
+])('Undo restores the signs in %s and Redo restores the format', async (typed, mark) => {
+  const { editor } = openPage();
+  joinQuickChangesIntoOneUndoStep(editor);
+  await userEvent.keyboard(`First{Enter}Second{Enter}Cost ${typed}`);
+  const formatted = editor.state.doc;
+
+  await undo();
+  expect(editor.getText()).toBe(`First\n\nSecond\n\nCost ${typed}`);
+
+  await redo();
+  expect(editor.state.doc.eq(formatted)).toBe(true);
+  expect(editor.state.doc.lastChild?.lastChild?.marks.map((m) => m.type.name)).toEqual([mark]);
+});
+
+test('Undo restores typed signs even when the word is already bold', async () => {
+  const { editor } = openPage();
+  joinQuickChangesIntoOneUndoStep(editor);
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}before **ten**');
+
+  await undo();
+  expect(formatted(editor)).toEqual([['before **ten**', ['strong']]]);
+});
+
+test('Backspace right after typing **ten** gives the signs back', async () => {
+  const { editor } = openPage();
+  await type('Cost **ten**');
+  expect(formatted(editor)).toContainEqual(['ten', ['strong']]);
+
+  await userEvent.keyboard('{Backspace}');
+  expect(formatted(editor)).toEqual([['Cost **ten**', []]]);
+});
+
+test('the closing sign formats as the first edit inside a saved component', async () => {
+  const { editor } = openPage('<Callout>\n\nCost `ten\n\n</Callout>\n');
+  joinQuickChangesIntoOneUndoStep(editor);
+  renderWithPersonalSettings(createElement(EditorContent, { editor }));
+  await expect.element(page.getByText('Cost `ten')).toBeVisible();
+  editor.commands.setTextSelection(textPosition(editor, 'Cost') + 'Cost `ten'.length);
+  editor.view.focus();
+  await type('`');
+  expect(formatted(editor)).toEqual([
+    ['Cost ', []],
+    ['ten', ['code']],
+  ]);
+
+  await userEvent.keyboard('{Backspace}');
+  expect(formatted(editor)).toEqual([
+    ['Cost ', []],
+    ['te', ['code']],
+  ]);
+
+  await undo();
+  expect(formatted(editor)).toEqual([['Cost `ten', []]]);
+});
+
+test.each([
+  ['`', 'code'],
+  ['*', 'emphasis'],
+])(
+  'the closing %s formats its own word when it also fills up a shorter row above',
+  async (sign, mark) => {
+    const { editor, page } = openPage();
+    joinQuickChangesIntoOneUndoStep(editor);
+    const saved = new Y.Doc();
+    onTestFinished(() => saved.destroy());
+    const table = `| Item | Note |\n| - | - |\n| Read Cost ${sign}ten | Ada | Late |\n`;
+    prosemirrorJSONToYXmlFragment(
+      editor.schema,
+      markdown.parse(table),
+      saved.getXmlFragment('default'),
+    );
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(saved), 'the saved page');
+    const headings = () => editor.view.dom.querySelectorAll('th').length;
+    expect(headings()).toBe(2);
+    editor.commands.setTextSelection(textPosition(editor, 'Read') + `Read Cost ${sign}ten`.length);
+
+    await type(sign);
+    expect(headings()).toBe(3);
+    expect(formatted(editor)).toEqual([
+      ['ItemNoteRead Cost ', []],
+      ['ten', [mark]],
+      ['AdaLate', []],
+    ]);
+
+    await userEvent.keyboard('{Backspace}');
+    expect(formatted(editor)).toEqual([
+      ['ItemNoteRead Cost ', []],
+      ['te', [mark]],
+      ['AdaLate', []],
+    ]);
+    await type('n!');
+    expect(editor.state.doc.textContent).toBe('ItemNoteRead Cost ten!AdaLate');
+
+    await undo();
+    expect(formatted(editor)).toEqual([[`ItemNoteRead Cost ${sign}tenAdaLate`, []]]);
+  },
+);
+
+test('Undo restores the signs when a dead key composed the closing one', async () => {
+  const { editor } = openPage();
+  joinQuickChangesIntoOneUndoStep(editor);
+  await userEvent.keyboard('First{Enter}Cost `ten');
+  await cdp().send('Input.imeSetComposition', { text: '`', selectionStart: 1, selectionEnd: 1 });
+  expect(editor.view.composing).toBe(true);
+  await cdp().send('Input.insertText', { text: '`' });
+  await expect.poll(() => formatted(editor)).toContainEqual(['ten', ['code']]);
+
+  await undo();
+  expect(editor.getText()).toBe('First\n\nCost `ten`');
+
+  await redo();
+  expect(formatted(editor)).toContainEqual(['ten', ['code']]);
 });

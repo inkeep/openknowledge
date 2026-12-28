@@ -122,18 +122,34 @@ export function PropPanel({
   const autoFocusedPropName = focusProp ?? getAutoFocusedPropName(descriptor.props);
 
   const [advancedOpen, setAdvancedOpen] = useState(() => readAdvancedOpenState(descriptor.name));
+  const [entered, setEntered] = useState<{ name: string; value: unknown } | null>(null);
+  if (entered && entered.value === values[entered.name]) setEntered(null);
 
   if (editableProps.length === 0) return null;
 
+  function shownValue(name: string): unknown {
+    return entered?.name === name ? entered.value : values[name];
+  }
+
+  function changeValue(name: string, value: unknown) {
+    setEntered({ name, value });
+    onChange(name, value);
+  }
+
   return (
-    <div data-prop-panel="" className="flex flex-col gap-4 py-2 text-sm">
+    <div
+      role="presentation"
+      data-prop-panel=""
+      className="flex flex-col gap-4 py-2 text-sm"
+      onBlur={() => setEntered(null)}
+    >
       {commonProps.map((propDef) => (
         <PropControl
           key={propDef.name}
           propDef={propDef}
-          value={values[propDef.name]}
+          value={shownValue(propDef.name)}
           values={values}
-          onChange={(v) => onChange(propDef.name, v)}
+          onChange={(v) => changeValue(propDef.name, v)}
           pickUploadTarget={pickUploadTarget}
           onDismiss={onDismiss}
           isAutoFocused={propDef.name === autoFocusedPropName}
@@ -168,9 +184,9 @@ export function PropPanel({
                 <PropControl
                   key={propDef.name}
                   propDef={propDef}
-                  value={values[propDef.name]}
+                  value={shownValue(propDef.name)}
                   values={values}
-                  onChange={(v) => onChange(propDef.name, v)}
+                  onChange={(v) => changeValue(propDef.name, v)}
                   pickUploadTarget={pickUploadTarget}
                   onDismiss={onDismiss}
                   isAutoFocused={propDef.name === autoFocusedPropName}
@@ -591,7 +607,7 @@ function PropControl({
             id={numberId}
             type="number"
             inputMode="numeric"
-            value={value != null ? String(value) : ''}
+            value={typeof value === 'number' ? value : authoredText(value)}
             onChange={(e) => {
               const raw = e.target.value;
               if (raw === '') {

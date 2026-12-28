@@ -139,6 +139,98 @@ test('Enter in any single-line field is done with Properties, and no other key i
   }
 });
 
+test.each<[string, PropDef, string | number, string, string | number, string | number]>([
+  [
+    'text',
+    { name: 'title', type: 'string', required: false },
+    'Reading list',
+    'XY1',
+    'ReaXY1ding list',
+    'Books',
+  ],
+  [
+    'size',
+    { name: 'width', type: 'string', required: false, cssLengthInput: true, advanced: true },
+    '320px',
+    '55',
+    '32055px',
+    '9px',
+  ],
+  [
+    'icon',
+    { name: 'icon', type: 'string', required: false, iconPicker: true },
+    'my icon',
+    'XY1',
+    'my XY1icon',
+    'a',
+  ],
+  [
+    'color',
+    { name: 'color', type: 'string', required: false, colorPicker: true },
+    '#F05032',
+    '99',
+    '#F0995032',
+    'red',
+  ],
+  ['number', { name: 'count', type: 'number', required: false }, 12345, '99', 1239945, 7],
+])(
+  'what is typed in the middle of a %s stays together until the page has it',
+  async (_kind, prop, start, keys, end, later) => {
+    const onChange = vi.fn();
+    const panel = (value: unknown) => (
+      <PropPanel
+        descriptor={componentWith([prop])}
+        values={{ [prop.name]: value }}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = renderWithI18n(panel(start));
+    if (prop.advanced) await userEvent.click(page.getByRole('button', { name: /^Advanced/ }));
+    const field = page.getByLabelText(new RegExp(`^${prop.name}$`, 'i'));
+    await userEvent.click(field);
+    await userEvent.keyboard(`{Home}{ArrowRight>3/}${keys}`);
+    expect(field.element()).toHaveValue(end);
+    expect(onChange).toHaveBeenLastCalledWith(prop.name, end);
+
+    rerender(panel(end));
+    rerender(panel(later));
+    expect(field.element()).toHaveValue(later);
+  },
+);
+
+test('a number that begins with a zero for a moment keeps the cursor in front', async () => {
+  const onChange = vi.fn();
+  const width: PropDef = { name: 'width', type: 'number', required: false };
+  const panel = (value: number) => (
+    <PropPanel descriptor={componentWith([width])} values={{ width: value }} onChange={onChange} />
+  );
+  const { rerender } = renderWithI18n(panel(1024));
+  const field = page.getByLabelText('Width');
+  await userEvent.click(field);
+  await userEvent.keyboard('{Home}{Delete}');
+  expect(onChange).toHaveBeenLastCalledWith('width', 24);
+  rerender(panel(24));
+
+  await userEvent.keyboard('2');
+  expect(field.element()).toHaveValue(2024);
+  expect(onChange).toHaveBeenLastCalledWith('width', 2024);
+});
+
+test('an address field that is left shows the address the page took', async () => {
+  const onChange = vi.fn();
+  const panel = (src: string) => (
+    <PropPanel descriptor={PICTURE} values={{ src }} onChange={onChange} />
+  );
+  const { rerender } = renderWithI18n(panel('a.png'));
+  const field = page.getByLabelText('Src');
+  await userEvent.fill(field, 'file:///diagram.png');
+  await userEvent.tab();
+  expect(onChange).toHaveBeenLastCalledWith('src', 'file:///diagram.png');
+
+  rerender(panel('#'));
+  expect(field.element()).toHaveValue('#');
+});
+
 test('choosing a value writes it, choosing the unset choice or turning a switch off writes that, and Advanced stays open', async () => {
   const onChange = vi.fn();
   const view = renderWithI18n(

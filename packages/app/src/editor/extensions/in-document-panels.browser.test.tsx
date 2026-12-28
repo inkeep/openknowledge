@@ -109,6 +109,21 @@ test('Inline Math Properties left open is open again when its document returns, 
 
 const MATH = { type: 'mathInline', attrs: { formula: 'x^2' } };
 
+test('an open formula follows a change to the page after typing in the middle', async () => {
+  editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(MATH) });
+  renderWithI18n(<Documents shown="notes" />);
+  editor.commands.setNodeSelection('before '.length + 1);
+  const field = page.getByRole('dialog').getByRole('textbox');
+  await userEvent.click(field);
+  await userEvent.keyboard('{Home}12');
+  expect(field.element()).toHaveValue('12x^2');
+
+  editor.view.dispatch(
+    editor.state.tr.setNodeAttribute(editor.state.selection.from, 'formula', 'y'),
+  );
+  await expect.element(field).toHaveValue('y');
+});
+
 test('closing Inline Math Properties with Escape puts the cursor right after the formula', async () => {
   editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(MATH) });
   renderWithI18n(<Documents shown="notes" />);

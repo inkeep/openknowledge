@@ -4,6 +4,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
+import { textPosition } from '../../src/editor/editor-rig.test-helper';
 
 async function openAtStart(source: string) {
   const editor = await mountClipboardEditor(source);
@@ -19,14 +20,42 @@ test.each([
   ['```{Enter}', '```'],
   ['```ts ', '```ts'],
   ['```c++ ', '```c++'],
-  ['~~~python{Enter}', '```python'],
-  ['````md{Enter}', '```md'],
+  ['~~~python{Enter}', '~~~python'],
+  ['````md{Enter}', '````md'],
 ])('typing %s and then code makes a block that opens with %s', async (typed, opener) => {
   const editor = await openAtStart('');
 
   await userEvent.keyboard(`${typed}x = 1`);
 
-  expect(markdown.serialize(editor.getJSON())).toBe(`${opener}\nx = 1\n\`\`\`\n`);
+  const fence = opener.replace(/[^`~].*/, '');
+  expect(markdown.serialize(editor.getJSON())).toBe(`${opener}\nx = 1\n${fence}\n`);
+});
+
+test('a shorter fence and other signs typed inside a code block stay in it', async () => {
+  const editor = await openAtStart('');
+  const example = '```js\nx = 1\n```\n~~~~';
+
+  await userEvent.keyboard(`\`\`\`\`md{Enter}${example.replaceAll('\n', '{Enter}')}{Enter}`);
+  await userEvent.keyboard('````{Enter}After');
+
+  expect(markdown.serialize(editor.getJSON())).toBe(`\`\`\`\`md\n${example}\n\`\`\`\`\n\nAfter\n`);
+});
+
+test.each([
+  ['a list', '- ```js\n  run\n  ```\n', '- ```js\n  run\n  ```\n  After\n'],
+  ['a quote', '> ```js\n> run\n> ```\n', '> ```js\n> run\n> ```\n>\n> After\n'],
+  [
+    'a callout',
+    '<Callout>\n\n```js\nrun\n```\n\n</Callout>\n',
+    '<Callout>\n  ```js\n  run\n  ```\n\n  After\n</Callout>\n',
+  ],
+])('a closing fence longer than the opening one closes a block in %s', async (_, source, after) => {
+  const editor = await openAtStart(source);
+  editor.commands.setTextSelection(textPosition(editor, 'run') + 'run'.length);
+
+  await userEvent.keyboard('{Enter}````{Enter}After');
+
+  expect(markdown.serialize(editor.getJSON())).toBe(after);
 });
 
 test('three backticks stay text until the line is finished', async () => {

@@ -1,9 +1,12 @@
 import { act } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
 import { expect, onTestFinished, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { EditorContent } from '../EditorContent';
+import { joinQuickChangesIntoOneUndoStep } from '../editor-rig.test-helper';
 import { sharedExtensions } from './shared';
 
 async function layoutCount() {
@@ -13,13 +16,74 @@ async function layoutCount() {
   return layouts.value;
 }
 
-function mountEditor() {
-  const editor = new Editor({ extensions: sharedExtensions });
+function mountEditor(extensions = sharedExtensions) {
+  const editor = new Editor({ extensions });
   onTestFinished(() => editor.destroy());
   const view = renderWithPersonalSettings(<EditorContent editor={editor} />);
   onTestFinished(() => view.unmount());
   return editor;
 }
+
+test.each([
+  ['```', 'run', '```'],
+  ['~~~~', 'run', '~~~~'],
+  ['```', 'run', '   ``` \t '],
+  ['```', '```js\nrun\n```', '```'],
+  ['```', '````md\ntext\n```\nmore\n````', '```'],
+])(
+  'Enter closes a block opened with %s around %j at a final line %j as one undo step',
+  async (fence, code, closing) => {
+    const document = new Y.Doc();
+    onTestFinished(() => document.destroy());
+    const editor = mountEditor([...sharedExtensions, Collaboration.configure({ document })]);
+    joinQuickChangesIntoOneUndoStep(editor);
+    editor.view.focus();
+    await userEvent.keyboard(`${fence}md{Enter}`);
+    editor.commands.insertContent({ type: 'text', text: `${code}\n${closing}` });
+    await userEvent.keyboard('{Enter}');
+    expect(editor.state.doc.child(0).textContent).toBe(code);
+    expect(editor.state.selection.$from.parent.type.name).toBe('paragraph');
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(editor.state.doc.child(0).textContent).toBe(`${code}\n${closing}`);
+    expect(editor.state.doc.childCount).toBe(1);
+  },
+);
+
+test.each([
+  ['```more', 4, '```\nmore'],
+  ['```\nmore', 4, '```\n\nmore'],
+  ['more~~~', 8, 'more~~~\n'],
+  ['    ```', 8, '    ```\n'],
+  ['``` more', 9, '``` more\n'],
+  ['```js\nrun\n```', 14, '```js\nrun\n```\n'],
+  ['```\none\n```\n\n```\ntwo\n```', 25, '```\none\n```\n\n```\ntwo\n```\n'],
+  ['````md\ntext\n```\nmore\n````', 26, '````md\ntext\n```\nmore\n````\n'],
+  ['```\n``` aaa\n```', 16, '```\n``` aaa\n```\n'],
+])('Enter keeps a literal fence in %j', async (text, position, expected) => {
+  const editor = mountEditor();
+  editor.commands.setCodeBlock();
+  editor.commands.insertContent({ type: 'text', text });
+  editor.commands.setTextSelection(position);
+  editor.view.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(editor.state.doc.child(0).textContent).toBe(expected);
+});
+
+test.each([
+  [{ fenceLength: 4 }, '```'],
+  [{ fenceDelimiter: '~' }, '```'],
+  [{ sourceStyle: 'indented' }, '```'],
+  [{ fenceDelimiter: '~' }, '~~~text title="`x`"\nrun\n~~~'],
+])('Enter in a block with %j keeps %j', async (opening, text) => {
+  const editor = mountEditor();
+  editor.commands.setNode('codeBlock', opening);
+  editor.commands.insertContent({ type: 'text', text });
+  editor.commands.setTextSelection(text.length + 1);
+  editor.view.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(editor.state.doc.child(0).textContent).toBe(`${text}\n`);
+});
 
 test('a third Enter after code removes the two blank lines and continues below', async () => {
   const editor = mountEditor();
