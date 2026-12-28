@@ -1,5 +1,3 @@
-import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/extensions/shared';
-import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { type ResolvedPos, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
@@ -10,6 +8,7 @@ import { sliceContainsClipboardOmitted } from './comment-scrub.ts';
 import { createCopyCutHandler } from './handle-copy.ts';
 import { canLinkSelection, createHandleDrop, createHandlePaste } from './handle-paste.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
+import { createClipboardMarkdownManager } from './markdown.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
 import {
   codeOfOneBlock,
@@ -124,11 +123,7 @@ export function createEditorClipboard(deps: {
 }): EditorClipboard {
   installShiftTracker();
   watchClipboardCopies();
-  const mdManager = new MarkdownManager({
-    extensions: coreExtensions,
-    unknownComponents: 'source',
-    deriveStructuralFreshness: true,
-  });
+  const mdManager = createClipboardMarkdownManager();
   let activeCopy: { view: EditorView; slice: Slice } | undefined;
   const text = createClipboardTextSerializer({ mdManager });
   const html = createClipboardHtmlSerializer({

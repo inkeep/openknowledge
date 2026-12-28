@@ -1,3 +1,4 @@
+import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -350,6 +351,133 @@ test.each(underEach(serverLacksSomething))(
     const page = await openServedPage({ holds: savedInBothViews });
     await happens(page);
     expect(await offeredAfterDeletion(page, whenDeleted)).toEqual([...offered].sort());
+  },
+);
+
+const typesInSource = (page: ServedPage) => page.types('Typed.\n');
+const typesOnThePage = (page: ServedPage) =>
+  page.paragraph.insert(page.paragraph.length, ' Typed.');
+
+function typesOnThePageAndUndoes(page: ServedPage): void {
+  const history = new Y.UndoManager(page.document.getXmlFragment('default'));
+  typesOnThePage(page);
+  history.undo();
+  history.destroy();
+}
+
+function changesProperty(page: ServedPage): void {
+  const properties = bindFrontmatterDoc(page.entry.provider);
+  expect(properties.patch({ title: 'Lunch' })).toMatchObject({ ok: true });
+  properties.dispose();
+}
+
+interface UnsentText {
+  readonly when: string;
+  readonly brain?: BrainPlace;
+  readonly holds?: (page: Y.Doc) => void;
+  readonly online?: (page: ServedPage) => void;
+  readonly offline: (page: ServedPage) => Promise<void> | void;
+  readonly lacksSourceText: boolean;
+}
+
+const unsentText: UnsentText[] = [
+  { when: 'nothing was typed', offline: () => {}, lacksSourceText: false },
+  { when: 'someone typed in Markdown', offline: typesInSource, lacksSourceText: true },
+  {
+    when: 'someone replaced the whole Markdown, properties included, in one go',
+    offline: (page) => {
+      page.source.delete(0, page.source.length);
+      page.source.insert(0, '---\ntitle: Lunch\n---\nTyped.\n');
+    },
+    lacksSourceText: true,
+  },
+  { when: 'someone typed on the page', offline: typesOnThePage, lacksSourceText: false },
+  {
+    when: 'someone changed a property and typed on the page',
+    holds: (page) => {
+      savedInBothViews(page);
+      page.getText('source').insert(0, '---\ntitle: Picnic\n---\n');
+    },
+    offline: (page) => {
+      changesProperty(page);
+      typesOnThePage(page);
+    },
+    lacksSourceText: false,
+  },
+  {
+    when: 'someone typed in both',
+    offline: (page) => {
+      typesInSource(page);
+      typesOnThePage(page);
+    },
+    lacksSourceText: true,
+  },
+  {
+    when: 'someone typed in Markdown, then typed on the page and undid that',
+    offline: (page) => {
+      typesInSource(page);
+      typesOnThePageAndUndoes(page);
+    },
+    lacksSourceText: true,
+  },
+  {
+    when: 'someone typed in Markdown and deleted that again, then typed on the page',
+    offline: (page) => {
+      typesInSource(page);
+      page.source.delete(`${PAGE}\n`.length, 'Typed.\n'.length);
+      typesOnThePage(page);
+    },
+    lacksSourceText: false,
+  },
+  {
+    when: 'someone only deleted words in Markdown',
+    offline: (page) => page.source.delete(0, 'Saved '.length),
+    lacksSourceText: false,
+  },
+  {
+    when: 'the server had carried Markdown to the page without saving it, and more was typed in Markdown',
+    brain: 'this computer',
+    online: (page) => {
+      page.server.saves(page);
+      typesInSource(page);
+      page.server.takes();
+      paragraphOf(page.server.page).insert(PAGE.length, ' Typed.');
+    },
+    offline: typesInSource,
+    lacksSourceText: true,
+  },
+  {
+    when: 'the server had carried the page to Markdown without saving it, and more was typed on the page',
+    brain: 'this computer',
+    online: (page) => {
+      page.server.saves(page);
+      typesOnThePage(page);
+      page.server.takes();
+      page.server.page.getText('source').insert(PAGE.length, ' Typed.');
+    },
+    offline: typesOnThePage,
+    lacksSourceText: false,
+  },
+  {
+    when: 'someone typed in Markdown, but the page was opened again without a connection',
+    offline: async (page) => {
+      typesInSource(page);
+      await page.closes();
+      await page.opens();
+      expect(page.source.toString()).toBe(`${PAGE}\nTyped.\n`);
+    },
+    lacksSourceText: false,
+  },
+];
+
+test.each(unsentText)(
+  'an offline page knows whether the server lacks text of its Markdown ($lacksSourceText) when $when',
+  async ({ brain, holds = savedInBothViews, online, offline, lacksSourceText }) => {
+    const page = await openServedPage({ brain, holds });
+    online?.(page);
+    page.loses();
+    await offline(page);
+    expect(page.pool.serverLacksSourceText(page.entry.provider)).toBe(lacksSourceText);
   },
 );
 

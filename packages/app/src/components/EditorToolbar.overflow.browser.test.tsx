@@ -81,6 +81,7 @@ vi.mock('@/hooks/use-skill-scope-move', () => ({
 }));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ openTarget: () => {} }),
+  useOptionalDocumentContext: () => null,
 }));
 vi.mock('./skill-actions', () => ({
   useSkillActions: () => {

@@ -200,6 +200,7 @@ import {
   type RowsRead,
   selectionFromConfirmedState,
   selectionFromDelta,
+  sourceBodyHasTextBeyond,
 } from './recovered-edits-preservation';
 import {
   type RecoveryDocumentCreation,
@@ -6005,6 +6006,11 @@ export class ProviderPool {
       !this.replaysThatCanChangeDocument.has(entry.provider) &&
       this.serverCommittedDocumentContent(entry)
     );
+  }
+
+  serverLacksSourceText(provider: HocuspocusProvider): boolean {
+    const held = this.activeEntryOf(provider)?.serverHeldClocks;
+    return held !== undefined && sourceBodyHasTextBeyond(provider.document, held);
   }
 
   localEditsAwaitServer(provider: HocuspocusProvider): boolean {

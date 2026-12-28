@@ -329,6 +329,18 @@ export function hasContentChanges(doc: Y.Doc, selection?: RecoveryCopySelection)
   return edited === null || edited.has('source') || edited.has('default');
 }
 
+export function sourceBodyHasTextBeyond(doc: Y.Doc, clocks: ReadonlyMap<number, number>): boolean {
+  const source = doc.getText('source');
+  const bodyStart = stripFrontmatter(source.toString()).frontmatter.length;
+  let end = 0;
+  for (let item = source._start; item !== null; item = item.right) {
+    if (item.deleted || !item.countable) continue;
+    end += item.length;
+    if (end > bodyStart && item.lastId.clock >= (clocks.get(item.id.client) ?? 0)) return true;
+  }
+  return false;
+}
+
 export interface DocumentMarkdownForm {
   readonly view: 'source' | 'visual';
   readonly markdown: string;

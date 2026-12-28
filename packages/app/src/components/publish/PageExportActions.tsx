@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { composeWithSourceHead, parsedBodyOf } from '@inkeep/openknowledge-core/bridge';
 import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
@@ -19,9 +20,15 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
-import { getEditorForDoc } from '@/editor/active-editor';
-import { OK_INTERNAL_CLIPBOARD_MIME } from '@/editor/clipboard/comment-scrub';
+import { getEditorForDoc, getVisibleEditorForDoc } from '@/editor/active-editor';
+import {
+  OK_INTERNAL_CLIPBOARD_MIME,
+  stripClipboardOmittedFromNode,
+} from '@/editor/clipboard/comment-scrub';
+import { createClipboardMarkdownManager } from '@/editor/clipboard/markdown';
+import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import { showsSkillChrome } from '@/editor/editor-tabs';
+import { getEditorSourceMode } from '@/editor/extensions/editor-mode-context';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { useMentionName } from '@/hooks/use-mention-name';
 import { useControlPlane } from '@/lib/brain-capabilities';
@@ -40,13 +47,32 @@ import { useStudioPaths } from '@/lib/studio-doc-views';
 import { toast, toastId } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
-async function copyWithoutComments(source: string): Promise<boolean> {
-  const shared = withoutMarkdownComments(source);
-  const leavesCommentsOut = shared !== source;
+function copyOfPage(documentPath: string, source: string, sourceHasMore: boolean) {
+  const asSaved = { markdown: source, withoutComments: withoutMarkdownComments(source) };
+  const editor = getVisibleEditorForDoc(documentPath);
+  if (!editor || getEditorSourceMode(editor) || sourceHasMore) return asSaved;
+
+  const { doc, schema } = editor.state;
+  const manager = createClipboardMarkdownManager();
+  const body = manager.serialize(doc.toJSON());
+  const saved = parsedBodyOf(source);
+  const savedPage = () => ({ ...manager.parseWithFallback(saved), attrs: undefined });
+  if (saved === body || manager.serialize(savedPage()) === body) return asSaved;
+
+  const shared = manager.serialize(stripClipboardOmittedFromNode(doc, schema).toJSON());
+  return {
+    markdown: composeWithSourceHead(source, body).md,
+    withoutComments: withoutMarkdownComments(composeWithSourceHead(source, shared).md),
+  };
+}
+
+async function copyWithoutComments(...page: Parameters<typeof copyOfPage>): Promise<boolean> {
+  const { markdown, withoutComments } = copyOfPage(...page);
+  const leavesCommentsOut = withoutComments !== markdown;
   const copied =
     leavesCommentsOut &&
-    tryExecCommandCopy({ 'text/plain': shared, [OK_INTERNAL_CLIPBOARD_MIME]: source });
-  if (!copied) await scheduleClipboardWrite(shared);
+    tryExecCommandCopy({ 'text/plain': withoutComments, [OK_INTERNAL_CLIPBOARD_MIME]: markdown });
+  if (!copied) await scheduleClipboardWrite(withoutComments);
   return leavesCommentsOut;
 }
 
@@ -71,8 +97,9 @@ function usePageExport(documentPath: string, provider: HocuspocusProvider) {
     });
   };
 
-  const copyMarkdown = () => {
-    copyWithoutComments(provider.document.getText('source').toString())
+  const copyMarkdown = (sourceHasMore: boolean) => {
+    const source = provider.document.getText('source').toString();
+    copyWithoutComments(documentPath, source, sourceHasMore)
       .then((leftCommentsOut) =>
         toast.show({
           title: t`Markdown copied`,
@@ -150,6 +177,7 @@ export function DocumentExport(props: DocumentExportProps) {
 
 function PageExportMenu({ documentPath, provider, printable, menu = false }: DocumentExportProps) {
   const { t } = useLingui();
+  const pool = useOptionalDocumentContext()?.providerPool;
   const exporter = usePageExport(documentPath, provider);
   const popup = useAnchoredPageActionPopup();
   const { open } = popup;
@@ -180,7 +208,7 @@ function PageExportMenu({ documentPath, provider, printable, menu = false }: Doc
       </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
-          if (!sourceHeld) exporter.copyMarkdown();
+          if (!sourceHeld) exporter.copyMarkdown(pool?.serverLacksSourceText(provider) === true);
         }}
         closeOnClick={!sourceHeld}
         aria-label={sourceHeld ? t`Copy as Markdown` : undefined}

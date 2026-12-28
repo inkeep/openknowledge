@@ -1,6 +1,9 @@
 import { type ComponentProps, use } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { type Locator, page } from 'vitest/browser';
+import { cdp, type Locator, page, userEvent } from 'vitest/browser';
+import { appendToParagraph, applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
+import type { EditorModeValue } from '@/editor/use-editor-mode';
+import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 
 const renderGate = vi.hoisted(() => ({
@@ -28,12 +31,41 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const exportButton = { name: 'Copy page', exact: true };
 const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
 
-async function openActionPages() {
-  vi.stubGlobal('__OK_EDITOR_MODE__', 'source');
+function pageClipboard() {
+  const written = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  const copyMarkdown = async (exportPage: Locator = button('Copy page')) => {
+    written.mockClear();
+    await exportPage.click();
+    await page.getByRole('menuitem', { name: 'Copy as Markdown', exact: true }).click();
+    return written.mock.calls.map(([text]) => text);
+  };
+  return { copyMarkdown, written };
+}
+
+function startIn(mode: EditorModeValue) {
+  vi.stubGlobal('__OK_EDITOR_MODE__', mode);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  const written = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+}
+
+function shownPage() {
+  const provider = window.__activeProvider;
+  if (!provider) throw new Error('The page has no collaboration provider');
+  return provider;
+}
+
+const disconnectPage = () => shownPage().configuration.websocketProvider.disconnect();
+const sourceText = () => shownPage().document.getText('source').toString();
+
+async function undo() {
+  const modifier = primaryModifierKey();
+  await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`);
+}
+
+async function openActionPages() {
+  startIn('source');
+  const { copyMarkdown, written } = pageClipboard();
   await openBrainWindow({
     viewport: { width: 1440, height: 900 },
     documents: ['first.md', 'second.md'],
@@ -41,12 +73,6 @@ async function openActionPages() {
     members: { clipboard: { writeText: written, copyImage: vi.fn() } },
   });
 
-  const copyMarkdown = async (exportPage: Locator = button('Copy page')) => {
-    written.mockClear();
-    await exportPage.click();
-    await page.getByRole('menuitem', { name: 'Copy as Markdown', exact: true }).click();
-    return written.mock.calls.map(([text]) => text);
-  };
   await page.getByRole('treeitem', { name: 'second.md', exact: true }).dblClick();
   await expect.element(source).toHaveTextContent(secondText);
 
@@ -133,4 +159,122 @@ test('Copy page exports the selected tab while its editor is still loading, then
   await expect.element(button('Activate new tab')).toBeVisible();
   await expect.element(panel).not.toBeInTheDocument();
   expect(toolbars.elements()).toEqual([secondActions.element()]);
+});
+
+async function openPicnicOffline(original: string) {
+  startIn('wysiwyg');
+  const { copyMarkdown, written } = pageClipboard();
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['picnic.md'],
+    documentText: () => original,
+    members: { clipboard: { writeText: written, copyImage: vi.fn() } },
+  });
+  await page.getByRole('treeitem', { name: 'picnic.md', exact: true }).dblClick();
+  const content = page.getByRole('textbox', { name: 'Page content' });
+  await content.getByText('Meet at noon.').click();
+  disconnectPage();
+  await userEvent.keyboard('{End}');
+  await cdp().send('Input.insertText', { text: ' Bring cups.' });
+  await expect.element(content).toHaveTextContent('Meet at noon. Bring cups.');
+  return { content, copyMarkdown };
+}
+
+test('Copy as Markdown includes offline page edits and keeps the original spelling after Undo', async () => {
+  const head = '---\ntitle: Picnic\n---\n\n';
+  const original = `${head}Meet at noon.`;
+  const { content, copyMarkdown } = await openPicnicOffline(original);
+  expect(await copyMarkdown()).toEqual([`${head}Meet at noon. Bring cups.\n`]);
+
+  await content.click();
+  await undo();
+  await expect.element(content.getByText('Meet at noon.', { exact: true })).toBeVisible();
+  expect(await copyMarkdown()).toEqual([original]);
+});
+
+test('Copy as Markdown holds both the words typed on the page and the property changed beside them, offline', async () => {
+  const { copyMarkdown } = await openPicnicOffline('---\nplace: Park\n---\n\nMeet at noon.');
+  const place = page.getByRole('textbox', { name: 'place value', exact: true });
+  await place.fill('Beach');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(sourceText).toContain('place: Beach');
+
+  expect(await copyMarkdown()).toEqual(['---\nplace: Beach\n---\n\nMeet at noon. Bring cups.\n']);
+});
+
+test('Copy as Markdown follows a peer’s edit in the page and my edit in Markdown', async () => {
+  const { copyMarkdown } = await openActionPages();
+  await button('Markdown editor').click();
+  const content = page.getByRole('textbox', { name: 'Page content' });
+  await expect.element(content).toHaveTextContent(BRAIN_NOTE_TEXT);
+  applyRemoteChange(shownPage().document, (remote) =>
+    appendToParagraph(remote.getXmlFragment('default'), 0, ' From Lee.'),
+  );
+  await expect.element(content).toHaveTextContent(`${BRAIN_NOTE_TEXT} From Lee.`);
+  expect(await copyMarkdown()).toEqual([`${BRAIN_NOTE_TEXT} From Lee.\n`]);
+
+  await button('Markdown editor').click();
+  await source.getByText(BRAIN_NOTE_TEXT).click();
+  await userEvent.keyboard('{End} From me.');
+  await expect.element(source).toHaveTextContent(`${BRAIN_NOTE_TEXT} From me.`);
+  expect(await copyMarkdown()).toEqual([`${BRAIN_NOTE_TEXT} From me.`]);
+});
+
+test('Copy as Markdown keeps what I typed offline in Markdown after I go to the page, type there and undo it', async () => {
+  const { copyMarkdown } = await openActionPages();
+  disconnectPage();
+  await source.getByText(BRAIN_NOTE_TEXT).click();
+  await userEvent.keyboard('{End} From me.');
+  await expect.element(source).toHaveTextContent(`${BRAIN_NOTE_TEXT} From me.`);
+  const typed = [`${BRAIN_NOTE_TEXT} From me.`];
+
+  await button('Markdown editor').click();
+  const content = page.getByRole('textbox', { name: 'Page content' });
+  await expect.element(content).toHaveTextContent(BRAIN_NOTE_TEXT);
+  expect(await copyMarkdown()).toEqual(typed);
+
+  await content.getByText(BRAIN_NOTE_TEXT).click();
+  await userEvent.keyboard('{End}');
+  await cdp().send('Input.insertText', { text: ' On the page.' });
+  await expect.element(content).toHaveTextContent(`${BRAIN_NOTE_TEXT} On the page.`);
+  expect(await copyMarkdown()).toEqual(typed);
+
+  await content.click();
+  await undo();
+  await expect.element(content.getByText(BRAIN_NOTE_TEXT, { exact: true })).toBeVisible();
+  expect(await copyMarkdown()).toEqual(typed);
+});
+
+test('Copy as Markdown copies a page nobody changed byte for byte', async () => {
+  startIn('wysiwyg');
+  const { copyMarkdown, written } = pageClipboard();
+  const words = (marked: string) => `Meet at <mark color="red">${marked}</mark>.`;
+  const pages: Record<string, string> = {
+    'byte-order-mark.md': `\uFEFF${words('noon')}`,
+    'blank-line-first.md': `\n${words('dusk')}`,
+    'blank-lines-below-properties.md': `---\ntitle: Picnic\n---\n\n\n${words('dawn')}`,
+    'windows-line-ends.md': `\r\n\r\n${words('night')}\r\n\r\nBring cups.\r\n`,
+  };
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: Object.keys(pages),
+    documentText: (path) => pages[path] ?? '',
+    members: { clipboard: { writeText: written, copyImage: vi.fn() } },
+  });
+  const content = page.getByRole('textbox', { name: 'Page content' });
+  const copied: Record<string, string[]> = {};
+  for (const [name, text] of Object.entries(pages)) {
+    await page.getByRole('treeitem', { name, exact: true }).dblClick();
+    const pane = page.getByRole('group', {
+      name: `pane 1 ${name.replace('.md', '')}`,
+      exact: true,
+    });
+    await expect.element(pane).toBeVisible();
+    const marked = /<mark[^>]*>(\w+)/.exec(text)?.[1] ?? expect.unreachable('a marked word');
+    await expect.element(content.getByText(marked)).toBeVisible();
+    copied[name] = await copyMarkdown();
+  }
+  expect(copied).toEqual(
+    Object.fromEntries(Object.entries(pages).map(([name, text]) => [name, [text]])),
+  );
 });

@@ -16,6 +16,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from '@/editor/clipboard/clipboard-editor.test-helper';
+import { OK_INTERNAL_CLIPBOARD_MIME } from '@/editor/clipboard/comment-scrub';
 import { File } from '@/editor/components/File';
 import { BareImg } from '@/editor/components/Image';
 import { EditorContent } from '@/editor/EditorContent';
@@ -212,6 +213,31 @@ describe('Copy as Markdown on a page with hidden comments', () => {
 
     await vi.waitFor(() => expect(written.mock.calls).toEqual([[SHARED]]));
     await vi.waitFor(() => expect(shownNotices()).toEqual([NOTICE]));
+  });
+
+  test('leaves every comment of a page with unsaved edits out, beside a percent sign and in a title too', async () => {
+    const copied = recordCopiedFormats();
+    const saved =
+      'Ship %%margin: 50% now%% on Monday%%, ask Kim first%%.\n\n> [!NOTE] Plan %%Kim objects%%\n> Bring cups.\n';
+    openEditor('launch-plan', saved);
+    const editor = getEditorForDoc('launch-plan');
+    if (!editor) throw new Error('The page has no editor');
+    mountExport('launch-plan', { source: saved });
+    const now = editor.state.doc.textContent.indexOf(' now') + 1;
+    editor.commands.deleteRange({ from: now, to: now + ' now'.length });
+
+    await copyAsMarkdown();
+
+    await vi.waitFor(() =>
+      expect(copied.getData('text/plain')).toBe(
+        'Ship  on Monday.\n\n> [!NOTE] Plan\n> Bring cups.\n',
+      ),
+    );
+    await vi.waitFor(() => expect(shownNotices()).toEqual([NOTICE]));
+    const full = copied.getData(OK_INTERNAL_CLIPBOARD_MIME);
+    for (const note of ['margin: 50%', 'ask Kim first', 'Kim objects'])
+      expect(full).toContain(note);
+    expect(full).not.toContain(' now');
   });
 });
 
