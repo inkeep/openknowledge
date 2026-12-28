@@ -19,6 +19,7 @@ import {
   withActionRenewal,
 } from '../brain-action-authority.ts';
 import { documentNameKeys } from '../brain-admission.ts';
+import { OnlineFileConflict } from '../brain-operation-error.ts';
 import { deriveFragmentFromYtext } from '../bridge-intake.ts';
 import { isTextOnlyDoc } from '../cc1-broadcast.ts';
 import {
@@ -728,7 +729,12 @@ interface ScopeCheck extends SymlinkScopePath {
   readonly extent: Parameters<ContentPathAdmission>[1];
 }
 
+function onlineFileRefusal(error: OnlineFileConflict): Refusal {
+  return { ...refusalOf('name-collision', 'commit', error.path), detail: error.detail };
+}
+
 function scopeRefusal(error: unknown, path: string): Refusal {
+  if (error instanceof OnlineFileConflict) return onlineFileRefusal(error);
   if (isLinkLoop(error)) return refusalOf('symlink-loop', 'write', path);
   if (isLinkEscape(error)) return refusalOf('outside-brain', 'write', path);
   if (!isContentScopeRefusal(error)) throw error;
@@ -1111,6 +1117,7 @@ async function commitStoredChanges(
               }),
         });
       } catch (error) {
+        if (error instanceof OnlineFileConflict) return refused(onlineFileRefusal(error));
         if (error instanceof StaleStagedWriteError && movedHeads[0]) {
           const path = error.documentName ?? (movedHeads.length === 1 ? movedHeads[0].name : '.');
           return refused(refusalOf('brain-changed', 'commit', path));

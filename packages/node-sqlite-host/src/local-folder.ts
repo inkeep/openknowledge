@@ -27,6 +27,7 @@ import {
   ensureBrainLocalDir,
   folderStateRoot,
   ImportCheckError,
+  isDatalessFile,
   LOCAL_BRAIN_SCOPE,
   type LocalBrainRuntime,
   type LocalBrainRuntimeOptions,
@@ -713,16 +714,48 @@ async function openLocalFolderBrain(
         : { openFailed: () => brainOpen.phase().phase === 'failed' }),
     });
     search = folderSearch;
+    const folderAssets = new LocalAssetStore({
+      contentDir,
+      uploadStagingDir,
+      preserveFileMetadata,
+    });
     assetStore = diskBackedCatalogAssetStore(
-      new LocalAssetStore({ contentDir, uploadStagingDir, preserveFileMetadata }),
+      folderAssets,
       (sha256) => local.assets.pathsForSha256(sha256),
+      (path) => local.assets.sha256OfOnlineFile(path),
+      async (path, sha256) => {
+        const isOnline = () => isDatalessFile(join(contentDir, path));
+        try {
+          if (isOnline() && (await folderAssets.readSha256(path)) !== sha256 && isOnline())
+            return false;
+          if (!(await local.assets.hasCopyWithoutFile(sha256))) return true;
+          await local.files.reconcile();
+          if (!(await local.assets.hasCopyWithoutFile(sha256))) return true;
+          const found = await folderAssets.readSha256(path);
+          if (found !== null && found !== sha256) return true;
+          log.warn(
+            { outcome: 'copies-not-written', path },
+            'A copy of the file could not be written, so the file was not replaced',
+          );
+        } catch (err) {
+          log.warn(
+            { err, outcome: 'copies-not-checked', path },
+            'The copies of the file could not be checked, so the file was not replaced',
+          );
+        }
+        return false;
+      },
     );
     const registry = local.storage.docRegistry;
     const findDiskLink = diskLinkFinder(contentDir);
     const findSymlink = (path: string) =>
       findDiskLink(registry.resolveLinkedPath?.(path) ?? path)?.path;
-    const admitContentPath = contentPathAdmission(scope, contentDir);
+    const admitContentPath = contentPathAdmission(scope, contentDir, registry.onlineFileRefusal);
     const assets = createLocalAssets({
+      onlineFileRefusal: async (path) =>
+        (await local.assets.sha256OfOnlineFile(path)) === undefined
+          ? registry.onlineFileRefusal?.(path)
+          : undefined,
       projectId: local.project.projectId,
       contentDir,
       uploadStagingDir,

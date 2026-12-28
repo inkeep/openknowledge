@@ -1,10 +1,12 @@
+import { spawn } from 'node:child_process';
 import { type BigIntStats, lstatSync } from 'node:fs';
-import { lstat, stat } from 'node:fs/promises';
+import { lstat, open, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import {
   agentFacingPause,
+  DOCUMENT_OPEN_BYTE_LIMIT,
   type DocumentPath,
   foldCase,
   isReservedBrainStatePath,
@@ -22,6 +24,7 @@ import {
   ATOMIC_TEMP_PATH_RE,
   boundedErrnoCode,
   isAppleDoubleSidecarPath,
+  statMtimeMs,
 } from '@inkeep/openknowledge-core/server';
 import {
   escapeNameForDisplay,
@@ -41,12 +44,14 @@ import {
   ownsDiskLink,
   PublicationFileError,
   type PublicationRecord,
+  pathFold,
   publicationArtifactPath,
   readPublicationFile,
   startFolderWatcher,
   Trash,
   toolRootLinks,
 } from '@inkeep/openknowledge-daemon';
+import { isDatalessFile } from '@inkeep/openknowledge-native-config';
 import {
   type ContentFilter,
   type ContentTrashUnsettledReason,
@@ -90,6 +95,8 @@ import {
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
+import { savedAssetFiles } from './asset-lane.ts';
 import { destinationHoldPath, outsideEditAwaitsIntake } from './destination-holds.ts';
 import { forgetDisplacedVersions } from './displaced-versions.ts';
 import {
@@ -98,6 +105,7 @@ import {
   importedDocClassForFile,
   inImportScope,
   lexicalDocClass,
+  READ_WITHOUT_WAITING,
 } from './document-class.ts';
 import { eventLoopTurnDue, nextEventLoopTurn, yieldIfEventLoopStarved } from './event-loop-turn.ts';
 import {
@@ -210,7 +218,9 @@ export interface LocalFileSyncOptions {
   readonly storage: Pick<BrainStorageBundle, 'transactCanonical' | 'docRegistry'>;
   readonly root: RootIdentity;
   readonly filter: InventoryFilter &
-    Partial<Pick<ContentFilter, 'isPathIgnored' | 'isUnderSkillRoot'>> & {
+    Partial<
+      Pick<ContentFilter, 'isPathIgnored' | 'isUnderSkillRoot' | 'isExcludedByIgnoreFiles'>
+    > & {
       refresh?(): void;
     };
   readonly bindingId: string;
@@ -353,6 +363,13 @@ const CONFIRMING_WALK_LIMIT = 3;
 const SKILL_MANIFEST = 'SKILL.md';
 const SHORT_FENCE_POLL_MS = 100;
 const STALE_INDEX_LOCK_MS = 60_000;
+const PROVIDER_TIME_PRECISION_MS = 0.001;
+const MAX_DOWNLOADS = 4;
+const ASSET_BYTES_PER_MS = 256;
+const MAX_TIMER_MS = 2 ** 31 - 1;
+const MAX_ASSET_DOWNLOADS = 2;
+const DOWNLOAD_TIMEOUT_MS = 25_000;
+const DOWNLOAD_RETRY_MS = 30_000;
 const SAFETY_PASS_FLOOR_MS = 5_000;
 const SAFETY_PASS_CEILING_MS = 30_000;
 const RACY_READ_FOLLOW_UP_MS = Number(UNCHANGED_SETTLE_NS / 1_000_000n);
@@ -367,6 +384,25 @@ const FAILED_PASS_RETRIES_MS: readonly number[] = [1_000, 5_000];
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
 
 const log = getLogger('local-file-sync');
+
+class DownloadQueue {
+  readonly active = new Set<string>();
+  readonly attempts = new Map<string, { at: number; budget: number }>();
+  waiting: { path: string; stat: BigIntStats; last: number }[] = [];
+
+  update(files: ReadonlyMap<string, BigIntStats>, now: number, writes?: ReadonlySet<string>): void {
+    for (const path of this.attempts.keys()) if (!files.has(path)) this.attempts.delete(path);
+    this.waiting = [];
+    for (const [path, stat] of files) {
+      const last = this.attempts.get(path)?.at;
+      if (this.active.has(path) || (last !== undefined && now - last < DOWNLOAD_RETRY_MS)) continue;
+      this.waiting.push({ path, stat, last: last ?? -Infinity });
+    }
+    this.waiting.sort((a, b) => a.last - b.last);
+    const nextSave = this.waiting.findIndex(({ path }) => writes?.has(path));
+    if (nextSave > 0) this.waiting.unshift(...this.waiting.splice(nextSave, 1));
+  }
+}
 
 class LockNotSaved extends Error {
   constructor() {
@@ -495,6 +531,30 @@ function heldPathKindOf(hold: PathHold): HeldPathKind {
       return 'file';
     default:
       return hold.kind === 'folder' ? 'folder' : 'file';
+  }
+}
+
+function coveringPath(held: { has(path: string): boolean }, relPath: string): string | undefined {
+  for (let path = relPath; path !== '.'; path = posix.dirname(path))
+    if (held.has(path)) return path;
+  return undefined;
+}
+
+class HeldPaths extends Set<string> {
+  readonly #parents = new Set<string>();
+
+  override add(path: string): this {
+    for (let at = posix.dirname(path); at !== '.' && !this.#parents.has(at); at = posix.dirname(at))
+      this.#parents.add(at);
+    return super.add(path);
+  }
+
+  heldInside(path: string): boolean {
+    return this.has(path) || this.#parents.has(path);
+  }
+
+  touches(path: string): boolean {
+    return coveringPath(this, path) !== undefined || this.#parents.has(path);
   }
 }
 
@@ -848,6 +908,9 @@ export class LocalFileSync {
   #gone: BrainFolderGoneError | undefined;
   #stopping = false;
   #quiescing = false;
+  readonly #pageDownloads = new DownloadQueue();
+  readonly #assetDownloads = new DownloadQueue();
+  readonly #possibleAssets = new Map<string, BigIntStats>();
   readonly #waits = new AbortController();
   readonly #waitingAgentWrites = new Set<WaitingForWriter>();
   #fencedSince: number | undefined;
@@ -1031,7 +1094,7 @@ export class LocalFileSync {
           !relevant(event.path) ||
           (isPagePath(relPath)
             ? filter.isExcluded(relPath)
-            : filter.isPathIgnored?.(relPath) === true);
+            : filter.isPathIgnored?.(relPath, { readHead: this.#localHead(relPath) }) === true);
         if (excluded) {
           decide('drop-filter-excluded', event.type, event.path);
           return;
@@ -1125,7 +1188,7 @@ export class LocalFileSync {
           scope: NAME_ONLY_SCOPE,
           fileAt: (relPath) => ({
             relPath,
-            readHead: secretFileHeadAt(this.#options.root.path, relPath),
+            readHead: this.#localHead(relPath),
           }),
         }),
         onBatch: schedule,
@@ -2034,6 +2097,163 @@ export class LocalFileSync {
     });
   }
 
+  #matchesSavedFile(
+    tx: BrainTransaction,
+    workspaceId: string,
+    relPath: string,
+    stat: BigIntStats,
+  ): boolean {
+    const identity = `${stat.dev}:${stat.ino}`;
+    const row = tx.query<{
+      doc_id: string;
+      file_modified_at: number | null;
+      content_modified_at: number;
+    }>(
+      `SELECT m.doc_id, m.file_modified_at, d.content_modified_at
+       FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id
+       JOIN base_content b ON b.workspace_id = m.workspace_id AND b.doc_id = m.doc_id
+       WHERE m.workspace_id = ? AND m.rel_path = ? AND m.file_identity = ?
+         AND d.deleted_at IS NULL AND length(b.base_bytes) = ?`,
+      [workspaceId, relPath, identity, Number(stat.size)],
+    ).rows[0];
+    if (!row) return false;
+    const modified = statMtimeMs(stat);
+    if (row.file_modified_at !== null)
+      return Math.abs(row.file_modified_at - modified) <= PROVIDER_TIME_PRECISION_MS;
+    const saved = CustodyStore.fromTransaction(tx).readAcknowledgedFile({
+      workspaceId,
+      docId: row.doc_id,
+    });
+    if (!saved) return row.content_modified_at === Number(stat.mtimeMs);
+    return (
+      Math.abs(statMtimeMs({ mtimeNs: BigInt(saved.mtimeNs) }) - modified) <=
+      PROVIDER_TIME_PRECISION_MS
+    );
+  }
+
+  async #downloadPages(
+    workspaceId: string,
+    pages: ReadonlyMap<string, BigIntStats>,
+  ): Promise<void> {
+    this.#possibleAssets.clear();
+    if (pages.size === 0) {
+      this.#pageDownloads.update(pages, this.#clock.monotonicNow());
+      return;
+    }
+    const needed = new Map<string, BigIntStats>();
+    const writes = new Set<string>();
+    await this.#options.db.transaction(
+      (tx) => {
+        for (const { rel_path } of tx.query<{ rel_path: string }>(
+          `SELECT m.rel_path FROM local_projection_obligations o
+             JOIN doc_mapping m ON m.doc_id = o.doc_id AND m.workspace_id = ?
+             WHERE o.binding_id = ? AND o.settled_at IS NULL AND o.superseded_by IS NULL`,
+          [workspaceId, this.#options.bindingId],
+        ).rows)
+          writes.add(rel_path);
+        const { docRegistry } = this.#options.storage;
+        for (const [path, stat] of pages) {
+          const write = writes.has(path);
+          if (!write && this.#matchesSavedFile(tx, workspaceId, path, stat)) continue;
+          const page =
+            write ||
+            docRegistry.idForPath(documentPathOfFile(path)) !== undefined ||
+            (isPagePath(path) &&
+              stat.size <= DOCUMENT_OPEN_BYTE_LIMIT &&
+              !docRegistry.resolveAssetPath(path));
+          if (page) needed.set(path, stat);
+          else this.#possibleAssets.set(path, stat);
+        }
+      },
+      { mode: 'deferred' },
+    );
+    this.#pageDownloads.update(needed, this.#clock.monotonicNow(), writes);
+    await this.#fillDownloads(this.#pageDownloads);
+  }
+
+  async downloadAssets(files: ReadonlyMap<string, BigIntStats>): Promise<void> {
+    const needed = this.#possibleAssets.size ? new Map([...files, ...this.#possibleAssets]) : files;
+    this.#assetDownloads.update(needed, this.#clock.monotonicNow());
+    await this.#fillDownloads(this.#assetDownloads);
+  }
+
+  async #fillDownloads(queue: DownloadQueue): Promise<void> {
+    const { active, attempts } = queue;
+    const pages = queue === this.#pageDownloads;
+    while (
+      this.#wakeable() &&
+      this.#assetDownloads.active.size + this.#pageDownloads.active.size < MAX_DOWNLOADS
+    ) {
+      if (!pages && active.size >= MAX_ASSET_DOWNLOADS) return;
+      if (
+        pages &&
+        this.#assetDownloads.waiting.length &&
+        active.size >= MAX_DOWNLOADS - MAX_ASSET_DOWNLOADS
+      )
+        return;
+      const next = queue.waiting.shift();
+      if (!next) return;
+      const { path, stat } = next;
+      if (active.has(path)) continue;
+      active.add(path);
+      let started = false;
+      const absolute = join(this.#options.root.path, path);
+      try {
+        await using file = await open(absolute, READ_WITHOUT_WAITING);
+        const current = await file.stat({ bigint: true });
+        if (
+          current.dev !== stat.dev ||
+          current.ino !== stat.ino ||
+          current.size !== stat.size ||
+          !isDatalessFile(absolute) ||
+          (pages
+            ? !pageInScope(this.#options.filter, documentPathOfFile(path))
+            : this.#options.filter.isExcludedByIgnoreFiles?.(path, {
+                includeBuiltinPaths: true,
+              }) !== false) ||
+          !this.#wakeable()
+        )
+          continue;
+        const budget = !pages
+          ? Math.min(
+              MAX_TIMER_MS,
+              Math.max(
+                attempts.get(path)?.budget ?? 0,
+                DOWNLOAD_TIMEOUT_MS + Math.ceil(Number(current.size) / ASSET_BYTES_PER_MS),
+              ),
+            )
+          : DOWNLOAD_TIMEOUT_MS;
+        const attempt = { at: this.#clock.monotonicNow(), budget };
+        attempts.set(path, attempt);
+        const reader = spawn('/bin/dd', ['bs=65536'], {
+          stdio: [file.fd, 'ignore', 'ignore'],
+          signal: this.#waits.signal,
+          killSignal: 'SIGKILL',
+        });
+        started = true;
+        const timeout = this.#wakeAfter(budget, () => {
+          if (!pages) attempt.budget *= 2;
+          reader.kill('SIGKILL');
+        });
+        reader.on('error', (err) => log.debug({ err, path }, 'Download interrupted'));
+        reader.once('close', (code, signal) => {
+          this.#clock.clearTimeout(timeout);
+          active.delete(path);
+          if (code !== 0) log.debug({ path, code, signal }, 'A download ended without its file');
+          else {
+            if (pages) void this.#fillDownloads(queue).catch(this.#reportFailure);
+            this.#schedule?.();
+          }
+        });
+        reader.unref();
+      } catch (err) {
+        log.debug({ err, path }, 'Could not start download');
+      } finally {
+        if (!started) active.delete(path);
+      }
+    }
+  }
+
   async #inventoryDocument(
     path: DocumentPath,
     id: DocId,
@@ -2046,12 +2266,14 @@ export class LocalFileSync {
       try {
         let current: ImportedFile | undefined;
         let unread = false;
+        const view = filter.createWalkSnapshot?.() ?? filter;
         for await (const file of inventoryImportedDocs(
           root,
           {
-            isExcluded: (relPath) => relPath !== path || filter.isExcluded(relPath),
-            isDirExcluded: (path) => !target.startsWith(`${path}/`) || filter.isDirExcluded(path),
-            isSkillFolderFile: (path) => filter.isSkillFolderFile?.(path) === true,
+            wasReadAsIgnoreFile: (path) => view.wasReadAsIgnoreFile?.(path) === true,
+            isSkillFolderFile: (path) => view.isSkillFolderFile?.(path) === true,
+            isExcluded: (relPath) => relPath !== path || view.isExcluded(relPath),
+            isDirExcluded: (path) => !target.startsWith(`${path}/`) || view.isDirExcluded(path),
           },
           {
             encoding: 'bytes',
@@ -2579,6 +2801,16 @@ export class LocalFileSync {
       if (error instanceof GitTransitionDuringPass) return fenced();
       throw error;
     }
+    if (!pass && isDatalessFile(join(this.#options.root.path, relPath)))
+      return {
+        projected: false,
+        settle: savePathHeld({
+          relPath,
+          hazard: 'unreadable',
+          kind: 'document',
+          code: 'SF_DATALESS',
+        }),
+      };
     const heldElsewhere = this.#nameHeldDocs.get(id);
     if (pass?.unreadable?.includes(relPath))
       return {
@@ -2770,6 +3002,34 @@ export class LocalFileSync {
       : undefined;
   }
 
+  recordsFileAt(tx: BrainTransaction, path: string, file: BigIntStats | undefined): boolean {
+    const workspaceId = activeBinding(tx, this.#options.bindingId)?.workspaceId;
+    if (workspaceId === undefined) return false;
+    const name = pathFold(path);
+    const atName = tx.query(
+      `SELECT 1 FROM doc_mapping WHERE workspace_id = ? AND rel_path_fold = ?
+       UNION ALL SELECT 1 FROM asset_custody WHERE workspace_id = ? AND rel_path_fold = ? LIMIT 1`,
+      [workspaceId, name, workspaceId, name],
+    ).rows;
+    if (atName.length > 0 || file === undefined) return atName.length > 0;
+    return tx
+      .query<{ rel_path: string }>(
+        `SELECT rel_path FROM doc_mapping WHERE workspace_id = ? AND file_identity = ?
+         UNION ALL SELECT rel_path FROM asset_custody WHERE workspace_id = ? AND inode = ?`,
+        [workspaceId, `${file.dev}:${file.ino}`, workspaceId, String(file.ino)],
+      )
+      .rows.some((recorded) => portablePathKey(recorded.rel_path) === portablePathKey(path));
+  }
+
+  wasOnlineOnly(path: string): boolean {
+    return (
+      this.#lastPass?.heldNames?.some(
+        (held) =>
+          held.relPath === path && held.hazard === 'unreadable' && held.code === 'SF_DATALESS',
+      ) === true
+    );
+  }
+
   isHeld(documentPath: DocumentPath): boolean {
     const pass = this.#lastPass;
     const id = this.#options.storage.docRegistry.idForPath(documentPath);
@@ -2916,6 +3176,7 @@ export class LocalFileSync {
   #stopForGoneFolder(error: BrainFolderGoneError): BrainFolderGoneError {
     if (this.#gone !== undefined) return this.#gone;
     this.#gone = error;
+    this.#waits.abort();
     this.#stopWakeups();
     log.warn(
       { folder: error.folder, reason: error.reason, outcome: 'folder-gone' },
@@ -3042,12 +3303,18 @@ export class LocalFileSync {
     return HELD_WORK_RETRY_MS;
   }
 
+  #localHead(relPath: string) {
+    const root = this.#options.root.path;
+    return () =>
+      isDatalessFile(join(root, relPath)) ? undefined : secretFileHeadAt(root, relPath)();
+  }
+
   #untrackedFile(relPath: string): boolean {
     return (
       !isStructurallyUnwatched(relPath) &&
       !isPagePath(relPath) &&
       !ATOMIC_TEMP_PATH_RE.test(relPath) &&
-      this.#options.filter.isPathIgnored?.(relPath) !== true
+      this.#options.filter.isPathIgnored?.(relPath, { readHead: this.#localHead(relPath) }) !== true
     );
   }
 
@@ -3375,7 +3642,8 @@ export class LocalFileSync {
         mapping.deleted_at !== null ||
         mapping.doc_id !== hit.docId ||
         baseSeqs.get(hit.docId) !== hit.baseSeq ||
-        mapping.file_identity !== this.#identityIfSigned(hit.file, stat)
+        mapping.file_identity !== this.#identityIfSigned(hit.file, stat) ||
+        isDatalessFile(join(root.path, relPath))
       )
         return undefined;
       reused.add(hit.file);
@@ -3484,7 +3752,7 @@ export class LocalFileSync {
     const held = new Set<string>();
     const excluded = new Map<string, string>();
     const heldAliases = new Set<string>();
-    const unreadable: HeldEntryUnreadable[] = [];
+    const unreadable = new Map<string, HeldEntryUnreadable>();
     const mappingsByDoc = new Map(mappings.map((mapping) => [mapping.doc_id, mapping]));
     const ownedPublicationAlias = async (relPath: string, entry: BigIntStats): Promise<boolean> => {
       const docId = await ownedPublicationAliasDocId(
@@ -3551,13 +3819,13 @@ export class LocalFileSync {
     const unreadableEntries: UnreadableEntry[] = [];
     let unreadableHold: UnreadableHold | undefined;
     const insideUnreadable = (relPath: string): boolean =>
-      unreadable.some((entry) => pathCovers(entry.relPath, relPath));
+      coveringPath(unreadable, relPath) !== undefined;
     const nameHeldDocs = new Map<string, NameHold>();
     const nameHeldPaths = new Set<string>();
     const nameHoldOf = (mapping: (typeof mappings)[number]): NameHold | undefined => {
       const previous = this.#nameHeldDocs.get(mapping.doc_id);
       const heldAt =
-        [...heldNames.keys()].find((held) => pathCovers(held, mapping.rel_path)) ??
+        coveringPath(heldNames, mapping.rel_path) ??
         (mapping.file_identity === null ? undefined : heldIdentities.get(mapping.file_identity)) ??
         (previous?.hazard === 'held-unreadable' ? undefined : previous?.relPath);
       return (heldAt === undefined ? undefined : heldNames.get(heldAt)) ?? unreadableHold;
@@ -3583,10 +3851,19 @@ export class LocalFileSync {
         directoryIdentities.delete(path);
       }
     };
+    const dataless = new Map<string, BigIntStats>();
+    let savedAssets: Promise<ReturnType<typeof savedAssetFiles>> | undefined;
+    const holdOnlineOnly = async (path: string, stat: BigIntStats): Promise<boolean> => {
+      savedAssets ??= storage.transactCanonical((tx) => savedAssetFiles(tx, workspaceId));
+      if ((await savedAssets)(path, stat)) return false;
+      dataless.set(path, stat);
+      return true;
+    };
     const walk = async (): Promise<void> => {
       for (let attempt = 0; ; attempt++) {
         const lastAttempt = attempt >= 2;
         files.length = 0;
+        dataless.clear();
         writable.clear();
         overtaken.clear();
         directories.clear();
@@ -3600,7 +3877,7 @@ export class LocalFileSync {
         heldNames.clear();
         diskLinks.clear();
         heldIdentities.clear();
-        unreadable.length = 0;
+        unreadable.clear();
         unreadableEntries.length = 0;
         unreadableHold = undefined;
         try {
@@ -3612,6 +3889,7 @@ export class LocalFileSync {
             },
             encoding: 'bytes',
             reuse,
+            holdOnlineOnly,
             holdAlias: ownedPublicationAlias,
             ...(onUntracked === undefined
               ? {}
@@ -3632,7 +3910,7 @@ export class LocalFileSync {
               heldNames.set(relPath, held);
               for (const identity of entry.fileIdentities) heldIdentities.set(identity, relPath);
               if (entry.unreadable === undefined) return;
-              unreadable.push(entry.unreadable);
+              unreadable.set(entry.unreadable.relPath, entry.unreadable);
               if (hazard !== 'unreadable' || storedFolders.has(relPath))
                 unreadableEntries.push({ unreadable: entry.unreadable, held });
             },
@@ -3714,6 +3992,7 @@ export class LocalFileSync {
     }
     this.#unconfirmedMissing = unconfirmed.size > 0;
     guard();
+    await this.#downloadPages(workspaceId, dataless);
     this.#racyRead = !(await this.#onlyHostWrites(
       files.filter(
         (file) => !reused.has(file) && !overtaken.has(file.relPath) && readInsideSettleWindow(file),
@@ -3870,7 +4149,7 @@ export class LocalFileSync {
         );
         if (admission.kind !== 'unrelated') {
           if (admission.kind === 'changed-during-read') {
-            unreadable.push({ relPath: file.relPath, code: admission.kind });
+            unreadable.set(file.relPath, { relPath: file.relPath, code: admission.kind });
             heldNames.set(file.relPath, {
               relPath: file.relPath,
               kind: 'document',
@@ -4381,13 +4660,9 @@ export class LocalFileSync {
       ? namespaceChanges.filter((path) => !tolerate(path))
       : namespaceChanges;
     for (const docId of unplaced) held.add(docId);
-    const heldPaths = new Set([
-      ...undecodable,
-      ...blocking,
-      ...excluded.values(),
-      ...nameHeldPaths,
-      ...emptied,
-    ]);
+    const heldPaths = new HeldPaths();
+    for (const paths of [undecodable, blocking, excluded.values(), nameHeldPaths, emptied])
+      for (const path of paths) heldPaths.add(path);
     if (heldPaths.size > 0) {
       const pending = (
         await db.query<{ doc_id: string; rel_path: string }>(
@@ -4411,15 +4686,15 @@ export class LocalFileSync {
         relate(key.docId, record.relPath);
         relate(key.docId, record.sourceRemoval?.relPath);
       }
-      const touchesHeld = (relPath: string): boolean =>
-        [...heldPaths].some(
-          (heldPath) => pathCovers(heldPath, relPath) || pathCovers(relPath, heldPath),
-        );
       const expanded = new Set<string>();
       for (let grew = true; grew; ) {
         grew = false;
         for (const [docId, paths] of pathsOf) {
-          if (expanded.has(docId) || !(held.has(docId) || [...paths].some(touchesHeld))) continue;
+          if (
+            expanded.has(docId) ||
+            !(held.has(docId) || [...paths].some((path) => heldPaths.touches(path)))
+          )
+            continue;
           expanded.add(docId);
           held.add(docId);
           for (const path of paths) heldPaths.add(path);
@@ -4429,10 +4704,7 @@ export class LocalFileSync {
           if (
             folder.path === folder.rel_path ||
             (heldPaths.has(folder.rel_path) && heldPaths.has(folder.path)) ||
-            ![...heldPaths].some(
-              (heldPath) =>
-                pathCovers(folder.rel_path, heldPath) || pathCovers(folder.path, heldPath),
-            )
+            !(heldPaths.heldInside(folder.rel_path) || heldPaths.heldInside(folder.path))
           )
             continue;
           heldPaths.add(folder.rel_path);
@@ -4442,15 +4714,13 @@ export class LocalFileSync {
       }
     }
     const skip =
-      heldPaths.size === 0 && unreadable.length === 0 && missingAssetFolders.size === 0
+      heldPaths.size === 0 && unreadable.size === 0 && missingAssetFolders.size === 0
         ? tolerate
         : (relPath: string) =>
             tolerate?.(relPath) === true ||
             missingAssetFolders.has(relPath) ||
             insideUnreadable(relPath) ||
-            [...heldPaths].some(
-              (heldPath) => pathCovers(heldPath, relPath) || pathCovers(relPath, heldPath),
-            );
+            heldPaths.touches(relPath);
     await this.#rewriteMovedReferences();
     guard();
     keepNewer.settle();
@@ -4474,7 +4744,7 @@ export class LocalFileSync {
         heldNames.set(held.relPath, held);
     }
     if (projection.fenced !== true && projection.stopped !== true)
-      this.#reportHeldNames(heldNames, unreadable);
+      this.#reportHeldNames(heldNames, [...unreadable.values()]);
     this.#nameHeldDocs = nameHeldDocs;
     this.#excluded = excluded;
     this.#movedAsideFolders = movedAsideFolders;
@@ -4654,6 +4924,7 @@ async function syncedFileOnDisk(
   if (
     !entry.isFile() ||
     entry.nlink !== 1n ||
+    isDatalessFile(path) ||
     (synced.fileIdentity !== null && `${entry.dev}:${entry.ino}` !== synced.fileIdentity)
   )
     return undefined;

@@ -9,6 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import {
   createNewFile,
+  isDatalessFile,
   type PlacedFileVersion,
   verifyPlacedCopy,
 } from '@inkeep/openknowledge-native-config';
@@ -434,9 +435,9 @@ export class LocalByteJournal {
             for (const row of unlanded) await this.#settle(row.journalId, this.#pass());
           return result;
         }
-        const held = await this.#moveInAsset(assetId, null, path, assertAtMove).catch(
-          nothingDeleted,
-        );
+        const held = isDatalessFile(this.#contentPath(path))
+          ? undefined
+          : await this.#moveInAsset(assetId, null, path, assertAtMove).catch(nothingDeleted);
         if (held === undefined) return run();
         let result: AssetRecordDeleteResult;
         try {

@@ -70,6 +70,7 @@ import {
   assertRootIdentity,
   collectUnread,
   countImportedDocs,
+  fileMetadata,
   type HeldEntryUnreadable,
   type ImportedFile,
   InventoryChangedError,
@@ -1088,9 +1089,7 @@ export class LocalBrainImport {
           baseBytes: file.bytes,
           mapping: {
             relPath: minted.relPath,
-            fileIdentity: `${file.device}:${file.inode}`,
-            fileBirth: file.birthNs,
-            contentHash: file.contentHash,
+            ...fileMetadata(file),
           },
         });
       } finally {
@@ -1099,9 +1098,7 @@ export class LocalBrainImport {
     }
     custody.commitMapping(key, custody.readReplicaSeq(key) ?? seq, {
       relPath: obligation?.relPath ?? file.relPath,
-      fileIdentity: `${file.device}:${file.inode}`,
-      fileBirth: file.birthNs,
-      contentHash: file.contentHash,
+      ...fileMetadata(file),
     });
     tx.query(
       `INSERT INTO local_import_files (binding_id, rel_path, namespace_key, doc_id, epoch, seq, content_hash, seen_round)

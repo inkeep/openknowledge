@@ -14,7 +14,11 @@ import type {
   DocTombstone,
   ReadPage,
 } from '@inkeep/openknowledge-server/storage-runtime';
-import { foldCatalogName, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  foldCatalogName,
+  OnlineFileConflict,
+  parseDocId,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import { hashCommentBody, PRESERVE_ORIGINAL_BODY_HASH } from '../../comment-body.ts';
 import type { BrainTransaction } from '../../db/open.ts';
 import type { AssetDigestKind, CatalogEventOp, SymlinkTargetKind } from '../../db/schema.ts';
@@ -57,6 +61,9 @@ export interface CatalogObserver {
 }
 
 export interface CatalogContext {
+  readonly onlineFileRefusal?:
+    | ((path: string, tx?: BrainTransaction) => string | undefined)
+    | undefined;
   readonly brainId: string;
   readonly rebuildGuard?: RebuildGuard;
   readonly deletedDocCleanup?: true;
@@ -1149,7 +1156,8 @@ export function sqlCreateDoc(
     parentFolderId: plan.parentFolderId,
     timestamp,
   });
-  if (plan.attribution !== undefined)
+  if (plan.attribution === undefined) assertDestination(ctx, conn, plan.path);
+  else
     insertCatalogEvent(ctx, conn, {
       docId: plan.id,
       folderId: null,
@@ -1702,6 +1710,11 @@ function docLogHead(conn: BrainTransaction, docId: string): number {
   return row === undefined ? EMPTY_LOG_HEAD : Number(row.head_seq);
 }
 
+function assertDestination(ctx: CatalogContext, conn: BrainTransaction, path: string): void {
+  const detail = ctx.onlineFileRefusal?.(path, conn);
+  if (detail !== undefined) throw new OnlineFileConflict(path, detail);
+}
+
 export function insertCatalogEvent(
   ctx: CatalogContext,
   conn: BrainTransaction,
@@ -1717,6 +1730,7 @@ export function insertCatalogEvent(
     readonly timestamp?: number;
   },
 ): void {
+  if (event.toName !== null && event.op !== 'replace') assertDestination(ctx, conn, event.toName);
   conn.query(
     `INSERT INTO catalog_events
        (event_id, brain_id, doc_id, folder_id, asset_id, symlink_id, op, from_name, to_name,

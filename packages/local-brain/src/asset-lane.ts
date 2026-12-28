@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { isReservedBrainStatePath } from '@inkeep/openknowledge-core';
 import { cloudUploadContentType } from '@inkeep/openknowledge-core/asset-type';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/server';
+import { isDatalessFile } from '@inkeep/openknowledge-native-config';
 import {
   type ContentFilter,
   fileRefusal,
@@ -34,10 +35,10 @@ import { GitTransitionDuringPass } from './git-fence.ts';
 import { noMoves, type RewriteMovedReferences } from './moved-references.ts';
 import { recordFoldersHolding, takenByAnother } from './namespace-intake.ts';
 
-type AssetScanFilter = Pick<
-  ContentFilter,
-  'isExcluded' | 'isPathIgnored' | 'isDirExcluded' | 'isSkillFolderFile'
-> &
+type FileNameFilter = Parameters<typeof fileRefusal>[0];
+
+type AssetScanFilter = FileNameFilter &
+  Pick<ContentFilter, 'isExcluded'> &
   Pick<LiveContentFilter, 'isSkillFolderFileAsync'>;
 
 export type AssetLaneFilter = AssetScanFilter & {
@@ -54,6 +55,7 @@ export interface LocalAssetLaneOptions {
   readonly filter: AssetLaneFilter;
   readonly gitFence?: { assertUnchanged(): void };
   readonly requestPass?: () => void;
+  readonly downloadAssets?: (files: ReadonlyMap<string, BigIntStats>) => Promise<void> | undefined;
   readonly takeRemoved?: (entry: {
     readonly assetId: string;
     readonly relPath: string;
@@ -70,8 +72,9 @@ interface DiskAsset {
 }
 
 interface Inventory {
+  readonly dataless: Map<string, BigIntStats>;
   readonly found: Map<string, DiskAsset>;
-  readonly unread: ReadonlyMap<string, string>;
+  readonly unread: Map<string, string>;
 }
 
 interface Custody {
@@ -116,6 +119,8 @@ interface PendingAsset {
 
 const log = getLogger('local-asset-lane');
 const STORABLE_SNIFF_BATCH = 16;
+const PROVIDER_TIME_SHIFT_MS = 1;
+const ZIP_HEAD = Uint8Array.of(0x50, 0x4b, 0x03, 0x04);
 export const ASSET_HASH_BYTES_PER_PASS = 256 * 1024 * 1024;
 
 const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
@@ -132,7 +137,8 @@ function sameFile(disk: DiskAsset | undefined, custody: Custody): boolean {
     disk !== undefined &&
     disk.inode === custody.inode &&
     disk.size === custody.size &&
-    disk.mtimeMs === custody.file_modified_at
+    custody.file_modified_at !== null &&
+    Math.abs(disk.mtimeMs - custody.file_modified_at) <= PROVIDER_TIME_SHIFT_MS
   );
 }
 
@@ -293,6 +299,23 @@ const SELECT_CUSTODY = `SELECT asset_id, rel_path, sha256, byte_length,
   CAST(inode AS TEXT) AS inode, size, file_modified_at
   FROM asset_custody`;
 
+function custodyIn(tx: BrainTransaction, workspaceId: string): Custody[] {
+  return tx.query<Custody>(`${SELECT_CUSTODY} WHERE workspace_id = ? ORDER BY rel_path`, [
+    workspaceId,
+  ]).rows;
+}
+
+export function savedAssetFiles(
+  tx: BrainTransaction,
+  workspaceId: string,
+): (relPath: string, stat: BigIntStats) => boolean {
+  const byPath = new Map(custodyIn(tx, workspaceId).map((entry) => [entry.rel_path, entry]));
+  return (relPath, stat) => {
+    const saved = byPath.get(relPath);
+    return saved !== undefined && sameFile(diskAssetOf(relPath, stat), saved);
+  };
+}
+
 function deleteCustody(tx: BrainTransaction, workspaceId: string, assetId: string): void {
   tx.query('DELETE FROM asset_custody WHERE workspace_id = ? AND asset_id = ?', [
     workspaceId,
@@ -382,19 +405,32 @@ export async function scanStorableDiskAssets(
 }
 
 type InventoryStat =
-  | DiskAsset
+  | { relPath: string; stat: BigIntStats }
   | { relPath: string; missing: true }
   | { relPath: string; error: string };
 
 async function inventoryStat(root: string, relPath: string): Promise<InventoryStat> {
   try {
     const stat = await lstat(join(root, relPath), { bigint: true });
-    return stat.isFile() ? diskAssetOf(relPath, stat) : { relPath, missing: true };
+    return stat.isFile() ? { relPath, stat } : { relPath, missing: true };
   } catch (error) {
     return boundedErrnoCode(error) === 'ENOENT'
       ? { relPath, missing: true }
       : { relPath, error: errorCode(error) };
   }
+}
+
+export function mayTakeFileNamed(
+  filter: FileNameFilter,
+  root: string,
+  path: string,
+  keepsLocal: (path: string) => boolean = () => false,
+): boolean {
+  const readHead = () => ZIP_HEAD;
+  return (
+    (isRoutablePath(path, readHead) || filter.isSkillFolderFile(path, { readHead })) &&
+    fileRefusal(filter, root, path, keepsLocal, readHead) === undefined
+  );
 }
 
 const INVENTORY_BATCH = 4;
@@ -408,11 +444,13 @@ export async function scanDiskAssets(
   const filter = liveFilter.createWalkSnapshot?.() ?? liveFilter;
   const found = new Map<string, DiskAsset>();
   const unread = new Map<string, string>();
+  const dataless = new Map<string, BigIntStats>();
   const batch: Promise<InventoryStat>[] = [];
   function record(result: InventoryStat) {
     if ('missing' in result) return;
     if ('error' in result) unread.set(result.relPath, result.error);
-    else found.set(result.relPath, result);
+    else if (unread.has(result.relPath)) dataless.set(result.relPath, result.stat);
+    else found.set(result.relPath, diskAssetOf(result.relPath, result.stat));
   }
   async function drain() {
     const results = await Promise.all(batch);
@@ -438,14 +476,21 @@ export async function scanDiskAssets(
       for (const entry of entries) {
         const relPath = parent ? `${parent}/${entry.name}` : entry.name;
         if (entry.isFile() && scan !== 'first-import' && scan.documented(relPath)) continue;
-        const skillFile = entry.isFile() && (await filter.isSkillFolderFileAsync(relPath));
         if (entry.isSymbolicLink() || isReservedBrainStatePath(relPath)) continue;
         if (entry.isDirectory()) {
           if (!filter.isDirExcluded(relPath)) pending.push(relPath);
           continue;
         }
         if (!entry.isFile()) continue;
+        const online = isDatalessFile(join(root, relPath));
+        const skillFile = !online && (await filter.isSkillFolderFileAsync(relPath));
         if (skip(relPath, skillFile)) continue;
+        if (online) {
+          unread.set(relPath, 'SF_DATALESS');
+          if (scan === 'first-import' || !mayTakeFileNamed(filter, root, relPath)) continue;
+          record(await inventoryStat(root, relPath));
+          continue;
+        }
         const readHead = secretFileHeadAt(root, relPath);
         if (!skillFile && !isRoutablePath(relPath, readHead)) continue;
         const admission: Parameters<typeof fileRefusal>[0] = {
@@ -466,7 +511,7 @@ export async function scanDiskAssets(
       if (batch.length) await drain();
     }
   }
-  return { found, unread };
+  return { found, unread, dataless };
 }
 
 export class LocalAssetLane {
@@ -479,6 +524,7 @@ export class LocalAssetLane {
   readonly #stopWatching: () => void;
   readonly #passes = new Map<Promise<void>, Set<string>>();
   readonly #closing = new AbortController();
+  readonly #wanted = new Map<string, BigIntStats>();
   #firstPass = true;
   #hashBudget = 0;
   #hashedThisPass = false;
@@ -542,19 +588,38 @@ export class LocalAssetLane {
     this.#hashedThisPass = false;
     this.#deferred = false;
     const mappedDocuments = await this.#mappedDocuments(binding.workspaceId);
+    const documented = (relPath: string) =>
+      mappedDocuments.has(relPath) || this.#documented(relPath);
     const inventory = await scanDiskAssets(this.#options.root, this.#options.filter, skip, {
-      documented: (relPath) => mappedDocuments.has(relPath) || this.#documented(relPath),
+      documented,
     });
-    for (const [relPath, code] of inventory.unread)
-      this.#report(relPath === '' ? 'asset-root-unread' : 'asset-folder-unread', relPath, code);
     const disk = inventory.found;
     const custody = await this.#custody(binding.workspaceId);
+    this.#wanted.clear();
+    const recorded = new Map(custody.map((entry) => [entry.inode, entry]));
+    for (const [relPath, stat] of inventory.dataless) {
+      const file = diskAssetOf(relPath, stat);
+      const entry = recorded.get(file.inode);
+      if (entry !== undefined && sameFile(file, entry)) {
+        disk.set(relPath, file);
+        inventory.unread.delete(relPath);
+      } else this.#wanted.set(relPath, stat);
+    }
+    for (const [relPath, code] of inventory.unread)
+      this.#report(relPath === '' ? 'asset-root-unread' : 'asset-folder-unread', relPath, code);
     if (this.#discarded.size > 0) {
       const tracked = new Set(custody.map((entry) => entry.asset_id));
       for (const id of this.#discarded) if (!tracked.has(id)) this.#discarded.delete(id);
     }
     const live = this.#liveAssets();
-    const projected = await this.#projectCatalog(binding, inventory, custody, live, skip);
+    const projected = await this.#projectCatalog(
+      binding,
+      inventory,
+      custody,
+      live,
+      skip,
+      documented,
+    );
     await this.#handOver(binding, disk, live, projected);
     const needed = await this.#materializeCopies(binding, disk, live, projected, skip);
     await this.#removeDeleted(binding, disk, projected, needed, false);
@@ -562,10 +627,36 @@ export class LocalAssetLane {
     await this.#removeDeleted(binding, disk, projected, stillNeeded, true);
     await this.#moveBlocked(binding, disk, projected);
     const renamed = await this.#admitDisk(binding, inventory, projected, live);
+    await this.#options.downloadAssets?.(this.#wanted);
     this.#forget(new Set([...disk.keys(), ...live.values()]));
     await this.#options.rewriteReferences?.({ ...noMoves(), assets: renamed });
     this.#firstPass = false;
     if (this.#deferred && !this.#closing.signal.aborted) this.#options.requestPass?.();
+  }
+
+  async #waitsForDownload(relPath: string): Promise<boolean> {
+    const path = join(this.#options.root, relPath);
+    if (!isDatalessFile(path)) return false;
+    this.#wanted.set(relPath, await lstat(path, { bigint: true }));
+    return true;
+  }
+
+  async sha256OfOnlineFile(relPath: string): Promise<string | undefined> {
+    const path = join(this.#options.root, relPath);
+    const { storage } = this.#options;
+    const assetId = storage.docRegistry.resolveAssetPath(relPath)?.assetId;
+    if (assetId === undefined || !isDatalessFile(path)) return undefined;
+    const binding = await this.#binding();
+    const stat = await lstat(path, { bigint: true }).catch(() => undefined);
+    if (binding === undefined || stat === undefined) return undefined;
+    const saved = await storage.transactCanonical(
+      (tx) =>
+        tx.query<Custody>(`${SELECT_CUSTODY} WHERE workspace_id = ? AND asset_id = ?`, [
+          binding.workspaceId,
+          assetId,
+        ]).rows[0],
+    );
+    return saved && sameFile(diskAssetOf(relPath, stat), saved) ? saved.sha256 : undefined;
   }
 
   async pathsForSha256(sha256: string): Promise<FingerprintPaths> {
@@ -634,6 +725,17 @@ export class LocalAssetLane {
     return pending;
   }
 
+  async hasCopyWithoutFile(sha256: string): Promise<boolean> {
+    const binding = await this.#binding();
+    if (!binding) return false;
+    const { docRegistry } = this.#options.storage;
+    const custody = await this.#custody(binding.workspaceId);
+    const withFile = new Set(custody.map((entry) => entry.asset_id));
+    return [...this.#liveAssets().keys()].some(
+      (id) => !withFile.has(id) && docRegistry.resolveAssetId(id)?.sha256 === sha256,
+    );
+  }
+
   async #binding(): Promise<Binding | undefined> {
     const { bindingId } = this.#options;
     const row = await this.#options.storage.transactCanonical(
@@ -690,12 +792,7 @@ export class LocalAssetLane {
   }
 
   #custody(workspaceId: string): Promise<Custody[]> {
-    return this.#options.storage.transactCanonical(
-      (tx) =>
-        tx.query<Custody>(`${SELECT_CUSTODY} WHERE workspace_id = ? ORDER BY rel_path`, [
-          workspaceId,
-        ]).rows,
-    );
+    return this.#options.storage.transactCanonical((tx) => custodyIn(tx, workspaceId));
   }
 
   async #mappedDocuments(workspaceId: string): Promise<ReadonlySet<string>> {
@@ -749,6 +846,7 @@ export class LocalAssetLane {
     custody: Custody[],
     live: Map<string, string>,
     skip: (relPath: string) => boolean,
+    documented: (relPath: string) => boolean,
   ): Promise<Projected> {
     const { storage } = this.#options;
     const disk = inventory.found;
@@ -767,18 +865,23 @@ export class LocalAssetLane {
         projected.kept.add(entry.rel_path);
         continue;
       }
-      if (path === undefined) {
-        if (previous === undefined && containedPath(entry.rel_path)) {
-          const unscanned = await probe(join(this.#options.root, entry.rel_path), entry.rel_path);
-          if (unscanned !== 'absent' && 'unknown' in unscanned) {
-            this.#report('asset-removal-unread', entry.rel_path, unscanned.unknown);
-            continue;
-          }
-          if (unscanned !== 'absent' && sameFile(unscanned, entry)) {
-            previous = unscanned;
-            disk.set(entry.rel_path, unscanned);
-          }
+      if (
+        previous === undefined &&
+        (path === undefined ||
+          (path !== entry.rel_path && !disk.has(path) && documented(entry.rel_path))) &&
+        containedPath(entry.rel_path)
+      ) {
+        const unscanned = await probe(join(this.#options.root, entry.rel_path), entry.rel_path);
+        if (unscanned !== 'absent' && 'unknown' in unscanned) {
+          this.#report('asset-removal-unread', entry.rel_path, unscanned.unknown);
+          continue;
         }
+        if (unscanned !== 'absent' && sameFile(unscanned, entry)) {
+          previous = unscanned;
+          disk.set(entry.rel_path, unscanned);
+        }
+      }
+      if (path === undefined) {
         if (sameFile(previous, entry)) {
           projected.doomed.push(entry);
           addSource(projected.sources, entry.sha256, entry.rel_path);
@@ -874,7 +977,7 @@ export class LocalAssetLane {
         this.#report('asset-move-unread', relPath, current.unknown);
         return false;
       }
-      if (current.inode !== inode) return false;
+      if (current.inode !== inode || (await this.#waitsForDownload(relPath))) return false;
       this.#options.gitFence?.assertUnchanged();
       await tracedRm(absolute);
       return true;
@@ -890,6 +993,7 @@ export class LocalAssetLane {
         this.#report('asset-move-conflict', to, `occupied; source ${from}`);
         return false;
       }
+      if (await this.#waitsForDownload(from)) return false;
       this.#options.gitFence?.assertUnchanged();
       let created = false;
       await tracedRename(join(root, from), join(root, to), async (source, target) => {
@@ -999,9 +1103,11 @@ export class LocalAssetLane {
         needed.add(record.sha256);
         continue;
       }
-      const source = [...(projected.sources.get(record.sha256) ?? [])].find((candidate) =>
+      const sources = [...(projected.sources.get(record.sha256) ?? [])].filter((candidate) =>
         disk.has(candidate),
       );
+      const source =
+        sources.find((candidate) => !isDatalessFile(join(root, candidate))) ?? sources[0];
       if (source === undefined) continue;
       const copied = await this.#attempt('asset-copy', path, async () => {
         if (!(await this.#folderOnDisk(path))) return undefined;
@@ -1009,6 +1115,7 @@ export class LocalAssetLane {
           this.#report('asset-copy-conflict', path, `occupied; source ${source}`);
           return undefined;
         }
+        if (await this.#waitsForDownload(source)) return undefined;
         this.#options.gitFence?.assertUnchanged();
         await tracedCopyFile(join(root, source), join(root, path), constants.COPYFILE_EXCL);
         const stat = await statOf(join(root, path), path);
@@ -1074,10 +1181,11 @@ export class LocalAssetLane {
           this.#report('asset-removal-unread', entry.rel_path, current.unknown);
           return false;
         }
+        const removes = current !== 'absent' && sameFile(current, entry);
+        if (removes && (await this.#waitsForDownload(entry.rel_path))) return false;
         this.#options.gitFence?.assertUnchanged();
         if (
-          current !== 'absent' &&
-          sameFile(current, entry) &&
+          removes &&
           (this.#discarded.has(entry.asset_id) ||
             (await this.#options.takeRemoved?.({
               assetId: entry.asset_id,
@@ -1133,20 +1241,15 @@ export class LocalAssetLane {
       }
     }
     const unclaimed = new Map([...disk].filter(([relPath]) => !claimed.has(relPath)));
-    const byFingerprint = new Map<string, DiskAsset[]>();
-    for (const candidate of unclaimed.values()) {
-      const twins = byFingerprint.get(fingerprint(candidate)) ?? [];
-      twins.push(candidate);
-      byFingerprint.set(fingerprint(candidate), twins);
-    }
+    const byInode = Map.groupBy(unclaimed.values(), ({ inode }) => inode);
     let retiredForDocument = false;
     for (const entry of missing) {
       const path = live.get(entry.asset_id);
       if (path === undefined) continue;
       const stillAt = () => storage.docRegistry.resolveAssetPath(path)?.assetId === entry.asset_id;
-      const renamed = byFingerprint
-        .get(`${entry.inode}:${entry.size}:${entry.file_modified_at}`)
-        ?.find((candidate) => unclaimed.has(candidate.relPath));
+      const renamed = byInode
+        .get(entry.inode ?? '')
+        ?.find((candidate) => unclaimed.has(candidate.relPath) && sameFile(candidate, entry));
       if (renamed !== undefined) {
         const outcome = await this.#commit(
           binding,
@@ -1366,17 +1469,22 @@ export class LocalAssetLane {
     if (cached?.fingerprint === verdictKey(disk)) return cached.hash;
     if (this.#closing.signal.aborted || !this.#admits(disk.size)) return undefined;
     const absolute = join(this.#options.root, disk.relPath);
-    const hash = await this.#attempt('asset-read', disk.relPath, async (): Promise<Hash> => {
-      const stored = await storedClassOf(this.#options.root, disk, this.#options.filter);
-      if (stored.kind === 'document') return { kind: 'document' };
-      return {
-        kind: 'hashed',
-        hashed: {
-          ...(await digestOf(absolute, disk.size, this.#closing.signal)),
-          ext: stored.assetClass,
-        },
-      };
-    });
+    const hash = await this.#attempt(
+      'asset-read',
+      disk.relPath,
+      async (): Promise<Hash | undefined> => {
+        if (await this.#waitsForDownload(disk.relPath)) return undefined;
+        const stored = await storedClassOf(this.#options.root, disk, this.#options.filter);
+        if (stored.kind === 'document') return { kind: 'document' };
+        return {
+          kind: 'hashed',
+          hashed: {
+            ...(await digestOf(absolute, disk.size, this.#closing.signal)),
+            ext: stored.assetClass,
+          },
+        };
+      },
+    );
     if (hash?.kind === 'hashed') this.#charge(disk.size);
     if (hash !== undefined) this.#hashes.set(disk.relPath, { fingerprint: verdictKey(disk), hash });
     return hash;

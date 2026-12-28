@@ -16,11 +16,11 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { FolderLock, syncCustodyMappingFolds } from '@inkeep/openknowledge-daemon';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import {
+  type ContentDiscoverySnapshot,
   type ContentFilter,
   type FolderSyncHold,
   FolderSyncPausedError,
   getLogger,
-  type LiveContentFilter,
   type LocalBrainDetails,
   type LocalBrainDetailsChange,
   tracedFlush,
@@ -187,18 +187,19 @@ async function pathExists(path: string): Promise<boolean> {
 }
 
 type WalkSnapshot = Pick<
-  ContentFilter,
-  'isExcluded' | 'isDirExcluded' | 'isPathIgnored' | 'isSkillFolderFile'
+  ContentDiscoverySnapshot,
+  'isExcluded' | 'isDirExcluded' | 'isPathIgnored' | 'isSkillFolderFile' | 'isSkillFolderFileAsync'
 > &
-  Pick<LiveContentFilter, 'isSkillFolderFileAsync'>;
+  Partial<Pick<ContentDiscoverySnapshot, 'wasReadAsIgnoreFile'>>;
 
 interface IntakeFilter {
   createWalkSnapshot(): WalkSnapshot;
   isExcluded(relativePath: string): boolean;
   isDirExcluded(relativePath: string): boolean;
-  isSkillFolderFile(relativePath: string): boolean;
+  isSkillFolderFile: ContentFilter['isSkillFolderFile'];
   isSkillFolderFileAsync(relativePath: string): Promise<boolean>;
-  isPathIgnored(relativePath: string): boolean;
+  isPathIgnored: ContentFilter['isPathIgnored'];
+  isExcludedByIgnoreFiles: ContentFilter['isExcludedByIgnoreFiles'];
   refresh(): void;
   isUnderSkillRoot(relativePath: string): boolean;
 }
@@ -430,9 +431,11 @@ function intakeFilterFor(
     createWalkSnapshot: walkSnapshot,
     isExcluded: (relativePath) => filter.isExcluded(relativePath),
     isDirExcluded: (relativePath) => filter.isDirExcluded(relativePath),
-    isSkillFolderFile: (relativePath) => filter.isSkillFolderFile(relativePath),
+    isSkillFolderFile: (relativePath, opts) => filter.isSkillFolderFile(relativePath, opts),
     isSkillFolderFileAsync,
-    isPathIgnored: (relativePath) => filter.isPathIgnored(relativePath),
+    isPathIgnored: (relativePath, opts) => filter.isPathIgnored(relativePath, opts),
+    isExcludedByIgnoreFiles: (relativePath, opts) =>
+      filter.isExcludedByIgnoreFiles(relativePath, opts),
     refresh: () => {
       const before = filter.inPlaceSkillDirsFingerprint();
       filter.refreshInPlaceSkillDirs();
@@ -628,7 +631,7 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
         isExcluded: (relativePath, opts) => fixed.isExcluded(relativePath, opts),
         isDirExcluded: (relativePath, opts) => fixed.isDirExcluded(relativePath, opts),
         isPathIgnored: (relativePath, opts) => fixed.isPathIgnored(relativePath, opts),
-        isSkillFolderFile: (relativePath) => fixed.isSkillFolderFile(relativePath),
+        isSkillFolderFile: (relativePath, opts) => fixed.isSkillFolderFile(relativePath, opts),
         isSkillFolderFileAsync: async (relativePath) => fixed.isSkillFolderFile(relativePath),
       };
       walkSnapshot = () => view;

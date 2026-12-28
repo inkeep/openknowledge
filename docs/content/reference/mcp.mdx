@@ -197,7 +197,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 | `document-too-large` | `false` | Check which limit applies. Preserve the source before splitting it. |
 | `staged-too-large` | `false` | Keep changes within 24 MiB per command. Use `upload` for larger files. |
 | `too-many-files` | `false` | Write at most 100 files per command. |
-| `name-collision` | `false` | Choose a free name. Pending uploads also reserve names. |
+| `name-collision` | `false` | Choose a free name, or wait when the file is only online on that computer. Pending uploads also reserve names. |
 | `same-file` | `false` | Choose a different destination. |
 | `read-failed` | `true` | Try reading the file again. |
 | `base-unavailable` | `true` | Retry when history is available. |

@@ -122,7 +122,8 @@ export function fileRefusal(
   readHead: ReadFileHead = secretFileHeadAt(folder, relPath),
 ): ScopeRefusal | undefined {
   if (isOpenKnowledgeSidecarPath(relPath)) return 'reserved-path';
-  if (filter.isSkillFolderFile(relPath)) return keepsLocal(relPath) ? 'ignored' : undefined;
+  if (filter.isSkillFolderFile(relPath, { readHead }))
+    return keepsLocal(relPath) ? 'ignored' : undefined;
   return keepsLocal(relPath) ||
     pathHasBuiltinSkipSegment(relPath) ||
     isPathAlwaysWithheld(relPath, readHead) ||

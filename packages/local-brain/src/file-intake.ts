@@ -1,4 +1,5 @@
 import { BROWSER_CONNECTION_TYPES } from '@inkeep/openknowledge-core/client-version';
+import { statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
   bringsConflictMarkers,
   CustodyStore,
@@ -206,12 +207,21 @@ function proposalBirth(mapping: DocMapping, proposal: LocalFileProposal): string
   );
 }
 
+function proposalMtimeMs({ modifiedNs }: LocalFileProposal): number | undefined {
+  return modifiedNs === undefined ? undefined : statMtimeMs({ mtimeNs: BigInt(modifiedNs) });
+}
+
 function observedMapping(mapping: DocMapping, proposal: LocalFileProposal): DocMapping | undefined {
   if (proposal.fileIdentity === undefined) return undefined;
   const fileBirth = proposalBirth(mapping, proposal);
-  if (mapping.fileIdentity === proposal.fileIdentity && (mapping.fileBirth ?? null) === fileBirth)
+  const mtimeMs = proposalMtimeMs(proposal) ?? mapping.mtimeMs;
+  if (
+    mapping.fileIdentity === proposal.fileIdentity &&
+    (mapping.fileBirth ?? null) === fileBirth &&
+    mapping.mtimeMs === mtimeMs
+  )
     return undefined;
-  return { ...mapping, fileIdentity: proposal.fileIdentity, fileBirth };
+  return { ...mapping, fileIdentity: proposal.fileIdentity, fileBirth, mtimeMs };
 }
 
 export function reconcileLocalFile(
@@ -354,6 +364,7 @@ export function reconcileLocalFile(
         relPath: proposal.relPath,
         fileIdentity: proposal.fileIdentity,
         fileBirth: proposalBirth(mapping, proposal),
+        mtimeMs: proposalMtimeMs(proposal),
       },
     });
     tx.query(

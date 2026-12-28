@@ -238,6 +238,17 @@ test('a publication hold leaves an interrupted publication pending until release
   expect(await publication()).not.toBeNull();
   expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('base\n');
   held = false;
+  {
+    using onlineOnly = vi.spyOn(
+      await import('@inkeep/openknowledge-native-config'),
+      'isDatalessFile',
+    );
+    onlineOnly.mockImplementation((path) => path === join(folder, 'note.md'));
+    await projector.recoverOwnedPublications();
+    expect(await publication()).not.toBeNull();
+    await projector.drain();
+    expect(await publication()).not.toBeNull();
+  }
   await projector.recoverOwnedPublications();
   expect(await publication()).toBeNull();
   await projector.drain();

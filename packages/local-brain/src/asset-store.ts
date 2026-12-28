@@ -28,11 +28,20 @@ const CONTENT_ADDRESSED_KEY = /^assets\/sha256-([0-9a-f]{64})\.[^/]+$/;
 export function diskBackedCatalogAssetStore(
   base: AssetStore,
   pathsForSha256: (sha256: string) => Promise<FingerprintPaths>,
+  sha256OfOnlineFile: (path: string) => Promise<string | undefined>,
+  oldBytesAreKept: (path: string, sha256: string) => Promise<boolean>,
 ): AssetStore {
-  const { findDuplicate, listNames, readSha256 } = base;
+  const { findDuplicate, listNames, readSha256, replace } = base;
   return {
     put: (path, source) => base.put(path, source),
-    ...(base.replace === undefined ? {} : { replace: base.replace.bind(base) }),
+    ...(replace
+      ? {
+          replace: async (path, source, expectedSha256) =>
+            (await oldBytesAreKept(path, expectedSha256))
+              ? replace.call(base, path, source, expectedSha256)
+              : { ok: false, reason: 'storage-error' },
+        }
+      : {}),
     head: (path) => base.head(path),
     delete: (path) => base.delete(path),
     async get(path, options) {
@@ -58,6 +67,11 @@ export function diskBackedCatalogAssetStore(
     },
     ...(findDuplicate ? { findDuplicate: findDuplicate.bind(base) } : {}),
     ...(listNames ? { listNames: listNames.bind(base) } : {}),
-    ...(readSha256 ? { readSha256: readSha256.bind(base) } : {}),
+    ...(readSha256
+      ? {
+          readSha256: async (path: string) =>
+            (await sha256OfOnlineFile(path)) ?? readSha256.call(base, path),
+        }
+      : {}),
   };
 }

@@ -36,6 +36,7 @@ export const exchangeSupported = nativeConfig.exchangeSupported;
 export const exitProcessNow = nativeConfig.exitProcessNow;
 export const fileIdentityAtPath = nativeConfig.fileIdentityAtPath;
 export const folderVolumeUuid = nativeConfig.folderVolumeUuid;
+export const isDatalessFile = nativeConfig.isDatalessFile;
 export const listKeyringAccounts = nativeConfig.listKeyringAccounts;
 export const parseTomlToJson = nativeConfig.parseTomlToJson;
 export const publishFile = nativeConfig.publishFile;

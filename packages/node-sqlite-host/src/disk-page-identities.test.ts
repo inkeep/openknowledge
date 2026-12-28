@@ -19,6 +19,13 @@ import { createDiskPageIdentityReader } from './disk-page-identities.ts';
 
 vi.mock('node:fs/promises', { spy: true });
 
+const online = new Set<string>();
+
+vi.mock('../../native-config/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../native-config/index.js')>()),
+  isDatalessFile: (path: string) => online.has(path),
+}));
+
 let dir: string;
 
 beforeEach(async () => {
@@ -26,6 +33,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  online.clear();
   vi.clearAllMocks();
   await rm(dir, { recursive: true, force: true });
 });
@@ -231,6 +239,20 @@ test('a read that fails is tried again on the next listing', async () => {
   expect(
     (await read([storedDocumentPath('page.md')])).get(storedDocumentPath('page.md'))?.title,
   ).toBe('Retried');
+});
+
+test('a page whose file is only online is not opened, and gets its title once the file is here', async () => {
+  const page = storedDocumentPath('page.md');
+  const path = join(dir, 'page.md');
+  await writeFile(path, '# Arrived\n');
+  online.add(path);
+  const read = createDiskPageIdentityReader(dir, () => 'page.md');
+
+  expect(await read([page])).toEqual(new Map());
+  expect(vi.mocked(fsPromises.open)).not.toHaveBeenCalled();
+
+  online.delete(path);
+  expect((await read([page])).get(page)?.title).toBe('Arrived');
 });
 
 test.skipIf(process.platform === 'win32')(

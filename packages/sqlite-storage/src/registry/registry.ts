@@ -82,6 +82,7 @@ import {
   type LinkTreeChange,
   type LinkTreeRefusal,
   nextAvailableDuplicateAssetPath,
+  OnlineFileConflict,
   parseDocId,
   type ReadPage,
   type RecordedTimes,
@@ -404,6 +405,7 @@ class UploadTakeoverRefused extends Error {
 }
 
 export interface SqliteDocRegistryOptions {
+  readonly onlineFileRefusal?: CatalogContext['onlineFileRefusal'];
   readonly db: BrainDb;
   readonly brainId: string;
   readonly brainName?: string;
@@ -576,6 +578,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   private readonly fence: CatalogFence | undefined;
   private readonly maxDocBytes: number;
   private readonly observer: CatalogObserver;
+  readonly onlineFileRefusal: CatalogContext['onlineFileRefusal'];
   private readonly recordsAssetVersions: boolean;
   private readonly onAssetVersionRecorded: AssetVersionRecorded | undefined;
   private readonly deletedDocCleanup: true | undefined;
@@ -605,6 +608,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       | 'brainId'
       | 'fence'
       | 'observer'
+      | 'onlineFileRefusal'
       | 'maxDocBytes'
       | 'publicationReadiness'
       | 'recordsAssetVersions'
@@ -620,6 +624,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     this.brainId = options.brainId;
     this.fence = options.fence;
     this.observer = options.observer ?? {};
+    this.onlineFileRefusal = options.onlineFileRefusal;
     this.readinessEnabled = options.publicationReadiness === true;
     this.recordsAssetVersions = options.recordsAssetVersions ?? false;
     this.onAssetVersionRecorded = options.onAssetVersionRecorded;
@@ -703,7 +708,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   clashingSibling(path: string): string | undefined {
     const { parentPath, leaf } = splitPath(path);
-    return this.clashAt(this.resolveOrPlanAncestors(parentPath), leaf);
+    return (
+      this.clashAt(this.resolveOrPlanAncestors(parentPath), leaf) ??
+      (this.onlineFileRefusal?.(path) === undefined ? undefined : path)
+    );
   }
 
   lookupForLoad(path: DocumentPath): { readonly id: DocId; readonly epoch: string } | undefined {
@@ -2926,7 +2934,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       return (
         occupied.has(foldAssetName(leaf)) ||
         this.replica.clashingSibling(source.parentFolderId, leaf) !== undefined ||
-        request.isTakenOnDisk?.(candidate) === true
+        request.isTakenOnDisk?.(candidate) === true ||
+        this.onlineFileRefusal?.(candidate) !== undefined
       );
     });
     const plan = this.planExecCatalog({
@@ -4864,8 +4873,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       let canonicalWriteStarted = false;
       const plan = this.planExecCatalog(request, {
         token: publication,
-        onCanonicalWrite: () => {
-          canonicalWriteStarted = true;
+        onCanonicalWrite: (started) => {
+          canonicalWriteStarted = started;
         },
       });
       let closed = false;
@@ -4923,12 +4932,17 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   planExecCatalog(
     request: ExecCatalogRequest,
-    publication?: { readonly token: symbol | undefined; readonly onCanonicalWrite: () => void },
+    publication?: {
+      readonly token: symbol | undefined;
+      readonly onCanonicalWrite: (started: boolean) => void;
+    },
   ): ExecCatalogPlan {
     const token = publication?.token;
     const plan = planExecCatalog(
       {
-        ctx: this.catalog,
+        ctx: request.observedOnDisk
+          ? { ...this.catalog, onlineFileRefusal: undefined }
+          : this.catalog,
         replica: this.replica,
         bump: (discarded) => this.bump(discarded),
         storedPath: (path) => this.storedPath(path),
@@ -4974,8 +4988,13 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         if (request.createdAssets.length > 0 || (request.importedAssets?.length ?? 0) > 0)
           assertWorkspaceAdmits(this.workspaceStorage, 'upload');
         request.assertSource?.();
-        publication?.onCanonicalWrite();
-        plan.sql(transaction);
+        publication?.onCanonicalWrite(true);
+        try {
+          plan.sql(transaction);
+        } catch (error) {
+          if (error instanceof OnlineFileConflict) publication?.onCanonicalWrite(false);
+          throw error;
+        }
         this.observer.settled?.(transaction);
       },
     };
@@ -4983,6 +5002,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   private get catalog(): CatalogContext {
     return {
+      onlineFileRefusal: this.onlineFileRefusal,
       brainId: this.brainId,
       rebuildGuard: this.db.rebuildGuard,
       ...(this.deletedDocCleanup === undefined ? {} : { deletedDocCleanup: true }),

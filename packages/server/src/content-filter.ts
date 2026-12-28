@@ -1047,16 +1047,17 @@ type ContentFilterFileReadOpts = ContentFilterReadOpts & {
   regularFile?: boolean;
 };
 
-type ContentFilterPathReadOpts = ContentFilterReadOpts & {
-  readHead?: ReadFileHead;
-};
+type FileHeadReadOpts = { readHead?: ReadFileHead };
+type ContentFilterPathReadOpts = ContentFilterReadOpts & FileHeadReadOpts;
 export type ContentDiscoveryFilter = Pick<
   ContentFilter,
   'isExcluded' | 'isDirExcluded' | 'isPathIgnored' | 'isSkillFolderFile' | 'isExcludedByIgnoreFiles'
 >;
 
 export type ContentDiscoverySnapshot = ContentDiscoveryFilter &
-  Pick<LiveContentFilter, 'isSkillFolderFileAsync'>;
+  Pick<LiveContentFilter, 'isSkillFolderFileAsync'> & {
+    wasReadAsIgnoreFile(relativePath: string): boolean;
+  };
 
 export interface LiveContentFilter extends ContentFilter {
   createDiscoverySnapshot(): ContentDiscoverySnapshot;
@@ -1069,7 +1070,7 @@ export interface ContentFilter {
   isExcluded(relativePath: string, opts?: ContentFilterFileReadOpts): boolean;
   isDirExcluded(relativePath: string, opts?: ContentFilterDirectoryReadOpts): boolean;
   isPathIgnored(relativePath: string, opts?: ContentFilterPathReadOpts): boolean;
-  isSkillFolderFile(relativePath: string): boolean;
+  isSkillFolderFile(relativePath: string, opts?: FileHeadReadOpts): boolean;
   isUnderSkillRoot(relativePath: string): boolean;
   isExcludedByIgnoreFiles(relativePath: string, opts?: IgnoreFileReadOpts): boolean;
   getWatcherIgnoreGlobs(): string[];
@@ -1275,6 +1276,7 @@ async function readFolderIgnoreFileAsync(folder: string): Promise<string | null>
 }
 
 interface LiveIgnoreReader {
+  wasReadAsIgnoreFile(relativePath: string): boolean;
   read(path: string): boolean;
   readPolicyOnce<T>(decide: () => T): T;
   folderInputs(folder: string): readonly FolderInput[];
@@ -1643,6 +1645,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
           reads = null;
         }
       },
+      wasReadAsIgnoreFile: (path) => reads?.files.has(join(opts.contentDir, path)) === true,
       forkSnapshot: () => createReader(true),
     };
   };
@@ -1815,11 +1818,11 @@ function createContentFilterWithReader(
     skillCompanionDocumentPaths(relativePath).filter(
       (document) => !skillDescendantIsSkipped(relativePath, document.slice(0, -'/SKILL.md'.length)),
     );
-  const mayBeSkillFolderFile = (relativePath: string): boolean =>
-    snapshot !== undefined || !isPathIgnored(relativePath);
-  const admitsSkillFolderFile = (relativePath: string): boolean =>
-    (snapshot === undefined || !isPathIgnored(relativePath)) &&
-    !isSecretPath(relativePath, secretFileHeadAt(contentDir, relativePath)) &&
+  const mayBeSkillFolderFile = (relativePath: string, opts?: FileHeadReadOpts): boolean =>
+    snapshot !== undefined || !isPathIgnored(relativePath, opts);
+  const admitsSkillFolderFile = (relativePath: string, opts?: FileHeadReadOpts): boolean =>
+    (snapshot === undefined || !isPathIgnored(relativePath, opts)) &&
+    !isSecretPath(relativePath, opts?.readHead ?? secretFileHeadAt(contentDir, relativePath)) &&
     !isReservedForUserTree(relativePath) &&
     !isIgnored(relativePath) &&
     !descendantBrains.isInside(relativePath, false);
@@ -1960,15 +1963,13 @@ function createContentFilterWithReader(
       return isPhysicalReadExcluded(view, relativePath, directory);
     },
     createDiscoverySnapshot() {
+      const reader = liveIgnore?.forkSnapshot();
       const view =
-        liveIgnore === null
+        reader === undefined
           ? filter
-          : createContentFilterWithReader(
-              { ...opts, inPlaceSkillDirs },
-              liveIgnore.forkSnapshot(),
-              { verdicts },
-            );
+          : createContentFilterWithReader({ ...opts, inPlaceSkillDirs }, reader, { verdicts });
       return {
+        wasReadAsIgnoreFile: (path) => reader?.wasReadAsIgnoreFile(path) === true,
         isExcluded: view.isExcluded,
         isDirExcluded: view.isDirExcluded,
         isPathIgnored: view.isPathIgnored,
@@ -2023,11 +2024,11 @@ function createContentFilterWithReader(
       return isUnderAnySkillRoot(relativePath, skillRootPaths);
     },
 
-    isSkillFolderFile(relativePath: string): boolean {
+    isSkillFolderFile(relativePath: string, opts?: FileHeadReadOpts): boolean {
       return (
-        mayBeSkillFolderFile(relativePath) &&
+        mayBeSkillFolderFile(relativePath, opts) &&
         skillManifestCandidates(relativePath).some(companionHasManifest) &&
-        admitsSkillFolderFile(relativePath)
+        admitsSkillFolderFile(relativePath, opts)
       );
     },
 
@@ -2597,8 +2598,8 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
       return isUnderAnySkillRoot(relativePath, skillRootPaths);
     },
 
-    isSkillFolderFile(relativePath: string): boolean {
-      if (isPathIgnored(relativePath)) return false;
+    isSkillFolderFile(relativePath: string, opts?: FileHeadReadOpts): boolean {
+      if (isPathIgnored(relativePath, opts)) return false;
       return (
         skillCompanionDocumentPaths(relativePath).some(
           (document) =>
@@ -2606,7 +2607,7 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
             !skillDescendantIsSkipped(relativePath, document.slice(0, -'/SKILL.md'.length)) &&
             hasExactSkillManifest(contentDir, document),
         ) &&
-        !isSecretPath(relativePath, secretFileHeadAt(contentDir, relativePath)) &&
+        !isSecretPath(relativePath, opts?.readHead ?? secretFileHeadAt(contentDir, relativePath)) &&
         !isReservedForUserTree(relativePath) &&
         !isIgnored(relativePath) &&
         !descendantBrains.isInside(relativePath, false)

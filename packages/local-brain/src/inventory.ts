@@ -8,14 +8,19 @@ import {
   type LocalDiskNameHazard,
   localDiskSegmentHazard,
 } from '@inkeep/openknowledge-core/asset-naming';
-import { boundedErrnoCode } from '@inkeep/openknowledge-core/server';
+import { boundedErrnoCode, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
   birthsAgree,
   fsIdentityOf,
   knownBirth,
   statKeepsBirthTimesNow,
 } from '@inkeep/openknowledge-daemon';
-import { type ContentFilter, getLogger } from '@inkeep/openknowledge-server';
+import { isDatalessFile } from '@inkeep/openknowledge-native-config';
+import {
+  type ContentDiscoverySnapshot,
+  type ContentFilter,
+  getLogger,
+} from '@inkeep/openknowledge-server';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
 import {
   type ImportedDocClass,
@@ -72,6 +77,15 @@ export interface ImportedFile {
   readonly signature: string;
 }
 
+export function fileMetadata(file: ImportedFile) {
+  return {
+    fileIdentity: `${file.device}:${file.inode}`,
+    fileBirth: file.birthNs,
+    mtimeMs: statMtimeMs({ mtimeNs: BigInt(file.modifiedNs) }),
+    contentHash: file.contentHash,
+  };
+}
+
 export interface UnchangedLocalFile {
   readonly docId: string;
   readonly baseSeq: number;
@@ -93,7 +107,7 @@ export type FileSignatureStat = Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mtim
 
 export type InventoryReuse = (relPath: string, stat: FileSignatureStat) => ImportedFile | undefined;
 
-type InventoryAliasHold = (relPath: string, stat: BigIntStats) => boolean | Promise<boolean>;
+type InventoryFileHold = (relPath: string, stat: BigIntStats) => boolean | Promise<boolean>;
 
 export type HeldEntryKind = 'document' | 'folder' | 'file';
 
@@ -181,7 +195,8 @@ export interface InventoryOptions {
   readonly onDirectory?: (path: string) => void;
   readonly encoding?: 'utf8' | 'bytes';
   readonly reuse?: InventoryReuse;
-  readonly holdAlias?: InventoryAliasHold;
+  readonly holdAlias?: InventoryFileHold;
+  readonly holdOnlineOnly?: InventoryFileHold;
   readonly onOtherFile?: (relPath: string) => void;
   readonly onDirectoryIdentity?: (path: string, identity: FolderIdentity) => void;
   readonly onDirectoryListing?: (directory: string, names: ReadonlySet<string>) => void;
@@ -408,12 +423,15 @@ const NOT_ABOUT_THE_ENTRY: ReadonlySet<string> = new Set([
 const UNDECODED_NAME = '\uFFFD';
 const NOT_FETCHED_BY_WINDOWS = 'UNKNOWN';
 
+function isGitignore(relPath: string): boolean {
+  return basename(relPath).toLowerCase() === '.gitignore';
+}
+
 export function unreadableCode(error: unknown, relPath: string): string | undefined {
   if ((error as NodeJS.ErrnoException).code === 'ERR_FS_FILE_TOO_LARGE') return 'EFBIG';
   const code = osErrorCode(error);
   if (code === 'ENOENT' && relPath.includes(UNDECODED_NAME)) return 'EILSEQ';
-  if (code === NOT_FETCHED_BY_WINDOWS && basename(relPath).toLowerCase() === '.gitignore')
-    return undefined;
+  if (code === NOT_FETCHED_BY_WINDOWS && isGitignore(relPath)) return undefined;
   return code === undefined || NOT_ABOUT_THE_ENTRY.has(code) ? undefined : code;
 }
 
@@ -561,9 +579,17 @@ function siblingNameClashes(
 const REGULAR_FILE = { regularFile: true };
 
 type WalkFilter = Pick<ContentFilter, 'isExcluded' | 'isDirExcluded'> &
-  Partial<Pick<ContentFilter, 'isSkillFolderFile'>>;
+  Partial<Pick<ContentDiscoverySnapshot, 'isSkillFolderFile' | 'wasReadAsIgnoreFile'>>;
 
 export type InventoryFilter = WalkFilter & { readonly createWalkSnapshot?: () => WalkFilter };
+
+function onlineOnly(root: RootIdentity, filter: WalkFilter, relPath: string): boolean {
+  return (
+    !isGitignore(relPath) &&
+    !filter.wasReadAsIgnoreFile?.(relPath) &&
+    isDatalessFile(join(root.path, relPath))
+  );
+}
 
 export async function countImportedDocs(
   root: RootIdentity,
@@ -600,6 +626,7 @@ export async function countImportedDocs(
         count++;
         continue;
       }
+      if (onlineOnly(root, filter, relPath)) continue;
       const bytes = await readFile(join(root.path, relPath), { flag: READ_WITHOUT_WAITING }).catch(
         (error: unknown) =>
           unreadableCode(error, relPath) === undefined ? vanished(error, relPath) : undefined,
@@ -627,6 +654,7 @@ export async function* inventoryImportedDocBatches(
     encoding = 'utf8',
     reuse,
     holdAlias,
+    holdOnlineOnly,
     onOtherFile,
     onDirectoryIdentity,
     onDirectoryListing,
@@ -739,6 +767,10 @@ export async function* inventoryImportedDocBatches(
             kind: 'document',
             fileIdentities: [`${before.dev}:${before.ino}`],
           });
+      }
+      if (onlineOnly(root, filter, relPath)) {
+        if ((await holdOnlineOnly?.(relPath, before)) === false) return undefined;
+        return holdUnreadable(relPath, 'document', 'SF_DATALESS');
       }
       const bytes = await handle.readFile();
       try {
@@ -923,7 +955,12 @@ export async function* inventoryImportedDocBatches(
       }
       const docClass = lexicalDocClass(relPath);
       if (docClass === undefined) {
-        if (entry.isFile() && !filter.isExcluded(relPath, REGULAR_FILE) && hazard !== null) {
+        if (
+          entry.isFile() &&
+          !isDatalessFile(join(root.path, relPath)) &&
+          !filter.isExcluded(relPath, REGULAR_FILE) &&
+          hazard !== null
+        ) {
           await holdName(ahead, relPath, hazard, 'file');
           continue;
         }

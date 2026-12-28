@@ -271,6 +271,7 @@ function answerPartRefusal(res: ServerResponse, refusal: LocalUploadRefusal): vo
 }
 
 export interface LocalAssetsOptions {
+  readonly onlineFileRefusal?: (path: string) => Promise<string | undefined>;
   readonly projectId: string;
   readonly contentDir: string;
   readonly uploadStagingDir: string;
@@ -321,7 +322,14 @@ export function createLocalAssets(options: LocalAssetsOptions): LocalAssets {
     get: (path, getOptions) => assetStore.get(path, getOptions),
     ...(findDuplicate ? { findDuplicate: findDuplicate.bind(assetStore) } : {}),
     ...(listNames ? { listNames: listNames.bind(assetStore) } : {}),
-    ...(readSha256 ? { readSha256: readSha256.bind(assetStore) } : {}),
+    ...(readSha256
+      ? {
+          readSha256: async (path: string) =>
+            (await options.onlineFileRefusal?.(path)) !== undefined
+              ? null
+              : readSha256.call(assetStore, path),
+        }
+      : {}),
   };
   const assetService = createAssetService({
     contentDir,
@@ -465,6 +473,7 @@ export function createLocalAssets(options: LocalAssetsOptions): LocalAssets {
     },
   });
   const uploads = createLocalUploads({
+    onlineFileRefusal: options.onlineFileRefusal,
     projectId: options.projectId,
     contentDir,
     uploadStagingDir,

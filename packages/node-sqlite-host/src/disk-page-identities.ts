@@ -2,7 +2,11 @@ import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type DocumentPath, isDocumentOverOpenByteLimit } from '@inkeep/openknowledge-core';
-import { fileSignature, READ_WITHOUT_WAITING } from '@inkeep/openknowledge-local-brain';
+import {
+  fileSignature,
+  isDatalessFile,
+  READ_WITHOUT_WAITING,
+} from '@inkeep/openknowledge-local-brain';
 import {
   extractPageIcon,
   extractPageTitle,
@@ -118,6 +122,7 @@ export function createDiskPageIdentityReader(
     const signature = fileSignature(stats);
     const cached = cache.get(documentPath);
     if (cached?.relPath === relPath && cached.signature === signature) return cached.identity;
+    if (isDatalessFile(path)) return undefined;
     let sample: IdentitySample | undefined;
     try {
       const read = () => readIdentity(path, documentPath);

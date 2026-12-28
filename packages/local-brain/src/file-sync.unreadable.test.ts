@@ -1,17 +1,35 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
 import { getLogger, stageFileContent } from '@inkeep/openknowledge-server';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { latestNativeSubscriptionOn } from '../../server/src/parcel-watcher-double.test-helper.ts';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 import {
   cannotDeny,
+  dataless,
+  downloads,
+  inline,
   notFetchedByWindows,
   UNREADABLE_FILES,
 } from './unreadable-files.test-helper.ts';
@@ -23,6 +41,26 @@ vi.mock('../../server/src/native-watcher.ts', async () => {
   return nativeWatcherModule;
 });
 
+vi.mock('node:child_process', async (importOriginal) => {
+  const child = await importOriginal<typeof import('node:child_process')>();
+  const { Download, downloads } = await import('./unreadable-files.test-helper.ts');
+  return {
+    ...child,
+    spawn: new Proxy(child.spawn, {
+      apply(spawn, self, args) {
+        if (args[0] !== '/bin/dd') return Reflect.apply(spawn, self, args);
+        const download = new Download(args[2].stdio[0], args[2].signal);
+        downloads.push(download);
+        return download;
+      },
+    }),
+  };
+});
+
+beforeEach(() => {
+  downloads.length = 0;
+});
+
 vi.mock('node:fs', async (importOriginal) => {
   const { withSyncReadsOffTheDisk } = await import('./unreadable-files.test-helper.ts');
   return withSyncReadsOffTheDisk(await importOriginal<typeof import('node:fs')>());
@@ -31,6 +69,14 @@ vi.mock('node:fs', async (importOriginal) => {
 vi.mock('node:fs/promises', async (importOriginal) => {
   const { withFilesOffTheDisk } = await import('./unreadable-files.test-helper.ts');
   return withFilesOffTheDisk(await importOriginal<typeof import('node:fs/promises')>());
+});
+
+vi.mock('@inkeep/openknowledge-native-config', async (importOriginal) => {
+  const { dataless } = await import('./unreadable-files.test-helper.ts');
+  return {
+    ...(await importOriginal<typeof import('@inkeep/openknowledge-native-config')>()),
+    isDatalessFile: (path: string) => dataless.has(path),
+  };
 });
 
 const page = storedDocumentPath;
@@ -64,6 +110,7 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
     gitSettleMs: 0,
     resident: async () => undefined,
     invalidateResident: async () => undefined,
+    onImportProgress: () => undefined,
     onError: (error) => errors.push(error),
     onFailedWrites: async (pages) => {
       failedWrites = [...pages.values()];
@@ -83,12 +130,23 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
     close,
     failedWrites: () => failedWrites,
     pass: (): Promise<LocalFileSyncPass> => runtime.files.reconcile(),
+    refresh: (name: DocumentPath) => runtime.files.recheckDocuments([name]),
     project: (): Promise<LocalFileSyncPass> => runtime.files.project(),
     unsettled: () => runtime.files.unsettledReason(),
     betweenPasses: (change: () => Promise<void>) => runtime.files.withFilesSettled(change),
     settle: (name: DocumentPath) =>
       runtime.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 10_000 }),
     id: (name: DocumentPath) => docRegistry.idForPath(name),
+    asset: (name: string) => docRegistry.resolveAssetPath(name),
+    renameAsset: (fromPath: string, toPath: string) =>
+      docRegistry.renameAssetRecord({ fromPath, toPath, attribution }),
+    copyAsset: (path: string) => docRegistry.duplicateAssetRecord({ path, attribution }),
+    deleteAsset: (path: string) =>
+      runtime.byteJournal.deleteAsset(path, docRegistry.resolveAssetPath(path)?.assetId ?? '', () =>
+        docRegistry.deleteAssetRecord({ path, attribution }),
+      ),
+    nameRefusal: (path: string) => docRegistry.onlineFileRefusal?.(path),
+    assetsWith: (sha256: string) => runtime.assets.pathsForSha256(sha256),
     folders: () => docRegistry.folderGraph().map(({ path }) => path),
     deleteFolder: (path: string) => docRegistry.delete({ scope: 'subtree', path, attribution }),
     renameFolder: (from: string, to: string) =>
@@ -574,3 +632,626 @@ test.skipIf(cannotDeny)(
     expect(brain.errors).toEqual([]);
   },
 );
+
+test.each([
+  ['.gitignore', 'UNKNOWN'],
+  ['notes/.gitignore', 'UNKNOWN'],
+  ['notes/.GitIgnore', 'UNKNOWN'],
+  ['rules.txt', 'EMFILE'],
+])('an online-only %s still has to be read on restart', async (rule, code) => {
+  const at = await emptyRoot();
+  if (rule === 'rules.txt') {
+    const env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
+    execFileSync('git', ['init', '-q'], { cwd: at.folder, env });
+    execFileSync('git', ['config', 'core.excludesFile', rule], { cwd: at.folder, env });
+  }
+  await put(at.folder, { [rule]: 'draft.md\n', 'notes/draft.md': '# Draft\n' });
+  await (await open(at)).close();
+
+  const path = join(at.folder, rule);
+  const failure = Object.assign(new Error('Cannot fetch ignore rules'), { code });
+  notFetchedByWindows.close(path);
+  dataless.set(path, async () => {
+    throw failure;
+  });
+  onTestFinished(() => {
+    dataless.delete(path);
+    notFetchedByWindows.reopen(path);
+  });
+  await expect(open(at)).rejects.toBe(failure);
+});
+
+test('an evicted page opens from saved text without fetching it on restart or during folder scans', async () => {
+  const at = await emptyRoot();
+  const path = join(at.folder, 'note.md');
+  const name = page('note.md');
+  const text = '# Note\n\nTop.\n\nEnd.\n';
+  await put(at.folder, { 'note.md': text, 'index.md': '# Index\n' });
+  const stamp = 1_700_000_000;
+  await utimes(path, stamp, stamp);
+  let brain = await open(at);
+  const id = brain.id(name);
+  await brain.close();
+  const outside = '# Note\n\nTop.\n\nFin.\n';
+  await writeFile(path, outside);
+  await utimes(path, stamp, stamp);
+
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const read = vi.fn(async () => {
+    started.resolve();
+    await release.promise;
+    throw Object.assign(new Error('read cancelled'), { code: 'ECANCELED' });
+  });
+  dataless.set(path, read);
+  onTestFinished(() => {
+    dataless.clear();
+  });
+  const opening = open(at);
+  const first = await Promise.race([
+    opening.then(() => 'brain opened'),
+    started.promise.then(() => 'waiting for download'),
+  ]);
+  release.resolve();
+  brain = await opening;
+  expect(first).toBe('brain opened');
+  expect(await brain.text(name)).toBe(text);
+  expect(await brain.text(page('index.md'))).toBe('# Index\n');
+  await latestNativeSubscriptionOn(at.folder).deliver([{ path, type: 'update' }]);
+  await brain.refresh(name);
+  await brain.pass();
+  await brain.type(name, '# Note\n\nTop, typed.\n\nEnd.\n');
+  expect(await brain.settle(name)).toMatchObject({ saved: false, heldPath: 'note.md' });
+  await brain.project();
+  await brain.close();
+  brain = await open(at);
+  expect(await brain.text(name)).toBe('# Note\n\nTop, typed.\n\nEnd.\n');
+  expect(read).not.toHaveBeenCalled();
+
+  dataless.delete(path);
+  expect(await brain.disk('note.md')).toBe(outside);
+  await brain.pass();
+  await brain.pass();
+  expect(await brain.disk('note.md')).toBe('# Note\n\nTop, typed.\n\nFin.\n');
+  expect(brain.id(name)).toBe(id);
+});
+
+test('new, resized, replaced and modified online-only files do not block scans, and inline files open normally', async () => {
+  const at = await emptyRoot();
+  const path = (name: string) => join(at.folder, name);
+  const files = ['new.md', 'size.md', 'inode.md', 'time.md', 'extra.md', 'more.md'];
+  const stamp = 1_700_000_000;
+  await put(at.folder, {
+    'size.md': 'A',
+    'same.md': 'A',
+    'inode.md': 'A',
+    'time.md': 'A',
+    'inline.md': 'A',
+    'empty.md': '',
+  });
+  for (const name of [...files.slice(1, 4), 'inline.md']) await utimes(path(name), stamp, stamp);
+  await (await open(at)).close();
+
+  await rename(path('inode.md'), path('old.bin'));
+  await put(at.folder, {
+    'new.md': 'B',
+    'extra.md': 'C',
+    'more.md': 'D',
+    'size.md': 'BB',
+    'inode.md': 'B',
+    'time.md': 'B',
+    'inline.md': 'B',
+  });
+  for (const name of ['size.md', 'inode.md', 'inline.md']) await utimes(path(name), stamp, stamp);
+  const attempted = new Set<string>();
+  for (const name of [...files, 'same.md'])
+    dataless.set(path(name), async () => {
+      attempted.add(name);
+      throw Object.assign(new Error('offline'), { code: 'ETIMEDOUT' });
+    });
+  inline.add(path('inline.md'));
+  inline.add(path('empty.md'));
+  onTestFinished(() => {
+    dataless.clear();
+    inline.clear();
+  });
+  const brain = await open(at);
+  expect(attempted).toEqual(new Set());
+  expect(downloads).toHaveLength(4);
+  for (const reader of downloads) reader.emit('close', 1);
+  await brain.pass();
+  expect(new Set(downloads.map((reader) => reader.path))).toEqual(new Set(files.map(path)));
+  expect(await brain.text(page('inline.md'))).toBe('B');
+  expect(await brain.text(page('empty.md'))).toBe('');
+  expect(brain.id(page('new.md'))).toBeUndefined();
+  expect(await brain.text(page('time.md'))).toBe('A');
+  dataless.clear();
+  await brain.pass();
+  expect(await brain.text(page('time.md'))).toBe('B');
+  expect(await brain.text(page('new.md'))).toBe('B');
+});
+
+test('a watcher update and a restart leave app saves and later additions online-only', async () => {
+  const at = await emptyRoot();
+  await put(at.folder, { 'note.md': '# Note\n' });
+  let brain = await open(at);
+  await brain.type(page('note.md'), '# Revised\n');
+  await brain.project();
+  expect(await brain.disk('note.md')).toBe('# Revised\n');
+  await put(at.folder, { 'later.txt': 'New page' });
+  await utimes(join(at.folder, 'later.txt'), 1_700_000_000, 1_700_000_000);
+  await brain.pass();
+  await put(at.folder, { 'replacement.tmp': '# Revised\n' });
+  await rename(join(at.folder, 'replacement.tmp'), join(at.folder, 'note.md'));
+  await utimes(join(at.folder, 'later.txt'), 1_000_000_001, 1_000_000_001);
+  await brain.pass();
+  const read = vi.fn(async () => {
+    throw Object.assign(new Error('offline'), { code: 'ECANCELED' });
+  });
+  onTestFinished(() => {
+    dataless.clear();
+  });
+  for (const name of ['note.md', 'later.txt']) {
+    const path = join(at.folder, name);
+    dataless.set(path, read);
+    await latestNativeSubscriptionOn(at.folder).deliver([{ path, type: 'update' }]);
+  }
+  await brain.pass();
+  await brain.close();
+  brain = await open(at);
+  expect(await brain.text(page('note.md'))).toBe('# Revised\n');
+  expect(await brain.text(page('later.txt'))).toBe('New page');
+  expect(downloads).toHaveLength(0);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test('a first import leaves online-only pages and pictures in place until they are readable', async () => {
+  const at = await emptyRoot();
+  await put(at.folder, {
+    'travel.md': '# Travel\n',
+    'packing.txt': 'Socks',
+    'map.png': 'picture',
+  });
+  const read = vi.fn(async () => {
+    throw Object.assign(new Error('offline'), { code: 'ETIMEDOUT' });
+  });
+  for (const name of ['travel.md', 'packing.txt', 'map.png'])
+    dataless.set(join(at.folder, name), read);
+  onTestFinished(() => {
+    dataless.clear();
+  });
+  const brain = await open(at);
+  await brain.pass();
+  expect(read).not.toHaveBeenCalled();
+  expect(brain.id(page('travel.md'))).toBeUndefined();
+  dataless.clear();
+  await brain.pass();
+  expect(await brain.text(page('travel.md'))).toBe('# Travel\n');
+});
+
+test('a pending edit retries a stalled and a failed download, including after a restart', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  const at = await emptyRoot();
+  const path = join(at.folder, 'note.md');
+  const name = page('note.md');
+  await put(at.folder, { 'note.md': '# Note\n\nTop.\n\nEnd.\n' });
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    dataless.clear();
+  });
+  let brain = await open(at);
+  await brain.pass();
+  vi.useRealTimers();
+  const read = vi.fn(async () => {
+    throw Object.assign(new Error('offline'), { code: 'ETIMEDOUT' });
+  });
+  dataless.set(path, read);
+  await brain.type(name, '# Note\n\nFirst.\n\nEnd.\n');
+  await brain.pass();
+  expect(read).not.toHaveBeenCalled();
+  expect(downloads).toHaveLength(1);
+  await brain.pass();
+  expect(downloads).toHaveLength(1);
+  clock.advance(30_000);
+  await brain.pass();
+  expect(downloads[0].kill).toHaveBeenCalledOnce();
+  expect(downloads).toHaveLength(2);
+  downloads[1].emit('close', 1);
+  await brain.pass();
+  expect(downloads).toHaveLength(2);
+  await put(at.folder, { 'a.md': 'A', 'b.md': 'B', 'c.md': 'C' });
+  for (const file of ['a.md', 'b.md', 'c.md']) dataless.set(join(at.folder, file), read);
+  clock.advance(30_000);
+  await brain.pass();
+  const edits = () => downloads.filter((reader) => reader.path === path);
+  expect(edits()).toHaveLength(3);
+  await brain.close();
+  expect(edits()[2].signal.aborted).toBe(true);
+  brain = await open(at);
+  expect(edits()).toHaveLength(4);
+  await brain.type(name, '# Note\n\nLatest.\n\nEnd.\n');
+  await writeFile(path, '# Note\n\nTop.\n\nOutside.\n');
+  dataless.delete(path);
+  edits()[3].emit('close', 0);
+  await brain.unsettled();
+  expect(await brain.text(name)).toBe('# Note\n\nLatest.\n\nOutside.\n');
+  clock.advance(2_000);
+  await brain.pass();
+  expect(await brain.disk('note.md')).toBe('# Note\n\nLatest.\n\nOutside.\n');
+});
+
+const ARRIVAL = { timeout: 15_000 };
+
+function blockDownloads() {
+  const read = vi.fn(async (): Promise<never> => {
+    throw new Error('Read before download');
+  });
+  onTestFinished(() => {
+    dataless.clear();
+    expect(read).not.toHaveBeenCalled();
+  });
+  return read;
+}
+
+function finishDownloads() {
+  for (const reader of downloads) {
+    dataless.delete(reader.path);
+    reader.emit('close', 0);
+  }
+}
+
+test('only new and changed online attachments are fetched and admitted when they arrive', async () => {
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  const path = (name: string) => join(at.folder, name);
+  await put(at.folder, {
+    '.gitignore': 'draft.png\n',
+    'keep.png': 'original',
+    'chart.png': 'first',
+    'edited.png': 'old',
+  });
+  await writeFile(path('table.csv'), Buffer.from([255, 254, 65, 0]));
+  const saved = new Date('2026-11-14T09:30:00.500Z');
+  await utimes(path('keep.png'), saved, saved);
+  await (await open(at)).close();
+  const movedByTheProvider = new Date(saved.getTime() - 1);
+  await utimes(path('keep.png'), movedByTheProvider, movedByTheProvider);
+  await put(at.folder, {
+    'chart.png': 'replacement',
+    'report.pdf': '%PDF-1.4\n%%EOF\n',
+    'edited.png': 'new',
+    'draft.png': 'ignored',
+    'private.pem': 'private',
+  });
+  await utimes(path('edited.png'), 1_700_000_000, 1_700_000_000);
+  for (const name of [
+    'chart.png',
+    'edited.png',
+    'report.pdf',
+    'keep.png',
+    'draft.png',
+    'private.pem',
+    'table.csv',
+  ])
+    dataless.set(path(name), failRead);
+  const brain = await open(at);
+  await brain.pass();
+  expect(brain.asset('report.pdf')).toBeUndefined();
+  expect(brain.asset('chart.png')?.byteLength).toBe(5);
+  expect(downloads).toHaveLength(2);
+  finishDownloads();
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(3);
+  finishDownloads();
+  const edited = await sha256Hex(Buffer.from('new'));
+  await expect.poll(() => brain.asset('edited.png')?.sha256, ARRIVAL).toBe(edited);
+  await expect.poll(() => brain.asset('report.pdf'), ARRIVAL).toBeDefined();
+  expect(brain.asset('chart.png')?.byteLength).toBe(11);
+  await brain.close();
+  expect(downloads.map(({ path }) => path).sort()).toEqual(
+    ['chart.png', 'edited.png', 'report.pdf'].map(path),
+  );
+});
+
+const PICTURE = { bytes: Buffer.from('picture'), name: (stem: string) => `${stem}.png` };
+const TABLE = {
+  bytes: Buffer.from('caf\xe9;1\n', 'latin1'),
+  name: (stem: string) => `${stem}.csv`,
+};
+
+async function brainWithAnOnlineFile({ bytes, name }: typeof PICTURE) {
+  const file = name('map');
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  const path = (name: string) => join(at.folder, name);
+  await put(at.folder, { 'note.md': `[Map](${file})\n`, [file]: '' });
+  await writeFile(path(file), bytes);
+  await utimes(path(file), 1_700_000_000, 1_700_000_000);
+  const brain = await open(at);
+  await brain.pass();
+  await utimes(path(file), 1_699_999_999.999_999, 1_699_999_999.999_999);
+  dataless.set(path(file), failRead);
+  const known = brain.asset(file);
+  if (known?.sha256 === undefined) throw new Error('The attachment was not taken in');
+  return { at, brain, path, failRead, known, sha256: known.sha256 };
+}
+
+test('an online-only picture renamed outside the app keeps its identity and its links without being read', async () => {
+  const { brain, path, failRead, known, sha256 } = await brainWithAnOnlineFile(PICTURE);
+  expect((await brain.assetsWith(sha256)).intact).toEqual(['map.png']);
+  await rename(path('map.png'), path('plan.png'));
+  dataless.set(path('plan.png'), failRead);
+  await brain.pass();
+  await brain.pass();
+  expect(brain.asset('map.png')).toBeUndefined();
+  expect(brain.asset('plan.png')?.assetId).toBe(known.assetId);
+  expect(await brain.disk('note.md')).toBe('[Map](plan.png)\n');
+  expect((await brain.assetsWith(sha256)).intact).toEqual(['plan.png']);
+  expect(downloads).toHaveLength(0);
+});
+
+test('an online-only table renamed outside the app is asked for and comes in under its new name', async () => {
+  const { brain, path, failRead } = await brainWithAnOnlineFile(TABLE);
+  await rename(path('map.csv'), path('plan.csv'));
+  dataless.set(path('plan.csv'), failRead);
+  await brain.pass();
+  await brain.pass();
+  expect(downloads.map((reader) => reader.path)).toEqual([path('plan.csv')]);
+  finishDownloads();
+  const { heldNames } = await brain.pass();
+  expect(heldNames).toBeUndefined();
+  expect(brain.asset('plan.csv')?.byteLength).toBe(TABLE.bytes.length);
+  expect(brain.asset('map.csv')).toBeUndefined();
+});
+
+test('an online-only table whose folder is renamed outside the app keeps its identity and is asked for once', async () => {
+  const { brain, path, failRead, known } = await brainWithAnOnlineFile({
+    bytes: TABLE.bytes,
+    name: (stem) => `trips/${stem}.csv`,
+  });
+  await rename(path('trips'), path('journeys'));
+  dataless.set(path('journeys/map.csv'), failRead);
+  for (let pass = 0; pass < 3; pass++) await brain.pass();
+  expect(brain.asset('journeys/map.csv')?.assetId).toBe(known.assetId);
+  expect(downloads.map((reader) => reader.path)).toEqual([path('journeys/map.csv')]);
+  finishDownloads();
+  await brain.pass();
+  expect(brain.asset('journeys/map.csv')?.assetId).toBe(known.assetId);
+  expect(await readFile(path('journeys/map.csv'))).toEqual(TABLE.bytes);
+  expect(await brain.disk('note.md')).toBe('[Map](journeys/map.csv)\n');
+});
+
+test('a copy of an online-only picture never takes the bytes of an original that changed outside the app', async () => {
+  const { brain, path, sha256 } = await brainWithAnOnlineFile(PICTURE);
+  await brain.copyAsset('map.png');
+  await brain.pass();
+  await writeFile(path('map.png'), 'changed elsewhere');
+  await brain.pass();
+  finishDownloads();
+  await brain.pass();
+  await brain.pass();
+  expect(brain.asset('map.png')?.byteLength).toBe('changed elsewhere'.length);
+  expect(existsSync(path('map copy.png'))).toBe(false);
+  expect(brain.asset('map copy.png')?.sha256).toBe(sha256);
+});
+
+test('a new page that takes the old name of an online-only table leaves the table whole', async () => {
+  const { brain, path, known } = await brainWithAnOnlineFile(TABLE);
+  await brain.renameAsset('map.csv', 'plan.csv');
+  await brain.create(page('map.csv'), 'new;page\n');
+  await brain.pass();
+  expect(brain.asset('plan.csv')?.assetId).toBe(known.assetId);
+  finishDownloads();
+  await brain.pass();
+  await brain.pass();
+  expect(brain.asset('plan.csv')?.assetId).toBe(known.assetId);
+  expect(await readFile(path('plan.csv'))).toEqual(TABLE.bytes);
+  expect(await brain.disk('map.csv')).toBe('new;page\n');
+});
+
+test.each([
+  { where: 'its file', renamedTo: undefined },
+  { where: 'its file in a folder that was renamed as well', renamedTo: 'journeys' },
+])('a page keeps its text when an online-only attachment is moved over $where', async (row) => {
+  const { at, brain, path, failRead } = await brainWithAnOnlineFile(TABLE);
+  await put(at.folder, { 'trips/prices.csv': 'tea;2\n' });
+  await brain.pass();
+  const id = brain.id(page('trips/prices.csv'));
+  expect(id).toBeDefined();
+  if (row.renamedTo !== undefined) await rename(path('trips'), path(row.renamedTo));
+  const file = `${row.renamedTo ?? 'trips'}/prices.csv`;
+  await rename(path('map.csv'), path(file));
+  dataless.set(path(file), failRead);
+  for (let pass = 0; pass < 3; pass++) await brain.pass();
+  expect(brain.id(page(file))).toBe(id);
+  await brain.close();
+  downloads.length = 0;
+  const reopened = await open(at);
+  for (let pass = 0; pass < 2; pass++) await reopened.pass();
+  expect(downloads.map((reader) => reader.path)).toEqual([path(file)]);
+  finishDownloads();
+  const { conflicts } = await reopened.pass();
+  expect(conflicts).toEqual([id]);
+  expect(reopened.id(page(file))).toBe(id);
+  expect(await reopened.text(page(file))).toBe('tea;2\n');
+  expect(await readFile(path(file))).toEqual(TABLE.bytes);
+});
+
+type OnlineFileBrain = Awaited<ReturnType<typeof brainWithAnOnlineFile>>['brain'];
+type OnlineFileChange = {
+  readonly change: string;
+  readonly apply: (brain: OnlineFileBrain, name: (stem: string) => string) => Promise<unknown>;
+  readonly after: Readonly<Record<string, boolean>>;
+};
+
+const ONLINE_FILE_CHANGES: readonly OnlineFileChange[] = [
+  {
+    change: 'a rename',
+    apply: (brain, name) => brain.renameAsset(name('map'), name('plan')),
+    after: { map: false, plan: true },
+  },
+  {
+    change: 'two renames',
+    apply: async (brain, name) => {
+      await brain.renameAsset(name('map'), name('plan'));
+      await brain.pass();
+      await brain.renameAsset(name('plan'), name('route'));
+    },
+    after: { map: false, plan: false, route: true },
+  },
+  {
+    change: 'a deletion',
+    apply: (brain, name) => brain.deleteAsset(name('map')),
+    after: { map: false },
+  },
+  {
+    change: 'a copy',
+    apply: (brain, name) => brain.copyAsset(name('map')),
+    after: { map: true, 'map copy': true },
+  },
+  {
+    change: 'a copy whose original is then deleted',
+    apply: async (brain, name) => {
+      await brain.copyAsset(name('map'));
+      await brain.pass();
+      await brain.deleteAsset(name('map'));
+    },
+    after: { map: false, 'map copy': true },
+  },
+];
+
+test.each(
+  ONLINE_FILE_CHANGES.flatMap((row) => [
+    { ...row, kind: 'picture', file: PICTURE },
+    { ...row, kind: 'table in an old encoding', file: TABLE },
+  ]),
+)(
+  '$change of an online-only $kind waits for its file and asks for it, also after a restart',
+  async ({ apply, after, file: { bytes, name } }) => {
+    const { at, brain, path } = await brainWithAnOnlineFile({ bytes, name });
+    const stems = Object.keys(after);
+    await apply(brain, name);
+    await brain.pass();
+    const waiting = () => stems.map((stem) => [stem, existsSync(path(name(stem)))]);
+    const untouched = stems.map((stem) => [stem, stem === 'map']);
+    expect(waiting()).toEqual(untouched);
+    expect(downloads.map((reader) => reader.path)).toEqual([path(name('map'))]);
+    await brain.close();
+    downloads.length = 0;
+    const reopened = await open(at);
+    await reopened.pass();
+    expect(waiting()).toEqual(untouched);
+    expect(downloads.map((reader) => reader.path)).toEqual([path(name('map'))]);
+    finishDownloads();
+    await reopened.pass();
+    await reopened.pass();
+    expect(waiting()).toEqual(Object.entries(after));
+    for (const stem of stems)
+      if (after[stem]) expect(await readFile(path(name(stem)))).toEqual(bytes);
+    expect(reopened.errors).toEqual([]);
+  },
+);
+
+test('slow films keep downloading through a page edit and stalled readers eventually retry', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  await put(at.folder, { 'note.md': 'before' });
+  const brain = await open(at);
+  const note = join(at.folder, 'note.md');
+  const films = ['a.mp4', 'b.mp4'].map((name) => join(at.folder, name));
+  for (const film of films) {
+    await writeFile(film, '');
+    await truncate(film, 2 ** 31);
+  }
+  for (const path of [...films, note]) dataless.set(path, failRead);
+  await brain.pass();
+  expect(downloads.map(({ path }) => path).sort()).toEqual(films);
+  const initial = downloads.slice();
+  await brain.type(page('note.md'), 'after');
+  await brain.pass();
+  expect(downloads[2].path).toBe(note);
+  dataless.delete(note);
+  downloads[2].emit('close', 0);
+  await brain.unsettled();
+  clock.advance(60_000);
+  await brain.pass();
+  expect(await brain.disk('note.md')).toBe('after');
+  for (const reader of initial) expect(reader.kill).not.toHaveBeenCalled();
+  clock.advance(3 * 60 * 60 * 1000);
+  await brain.pass();
+  expect(
+    downloads
+      .slice(3)
+      .map(({ path }) => path)
+      .sort(),
+  ).toEqual(films);
+  clock.advance(3 * 60 * 60 * 1000);
+  await brain.pass();
+  expect(downloads).toHaveLength(5);
+  await brain.close();
+  for (const reader of downloads.slice(3)) expect(reader.signal.aborted).toBe(true);
+});
+
+test('a file that needs a header check stays out until its bytes arrive and pass', async () => {
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  await put(at.folder, {
+    '.gitignore': 'skip.key\n',
+    'slides.key': 'PK\u0003\u0004slides',
+    '._slides.key': 'metadata',
+    'skip.key': 'PK\u0003\u0004ignored',
+    'hidden.key': 'private',
+    'other.key': 'PK\u0003\u0004other',
+    'dist/server.key': 'built',
+    '.ssh/deploy.key': 'secret',
+    '.agents/skills/pdf/SKILL.md': '---\nname: pdf\ndescription: PDFs\n---\n',
+    '.agents/skills/pdf/deck.key': 'PK\u0003\u0004deck',
+  });
+  const deck = '.agents/skills/pdf/deck.key';
+  const withheld = ['skip.key', '._slides.key', 'dist/server.key', '.ssh/deploy.key'];
+  for (const name of [deck, 'slides.key', 'hidden.key', ...withheld])
+    dataless.set(join(at.folder, name), failRead);
+  const brain = await open(at);
+  expect(brain.asset('slides.key')).toBeUndefined();
+  for (const name of [deck, 'slides.key']) expect(brain.nameRefusal(name)).toContain('only online');
+  await expect(brain.renameAsset('other.key', 'slides.key')).rejects.toThrow(
+    'File already exists.',
+  );
+  for (const name of withheld) expect(brain.nameRefusal(name)).toBeUndefined();
+  finishDownloads();
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(3);
+  finishDownloads();
+  for (const name of [deck, 'slides.key'])
+    await expect.poll(() => brain.asset(name), ARRIVAL).toBeDefined();
+  expect(downloads.map(({ path }) => path).sort()).toEqual(
+    [deck, 'hidden.key', 'slides.key'].map((name) => join(at.folder, name)),
+  );
+  expect(brain.asset('hidden.key')).toBeUndefined();
+});
+
+test('binary tables and new text files share the attachment limit while a page saves', async () => {
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  const path = (name: string) => join(at.folder, name);
+  const tables = ['a.csv', 'b.csv', 'c.csv', 'd.csv'];
+  await put(at.folder, { 'note.md': 'before' });
+  for (const name of tables) await writeFile(path(name), Buffer.from([255, 254, 65, 0]));
+  const brain = await open(at);
+  for (const name of [...tables, 'new.csv']) {
+    await writeFile(path(name), Buffer.from([255, 254, 65, 0, 66, 0]));
+    dataless.set(path(name), failRead);
+  }
+  await brain.pass();
+  dataless.set(path('note.md'), failRead);
+  await brain.type(page('note.md'), 'after');
+  await brain.pass();
+  expect(downloads).toHaveLength(3);
+  expect(downloads[2].path).toBe(path('note.md'));
+});

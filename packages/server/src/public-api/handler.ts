@@ -1,5 +1,9 @@
 import { fnv1aDigest } from '@inkeep/openknowledge-core/bridge/hash-util';
 import {
+  CONNECTION_TYPE_HEADER,
+  isBrowserConnectionType,
+} from '@inkeep/openknowledge-core/client-version';
+import {
   type CauseCode,
   type CauseData,
   capacityWarningOf,
@@ -54,6 +58,7 @@ import {
   type ResponseHeadersPluginContext,
 } from '@orpc/server/plugins';
 import { ifMatchSatisfied } from '../asset-conditional.ts';
+import { OnlineFileConflict } from '../brain-operation-error.ts';
 import {
   isJsonContentType,
   isStructuredJsonContentType,
@@ -1309,6 +1314,15 @@ export function createPublicApiPolicyHandler<T extends Context>(
                 cause: error,
                 context: interceptor.context,
               });
+            }
+            if (
+              error instanceof ORPCError &&
+              error.cause instanceof OnlineFileConflict &&
+              isBrowserConnectionType(
+                headerValue(interceptor.request.headers, CONNECTION_TYPE_HEADER),
+              )
+            ) {
+              throw Object.assign(cloneORPCError(error), { message: error.cause.problem.title });
             }
             throw error;
           } finally {

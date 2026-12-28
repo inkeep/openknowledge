@@ -58,7 +58,11 @@ import {
 import { DEFAULT_MAX_DOC_BYTES } from './persistence/size-limit.ts';
 import { registerHistoryStorageGauge } from './persistence/storage-growth.ts';
 import type { AssetVersionRecorded } from './registry/catalog/asset-versions.ts';
-import { createSqliteDocRegistry, type SqliteDocRegistry } from './registry/registry.ts';
+import {
+  createSqliteDocRegistry,
+  type SqliteDocRegistry,
+  type SqliteDocRegistryOptions,
+} from './registry/registry.ts';
 import type { UploadQuota } from './registry/uploads/upload-records.ts';
 import {
   DEFAULT_SEARCH_DEBOUNCE,
@@ -82,6 +86,7 @@ export const APPENDED_UPDATES_SINCE =
   'SELECT doc_id, epoch, COUNT(*) AS count, SUM(total_bytes) AS bytes FROM doc_updates NOT INDEXED WHERE rowid > ? GROUP BY doc_id, epoch';
 
 export interface BrainStorageOptions {
+  readonly onlineFileRefusal?: SqliteDocRegistryOptions['onlineFileRefusal'];
   readonly persistedSearch?: boolean;
   readonly mentionByteBudget?: number;
   readonly db: BrainDb;
@@ -188,6 +193,7 @@ export async function createBrainStorageProviders(
     recordsAssetVersions: options.recordsAssetVersions,
     onAssetVersionRecorded: options.onAssetVersionRecorded,
     storageQuota: options.storageQuota,
+    onlineFileRefusal: options.onlineFileRefusal,
     observer: {
       ...links,
       docsRevived: (tx, docIds) => {

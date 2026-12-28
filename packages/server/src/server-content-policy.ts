@@ -5,6 +5,7 @@ import {
   assertBrainContentSubtree,
   NestedBrainScopeError,
 } from './brain-content-scope.ts';
+import { OnlineFileConflict } from './brain-operation-error.ts';
 import { nameCollision } from './brain-pages/problems.ts';
 import {
   resolveLexicalContentEntryPath,
@@ -217,24 +218,25 @@ export function refuseEntryUnderFile(
   scope: ContentScope,
   contentDir: string,
   contentRelativePath: string,
+  onlineFileRefusal?: (path: string) => string | undefined,
 ): void {
   const file = admittedFileInTheWay(scope, contentDir, contentRelativePath);
-  if (file !== undefined) throw nameCollision(toPosix(relative(resolve(contentDir), file)));
-}
-
-function resolveEntry(
-  scope: ContentScope,
-  contentDir: string,
-  contentRelativePath: string,
-): string {
-  refuseEntryUnderFile(scope, contentDir, contentRelativePath);
-  return resolveUncheckedFolderEntryPath(contentDir, contentRelativePath);
+  if (file === undefined) return;
+  const path = toPosix(relative(resolve(contentDir), file));
+  const detail = onlineFileRefusal?.(path);
+  if (detail !== undefined) throw new OnlineFileConflict(path, detail, 'name-collision');
+  throw nameCollision(path);
 }
 
 export function contentPathAdmission(
   scope: ContentScope,
   contentDir: string,
+  onlineFileRefusal?: (path: string) => string | undefined,
 ): ContentPathAdmission {
+  const resolveEntry = (path: string) => {
+    refuseEntryUnderFile(scope, contentDir, path, onlineFileRefusal);
+    return resolveUncheckedFolderEntryPath(contentDir, path);
+  };
   const roots = [scope.path, resolve(contentDir)];
   return (contentRelativePath, extent) => {
     try {
@@ -243,15 +245,10 @@ export function contentPathAdmission(
           admitSource(scope, contentDir, contentRelativePath);
           return;
         case 'entry':
-          assertServerContentPath(scope, resolveEntry(scope, contentDir, contentRelativePath));
+          assertServerContentPath(scope, resolveEntry(contentRelativePath));
           return;
         case 'subtree':
-          assertServerContentFolder(
-            scope,
-            contentDir,
-            resolveEntry(scope, contentDir, contentRelativePath),
-            true,
-          );
+          assertServerContentFolder(scope, contentDir, resolveEntry(contentRelativePath), true);
           return;
         case 'target':
           if (admitsSourceUnderFile(scope, contentDir, contentRelativePath)) return;

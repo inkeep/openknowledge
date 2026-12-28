@@ -27,6 +27,22 @@ mod volume_uuid;
 use std::path::Path;
 
 #[napi]
+pub fn is_dataless_file(path: String) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+
+        const SF_DATALESS: u32 = 0x40000000;
+        std::fs::symlink_metadata(path).is_ok_and(|file| file.st_flags() & SF_DATALESS != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[napi]
 pub fn folder_volume_uuid(path: String) -> napi::Result<String> {
     volume_uuid::read(&path).map_err(|error| napi::Error::from_reason(error.to_string()))
 }

@@ -10,6 +10,28 @@ export class BrainOperationError extends Error {
   }
 }
 
+export class OnlineFileConflict extends BrainOperationError {
+  readonly path: string;
+  readonly detail: string;
+
+  constructor(
+    path: string,
+    detail: string,
+    type: 'document-already-exists' | 'name-collision' = 'document-already-exists',
+  ) {
+    super({
+      status: 409,
+      type: `urn:openknowledge:error:${type}`,
+      title:
+        type === 'name-collision' ? `A file named ${path} already exists.` : 'File already exists.',
+      options: { detail },
+    });
+    this.name = 'OnlineFileConflict';
+    this.path = path;
+    this.detail = detail;
+  }
+}
+
 export function operationProblem(
   status: BrainProblem['status'],
   type: BrainProblem['type'] extends `urn:openknowledge:error:${infer Name}` ? Name : never,

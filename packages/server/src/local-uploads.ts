@@ -96,6 +96,7 @@ type StoreOutcome = Awaited<ReturnType<AssetService['storeUpload']>>;
 const INDEXING_RETRY_AFTER_SECONDS = 1;
 
 export interface LocalUploadsOptions {
+  readonly onlineFileRefusal?: ((path: string) => Promise<string | undefined>) | undefined;
   readonly projectId: string;
   readonly contentDir: string;
   readonly uploadStagingDir: string;
@@ -550,6 +551,15 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
       destination.kind === 'new' ? occupantAtExactName(destination.name, listed) : destination.name;
     if (occupant === undefined) return undefined;
     const path = joinPath(destination.folder, occupant);
+    const detail = await options.onlineFileRefusal?.(path);
+    if (detail !== undefined) {
+      const message = `A file named ${path} already exists. ${detail}`;
+      if (destination.kind === 'skill_file')
+        return refused('urn:openknowledge:error:name-collision', { message });
+      return destination.exact
+        ? { ...exactNameRefusal(destination.name, path), message }
+        : undefined;
+    }
     const existing = await existingAsset(path, sha256, reads);
     if (existing !== undefined) return existing;
     if (destination.kind === 'skill_file')

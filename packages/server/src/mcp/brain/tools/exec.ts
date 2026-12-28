@@ -208,8 +208,10 @@ const REFUSAL_MESSAGES: Readonly<
     `Refused: writing ${path} would take this command's changes over the 24 MiB limit for one command. A single file over 24 MiB cannot be written with exec: add it by uploading it. Otherwise write ${path} in its own command, or split the changes across smaller commands.`,
   'too-many-files': (_path, detail) =>
     `Refused: this command writes ${detail ?? `more than ${MAX_EXEC_WRITTEN_FILES}`} files, over the limit of ${MAX_EXEC_WRITTEN_FILES} for one command. Split it into commands that each write at most ${MAX_EXEC_WRITTEN_FILES} files.`,
-  'name-collision': (path) =>
-    `Refused: ${path} collides with an existing file or folder of the same name.`,
+  'name-collision': (path, detail) =>
+    detail !== undefined
+      ? `Refused: ${path} already exists. ${detail}`
+      : `Refused: ${path} collides with an existing file or folder of the same name.`,
   'same-file': (path) => `Refused: ${path} would be moved onto itself.`,
   'read-failed': (path) => `Reading ${path} failed; retry the command.`,
   'base-unavailable': (path) =>

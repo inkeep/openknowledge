@@ -27,6 +27,8 @@ export declare function fileIdentityAtPath(path: string): FileIdentity
 
 export declare function folderVolumeUuid(path: string): string
 
+export declare function isDatalessFile(path: string): boolean
+
 export declare function listKeyringAccounts(service: string): Promise<Array<string>>
 
 /**

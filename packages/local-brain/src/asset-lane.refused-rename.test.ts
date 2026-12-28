@@ -1,5 +1,14 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -201,6 +210,35 @@ test.each(['a.png', 'z.png'])(
     expect(await brain.bytesAt('taken.png')).toEqual(PNG_B);
   },
 );
+
+test('a rename in the app does not take the file out of a folder that a link now stands for', async () => {
+  const brain = await folderBrain({ 'old/a.png': PNG_A });
+  await brain.renameInApp('old/a.png', 'chosen.png');
+  const outside = join(dirname(brain.folder), 'outside');
+  await rename(join(brain.folder, 'old'), outside);
+  await symlink(outside, join(brain.folder, 'old'));
+
+  await brain.pass();
+  await brain.pass();
+
+  expect(await readFile(join(outside, 'a.png'))).toEqual(PNG_A);
+  expect(await brain.bytesAt('chosen.png')).toBeNull();
+});
+
+test('a picture renamed in the app is found where it was moved when a link stands at its old name', async () => {
+  const brain = await folderBrain({ 'a.png': PNG_A });
+  const a = brain.idAt('a.png');
+  expect(a).toEqual(expect.any(String));
+  await brain.renameInApp('a.png', 'chosen.png');
+  await brain.renameOnDisk('a.png', 'moved.png');
+  await symlink(join(brain.folder, 'page.md'), join(brain.folder, 'a.png'));
+
+  await brain.pass();
+  await brain.pass();
+
+  expect(brain.idAt('moved.png')).toBe(a);
+  expect(await brain.bytesAt('moved.png')).toEqual(PNG_A);
+});
 
 test('checking a missing attachment folder leaves attachments in a replaced folder alone', async () => {
   const brain = await folderBrain({ 'gone/a.png': PNG_A, 'keep/b.png': PNG_B });

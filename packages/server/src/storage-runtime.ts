@@ -11,6 +11,7 @@ export {
   type DocumentRequestAccess,
   MissingBrainActionAuthorityError,
 } from './brain-action-authority.ts';
+export { OnlineFileConflict } from './brain-operation-error.ts';
 export {
   isLinkIndexExcludedDoc,
   isReservedForUserTree,

@@ -45,7 +45,7 @@ import {
   movedFolderPath,
   pathCovers,
 } from './folder-projector.ts';
-import { type ImportedFile, recordedBirth } from './inventory.ts';
+import { fileMetadata, type ImportedFile, recordedBirth } from './inventory.ts';
 
 export interface LocalNamespaceBinding {
   readonly bindingId: string;
@@ -361,9 +361,7 @@ export async function createLocalFile(
           baseBytes: file.bytes,
           mapping: {
             relPath: file.relPath,
-            fileIdentity: `${file.device}:${file.inode}`,
-            fileBirth: file.birthNs,
-            contentHash: file.contentHash,
+            ...fileMetadata(file),
           },
         });
         tx.query(

@@ -26,6 +26,7 @@ import { admittedPath, invalidDestination, refusedDestination } from '../brain-d
 import {
   BrainOperationError,
   CommittedChangeError,
+  OnlineFileConflict,
   operationProblem,
   payloadTooLarge,
 } from '../brain-operation-error.ts';
@@ -329,7 +330,14 @@ async function importPage(
   const { application, attribution } = write;
   const createWithContent = application.createDocumentWithContent;
   if (!createWithContent) throw unavailable('Document import');
-  const create = (path: DocumentPath) => createWithContent(path, attribution, source, authority);
+  const create = async (path: DocumentPath) => {
+    try {
+      return await createWithContent(path, attribution, source, authority);
+    } catch (error) {
+      if (!(error instanceof OnlineFileConflict) || error.path !== path) throw error;
+      return { ok: false, reason: 'name-collision' } as const;
+    }
+  };
   const { folder, leaf } = splitFolder(requested);
   const candidates = assetCollisionCandidates(leaf)
     .map((candidate) => (folder === '' ? candidate : `${folder}/${candidate}`))

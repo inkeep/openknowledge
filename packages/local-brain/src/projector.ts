@@ -50,7 +50,11 @@ import {
   untilReadSettles,
   WriteEscapeError,
 } from '@inkeep/openknowledge-daemon';
-import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
+import {
+  isDatalessFile,
+  publishFile,
+  syncFileAndParents,
+} from '@inkeep/openknowledge-native-config';
 import {
   getLogger,
   serializeError,
@@ -2504,7 +2508,7 @@ export class LocalProjector {
       }
       const withheld = [record.relPath, record.sourceRemoval?.relPath, mapping?.relPath]
         .filter((path): path is string => path !== undefined)
-        .map((path) => currentHolds.withhold(path));
+        .map((path) => currentHolds.withhold(path) || isDatalessFile(join(this.#folder, path)));
       if (withheld.includes(true)) continue;
       if (this.#gitFence?.unchanged() === false)
         return withHeldFolders(
@@ -2830,7 +2834,13 @@ export class LocalProjector {
             if (state.mapping) heldPaths.add(state.mapping.relPath);
             continue;
           }
-          if (skip(ticket.relPath)) {
+          if (
+            skip(ticket.relPath) ||
+            isDatalessFile(join(this.#folder, ticket.relPath)) ||
+            (state.mapping &&
+              state.mapping.relPath !== ticket.relPath &&
+              isDatalessFile(join(this.#folder, state.mapping.relPath)))
+          ) {
             if (this.#outsideWrites?.delaysSave(ticket.docId)) waitingForWriter.add(ticket.docId);
             continue;
           }

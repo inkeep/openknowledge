@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { type DocumentPath, LOCAL_TRASH_LIFETIME_MS } from '@inkeep/openknowledge-core';
 import { ManagedCopyPaths } from '@inkeep/openknowledge-daemon';
+import { isDatalessFile } from '@inkeep/openknowledge-native-config';
 import {
   applyCommittedPublication,
   type BrainAssetInventory,
@@ -31,7 +33,7 @@ import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/c
 import { LOCAL_HISTORY_LINEAGE } from '@inkeep/openknowledge-sqlite-storage/history/lineage-policy';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import * as Y from 'yjs';
-import { LocalAssetLane } from './asset-lane.ts';
+import { LocalAssetLane, mayTakeFileNamed } from './asset-lane.ts';
 import { BrainSettingsCopy, isBrainSettingsFile } from './brain-settings-copy.ts';
 import { LocalByteJournal } from './byte-journal.ts';
 import { layBackClearedFolders } from './cleared-folders.ts';
@@ -214,7 +216,19 @@ export async function openLocalBrainRuntime(
       nudgeTimer.unref?.();
     };
     let publishStagedWrite: ReturnType<typeof pairedStagedWritePublisher> | undefined;
+    const managedCopies = new ManagedCopyPaths();
     storage = await createBrainStorageProviders({
+      onlineFileRefusal(path, tx) {
+        const absolute = join(brain.folder, path);
+        const online = isDatalessFile(absolute);
+        if (!online && !files?.wasOnlineOnly(path)) return;
+        const keepsLocal = (name: string) => managedCopies.covers(name);
+        if (!mayTakeFileNamed(brain.filter, brain.folder, path, keepsLocal)) return;
+        const file = lstatSync(absolute, { bigint: true, throwIfNoEntry: false });
+        if (tx !== undefined && files?.recordsFileAt(tx, path, file)) return;
+        if (online) return 'It is only online on this computer.';
+        if (file?.isFile()) return 'This computer has not finished importing it.';
+      },
       archive: ARCHIVE_OFF,
       db: brain.db,
       brainId: brain.projectId,
@@ -232,7 +246,6 @@ export async function openLocalBrainRuntime(
     });
     lease = await storage.lease.acquire();
     const activeStorage = storage;
-    const managedCopies = new ManagedCopyPaths();
     await loadManagedCopies(
       { transact: storage.transactCanonical, bindingId: brain.bindingId },
       managedCopies,
@@ -297,6 +310,7 @@ export async function openLocalBrainRuntime(
       filter: intakeFilter,
       gitFence,
       requestPass: () => files?.nudge(),
+      downloadAssets: (assets) => files?.downloadAssets(assets),
       takeRemoved: (entry) =>
         byteJournal?.takeRemoved(entry) ??
         Promise.reject(new Error('The byte journal took a removal before it opened')),
@@ -649,12 +663,14 @@ type IntakeView = ReturnType<IntakeFilter['createWalkSnapshot']>;
 
 function withholding(view: IntakeView, copies: ManagedCopyPaths): IntakeView {
   return {
+    ...view,
     isExcluded: (relPath, options) => copies.covers(relPath) || view.isExcluded(relPath, options),
     isDirExcluded: (relPath, options) =>
       copies.covers(relPath) || view.isDirExcluded(relPath, options),
     isPathIgnored: (relPath, options) =>
       copies.covers(relPath) || view.isPathIgnored(relPath, options),
-    isSkillFolderFile: (relPath) => !copies.covers(relPath) && view.isSkillFolderFile(relPath),
+    isSkillFolderFile: (relPath, options) =>
+      !copies.covers(relPath) && view.isSkillFolderFile(relPath, options),
     isSkillFolderFileAsync: async (relPath) =>
       !copies.covers(relPath) && (await view.isSkillFolderFileAsync(relPath)),
   };
