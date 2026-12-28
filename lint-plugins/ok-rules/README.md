@@ -112,7 +112,7 @@ Retired names are only for recognizing or moving old data and reserving those na
 After pruning, the highest remaining `seq` can give the wrong document head.
 DocLog alone owns `doc_log_state`, head reads and inserts of updates and keyframes, including their chunks.
 Seed tests through DocLog unless the test needs a state it would refuse or one that predates it.
-A new log-seeding helper needs two entries, in the same order: its path excluded in [`scope.mjs`](scope.mjs) and listed in [`LOG_SEEDING_HELPERS`](tests/no-doclog-bypass.test.mjs).
+A new helper that has to write around DocLog needs two entries, in the same order: its path excluded in [`scope.mjs`](scope.mjs) and listed in [`LOG_SEEDING_HELPERS`](tests/no-doclog-bypass.test.mjs).
 
 ### `path-conditional-map-driven-origin`
 
@@ -128,7 +128,7 @@ Device settings stay on this computer but share the same file and writer.
 
 ### `no-personal-settings-startup-reader-import`
 
-Desktop main and the CLI's [startup settings module](../../packages/cli/src/settings-at-start.ts) need values before the background process can answer.
+Desktop main's [`personal-settings.ts`](../../packages/desktop/src/main/personal-settings.ts) and the CLI's [startup settings module](../../packages/cli/src/settings-at-start.ts) need values before the background process can answer.
 `readSettingsAtStart` is a read-only exception for those modules.
 Use the background process for live values and refuse any extra direct reader.
 
@@ -234,8 +234,8 @@ For a `.css` or `.woff` asset, set only `@inkeep/source` and `default` to the sa
 ### `require-windowshide-on-spawn`
 
 **A GUI program can start with its first window hidden** if you hide the console.
-Use `startsGuiApp: true` with `spawnDetachedScrubbed` or `spawnDetachedScrubbedAndWait` in [detached-spawn.ts](../../packages/cli/src/utils/detached-spawn.ts).
-For a direct GUI launch, set `windowsHide: false` and name the executable in a [next-line exception](#suppression).
+To start one whose window must show, use `startsGuiApp: true` with `spawnDetachedScrubbed` or `spawnDetachedScrubbedAndWait` in [detached-spawn.ts](../../packages/cli/src/utils/detached-spawn.ts).
+To start one directly, set `windowsHide: false` and name the executable in a [next-line exception](#suppression).
 For a command that runs only on macOS or Linux, keep the harmless flag or explain in a next-line exception why it never runs on Windows.
 For an injected function also called `spawn`, explain in a next-line exception why it isn't `node:child_process` and check the real adapter.
 
@@ -314,7 +314,7 @@ If lint flags already translated copy named `error`, call it `errorCopy` or expl
 
 The [theme shim](../../packages/app/src/lib/pierre-theming-themes-shim.ts) ships no fallback themes, so a missing theme can leave the pane blank.
 A split diff puts the sides in separate trees and can make the stepper count more changes than it can reach.
-Check the rendered theme and unified layout as in [ActivityPanelDiffView.browser.test.tsx](../../packages/app/src/components/ActivityPanelDiffView.browser.test.tsx), even for renderers outside the lint rule.
+Check the rendered theme, and for a diff the unified layout, as in [ActivityPanelDiffView.browser.test.tsx](../../packages/app/src/components/ActivityPanelDiffView.browser.test.tsx), even for renderers outside the lint rule.
 
 ### `no-fixed-palette-color`
 

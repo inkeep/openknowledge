@@ -14,10 +14,10 @@ This page has only what those three leave out.
 | `conflict` | Where Cloud deleted the page, **Keep this computer's version** makes a new page, and **Accept their deletion** moves the file to the sync trash. Where it was deleted here, **Keep file deleted** deletes the page in Cloud. If either side changes while the person decides, both are loaded again. A file that isn't UTF-8 can't be merged, so **Keep both as separate files** stores it beside the page |
 | `cloud-open-too-large`, `cloud-edit-too-large` | Shortening the text may not help, because the page's edit history counts too. That is why the row asks for new pages |
 | `page-too-large`, `page-not-utf8` | **Keep as read-only file** takes the editable page away from everybody in the brain. It goes to Cloud's trash |
-| `path-refused` | Starting sync again can't clear it. The path has to be a regular file inside the folder again: no link, no folder, no loop. If an attachment is one, the longer name that sync needs for a conflict copy or a move may not fit: shorten its name or a folder's |
+| `path-refused` | Starting sync again can't clear it. The path has to be a regular file inside the folder again: no link, no folder, no loop. If an attachment already is one, the longer name that sync needs for a conflict copy or a move may not fit: shorten its name or a folder's |
 | `permission` | It can also be an ignore file that can't be read. Then nothing that it might exclude is read or sent, until it can be read again |
 | `name-refused` | A new file with a refused name is only on this computer. A page that synced before keeps its last text in Cloud, and the edits wait: the next name that Cloud takes sends them to that same page. An attachment that is deleted under the refused name is deleted in Cloud too. If the file is replaced and renamed while sync is off, sync can't tell that it is the same one, and the old page can be deleted |
-| `name-clash` | Two names that differ only in upper case or in how an accent is written are one file on this disk and two in Cloud. If the folder shows only one, look for the other in Cloud, also among the folders above it. A review that keeps saying that part of the cloud couldn't be checked can have this cause: find the two names before you rename one |
+| `name-clash` | Both files can be here, or this one here and the other only in Cloud. A review that keeps saying that part of the cloud couldn't be checked can have a cause of the same kind without this row: two pages or folders in Cloud whose names differ only in how an accent is written, also among the folders above. Find the two before you rename one |
 | `name-unsupported-here` | On Windows, check each folder in the path too. If the file synced before and only its local path is too long now, shorten the local path: a new name in Cloud doesn't help |
 | `cloud-rejected` on an attachment | A new file has **Try again**, and so has a changed one whose bytes Cloud refused twice: there the next edit helps too. Any other refused change has no such button, and more edits don't free it: that takes the synced bytes back, or a change in Cloud. Before you retry a renamed one, look whether the file was deleted here, because the retry then deletes it in Cloud too |
 | `not-uploader` | Only the account that started the upload can finish it, on this computer. **Upload with this account** asks Cloud again if it refused even that account, and takes over an old upload that has no account recorded |
@@ -27,11 +27,11 @@ This page has only what those three leave out.
 | `cloud-removed-by-member`, `cloud-folder-deleted` | The local file stays until the person chooses **Upload again** or moves it away |
 | `inbound-floor` | The chosen folder counts too: `auth.json` in a synced `.codex` folder is held back |
 
-**Sync tries again by itself** for `unreachable`, for `resident-limit` and while the row says so.
-All tries of one page share one budget, which survives a restart, so starting the app again doesn't make it try more often.
+**Sync tries again by itself** while the row says so, as it mostly does for `unreachable` and `resident-limit`.
+All tries of one page share one budget, which survives a restart, so starting the app again doesn't make it try more often. Only a page that waits for capacity (`resident-limit`, `cloud-edit-capacity`) gets one more try from it.
 A page whose tries have run out opens again when its bytes, its text in Cloud or the app's version changes.
-A wait also ends when the page is deleted in Cloud or its file moves, because that settles what the failed write was for.
-Attachments and links have waits of their own. A link refused because the account may not edit is sent again right after a restart.
+A wait also ends when a deletion in Cloud or a move of the file settles what the failed write was for. An edit made here since then keeps it going.
+Attachments and links have waits of their own. A new or changed link that was refused because the account may not edit is sent again right after a restart. A refused deletion isn't: Cloud's link comes back.
 
 ## Is the change in Cloud?
 
@@ -49,21 +49,21 @@ A download into an ignored place is a favour: if it fails, the row can go away o
 
 ## Disk full, brain full
 
-- **`disk-full` pauses both directions** until the folder's disk, the one with the sync records and the one that downloads go to have room for everything that waits. `disk-full.kept` in the log says how much is missing, not on which disk.
-- **A full brain stops new uploads for the whole folder.** A single file that is refused for its size or for the workspace's quota stops only itself.
+- **`disk-full` pauses both directions** until the folder's disk, the one with the sync records and the one that downloads go to have room for the downloads that wait and a little more. `disk-full.kept` in the log says how much is missing, not on which disk, or `unmeasurable` with an error code when a disk can't be read.
+- **A full brain stops attachment uploads for the whole folder, changed files too,** and they go on by themselves once there is space. A page that it refuses stops only itself, until somebody chooses **Try again** or changes the file. A single file that is refused for its size or for the workspace's quota stops only itself too.
 
 ## What fails without a word
 
 These show no row on purpose, so look in the log.
 
 - A folder walk or a watcher event that failed. The next full look at the folder makes up for it.
-- Files of Git and of OpenKnowledge itself (`.git`, `.openknowledge`), and names that an editor uses for a moment.
-- A change that arrives while the folder is still busy, or before the owning account has signed in. It waits for the next pass.
+- Files of Git and of OpenKnowledge itself (`.git`, `.openknowledge`), and files that are skipped only because an editor uses such a name for a moment.
+- A change that arrives while the folder is still busy, or a save or rename from before the owning account has signed in. It waits for the next pass.
 
 ## Known gaps
 
 - **A new file can take over a deleted page.**
-  Where the disk doesn't say when a file was made, sync recognizes a file that was moved and edited by its inode alone, and the system gives a freed inode to new files. The deletion then looks like a rename, unless another new file has the page's text.
+  While sync runs and doesn't know when one of the two files was made, because the disk doesn't say or its record holds nothing, it recognizes a file that was moved and edited by its inode alone, and the system gives a freed inode to new files. The deletion then looks like a rename, unless another new file has the page's text.
   A stricter rule would turn a rename with an edit into a deletion and a new page (`src/rename-detect.ts`).
 - **A synced file that is replaced by a link out of the folder shows no row at once.**
   The row comes at the next start, with the next change in Cloud, or after **Try again**.
