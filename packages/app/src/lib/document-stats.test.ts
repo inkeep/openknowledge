@@ -13,6 +13,12 @@ describe('computeBodyStats', () => {
     ['only frontmatter', '---\ntitle: Test\ntags: [a, b]\n---\n', 0, 0],
     ['frontmatter above text', '---\ntitle: Test\n---\nhello world', 2, 'hello world'.length],
     ['lines of text', 'one\ntwo\nthree', 3, 'one\ntwo\nthree'.length],
+    [
+      'lines ended with Shift+Enter',
+      'Dear Kit,\\\nBring  \nthe book.',
+      5,
+      'Dear Kit,\nBring\nthe book.'.length,
+    ],
     ['dashes beside a word', '--- separator ---', 1, '--- separator ---'.length],
     ['a link', 'see [the docs](https://example.com/page)', 3, 'see the docs'.length],
     ['an image', '![a long alt description](https://example.com/img.png)', 0, 0],

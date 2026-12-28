@@ -8,7 +8,7 @@ import { Extension } from '@tiptap/core';
 import { listHelpers } from '@tiptap/extension-list';
 import { joinTextblockBackward, joinTextblockForward } from '@tiptap/pm/commands';
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
-import { type EditorState, TextSelection } from '@tiptap/pm/state';
+import { type EditorState, Selection, TextSelection } from '@tiptap/pm/state';
 
 function listItemDepth($pos: ResolvedPos): number | null {
   for (let d = $pos.depth; d > 0; d--) {
@@ -70,21 +70,69 @@ function isNestedBoundaryDelete(state: EditorState): boolean {
   return nextDepth !== null && nextDepth < li;
 }
 
+interface Range {
+  readonly from: number;
+  readonly to: number;
+}
+
+function isEmptyTask(item: PmNode): boolean {
+  return item.attrs.checked !== null && item.childCount === 1 && item.child(0).content.size === 0;
+}
+
+function emptyTaskAround($pos: ResolvedPos): Range | null {
+  const item = listItemDepth($pos);
+  if (item === null || !isEmptyTask($pos.node(item))) return null;
+  const depth = $pos.node(item - 1).childCount > 1 ? item : item - 1;
+  const index = $pos.index(depth - 1);
+  return $pos.node(depth - 1).canReplace(index, index + 1)
+    ? { from: $pos.before(depth), to: $pos.after(depth) }
+    : null;
+}
+
+function emptyTaskAbove(state: EditorState): Range | null {
+  const $cursor = cursorOf(state);
+  if ($cursor?.parentOffset !== 0 || $cursor.parent.content.size === 0) return null;
+  const startsItem = $cursor.node(-1).type.name === 'listItem' && $cursor.index(-1) === 0;
+  let end = startsItem ? $cursor.before(-1) : $cursor.before();
+  let above = state.doc.resolve(end).nodeBefore;
+  if (above?.type.name !== 'listItem' && above?.type.name !== 'list') return null;
+  while (above && !above.isTextblock && !above.type.spec.isolating) {
+    above = above.lastChild;
+    end -= 1;
+  }
+  return above?.isTextblock ? emptyTaskAround(state.doc.resolve(end - 1)) : null;
+}
+
+function emptyTaskAtCursor(state: EditorState): Range | null {
+  const $cursor = cursorOf(state);
+  const task = $cursor && emptyTaskAround($cursor);
+  const next = task && Selection.findFrom(state.doc.resolve(task.to), 1);
+  return next?.$from.parent.content.size ? task : null;
+}
+
 export const ListBoundaryMerge = Extension.create({
   name: 'listBoundaryMerge',
 
   addKeyboardShortcuts() {
+    const takeOut = (emptyTask: Range | null) =>
+      emptyTask !== null &&
+      this.editor.commands.command(({ tr }) => {
+        tr.delete(emptyTask.from, emptyTask.to).scrollIntoView();
+        return true;
+      });
     const backspace = () => {
       const { editor } = this;
+      if (editor.commands.undoInputRule()) return true;
+      if (takeOut(emptyTaskAbove(editor.state))) return true;
       const previousItem = previousItemAtStart(editor.state);
       if (!previousItem) return listHelpers.handleBackspace(editor, 'listItem', ['list']);
-      if (editor.commands.undoInputRule()) return true;
       if (!itemContainsSublist(previousItem)) return editor.commands.joinItemBackward();
       return joinTextblockBackward(editor.state, editor.view.dispatch);
     };
     const forwardDelete = () => {
       const { editor } = this;
       if (!editor.state.selection.empty) return false;
+      if (takeOut(emptyTaskAtCursor(editor.state))) return true;
       if (!isNestedBoundaryDelete(editor.state))
         return listHelpers.handleDelete(editor, 'listItem');
       return joinTextblockForward(editor.state, editor.view.dispatch);

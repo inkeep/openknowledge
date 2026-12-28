@@ -220,6 +220,90 @@ describe('Backspace and Delete in a list', () => {
       keys: '{Delete}',
       becomes: '- [ ] alpha\n- [ ] bravo^charlie\n',
     },
+    {
+      name: 'Delete in an empty task takes it out, and the next one keeps its box',
+      page: '- [x] ^\n- [ ] next',
+      keys: '{Delete}',
+      becomes: '- [ ] ^next\n',
+    },
+    {
+      name: 'Delete in an empty open task leaves a done one done',
+      page: '- [ ] ^\n- [x] next',
+      keys: '{Delete}',
+      becomes: '- [x] ^next\n',
+    },
+    {
+      name: 'Delete in an empty task at the end of the page leaves it there',
+      page: '- [ ] first\n- [x] ^',
+      keys: '{Delete}',
+      becomes: '- [ ] first\n- [x] ^\n',
+    },
+    {
+      name: 'Backspace below an empty task takes it out too',
+      page: '- [x]\n- [ ] ^next',
+      keys: '{Backspace}',
+      becomes: '- [ ] ^next\n',
+    },
+    {
+      name: 'Delete in an empty nested task leaves the next one at its depth',
+      page: '- [ ] top\n  - [x] ^\n- [ ] next',
+      keys: '{Delete}',
+      becomes: '- [ ] top\n- [ ] ^next\n',
+    },
+    {
+      name: 'Backspace below an empty nested task does the same',
+      page: '- [ ] top\n  - [x]\n- [ ] ^next',
+      keys: '{Backspace}',
+      becomes: '- [ ] top\n- [ ] ^next\n',
+    },
+    {
+      name: 'Delete in an empty task above a heading keeps the heading',
+      page: '- [ ] first\n- [x] ^\n\n## next',
+      keys: '{Delete}',
+      becomes: '- [ ] first\n\n## ^next\n',
+    },
+    {
+      name: 'Backspace in a heading below an empty task does the same',
+      page: '- [ ] first\n- [x]\n\n## ^next',
+      keys: '{Backspace}',
+      becomes: '- [ ] first\n\n## ^next\n',
+    },
+    {
+      name: 'Delete in a table cell that holds only an empty task leaves the row as it is',
+      page: '| a | b | c |\n| - | - | - |\n| one | ^ | three |',
+      keys: '[] {Delete}',
+      becomes: '| a | b | c |\n| - | - | - |\n| one | - | ^three |\n',
+    },
+    {
+      name: 'Delete in the only task of a footnote keeps the footnote',
+      page: 'text[^1]\n\n[^1]: - [x] ^\n\nnext',
+      keys: '{Delete}',
+      becomes: 'text[^1]\n\n[^1]: - [x] \n\n^next\n',
+    },
+    {
+      name: 'Delete in an empty task keeps the tasks nested in it',
+      page: '- [x] ^\n  - [ ] child\n- [ ] next',
+      keys: '{Delete}',
+      becomes: '- [x] \n\n  - [ ] ^child\n- [ ] next\n',
+    },
+    {
+      name: 'Backspace below the tasks nested in an empty one keeps them',
+      page: '- [x]\n  - [ ] child\n- [ ] ^next',
+      keys: '{Backspace}',
+      becomes: '- [x]\n  - [ ] child^next\n',
+    },
+    {
+      name: 'Delete in an empty task takes out the empty line below it',
+      page: '- [x] ^\n- [ ]\n- [ ] last',
+      keys: '{Delete}',
+      becomes: '- [x] ^\n- [ ] last\n',
+    },
+    {
+      name: 'Backspace on an empty line goes up into the empty task',
+      page: '- [x]\n\n^',
+      keys: '{Backspace}',
+      becomes: '- [x] ^\n',
+    },
   ])('$name', expectEdit);
 });
 

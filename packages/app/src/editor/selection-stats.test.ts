@@ -57,6 +57,17 @@ test.each([
   expect(selectionStatsFromWysiwyg(editor)).toEqual(count);
 });
 
+test('in the visual editor, linked pages and tags count with the words they show', () => {
+  const editor = headlessEditor({
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(
+      'The boat leaves [[Market Street]] after the [[bus-3|Hospital Bus]] arrives #tonight\n',
+    ),
+    extensions: sharedExtensions,
+  });
+  editor.commands.selectAll();
+  expect(selectionStatsFromWysiwyg(editor)).toMatchObject({ words: 11 });
+});
+
 test('in the visual editor, marked cells count together', () => {
   const editor = headlessEditor({
     content: new MarkdownManager({ extensions: sharedExtensions }).parse(

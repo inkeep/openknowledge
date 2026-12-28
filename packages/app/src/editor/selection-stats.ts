@@ -1,5 +1,7 @@
 import type { EditorView } from '@codemirror/view';
+import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import type { Editor } from '@tiptap/core';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { documentEditorKind, type ListedDocExt } from '@/components/document-editor-kind';
 import { computeSelectionStats, type DocumentStats } from '@/lib/document-stats';
 
@@ -64,11 +66,23 @@ export function subscribeSelectionStats(listener: () => void): () => void {
   };
 }
 
+function shownText({ type, attrs }: ProseMirrorNode): string {
+  switch (type.name) {
+    case 'wikiLink':
+    case 'wikiLinkEmbed':
+      return getWikiLinkText({ target: attrs.target, alias: attrs.alias, anchor: attrs.anchor });
+    case 'tag':
+      return attrs.value;
+    default:
+      return ' ';
+  }
+}
+
 export function selectionStatsFromWysiwyg(editor: Editor): DocumentStats | null {
   const { doc, selection } = editor.state;
   if (selection.empty) return null;
   const text = selection.ranges
-    .map(({ $from, $to }) => doc.textBetween($from.pos, $to.pos, '\n', ' '))
+    .map(({ $from, $to }) => doc.textBetween($from.pos, $to.pos, '\n', shownText))
     .join('\n');
   if (!text.trim()) return null;
   return computeSelectionStats(text, { isMarkdown: false });

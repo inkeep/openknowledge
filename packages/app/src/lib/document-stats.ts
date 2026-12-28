@@ -49,6 +49,10 @@ const BLOCK_CONTAINER_TYPES = new Set([
 function collectVisibleText(node: MdastNode, parts: string[]): void {
   const t = node.type;
   if (SKIP_TYPES.has(t)) return;
+  if (t === 'break') {
+    parts.push('\n');
+    return;
+  }
   if (t === 'text' || t === 'inlineCode' || t === 'code' || t === 'tag') {
     if (node.value) {
       parts.push(node.value);

@@ -6,18 +6,28 @@ export interface PreviewEmbedStarter {
 
 const CHART_HTML = `<div style="font-family:system-ui,sans-serif;padding:20px;color:var(--foreground)">
   <h3 style="margin:0 0 14px;font-size:15px;font-weight:600">Revenue by region</h3>
-  <div id="bars" style="display:flex;align-items:flex-end;gap:14px;height:170px"></div>
+  <div id="bars" style="display:flex;gap:14px"></div>
   <script>
     var data = [['North', 42], ['South', 58], ['East', 71], ['West', 64], ['Central', 80]];
-    var max = Math.max.apply(null, data.map(function (d) { return d[1]; }));
+    var values = data.map(function (d) { return d[1]; });
+    var highest = Math.max.apply(null, values.concat(0));
+    var lowest = Math.min.apply(null, values.concat(0));
+    if (highest === lowest) highest = 1;
+    var share = function (value) { return value / (highest - lowest) * 100 + '%'; };
     document.getElementById('bars').innerHTML = data.map(function (d, i) {
-      return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;' +
-        'gap:6px;height:100%;justify-content:flex-end">' +
-        '<span style="font-size:12px;font-weight:600">' + d[1] + '</span>' +
-        '<div style="width:100%;height:' + (d[1] / max * 100) + '%;' +
-        'background:var(--chart-' + (i + 1) + ');' +
-        'border-radius:var(--radius) var(--radius) 0 0"></div>' +
-        '<span style="font-size:12px;color:var(--muted-foreground)">' + d[0] + '</span>' +
+      var value = d[1];
+      return '<div style="flex:1;text-align:center;font-size:12px">' +
+        '<div style="position:relative;height:130px;margin:22px 0 6px">' +
+        '<div style="position:absolute;width:100%;height:' + share(Math.abs(value)) + ';' +
+        'bottom:' + share(Math.min(value, 0) - lowest) + ';' +
+        'background:var(--chart-' + (i % 5 + 1) + ');' +
+        'outline:1px solid transparent;outline-offset:-1px;border-radius:' +
+        (value < 0 ? '0 0 var(--radius) var(--radius)' : 'var(--radius) var(--radius) 0 0') +
+        '"></div>' +
+        '<div style="position:relative;transform:translateY(-100%);font-weight:600;' +
+        'top:calc(' + share(highest - Math.max(value, 0)) + ' - 6px)">' + value + '</div>' +
+        '</div>' +
+        '<span style="color:var(--muted-foreground)">' + d[0] + '</span>' +
         '</div>';
     }).join('');
   </script>

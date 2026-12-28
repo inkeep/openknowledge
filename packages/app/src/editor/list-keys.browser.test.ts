@@ -44,6 +44,20 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- top\n  - childnextlast\n',
   },
   {
+    name: 'Delete twice on the words of a done task takes out its line and ticks nothing',
+    page: '- [x] Send proofs\n- [ ] Collect licence',
+    caretBefore: 'Send',
+    keys: '{Shift>}{End}{/Shift}{Delete}{Delete}Now: ',
+    becomes: '- [ ] Now: Collect licence\n',
+  },
+  {
+    name: 'Backspace from the line below an emptied subtask does the same',
+    page: '- [ ] Friday\n  - [x] Send proofs\n- [ ] Collect licence',
+    caretBefore: 'Send',
+    keys: '{Shift>}{End}{/Shift}{Delete}{ArrowDown}{Home}{Backspace}Now: ',
+    becomes: '- [ ] Friday\n- [ ] Now: Collect licence\n',
+  },
+  {
     name: 'Tab below a list leaves the paragraph and the caret where they were',
     page: '- one\n- two\n\nafter',
     caretBefore: 'after',
