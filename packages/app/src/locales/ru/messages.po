@@ -5193,6 +5193,9 @@ msgstr "Не удалось скачать файл {name}"
 msgid "Couldn't Download the Update"
 msgstr "Не удалось скачать обновление"
 
+msgid "Couldn't duplicate {name}"
+msgstr "Не удалось дублировать {name}"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "Не удалось создать копию навыка {skillName}: {detail}"
 
@@ -16197,6 +16200,9 @@ msgstr "Содержимое отличается"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "Не удалось добавить диалог в этот отчёт."
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "Копия слишком большая. Попробуйте дублировать файл или папку меньшего размера."
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "Копия {name} в области «{scopeLabel}» является лишним дубликатом: оригинал проверен и не изменился. Удалите эту копию и повторите перемещение."

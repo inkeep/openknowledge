@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
 import { SettingsSearchWaiting, useSettingsSearching } from '@/settings/search/settings-search';
-import { ACCOUNT_PAGE_PATH, useAccountReturn } from './account-return';
+import { ACCOUNT_APPEARANCE_PATH, useAccountReturn } from './account-return';
 import { SettingsPageHeading } from './SettingsPageHeading';
 import { WorkspaceSettingsSearch } from './SettingsPages';
 import { SettingsSearchResultsPage } from './SettingsSearch';
@@ -58,7 +58,7 @@ export function AccountPageFrame({
   const host = useAccountPageHost();
   const searching = useSettingsSearching();
   const availability = accountPageAvailability(section, host);
-  if (availability === 'unavailable') return <Navigate to={ACCOUNT_PAGE_PATH} replace />;
+  if (availability === 'unavailable') return <Navigate to={ACCOUNT_APPEARANCE_PATH} replace />;
   if (availability === 'requires-account') return <Navigate to="/" replace />;
   if (ended && !host.capabilities.desktopWindow)
     return (

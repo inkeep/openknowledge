@@ -16,10 +16,10 @@ afterEach(() => {
 test('a desktop window records while the device recording switch is on, and stops when it is turned off', async () => {
   const opened = await openDesktopWindow({
     windowKind: 'main',
-    startAddress: '/~/account',
+    startAddress: '/~/account/appearance',
     prepare: (endpoint) => answerDesktopAccount(endpoint, () => true),
   });
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   await expect.poll(() => isLocalDiagnosticRecording()).toBe(true);
 
   const thisComputer = clients().thisComputer;
@@ -35,7 +35,7 @@ test('a desktop window whose device settings file or recording setting becomes u
   let [value, source]: RecordReading = [true, 'unreadable'];
   const opened = await openDesktopWindow({
     windowKind: 'main',
-    startAddress: '/~/account',
+    startAddress: '/~/account/appearance',
     prepare: (endpoint) => {
       answerDesktopAccount(endpoint, () => true);
       endpoint.answerLocal('device.settings.get', () => {
@@ -71,7 +71,7 @@ test('a desktop window whose device settings file or recording setting becomes u
       .poll(() => heldSettingEntry('diagnostics.record', null))
       .toMatchObject({ value, source });
   };
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   await expect.poll(() => isLocalDiagnosticRecording()).toBe(true);
 
   await readAgain(false, 'chosen');

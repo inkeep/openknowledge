@@ -26,11 +26,11 @@ import type { brainCapabilities } from '@/lib/brain-capabilities';
 import {
   ACCOUNT_ABOUT_PATH,
   ACCOUNT_AGENT_CONNECTIONS_PATH,
+  ACCOUNT_APPEARANCE_PATH,
   ACCOUNT_BACKGROUND_PROCESS_PATH,
   ACCOUNT_DIAGNOSTICS_PATH,
   ACCOUNT_HOTKEYS_PATH,
   ACCOUNT_LOCAL_DIAGNOSTICS_PATH,
-  ACCOUNT_PAGE_PATH,
   ACCOUNT_PLUGINS_PATH,
   ACCOUNT_PROFILE_PATH,
   ACCOUNT_SPELLING_PATH,
@@ -153,7 +153,7 @@ export const ACCOUNT_PREFERENCES_SECTION = {
   icon: Settings2Icon,
   home: {
     kind: 'account',
-    path: ACCOUNT_PAGE_PATH,
+    path: ACCOUNT_APPEARANCE_PATH,
   },
 } as const satisfies SettingsSection;
 

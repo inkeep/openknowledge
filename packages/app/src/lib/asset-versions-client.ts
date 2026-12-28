@@ -2,9 +2,9 @@ import { isPublicApiAnswerObject } from '@inkeep/openknowledge-core/public-api';
 import type { AssetVersion, AssetVersionRestore } from '@inkeep/openknowledge-core/uploads';
 import { assertAssetReady } from '@/lib/asset-read';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
+import { UnreadableHistoryAnswerError } from '@/lib/history-refusal';
 import type { BrainRequestScope } from '@/lib/public-api-client';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
-import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 
 const LOOK_UP_ASSET = publicApiCall((api) => api.brains.assets.lookup);
 const LIST_ASSET_VERSIONS = publicApiCall((api) => api.brains.assets.versions.list);
@@ -24,7 +24,7 @@ export type LinkedAssetVersion = AssetVersion & {
 
 function unreadableAnswer(procedure: string, fields: string[]): Error {
   warnUnreadablePublicApiResponse('file-history', procedure, null, fields);
-  return new Error(unreadableAnswerGuidance());
+  return new UnreadableHistoryAnswerError();
 }
 
 export async function lookUpAssetId(

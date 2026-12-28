@@ -5191,6 +5191,9 @@ msgstr "تعذّر تنزيل {name}"
 msgid "Couldn't Download the Update"
 msgstr "تعذّر تنزيل التحديث"
 
+msgid "Couldn't duplicate {name}"
+msgstr "تعذّر تكرار {name}"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "تعذّر تكرار {skillName}: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "المحتوى مختلف"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "تعذّرت إضافة المحادثة إلى هذا التقرير."
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "النسخة كبيرة جدًا. حاول تكرار ملف أو مجلد أصغر."
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "النسخة من {name} المحفوظة في {scopeLabel} هي نسخة مكررة زائدة: تم التحقق من أن الأصل لم يتغير. احذف تلك النسخة ثم أعد محاولة النقل."

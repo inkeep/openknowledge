@@ -5191,6 +5191,9 @@ msgstr "Couldn't download {name}"
 msgid "Couldn't Download the Update"
 msgstr "Couldn't Download the Update"
 
+msgid "Couldn't duplicate {name}"
+msgstr "Couldn't duplicate {name}"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "Couldn't duplicate {skillName}: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "The content differs"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "The conversation couldn't be added to this report."
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "The copy is too large. Try duplicating a smaller file or folder."
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."

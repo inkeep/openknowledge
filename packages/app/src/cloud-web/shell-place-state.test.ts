@@ -30,7 +30,7 @@ describe('settingsViewOf', () => {
     ['/$workspace/$brain/_editor/', null],
     ['/~/workspaces/$workspaceId', null],
     ['/~/workspaces/$workspaceId_/settings/$section', null],
-    ['/~/account', 'account'],
+    ['/~/account/appearance', 'account'],
     ['/~/account_/profile', 'account'],
     ['/~/account_/agent-connections', 'account'],
     ['/~/account_/workspaces', 'account'],
@@ -92,7 +92,12 @@ describe('what each place presents', () => {
       '/acme/roadmap',
       null,
     ],
-    [{ kind: 'account-settings', pagePath: '/~/account' }, '/~/account', null, 'account'],
+    [
+      { kind: 'account-settings', pagePath: '/~/account/appearance' },
+      '/~/account/appearance',
+      null,
+      'account',
+    ],
     [
       { kind: 'workspace-settings', workspace: 'acme', section: 'people' },
       '/acme',

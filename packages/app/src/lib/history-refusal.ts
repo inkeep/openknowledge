@@ -6,6 +6,21 @@ import type { ProblemType } from '@inkeep/openknowledge-core/schemas/api';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { type Refusal, refusalText } from '@/lib/brain-call-failure';
+import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
+
+export class UnreadableHistoryAnswerError extends Error {
+  constructor() {
+    super(unreadableAnswerGuidance());
+    this.name = 'UnreadableHistoryAnswerError';
+  }
+}
+
+export function isUnreadableHistoryAnswer(error: unknown): boolean {
+  return (
+    error instanceof UnreadableHistoryAnswerError ||
+    classifyPublicApiError(error).source === 'response'
+  );
+}
 
 export type HistoryRefusal = 'unavailable' | 'unreadable';
 

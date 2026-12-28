@@ -5191,6 +5191,9 @@ msgstr "Nie udało się pobrać {name}"
 msgid "Couldn't Download the Update"
 msgstr "Nie udało się pobrać aktualizacji"
 
+msgid "Couldn't duplicate {name}"
+msgstr "Nie udało się zduplikować {name}"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "Nie udało się zduplikować {skillName}: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "Zawartość się różni"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "Nie udało się dodać rozmowy do tego zgłoszenia."
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "Kopia jest za duża. Spróbuj zduplikować mniejszy plik lub folder."
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "Kopia {name} przechowywana w {scopeLabel} jest zbędnym duplikatem: oryginał został zweryfikowany jako niezmieniony. Usuń tę kopię, a następnie ponów przenoszenie."

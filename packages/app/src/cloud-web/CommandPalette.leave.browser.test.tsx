@@ -78,7 +78,7 @@ test('choosing a setting outside the brain and stopping the uploads opens its pa
 
   await prompt.getByRole('button', { name: 'Switch and stop uploads' }).click();
 
-  await waitFor(() => expect(shell.router.state.location.pathname).toBe('/~/account'));
+  await waitFor(() => expect(shell.router.state.location.pathname).toBe('/~/account/appearance'));
   expect(hasPendingCloudUploads()).toBe(false);
   expect(await screen.findByRole('radiogroup', { name: 'Theme' })).toBeVisible();
 });

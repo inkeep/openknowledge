@@ -114,7 +114,7 @@ export function GoToHome({
   );
   if (destination.kind === 'setup' && homeFallback === 'account')
     return (
-      <Link to="/~/account" className={linkClass}>
+      <Link to="/~/account/appearance" className={linkClass}>
         <Trans>Go to account</Trans>
       </Link>
     );

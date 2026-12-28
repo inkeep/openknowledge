@@ -292,8 +292,8 @@ test.each(['/this-device/', '/~/account/background-process'])(
 );
 
 test('Back to app returns the signed-out window to This Mac Home', async () => {
-  const opened = await openSignedOutDesktop('/~/account');
-  await opened.shownAt('/~/account');
+  const opened = await openSignedOutDesktop('/~/account/appearance');
+  await opened.shownAt('/~/account/appearance');
   const sidebar = within(await screen.findByRole('navigation', { name: 'Workspace' }));
   await userEvent.click(await sidebar.findByRole('link', { name: 'Back to app' }));
 

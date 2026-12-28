@@ -40,7 +40,7 @@ async function mountBrainPage(entries: string[], desktopWindow = false, signedIn
     }),
     createRoute({
       getParentRoute: () => root,
-      path: '/~/account',
+      path: '/~/account/appearance',
       component: () => <h1>Appearance and editing</h1>,
     }),
     createRoute({
@@ -76,7 +76,7 @@ describe('opening account settings from a brain', () => {
     });
     await screen.findByRole('heading', { name: 'Appearance and editing' });
 
-    expect(router.state.location.pathname).toBe('/~/account');
+    expect(router.state.location.pathname).toBe('/~/account/appearance');
     expect(router.state.location.search).toEqual({});
     expect(router.state.location.state.accountReturn).toEqual({
       workspace: 'acme',

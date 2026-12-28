@@ -85,7 +85,7 @@ test('Agent connections is first in This Mac and uses the agents pane glyph', as
 
 test('the web app redirects the device page to Appearance and editing', async () => {
   const opened = renderCloudWebAt(path, {});
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   await waitFor(() =>
     expect(screen.getByRole('heading', { level: 1, name: 'Appearance and editing' })).toBeVisible(),
   );

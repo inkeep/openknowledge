@@ -70,7 +70,7 @@ test('the first read shows loading over the first paint, then the saved settings
 });
 
 test('a failed first read shows the ordinary section error and can be retried', async () => {
-  renderCloudWebAt('/~/account', {}, undefined, (fake) => {
+  renderCloudWebAt('/~/account/appearance', {}, undefined, (fake) => {
     fake.failNext('me.settings.get', { status: 403 });
   });
   expect(await screen.findByText("This section couldn't be loaded.")).toBeVisible();

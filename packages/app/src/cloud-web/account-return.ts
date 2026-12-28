@@ -1,7 +1,8 @@
 import { type RegisteredRouter, type RouteIds, useRouterState } from '@tanstack/react-router';
 import { z } from 'zod';
+import type { FileRoutesByTo } from '@/routeTree.gen';
 
-export const ACCOUNT_PAGE_PATH = '/~/account';
+export const ACCOUNT_APPEARANCE_PATH = '/~/account/appearance';
 export const ACCOUNT_PROFILE_PATH = '/~/account/profile';
 export const ACCOUNT_AGENT_CONNECTIONS_PATH = '/~/account/agent-connections';
 export const ACCOUNT_WORKSPACES_PATH = '/~/account/workspaces';
@@ -14,18 +15,7 @@ export const ACCOUNT_ABOUT_PATH = '/~/account/about';
 export const ACCOUNT_PLUGINS_PATH = '/~/account/plugins';
 export const ACCOUNT_HOTKEYS_PATH = '/~/account/hotkeys';
 
-export type AccountPagePath =
-  | typeof ACCOUNT_LOCAL_DIAGNOSTICS_PATH
-  | typeof ACCOUNT_SPELLING_PATH
-  | typeof ACCOUNT_ABOUT_PATH
-  | typeof ACCOUNT_PLUGINS_PATH
-  | typeof ACCOUNT_BACKGROUND_PROCESS_PATH
-  | typeof ACCOUNT_HOTKEYS_PATH
-  | typeof ACCOUNT_PAGE_PATH
-  | typeof ACCOUNT_PROFILE_PATH
-  | typeof ACCOUNT_AGENT_CONNECTIONS_PATH
-  | typeof ACCOUNT_WORKSPACES_PATH
-  | typeof ACCOUNT_DIAGNOSTICS_PATH;
+export type AccountPagePath = Extract<keyof FileRoutesByTo, `/~/account/${string}`>;
 
 type AccountRouteId = RouteIds<RegisteredRouter['routeTree']>;
 
@@ -36,7 +26,7 @@ export const ACCOUNT_PAGE_ROUTES = {
   [ACCOUNT_ABOUT_PATH]: '/~/account_/about',
   [ACCOUNT_PLUGINS_PATH]: '/~/account_/plugins',
   [ACCOUNT_HOTKEYS_PATH]: '/~/account_/hotkeys',
-  [ACCOUNT_PAGE_PATH]: '/~/account',
+  [ACCOUNT_APPEARANCE_PATH]: '/~/account/appearance',
   [ACCOUNT_PROFILE_PATH]: '/~/account_/profile',
   [ACCOUNT_AGENT_CONNECTIONS_PATH]: '/~/account_/agent-connections',
   [ACCOUNT_WORKSPACES_PATH]: '/~/account_/workspaces',

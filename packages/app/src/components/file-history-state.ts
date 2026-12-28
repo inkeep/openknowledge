@@ -1,7 +1,7 @@
 import { appendedOlderPage } from '@/components/history-pages';
 import type { AssetVersionList } from '@/lib/asset-versions-client';
 
-export type FileHistoryFailure = 'offline' | 'unserved' | 'refused' | 'unavailable';
+export type FileHistoryFailure = 'offline' | 'unreadable' | 'unserved' | 'refused' | 'unavailable';
 
 export type OlderVersionsLoad =
   | { readonly kind: 'idle' }

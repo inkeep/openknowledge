@@ -215,7 +215,7 @@ describe('the way out to Home', () => {
     );
 
     expect((await screen.findByRole('link', { name: 'Go to account' })).getAttribute('href')).toBe(
-      '/~/account',
+      '/~/account/appearance',
     );
   });
 

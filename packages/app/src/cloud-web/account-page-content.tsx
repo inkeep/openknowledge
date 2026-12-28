@@ -31,11 +31,11 @@ import type { AccountPagePath, AccountReturn } from './account-return';
 import {
   ACCOUNT_ABOUT_PATH,
   ACCOUNT_AGENT_CONNECTIONS_PATH,
+  ACCOUNT_APPEARANCE_PATH,
   ACCOUNT_BACKGROUND_PROCESS_PATH,
   ACCOUNT_DIAGNOSTICS_PATH,
   ACCOUNT_HOTKEYS_PATH,
   ACCOUNT_LOCAL_DIAGNOSTICS_PATH,
-  ACCOUNT_PAGE_PATH,
   ACCOUNT_PLUGINS_PATH,
   ACCOUNT_PROFILE_PATH,
   ACCOUNT_SPELLING_PATH,
@@ -195,7 +195,7 @@ function PageContent({ section }: { readonly section: AccountPage }) {
   switch (path) {
     case ACCOUNT_PROFILE_PATH:
       return <AccountProfileContent section={section} />;
-    case ACCOUNT_PAGE_PATH:
+    case ACCOUNT_APPEARANCE_PATH:
       return <AccountPreferencesContent section={section} />;
     case ACCOUNT_HOTKEYS_PATH:
       return <HotkeysSection />;

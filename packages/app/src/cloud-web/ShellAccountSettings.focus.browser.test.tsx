@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 test('the account page keeps its focused heading when the first session read answers', async () => {
-  const path = '/~/account';
+  const path = '/~/account/appearance';
   const options = { name: 'Appearance and editing', level: 1 };
   let session!: ReturnType<SettingsApiFake['hold']>;
   requestArrivalFocus(path);

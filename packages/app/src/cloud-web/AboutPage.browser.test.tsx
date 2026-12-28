@@ -77,7 +77,7 @@ const check = () => screen.findByRole('button', { name: 'Check for updates' });
 
 test('Cloud web redirects a direct device About address', async () => {
   const opened = renderCloudWebAt(path, {});
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Appearance and editing' }),
   ).toBeVisible();

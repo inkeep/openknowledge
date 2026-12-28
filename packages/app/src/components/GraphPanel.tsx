@@ -870,7 +870,10 @@ export function GraphPanel({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="text-muted-foreground hover:text-foreground hover:bg-accent"
+                    className={cn(
+                      'text-muted-foreground hover:text-foreground hover:bg-accent',
+                      activeMode !== 'explore' && 'invisible',
+                    )}
                     aria-label={
                       showUrlNodes ? t`Hide external URL nodes` : t`Show external URL nodes`
                     }

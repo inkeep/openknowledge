@@ -5191,6 +5191,9 @@ msgstr "{name} डाउनलोड नहीं हो सकी"
 msgid "Couldn't Download the Update"
 msgstr "अपडेट डाउनलोड नहीं हो सका"
 
+msgid "Couldn't duplicate {name}"
+msgstr "{name} की नकल नहीं बनाई जा सकी"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} की नकल नहीं बनाई जा सकी: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "सामग्री अलग है"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "बातचीत को इस रिपोर्ट में नहीं जोड़ा जा सका।"
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "नकल बहुत बड़ी है। किसी छोटी फ़ाइल या छोटे फ़ोल्डर की नकल बनाने की कोशिश करें।"
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "{scopeLabel} में रखी गई {name} की कॉपी एक ग़ैरज़रूरी नक़ल है: जाँच में मूल अपरिवर्तित मिला। उस कॉपी को हटाएँ, फिर मूव दोबारा आज़माएँ।"

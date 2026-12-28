@@ -42,7 +42,7 @@ function accountPage(title: string, path: string) {
   };
 }
 
-async function mountAccountPage(href = '/~/account', desktopWindow = false) {
+async function mountAccountPage(href = '/~/account/appearance', desktopWindow = false) {
   if (desktopWindow) {
     vi.stubGlobal('okDesktop', { platform: 'darwin' });
     bindPageAccount('account-ada');
@@ -53,8 +53,8 @@ async function mountAccountPage(href = '/~/account', desktopWindow = false) {
   const routeTree = root.addChildren([
     createRoute({
       getParentRoute: () => root,
-      path: '/~/account',
-      component: accountPage('Appearance and editing', '/~/account'),
+      path: '/~/account/appearance',
+      component: accountPage('Appearance and editing', '/~/account/appearance'),
     }),
     createRoute({
       getParentRoute: () => root,
@@ -90,7 +90,7 @@ function accountLinks() {
 
 describe('the account pages nav', () => {
   test('a signed-in desktop window lists its personal settings pages', async () => {
-    await mountAccountPage('/~/account', true);
+    await mountAccountPage('/~/account/appearance', true);
 
     const nav = await screen.findByRole('list', { name: 'You' });
     expect(

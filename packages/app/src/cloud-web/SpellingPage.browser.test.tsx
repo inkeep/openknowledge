@@ -47,7 +47,7 @@ test.each([true, false])('Spelling opens on this Mac with signed-in state %s', a
 
 test('the web Spelling address returns to Appearance and editing', async () => {
   const opened = renderCloudWebAt(path, {});
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   expect(await screen.findByRole('heading', { name: 'Appearance and editing' })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Spelling' })).toBeNull();
 });

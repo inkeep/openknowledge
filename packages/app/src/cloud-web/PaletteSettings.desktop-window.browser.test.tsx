@@ -235,8 +235,8 @@ test.each(HOSTS)(
         {
           layers: ['account', 'device'],
           open: async () => {
-            await desktop.router.navigate({ href: '/~/account' });
-            await desktop.shownAt('/~/account');
+            await desktop.router.navigate({ href: '/~/account/appearance' });
+            await desktop.shownAt('/~/account/appearance');
             await screen.findByRole('heading', { level: 1, name: 'Appearance and editing' });
           },
         },

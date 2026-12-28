@@ -350,10 +350,10 @@ describe('a workspace opened by its id', () => {
         expect(screen.getByRole('link', { name: 'Go to account' })).toBeTruthy(),
       );
       const exit = screen.getByRole('link', { name: 'Go to account' });
-      expect(exit.getAttribute('href')).toBe('/~/account');
+      expect(exit.getAttribute('href')).toBe('/~/account/appearance');
       expect(screen.queryByRole('link', { name: 'Set up a workspace' })).toBeNull();
       await userEvent.click(exit);
-      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/~/account'));
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/~/account/appearance'));
       expect(
         screen.getByRole('heading', { name: 'Appearance and editing', level: 1 }),
       ).toBeTruthy();
@@ -743,7 +743,7 @@ describe('a workspace reached from setup', () => {
       expect(within(shownPage()).getByRole('status').textContent).toContain(said);
       await vi.waitFor(() =>
         expect(screen.getByRole('link', { name: 'Go to account' }).getAttribute('href')).toBe(
-          '/~/account',
+          '/~/account/appearance',
         ),
       );
       expect(screen.queryByRole('link', { name: 'Set up a workspace' })).toBeNull();

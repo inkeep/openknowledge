@@ -22,7 +22,7 @@ afterEach(() => {
 
 describe('after the account session ends, the page stays bound to its account', () => {
   test('the signed-out notice’s Sign in again opens sign-in and returns to this page', async () => {
-    window.history.replaceState(null, '', '/~/account');
+    window.history.replaceState(null, '', '/~/account/appearance');
     onTestFinished(() => window.history.replaceState(null, '', locationBefore));
     const navigations = catchPageNavigations();
     render(
@@ -41,6 +41,6 @@ describe('after the account session ends, the page stays bound to its account', 
     expect({
       mode: target.searchParams.get('mode'),
       next: target.searchParams.get('next'),
-    }).toEqual({ mode: 'login', next: '/~/account' });
+    }).toEqual({ mode: 'login', next: '/~/account/appearance' });
   });
 });

@@ -67,7 +67,7 @@ test('the signed-in desktop redirects the Diagnostics page to Appearance and edi
     prepare: (endpoint) => answerDesktopAccount(endpoint, () => true),
   });
 
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   expect(
     await screen.findByRole('heading', { name: 'Appearance and editing', level: 1 }),
   ).toBeVisible();

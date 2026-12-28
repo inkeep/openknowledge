@@ -29,11 +29,10 @@ import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
 import {
   documentVersionsOptions,
-  isUnreadableHistoryAnswer,
   listOlderDocumentVersions,
   type VersionListing,
 } from '@/lib/document-versions-client';
-import { historyRefusalMessage } from '@/lib/history-refusal';
+import { historyRefusalMessage, isUnreadableHistoryAnswer } from '@/lib/history-refusal';
 import {
   assertNeverRestoreOutcome,
   cancelRestore,
@@ -123,8 +122,6 @@ function historyFailureOf(error: unknown): TimelineHistoryFailure {
       return 'refused';
     case 'client-outdated':
       return 'outdated';
-    case 'malformed-response':
-      return 'unreadable';
     default:
       return 'retry';
   }
@@ -555,10 +552,11 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
       ? lastFailure
       : null;
   const refused = versions.data?.refused === true;
+  const reason = failure === null ? null : historyFailureOf(failure.error);
   const error =
-    failure !== null && isCloudNetworkError(failure.error)
-      ? cloudUnavailableOfflineCopy()
-      : failure !== null || refused
+    reason === 'offline' || reason === 'unreadable'
+      ? historyFailureCopy(reason, t)
+      : reason !== null || refused
         ? t`History unavailable`
         : null;
   const loading = readable && versions.isPending && error === null;

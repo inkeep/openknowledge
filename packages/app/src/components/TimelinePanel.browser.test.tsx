@@ -307,6 +307,14 @@ describe('TimelineContent — a listed history that can no longer be read', () =
 
   const versionRows = () => screen.queryAllByTestId('timeline-entry-open');
 
+  test('an unreadable first page tells a browser user to reload', async () => {
+    listAnswer = () => Response.json({ nextCursor: null });
+
+    renderTimeline();
+
+    expect(await screen.findByText(/Reload the page to get the latest version/)).toBeTruthy();
+  });
+
   test.each([
     { failure: 'answers 503', answer: unavailable, copy: 'History unavailable' },
     {

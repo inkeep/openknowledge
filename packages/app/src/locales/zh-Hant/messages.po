@@ -5191,6 +5191,9 @@ msgstr "無法下載 {name}"
 msgid "Couldn't Download the Update"
 msgstr "無法下載更新"
 
+msgid "Couldn't duplicate {name}"
+msgstr "無法建立 {name} 的副本"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "無法複製{skillName}：{detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "內容不同"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "無法將對話加入這份回報。"
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "副本太大。請試著為較小的檔案或資料夾建立副本。"
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "保留在{scopeLabel}中的{name}副本是多餘的重複：原件已核實未被更動。請刪除該副本，然後重試移動。"

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import {
   ACCOUNT_AGENT_CONNECTIONS_PATH,
-  ACCOUNT_PAGE_PATH,
+  ACCOUNT_APPEARANCE_PATH,
   ACCOUNT_PLUGINS_PATH,
   ACCOUNT_PROFILE_PATH,
 } from './account-return';
@@ -26,7 +26,7 @@ describe('where Settings opens', () => {
 
   test('in a browser, it opens Preferences', () => {
     const host = { capabilities: brainCapabilities({}), signedIn: true };
-    expect(settingsPageDestination(null, false, host).path).toBe(ACCOUNT_PAGE_PATH);
+    expect(settingsPageDestination(null, false, host).path).toBe(ACCOUNT_APPEARANCE_PATH);
   });
 
   test('a named section opens its own page whatever the account state', () => {

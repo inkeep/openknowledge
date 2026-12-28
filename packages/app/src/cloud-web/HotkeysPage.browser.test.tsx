@@ -23,7 +23,10 @@ beforeEach(async () => {
   await page.viewport(1280, 800);
 });
 
-function mount(host: 'signed-in desktop' | 'signed-out desktop' | 'web', entry = '/~/account') {
+function mount(
+  host: 'signed-in desktop' | 'signed-out desktop' | 'web',
+  entry = '/~/account/appearance',
+) {
   resetPageAccountForTests();
   onTestFinished(resetPageAccountForTests);
   const desktop = host !== 'web';
@@ -47,7 +50,7 @@ function mount(host: 'signed-in desktop' | 'signed-out desktop' | 'web', entry =
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
-        path: '/~/account',
+        path: '/~/account/appearance',
         component: () => <h1>Appearance and editing</h1>,
       }),
       createRoute({
@@ -123,7 +126,7 @@ test('Hotkeys shows where to turn the search shortcut back on instead of adverti
 test('the web app returns the Hotkeys address to personal settings', async () => {
   const router = mount('web', '/~/account/hotkeys');
   expect(await screen.findByRole('heading', { name: 'Appearance and editing' })).toBeVisible();
-  expect(router.state.location.pathname).toBe('/~/account');
+  expect(router.state.location.pathname).toBe('/~/account/appearance');
   const sidebar = within(screen.getByRole('navigation', { name: 'Settings sidebar' }));
   expect(
     within(sidebar.getByRole('list', { name: 'You' })).getByRole('link', {

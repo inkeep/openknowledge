@@ -78,8 +78,8 @@ async function startSignOutOnProfile() {
     refuse: () => answer.resolve(new Response(null, { status: 503 })),
     signOutRequests,
     openAnotherPage: async () => {
-      await act(() => shell.router.navigate({ to: '/~/account' }));
-      await shell.shownAt('/~/account');
+      await act(() => shell.router.navigate({ to: '/~/account/appearance' }));
+      await shell.shownAt('/~/account/appearance');
     },
     openWorkspace: async () => {
       await act(() => shell.router.navigate({ to: '/$workspace', params: { workspace: 'acme' } }));
@@ -253,8 +253,8 @@ test('Switch account still asks after leaving the unavailable page', async () =>
   const check = holdDraftCheck();
   await userEvent.click(button);
   await check.checking;
-  await act(() => shell.router.navigate({ to: '/~/account' }));
-  await shell.shownAt('/~/account');
+  await act(() => shell.router.navigate({ to: '/~/account/appearance' }));
+  await shell.shownAt('/~/account/appearance');
   expect(button).not.toBeInTheDocument();
   check.finish();
   await answerUnsentCommentsQuestion('Stay signed in');

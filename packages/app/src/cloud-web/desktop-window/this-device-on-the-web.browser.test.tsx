@@ -25,7 +25,7 @@ test.each(['/this-device', '/this-device/3f2504e0-4f89-41d3-9a0c-0305e82c3301/']
       workspaces: [{ workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' }],
     });
     await screen.findByRole('heading', { name: 'Page not found' });
-    await router.navigate({ to: '/~/account' });
+    await router.navigate({ to: '/~/account/appearance' });
     await page.getByRole('link', { name: 'Back to app' }).click();
 
     await shownAt('/docs');

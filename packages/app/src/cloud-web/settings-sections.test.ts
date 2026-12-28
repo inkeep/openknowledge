@@ -233,7 +233,7 @@ describe('the account group in workspace settings', () => {
 
     expect(accountPages).toEqual([
       ['profile', '/~/account/profile'],
-      ['preferences', '/~/account'],
+      ['preferences', '/~/account/appearance'],
       ['agent-connections', '/~/account/agent-connections'],
       ['workspaces', '/~/account/workspaces'],
       ['diagnostics', '/~/account/diagnostics'],

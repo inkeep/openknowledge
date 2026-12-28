@@ -304,9 +304,9 @@ test('a failure shown on a workspace Home stays gone after you leave that page a
 
   const initialWrites = failureWrites();
   expect(initialWrites.length).toBeGreaterThan(0);
-  await act(() => shell.router.navigate({ to: '/~/account' }));
+  await act(() => shell.router.navigate({ to: '/~/account/appearance' }));
   await waitFor(() => {
-    expect(shell.router.state.resolvedLocation?.pathname).toBe('/~/account');
+    expect(shell.router.state.resolvedLocation?.pathname).toBe('/~/account/appearance');
     expect(failureToast(failureTitle)).toBeUndefined();
   });
   await act(async () => shell.router.history.back());

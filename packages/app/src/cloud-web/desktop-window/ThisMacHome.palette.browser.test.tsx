@@ -84,8 +84,8 @@ async function openSignedOutHome(
 }
 
 async function openColorThemes(opened: Awaited<ReturnType<typeof openSignedOutHome>>) {
-  await opened.router.navigate({ to: '/~/account' });
-  await opened.shownAt('/~/account');
+  await opened.router.navigate({ to: '/~/account/appearance' });
+  await opened.shownAt('/~/account/appearance');
   await userEvent.click(await screen.findByRole('button', { name: 'Change color themes' }));
 }
 

@@ -89,7 +89,7 @@ test.each([true, false])(
 
 test('the Cloud web app redirects the device Plugins address to Appearance and editing', async () => {
   const opened = renderCloudWebAt(path, {});
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   expect(await screen.findByRole('heading', { name: 'Appearance and editing' })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Plugins' })).toBeNull();
 });

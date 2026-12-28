@@ -2309,7 +2309,19 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (!sent.ok) {
         if (sent.unconfirmed) settleUnconfirmed();
         else placeholder.release();
-        toastFileChangeFailure(sent.message, sent.unconfirmed);
+        if (!sent.unconfirmed && sent.refusal?.status === 413) {
+          const name = treeLeafName(targetTreePath(target));
+          toast.show({
+            group: FILE_CHANGE_FAILURES,
+            scope: 'brain',
+            title: namedMessage(msg({ message: "Couldn't duplicate {name}" }), { name }).rich,
+            description: t`The copy is too large. Try duplicating a smaller file or folder.`,
+            tone: 'error',
+            lifetime: { kind: 'until-closed' },
+          });
+        } else {
+          toastFileChangeFailure(sent.message, sent.unconfirmed);
+        }
         resetModelToDocuments();
         emitDocumentsChanged(['files']);
         return;

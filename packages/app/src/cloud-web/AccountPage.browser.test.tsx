@@ -24,6 +24,7 @@ import { installNotificationsApi } from '@/notifications/notifications-api.test-
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { AccountPage } from './AccountPage';
 import type { AccountReturn } from './account-return';
+import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { ShellAccountSettings } from './ShellAccountSettings';
 import { ShellFrame } from './ShellFrame';
 import { shellQueries } from './shell-data';
@@ -69,13 +70,17 @@ function ShellWithAccountSettings() {
 function openAccountPage(
   origin?: AccountReturn,
   beforeWorkspaceLoad?: () => Promise<void>,
-  { entry = '/~/account', accountSettings = false } = {},
+  { entry = '/~/account/appearance', accountSettings = false } = {},
 ) {
   const root = createRootRoute({
     component: accountSettings ? ShellWithAccountSettings : ShellFrame,
   });
   const routeTree = root.addChildren([
-    createRoute({ getParentRoute: () => root, path: '/~/account', component: AccountPage }),
+    createRoute({
+      getParentRoute: () => root,
+      path: '/~/account/appearance',
+      component: AccountPage,
+    }),
     createRoute({
       getParentRoute: () => root,
       path: '/$workspace',
@@ -306,9 +311,18 @@ describe("the account page's settings sidebar", () => {
   );
 
   test('keeps the originating workspace when Settings is selected again from the account menu', async () => {
-    installed = installSettingsApi({ workspaces: [DOCS, SALES] });
     rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, SALES.workspaceId);
-    const router = openAccountPage({ workspace: DOCS.alias });
+    const entry = '/~/account';
+    const history = createMemoryHistory({ initialEntries: [entry] });
+    history.replace(entry, { accountReturn: { workspace: DOCS.alias } });
+    onTestFinished(cleanupCloudWeb);
+    const { router, shownAt } = renderCloudWebAt(
+      entry,
+      { workspaces: [DOCS, SALES] },
+      undefined,
+      undefined,
+      { history },
+    );
     const workspace = await screen.findByRole('list', { name: 'Workspace' });
     expect(within(workspace).getByRole('link', { name: 'Storage' })).toHaveAttribute(
       'href',
@@ -317,6 +331,7 @@ describe("the account page's settings sidebar", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Account menu for Sam' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+    await shownAt('/~/account/profile');
     await waitFor(() => expect(router.state.status).toBe('idle'));
     expect(screen.getByRole('link', { name: 'Storage' }).getAttribute('href')).toBe(
       '/docs/~/settings/storage',
@@ -394,7 +409,7 @@ describe('saved themes on the account page', () => {
     });
     const fake = installed;
     openAccountPage(undefined, undefined, {
-      entry: '/~/account?colorThemes=open',
+      entry: '/~/account/appearance?colorThemes=open',
       accountSettings: true,
     });
     await waitFor(() => expect(paintedPalette()).toBe(dusk.id), { timeout: 10_000 });

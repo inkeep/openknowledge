@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import type { Notice } from '@/lib/toast';
 import { publicApiError, trashRestoreEntryId } from '@/test-utils/brain-api-fetch.test-helper';
@@ -787,6 +788,33 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(addPageMock).not.toHaveBeenCalled();
     expect(openTargetMock).not.toHaveBeenCalled();
     expect(hasFileOp('undo')).toBe(false);
+  });
+
+  test('a folder over the copy limit is named, with how to proceed in the active language, until the notice is closed', async () => {
+    menuItem = { kind: 'directory', path: 'notes/' };
+    duplicateAnswer = () =>
+      publicApiError(413, 'PAYLOAD_TOO_LARGE', 'The copy exceeds the duplication limit.', {
+        committed: false,
+      });
+    try {
+      await dynamicActivate('es');
+      renderFileTree();
+
+      await chooseRowMenuItem(/Duplicar/);
+
+      await waitFor(() =>
+        expect(toastErrorMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'No se pudo duplicar notes',
+            description:
+              'La copia es demasiado grande. Intenta duplicar un archivo o una carpeta más pequeños.',
+            lifetime: { kind: 'until-closed' },
+          }),
+        ),
+      );
+    } finally {
+      await act(() => dynamicActivate('en'));
+    }
   });
 
   test('a duplicate answered in a shape this version cannot read says it could not be confirmed, and opens nothing', async () => {

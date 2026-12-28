@@ -243,6 +243,9 @@ describe('the file Timeline reaches a file’s versions by its asset ID', () => 
     expect(namingQueries).toEqual([]);
   });
 
+  const reloadGuidance =
+    "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.";
+
   test.for([
     {
       failure: 'answers 503',
@@ -257,6 +260,17 @@ describe('the file Timeline reaches a file’s versions by its asset ID', () => 
     {
       failure: 'names no ID for the file',
       lookup: (path: string) => Response.json(lookupWithoutId(path, {})),
+      copy: reloadGuidance,
+    },
+    {
+      failure: 'returns invalid JSON',
+      lookup: () => new Response('{', { headers: { 'Content-Type': 'application/json' } }),
+      copy: reloadGuidance,
+    },
+    {
+      failure: 'returns a sign-in page',
+      lookup: () =>
+        new Response('<html>Sign in</html>', { headers: { 'Content-Type': 'text/html' } }),
       copy: 'History unavailable',
     },
   ])(

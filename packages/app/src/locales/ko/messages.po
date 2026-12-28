@@ -5191,6 +5191,9 @@ msgstr "{name}을 다운로드하지 못했습니다"
 msgid "Couldn't Download the Update"
 msgstr "업데이트를 다운로드하지 못함"
 
+msgid "Couldn't duplicate {name}"
+msgstr "{name}을(를) 복제하지 못했습니다"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName} 복제 실패: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "내용이 다름"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "대화를 이 보고서에 추가하지 못했습니다."
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "복사본이 너무 큽니다. 더 작은 파일이나 폴더를 복제해 보세요."
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "{scopeLabel}에 남아 있는 {name} 사본은 불필요한 중복입니다. 원본이 변경되지 않았음을 확인했습니다. 그 사본을 삭제한 뒤 이동을 다시 시도하세요."

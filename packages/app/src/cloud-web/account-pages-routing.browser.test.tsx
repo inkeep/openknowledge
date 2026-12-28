@@ -21,7 +21,7 @@ test('the keyboard shortcut opens Settings from a Cloud workspace and Back retur
   await shownAt('/acme/');
   await screen.findByRole('banner', { name: 'Application' });
   await userEvent.keyboard('{Control>},{/Control}');
-  await shownAt('/~/account');
+  await shownAt('/~/account/appearance');
   expect(
     await screen.findByRole('heading', { name: 'Appearance and editing', level: 1 }),
   ).toBeVisible();

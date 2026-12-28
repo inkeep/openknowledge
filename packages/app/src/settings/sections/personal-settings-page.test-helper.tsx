@@ -95,7 +95,7 @@ export async function openPersonalSettingsPage(
   const fake =
     host === 'Cloud web'
       ? renderCloudWebAt(
-          options.path ?? '/~/account',
+          options.path ?? '/~/account/appearance',
           { settings, themes: options.themes, themeProvider: options.themeProvider },
           undefined,
           installWebReading,
@@ -109,7 +109,7 @@ export async function openPersonalSettingsPage(
     host === 'desktop'
       ? await openDesktopWindow({
           windowKind: 'main',
-          startAddress: options.path ?? '/~/account',
+          startAddress: options.path ?? '/~/account/appearance',
           themeProvider: options.themeProvider,
           prepare: (endpoint) => {
             const initialized = Promise.all([

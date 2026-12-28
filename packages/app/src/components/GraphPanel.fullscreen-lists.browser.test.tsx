@@ -8,6 +8,7 @@ import { linkGraphReadOptions } from '@/lib/data/graph-reads';
 import { readLinkGraph } from '@/lib/link-graph-client';
 import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 
 vi.mock('@/components/PageListContext', () => {
   const pages = pageListDouble({ pages: new Set(['docs/Active.md', 'docs/Destination.md']) });
@@ -19,6 +20,8 @@ vi.mock(import('@/lib/link-graph-client'), { spy: true });
 const { GraphPanel } = await import('./GraphPanel');
 const { queryClient, refreshChannelReads } = await import('@/lib/data/query-client');
 const { retryReadsAtOnce } = await import('@/lib/data/retry-reads-at-once.test-helper');
+
+withAppStylesheet();
 
 let builtinReferenced = true;
 let graphFailure: Error | null = null;
@@ -135,6 +138,17 @@ async function openList(mode: string) {
 }
 
 describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
+  test('only offers the external URL toggle in Explore, without moving the mode buttons', async () => {
+    await openList(mode);
+    expect(screen.queryByRole('button', { name: /external URL nodes/ })).toBeNull();
+    const explore = screen.getByRole('button', { name: 'Explore' });
+    const { left } = explore.getBoundingClientRect();
+
+    await userEvent.click(explore);
+    expect(screen.getByRole('button', { name: /external URL nodes/ })).toBeVisible();
+    expect(explore.getBoundingClientRect().left).toBe(left);
+  });
+
   test('opening the list from the expanded graph uses the whole graph already read', async () => {
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));

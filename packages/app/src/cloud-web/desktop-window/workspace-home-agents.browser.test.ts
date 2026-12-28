@@ -382,7 +382,7 @@ test.for([
     elsewhere: [
       '/this-device/',
       '/globex',
-      '/~/account',
+      '/~/account/appearance',
       '/acme/~/settings/general',
       '/acme/handbook',
     ],

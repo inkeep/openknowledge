@@ -606,7 +606,21 @@ function issued<T>(value: T | undefined): T {
   return value;
 }
 
-test('a Desktop cloud window whose server does not serve the version list shows the update notice', async () => {
+test.each([
+  {
+    problem: 'does not serve the version list',
+    answer: () => {
+      const missing = publicApiErrorEnvelope('NOT_FOUND', PUBLIC_API_ROUTE_NOT_FOUND_MESSAGE);
+      return new Response(missing.body, { status: missing.status, headers: missing.headers });
+    },
+    copy: 'Update OpenKnowledge Desktop to keep working with this brain',
+  },
+  {
+    problem: 'returns a version list without items',
+    answer: () => Response.json({ nextCursor: null }),
+    copy: "This version of OpenKnowledge cannot read the server's answer. Update the OpenKnowledge desktop app, then try again.",
+  },
+])('Desktop suggests an update when the server $problem', async ({ answer, copy }) => {
   const CLOUD_SERVER = issued(parseCloudServer('https://ok.example.com'));
   onTestFinished(() => {
     switchBrainScope({ brainPath: null });
@@ -631,10 +645,7 @@ test('a Desktop cloud window whose server does not serve the version list shows 
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     }),
   );
-  endpoint.answerCloud('brains.assets.versions.list', () => {
-    const missing = publicApiErrorEnvelope('NOT_FOUND', PUBLIC_API_ROUTE_NOT_FOUND_MESSAGE);
-    return new Response(missing.body, { status: missing.status, headers: missing.headers });
-  });
+  endpoint.answerCloud('brains.assets.versions.list', answer);
   endpoint.answerCloud('brains.members.list', () => {
     const unavailable = publicApiErrorEnvelope('SERVICE_UNAVAILABLE', 'Unavailable');
     return new Response(unavailable.body, {
@@ -654,8 +665,6 @@ test('a Desktop cloud window whose server does not serve the version list shows 
 
   renderWithI18n(<FileTimeline path={PATH} onScreen />);
 
-  expect(
-    await screen.findByText('Update OpenKnowledge Desktop to keep working with this brain'),
-  ).toBeTruthy();
+  expect(await screen.findByText(copy)).toBeTruthy();
   expect(screen.queryByText('History unavailable')).toBeNull();
 });

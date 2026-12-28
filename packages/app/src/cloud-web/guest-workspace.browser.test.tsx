@@ -269,12 +269,12 @@ describe('guest workspaces', () => {
     try {
       await leaveSpringLaunch();
       await refresh.reached;
-      await act(() => shell.router.navigate({ to: '/~/account' }));
+      await act(() => shell.router.navigate({ to: '/~/account/appearance' }));
     } finally {
       refresh.release();
     }
     await expect.poll(() => queryClient.isFetching()).toBe(0);
-    expect(shell.router.state.location.pathname).toBe('/~/account');
+    expect(shell.router.state.location.pathname).toBe('/~/account/appearance');
   });
   test('leaving the only listed brain stays in the workspace while its shared pages cannot be read', async () => {
     const outline = sharedFile('Outline');

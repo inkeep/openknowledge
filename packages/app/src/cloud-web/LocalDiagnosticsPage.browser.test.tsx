@@ -50,7 +50,7 @@ test.each([true, false])(
 
 test('the browser redirects the desktop Diagnostics address', async () => {
   const opened = renderCloudWebAt(path, {});
-  await opened.shownAt('/~/account');
+  await opened.shownAt('/~/account/appearance');
   expect(await screen.findByRole('heading', { name: 'Appearance and editing' })).toBeVisible();
 });
 

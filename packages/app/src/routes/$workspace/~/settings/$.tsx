@@ -18,7 +18,11 @@ export const Route = createFileRoute('/$workspace/~/settings/$')({
   beforeLoad: ({ params, preload }) => {
     if (preload || findSettingsSection('workspace', params._splat) !== null) return;
     if (isLegacyWorkspacePluginsSplat(params._splat)) {
-      throw redirect({ to: '/~/account', search: COLOR_THEMES_OPEN_SEARCH, replace: true });
+      throw redirect({
+        to: '/~/account/appearance',
+        search: COLOR_THEMES_OPEN_SEARCH,
+        replace: true,
+      });
     }
     throw redirect({
       to: '/$workspace/~/settings/$',

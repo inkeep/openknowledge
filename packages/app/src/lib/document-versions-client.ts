@@ -17,12 +17,11 @@ import { isCloudNetworkError, silenceMeansOffline } from '@/lib/cloud-network-er
 import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
 import { LOST_CONNECTION_POLL_MS } from '@/lib/data/query-client';
 import { rereadWhenListChanged } from '@/lib/data/reread-changed-list';
-import { refusesHistory } from '@/lib/history-refusal';
+import { refusesHistory, UnreadableHistoryAnswerError } from '@/lib/history-refusal';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
 import { pollWhileActive } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
-import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 
 const LOOKUP_DOCUMENT = publicApiCall((api) => api.brains.documents.lookup);
 const LIST_DOCUMENT_VERSIONS = publicApiCall((api) => api.brains.documents.versions.list);
@@ -44,17 +43,6 @@ export interface DocumentVersionContent {
 }
 
 type WireVersionEntry = z.output<typeof DocumentVersionEntrySchema>;
-
-class UnreadableHistoryAnswerError extends Error {
-  constructor() {
-    super(unreadableAnswerGuidance());
-    this.name = 'UnreadableHistoryAnswerError';
-  }
-}
-
-export function isUnreadableHistoryAnswer(error: unknown): boolean {
-  return error instanceof UnreadableHistoryAnswerError;
-}
 
 function unreadableAnswer(area: string, procedure: string, field: string): Error {
   warnUnreadablePublicApiResponse(area, procedure, null, [field]);

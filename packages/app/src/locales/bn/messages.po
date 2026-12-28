@@ -5191,6 +5191,9 @@ msgstr "{name} ডাউনলোড করা যায়নি"
 msgid "Couldn't Download the Update"
 msgstr "আপডেট ডাউনলোড করা যায়নি"
 
+msgid "Couldn't duplicate {name}"
+msgstr "{name}-এর প্রতিলিপি বানানো যায়নি"
+
 msgid "Couldn't duplicate {skillName}: {detail}"
 msgstr "{skillName}-এর প্রতিলিপি বানানো যায়নি: {detail}"
 
@@ -16195,6 +16198,9 @@ msgstr "বিষয়বস্তু আলাদা"
 
 msgid "The conversation couldn't be added to this report."
 msgstr "কথোপকথনটি এই রিপোর্টে যোগ করা যায়নি।"
+
+msgid "The copy is too large. Try duplicating a smaller file or folder."
+msgstr "প্রতিলিপিটি খুব বড়। আরও ছোট কোনো ফাইল বা ফোল্ডারের প্রতিলিপি করার চেষ্টা করুন।"
 
 msgid "The copy of {name} kept in {scopeLabel} is a redundant duplicate: the original was verified unchanged. Remove that copy, then retry the move."
 msgstr "{scopeLabel}-এ রাখা {name}-এর কপিটি একটি অপ্রয়োজনীয় নকল: যাচাই করে দেখা গেছে মূলটি অপরিবর্তিত আছে। ওই কপিটি মুছে ফেলুন, তারপর সরানোর কাজটি আবার চেষ্টা করুন।"

@@ -71,10 +71,11 @@ import {
   fileRestoreRefusalOf,
   fileRestoreRefusalRelists,
 } from '@/lib/file-restore-refusal';
-import { refusesHistory } from '@/lib/history-refusal';
+import { isUnreadableHistoryAnswer, refusesHistory } from '@/lib/history-refusal';
 import { messageText } from '@/lib/named-message';
 import { pagePollInterval, pagePollingState, subscribeToPollingResume } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
+import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 import { createSelfSchedulingPoll, type SelfSchedulingPoll } from '@/lib/self-scheduling-poll';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 import { cn } from '@/lib/utils';
@@ -147,6 +148,7 @@ function createPathBinding(): PathBinding {
 }
 
 function historyFailureOf(error: unknown): FileHistoryFailure {
+  if (isUnreadableHistoryAnswer(error)) return 'unreadable';
   if (isCloudNetworkError(error)) return 'offline';
   if (isPublicApiRouteNotFound(error) && brainCapabilities().rendererVersionDrift)
     return 'unserved';
@@ -159,6 +161,8 @@ function failureCopy(failure: FileHistoryFailure, translate: Translate): string 
   switch (failure) {
     case 'offline':
       return translate(CLOUD_UNAVAILABLE_OFFLINE_MESSAGE);
+    case 'unreadable':
+      return unreadableAnswerGuidance();
     case 'unserved':
       return translate(msg`Update OpenKnowledge Desktop to keep working with this brain`);
     case 'refused':

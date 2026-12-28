@@ -43,7 +43,7 @@ let headBaseline = new Set<Element>();
 let rootAttributeBaseline: [string, string][] = [];
 
 function renderSettings(names: readonly string[]): void {
-  renderCloudWebAt('/~/account', {
+  renderCloudWebAt('/~/account/appearance', {
     themes: names.map((name) => {
       const derived = deriveSavedThemeName(name);
       if (!derived.ok) throw new Error(`${name} cannot name a saved theme`);
