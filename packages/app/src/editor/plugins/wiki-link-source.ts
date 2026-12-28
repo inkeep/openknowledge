@@ -10,10 +10,8 @@ import {
 } from '@codemirror/view';
 import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
-import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
+import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import {
-  buildPagesByBasenameIndex,
-  buildPagesBySlugIndex,
   buildWikiLinkAssetTargetKeys,
   isResolvedWikiLinkTarget,
   resolveWikiLinkTarget,
@@ -23,17 +21,17 @@ import {
 import { pushRoute } from '@/lib/app-route';
 import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-scope';
 import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
+import { latestDocumentListing } from '@/lib/documents-fetch';
 import { openExternalUrl } from '@/lib/external-link';
 import { hashFromAssetPath, hashFromListedDocOrNewPage } from '../../lib/doc-hash';
 import type { DocumentIndex } from '../document-index';
-import { resolveWikiLinkAssetTarget, toWikiLinkSlug } from '../extensions/wiki-link-helpers';
+import { resolveWikiLinkAssetTarget } from '../extensions/wiki-link-helpers';
 import {
-  fetchPages,
   filterHeadings,
   filterPages,
   headingPagePath,
   loadWikiLinkContext,
-  type PageItem,
+  pageItemsOf,
   type WikiLinkContext,
 } from '../extensions/wiki-link-suggestion';
 import {
@@ -41,11 +39,9 @@ import {
   openHashHrefInNewTab,
   shouldOpenInNewTab,
 } from '../internal-link-helpers';
-import {
-  isLinkValidationVisible,
-  subscribeToLinkValidationPolicy,
-} from '../link-validation-policy';
-import { currentDocumentIndex } from '../page-list-cache';
+import { isLinkValidationVisible } from '../link-validation-policy';
+import type { PageListCacheSnapshot } from '../page-list-cache';
+import { currentDocumentIndex, getPageListCache } from '../page-list-cache';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
 import {
@@ -53,13 +49,10 @@ import {
   type Picked,
   type PickedWikiLink,
 } from '../wiki-link-suggestion/picked-link';
+import { sourceLinkRefresh } from './source-link-refresh';
 
 const PAGES_CACHE_TTL_MS = 5_000;
 
-let pagesCache: PageItem[] | null = null;
-let pagesCacheTime = 0;
-let knownTargetSet: Set<string> | null = null;
-let wikiLinkLookup: WikiLinkLookupIndex | null = null;
 const resolvedSourceTargets = new WeakMap<WikiLinkLookupIndex, Map<string, boolean>>();
 
 const EMPTY_WIKI_LINK_LOOKUP: WikiLinkLookupIndex = {
@@ -72,10 +65,6 @@ const headingsCache = new Map<string, { headings: HeadingEntry[]; time: number }
 const contextCache = new Map<string, { context: WikiLinkContext; time: number }>();
 
 registerBrainScopeReset(() => {
-  pagesCache = null;
-  pagesCacheTime = 0;
-  knownTargetSet = null;
-  wikiLinkLookup = null;
   headingsCache.clear();
   contextCache.clear();
 });
@@ -91,19 +80,6 @@ async function getWikiLinkContext(documentPath: string | null): Promise<WikiLink
     contextCache.set(documentPath, { context, time: now });
   }
   return context;
-}
-
-async function getPages(): Promise<PageItem[]> {
-  const now = Date.now();
-  if (pagesCache && now - pagesCacheTime < PAGES_CACHE_TTL_MS) return pagesCache;
-  const scopeGeneration = getBrainScopeGeneration();
-  const pages = await fetchPages({ includeFolders: true });
-  if (scopeGeneration !== getBrainScopeGeneration()) return pages;
-  pagesCache = pages;
-  pagesCacheTime = now;
-  knownTargetSet = buildKnownWikilinkTargetSet(pages);
-  wikiLinkLookup = buildSourceWikiLinkLookup(pages);
-  return pages;
 }
 
 async function getHeadings(target: string): Promise<HeadingEntry[]> {
@@ -131,36 +107,20 @@ const wikiLinkBrokenMark = Decoration.mark({
   class: 'cm-wiki-link cm-wiki-link-broken',
 });
 
-export function buildKnownWikilinkTargetSet(pages: PageItem[]): Set<string> {
-  const s = new Set<string>();
-  for (const page of pages) {
-    if (page.kind === 'asset') continue;
-    if (page.kind === 'folder') s.add(page.documentPath.toLowerCase());
-    const segments = page.documentPath.split('/');
-    segments.pop();
-    let folderPath = '';
-    for (const segment of segments) {
-      folderPath = folderPath ? `${folderPath}/${segment}` : segment;
-      s.add(folderPath.toLowerCase());
-    }
-  }
-  return s;
-}
+const sourceTargets = new WeakMap<
+  PageListCacheSnapshot,
+  PageListCacheSnapshot & WikiLinkLookupIndex
+>();
 
-export function buildSourceWikiLinkLookup(pages: PageItem[]): WikiLinkLookupIndex {
-  const documentPaths = createTargetNamespace('document');
-  const assetPaths = createTargetNamespace('file');
-  for (const page of pages) {
-    if (page.kind === 'asset') assetPaths.add(page.documentPath.replace(/^\//, ''));
-    else if (page.kind !== 'folder') documentPaths.add(page.documentPath);
-  }
-  return {
-    pages: documentPaths,
-    assetPaths,
-    assetTargetKeys: buildWikiLinkAssetTargetKeys(assetPaths),
-    pagesBySlug: buildPagesBySlugIndex(documentPaths, toWikiLinkSlug),
-    pagesByBasename: buildPagesByBasenameIndex(documentPaths, toWikiLinkSlug),
+export function indexSourceTargets(list: PageListCacheSnapshot) {
+  const shared = sourceTargets.get(list);
+  if (shared) return shared;
+  const targets = {
+    ...list,
+    assetTargetKeys: buildWikiLinkAssetTargetKeys(list.assetPaths ?? [], list.filePaths ?? []),
   };
+  sourceTargets.set(list, targets);
+  return targets;
 }
 
 export type SourceWikiLinkDestination =
@@ -177,8 +137,9 @@ export function resolveSourceWikiLinkDestination(
   if (!classified) return null;
   if (classified.kind === 'external') return { kind: 'external', url: classified.url };
   if (classified.kind === 'asset') {
+    const { assetPaths = new Set<string>(), filePaths } = lookup;
     const assetPath =
-      resolveWikiLinkAssetTarget(classified.url, lookup.assetPaths ?? new Set<string>()) ??
+      resolveWikiLinkAssetTarget(classified.url, assetPaths, filePaths) ??
       classified.url.replace(/^\//, '');
     return { kind: 'hash', href: hashFromAssetPath(assetPath) };
   }
@@ -207,22 +168,22 @@ export function wikiLinkSourceClass(
   }
   return target &&
     !targetResolved &&
-    !knownTargets?.has(target.toLowerCase()) &&
+    !(knownTargets && resolveName(knownTargets, target)) &&
     isLinkValidationVisible()
     ? 'cm-wiki-link cm-wiki-link-broken'
     : 'cm-wiki-link';
 }
 
-function buildDecorations(view: EditorView): DecorationSet {
+function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  const targetSet = pagesCache ? knownTargetSet : null;
+  const list = lookup?.confirmed === false ? null : lookup;
 
   for (const { from, to } of view.visibleRanges) {
     const text = view.state.doc.sliceString(from, to);
     WIKI_LINK_RE.lastIndex = 0;
     let m = WIKI_LINK_RE.exec(text);
     while (m !== null) {
-      const className = wikiLinkSourceClass(m[0].slice(2, -2), wikiLinkLookup, targetSet);
+      const className = wikiLinkSourceClass(m[0].slice(2, -2), list, list?.folderPaths);
       const mark = className.includes('cm-wiki-link-broken') ? wikiLinkBrokenMark : wikiLinkMark;
       builder.add(from + m.index, from + m.index + m[0].length, mark);
       m = WIKI_LINK_RE.exec(text);
@@ -234,51 +195,30 @@ function buildDecorations(view: EditorView): DecorationSet {
 const wikiLinkDecorations = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
-    private cacheWarmAtBuild: boolean;
-    private validationVisibleAtBuild: boolean;
-    private readonly unsubscribePolicy: () => void;
+    private cacheAtBuild = getPageListCache();
+    private validationVisibleAtBuild = isLinkValidationVisible();
+    private lookup = this.cacheAtBuild && indexSourceTargets(this.cacheAtBuild);
 
     constructor(view: EditorView) {
-      this.cacheWarmAtBuild = pagesCache !== null;
-      this.validationVisibleAtBuild = isLinkValidationVisible();
-      this.decorations = buildDecorations(view);
-      this.unsubscribePolicy = subscribeToLinkValidationPolicy(() => {
-        try {
-          view.dispatch({});
-        } catch {}
-      });
-      if (!this.cacheWarmAtBuild) this.warmCache(view);
+      this.decorations = buildDecorations(view, this.lookup);
     }
 
     update(update: ViewUpdate) {
-      const cacheNowWarm = pagesCache !== null;
+      const cache = getPageListCache();
       const validationVisible = isLinkValidationVisible();
       if (
         update.docChanged ||
         update.viewportChanged ||
-        (!this.cacheWarmAtBuild && cacheNowWarm) ||
+        this.cacheAtBuild !== cache ||
         this.validationVisibleAtBuild !== validationVisible
       ) {
-        this.cacheWarmAtBuild = cacheNowWarm;
+        if (this.cacheAtBuild !== cache) {
+          this.cacheAtBuild = cache;
+          this.lookup = cache && indexSourceTargets(cache);
+        }
         this.validationVisibleAtBuild = validationVisible;
-        this.decorations = buildDecorations(update.view);
+        this.decorations = buildDecorations(update.view, this.lookup);
       }
-    }
-
-    private warmCache(view: EditorView) {
-      getPages()
-        .then(() => {
-          try {
-            view.dispatch({});
-          } catch {}
-        })
-        .catch((err) => {
-          console.warn('[wiki-link-source] warmCache fetch failed:', err);
-        });
-    }
-
-    destroy() {
-      this.unsubscribePolicy();
     }
   },
   { decorations: (v) => v.decorations },
@@ -314,7 +254,7 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
           const destination = resolveSourceWikiLinkDestination(
             target,
             anchor,
-            wikiLinkLookup ?? EMPTY_WIKI_LINK_LOOKUP,
+            getPageListCache() ?? EMPTY_WIKI_LINK_LOOKUP,
             currentDocumentIndex(),
           );
           if (!destination) return false;
@@ -399,18 +339,11 @@ async function wikiLinkCompletionSource(
     };
   }
 
-  const [pages, linkContext] = await Promise.all([
-    getPages().catch((err) => {
-      console.warn('[wiki-link-source] Failed to fetch pages:', err);
-      return [] as PageItem[];
-    }),
+  const [entries, linkContext] = await Promise.all([
+    latestDocumentListing(),
     getWikiLinkContext(currentPath),
   ]);
-  const filtered = filterPages(
-    pages.filter((p) => p.kind !== 'folder'),
-    query,
-    linkContext,
-  );
+  const filtered = filterPages(pageItemsOf(entries, {}), query, linkContext);
 
   return {
     from: triggerPos,
@@ -444,6 +377,7 @@ const wikiLinkTheme = EditorView.theme({
 
 export function createWikiLinkSourceExtension(currentPath: string | null = null): Extension {
   return [
+    sourceLinkRefresh,
     wikiLinkDecorations,
     wikiLinkClickHandler,
     wikiLinkTheme,

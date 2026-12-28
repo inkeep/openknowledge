@@ -8,12 +8,8 @@ import {
   resetLinkValidationPolicyForTest,
   setLinkValidationVisible,
 } from '../link-validation-policy';
-import {
-  buildKnownWikilinkTargetSet,
-  buildSourceWikiLinkLookup,
-  createWikiLinkSourceExtension,
-  wikiLinkSourceClass,
-} from './wiki-link-source';
+import { createWikiLinkSourceExtension, wikiLinkSourceClass } from './wiki-link-source';
+import { buildSourceWikiLinkLookup } from './wiki-link-source.test-helper';
 
 const headingsRead = vi.hoisted(() => vi.fn<(target: string) => Promise<HeadingEntry[]>>());
 vi.mock(import('@/lib/document-versions-client'), async (load) => ({
@@ -120,7 +116,7 @@ describe('source decoration target extraction', () => {
     { kind: 'folder', documentPath: 'specs/foo', title: 'foo' },
   ];
   const lookup = buildSourceWikiLinkLookup(pages);
-  const known = buildKnownWikilinkTargetSet(pages);
+  const known = lookup.folderPaths;
 
   test.each([
     'SomePage',

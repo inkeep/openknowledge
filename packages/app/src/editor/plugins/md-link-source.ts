@@ -24,13 +24,10 @@ import {
   openMarkdownTargetInNewTab,
   shouldOpenInNewTab,
 } from '../internal-link-helpers';
-import {
-  isLinkValidationVisible,
-  subscribeToLinkValidationPolicy,
-} from '../link-validation-policy';
-import type { PageListCacheSnapshot } from '../page-list-cache';
-import { getPageListCache, subscribePageListCache } from '../page-list-cache';
+import { isLinkValidationVisible } from '../link-validation-policy';
+import { getPageListCache, type PageListCacheSnapshot } from '../page-list-cache';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
+import { sourceLinkRefresh } from './source-link-refresh';
 
 const internalLinkMark = Decoration.mark({ class: 'cm-md-internal-link' });
 const brokenInternalLinkMark = Decoration.mark({
@@ -196,26 +193,10 @@ const mdLinkDecorations = ViewPlugin.fromClass(
     decorations: DecorationSet;
     private cacheAtBuild: PageListCacheSnapshot | null;
     private validationVisibleAtBuild: boolean;
-    private readonly unsubscribePageList: () => void;
-    private readonly unsubscribePolicy: () => void;
-
     constructor(view: EditorView) {
       this.cacheAtBuild = getPageListCache();
       this.validationVisibleAtBuild = isLinkValidationVisible();
       this.decorations = buildDecorations(view);
-      this.unsubscribePageList = subscribePageListCache((snapshot) => {
-        if (this.cacheAtBuild === snapshot) return;
-        queueMicrotask(() => {
-          try {
-            view.dispatch({});
-          } catch {}
-        });
-      });
-      this.unsubscribePolicy = subscribeToLinkValidationPolicy(() => {
-        try {
-          view.dispatch({});
-        } catch {}
-      });
     }
     update(update: ViewUpdate) {
       const cache = getPageListCache();
@@ -231,10 +212,6 @@ const mdLinkDecorations = ViewPlugin.fromClass(
         this.validationVisibleAtBuild = validationVisible;
         this.decorations = buildDecorations(update.view);
       }
-    }
-    destroy() {
-      this.unsubscribePageList();
-      this.unsubscribePolicy();
     }
   },
   { decorations: (v) => v.decorations },
@@ -328,6 +305,7 @@ export function createMdLinkSourceExtension(
 ): Extension {
   return [
     fileUrlLinksOpen.of(options.opensFileUrlLinks ?? true),
+    sourceLinkRefresh,
     mdLinkDecorations,
     mdLinkClickHandler,
     mdLinkTheme,

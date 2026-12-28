@@ -2,7 +2,8 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import { documentIndexOf } from '../document-index';
 import type { PageItem } from '../extensions/wiki-link-suggestion';
-import { buildSourceWikiLinkLookup, resolveSourceWikiLinkDestination } from './wiki-link-source';
+import { resolveSourceWikiLinkDestination } from './wiki-link-source';
+import { buildSourceWikiLinkLookup } from './wiki-link-source.test-helper';
 
 const CORPUS: PageItem[] = [
   { kind: 'page', documentPath: 'index.md', title: 'Home' },
@@ -78,17 +79,6 @@ describe('source-mode wiki-link destination', () => {
 
   test('an empty target names nothing to open', () => {
     expect(resolveSourceWikiLinkDestination('   ', null, LOOKUP, INDEX)).toBeNull();
-  });
-});
-
-describe('buildSourceWikiLinkLookup', () => {
-  test('folders are not documents', () => {
-    expect(LOOKUP.pages.has('notes')).toBe(false);
-    expect(LOOKUP.pages.has('notes/roadmap.mdx')).toBe(true);
-  });
-
-  test('asset paths drop the leading slash the documents API adds', () => {
-    expect(LOOKUP.assetPaths?.has('files/meeting.pdf')).toBe(true);
   });
 });
 

@@ -1,3 +1,5 @@
+import { CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type {
@@ -7,21 +9,26 @@ import type {
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { PageListProvider } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { latestDocumentListRequest } from '@/lib/document-list-requests';
 import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { toast } from '@/lib/toast';
-import { documentItem, filePageAnswer } from '@/test-utils/file-items.test-helper';
+import { assetItem, documentItem, filePageAnswer } from '@/test-utils/file-items.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { recordPressCounts } from '../gesture-recorder.test-helper';
-import { __resetPageListCacheForTests } from '../page-list-cache';
+import { setLinkValidationVisible } from '../link-validation-policy';
+import { __resetPageListCacheForTests, requestPageListRefresh } from '../page-list-cache';
 import { createWikiLinkSourceExtension } from './wiki-link-source';
+
+await loadBrainListing();
 
 const NOTE = 'trip-notes';
 const NOTE_HASH = `#/${NOTE}`;
@@ -231,28 +238,55 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a browser single-file ses
   });
 });
 
-test('once the file list arrives, only a wiki link to a missing page is marked broken', async () => {
+test('wiki link marks and suggestions follow the file list, and the marks go when link checks are turned off', async () => {
   switchBrainScope({ brainPath: null });
-  onTestFinished(() => switchBrainScope({ brainPath: null }));
-  const listing = Promise.withResolvers<Response>();
+  onTestFinished(() => {
+    setLinkValidationVisible(true);
+    switchBrainScope({ brainPath: null });
+  });
+  const track = assetItem('data/track.gpx');
+  let listing = Promise.withResolvers<Response>();
   stubApiRoutes({ '/v1/brains/local/files': () => listing.promise });
+  renderWithI18n(<PageListProvider>{null}</PageListProvider>);
   const parent = document.body.appendChild(document.createElement('div'));
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: 'See [[packing-list]] and [[ghost]].',
-      extensions: [createWikiLinkSourceExtension(NOTE)],
+      doc: 'See [[packing-list]], [[data/track.gpx]] and [[ghost]]. [[gh',
+      extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
     }),
   });
   views.push(view);
   const linksWith = (selector: string) =>
     [...view.contentDOM.querySelectorAll(selector)].map(({ textContent }) => textContent);
 
-  expect(linksWith('.cm-wiki-link')).toEqual(['[[packing-list]]', '[[ghost]]']);
+  expect(linksWith('.cm-wiki-link')).toEqual([
+    '[[packing-list]]',
+    '[[data/track.gpx]]',
+    '[[ghost]]',
+  ]);
   expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
 
-  listing.resolve(filePageAnswer([documentItem('packing-list.md')]));
+  listing.resolve(filePageAnswer([documentItem('packing-list.md'), track]));
   await expect.poll(() => linksWith('.cm-wiki-link-broken')).toEqual(['[[ghost]]']);
+
+  listing = Promise.withResolvers<Response>();
+  const previous = latestDocumentListRequest();
+  requestPageListRefresh();
+  await expect.poll(latestDocumentListRequest).toBeGreaterThan(previous);
+  const { state } = view;
+  const context = new CompletionContext(state, state.doc.length, false);
+  const sources = state.languageDataAt<CompletionSource>('autocomplete', context.pos);
+  const suggestions = Promise.all(sources.map((source) => source(context)));
+  listing.resolve(filePageAnswer([documentItem('ghost.md'), track]));
+  expect(
+    (await suggestions).flatMap((result) => result?.options.map((item) => item.label) ?? []),
+  ).toEqual(['ghost']);
+  await expect.poll(() => linksWith('.cm-wiki-link-broken')).toEqual(['[[packing-list]]']);
+
+  setLinkValidationVisible(false);
+  expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
+  expect(linksWith('.cm-wiki-link')).toHaveLength(3);
 });
 
 describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {

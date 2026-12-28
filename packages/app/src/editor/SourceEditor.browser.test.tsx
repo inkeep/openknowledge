@@ -21,6 +21,7 @@ import type { BrainListing } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { hashFromDocPath } from '@/lib/doc-hash';
+import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { i18n } from '@/lib/i18n';
 import {
   __resetServerCapabilitiesStoreForTests,
@@ -323,6 +324,7 @@ describe('SourceEditor host contract', () => {
         listBrainEntries.mockReset();
         switchBrainScope(getBrainScope());
       });
+      await fetchDocumentListShared();
       listPages('C# notes.md', 'a|b.md', 'plain.md');
       setAdvertisedServerCapabilities({ linkGraph: false });
       onTestFinished(__resetServerCapabilitiesStoreForTests);

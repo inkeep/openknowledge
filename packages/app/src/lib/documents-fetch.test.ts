@@ -6,6 +6,7 @@ import {
   __resetDocumentListInflightForTests,
   fetchDocumentListShared,
   lastDocumentListing,
+  latestDocumentListing,
 } from './documents-fetch';
 
 const BRAIN_A_ID = '0a0b0c0d-0000-4000-8000-000000000001';
@@ -106,9 +107,27 @@ describe('lastDocumentListing', () => {
     expect(lastDocumentListing()).toEqual([]);
     await fetchDocumentListShared();
     await expect(fetchDocumentListShared()).rejects.toThrow('Failed to fetch');
-    await expect(fetchDocumentListShared()).rejects.toBe(refusal);
+    const refresh = fetchDocumentListShared();
+    const suggestions = latestDocumentListing();
+    await expect(refresh).rejects.toBe(refusal);
+    expect(await suggestions).toEqual([SHOT, { kind: 'folder', path: 'notes' }]);
 
     expect(lastDocumentListing()).toEqual([SHOT, { kind: 'folder', path: 'notes' }]);
+  });
+
+  test('a reader waiting on the previous brain gets neither brain’s rows after a switch', async () => {
+    const held = Promise.withResolvers<BrainListing>();
+    listBrainEntries.mockReturnValueOnce(held.promise).mockResolvedValueOnce(listingOf([SHOT]));
+    setBrowserBrainId(BRAIN_A_ID);
+    const old = fetchDocumentListShared();
+    const reader = latestDocumentListing();
+    await vi.waitFor(() => expect(listBrainEntries).toHaveBeenCalledTimes(1));
+
+    setBrowserBrainId(BRAIN_B_ID);
+    await fetchDocumentListShared();
+    held.resolve(listingOf([{ kind: 'document', documentPath: 'old' }]));
+    await old;
+    expect(await reader).toEqual([]);
   });
 
   test('a listing of one brain is never read as the listing of another', async () => {

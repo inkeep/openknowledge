@@ -103,6 +103,12 @@ export function fetchDocumentListShared(
   return pending;
 }
 
+export async function latestDocumentListing(): Promise<readonly DocumentListEntry[]> {
+  const scope = brainDirectoryScope();
+  if (inflight?.scope === scope) await Promise.allSettled([inflight.promise]);
+  return scope === brainDirectoryScope() ? lastDocumentListing() : [];
+}
+
 export function lastDocumentListing(): readonly DocumentListEntry[] {
   return lastListing?.scope === brainDirectoryScope() ? lastListing.entries : [];
 }
