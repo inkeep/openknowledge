@@ -121,18 +121,10 @@ export interface CommentMdast {
   // biome-ignore lint/suspicious/noExplicitAny: see RootContentMap note above
   children: Array<any>;
   data?: {
-    sourceForm?: NoteForm;
+    sourceForm?: 'percent' | 'html';
     [key: string]: unknown;
   };
   position?: Position;
-}
-
-export type NoteForm = 'percent' | 'html';
-
-export type NoteLayout = 'inline' | 'tight' | 'block';
-
-export function noteLayoutOf(value: unknown): NoteLayout {
-  return value === 'inline' || value === 'tight' ? value : 'block';
 }
 
 export interface CommentBlockMdast {
@@ -140,8 +132,8 @@ export interface CommentBlockMdast {
   // biome-ignore lint/suspicious/noExplicitAny: see RootContentMap note above
   children: Array<any>;
   data?: {
-    sourceForm?: NoteForm;
-    sourceLayout?: NoteLayout;
+    sourceForm?: 'percent' | 'html';
+    sourceLayout?: 'inline' | 'block';
     [key: string]: unknown;
   };
   position?: Position;

@@ -4,23 +4,11 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { unified } from 'unified';
 import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
-import { detailsLineSyntax } from './details-line-micromark.ts';
 import { forgivingSyntax } from './forgiving-mdx-syntax.ts';
-import { canStandInText, isPercentInWords } from './hidden-notes.ts';
-import {
-  type NoteMarks,
-  noteLineSyntax,
-  noteMarksOf,
-  notesAmong,
-  pairsInOrder,
-} from './note-line-micromark.ts';
 import { protectParserSource } from './parser-reservations.ts';
 import { singleDollarFormulas } from './single-dollar-math-promoter.ts';
 import { singlePassSyntax } from './single-pass-text-syntax.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
-
-export type { PairOf } from './note-line-micromark.ts';
-export { canStandInText, isPercentInWords, notesAmong, pairsInOrder };
 
 export interface MaskableLine {
   text: string;
@@ -180,7 +168,7 @@ const { micromarkExtensions: PAGE_SYNTAX = [] } = unified()
 
 interface TokenSpan {
   readonly type: string;
-  readonly start: { readonly offset: number; readonly line: number };
+  readonly start: { readonly offset: number };
   readonly end: { readonly offset: number };
 }
 
@@ -206,7 +194,7 @@ function byStart(left: TextRange, right: TextRange): number {
   return left.start - right.start;
 }
 
-export function replaceRanges<Range extends TextRange>(
+function replaceRanges<Range extends TextRange>(
   source: string,
   ranges: readonly Range[],
   replace: (text: string, range: Range, before: string) => string,
@@ -276,23 +264,16 @@ function singleDollarMathIn(source: string, tokens: readonly TypedRange[]): Code
   return ranges;
 }
 
-export const noteMarksIn = (source: string): NoteMarks => noteMarksOf(protectParserSource(source));
-
 export function readMarkdownProse(source: string): { text: string; labels: TextRange[] } {
-  const noteMarks = noteMarksIn(source);
-  const edgeAt = new Map<number, string>();
-  const addEdge = (at: number, edge: string) => {
-    if (edge === ROOT_EDGE || !edgeAt.has(at)) edgeAt.set(at, edge);
-  };
+  const edges: (TextRange & { readonly edge: string })[] = [];
   const labels: TextRange[] = [];
   const imageStarts = new Map<number, number>();
-  const code = codeRangesIn(source, noteMarks, ({ type, start, end }, line) => {
+  const code = codeRangesIn(source, ({ type, start, end }) => {
+    const before = { start: start - 1, end: start };
     if (type === 'paragraph') {
-      const isOnPage = start === 0 || source[start - 1] === '\n';
-      const edge = isOnPage && !noteMarks.pairedWithWords.has(line) ? ROOT_EDGE : EDGE;
-      addEdge(start - 1, edge);
-      addEdge(end, edge);
-    } else if (TEXT_BLOCK_TOKENS.has(type)) addEdge(start - 1, EDGE);
+      const edge = start === 0 || source[start - 1] === '\n' ? ROOT_EDGE : EDGE;
+      edges.push({ ...before, edge }, { start: end, end: end + 1, edge });
+    } else if (TEXT_BLOCK_TOKENS.has(type)) edges.push({ ...before, edge: EDGE });
     else if (type === 'image') imageStarts.set(end, start);
     else if (type === 'resource' || type === 'reference') {
       const image = imageStarts.get(end);
@@ -303,31 +284,21 @@ export function readMarkdownProse(source: string): { text: string; labels: TextR
     }
   });
   const prose = replaceRanges(source, code, hidden);
-  const edges = Array.from(edgeAt, ([start, edge]) => ({ start, end: start + 1, edge }));
-  return { text: replaceRanges(prose, edges.sort(byStart), (_, { edge }) => edge), labels };
+  return { text: replaceRanges(prose, edges, (_, { edge }) => edge), labels };
 }
 
-function codeRangesIn(
-  source: string,
-  noteMarks = noteMarksIn(source),
-  onToken?: (token: TypedRange, line: number) => void,
-): CodeRange[] {
+function codeRangesIn(source: string, onToken?: (token: TypedRange) => void): CodeRange[] {
   const tokens: TypedRange[] = [];
   let lastFence = -1;
   fromMarkdown(protectParserSource(source.replaceAll(HTML_COMMENT_OPENER, OPENER_READ_AS_TEXT)), {
-    extensions: singlePassSyntax([
-      ...PAGE_SYNTAX.flat(),
-      mdx(),
-      noteLineSyntax(noteMarks),
-      detailsLineSyntax(noteMarks),
-    ]).map(forgivingSyntax),
+    extensions: singlePassSyntax([...PAGE_SYNTAX.flat(), mdx()]).map(forgivingSyntax),
     mdastExtensions: [
       {
         beforeEnter({ type, start, end }: TokenSpan) {
           if (FENCE_TOKENS.has(type)) lastFence = start.offset;
           const token = { type, start: start.offset, end: end.offset };
           if (CODE_TOKENS.has(type) || TEXT_BREAK_TOKENS.has(type)) tokens.push(token);
-          onToken?.(token, start.line);
+          onToken?.(token);
         },
         enter: LINK_PARTS_READ_WITHOUT_A_LINK,
         exit: LINK_PARTS_READ_WITHOUT_A_LINK,

@@ -3,10 +3,8 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { unified } from 'unified';
-import { detailsLineSyntax } from './details-line-micromark.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
-import { LINK_PARTS_READ_WITHOUT_A_LINK, noteMarksIn } from './non-rendering-contexts.ts';
-import { noteLineSyntax } from './note-line-micromark.ts';
+import { LINK_PARTS_READ_WITHOUT_A_LINK } from './non-rendering-contexts.ts';
 import { singlePassSyntax } from './single-pass-text-syntax.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
 
@@ -26,12 +24,9 @@ export function parseMarkdownReferences(source: string) {
     column: number;
   }[] = [];
   const uses: (LinkReference | ImageReference)[] = [];
-  const marks = noteMarksIn(source);
   const tree = fromMarkdown(source, {
     extensions: [
       ...(referenceSyntax.micromarkExtensions ?? []),
-      noteLineSyntax(marks),
-      detailsLineSyntax(marks),
       { disable: { null: ['htmlFlow'] } },
     ],
     mdastExtensions: [

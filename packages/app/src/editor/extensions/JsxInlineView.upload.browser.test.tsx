@@ -457,12 +457,3 @@ test('a Markdown image keeps its written address until another is chosen, and an
   await pressDone();
   expect(saved()).toBe('Before\n\n![chart](other.png)\n');
 });
-
-test.each([
-  ['Before <Callout>\nnext</Callout> after.', 'next'],
-  ['<Callout>See [guide][ref]</Callout>\n\n[ref]: guide.md\n', 'See guide'],
-])('shows the words read with the whole page in %s', async (markdown, shown) => {
-  const content = new MarkdownManager({ extensions: sharedExtensions }).parse(markdown);
-  renderWithI18n(<Page content={content} />);
-  await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
-});

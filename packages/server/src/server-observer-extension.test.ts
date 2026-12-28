@@ -162,26 +162,6 @@ function firstElementNamed(document: Y.Doc, name: string): Y.XmlElement {
   return found;
 }
 
-test('an edit beside a block with an older stored reading keeps the bytes of that block', async () => {
-  const source = '| Plan %%**ask** Ana%% | now %%later%% on\n\nEnd.\n';
-  const { document } = await load(source, source, 'notes', mdManager, {}, (stored) => {
-    const text = (value: string, ...marks: string[]) => ({
-      type: 'text',
-      text: value,
-      marks: marks.map((type) => ({ type })),
-    });
-    const line = [text('| Plan %%'), text('ask', 'strong'), text(' Ana%% | now %%later%% on')];
-    const older = [line, [text('End.')]].map((content) => ({ type: 'paragraph', content }));
-    writeFragment(stored, schema.nodeFromJSON({ type: 'doc', content: older }));
-  });
-  expect(readBridgeAttachCheck(document)).toBe('bytes-match');
-  document.transact(
-    () => xmlTextContaining(document.getXmlFragment('default'), 'End.').insert(4, ' Done.'),
-    'someone',
-  );
-  expect(document.getText('source').toString()).toBe(source.replace('End.', 'End. Done.'));
-});
-
 function* pagesOneLetterAway(page: PmNode): Generator<PmNode> {
   const places: number[] = [];
   page.descendants((node, pos) => {
@@ -199,16 +179,6 @@ const LINES_SPELLED_ANOTHER_WAY = [
   'one ~~==two==~~ three',
   'one <mark>two</mark> three',
   'one [<u>two</u>](https://a.example/) three',
-  'one [==two==](https://a.example/) three',
-  'one <u>==two==</u> three',
-];
-
-const FORMATS_ACROSS_NOTE_MARKS = [
-  'See %%ask **Ana%%** **%%not** yet%% today.',
-  'See %%ask [Ana%%](https://example.com/) today and *more %%not* yet%% done.',
-  'See **%%ask** Ana%% today.',
-  'See <!--ask **Ana-->** today.',
-  '%%ask **Ana%%**',
 ];
 
 function withoutDevelopmentChecks() {
@@ -239,7 +209,7 @@ describe.each([
   ['a page with more', (source: string) => source, ONE_MORE_PARAGRAPH],
   ['a file that changed while closed', () => 'An older page.\n', ONE_MORE_PARAGRAPH],
 ])('in %s', (_what, storedFor, below) => {
-  test.each([...LINES_SPELLED_ANOTHER_WAY, ...FORMATS_ACROSS_NOTE_MARKS])(
+  test.each(LINES_SPELLED_ANOTHER_WAY)(
     'the first letter typed or taken out anywhere in `%s`, and taken back, is saved as it reads on the page',
     async (line) => {
       withoutDevelopmentChecks();
@@ -258,23 +228,6 @@ describe.each([
       expect(wrong).toEqual([]);
     },
   );
-});
-
-test('a letter taken out of a comment that ends in a link, and typed again, leaves the comment whole', async () => {
-  const source = 'See <!-- ask [Ana -->](https://example.com/) today.\n';
-  const { document } = await load(source, source);
-  const page = yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema);
-  let at = 0;
-  page.descendants((node, pos) => {
-    if (node.text?.startsWith('Ana')) at = pos;
-  });
-  const saved = [new Transform(page).delete(at, at + 1).doc, page].map((next) =>
-    save(document, next),
-  );
-  expect(saved).toEqual([
-    'See <!-- ask [na](https://example.com/) --> today.\n',
-    'See <!-- ask [Ana](https://example.com/) --> today.\n',
-  ]);
 });
 
 test.each([

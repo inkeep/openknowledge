@@ -497,28 +497,6 @@ test('a version 9.3 brain gets the backlink of an angle destination with an esca
   expect(backlinks.map((entry) => entry.source)).toEqual([source]);
 });
 
-test('a version 14.8 brain finds a backlink defined below a comment without editing the page', async () => {
-  const source = storedDocumentPath('notes/index.md');
-  const target = storedDocumentPath('notes/guide.md');
-  await createPage(target, '# Guide\n');
-  await createPage(source, 'See [guide].\n\n<!-- Links -->\n[guide]: guide.md\n');
-  await mirror();
-  await backfillToEnd();
-  await db.transaction((tx) => {
-    tx.query("UPDATE lg_state SET value = '14.8' WHERE key = 'built_version'");
-    tx.query("UPDATE lg_doc SET links = '[]' WHERE name = ?", [source]);
-    tx.query('DELETE FROM lg_edge');
-  });
-  const backlinks = await readWhenLinkTablesReady(
-    db,
-    (tx) => linkTablesReader(tx, brainId).backlinks(target).answer,
-    async () => {
-      await backfillToEnd();
-    },
-  );
-  expect(backlinks.map((entry) => entry.source)).toEqual([source]);
-});
-
 test('a version 11.7 brain drops a typed .md link it had resolved to an .mdx page on its next link read', async () => {
   const source = storedDocumentPath('notes/index.md');
   const target = storedDocumentPath('guides/setup.mdx');

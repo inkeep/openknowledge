@@ -105,7 +105,7 @@ function keepsTextPastRespelledMarkup(
   );
 }
 
-const FORMAT_SIGN_RE = /<\/?(?:u|mark)\s*>|<!--|-->|%%|[\s*_~=<>\\]/g;
+const FORMAT_SIGN_RE = /<\/?(?:u|mark)\s*>|[\s*_~=<>\\]/g;
 
 export function keepsTextPastFormatSigns(source: string, canonical: string): boolean {
   const withoutZeros = source.replace(MARKER_LINE_ZEROS_RE, '$1');

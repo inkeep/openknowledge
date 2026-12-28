@@ -202,13 +202,6 @@ const PRODUCER_GUARD_DANGER_TYPES = new Set(['jsxComponent', 'table', 'tableCell
 const isSpellingAttr = (name: string) =>
   name.startsWith('source') || name === 'position' || name === 'originalSpan';
 
-function withoutNotes(node: PmStructuralNode): PmStructuralNode {
-  const isNote = ({ type, marks }: PmStructuralNode) =>
-    type === 'commentBlock' || marks?.some((mark) => mark.type === 'comment');
-  const content = node.content?.filter((child) => !isNote(child)).map(withoutNotes);
-  return content === undefined ? node : { ...node, content };
-}
-
 /**
  * Drain-count based, so it stays honest under the no-wall-clock rule (precedent #bridge-invariants-enforced(settlement-based-propagation)): the bound
  * is "how many re-derive drains have been withheld," never elapsed time.
@@ -896,10 +889,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       mdManager.parseWithFallback(parsedBodyOf(canonicalMd), observerParseOpts),
     );
     const page = yXmlFragmentToProseMirrorRootNode(fragment, schema);
-    const besideNotes = (node: PMNode) => withoutNotes(withoutEscapeMarks(node).toJSON());
     return !structuralDivergence(
-      besideNotes(withPreservedFragmentOnlyState(fragment, schema, read)),
-      besideNotes(page),
+      withoutEscapeMarks(withPreservedFragmentOnlyState(fragment, schema, read)).toJSON(),
+      withoutEscapeMarks(page).toJSON(),
       isSpellingAttr,
     );
   };

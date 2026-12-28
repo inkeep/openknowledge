@@ -3,7 +3,6 @@ import type { Handle as ToMarkdownHandle } from 'mdast-util-to-markdown';
 import type { Construct, Extension, State, Token, Tokenizer } from 'micromark-util-types';
 import type { Processor } from 'unified';
 import type { WikiLinkEmbedMdast, WikiLinkMdast } from './mdast-augmentation.ts';
-import { restoreParserSource } from './parser-reservations.ts';
 import {
   escapeTableCellPipes,
   normalizeWikiSeparatorEscapes,
@@ -410,7 +409,7 @@ function wikiLinkToMarkdownHandler(opener: string): ToMarkdownHandle {
       const separator = inTableCell && !out.endsWith('\\') ? '\\|' : '|';
       out += `${separator}${safe(aliasSegment)}`;
     }
-    return restoreParserSource(`${out}]]`);
+    return `${out}]]`;
   };
 }
 

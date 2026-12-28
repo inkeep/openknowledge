@@ -1004,7 +1004,7 @@ function cloneShifted(
 
 const DOCUMENT_SCOPED_SYNTAX = /\]:/;
 
-const PAIRED_SYNTAX = /%%|-->|[{}]|<(?=[A-Za-z!/?>]|$)/;
+const PAIRED_SYNTAX = /%%|[{}]|<(?=[A-Za-z!/?>]|$)/;
 
 const PROTECTED_SYNTAX = /[<{}]/;
 
@@ -1122,9 +1122,9 @@ function lineStartBefore(text: string, offset: number): number {
 
 const WHITESPACE_LINE = /^[ \t]*$/;
 
-function followsBlankLine(text: string, node: RootContent | undefined, shift = 0): boolean {
+function followsBlankLine(text: string, node: RootContent | undefined): boolean {
   if (node === undefined) return true;
-  const lineStart = lineStartBefore(text, blockStartOffset(node) + shift);
+  const lineStart = lineStartBefore(text, blockStartOffset(node));
   if (lineStart === 0) return true;
   return WHITESPACE_LINE.test(text.slice(lineStartBefore(text, lineStart - 1), lineStart - 1));
 }
@@ -1194,16 +1194,8 @@ export function reparseEditorMdast(
   ) {
     return null;
   }
-  const isPaired = (node: RootContent | undefined, from: number): boolean =>
-    node !== undefined && PAIRED_SYNTAX.test(previous.slice(from, blockEndOffset(node)));
-  const leadIsPaired = isPaired(lead, windowStart);
-  if (
-    (leadIsPaired && precedesBlankLine(previous, lead) !== precedesBlankLine(body, lead)) ||
-    (isPaired(anchor, pairedTo) &&
-      followsBlankLine(previous, anchor) !== followsBlankLine(body, anchor, byteDelta))
-  ) {
-    return null;
-  }
+  const leadIsPaired =
+    lead !== undefined && PAIRED_SYNTAX.test(previous.slice(windowStart, blockEndOffset(lead)));
   if (
     (PROTECTED_SYNTAX.test(previous) || PROTECTED_SYNTAX.test(body)) &&
     !parserContextAgreesOutsideWindow(mdManager, layersOf, previous, body, {

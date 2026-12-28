@@ -111,13 +111,13 @@ function rangeOf(text: string): Range {
   const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const start = node.textContent?.indexOf(text) ?? -1;
-    if (start < 0 || !node.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
+    if (start < 0) continue;
     const range = new Range();
     range.setStart(node, start);
     range.setEnd(node, start + text.length);
     return range;
   }
-  throw new Error(`"${text}" does not show in the editor`);
+  throw new Error(`"${text}" is not in the editor`);
 }
 
 const boxOf = (text: string) => rangeOf(text).getBoundingClientRect();
@@ -298,22 +298,6 @@ test('each kind of text looks selected when its handle takes it, and is copied w
 });
 
 test.for([
-  { block: 'an unknown component', inFirstLine: 'Odd', markdown: '<Odd>\n\nHI\n\n</Odd>' },
-  { block: 'a note', inFirstLine: 'a note', markdown: '{/* a note */}' },
-])(
-  'the handle of $block shown as source stands beside its first line',
-  async ({ inFirstLine, markdown }, { task }) => {
-    await open(`Before\n\n${markdown}\n\nAfter\n`);
-    const source = page.getByRole('textbox', { name: /source/ });
-    await expect.element(source, { timeout: task.timeout / 2 }).toHaveClass('cm-content');
-    const line = boxOf(inFirstLine);
-    const handle = await handleOver(middle(line), /^Select /);
-    expect(handle.y).toBeGreaterThan(line.top);
-    expect(handle.y).toBeLessThan(line.bottom);
-  },
-);
-
-test.for([
   { block: 'a paragraph', markdown: 'Gone' },
   {
     block: 'a component',
@@ -330,7 +314,7 @@ test.for([
     await open(`Before\n\n${markdown}\n\nAfter\n`);
     if (caretInBox) {
       const source = page.getByRole('textbox', { name: /source/ });
-      await expect.element(source, { timeout: task.timeout / 2 }).toHaveClass('cm-content');
+      await expect.element(source, { timeout: task.timeout / 2 }).toBeVisible();
       await click(endOf('Gone'));
       await expect.element(source).toHaveFocus();
     }

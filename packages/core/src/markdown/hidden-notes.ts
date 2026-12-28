@@ -7,9 +7,6 @@ import { escapedValueOffsets, firstIndexNotBefore } from './promoter-position.ts
 import { UNDERLINE_TAGS } from './underline-promoter.ts';
 
 const PLACEHOLDER = '\uFFFC';
-const WRITTEN_SPACE = '&#x20;';
-export const LONGEST_BESIDE = 20;
-const SPACE_OR_PUNCTUATION = /^[\s\p{P}]?$/u;
 
 const COMMENT_RE = /<!--[\s\S]*?--!?>/g;
 const PERCENT_SIGN_RE = /(?<!%)%%(?!%)/g;
@@ -18,52 +15,20 @@ const LINE_END_RE = /[\r\n]/;
 const LONGEST_AMOUNT = 20;
 const ENDS_IN_AMOUNT_RE = /(?:^|[\s([*_~=])\d[\d.,]*$/;
 const GOES_ON_AFTER_AMOUNT_RE = /[\s.,;:!?)\]*_~=]/;
-const THREE_PERCENT_ALONE_RE = /^\s?%%%(?:\s|$)/;
 
-export function isPercentInWords(text: string, at: number): boolean {
+function isPercentInWords(text: string, at: number): boolean {
   const before = text.slice(Math.max(at - LONGEST_AMOUNT, 0), at);
-  const isAmount =
-    ENDS_IN_AMOUNT_RE.test(before) && GOES_ON_AFTER_AMOUNT_RE.test(text[at + 2] ?? ' ');
-  return isAmount || THREE_PERCENT_ALONE_RE.test(text.slice(Math.max(at - 1, 0), at + 4));
+  return ENDS_IN_AMOUNT_RE.test(before) && GOES_ON_AFTER_AMOUNT_RE.test(text[at + 2] ?? ' ');
 }
 
-export type FormatEdge = 'start' | 'end' | undefined;
-
-export function canStandBetween(
+function canStandBetween(
   before: string | undefined,
   after: string | undefined,
   opens: boolean,
-  edge?: FormatEdge,
 ): boolean {
-  const isBehindSpace = edge !== 'end' && /^[\s%]?$/.test(before ?? '');
-  const goesOn = edge !== 'start' && /^[\s%.,;:!?)\]]?$/.test(after ?? '');
+  const isBehindSpace = /^[\s%]?$/.test(before ?? '');
+  const goesOn = /^[\s%.,;:!?)\]]?$/.test(after ?? '');
   return opens ? isBehindSpace || !goesOn : goesOn || !isBehindSpace;
-}
-
-export function edgeOfFormat(isFirst: boolean, isLast: boolean): FormatEdge {
-  if (isFirst === isLast) return undefined;
-  return isFirst ? 'start' : 'end';
-}
-
-export function charsBeside(
-  text: string,
-  mark: number,
-): readonly [before: string | undefined, after: string | undefined, edge: FormatEdge] {
-  const end = mark + 2;
-  const left = text.slice(Math.max(mark - LONGEST_BESIDE, 0), mark);
-  const right = text.slice(end, end + LONGEST_BESIDE);
-  const outerLeft = left.replace(/[*_~=]+$/, '');
-  const outerRight = right.replace(/^[*_~=]+/, '');
-  const before = outerLeft.endsWith(WRITTEN_SPACE) ? ' ' : outerLeft.at(-1);
-  const after = outerRight.startsWith(WRITTEN_SPACE) ? ' ' : outerRight.at(0);
-  const isFirst = outerLeft !== left && SPACE_OR_PUNCTUATION.test(before ?? '');
-  const isLast = outerRight !== right && SPACE_OR_PUNCTUATION.test(after ?? '');
-  return [before, after, edgeOfFormat(isFirst, isLast)];
-}
-
-export function canStandInText(text: string, mark: number, opens: boolean): boolean {
-  const [before, after, edge] = charsBeside(text, mark);
-  return canStandBetween(before, after, opens, edge);
 }
 
 type Format = ReadonlyMap<string, number>;
@@ -122,31 +87,30 @@ function isUnderline({ name, attributes }: MdxJsxTextElement): boolean {
   return UNDERLINE_TAGS.has(name ?? '') && attributes.length === 0;
 }
 
-export function formatReader(source: string): (outer: Format, node: PhrasingContent) => Format {
+function formatReader(source: string): (outer: Format, node: PhrasingContent) => Format {
   const ids = new Map<unknown, number>();
   const idOf = (written: unknown): number => {
     const id = ids.get(written) ?? ids.size;
     ids.set(written, id);
     return id;
   };
-  const idOfNode = (node: PhrasingContent): number => {
-    const known = ids.get(node);
-    if (known !== undefined) return known;
+  const within = (outer: Format, kind: string, written: unknown): Format =>
+    outer.has(kind) ? outer : new Map([...outer, [kind, idOf(written)] as const].sort());
+  return (outer, node) => {
+    if (isBareAddress(node)) return outer;
+    if (node.type === 'mdxJsxTextElement') {
+      if (node.name === 'mark') return within(outer, 'mark', node.name);
+      if (isUnderline(node)) return within(outer, 'underline', node.name);
+      return new Map([[node.type, idOf(node)]]);
+    }
     const written = { ...node, data: { ...node.data } };
     applyPositionSliceToNode(written, source);
     const data = { ...written.data, sourceRaw: null };
-    const id = idOf(JSON.stringify({ ...written, children: null, position: null, data }));
-    ids.set(node, id);
-    return id;
-  };
-  const within = (outer: Format, kind: string, id: number): Format =>
-    outer.has(kind) ? outer : new Map([...outer, [kind, id] as const].sort());
-  return (outer, node) => {
-    if (isBareAddress(node)) return outer;
-    if (node.type !== 'mdxJsxTextElement') return within(outer, node.type, idOfNode(node));
-    if (node.name === 'mark') return within(outer, 'mark', idOf(node.name));
-    if (isUnderline(node)) return within(outer, 'underline', idOf(node.name));
-    return new Map([[node.type, idOf(node)]]);
+    return within(
+      outer,
+      node.type,
+      JSON.stringify({ ...written, children: null, position: null, data }),
+    );
   };
 }
 
@@ -203,8 +167,8 @@ function signsIn(words: string, texts: readonly FormattedText[]): Sign[] {
         end,
         format: key,
         isAmount,
-        opens: !isAmount && canStandInText(words, start, true),
-        closes: canStandInText(words, start, false),
+        opens: !isAmount && canStandBetween(words[start - 1], words[end], true),
+        closes: canStandBetween(words[start - 1], words[end], false),
       };
     });
   });
@@ -219,26 +183,19 @@ function standInPairs(signs: readonly Sign[]): boolean {
   return signs.length % 2 === 0 && signs.every(standsRight);
 }
 
-function clearPairs(signs: readonly Sign[]): SignPair[] | undefined {
+function pairsInFormat(signs: readonly Sign[]): SignPair[] {
   const marks = signs.filter(({ isAmount }) => !isAmount);
   const clear = [signs, marks].find(standInPairs);
-  return clear && pairsInOrder(clear);
+  if (clear) return pairsInOrder(clear);
+  return signs.length % 2 === 0 ? pairsInOrder(signs) : [];
 }
 
-function pairsInFormat(signs: readonly Sign[]): SignPair[] {
-  return clearPairs(signs) ?? (signs.length % 2 === 0 ? pairsInOrder(signs) : []);
-}
-
-export function inEachFormat<Mark>(
-  marks: Iterable<Mark>,
-  formatOf: (mark: Mark) => string,
-): Mark[][] {
-  const byFormat = new Map<string, Mark[]>();
-  for (const mark of marks) {
-    const format = formatOf(mark);
-    const inFormat = byFormat.get(format);
-    if (inFormat) inFormat.push(mark);
-    else byFormat.set(format, [mark]);
+function inEachFormat(signs: readonly Sign[]): Sign[][] {
+  const byFormat = new Map<string, Sign[]>();
+  for (const sign of signs) {
+    const inFormat = byFormat.get(sign.format);
+    if (inFormat) inFormat.push(sign);
+    else byFormat.set(sign.format, [sign]);
   }
   return [...byFormat.values()];
 }
@@ -267,8 +224,7 @@ export function hiddenNotesIn(nodes: readonly PhrasingContent[], source: string)
     end: index + found.length,
   }));
   const uncommented = closed.replace(COMMENT_RE, (found) => PLACEHOLDER.repeat(found.length));
-  const signs = signsIn(uncommented, texts);
-  const inFormats = inEachFormat(signs, ({ format }) => format);
+  const inFormats = inEachFormat(signsIn(uncommented, texts));
   const pairedUp = inFormats.filter((signs) => signs.length % 2 === 0);
   const withStray = inFormats.filter((signs) => signs.length % 2 === 1);
   const pairs = pairedUp.flatMap(pairsInFormat);
@@ -279,10 +235,7 @@ export function hiddenNotesIn(nodes: readonly PhrasingContent[], source: string)
   const inOnePiece = across.filter(
     ([open, close]) => pieceAt(pieces, open.start) === pieceAt(pieces, close.start),
   );
-  const inOrder = clearPairs(signs) ?? [];
-  const likely = [...pairs, ...besideStray, ...across, ...inOrder].filter(
-    ([open]) => !open.isAmount,
-  );
+  const likely = [...pairs, ...besideStray, ...across].filter(([open]) => !open.isAmount);
   return {
     words,
     pieces,

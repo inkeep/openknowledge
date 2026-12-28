@@ -123,14 +123,6 @@ const COMMENT_CORPUS: ReadonlyArray<readonly [string, string]> = [
     ).join('\n\n'),
   ],
   [
-    'comment-lists',
-    Array.from(
-      { length: 10 },
-      (_, i) =>
-        `## Note ${i}\n\nProse ${i}.\n\n%%\n- private ${i}\n- thought\n%%\n\n- item ${i}\n- item two\n\n%%\n> quoted ${i}\n%%\nText right below ${i}.\n\n%%\n| a | b |\n| - | - |\n| c | d |\n%%\n\nTrailing paragraph ${i}.`,
-    ).join('\n\n'),
-  ],
-  [
     'comment-blank-runs',
     '%%\nlead comment\n%%\n\n\n\nafter lead\n\n<!-- note -->\n\n\n\n\nmiddle\n\n\n\n%% inline block %%\n\nbetween\n\n%%\n\nfenced\n\n%%\n\n\n\ntail\n\n<!-- last -->\n',
   ],
@@ -277,16 +269,10 @@ describe('incremental editor-mdast reparse', () => {
     }
   });
 
-  test('an edit that opens, closes or touches the mark of a comment forces a full parse', () => {
+  test('an edit that opens or closes a %% comment fence forces a full parse', () => {
     for (const [doc, edited] of [
       ['one\n\n%\n\nhidden\n\n%%\n\ntail\n', 'one\n\n%%\n\nhidden\n\n%%\n\ntail\n'],
       ['one\n\n%%\n\nhidden\n\n%\n\ntail\n', 'one\n\n%%\n\nhidden\n\n%%\n\ntail\n'],
-      ['<!--\n\n`-->`\n\ntwo\n\nthree\n', '<!--\n\n`-->`\n\ntwo\n\nthree\n\n-->\n'],
-      ['%%\n\none\n\n%%\n\ntwo\n\nthree\n\n%%\n', '%%\n\none\n\n%%\ntwo\n\nthree\n\n%%\n'],
-      [
-        'one\n\ntwo\n\n%%\n\nthree\n\n%%\n\nfour\n\n%%\n',
-        'one\n\ntwo\n%%\n\nthree\n\n%%\n\nfour\n\n%%\n',
-      ],
     ] as const) {
       const base = parsed(doc);
       expect(

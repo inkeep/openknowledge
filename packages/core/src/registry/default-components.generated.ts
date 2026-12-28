@@ -566,7 +566,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     category: 'content',
     icon: 'ChevronRight',
     description:
-      'A section that readers can expand. It has a title, and an optional icon and description.\n\nThe Markdown fallback is a plain `<details>` element, which GitHub also renders. Its title is a `<summary>` after `<details>`. You can leave a blank line between them. Write the title in plain text, without links or pictures. The fallback has no icon or description. `<details open>` starts expanded, and `<details name="faq">` groups sections as `name` does.',
+      'A section that readers can expand. It has a title, and an optional icon and description.\n\nThe Markdown fallback is a plain `<details>` element, which GitHub also renders. Its title is a `<summary>` on the line right after `<details>`, with no blank line between them. The fallback has no icon or description. `<details open>` starts expanded, and `<details name="faq">` groups sections as `name` does.',
     example:
       '<Accordion title="Show me the details" icon="lucide:BookOpen" description="Click to expand">\n\nHidden body content.\n\n</Accordion>',
     props: [

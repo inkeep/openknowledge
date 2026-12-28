@@ -118,14 +118,12 @@ const MATCH_CLASS: Record<FindMatchTarget, string> = {
   prop: 'ok-find-prop-match',
 };
 
-function matchDecoration(doc: ProseMirrorNode, match: FindMatchPart, active: boolean): Decoration {
+function matchDecoration(match: FindMatchPart, active: boolean): Decoration {
   const base = MATCH_CLASS[match.target];
   const attrs = { class: active ? `${base} ${base}-active` : base };
-  if (match.target !== 'text') return Decoration.node(match.from, match.to, attrs);
-  const start = doc.resolve(match.from);
-  return start.parent.type.name === 'rawMdxFallback'
-    ? Decoration.node(start.before(), start.after(), attrs)
-    : Decoration.inline(match.from, match.to, attrs);
+  return match.target === 'text'
+    ? Decoration.inline(match.from, match.to, attrs)
+    : Decoration.node(match.from, match.to, attrs);
 }
 
 function normalizeActiveIndex(activeIndex: number, total: number): number {
@@ -351,7 +349,7 @@ export function findReplacePlugin(): Plugin {
           state.doc,
           pluginState.matches.flatMap((match, index) =>
             findMatchParts(match).map((part) =>
-              matchDecoration(state.doc, part, index === pluginState.activeIndex),
+              matchDecoration(part, index === pluginState.activeIndex),
             ),
           ),
         );

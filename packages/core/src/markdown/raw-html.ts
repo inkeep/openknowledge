@@ -147,8 +147,7 @@ const ATTRIBUTES = String.raw`(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?`;
 const HTML_TAG = new RegExp(String.raw`<\/?([a-z][a-z0-9-]*)${ATTRIBUTES}\/?>`, 'g');
 const RAW_COMPONENT =
   /^<([A-Za-z][\w.:-]*)(?:\s(?:[^<>"'{}]|"[^"]*"|'[^']*'|\{[^{}]*\})*)?>([^<>{}]*)<\/\1>$/;
-const MDX_COMMENT = /\{\s*\/\*[\s\S]*?(?:(\*\/\s*\})|$)/g;
-const MARKUP_START = /<|\{\s*\/\*/;
+const MARKUP_CHARACTER = /[<>{}]/;
 const LEADING_TAG = /^<\/?([a-z][a-z0-9-]*)(?=[\s/>])/;
 
 export function holdsWikiLabel(node: RawHtmlInline): boolean {
@@ -193,11 +192,7 @@ export function rawComponentChildren(text: string): string {
 }
 
 export function plainComponentChildren(children: unknown): string {
-  const words =
-    typeof children === 'string'
-      ? children.replace(MDX_COMMENT, (match, close) => (close ? '' : match))
-      : '';
-  return MARKUP_START.test(words) ? '' : words;
+  return typeof children === 'string' && !MARKUP_CHARACTER.test(children) ? children : '';
 }
 
 export type AttrQuote = '"' | "'" | '“' | '';

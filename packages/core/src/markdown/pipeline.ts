@@ -51,7 +51,6 @@ import { mergedPostParseWalkerPlugin } from './merged-walker.ts';
 import { mermaidPromoterPlugin } from './mermaid-promoter.ts';
 import { nonRenderingContextDemotePlugin } from './non-rendering-context-demote.ts';
 import { maskNonRenderingContexts } from './non-rendering-contexts.ts';
-import { remarkNoteLine } from './note-line-micromark.ts';
 import { protectParserSource } from './parser-reservations.ts';
 import { positionAwareBlankLineJoin } from './position-aware-join.ts';
 import { withSharedPositionLookups } from './promoter-position.ts';
@@ -108,7 +107,6 @@ export const ACTIVE_MDAST_PLUGINS = [
   { name: 'remark-math', plugin: remarkMath, options: { singleDollarTextMath: false } },
   { name: 'remark-wiki-link', plugin: remarkWikiLink },
   { name: 'remark-user-mention', plugin: remarkUserMention },
-  { name: 'remark-note-line', plugin: remarkNoteLine },
   { name: 'callout-transformer', plugin: calloutTransformerPlugin },
   { name: 'restore-from-mdx', plugin: restoreFromMdx },
   { name: 'void-br-promoter', plugin: voidBrPromoterPlugin },
