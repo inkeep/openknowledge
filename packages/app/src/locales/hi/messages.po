@@ -6290,6 +6290,9 @@ msgstr "निदान"
 msgid "Diagram"
 msgstr "आरेख"
 
+msgid "Diagram overview"
+msgstr "आरेख का अवलोकन"
+
 msgid "Diagram view mode"
 msgstr "आरेख दृश्य मोड"
 
@@ -12096,6 +12099,9 @@ msgstr "“साझा करें” डायलॉग से आप जो 
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "अभी लिखे गए पेज इस डिवाइस पर सहेजे जाते हैं और सेटअप पूरा होने पर ब्रेन में चले जाते हैं।"
+
+msgid "Pan & zoom"
+msgstr "खिसकाएँ और ज़ूम करें"
 
 msgid "Pan down"
 msgstr "नीचे खिसकाएँ"

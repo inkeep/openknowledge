@@ -218,7 +218,7 @@ test('a diagram expands on a phone, with every button that moves it on the scree
   await page.getByRole('button', { name: 'Expand diagram' }).click();
   const moves = page
     .getByRole('dialog', { name: 'Mermaid diagram' })
-    .getByRole('button', { name: /^Pan (up|down|left|right)$/ });
+    .getByRole('button', { name: /^(Zoom in|Zoom out|Reset view|Done)$/ });
   await expect.element(moves.first()).toBeEnabled();
   await settleAnimations();
   expect(moves.elements()).toHaveLength(4);

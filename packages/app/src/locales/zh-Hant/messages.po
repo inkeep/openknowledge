@@ -6290,6 +6290,9 @@ msgstr "診斷"
 msgid "Diagram"
 msgstr "圖表"
 
+msgid "Diagram overview"
+msgstr "圖表概覽"
+
 msgid "Diagram view mode"
 msgstr "圖表檢視模式"
 
@@ -12096,6 +12099,9 @@ msgstr "你從「分享」對話框發布的頁面會顯示在這裡。"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "你現在寫的頁面會儲存到此裝置，設定完成後移入大腦。"
+
+msgid "Pan & zoom"
+msgstr "平移與縮放"
 
 msgid "Pan down"
 msgstr "向下平移"

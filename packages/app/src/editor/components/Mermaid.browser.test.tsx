@@ -30,7 +30,7 @@ type MockPanzoomInstance = {
   pan: ReturnType<typeof vi.fn>;
   reset: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
-  zoomWithWheel: ReturnType<typeof vi.fn>;
+  zoom: ReturnType<typeof vi.fn>;
   getPan: ReturnType<typeof vi.fn>;
   getScale: ReturnType<typeof vi.fn>;
   setOptions: ReturnType<typeof vi.fn>;
@@ -53,7 +53,7 @@ const createPanzoom = vi.fn(
       pan: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       reset: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       destroy: vi.fn(() => {}),
-      zoomWithWheel: vi.fn(() => ({ scale: 1 })),
+      zoom: vi.fn(() => ({ scale: 1 })),
       getPan: vi.fn(() => ({ x: 0, y: 0 })),
       getScale: vi.fn(() => 1),
       setOptions: vi.fn(() => {}),
@@ -103,6 +103,12 @@ async function interactWithDisplayedPanzoom(
   );
 }
 
+function pan(key: string) {
+  const enter = screen.queryByRole('button', { name: 'Pan & zoom' });
+  if (enter) fireEvent.click(enter);
+  fireEvent.keyDown(screen.getByRole('toolbar', { name: 'Mermaid diagram controls' }), { key });
+}
+
 describe('MermaidView controls', () => {
   beforeEach(() => {
     renderMermaid.mockClear();
@@ -116,6 +122,21 @@ describe('MermaidView controls', () => {
     cleanup();
   });
 
+  test('arrow keys navigate the preview buttons without moving the diagram, and Done restores focus', async () => {
+    render(<MermaidView chart="graph TD; A-->B;" onExpand={vi.fn()} />);
+    const expand = page.getByRole('button', { name: 'Expand diagram' });
+    const enter = page.getByRole('button', { name: 'Pan & zoom' });
+    await expect.element(expand).toBeEnabled();
+    const instance = await waitForPanzoomInstance();
+    expand.element().focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(enter).toHaveFocus();
+    expect(instance.pan).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect.element(enter).toHaveFocus();
+  });
+
   test('toolbar controls call the Panzoom instance', async () => {
     renderMermaidView('graph TD; A-->B;');
     const panzoom = await interactWithDisplayedPanzoom(
@@ -123,10 +144,10 @@ describe('MermaidView controls', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
         fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
         fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Pan up' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Pan down' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Pan left' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Pan right' }));
+        pan('ArrowUp');
+        pan('ArrowDown');
+        pan('ArrowLeft');
+        pan('ArrowRight');
       },
       () => screen.queryByRole('toolbar', { name: 'Mermaid diagram controls' }) !== null,
     );
@@ -177,7 +198,7 @@ describe('MermaidView controls', () => {
     expect(fontReady).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     await waitFor(() => expect(readViewport().viewport.scale).toBeGreaterThan(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Pan right' }));
+    pan('ArrowRight');
     const zoomed = await waitFor(() => {
       const { viewport } = readViewport();
       expect(viewport.x).toBeLessThan(0);
@@ -240,7 +261,7 @@ describe('MermaidView controls', () => {
     await waitFor(() =>
       expect(readViewport().viewport.scale).toBeGreaterThan(original.viewport.scale),
     );
-    await page.getByRole('button', { name: 'Pan right' }).click();
+    pan('ArrowRight');
     const panned = await waitFor(() => {
       const { svg, viewport } = readViewport();
       expect(svg).toBe(original.svg);
@@ -343,7 +364,7 @@ describe('MermaidView controls', () => {
 
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await waitFor(() => expect(readViewport().viewport.scale).toBeGreaterThan(1));
-    await page.getByRole('button', { name: 'Pan right' }).click();
+    pan('ArrowRight');
     const inherited = await waitFor(() => {
       const { svg, viewport } = readViewport();
       expect(svg).toBe(original.svg);
@@ -372,7 +393,7 @@ describe('MermaidView controls', () => {
       expect(svg).toBe(replacement);
       expect(viewport).toEqual(original.viewport);
     });
-    await page.getByRole('button', { name: 'Pan left' }).click();
+    pan('ArrowLeft');
     const expected = { ...original.viewport, x: original.viewport.x + 48 };
     await waitFor(() => {
       const { svg, viewport } = readViewport();
@@ -454,9 +475,9 @@ describe('MermaidView controls', () => {
       await zoomIn.click();
       await waitFor(() => expect(readViewport().viewport.scale).toBeGreaterThan(scale));
     }
-    await page.getByRole('button', { name: 'Pan right' }).click();
+    pan('ArrowRight');
     await waitFor(() => expect(readViewport().viewport.x).toBeLessThan(0));
-    await page.getByRole('button', { name: 'Pan up' }).click();
+    pan('ArrowUp');
     const inherited = await waitFor(() => {
       const { svg, viewport } = readViewport();
       expect(svg).toBe(original.svg);
@@ -502,12 +523,12 @@ describe('MermaidView controls', () => {
     ).toBeGreaterThanOrEqual(inherited.scale);
   });
 
-  test('honors prefers-reduced-motion by skipping the pan animation', async () => {
+  test('honors reduced motion for pan, zoom and reset', async () => {
     await preferMotion('reduce');
     renderMermaidView('graph TD; A-->B;');
     const panzoom = await interactWithDisplayedPanzoom(
       () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Pan up' }));
+        pan('ArrowUp');
       },
       () => screen.queryByRole('toolbar', { name: 'Mermaid diagram controls' }) !== null,
     );
@@ -517,9 +538,78 @@ describe('MermaidView controls', () => {
       easing: 'ease-out',
       relative: true,
     });
+    for (const key of ['+', '-', '0']) pan(key);
+    for (const name of ['Zoom in', 'Zoom out', 'Reset view'])
+      fireEvent.click(screen.getByRole('button', { name }));
+    for (const action of [panzoom.zoomIn, panzoom.zoomOut, panzoom.reset]) {
+      expect(action).toHaveBeenCalledTimes(2);
+      for (const [options] of action.mock.calls) expect(options).toMatchObject({ animate: false });
+    }
   });
 
-  test('leaves the wheel, a drag and a swipe over an inline diagram to the page', async () => {
+  test('an off-center pinch stays anchored and the overview centers a top-aligned drawing', async () => {
+    const { default: Panzoom } =
+      await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
+    createPanzoom.mockImplementation(Panzoom);
+    onTestFinished(() => {
+      createPanzoom.mockReset();
+    });
+    renderMermaid.mockImplementation(async (id) => ({
+      svg: `<svg id="${id}" preserveAspectRatio="xMinYMin meet" viewBox="0 0 720 100"><rect width="720" height="100" /></svg>`,
+    }));
+    onTestFinished(() => {
+      renderMermaid.mockReset();
+    });
+    const { container } = render(
+      <div style={{ width: 360, height: 340 }}>
+        <MermaidView chart="journey" />
+      </div>,
+    );
+    await page.getByRole('button', { name: 'Pan & zoom' }).click();
+    const drawing = () => container.querySelector<SVGSVGElement>('.mw-svg-host > svg');
+    await expect.poll(() => drawing()?.style.transform).toBeTruthy();
+    const svg = drawing();
+    if (!svg) throw new Error('No drawing');
+    const host = svg.parentElement;
+    if (!host) throw new Error('No diagram bounds');
+    const box = host.getBoundingClientRect();
+    const shape = () => {
+      const rect = drawing()?.querySelector('rect');
+      if (!rect) throw new Error('Missing journey shape');
+      return rect.getBoundingClientRect();
+    };
+    const first = shape();
+    const clientX = Math.floor(first.left + first.width / 4);
+    const clientY = Math.floor(first.top + first.height / 2);
+    svg.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        deltaY: -40,
+        clientX,
+        clientY,
+      }),
+    );
+    await expect.poll(() => shape().width).toBeGreaterThan(first.width);
+    const zoomed = shape();
+    expect((clientX - zoomed.left) / zoomed.width).toBeCloseTo(
+      (clientX - first.left) / first.width,
+      3,
+    );
+    expect((clientY - zoomed.top) / zoomed.height).toBeCloseTo(
+      (clientY - first.top) / first.height,
+      3,
+    );
+    const overview = page.getByRole('button', { name: 'Diagram overview' });
+    await expect.element(overview).toBeVisible();
+    fireEvent.click(overview.element(), { detail: 0 });
+    await expect
+      .poll(() => shape().top + shape().height / 2)
+      .toBeCloseTo(box.top + box.height / 2, 0);
+  });
+
+  test('scroll belongs to the page until a background drag, then Escape releases it', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
@@ -531,16 +621,16 @@ describe('MermaidView controls', () => {
         <MermaidView chart="graph TD; A-->B;" />
       </div>,
     );
-    const drawing = await waitFor(() => {
+    const drawing = () => {
       const svg = within(container).getByText('Graph').closest('svg');
       expect(svg?.style.transform).toBeTruthy();
       return svg as SVGSVGElement;
-    });
-    const before = drawing.style.transform;
+    };
+    const before = (await waitFor(drawing)).style.transform;
 
     const wheel = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
-    drawing.dispatchEvent(wheel);
-    const { left, top } = drawing.getBoundingClientRect();
+    drawing().dispatchEvent(wheel);
+    const { left, top } = drawing().getBoundingClientRect();
     const from = { x: left + 20, y: top + 20 };
     await commands.mouse([
       { to: from },
@@ -548,11 +638,17 @@ describe('MermaidView controls', () => {
       { to: { x: from.x + 40, y: from.y + 30 }, steps: 4 },
       'up',
     ]);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-
+    await expect.element(page.getByRole('button', { name: 'Done' })).toBeVisible();
     expect(wheel.defaultPrevented).toBe(false);
-    expect(drawing.style.transform).toBe(before);
-    expect(getComputedStyle(drawing).touchAction).toBe('auto');
+    await expect.poll(() => drawing().style.transform).not.toBe(before);
+    const during = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+    drawing().dispatchEvent(during);
+    expect(during.defaultPrevented).toBe(true);
+    fireEvent.keyDown(drawing(), { key: 'Escape' });
+    const after = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+    drawing().dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    expect(getComputedStyle(drawing()).touchAction).toBe('auto');
   });
 
   test('the controls are switched off when pan and zoom cannot start', async () => {
@@ -567,7 +663,7 @@ describe('MermaidView controls', () => {
     renderMermaidView('graph TD; A-->B;');
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Pan up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pan & zoom' })).toBeDisabled();
   });
 
   test('standalone .mmd binding wires two-finger wheel to pan and ctrl/meta+wheel to zoom', async () => {
@@ -585,10 +681,11 @@ describe('MermaidView controls', () => {
       bubbles: true,
       cancelable: true,
     });
+    await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeEnabled();
     await interactWithDisplayedPanzoom((panzoom) => {
       scroller.dispatchEvent(trackpad);
       expect(panzoom.pan).toHaveBeenCalledWith(-30, -40, { relative: true });
-      expect(panzoom.zoomWithWheel).not.toHaveBeenCalled();
+      expect(panzoom.zoom).not.toHaveBeenCalled();
       expect(trackpad.defaultPrevented).toBe(true);
 
       panzoom.pan.mockClear();
@@ -609,10 +706,10 @@ describe('MermaidView controls', () => {
         cancelable: true,
       });
       scroller.dispatchEvent(zoom);
-      expect(panzoom.zoomWithWheel).toHaveBeenCalledWith(zoom);
+      expect(panzoom.zoom).toHaveBeenCalledWith(Math.exp(0.1), { animate: false });
       expect(zoom.defaultPrevented).toBe(true);
 
-      panzoom.zoomWithWheel.mockClear();
+      panzoom.zoom.mockClear();
       const cmdZoom = new WheelEvent('wheel', {
         deltaY: -10,
         metaKey: true,
@@ -620,7 +717,7 @@ describe('MermaidView controls', () => {
         cancelable: true,
       });
       scroller.dispatchEvent(cmdZoom);
-      expect(panzoom.zoomWithWheel).toHaveBeenCalledWith(cmdZoom);
+      expect(panzoom.zoom).toHaveBeenCalledWith(Math.exp(0.1), { animate: false });
       expect(cmdZoom.defaultPrevented).toBe(true);
     });
   });

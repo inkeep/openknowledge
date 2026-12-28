@@ -29,6 +29,7 @@ import { commitLabelBeingEdited } from './commit-label-being-edited';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
+import { DEFAULT_PANZOOM_VIEWPORT, MermaidNavigation } from './MermaidNavigation';
 import { useAppColorMode } from './use-app-color-mode.ts';
 
 export interface MermaidSourceBinding {
@@ -43,6 +44,7 @@ interface MermaidProps {
   editBinding?: MermaidSourceBinding;
   onExpand?: () => void;
   fullScreen?: boolean;
+  onDone?: () => void;
 }
 
 type RenderState =
@@ -53,7 +55,6 @@ type RenderState =
 const MERMAID_ZOOM_MIN = 0.5;
 const MERMAID_ZOOM_MAX = 4;
 const MERMAID_ZOOM_STEP = 0.25;
-const DEFAULT_PANZOOM_VIEWPORT = { startX: 0, startY: 0, startScale: 1 };
 
 export function compensatedMaxScale(paintedWidth: number, viewBoxWidth: number): number {
   if (viewBoxWidth <= 0 || paintedWidth <= 0) return MERMAID_ZOOM_MAX;
@@ -218,8 +219,8 @@ export function MermaidView({
   editBinding,
   onExpand,
   fullScreen = false,
+  onDone,
 }: MermaidProps) {
-  const { t } = useLingui();
   const [state, setState] = useState<RenderState>({ status: 'rendering' });
   const [loadAttempt, setLoadAttempt] = useState(0);
   const colorMode = useAppColorMode();
@@ -267,6 +268,7 @@ export function MermaidView({
     let finishAdmission: (() => void) | undefined;
     let canvas: MermaidCanvas | null = null;
     let hasRendered = false;
+    let lastCanvasEdit: string | undefined;
     const keepWhenHidden = !fullScreen;
     const offs: Array<() => void> = [];
 
@@ -304,7 +306,7 @@ export function MermaidView({
       if (
         previous?.rendered &&
         rendered &&
-        previous.rendered.chart === rendered.chart &&
+        (previous.rendered.chart === rendered.chart || rendered.chart === lastCanvasEdit) &&
         previous.rendered.theme === rendered.theme
       ) {
         const { x, y } = previous.instance.getPan();
@@ -326,10 +328,11 @@ export function MermaidView({
             ...DEFAULT_PANZOOM_VIEWPORT,
             startScale: startViewport.startScale,
             canvas: true,
-            cursor: 'default',
+            cursor: 'inherit',
             maxScale: Math.max(MERMAID_ZOOM_MAX, startViewport.startScale),
             minScale: MERMAID_ZOOM_MIN,
             noBind: true,
+            origin: '50% 50%',
             relative: true,
             step: MERMAID_ZOOM_STEP,
             touchAction: 'auto',
@@ -355,9 +358,9 @@ export function MermaidView({
           }
           const controls: PanzoomObject = {
             ...instance,
+            zoom: withCurrentMaxScale(instance.zoom),
             zoomIn: withCurrentMaxScale(instance.zoomIn),
             zoomOut: withCurrentMaxScale(instance.zoomOut),
-            zoomWithWheel: withCurrentMaxScale(instance.zoomWithWheel),
             reset: withCurrentMaxScale(instance.reset),
           };
           const panzoom: MermaidPanzoom = {
@@ -373,21 +376,32 @@ export function MermaidView({
           try {
             if (viewBox && viewBox.width > 0) {
               const vbW = viewBox.width;
-              const applyMaxScale = (width: number) => {
+              let openAtReadingSize =
+                fullScreen &&
+                !previous &&
+                matchMedia('(pointer: coarse) and (width < 40rem)').matches;
+              const applyMaxScale = (width: number, height: number) => {
                 if (target.panzoom !== panzoom) return;
                 if (width <= 0) return;
                 try {
                   nominalMaxScale = compensatedMaxScale(width, vbW);
                   refreshMaxScale();
+                  if (openAtReadingSize && height > 0) {
+                    openAtReadingSize = false;
+                    const readingScale = Math.max(vbW / width, viewBox.height / height);
+                    if (readingScale > 1)
+                      instance.zoom(Math.min(3, readingScale), { animate: false });
+                  }
                 } catch (err) {
                   console.warn('[Mermaid] maxScale compensation failed:', err);
                 }
               };
-              applyMaxScale(svgElement.getBoundingClientRect().width);
+              const bounds = svgElement.getBoundingClientRect();
+              applyMaxScale(bounds.width, bounds.height);
               if (typeof ResizeObserver !== 'undefined') {
                 const ro = new ResizeObserver((entries) => {
-                  const width = entries[0]?.contentRect.width ?? 0;
-                  applyMaxScale(width);
+                  const rect = entries[0]?.contentRect;
+                  if (rect) applyMaxScale(rect.width, rect.height);
                 });
                 ro.observe(svgElement);
                 panzoom.maxScaleObserver = ro;
@@ -409,6 +423,7 @@ export function MermaidView({
       panzoomRef.current = target.panzoom?.controls ?? null;
       offs.push(
         target.editor.on('change', ({ code, edits, origin }) => {
+          lastCanvasEdit = origin === 'canvas' ? code : undefined;
           if (origin === 'external') return;
           const committedChart = commitChartSource(code, edits);
           if (committedChart !== undefined && committedChart !== target.editor.code) {
@@ -433,24 +448,6 @@ export function MermaidView({
           }
         }),
       );
-    }
-
-    if (editBindingRef.current || fullScreen) {
-      const onWheel = (e: WheelEvent) => {
-        const pz = panzoomRef.current;
-        if (!pz) return;
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          pz.zoomWithWheel(e);
-          return;
-        }
-        e.preventDefault();
-        const scale = typeof pz.getScale === 'function' ? pz.getScale() : 1;
-        const denom = scale > 0 ? scale : 1;
-        pz.pan(-e.deltaX / denom, -e.deltaY / denom, { relative: true });
-      };
-      container.addEventListener('wheel', onWheel, { passive: false });
-      offs.push(() => container.removeEventListener('wheel', onWheel));
     }
 
     const parked = canvasPark?.reclaim(container);
@@ -673,11 +670,12 @@ export function MermaidView({
       >
         <div ref={canvasRef} className="ok-mermaid-svg flex min-h-0 flex-1" />
         {showCanvas && (
-          <PanzoomControls
-            panzoomRef={panzoomRef}
-            label={t`Mermaid diagram controls`}
-            testId="mermaid-actions"
+          <MermaidNavigation
+            canvas={canvasRef}
+            panzoom={panzoomRef}
+            dedicated={standalone || fullScreen}
             onExpand={onExpand}
+            onDone={onDone}
             unavailable={panzoomFailed}
           />
         )}
@@ -730,7 +728,15 @@ export function MermaidLightbox({
           </span>
         )}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <MermaidView chart={chart} fullScreen className="min-h-0" />
+          <MermaidView
+            chart={chart}
+            fullScreen
+            className="min-h-0"
+            onDone={() => {
+              commitLabelBeingEdited();
+              onOpenChange(false);
+            }}
+          />
         </div>
       </DialogContent>
     </Dialog>

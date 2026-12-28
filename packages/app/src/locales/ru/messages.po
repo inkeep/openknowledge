@@ -6292,6 +6292,9 @@ msgstr "Диагностика"
 msgid "Diagram"
 msgstr "Диаграмма"
 
+msgid "Diagram overview"
+msgstr "Обзор диаграммы"
+
 msgid "Diagram view mode"
 msgstr "Режим просмотра диаграммы"
 
@@ -12098,6 +12101,9 @@ msgstr "Здесь появятся страницы, опубликованны
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Страницы, которые вы пишете сейчас, сохраняются на этом устройстве и перейдут в мозг, когда настройка завершится."
+
+msgid "Pan & zoom"
+msgstr "Перемещение и масштаб"
 
 msgid "Pan down"
 msgstr "Сдвинуть вниз"

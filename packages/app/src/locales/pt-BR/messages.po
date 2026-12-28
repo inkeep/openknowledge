@@ -6290,6 +6290,9 @@ msgstr "Diagnóstico"
 msgid "Diagram"
 msgstr "Diagrama"
 
+msgid "Diagram overview"
+msgstr "Visão geral do diagrama"
+
 msgid "Diagram view mode"
 msgstr "Modo de visualização do diagrama"
 
@@ -12096,6 +12099,9 @@ msgstr "As páginas que você publica pela caixa de diálogo Compartilhar aparec
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "As páginas que você escrever agora ficam salvas neste dispositivo e vão para o cérebro quando a configuração terminar."
+
+msgid "Pan & zoom"
+msgstr "Mover e ampliar"
 
 msgid "Pan down"
 msgstr "Deslocar para baixo"

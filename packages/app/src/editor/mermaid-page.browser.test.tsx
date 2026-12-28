@@ -5,9 +5,11 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, type Locator, page, userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
+import { moveHeldPointer, pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
-import { MermaidView } from './components/Mermaid';
+import { loadPanzoom, MermaidView } from './components/Mermaid';
 import { sharedExtensions } from './extensions/shared';
 import {
   fence,
@@ -52,6 +54,119 @@ test('shows progress for pending diagrams and draws the next fence after malform
   expect(pendingFeedback).toContain('Loading preview');
 });
 
+test('Escape cancels a held connection before leaving diagram navigation', async () => {
+  const { editor } = await renderDiagramPage(
+    fence('flowchart LR\n A[North] --> B[East] --> C[South]'),
+  );
+  const original = editor.state.doc;
+  const enter = page.getByRole('button', { name: 'Pan & zoom' });
+  await enter.click();
+  const source = page.getByText('North', { exact: true }).element();
+  const end = page.getByText('South', { exact: true }).element();
+  const release = await pressPointerOn(source, 'left', 1);
+  const { left, top, width, height } = end.getBoundingClientRect();
+  await moveHeldPointer({ clientX: left + width / 2, clientY: top + height / 2 });
+  expect(editor.view.dom.querySelector('.mw-connect-source')).not.toBeNull();
+  await userEvent.keyboard('{Escape}');
+  expect(editor.view.dom.querySelector('.mw-connect-source')).toBeNull();
+  await release(end);
+  await expect.element(enter).toHaveFocus();
+  expect(editor.state.doc.eq(original)).toBe(true);
+});
+
+async function waitForCamera(editor: Editor) {
+  await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeEnabled();
+  await loadPanzoom();
+  await expect
+    .poll(() => editor.view.dom.querySelector<SVGSVGElement>('.mw-svg-host > svg')?.style.transform)
+    .toBeTruthy();
+}
+
+test('dragging an editable diagram background follows the pointer without dragging its block', async () => {
+  const { editor } = await renderDiagramPage(fence('flowchart LR\n A[North] --> B[South]'));
+  await waitForCamera(editor);
+  const canvas = editor.view.dom.querySelector('.mw-svg-host');
+  if (!canvas) throw new Error('Missing drawing');
+  const drawingX = () => {
+    const svg = canvas.querySelector('svg');
+    if (!svg?.style.transform) throw new Error('Waiting for the diagram camera');
+    return new DOMMatrixReadOnly(svg.style.transform).e;
+  };
+  const block = canvas.closest('[draggable="true"]');
+  if (!block) throw new Error('Expected a draggable block');
+  const drag = vi.fn();
+  block.addEventListener('dragstart', drag);
+  const original = editor.state.doc;
+  await expect.poll(drawingX).toBe(0);
+  const box = canvas.getBoundingClientRect();
+  const from = { x: box.left + 38, y: box.top + 30 };
+  for (const dx of [90, -90]) {
+    const start = drawingX();
+    await commands.mouse([{ to: from }, 'down']);
+    try {
+      await commands.mouse([{ to: { x: from.x + dx / 2, y: from.y }, steps: 3 }]);
+      await expect.poll(drawingX).toBeCloseTo(start + dx / 2, 0);
+      await commands.mouse([{ to: { x: from.x + dx, y: from.y }, steps: 3 }]);
+      await expect.poll(drawingX).toBeCloseTo(start + dx, 0);
+    } finally {
+      await commands.mouse(['up']);
+    }
+    expect(drag).not.toHaveBeenCalled();
+    await expect.poll(drawingX).toBeCloseTo(start + dx, 0);
+    from.x += dx;
+  }
+  await expect.element(page.getByRole('button', { name: 'Done' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeVisible();
+  expect(editor.state.doc.eq(original)).toBe(true);
+});
+
+test('the overview follows toolbar zoom, keyboard pan and reset after motion settles', async () => {
+  const { innerWidth: width, innerHeight: height } = window;
+  onTestFinished(() => page.viewport(width, height));
+  await page.viewport(540, 590);
+  const { editor } = await renderDiagramPage(fence(surveyChart('Creek crossings')));
+  await waitForCamera(editor);
+  await page.getByRole('button', { name: 'Pan & zoom' }).click();
+  const overview = page.getByRole('button', { name: 'Diagram overview' });
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await settleAnimations();
+  await expect.element(overview).toBeVisible();
+  const host = editor.view.dom.querySelector('.ok-mermaid-svg');
+  if (!host) throw new Error('Missing the zoomed diagram');
+  const marker = overview.element().firstElementChild;
+  if (!marker) throw new Error('Missing viewport in overview');
+  const map = overview.element();
+  const checkMarker = () => {
+    const bounds = host.getBoundingClientRect();
+    const drawing = host.querySelector('svg')?.getBoundingClientRect();
+    if (!drawing) throw new Error('Missing the panned diagram');
+    const current = marker.getBoundingClientRect();
+    expect(current.width / map.clientWidth).toBeCloseTo(bounds.width / drawing.width, 2);
+    expect(
+      (current.left - map.getBoundingClientRect().left - map.clientLeft) / map.clientWidth,
+    ).toBeCloseTo((bounds.left - drawing.left) / drawing.width, 2);
+    return current.left;
+  };
+  const previous = checkMarker();
+  await userEvent.keyboard('{ArrowRight}');
+  await settleAnimations();
+  expect(checkMarker()).toBeGreaterThan(previous);
+  await page.getByRole('button', { name: 'Reset view' }).click();
+  await settleAnimations();
+  await expect.element(overview).not.toBeInTheDocument();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await settleAnimations();
+  await expect.element(overview).toBeVisible();
+  map.focus();
+  await userEvent.keyboard('0');
+  await settleAnimations();
+  await expect.element(overview).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'Reset view' })).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toHaveFocus();
+});
+
 test('a PDF waits past the image deadline for both a drawing and a diagram error', async () => {
   const { editor } = await renderDiagramPage(
     [
@@ -93,6 +208,9 @@ test('a PDF waits past the image deadline for both a drawing and a diagram error
     'Mermaid diagram failed to render.',
   );
   expect(content?.querySelector('.mermaid-rendering')).toBeNull();
+  expect(
+    content?.querySelector('[role="toolbar"][aria-label="Mermaid diagram controls"]'),
+  ).toBeNull();
 });
 
 test('a PDF of a page whose diagram waits for a picture that never comes ends with an error', async () => {
@@ -403,6 +521,36 @@ describe('a label edited in the diagram', () => {
     await expect.element(label('Bold')).toBeVisible();
     expect(label('Bold').element().tagName).toBe('STRONG');
     expect(saved(editor)).toBe(source);
+  });
+
+  test('a background drag moves Escape out of the label without reverting the edit', async () => {
+    const { editor } = await renderDiagramPage(fence('flowchart LR\n A[Start] --> B[Finish]'));
+    await waitForCamera(editor);
+    await openLabel(label('Start'));
+    await userEvent.keyboard('Revised');
+    await expect.poll(() => saved(editor)).toContain('A[Revised]');
+    const canvas = editor.view.dom.querySelector('.mw-svg-host');
+    if (!canvas) throw new Error('Missing drawing');
+    const original = canvas.querySelector('svg');
+    const { left, top } = canvas.getBoundingClientRect();
+    await commands.mouse([
+      { to: { x: left + 38, y: top + 30 } },
+      'down',
+      { to: { x: left + 98, y: top + 30 }, steps: 4 },
+      'up',
+    ]);
+    await expect.element(page.getByRole('button', { name: 'Done' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => openLabels(editor)).toBe(0);
+    expect(saved(editor)).toContain('A[Revised]');
+    await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toHaveFocus();
+    await expect
+      .poll(() => {
+        const svg = canvas.querySelector('svg');
+        if (svg === original || !svg?.style.transform) return undefined;
+        return new DOMMatrixReadOnly(svg.style.transform).e;
+      })
+      .toBeCloseTo(60, 0);
   });
 
   function lines(element: Element): string[] {

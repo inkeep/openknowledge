@@ -6290,6 +6290,9 @@ msgstr "সমস্যা নির্ণয়"
 msgid "Diagram"
 msgstr "চিত্র"
 
+msgid "Diagram overview"
+msgstr "ডায়াগ্রামের সারসংক্ষেপ"
+
 msgid "Diagram view mode"
 msgstr "চিত্র দেখার মোড"
 
@@ -12096,6 +12099,9 @@ msgstr "“শেয়ার করুন” ডায়ালগ থেকে
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "এখন আপনি যে পৃষ্ঠা লিখবেন তা এই ডিভাইসে সংরক্ষিত হয় এবং সেটআপ শেষ হলে ব্রেইনে চলে যায়।"
+
+msgid "Pan & zoom"
+msgstr "সরান ও জুম করুন"
 
 msgid "Pan down"
 msgstr "নিচে সরান"

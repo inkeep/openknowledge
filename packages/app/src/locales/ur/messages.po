@@ -6290,6 +6290,9 @@ msgstr "تشخیص"
 msgid "Diagram"
 msgstr "خاکہ"
 
+msgid "Diagram overview"
+msgstr "خاکے کا جائزہ"
+
 msgid "Diagram view mode"
 msgstr "خاکے کا منظر موڈ"
 
@@ -12096,6 +12099,9 @@ msgstr "“شیئر کریں” ڈائیلاگ سے آپ جو صفحات شائ�
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "ابھی لکھے گئے صفحات اس ڈیوائس پر محفوظ ہوتے ہیں اور سیٹ اپ مکمل ہونے پر دماغ میں چلے جاتے ہیں۔"
+
+msgid "Pan & zoom"
+msgstr "حرکت دیں اور زوم کریں"
 
 msgid "Pan down"
 msgstr "نیچے کھسکائیں"

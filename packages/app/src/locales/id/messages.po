@@ -6290,6 +6290,9 @@ msgstr "Diagnostik"
 msgid "Diagram"
 msgstr "Diagram"
 
+msgid "Diagram overview"
+msgstr "Ikhtisar diagram"
+
 msgid "Diagram view mode"
 msgstr "Mode tampilan diagram"
 
@@ -12096,6 +12099,9 @@ msgstr "Halaman yang Anda terbitkan dari dialog Bagikan muncul di sini."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Halaman yang Anda tulis sekarang disimpan di perangkat ini dan dipindahkan ke otak setelah penyiapan selesai."
+
+msgid "Pan & zoom"
+msgstr "Geser dan perbesar"
 
 msgid "Pan down"
 msgstr "Geser ke bawah"

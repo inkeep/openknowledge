@@ -6290,6 +6290,9 @@ msgstr "诊断"
 msgid "Diagram"
 msgstr "图示"
 
+msgid "Diagram overview"
+msgstr "图表概览"
+
 msgid "Diagram view mode"
 msgstr "图示查看模式"
 
@@ -12096,6 +12099,9 @@ msgstr "你从“共享”对话框发布的页面会显示在这里。"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "你现在写的页面会保存到此设备，设置完成后移入大脑。"
+
+msgid "Pan & zoom"
+msgstr "平移和缩放"
 
 msgid "Pan down"
 msgstr "向下平移"
