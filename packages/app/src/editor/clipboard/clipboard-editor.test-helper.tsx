@@ -3,6 +3,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useState } from 'react';
 import { expect, onTestFinished } from 'vitest';
+import { V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { setEditorPath } from '../extensions/doc-context';
@@ -22,7 +23,7 @@ function ClipboardEditor({
 }) {
   const [clipboard] = useState(() => createEditorClipboard({}));
   const editor = useEditor({
-    extensions: sharedExtensions,
+    extensions: [...sharedExtensions, V1CommentAnchors],
     immediatelyRender: true,
     content: markdown.parse(source),
     editorProps: clipboard.editorProps,

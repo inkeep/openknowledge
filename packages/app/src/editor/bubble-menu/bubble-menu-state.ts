@@ -1,6 +1,7 @@
 import { commentQuoteText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
+import { getEditorSourceMode } from '../extensions/editor-mode-context';
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
 import { isFileNodeSelected } from './FileBubbleButtons';
@@ -21,7 +22,7 @@ export function selectionShowsBubbleMenu({
   editor,
   view,
 }: Pick<BubbleMenuShowProps, 'editor' | 'view'>): boolean {
-  if (view?.dragging || editor.state.selection.empty) return false;
+  if (getEditorSourceMode(editor) || view?.dragging || editor.state.selection.empty) return false;
   if (findOwnsSelection(editor.state)) return false;
   if (editor.isActive('codeBlock')) return false;
   if (isImageNodeSelected(editor)) return true;

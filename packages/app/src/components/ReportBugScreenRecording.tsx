@@ -719,6 +719,7 @@ export function ScreenRecordingPill({
 
   return createPortal(
     <div
+      data-slot="recording-pill"
       role="status"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;

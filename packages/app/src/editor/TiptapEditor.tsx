@@ -52,6 +52,7 @@ import { CommentMarginRail } from '@/comments/CommentMarginRail';
 import { CommentSelectionAffordance } from '@/comments/CommentSelectionAffordance';
 import { CommentsBoundary } from '@/comments/CommentsBoundary';
 import { useCommentDocumentId } from '@/comments/document-id';
+import { V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { noteWritableEditorFocused } from '@/components/launcher/creation-timing';
 import {
   OUTLINE_NAV_BREADCRUMB,
@@ -156,6 +157,7 @@ import {
   consumePendingWysiwygNavigation,
   peekPendingWysiwygNavigation,
 } from './source-editor-navigation';
+import { closeSuggestions } from './suggestion-menu/suggestion-trigger';
 import { retiredProviderPromise } from './sync-promise';
 import { TableCellHandles } from './table-controls/TableCellHandles';
 import { attachTypingBurstDetector } from './typing-burst-detector';
@@ -322,6 +324,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
   const { provider, prebuiltMapping, onWedged, holdUntilServerHasEdits } = args;
   const { collaboration, guard } = buildPrewarmBoundCollaboration(provider, prebuiltMapping);
   return [
+    V1CommentAnchors,
     ...scopeExtensionsToDocument(sharedExtensions, provider.configuration.name ?? ''),
     createBareHtmlImageDecoration(provider.configuration.name ?? ''),
     Placeholder.configure({
@@ -363,9 +366,9 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
           }),
         ]),
     Extension.create({
-      name: 'imageUploadDecoration',
+      name: 'editorDecorations',
       addProseMirrorPlugins() {
-        return [uploadDecorationPlugin];
+        return [uploadDecorationPlugin, createAgentInsertFlashPlugin()];
       },
     }),
     Extension.create({
@@ -1183,18 +1186,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
 
   const lastAgentFlashKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const plugin = createAgentInsertFlashPlugin();
     const activityMap = provider.document.getMap('agent-flash');
     let sweepTimeout: number | null = null;
     let disposed = false;
-    queueMicrotask(() => {
-      if (disposed || editor.isDestroyed) return;
-      editor.registerPlugin(plugin);
-    });
     const followUpTimers: number[] = [];
     let followLanding: LandingHandle | null = null;
-    const liveView = (): PMEditorView | null =>
-      (editor as unknown as { editorView?: PMEditorView }).editorView ?? null;
 
     const flashAndScroll = (
       view: PMEditorView,
@@ -1210,7 +1206,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       if (sweepTimeout !== null) clearTimeout(sweepTimeout);
       sweepTimeout = window.setTimeout(() => {
         sweepTimeout = null;
-        const sweepView = liveView();
+        const sweepView = getEditorView(editor);
         if (sweepView == null) return;
         sweepView.dispatch(
           sweepView.state.tr.setMeta(agentInsertFlashKey, { now: Date.now(), sweep: true }),
@@ -1235,7 +1231,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         }
       };
       const scrollToChange = (): void => {
-        const sv = liveView();
+        const sv = getEditorView(editor);
         if (
           sv == null ||
           sv.hasFocus() ||
@@ -1290,7 +1286,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       if (fresh !== null && fresh.key === lastAgentFlashKeyRef.current) return;
       const range = computeChangedRange(transaction.before, transaction.doc);
       if (range === null) return;
-      const view = liveView();
+      const view = getEditorView(editor);
       if (view == null) return;
       if (fresh !== null) lastAgentFlashKeyRef.current = fresh.key;
       flashAndScroll(
@@ -1306,7 +1302,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
 
     const replayFromEntry = (): void => {
       if (disposed || documentPath !== activePath) return;
-      const view = liveView();
+      const view = getEditorView(editor);
       if (view == null) return;
       const fresh = freshestFlashEntry(activityMap, Date.now() - AGENT_INSERT_FLASH_ACTIVATION_MS);
       if (fresh === null || fresh.key === lastAgentFlashKeyRef.current) return;
@@ -1335,10 +1331,13 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       editor.off('transaction', onTransaction);
       provider.off('synced', onSynced);
       cancelAnimationFrame(activationRaf);
-      if (sweepTimeout !== null) clearTimeout(sweepTimeout);
+      if (sweepTimeout !== null) {
+        clearTimeout(sweepTimeout);
+        const view = getEditorView(editor);
+        if (view) view.dispatch(view.state.tr.setMeta(agentInsertFlashKey, null));
+      }
       for (const timer of followUpTimers) clearTimeout(timer);
       followLanding?.cancel('superseded');
-      editor.unregisterPlugin(agentInsertFlashKey);
     };
   }, [editor, provider.document, documentPath, activePath, provider.on, provider.off]);
 
@@ -1580,6 +1579,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     };
   }, [editor, documentPath, activePath, isSourceMode]);
 
+  useLayoutEffect(() => {
+    const view = getEditorView(editor);
+    if (isSourceMode && view) closeSuggestions(view);
+  }, [editor, isSourceMode]);
+
   useEffect(() => {
     setEditorSourceMode(editor, isSourceMode);
     return () => {
@@ -1602,10 +1606,10 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       data-agent-flash-agent-id=""
     >
       {(access.canEdit || (access.writeHold !== null && access.canComment)) &&
-        !isSourceMode &&
         editorPaneOnScreen && (
           <BubbleMenuBar
             editor={editor}
+            isSourceMode={isSourceMode}
             shortcutEnabled={documentPath === activePath}
             commentOnly={!access.canEdit}
           />

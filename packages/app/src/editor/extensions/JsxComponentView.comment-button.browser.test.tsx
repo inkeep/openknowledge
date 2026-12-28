@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { V1CommentSelectionAffordance } from '@/comments/V1CommentSelectionAffordance';
-import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
+import { V1CommentAnchorLayer, V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { listCommentThreads } from '@/comments/v1-client';
 import {
   captureCommentSelection,
@@ -103,6 +103,7 @@ afterEach(() => {
 
 const manager = new MarkdownManager({ extensions: sharedExtensions });
 const extensions = [
+  V1CommentAnchors,
   ...sharedExtensions.map((extension) =>
     extension.name === 'jsxComponent' ? JsxComponent : extension,
   ),

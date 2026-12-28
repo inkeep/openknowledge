@@ -4,7 +4,7 @@ import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { Activity, Suspense } from 'react';
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
@@ -12,7 +12,11 @@ import { i18n } from '@/lib/i18n';
 import russian from '@/locales/ru/messages.json';
 import { PresenceBar } from '@/presence/PresenceBar';
 import type { HumanParticipant } from '@/presence/participant-model';
-import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+  useControlledTime,
+} from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { createEditorClipboard } from './clipboard';
 import { CARET_LABEL_VISIBLE_MS } from './cursor-label-visibility';
@@ -96,15 +100,15 @@ describe('TiptapEditor remount over one cached editor', () => {
     entry.ydoc.destroy();
   });
 
-  function tree(mountKey: string, mode: 'visible' | 'hidden' = 'visible') {
+  function tree(mountKey: string, mode: 'visible' | 'hidden' | 'source' = 'visible') {
     return (
       <PageListProvider enabled={false}>
-        <Activity mode={mode}>
+        <Activity mode={mode === 'hidden' ? 'hidden' : 'visible'}>
           <Suspense fallback={null}>
             <TiptapEditor
               key={mountKey}
               provider={entry.provider}
-              isSourceMode={false}
+              isSourceMode={mode === 'source'}
               portalTarget={portalTarget}
             />
           </Suspense>
@@ -126,6 +130,34 @@ describe('TiptapEditor remount over one cached editor', () => {
   function attachedEditorDom(): HTMLElement {
     return entry.editor.view.dom;
   }
+
+  test('switching to Markdown cancels a link shortcut before the selection toolbar appears', async ({
+    onTestFinished,
+  }) => {
+    const result = await mount('doc');
+    const { editor } = entry;
+    const clipboard = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
+    onTestFinished(() => clipboard.mockRestore());
+    editor.view.focus();
+    useControlledTime();
+    editor.commands.setTextSelection({ from: 1, to: 5 });
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    expect(clipboard).toHaveBeenCalled();
+    const toolbar = page.getByRole('toolbar', { name: 'Selection' });
+    expect(toolbar.query()).toBeNull();
+
+    result.rerender(tree('doc', 'source'));
+    await advanceTime(1000);
+    expect(toolbar.query()).toBeNull();
+    editor.view.dom.blur();
+    result.rerender(tree('doc'));
+    await advanceTime(1000);
+    expect(toolbar.query()).toBeNull();
+    editor.view.focus();
+    await advanceTime(1000);
+    expect(editor.state.selection.toJSON()).toMatchObject({ anchor: 1, head: 5 });
+    expect(toolbar.getByRole('button', { name: 'Insert link' }).query()).not.toBeNull();
+  });
 
   test('hover reveals a translated peer label and parking releases it until the editor returns', async ({
     onTestFinished,

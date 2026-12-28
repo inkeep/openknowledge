@@ -6,7 +6,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { CommentBubbleButton } from '@/comments/CommentBubbleButton';
 import { useCommentsAvailable } from '@/comments/provider';
 import { Separator } from '@/components/ui/base-separator';
@@ -47,10 +47,12 @@ function closeWhenFocusIsElsewhere(editor: Editor, bar: HTMLElement) {
 
 export function BubbleMenuBar({
   editor,
+  isSourceMode = false,
   shortcutEnabled = true,
   commentOnly = false,
 }: {
   editor: Editor;
+  isSourceMode?: boolean;
   shortcutEnabled?: boolean;
   commentOnly?: boolean;
 }) {
@@ -116,6 +118,17 @@ export function BubbleMenuBar({
     if (commentOnly || !bar?.isConnected) return;
     closeWhenFocusIsElsewhere(editor, bar);
   }, [editor, commentOnly]);
+
+  const shouldShow = commentOnly ? shouldShowCommentOnlyBubble : shouldShowBubbleMenu;
+  const showSelectionAgain = useEffectEvent(() => {
+    const { view } = editor;
+    if (!shouldShow({ editor, view, element: menuRef.current ?? undefined })) return;
+    view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'show'));
+  });
+  useEffect(() => {
+    if (isSourceMode) editor.view.dispatch(editor.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'hide'));
+    else showSelectionAgain();
+  }, [editor, isSourceMode]);
 
   const virtualEl = {
     getBoundingClientRect: () => {
@@ -207,7 +220,7 @@ export function BubbleMenuBar({
       role="toolbar"
       aria-label={t`Selection`}
       appendTo={() => document.body}
-      shouldShow={commentOnly ? shouldShowCommentOnlyBubble : shouldShowBubbleMenu}
+      shouldShow={shouldShow}
       updateDelay={100}
       options={{
         onShow,
@@ -229,7 +242,7 @@ export function BubbleMenuBar({
           'max-sm:pointer-coarse:[&_button]:[--btn-size:--spacing(7)] max-sm:pointer-coarse:[&_button]:[--btn-h:--spacing(7)]',
       )}
     >
-      {commentOnly ? (
+      {isSourceMode ? null : commentOnly ? (
         <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} separated={false} />
       ) : mode === 'image' ? (
         isAttached && <ImageAlignButtons editor={editor} />

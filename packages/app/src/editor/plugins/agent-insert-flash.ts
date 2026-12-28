@@ -41,7 +41,8 @@ export function createAgentInsertFlashPlugin(): Plugin<DecorationSet> {
       init: () => DecorationSet.empty,
       apply(tr, decorations) {
         let next = decorations.map(tr.mapping, tr.doc);
-        const meta = tr.getMeta(agentInsertFlashKey) as AgentInsertFlashMeta | undefined;
+        const meta: AgentInsertFlashMeta | null | undefined = tr.getMeta(agentInsertFlashKey);
+        if (meta === null) return DecorationSet.empty;
         if (meta === undefined) return next;
         if (meta.sweep === true) {
           const expired = next

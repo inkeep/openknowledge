@@ -2,6 +2,7 @@ import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { type Editor, Extension } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { describe, expect, test } from 'vitest';
+import { setEditorSourceMode } from '../extensions/editor-mode-context';
 import { markIdentityKey, markIdentityPlugin } from '../extensions/mark-identity';
 import { headlessEditor } from '../headless-editor.test-helper';
 import {
@@ -95,7 +96,12 @@ describe('the toolbar over what is selected', () => {
     const editor = editorWith('Just ordinary words.');
     select(editor, 1, 5);
     expect(shouldShowBubbleMenu({ editor })).toBe(true);
+    expect(shouldShowCommentOnlyBubble({ editor })).toBe(true);
     expect(isImageNodeSelected(editor)).toBe(false);
+
+    setEditorSourceMode(editor, true);
+    expect(shouldShowBubbleMenu({ editor })).toBe(false);
+    expect(shouldShowCommentOnlyBubble({ editor })).toBe(false);
   });
 
   test.each([

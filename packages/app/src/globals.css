@@ -256,6 +256,12 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
     }
   }
 
+  @media (max-width: 600px) {
+    [data-slot$="dialog-portal"] {
+      --ok-toast-room: var(--ok-toast-height, 0px);
+    }
+  }
+
   @media (forced-colors: active) {
     :focus-visible {
       outline-offset: -2px;
@@ -4513,12 +4519,6 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
   height: 100%;
   object-fit: cover;
   display: block;
-}
-
-@media (max-width: 600px) {
-  :root {
-    --ok-toast-room: var(--ok-toast-height, 0px);
-  }
 }
 
 @media (width < 96rem) {

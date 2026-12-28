@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { openBrainWindow } from './brain-window.test-helper';
@@ -77,6 +77,19 @@ test('a menu open in the page closes when search opens over it and when the page
     await userEvent.keyboard(`{Enter}${trigger}`);
     await expect.poll(menu).not.toBeNull();
   };
+  let frame = 0;
+  onTestFinished(() => cancelAnimationFrame(frame));
+  const menuOnFirstFrameWithoutPage = () => {
+    const shown = text.element();
+    return new Promise<Element | null>((resolve) => {
+      const look = () => {
+        if (shown.checkVisibility({ visibilityProperty: true }))
+          frame = requestAnimationFrame(look);
+        else resolve(menu());
+      };
+      look();
+    });
+  };
   await expect.element(text).toBeVisible();
 
   await openMenu('/');
@@ -88,11 +101,12 @@ test('a menu open in the page closes when search opens over it and when the page
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 
-  for (const trigger of ['/', '#menu', '@menu', '[[[[menu']) {
+  for (const trigger of ['/', '#menu', '@menu', '[[[[menu#an #item']) {
     await openMenu(trigger);
+    const leftOpen = menuOnFirstFrameWithoutPage();
     await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
     await expect.element(source).toBeVisible();
-    await expect.poll(menu, { message: `${trigger} left open` }).toBeNull();
+    expect(await leftOpen, `${trigger} left open`).toBeNull();
     await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
     await expect.element(source).not.toBeInTheDocument();
   }

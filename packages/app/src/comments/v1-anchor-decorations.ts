@@ -2,7 +2,7 @@ import { commentLeafText, isCommentMediaNode } from '@inkeep/openknowledge-core/
 import { commentThreadStatusOf } from '@inkeep/openknowledge-core/comments-api';
 import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import type { Editor } from '@tiptap/react';
+import { type Editor, Extension } from '@tiptap/react';
 import { useEffect } from 'react';
 import { buildAnchorSegments, type PlacedAnchor } from './anchor-layers';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from './anchored-range';
@@ -31,11 +31,12 @@ interface DraftRange {
 }
 
 interface AnchorPluginState {
+  docId: string;
   draft: AnchoredRange | null;
   decorations: DecorationSet;
 }
 
-const v1AnchorKey = new PluginKey<AnchorPluginState>('okCommentAnchorsV1');
+const v1AnchorKey = new PluginKey<AnchorPluginState | null>('okCommentAnchorsV1');
 
 export function v1CommentDraftRange(editor: Editor): DraftRange | null {
   if (editor.isDestroyed) return null;
@@ -108,25 +109,30 @@ function decorations(docId: string, state: EditorState, draft: DraftRange | null
   );
 }
 
-function createPlugin(docId: string): Plugin<AnchorPluginState> {
-  return new Plugin<AnchorPluginState>({
+export const V1CommentAnchors = Extension.create({
+  name: 'v1CommentAnchors',
+  addProseMirrorPlugins: () => [createPlugin()],
+});
+
+function createPlugin() {
+  return new Plugin<AnchorPluginState | null>({
     key: v1AnchorKey,
     state: {
-      init: (_config, state) => ({ draft: null, decorations: decorations(docId, state, null) }),
+      init: () => null,
       apply(tr, previous, oldState, newState) {
-        const meta = tr.getMeta(v1AnchorKey) as { draft?: DraftRange | null } | undefined;
-        const requested = meta !== undefined && 'draft' in meta ? (meta.draft ?? null) : undefined;
-        const draft =
-          requested !== undefined
-            ? requested === null
-              ? null
-              : anchorRange(oldState, requested.from, requested.to)
-            : previous.draft === null
-              ? null
-              : moveAnchoredRange(previous.draft, tr, oldState);
+        const meta: { docId?: string; draft?: DraftRange | null } | null | undefined =
+          tr.getMeta(v1AnchorKey);
+        if (meta === null) return null;
         if (!tr.docChanged && meta === undefined && !pendingCommentAnchorsChanged(tr))
           return previous;
-        return { draft, decorations: decorations(docId, newState, draft) };
+        const docId = meta?.docId ?? previous?.docId;
+        if (docId === undefined) return null;
+        const range = meta?.draft;
+        let draft: AnchoredRange | null = null;
+        if (range) draft = anchorRange(oldState, range.from, range.to);
+        else if (range === undefined && previous?.draft)
+          draft = moveAnchoredRange(previous.draft, tr, oldState);
+        return { docId, draft, decorations: decorations(docId, newState, draft) };
       },
     },
     props: {
@@ -134,8 +140,10 @@ function createPlugin(docId: string): Plugin<AnchorPluginState> {
         return v1AnchorKey.getState(state)?.decorations;
       },
       handleClick(view, pos) {
+        const state = v1AnchorKey.getState(view.state);
+        if (!state) return false;
         let hit: PlacedAnchor | null = null;
-        for (const anchor of visibleAnchors(docId, view.state, null)) {
+        for (const anchor of visibleAnchors(state.docId, view.state, null)) {
           if (anchor.id === null || pos < anchor.from || pos > anchor.to) continue;
           if (hit === null || anchor.to - anchor.from < hit.to - hit.from) hit = anchor;
         }
@@ -153,26 +161,19 @@ function createPlugin(docId: string): Plugin<AnchorPluginState> {
 export function V1CommentAnchorLayer({ editor, docId }: { editor: Editor; docId: string | null }) {
   useEffect(() => {
     if (docId === null) return;
-    let disposed = false;
-    let release = () => {};
+    const release = retainCommentThreads(currentCommentsScope(docId));
     const redraw = () => {
-      if (disposed || editor.isDestroyed) return;
-      editor.view.dispatch(editor.state.tr.setMeta(v1AnchorKey, { refresh: true }));
+      if (!editor.isDestroyed)
+        editor.view.dispatch(editor.state.tr.setMeta(v1AnchorKey, { docId }));
     };
-    queueMicrotask(() => {
-      if (disposed || editor.isDestroyed) return;
-      editor.registerPlugin(createPlugin(docId));
-      release = retainCommentThreads(currentCommentsScope(docId));
-      redraw();
-    });
+    redraw();
     const unsubscribe = subscribeToComments(redraw);
     const unsubscribeActive = subscribeActiveThread(redraw);
     return () => {
-      disposed = true;
-      release();
       unsubscribe();
       unsubscribeActive();
-      if (!editor.isDestroyed) editor.unregisterPlugin(v1AnchorKey);
+      release();
+      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(v1AnchorKey, null));
     };
   }, [docId, editor]);
   return null;

@@ -37,7 +37,7 @@ vi.mock('./v1-client', async (importOriginal) => ({
 
 import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
-import { V1CommentAnchorLayer } from './v1-anchor-decorations';
+import { V1CommentAnchorLayer, V1CommentAnchors } from './v1-anchor-decorations';
 import { refreshCommentThreads } from './v1-store';
 
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et073';
@@ -96,7 +96,11 @@ afterEach(() => {
 async function mountDocument(): Promise<Editor> {
   const host = document.createElement('div');
   document.body.appendChild(host);
-  const editor = new Editor({ element: host, extensions: [StarterKit], content: `<p>${TEXT}</p>` });
+  const editor = new Editor({
+    element: host,
+    extensions: [StarterKit, V1CommentAnchors],
+    content: `<p>${TEXT}</p>`,
+  });
   onTestFinished(() => {
     editor.destroy();
     host.remove();

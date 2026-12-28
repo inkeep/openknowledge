@@ -22,6 +22,11 @@ Check for a typo or a stale token when `shadcn/no-unknown-classes` flags a utili
 
 A plain class name that only CSS selectors or tests read is a hook class. Give a new hook class the `ok-` prefix. The older hook names, such as `mermaid-*`, `math-*` and `tiptap`, are listed in `CSS_HOOK_CLASSES` in `oxlint.config.ts`.
 
+## Style recalculation
+
+- Set changing CSS custom properties only on the elements that need them because inheritance from `:root` can make the browser restyle the whole page.
+- Where you can, put `:has()` in the last part of a selector, because opening an unrelated popup can make Chromium recheck every element matched by the part that follows it. When a popup in its own portal has to change something elsewhere, as in the `[data-electron-drag]` rule in `src/globals.css`, use `body:has(…)` and let the part after it match only a few elements.
+
 ## Reduced motion
 
 Respect `prefers-reduced-motion: reduce` across CSS utilities, programmatic scrolling, and JS-driven motion:

@@ -14,7 +14,7 @@ import { listCommentOutbox, openCommentDraftSession } from './comment-draft-repo
 import { storeUnreadableDraft } from './stored-comment-draft.test-helper';
 import { useCommentDraftScope } from './use-comment-draft';
 import { V1CommentSelectionAffordance } from './V1CommentSelectionAffordance';
-import { V1CommentAnchorLayer } from './v1-anchor-decorations';
+import { V1CommentAnchorLayer, V1CommentAnchors } from './v1-anchor-decorations';
 import { attachPendingCommentAnchor } from './v1-lifecycle';
 import type { CommentsSnapshot } from './v1-store';
 
@@ -76,7 +76,7 @@ function mountEditor(extensions: Editor['options']['extensions'], content?: unkn
   document.body.appendChild(host);
   const editor = new Editor({
     element: host,
-    extensions,
+    extensions: [...extensions, V1CommentAnchors],
     ...(content === undefined ? {} : { content: content as Editor['options']['content'] }),
   });
   onTestFinished(() => {

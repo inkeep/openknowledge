@@ -72,7 +72,7 @@ import { CommentMarginRail } from './CommentMarginRail';
 import { setCommentsAvailable } from './provider';
 import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
-import { V1CommentAnchorLayer } from './v1-anchor-decorations';
+import { V1CommentAnchorLayer, V1CommentAnchors } from './v1-anchor-decorations';
 import { refreshCommentThreads } from './v1-store';
 
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et063';
@@ -213,7 +213,7 @@ async function mountDocument(threads: readonly CommentThread[]): Promise<Editor>
   document.body.appendChild(frame);
   const editor = new Editor({
     element: host,
-    extensions: [StarterKit, CommentThreadMark],
+    extensions: [StarterKit, CommentThreadMark, V1CommentAnchors],
     content: `<p>${TEXT}</p>`,
   });
   onTestFinished(() => {

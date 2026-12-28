@@ -3,6 +3,7 @@ import { isChangeOrigin } from '@tiptap/extension-collaboration';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep, type Step } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import Suggestion, { exitSuggestion, type SuggestionOptions } from '@tiptap/suggestion';
 import { bringsSomebodyElsesChange } from '../extensions/switched-on-marks';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin';
@@ -19,6 +20,11 @@ export interface SuggestionTriggerOptions<Item>
 }
 
 export const ARRIVED_WHOLE_META = 'suggestionTextArrivedWhole';
+const CLOSE_SUGGESTIONS_META = 'closeSuggestions';
+
+export function closeSuggestions(view: EditorView): void {
+  view.dispatch(view.state.tr.setMeta(CLOSE_SUGGESTIONS_META, true));
+}
 
 interface HeldClosed {
   readonly triggerAt: number;
@@ -72,7 +78,8 @@ export function suggestionTrigger<Item>({
         apply(transaction, held, before, state) {
           const at = triggerAt(state);
           if (at === null) return null;
-          if (transaction.getMeta(pluginKey)?.exit) {
+          const closesAll = transaction.getMeta(CLOSE_SUGGESTIONS_META) === true;
+          if ((closesAll && held === null) || transaction.getMeta(pluginKey)?.exit) {
             return { triggerAt: at, untilTyping: transaction.getMeta(heldClosedKey) !== 'escape' };
           }
           if (!transaction.docChanged && !transaction.selectionSet) return held;

@@ -24,7 +24,11 @@ import {
 } from '../../tests/foundation/theme-contrast.test-helper';
 import { commentColor } from './anchor-layers';
 import { emitOpenThread } from './thread-bus';
-import { setV1CommentDraftRange, V1CommentAnchorLayer } from './v1-anchor-decorations';
+import {
+  setV1CommentDraftRange,
+  V1CommentAnchorLayer,
+  V1CommentAnchors,
+} from './v1-anchor-decorations';
 import type { CommentsResult } from './v1-client';
 
 const { listCommentThreads } = vi.hoisted(() => ({
@@ -132,7 +136,7 @@ afterEach(() => {
 async function mountCommented(quotes: readonly string[]): Promise<Editor> {
   listCommentThreads.mockResolvedValue({ ok: true, value: quotes.map(thread) });
   const editor = new Editor({
-    extensions: sharedExtensions,
+    extensions: [...sharedExtensions, V1CommentAnchors],
     content: new MarkdownManager({ extensions: sharedExtensions }).parse(MARKDOWN),
   });
   onTestFinished(() => editor.destroy());

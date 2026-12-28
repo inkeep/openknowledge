@@ -1,6 +1,7 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import type { AgentFlashEntry } from '@inkeep/openknowledge-core/types/awareness';
+import { cleanup as leavePage } from '@testing-library/react';
 import { type Editor, getSchema } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
@@ -215,6 +216,26 @@ test("letters typed while the page marks an agent's edit all stay", async () => 
 
   await expect.element(page.getByText('Bravo line. Still typing.')).toBeVisible();
   await expect.element(page.getByText('Alpha line. Added by the agent.')).toBeVisible();
+});
+
+test("leaving a page while an agent's edit is marked clears the mark from the kept editor", async () => {
+  const { editor, ydoc } = await openPage(THREE_LINES);
+  const mark = () => editor.view.dom.querySelector('.ok-agent-insert-flash');
+  useActivityClock();
+  applyRemoteChange(ydoc, (remote) => {
+    appendToParagraph(remote.getXmlFragment('default'), 0, ' Added by the agent.');
+    remote.getMap<AgentFlashEntry>('agent-flash').set('write-1', {
+      agentId: 'agent-1',
+      timestamp: Date.now() + 1,
+      type: 'insert',
+    });
+  });
+  expect(mark()).not.toBeNull();
+
+  leavePage();
+
+  expect(editor.isDestroyed).toBe(false);
+  expect(mark()).toBeNull();
 });
 
 test('looking into a broken block and leaving it writes nothing to the page everyone shares', async () => {

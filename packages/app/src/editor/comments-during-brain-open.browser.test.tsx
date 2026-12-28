@@ -3,10 +3,11 @@ import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lif
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { getOpenThread } from '@/comments/thread-bus';
 import {
   type AskAiAboutSelectionRequest,
   subscribeToAskAiAboutSelection,
@@ -90,6 +91,7 @@ const QUOTE = 'notes for the';
 const realFetch = globalThis.fetch;
 const created: Y.Doc[] = [];
 let brainId = '';
+let showMarkdown: (shown: boolean) => Promise<void>;
 
 const CHECKING: BrainOpenState = { phase: 'checking', done: 1, total: 10 };
 const PENDING_BRAIN = 'brain-being-set-up';
@@ -143,7 +145,11 @@ function pageDocument(): Y.Doc {
   return document;
 }
 
-async function openPage(role: 'editor' | 'viewer' | 'pending-creator', sibling?: ReactNode) {
+async function openPage(
+  role: 'editor' | 'viewer' | 'pending-creator',
+  sibling?: ReactNode,
+  path = PAGE,
+) {
   globalThis.fetch = (() => Promise.resolve(Response.json({ conflicts: [] }))) as typeof fetch;
   setCommentsAvailable(true);
   brainId = crypto.randomUUID();
@@ -174,31 +180,33 @@ async function openPage(role: 'editor' | 'viewer' | 'pending-creator', sibling?:
   const provider = {
     document,
     awareness: new Awareness(document),
-    configuration: { name: PAGE },
+    configuration: { name: path },
     on: () => {},
     off: () => {},
   };
   poolEntries.push({
-    documentPath: PAGE,
+    documentPath: path,
     provider,
-    poolEventId: `pool-${PAGE}`,
+    poolEventId: `pool-${path}`,
     lastAccessedAt: 1,
   });
+  const tree = (isSourceMode: boolean) => (
+    <PropertyProvider>
+      <ConflictsProvider>
+        <CommentsAwaitingDocumentSender />
+        <EditorActivityPool
+          activePath={path}
+          focusedPath={path}
+          isSourceMode={isSourceMode}
+          onRecycle={() => {}}
+        />
+        {sibling}
+      </ConflictsProvider>
+    </PropertyProvider>
+  );
   await act(async () => {
-    renderWithI18n(
-      <PropertyProvider>
-        <ConflictsProvider>
-          <CommentsAwaitingDocumentSender />
-          <EditorActivityPool
-            activePath={PAGE}
-            focusedPath={PAGE}
-            isSourceMode={false}
-            onRecycle={() => {}}
-          />
-          {sibling}
-        </ConflictsProvider>
-      </PropertyProvider>,
-    );
+    const view = renderWithI18n(tree(false));
+    showMarkdown = (shown) => act(async () => view.rerender(tree(shown)));
   });
   return waitFor(() => {
     const element = window.document.querySelector<HTMLElement>('.ProseMirror');
@@ -280,6 +288,29 @@ test('a commented page keeps its comment highlighted while the brain is checked,
     await nextFrame();
     expect(highlight(editor)?.textContent).toBe(QUOTE);
   }
+});
+
+test('following a file reference inside a commented passage opens the file and not the comment', async () => {
+  const { href } = window.location;
+  onTestFinished(() => window.history.replaceState(null, '', href));
+  const reference = 'references/guide.md';
+  const thread = commentedThread();
+  fixture.threads = [
+    { ...thread, target: { kind: 'text', quote: reference, prefix: null, suffix: null } },
+  ];
+  await openPage('editor', undefined, '.claude/skills/foo/SKILL.md');
+  const paragraph = created.at(-1)?.getXmlFragment('default').get(0);
+  assert(paragraph instanceof Y.XmlElement);
+  const text = paragraph.get(0);
+  assert(text instanceof Y.XmlText);
+  act(() => text.insert(0, reference, { code: {} }));
+  const quote = page.getByText(reference);
+  await expect.element(quote).toHaveAttribute('data-comment-thread', thread.id);
+
+  await userEvent.click(quote);
+
+  await expect.poll(() => window.location.hash).toContain(reference);
+  expect(getOpenThread()).toBeNull();
 });
 
 test('a commented page shows a Brain Viewer no comments and no Comment on a selection while the brain finishes opening', async () => {
@@ -440,7 +471,7 @@ describe('the formatting toolbar across a brain write hold', () => {
     await waitFor(() => expectToolbarClosed(toolbar));
   });
 
-  test('stays open when agent chat takes focus while the hold lasts', async () => {
+  test('stays open when agent chat takes focus while the hold lasts, and comes back after Markdown', async () => {
     act(() => setBrainOpenState(CHECKING));
     const editor = await openPage('editor', assistantComposer());
     await waitFor(() => expect(editor.isContentEditable).toBe(false));
@@ -452,6 +483,12 @@ describe('the formatting toolbar across a brain write hold', () => {
     await userEvent.keyboard('Still reading');
     await waitFor(() => expect(composer.textContent).toContain('Still reading'));
     expect(toolbarShown(toolbar)).toBe(true);
+    expect(within(toolbar).getByRole('button', { name: 'Comment' })).toBeTruthy();
+
+    await showMarkdown(true);
+    expect(toolbarShown(toolbar)).toBe(false);
+    await showMarkdown(false);
+    await waitFor(() => expect(toolbarShown(toolbar)).toBe(true));
     expect(within(toolbar).getByRole('button', { name: 'Comment' })).toBeTruthy();
   });
 });
