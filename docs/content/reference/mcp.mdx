@@ -326,7 +326,7 @@ Before moving or deleting a page, use `links` to find pages that refer to it.
 | `list_backlinks` | Pages that link to `path`. Check `unindexedDocuments` too. |
 | `list_forward` | Links from `path`. Set `includeSourceLinks` to see the references. Brain-wide access also returns `assets` on the first page. |
 | `list_dead` | Broken page links grouped by target. Filter with up to 500 `sourcePaths`. |
-| `list_orphans` | Pages with no incoming links, no outgoing links or neither. Set `mode` to `incoming`, `outgoing` or `both`. |
+| `list_orphans` | Pages with no incoming links, no outgoing links or neither. Set `mode` to `incoming`, `outgoing` or `both` (the default). |
 | `list_hubs` | The most linked targets, including folders and missing pages. |
 
 Use full brain-relative paths with extensions. The index can lag by about 30 seconds. It excludes system documents and cloud skills such as `.claude/skills/pdf/SKILL.md`. Check logs before fixing broken links. Historical entries can refer to pages that no longer exist.

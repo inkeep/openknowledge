@@ -77,7 +77,7 @@ Use the [`links` tool](./mcp.mdx#link-reads) with one of these operations.
 | Operation | What it finds |
 | --- | --- |
 | `list_dead` | Links to missing pages. |
-| `list_orphans` | Pages with no incoming links. |
+| `list_orphans` | By default, pages with neither incoming nor outgoing internal links. To find all pages with no incoming links, set `mode` to `incoming` or run `openknowledge links list_orphans --op.mode incoming` in the CLI. |
 | `list_hubs` | The most frequent link targets, including folders and missing pages. |
 
 <LinkGraphViews />
