@@ -579,6 +579,7 @@ async function openLocalFolderBrain(
   const brainOpen = firstImportCheck === undefined ? undefined : createBrainOpenGate();
   if (brainOpen !== undefined)
     options.closing?.addEventListener('abort', () => brainOpen.close(), { once: true });
+  options.closing?.addEventListener('abort', () => local.assets.stopShowing(), { once: true });
   const whenFilesRun = async (): Promise<boolean> =>
     brainOpen === undefined || (await brainOpen.settled) === 'open';
   const backgroundAfter =
@@ -745,6 +746,7 @@ async function openLocalFolderBrain(
         }
         return false;
       },
+      local.assets,
     );
     const registry = local.storage.docRegistry;
     const findDiskLink = diskLinkFinder(contentDir);

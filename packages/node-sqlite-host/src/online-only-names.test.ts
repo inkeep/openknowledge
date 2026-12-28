@@ -7,6 +7,7 @@ import {
   rename,
   rmdir,
   stat,
+  symlink,
   unlink,
   utimes,
   writeFile,
@@ -22,6 +23,9 @@ import { call, makeFolderHostSandbox } from './folder-host-rig.test-helper.ts';
 const online = new Map<string, bigint | undefined>();
 const beforeBytesArrive = new Map<string, () => Promise<unknown>>();
 
+const readers: (readonly string[])[] = [];
+const network = { down: false };
+
 const fileIdAt = (path: string) => lstatSync(path, { bigint: true, throwIfNoEntry: false })?.ino;
 
 const takeOffTheDisk = (path: string, file = path) => void online.set(path, fileIdAt(file));
@@ -33,6 +37,21 @@ vi.mock('../../native-config/index.js', async (importOriginal) => ({
     return fileId !== undefined && fileId === fileIdAt(path);
   },
 }));
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const child = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...child,
+    spawn: new Proxy(child.spawn, {
+      apply(spawn, self, args) {
+        if (args[0] !== '/bin/dd') return Reflect.apply(spawn, self, args);
+        readers.push(args[1]);
+        const reader = network.down ? ['/bin/sleep', ['600'], args[2]] : args;
+        return Reflect.apply(spawn, self, reader);
+      },
+    }),
+  };
+});
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -63,6 +82,8 @@ async function folder() {
   onTestFinished(async () => {
     online.clear();
     beforeBytesArrive.clear();
+    readers.length = 0;
+    network.down = false;
     await sandbox.close();
   });
   return sandbox;
@@ -450,6 +471,84 @@ test('an online-only original is replaced while a twin waits to be renamed on th
   expect(await replace()).toMatchObject({ kind: 'completed' });
   expect(await readFile(at('map.png'), 'utf8')).toBe('new picture');
   expect(await readFile(at('twin.png'), 'utf8')).toBe('old picture');
+});
+
+async function onlineFilm() {
+  const sandbox = await folder();
+  const film = Buffer.from(Array.from({ length: 200_000 }, (_, index) => index % 251));
+  const path = await sandbox.write('film.mp4', '');
+  await writeFile(path, film);
+  const host = await sandbox.start();
+  await host.opening;
+  await host.localBrain.files.reconcile();
+  takeOffTheDisk(path);
+  const ask = (init: RequestInit = {}) =>
+    fetch(`${host.url}/v1/brains/local/assets/download?path=film.mp4`, init);
+  return { sandbox, host, film, ask };
+}
+
+const onlyWithDd = test.skipIf(process.platform === 'win32');
+
+onlyWithDd.each([
+  { asked: 'the whole film', range: undefined, status: 200, from: 0, to: 200_000, part: [] },
+  {
+    asked: 'its first bytes',
+    range: 'bytes=0-9',
+    status: 206,
+    from: 0,
+    to: 10,
+    part: ['skip=0', 'count=1'],
+  },
+  {
+    asked: 'a part further on',
+    range: 'bytes=150000-150009',
+    status: 206,
+    from: 150_000,
+    to: 150_010,
+    part: ['skip=2', 'count=1'],
+  },
+])(
+  'an online-only film gives $asked and waits for no more than it needs',
+  async ({ range, status, from, to, part }) => {
+    const { film, ask } = await onlineFilm();
+    const response = await ask(range === undefined ? {} : { headers: { range } });
+    expect(response.status).toBe(status);
+    expect(Buffer.from(await response.arrayBuffer()).equals(film.subarray(from, to))).toBe(true);
+    expect(readers).toEqual([['bs=65536', ...part]]);
+  },
+);
+
+onlyWithDd('an answer without the bytes of an online-only film waits for no download', async () => {
+  const { ask } = await onlineFilm();
+  network.down = true;
+  const head = await ask({ method: 'HEAD' });
+  expect(head.status).toBe(200);
+  expect(head.headers.get('content-length')).toBe('200000');
+  expect((await ask({ headers: { range: 'bytes=200000-' } })).status).toBe(416);
+  expect(readers).toEqual([]);
+});
+
+onlyWithDd('a request that waits for its download does not hold up closing', async () => {
+  const { host, ask } = await onlineFilm();
+  network.down = true;
+  const waiting = ask().then(({ status }) => status);
+  await expect.poll(() => readers.length, { timeout: 15_000 }).toBe(1);
+  await host.close();
+  expect(await waiting).toBe(500);
+  expect(readers).toHaveLength(1);
+});
+
+onlyWithDd('an online-only file outside the brain is refused and not downloaded', async () => {
+  const { sandbox, host } = await onlineFilm();
+  await mkdir(join(sandbox.root, 'outside'));
+  const outside = join(sandbox.root, 'outside', 'photo.png');
+  await writeFile(outside, 'photo');
+  await symlink(join(sandbox.root, 'outside'), join(sandbox.folder, 'linked'));
+  takeOffTheDisk(join(sandbox.folder, 'linked', 'photo.png'));
+  const response = await fetch(`${host.url}/linked/photo.png`);
+  expect(await response.text()).not.toBe('photo');
+  expect(response.ok).toBe(false);
+  expect(readers).toEqual([]);
 });
 
 test('the existing parent-file refusal does not disclose if an ignored file is online', async () => {

@@ -8,6 +8,7 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   truncate,
   utimes,
   writeFile,
@@ -17,12 +18,13 @@ import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
-import { getLogger, stageFileContent } from '@inkeep/openknowledge-server';
+import { getLogger, LocalAssetStore, stageFileContent } from '@inkeep/openknowledge-server';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { latestNativeSubscriptionOn } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
+import { diskBackedCatalogAssetStore } from './asset-store.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 import {
@@ -124,6 +126,19 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
   };
   onTestFinished(close);
   const { collaborationPersistence, docRegistry } = runtime.storage;
+  const { assets } = runtime;
+  const shown = diskBackedCatalogAssetStore(
+    new LocalAssetStore({ contentDir: folder, uploadStagingDir: join(root, 'staging') }),
+    (sha256) => assets.pathsForSha256(sha256),
+    (path) => assets.sha256OfOnlineFile(path),
+    async () => true,
+    assets,
+  );
+  const show = async (path: string) => {
+    const found = await shown.get(path);
+    if (!found.ok) return { refused: found.reason };
+    return new Response(found.stream).text().catch((err: Error) => ({ failed: err.message }));
+  };
   return {
     folder,
     errors,
@@ -146,7 +161,8 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
         docRegistry.deleteAssetRecord({ path, attribution }),
       ),
     nameRefusal: (path: string) => docRegistry.onlineFileRefusal?.(path),
-    assetsWith: (sha256: string) => runtime.assets.pathsForSha256(sha256),
+    assetsWith: (sha256: string) => assets.pathsForSha256(sha256),
+    show,
     folders: () => docRegistry.folderGraph().map(({ path }) => path),
     deleteFolder: (path: string) => docRegistry.delete({ scope: 'subtree', path, attribution }),
     renameFolder: (from: string, to: string) =>
@@ -993,6 +1009,108 @@ test('an online-only picture renamed outside the app keeps its identity and its 
   expect(await brain.disk('note.md')).toBe('[Map](plan.png)\n');
   expect((await brain.assetsWith(sha256)).intact).toEqual(['plan.png']);
   expect(downloads).toHaveLength(0);
+});
+
+test.each([
+  { by: 'name', key: () => 'map.png' },
+  { by: 'checksum', key: (sha256: string) => `assets/sha256-${sha256}.png` },
+])(
+  'an online-only picture opened by its $by is read outside the server until it is here',
+  async ({ key }) => {
+    const { brain, path, sha256 } = await brainWithAnOnlineFile(PICTURE);
+    const views = [brain.show(key(sha256)), brain.show(key(sha256))];
+    await expect
+      .poll(() => downloads.map((reader) => reader.path), ARRIVAL)
+      .toEqual([path('map.png')]);
+    finishDownloads();
+    expect(await Promise.all(views)).toEqual(['picture', 'picture']);
+    expect(downloads).toHaveLength(1);
+  },
+);
+
+test('an online-only picture replaced while it is awaited is not shown for the old checksum', async () => {
+  const { brain, path, sha256 } = await brainWithAnOnlineFile(PICTURE);
+  const view = brain.show(`assets/sha256-${sha256}.png`);
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(1);
+  await writeFile(path('map.png'), 'erutcip');
+  finishDownloads();
+  expect(await view).toEqual({ failed: 'The file changed while it was awaited' });
+});
+
+test('an online-only picture that is gone when it is opened gives way to another file with its content', async () => {
+  const { at, brain, path, sha256 } = await brainWithAnOnlineFile(PICTURE);
+  await put(at.folder, { 'twin.png': 'picture' });
+  await brain.pass();
+  await rm(path('map.png'));
+  expect(await brain.show('map.png')).toEqual({ refused: 'not-found' });
+  expect(await brain.show(`assets/sha256-${sha256}.png`)).toBe('picture');
+});
+
+const withPosixNames = test.skipIf(process.platform === 'win32');
+
+withPosixNames(
+  'an online-only picture that becomes a link while it is awaited does not show the other file',
+  async () => {
+    const { at, brain, path } = await brainWithAnOnlineFile(PICTURE);
+    await put(at.folder, { 'other.png': 'erutcip' });
+    const view = brain.show('map.png');
+    await expect.poll(() => downloads.length, ARRIVAL).toBe(1);
+    await rm(path('map.png'));
+    await symlink(path('other.png'), path('map.png'));
+    finishDownloads();
+    expect(await view).toEqual({ failed: 'The file changed while it was awaited' });
+  },
+);
+
+withPosixNames(
+  'an online-only picture with a backslash in its name is read outside the server',
+  async () => {
+    const at = await emptyRoot();
+    const failRead = blockDownloads();
+    await put(at.folder, { 'a\\b.png': 'picture' });
+    const brain = await open(at);
+    dataless.set(join(at.folder, 'a\\b.png'), failRead);
+    const view = brain.show('a\\b.png');
+    await expect.poll(() => downloads.length, ARRIVAL).toBe(1);
+    finishDownloads();
+    expect(await view).toBe('picture');
+  },
+);
+
+test('an online-only picture whose first download fails is asked for once more', async () => {
+  const { brain, path } = await brainWithAnOnlineFile(PICTURE);
+  const view = brain.show('map.png');
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(1);
+  downloads[0].emit('close', 1);
+  await expect
+    .poll(() => downloads.map((reader) => reader.path), ARRIVAL)
+    .toEqual([path('map.png'), path('map.png')]);
+  dataless.delete(path('map.png'));
+  downloads[1].emit('close', 0);
+  expect(await view).toBe('picture');
+});
+
+test('opened online-only pictures take turns, one that fails twice says so, and closing ends the rest', async () => {
+  const at = await emptyRoot();
+  const failRead = blockDownloads();
+  const names = Array.from({ length: 10 }, (_, index) => `p${index}.png`);
+  await put(at.folder, Object.fromEntries(names.map((name) => [name, name])));
+  const brain = await open(at);
+  await brain.pass();
+  for (const name of names) dataless.set(join(at.folder, name), failRead);
+  const views = new Map(names.map((name) => [join(at.folder, name), brain.show(name)]));
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(8);
+  const [failed] = downloads;
+  failed.emit('close', 1);
+  await expect.poll(() => downloads[8]?.path, ARRIVAL).toBe(failed.path);
+  downloads[8].emit('close', 1);
+  expect(await views.get(failed.path)).toEqual({
+    failed: 'The file is only online and could not be downloaded',
+  });
+  await expect.poll(() => downloads.length, ARRIVAL).toBe(10);
+  await brain.close();
+  const running = downloads.filter((reader) => reader.path !== failed.path);
+  for (const reader of running) expect(reader.signal.aborted).toBe(true);
 });
 
 test('an online-only table renamed outside the app is asked for and comes in under its new name', async () => {

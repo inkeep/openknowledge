@@ -1,7 +1,9 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { type BigIntStats, constants, type Dirent } from 'node:fs';
-import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { link, lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isReservedBrainStatePath } from '@inkeep/openknowledge-core';
 import { cloudUploadContentType } from '@inkeep/openknowledge-core/asset-type';
@@ -121,6 +123,8 @@ const log = getLogger('local-asset-lane');
 const STORABLE_SNIFF_BATCH = 16;
 const PROVIDER_TIME_SHIFT_MS = 1;
 const ZIP_HEAD = Uint8Array.of(0x50, 0x4b, 0x03, 0x04);
+const MAX_SHOWN_DOWNLOADS = 8;
+const DOWNLOAD_BLOCK_BYTES = 65_536;
 export const ASSET_HASH_BYTES_PER_PASS = 256 * 1024 * 1024;
 
 const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
@@ -514,6 +518,29 @@ export async function scanDiskAssets(
   return { found, unread, dataless };
 }
 
+async function readOutsideTheServer(
+  path: string,
+  part: readonly string[],
+  signal: AbortSignal,
+): Promise<unknown> {
+  let failure: Promise<unknown>;
+  {
+    await using file = await open(path, READ_WITHOUT_WAITING);
+    const reader = spawn('/bin/dd', [`bs=${DOWNLOAD_BLOCK_BYTES}`, ...part], {
+      stdio: [file.fd, 'ignore', 'ignore'],
+      signal,
+      killSignal: 'SIGKILL',
+    });
+    failure = once(reader, 'close').then(
+      ([code, endedBy]) =>
+        code === 0 ? undefined : new Error(`The reader ended with ${code ?? endedBy}`),
+      (err: unknown) => err,
+    );
+    reader.unref();
+  }
+  return failure;
+}
+
 export class LocalAssetLane {
   readonly #options: LocalAssetLaneOptions;
   readonly #hashes = new Map<string, { readonly fingerprint: string; readonly hash: Hash }>();
@@ -525,6 +552,9 @@ export class LocalAssetLane {
   readonly #passes = new Map<Promise<void>, Set<string>>();
   readonly #closing = new AbortController();
   readonly #wanted = new Map<string, BigIntStats>();
+  readonly #shown = new Map<string, Promise<boolean>>();
+  readonly #shownDownloads = new Set<Promise<boolean>>();
+  readonly #showing = new AbortController();
   #firstPass = true;
   #hashBudget = 0;
   #hashedThisPass = false;
@@ -557,6 +587,11 @@ export class LocalAssetLane {
   close(): void {
     this.#stopWatching();
     this.#closing.abort();
+    this.stopShowing();
+  }
+
+  stopShowing(): void {
+    this.#showing.abort();
   }
 
   async reconcile(
@@ -639,6 +674,52 @@ export class LocalAssetLane {
     if (!isDatalessFile(path)) return false;
     this.#wanted.set(relPath, await lstat(path, { bigint: true }));
     return true;
+  }
+
+  async onlineFile(relPath: string) {
+    const { root } = this.#options;
+    const path = join(root, relPath);
+    if (!isDatalessFile(path)) return undefined;
+    const [folder, file] = await Promise.all([realpath(root), realpath(path)]);
+    if (!file.startsWith(join(folder, '/'))) return undefined;
+    const { size, mtimeMs } = await lstat(file);
+    return { path: relative(folder, file), byteLength: size, mtimeMs };
+  }
+
+  async waitUntilOnDisk(relPath: string, from?: number): Promise<boolean> {
+    const path = join(this.#options.root, relPath);
+    if (!isDatalessFile(path)) return true;
+    const part =
+      from === undefined ? [] : [`skip=${Math.floor(from / DOWNLOAD_BLOCK_BYTES)}`, 'count=1'];
+    const key = [...part, relPath].join('\0');
+    let arrival = this.#shown.get(key);
+    if (arrival === undefined) {
+      arrival = this.#download(relPath, part).finally(() => this.#shown.delete(key));
+      this.#shown.set(key, arrival);
+    }
+    return arrival;
+  }
+
+  async #download(relPath: string, part: readonly string[]): Promise<boolean> {
+    const path = join(this.#options.root, relPath);
+    while (this.#shownDownloads.size >= MAX_SHOWN_DOWNLOADS)
+      await Promise.race(this.#shownDownloads);
+    const read = async () => {
+      if (this.#showing.signal.aborted) return false;
+      const err = await readOutsideTheServer(path, part, this.#showing.signal).catch(
+        (error: unknown) => error,
+      );
+      if (err !== undefined)
+        log.debug({ err, path: relPath }, 'The download of a file somebody opened failed');
+      return err === undefined;
+    };
+    const download = read().then((arrived) => arrived || !isDatalessFile(path) || read());
+    this.#shownDownloads.add(download);
+    try {
+      return await download;
+    } finally {
+      this.#shownDownloads.delete(download);
+    }
   }
 
   async sha256OfOnlineFile(relPath: string): Promise<string | undefined> {

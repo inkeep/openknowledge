@@ -264,6 +264,7 @@ export function LoadingImage({
           className={cn(
             'block max-w-full transition-opacity motion-reduce:transition-none',
             intrinsic && 'my-0! align-top',
+            loading && !intrinsic && 'pointer-events-none absolute inset-0 m-0! size-full!',
             loaded ? 'opacity-100' : 'opacity-0',
             className,
           )}

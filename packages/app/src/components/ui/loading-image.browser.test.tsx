@@ -5,6 +5,7 @@ import { commands } from 'vitest/browser';
 import type { AssetVersion } from '@/editor/components/asset-upload-view';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { LoadingImage } from './loading-image';
+import { PaneCard } from './pane-card';
 
 const PIXEL_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -106,6 +107,34 @@ describe('an image with both width and height set', () => {
     }
     expect(below()).toBe(belowWhileLoading);
   });
+});
+
+test('loads while only the lower part of its place is in view', async () => {
+  await commands.servePathBytes({
+    pathname: '/assets/pic.png',
+    contentType: 'image/png',
+    body: { base64: PIXEL_BASE64 },
+  });
+  onTestFinished(() => commands.stopServingPathBytes());
+  const page = (src?: string) => (
+    <PaneCard pane="editor">
+      <div
+        data-testid="page"
+        className="ProseMirror overflow-y-auto"
+        style={{ width: 504, height: 200 }}
+      >
+        <LoadingImage src={src} awaitingSource={src === undefined} loading="lazy" alt="Map" />
+        <div style={{ height: 600 }} />
+      </div>
+    </PaneCard>
+  );
+  const { rerender } = renderWithI18n(page());
+  screen.getByTestId('page').scrollTop = 40;
+
+  rerender(page('/assets/pic.png'));
+
+  await expect.poll(() => screen.queryByRole('status', { name: 'Loading image' })).toBeNull();
+  expect(screen.getByRole('img', { name: 'Map' }).getBoundingClientRect().width).toBe(1);
 });
 
 test('shows an error for an image with no source', async () => {
