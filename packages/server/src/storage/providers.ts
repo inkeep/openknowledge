@@ -674,6 +674,7 @@ export interface StagedWriteFlash {
 }
 
 export interface StagedDocumentWrite {
+  readonly baseVersion?: StoredHeadVersion;
   readonly documentName: DocumentPath;
   readonly update: Uint8Array;
   readonly flash?: StagedWriteFlash;

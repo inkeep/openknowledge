@@ -106,6 +106,10 @@ export interface AppendInput {
   readonly command?: CommandFingerprint;
 }
 
+export interface AtomicAppendInput extends AppendInput {
+  readonly validatePreviousHead?: (conn: BrainTransaction, seq: number) => void;
+}
+
 export interface AppendResult {
   readonly rows: number;
   readonly bytes: number;
@@ -122,7 +126,7 @@ interface PendingSegment {
   readonly key: string;
   readonly doc: DocId;
   readonly epoch: string;
-  readonly inputs: AppendInput[];
+  readonly inputs: AtomicAppendInput[];
 }
 
 export type AppendFailurePolicy = 'fail-fast' | 'retain';
@@ -593,7 +597,7 @@ export class UpdateAppender {
   }
 
   appendAtomic(
-    inputs: readonly AppendInput[],
+    inputs: readonly AtomicAppendInput[],
     duplicate?: DuplicateGuard,
     catalog?: (conn: BrainTransaction) => void,
     expected: readonly ExpectedHead[] = [],
@@ -1044,6 +1048,10 @@ export class UpdateAppender {
           updates,
           maxBoundParameters: this.db.maxBoundParameters,
         });
+        if (result.firstSeq !== null) {
+          for (const input of segment.inputs)
+            input.validatePreviousHead?.(conn, result.firstSeq - 1);
+        }
         if (result.lastSeq !== null)
           HeadMirrorProjection.enqueue(
             conn,

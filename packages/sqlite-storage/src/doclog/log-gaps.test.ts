@@ -406,6 +406,47 @@ describe('keyframes for a document whose log is missing a seq', () => {
   });
 });
 
+describe('saving a staged change over a log that is missing a seq', () => {
+  test('a closed page refuses the save, keeps its log and reports the first missing seq', async () => {
+    const fixture = await deletedRowFixture();
+    const staged = new Y.Doc();
+    residents.push(staged);
+    await replayDocState(db, staged, fixture.docId, fixture.epoch, 3);
+    const before = Y.encodeStateVector(staged);
+    staged.getText('source').delete(0, WORDS[0].length);
+
+    await expect(
+      writingPersistence().commitStagedWrites?.({
+        writes: [
+          {
+            documentName: fixture.name,
+            baseVersion: { epoch: fixture.epoch, seq: 3 },
+            update: Y.encodeStateAsUpdate(staged, before),
+          },
+        ],
+        attribution: { actor: 'agent-exec', session: 'writer', summary: undefined },
+        command: 'edit',
+        residentDocument: async () => undefined,
+      }),
+    ).rejects.toThrow('incomplete page');
+
+    expect(gapEvents()).toEqual([
+      {
+        event: 'doclog.seq-gap',
+        docId: fixture.docId,
+        epoch: fixture.epoch,
+        firstMissingSeq: 4,
+        source: 'base',
+      },
+    ]);
+    const { rows } = await db.query<{ head: number }>(
+      'SELECT max(seq) AS head FROM doc_updates WHERE doc_id = ? AND epoch = ?',
+      [fixture.docId, fixture.epoch],
+    );
+    expect(rows).toEqual([{ head: fixture.head }]);
+  });
+});
+
 describe('history over a log that is missing a seq', () => {
   test('a version read that would cross the gap is unreadable, with one refused-read event naming the first missing seq', async () => {
     const fixture = await deletedRowFixture();

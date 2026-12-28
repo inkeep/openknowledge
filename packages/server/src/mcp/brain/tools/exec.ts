@@ -244,7 +244,7 @@ const REFUSAL_MESSAGES: Readonly<
   'cwd-not-found': (path) =>
     `Refused: \`cwd\` ${path} is not a folder in this brain. Pass an existing folder, or omit \`cwd\` for the brain root.`,
   'overwrite-unread': (path) =>
-    `Refused: this command would replace ${path} using a version it has not read, risking unseen edits. Pass \`base\` with the \`version\` you last read, so the replacement merges with edits made since. A read in this same command authorizes replacing exactly what it read, including newer edits by others, and wins over \`base\`. After an append, read it again in the same command: a \`base\` from before the append cannot cover it.`,
+    `Refused: this command would replace ${path} using a version it has not read, risking unseen edits. Pass \`base\` with the \`version\` you last read, so the replacement merges with separate edits made since; one that replaces words changed since is refused with \`brain-changed\`. A read in this same command authorizes replacing exactly what it read, including newer edits by others, and wins over \`base\`. After an append, read it again in the same command: a \`base\` from before the append cannot cover it.`,
 };
 
 function refusalError(refusal: Refusal): ToolError {

@@ -60,8 +60,8 @@ import {
 } from '../link-tables/rename-window.ts';
 import { RESIDUAL_ACTOR, RESIDUAL_DERIVE_SESSION } from '../writer-sessions.ts';
 import {
-  type AppendInput,
   type AppendResult,
+  type AtomicAppendInput,
   DuplicateCommandError,
   type ExpectedHead,
   type FenceGuard,
@@ -90,8 +90,14 @@ import {
 } from './head-mirror-read.ts';
 import { sweepHeadMirror } from './head-mirror-sweep.ts';
 import type { KeyframeWriter } from './keyframe.ts';
+import { hasPending } from './live-snapshot.ts';
+import { StoredPayloadIntegrityError } from './payloads.ts';
 import { assertNotQuarantined, runInSpan } from './rebuild-guard.ts';
-import { CLOUD_LOAD_ORIGIN, replayDocStateInTransaction } from './replay.ts';
+import {
+  CLOUD_LOAD_ORIGIN,
+  replayContiguousInTransaction,
+  replayDocStateInTransaction,
+} from './replay.ts';
 import { createResidentLifetimeLedger, type ResidentLifetimeLedger } from './resident-lifetimes.ts';
 import { appendResidualUpdate, attachResidualListener, CaptureWindowRegistry } from './residual.ts';
 import { createStoredHeadReader, type ReplayedSink } from './stored-head-read.ts';
@@ -694,7 +700,11 @@ export function createSqlitePersistence(
     return lifetime !== undefined && sameLifetime(lifetime, lineage.id, lineage.epoch);
   };
   const targetsStillPresent = (document: Y.Doc, update: Uint8Array): boolean => {
-    for (const [client, ranges] of Y.decodeUpdate(update).ds.clients) {
+    const { ds, structs: inserted } = Y.decodeUpdate(update);
+    for (const { id } of inserted) {
+      if (id.clock === 0) ds.clients.delete(id.client);
+    }
+    for (const [client, ranges] of ds.clients) {
       const structs = document.store.clients.get(client);
       if (!structs) return false;
       for (const { clock, len } of ranges) {
@@ -868,7 +878,7 @@ export function createSqlitePersistence(
       if (earlier) return { kind: 'duplicate', duplicateOf: earlier };
     }
     const timestamp = Date.now();
-    const inputs: AppendInput[] = commit.writes.map(({ documentName, update }) => {
+    const inputs = commit.writes.map<AtomicAppendInput>(({ documentName, update, baseVersion }) => {
       const lineage =
         commit.catalog?.lineage.get(documentName) ?? registry.lookupForLoad(documentName);
       if (!lineage) {
@@ -881,6 +891,33 @@ export function createSqlitePersistence(
         epoch: lineage.epoch,
         bytes: update,
         command,
+        validatePreviousHead(conn, seq) {
+          if (!baseVersion) return;
+          const { id: docId, epoch } = lineage;
+          if (baseVersion.epoch !== epoch || seq < baseVersion.seq)
+            throw new StagedTargetChangedError(documentName);
+          const resident = residents.get(documentName);
+          if (resident && replaysInto(resident, lineage)) {
+            if (!targetsStillPresent(resident, update))
+              throw new StagedTargetChangedError(documentName);
+            return;
+          }
+          if (seq === baseVersion.seq) return;
+          assertNotQuarantined(rebuildGuard, { caller: 'stored-state-read', docId, epoch });
+          const doc = new Y.Doc();
+          try {
+            const replayed = replayContiguousInTransaction(conn, doc, docId, epoch, seq);
+            if (!replayed.ok)
+              reportLogGap({ docId, epoch, firstMissingSeq: replayed.firstMissingSeq }, 'base');
+            if (!replayed.ok || hasPending(doc))
+              throw new StoredPayloadIntegrityError(
+                'Cannot verify staged changes against an incomplete page',
+              );
+            if (!targetsStillPresent(doc, update)) throw new StagedTargetChangedError(documentName);
+          } finally {
+            doc.destroy();
+          }
+        },
         metadata: {
           actor,
           session,
@@ -903,7 +940,7 @@ export function createSqlitePersistence(
       StagedResidentWriter,
       { lineage: DocumentLineage; snapshot: Y.Snapshot }
     >();
-    for (const [index, { documentName, residentWriter }] of commit.writes.entries()) {
+    for (const [index, { documentName, residentWriter, baseVersion }] of commit.writes.entries()) {
       const input = inputs[index];
       if (
         !input ||
@@ -917,7 +954,7 @@ export function createSqlitePersistence(
       const lineage = { id: input.metadata.doc, epoch: input.epoch };
       if (!replaysInto(residentWriter.document, lineage)) continue;
       const snapshot = await prepareResidentWriter(residentWriter, lineage);
-      if (!targetsStillPresent(residentWriter.document, input.bytes))
+      if (!baseVersion && !targetsStillPresent(residentWriter.document, input.bytes))
         throw new StagedTargetChangedError(documentName);
       prepared.set(residentWriter, { lineage, snapshot });
     }

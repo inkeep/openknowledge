@@ -978,7 +978,7 @@ async function commitStoredChanges(
       const writes: StagedDocumentWrite[] = [];
       for (const { documentName: stagedPath, document, update, writerEpoch } of preparedWrites) {
         const documentName = storedPath(stagedPath);
-        const { documentPath } = document;
+        const { documentPath, baseVersion } = document;
         const residentWriter =
           writerEpoch === undefined
             ? undefined
@@ -989,12 +989,13 @@ async function commitStoredChanges(
                 request.writerIdentity,
               );
         if (residentWriter) {
-          writes.push({ documentName, update, flash: request.flash, residentWriter });
+          writes.push({ documentName, baseVersion, update, flash: request.flash, residentWriter });
           continue;
         }
         const live = await residents.open(stagedPath);
         writes.push({
           documentName,
+          baseVersion,
           update:
             live && isTextOnlyDoc(document.path)
               ? withClearedStaleFragment(live, update)
@@ -1113,7 +1114,11 @@ async function commitStoredChanges(
             : error;
         return {
           kind: 'refused' as const,
-          refusal: refusalOf('brain-changed', 'commit', changed.document.path),
+          refusal: refusalOf(
+            'brain-changed',
+            'commit',
+            changed.document.documentPath ?? changed.document.path,
+          ),
         };
       }
       if (outcome.kind === 'duplicate') return outcome;

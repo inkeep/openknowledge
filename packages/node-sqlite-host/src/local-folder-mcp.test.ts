@@ -1127,6 +1127,52 @@ test('exec advisories resolve files on disk, report ignored files as excluded, a
   }
 }, 60_000);
 
+test.each([
+  ['note.md', '\n'],
+  ['list.txt', ''],
+])(
+  'exec on closed %s refuses an overlapping replacement, also after a move, and merges an edit of another line',
+  async (path, end) => {
+    const page = (order: string, ship: string) => `${order}\n${ship}${end}`;
+    await writeFile(join(folder, path), page('Order red paint.', 'Ship Friday.'));
+    const { url } = await boot();
+    const client = await connectFetchMcpClient(`${url}/brain-mcp`, (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('openknowledge-session-id', 'paint-order');
+      return fetch(input, { ...init, headers });
+    });
+    try {
+      const exec = async (args: Record<string, unknown>) =>
+        (await client.callTool({ name: 'exec', arguments: args })).structuredContent;
+      const read = () => exec({ command: `cat ${path}` });
+      const { enrichedPaths } = (await read()) as { enrichedPaths: { version: string }[] };
+      const base = { [path]: enrichedPaths[0].version };
+      const replace = (stdin: string, command = `cat > ${path}`) => exec({ command, stdin, base });
+      const blue = page('Order blue paint.', 'Ship Friday.');
+      const green = page('Order green paint.', 'Ship Friday.');
+
+      expect(await replace(blue)).toMatchObject({ exitCode: 0 });
+      for (const command of [undefined, `mv ${path} moved-${path} && cat > moved-${path}`]) {
+        expect.soft(await replace(green, command)).toMatchObject({
+          error: {
+            code: 'brain-changed',
+            message: expect.stringContaining(`/brain/${path} changed`),
+            retryable: true,
+          },
+          wrote: [],
+        });
+      }
+      expect.soft(await read()).toMatchObject({ stdout: blue });
+      expect(await replace(page('Order red paint.', 'Ship Monday.'))).toMatchObject({
+        exitCode: 0,
+      });
+      expect(await read()).toMatchObject({ stdout: page('Order blue paint.', 'Ship Monday.') });
+    } finally {
+      await client.close();
+    }
+  },
+);
+
 test('a version from an exec read and one from the versions list name the same page version in both tools', async () => {
   const booted = await boot();
   const client = await connectFetchMcpClient(`${booted.url}/brain-mcp`, fetch);
