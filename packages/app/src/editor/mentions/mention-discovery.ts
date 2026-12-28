@@ -18,6 +18,7 @@ import {
   needsWorkspaceCandidates,
   subscribeShownMentionPeople,
 } from '@/lib/data/mention-people';
+import { nameKey } from '@/lib/name-key';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { fetchPages, filterPages, type PageItem } from '../extensions/wiki-link-suggestion';
 import { getPageListCache } from '../page-list-cache';
@@ -306,10 +307,26 @@ export function cachedMentionNamingListComplete(): boolean {
   return knownMentionPeople()?.peopleComplete === true;
 }
 
-export function mentionPersonMatches(person: CommentMentionCandidate, query: string): boolean {
+function spelledAsTyped(person: CommentMentionCandidate, query: string): boolean {
   return `${person.displayName} ${person.email ?? ''}`
     .toLocaleLowerCase()
     .includes(query.toLocaleLowerCase());
+}
+
+function mentionPersonMatches(person: CommentMentionCandidate, query: string): boolean {
+  return (
+    spelledAsTyped(person, query) ||
+    nameKey(`${person.displayName} ${person.email ?? ''}`).includes(nameKey(query))
+  );
+}
+
+export function matchingMentionPeople(
+  people: readonly CommentMentionCandidate[],
+  query: string,
+): CommentMentionCandidate[] {
+  const matches = people.filter((person) => mentionPersonMatches(person, query));
+  const spelled = matches.filter((person) => spelledAsTyped(person, query));
+  return [...new Set([...spelled, ...matches])];
 }
 
 export function filterMentionSuggestions(
@@ -317,7 +334,7 @@ export function filterMentionSuggestions(
   people: readonly CommentMentionCandidate[],
   query: string,
 ): MentionSuggestion[] {
-  const matches = people.filter((person) => mentionPersonMatches(person, query));
+  const matches = matchingMentionPeople(people, query);
   const files = filterPages(
     pages.filter((page) => page.kind !== 'folder'),
     query,

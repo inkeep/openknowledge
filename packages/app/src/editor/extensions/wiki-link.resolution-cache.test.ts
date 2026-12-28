@@ -8,6 +8,7 @@ import {
 } from '../page-list-cache';
 import { getWikiLinkResolutionState } from './wiki-link';
 import { toWikiLinkSlug } from './wiki-link-helpers';
+import { resolveWikiLinkIntent } from './wiki-link-intent';
 
 function snapshot(names: string[]): PageListCacheSnapshot {
   const pages = new Set(names);
@@ -47,5 +48,38 @@ describe('wiki-link resolution reuse', () => {
     for (let i = 0; i < 512; i++) getWikiLinkResolutionState(`missing-${i}`, null, cache);
     expect(getWikiLinkResolutionState('note', null, cache)).toBe('resolved');
     expect(resolve).toHaveBeenCalledTimes(514);
+  });
+});
+
+test.each([
+  {
+    what: 'moved table',
+    files: ['archive/Prices.csv'],
+    target: 'Prices.csv',
+    opens: 'archive/Prices.csv',
+  },
+  {
+    what: 'script at the top',
+    files: ['task.py', 'team/task.py'],
+    target: 'task.py',
+    opens: 'task.py',
+  },
+  {
+    what: 'table named with its folder, now gone',
+    files: ['b-a.csv'],
+    target: 'b/a.csv',
+    opens: 'b/a.csv',
+  },
+  { what: 'moved diagram', files: ['d/flow.mmd'], target: 'flow.mmd', opens: 'd/flow.mmd' },
+  {
+    what: 'moved drawing',
+    files: ['d/plan.excalidraw'],
+    target: 'plan.excalidraw',
+    opens: 'd/plan.excalidraw',
+  },
+])('a wiki link to a $what opens $opens', ({ files, target, opens }) => {
+  expect(resolveWikiLinkIntent(target, snapshot(files))).toMatchObject({
+    kind: 'navigate',
+    hashPath: opens,
   });
 });

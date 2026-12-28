@@ -308,6 +308,10 @@ describe('rankCommandQuery matching', () => {
   const matchesCommandQuery = (label: string, query: string, keywords: readonly string[] = []) =>
     rankCommandQuery(label, query, keywords) !== null;
 
+  test('matches all words across translated labels and keywords without accents', () => {
+    expect(matchesCommandQuery('Épingler', 'epingler fenetre', ['fenêtre'])).toBe(true);
+  });
+
   test('matches empty query', () => {
     expect(matchesCommandQuery('New file', '')).toBe(true);
   });
@@ -436,6 +440,17 @@ describe('rankRows', () => {
       'worktree-cleanup',
       'dev',
       'main',
+    ]);
+  });
+
+  test.each([
+    ['Café', 'Cafe'],
+    ['Cafe', 'Café'],
+  ])('puts %s before %s for its own spelling', (query, other) => {
+    const names = [other, query].map((label) => ({ label, keywords: [] }));
+    expect(rankRows(names, query, (row) => row).map(({ row }) => row.label)).toEqual([
+      query,
+      other,
     ]);
   });
 

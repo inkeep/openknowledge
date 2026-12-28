@@ -1,7 +1,7 @@
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import type { TagsDocEntry as TaggedDocument } from '@inkeep/openknowledge-core/schemas/api';
 import { brainSearchBasename } from '@inkeep/openknowledge-core/search/brain-search';
-import type { BrainSearchEntry } from '@/components/command-palette-search';
+import { type BrainSearchEntry, filterNames } from '@/components/command-palette-search';
 import { listTaggedDocuments } from '@/lib/link-graph-client';
 import {
   fetchTags,
@@ -38,12 +38,7 @@ export function parseTagPaletteQuery(
 }
 
 export function filterTagDocs(docs: readonly TagDocEntry[], filter: string): TagDocEntry[] {
-  const needle = filter.trim().toLowerCase();
-  if (needle === '') return [...docs];
-  return docs.filter(
-    (doc) =>
-      doc.title.toLowerCase().includes(needle) || doc.documentPath.toLowerCase().includes(needle),
-  );
+  return filterNames(docs, filter, (p) => [p.title, p.documentPath]);
 }
 
 export function filterTagList(tags: readonly TagSummaryEntry[], query: string): TagSummaryEntry[] {

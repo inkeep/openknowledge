@@ -8,6 +8,7 @@ import type { ResolvedPos } from '@tiptap/pm/model';
 import { type Plugin, PluginKey } from '@tiptap/pm/state';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { listTags } from '@/lib/link-graph-client';
+import { nameKey } from '@/lib/name-key';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { TagSuggestionMenu } from '../tag-suggestion/TagSuggestionMenu';
@@ -61,17 +62,25 @@ export function rankTagsByQuery(
   query: string,
 ): TagSummaryEntry[] {
   const trimmed = query.trim();
-  const lower = trimmed.toLowerCase();
-  const filtered =
-    trimmed === '' ? tags.slice() : tags.filter((t) => t.name.toLowerCase().includes(lower));
-  filtered.sort((a, b) => {
-    const aStarts = a.name.toLowerCase().startsWith(lower) ? 0 : 1;
-    const bStarts = b.name.toLowerCase().startsWith(lower) ? 0 : 1;
-    if (aStarts !== bStarts) return aStarts - bStarts;
-    if (b.count !== a.count) return b.count - a.count;
-    return a.name.localeCompare(b.name);
-  });
-  return filtered;
+  const spelled = trimmed.toLowerCase();
+  const unaccented = nameKey(trimmed);
+  const rankOf = (name: string): number | null => {
+    const at = name.toLowerCase().indexOf(spelled);
+    if (at !== -1) return at === 0 ? 0 : 1;
+    const unaccentedAt = nameKey(name).indexOf(unaccented);
+    if (unaccentedAt !== -1) return unaccentedAt === 0 ? 2 : 3;
+    return null;
+  };
+  return tags
+    .flatMap((tag) => {
+      const rank = rankOf(tag.name);
+      return rank === null ? [] : [{ tag, rank }];
+    })
+    .sort(
+      (a, b) =>
+        a.rank - b.rank || b.tag.count - a.tag.count || a.tag.name.localeCompare(b.tag.name),
+    )
+    .map(({ tag }) => tag);
 }
 
 export function buildTagSuggestionItems(

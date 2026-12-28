@@ -88,6 +88,22 @@ describe('what the slash menu offers', () => {
     expect(labels(offered(page(), query))[0]).toBe(label);
   });
 
+  test('offers both spellings of a translated name with the exact one first', () => {
+    const items = offered(page())
+      .slice(0, 2)
+      .map((item, index) => ({
+        ...item,
+        label: index === 0 ? 'Résumé' : 'Resume',
+      }));
+    const found = buildSlashMenuItems({
+      sources: [() => items],
+      categoryOrder: ['basic'],
+      query: 'resume',
+      state: page().state,
+    });
+    expect(labels(found)).toEqual(['Resume', 'Résumé']);
+  });
+
   test('/ordered offers the numbered list first where the names of the lists are translated', () => {
     const { state } = page();
     const inSpanish: Record<string, string> = {

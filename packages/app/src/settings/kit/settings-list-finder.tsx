@@ -2,6 +2,7 @@ import { useLingui } from '@lingui/react/macro';
 import { SearchIcon } from 'lucide-react';
 import { createContext, type ReactNode, type Ref, use, useState } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { nameKey } from '@/lib/name-key';
 import { cn } from '@/lib/utils';
 import { SettingsEmpty } from './settings-empty';
 
@@ -72,9 +73,8 @@ export function useSettingsListFinderQuery(): string {
 }
 
 export function useSettingsListFinderMatch(): (...fields: readonly string[]) => boolean {
-  const needle = useSettingsListFinderQuery().trim().toLowerCase();
-  return (...fields) =>
-    needle === '' || fields.some((field) => field.toLowerCase().includes(needle));
+  const needle = nameKey(useSettingsListFinderQuery().trim());
+  return (...fields) => needle === '' || fields.some((field) => nameKey(field).includes(needle));
 }
 
 export function SettingsListFinderResults({

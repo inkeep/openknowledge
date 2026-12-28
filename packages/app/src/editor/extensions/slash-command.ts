@@ -3,13 +3,13 @@ import { msg } from '@lingui/core/macro';
 import { type Editor, Extension } from '@tiptap/core';
 import { type EditorState, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
+import { nameKey } from '@/lib/name-key';
 import { applySlashCommandItem } from '../slash-command/apply-item';
 import {
   filterItems,
   getSlashCommandItems,
   itemLabels,
   itemNames,
-  nameKey,
   type SlashCommandItem,
 } from '../slash-command/items';
 import { SlashCommandMenu } from '../slash-command/SlashCommandMenu';
@@ -33,7 +33,9 @@ export interface SlashCommandOptions {
 function leadWithNamedItem(items: SlashCommandItem[], query: string): SlashCommandItem[] {
   const typed = nameKey(query);
   const begins = (name: string) => nameKey(name).startsWith(typed);
+  const exact = (name: string) => name.toLowerCase().normalize('NFC');
   const named =
+    items.find((item) => itemLabels(item).some((label) => exact(label) === exact(query))) ??
     items.find((item) => itemLabels(item).some((label) => nameKey(label) === typed)) ??
     items.find((item) =>
       itemLabels(item).some((label) => begins(label) || label.split(' ').some(begins)),

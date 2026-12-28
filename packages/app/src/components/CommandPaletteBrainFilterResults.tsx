@@ -23,7 +23,7 @@ import { UserText } from '@/components/UserText';
 import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { useCancelIdleReads } from '@/components/use-cancel-idle-reads';
-import { mentionPersonMatches } from '@/editor/mentions/mention-discovery';
+import { matchingMentionPeople } from '@/editor/mentions/mention-discovery';
 import { queryClient } from '@/lib/data/query-client';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
 
@@ -230,7 +230,7 @@ export function CommandPaletteBrainMentionResults({
   }
 
   const { lists, status, incomplete } = summarizeBrainLists(true, answers);
-  const matching = mergeBrainPeople(lists).filter((person) => mentionPersonMatches(person, query));
+  const matching = matchingMentionPeople(mergeBrainPeople(lists), query);
   let note: ReactNode = null;
   if (brains.length === 0 && scopeName !== null)
     note = t`This brain is not available for search. Pick another brain.`;

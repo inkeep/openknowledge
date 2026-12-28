@@ -3,7 +3,7 @@ import { isTextDocumentName } from '@inkeep/openknowledge-core/constants/upload'
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { __resetPageListCacheForTests, getPageListCache } from '@/editor/page-list-cache';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { listBrainEntries } from '@/lib/brain-listing';
@@ -11,6 +11,7 @@ import { listingOf } from '@/lib/brain-listing.test-helper';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { __resetServerCapabilitiesStoreForTests } from '@/lib/server-capabilities-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AssetPreview } from './AssetPreview';
 import { PageListProvider } from './PageListContext';
 
@@ -127,6 +128,44 @@ afterEach(() => {
   __resetDocumentListInflightForTests();
   __resetPageListCacheForTests();
   __resetServerCapabilitiesStoreForTests();
+});
+
+describe('a calendar preview', () => {
+  withAppStylesheet();
+
+  test('says it is read-only, shows no caret and is outlined while the keyboard is in use', async () => {
+    const path = 'events.ics';
+    serveCloud([{ path, assetClass: 'text', body: () => 'BEGIN:VCALENDAR' }]);
+    renderWithI18n(<button type="button">Before</button>);
+    const container = await preview(path, 'text');
+    const text = await screen.findByRole('textbox', { name: path });
+    const region = screen.getByRole('region', { name: path });
+    const drawn = () => page.screenshot({ element: region, scale: 'css', save: false });
+
+    expect.soft(screen.queryByText('Read-only')).toBeVisible();
+    expect.soft(text.isContentEditable).toBe(false);
+    expect.soft(container.querySelector('.cm-cursorLayer')?.getClientRects().length).toBe(0);
+    await document.fonts.ready;
+    const unfocused = await drawn();
+
+    await userEvent.click(text);
+    expect(text).toHaveFocus();
+    await userEvent.keyboard('{Shift}{Control}');
+    await expect.poll(drawn).toBe(unfocused);
+
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.poll(drawn).not.toBe(unfocused);
+    const outlined = await drawn();
+
+    await userEvent.click(text);
+    await expect.poll(drawn).toBe(unfocused);
+
+    await userEvent.tab({ shift: true });
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await userEvent.tab();
+    expect(text).toHaveFocus();
+    await expect.poll(drawn).toBe(outlined);
+  });
 });
 
 describe('a stored file opened on the cloud', () => {

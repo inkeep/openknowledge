@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { TagSummaryEntry } from '../editor/extensions/tag-suggestion.ts';
 import {
+  filterTagDocs,
   filterTagList,
   parseTagPaletteQuery,
+  tagDocEntryOf,
   tagPageEntryOf,
 } from './command-palette-tag-search.ts';
 
@@ -120,15 +122,41 @@ describe('filterTagList — rank order', () => {
     expect(out.map((t) => t.name)).toEqual(['frontend', 'Frontend-mobile']);
   });
 
+  test('keeps tags spelled as typed ahead of more popular accented ones', () => {
+    const out = filterTagList(
+      tags([
+        ['café', 8],
+        ['netcafe', 3],
+        ['cafe', 1],
+      ]),
+      'cafe',
+    );
+    expect(out.map((t) => t.name)).toEqual(['cafe', 'netcafe', 'café']);
+  });
+
+  test('narrows tagged pages by title or path without accents', () => {
+    const doc = tagDocEntryOf({
+      id: 'doc_01m991fh9yev8bsxrk897n4e4q',
+      path: 'Été/notes.md',
+      title: 'Résumé',
+      matchingTags: ['notes'],
+    });
+    expect.soft(filterTagDocs([doc], 'ete')).toEqual([doc]);
+    expect.soft(filterTagDocs([doc], 'resume')).toEqual([doc]);
+    const exact = { ...doc, title: 'Resume' };
+    expect(filterTagDocs([doc, exact], 'resume')).toEqual([exact, doc]);
+  });
+
   test('prefix-matches outrank substring matches', () => {
     const out = filterTagList(
       tags([
         ['myweb', 100],
+        ['team/web', 50],
         ['webapp', 1],
       ]),
       'web',
     );
-    expect(out.map((t) => t.name)).toEqual(['webapp', 'myweb']);
+    expect(out.map((t) => t.name)).toEqual(['webapp', 'myweb', 'team/web']);
   });
 
   test('returns the full list (host CommandList scrolls — no cap)', () => {

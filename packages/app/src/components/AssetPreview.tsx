@@ -280,7 +280,7 @@ export function AssetPreview({ assetPath, mediaKind, notText }: AssetPreviewProp
           assetPath={assetPath}
           mediaKind={mediaKind}
           notText={notText}
-          offersFileActions={reason?.kind === 'too-large'}
+          readOnlyReason={reason?.kind}
         />
       </div>
     </FileViewerRegion>
@@ -433,14 +433,14 @@ function AssetPreviewFrame({ children }: { children: ReactNode }) {
 }
 
 interface AssetPreviewBodyProps extends AssetPreviewProps {
-  offersFileActions?: boolean;
+  readOnlyReason?: StoredTextFileReason['kind'];
 }
 
 export function AssetPreviewBody({
   assetPath,
   mediaKind,
   notText,
-  offersFileActions = false,
+  readOnlyReason,
 }: AssetPreviewBodyProps) {
   const { t } = useLingui();
   const [forceText, setForceText] = useState(false);
@@ -534,11 +534,12 @@ export function AssetPreviewBody({
     </div>
   );
 
-  const fileActionBar = offersFileActions ? (
-    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b bg-background px-3 py-1.5">
-      {downloadButton}
-    </div>
-  ) : undefined;
+  const fileActionBar =
+    readOnlyReason === 'too-large' ? (
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b bg-background px-3 py-1.5">
+        {downloadButton}
+      </div>
+    ) : undefined;
 
   if (view.kind === 'pdf') {
     if (link?.failed)
@@ -578,7 +579,15 @@ export function AssetPreviewBody({
         assetVersion={textVersion}
         fileName={fileName}
         extension={rawExtension.toLowerCase()}
-        toolbar={fileActionBar}
+        toolbar={
+          readOnlyReason ? (
+            fileActionBar
+          ) : (
+            <ReadOnlyNote testId="text-preview-read-only">
+              <Trans>Read-only</Trans>
+            </ReadOnlyNote>
+          )
+        }
         unreadable={(refusal) => (
           <UnreadableAsTextView
             refusal={refusal}

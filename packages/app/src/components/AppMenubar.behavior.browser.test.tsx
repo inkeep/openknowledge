@@ -26,6 +26,7 @@ import { reduceMotionInThisFile } from '../../tests/foundation/preferred-motion.
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AppMenubar } from './AppMenubar';
+import { TextViewer } from './TextViewer';
 
 function installBridge(
   platform: Platform | 'darwin',
@@ -47,6 +48,16 @@ function installBridge(
     },
   });
   return dispatch;
+}
+
+function ReadOnlyText() {
+  return (
+    <TextViewer
+      fileName="events.ics"
+      extension="ics"
+      loadText={async () => ({ ok: true, text: 'Client lunch' })}
+    />
+  );
 }
 
 function renderMenubar() {
@@ -158,11 +169,14 @@ describe('Edit menu', () => {
     expect(targets).toEqual([field]);
   });
 
-  test('Select All cannot select the whole window when the field has gone away', async () => {
+  test.each([
+    ['field', <input key="field" />],
+    ['read-only text', <ReadOnlyText key="text" />],
+  ])('Select All cannot select the whole window when the %s has gone away', async (_, content) => {
     const dispatch = installBridge('win32');
-    const field = render(<input />);
+    const field = render(content);
     renderMenubar();
-    await userEvent.click(screen.getByRole('textbox'));
+    await userEvent.click(await screen.findByRole('textbox'));
     const menu = await openMenu('Edit');
     field.unmount();
 
@@ -232,6 +246,19 @@ describe('Edit menu', () => {
     expect(field).toHaveValue('x');
   });
 
+  test('Escape gives the keyboard back to a read-only text', async () => {
+    installBridge('win32');
+    render(<ReadOnlyText />);
+    renderMenubar();
+    const text = await screen.findByRole('textbox');
+    await userEvent.click(text);
+    await openMenu('Edit');
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(text).toHaveFocus());
+  });
+
   test('Escape stays in the menu bar when the keyboard came from a button', async () => {
     installBridge('win32');
     render(<button type="button">Action</button>);
@@ -270,6 +297,19 @@ describe('Edit menu', () => {
       expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'role' }));
     },
   );
+
+  test.skipIf(isMacOS())('Select All marks a read-only text and nothing beside it', async () => {
+    const dispatch = installBridge('linux');
+    render(<p>Beside it</p>);
+    renderMenubar();
+    render(<ReadOnlyText />);
+    await userEvent.click(await screen.findByRole('textbox'));
+
+    await chooseEdit(/^Select All/);
+
+    expect(window.getSelection()?.toString()).toBe('Client lunch');
+    expect(dispatch).not.toHaveBeenCalledWith({ kind: 'role', role: 'selectAll' });
+  });
 });
 
 describe('Help menu', () => {

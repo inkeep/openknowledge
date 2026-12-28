@@ -847,7 +847,12 @@ describe('WorkspaceMembersSection: the members list', () => {
   });
 
   test('search narrows members and invites by name or email together, and says when nobody matches', async () => {
-    const h = mountMembers(DIRECTORY);
+    const h = mountMembers({
+      ...DIRECTORY,
+      members: (DIRECTORY.members ?? []).map((member) =>
+        member.userId === 'user_maya' ? { ...member, name: 'Maya Chén' } : member,
+      ),
+    });
     await screen.findByRole('table', { name: 'Members' });
     await vi.waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Company access' })).toBeNull(),

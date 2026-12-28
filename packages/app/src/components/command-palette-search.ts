@@ -23,6 +23,7 @@ import { msg } from '@lingui/core/macro';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
+import { nameKey } from '@/lib/name-key';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { toDate } from '@/lib/time';
 import type { PageMeta } from './PageListContext';
@@ -418,6 +419,7 @@ export function rankCommandQuery(
         keywordText.normalize('NFC'),
         term.normalize('NFC'),
       ),
+      commandTermRank(nameKey(normalizedLabel), nameKey(keywordText), nameKey(term)),
     ].filter((termRank) => termRank !== null);
     if (ranks.length === 0) return null;
     rank = Math.max(rank, Math.min(...ranks));
@@ -440,6 +442,17 @@ export function rankRows<T>(
         : [{ row, rank, exact: normalize(label).normalize('NFC') === typed }];
     })
     .sort((a, b) => a.rank - b.rank || Number(b.exact) - Number(a.exact));
+}
+
+export function filterNames<T>(
+  rows: readonly T[],
+  query: string,
+  names: (row: T) => [string, ...string[]],
+) {
+  return rankRows(rows, query, (row) => {
+    const [label, ...keywords] = names(row);
+    return { label, keywords };
+  }).map(({ row }) => row);
 }
 
 export type OmnibarSearchHintMode =

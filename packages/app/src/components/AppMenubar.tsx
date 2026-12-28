@@ -55,6 +55,16 @@ const FULL_PATH_AVAILABILITY = commandAvailabilitySpecById('copy-full-path');
 const MENU_TRIGGER_CLASSES = 'min-w-6 justify-center px-1 py-1 text-xs font-normal';
 const DRAWING = '[data-excalidraw-doc-editor]';
 
+function handlesTextShortcuts(target: Element | null): target is HTMLElement {
+  return (
+    target instanceof HTMLElement && (target.isContentEditable || target.matches('.cm-content'))
+  );
+}
+
+function holdsText(target: Element | null): boolean {
+  return isEditableShortcutTarget(target) || handlesTextShortcuts(target);
+}
+
 type MenuOpenChangeHandler = NonNullable<ComponentProps<typeof MenubarMenu>['onOpenChange']>;
 
 function AppMenubarMenu({
@@ -121,10 +131,9 @@ export function AppMenubar({ className }: AppMenubarProps) {
 
   const edit = (role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'): void => {
     const target = focusBeforeMenu.current;
-    if (!restoreFocus() && isEditableShortcutTarget(target)) return;
+    if (!restoreFocus() && holdsText(target)) return;
     if (
-      target instanceof HTMLElement &&
-      target.isContentEditable &&
+      handlesTextShortcuts(target) &&
       (role === 'undo' || role === 'redo' || role === 'selectAll')
     ) {
       const key = { undo: 'z', redo: 'y', selectAll: 'a' }[role];
@@ -171,7 +180,7 @@ export function AppMenubar({ className }: AppMenubarProps) {
     if (nextOpen) refreshSnapshot();
     else if (
       (reason === 'escape-key' || reason === 'trigger-press') &&
-      isEditableShortcutTarget(focusBeforeMenu.current)
+      holdsText(focusBeforeMenu.current)
     )
       restoreFocus();
   };

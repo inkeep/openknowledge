@@ -40,6 +40,12 @@ test.each<[string, Record<string, number>, string, string[]]>([
     'Frontend',
     ['frontend (5)', 'create Frontend'],
   ],
+  [
+    'a name is found without its accents, and the typed spelling can become a tag',
+    { résumé: 2 },
+    'resume',
+    ['résumé (2)', 'create resume'],
+  ],
   ['a name in another script can become a tag', { 日本: 2 }, '日本語', ['create 日本語']],
   ['a name that starts with a digit cannot', {}, '9invalid', []],
   ['a name that starts with a hyphen cannot', {}, '-bad', []],

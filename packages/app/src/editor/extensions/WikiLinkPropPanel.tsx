@@ -34,7 +34,6 @@ import { useDocumentAccess } from '@/editor/document-access';
 import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { InteractionPropPanel } from '../../components/InteractionPropPanel';
-import { resolveLinkTargetIntent } from '../../components/link-target-intent';
 import { usePageList } from '../../components/PageListContext';
 import { Button } from '../../components/ui/base-button';
 import {
@@ -73,11 +72,8 @@ import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { inferTypedLinkHref } from '../typed-link';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
 import { useHeadings } from './use-headings';
-import {
-  getWikiLinkResolutionCandidates,
-  isResolvedWikiLinkTarget,
-  resolveWikiLinkAssetTarget,
-} from './wiki-link-helpers';
+import { isResolvedWikiLinkTarget, resolveWikiLinkAssetTarget } from './wiki-link-helpers';
+import { resolveWikiLinkIntent } from './wiki-link-intent';
 
 interface EditWikiLinkDialogProps {
   open: boolean;
@@ -276,13 +272,7 @@ export function WikiLinkPropPanel({
       : null;
   const linkIntent = assetPath
     ? null
-    : resolveLinkTargetIntent(target, {
-        pages,
-        folderPaths,
-        pagesBySlug,
-        pagesByBasename,
-        fallbackTargets: getWikiLinkResolutionCandidates(target),
-      });
+    : resolveWikiLinkIntent(target, { pages, folderPaths, pagesBySlug, pagesByBasename });
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);

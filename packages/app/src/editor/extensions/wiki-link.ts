@@ -7,7 +7,6 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { pushRoute } from '@/lib/app-route';
 import { claimUnopenableLinkClick, openExternalUrl } from '@/lib/external-link';
-import { resolveLinkTargetIntent } from '../../components/link-target-intent';
 import { hashFromAssetPath } from '../../lib/doc-hash';
 import { getInteractionLayer } from '../interaction-layer-host';
 import {
@@ -36,18 +35,9 @@ import {
 } from './missing-wiki-link-bubble-menu';
 import { wikiLinkSuggestionKey } from './suggestion-allow';
 import { WikiLinkPropPanel } from './WikiLinkPropPanel';
-import { getWikiLinkResolutionCandidates, resolveWikiLinkAssetTarget } from './wiki-link-helpers';
+import { resolveWikiLinkAssetTarget } from './wiki-link-helpers';
+import { resolveWikiLinkIntent } from './wiki-link-intent';
 import { configureWikiLinkSuggestion } from './wiki-link-suggestion';
-
-export function resolveWikiLinkIntent(target: string, cache: PageListCacheSnapshot | null) {
-  return resolveLinkTargetIntent(target, {
-    pages: cache?.pages ?? new Set<string>(),
-    folderPaths: cache?.folderPaths ?? new Set<string>(),
-    pagesBySlug: cache?.pagesBySlug,
-    pagesByBasename: cache?.pagesByBasename,
-    fallbackTargets: getWikiLinkResolutionCandidates(target),
-  });
-}
 
 let __wikiLinkNodeIdCounter = 0;
 

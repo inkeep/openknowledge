@@ -26,6 +26,7 @@ import {
   Table2,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { nameKey } from '@/lib/name-key';
 import { selectForAutoOpen } from './component-items';
 import { openEmojiPickerForEditor } from './emoji-picker-event';
 
@@ -416,10 +417,6 @@ export function itemLabels({ label, englishLabel }: SlashCommandItem): string[] 
 
 export function itemNames(item: SlashCommandItem): string[] {
   return [...itemLabels(item), item.name.replace(/([a-z])([A-Z\d])/g, '$1 $2')];
-}
-
-export function nameKey(text: string): string {
-  return text.toLowerCase().replaceAll('’', "'");
 }
 
 export function filterItems(items: SlashCommandItem[], query: string): SlashCommandItem[] {

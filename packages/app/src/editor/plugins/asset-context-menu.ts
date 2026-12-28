@@ -19,7 +19,7 @@ import {
   findRenderableBareHtmlImages,
 } from '../extensions/bare-html-image-decoration';
 import { resolveImageReferenceHref } from '../extensions/image-reference-definition';
-import { resolveWikiLinkIntent } from '../extensions/wiki-link';
+import { resolveWikiLinkIntent } from '../extensions/wiki-link-intent';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { getPageListCache } from '../page-list-cache';
 import { folderFileLink, openLinkedFile } from '../single-file-link-click';

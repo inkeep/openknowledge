@@ -13,11 +13,11 @@ import {
   mentionPersonQuery,
   mentionSearchRetryDelay,
 } from '@/components/command-palette-mention-search';
-import type { BrainSearchEntry } from '@/components/command-palette-search';
+import { type BrainSearchEntry, filterNames } from '@/components/command-palette-search';
 import { UserText } from '@/components/UserText';
 import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
-import { mentionPersonMatches } from '@/editor/mentions/mention-discovery';
+import { matchingMentionPeople } from '@/editor/mentions/mention-discovery';
 import { brainDirectoryScope, subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
@@ -55,7 +55,7 @@ export function CommandPaletteMentionResults({
     );
   }
 
-  const matching = candidates.filter((person) => mentionPersonMatches(person, query));
+  const matching = matchingMentionPeople(candidates, query);
   let status: ReactNode = null;
   if (people.data === undefined || (needsWorkspace && workspace.data === undefined)) {
     const missing = people.data === undefined ? people : workspace;
@@ -121,13 +121,8 @@ function MentionDocs({
   );
   const name = person.displayName;
 
-  const needle = filter.trim().toLowerCase();
-  const shownDocs = (docs.data?.entries ?? []).filter(
-    (doc) =>
-      needle === '' ||
-      (doc.title ?? doc.name).toLowerCase().includes(needle) ||
-      doc.path.toLowerCase().includes(needle),
-  );
+  const entries = docs.data?.entries ?? [];
+  const shownDocs = filterNames(entries, filter, (p) => [p.title ?? p.name, p.path]);
   let status: ReactNode = null;
   if (docs.data === undefined) {
     status = docs.isError ? mentionDocsFailure(docs.error, t`Escape`) : <Trans>Loading docs</Trans>;

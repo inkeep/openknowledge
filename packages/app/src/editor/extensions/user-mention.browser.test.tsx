@@ -45,6 +45,8 @@ const ALEX: Person = {
   email: 'ar@example.com',
 };
 const SAM: Person = { userId: 'usr_9hn4yr2tb6mw', displayName: 'Sam Roe' };
+const ANA: Person = { userId: 'usr_2km2xp9qa4ls', displayName: 'Ana Núñez' };
+const BO: Person = { userId: 'usr_3km2xp9qa4ls', displayName: 'Bo Nunez' };
 const NOBODY: Person = { userId: 'usr_0km2xp9qa4ls', displayName: 'nobody listed' };
 
 const mention = ({ userId }: Person) => `<@${userId}>`;
@@ -371,8 +373,8 @@ test('an Unknown user mention can be changed once something else reads the whole
 });
 
 describe('changing who a mention is for', () => {
-  test('typing a name or an address finds the person, a name nobody has stays in the field, and Enter chooses', async () => {
-    offerPeople(ALEX, SAM);
+  test('typing a name or an address finds the person, a name nobody has stays in the field, and Enter chooses the one spelled as typed', async () => {
+    offerPeople(ALEX, ANA, BO, SAM);
     const editor = await openPage(`Ask ${mention(NOBODY)}`);
     await unknown.click();
     await expect.element(search).toHaveFocus();
@@ -390,10 +392,16 @@ describe('changing who a mention is for', () => {
     await userEvent.fill(search, 'ar@');
     await expect.element(page.getByRole('option', { name: 'Sam Roe' })).not.toBeInTheDocument();
     await expect.element(page.getByRole('option', { name: /^Alex Rivera/ })).toBeVisible();
+
+    await userEvent.fill(search, 'nunez');
+    await expect.element(page.getByRole('option', { name: 'Ana Núñez' })).toBeVisible();
+    await expect
+      .element(page.getByRole('option', { name: 'Bo Nunez' }))
+      .toHaveAttribute('data-highlighted');
     await userEvent.keyboard('{Enter}');
 
-    await expect.poll(names).toEqual(['Alex Rivera']);
-    expect(mentioned(editor)).toEqual([ALEX.userId]);
+    await expect.poll(names).toEqual(['Bo Nunez']);
+    expect(mentioned(editor)).toEqual([BO.userId]);
     await expect.element(search).not.toBeInTheDocument();
   });
 

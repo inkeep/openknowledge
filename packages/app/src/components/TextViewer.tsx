@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { codeMirrorContentAttributes } from '@/editor/code-mirror-content-attributes';
 import { okCmTheme, okSyntaxHighlight } from '@/editor/extensions/cm-theme';
 import { type AssetTextRefusal, isUnreadableAsText } from '@/lib/asset-text-client';
+import { cn } from '@/lib/utils';
 import { FileViewerRegion } from './file-viewer-region';
 import { indentUnitFromDocument } from './indent-unit-from-document';
 import { loadCodeHighlightForExtension, textViewerLanguage } from './text-viewer-languages';
@@ -26,6 +27,17 @@ const lightTheme = okCmTheme({
   background: 'var(--background)',
   gutterBackground: 'var(--muted)',
 });
+
+const readOnlyView = [
+  EditorView.editable.of(false),
+  EditorState.readOnly.of(true),
+  EditorView.contentAttributes.of({ tabindex: '0' }),
+  EditorView.theme({
+    '.cm-cursorLayer, .cm-dropCursor': { display: 'none' },
+    '.cm-activeLine': { backgroundColor: 'transparent' },
+    '.cm-activeLineGutter': { color: 'inherit' },
+  }),
+];
 
 type TextViewerEditing =
   | { livePath?: never; onChange?: (text: string) => void; initialDraft?: string | null }
@@ -65,6 +77,7 @@ export function TextViewer({
   const incomingText = live ? loadedContent : initialDraft;
   const incomingTextRef = useRef(incomingText);
   const [editorMounted, setEditorMounted] = useState(false);
+  const [usedByMouse, setUsedByMouse] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -84,8 +97,7 @@ export function TextViewer({
         syntaxHighlighting(okSyntaxHighlight),
         ...(language ? [language] : []),
         indentUnitFromDocument(fileName),
-        EditorView.editable.of(true),
-        EditorState.readOnly.of(!editable),
+        ...(editable ? [] : readOnlyView),
         EditorView.updateListener.of((update) => {
           if (live || !update.docChanged) return;
           editedTextRef.current = update.state.doc.toString();
@@ -168,7 +180,23 @@ export function TextViewer({
       data-text-viewer-extension={extension}
     >
       {toolbar}
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto" />
+      <div
+        role="presentation"
+        className={cn(
+          'relative flex min-h-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:-outline-offset-2 after:outline-ring',
+          !usedByMouse && 'has-[[contenteditable=false]:focus]:after:outline-2',
+        )}
+        onMouseDownCapture={() => setUsedByMouse(true)}
+        onKeyDownCapture={({ key, ctrlKey, metaKey, altKey }) => {
+          if (key !== 'Shift' && !ctrlKey && !metaKey && !altKey) setUsedByMouse(false);
+        }}
+        onBlur={({ currentTarget, relatedTarget }) => {
+          const focused = relatedTarget ?? document.activeElement;
+          if (!currentTarget.contains(focused)) setUsedByMouse(false);
+        }}
+      >
+        <div ref={containerRef} className="min-h-0 flex-1 overflow-auto" />
+      </div>
     </FileViewerRegion>
   );
 }

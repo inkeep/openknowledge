@@ -18,7 +18,7 @@ import { editorCollisionBoundary } from '../utils/editor-visible-region';
 import {
   getCachedMentionPeople,
   loadMentionPeople,
-  mentionPersonMatches,
+  matchingMentionPeople,
 } from './mention-discovery';
 
 const SHOWN_PEOPLE = 50;
@@ -68,6 +68,7 @@ function MentionCorrectionPicker({
   const { t } = useLingui();
   const [people, setPeople] = useState<readonly CommentMentionCandidate[]>(getCachedMentionPeople);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [query, setQuery] = useState('');
   useEffect(() => {
     let shown = true;
     loadMentionPeople().then(
@@ -99,8 +100,9 @@ function MentionCorrectionPicker({
       }}
       items={people}
       itemToStringLabel={(person: CommentMentionCandidate) => person.displayName}
-      filter={mentionPersonMatches}
-      limit={SHOWN_PEOPLE}
+      filteredItems={matchingMentionPeople(people, query.trim()).slice(0, SHOWN_PEOPLE)}
+      inputValue={query}
+      onInputValueChange={setQuery}
       autoHighlight
       onValueChange={(person: CommentMentionCandidate | null) => {
         if (person !== null) onChoose(person.userId);

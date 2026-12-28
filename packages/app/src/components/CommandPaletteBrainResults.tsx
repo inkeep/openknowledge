@@ -27,6 +27,7 @@ import {
   API_SEARCH_LIMIT,
   type BrainSearchEntry,
   EMPTY_SEARCH_REFRESH_MS,
+  filterNames,
   SEARCH_REFUSAL_MESSAGE,
   type SearchRefusalHint,
 } from '@/components/command-palette-search';
@@ -99,16 +100,11 @@ function narrowedPages(
   found: ReadonlyMap<string, readonly BrainSearchEntry[]>,
   text: string,
 ): ReadonlyMap<string, readonly BrainSearchEntry[]> {
-  const needle = text.trim().toLowerCase();
-  if (needle === '') return found;
+  if (!text.trim()) return found;
   return new Map(
-    [...found].map(([brainKey, entries]) => [
-      brainKey,
-      entries.filter(
-        (entry) =>
-          (entry.title ?? entry.name).toLowerCase().includes(needle) ||
-          entry.path.toLowerCase().includes(needle),
-      ),
+    [...found].map(([key, entries]) => [
+      key,
+      filterNames(entries, text, (p) => [p.title ?? p.name, p.path]),
     ]),
   );
 }

@@ -173,6 +173,18 @@ describe('mention discovery', () => {
     expect(results[0].kind).toBe('person');
   });
 
+  test('finds people without their accents, after those spelled as typed', () => {
+    const named = ['Ana Núñez', 'Bo Nunez', 'Cy Park'].map((displayName) => ({
+      userId: displayName,
+      displayName,
+      email: null,
+    }));
+    const found = filterMentionSuggestions([], named, 'nunez').map(
+      (item) => item.kind === 'person' && item.candidate.displayName,
+    );
+    expect(found).toEqual(['Bo Nunez', 'Ana Núñez']);
+  });
+
   test('uses spare slots for files and excludes folders', () => {
     const files = Array.from({ length: 9 }, (_, index) => ({
       documentPath: `notes/${index}`,
