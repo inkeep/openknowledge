@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands } from 'vitest/browser';
 import type { AssetVersion } from '@/editor/components/asset-upload-view';
+import type { ImageTargetExistence } from '@/editor/components/image-target-existence';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { LoadingImage } from './loading-image';
 import { PaneCard } from './pane-card';
@@ -18,6 +19,53 @@ test('hands off to a decoded srcset candidate even without a primary source', as
   );
   await settled.promise;
   expect(screen.getByAltText('Fallback')).toHaveProperty('naturalWidth', 1);
+});
+
+test('hands off a picture that the file list knows only after it is first drawn', async () => {
+  await commands.servePathBytes({
+    pathname: '/assets/new.png',
+    contentType: 'image/png',
+    body: { base64: PIXEL_BASE64 },
+  });
+  onTestFinished(() => commands.stopServingPathBytes());
+  const settled = Promise.withResolvers<void>();
+  const picture = (targetExistence: ImageTargetExistence) => (
+    <LoadingImage
+      src="/assets/new.png"
+      loading="lazy"
+      alt="New"
+      targetExistence={targetExistence}
+      onSettled={settled.resolve}
+    />
+  );
+  const { rerender } = renderWithI18n(picture('missing'));
+
+  rerender(picture('exists'));
+
+  await settled.promise;
+  expect(screen.getByAltText('New')).toHaveProperty('naturalWidth', 1);
+});
+
+test('hands off to the error message when the request for the picture fails', async () => {
+  await commands.servePathBytes({
+    pathname: '/assets/refused.png',
+    contentType: 'text/plain',
+    body: 'gone',
+    status: 404,
+  });
+  onTestFinished(() => commands.stopServingPathBytes());
+  const settled = Promise.withResolvers<void>();
+  renderWithI18n(
+    <LoadingImage
+      src="/assets/refused.png"
+      loading="lazy"
+      alt="Refused"
+      onSettled={settled.resolve}
+    />,
+  );
+
+  await settled.promise;
+  expect(await screen.findByText("Image couldn't be displayed")).toBeVisible();
 });
 
 function renderInColumn(width: number, height: number): { column: HTMLElement; slot: HTMLElement } {

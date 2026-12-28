@@ -103,6 +103,7 @@ export function LoadingImage({
   const checkedCrossOrigin = selectLocalFile === undefined ? undefined : imgProps.crossOrigin;
   const checkedReferrerPolicy = selectLocalFile === undefined ? undefined : imgProps.referrerPolicy;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a remount brings another image element to wait for.
   useLayoutEffect(() => {
     const image = imgRef.current;
     if (
@@ -113,15 +114,20 @@ export function LoadingImage({
       (!requestSrc && !imgProps.srcSet)
     )
       return;
-    let current = true;
+    const waiting = new AbortController();
+    const { signal } = waiting;
     const settle = () => {
-      if (current) onSettled();
+      if (!signal.aborted) onSettled();
     };
-    void image.decode().then(settle, settle);
-    return () => {
-      current = false;
-    };
-  }, [onSettled, requestSrc, imgProps.srcSet, awaitingListing, awaitingSource]);
+    const settleDecoded = () => void image.decode().then(settle, settle);
+    if (image.complete) {
+      settleDecoded();
+    } else {
+      image.addEventListener('load', settleDecoded, { signal });
+      image.addEventListener('error', settle, { signal });
+    }
+    return () => waiting.abort();
+  }, [onSettled, requestSrc, imgProps.srcSet, awaitingListing, awaitingSource, reloadNonce]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: source selection and remounts are observed through the image element.
   useLayoutEffect(() => {
