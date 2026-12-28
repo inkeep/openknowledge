@@ -1,6 +1,5 @@
 import { type Editor, Extension, getMarkType } from '@tiptap/core';
 import { Plugin, Selection } from '@tiptap/pm/state';
-import { ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
 import { dispatchAsOwnUndoStep, runAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
@@ -85,26 +84,29 @@ export const FormattingShortcuts = Extension.create({
   },
 
   dispatchTransaction({ transaction, next }) {
-    if (transaction.steps.length < 2) return next(transaction);
-    const [input, ...format] = transaction.steps;
-    if (!(input instanceof ReplaceStep) || input.slice.size !== 1) return next(transaction);
+    if (!transaction.docChanged || transaction.isGeneric) return next(transaction);
     const { state } = this.editor;
     const rules = state.plugins.find(
       (plugin) => plugin.spec.isInputRules && transaction.getMeta(plugin),
     );
     const manager = undoManagerOf(state);
-    if (!rules || !manager || !/^[*`_~=]$/.test(transaction.getMeta(rules).text))
-      return next(transaction);
+    if (!rules || !manager) return next(transaction);
+    const rule: { text?: string; from: number; to: number } = transaction.getMeta(rules);
+    if (rule.text === undefined || rule.text.length > 1) return next(transaction);
+    if (!rule.text || rule.text === '\n') {
+      return runAsOwnUndoStep(manager, () => next(transaction));
+    }
 
-    const typed = state.tr.step(input);
+    const typed = state.tr.insertText(rule.text, rule.from, rule.to);
     if (!state.applyTransaction(typed).state.doc.eq(typed.doc)) return next(transaction);
 
     next(typed);
     const tr = this.editor.state.tr;
-    for (const step of format) tr.step(step);
+    for (const step of transaction.steps.slice(typed.steps.length)) tr.step(step);
     tr.setSelection(Selection.fromJSON(tr.doc, transaction.selection.toJSON()));
     tr.setStoredMarks(transaction.storedMarks);
-    tr.setMeta(rules, transaction.getMeta(rules));
+    if (transaction.scrolledIntoView) tr.scrollIntoView();
+    for (const plugin of state.plugins) tr.setMeta(plugin, transaction.getMeta(plugin));
     runAsOwnUndoStep(manager, () => next(tr));
   },
 

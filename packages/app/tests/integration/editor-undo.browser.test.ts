@@ -327,6 +327,63 @@ test('Undo in the visual editor puts the caret back where the step began, and Re
   });
 });
 
+test.each(['![map](map.png)', '---', '``` ', '- ', '1. ', '[x] ', '> ', '```ts{Enter}'])(
+  'Undo separates the shortcut "%s" from typing on either side',
+  async (keys) => {
+    const text = keys.replace('{Enter}', '');
+    const { editor, read } = openVisualEditor();
+    joinQuickChangesIntoOneUndoStep(editor);
+    editor.view.focus();
+    await userEvent.keyboard(`{End}{Enter}${keys.replace('[', '[[')}`);
+    const converted = editor.state.doc;
+    expect(converted.textContent).toBe('Meeting notes');
+
+    await userEvent.keyboard('a');
+    await userEvent.keyboard(UNDO);
+    expect(editor.state.doc.eq(converted)).toBe(true);
+    await userEvent.keyboard(UNDO);
+    await userEvent.keyboard('!');
+    expect(read().shown).toBe(`Meeting notes\n${text}!`);
+  },
+);
+
+test('Undo restores the whole composition when committing it makes text bold', async () => {
+  const { editor } = openVisualEditor();
+  joinQuickChangesIntoOneUndoStep(editor);
+  editor.view.focus();
+  await userEvent.keyboard('{End}{Enter}');
+  for (const text of ['**か', '**漢字**']) {
+    await cdp().send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  }
+  expect(editor.state.doc.lastChild?.textContent).toBe('**漢字**');
+  await cdp().send('Input.insertText', { text: '**漢字**' });
+  await expect.poll(() => editor.state.doc.lastChild?.textContent).toBe('漢字');
+  await userEvent.keyboard('!');
+  await userEvent.keyboard(UNDO);
+  expect(editor.state.doc.lastChild?.textContent).toBe('漢字');
+
+  await userEvent.keyboard(UNDO);
+  expect(editor.state.doc.lastChild?.textContent).toBe('**漢字**');
+  await userEvent.keyboard(UNDO);
+  expect(editor.state.doc.textContent).toBe('Meeting notes');
+});
+
+test('Undo leaves the caret after a closing star typed over a selection', async () => {
+  const { editor, read } = openVisualEditor();
+  joinQuickChangesIntoOneUndoStep(editor);
+  editor.view.focus();
+  await userEvent.keyboard('{End} **east*xx{Shift>}{ArrowLeft>2}{/Shift}*');
+  expect(read().shown).toBe('Meeting notes east');
+
+  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard('!');
+  expect(read().shown).toBe('Meeting notes **east**!');
+});
+
 function propertiesOf({ page }: OpenEditor): ReturnType<typeof bindFrontmatterDoc> {
   const properties = bindFrontmatterDoc(page.provider);
   onTestFinished(() => properties.dispose());
@@ -844,8 +901,11 @@ describe('Undo of older steps after a change to the line was taken back', () => 
     await step('s and greet');
     await step('{Delete}');
     await userEvent.keyboard(UNDO);
-    await step('{Home}## ');
+    caretBefore('Meets');
+    await step('## ');
 
+    await userEvent.keyboard(UNDO);
+    expect(read().shown).toBe('## Meets and greeting notes');
     await userEvent.keyboard(UNDO);
     expect(read()).toEqual({
       shown: 'Meets and greeting notes',
@@ -857,13 +917,16 @@ describe('Undo of older steps after a change to the line was taken back', () => 
   });
 
   test('leaves the word that someone else typed right behind', async () => {
-    const { page, read, click, step } = openWithSteps();
+    const { page, read, click, caretBefore, step } = openWithSteps();
     await click();
     await step('{End} tomorrow');
     applyRemoteChange(page.ydoc, (remote) =>
       appendToParagraph(remote.getXmlFragment('default'), 0, ' at noon'),
     );
-    await step('{Home}## ');
+    caretBefore('Meeting');
+    await step('## ');
+    await userEvent.keyboard(UNDO);
+    expect(read().shown).toBe('## Meeting notes tomorrow at noon');
     await userEvent.keyboard(UNDO);
     expect(read().shown).toBe('Meeting notes tomorrow at noon');
 
@@ -885,8 +948,11 @@ describe('Undo of older steps after a change to the line was taken back', () => 
     caretBefore('on');
     await step('{Shift>}{ArrowRight>2}{/Shift}{Backspace}');
     expect(read().shown).toBe('Meeting notes\nTickets until no');
-    await step('{Home}## ');
+    caretBefore('Tickets');
+    await step('## ');
 
+    await userEvent.keyboard(UNDO);
+    expect(read().shown).toBe('Meeting notes\n## Tickets until no');
     await userEvent.keyboard(UNDO);
     await userEvent.keyboard(UNDO);
 

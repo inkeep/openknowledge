@@ -282,3 +282,23 @@ test('placing the caret in a block moves and resizes no block', async () => {
     expect(await settledBlockBoxes(writer), `with the caret in "${text}"`).toEqual(boxes);
   }
 });
+
+test('Undo restores a heading prefix and keeps quick paragraphs and a peer edit', async () => {
+  const { writer, peer } = openForTwoWriters('Index\n');
+  joinQuickChangesIntoOneUndoStep(writer);
+  writer.commands.setTextSelection(6);
+  await userEvent.keyboard('{Enter}North{Enter}South{Enter}# ');
+  expect(writer.isActive('heading', { level: 1 })).toBe(true);
+  peer.commands.insertContentAt(6, '!');
+  const formatted = writer.state.doc;
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(blocks(writer)).toEqual(['Index!', 'North', 'South', '# ']);
+  expect(blocks(peer)).toEqual(blocks(writer));
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(writer.state.doc.eq(formatted)).toBe(true);
+
+  await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}');
+  expect(blocks(writer)).toEqual(['Index!']);
+});

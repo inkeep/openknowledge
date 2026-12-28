@@ -1412,6 +1412,20 @@ describe('the end of a link is closed', () => {
       expect(shown(editor)).toEqual([link('Old and new', GUIDE)]);
     });
 
+    test.each([
+      ['# New', `# [New guide](${GUIDE})\n`],
+      ['- New', `- [New guide](${GUIDE})\n`],
+      ['1. New', `1. [New guide](${GUIDE})\n`],
+      ['> New', `> [New guide](${GUIDE})\n`],
+    ])('"%s" typed over its first word keeps the link', async (typed, markdownOfPage) => {
+      const { editor } = openPage(`[Old guide](${GUIDE})`);
+      select(editor, 'Old');
+
+      await type(typed);
+
+      expect(saved(editor)).toBe(markdownOfPage);
+    });
+
     test('a name typed over the word and the space behind it keeps the link', async () => {
       const { editor } = openPage(`${PAGE} today`);
       select(editor, 'guide');
