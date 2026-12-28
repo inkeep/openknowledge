@@ -13,7 +13,7 @@ test('preparing advice for a folder of files takes work in proportion to the fil
     command: 'printf hi > new.md',
   });
   if (changes === undefined) throw new Error('the command staged nothing');
-  const counts = { small: 2_000, large: 32_000 };
+  const counts = { small: 500, large: 64_000 };
   const prepare = (count: number) => {
     const folders: FolderNode[] = [
       {

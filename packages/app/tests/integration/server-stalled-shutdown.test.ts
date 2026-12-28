@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -51,11 +51,12 @@ test(
       });
       const shutdown = server.shutdown();
       shutdown.catch(() => undefined);
-      await vi.waitFor(() => expect(existsSync(reached)).toBe(true), { timeout: 10_000 });
+      await vi.waitFor(() => expect(readFileSync(reached, 'utf8')).toBe(`${server.pid}:${phase}`), {
+        timeout: 10_000,
+      });
       await vi.advanceTimersByTimeAsync(RESTART_SHUTDOWN_TIMEOUT_MS);
       await expect(shutdown).rejects.toThrow('Restart server shutdown timed out');
       expect(await server.exited).toEqual({ code: null, signal: 'SIGKILL' });
-      expect(readFileSync(reached, 'utf8')).toBe(`${server.pid}:${phase}`);
       await expect.soft(shutdown).rejects.toThrow(new RegExp(`\\bpid["\\s:=]+${server.pid}\\b`));
       await expect.soft(shutdown).rejects.toThrow(phase);
       await expect.soft(shutdown).rejects.toThrow('TCPServerWrap');
