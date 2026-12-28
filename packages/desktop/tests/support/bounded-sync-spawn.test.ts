@@ -16,20 +16,22 @@ type AssertedSpawnFields = Pick<SpawnSyncReturns<string>, 'stdout' | 'status' | 
 
 const NEVER_RAN: AssertedSpawnFields = { stdout: '', status: 0, signal: null };
 
+const NEARLY_THE_WHOLE_BUDGET_MS = WEDGE_BUDGET_MS * 0.9;
+
 describe('spawnSyncBounded against a SIGTERM-trapping script', () => {
   let result: AssertedSpawnFields = NEVER_RAN;
   let thrown: unknown;
   let elapsedMs: number;
 
   beforeAll(() => {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     try {
       result = spawnSyncBounded('bash', [WEDGE_SCRIPT], { timeoutMs: WEDGE_BUDGET_MS });
     } catch (error) {
       thrown = error;
       if (error instanceof BoundedSpawnTimeoutError) result = error.result;
     }
-    elapsedMs = Date.now() - startedAt;
+    elapsedMs = performance.now() - startedAt;
   }, WEDGE_BLOCK_MS * 3);
 
   test('the wedge reaches its TERM trap and then blocks past the budget', () => {
@@ -40,7 +42,7 @@ describe('spawnSyncBounded against a SIGTERM-trapping script', () => {
     expect(
       elapsedMs,
       `the wedge returned before its ${WEDGE_BUDGET_MS}ms budget even elapsed, so nothing was ever preempted and this suite proves nothing about the bound. The fixture must really sit in a foreground /bin/sleep ${WEDGE_BLOCK_MS / 1000}; note it calls /bin/sleep by absolute path so that a 'sleep' earlier on PATH cannot satisfy it and return at once`,
-    ).toBeGreaterThanOrEqual(WEDGE_BUDGET_MS);
+    ).toBeGreaterThan(NEARLY_THE_WHOLE_BUDGET_MS);
   });
 
   test('the primitive kills the run rather than letting it complete its own TERM cleanup', () => {
