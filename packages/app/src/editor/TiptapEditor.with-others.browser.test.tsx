@@ -197,6 +197,32 @@ test('in the Markdown editor too, your typing is activity and what a peer types 
   expect(brainActivity(opened)).toBeGreaterThan(idleSince);
 });
 
+test('in the Markdown editor, selecting a word is activity and a peer replacing it is not', async () => {
+  const opened = await openPage(THREE_LINES, 'source');
+  const { ydoc } = opened;
+  const source = page.getByRole('textbox', { name: 'Markdown source' });
+  await expect.element(source).toBeVisible();
+  useActivityClock();
+  vi.advanceTimersByTime(QUIET_MS);
+  const beforeSelecting = brainActivity(opened);
+  await userEvent.dblClick(source.getByText('Bravo line.'), { position: { x: 5, y: 5 } });
+  expect(getSelection()?.toString()).toBe('Bravo');
+  vi.advanceTimersByTime(QUIET_MS);
+  const idle = published(opened);
+  expect(brainActivity(opened)).toBeGreaterThan(beforeSelecting);
+
+  applyRemoteChange(ydoc, (remote) => {
+    const text = remote.getText('source');
+    const at = text.toString().indexOf('Bravo');
+    text.delete(at, 'Bravo'.length);
+    text.insert(at, 'Tango');
+  });
+  vi.advanceTimersByTime(QUIET_MS);
+
+  await expect.element(source.getByText('Tango line.')).toBeVisible();
+  expect(published(opened)).toEqual(idle);
+});
+
 test("letters typed while the page marks an agent's edit all stay", async () => {
   const { editor, ydoc, scroller } = await openPage(THREE_LINES);
   await userEvent.click(page.getByText('Bravo line.'));

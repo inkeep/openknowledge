@@ -7,6 +7,7 @@ import {
   EditorState,
   type Extension,
   Facet,
+  MapMode,
   Prec,
   type Range,
   type SelectionRange,
@@ -23,8 +24,9 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
-import { diffLinesFast } from '@inkeep/openknowledge-core/bridge';
+import { type DiffChange, diffLinesFast } from '@inkeep/openknowledge-core/bridge';
 import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
+import { diffWordsWithSpace } from 'diff';
 import { yRemoteSelectionsTheme } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -140,6 +142,7 @@ class TextSourceBinding {
   #source: SourceText;
   readonly format: SourceFormat;
   beforeMarkdownEdit: RelativeRange | null = null;
+  receivesUndoableEdit = false;
 
   constructor(ytext: Y.Text, undoManager: Y.UndoManager, format: SourceFormat = 'text') {
     this.format = format;
@@ -381,19 +384,34 @@ function changedRegions(delta: Y.YTextEvent['delta'], oldIndex = 0, newIndex = 0
   return regions;
 }
 
+function toOperation({ value, added, removed }: DiffChange): Y.YTextEvent['delta'][number] {
+  if (added) return { insert: value };
+  return removed ? { delete: value.length } : { retain: value.length };
+}
+
 function changedLines(
   { oldFrom, oldTo, newFrom, newTo }: SourceRegion,
   before: SourceText,
   after: SourceText,
 ): SourceRegion[] {
-  const lines = diffLinesFast(
+  const lines = diffLinesFast(before.text.slice(oldFrom, oldTo), after.text.slice(newFrom, newTo));
+  return changedRegions(lines.map(toOperation), oldFrom, newFrom);
+}
+
+function changedWords(region: SourceRegion, before: SourceText, after: SourceText): SourceRegion[] {
+  const { oldFrom, oldTo, newFrom, newTo } = region;
+  if (oldFrom === oldTo || newFrom === newTo) return [region];
+  const words = diffWordsWithSpace(
     before.text.slice(oldFrom, oldTo),
     after.text.slice(newFrom, newTo),
-  ).map(({ value, added, removed }) => {
-    if (added) return { insert: value };
-    return removed ? { delete: value.length } : { retain: value.length };
-  });
-  return changedRegions(lines, oldFrom, newFrom);
+    {
+      maxEditLength: Math.min(500, Math.ceil(1_000_000 / (oldTo - oldFrom + newTo - newFrom))),
+    },
+  );
+  if (!words?.some(({ added, removed, value }) => !added && !removed && /\S/.test(value))) {
+    return [region];
+  }
+  return changedRegions(words.map(toOperation), oldFrom, newFrom);
 }
 
 function editorChangesFor(
@@ -512,7 +530,44 @@ function receiveMarkdownChanges(
     changes.push({ from, to: from + removed, insert: inserted });
     shift += inserted.length - removed;
   }
-  view.dispatch({ changes, annotations });
+  dispatchRemoteChanges(view, changes, annotations);
+}
+
+function dispatchRemoteChanges(
+  view: EditorView,
+  specs: readonly ChangeSpec[],
+  annotations: readonly Annotation<unknown>[],
+): void {
+  const { doc, selection } = view.state;
+  const changes = view.state.changes(specs);
+  const keepsSelectedText = ({ from, to }: SelectionRange): boolean => {
+    let keptLength = 0;
+    let keepsWords = false;
+    changes.iterGaps((start, _newStart, length) => {
+      const keptFrom = Math.max(from, start);
+      const keptTo = Math.min(to, start + length);
+      if (keptFrom >= keptTo) return;
+      keptLength += keptTo - keptFrom;
+      keepsWords ||= /[\p{L}\p{N}\p{So}]/u.test(doc.sliceString(keptFrom, keptTo));
+    });
+    return keepsWords || keptLength === to - from;
+  };
+  view.dispatch({
+    changes,
+    selection: selection.ranges.every(keepsSelectedText)
+      ? undefined
+      : EditorSelection.create(
+          selection.ranges.map((range) =>
+            keepsSelectedText(range)
+              ? range.map(changes)
+              : EditorSelection.cursor(
+                  changes.mapPos(range.to, -1, MapMode.TrackDel) ?? changes.mapPos(range.to, 1),
+                ),
+          ),
+          selection.mainIndex,
+        ),
+    annotations,
+  });
 }
 
 class TextSourceSync implements PluginValue {
@@ -526,20 +581,21 @@ class TextSourceSync implements PluginValue {
       const before = binding.source;
       const after = binding.resync();
       if (transaction.origin === binding) return;
+      binding.receivesUndoableEdit = binding.undoManager.trackedOrigins.has(transaction.origin);
       const annotations = [
         sourceSyncAnnotation.of(binding),
         Transaction.remote.of(true),
         Transaction.addToHistory.of(false),
       ];
-      const regions = changedRegions(event.delta).flatMap((region) =>
-        changedLines(region, before, after),
-      );
+      const regions = changedRegions(event.delta)
+        .flatMap((region) => changedLines(region, before, after))
+        .flatMap((region) => changedWords(region, before, after));
       if (binding.format === 'markdown') {
         receiveMarkdownChanges(view, regions, before, after, annotations);
         return;
       }
       const changes = editorChangesFor(regions, before, after);
-      if (changes.length > 0) view.dispatch({ changes, annotations });
+      if (changes.length > 0) dispatchRemoteChanges(view, changes, annotations);
     };
     binding.ytext.observe(this.#observer);
   }
@@ -748,6 +804,7 @@ function isRelativeRange(value: unknown): value is RelativeRange {
 class UndoSelections implements PluginValue {
   readonly #binding: TextSourceBinding;
   readonly #onAdded: (event: UndoStackEvent) => void;
+  readonly #onStepRecorded: (event: UndoStackEvent) => void;
   readonly #onPopped: (event: UndoStackEvent) => void;
   #beforeChange: RelativeRange | null = null;
 
@@ -760,6 +817,10 @@ class UndoSelections implements PluginValue {
           : this.#beforeChange;
       if (!changedParentTypes?.has(binding.ytext) || selection === null) return;
       if (!stackItem.meta.has(this)) stackItem.meta.set(this, selection);
+    };
+    this.#onStepRecorded = ({ origin }) => {
+      if (origin === binding || this.#beforeChange === null) return;
+      this.#beforeChange = binding.relativeRange(view.state.selection.main);
     };
     this.#onPopped = ({ stackItem }) => {
       const stored = stackItem.meta.get(this);
@@ -777,18 +838,23 @@ class UndoSelections implements PluginValue {
       this.#beforeChange = binding.relativeRange(view.state.selection.main);
     };
     binding.undoManager.on('stack-item-added', this.#onAdded);
+    binding.undoManager.on('stack-item-added', this.#onStepRecorded);
+    binding.undoManager.on('stack-item-updated', this.#onStepRecorded);
     binding.undoManager.on('stack-item-popped', this.#onPopped);
     binding.undoManager.addTrackedOrigin(binding);
   }
 
   update(update: ViewUpdate): void {
-    if (!update.selectionSet) return;
-    if (update.transactions[0]?.annotation(sourceSyncAnnotation) === this.#binding) return;
+    if (update.transactions[0]?.annotation(sourceSyncAnnotation) === this.#binding) {
+      if (this.#binding.receivesUndoableEdit || this.#beforeChange === null) return;
+    } else if (!update.selectionSet) return;
     this.#beforeChange = this.#binding.relativeRange(update.state.selection.main);
   }
 
   destroy(): void {
     this.#binding.undoManager.off('stack-item-added', this.#onAdded);
+    this.#binding.undoManager.off('stack-item-added', this.#onStepRecorded);
+    this.#binding.undoManager.off('stack-item-updated', this.#onStepRecorded);
     this.#binding.undoManager.off('stack-item-popped', this.#onPopped);
     this.#binding.undoManager.removeTrackedOrigin(this.#binding);
   }

@@ -157,21 +157,26 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     expect(ytext.toString()).toBe('aQb!');
   });
 
-  test('a peer replacing the selected character before Undo leaves Redo on the selection Undo began with', () => {
-    const { doc, view } = mountMarkdown('p\r\nabc');
-    typeInSource(view, '!');
-    selectForwards(view, 'b');
-    applyRemoteSourceEdit(doc, (text) => {
-      const at = text.toString().indexOf('b');
-      text.delete(at, 1);
-      text.insert(at, 'YZ');
-    });
-    expect(selectedText(view)).toBe('YZ');
-    const whenUndoBegan = selectionOf(view);
+  test('a peer replacing some or all of the selected text before Undo leaves Redo on the selection Undo began with', () => {
+    for (const [selected, stillSelected] of [
+      ['bc', 'YZc'],
+      ['b', ''],
+    ] as const) {
+      const { doc, view } = mountMarkdown('p\r\nabc');
+      typeInSource(view, '!');
+      selectForwards(view, selected);
+      applyRemoteSourceEdit(doc, (text) => {
+        const at = text.toString().indexOf('b');
+        text.delete(at, 1);
+        text.insert(at, 'YZ');
+      });
+      expect(selectedText(view)).toBe(stillSelected);
+      const whenUndoBegan = selectionOf(view);
 
-    runSourceUndo(view);
-    runSourceRedo(view);
+      runSourceUndo(view);
+      runSourceRedo(view);
 
-    expect(selectionOf(view)).toEqual(whenUndoBegan);
+      expect(selectionOf(view)).toEqual(whenUndoBegan);
+    }
   });
 });

@@ -201,11 +201,11 @@ describe('Backspace deletes what is shown as selected after someone else edits b
   );
 
   test.each(MINE_AND_THEIRS)('when they split them again with Undo: %s', async (how) => {
-    const { me, peer, disconnect, reconnect } = openForTwo('a\rQ\nbc');
+    const { me, peer, disconnect, reconnect } = openForTwo('a\rQ\nbcd');
     await placeCaret(peer, 2, `${SELECT_NEXT}{Backspace}`);
-    await expectSource('a\r\nbc', me, peer);
-    await placeCaret(me, 2, SELECT_NEXT);
-    expect(selectionOf(me).selected).toBe('b');
+    await expectSource('a\r\nbcd', me, peer);
+    await placeCaret(me, 2, SELECT_NEXT.repeat(2));
+    expect(selectionOf(me).selected).toBe('bc');
 
     if (how !== MINE_AND_THEIRS[0]) disconnect();
     peer.view.focus();
@@ -213,15 +213,15 @@ describe('Backspace deletes what is shown as selected after someone else edits b
     await placeCaret(peer, 3, `${SELECT_NEXT}X`);
     reconnect();
 
-    await expectSource('a\rQ\nXc', me, peer);
+    await expectSource('a\rQ\nXcd', me, peer);
     me.view.focus();
-    expect(selectionOf(me)).toEqual({ from: 4, to: 5, selected: 'X' });
+    expect(selectionOf(me)).toEqual({ from: 4, to: 6, selected: 'Xc' });
     await userEvent.keyboard('{Backspace}');
-    await expectSource('a\rQ\nc', me, peer);
+    await expectSource('a\rQ\nd', me, peer);
     await userEvent.keyboard(UNDO);
-    await expectSource('a\rQ\nXc', me, peer);
+    await expectSource('a\rQ\nXcd', me, peer);
     await userEvent.keyboard(REDO);
-    await expectSource('a\rQ\nc', me, peer);
+    await expectSource('a\rQ\nd', me, peer);
   });
 
   test('and keeps their words typed right before a selected line break', async () => {

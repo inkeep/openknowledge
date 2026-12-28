@@ -349,7 +349,11 @@ export function SourceEditor({
                 }),
                 EditorView.updateListener.of((update) => {
                   if (!update.selectionSet && !update.docChanged) return;
-                  if (update.selectionSet && sourceModeActiveRef.current) {
+                  const selectedByPerson = update.transactions.some(
+                    (transaction) =>
+                      transaction.selection && !transaction.annotation(Transaction.remote),
+                  );
+                  if (selectedByPerson && sourceModeActiveRef.current) {
                     markHumanPresenceActivity(resolvedPath);
                   }
                   if (selectionStatsTimer !== null) clearTimeout(selectionStatsTimer);

@@ -1469,6 +1469,92 @@ describe('a writer’s caret while another writer edits the page', () => {
   });
 });
 
+describe('when a peer wraps a paragraph', () => {
+  const line = 'The ferry leaves the island after lunch.';
+  const wrap = (text: string) => text.replace(' ferry', '\nferry').replace(' after', '\nafter');
+
+  test('typing replaces only the selected word and continues at the caret after a join', () => {
+    const [writer, peer] = writersOn(line);
+    const at = line.indexOf('island');
+    select(writer, [0, at], [0, at + 'island'.length]);
+
+    rearrangeBlocks(peer, [wrap(line)]);
+    expect(selectedTextOf(writer)).toBe('island');
+    type(writer, 'dock');
+    rearrangeBlocks(peer, [line.replace('island', 'dock')]);
+    type(writer, 's');
+
+    expect(freshReader(peer)).toEqual([line.replace('island', 'docks')]);
+  });
+
+  test('Undo and Redo keep each edit in its sentence and leave the other writer’s breaks', () => {
+    const [writer, peer] = writersOn(`Schedule.\n\n${line}\n`, { withUndo: true });
+    const nextStep = eachChangeOneUndoStep(writer);
+    typeAtEndOfBlock(writer, 0, ' Updated.');
+    nextStep();
+    placeCaret(writer, 1, line.indexOf('leaves'));
+    type(writer, 'usually ');
+    nextStep();
+    const longer = line.replace('leaves', 'usually leaves');
+    const at = longer.indexOf('island');
+    select(writer, [1, at], [1, at + 'island'.length]);
+    type(writer, 'dock');
+    const final = longer.replace('island', 'dock');
+
+    rearrangeBlocks(peer, [0, wrap(final)]);
+    undo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['Schedule. Updated.', wrap(longer)]);
+    undo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['Schedule. Updated.', wrap(line)]);
+    undo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['Schedule.', wrap(line)]);
+    redo(writer.editor.state);
+    redo(writer.editor.state);
+    redo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['Schedule. Updated.', wrap(final)]);
+    undo(peer.editor.state);
+    expect(freshReader(writer)).toEqual(['Schedule. Updated.', final]);
+  });
+
+  test('Undo puts a replaced word back behind the break that the peer put in front of it', () => {
+    const [writer, peer] = writersOn('A cat sits here.', { withUndo: true });
+    select(writer, [0, 2], [0, 5]);
+    type(writer, 'dog');
+
+    rearrangeBlocks(peer, ['A\ndog sits\nhere.']);
+    undo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['A\ncat sits\nhere.']);
+    redo(writer.editor.state);
+    expect(freshReader(peer)).toEqual(['A\ndog sits\nhere.']);
+  });
+
+  test.each([true, false])(
+    'words typed where the peer puts a break in place of others stay on their line, the typist’s client first: %s',
+    (typistFirst) => {
+      const [first, second] = writersOn('One, obsolete: two.');
+      first.doc.clientID = 1;
+      second.doc.clientID = 2;
+      const [writer, peer] = typistFirst ? [first, second] : [second, first];
+      beforeEitherHearsTheOther(() => {
+        placeCaret(writer, 0, 'One'.length);
+        type(writer, ' more');
+        rearrangeBlocks(peer, ['One\ntwo.']);
+      });
+      expect(freshReader(peer)).toEqual(['One more\ntwo.']);
+    },
+  );
+
+  test('a selected word keeps to itself when the peer wraps right before it', () => {
+    const [writer, peer] = writersOn('Meet before lunch and send it.');
+    select(writer, [0, 12], [0, 17]);
+
+    rearrangeBlocks(peer, ['Meet before\nlunch and\nsend it.']);
+    expect(selectedTextOf(writer)).toBe('lunch');
+    type(writer, 'dinner');
+    expect(freshReader(peer)).toEqual(['Meet before\ndinner and\nsend it.']);
+  });
+});
+
 describe('a position held on a letter while another writer edits the page', () => {
   function holdBeforeLetter(writer: Writer, pos: number): () => number | null {
     const sync = ySyncPluginKey.getState(writer.editor.state);

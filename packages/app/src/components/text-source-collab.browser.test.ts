@@ -24,7 +24,7 @@ function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
   ytext.insert(0, text);
   const peerDoc = new Y.Doc();
   Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(localDoc));
-  peerDoc.on('update', (update: Uint8Array) => Y.applyUpdate(localDoc, update));
+  peerDoc.on('update', (update: Uint8Array) => Y.applyUpdate(localDoc, update, 'peer'));
   const peerText = peerDoc.getText('source');
   const strayDoc = new Y.Doc();
 
@@ -42,6 +42,7 @@ function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
   const strayAwareness = new Awareness(strayDoc);
   strayAwareness.setLocalStateField('user', { name: 'Ines', color: '#16a34a' });
 
+  const undoManager = new Y.UndoManager(ytext);
   const host = document.createElement('div');
   document.body.append(host);
   const view = new EditorView({
@@ -49,9 +50,10 @@ function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
     state: EditorState.create({
       doc: editorTextForSource(ytext.toString()),
       extensions: [
+        EditorState.allowMultipleSelections.of(true),
         format === 'markdown'
-          ? markdownSourceCollab(ytext, new Y.UndoManager(ytext))
-          : textSourceCollab(ytext, localAwareness, { undoManager: new Y.UndoManager(ytext) }),
+          ? markdownSourceCollab(ytext, undoManager)
+          : textSourceCollab(ytext, localAwareness, { undoManager }),
       ],
     }),
   });
@@ -87,6 +89,25 @@ function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
     sourceText: () => ytext.toString(),
     peerAwareness,
     peerText,
+    replaceAsPeer: (text: string) =>
+      peerDoc.transact(() => {
+        peerText.delete(0, peerText.length);
+        peerText.insert(0, text);
+      }),
+    editInDiagram: (...renames: [label: string, renamed: string][]) => {
+      undoManager.addTrackedOrigin('diagram');
+      undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+      undoManager.stopCapturing();
+      for (const [label, renamed] of renames) {
+        const from = ytext.toString().indexOf(label);
+        localDoc.transact(() => {
+          ytext.delete(from, label.length);
+          ytext.insert(from, renamed);
+        }, 'diagram');
+      }
+    },
+    undo: () => undoManager.undo(),
+    redo: () => undoManager.redo(),
     peerCaretAt,
     publishStray,
     caretLabels,
@@ -267,3 +288,89 @@ test.for(['text', 'markdown'] as const)(
     expect(view.state.doc.toString()).toBe('\n🟢 done');
   },
 );
+
+test.for(['text', 'markdown'] as const)(
+  'a peer can rewrite both sides of a selection or caret without moving the next edit (%s)',
+  (format) => {
+    const { view, replaceAsPeer, sourceText, undo } = mountTextEditor(
+      'Red boats sail east.',
+      format,
+    );
+    view.dispatch({ selection: EditorSelection.range(9, 4) });
+    replaceAsPeer('Blue boats sail west.');
+    expect(view.state.selection.main).toMatchObject({ anchor: 10, head: 5 });
+    view.dispatch({ selection: EditorSelection.cursor(10) });
+    replaceAsPeer('Blue\r\nboats sail\r\nwest.');
+    expect(view.state.doc.toString()).toBe('Blue\nboats sail\nwest.');
+    view.dispatch(view.state.replaceSelection('?'));
+    expect(sourceText()).toBe('Blue\r\nboats? sail\r\nwest.');
+    undo();
+    view.dispatch(view.state.replaceSelection('!'));
+    expect(sourceText()).toBe('Blue\r\nboats! sail\r\nwest.');
+  },
+);
+
+test.for(
+  (['text', 'markdown'] as const).flatMap((format) =>
+    [
+      { selected: 'boats', rewritten: 'Welcome.', typed: 'Welcome+.' },
+      { selected: 'boats', rewritten: 'Red ships sail.', typed: 'Red ships+ sail.' },
+      { selected: 'boats', rewritten: 'New words here.', typed: 'New words+ here.' },
+      { selected: 'Red boats sail', rewritten: 'New words here.', typed: 'New words here+.' },
+      { selected: 'Red boats sail.', rewritten: 'New words here.', typed: 'New words here.+' },
+      { selected: 'Red', rewritten: 'Welcome.', typed: 'Welcome+.' },
+      { selected: 'boats sail', rewritten: 'Red boats.', typed: 'Red +.' },
+    ].map((change) => ({ format, ...change })),
+  ),
+)(
+  'typing over "$selected" after a peer made it "$rewritten" keeps the words of the peer ($format)',
+  ({ format, selected, rewritten, typed }) => {
+    const text = 'Red boats sail.';
+    const { view, replaceAsPeer, sourceText } = mountTextEditor(text, format);
+    const from = text.indexOf(selected);
+    view.dispatch({ selection: EditorSelection.range(from, from + selected.length) });
+    replaceAsPeer(rewritten);
+
+    view.dispatch(view.state.replaceSelection('+'));
+
+    expect(sourceText()).toBe(typed);
+  },
+);
+
+test.for(['text', 'markdown'] as const)(
+  'a peer replacing one of several selected passages leaves the others selected (%s)',
+  (format) => {
+    const { view, replaceAsPeer, sourceText } = mountTextEditor('Red boats  sail east.', format);
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.range(4, 9), EditorSelection.range(9, 11), EditorSelection.range(16, 20)],
+        2,
+      ),
+    });
+    replaceAsPeer('Red ships  sail east.');
+    expect(view.state.selection.main).toMatchObject({ from: 16, to: 20 });
+
+    view.dispatch(view.state.replaceSelection('+'));
+
+    expect(sourceText()).toBe('Red ships++sail +.');
+  },
+);
+
+test('Undo and Redo of edits made in the diagram bring back the selection from before each of them', () => {
+  const { view, sourceText, editInDiagram, undo, redo } = mountTextEditor('A[Start] --> B[End]');
+  const place = () => {
+    const { from, to } = view.state.selection.main;
+    return [sourceText(), from, to];
+  };
+  view.dispatch({ selection: EditorSelection.range(2, 7) });
+  editInDiagram(['End', 'Close'], ['Start', 'Begin']);
+  editInDiagram(['Close', 'Stop']);
+  expect(place()).toEqual(['A[Begin] --> B[Stop]', 7, 7]);
+
+  undo();
+  expect(place()).toEqual(['A[Begin] --> B[Close]', 7, 7]);
+  undo();
+  expect(place()).toEqual(['A[Start] --> B[End]', 2, 7]);
+  redo();
+  expect(place()).toEqual(['A[Begin] --> B[Close]', 7, 7]);
+});

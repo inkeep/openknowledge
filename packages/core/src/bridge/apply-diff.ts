@@ -197,6 +197,46 @@ function insertThenDelete(
   if (deleteLen > 0) ytext.delete(offset + inserted.length, deleteLen);
 }
 
+function replaceWhitespace(
+  ytext: TextEdits,
+  offset: number,
+  before: string,
+  after: string,
+): boolean {
+  const edits: { at: number; insert: string; count: number }[] = [];
+  let changedRuns = 0;
+  let i = 0;
+  let j = 0;
+  while (i < before.length || j < after.length) {
+    const start = i;
+    const at = j;
+    while (/\s/.test(before.charAt(i))) i++;
+    while (/\s/.test(after.charAt(j))) j++;
+    if (before[i] !== after[j]) return false;
+    if (i !== start || j !== at) {
+      const old = before.slice(start, i);
+      const next = after.slice(at, j);
+      const { prefixLen, suffixLen } = commonEdges(old, next);
+      const removed = old.slice(prefixLen, old.length - suffixLen);
+      const insert = next.slice(prefixLen, next.length - suffixLen);
+      if (removed || insert) changedRuns++;
+      if (changedRuns > 256) return false;
+      if (removed.includes('\n')) {
+        const lineEnd = /^[ \t]*\r?\n(?=[ \t]*$)/.exec(old)?.[0].length;
+        if (lineEnd === undefined || !/^[ \t]+$/.test(next)) return false;
+        const first = lineEnd === old.length ? old.search(/\r?\n/) : lineEnd;
+        edits.push({ at: at + first, insert: next, count: old.length - first });
+        edits.push({ at, insert: '', count: first });
+      } else if (removed || insert)
+        edits.push({ at: at + prefixLen, insert, count: removed.length });
+    }
+    i++;
+    j++;
+  }
+  for (const edit of edits) insertThenDelete(ytext, offset + edit.at, edit.insert, edit.count);
+  return true;
+}
+
 export function replaceKeepingCommonEdges(
   ytext: TextEdits,
   offset: number,
@@ -205,6 +245,11 @@ export function replaceKeepingCommonEdges(
 ): void {
   let { prefixLen, suffixLen } = commonEdges(removed, added);
   const deleteEnd = removed.length - suffixLen;
+  const start = removed.slice(0, prefixLen).trimEnd().length;
+  const tail = removed.slice(deleteEnd).trimStart().length;
+  const before = removed.slice(start, removed.length - tail);
+  const after = added.slice(start, added.length - tail);
+  if (before && after && replaceWhitespace(ytext, offset + start, before, after)) return;
   const anchorsMidLine =
     deleteEnd > 0 &&
     removed.charCodeAt(deleteEnd - 1) !== NEWLINE &&
