@@ -171,6 +171,14 @@ test.for([
       setup: `Object.defineProperty(navigator, 'onLine', { value: false })`,
     },
     {
+      visit: 'a visit that goes offline while waiting to reload',
+      setup: `const schedule = window.setTimeout;
+        window.setTimeout = (run, delay) => {
+          Object.defineProperty(navigator, 'onLine', { value: false });
+          schedule(run, delay);
+        }`,
+    },
+    {
       visit: 'a visit the person is leaving',
       setup: `window.dispatchEvent(new Event('beforeunload'))`,
     },
@@ -182,7 +190,7 @@ test.for([
     shown: FRENCH,
   })),
 ])(
-  'when the app cannot be loaded, a $shell page on $visit shows Reload and the support address in its language as soon as they are there, after a $way',
+  'when the app cannot be loaded, a $shell page on $visit shows Reload and the support address in its language after recovery ends ($way)',
   async ({ shell, stored, setup, way, shown }) => {
     sessionStorage.removeItem(RELOADED);
     onTestFinished(() => sessionStorage.removeItem(RELOADED));
@@ -197,12 +205,19 @@ test.for([
     localStorage.setItem(LANGUAGE_CACHE_STORAGE_KEY, JSON.stringify(stored));
 
     const firstPiece = (await commands.launcherStartup()).replace(/<\/?template[^>]*>/g, '');
+    const advanceClock = `
+      window.setTimeout = (run, delay) => {
+        window.name = String(Number(window.name) + delay);
+        queueMicrotask(run);
+      };
+    `;
     const failure = await onceInFrame(
-      `<html lang="en"><meta name="ok-shell" content="${shell}"><script>Object.defineProperty(navigator, 'languages', { value: ['fr-CA'] })</script><script data-entry="${ENTRY}">${script}</script><script>${setup}</script><body><div id="root">${firstPiece}</div>${RECOVERY}<script type="module" src="${ENTRY}"></script>`,
+      `<html lang="en"><meta name="ok-shell" content="${shell}"><script>Object.defineProperty(navigator, 'languages', { value: ['fr-CA'] })</script><script data-entry="${ENTRY}">${script}</script><script>${advanceClock}${setup}</script><body><div id="root">${firstPiece}</div>${RECOVERY}<script type="module" src="${ENTRY}"></script>`,
       '#root button',
       (reload, page) => {
         const panel = page.document.querySelector('main');
         return {
+          waited: Number(page.name),
           page: page.document.documentElement.lang,
           lang: panel?.lang,
           dir: panel?.dir,
@@ -218,6 +233,67 @@ test.for([
       },
     );
 
-    expect(failure).toEqual({ ...shown, opacity: '1', way });
+    const { waited, ...panel } = failure;
+    expect(panel).toEqual({ ...shown, opacity: '1', way });
+    if (way === 'reload') {
+      expect(waited).toBeGreaterThanOrEqual(55_000);
+      expect(waited).toBeLessThanOrEqual(60_000);
+    } else expect(waited).toBe(0);
+  },
+);
+
+test.for([
+  {
+    during: 'a tap and a modifier key',
+    act: (page: Window) => {
+      page.document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      page.document.body.dispatchEvent(new Event('click', { bubbles: true }));
+      page.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    },
+    outcome: 'reloads',
+  },
+  {
+    during: 'text typed into a report that was closed again',
+    act: (page: Window) => {
+      const note = page.document.createElement('textarea');
+      page.document.body.append(note);
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      note.remove();
+    },
+    outcome: 'keeps the page',
+  },
+  {
+    during: 'a dialog that is still empty',
+    act: (page: Window) => {
+      const dialog = page.document.createElement('div');
+      dialog.role = 'dialog';
+      page.document.body.append(dialog);
+    },
+    outcome: 'keeps the page',
+  },
+])(
+  'a first Cloud page that waits to be loaded again $outcome after $during',
+  async ({ act, outcome }) => {
+    sessionStorage.removeItem(RELOADED);
+    onTestFinished(() => sessionStorage.removeItem(RELOADED));
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes({ pathname: ENTRY, contentType: 'text/javascript', body: '' });
+
+    const seen = await onceInFrame(
+      `<meta name="ok-shell" content="${CLOUD_WEB_SHELL_META_CONTENT}"><script data-entry="${ENTRY}">${script}</script><body><script type="module" src="${ENTRY}"></script>`,
+      'script[type="module"]',
+      async (_, page) => {
+        const { frameElement } = page;
+        if (frameElement === null) throw new Error('The page is not in a frame');
+        await settled(frameElement, 'load');
+        return new Promise((resolve) => {
+          frameElement.addEventListener('load', () => resolve('reloads'), { once: true });
+          page.__OK_RETRY_STARTUP__?.(() => resolve('keeps the page'));
+          act(page);
+        });
+      },
+    );
+
+    expect(seen).toBe(outcome);
   },
 );

@@ -102,7 +102,8 @@
   document.head.append(link);
 })();
 (() => {
-  if (window.okDesktop || !document.querySelector('meta[name="ok-shell"]')) return;
+  const shell = document.querySelector('meta[name="ok-shell"]');
+  if (window.okDesktop || !shell) return;
 
   const entry = document.currentScript?.dataset.entry;
   const fallback = document.currentScript?.dataset.fallbackEntry;
@@ -119,27 +120,62 @@
 
   const entryUrl = new URL(entry, document.baseURI).href;
   const RELOADED = 'ok-startup-reloaded-v1';
-  let leaving = false;
-  const onLeaving = () => {
-    leaving = true;
+  const startup = new AbortController();
+  const { signal } = startup;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
   };
-  window.addEventListener('beforeunload', onLeaving);
-  const reloadOnce = () => {
-    if (leaving || !navigator.onLine) return false;
+  for (const type of ['beforeunload', 'pagehide', 'input'])
+    window.addEventListener(type, stop, { capture: true, signal });
+  const canReload = () =>
+    !stopped &&
+    navigator.onLine &&
+    !document.querySelector('[role="dialog"], [role="alertdialog"]');
+  const retryStartup = (failed) => {
+    if (!canReload()) return failed();
     try {
-      if (sessionStorage.getItem(RELOADED) !== null) return false;
-      sessionStorage.setItem(RELOADED, '1');
+      const attempt = Number(sessionStorage.getItem(RELOADED));
+      const delay = [0, 3000, 8000, 15000, 16000, 15000][attempt];
+      if (delay === undefined) return failed();
+      sessionStorage.setItem(RELOADED, String(attempt + 1));
+      setTimeout(() => {
+        if (canReload()) window.location.reload();
+        else failed();
+      }, delay);
     } catch {
-      return false;
+      failed();
     }
-    window.location.reload();
-    return true;
   };
   const onStarted = () => {
-    window.removeEventListener('beforeunload', onLeaving);
+    stop();
+    startup.abort();
+    delete window.__OK_RETRY_STARTUP__;
     try {
       sessionStorage.removeItem(RELOADED);
     } catch {}
+  };
+  const onEntryLoaded = () => {
+    if (shell.content !== 'cloud-web') return onStarted();
+    window.__OK_RETRY_STARTUP__ = retryStartup;
+    window.addEventListener('ok:startup-drawn', onStarted, { signal });
+    window.addEventListener(
+      'vite:preloadError',
+      ({ payload }) => {
+        if (!(payload instanceof Error)) return;
+        const url = /is not a valid JavaScript MIME type for module script '([^']+)'/.exec(
+          payload.message,
+        )?.[1];
+        if (url?.startsWith(`${location.origin}/assets/`)) fetch(url).catch(() => {});
+        if (
+          /^(Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed)/.test(
+            payload.message,
+          )
+        )
+          payload.message = `Cloud startup: ${payload.message}`;
+      },
+      { signal },
+    );
   };
   const onStartupResult = (event) => {
     const script = event.target;
@@ -154,7 +190,7 @@
     document.removeEventListener('load', onStartupResult, true);
     document.removeEventListener('error', onStartupResult, true);
     if (event.type === 'load') {
-      onStarted();
+      onEntryLoaded();
       return;
     }
 
@@ -166,26 +202,27 @@
     retry.nonce = script.nonce;
     retry.dataset.okStartupRetry = '';
     retry.src = fallback || script.src;
-    retry.addEventListener('load', onStarted);
+    retry.addEventListener('load', onEntryLoaded);
     retry.addEventListener('error', (retryError) => {
-      if (!retryError.isTrusted || retryError.target !== retry || reloadOnce()) return;
-
-      const template = document.getElementById('ok-cloud-startup-recovery');
-      const panel = document.getElementById('ok-cloud-startup-panel');
-      if (template instanceof HTMLTemplateElement && panel) {
-        const copy = JSON.parse(template.dataset.messages);
-        const lang = window.__OK_STARTUP_LOCALE__;
-        const locale = Object.hasOwn(copy, lang) ? lang : 'en';
-        const [reload, reportBug] = template.content.cloneNode(true).children;
-        panel.className = template.dataset.panelClass;
-        panel.lang = locale;
-        panel.dir = (locale === lang && document.documentElement.dir) || 'ltr';
-        reload.textContent = copy[locale].reload;
-        reload.addEventListener('click', () => window.location.reload());
-        reportBug.textContent = copy[locale].reportBug;
-        panel.append(reload, reportBug);
-        panel.querySelector('[role="status"]').textContent = copy[locale].status;
-      }
+      if (!retryError.isTrusted || retryError.target !== retry) return;
+      retryStartup(() => {
+        const template = document.getElementById('ok-cloud-startup-recovery');
+        const panel = document.getElementById('ok-cloud-startup-panel');
+        if (template instanceof HTMLTemplateElement && panel) {
+          const copy = JSON.parse(template.dataset.messages);
+          const lang = window.__OK_STARTUP_LOCALE__;
+          const locale = Object.hasOwn(copy, lang) ? lang : 'en';
+          const [reload, reportBug] = template.content.cloneNode(true).children;
+          panel.className = template.dataset.panelClass;
+          panel.lang = locale;
+          panel.dir = (locale === lang && document.documentElement.dir) || 'ltr';
+          reload.textContent = copy[locale].reload;
+          reload.addEventListener('click', () => window.location.reload());
+          reportBug.textContent = copy[locale].reportBug;
+          panel.append(reload, reportBug);
+          panel.querySelector('[role="status"]').textContent = copy[locale].status;
+        }
+      });
     });
     document.head.append(retry);
   };

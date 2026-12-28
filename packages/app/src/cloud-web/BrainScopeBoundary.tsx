@@ -27,6 +27,10 @@ export function BrainScopeBoundary({
     else markBrainScopeLeaving();
   }, [current]);
 
+  useLayoutEffect(() => {
+    if (current && ready) window.dispatchEvent(new Event('ok:startup-drawn'));
+  }, [current, ready]);
+
   useEffect(() => {
     if (current || !ready) return;
     // precedent #project-scope-as-one-unit: this effect runs after the old project's cleanups and before the new one mounts.

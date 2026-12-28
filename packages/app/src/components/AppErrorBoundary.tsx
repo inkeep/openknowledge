@@ -10,16 +10,26 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/base-collapsible';
+import { Spinner } from '@/components/ui/spinner';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { rememberComponentStack } from '@/lib/component-stack-registry';
 import { recordAppShellCrashTrip } from '@/lib/tab-session-restore-suppression';
+
+declare global {
+  interface Window {
+    __OK_RETRY_STARTUP__?: (failed: () => void) => void;
+  }
+}
 
 function AppErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
   const { t } = useLingui();
   const retryRef = useRef<HTMLButtonElement>(null);
   const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
   const staleChunk = isChunkLoadError(error);
+  const [retrying, setRetrying] = useState(
+    () => staleChunk && typeof window !== 'undefined' && !!window.__OK_RETRY_STARTUP__,
+  );
   const { title, summary } = staleChunk
     ? chunkLoadCopy()
     : {
@@ -28,8 +38,19 @@ function AppErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
       };
 
   useEffect(() => {
-    retryRef.current?.focus();
-  }, []);
+    if (!retrying) return retryRef.current?.focus();
+    const retry = window.__OK_RETRY_STARTUP__;
+    if (retry) retry(() => setRetrying(false));
+    else setRetrying(false);
+  }, [retrying]);
+
+  if (retrying)
+    return (
+      <Spinner
+        aria-label={t`Loading`}
+        className="absolute top-1/2 left-1/2 size-5 -translate-1/2"
+      />
+    );
 
   return (
     <div className="subtle-scrollbar flex h-dvh min-h-0 flex-col items-center justify-center-safe gap-8 overflow-y-auto p-8 text-center [&>*]:shrink-0">
