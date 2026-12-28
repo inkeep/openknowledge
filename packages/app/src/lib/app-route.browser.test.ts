@@ -14,6 +14,7 @@ import {
   isManagedHashHistoryState,
   markCurrentHashHistoryEntry,
   navigateToHash,
+  newManagedHashEntry,
   pushHashWithoutNavigation,
   readManagedHashHistoryEntry,
 } from './doc-hash';
@@ -152,6 +153,35 @@ describe('the history of a page shown without navigating', () => {
 
     pushHashWithoutNavigation('#/next', 'permanent');
     expect(readManagedHashHistoryEntry(window.history.state)).toEqual({ disposition: 'permanent' });
+  });
+
+  test('an Outline jump only returns a position on Back from that jump', async () => {
+    switchBrainScope(brainScopeFromPath('/acme/handbook/'));
+    window.history.replaceState(null, '', '/acme/handbook/~/notes.md');
+    const positions: unknown[] = [];
+    onTestFinished(
+      subscribeRoute(
+        (_from, _traversed, scroll) => positions.push(scroll?.source),
+        (_from, to) => (to === '#/notes.md#first' ? { source: 87 } : undefined),
+      ),
+    );
+
+    const settles = { timeout: 10_000 };
+    pushHashWithoutNavigation('#/notes.md#first', 'permanent');
+    pushHashWithoutNavigation('#/other.md', 'preview');
+    window.history.back();
+    await expect.poll(() => positions, settles).toEqual([undefined]);
+    window.history.back();
+    await expect.poll(() => positions, settles).toEqual([undefined, 87]);
+    window.history.forward();
+    await expect.poll(() => positions, settles).toEqual([undefined, 87, undefined]);
+
+    positions.length = 0;
+    const openedFromTheList = '/acme/handbook/~/notes.md';
+    pageHistory.push(openedFromTheList, newManagedHashEntry(pageHistory.location.state));
+    await expect.poll(() => positions, settles).toEqual([undefined]);
+    window.history.back();
+    await expect.poll(() => positions, settles).toEqual([undefined, undefined]);
   });
 
   test('showing the page already in the address adds no entry', () => {

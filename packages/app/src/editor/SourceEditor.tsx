@@ -42,6 +42,7 @@ import { SLIDE_DECK_EDITOR_SELECTOR } from './document-scrollports';
 import { type CmCacheEntry, mountCmEditor, parkCmEditor } from './editor-cache';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
+import { returnToPassageOnBack } from './heading-history';
 import { markHumanPresenceActivity } from './human-presence-activity';
 import { getMountId } from './mount-id-registry';
 import { receiveNamedPageDraft } from './named-page-draft';
@@ -540,6 +541,7 @@ export function SourceEditor({
       if (!isSourceModeActive || !hashNamesDocument(hash, documentPath)) return;
       const view = viewRef.current;
       const slug = anchorFromHash(hash);
+      if (!slug) handledHash = hash;
       if (!view || !slug) return;
       const lines = sourceHeadingLines(view.state.doc);
       const heading = findMarkdownHeading(lines, slug, view.state.doc.toString());
@@ -571,6 +573,14 @@ export function SourceEditor({
       unsubscribeRoute();
     };
   }, [documentPath, isSourceModeActive, ytext]);
+
+  useEffect(() => {
+    if (!isSourceModeActive) return;
+    return returnToPassageOnBack(documentPath, 'source', () => {
+      const view = viewRef.current;
+      return view && !hasStackedPreview(view) ? view.dom : null;
+    });
+  }, [documentPath, isSourceModeActive]);
 
   useEffect(() => {
     return subscribeToLintNav((detail) => {

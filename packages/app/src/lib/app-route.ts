@@ -23,6 +23,7 @@ import {
 const ROUTE_STATE_KEY = '__okRoute';
 const ROUTE_ADDRESS_STATE_KEY = '__okRouteAddress';
 const BACK_SKIPS_STATE_KEY = '__okBackSkips';
+export const HEADING_SCROLL_STATE_KEY = '__okHeadingScroll';
 const SETTINGS_VIEW = 'settings';
 
 const APP_VIEW_PATHS = [
@@ -197,6 +198,7 @@ function routeState(state: unknown, route: string | null, address: string): Hist
   delete next[ROUTE_STATE_KEY];
   delete next[ROUTE_ADDRESS_STATE_KEY];
   delete next[BACK_SKIPS_STATE_KEY];
+  delete next[HEADING_SCROLL_STATE_KEY];
   if (route === null) return next;
   return { ...next, [ROUTE_STATE_KEY]: route, [ROUTE_ADDRESS_STATE_KEY]: address };
 }
@@ -256,6 +258,12 @@ function writeRoute(
         : routeAddress,
   );
   const next = routeState(state, keepsPage || brainPath === null ? null : route, address);
+  if (mode === 'push' && !historyTraversalPending()) {
+    for (const { readScroll } of routeListeners) {
+      const position = readScroll?.(previousRoute, route);
+      if (position) next[HEADING_SCROLL_STATE_KEY] = position;
+    }
+  }
   if (mode === 'replace') rewriteEntry(next, address);
   else if (settingsOpen && keepsSettings && !keepsPage) {
     closeBrainSettingsInAddress();
@@ -302,13 +310,14 @@ export function dropDialogRoute(): void {
   writeRoute('replace', '', window.history.state, false);
 }
 
-type RouteListener = (previousRoute: string, traversed: boolean) => void;
+type HeadingScrollReader = (from: string, to: string) => Record<string, number> | undefined;
+type RouteListener = (from: string, traversed: boolean, scroll?: HistoryState) => void;
 
 export const pageHistory =
   typeof document === 'undefined' ? createMemoryHistory() : createBrowserHistory();
 
 const addressListeners = new Set<() => void>();
-const routeListeners = new Set<RouteListener>();
+const routeListeners = new Set<{ listener: RouteListener; readScroll?: HeadingScrollReader }>();
 // precedent #project-scope-as-one-unit app-wide: the route the listeners last heard, which every scope switch brings up to date.
 let heardRoute = '';
 
@@ -334,23 +343,26 @@ function listen<Listener>(listeners: Set<Listener>, listener: Listener): () => v
   };
 }
 
-function hearAddress(navigates: boolean, traversed = false): void {
+function hearAddress(navigates: boolean, traversed = false, returnScroll?: HistoryState): void {
   if (nobodyListens()) return;
   const previousRoute = heardRoute;
   heardRoute = currentRoute();
   if (heardRoute === previousRoute) return;
   for (const listener of addressListeners) listener();
   if (!navigates) return;
-  for (const listener of routeListeners) listener(previousRoute, traversed);
+  for (const { listener } of routeListeners) listener(previousRoute, traversed, returnScroll);
 }
 
 // precedent #project-scope-as-one-unit app-wide: the history's last location, which a refused Back announces again unchanged.
 let heardLocation = pageHistory.location;
 pageHistory.subscribe(({ action, location }) => {
   if (location === heardLocation) return;
+  const previous: unknown = heardLocation.state;
+  const scroll =
+    action.type === 'BACK' && isHistoryState(previous) && previous[HEADING_SCROLL_STATE_KEY];
   heardLocation = location;
   const traversed = action.type !== 'PUSH' && action.type !== 'REPLACE';
-  queueMicrotask(() => hearAddress(true, traversed));
+  queueMicrotask(() => hearAddress(true, traversed, isHistoryState(scroll) ? scroll : undefined));
 });
 subscribeBrainScope(() => hearAddress(false));
 
@@ -358,6 +370,9 @@ export function subscribeAddress(listener: () => void): () => void {
   return listen(addressListeners, listener);
 }
 
-export function subscribeRoute(listener: RouteListener): () => void {
-  return listen(routeListeners, listener);
+export function subscribeRoute(
+  listener: RouteListener,
+  readScroll?: HeadingScrollReader,
+): () => void {
+  return listen(routeListeners, { listener, readScroll });
 }

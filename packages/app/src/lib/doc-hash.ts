@@ -28,6 +28,7 @@ import type { DocumentIndex } from '@/editor/document-index';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
 import {
   currentRoute,
+  HEADING_SCROLL_STATE_KEY,
   historyTraversalPending,
   pageHistory,
   pushRoute,
@@ -204,6 +205,7 @@ export function newManagedHashEntry<State extends object>(
 ): State & Record<string, unknown> {
   return {
     ...state,
+    [HEADING_SCROLL_STATE_KEY]: undefined,
     [MANAGED_HASH_HISTORY_STATE_KEY]: true,
     [MANAGED_HASH_HISTORY_DISPOSITION_KEY]: undefined,
   };

@@ -4,11 +4,13 @@ import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { OUTLINE_NAV_EVENT } from '@/components/OutlinePanel';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { pushRoute } from '@/lib/app-route';
 import { hashFromDocPath, pushHashWithoutNavigation } from '@/lib/doc-hash';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
@@ -18,6 +20,7 @@ const originalUrl = window.location.href;
 const DOC_NAME = 'hash-ladder-doc';
 const DOC_PATH = storedDocumentPath('hash-ladder-doc.md');
 const HANGUL_HEADING = '한국어';
+const SETTLES = { timeout: 10_000 };
 
 interface MountedEditor {
   editor: Editor;
@@ -142,6 +145,64 @@ describe('TiptapEditor deep-link hash ladder', () => {
     if (!heading) throw new Error(`no heading rendered with id ${id}`);
     return heading;
   }
+
+  async function openLongPage(html: string): Promise<void> {
+    window.history.replaceState(null, '', `#/${DOC_NAME}`);
+    portalTarget.dataset.testid = 'editor-scroll-container';
+    portalTarget.tabIndex = -1;
+    portalTarget.style.cssText = 'height: 180px; width: 640px; overflow: auto';
+    editorEntry?.editor.commands.setContent(html);
+    await renderEditor(false);
+    await document.fonts.ready;
+  }
+
+  const paragraphs = '<p>Plant the seeds.</p>'.repeat(30);
+  const belowPaneTop = (id: string) =>
+    Math.round(
+      headingById(id).getBoundingClientRect().top - portalTarget.getBoundingClientRect().top,
+    ) + 0;
+
+  test('Back returns to a heading after a jump to the next, then to the passage before the first jump', async () => {
+    await openLongPage(`${paragraphs}<h1>Garden</h1>${paragraphs}<h1>Harvest</h1>${paragraphs}`);
+    portalTarget.scrollTop = 123;
+
+    pushRoute(`#/${DOC_NAME}#garden`);
+    await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
+    await userEvent.wheel(portalTarget, { delta: { y: 90 } });
+    await expect.poll(() => belowPaneTop('garden'), SETTLES).toBeLessThan(0);
+    pushRoute(`#/${DOC_NAME}#harvest`);
+    await expect.poll(() => belowPaneTop('harvest'), SETTLES).toBe(0);
+
+    window.history.back();
+    await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
+    editorEntry?.editor.view.dom.focus({ preventScroll: true });
+    window.history.back();
+    await expect.poll(() => portalTarget.scrollTop, SETTLES).toBe(123);
+    expect(document.activeElement).toBe(portalTarget);
+
+    const end = editorEntry?.editor.state.doc.content.size ?? 0;
+    editorEntry?.editor.commands.insertContentAt(end, '<p>A colleague adds this.</p>');
+    expect(portalTarget.textContent).toContain('A colleague adds this.');
+    expect(portalTarget.scrollTop).toBe(123);
+
+    window.history.forward();
+    await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
+  });
+
+  test('Back goes to the end of a page that has become shorter than the passage', async () => {
+    await openLongPage(`<h1>Garden</h1>${paragraphs}${paragraphs}`);
+    portalTarget.scrollTop = portalTarget.scrollHeight;
+    const passage = portalTarget.scrollTop;
+    pushRoute(`#/${DOC_NAME}#garden`);
+    await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
+
+    editorEntry?.editor.commands.setContent(`<h1>Garden</h1>${paragraphs}`);
+    const end = () => portalTarget.scrollHeight - portalTarget.clientHeight;
+    expect(end()).toBeLessThan(passage);
+    window.history.back();
+    await expect.poll(() => portalTarget.scrollTop, SETTLES).toBeGreaterThan(0);
+    await expect.poll(() => end() - portalTarget.scrollTop, SETTLES).toBeLessThanOrEqual(1);
+  });
 
   test('scrolls the hash anchor into view in visual mode', async () => {
     await renderEditor(false);

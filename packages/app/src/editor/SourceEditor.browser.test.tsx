@@ -17,10 +17,11 @@ import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { pushRoute } from '@/lib/app-route';
 import type { BrainListing } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { hashFromDocPath } from '@/lib/doc-hash';
+import { hashFromDocPath, pushHashWithoutNavigation } from '@/lib/doc-hash';
 import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { i18n } from '@/lib/i18n';
 import {
@@ -515,6 +516,54 @@ describe('SourceEditor outline navigation', () => {
       window.dispatchEvent(new CustomEvent(OUTLINE_NAV_EVENT, { detail }));
     });
   }
+
+  test('Back in Markdown returns to a heading after a jump to the next, then to the passage before the first jump', async () => {
+    const settles = { timeout: 10_000 };
+    const documentPath = 'garden.md';
+    const original = window.location.href;
+    onTestFinished(() => window.history.replaceState(null, '', original));
+    window.history.replaceState(null, '', pageHash(documentPath));
+    const body = 'Notes\n'.repeat(35);
+    const { provider, ytext } = makeProvider(
+      documentPath,
+      `${body}## First\n${body}## Last\n${body}`,
+    );
+    const { container } = render(
+      <div>
+        <Harness provider={provider} ytext={ytext} wordWrap />
+      </div>,
+    );
+    container.dataset.testid = 'editor-scroll-container';
+    container.style.cssText = 'height: 180px; overflow: auto';
+    const view = EditorView.findFromDOM(await findCmContent(container));
+    if (!view) throw new Error('Source editor unavailable');
+    const caret = () => view.state.selection.main.head;
+    const first = ytext.toString().indexOf('## First');
+    container.scrollTop = 87;
+
+    pushHashWithoutNavigation(pageHash(documentPath, 'first'), 'permanent');
+    await dispatchOutlineNav(documentPath, 0, 'first');
+    await expect.poll(() => container.scrollTop, settles).toBeGreaterThan(300);
+    const atFirst = container.scrollTop;
+    container.scrollTop += 90;
+    pushRoute(pageHash(documentPath, 'last'));
+    await expect.poll(() => container.scrollTop, settles).toBeGreaterThan(atFirst + 300);
+
+    window.history.back();
+    await expect.poll(() => container.scrollTop, settles).toBe(atFirst);
+    expect(caret()).toBe(first);
+    window.history.back();
+    await expect.poll(() => container.scrollTop, settles).toBe(87);
+
+    view.dispatch({ selection: EditorSelection.cursor(0) });
+    await act(async () => ytext.insert(ytext.length, 'A colleague adds this.'));
+    expect(view.state.doc.toString()).toMatch(/A colleague adds this\.$/);
+    expect(caret()).toBe(0);
+    expect(container.scrollTop).toBe(87);
+
+    window.history.forward();
+    await expect.poll(() => container.scrollTop, settles).toBe(atFirst);
+  });
 
   test('heading hash traversal preserves duplicate-heading ordinals and ignores other documents', async () => {
     const documentPath = 'source-outline-history.md';

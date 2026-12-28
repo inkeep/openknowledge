@@ -124,6 +124,7 @@ import { SkillPathLinks } from './extensions/skill-path-links';
 import { StepsEndAtRestore } from './extensions/steps-end-at-restore';
 import { cachedUserMentionName } from './extensions/user-mention';
 import { headerHeightOverBodyRow } from './frozen-header-geometry';
+import { returnToPassageOnBack } from './heading-history';
 import { startHeadingLanding } from './heading-landing';
 import {
   markHumanPresenceActivity,
@@ -1537,6 +1538,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       stopRepeatNav();
     };
   }, [provider, editor, documentPath, activePath, isSourceMode]);
+
+  useEffect(() => {
+    if (isSourceMode) return;
+    return returnToPassageOnBack(documentPath, 'wysiwyg', () => getEditorView(editor)?.dom);
+  }, [editor, documentPath, isSourceMode]);
 
   useEffect(() => {
     if (isSourceMode) return;
