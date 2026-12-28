@@ -1,4 +1,6 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import {
   afterEach,
@@ -12,6 +14,7 @@ import {
   vi,
 } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { setPresentedBrainAccess } from '@/cloud-web/file-access';
 import { __resetCommentsAvailabilityForTests, setCommentsAvailable } from '@/comments/provider';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -151,6 +154,32 @@ test('a mention is loading until the brain can be asked and has answered', async
   release(ALEX);
   await expect.poll(names).toEqual(['Alex Rivera']);
   expect(chips()[0]?.hasAttribute('aria-busy')).toBe(false);
+});
+
+test('somebody invited to one page reads "Team member" at once, and nobody is asked', async () => {
+  __resetCommentsAvailabilityForTests();
+  const brainPath = '/acme/minutes';
+  switchBrainScope({ brainPath });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  setPresentedBrainAccess(brainPath, {
+    kind: 'file',
+    principalId: 'usr_4pq8vn2wt6pd',
+    workspaceId: '33333333-2222-4333-8444-555555555555',
+    brainId: '11111111-2222-4333-8444-555555555555',
+    documentId: '22222222-2222-4333-8444-555555555555',
+    path: storedDocumentPath('minutes.md'),
+    documentPath: 'minutes.md',
+    docExt: '.md',
+    capabilities: documentCapabilities({ kind: 'file_share', workspaceReadOnly: false })
+      .capabilities,
+  });
+  const asked = offerPeople(ALEX);
+
+  await openPage(`Budget ${mention(ALEX)}`, { editable: false });
+
+  expect(names()).toEqual(['Team member']);
+  expect(chips()[0]?.hasAttribute('aria-busy')).toBe(false);
+  expect(asked).not.toHaveBeenCalled();
 });
 
 const LEFT = { ...SAM, removed: true };

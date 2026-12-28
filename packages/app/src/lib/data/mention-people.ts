@@ -29,7 +29,7 @@ import {
 import { requirePublicApiClient } from '@/lib/brain-api-support';
 import { brainCapabilities, isCloudHost, subscribeBrowserBrain } from '@/lib/brain-capabilities';
 import { brainDirectoryScope, subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
-import { isBrainGuest } from '@/lib/brain-guest';
+import { hasSinglePageAccess, isBrainGuest } from '@/lib/brain-guest';
 import { connectLocalApi } from '@/lib/local-api-client';
 import {
   presentedPendingBrain,
@@ -58,16 +58,20 @@ const STORED_FOR_MS = 7 * 86_400_000;
 
 export const PENDING_MENTION_NAME = '…';
 
-export function mentionPeopleAvailable(): boolean {
-  if (presentedPendingBrain() !== null) return false;
-  return commentsAvailable() || brainCapabilities().mentionPeopleAtLaunch;
-}
-
 export type MentionPeopleAvailability = 'available' | 'unavailable' | 'unknown';
 
 export function mentionPeopleAvailability(): MentionPeopleAvailability {
-  if (mentionPeopleAvailable()) return 'available';
+  if (hasSinglePageAccess()) return 'unavailable';
+  if (
+    presentedPendingBrain() === null &&
+    (commentsAvailable() || brainCapabilities().mentionPeopleAtLaunch)
+  )
+    return 'available';
   return commentsAvailabilityKnown() ? 'unavailable' : 'unknown';
+}
+
+export function mentionPeopleAvailable(): boolean {
+  return mentionPeopleAvailability() === 'available';
 }
 
 export function mentionNamePending(

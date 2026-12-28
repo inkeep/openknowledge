@@ -5,9 +5,17 @@ import { presentedBrainAccessAt } from '@/cloud-web/file-access';
 import { getBrowserBrainPrincipalReply } from './brain-capabilities';
 import { getBrainScope } from './brain-scope';
 
-export function isBrainGuest() {
+function presentedAccess() {
   const path = getBrainScope().brainPath;
-  const entry = path === null ? null : presentedBrainAccessAt(path);
+  return path === null ? null : presentedBrainAccessAt(path);
+}
+
+export function hasSinglePageAccess(): boolean {
+  return presentedAccess()?.kind === 'file';
+}
+
+export function isBrainGuest() {
+  const entry = presentedAccess();
   if (entry?.kind === 'member' && entry.brain.workspaceStanding === 'guest') return true;
   const principal = getBrowserBrainPrincipalReply();
   return (
@@ -19,5 +27,5 @@ export function isBrainGuest() {
 }
 
 export function unnamedMentionMessage(): MessageDescriptor {
-  return isBrainGuest() ? msg`Team member` : msg`Unknown user`;
+  return isBrainGuest() || hasSinglePageAccess() ? msg`Team member` : msg`Unknown user`;
 }
