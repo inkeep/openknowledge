@@ -1,0 +1,48 @@
+diff --git a/packages/just-bash/src/commands/grep/grep.basic.test.ts b/packages/just-bash/src/commands/grep/grep.basic.test.ts
+index 4b5a6903..224ef533 100644
+--- a/packages/just-bash/src/commands/grep/grep.basic.test.ts
++++ b/packages/just-bash/src/commands/grep/grep.basic.test.ts
+@@ -739,4 +739,27 @@ describe("grep", () => {
+       expect(result.stdout).toBe("!@#\n");
+     });
+   });
++
++  it.each([
++    ["grep -c keep '/n/Plan [draft].md'", "1\n"],
++    ["grep -c keep '/n/Q[1].md'", "0\n"],
++    ["grep -c keep '/n/what?.md' '/n/a*.md'", "/n/what?.md:1\n/n/a*.md:0\n"],
++    ["grep -rl keep '/n/[old]'", "/n/[old]/x.md\n"],
++    ["grep -l keep '/n/Q*.md'", "/n/Q1.md\n"],
++    ["cd /n; grep -l keep 'Q[12].md'", "Q1.md\n"],
++  ])("%s reads the file of that very name first", async (command, stdout) => {
++    const env = new Bash({
++      files: {
++        "/n/Plan [draft].md": "keep\n",
++        "/n/Q[1].md": "new\n",
++        "/n/Q1.md": "keep\n",
++        "/n/what?.md": "keep\n",
++        "/n/whats.md": "new\n",
++        "/n/a*.md": "new\n",
++        "/n/ab.md": "keep\n",
++        "/n/[old]/x.md": "keep\n",
++      },
++    });
++    expect((await env.exec(command)).stdout).toBe(stdout);
++  });
+ });
+diff --git a/packages/just-bash/src/commands/grep/grep.ts b/packages/just-bash/src/commands/grep/grep.ts
+index 88ac848e..ffa812ae 100644
+--- a/packages/just-bash/src/commands/grep/grep.ts
++++ b/packages/just-bash/src/commands/grep/grep.ts
+@@ -603,9 +603,8 @@ export const grepCommand: RuntimeCommand = {
+           };
+           stdinConsumed = true;
+         } else if (
+-          file.includes("*") ||
+-          file.includes("?") ||
+-          file.includes("[")
++          (file.includes("*") || file.includes("?") || file.includes("[")) &&
++          !(await ctx.fs.exists(ctx.fs.resolvePath(ctx.cwd, file)))
+         ) {
+           const expanded = await expandGlobPatternWithTypes(
+             file,

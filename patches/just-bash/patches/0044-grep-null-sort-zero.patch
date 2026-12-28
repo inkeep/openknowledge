@@ -1,0 +1,305 @@
+diff --git a/packages/just-bash/src/commands/grep/grep.options.test.ts b/packages/just-bash/src/commands/grep/grep.options.test.ts
+index 6256a198..05dd6e1a 100644
+--- a/packages/just-bash/src/commands/grep/grep.options.test.ts
++++ b/packages/just-bash/src/commands/grep/grep.options.test.ts
+@@ -71,4 +71,39 @@ describe("grep option parsing", () => {
+       exitCode: 1,
+     });
+   });
++
++  it.each([
++    ["grep -rlZ old /d", "/d/a b.md\x00/d/c.md\x00"],
++    ["grep -rL --null old /d", "/d/US$$ $& $'.md\x00/d/b.md\x00"],
++    ["grep -cZ old /d/b.md /d/c.md", "/d/b.md\x000\n/d/c.md\x001\n"],
++    ["grep -rcZ item /d/US*", "/d/US$$ $& $'.md\x001\n"],
++    ["grep -cZ old /d/c.md", "1\n"],
++    ["grep -lZ old < /d/c.md", "(standard input)\x00"],
++  ])("%s ends each name with a zero byte", async (command, stdout) => {
++    const env = new Bash({
++      files: {
++        "/d/a b.md": "old\n",
++        "/d/b.md": "new\n",
++        "/d/c.md": "old\nx\n",
++        "/d/US$$ $& $'.md": "- item\n",
++      },
++    });
++    expect(await env.exec(command)).toMatchObject({
++      stdout,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    "grep -Z item /a.md",
++    "grep -rnZ item /",
++    "grep -HZ item /a.md",
++  ])("%s is refused, because only names and counts can end with a zero byte", async (command) => {
++    const env = new Bash({ files: { "/a.md": "- item\n" } });
++    expect(await env.exec(command)).toMatchObject({
++      stdout: "",
++      stderr: expect.stringContaining("grep: invalid option -- 'Z'"),
++    });
++  });
+ });
+diff --git a/packages/just-bash/src/commands/grep/grep.ts b/packages/just-bash/src/commands/grep/grep.ts
+index da2e61ea..88ac848e 100644
+--- a/packages/just-bash/src/commands/grep/grep.ts
++++ b/packages/just-bash/src/commands/grep/grep.ts
+@@ -216,6 +216,7 @@ const grepHelp = {
+     "-I, --binary-files=without-match  count binary files as files without a match",
+     "-s, --no-messages        suppress file error messages",
+     "-h, --no-filename        suppress the file name prefix on output",
++    "-Z, --null               end each file name with a zero byte, for -l, -L and -c",
+     "-o, --only-matching      show only nonempty parts of lines that match",
+     "-q, --quiet, --silent    suppress all normal output",
+     "-r, -R, --recursive      search directories recursively, -R also reads files",
+@@ -257,6 +258,7 @@ export const grepCommand: RuntimeCommand = {
+     let filenamePrefix: boolean | undefined;
+     let skipBinary = false;
+     let noMessages = false;
++    let nullAfterName = "";
+     let quietMode = false;
+     let maxCount = 0; // 0 means unlimited
+     let beforeContext = 0;
+@@ -364,6 +366,8 @@ export const grepCommand: RuntimeCommand = {
+           else if (flag === "I" || flag === "--binary-files=without-match")
+             skipBinary = true;
+           else if (flag === "s" || flag === "--no-messages") noMessages = true;
++          else if (flag === "Z" || flag === "--null")
++            nullAfterName = flag === "Z" ? "-Z" : flag;
+           else if (flag === "q" || flag === "--quiet" || flag === "--silent")
+             quietMode = true;
+           else if (flag.startsWith("--")) {
+@@ -377,6 +381,15 @@ export const grepCommand: RuntimeCommand = {
+       }
+     }
+ 
++    if (
++      nullAfterName &&
++      !filesWithMatches &&
++      !filesWithoutMatch &&
++      !countOnly
++    ) {
++      return unknownOption("grep", nullAfterName);
++    }
++
+     // The first operand is the pattern only when no -e/-f pattern was given.
+     if (patterns.length === 0 && patternFiles.length === 0) {
+       const positionalPattern = operands.shift();
+@@ -452,6 +465,10 @@ export const grepCommand: RuntimeCommand = {
+       patterns.push(...filePatterns);
+     }
+ 
++    const nameEnd = nullAfterName ? "\0" : "\n";
++    const withName = (count: string, file: string) =>
++      nullAfterName && file ? `${file}\0${count}` : count;
++
+     // An empty pattern list (e.g. `grep -f /dev/null`) selects no lines at all.
+     // GNU grep short-circuits: no output, no per-file counts, no "no such file"
+     // diagnostics, exit 1. With -v every line is selected instead, and -L still
+@@ -517,7 +534,7 @@ export const grepCommand: RuntimeCommand = {
+         invertMatch,
+         showLineNumbers,
+         countOnly,
+-        filename: filenamePrefix ? STDIN_FILENAME : "",
++        filename: filenamePrefix && !nullAfterName ? STDIN_FILENAME : "",
+         onlyMatching,
+         skipEmptyOnlyMatching: true,
+         beforeContext,
+@@ -534,10 +551,15 @@ export const grepCommand: RuntimeCommand = {
+       if (quietMode) {
+         return { stdout: "", stderr: "", exitCode: result.matched ? 0 : 1 };
+       }
+-      let output = result.output;
++      let output = withName(
++        result.output,
++        filenamePrefix ? STDIN_FILENAME : "",
++      );
+       if (filesWithMatches || filesWithoutMatch)
+         output =
+-          result.matched === filesWithMatches ? `${STDIN_FILENAME}\n` : "";
++          result.matched === filesWithMatches
++            ? `${STDIN_FILENAME}${nameEnd}`
++            : "";
+       // grep emits text; the pipeline handles encoding.
+       return {
+         stdout: output,
+@@ -723,7 +745,7 @@ export const grepCommand: RuntimeCommand = {
+               invertMatch,
+               showLineNumbers,
+               countOnly,
+-              filename: showFilename ? file : "",
++              filename: showFilename && !nullAfterName ? file : "",
+               onlyMatching,
+               skipEmptyOnlyMatching: true,
+               beforeContext,
+@@ -767,16 +789,16 @@ export const grepCommand: RuntimeCommand = {
+             return { stdout: "", stderr: "", exitCode: 0 };
+           }
+           if (filesWithMatches) {
+-            stdout += `${file}\n`;
++            stdout += `${file}${nameEnd}`;
+           } else if (!filesWithoutMatch) {
+-            stdout += result.output;
++            stdout += withName(result.output, showFilename ? file : "");
+           }
+         } else {
+           // No match in this file
+           if (filesWithoutMatch) {
+-            stdout += `${file}\n`;
++            stdout += `${file}${nameEnd}`;
+           } else if (countOnly && !filesWithMatches) {
+-            stdout += result.output;
++            stdout += withName(result.output, showFilename ? file : "");
+           }
+         }
+         if (ctx.stdio && stdout) {
+@@ -1150,6 +1172,7 @@ export const flagsForFuzzing: CommandFuzzInfo = {
+     { flag: "-c", type: "boolean" },
+     { flag: "-l", type: "boolean" },
+     { flag: "-L", type: "boolean" },
++    { flag: "-Z", type: "boolean" },
+     { flag: "-n", type: "boolean" },
+     { flag: "-h", type: "boolean" },
+     { flag: "-o", type: "boolean" },
+diff --git a/packages/just-bash/src/commands/sort/sort.test.ts b/packages/just-bash/src/commands/sort/sort.test.ts
+index cec78d49..e1ecf285 100644
+--- a/packages/just-bash/src/commands/sort/sort.test.ts
++++ b/packages/just-bash/src/commands/sort/sort.test.ts
+@@ -256,4 +256,25 @@ describe("sort command", () => {
+       expect(result.stdout).toBe("1 a\n2 b\n3 c\n");
+     });
+   });
++
++  it.each([
++    ["sort -z", "b\nx\0a é\0", "a é\0b\nx\0"],
++    ["sort -zru", "a\0b\0a", "b\0a\0"],
++    ["sort -z /last", "a\0", "a\0b\0"],
++    ["sort --zero-terminated", "", ""],
++  ])("%s sorts items that end with a zero byte", async (command, input, stdout) => {
++    const env = new Bash({ files: { "/in": input, "/last": "b" } });
++    expect(await env.exec(`${command} /in`)).toMatchObject({
++      stdout,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it("keeps the last line of a file apart from the next file", async () => {
++    const env = new Bash({
++      files: { "/a": "é", "/b": "a\n", "/c": "", "/d": "c" },
++    });
++    expect((await env.exec("sort /a /b /c /d")).stdout).toBe("a\nc\né\n");
++  });
+ });
+diff --git a/packages/just-bash/src/commands/sort/sort.ts b/packages/just-bash/src/commands/sort/sort.ts
+index e78d230b..e89b77bb 100644
+--- a/packages/just-bash/src/commands/sort/sort.ts
++++ b/packages/just-bash/src/commands/sort/sort.ts
+@@ -33,6 +33,7 @@ const sortHelp = {
+     "-u, --unique         output only unique lines",
+     "-k, --key=KEYDEF     sort via a key; KEYDEF gives location and type",
+     "-t, --field-separator=SEP  use SEP as field separator",
++    "-z, --zero-terminated  line delimiter is a zero byte, not newline",
+     "    --help           display this help and exit",
+   ],
+   description: `KEYDEF is F[.C][OPTS][,F[.C][OPTS]]
+@@ -74,6 +75,7 @@ export const sortCommand: RuntimeCommand = {
+       keys: [],
+       fieldDelimiter: null,
+     };
++    let lineEnd = "\n";
+     const files: string[] = [];
+ 
+     // Parse arguments
+@@ -101,6 +103,8 @@ export const sortCommand: RuntimeCommand = {
+         options.stable = true;
+       } else if (arg === "-c" || arg === "--check") {
+         options.checkOnly = true;
++      } else if (arg === "-z" || arg === "--zero-terminated") {
++        lineEnd = "\0";
+       } else if (arg === "-o" || arg === "--output") {
+         options.outputFile = args[++i] || null;
+       } else if (arg.startsWith("-o")) {
+@@ -148,6 +152,7 @@ export const sortCommand: RuntimeCommand = {
+           else if (char === "b") options.ignoreLeadingBlanks = true;
+           else if (char === "s") options.stable = true;
+           else if (char === "c") options.checkOnly = true;
++          else if (char === "z") lineEnd = "\0";
+           else {
+             hasUnknown = true;
+             break;
+@@ -169,12 +174,15 @@ export const sortCommand: RuntimeCommand = {
+     // would corrupt the latin1 byte view. Always decode for processing,
+     // then re-encode the joined output back to bytes for the byte-shaped
+     // pipeline.
+-    const readResult = await readAndConcat(ctx, files, { cmdName: "sort" });
++    const readResult = await readAndConcat(ctx, files, {
++      cmdName: "sort",
++      lineEnd,
++    });
+     if (!readResult.ok) return readResult.error;
+     const content = decodeBytesToUtf8(readResult.content);
+ 
+     // Split into lines (preserve empty lines at the end for sorting)
+-    let lines = content.split("\n");
++    let lines = content.split(lineEnd);
+ 
+     // Remove last empty element if content ends with newline
+     if (lines.length > 0 && lines[lines.length - 1] === "") {
+@@ -191,7 +199,7 @@ export const sortCommand: RuntimeCommand = {
+         if (comparator(lines[i - 1], lines[i]) > 0) {
+           return {
+             stdout: "",
+-            stderr: `sort: ${checkFile}:${i + 1}: disorder: ${lines[i]}\n`,
++            stderr: `sort: ${checkFile}:${i + 1}: disorder: ${lines[i]}${lineEnd}`,
+             exitCode: 1,
+           };
+         }
+@@ -207,7 +215,7 @@ export const sortCommand: RuntimeCommand = {
+       lines = filterUnique(lines, options);
+     }
+ 
+-    const output = lines.length > 0 ? `${lines.join("\n")}\n` : "";
++    const output = lines.length > 0 ? `${lines.join(lineEnd)}${lineEnd}` : "";
+ 
+     // sort emits text; the pipeline handles encoding.
+     if (options.outputFile) {
+@@ -249,6 +257,7 @@ export const flagsForFuzzing: CommandFuzzInfo = {
+     { flag: "-b", type: "boolean" },
+     { flag: "-s", type: "boolean" },
+     { flag: "-c", type: "boolean" },
++    { flag: "-z", type: "boolean" },
+     { flag: "-k", type: "value", valueHint: "string" },
+     { flag: "-t", type: "value", valueHint: "delimiter" },
+     { flag: "-o", type: "value", valueHint: "path" },
+diff --git a/packages/just-bash/src/utils/file-reader.ts b/packages/just-bash/src/utils/file-reader.ts
+index 851ad6c0..4970c715 100644
+--- a/packages/just-bash/src/utils/file-reader.ts
++++ b/packages/just-bash/src/utils/file-reader.ts
+@@ -162,7 +162,7 @@ export async function readFiles(
+ export async function readAndConcat(
+   ctx: RuntimeCommandContext,
+   files: string[],
+-  options: { cmdName: string; allowStdinMarker?: boolean },
++  options: { cmdName: string; allowStdinMarker?: boolean; lineEnd?: string },
+ ): Promise<
+   { ok: true; content: ByteString } | { ok: false; error: ExecResult }
+ > {
+@@ -180,8 +180,15 @@ export async function readAndConcat(
+ 
+   // Concatenate the latin1 byte buffers — joining strings byte-wise is fine
+   // since each char is one byte. Keep it branded.
++  const { lineEnd = "\n" } = options;
+   const joined = result.files
+     .map((f) => f.content as unknown as string)
++    .filter((content) => content !== "")
++    .map((content, i, all) =>
++      i === all.length - 1 || content.endsWith(lineEnd)
++        ? content
++        : content + lineEnd,
++    )
+     .join("");
+   return { ok: true, content: joined as unknown as ByteString };
+ }

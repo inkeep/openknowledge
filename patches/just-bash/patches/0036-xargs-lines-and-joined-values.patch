@@ -1,9 +1,9 @@
 diff --git a/packages/just-bash/src/commands/xargs/xargs.lines.test.ts b/packages/just-bash/src/commands/xargs/xargs.lines.test.ts
 new file mode 100644
-index 00000000..b7fa2f75
+index 00000000..8571abc9
 --- /dev/null
 +++ b/packages/just-bash/src/commands/xargs/xargs.lines.test.ts
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +import { describe, expect, it } from "vitest";
 +import { Bash } from "../../Bash.js";
 +
@@ -18,15 +18,21 @@ index 00000000..b7fa2f75
 +    [`xargs -I @ ${show} 'x@y@'`, "US$$ $&\n", "[xUS$$ $&yUS$$ $&]"],
 +    [`xargs -I{} ${show} {}`, "a b\nc\n", "[a b][c]"],
 +    [`xargs -0I{} ${show} {}`, " a\nb\0c\0", "[ a\nb][c]"],
-+    [`xargs -tI {} ${show} {}`, "a b\n", "[a b]"],
++    [`xargs -tI {} ${show} {}`, "a b\n", "[a b]", `printf "[%s]" "a b"\n`],
 +    [`xargs -d, -I{} ${show} {}`, "a b,c\n", "[a b][c]"],
 +    ["xargs -d'\\n' -n1 echo", "a b\nc\n", "a b\nc\n"],
 +    ["xargs -rn1 -P4 echo", "a b\n", "a\nb\n"],
-+    ["xargs -n1 -n2 -tn1 -n2 echo", "a b c\n", "a b\nc\n"],
++    [
++      "xargs -n1 -n2 -tn1 -n2 echo",
++      "a b c\n",
++      "a b\nc\n",
++      "echo a b\necho c\n",
++    ],
 +    ["xargs -n2 echo -n1", "a b c\n", "-n1 a b\n-n1 c\n"],
-+  ])("%s on %j", async (command, stdin, stdout) => {
++  ])("%s on %j", async (command, stdin, stdout, stderr = "") => {
 +    expect(await new Bash().exec(command, { stdin })).toMatchObject({
 +      stdout,
++      stderr,
 +      exitCode: 0,
 +    });
 +  });
@@ -286,7 +292,7 @@ index 00000000..4aba97b3
 +});
 diff --git a/packages/just-bash/src/helpers/replace-in-words.ts b/packages/just-bash/src/helpers/replace-in-words.ts
 new file mode 100644
-index 00000000..e76cddeb
+index 00000000..7eb1ba5b
 --- /dev/null
 +++ b/packages/just-bash/src/helpers/replace-in-words.ts
 @@ -0,0 +1,32 @@
@@ -319,6 +325,6 @@ index 00000000..e76cddeb
 +      );
 +    }
 +    held.change(slotBytes(word) + 2 * count * (value.length - sign.length));
-+    return count === 0 ? word : word.replaceAll(sign, () => value);
++    return count === 0 ? word : word.split(sign).join(value);
 +  });
 +}

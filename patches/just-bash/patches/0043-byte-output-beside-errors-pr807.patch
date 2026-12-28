@@ -1,0 +1,91 @@
+diff --git a/packages/just-bash/src/interpreter/redirections.binary.test.ts b/packages/just-bash/src/interpreter/redirections.binary.test.ts
+index 155ceaf0..f42d083b 100644
+--- a/packages/just-bash/src/interpreter/redirections.binary.test.ts
++++ b/packages/just-bash/src/interpreter/redirections.binary.test.ts
+@@ -214,4 +214,25 @@ describe("redirections with binary data", () => {
+       expect(result.stdout).toBe("Ü Ö Ä ü ö ä ß\n");
+     });
+   });
++
++  describe("beside error messages", () => {
++    const text = "Käse 日本\n";
++    const missing = "cat: /nö.txt: No such file or directory\n";
++
++    it.each([
++      ["cat /a.txt /nö.txt 2>/dev/null", text, "", 1],
++      ["cat /a.txt /nö.txt 2>/dev/null | cat", text, "", 0],
++      ['x=$(cat /a.txt /nö.txt 2>/dev/null); echo "$? $x"', `1 ${text}`, "", 0],
++      ["cat /a.txt /nö.txt 2>&1", `${text}${missing}`, "", 1],
++      ["cat /a.txt /nö.txt > /o 2>&1; cat /o", `${text}${missing}`, "", 0],
++      ["{ cat /a.txt >&2; echo 日 >&2; } 2>/o; cat /o", `${text}日\n`, "", 0],
++    ])("%s keeps the text", async (command, stdout, stderr, exitCode) => {
++      const env = new Bash({ files: { "/a.txt": text } });
++      expect(await env.exec(command)).toMatchObject({
++        stdout,
++        stderr,
++        exitCode,
++      });
++    });
++  });
+ });
+diff --git a/packages/just-bash/src/interpreter/redirections.ts b/packages/just-bash/src/interpreter/redirections.ts
+index c7b246d4..797b1e5d 100644
+--- a/packages/just-bash/src/interpreter/redirections.ts
++++ b/packages/just-bash/src/interpreter/redirections.ts
+@@ -12,9 +12,11 @@
+ 
+ import type { HereDocNode, RedirectionNode, WordNode } from "../ast/types.js";
+ import {
++  decodeBytesToUtf8,
+   encodeUtf8ToBytes,
+   latin1FromBytes,
+   readBytesFrom,
++  unsafeBytesFromLatin1,
+   utf8ByteLength,
+ } from "../encoding.js";
+ import { rethrowFatalExecutionError } from "../fatal-execution-error.js";
+@@ -1243,6 +1245,11 @@ export async function applyRedirections(
+   const getStdoutEncoding = (_content: string): "binary" | "utf8" =>
+     stdoutFileEncoding;
+ 
++  const stderrBesideStdout = (content: string): string =>
++    stdoutIsBytes ? latin1FromBytes(encodeUtf8ToBytes(content)) : content;
++  const stdoutBesideStderr = (content: string): string =>
++    stdoutIsBytes ? decodeBytesToUtf8(unsafeBytesFromLatin1(content)) : content;
++
+   const { stdout: fd1Sink, stderr: fd2Sink } = outputRoutes;
+ 
+   // Deliver content still held in the streams to each fd's final sink.
+@@ -1289,7 +1296,7 @@ export async function applyRedirections(
+       // is not recorded anywhere in the interpreter. This matches the
+       // convention of the live-stream merge (`stdout += stderr`) used for a
+       // bare `2>&1`.
+-      const combined = pendingStdout + pendingStderr;
++      const combined = pendingStdout + stderrBesideStdout(pendingStderr);
+       if (combined !== "") {
+         if (fd1Sink.kind === "file") {
+           await deliverToFile(fd1Sink, combined, getStdoutEncoding(combined));
+@@ -1313,10 +1320,10 @@ export async function applyRedirections(
+         }
+         switch (sink.kind) {
+           case "live-stdout":
+-            stdout += content;
++            stdout += isStdout ? content : stderrBesideStdout(content);
+             break;
+           case "live-stderr":
+-            stderr += content;
++            stderr += isStdout ? stdoutBesideStderr(content) : content;
+             break;
+           case "file":
+             await deliverToFile(
+@@ -1365,7 +1372,9 @@ export async function applyRedirections(
+     const priorTotal =
+       (result.internalOutputAccounting?.stdout ?? 0) +
+       (result.internalOutputAccounting?.stderr ?? 0);
+-    const finalStdoutBytes = utf8ByteLength(finalResult.stdout);
++    const finalStdoutBytes = stdoutIsBytes
++      ? finalResult.stdout.length
++      : utf8ByteLength(finalResult.stdout);
+     const finalStderrBytes = utf8ByteLength(finalResult.stderr);
+     const inheritedStdout = Math.min(finalStdoutBytes, priorTotal);
+     finalResult.internalOutputAccounting = {

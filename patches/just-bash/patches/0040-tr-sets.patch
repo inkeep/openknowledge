@@ -55,7 +55,7 @@ index 00000000..c02e6f6b
 +  });
 +});
 diff --git a/packages/just-bash/src/commands/tr/tr.ts b/packages/just-bash/src/commands/tr/tr.ts
-index dd076eff..7020412e 100644
+index dd076eff..8a985c73 100644
 --- a/packages/just-bash/src/commands/tr/tr.ts
 +++ b/packages/just-bash/src/commands/tr/tr.ts
 @@ -1,4 +1,8 @@
@@ -78,7 +78,7 @@ index dd076eff..7020412e 100644
  };
  
  // POSIX character class definitions (Map prevents prototype pollution)
-@@ -68,7 +73,46 @@ const POSIX_CLASSES = new Map<string, string>([
+@@ -68,7 +73,48 @@ const POSIX_CLASSES = new Map<string, string>([
    ["[:xdigit:]", "0123456789ABCDEFabcdef"],
  ]);
  
@@ -96,8 +96,10 @@ index dd076eff..7020412e 100644
 +const SET_ESCAPE = /\\(?:[0-3][0-7]{0,2}|[4-7][0-7]?|.)/gs;
 +
 +function namesHighByte(set: string): boolean {
-+  const escapes = set.match(SET_ESCAPE) ?? [];
-+  return escapes.some((spelled) => /^\\[23][0-7]{2}$/.test(spelled));
++  for (const [spelled] of set.matchAll(SET_ESCAPE)) {
++    if (/^\\[23][0-7]{2}$/.test(spelled)) return true;
++  }
++  return false;
 +}
 +
 +function readSetCharacter(
@@ -126,7 +128,7 @@ index dd076eff..7020412e 100644
    set: string,
    maxLength: number,
    maxIterations: number,
-@@ -111,43 +155,21 @@ function expandRange(
+@@ -111,43 +157,21 @@ function expandRange(
        if (found) continue;
      }
  
@@ -180,7 +182,7 @@ index dd076eff..7020412e 100644
    }
  
    return result;
-@@ -208,23 +230,36 @@ export const trCommand: RuntimeCommand = {
+@@ -208,23 +232,36 @@ export const trCommand: RuntimeCommand = {
        ctx.limits.maxOutputSize,
        ctx.limits.maxStringLength,
      );
@@ -228,7 +230,7 @@ index dd076eff..7020412e 100644
      } catch (e) {
        rethrowFatalExecutionError(e);
        const message = sanitizeErrorMessage((e as Error).message);
-@@ -234,16 +269,6 @@ export const trCommand: RuntimeCommand = {
+@@ -234,16 +271,6 @@ export const trCommand: RuntimeCommand = {
          exitCode: 1,
        };
      }
@@ -245,7 +247,7 @@ index dd076eff..7020412e 100644
      if (set1Raw.length > maxArrayElements || set2.length > maxArrayElements) {
        throw new ExecutionLimitError(
          `tr: array element limit exceeded (${maxArrayElements})`,
-@@ -267,7 +292,8 @@ export const trCommand: RuntimeCommand = {
+@@ -267,7 +294,8 @@ export const trCommand: RuntimeCommand = {
        // Every append is empty or one codepoint, so account for its UTF-8
        // width directly. Lone surrogate code units still cost three bytes.
        let bytes = 0;
@@ -255,7 +257,7 @@ index dd076eff..7020412e 100644
        else if (value.length === 1) {
          const code = value.charCodeAt(0);
          bytes = code <= 0x7f ? 1 : code <= 0x7ff ? 2 : 3;
-@@ -320,7 +346,7 @@ export const trCommand: RuntimeCommand = {
+@@ -320,7 +348,7 @@ export const trCommand: RuntimeCommand = {
        if (complementMode) {
          // In complement mode, all characters NOT in set1 are translated
          // They're all mapped to a single character (last char of set2)
@@ -264,7 +266,7 @@ index dd076eff..7020412e 100644
          for (let i = 0; i < content.length; ) {
            const code = content.codePointAt(i) as number;
            const char = code > 0xffff ? content.slice(i, i + 2) : content[i];
-@@ -334,10 +360,10 @@ export const trCommand: RuntimeCommand = {
+@@ -334,10 +362,10 @@ export const trCommand: RuntimeCommand = {
        } else {
          // Normal translation mode
          const translationMap = new Map<string, string>();
@@ -278,7 +280,7 @@ index dd076eff..7020412e 100644
          }
  
          for (let i = 0; i < content.length; ) {
-@@ -349,11 +375,12 @@ export const trCommand: RuntimeCommand = {
+@@ -349,11 +377,12 @@ export const trCommand: RuntimeCommand = {
        }
      }
  

@@ -1,0 +1,70 @@
+diff --git a/packages/just-bash/src/commands/tr/tr.test.ts b/packages/just-bash/src/commands/tr/tr.test.ts
+index 5389d4fc..901a9343 100644
+--- a/packages/just-bash/src/commands/tr/tr.test.ts
++++ b/packages/just-bash/src/commands/tr/tr.test.ts
+@@ -114,4 +114,23 @@ describe("tr command", () => {
+     expect(result.stdout).toBe("ABC\n");
+     expect(result.exitCode).toBe(0);
+   });
++
++  it.each([
++    ["tr ' /' '-_'", "a b/c", "a-b_c"],
++    ["tr -s ' /' '-_'", "a  b/c", "a-b_c"],
++    ["tr -c 'a-z' '-_'", "a b", "a_b"],
++    ["tr ' _' '--'", "a b_c", "a-b-c"],
++    ["tr ' A-Z' '-a-z'", "A B", "a-b"],
++    ["tr a -d", "ab", "b"],
++    ["tr a b -d", "ab", "b"],
++    ["tr -- ' /' '-_'", "a b/c", "a-b_c"],
++    ["tr a - -s", "aa", "-"],
++    ["tr a --delete=true", "ab", "b"],
++    ["tr -s ' /' '--'", "a  b/c", "a-b-c"],
++  ])("%s on %s", async (command, input, stdout) => {
++    const env = createEnv();
++    expect(await env.exec(`printf '%s' '${input}' | ${command}`)).toMatchObject(
++      { stdout, stderr: "", exitCode: 0 },
++    );
++  });
+ });
+diff --git a/packages/just-bash/src/commands/tr/tr.ts b/packages/just-bash/src/commands/tr/tr.ts
+index 8a985c73..81b361e9 100644
+--- a/packages/just-bash/src/commands/tr/tr.ts
++++ b/packages/just-bash/src/commands/tr/tr.ts
+@@ -184,6 +184,18 @@ const argDefs = {
+   squeeze: { short: "s", long: "squeeze-repeats", type: "boolean" as const },
+ };
+ 
++const OPTION =
++  /^(?:-[cCds]+|--(?:(?:complement|delete|squeeze-repeats)(?:=.*)?)?)$/s;
++
++function takeSecondSetAsOperand(args: string[]): string[] {
++  if (args.includes("--")) return args;
++  const first = args.findIndex((arg) => !OPTION.test(arg));
++  const second = args.findIndex((arg, i) => i > first && !OPTION.test(arg));
++  return args[second]?.startsWith("-") && args[second] !== "-"
++    ? [...args.slice(0, second), "--", ...args.slice(second)]
++    : args;
++}
++
+ export const trCommand: RuntimeCommand = {
+   name: "tr",
+   async execute(
+@@ -194,7 +206,7 @@ export const trCommand: RuntimeCommand = {
+       return showHelp(trHelp);
+     }
+ 
+-    const parsed = parseArgs("tr", args, argDefs);
++    const parsed = parseArgs("tr", takeSecondSetAsOperand(args), argDefs);
+     if (!parsed.ok) return parsed.error;
+ 
+     // -c and -C both enable complement mode
+@@ -203,6 +215,9 @@ export const trCommand: RuntimeCommand = {
+     const deleteMode = parsed.result.flags.delete;
+     const squeezeMode = parsed.result.flags.squeeze;
+     const sets = parsed.result.positional;
++    if (sets.length === 1 && !deleteMode && args.at(-1) === "--") {
++      sets.push("--");
++    }
+ 
+     if (sets.length < 1) {
+       return {

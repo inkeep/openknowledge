@@ -94,6 +94,183 @@ describe('search pattern size', () => {
 
 describe('shell commands behave as bash does', () => {
   test.each([
+    [`cd old; rm -rf ''`, 0, ''],
+    [`cd old; name=; rm -rf "$name" missing.md`, 0, ''],
+    [`cd old; rm -r ''`, 0, "rm: cannot remove '': No such file or directory\n"],
+  ])('%s deletes nothing', async (command, exitCode, stderr) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'old/a.md': 'a', 'old/s/b.md': 'b' }),
+      command,
+    });
+    expect(result).toMatchObject({ exitCode, stdout: '', stderr });
+    expect(result.changes?.wrote).toEqual([]);
+  });
+
+  test('rm -rf with an empty name beside a page deletes that page', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'old/a.md': 'a', 'old/b.md': 'b' }),
+      command: `cd old; rm -rf '' b.md`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    expect(result.changes?.wrote).toEqual([{ path: 'old/b.md', op: 'delete' }]);
+  });
+
+  test('sort -z puts items in order', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({}),
+      command: `printf 'b\\0é c\\0a' | sort -z | tr '\\0' ,`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'a,b,é c,', stderr: '' });
+  });
+
+  const found = {
+    'notes/Café Menü.md': 'new',
+    "notes/Don't Panic.md": 'old',
+    'notes/s/Q1 Plan.md': 'old é',
+    'notes/s/b.md': 'new',
+  };
+  const old = ["notes/Don't Panic.md", 'notes/s/Q1 Plan.md'];
+  const others = ['notes/Café Menü.md', 'notes/s/b.md'];
+
+  test.each([
+    [`-exec grep -q old {} \\; -delete`, old],
+    [`! -exec grep -q old {} \\; -delete`, others],
+    [`-exec grep -q old {} \\; -exec rm {} \\;`, old],
+    [`-exec grep -q old {} \\; -o -name '*.md' -exec rm {} \\;`, others],
+    [`-exec grep -q old {} \\; -exec grep -q é {} \\; -delete`, ['notes/s/Q1 Plan.md']],
+    [`-exec missing-command {} \\; -delete`, []],
+    [`! -exec missing-command {} \\; -delete`, []],
+    [`! -exec grep --missing-option old {} \\; -delete`, []],
+    [`! -exec grep -qA x old {} \\; -delete`, []],
+    [`! -exec grep -qf missing.txt {} \\; -delete`, []],
+    [`! -exec grep -qf {}.words {} \\; -delete`, []],
+    [`! -exec grep -q old {} -m \\; -delete`, []],
+    [`! -exec grep -q old {}/unreadable.md \\; -delete`, []],
+    [`! -exec rg -qf missing.txt {} \\; -delete`, []],
+    [`! -exec rg -q -t missing-type old {} \\; -delete`, []],
+    [`! -exec sed -n '/old/q1' {} \\; -delete`, []],
+    [`! -exec test -f {}.bak \\; -delete`, [...old, ...others]],
+  ])("find notes -name '*.md' %s deletes only the pages it selects", async (actions, deleted) => {
+    const result = await runBrainCommand({
+      store: memoryStore(found),
+      command: `find notes -name '*.md' ${actions}`,
+    });
+    expect(result.changes?.wrote).toHaveLength(deleted.length);
+    expect(result.changes?.wrote).toEqual(
+      expect.arrayContaining(deleted.map((path) => ({ path, op: 'delete' }))),
+    );
+  });
+
+  test.each([
+    [`-name archive -prune -o -name '*.md' -delete`, ['a.md', 'notes/b.md'], 0, ''],
+    [`-name '*.md' -delete -o -name archive -prune`, ['a.md', 'notes/b.md'], 0, ''],
+    [
+      `-path ./archive -prune -o -name '*.md' -delete`,
+      ['a.md', 'notes/b.md', 'notes/archive/e.md'],
+      0,
+      '',
+    ],
+    [`-mindepth 1 -type d -prune -o -name '*.md' -delete`, ['a.md'], 0, ''],
+    [`-name archive -prune -o -name '*.md' ! -exec grep -q b {} \\; -delete`, ['a.md'], 1, ''],
+    [
+      `-type d -exec test -e {}/keep.md \\; -prune -o -name '*.md' -exec rm {} \\;`,
+      ['a.md', 'notes/b.md', 'notes/archive/e.md'],
+      1,
+      '',
+    ],
+    [
+      `-type d -exec test -e {}/keep.md \\; -prune -o -name '*.md' -delete`,
+      ['a.md', 'notes/b.md', 'notes/archive/e.md'],
+      1,
+      '',
+    ],
+    [
+      `-path './notes*' -name archive -prune -o -path './notes*' -delete`,
+      ['notes/b.md'],
+      1,
+      "find: cannot delete './notes': ENOTEMPTY: directory not empty, rm '/notes'\n",
+    ],
+  ])(
+    'find . %s deletes nothing in the folder it skips',
+    async (expression, deleted, exitCode, stderr) => {
+      const result = await runBrainCommand({
+        store: memoryStore({
+          'a.md': 'a',
+          'archive/keep.md': 'c',
+          'archive/s/d.md': 'd',
+          'notes/archive/e.md': 'e',
+          'notes/b.md': 'b',
+        }),
+        command: `find . ${expression}`,
+      });
+      expect(result).toMatchObject({ exitCode, stdout: '', stderr });
+      expect(result.changes?.wrote).toHaveLength(deleted.length);
+      expect(result.changes?.wrote).toEqual(
+        expect.arrayContaining(deleted.map((path) => ({ path, op: 'delete' }))),
+      );
+    },
+  );
+
+  test.each(['grep -q', 'rg -q'])(
+    'find ! -exec %s reads the page whose name holds a pattern sign',
+    async (search) => {
+      const result = await runBrainCommand({
+        store: memoryStore({
+          'notes/Plan [draft].md': 'keep',
+          'notes/Q[1].md': 'new',
+          'notes/Q1.md': 'keep',
+          'notes/what?.md': 'keep',
+          'notes/whats.md': 'new',
+        }),
+        command: `find notes -name '*.md' ! -exec ${search} keep {} \\; -delete`,
+      });
+      expect(result.changes?.wrote).toHaveLength(2);
+      expect(result.changes?.wrote).toEqual(
+        expect.arrayContaining([
+          { path: 'notes/Q[1].md', op: 'delete' },
+          { path: 'notes/whats.md', op: 'delete' },
+        ]),
+      );
+    },
+  );
+
+  test('find -exec grep -q {} \\; -print lists only the pages that hold the text', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore(found),
+      command: `find notes -name '*.md' -exec grep -q old {} \\; -print`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stdout: "notes/Don't Panic.md\nnotes/s/Q1 Plan.md\n",
+      stderr: '',
+    });
+  });
+
+  test.each([
+    ['cat é.md missing.md 2>/dev/null', 'grün 日本\n', 1],
+    ['cat é.md missing.md 2>/dev/null | cat', 'grün 日本\n', 0],
+    ['x=$(cat é.md missing.md 2>/dev/null); echo "$x"', 'grün 日本\n', 0],
+    ['cat é.md ö.md 2>&1', 'grün 日本\ncat: ö.md: No such file or directory\n', 1],
+    ['cat é.md ö.md > o.md 2>&1; cat o.md', 'grün 日本\ncat: ö.md: No such file or directory\n', 0],
+  ])('%s keeps what it found', async (command, stdout, exitCode) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'é.md': 'grün 日本\n' }),
+      command,
+    });
+    expect(result).toMatchObject({ exitCode, stdout, stderr: '' });
+  });
+
+  test.each([
+    `grep -rlZ old notes | xargs -0 rm`,
+    `grep -rl --null old notes | sort -z | xargs -0 rm`,
+    `find notes -name '*.md' -print0 | sort -z | while IFS= read -r -d '' f; do grep -q old "$f" && rm "$f"; done`,
+  ])('%s reaches each page whose text holds "old"', async (command) => {
+    const result = await runBrainCommand({ store: memoryStore(found), command });
+    expect(result.stderr).toBe('');
+    expect(result.changes?.wrote).toEqual(old.map((path) => ({ path, op: 'delete' })));
+  });
+
+  test.each([
     `find old -name '*.md' | xargs -I {} rm -f "{}"`,
     `find old -name '*.md' | xargs -I{} rm -f {}`,
     `find old -name '*.md' -print0 | xargs -0I{} rm -f {}`,
@@ -171,6 +348,8 @@ describe('shell commands behave as bash does', () => {
   });
 
   test.each([
+    [`tr ' /' '-_'`, 'Q1 Plan/é', 'Q1-Plan_é'],
+    [`tr ' _' '--'`, 'Q1 Plan_é', 'Q1-Plan-é'],
     [`read a b; printf '[%s]' "$a" "$b" "\${#a}"`, 'é\\ü  x y \n', '[éü][x y][2]'],
     [`IFS=: read -ra w; printf '[%s]' "\${w[@]}"`, 'é::日 本\n', '[é][][日 本]'],
     [`read -rn2 a; read -rN1 b; printf '[%s]' "$a" "$b"`, '日🎉é', '[日🎉][é]'],
@@ -181,9 +360,9 @@ describe('shell commands behave as bash does', () => {
     [`echo 'Ã©' > n.md; read -r a <> n.md; printf '%s' "\${#a}"`, '', '2'],
     [`f() { read -r a; }; f 3<<< 'Ã©' <&3; printf '%s' "\${#a}"`, '', '2'],
     [
-      `f() { read -r a; }; while read -r x; do f <<< é; printf '%s' "$x\${#a}"; done 3<<< 'x' <&3`,
+      `f() { read -r a; }; while read -r x; do f <<< é; printf '%s' "$x\${#a}"; done 3<<< 'é' <&3`,
       '',
-      'x1',
+      'é1',
     ],
     [`mapfile -t -d é:: a; printf '[%s]' "\${a[@]}"`, 'a:bé::cé::', '[a:b][c]'],
     [

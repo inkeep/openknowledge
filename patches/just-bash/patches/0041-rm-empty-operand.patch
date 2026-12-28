@@ -1,0 +1,46 @@
+diff --git a/packages/just-bash/src/commands/rm/rm.test.ts b/packages/just-bash/src/commands/rm/rm.test.ts
+index 27301461..6fa05c99 100644
+--- a/packages/just-bash/src/commands/rm/rm.test.ts
++++ b/packages/just-bash/src/commands/rm/rm.test.ts
+@@ -149,4 +149,24 @@ describe("rm", () => {
+     const cat = await env.exec("cat /home/user/file.txt");
+     expect(cat.exitCode).toBe(1);
+   });
++
++  it.each([
++    ["rm -rf ''", 0, ""],
++    ["rm -rf '' b.txt", 0, ""],
++    ["rm -r ''", 0, "rm: cannot remove '': No such file or directory\n"],
++    ["rm ''", 1, "rm: cannot remove '': Is a directory\n"],
++  ])("%s keeps the current folder", async (command, exitCode, stderr) => {
++    const env = new Bash({
++      files: { "/docs/a.txt": "a", "/docs/b.txt": "b" },
++      cwd: "/docs",
++    });
++    expect(await env.exec(command)).toMatchObject({
++      stdout: "",
++      stderr,
++      exitCode,
++    });
++    expect((await env.exec("ls /docs")).stdout).toBe(
++      command.includes("b.txt") ? "a.txt\n" : "a.txt\nb.txt\n",
++    );
++  });
+ });
+diff --git a/packages/just-bash/src/commands/rm/rm.ts b/packages/just-bash/src/commands/rm/rm.ts
+index aa68a6f2..f161d2bc 100644
+--- a/packages/just-bash/src/commands/rm/rm.ts
++++ b/packages/just-bash/src/commands/rm/rm.ts
+@@ -47,6 +47,12 @@ export const rmCommand: RuntimeCommand = {
+     let exitCode = 0;
+ 
+     for (const path of paths) {
++      if (path === "" && recursive) {
++        if (!force) {
++          stderr += "rm: cannot remove '': No such file or directory\n";
++        }
++        continue;
++      }
+       try {
+         const fullPath = ctx.fs.resolvePath(ctx.cwd, path);
+         // Use lstat so symlinks (including broken symlinks and symlinks to

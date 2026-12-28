@@ -235,13 +235,49 @@
       "file": "patches/0039-for-positional-parameters-pr729.patch",
       "source": "https://github.com/vercel-labs/just-bash/pull/729, only its rule for a for loop without a list, and still without empty arguments. 0018 already passes every argument to source and to scripts",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/729",
-      "dropWhen": "#729 is merged into the chosen base, and there rm refuses an empty operand"
+      "dropWhen": "#729 is merged into the chosen base, and a for loop without a list still skips empty arguments, as release 1.3.4 did"
     },
     {
       "file": "patches/0040-tr-sets.patch",
       "source": "adapted from #549 for escapes and ranges. This queue also matches characters outside the basic plane, works on bytes only when a set that the call uses names an octal escape above \\177, and refuses nothing that was accepted before",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/549",
-      "dropWhen": "upstream tr decodes the escapes of GNU tr, also at the ends of a range, reads \\200 to \\377 as bytes when a set that the call uses names one, keeps é one character in every other call, also beside \\012 and beside an unused set, matches an emoji as one character, and still accepts a reversed range, an empty second set, an unknown class and an extra set"
+      "dropWhen": "upstream tr decodes the escapes of GNU tr, also at the ends of a range, reads \\200 to \\377 as bytes when a set that the call uses names one, keeps é one character in every other call, also beside \\012 and beside an unused set, matches an emoji as one character, still accepts a reversed range, an empty second set, an unknown class and an extra set, reads [c*] and [c*n] as plain characters, and deletes without squeezing under -ds"
+    },
+    {
+      "file": "patches/0041-rm-empty-operand.patch",
+      "source": "this queue; rm -r skips an empty operand. Without -f it says so and keeps status 0, which 1.3.4 gave",
+      "upstreamPr": null,
+      "dropWhen": "upstream rm removes nothing for an empty operand, and rm -r still ends with 0 there"
+    },
+    {
+      "file": "patches/0042-find-exec-as-test.patch",
+      "source": "this queue; find evaluates its expression page by page while the actions run, so the result of -exec with ; and of -delete decides what follows. -delete no longer switches -prune off",
+      "upstreamPr": null,
+      "dropWhen": "upstream find uses the result of -exec with ; and of -delete as the value of that part of the expression, also in front of -prune, and runs the actions in the order in which they stand. It must also do nothing more with a page when the command ends with another status than 0 or 1, or with 1 and an error message, keep the status of a failing -exec as its own, and skip the folder of -prune also beside -delete unless -depth is written"
+    },
+    {
+      "file": "patches/0043-byte-output-beside-errors-pr807.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/807 for the length of byte output. This queue also converts error messages that join byte output, and byte output that goes to stderr",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/807",
+      "dropWhen": "#807 is merged into the chosen base, and there cat a.md nö.md > o.md 2>&1 writes both texts as UTF-8 and cat a.md >&2 keeps its accents"
+    },
+    {
+      "file": "patches/0044-grep-null-sort-zero.patch",
+      "source": "this queue; grep -Z and --null with -l, -L or -c, sort -z and --zero-terminated. sort, cut and uniq keep the last line of a file without a line break apart from the next file",
+      "upstreamPr": null,
+      "dropWhen": "upstream grep and sort take these options, and sort keeps the last line of a file without a line break apart from the next file"
+    },
+    {
+      "file": "patches/0045-tr-second-set-with-dash.patch",
+      "source": "this queue; tr reads a second set that begins with a dash as a set, unless the whole word is an option it accepted before",
+      "upstreamPr": null,
+      "dropWhen": "upstream tr takes a second set such as -_ or -- without -- before it, and still reads tr a -d and tr abc -s as options"
+    },
+    {
+      "file": "patches/0046-grep-operand-names-a-file.patch",
+      "source": "this queue; grep reads an operand that names an existing file or folder as that file, and expands it as a pattern only when nothing has that name",
+      "upstreamPr": null,
+      "dropWhen": "upstream grep reads Plan [draft].md when that file exists"
     }
   ]
 }

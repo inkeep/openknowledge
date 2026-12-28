@@ -233,10 +233,10 @@ index 47451efa..18e9def8 100644
      line = line.slice(0, -1);
 diff --git a/packages/just-bash/src/interpreter/builtins/read.utf8.test.ts b/packages/just-bash/src/interpreter/builtins/read.utf8.test.ts
 new file mode 100644
-index 00000000..5bb49722
+index 00000000..17ab180d
 --- /dev/null
 +++ b/packages/just-bash/src/interpreter/builtins/read.utf8.test.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +import { describe, expect, it } from "vitest";
 +import { Bash } from "../../Bash.js";
 +
@@ -286,10 +286,11 @@ index 00000000..5bb49722
 +      `f() { while read -r x; do ${show} "\${#x}"; done; }; f 3<<< '\u00c3\u00a9' <&3`,
 +      "[2]",
 +    ],
++    [`mapfile -t a 3<<< '\u00c3\u00a9' <&3; ${show} "\${#a[0]}"`, "[2]"],
 +    [`eval 'read -r x' 3<<< '\u00c3\u00a9' <&3; ${show} "\${#x}"`, "[2]"],
 +    [
-+      `printf '\u00e9\\n' > /tmp/n; f() { read -r y; }; while read -r x; do f < /tmp/n; ${show} "$x" "\${#y}"; done 3<<< $'1\\n2' <&3`,
-+      "[1][1][2][1]",
++      `printf '\u00e9\\n' > /tmp/n; f() { read -r y; }; while read -r x; do f < /tmp/n; ${show} "$x" "\${#y}"; done 3<<< $'\u00e9\\n2' <&3`,
++      "[\u00e9][1][2][1]",
 +    ],
 +    [
 +      `printf 'a:b\u00e9::c\u00e9::' | { mapfile -t -d \u00e9:: a; ${show} "\${a[@]}"; }`,

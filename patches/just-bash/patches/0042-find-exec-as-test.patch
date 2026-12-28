@@ -1,0 +1,769 @@
+diff --git a/packages/just-bash/src/commands/find/find.exec.test.ts b/packages/just-bash/src/commands/find/find.exec.test.ts
+index 67e08968..fae2ece1 100644
+--- a/packages/just-bash/src/commands/find/find.exec.test.ts
++++ b/packages/just-bash/src/commands/find/find.exec.test.ts
+@@ -177,4 +177,188 @@ describe("find -exec", () => {
+       expect(result.stdout).toBe("top");
+     });
+   });
++
++  describe("a command's status and the actions after it", () => {
++    const files = {
++      "/d/a b.md": "old\n",
++      "/d/b.md": "new\n",
++      "/d/s/c.md": "old\n",
++      "/d/s/deep/d.md": "old\n",
++    };
++    const c = "/d/s/c.md\n";
++    const d = "/d/s/deep/d.md\n";
++    const ab = "/d/a b.md\n";
++
++    it.each([
++      ["-type f -exec grep -q old {} \\; -print", `${ab}${c}${d}`],
++      ["-type f ! -exec grep -q old {} \\; -print", "/d/b.md\n"],
++      ["-type f -exec grep -q old {} \\; -o -name b.md -print", "/d/b.md\n"],
++      [
++        "-type f \\( -exec grep -q new {} \\; -o -exec test {} = /d/s/c.md \\; \\) -print",
++        `/d/b.md\n${c}`,
++      ],
++      [
++        "-name a* -exec grep -q old {} \\; -exec cat {} \\; -print",
++        `old\n${ab}`,
++      ],
++      ["-type f -exec nosuch {} \\; -print", ""],
++      ["-type f ! -exec nosuch {} \\; -print", ""],
++      ["-type f ! -exec grep --nosuch old {} \\; -print", ""],
++      ["-type f ! -exec grep -qP '(?=old)' {} \\; -print", ""],
++      ["-type f ! -exec grep -qA x old {} \\; -print", ""],
++      ["-type f ! -exec grep -qf /nosuch.txt {} \\; -print", ""],
++      ["-type f ! -exec grep -qf {}.words {} \\; -print", ""],
++      ["-type f ! -exec grep -q old {} -m \\; -print", ""],
++      ["-type f ! -exec rg -qf nosuch.txt {} \\; -print", ""],
++      ["-type f ! -exec rg -q -t nosuch old {} \\; -print", ""],
++      [
++        "-type f ! -exec sh -c 'grep -q old \"$1\" || exit 2' _ {} \\; -print",
++        "",
++      ],
++      ["-type f ! -exec test -f {}.bak \\; -name b.md -print", "/d/b.md\n"],
++      [
++        "-type f -exec sh -c 'echo no >&2; exit 1' _ {} \\; -o -name b.md -print",
++        "",
++      ],
++      ["-type d ! -exec grep old {}/c.md \\; -print", "old\n"],
++      ["-type d ! -exec test -e {}/c.md \\; -print", "/d\n/d/s/deep\n"],
++      ["-type d -exec test -e {}/c.md \\; -prune -print", "/d/s\n"],
++      [
++        "-type d -exec test -e {}/c.md \\; -prune -o -type f -print",
++        `${ab}/d/b.md\n`,
++      ],
++      ["-type f -exec true {} + -print", `${ab}/d/b.md\n${c}${d}`],
++      ["-type d -delete -print", ""],
++    ])("find /d %s", async (expression, stdout) => {
++      const env = new Bash({ files });
++      expect((await env.exec(`find /d ${expression}`)).stdout).toBe(stdout);
++    });
++
++    it("deletes only what the command accepted, and passes its status on", async () => {
++      const env = new Bash({ files });
++      const result = await env.exec(
++        "find /d -name '*.md' -exec grep -q old {} \\; -delete",
++      );
++      expect(result).toMatchObject({ stdout: "", stderr: "", exitCode: 1 });
++      expect((await env.exec("find /d -type f")).stdout).toBe("/d/b.md\n");
++    });
++  });
++
++  describe("-prune beside -delete", () => {
++    const files = {
++      "/d/a.md": "old\n",
++      "/d/keep/k.md": "old\n",
++      "/d/keep/s/l.md": "old\n",
++      "/d/s/b.md": "new\n",
++      "/d/s/keep/m.md": "old\n",
++      "/d/x/c.md": "old\n",
++      "/d/x/c.txt": "old\n",
++    };
++    const all = Object.keys(files);
++    const inKeep = ["/d/keep/k.md", "/d/keep/s/l.md", "/d/s/keep/m.md"];
++    const inTopKeep = ["/d/keep/k.md", "/d/keep/s/l.md"];
++    const txt = "/d/x/c.txt";
++    const notEmpty = (path: string) =>
++      `find: cannot delete '${path}': ENOTEMPTY: directory not empty, rm '${path}'\n`;
++
++    it.each([
++      ["-name keep -prune -o -name '*.md' -delete", [...inKeep, txt]],
++      ["-name '*.md' -delete -o -name keep -prune", [...inKeep, txt]],
++      ["-mindepth 1 -delete -o -name keep -prune", inKeep],
++      ["! -name keep -delete -o -type d -prune", all],
++      ["-path /d/keep -prune -o -name '*.md' -delete", [...inTopKeep, txt]],
++      ["\\( -name keep \\) -prune -o -name '*.md' -delete", [...inKeep, txt]],
++      [
++        "\\( -name keep -o -name x \\) -prune -o -type f -delete",
++        [...inKeep, "/d/x/c.md", txt],
++      ],
++      [
++        "-name keep -prune -o -name x -prune -o -type f -delete",
++        [...inKeep, "/d/x/c.md", txt],
++      ],
++      ["! -path '/d/keep/*' -name '*.md' -delete", [...inTopKeep, txt]],
++      [
++        "-mindepth 1 -type d -prune -o -name '*.md' -delete",
++        all.filter((path) => path !== "/d/a.md"),
++      ],
++      [
++        "-mindepth 1 -name s -print -o -type f -delete -o -type d -prune",
++        [...inKeep, "/d/x/c.md", txt],
++      ],
++      ["-depth -name keep -prune -o -name '*.md' -delete", [txt]],
++      ["-name keep -prune -o -name '*.md' -delete -depth", [txt]],
++      [
++        "-type d -exec test -e {}/k.md \\; -prune -o -name '*.md' -delete",
++        [...inTopKeep, txt],
++      ],
++      [
++        "-type d -exec test -e {}/k.md \\; -prune -o -type f -exec grep -q old {} \\; -delete",
++        [...inTopKeep, "/d/s/b.md"],
++      ],
++      ["-type d -exec nosuch {} \\; -prune -o -name '*.md' -delete", all],
++      ["-type d -exec nosuch {} \\; -prune -o -type f -exec rm {} \\;", all],
++      ["-mindepth 1 -delete -prune", []],
++      [
++        "-mindepth 1 -delete -o -exec test -e {}/k.md \\; -prune",
++        all.filter((path) => path !== "/d/a.md"),
++      ],
++      [
++        "-name x -exec rm -r {} \\; -prune -o -name b.md -delete",
++        ["/d/a.md", ...inKeep],
++      ],
++    ])("find /d %s", async (expression, left) => {
++      const env = new Bash({ files });
++      await env.exec(`find /d ${expression}`);
++      expect((await env.exec("find /d -type f | sort")).stdout).toBe(
++        left
++          .map((path) => `${path}\n`)
++          .sort()
++          .join(""),
++      );
++    });
++
++    it("skips a folder also where the pages are chosen by a command that says no", async () => {
++      const env = new Bash({ files });
++      await env.exec(
++        "find /d -name keep -prune -o -name '*.md' ! -exec grep -q new {} \\; -delete",
++      );
++      expect((await env.exec("find /d -type f | sort")).stdout).toBe(
++        "/d/keep/k.md\n/d/keep/s/l.md\n/d/s/b.md\n/d/s/keep/m.md\n/d/x/c.txt\n",
++      );
++    });
++
++    it("ends with 0 and says nothing when all it was to delete is gone", async () => {
++      const env = new Bash({ files });
++      expect(
++        await env.exec("find /d -name keep -prune -o -name '*.md' -delete"),
++      ).toMatchObject({ stdout: "", stderr: "", exitCode: 0 });
++    });
++
++    it("reports the folders around a skipped one as not empty", async () => {
++      const env = new Bash({ files });
++      expect(
++        await env.exec("find /d/s /d/x -name keep -prune -o -print -delete"),
++      ).toMatchObject({
++        stdout: "/d/s/b.md\n/d/s\n/d/x/c.md\n/d/x/c.txt\n/d/x\n",
++        stderr: notEmpty("/d/s"),
++        exitCode: 1,
++      });
++    });
++
++    it.each([
++      [
++        "-type d -exec test -e {}/k.md \\; -prune -print -o -print -delete",
++        "/d/keep\n/d/x/c.md\n/d/x/c.txt\n/d/x\n",
++      ],
++      [
++        "-name '*.md' -delete -o -type d -exec test -e {}/k.md \\; -prune -print -o -print -delete",
++        "/d/keep\n/d/x/c.txt\n/d/x\n",
++      ],
++    ])("asks a folder's -exec before its pages, and acts on the folder after them: %s", async (expression, stdout) => {
++      const env = new Bash({ files });
++      const result = await env.exec(`find /d/keep /d/x ${expression}`);
++      expect(result.stdout).toBe(stdout);
++      expect((await env.exec("ls /d")).stdout).toBe("a.md\nkeep\ns\n");
++    });
++  });
+ });
+diff --git a/packages/just-bash/src/commands/find/find.ts b/packages/just-bash/src/commands/find/find.ts
+index e5c4dbd6..d100bab3 100644
+--- a/packages/just-bash/src/commands/find/find.ts
++++ b/packages/just-bash/src/commands/find/find.ts
+@@ -87,21 +87,22 @@ import {
+ } from "../printf/escapes.js";
+ import {
+   collectNewerRefs,
+-  evaluateExpressionWithPrune,
++  type ExpressionStep,
+   evaluateForEarlyPrune,
++  evaluateInOrder,
+   evaluateSimpleExpression,
+   expressionHasPrune,
+   expressionNeedsEmptyCheck,
+   expressionNeedsStatMetadata,
+   isSimpleExpression,
++  prunesBeforeExec,
++  stepsAsWritten,
++  stepsUpToPruneAfterExec,
+ } from "./matcher.js";
+ import { parseExpressions } from "./parser.js";
+-import type {
+-  EvalContext,
+-  EvalResult,
+-  Expression,
+-  FindAction,
+-} from "./types.js";
++import type { EvalContext, Expression, FindAction } from "./types.js";
++
++const PRINT: Expression = { type: "action", action: { type: "print" } };
+ 
+ const findHelp = {
+   name: "find",
+@@ -220,9 +221,15 @@ export const findCommand: RuntimeCommand = {
+       return { stdout: "", stderr: error, exitCode: 1 };
+     }
+ 
+-    const expressionActions = collectActions(expr);
+-    const hasAnyAction = expressionActions.length > 0;
++    const steps = stepsAsWritten(expr);
++    const expressionActions = steps.filter((step) => step.type !== "prune");
++    const actingExpr: Expression =
++      expr && expressionActions.length === 0
++        ? { type: "and", left: expr, right: PRINT }
++        : (expr ?? PRINT);
++    const heedsPrune = !depthFirst;
+     if (expressionActions.some((a) => a.type === "delete")) depthFirst = true;
++    const askedBeforeChildren = stepsUpToPruneAfterExec(steps);
+ 
+     // Result type for find entries
+     interface FindResult {
+@@ -244,10 +251,22 @@ export const findCommand: RuntimeCommand = {
+       message: string;
+     }
+ 
+-    interface EvaluatedEffect {
+-      action: FindAction | DiagnosticAction;
++    interface StartedExpression {
++      steps: Generator<ExpressionStep, boolean, boolean>;
++      next: IteratorResult<ExpressionStep, boolean>;
++    }
++
++    interface WaitingExpression {
++      type: "expression";
++      context: EvalContext;
++      started?: StartedExpression;
++    }
++
++    interface EvaluatedEffect<Action = WaitingExpression | DiagnosticAction> {
++      action: Action;
+       path: string;
+       printfData: FindResult;
++      beforeChildren?: boolean;
+     }
+     const effects: EvaluatedEffect[] = [];
+     let exitCode = 0;
+@@ -339,6 +358,13 @@ export const findCommand: RuntimeCommand = {
+     const hasReaddirWithFileTypes =
+       typeof ctx.fs.readdirWithFileTypes === "function";
+ 
++    const startExpression = (context: EvalContext): StartedExpression => {
++      const steps = evaluateInOrder(isSimpleExpr ? PRINT : actingExpr, context);
++      let next = steps.next();
++      while (!next.done && next.value.type === "prune") next = steps.next(true);
++      return { steps, next };
++    };
++
+     // Process each search path
+     for (let searchPath of searchPaths) {
+       // Normalize trailing slashes (except for root "/")
+@@ -446,7 +472,11 @@ export const findCommand: RuntimeCommand = {
+         // Early prune optimization: check if we can skip this directory before readdir
+         // This avoids reading directory contents for directories that will be pruned
+         let earlyPruned = false;
+-        if (isDirectory && hasPruneExpr && !depthFirst) {
++        const canPrune =
++          hasPruneExpr &&
++          heedsPrune &&
++          (minDepth === null || depth >= minDepth);
++        if (isDirectory && canPrune && !depthFirst) {
+           const earlyResult = evaluateForEarlyPrune(expr, {
+             name,
+             relativePath,
+@@ -541,11 +571,11 @@ export const findCommand: RuntimeCommand = {
+           ? (stat?.size ?? 0) === 0
+           : entries !== null && entries.length === 0;
+ 
+-        // Check for pruning (only in pre-order mode when expression has -prune)
++        // Check for pruning (unless -depth was given, when expression has -prune)
+         // If we already early-pruned, use that result
+         // Skip this evaluation entirely if there's no -prune in the expression
+         let pruned = earlyPruned;
+-        if (!depthFirst && expr !== null && !earlyPruned && hasPruneExpr) {
++        if (canPrune && expr !== null && !earlyPruned) {
+           const evalStart = Date.now();
+           const evalCtx: EvalContext = {
+             name,
+@@ -558,8 +588,7 @@ export const findCommand: RuntimeCommand = {
+             mode: stat?.mode ?? 0o644,
+             newerRefTimes,
+           };
+-          const evalResult = evaluateExpressionWithPrune(expr, evalCtx);
+-          pruned = evalResult.pruned;
++          pruned = prunesBeforeExec(expr, evalCtx);
+           traceCounters.evalCalls++;
+           traceCounters.evalTime += Date.now() - evalStart;
+         }
+@@ -578,8 +607,8 @@ export const findCommand: RuntimeCommand = {
+         };
+       }
+ 
+-      // Evaluate once in traversal order and retain only actions whose branch was
+-      // actually reached. Side effects themselves run after traversal is complete.
++      // Evaluate once in traversal order and retain only nodes that reach an
++      // action. Side effects themselves run after traversal is complete.
+       function evaluateNode(node: ProcessedNode): EvaluatedEffect[] {
+         const printfData: FindResult = {
+           path: node.relativePath,
+@@ -616,58 +645,42 @@ export const findCommand: RuntimeCommand = {
+         const atOrBeyondMinDepth = minDepth === null || node.depth >= minDepth;
+         if (!atOrBeyondMinDepth) return diagnostics;
+ 
+-        let matches = true;
+-        let reachedActions: FindAction[] = [];
+-
+-        if (expr !== null) {
+-          const evalStart = Date.now();
+-          let evalResult: EvalResult;
+-
+-          // Use fast-path for simple expressions to avoid EvalContext allocation
+-          if (isSimpleExpr) {
+-            evalResult = evaluateSimpleExpression(
+-              expr,
+-              node.name,
+-              node.relativePath,
+-              node.isFile,
+-              node.isDirectory,
+-            );
+-          } else {
+-            const evalCtx: EvalContext = {
+-              name: node.name,
+-              relativePath: node.relativePath,
+-              isFile: node.isFile,
+-              isDirectory: node.isDirectory,
+-              isEmpty: node.isEmpty,
+-              mtime: node.stat?.mtime?.getTime() ?? Date.now(),
+-              size: node.stat?.size ?? 0,
+-              mode: node.stat?.mode ?? 0o644,
+-              newerRefTimes,
+-            };
+-            evalResult = evaluateExpressionWithPrune(expr, evalCtx);
++        const evalStart = Date.now();
++        // Use fast-path for simple expressions to avoid EvalContext allocation
++        const canReachAction =
++          expr === null ||
++          !isSimpleExpr ||
++          evaluateSimpleExpression(
++            expr,
++            node.name,
++            node.relativePath,
++            node.isFile,
++            node.isDirectory,
++          ).matches;
++        let waiting: WaitingExpression | undefined;
++        if (canReachAction) {
++          const context: EvalContext = {
++            name: node.name,
++            relativePath: node.relativePath,
++            isFile: node.isFile,
++            isDirectory: node.isDirectory,
++            isEmpty: node.isEmpty,
++            mtime: printfData.mtime,
++            size: printfData.size,
++            mode: printfData.mode,
++            newerRefTimes,
++          };
++          if (!startExpression(context).next.done) {
++            waiting = { type: "expression", context };
+           }
+-
+-          matches = evalResult.matches;
+-          reachedActions = evalResult.actions ?? [];
+-          traceCounters.evalCalls++;
+-          traceCounters.evalTime += Date.now() - evalStart;
+         }
++        traceCounters.evalCalls++;
++        traceCounters.evalTime += Date.now() - evalStart;
++        if (!waiting) return diagnostics;
+ 
+-        if (!hasAnyAction && matches) {
+-          reachedActions = [{ type: "print" }];
+-        }
+-        if (reachedActions.length === 0) return diagnostics;
+-
+-        traversalBudget.checkpoint(reachedActions.length);
+-        const evaluated: EvaluatedEffect[] = [];
+-        for (const action of reachedActions) {
+-          evaluated.push({
+-            action,
+-            path: node.relativePath,
+-            printfData,
+-          });
+-        }
+-        return withDiagnostics(evaluated);
++        return withDiagnostics([
++          { action: waiting, path: node.relativePath, printfData },
++        ]);
+       }
+ 
+       // Result collection for ordered results
+@@ -772,9 +785,11 @@ export const findCommand: RuntimeCommand = {
+           // overflow the host stack at traversal depths that are deliberately
+           // valid under a liberal normal profile.
+           if (discovered.length > 0) {
+-            const stack: Array<{ index: number; visited: boolean }> = [
+-              { index: 0, visited: false },
+-            ];
++            const stack: Array<{
++              index: number;
++              visited: boolean;
++              effects?: EvaluatedEffect[];
++            }> = [{ index: 0, visited: false }];
+             while (stack.length > 0) {
+               traversalBudget.checkpoint();
+               const current = stack.pop();
+@@ -782,12 +797,33 @@ export const findCommand: RuntimeCommand = {
+               const entry = discovered[current.index];
+               if (!entry) continue;
+               if (current.visited) {
+-                for (const effect of evaluateNode(entry.node)) {
++                for (const effect of current.effects ??
++                  evaluateNode(entry.node)) {
+                   finalResult.effects.push(effect);
+                 }
+                 continue;
+               }
+-              stack.push({ index: current.index, visited: true });
++              let nodeEffects: EvaluatedEffect[] | undefined;
++              if (
++                heedsPrune &&
++                entry.node.isDirectory &&
++                askedBeforeChildren.size > 0
++              ) {
++                nodeEffects = evaluateNode(entry.node);
++                for (const effect of nodeEffects) {
++                  if (effect.action.type === "expression") {
++                    finalResult.effects.push({
++                      ...effect,
++                      beforeChildren: true,
++                    });
++                  }
++                }
++              }
++              stack.push({
++                index: current.index,
++                visited: true,
++                effects: nodeEffects,
++              });
+               for (let i = entry.childIndices.length - 1; i >= 0; i--) {
+                 stack.push({ index: entry.childIndices[i], visited: false });
+               }
+@@ -904,8 +940,46 @@ export const findCommand: RuntimeCommand = {
+     // Batch -exec nodes collect only paths for which that exact expression node
+     // was reached. All other effects retain entry and expression order.
+     const batchExecPaths = new Map<FindAction, string[]>();
+-    for (const effect of effects) {
++    let outcome: boolean | "none" = true;
++    function* actionsInOrder(): Generator<
++      EvaluatedEffect<FindAction | DiagnosticAction>
++    > {
++      let pruned: FindResult | null = null;
++      for (const { action, path, printfData, beforeChildren } of effects) {
++        if (pruned && isAtOrInside(printfData, pruned)) continue;
++        pruned = null;
++        if (action.type === "diagnostic") {
++          yield { action, path, printfData };
++          continue;
++        }
++        const started = action.started ?? startExpression(action.context);
++        action.started = beforeChildren ? started : undefined;
++        while (!started.next.done) {
++          const step = started.next.value;
++          if (beforeChildren && !pruned && !askedBeforeChildren.has(step)) {
++            break;
++          }
++          traversalBudget.checkpoint();
++          if (beforeChildren && step.type === "delete") pruned = printfData;
++          if (step.type === "prune") {
++            if (heedsPrune) pruned = printfData;
++            started.next = started.steps.next(true);
++            continue;
++          }
++          yield { action: step, path, printfData };
++          if (outcome === "none") {
++            if (heedsPrune && askedBeforeChildren.has(step)) {
++              pruned = printfData;
++            }
++            break;
++          }
++          started.next = started.steps.next(outcome);
++        }
++      }
++    }
++    for (const effect of actionsInOrder()) {
+       const { action, path: file } = effect;
++      outcome = true;
+       switch (action.type) {
+         case "diagnostic":
+           appendStderr(action.message);
+@@ -929,6 +1003,7 @@ export const findCommand: RuntimeCommand = {
+             const msg = e instanceof Error ? e.message : String(e);
+             appendStderr(`find: cannot delete '${file}': ${msg}\n`);
+             exitCode = 1;
++            outcome = false;
+           }
+           break;
+         }
+@@ -957,7 +1032,11 @@ export const findCommand: RuntimeCommand = {
+             appendStdout(result.stdout);
+             appendStderr(result.stderr);
+           }
+-          if (result.exitCode !== 0) exitCode = result.exitCode;
++          if (result.exitCode !== 0) {
++            exitCode = result.exitCode;
++            outcome =
++              result.exitCode === 1 && result.stderr === "" ? false : "none";
++          }
+           break;
+         }
+       }
+@@ -993,6 +1072,17 @@ export const findCommand: RuntimeCommand = {
+   },
+ };
+ 
++function isAtOrInside(
++  result: { path: string; startingPoint: string },
++  folder: { path: string; startingPoint: string },
++): boolean {
++  return (
++    result === folder ||
++    (result.startingPoint === folder.startingPoint &&
++      result.path.startsWith(folder.path === "/" ? "/" : `${folder.path}/`))
++  );
++}
++
+ function wordsWithPath(
+   command: string[],
+   path: string,
+@@ -1005,16 +1095,6 @@ function wordsWithPath(
+   });
+ }
+ 
+-function collectActions(expr: Expression | null): FindAction[] {
+-  if (!expr) return [];
+-  if (expr.type === "action") return [expr.action];
+-  if (expr.type === "not") return collectActions(expr.expr);
+-  if (expr.type === "and" || expr.type === "or") {
+-    return [...collectActions(expr.left), ...collectActions(expr.right)];
+-  }
+-  return [];
+-}
+-
+ /**
+  * Format a find -printf format string
+  * Supported directives (all support optional width/precision like %-20.10f):
+diff --git a/packages/just-bash/src/commands/find/matcher.ts b/packages/just-bash/src/commands/find/matcher.ts
+index 155bc28e..6327d49e 100644
+--- a/packages/just-bash/src/commands/find/matcher.ts
++++ b/packages/just-bash/src/commands/find/matcher.ts
+@@ -3,7 +3,81 @@
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+ import { createUserRegex } from "../../regex/index.js";
+ import { matchGlob } from "../../utils/glob.js";
+-import type { EvalContext, EvalResult, Expression } from "./types.js";
++import type {
++  EvalContext,
++  EvalResult,
++  Expression,
++  FindAction,
++} from "./types.js";
++
++export type ExpressionStep = FindAction | { type: "prune" };
++
++export function* evaluateInOrder(
++  expr: Expression,
++  ctx: EvalContext,
++): Generator<ExpressionStep, boolean, boolean> {
++  switch (expr.type) {
++    case "action":
++      return yield expr.action;
++    case "prune":
++      return yield expr;
++    case "not":
++      return !(yield* evaluateInOrder(expr.expr, ctx));
++    case "and":
++      return (
++        (yield* evaluateInOrder(expr.left, ctx)) &&
++        (yield* evaluateInOrder(expr.right, ctx))
++      );
++    case "or":
++      return (
++        (yield* evaluateInOrder(expr.left, ctx)) ||
++        (yield* evaluateInOrder(expr.right, ctx))
++      );
++    default:
++      return evaluateExpressionWithPrune(expr, ctx).matches;
++  }
++}
++
++export function prunesBeforeExec(expr: Expression, ctx: EvalContext): boolean {
++  const steps = evaluateInOrder(expr, ctx);
++  let step = steps.next();
++  while (!step.done) {
++    if (step.value.type === "prune") return true;
++    if (isTest(step.value)) return false;
++    step = steps.next(step.value.type !== "delete");
++  }
++  return false;
++}
++
++export function stepsUpToPruneAfterExec(
++  steps: ExpressionStep[],
++): Set<ExpressionStep> {
++  const upToPrune = steps.slice(
++    0,
++    steps.map((step) => step.type).lastIndexOf("prune") + 1,
++  );
++  return new Set(upToPrune.some(isTest) ? upToPrune : []);
++}
++
++export function stepsAsWritten(expr: Expression | null): ExpressionStep[] {
++  switch (expr?.type) {
++    case "action":
++      return [expr.action];
++    case "prune":
++      return [expr];
++    case "not":
++      return stepsAsWritten(expr.expr);
++    case "and":
++    case "or":
++      return [...stepsAsWritten(expr.left), ...stepsAsWritten(expr.right)];
++    default:
++      return [];
++  }
++}
++
++function isTest(step: ExpressionStep): boolean {
++  return step.type === "exec" && !step.batchMode;
++}
+ 
+ /**
+  * Evaluate a find expression and return both match result and prune flag.
+@@ -184,19 +258,13 @@ export function evaluateExpressionWithPrune(
+       // -prune always returns true and sets the prune flag
+       return { matches: true, pruned: true, printed: false };
+     case "action":
+-      return {
+-        matches: true,
+-        pruned: false,
+-        printed: false,
+-        actions: [expr.action],
+-      };
++      return { matches: true, pruned: false, printed: false };
+     case "not": {
+       const inner = evaluateExpressionWithPrune(expr.expr, ctx);
+       return {
+         matches: !inner.matches,
+         pruned: inner.pruned,
+         printed: false,
+-        actions: inner.actions,
+       };
+     }
+     case "and": {
+@@ -207,7 +275,6 @@ export function evaluateExpressionWithPrune(
+           matches: false,
+           pruned: left.pruned,
+           printed: false,
+-          actions: left.actions,
+         };
+       }
+       const right = evaluateExpressionWithPrune(expr.right, ctx);
+@@ -215,7 +282,6 @@ export function evaluateExpressionWithPrune(
+         matches: right.matches,
+         pruned: left.pruned || right.pruned,
+         printed: left.printed || right.printed,
+-        actions: [...(left.actions ?? []), ...(right.actions ?? [])],
+       };
+     }
+     case "or": {
+@@ -229,7 +295,6 @@ export function evaluateExpressionWithPrune(
+         matches: right.matches,
+         pruned: left.pruned || right.pruned,
+         printed: right.printed, // Only use right's printed since left didn't match
+-        actions: [...(left.actions ?? []), ...(right.actions ?? [])],
+       };
+     }
+   }
+@@ -471,12 +536,7 @@ export function evaluateSimpleExpression(
+     case "prune":
+       return { matches: true, pruned: true, printed: false };
+     case "action":
+-      return {
+-        matches: true,
+-        pruned: false,
+-        printed: false,
+-        actions: [expr.action],
+-      };
++      return { matches: true, pruned: false, printed: false };
+     case "not": {
+       const inner = evaluateSimpleExpression(
+         expr.expr,
+@@ -489,7 +549,6 @@ export function evaluateSimpleExpression(
+         matches: !inner.matches,
+         pruned: inner.pruned,
+         printed: false,
+-        actions: inner.actions,
+       };
+     }
+     case "and": {
+@@ -505,7 +564,6 @@ export function evaluateSimpleExpression(
+           matches: false,
+           pruned: left.pruned,
+           printed: false,
+-          actions: left.actions,
+         };
+       }
+       const right = evaluateSimpleExpression(
+@@ -519,7 +577,6 @@ export function evaluateSimpleExpression(
+         matches: right.matches,
+         pruned: left.pruned || right.pruned,
+         printed: left.printed || right.printed,
+-        actions: [...(left.actions ?? []), ...(right.actions ?? [])],
+       };
+     }
+     case "or": {
+@@ -544,7 +601,6 @@ export function evaluateSimpleExpression(
+         matches: right.matches,
+         pruned: left.pruned || right.pruned,
+         printed: right.printed,
+-        actions: [...(left.actions ?? []), ...(right.actions ?? [])],
+       };
+     }
+     default:
+diff --git a/packages/just-bash/src/commands/find/types.ts b/packages/just-bash/src/commands/find/types.ts
+index 2feb0abd..734eb39f 100644
+--- a/packages/just-bash/src/commands/find/types.ts
++++ b/packages/just-bash/src/commands/find/types.ts
+@@ -56,7 +56,6 @@ export interface EvalResult {
+   matches: boolean;
+   pruned: boolean; // Set to true if -prune was evaluated and matched
+   printed: boolean; // Kept for the prune-only fast path
+-  actions?: FindAction[]; // Actions reached while evaluating this entry
+ }
+ 
+ // Parse result from expression parser
