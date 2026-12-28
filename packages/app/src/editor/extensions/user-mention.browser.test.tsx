@@ -209,6 +209,15 @@ test.each<{
   },
 );
 
+test('code keeps mention tokens even when a name is missing', async () => {
+  offerPeople(ALEX);
+  const line = `Ask ${mention(ALEX)} or ${mention(NOBODY)} about #work`;
+  const editor = await openPage(line);
+  await expect.element(unknown).toBeVisible();
+  editor.commands.toggleCodeBlock();
+  expect(editor.state.doc.child(0).textContent).toBe(line);
+});
+
 test('a brain that keeps no people is not asked, and offers no change', async () => {
   setCommentsAvailable(false);
   const asked = offerPeople(ALEX);

@@ -381,6 +381,55 @@ describe('a kind of block chosen for several lines', () => {
       becomes: '```\n^npm install\nnpm test^\n```\n',
     },
     {
+      name: 'code keeps a shell condition and a directive even outside the selected words',
+      page: 'if [[ -d build ]]; ^then deploy; fi\n\n#include <math.h>^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\nif [[ -d build ]]; ^then deploy; fi\n#include <math.h>^\n```\n',
+    },
+    {
+      name: 'code keeps page links, tags, and formulas but only the words of formatted text',
+      page: '^[[Guide#Setup|Steps]] #docs $a+b$ **run** [help](https://example.org)^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^[[Guide#Setup|Steps]] #docs $a+b$ run help^\n```\n',
+    },
+    {
+      name: 'code keeps pictures and inline components as Markdown',
+      page: '^See ![map](map.png "Old town") and ![[plan.png]] in <Badge>beta</Badge>^',
+      keys: '{Mod-Alt-c}',
+      becomes:
+        '```\n^See ![map](map.png "Old town") and ![[plan.png]] in <Badge>beta</Badge>^\n```\n',
+    },
+    {
+      name: 'words selected before a picture and a link stay the only selected ones in code',
+      page: '^See ^![map](map.png)[[Guide]] now',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^See ^![map](map.png)[[Guide]] now\n```\n',
+    },
+    {
+      name: 'words selected up to the middle of a component stay the only selected ones in code',
+      page: '^In <Badge>be^ta</Badge> now',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^In <Badge>be^ta</Badge> now\n```\n',
+    },
+    {
+      name: 'a line broken inside a paragraph is broken in code as well',
+      page: '^npm ci\\\nnpm test #later^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^npm ci\nnpm test #later^\n```\n',
+    },
+    {
+      name: 'code keeps the ID of a formula that can be linked to',
+      page: 'Check ^<InlineMath formula="x^2" id="area" /> here',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\nCheck ^<InlineMath formula="x^2" id="area" /> here\n```\n',
+    },
+    {
+      name: 'only the paragraph that becomes code gets its tag as text',
+      page: '^Check #one\n\n- Keep #two^',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^Check #one\n```\n\n- Keep #two^\n',
+    },
+    {
       name: 'code pasted as text keeps its empty lines in one code block',
       page: '^import a\nimport b\n\nrun(a)\n\nrun(b)^',
       keys: '{Mod-Alt-c}',
@@ -411,6 +460,59 @@ describe('a kind of block chosen for several lines', () => {
       becomes: '```\n^one\ntwo\n```\n\n```\n^below\n```\n',
     },
   ])('$name', expectEdit);
+
+  test.each([
+    ['lines', false],
+    ['lists', true],
+  ])(
+    'code keeps the tags in selected cells with %s and leaves every other cell alone',
+    (_with, hasLists) => {
+      const editor = openPage(
+        '| A | B |\n|---|---|\n| ^x #one #two #three | #keep |\n| y #four^ | #too |',
+      );
+      const { $from, $to } = editor.state.selection;
+      const cells = { anchorCell: $to.before(-1), headCell: $from.before(-1) };
+      if (hasLists)
+        for (const cell of [cells.anchorCell, cells.headCell])
+          editor
+            .chain()
+            .setTextSelection(cell + 2)
+            .toggleBulletList()
+            .run();
+      const lower = hasLists ? cells.anchorCell + 4 : cells.anchorCell;
+      const table = () => editor.state.doc.child(0);
+      const others = () => [table().child(1).child(1), table().child(2).child(1)];
+      const before = others();
+      editor.commands.setCellSelection({ anchorCell: lower, headCell: cells.headCell });
+      type(editor, '{Mod-Alt-c}');
+      expect(others().every((cell, row) => cell.eq(before[row]))).toBe(true);
+      expect(
+        [table().child(1).child(0), table().child(2).child(0)].map((cell) => [
+          cell.firstChild?.type.name,
+          cell.textContent,
+        ]),
+      ).toEqual([
+        ['codeBlock', 'x #one #two #three'],
+        ['codeBlock', 'y #four'],
+      ]);
+    },
+  );
+
+  test.each([
+    ['all deleted', '', 'git#now'],
+    ['replaced with a space', ' ', 'git #now'],
+  ])('a line with a component whose letters were %s becomes code', (_how, left, code) => {
+    const editor = openPage('git<Badge>beta</Badge>#now^');
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'jsxInline')
+        editor.view.dispatch(
+          editor.state.tr.insertText(left, pos + 1, pos + 1 + node.content.size),
+        );
+    });
+    expect(editor.state.doc.toString()).toContain('jsxInline');
+    type(editor, '{Mod-Alt-c}');
+    expect(editor.state.doc.child(0).textContent).toBe(code);
+  });
 
   test('a selection that runs out of a to-do list is not made into to-dos in part', () => {
     const page = '- [x] done\n- ^next\n\nfollow up^';

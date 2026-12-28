@@ -162,6 +162,27 @@ async function pressFromKeyboard(name: string): Promise<void> {
   await userEvent.keyboard('{Enter}');
 }
 
+test('Code Block keeps footnote references and comments, and one Undo restores the paragraph', async () => {
+  const line = 'Check [[Notes]] and #draft against $x$ here[^Ref].';
+  const editor = openWithToolbar(`${line}\n\n[^Ref]: Example`);
+  editor
+    .chain()
+    .setTextSelection({ from: rangeOf(editor, 'against').from, to: rangeOf(editor, 'here').to })
+    .setMeta('addToHistory', false)
+    .setCommentThread('thread-1')
+    .run();
+  const original = editor.state.doc;
+  await selectFirstParagraph(editor);
+  await pressFromKeyboard('Text');
+  await page.getByRole('menuitem', { name: 'Code Block' }).click();
+
+  expect(editor.state.doc.child(0).textContent).toBe(line);
+  expect(commentedText(editor)).toBe('against $x$ here');
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+  await userEvent.keyboard(UNDO_KEYS);
+  expect(editor.state.doc.eq(original)).toBe(true);
+});
+
 test('Clear formatting on the toolbar removes every toolbar format from the selection only, keeps its link and comment, and is one Undo step of its own', async () => {
   await page.viewport(1000, 800);
   const editor = openWithToolbar(`${FORMATTED}\n\nNext **paragraph** stays.`);

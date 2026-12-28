@@ -1,7 +1,53 @@
+import { type Extensions, isNodeActive } from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
+import { setBlockType } from '@tiptap/pm/commands';
 import type { NodeType } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { MarkdownManager } from '../markdown/index.ts';
 import { COMMENT_THREAD_MARK_NAME } from './comment-thread-mark.ts';
+
+function restoreCodeText(
+  tr: Transaction,
+  selection: Selection,
+  stepsBefore: number,
+  type: NodeType,
+  extensions: Extensions,
+): void {
+  let markdown: MarkdownManager | undefined;
+  for (const { $from, $to } of selection.ranges) {
+    $from.doc.nodesBetween($from.pos, $to.pos, (block, start) => {
+      if (!block.isTextblock) return;
+      block.forEach((child, offset) => {
+        if (child.isText || child.type === type.schema.linebreakReplacement) return;
+        const pos = start + 1 + offset;
+        const at = tr.mapping.slice(stepsBefore).map(pos);
+        if (tr.doc.resolve(at).parent.type !== type) return;
+        markdown ??= new MarkdownManager({ extensions });
+        const text = markdown
+          .serialize({
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [child.mark([]).toJSON()] }],
+          })
+          .replace(/\n$/, '');
+        if (text === '') return;
+        tr.insert(at, type.schema.text(text, type.allowedMarks(child.marks)));
+        if (selection instanceof TextSelection) {
+          const kept = (end: number, now: number) =>
+            end < pos + child.nodeSize ? Math.min(now, at + Math.max(0, end - pos - 1)) : now;
+          const { anchor, head } = tr.selection;
+          tr.setSelection(
+            TextSelection.create(
+              tr.doc,
+              kept(selection.anchor, anchor),
+              kept(selection.head, head),
+            ),
+          );
+        }
+      });
+      return false;
+    });
+  }
+}
 
 function codeStartsInSelection({ doc, selection }: Transaction, type: NodeType): number[] {
   const starts: number[] = [];
@@ -51,15 +97,29 @@ export const CodeBlockFidelity = CodeBlock.extend({
       ...this.parent?.(),
       toggleCodeBlock:
         (attributes) =>
-        ({ commands, dispatch, tr }) => {
+        ({ commands, dispatch, state, tr }) => {
+          const { selection } = tr;
           const oldStarts = codeStartsInSelection(tr, this.type);
           const stepsBefore = tr.mapping.maps.length;
-          const toggled = commands.toggleNode(this.name, 'paragraph', attributes);
-          if (toggled && dispatch) {
+          if (
+            dispatch &&
+            selection.ranges.length > 1 &&
+            !isNodeActive(state, this.type, attributes)
+          ) {
+            if (!setBlockType(this.type, attributes)(state)) commands.clearNodes();
+            for (const { $from, $to } of tr.selection.ranges.toSorted(
+              (a, b) => b.$from.pos - a.$from.pos,
+            )) {
+              tr.setBlockType($from.pos, $to.pos, this.type, attributes);
+            }
+            tr.scrollIntoView();
+          } else if (!commands.toggleNode(this.name, 'paragraph', attributes)) return false;
+          if (dispatch) {
+            restoreCodeText(tr, selection, stepsBefore, this.type, this.editor.options.extensions);
             const moved = tr.mapping.slice(stepsBefore);
             joinNewCodeBlocks(tr, this.type, new Set(oldStarts.map((start) => moved.map(start))));
           }
-          return toggled;
+          return true;
         },
     };
   },
