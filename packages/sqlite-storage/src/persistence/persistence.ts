@@ -23,6 +23,7 @@ import {
   flashAgentWrite,
   type GuardedOpen,
   getLogger,
+  type InsertionAnchor,
   isFirstEditView,
   isReservedForUserTree,
   isSystemDoc,
@@ -699,7 +700,39 @@ export function createSqlitePersistence(
     const lifetime = currentResidentLifetime(lifetimes.binding(document, name));
     return lifetime !== undefined && sameLifetime(lifetime, lineage.id, lineage.epoch);
   };
-  const targetsStillPresent = (document: Y.Doc, update: Uint8Array): boolean => {
+  const hasTextBeside = (document: Y.Doc, id: Y.ID, offset: -1 | 1): boolean => {
+    const item = Y.getItem(document.store, id);
+    const textOf = ({ content }: Y.Item) => (content instanceof Y.ContentString ? content.str : '');
+    const neighbor = offset === 1 ? item.next : item.prev;
+    const beside =
+      textOf(item)[id.clock - item.id.clock + offset] ??
+      (neighbor && textOf(neighbor).at(offset === 1 ? 0 : -1));
+    return beside ? !/[\r\n]/.test(beside) : false;
+  };
+  const placeStillPresent = (
+    document: Y.Doc,
+    { before, after, line }: InsertionAnchor,
+  ): boolean => {
+    const survives = (id: Y.ID | undefined): id is Y.ID =>
+      id !== undefined &&
+      id.clock < Y.getState(document.store, id.client) &&
+      !Y.getItem(document.store, id).deleted;
+    if (!line) return survives(before) || survives(after);
+    const [continued, opposite, towardsLine] =
+      line.continues === 'before' ? ([before, after, -1] as const) : ([after, before, 1] as const);
+    return (
+      survives(continued) ||
+      (survives(opposite) &&
+        (line.otherEnd === undefined || survives(line.otherEnd)) &&
+        hasTextBeside(document, opposite, towardsLine))
+    );
+  };
+  const targetsStillPresent = (
+    document: Y.Doc,
+    update: Uint8Array,
+    anchors: readonly InsertionAnchor[] = [],
+  ): boolean => {
+    if (!anchors.every((anchor) => placeStillPresent(document, anchor))) return false;
     const { ds, structs: inserted } = Y.decodeUpdate(update);
     for (const { id } of inserted) {
       if (id.clock === 0) ds.clients.delete(id.client);
@@ -878,7 +911,8 @@ export function createSqlitePersistence(
       if (earlier) return { kind: 'duplicate', duplicateOf: earlier };
     }
     const timestamp = Date.now();
-    const inputs = commit.writes.map<AtomicAppendInput>(({ documentName, update, baseVersion }) => {
+    const inputs = commit.writes.map<AtomicAppendInput>((staged) => {
+      const { documentName, update, baseVersion, insertionAnchors } = staged;
       const lineage =
         commit.catalog?.lineage.get(documentName) ?? registry.lookupForLoad(documentName);
       if (!lineage) {
@@ -898,7 +932,7 @@ export function createSqlitePersistence(
             throw new StagedTargetChangedError(documentName);
           const resident = residents.get(documentName);
           if (resident && replaysInto(resident, lineage)) {
-            if (!targetsStillPresent(resident, update))
+            if (!targetsStillPresent(resident, update, insertionAnchors))
               throw new StagedTargetChangedError(documentName);
             return;
           }
@@ -913,7 +947,8 @@ export function createSqlitePersistence(
               throw new StoredPayloadIntegrityError(
                 'Cannot verify staged changes against an incomplete page',
               );
-            if (!targetsStillPresent(doc, update)) throw new StagedTargetChangedError(documentName);
+            if (!targetsStillPresent(doc, update, insertionAnchors))
+              throw new StagedTargetChangedError(documentName);
           } finally {
             doc.destroy();
           }

@@ -934,6 +934,7 @@ export type {
   HistoryListing,
   HistoryListRequest,
   HistoryStore,
+  InsertionAnchor,
   Lease,
   LeaseHandle,
   ResidentRemoval,

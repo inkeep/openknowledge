@@ -9,6 +9,7 @@ import {
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { contentAddressedAssetLeaf } from '@inkeep/openknowledge-core/uploads';
 import * as Y from 'yjs';
+import { walkYTextItems } from '../agent-activity.ts';
 import { type RawWriterId, toBroadcasterKey } from '../agent-id.ts';
 import type { AgentSessionIdentity, AgentSessionManager } from '../agent-sessions.ts';
 import {
@@ -63,6 +64,7 @@ import type {
   ExecCatalogPlan,
   ExecCatalogRefusal,
   ExecCatalogRequest,
+  InsertionAnchor,
   ResidentDocuments,
   StagedDocumentWrite,
   StagedWriteFlash,
@@ -331,13 +333,89 @@ function baseRefusal(
   return refusalOf(BASE_REFUSALS[refusal.reason], 'commit', path);
 }
 
+function joinsWord(left: string, right: string): boolean {
+  return /[\p{L}\p{M}\p{N}]$/u.test(left) && /^[\p{L}\p{M}\p{N}]/u.test(right);
+}
+
+function sharesLine(left: string, right: string): boolean {
+  return !/[\r\n]$/.test(left) && !/^[\r\n]/.test(right);
+}
+
+function itemText(item: Y.Item | null): string {
+  return item?.content instanceof Y.ContentString ? item.content.str : '';
+}
+
+function lineBreakFrom(
+  item: Y.Item,
+  step: 'left' | 'right',
+  isBaseText: (item: Y.Item) => boolean,
+): Y.ID | undefined {
+  for (let at: Y.Item | null = item; at; at = at[step]) {
+    const text = isBaseText(at) ? itemText(at) : '';
+    const nearest =
+      step === 'left'
+        ? Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'))
+        : text.search(/[\r\n]/);
+    if (nearest >= 0) return Y.createID(at.id.client, at.id.clock + nearest);
+  }
+  return undefined;
+}
+
+function insertionAnchor(
+  left: Y.Item,
+  right: Y.Item,
+  isBaseText: (item: Y.Item) => boolean,
+): InsertionAnchor {
+  const onlySide = (belongs: typeof joinsWord) => {
+    const toLeft = belongs(itemText(left), itemText(left.next));
+    if (toLeft === belongs(itemText(right.prev), itemText(right))) return undefined;
+    return toLeft ? 'before' : 'after';
+  };
+  const word = onlySide(joinsWord);
+  if (word === 'before') return { before: left.lastId };
+  if (word === 'after') return { after: right.id };
+  const anchor = { before: left.lastId, after: right.id };
+  const continues = onlySide(sharesLine);
+  if (!continues) return anchor;
+  const otherEnd =
+    continues === 'before'
+      ? lineBreakFrom(left, 'left', isBaseText)
+      : lineBreakFrom(right, 'right', isBaseText);
+  return { ...anchor, line: { continues, otherEnd } };
+}
+
+function insertionAnchors(event: Y.YTextEvent): InsertionAnchor[] {
+  const anchors: InsertionAnchor[] = [];
+  const isBaseText = (item: Y.Item) => !event.adds(item) && (!item.deleted || event.deletes(item));
+  let left: Y.Item | undefined;
+  let inserting = false;
+  for (const item of walkYTextItems(event.target)) {
+    if (event.adds(item)) {
+      if (!item.deleted) inserting = true;
+      continue;
+    }
+    if (!isBaseText(item)) continue;
+    if (inserting && !item.deleted && !left?.deleted)
+      anchors.push(left ? insertionAnchor(left, item, isBaseText) : { after: item.id });
+    inserting = false;
+    left = item;
+  }
+  if (inserting && left && !left.deleted) anchors.push({ before: left.lastId });
+  return anchors;
+}
+
+interface StagedUpdate {
+  readonly update: Uint8Array;
+  readonly insertionAnchors: readonly InsertionAnchor[];
+}
+
 export async function stagedUpdate(
   replay: Required<CollaborationPersistence>['replayStoredState'],
   document: StagedDocument,
   maxDocBytes: number,
   connectionId?: string,
   editSource = applyFastDiff,
-): Promise<{ readonly update: Uint8Array } | { readonly refusal: Refusal }> {
+): Promise<StagedUpdate | { readonly refusal: Refusal }> {
   const bytes = documentSourceBytes(document.text);
   if (bytes > maxDocBytes)
     return {
@@ -376,6 +454,10 @@ export async function stagedUpdate(
     const text = doc.getText('source');
     const base = text.toString();
     const textOnly = isTextOnlyDoc(document.path);
+    let anchors: InsertionAnchor[] = [];
+    text.observe((event) => {
+      anchors = insertionAnchors(event);
+    });
     const update = captureTransactionUpdate(doc, () =>
       doc.transact(() => {
         if (textOnly) applyTextOnlySource(text, base, document.text);
@@ -390,7 +472,7 @@ export async function stagedUpdate(
           detail: documentStateLimitDetail(MAX_DOCUMENT_STATE_BYTES),
         },
       };
-    return { update };
+    return { update, insertionAnchors: document.appends ? [] : anchors };
   } finally {
     doc.destroy();
   }
@@ -943,7 +1025,7 @@ async function commitStoredChanges(
   const preparedWrites: {
     documentName: DocumentPath;
     document: StagedDocument;
-    update: Uint8Array;
+    staged: StagedUpdate;
     writerEpoch: string | undefined;
   }[] = [];
   let encodedBytes = 0;
@@ -973,11 +1055,10 @@ async function commitStoredChanges(
       writerEpoch === undefined ? applyFastDiff : applySourceEdits,
     );
     if ('refusal' in staged) return refused(staged.refusal);
-    const { update } = staged;
-    encodedBytes += update.byteLength;
+    encodedBytes += staged.update.byteLength;
     if (encodedBytes > MAX_DOCUMENT_STATE_BYTES)
       return refused(refusalOf('staged-too-large', 'commit', document.path));
-    preparedWrites.push({ documentName, document, update, writerEpoch });
+    preparedWrites.push({ documentName, document, staged, writerEpoch });
   }
   const admission = deps.admission;
   const admissionKeys = () =>
@@ -993,7 +1074,8 @@ async function commitStoredChanges(
       const storedPath = (path: DocumentPath) => plan.createdPaths.get(path) ?? path;
 
       const writes: StagedDocumentWrite[] = [];
-      for (const { documentName: stagedPath, document, update, writerEpoch } of preparedWrites) {
+      for (const { documentName: stagedPath, document, staged, writerEpoch } of preparedWrites) {
+        const { update, insertionAnchors } = staged;
         const documentName = storedPath(stagedPath);
         const { documentPath, baseVersion } = document;
         const residentWriter =
@@ -1006,13 +1088,20 @@ async function commitStoredChanges(
                 request.writerIdentity,
               );
         if (residentWriter) {
-          writes.push({ documentName, baseVersion, update, flash: request.flash, residentWriter });
+          writes.push({
+            documentName,
+            baseVersion,
+            ...staged,
+            flash: request.flash,
+            residentWriter,
+          });
           continue;
         }
         const live = await residents.open(stagedPath);
         writes.push({
           documentName,
           baseVersion,
+          insertionAnchors,
           update:
             live && isTextOnlyDoc(document.path)
               ? withClearedStaleFragment(live, update)

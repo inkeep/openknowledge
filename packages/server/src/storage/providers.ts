@@ -8,7 +8,7 @@ import type {
 import { LIFECYCLE_ROOT } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { SAVES_REFUSED_STORAGE_FULL_REASON } from '@inkeep/openknowledge-core/document-save-notices';
-import type { Doc as YDoc } from 'yjs';
+import type { ID, Doc as YDoc } from 'yjs';
 import { z } from 'zod';
 import type { BrainActionAuthority } from '../brain-action-authority.ts';
 import type { AdmissionRefusalReason } from '../document-admission.ts';
@@ -686,7 +686,17 @@ export interface StagedWriteFlash {
   readonly principalId?: string;
 }
 
+export interface InsertionAnchor {
+  readonly before?: ID;
+  readonly after?: ID;
+  readonly line?: {
+    readonly continues: 'before' | 'after';
+    readonly otherEnd: ID | undefined;
+  };
+}
+
 export interface StagedDocumentWrite {
+  readonly insertionAnchors?: readonly InsertionAnchor[];
   readonly baseVersion?: StoredHeadVersion;
   readonly documentName: DocumentPath;
   readonly update: Uint8Array;

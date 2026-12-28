@@ -22,11 +22,13 @@ import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings'
 import { discoverLocalBrains } from '@inkeep/openknowledge-local-brain';
 import type { ExecCatalogRequest } from '@inkeep/openknowledge-server/storage-runtime';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import {
   isPublicationArtifactOf,
   isUnhiddenOrPublicationArtifact,
 } from '../../daemon/src/publication-artifact.test-helper.ts';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { registryWriteAdvisoryTargets } from '../../server/src/write-advisory-links.ts';
 import { opened } from './first-open-window.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
@@ -1172,6 +1174,49 @@ test.each([
     }
   },
 );
+
+test.each([
+  ["printf 'Empty seats\\n' > seats.md", 'an insertion'],
+  ["printf 'Empty seats\\n' > seats.md", 'only a newline left', '\n'],
+  ["printf 'Empty seat\\nBooked.\\n' > seats.md", 'a new line'],
+  ['echo booked > status.md && mv saved.md seats.md', 'a longer page after another write'],
+])('exec refuses %s after the page was cleared (%s)', async (command, _kind, remaining = '') => {
+  const original = 'Empty seat\n';
+  const saved = 'Empty seat\nBooked.\n';
+  await writeFile(join(folder, 'seats.md'), original);
+  await writeFile(join(folder, 'saved.md'), saved);
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  const host = await boot();
+  await host.opening;
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('openknowledge-session-id', 'reservations');
+    return fetch(input, { ...init, headers });
+  });
+  try {
+    const run = async (command: string) =>
+      (await client.callTool({ name: 'exec', arguments: { command } })).structuredContent;
+    const stored = (path: string) =>
+      host.runtime.application.documentReadService.readDoc(storedDocumentPath(path));
+    expect(await run('cat seats.md')).toMatchObject({ stdout: original });
+    await writeFile(join(folder, 'seats.md'), remaining);
+    await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+    clock.advance(10_000);
+    await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+    expect(await stored('seats.md')).toMatchObject({ ok: true, content: remaining });
+
+    expect.soft(await run(command)).toMatchObject({
+      error: { code: 'brain-changed', retryable: true },
+      wrote: [],
+    });
+    expect.soft(await stored('seats.md')).toMatchObject({ ok: true, content: remaining });
+    expect.soft(await stored('saved.md')).toMatchObject({ ok: true, content: saved });
+    expect.soft(await stored('status.md')).toMatchObject({ ok: false });
+  } finally {
+    await client.close();
+  }
+});
 
 test('a version from an exec read and one from the versions list name the same page version in both tools', async () => {
   const booted = await boot();

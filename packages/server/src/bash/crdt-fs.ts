@@ -214,6 +214,7 @@ export type StagedDocument = {
   readonly text: string;
   readonly bytes: number;
   readonly digest: string;
+  readonly appends?: boolean;
 } & (
   | { readonly documentPath: DocumentPath; readonly baseVersion: StoredHeadVersion }
   | { readonly documentPath: undefined; readonly baseVersion: undefined }
@@ -290,6 +291,7 @@ interface StagedContent {
   readonly digest: string;
   readonly modifiedAt: number;
   readonly keepsBase: boolean;
+  readonly appends?: boolean;
   readonly changedBytes: number;
 }
 
@@ -1784,6 +1786,7 @@ export class CrdtFileSystem implements IFileSystem {
         digest: textDigest(target),
         modifiedAt: Date.now(),
         keepsBase: !shape.deletes,
+        appends: mode === 'append' && (!node.staged || node.staged.appends === true),
         changedBytes: shape.insertedBytes,
       },
       op,
@@ -2865,6 +2868,7 @@ export class CrdtFileSystem implements IFileSystem {
         text: staged.text,
         bytes: staged.bytes,
         digest: staged.digest,
+        ...(staged.appends ? { appends: true } : {}),
       });
     }
 
