@@ -1,4 +1,4 @@
-import { COMMAND_IDENTITIES } from '@inkeep/openknowledge-core';
+import { COMMAND_IDENTITIES, findCommentThreadRanges } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -181,6 +181,150 @@ describe('keys and shortcuts in the shared editor', () => {
     await expect.poll(() => editor.getText()).toBe('alphaに beta');
     await cdp().send('Input.insertText', { text: '日本' });
     await expect.poll(() => editor.getText()).toBe('alpha日本 beta');
+  });
+
+  test('Tab indents only the selected code lines and keeps a backward selection', async () => {
+    const editor = mountEditor('<pre><code></code></pre>');
+    editor.view.dispatch(
+      editor.state.tr.insertText('load("a\u2028b")\r\n\r\n\tsave()\r\nstop()', 1),
+    );
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'stop'),
+      to: textPosition(editor, 'ad'),
+    });
+
+    await userEvent.keyboard('{Tab}');
+    expect(editor.state.doc.child(0).textContent).toBe(
+      '  load("a\u2028b")\r\n\r\n\t  save()\r\nstop()',
+    );
+    expect(editor.state.selection.anchor).toBe(textPosition(editor, 'stop'));
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'ad'));
+  });
+
+  test('Shift-Tab removes one step from each selected code line, including a short indent', async () => {
+    const editor = mountEditor('<pre><code> a()\n    b()\n\tc()\n  d()</code></pre>');
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'a'),
+      to: textPosition(editor, 'c') + 1,
+    });
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(editor.state.doc.child(0).textContent).toBe('a()\n  b()\n  c()\n  d()');
+    await userEvent.keyboard('{Tab}');
+    expect(editor.state.doc.child(0).textContent).toBe('  a()\n    b()\n    c()\n  d()');
+  });
+
+  test.each([
+    ['{Tab}', 'load()\n\t  '],
+    ['{Shift>}{Tab}{/Shift}', 'load()\n  '],
+  ])('%s keeps a selection that ends right after an indentation', async (key, selected) => {
+    const editor = mountEditor('<pre><code>load()\n\tsave()</code></pre>');
+    editor.view.focus();
+    editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'save') });
+
+    await userEvent.keyboard(key);
+    const { from, to } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from, to)).toBe(selected);
+  });
+
+  test.each([
+    ['{Tab}', 'load()\n\t  save'],
+    ['{Shift>}{Tab}{/Shift}', 'load()\n  save'],
+  ])('%s keeps a comment on several code lines in one piece', async (key, commented) => {
+    const editor = mountEditor('<pre><code>load()\n\tsave()</code></pre>');
+    editor.view.focus();
+    editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'save') + 4 });
+    editor.commands.setCommentThread('thread');
+
+    await userEvent.keyboard(key);
+    const { doc } = editor.state;
+    const pieces = findCommentThreadRanges(doc).map(({ from, to }) => doc.textBetween(from, to));
+    expect(pieces).toEqual([commented]);
+  });
+
+  test.each([
+    ['{Tab}', 'notes', 'in the first item of a list'],
+    ['{Tab}', 'right', 'in the first item of a list'],
+    ['{Tab}', 'next', 'in the first item of a list'],
+    ['{Tab}', 'notes', 'outside of a list'],
+    ['{Tab}', 'right', 'outside of a list'],
+    ['{Shift>}{Tab}{/Shift}', 'notes', 'outside of a list'],
+    ['{Shift>}{Tab}{/Shift}', 'right', 'outside of a list'],
+  ])('%s leaves a selection from code into "%s" as it is %s', async (key, end, place) => {
+    const blocks =
+      '<pre><code>left</code></pre><p><a href="https://example.org">notes</a></p><pre><code>right</code></pre>';
+    const editor = mountEditor(
+      place === 'outside of a list'
+        ? blocks
+        : `<ul><li><p>item</p>${blocks}</li><li><p>next</p></li></ul>`,
+    );
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'left') + 1,
+      to: textPosition(editor, end) + 2,
+    });
+    const before = editor.state;
+
+    await userEvent.keyboard(key);
+    expect(editor.getJSON()).toEqual(before.doc.toJSON());
+    expect(editor.state.selection.toJSON()).toEqual(before.selection.toJSON());
+  });
+
+  test.each([
+    ['one', 'stop'],
+    ['run', 'two'],
+  ])('Tab and Shift-Tab nest and lift list items selected from "%s" to "%s"', async (from, to) => {
+    const editor = mountEditor(
+      '<ul><li><p>zero</p></li><li><p>one</p><pre><code>run()</code></pre></li><li><p>two</p><pre><code>stop()</code></pre></li></ul>',
+    );
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, from) + 1,
+      to: textPosition(editor, to) + 2,
+    });
+    const before = editor.getJSON();
+
+    await userEvent.keyboard('{Tab}');
+    expect(editor.state.doc.child(0).childCount).toBe(1);
+    expect(editor.state.doc.textContent).toBe('zeroonerun()twostop()');
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  test('one Undo takes back the indentation of all lines and restores the selection', async () => {
+    const editor = mountEditor('', [
+      ...sharedExtensions,
+      Collaboration.configure({ document: new Y.Doc() }),
+    ]);
+    editor.commands.setContent('<pre><code>  load()\n  save()</code></pre>');
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'load'),
+      to: textPosition(editor, 'save') - 1,
+    });
+    const before = editor.state;
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(editor.state.doc.child(0).textContent).toBe('load()\nsave()');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(editor.getJSON()).toEqual(before.doc.toJSON());
+    expect(editor.state.selection.toJSON()).toEqual(before.selection.toJSON());
+  });
+
+  test('Tab on selected code next to a row span indents instead of adding a row', async () => {
+    const editor = mountEditor(
+      '<table><tr><td>first</td><td rowspan="2">side</td></tr><tr><td><pre><code>run()</code></pre></td></tr></table>',
+    );
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'un'),
+      to: textPosition(editor, '('),
+    });
+
+    await userEvent.keyboard('{Tab}');
+    expect(editor.state.doc.child(0).textContent).toBe('firstside  run()');
   });
 
   test('Tab inside a code block inserts 2 spaces (Prettier/Biome convention; the TabFocusTrap fall-through must NOT swallow it)', async () => {
