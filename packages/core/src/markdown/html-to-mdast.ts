@@ -38,6 +38,8 @@ import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { isUserMentionId } from './user-mention-id.ts';
 
+export { formulasInLines } from './formulas-from-html.ts';
+
 interface HtmlToMdastOptions {
   additionalCleanupPlugins?: Plugin[];
   maxBytes?: number;

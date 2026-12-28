@@ -1,4 +1,4 @@
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
@@ -19,7 +19,7 @@ function openMarkdown(source: string, selection: { anchor: number; head?: number
     selection: EditorSelection.single(selection.anchor, selection.head ?? selection.anchor),
     extensions: [
       sourceModeSetup,
-      markdown(),
+      markdown({ base: markdownLanguage }),
       markdownSourceCollab(ytext, new Y.UndoManager(ytext)),
       createSourceClipboardExtension(),
     ],
@@ -59,6 +59,192 @@ test('a cut with nothing selected leaves the line, and the next words follow a p
   send(view, 'paste', clipboardWith({ 'text/html': '<p>rich <b>html</b></p>' }));
   view.dispatch(view.state.replaceSelection('|'));
   expect(ytext.toString()).toBe('one rich **html**\n|two');
+});
+
+const mathOf = (tex: string, display = '') =>
+  `<math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math>`;
+const ofTex = (tex: string) => mathOf(tex, ' display="block"');
+
+test.each([
+  [
+    'a formula on a line of its own',
+    '<math display="block"><mi>x</mi></math>',
+    'Spot\n\n$$\nx\n$$\n\n finish',
+  ],
+  [
+    'a formula that has two dollars in it',
+    ofTex('\\text{$a$$b$}'),
+    'Spot\n\n$$$\n\\text{$a$$b$}\n$$$\n\n finish',
+  ],
+  ['a heading with text', '<h2>Title</h2><p>text</p>', 'Spot\n\n## Title\n\ntext\n finish'],
+  [
+    'text with a list',
+    '<p>text</p><ul><li>a</li><li>b</li></ul>',
+    'Spottext\n\n- a\n- b\n\n finish',
+  ],
+  ['two paragraphs', '<p>one</p><p>two</p>', 'Spotone\n\ntwo\n finish'],
+  [
+    'two paragraphs, the first one beginning with a formula',
+    `<p>${mathOf('a*b')} holds</p><p>two</p>`,
+    'Spot$$a*b$$ holds\n\ntwo\n finish',
+  ],
+  ['one item of a list', '<ul><li>item</li></ul>', 'Spotitem\n finish'],
+  ['a heading with a number', '<h2>1. Title</h2>', 'Spot1. Title\n finish'],
+  ['a quote of one line', '<blockquote><p>so</p></blockquote>', 'Spot\n\n> so\n\n finish'],
+])('%s pasted in the middle of a line stands as it reads', (_what, html, markdown) => {
+  const { view, ytext } = openMarkdown('Spot finish', { anchor: 4 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['one sentence', `<p>${mathOf('a*b')} holds</p>`, '$$y$$ $$a*b$$ holds\n'],
+  ['two paragraphs', `<p>${mathOf('a*b')} holds</p><p>two</p>`, '$$y$$ $$a*b$$ holds\n\ntwo\n'],
+])(
+  '%s that begins with a formula keeps its distance from the formula before it',
+  (_what, html, markdown) => {
+    const { view, ytext } = openMarkdown('$$y$$', { anchor: 5 });
+
+    send(view, 'paste', clipboardWith({ 'text/html': html }));
+
+    expect(ytext.toString()).toBe(markdown);
+  },
+);
+
+test.each([
+  ['an empty line', '', '## Title\n'],
+  ['an empty bullet', '- ', '- ## Title\n'],
+])('a heading pasted at %s stays a heading', (_where, line, markdown) => {
+  const { view, ytext } = openMarkdown(line, { anchor: line.length });
+
+  send(view, 'paste', clipboardWith({ 'text/html': '<h2>Title</h2>' }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['an item', '<ul><li>item</li></ul>', '- item\n\nfinish'],
+  ['a quote', '<blockquote><p>so</p></blockquote>', '> so\n\nfinish'],
+  ['an underlined word', '<u>so</u>', '<u>so</u>\nfinish'],
+  ['a formula with signs of Markdown', mathOf('a*b'), '$$a*b$$\nfinish'],
+])('%s pasted in front of words does not take them in', (_what, html, markdown) => {
+  const { view, ytext } = openMarkdown('finish', { anchor: 0 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['bullet', '- ', '- $$\n  x\n  $$\n'],
+  ['bullet, two dollars in it,', '- ', '- $$$\n  \\text{$a$$b$}\n  $$$\n', ofTex('\\text{$a$$b$}')],
+  ['bullet inside another', '- a\n  - ', '- a\n  - $$\n    x\n    $$\n'],
+  ['number', '1. ', '1. $$\n   x\n   $$\n'],
+  ['quote', '> ', '> $$\n> x\n> $$\n'],
+  ['task', '- [ ] ', '- [ ] \n\n$$\nx\n$$\n'],
+  ['heading', '## ', '## \n\n$$\nx\n$$\n'],
+])(
+  'a formula pasted at an empty %s ends before the next words',
+  (_where, line, pasted, html = ofTex('x')) => {
+    const { view, ytext } = openMarkdown(`${line}\n\nNext`, { anchor: line.length });
+
+    send(view, 'paste', clipboardWith({ 'text/html': html }));
+
+    expect(ytext.toString()).toBe(`${pasted}\n\nNext`);
+  },
+);
+
+test.each([
+  ['a formula', ofTex('x'), '$x$'],
+  ['a formula with bars', ofTex('|x|'), '$\\|x\\|$'],
+  ['a formula with a line separator', ofTex('x\u2028y'), '$x\u2028y$'],
+  ['formatted words', '<p>rich <b>html</b></p>', 'rich **html**'],
+])('%s pasted into a row of a table stays in its cell', (_what, html, pasted) => {
+  const [before, after] = ['| a | b |\n| - | - |\n| draft', ' | kept |\n| c | d |\n'];
+  const { view, ytext } = openMarkdown(before + after, { anchor: before.length });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html }));
+
+  expect(ytext.toString()).toBe(before + pasted + after);
+});
+
+const ALIGNED = '| a | b |\n| - | - |\n';
+
+test.each([
+  ['in the header', '| a‸ | b |\n| - | - |\n| c | d |', '| a$x$ | b |\n| - | - |\n| c | d |'],
+  [
+    'at the start of a row without outer bars',
+    'a | b\n--- | ---\n‸c | d',
+    'a | b\n--- | ---\n$x$c | d',
+  ],
+  [
+    'at the end of a row without outer bars',
+    'a | b\n--- | ---\nc | d‸',
+    'a | b\n--- | ---\nc | d$x$',
+  ],
+  ['in the next cell of a row being written', `${ALIGNED}| c | ‸`, `${ALIGNED}| c | $x$`],
+  [
+    'in a table in a quote',
+    '> | a | b |\n> | - | - |\n> | c | d‸ |',
+    '> | a | b |\n> | - | - |\n> | c | d$x$ |',
+  ],
+  ['in front of a number', `${ALIGNED}| c | ‸5 |`, `${ALIGNED}| c | $x$ 5 |`],
+  [
+    'in a row that has escaped bars',
+    `${ALIGNED}| $\\|y\\|$ | ‸ |`,
+    `${ALIGNED}| $\\|y\\|$ | $x$ |`,
+  ],
+  ['behind a backslash', `${ALIGNED}| c | C:\\‸ |`, `${ALIGNED}| c | C:\\ $x$ |`],
+  ['between two formulas', `${ALIGNED}| c | $y$‸$z$ |`, `${ALIGNED}| c | $y$ $x$ $z$ |`],
+])('a formula pasted %s of a table stays in its cell', (_where, page, markdown) => {
+  const { view, ytext } = openMarkdown(page.replace('‸', ''), { anchor: page.indexOf('‸') });
+
+  send(view, 'paste', clipboardWith({ 'text/html': ofTex('x') }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['behind the last bar of a row', `${ALIGNED}| c | d |‸‸`, `${ALIGNED}| c | d |\n\n$$\nx\n$$\n`],
+  [
+    'in front of the first bar of a row',
+    '‸‸| a | b |\n| - | - |',
+    '$$\nx\n$$\n\n| a | b |\n| - | - |',
+  ],
+  [
+    'over a cell and the words below the table',
+    `${ALIGNED}| c | d‸ |\n\nWords‸ below`,
+    `${ALIGNED}| c | d\n\n$$\nx\n$$\n\n below`,
+  ],
+])('a formula pasted %s gets lines of its own', (_where, page, markdown) => {
+  const [before = '', selected = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + selected + after, {
+    anchor: before.length,
+    head: before.length + selected.length,
+  });
+
+  send(view, 'paste', clipboardWith({ 'text/html': ofTex('x') }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test('a price pasted over another one stays right behind its backslash', () => {
+  const { view, ytext } = openMarkdown('Price: \\$10', { anchor: 8, head: 11 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': '<p>$5</p>' }));
+
+  expect(ytext.toString()).toBe('Price: \\$5\n');
+});
+
+test('a formula with a paragraph behind it keeps its own lines when it is pasted into a cell', () => {
+  const before = `${ALIGNED}| c | draft`;
+  const { view, ytext } = openMarkdown(`${before} |`, { anchor: before.length });
+
+  send(view, 'paste', clipboardWith({ 'text/html': `${ofTex('|x|')}<p>so</p>` }));
+
+  expect(ytext.toString()).toBe(`${before}\n\n$$\n|x|\n$$\n\nso\n |`);
 });
 
 const FENCE = '```\nhost\n```\n';
@@ -261,13 +447,13 @@ test.each([
     '```\nx\n```\n',
   ],
 ])('pastes %s over the selection', (_what, data, pasted) => {
-  const { view, ytext } = openMarkdown('[old]', { anchor: 1, head: 4 });
+  const { view, ytext } = openMarkdown('[\nold\n]', { anchor: 2, head: 5 });
 
   send(view, 'paste', clipboardWith(data));
 
-  expect(ytext.toString()).toBe(`[${pasted}]`);
-  expect(view.state.doc.toString()).toBe(`[${pasted}]`);
-  expect(view.state.selection.main.head).toBe(1 + pasted.length);
+  expect(ytext.toString()).toBe(`[\n${pasted}\n]`);
+  expect(view.state.doc.toString()).toBe(`[\n${pasted}\n]`);
+  expect(view.state.selection.main.head).toBe(2 + pasted.length);
 });
 
 test.each([

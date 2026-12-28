@@ -2,6 +2,7 @@ import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { Editor } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
@@ -418,6 +419,9 @@ describe('the spaces at the ends of copied words', () => {
 const formulaHtml = (tex: string, display = '') =>
   `<span><math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
 
+const selectedFormula =
+  '<span class="katex-mathml"><math><semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow></semantics></math></span><span class="katex-html" aria-hidden="true"><i>E</i>=<i>mc</i>2</span>';
+
 describe('text that reads as Markdown beside HTML', () => {
   test.each<[string, Clipboard, string]>([
     [
@@ -533,6 +537,19 @@ describe('text that reads as Markdown beside HTML', () => {
       'a formula alone',
       { 'text/plain': '\\{w\\}', 'text/html': `<p>${formulaHtml('\\{w\\}')}</p>` },
       '$$\\{w\\}$$',
+    ],
+    [
+      'a formula in a sentence, selected on a web page',
+      {
+        'text/plain': 'where \nE\n=\nm\nc\n2\nE=mc \n2\n  holds',
+        'text/html': `<span>where </span><span class="katex">${selectedFormula}</span><span> holds</span>`,
+      },
+      'where $E = mc^2$ holds',
+    ],
+    [
+      'a formula selected alone on a web page',
+      { 'text/plain': 'E\n=\nm\nc\n2\nE=mc \n2', 'text/html': selectedFormula },
+      '$E = mc^2$',
     ],
   ])('%s keeps the formatting of the HTML', (_name, clipboard, markdown) => {
     const editor = editorWith('');
@@ -798,6 +815,62 @@ describe('a paste inside a code block', () => {
     expect(blocksOf(editor)).toEqual(readAsMarkdown(`\`\`\`\nx = ${text}\n\`\`\``));
   });
 });
+
+const blockFormula = (tex: string) => formulaHtml(tex, ' display="block"');
+
+test.each([
+  ['alone', blockFormula('x'), 'draft$x$'],
+  ['behind text', `<p>so</p>${blockFormula('x')}`, 'draft<br />so<br />$x$'],
+  [
+    'on two lines between texts',
+    `<p>so</p>${blockFormula('x\n+ y')}<p>holds</p>`,
+    'draft<br />so<br />$x + y$<br />holds',
+  ],
+  ['with signs that Markdown reads', blockFormula('a*b*c'), 'draft$$a*b*c$$'],
+  ['with a number', blockFormula('x \\tag{1}'), 'draft$x \\qquad \\text{(1)}$'],
+  ['in a list', `<ul><li><p>so</p>${blockFormula('x')}</li></ul>`, 'draft<br />- so<br />$x$'],
+  [
+    'without its TeX',
+    '<math display="block"><msup><mi>x</mi><mn>2</mn></msup></math>',
+    'draft$x^2$',
+  ],
+])(
+  'a formula on a line of its own, copied %s, goes into a table cell as a formula in its line',
+  (_how, html, cell) => {
+    const editor = editorWith('| a | b |\n| - | - |\n| c | draft |');
+    selectText(editor, 'draft');
+    editor.commands.setTextSelection(editor.state.selection.to);
+
+    expect(paste(editor, { 'text/plain': 'x', 'text/html': html })).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).toBe(`| a | b |\n| - | - |\n| c | ${cell} |\n`);
+  },
+);
+
+test.each([
+  ['above a table to a cell', 'Intro', 'draft', 'block'],
+  ['a cell to the words below its table', 'draft', 'Below', 'inline'],
+])(
+  'a list with a formula pasted from %s reads the same whichever way it was selected',
+  (_range, first, last, kind) => {
+    const [forward, backward] = [false, true].map((isBackward) => {
+      const editor = editorWith('Intro\n\n| a | b |\n| - | - |\n| c | draft |\n\nBelow');
+      selectText(editor, first);
+      const { from } = editor.state.selection;
+      selectText(editor, last);
+      const { to } = editor.state.selection;
+      const [anchor, head] = isBackward ? [to, from] : [from, to];
+      const { tr, doc } = editor.state;
+      editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
+
+      const list = `<ul><li><p>so</p>${blockFormula('x')}</li></ul>`;
+      expect(paste(editor, { 'text/plain': 'x', 'text/html': list })).toBe(true);
+      return mdManager.serialize(editor.getJSON());
+    });
+
+    expect(backward).toBe(forward);
+    expect(forward).toContain(kind === 'block' ? '$$\n  x\n  $$' : '$x$');
+  },
+);
 
 describe('a lone address pasted over a selection', () => {
   test.each([

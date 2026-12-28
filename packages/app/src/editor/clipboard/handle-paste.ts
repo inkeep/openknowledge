@@ -1,7 +1,11 @@
 /** WYSIWYG paste/drop dispatcher — 5-branch router per precedent #mdast-canonical-clipboard(wysiwyg-clipboard-hooks). */
 
 import { asideToCallout, type MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import {
+  formulasInLines,
+  htmlToMdast,
+  mdastToMarkdown,
+} from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { t } from '@lingui/core/macro';
 import type { JSONContent } from '@tiptap/core';
 import {
@@ -219,6 +223,7 @@ function handleDropOrPaste(
   const read = early ?? (html ? readClipboardHtml(view, html) : null);
   if (read && !read.mdast) reportUnreadableHtml(read.error, html, source);
   const mdast = cells?.page ?? read?.mdast;
+  if (mdast && startsInTable(view.state)) formulasInLines(mdast);
 
   if (mdast && takeRepeatedImageFiles(view, mdast, dt, deps)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'file', source });
@@ -982,8 +987,16 @@ function pasteSlice(view: EditorView, event: ClipboardEvent, slice: Slice): bool
 }
 
 function isInOneTable({ selection: { $from, $to } }: EditorState): boolean {
-  for (let depth = $from.sharedDepth($to.pos); depth > 0; depth--) {
-    if ($from.node(depth).type.spec.tableRole === 'table') return true;
+  return hasTableAround($from, $from.sharedDepth($to.pos));
+}
+
+function startsInTable({ selection: { $from } }: EditorState): boolean {
+  return hasTableAround($from, $from.depth);
+}
+
+function hasTableAround(position: ResolvedPos, innermost: number): boolean {
+  for (let depth = innermost; depth > 0; depth--) {
+    if (position.node(depth).type.spec.tableRole === 'table') return true;
   }
   return false;
 }

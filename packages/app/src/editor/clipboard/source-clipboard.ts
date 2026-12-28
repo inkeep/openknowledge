@@ -4,10 +4,14 @@
  */
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type Extension, Prec } from '@codemirror/state';
+import { type EditorState, type Extension, Prec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
-import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import {
+  formulasInLines,
+  htmlToMdast,
+  mdastToMarkdown,
+} from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
@@ -88,15 +92,37 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
   }
 }
 
-function isInCodeBlock({ state }: EditorView): boolean {
+type Block = 'FencedCode' | 'CodeBlock';
+
+function isWithin({ state }: EditorView, block: Block, side: -1 | 1): boolean {
   const { from } = state.selection.main;
   const tree = ensureSyntaxTree(state, from, 50) ?? syntaxTree(state);
-  const isWithin = (block: 'FencedCode' | 'CodeBlock', side: -1 | 1): boolean => {
-    let node = tree.resolveInner(from, side);
-    while (node.parent && node.name !== block) node = node.parent;
-    return node.name === block;
-  };
-  return isWithin('FencedCode', -1) || isWithin('CodeBlock', -1) || isWithin('CodeBlock', 1);
+  let node = tree.resolveInner(from, side);
+  while (node.parent && node.name !== block) node = node.parent;
+  return node.name === block;
+}
+
+function isInCodeBlock(view: EditorView): boolean {
+  return (
+    isWithin(view, 'FencedCode', -1) ||
+    isWithin(view, 'CodeBlock', -1) ||
+    isWithin(view, 'CodeBlock', 1)
+  );
+}
+
+function isInCell(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  if (to > line.to) return false;
+  const tree = ensureSyntaxTree(state, line.to, 50) ?? syntaxTree(state);
+  let row = tree.resolveInner(line.to, -1);
+  while (row.parent && row.parent.name !== 'Table') row = row.parent;
+  const ruler = row.parent?.getChild('TableDelimiter');
+  if (!ruler || !/^Table(?:Header|Row)$/.test(row.name)) return false;
+  const columns = state.sliceDoc(ruler.from, ruler.to).match(/-+/g) ?? [];
+  const barsBefore = row.getChildren('TableDelimiter').filter((bar) => bar.to <= from).length;
+  const cell = barsBefore - (row.firstChild?.name === 'TableDelimiter' ? 1 : 0);
+  return cell >= 0 && cell < columns.length;
 }
 
 function pasteIntoCodeBlock(event: ClipboardEvent, view: EditorView): boolean {
@@ -222,7 +248,7 @@ function isSourceModeHtmlWrapper(html: string): boolean {
 }
 
 function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource): boolean {
-  let mdast: ReturnType<typeof htmlToMdast>;
+  let mdast: Mdast;
   try {
     mdast = htmlToMdast(html, { dropComments: true });
   } catch (err) {
@@ -237,9 +263,10 @@ function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource)
     });
     return false;
   }
+  const cell = isInCell(view.state) ? wordsForCell(mdast) : null;
   let markdown: string;
   try {
-    markdown = mdastToMarkdown(mdast);
+    markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
   } catch (err) {
     logConversionFail({
       view: 'source',
@@ -252,8 +279,75 @@ function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource)
     });
     return false;
   }
-  insertMarkdown(view, markdown);
+  const pasted = cell ? markdown : fittedToLine(view, markdown);
+  insertMarkdown(view, apartFromFormulas(view, pasted, startsWithFormula(mdast)));
   return true;
+}
+
+type Mdast = ReturnType<typeof htmlToMdast>;
+type Paragraph = Extract<Mdast['children'][number], { type: 'paragraph' }>;
+
+function wordsForCell(mdast: Mdast): Paragraph['children'] | null {
+  const [block, ...others] = mdast.children;
+  if (others.length > 0 || !(block?.type === 'math' || block?.type === 'paragraph')) return null;
+  formulasInLines(mdast);
+  const [paragraph] = mdast.children;
+  return paragraph?.type === 'paragraph' ? paragraph.children : null;
+}
+
+function cellMarkdown(children: Paragraph['children']): string {
+  const table = mdastToMarkdown({
+    type: 'root',
+    children: [
+      {
+        type: 'table',
+        children: [{ type: 'tableRow', children: [{ type: 'tableCell', children }] }],
+      },
+    ],
+  });
+  const [row = ''] = table.split('\n');
+  return row.slice(1, -1).trim();
+}
+
+function startsWithFormula({ children: [block] }: Mdast): boolean {
+  return (
+    block?.type === 'math' ||
+    (block?.type === 'paragraph' && block.children[0]?.type === 'inlineMath')
+  );
+}
+
+function apartFromFormulas({ state }: EditorView, words: string, isFormula: boolean): string {
+  const { from, to } = state.selection.main;
+  const before = state.sliceDoc(state.doc.lineAt(from).from, from);
+  const isBehindFormula = words.startsWith('$') && (isFormula ? /[$\\]$/ : /\$$/).test(before);
+  const isBeforeFormula = words.endsWith('$') && /[\d$]/.test(state.sliceDoc(to, to + 1));
+  return `${isBehindFormula ? ' ' : ''}${words}${isBeforeFormula ? ' ' : ''}`;
+}
+
+const CONTAINER_RE = /^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s+)+/;
+const ITEM_OR_HEADING_RE = /^(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
+const FENCE_RE = /^\s*(?:`{3}|~{3}|\${2,}$)/m;
+const BLOCK_LINE_RE =
+  /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%\s*$)/;
+
+function fittedToLine({ state }: EditorView, markdown: string): string {
+  const { from, to } = state.selection.main;
+  const before = state.sliceDoc(state.doc.lineAt(from).from, from);
+  const [container = ''] = CONTAINER_RE.exec(before) ?? [];
+  const isBehindWords = /\S/.test(before.slice(container.length));
+  const isBeforeWords = /\S/.test(state.sliceDoc(to, state.doc.lineAt(to).to));
+  const words = markdown.trimEnd();
+  if (isBehindWords && !/\n|^>/.test(words)) return markdown.replace(ITEM_OR_HEADING_RE, '');
+  const isFenceInContainer = !isBehindWords && FENCE_RE.test(words);
+  const indent = isFenceInContainer ? container.replace(/[^>\s]/g, ' ') : '';
+  const piece = words.replaceAll('\n', `\n${indent}`);
+  const [lastBlock = ''] = piece.split(/\n[ \t]*\n/).slice(-1);
+  const isTagInLine = /^<.*$/.test(piece);
+  const isBlockAtEnd =
+    !isTagInLine && lastBlock.split('\n').some((line) => BLOCK_LINE_RE.test(line));
+  const gapAbove = isBehindWords && BLOCK_LINE_RE.test(piece) ? '\n\n' : '';
+  const gapBelow = isBeforeWords && isBlockAtEnd ? '\n\n' : markdown.slice(words.length);
+  return gapAbove + piece + gapBelow;
 }
 
 function insertMarkdown(view: EditorView, pasted: string): void {

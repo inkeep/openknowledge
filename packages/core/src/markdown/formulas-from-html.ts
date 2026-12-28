@@ -1,5 +1,5 @@
 import type { Element, ElementContent } from 'hast';
-import type { Parents, Root, Text } from 'mdast';
+import type { Paragraph, Parents, Root, Text } from 'mdast';
 import { type InlineMath, mathToMarkdown } from 'mdast-util-math';
 import type { Handle } from 'mdast-util-to-markdown';
 import type { Options } from 'rehype-remark';
@@ -26,14 +26,25 @@ function lettersOf(node: ElementContent): string {
 const BLOCK_PARENTS: ReadonlySet<string> = new Set(['root', 'blockquote', 'listItem']);
 const READ_AS_MARKDOWN = /(?<![A-Za-z0-9])_|[*~`<>&[\]@#%]|==|:\/\/|www\.|\\[!-/:-@[-`{-~]/;
 
-export function settleFormulas(tree: Root): void {
+export function formulasInLines(tree: Root): void {
+  settleFormulas(tree, true);
+}
+
+export function settleFormulas(tree: Root, isInLines = false): void {
   visit(tree, (node, index, parent) => {
     if (node.type !== 'math' && node.type !== 'inlineMath') return;
     if (!parent || index === undefined) return;
-    if (node.type === 'math' && BLOCK_PARENTS.has(parent.type)) return;
-    const value = withoutOuterSpaces(withoutComments(node.value).replace(/\n/g, ' '));
+    const isBlock = node.type === 'math' && BLOCK_PARENTS.has(parent.type);
+    if (isBlock && !isInLines) return;
+    const line = withoutComments(node.value).replace(/\n/g, ' ');
+    const value = withoutOuterSpaces(withoutDisplayParts(line));
     const sourceDelimiter = READ_AS_MARKDOWN.test(value) ? '$$' : '$';
     const formula: InlineMath = { type: 'inlineMath', value, data: { sourceDelimiter } };
+    if (isBlock) {
+      const paragraph: Paragraph = { type: 'paragraph', children: [formula] };
+      parent.children.splice(index, 1, paragraph);
+      return;
+    }
     const space: Text = { type: 'text', value: ' ' };
     const isNextToFormula = parent.children[index - 1]?.type === 'inlineMath';
     parent.children.splice(index, 1, ...(isNextToFormula ? [space, formula] : [formula]));
@@ -45,6 +56,27 @@ function withoutComments(tex: string): string {
   return tex
     .replace(/(\\[A-Za-z]+)%/g, '$1 %')
     .replace(/(?<!\\)((?:\\\\)*)(?:(%[^\n]*$)|%[^\n]*\n[ \t]*)/g, '$1$2');
+}
+
+const IN_LINE_ENVIRONMENTS: ReadonlyMap<string, string> = new Map([
+  ['align', 'aligned'],
+  ['split', 'aligned'],
+  ['alignat', 'alignedat'],
+  ['gather', 'gathered'],
+  ['equation', 'gathered'],
+]);
+
+function withoutDisplayParts(tex: string): string {
+  return tex
+    .replace(/(\\(?:begin|end))\{(\w+)\*?\}/g, (whole, side: string, name: string) => {
+      const inLine = IN_LINE_ENVIRONMENTS.get(name);
+      return inLine ? `${side}{${inLine}}` : whole;
+    })
+    .replace(
+      /(?<!\\)((?:\\\\)*)\\tag(?:\s*(\*))?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,
+      (_tag, before: string, star: string | undefined, number: string) =>
+        `${before}\\qquad \\text{${star ? number : `(${number})`}}`,
+    );
 }
 
 function withoutOuterSpaces(tex: string): string {

@@ -51,6 +51,7 @@ export function isPageText(
       return [...linksOf(page)].some((url) => !inText.has(url));
     }
     const inText = countFormatting(text);
+    if ((inPage.get('formula') ?? 0) > (inText.get('formula') ?? 0)) return true;
     return countMissing(inPage, inText) > countMissing(inText, inPage);
   } catch (err) {
     logConversionFail({
