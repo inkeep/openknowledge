@@ -71,7 +71,6 @@ const BRAIN_SEARCH_SCHEMA = {
   name: 'string',
   pathSegments: 'string',
   content: 'string',
-  modifiedTs: 'number',
 } as const;
 
 type BrainSearchDocumentField = 'title' | 'name' | 'path' | 'pathSegments' | 'content';
@@ -367,13 +366,12 @@ function nameBracket(
   const title = spell(document.title);
   const name = spell(document.name);
   const path = spell(document.path);
-  const pathSegments = path.split('/');
 
   if (document.kind === 'page' && queryForKind(name, 'page') === q) return EXACT_PAGE_NAME_BRACKET;
   if (title === q || name === q) return EXACT_NAME_BRACKET;
   if (path === q) return 650;
   if (title.startsWith(q) || name.startsWith(q)) return 600;
-  if (pathSegments.some((segment) => segment.startsWith(q))) return 550;
+  if (!q.includes('/') && (path.startsWith(q) || path.includes(`/${q}`))) return 550;
   if (title.includes(q) || name.includes(q)) return 500;
   if (path.includes(q)) return 450;
   return -1;
@@ -465,25 +463,17 @@ function maxFullTextScore(
   return max;
 }
 
-function recencyScores(documents: readonly BrainSearchDocument[]): Map<string, number> {
-  const modifiedValues = documents
-    .map((document) => document.modifiedTs)
-    .filter((value) => Number.isFinite(value) && value > 0);
-  if (modifiedValues.length === 0) return new Map();
-
+function recencyScorer(documents: readonly BrainSearchDocument[]) {
   let min = Infinity;
   let max = -Infinity;
-  for (const v of modifiedValues) {
-    if (v < min) min = v;
-    if (v > max) max = v;
+  for (const { modifiedTs } of documents) {
+    if (!Number.isFinite(modifiedTs) || modifiedTs <= 0) continue;
+    if (modifiedTs < min) min = modifiedTs;
+    if (modifiedTs > max) max = modifiedTs;
   }
   const range = Math.max(1, max - min);
-  return new Map(
-    documents.map((document) => [
-      document.id,
-      document.modifiedTs > 0 ? ((document.modifiedTs - min) / range) * 50 : 0,
-    ]),
-  );
+  return (modifiedTs: number) =>
+    min !== Infinity && modifiedTs > 0 ? ((modifiedTs - min) / range) * 50 : 0;
 }
 
 function searchProperties(intent: BrainSearchIntent): BrainSearchDocumentField[] {
@@ -666,7 +656,7 @@ export function searchBrainCorpus(
       .filter((hit) => scopeAllows(hit.document, scopes))
       .map((hit) => [hit.document.id, hit.score] as const),
   );
-  const recency = recencyScores(scopedDocuments);
+  const recency = recencyScorer(scopedDocuments);
   const candidates = new Map<string, BrainSearchDocument>();
 
   for (const document of scopedDocuments) {
@@ -715,7 +705,7 @@ export function searchBrainCorpus(
     .map((document) => {
       const lexical = Math.max(0, lexicalScore(document, normalizedQuery));
       const fullText = fullTextScores.get(document.id) ?? 0;
-      const recencyScore = recency.get(document.id) ?? 0;
+      const recencyScore = recency(document.modifiedTs);
       return {
         document,
         score: combinedScore(ranking, lexical, fullText, recencyScore, document.kind, maxFullText),

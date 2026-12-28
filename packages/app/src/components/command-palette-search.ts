@@ -20,6 +20,7 @@ import {
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { toDate } from '@/lib/time';
@@ -53,8 +54,7 @@ interface HighlightSegment {
 }
 
 interface BrainEntrySearchCorpus {
-  entries: readonly BrainEntry[];
-  byId: ReadonlyMap<string, BrainEntry>;
+  positionById: ReadonlyMap<string, number>;
   corpus: BrainSearchCorpus;
 }
 
@@ -67,8 +67,11 @@ export const COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS = 20;
 export const COMMAND_PALETTE_SEARCH_MAX_BRAIN_ID_POLLS = 5;
 export const COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS = 120_000;
 
-let cachedEntriesFingerprint = '';
 let cachedEntrySearchCorpus: BrainEntrySearchCorpus | null = null;
+
+registerBrainScopeReset(() => {
+  cachedEntrySearchCorpus = null;
+});
 
 function normalize(value: string): string {
   return value.trim().toLowerCase();
@@ -132,48 +135,54 @@ export function buildWorkspaceEntries(
   return entries;
 }
 
+function searchKind(entry: BrainEntry): BrainSearchDocument['kind'] {
+  return entry.kind === 'folder' ? 'folder' : entry.bodyIndexed === false ? 'file' : 'page';
+}
+
 function toSearchDocument(entry: BrainEntry): BrainSearchDocument {
-  const searchKind: 'page' | 'folder' | 'file' =
-    entry.kind === 'folder' ? 'folder' : entry.bodyIndexed === false ? 'file' : 'page';
   return createBrainSearchDocument({
-    kind: searchKind,
+    kind: searchKind(entry),
     path: entry.path,
     title: entry.title ?? entry.name,
-    modifiedTs: entry.modifiedTs ?? 0,
+    modifiedTs: entry.modifiedTs,
   });
 }
 
-function buildBrainEntrySearchCorpus(entries: readonly BrainEntry[]): BrainEntrySearchCorpus {
-  const byId = new Map(
-    entries.map((entry) => {
-      const searchKind: 'page' | 'folder' | 'file' =
-        entry.kind === 'folder' ? 'folder' : entry.bodyIndexed === false ? 'file' : 'page';
-      return [`${searchKind}:${entry.path}`, entry];
-    }),
-  );
-  return {
-    entries,
-    byId,
-    corpus: createBrainSearchCorpus(entries.map(toSearchDocument)),
-  };
-}
-
-function brainEntriesFingerprint(entries: readonly BrainEntry[]): string {
-  return entries
-    .map(
-      (entry) =>
-        `${entry.kind}\u0000${entry.path}\u0000${entry.title ?? ''}\u0000${entry.docExt ?? ''}\u0000${entry.modifiedTs ?? 0} ${entry.bodyIndexed === false ? '0' : '1'}`,
-    )
-    .join('\u0001');
+function refreshEntryDates(
+  documents: readonly BrainSearchDocument[],
+  entries: readonly BrainEntry[],
+): boolean {
+  if (documents.length !== entries.length) return false;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const document = documents[i];
+    if (
+      document.path !== entry.path ||
+      document.kind !== searchKind(entry) ||
+      document.title !== ((entry.title ?? entry.name).trim() || document.name)
+    ) {
+      return false;
+    }
+    const modifiedTs = entry.modifiedTs ?? 0;
+    if (document.modifiedTs !== modifiedTs) {
+      document.modifiedTs = Number.isFinite(modifiedTs) ? modifiedTs : 0;
+    }
+  }
+  return true;
 }
 
 function getCachedBrainEntrySearchCorpus(entries: readonly BrainEntry[]): BrainEntrySearchCorpus {
-  const fingerprint = brainEntriesFingerprint(entries);
-  if (cachedEntrySearchCorpus && cachedEntriesFingerprint === fingerprint) {
+  if (
+    cachedEntrySearchCorpus &&
+    refreshEntryDates(cachedEntrySearchCorpus.corpus.documents, entries)
+  ) {
     return cachedEntrySearchCorpus;
   }
-  cachedEntriesFingerprint = fingerprint;
-  cachedEntrySearchCorpus = buildBrainEntrySearchCorpus(entries);
+  const documents = entries.map(toSearchDocument);
+  cachedEntrySearchCorpus = {
+    corpus: createBrainSearchCorpus(documents),
+    positionById: new Map(documents.map((document, i) => [document.id, i])),
+  };
   return cachedEntrySearchCorpus;
 }
 
@@ -182,26 +191,18 @@ export function searchWorkspaceEntries(
   query: string,
   limit = MATCH_QUERY_NAV_LIMIT,
 ): BrainEntry[] {
-  return searchBrainEntryCorpus(getCachedBrainEntrySearchCorpus(entries), query, limit);
-}
-
-function searchBrainEntryCorpus(
-  entryCorpus: BrainEntrySearchCorpus,
-  query: string,
-  limit = MATCH_QUERY_NAV_LIMIT,
-): BrainEntry[] {
   const normalizedQuery = normalize(query);
-  if (!normalizedQuery) {
-    return entryCorpus.entries.slice(0, EMPTY_QUERY_NAV_LIMIT);
-  }
+  if (!normalizedQuery) return entries.slice(0, EMPTY_QUERY_NAV_LIMIT);
 
-  return searchBrainCorpus(entryCorpus.corpus, normalizedQuery, {
+  const { corpus, positionById } = getCachedBrainEntrySearchCorpus(entries);
+  return searchBrainCorpus(corpus, normalizedQuery, {
     intent: 'omnibar',
     limit,
     scopes: ['page', 'folder', 'file'],
-  })
-    .map((result) => entryCorpus.byId.get(result.document.id))
-    .filter((entry): entry is BrainEntry => entry !== undefined);
+  }).flatMap(({ document }) => {
+    const position = positionById.get(document.id);
+    return position === undefined ? [] : [entries[position]];
+  });
 }
 
 function inEverySpelling(term: string): string {

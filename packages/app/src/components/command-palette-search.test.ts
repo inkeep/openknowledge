@@ -5,6 +5,7 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
+import * as brainSearch from '@inkeep/openknowledge-core/search/brain-search';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   BrainApiUnavailableError,
@@ -191,6 +192,45 @@ describe('searchWorkspaceEntries', () => {
     const tieEntries = buildWorkspaceEntries(new Set(['b/docs', 'a/docs']), new Set());
     const results = searchWorkspaceEntries(tieEntries, 'docs');
     expect(results.map((entry) => entry.path)).toEqual(['a/docs', 'b/docs']);
+  });
+
+  test('reuses the index but ranks and returns the latest listing on date changes', () => {
+    switchBrainScope({ brainPath: null });
+    const build = vi.spyOn(brainSearch, 'createBrainSearchCorpus');
+    const files = buildWorkspaceEntries(new Set(['a/Guide', 'b/Guide']), new Set());
+    const [a, b] = files.map((entry) => ({ ...entry, modifiedTs: 10 }));
+    expect(searchWorkspaceEntries([a, b], 'guide')).toEqual([a, b]);
+    const newer = { ...b, modifiedTs: 20, docExt: '.mdx' };
+    expect(searchWorkspaceEntries([a, newer], 'guide', 1)[0]).toBe(newer);
+    newer.modifiedTs = 0;
+    expect(searchWorkspaceEntries([a, newer], 'guide')).toEqual([a, newer]);
+    expect(build).toHaveBeenCalledTimes(1);
+    const clone = { ...a };
+    expect(searchWorkspaceEntries([clone, newer], 'guide')[0]).toBe(clone);
+    expect(searchWorkspaceEntries([clone, newer], 'b/guide')[0]).toBe(newer);
+    expect(build).toHaveBeenCalledTimes(1);
+    switchBrainScope({ brainPath: null });
+    expect(searchWorkspaceEntries([clone, newer], 'guide')[0]).toBe(clone);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  test('invalidates the index on searchable field, order and membership changes', () => {
+    switchBrainScope({ brainPath: null });
+    const build = vi.spyOn(brainSearch, 'createBrainSearchCorpus');
+    const files = buildWorkspaceEntries(new Set(['a/Notes', 'b/Notes']), new Set());
+    const [a, b] = files;
+    expect(searchWorkspaceEntries(files, 'notes')).toHaveLength(2);
+    a.name = 'Harbor';
+    expect(searchWorkspaceEntries(files, 'harbor')).toEqual([a]);
+    a.title = 'Marina';
+    expect(searchWorkspaceEntries(files, 'harbor')).toEqual([]);
+    a.bodyIndexed = false;
+    expect(searchWorkspaceEntries(files, 'marina')).toEqual([a]);
+    expect(searchWorkspaceEntries([b, a], 'notes')).toHaveLength(2);
+    const moved = { ...a, path: 'c/Notes' };
+    expect(searchWorkspaceEntries([b, moved], 'marina')).toEqual([moved]);
+    expect(searchWorkspaceEntries([b], 'marina')).toEqual([]);
+    expect(build).toHaveBeenCalledTimes(7);
   });
 });
 

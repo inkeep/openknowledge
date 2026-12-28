@@ -31,6 +31,32 @@ const documents = [
 ];
 
 describe('searchBrainDocuments', () => {
+  test('normalizes recency within the requested scope, ignoring missing dates', () => {
+    const docs = [
+      ...[0, 10, 15, 20].map((modifiedTs) =>
+        createBrainSearchDocument({ kind: 'page', path: `notes/${modifiedTs}`, modifiedTs }),
+      ),
+      createBrainSearchDocument({ kind: 'folder', path: 'notes', modifiedTs: 100 }),
+    ];
+    const hits = searchBrainDocuments(docs, 'notes', { scopes: ['content'] });
+    expect(hits.map(({ document, signals }) => [document.path, signals.recency])).toEqual([
+      ['notes/20', 50],
+      ['notes/15', 25],
+      ['notes/0', 0],
+      ['notes/10', 0],
+    ]);
+  });
+
+  test.each([
+    ['guide', 550],
+    ['docs/gui', 450],
+    ['uid', 450],
+  ] as const)('keeps segment and multi-segment matches distinct for %s', (query, lexical) => {
+    const doc = createBrainSearchDocument({ kind: 'page', path: 'work/docs/guide/note' });
+    const [hit] = searchBrainDocuments([doc], query);
+    expect(hit.signals.lexical).toBe(lexical);
+  });
+
   test.each([
     { path: 'Cafe\u0301', query: 'Café', lexical: 700 },
     { path: 'Café', query: 'Cafe\u0301', lexical: 700 },
