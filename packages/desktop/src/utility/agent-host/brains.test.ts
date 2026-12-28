@@ -1282,7 +1282,7 @@ process.stdin.on('data', (chunk) => {
         const denied = _meta?.claudeCode?.options?.settings?.deniedMcpServers ?? [];
         const { settingSources, plugins } = _meta?.claudeCode?.options ?? {};
         const pluginReady = plugins?.length ? existsSync(plugins[0].path + '/.claude-plugin/plugin.json') : undefined;
-        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied, settingSources, plugins, pluginReady, argv: process.argv.slice(2), spawnCwd: process.cwd()}));
+        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied, settingSources, plugins, pluginReady, argv: process.argv.slice(2), spawnCwd: process.cwd(), codexConfig: process.env.CODEX_CONFIG}));
         if (existsSync(sessionLog + '.login')) {
           write({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } });
           continue;
@@ -1382,7 +1382,9 @@ async function registryChat(home: string, brain: AgentBrain, id: string) {
   await ready(threadId);
   manager.sendPrompt(threadId, 'hello');
   await ready(threadId);
-  const { cwd, servers, entryEnv, denied } = JSON.parse(await readFile(session, 'utf8'));
+  const { cwd, servers, entryEnv, denied, codexConfig } = JSON.parse(
+    await readFile(session, 'utf8'),
+  );
   const [first] = JSON.parse(await readFile(prompt, 'utf8'));
   const markers = info.mock.calls.flatMap(([fields]) =>
     typeof fields === 'object' &&
@@ -1393,7 +1395,17 @@ async function registryChat(home: string, brain: AgentBrain, id: string) {
       ? [fields.hostedMarker]
       : [],
   );
-  return { host, cwd, servers, entryEnv, denied, note: first.text, markers, threadId };
+  return {
+    host,
+    cwd,
+    servers,
+    entryEnv,
+    denied,
+    codexConfig,
+    note: first.text,
+    markers,
+    threadId,
+  };
 }
 
 test('an OSS brain run from a bundled script hands the chat MCP entry its Node and channel environment', async () => {
@@ -1525,6 +1537,7 @@ function agentHome(channel: 'oss' | 'stable') {
   vi.stubEnv(OK_CHANNEL_ENV, channel);
   vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
   vi.stubEnv('CODEX_HOME', join(home, '.codex'));
+  vi.stubEnv('CODEX_CONFIG', undefined);
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('OK_CLOUD_ORIGIN', undefined);
@@ -2284,6 +2297,23 @@ test('a running Cloud host removes the temporary folder of a chat started after 
   expect(existsSync(scratch)).toBe(true);
   await manager.closeThread(threadId);
   expect(existsSync(scratch)).toBe(false);
+}, 60_000);
+
+test("a Codex chat gets the app's network settings, except on Windows for somebody whose Codex sandbox can't run its proxy", async () => {
+  const home = agentHome('stable');
+  await mkdir(join(home, '.codex'));
+  await writeFile(
+    join(home, '.codex', 'config.toml'),
+    '[windows]\nsandbox = "unelevated"\n[features]\nprefer_mxc = false\n',
+  );
+  const brain = folderChatBrain(home, realpathSync(tmp()));
+
+  const { codexConfig } = await registryChat(home, brain, 'codex-acp');
+
+  const settings = codexConfig === undefined ? {} : JSON.parse(codexConfig);
+  expect(settings.features?.network_proxy?.enabled).toBe(
+    process.platform === 'win32' ? undefined : true,
+  );
 }, 60_000);
 
 test('a running Cloud host describes the folder selected for the chat even if sync changes before the first prompt', async () => {

@@ -736,6 +736,8 @@ export function createAgentBrains(
         binDir,
         pin: brain.cli.pin,
         sandboxAccess: signIns,
+        codexNetwork: async (folders) =>
+          (await import('@inkeep/openknowledge')).codexSandboxNetwork({ env: folders }),
       },
       getMcpStdioCommand: () => ({ ...brain.mcp, args: [...brain.mcp.args] }),
       ...(currentDesktopProduct() === DESKTOP_PRODUCTS.oss

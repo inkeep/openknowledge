@@ -1776,8 +1776,38 @@ function windowsArgv(commandLine: string): string[] {
 }
 
 describe("a Codex terminal session's codex command on Windows", () => {
-  test("is a .cmd first on the terminal's Path that sets the loopback setting, skips its own folder and runs the next codex with the chats' Codex settings for localhost alone and the pinned OpenKnowledge MCP server, then the arguments it was given", async () => {
+  async function brainOfSomeoneWithCodexSettings(config: string) {
     const brain = await cloudBrainWithoutFolderSync();
+    const codexHome = process.env.CODEX_HOME ?? '';
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(join(codexHome, 'config.toml'), config);
+    return brain;
+  }
+
+  async function writtenArguments(folder: string) {
+    const lines = (await readFile(join(folder, 'codex.cmd'), 'utf8')).split('\r\n');
+    const call = lines.find((line) => line.startsWith('call '));
+    return windowsArgv(call?.slice('call '.length) ?? '');
+  }
+
+  test("leaves the network to Codex where the person's non-administrator sandbox can't run its proxy", async () => {
+    const brain = await brainOfSomeoneWithCodexSettings(
+      '[windows]\nsandbox = "unelevated"\n[features]\nprefer_mxc = false\n',
+    );
+    const { launch } = launcher(brain, {}, undefined, { platform: 'win32' });
+
+    const codex = await launch('codex', undefined, CODEX);
+
+    const folder = join(dirname(expectSessionFolder(brain, codex.cwd)), 'bin');
+    expect(await writtenArguments(folder)).toEqual([
+      '%__ok_codex%',
+      ...codexTerminalSessionArgs({ allowedHosts: [], mcpServer: PINNED_MCP_SERVER }),
+      '%*',
+    ]);
+  }, 30_000);
+
+  test("is a .cmd first on the terminal's Path that sets the loopback setting, skips its own folder and runs the next codex with the chats' Codex settings for localhost alone and the pinned OpenKnowledge MCP server, then the arguments it was given", async () => {
+    const brain = await brainOfSomeoneWithCodexSettings('[features]\nprefer_mxc = false\n');
     const { launch } = launcher(brain, {}, undefined, { platform: 'win32' });
 
     const codex = await launch('codex', undefined, CODEX);
@@ -1788,8 +1818,7 @@ describe("a Codex terminal session's codex command on Windows", () => {
     const lines = (await readFile(join(folder, 'codex.cmd'), 'utf8')).split('\r\n');
     expect(lines).toContain('set "OK_LOOPBACK_VIA_SANDBOX_PROXY=codex"');
     expect(lines.some((line) => line.includes(`"%%~dpC"=="${folder}\\"`))).toBe(true);
-    const call = lines.find((line) => line.startsWith('call '));
-    const argv = windowsArgv(call?.slice('call '.length) ?? '');
+    const argv = await writtenArguments(folder);
     expect(argv).toEqual([
       '%__ok_codex%',
       ...codexTerminalSessionArgs({

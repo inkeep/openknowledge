@@ -99,7 +99,10 @@ function makeManager(
   checkProjectConfig: AcpThreadManagerOptions['checkProjectConfig'],
   agentId = 'claude-acp',
   version = '1.0.0',
-  extra: Pick<AcpThreadManagerOptions, 'trustAgentCwd' | 'probeHarnessManagedMcpEntry'> & {
+  extra: Pick<
+    AcpThreadManagerOptions,
+    'agentCli' | 'trustAgentCwd' | 'probeHarnessManagedMcpEntry'
+  > & {
     contentDir?: string;
   } = {},
 ): { manager: AcpThreadManager; record: string } {
@@ -406,11 +409,20 @@ describe('declining for agents other than Claude', () => {
   );
 
   test.each(['', 'relative-home'])(
-    'the lookup follows the launched Codex with CODEX_HOME="%s"',
+    'the lookups of its MCP servers and its sandbox follow the launched Codex with CODEX_HOME="%s"',
     async (value) => {
       vi.stubEnv('CODEX_HOME', value);
       const homes: (string | undefined)[] = [];
+      const sandboxHomes: (string | undefined)[] = [];
       const { manager, record } = makeManager(undefined, 'codex-acp', '2.14.0', {
+        agentCli: {
+          binDir: tmp(),
+          pin: {},
+          codexNetwork: async (folders) => {
+            sandboxHomes.push(folders.CODEX_HOME);
+            return 'proxied';
+          },
+        },
         probeHarnessManagedMcpEntry: (_editor, _cwd, env) => {
           homes.push(env.CODEX_HOME);
           return null;
@@ -420,7 +432,9 @@ describe('declining for agents other than Claude', () => {
       await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
       const launch = agentLaunch(record);
       expect(launch.codexHome).toBe(value);
-      expect(homes).toEqual([value === '' ? undefined : join(launch.processDir, value)]);
+      const home = value === '' ? undefined : join(launch.processDir, value);
+      expect(homes).toEqual([home]);
+      expect(sandboxHomes).toEqual([home]);
     },
   );
 

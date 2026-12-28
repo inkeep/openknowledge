@@ -6089,6 +6089,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
             },
             threadAccount: async () => 'account-a',
           },
+          codexNetwork: async () => 'proxied-in-mxc',
         },
       } satisfies Parameters<typeof makeManager>[2];
       let manager = registryManagerFor(agentId, contentDir, localDir, binDir, options);
@@ -6141,6 +6142,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
               enabled: true,
               domains: { 'app.example.com': 'allow', localhost: 'allow', '127.0.0.1': 'allow' },
             },
+            prefer_mxc: true,
           };
 
       const ownEntry = claude

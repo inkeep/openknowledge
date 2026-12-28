@@ -24,6 +24,7 @@ export {
 } from './acp/managed-runtime.ts';
 export {
   type CodexMcpServer,
+  type CodexSandboxNetwork,
   codexTerminalSessionArgs,
 } from './acp/model-discovery/codex-context.ts';
 export { sandboxEscalatingAgent } from './acp/permissions.ts';

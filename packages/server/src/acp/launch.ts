@@ -175,6 +175,7 @@ export function agentLookupEnv(): Record<string, string> {
   for (const [k, v] of Object.entries(envWithoutDevChannel(process.env))) {
     if (k.toLowerCase() === 'npm_config_overrides') continue;
     if (k === 'OK_RELEASE_VERSION' || k.toUpperCase() === 'OK_DESKTOP_DISABLE_OTLP') continue;
+    if (k.toUpperCase() === 'CHROME_CRASHPAD_PIPE_NAME') continue;
     base[k] = v;
   }
   base[pathKey(base)] = augmentAgentSpawnPath(envPath(base), {

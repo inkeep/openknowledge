@@ -213,6 +213,7 @@ import {
 } from './managed-runtime.ts';
 import {
   CODEX_SANDBOX_MODE,
+  type CodexSandboxNetwork,
   withCodexMcpServerEnv,
   withCodexNetworkAccess,
   withCodexUntrustedProject,
@@ -974,6 +975,7 @@ export interface AgentBrainCli {
   readonly binDir: string;
   readonly pin: Readonly<Record<string, string>>;
   readonly sandboxAccess?: AgentCliSandboxAccess;
+  codexNetwork?(folders: ToolFolders): Promise<CodexSandboxNetwork>;
 }
 
 function registryAgent(agentRef: { source: 'registry' | 'custom'; id: string }, id: string) {
@@ -1034,17 +1036,25 @@ export function withProjectConfigMode(
   };
 }
 
+function launchedToolFolders(
+  record: Pick<ThreadRecord, 'cwd' | 'terminalAuthBase'>,
+  env: NodeJS.ProcessEnv,
+): ToolFolders {
+  return agentToolFolders(env, record.terminalAuthBase?.cwd ?? record.cwd);
+}
+
 export function withAgentCliSandboxLaunchEnv(
   env: Record<string, string>,
   agentRef: { source: 'registry' | 'custom'; id: string },
   cli: AgentBrainCli | undefined,
+  codexNetwork?: CodexSandboxNetwork,
 ): Record<string, string> {
   if (cli?.sandboxAccess === undefined) return env;
   if (registryAgent(agentRef, 'claude-acp'))
     return { ...env, [LOOPBACK_VIA_SANDBOX_PROXY_ENV]: LOOPBACK_VIA_SANDBOX_PROXY_MODES.claude };
   if (registryAgent(agentRef, 'codex-acp'))
     return {
-      ...withCodexNetworkAccess(env, cli.sandboxAccess.wholeHosts),
+      ...withCodexNetworkAccess(env, cli.sandboxAccess.wholeHosts, codexNetwork),
       [LOOPBACK_VIA_SANDBOX_PROXY_ENV]: LOOPBACK_VIA_SANDBOX_PROXY_MODES.codex,
     };
   return env;
@@ -2490,12 +2500,16 @@ export class AcpThreadManager {
       loginShellPath,
       cli,
     });
+    const codexNetwork = registryAgent(record.agentRef, 'codex-acp')
+      ? await record.agentCli?.codexNetwork?.(launchedToolFolders(record, launch.env))
+      : undefined;
     let env =
       cli !== null
         ? withAgentCliSandboxLaunchEnv(
             withAgentCliEnv(launch.env, cli),
             record.agentRef,
             record.agentCli,
+            codexNetwork,
           )
         : { ...launch.env, ...threadConnectionEnv(record.info.threadId) };
     if (this.opts.threadIdEnv === true) env = { ...env, [OK_THREAD_ID_ENV]: record.info.threadId };
@@ -3084,8 +3098,7 @@ export class AcpThreadManager {
     if (editorId === undefined) return null;
     let hit: HarnessManagedMcpEntryHit | null;
     try {
-      const processDir = record.terminalAuthBase?.cwd ?? record.cwd;
-      const folders = agentToolFolders(env, processDir);
+      const folders = launchedToolFolders(record, env);
       const userOnly =
         record.projectConfig?.kind === 'safe' && record.projectConfig.untrustedCwd !== undefined;
       hit = await probe(editorId, record.cwd, folders, userOnly);

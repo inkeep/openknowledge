@@ -10,6 +10,7 @@ export {
   okBugReportsDir,
 } from './commands/bug-report-bundle.ts';
 export { redactContent } from './commands/bug-report-redact.ts';
+export { codexSandboxNetwork } from './commands/codex-sandbox-network.ts';
 export { CONFIG_LEFT_UNCHANGED } from './commands/config-text.ts';
 export {
   ALL_EDITOR_IDS,

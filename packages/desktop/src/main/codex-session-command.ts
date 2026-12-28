@@ -5,7 +5,11 @@ import {
   LOOPBACK_VIA_SANDBOX_PROXY_ENV,
   LOOPBACK_VIA_SANDBOX_PROXY_MODES,
 } from '@inkeep/openknowledge-core/cloud-token-client';
-import { type CodexMcpServer, codexTerminalSessionArgs } from '@inkeep/openknowledge-server';
+import {
+  type CodexMcpServer,
+  type CodexSandboxNetwork,
+  codexTerminalSessionArgs,
+} from '@inkeep/openknowledge-server';
 
 const SESSION_COMMANDS_FOLDER = 'bin';
 const LOOPBACK_ASSIGNMENT = `${LOOPBACK_VIA_SANDBOX_PROXY_ENV}=${LOOPBACK_VIA_SANDBOX_PROXY_MODES.codex}`;
@@ -14,6 +18,7 @@ export interface CodexSessionCommandOptions {
   readonly platform: NodeJS.Platform;
   readonly sessionFolder: string;
   readonly allowedHosts: readonly string[];
+  readonly network: CodexSandboxNetwork;
   readonly mcpServer?: CodexMcpServer;
 }
 
@@ -23,6 +28,7 @@ export async function writeCodexSessionCommand(
   const folder = join(options.sessionFolder, SESSION_COMMANDS_FOLDER);
   const args = codexTerminalSessionArgs({
     allowedHosts: options.allowedHosts,
+    network: options.network,
     ...(options.mcpServer === undefined ? {} : { mcpServer: options.mcpServer }),
   });
   const [name, contents] =

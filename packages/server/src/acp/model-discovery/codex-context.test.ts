@@ -160,6 +160,37 @@ describe('the codex arguments a terminal session runs with', () => {
     },
   );
 
+  test("asked for Windows' own sandbox, Codex gets it beside the network settings, without a warning about a setting the person never made, in a terminal as in a chat", () => {
+    const allowedHosts = ['app.example.com', 'localhost', '127.0.0.1'];
+    const proxied = asCodexReadsThem(codexTerminalSessionArgs({ allowedHosts })).config;
+    const { config } = asCodexReadsThem(
+      codexTerminalSessionArgs({ allowedHosts, network: 'proxied-in-mxc' }),
+    );
+
+    expect(config).toEqual({
+      ...proxied,
+      features: { ...(proxied.features as object), prefer_mxc: true },
+      suppress_unstable_features_warning: true,
+    });
+    const { sandbox_mode: _, ...network } = config;
+    expect(
+      JSON.parse(
+        withCodexNetworkAccess({}, allowedHosts, 'proxied-in-mxc')[CODEX_CONFIG_ENV] ?? '',
+      ),
+    ).toEqual(network);
+  });
+
+  test("where Codex's own network rules stay, a terminal and a chat add none", () => {
+    const allowedHosts = ['localhost', '127.0.0.1'];
+
+    expect(
+      asCodexReadsThem(codexTerminalSessionArgs({ allowedHosts, network: 'untouched' })).config,
+    ).toEqual({ sandbox_mode: 'workspace-write' });
+    expect(withCodexNetworkAccess({ PATH: '/bin' }, allowedHosts, 'untouched')).toEqual({
+      PATH: '/bin',
+    });
+  });
+
   test('with no host to reach, Codex gets no network setting, as a chat does', () => {
     expect(asCodexReadsThem(codexTerminalSessionArgs({ allowedHosts: [] }))).toEqual({
       config: { sandbox_mode: 'workspace-write' },

@@ -1,6 +1,6 @@
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { probeOwnManagedEditorMcpEntry } from '@inkeep/openknowledge';
+import { codexSandboxNetwork, probeOwnManagedEditorMcpEntry } from '@inkeep/openknowledge';
 import { currentMcpServerName, OK_HOSTED_AGENT_ENV } from '@inkeep/openknowledge-core';
 import { CLOUD_SIGN_IN_FILE_ENV } from '@inkeep/openknowledge-core/cloud-token-client';
 import type { CodexMcpServer } from '@inkeep/openknowledge-server';
@@ -161,6 +161,7 @@ export function createAgentCliSessions(deps: AgentCliSessionsDeps): AgentCliSess
         platform: deps.platform,
         sessionFolder: session.folder,
         allowedHosts: sandboxWholeHosts(resourceOf(brain)),
+        network: codexSandboxNetwork({ platform: deps.platform }),
         ...(loadsOkMcp ? {} : { mcpServer: pinnedMcpServer(deps.mcpOf(brain)) }),
       });
     },

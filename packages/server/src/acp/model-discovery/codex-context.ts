@@ -66,10 +66,13 @@ export interface CodexMcpServer {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+export type CodexSandboxNetwork = 'proxied' | 'proxied-in-mxc' | 'untouched';
+
 function codexNetworkAccessSettings(
   allowedHosts: readonly string[],
+  network: CodexSandboxNetwork = 'proxied',
 ): readonly CodexConfigSetting[] {
-  if (allowedHosts.length === 0) return [];
+  if (allowedHosts.length === 0 || network === 'untouched') return [];
   return [
     { table: ['sandbox_workspace_write'], key: 'network_access', value: true },
     { table: ['features', 'network_proxy'], key: 'enabled', value: true },
@@ -78,6 +81,12 @@ function codexNetworkAccessSettings(
       key: 'domains',
       value: Object.fromEntries(allowedHosts.map((host) => [host, 'allow'])),
     },
+    ...(network === 'proxied-in-mxc'
+      ? [
+          { table: ['features'], key: 'prefer_mxc', value: true },
+          { table: [], key: 'suppress_unstable_features_warning', value: true },
+        ]
+      : []),
   ];
 }
 
@@ -104,12 +113,11 @@ function withSetting(
 export function withCodexNetworkAccess(
   env: Record<string, string>,
   allowedDomains: readonly string[],
+  network?: CodexSandboxNetwork,
 ): Record<string, string> {
-  if (allowedDomains.length === 0) return env;
-  const next = codexNetworkAccessSettings(allowedDomains).reduce(
-    withSetting,
-    parseCodexConfigEnv(env[CODEX_CONFIG_ENV]),
-  );
+  const settings = codexNetworkAccessSettings(allowedDomains, network);
+  if (settings.length === 0) return env;
+  const next = settings.reduce(withSetting, parseCodexConfigEnv(env[CODEX_CONFIG_ENV]));
   return { ...env, [CODEX_CONFIG_ENV]: JSON.stringify(next) };
 }
 
@@ -175,11 +183,12 @@ function mcpServerSetting({ name, command, args, env }: CodexMcpServer): CodexCo
 
 export function codexTerminalSessionArgs(options: {
   readonly allowedHosts: readonly string[];
+  readonly network?: CodexSandboxNetwork;
   readonly mcpServer?: CodexMcpServer;
 }): readonly string[] {
   const settings: readonly CodexConfigSetting[] = [
     { table: [], key: 'sandbox_mode', value: CODEX_SANDBOX_MODE },
-    ...codexNetworkAccessSettings(options.allowedHosts),
+    ...codexNetworkAccessSettings(options.allowedHosts, options.network),
     ...(options.mcpServer === undefined ? [] : [mcpServerSetting(options.mcpServer)]),
   ];
   return [

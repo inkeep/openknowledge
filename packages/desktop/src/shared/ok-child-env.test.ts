@@ -142,6 +142,7 @@ describe('composeOkChildEnv', () => {
         OK_ELECTRON_PROTOCOL_HOST: '1',
         OK_LOCK_KIND: 'interactive',
         ELECTRON_RUN_AS_NODE: '1',
+        CHROME_CRASHPAD_PIPE_NAME: String.raw`\\.\pipe\crashpad-app`,
         [OK_DESKTOP_TERMINAL_ENV]: '1',
         [OK_HOSTED_AGENT_ENV]: '1',
         GDK_PIXBUF_MODULEDIR: '/app/lib/gdk-pixbuf',

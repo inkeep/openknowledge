@@ -302,6 +302,17 @@ describe('mergedEnv PATH augmentation', () => {
     }
   });
 
+  test("keeps the desktop app's crash reporter away from agents, whose sandboxes may not reach it", () => {
+    const pipe = String.raw`\\.\pipe\crashpad-app`;
+    vi.stubEnv('CHROME_CRASHPAD_PIPE_NAME', pipe);
+    try {
+      expect(mergedEnv().CHROME_CRASHPAD_PIPE_NAME).toBeUndefined();
+      expect(process.env.CHROME_CRASHPAD_PIPE_NAME).toBe(pipe);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('leaves the host its own release when it prepares an agent launch', () => {
     vi.stubEnv('OK_RELEASE_VERSION', '0.89.21-cloud.22363');
     try {

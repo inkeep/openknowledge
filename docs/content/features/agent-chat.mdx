@@ -77,6 +77,12 @@ Agents such as Claude Code and Codex are installed with npm. If npm on your comp
 
 The agent decides which actions require approval; OpenKnowledge surfaces each prompt and cancels unanswered requests after ten minutes. Some agents can also ask structured questions as an in-chat form (**Submit**, **Skip** or **Decline**), which likewise expire after ten minutes.
 
+On an up-to-date Windows 11 (24H2 or later), Codex in chats runs its commands in the sandbox that comes with Windows, unless your Codex settings or your company's rules turn it off. It needs no administrator setup, and a command there reaches only this computer unless you allow more. A program that a command leaves running, such as a development server, ends with that command.
+
+If commands fail in the Windows sandbox, or a server has to keep running after its command, add `prefer_mxc = false` under `[features]` in your own Codex `config.toml` (usually `%USERPROFILE%\.codex\config.toml`, not one in the brain's folder), then start a new chat. Codex then uses the sandbox chosen in its own settings, and asks before commands if none is chosen. Programs can get around the network limit of its non-administrator sandbox (`sandbox = "unelevated"`), there and on older Windows.
+
+The same goes for Codex that the app starts in its terminal for a Cloud brain with no folder on this computer, also when you type `codex` again in that terminal. After changing the setting, open a new one. In a brain with a folder, or in a terminal you opened yourself, `codex` uses only your own Codex settings.
+
 <PublicOnly>
 
 While a desktop [update](../reference/configuration.mdx#desktop-updates) waits for active chats, messages you send are marked **Held until after the update** and return to the input box after relaunch.
