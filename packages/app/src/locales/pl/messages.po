@@ -16133,6 +16133,9 @@ msgstr "Najpierw trzeba zaktualizować chmurę."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "Chmura odmówiła dostępu do elementów objętych przeglądem. Sprawdź swój dostęp do mózgu z jego właścicielem przed ponowną próbą. Nie zastosowano żadnych zmian z tej partii."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "Chmura odrzuciła link do pobrania. Spróbuj ponownie."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "Chmura odrzuciła ten przegląd. Sprawdź mózg w chmurze przed ponowną próbą. Nie zastosowano żadnych zmian z tej partii."
 
@@ -16231,6 +16234,9 @@ msgstr "Nie udało się odczytać dokumentu."
 
 msgid "The document will reopen automatically."
 msgstr "Dokument otworzy się ponownie automatycznie."
+
+msgid "The download was interrupted. Try again."
+msgstr "Pobieranie zostało przerwane. Spróbuj ponownie."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "Pobrane pliki Slidev nie przeszły weryfikacji. Ponów pobieranie."

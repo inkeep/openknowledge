@@ -16133,6 +16133,9 @@ msgstr "يجب تحديث السحابة أولًا."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "رفضت السحابة الوصول إلى العناصر قيد المراجعة. تحقق من صلاحية وصولك إلى الدماغ مع مالكه قبل المحاولة مجددًا. لم يُطبَّق أي تغيير من هذه الدفعة."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "رفضت السحابة رابط التنزيل. حاول مجددًا."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "رفضت السحابة هذه المراجعة. تحقق من دماغك في السحابة قبل المحاولة مجددًا. لم يُطبَّق أي تغيير من هذه الدفعة."
 
@@ -16231,6 +16234,9 @@ msgstr "تعذّرت قراءة المستند."
 
 msgid "The document will reopen automatically."
 msgstr "سيُعاد فتح المستند تلقائيًا."
+
+msgid "The download was interrupted. Try again."
+msgstr "انقطع التنزيل. حاول مجددًا."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "لم تجتز ملفات Slidev التي نُزّلت عملية التحقق. أعد التنزيل."

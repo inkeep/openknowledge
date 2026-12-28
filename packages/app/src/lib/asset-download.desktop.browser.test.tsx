@@ -94,17 +94,30 @@ describe('Download file in a desktop window showing a Cloud brain', () => {
       ]);
   });
 
-  test('a missing Cloud file is explained in its download failure notice', async () => {
+  test.each([
+    ['source-not-found', 'This file could not be found.'],
+    ['offline', 'You appear to be offline. Check your connection and try again.'],
+    ['cloud-unreachable', "Couldn't reach the cloud. Check your connection, then try again."],
+    [
+      'cloud-unavailable',
+      "The cloud service isn't available right now. Try again in a few minutes.",
+    ],
+    ['access-refused', 'Access was refused. Check your sign-in and brain permissions.'],
+    [
+      'brain-unavailable',
+      'Your access was removed or this brain is no longer available. Ask a workspace administrator if you think this is a mistake.',
+    ],
+    ['busy', 'Too many requests are running right now. Try again in a moment.'],
+    ['link-refused', 'The cloud refused the download link. Try again.'],
+    ['interrupted', 'The download was interrupted. Try again.'],
+  ] as const)('the download failure notice explains %s', async (reason, description) => {
     const host = showCloudBrain();
-    host.answerDownload({ status: 'failed', reason: 'source-not-found' });
+    host.answerDownload({ status: 'failed', reason });
 
-    triggerDownload(fileDownloadHref('/exports/gone.zip'), 'gone.zip', 'exports/gone.zip');
+    triggerDownload(fileDownloadHref('/exports/budget.csv'), 'budget.csv', 'exports/budget.csv');
 
     expect(
-      await screen.findByRole('dialog', {
-        name: "Couldn't download gone.zip",
-        description: 'This file could not be found.',
-      }),
+      await screen.findByRole('dialog', { name: "Couldn't download budget.csv", description }),
     ).toBeVisible();
   });
 

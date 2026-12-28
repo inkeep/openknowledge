@@ -7,10 +7,13 @@ import type {
   SaveFileResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { LOCAL_ENDPOINT_STATE_HEADER } from '@inkeep/openknowledge-core/local-api';
 import {
   classifyPublicApiError,
   createPublicApiClient,
+  isPrincipalMismatchRefusal,
   isPublicApiAnswerObject,
+  publicApiNotFoundResource,
 } from '@inkeep/openknowledge-core/public-api';
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
 import { problemType } from '@inkeep/openknowledge-core/schemas/api';
@@ -30,6 +33,7 @@ const MAX_TEMP_TARGET_NAME_BYTES = 200;
 const PERMISSION_BITS = 0o777;
 
 interface FileSaverDeps<W extends AppWindowHandle> {
+  readonly offline: () => boolean;
   readonly windowOf: (event: AppWindowSender) => AppWindow<W> | undefined;
   readonly shownCloudBrain: ShownCloudWindows['brain'];
   readonly localServerShownBy: (window: AppWindow<W>) => { readonly origin: string } | null;
@@ -60,6 +64,7 @@ type SavePhase =
   | 'sender'
   | 'request'
   | 'not-the-shown-brain'
+  | 'offline'
   | 'account'
   | 'dialog'
   | 'source-not-found'
@@ -200,6 +205,27 @@ export async function writeAtomically(
   }
 }
 
+function cloudReadFailureReason(
+  phase: Extract<SavePhase, 'file-lookup' | 'link-read' | 'file-read'>,
+  error: unknown,
+  status: number | undefined,
+): Extract<SaveFileResult, { status: 'failed' }>['reason'] {
+  const { source } = classifyPublicApiError(error);
+  const answered = status !== undefined && status >= 200 && status < 300;
+  if (phase === 'file-read' ? answered || status === undefined : source === 'transport')
+    return answered ? 'interrupted' : 'cloud-unreachable';
+  if (status === undefined) return undefined;
+  if (status === 404 && publicApiNotFoundResource(error) === 'brain') return 'brain-unavailable';
+  if (isPrincipalMismatchRefusal(error)) return 'access-refused';
+  if (status === 401 || status === 403) {
+    if (phase === 'file-read') return 'link-refused';
+    return source === 'api' ? 'access-refused' : undefined;
+  }
+  if (status === 429) return 'busy';
+  if (status === 408) return 'cloud-unreachable';
+  return status >= 500 ? 'cloud-unavailable' : undefined;
+}
+
 export function createFileSaver<W extends AppWindowHandle>(
   deps: FileSaverDeps<W>,
 ): (event: AppWindowSender, request: unknown) => Promise<SaveFileResult> {
@@ -221,9 +247,14 @@ export function createFileSaver<W extends AppWindowHandle>(
       { event: 'desktop-save-file-failed', phase, host, status, ...facts },
       'a file the window asked to save was not saved',
     );
-    return phase === 'source-not-found'
-      ? { status: 'failed', reason: phase }
-      : { status: 'failed' };
+    if (phase === 'source-not-found' || phase === 'offline')
+      return { status: 'failed', reason: phase };
+    const reason =
+      host === 'cloud' &&
+      (phase === 'file-lookup' || phase === 'link-read' || phase === 'file-read')
+        ? cloudReadFailureReason(phase, error, status)
+        : undefined;
+    return reason === undefined ? { status: 'failed' } : { status: 'failed', reason };
   };
   const markCloudDownload = async (partial: string): Promise<void> => {
     try {
@@ -246,9 +277,14 @@ export function createFileSaver<W extends AppWindowHandle>(
     if (host === 'cloud') {
       const shown = deps.shownCloudBrain(appWindow.webContentsId);
       if (shown === null) return failed('not-the-shown-brain', host);
-      const accountId = accountIdFor(deps.account(), shown.brain.server);
+      if (deps.offline()) return failed('offline', host);
+      const account = deps.account();
+      const accountId = accountIdFor(account, shown.brain.server);
       if (accountId === null || !showsUnder(shown, accountId)) {
-        return failed('account', host);
+        const unexplained = failed('account', host);
+        return account.status === 'unknown'
+          ? unexplained
+          : { status: 'failed', reason: 'access-refused' };
       }
       plan = { kind: 'cloud', brain: shown.brain, accountId, file: source };
     } else {
@@ -333,6 +369,11 @@ export function createCloudFileLinks(
       fetch: async (url, init) => {
         const response = await send(url, init);
         status = response.status;
+        const state = response.headers.get(LOCAL_ENDPOINT_STATE_HEADER);
+        if (state === 'cloud_unreachable' || state === 'outcome_unknown') {
+          void response.body?.cancel().catch(() => undefined);
+          throw new TypeError(`The cloud did not answer (${state}).`);
+        }
         return response;
       },
       headers: { [CLOUD_REQUEST_HEADER.expectedPrincipalId]: accountId },

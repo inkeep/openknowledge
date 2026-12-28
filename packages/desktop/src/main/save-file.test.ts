@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type { SaveFileRequest } from '@inkeep/openknowledge-core/desktop-bridge';
+import { LOCAL_ENDPOINT_STATE_HEADER } from '@inkeep/openknowledge-core/local-api';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { isTransientName } from '@inkeep/openknowledge-core/server';
@@ -22,6 +24,7 @@ import { type AppWindowSender, createAppWindowRegistry } from './app-windows/reg
 import type { CloudBrainIdentity } from './cloud/local-render.ts';
 import { createDownloadQuarantine } from './cloud/quarantine.ts';
 import { createShownCloudWindows } from './cloud/shown-cloud-windows.ts';
+import type { SignedInAccount } from './endpoint-client/account-read.ts';
 import { createCloudFileLinks, createFileSaver } from './save-file.ts';
 
 const BYTES = new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3]);
@@ -50,6 +53,8 @@ type ShownBrain =
   | { readonly host: 'device'; readonly origin: string };
 
 interface SaveRigOptions {
+  readonly offline?: () => boolean;
+  readonly account?: SignedInAccount;
   readonly kind?: 'main' | 'note' | 'lone-file';
   readonly reportedAccount?: string;
   readonly answer?: (signal: AbortSignal) => Response | Promise<Response>;
@@ -105,13 +110,15 @@ function saveRig(shown: ShownBrain | null, options: SaveRigOptions = {}) {
   });
   const save = createFileSaver({
     windowOf: registry.windowOf,
+    offline: options.offline ?? (() => false),
     shownCloudBrain: shownCloudWindows.brain,
     localServerShownBy: (window) => (window === added && shown?.host === 'device' ? shown : null),
-    account: () => ({
-      status: 'signed-in',
-      cloudOrigin: CLOUD_BRAIN.server,
-      accountId: ACCOUNT_ID,
-    }),
+    account: () =>
+      options.account ?? {
+        status: 'signed-in',
+        cloudOrigin: CLOUD_BRAIN.server,
+        accountId: ACCOUNT_ID,
+      },
     chooseLocation: async (_window, name) => {
       steps.push(`dialog ${name}`);
       return options.choose === undefined ? chosen : options.choose(chosen);
@@ -208,6 +215,16 @@ function notFound(resource: string, type: string): Response {
   );
 }
 
+function refusal(status: number, code: string): Response {
+  return Response.json({ code, message: 'Refused.' }, { status });
+}
+
+function localState(status: number, code: string, state: string): Response {
+  const answer = refusal(status, code);
+  answer.headers.set(LOCAL_ENDPOINT_STATE_HEADER, state);
+  return answer;
+}
+
 const NO_ASSET = () => notFound('asset', 'asset-not-found');
 const TEXT = '\uFEFFregion,total\r\nZürich,12\n';
 
@@ -271,8 +288,22 @@ describe('saving a file a desktop window asked for', () => {
     expect(new Uint8Array(readFileSync(join(rig.folder, 'chosen.zip')))).toEqual(BYTES);
   });
 
+  test('offline, a Cloud download skips the dialog and can be tried again on reconnect', async () => {
+    let offline = true;
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { offline: () => offline });
+    const request = { name: 'budget.csv', source: { host: 'cloud', path: 'budget.csv' } };
+
+    const result = await rig.save(request);
+    expect(rig.steps).toEqual([]);
+    expect(result).toEqual({ status: 'failed', reason: 'offline' });
+
+    offline = false;
+    expect(await rig.save(request)).toEqual({ status: 'saved' });
+    expect(rig.steps[0]).toBe('dialog budget.csv');
+  });
+
   test("on a brain on this computer, saves the bytes at the address on that brain's server", async () => {
-    const rig = saveRig({ host: 'device', origin: LOCAL_ORIGIN });
+    const rig = saveRig({ host: 'device', origin: LOCAL_ORIGIN }, { offline: () => true });
 
     const result = await rig.save({
       name: 'report.docx',
@@ -449,7 +480,7 @@ describe('saving a file a desktop window asked for', () => {
     const note = saveRig(shown, { ...stale, kind: 'note' });
     const request = { name: 'plan.zip', source: { host: 'cloud', path: 'plan.zip' } };
 
-    expect(await main.save(request)).toEqual({ status: 'failed' });
+    expect(await main.save(request)).toEqual({ status: 'failed', reason: 'access-refused' });
     expect(main.steps).toEqual([]);
     expect(await note.save(request)).toEqual({ status: 'saved' });
     expect(linkAccounts).toEqual([ACCOUNT_ID]);
@@ -460,6 +491,24 @@ describe('saving a file a desktop window asked for', () => {
     ]);
     expect(new Uint8Array(readFileSync(join(note.folder, 'chosen.zip')))).toEqual(BYTES);
   });
+
+  test.each([
+    { status: 'signed-out', expected: { status: 'failed', reason: 'access-refused' } },
+    { status: 'unknown', expected: { status: 'failed' } },
+  ] as const)(
+    'a Cloud download while the account is $status skips the dialog',
+    async ({ status, expected }) => {
+      const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { account: { status } });
+
+      const result = await rig.save({
+        name: 'plan.zip',
+        source: { host: 'cloud', path: 'plan.zip' },
+      });
+
+      expect(result).toStrictEqual(expected);
+      expect(rig.steps).toEqual([]);
+    },
+  );
 
   test("an earlier version of a Cloud file is read at its file's asset ID with a link and saved from that link", async () => {
     const api = cloudLinkRig((route) =>
@@ -522,34 +571,144 @@ describe('saving a file a desktop window asked for', () => {
     {
       state: 'is neither a stored file nor text',
       lookup: NO_ASSET,
-      text: () => notFound('document', 'document-not-found'),
+      next: () => notFound('document', 'document-not-found'),
       reads: 2,
       result: { status: 'failed', reason: 'source-not-found' },
     },
     {
       state: 'may be text that could not be read',
       lookup: NO_ASSET,
-      text: () => new Response('busy', { status: 503 }),
+      next: () => new Response('busy', { status: 503 }),
       reads: 2,
+      result: { status: 'failed', reason: 'cloud-unavailable' },
+    },
+    {
+      state: 'loses its connection while reading the text',
+      lookup: NO_ASSET,
+      next: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError('terminated'));
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      reads: 2,
+      result: { status: 'failed', reason: 'interrupted' },
+    },
+    {
+      state: 'cannot be looked up because the cloud timed out',
+      lookup: () => new Response(null, { status: 504 }),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'cloud-unavailable' },
+    },
+    {
+      state: 'cannot be looked up because the background process never reached the cloud',
+      lookup: () => localState(503, 'SERVICE_UNAVAILABLE', 'cloud_unreachable'),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'cloud-unreachable' },
+    },
+    {
+      state: 'loses its connection before the cloud answers the text read',
+      lookup: NO_ASSET,
+      next: () => localState(504, 'GATEWAY_TIMEOUT', 'outcome_unknown'),
+      reads: 2,
+      result: { status: 'failed', reason: 'cloud-unreachable' },
+    },
+    {
+      state: 'cannot be looked up because the background process is not running',
+      lookup: () => {
+        throw publicApiCallNotSent(new Error('not sent'));
+      },
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
       result: { status: 'failed' },
+    },
+    {
+      state: 'has no download link because the cloud cannot make one',
+      lookup: () => refusal(503, 'ASSET_LINK_UNAVAILABLE'),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'cloud-unavailable' },
+    },
+    {
+      state: 'is blocked by a firewall',
+      lookup: () =>
+        new Response('<html>Blocked by policy</html>', {
+          status: 403,
+          headers: { 'content-type': 'text/html' },
+        }),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed' },
+    },
+    {
+      state: 'is requested after signing out',
+      lookup: () => localState(401, 'UNAUTHORIZED', 'signed_out'),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'access-refused' },
+    },
+    {
+      state: 'requires sign-in',
+      lookup: () => refusal(401, 'UNAUTHORIZED'),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'access-refused' },
+    },
+    {
+      state: 'cannot be read as text without permission',
+      lookup: NO_ASSET,
+      next: () => refusal(403, 'FORBIDDEN'),
+      reads: 2,
+      result: { status: 'failed', reason: 'access-refused' },
+    },
+    {
+      state: 'has a version that cannot be read without permission',
+      lookup: () => assetAnswer('plan.zip'),
+      next: () => refusal(403, 'FORBIDDEN'),
+      version: VERSION_ID,
+      reads: 2,
+      result: { status: 'failed', reason: 'access-refused' },
     },
     {
       state: 'is text now, asked for as an earlier version,',
       lookup: NO_ASSET,
-      text: () => textAnswer('plan.zip', TEXT),
+      next: () => textAnswer('plan.zip', TEXT),
       version: VERSION_ID,
       reads: 2,
       result: { status: 'failed' },
     },
     {
-      state: 'is in a brain that is gone',
-      lookup: () => notFound('brain', 'unknown-brain'),
-      text: () => textAnswer('plan.zip', TEXT),
+      state: 'is refused after switching accounts',
+      lookup: () =>
+        Response.json(
+          { code: 'PRINCIPAL_MISMATCH', message: 'Different account.' },
+          { status: 409 },
+        ),
+      next: () => textAnswer('plan.zip', TEXT),
       reads: 1,
-      result: { status: 'failed' },
+      result: { status: 'failed', reason: 'access-refused' },
     },
-  ])('a Cloud file that $state is not saved', async ({ lookup, text, version, reads, result }) => {
-    const api = cloudLinkRig((route) => (route.startsWith('/assets/lookup') ? lookup() : text()));
+    {
+      state: 'is refused while the brain is busy',
+      lookup: () => new Response(null, { status: 429 }),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'busy' },
+    },
+    {
+      state: 'is in a brain that is hidden or gone',
+      lookup: () => notFound('brain', 'unknown-brain'),
+      next: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed', reason: 'brain-unavailable' },
+    },
+  ])('a Cloud file that $state is not saved', async ({ lookup, next, version, reads, result }) => {
+    const api = cloudLinkRig((route) => (route.startsWith('/assets/lookup') ? lookup() : next()));
     const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
 
     const saved = await rig.save({
@@ -673,7 +832,7 @@ describe('saving a file a desktop window asked for', () => {
       source: { host: 'cloud', path: 'plan.zip', version: VERSION_ID },
     });
 
-    expect(result).toEqual({ status: 'failed' });
+    expect(result).toEqual({ status: 'failed', reason: 'cloud-unreachable' });
     expect(api.requests).toHaveLength(2);
     expect(rig.warnings).toContainEqual(
       expect.objectContaining({
@@ -692,13 +851,15 @@ describe('saving a file a desktop window asked for', () => {
         throw new TypeError('fetch failed');
       },
       status: undefined,
+      reason: 'cloud-unreachable',
     },
     {
       outcome: 'is refused is logged with its own status',
       text: () => new Response('busy', { status: 503 }),
       status: 503,
+      reason: 'cloud-unavailable',
     },
-  ])('a text read that $outcome', async ({ text, status }) => {
+  ])('a text read that $outcome', async ({ text, status, reason }) => {
     const api = cloudLinkRig((route) => (route.startsWith('/assets/lookup') ? NO_ASSET() : text()));
     const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
 
@@ -707,7 +868,7 @@ describe('saving a file a desktop window asked for', () => {
       source: { host: 'cloud', path: 'report.csv' },
     });
 
-    expect(result).toEqual({ status: 'failed' });
+    expect(result).toEqual({ status: 'failed', reason });
     expect(api.requests).toHaveLength(2);
     expect(rig.warnings).toContainEqual(
       expect.objectContaining({
@@ -854,11 +1015,15 @@ describe('saving a file a desktop window asked for', () => {
     expect(rig.steps).toEqual([]);
   });
 
-  test('a 404 file response fails before replacing the chosen file', async () => {
+  test.each([
+    { status: 404, expected: { status: 'failed' } },
+    { status: 403, expected: { status: 'failed', reason: 'link-refused' } },
+    { status: 503, expected: { status: 'failed', reason: 'cloud-unavailable' } },
+  ])('a $status response preserves the chosen file', async ({ status, expected }) => {
     const rig = saveRig(
       { host: 'cloud', brain: CLOUD_BRAIN },
       {
-        answer: () => new Response('gone', { status: 404 }),
+        answer: () => new Response('gone', { status }),
       },
     );
     writeFileSync(join(rig.folder, 'chosen.zip'), 'the earlier file');
@@ -868,11 +1033,11 @@ describe('saving a file a desktop window asked for', () => {
       source: { host: 'cloud', path: 'gone.zip' },
     });
 
-    expect(result).toEqual({ status: 'failed' });
+    expect(result).toEqual(expected);
     expect(readdirSync(rig.folder)).toEqual(['chosen.zip']);
     expect(readFileSync(join(rig.folder, 'chosen.zip'), 'utf8')).toBe('the earlier file');
     expect(rig.warnings).toEqual([
-      { event: 'desktop-save-file-failed', phase: 'file-read', host: 'cloud', status: 404 },
+      { event: 'desktop-save-file-failed', phase: 'file-read', host: 'cloud', status },
     ]);
   });
 
@@ -891,7 +1056,7 @@ describe('saving a file a desktop window asked for', () => {
       source: { host: 'cloud', path: 'plan.zip' },
     });
 
-    expect(result).toEqual({ status: 'failed' });
+    expect(result).toEqual({ status: 'failed', reason: 'cloud-unreachable' });
     expect(rig.warnings).toEqual([
       {
         event: 'desktop-save-file-failed',
@@ -1029,7 +1194,7 @@ describe('saving a file a desktop window asked for', () => {
         new TypeError(detail, { cause: Object.assign(new Error(detail), { code: 'ECONNRESET' }) }),
       );
 
-      expect(await save).toEqual({ status: 'failed' });
+      expect(await save).toEqual({ status: 'failed', reason: 'interrupted' });
       expect(readFileSync(target, 'utf8')).toBe('the earlier file');
       expect(readdirSync(rig.folder)).toEqual(['chosen.zip']);
       expect(rig.warnings).toEqual([

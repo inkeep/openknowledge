@@ -16133,6 +16133,9 @@ msgstr "É preciso atualizar a nuvem primeiro."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "A nuvem recusou o acesso aos itens da revisão. Verifique seu acesso ao cérebro com o proprietário antes de tentar novamente. Nenhuma alteração deste lote foi aplicada."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "A nuvem recusou o link de download. Tente novamente."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "A nuvem recusou esta revisão. Verifique seu cérebro na nuvem antes de tentar novamente. Nenhuma alteração deste lote foi aplicada."
 
@@ -16231,6 +16234,9 @@ msgstr "Não foi possível ler o documento."
 
 msgid "The document will reopen automatically."
 msgstr "O documento será reaberto automaticamente."
+
+msgid "The download was interrupted. Try again."
+msgstr "O download foi interrompido. Tente novamente."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "Os arquivos baixados do Slidev não passaram na verificação. Tente baixar novamente."

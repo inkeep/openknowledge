@@ -16133,6 +16133,9 @@ msgstr "Layanan cloud perlu diperbarui terlebih dahulu."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "Cloud menolak akses ke item yang ditinjau. Periksa akses otak Anda dengan pemiliknya sebelum mencoba lagi. Tidak ada perubahan dalam kumpulan ini yang diterapkan."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "Cloud menolak tautan unduhan. Coba lagi."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "Cloud menolak tinjauan ini. Periksa otak Anda di cloud sebelum mencoba lagi. Tidak ada perubahan dalam kumpulan ini yang diterapkan."
 
@@ -16231,6 +16234,9 @@ msgstr "Dokumen tidak dapat dibaca."
 
 msgid "The document will reopen automatically."
 msgstr "Dokumen akan dibuka kembali secara otomatis."
+
+msgid "The download was interrupted. Try again."
+msgstr "Unduhan terputus. Coba lagi."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "File Slidev yang diunduh tidak lolos verifikasi. Coba unduh lagi."

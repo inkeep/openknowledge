@@ -3602,7 +3602,19 @@ export type SavePagePdfResult =
 export type SaveFileResult =
   | { readonly status: 'saved' }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly reason?: 'source-not-found' };
+  | {
+      readonly status: 'failed';
+      readonly reason?:
+        | 'source-not-found'
+        | 'offline'
+        | 'cloud-unreachable'
+        | 'cloud-unavailable'
+        | 'access-refused'
+        | 'brain-unavailable'
+        | 'busy'
+        | 'link-refused'
+        | 'interrupted';
+    };
 
 const ASSET_OPEN_REFUSAL_REVEALS_INSTEAD = {
   'extension-blocked': true,

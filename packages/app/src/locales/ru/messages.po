@@ -16135,6 +16135,9 @@ msgstr "Сначала нужно обновить облако."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "Облако отказало в доступе к проверенным элементам. Прежде чем повторять попытку, уточните свой доступ к мозгу у его владельца. Изменения из этого пакета не применены."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "Облако отклонило ссылку для скачивания. Повторите попытку."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "Облако отклонило эту проверку. Прежде чем повторять попытку, проверьте свой мозг в облаке. Изменения из этого пакета не применены."
 
@@ -16233,6 +16236,9 @@ msgstr "Не удалось прочитать документ."
 
 msgid "The document will reopen automatically."
 msgstr "Документ автоматически откроется снова."
+
+msgid "The download was interrupted. Try again."
+msgstr "Скачивание прервалось. Повторите попытку."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "Скачанные файлы Slidev не прошли проверку. Повторите скачивание."

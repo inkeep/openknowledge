@@ -16133,6 +16133,9 @@ msgstr "पहले क्लाउड को अपडेट करना ह�
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "क्लाउड ने समीक्षा के आइटम तक पहुँच अस्वीकार कर दी। फिर कोशिश करने से पहले ब्रेन के स्वामी से अपनी पहुँच की जाँच करें। इस बैच का कोई बदलाव लागू नहीं हुआ।"
 
+msgid "The cloud refused the download link. Try again."
+msgstr "क्लाउड ने डाउनलोड लिंक स्वीकार नहीं किया। फिर कोशिश करें।"
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "क्लाउड ने यह समीक्षा अस्वीकार कर दी। फिर कोशिश करने से पहले क्लाउड में अपना ब्रेन जाँचें। इस बैच का कोई बदलाव लागू नहीं हुआ।"
 
@@ -16231,6 +16234,9 @@ msgstr "दस्तावेज़ पढ़ा नहीं जा सका�
 
 msgid "The document will reopen automatically."
 msgstr "दस्तावेज़ अपने आप फिर से खुलेगा।"
+
+msgid "The download was interrupted. Try again."
+msgstr "डाउनलोड बीच में रुक गया। फिर कोशिश करें।"
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "डाउनलोड की गई Slidev फ़ाइलें सत्यापन में पास नहीं हुईं। फिर से डाउनलोड करें।"

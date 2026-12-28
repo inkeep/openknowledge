@@ -16133,6 +16133,9 @@ msgstr "需要先更新云端。"
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "云端拒绝访问待审查的条目。重试前，请与大脑所有者确认访问权限。 此批次中的更改均未应用。"
 
+msgid "The cloud refused the download link. Try again."
+msgstr "云端拒绝了此下载链接。请重试。"
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "云端拒绝了此审查。重试前，请检查云端的大脑。 此批次中的更改均未应用。"
 
@@ -16231,6 +16234,9 @@ msgstr "无法读取该文档。"
 
 msgid "The document will reopen automatically."
 msgstr "文档将自动重新打开。"
+
+msgid "The download was interrupted. Try again."
+msgstr "下载中断。请重试。"
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "下载的 Slidev 文件未通过验证。请重新下载。"

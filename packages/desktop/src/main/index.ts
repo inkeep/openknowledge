@@ -5126,6 +5126,7 @@ async function registerIpcHandlers() {
   });
 
   const saveFile = createFileSaver({
+    offline: () => simulatedOffline?.enabled === true || !net.isOnline(),
     windowOf: (event) => installedAppWindows().registry.windowOf(event),
     shownCloudBrain: shownCloudWindows.brain,
     localServerShownBy,

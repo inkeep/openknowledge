@@ -16133,6 +16133,9 @@ msgstr "پہلے کلاؤڈ کو اپ ڈیٹ کرنا ہوگا۔"
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "کلاؤڈ نے جائزے کے آئٹمز تک رسائی سے انکار کیا۔ دوبارہ کوشش سے پہلے دماغ کے مالک سے اپنی رسائی کی جانچ کریں۔ اس بیچ کی کوئی تبدیلی لاگو نہیں ہوئی۔"
 
+msgid "The cloud refused the download link. Try again."
+msgstr "کلاؤڈ نے ڈاؤن لوڈ کا لنک قبول نہیں کیا۔ دوبارہ کوشش کریں۔"
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "کلاؤڈ نے یہ جائزہ مسترد کر دیا۔ دوبارہ کوشش سے پہلے کلاؤڈ میں اپنا دماغ جانچیں۔ اس بیچ کی کوئی تبدیلی لاگو نہیں ہوئی۔"
 
@@ -16231,6 +16234,9 @@ msgstr "دستاویز پڑھی نہیں جا سکی۔"
 
 msgid "The document will reopen automatically."
 msgstr "دستاویز خود بخود دوبارہ کھل جائے گی۔"
+
+msgid "The download was interrupted. Try again."
+msgstr "ڈاؤن لوڈ درمیان میں رک گیا۔ دوبارہ کوشش کریں۔"
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "ڈاؤن لوڈ کی گئی Slidev فائلیں تصدیق میں کامیاب نہیں ہوئیں۔ دوبارہ ڈاؤن لوڈ کریں۔"

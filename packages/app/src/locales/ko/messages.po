@@ -16133,6 +16133,9 @@ msgstr "먼저 클라우드를 업데이트해야 합니다."
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "클라우드에서 검토한 항목에 대한 접근을 거부했습니다. 다시 시도하기 전에 브레인 소유자와 접근 권한을 확인하세요. 이 일괄 작업의 변경 사항은 적용되지 않았습니다."
 
+msgid "The cloud refused the download link. Try again."
+msgstr "클라우드에서 다운로드 링크를 거부했습니다. 다시 시도하세요."
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "클라우드에서 이 검토를 거부했습니다. 다시 시도하기 전에 클라우드의 브레인을 확인하세요. 이 일괄 작업의 변경 사항은 적용되지 않았습니다."
 
@@ -16231,6 +16234,9 @@ msgstr "문서를 읽을 수 없습니다."
 
 msgid "The document will reopen automatically."
 msgstr "문서가 자동으로 다시 열립니다."
+
+msgid "The download was interrupted. Try again."
+msgstr "다운로드가 중단되었습니다. 다시 시도하세요."
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "다운로드한 Slidev 파일이 확인을 통과하지 못했습니다. 다시 다운로드하세요."

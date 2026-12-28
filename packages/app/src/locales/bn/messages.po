@@ -16133,6 +16133,9 @@ msgstr "আগে ক্লাউড আপডেট করতে হবে।"
 msgid "The cloud refused access to the reviewed items. Check your brain access with its owner before trying again. Nothing in this batch was applied."
 msgstr "ক্লাউড পর্যালোচনার আইটেমে প্রবেশের অনুমতি দেয়নি। আবার চেষ্টার আগে ব্রেইনের মালিকের সঙ্গে আপনার প্রবেশাধিকার পরীক্ষা করুন। এই ব্যাচের কোনো পরিবর্তন প্রয়োগ করা হয়নি।"
 
+msgid "The cloud refused the download link. Try again."
+msgstr "ক্লাউড ডাউনলোডের লিঙ্কটি গ্রহণ করেনি। আবার চেষ্টা করুন।"
+
 msgid "The cloud refused this review. Check your brain in the cloud before trying again. Nothing in this batch was applied."
 msgstr "ক্লাউড এই পর্যালোচনা প্রত্যাখ্যান করেছে। আবার চেষ্টার আগে ক্লাউডে আপনার ব্রেইন পরীক্ষা করুন। এই ব্যাচের কোনো পরিবর্তন প্রয়োগ করা হয়নি।"
 
@@ -16231,6 +16234,9 @@ msgstr "নথিটি পড়া যায়নি।"
 
 msgid "The document will reopen automatically."
 msgstr "নথিটি স্বয়ংক্রিয়ভাবে আবার খুলবে।"
+
+msgid "The download was interrupted. Try again."
+msgstr "ডাউনলোড মাঝপথে থেমে গেছে। আবার চেষ্টা করুন।"
 
 msgid "The downloaded Slidev files didn't pass verification. Retry the download."
 msgstr "ডাউনলোড করা Slidev ফাইলগুলো যাচাইয়ে উত্তীর্ণ হয়নি। আবার ডাউনলোড করুন।"

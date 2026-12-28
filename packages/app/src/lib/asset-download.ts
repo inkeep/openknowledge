@@ -3,7 +3,7 @@ import {
   displayNameWithServedExtension,
 } from '@inkeep/openknowledge-core/asset-type';
 import { SIDEBAR_TEXT_ASSET_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
-import type { SavedFileSource } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { SavedFileSource, SaveFileResult } from '@inkeep/openknowledge-core/desktop-bridge';
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
 import { stripNameForDownload } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
@@ -77,6 +77,48 @@ function showDownloadFailed(served: string, explanation?: ReactElement): void {
   });
 }
 
+function downloadFailureExplanation(
+  reason: Extract<SaveFileResult, { status: 'failed' }>['reason'],
+): ReactElement | undefined {
+  switch (reason) {
+    case 'source-not-found':
+      return renderLocalizedMessage(msg`This file could not be found.`);
+    case 'offline':
+      return renderLocalizedMessage(
+        msg`You appear to be offline. Check your connection and try again.`,
+      );
+    case 'cloud-unreachable':
+      return renderLocalizedMessage(
+        msg`Couldn't reach the cloud. Check your connection, then try again.`,
+      );
+    case 'cloud-unavailable':
+      return renderLocalizedMessage(
+        msg`The cloud service isn't available right now. Try again in a few minutes.`,
+      );
+    case 'access-refused':
+      return renderLocalizedMessage(
+        msg`Access was refused. Check your sign-in and brain permissions.`,
+      );
+    case 'brain-unavailable':
+      return renderLocalizedMessage(
+        msg`Your access was removed or this brain is no longer available. Ask a workspace administrator if you think this is a mistake.`,
+      );
+    case 'busy':
+      return renderLocalizedMessage(
+        msg`Too many requests are running right now. Try again in a moment.`,
+      );
+    case 'link-refused':
+      return renderLocalizedMessage(msg`The cloud refused the download link. Try again.`);
+    case 'interrupted':
+      return renderLocalizedMessage(msg`The download was interrupted. Try again.`);
+    case undefined:
+      return undefined;
+    default:
+      reason satisfies never;
+      return undefined;
+  }
+}
+
 function saveThroughDesktop(
   desktop: NonNullable<typeof window.okDesktop>,
   served: string,
@@ -86,12 +128,7 @@ function saveThroughDesktop(
   const failed = () => showDownloadFailed(served);
   void desktop.shell.saveFile({ name: served, source }).then((result) => {
     if (result.status === 'failed') {
-      showDownloadFailed(
-        served,
-        result.reason === 'source-not-found'
-          ? renderLocalizedMessage(msg({ message: 'This file could not be found.' }))
-          : undefined,
-      );
+      showDownloadFailed(served, downloadFailureExplanation(result.reason));
     } else if (result.status === 'saved')
       toast.show({
         title: renderLocalizedMessage(msg({ message: 'Downloaded {name}' }), { name }),
