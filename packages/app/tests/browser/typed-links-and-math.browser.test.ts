@@ -42,6 +42,10 @@ vi.mock('@/lib/document-versions-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/document-versions-client')>()),
   listWikiLinkTargetHeadings: listHeadings,
 }));
+vi.mock('@/lib/link-graph-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/link-graph-client')>()),
+  listTags: async () => ({ items: [], nextCursor: null }),
+}));
 
 beforeEach(() => {
   __resetDocumentListInflightForTests();

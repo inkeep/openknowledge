@@ -267,7 +267,9 @@ test('a video on a phone grows with a drag on its lower edge', async () => {
       }}
     >
       <div className="ProseMirror" style={{ width: 320 }}>
-        <Embed src="https://vimeo.com/76979871" title="Embedded page" />
+        <div className="jsx-component-wrapper" data-selected="true">
+          <Embed src="https://vimeo.com/76979871" title="Embedded page" />
+        </div>
       </div>
     </JsxComponentHostProvider>,
   );
@@ -276,19 +278,16 @@ test('a video on a phone grows with a drag on its lower edge', async () => {
   const video = edge.closest<HTMLElement>('[data-video-player]');
   if (video === null) throw new Error('The edge belongs to no video');
   const before = video.getBoundingClientRect().height;
-  await userEvent.hover(video);
   const { left, top, width, height } = edge.getBoundingClientRect();
-  const mouse = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', down: number) =>
-    cdp().send('Input.dispatchMouseEvent', {
-      type,
-      button: 'left',
-      clickCount: 1,
-      ...browserPoint(left + width / 2, top + height / 2 + down),
-    });
-  await mouse('mousePressed', 0);
-  await mouse('mouseMoved', 60);
-  await expect.poll(() => video.getBoundingClientRect().height).toBeGreaterThan(before + 40);
-  await mouse('mouseReleased', 60);
+  await tapElementCenter(edge, async () => {
+    for (let down = 10; down <= 60; down += 10) {
+      await cdp().send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [browserPoint(left + width / 2, top + height / 2 + down)],
+      });
+    }
+    await expect.poll(() => video.getBoundingClientRect().height).toBeGreaterThan(before + 40);
+  });
 });
 
 function Diagram() {

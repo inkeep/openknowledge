@@ -4,6 +4,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { type Content, Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { dragPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Embed } from './Embed';
 import { JsxComponentHostProvider } from './jsx-host-context';
@@ -23,12 +24,14 @@ function renderEmbedInEditor(editable: boolean, content: Content = '<p>Notes</p>
         trackChild: null,
       }}
     >
-      <Embed
-        src="https://board.example.invalid/harvest"
-        title="Harvest board"
-        width="480px"
-        height="200px"
-      />
+      <div className="ProseMirror">
+        <Embed
+          src="http://127.0.0.1:9/harvest"
+          title="Harvest board"
+          width="320px"
+          height="200px"
+        />
+      </div>
     </JsxComponentHostProvider>,
   );
   return editor;
@@ -50,22 +53,41 @@ describe('Embed resizing', () => {
     expect(screen.getByTitle('Harvest board')).toBeTruthy();
     expect(resizeHandles()).toEqual([]);
   });
+
+  test('a second finger neither moves nor ends a resize', () => {
+    renderEmbedInEditor(true);
+    const width = () =>
+      screen.getByTitle('Harvest board').parentElement?.getBoundingClientRect().width;
+    const edge = (name: string) => screen.getByRole('button', { name, hidden: true });
+
+    fireEvent.pointerDown(edge('Resize r'), { pointerId: 1, isPrimary: true, clientX: 320 });
+    fireEvent.pointerDown(edge('Resize l'), { pointerId: 2, clientX: 0 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 100 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 100 });
+    expect(width()).toBe(320);
+
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 280 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 280 });
+    expect(width()).toBe(280);
+  });
 });
 
 describe('Embed selection', () => {
-  test('a selected embed on a page of its own stays selected when it is resized', () => {
+  test('a selected embed on a page of its own stays selected when the mouse drags its edge', async () => {
     const manager = new MarkdownManager({ extensions: sharedExtensions });
     const embed = (width: string) =>
-      `<Embed src="https://board.example.invalid/harvest" title="Harvest board" width="${width}" height="200px" />\n`;
-    const editor = renderEmbedInEditor(true, manager.parse(embed('480px')));
+      `<Embed src="http://127.0.0.1:9/harvest" title="Harvest board" width="${width}" height="200px" />\n`;
+    const editor = renderEmbedInEditor(true, manager.parse(embed('320px')));
     editor.commands.setNodeSelection(0);
-    const rightEdge = screen.getByRole('button', { name: 'Resize r', hidden: true });
+    const box = screen.getByTitle('Harvest board').getBoundingClientRect();
+    const insideRightEdge = { clientX: box.right - 2, clientY: box.top + box.height / 2 };
 
-    fireEvent.pointerDown(rightEdge, { clientX: 480 });
-    fireEvent.pointerMove(window, { clientX: 440 });
-    fireEvent.pointerUp(window, { clientX: 440 });
+    await dragPointer(insideRightEdge, {
+      ...insideRightEdge,
+      clientX: insideRightEdge.clientX - 40,
+    });
 
-    expect(manager.serialize(editor.getJSON())).toBe(embed('440px'));
+    await expect.poll(() => manager.serialize(editor.getJSON())).toBe(embed('280px'));
     expect(editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 0 });
   });
 });

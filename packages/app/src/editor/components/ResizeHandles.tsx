@@ -111,6 +111,8 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
     if (!target) return;
     e.preventDefault();
     e.stopPropagation();
+    if (dragRef.current && !e.isPrimary) return;
+    const { pointerId } = e;
     const rect = target.getBoundingClientRect();
     const { width: styleWidth, height: styleHeight } = target.style;
     dragRef.current = {
@@ -125,13 +127,13 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
     };
     const captureTarget = e.currentTarget;
     try {
-      captureTarget.setPointerCapture(e.pointerId);
+      captureTarget.setPointerCapture(pointerId);
     } catch {}
     document.body.style.setProperty('cursor', handle.cursor);
     document.body.style.setProperty('user-select', 'none');
     function onPointerMove(ev: PointerEvent) {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (!drag || ev.pointerId !== pointerId) return;
       const dx = (ev.clientX - drag.startX) * drag.handle.dx;
       const dy = (ev.clientY - drag.startY) * drag.handle.dy;
       const nextWidth = drag.handle.dx === 0 ? drag.startWidth : clamp(drag.startWidth + dx, 'w');
@@ -151,9 +153,9 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
     }
-    function onPointerUp() {
+    function onPointerUp(ev: PointerEvent) {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (!drag || ev.pointerId !== pointerId) return;
       endDrag();
       if (drag.hasMoved) onResizeEnd?.({ width: drag.latestWidth, height: drag.latestHeight });
     }
@@ -176,7 +178,7 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
           <button
             key={handleKey}
             type="button"
-            className={cn(handle.className)}
+            className={cn(handle.className, 'touch-none')}
             aria-label={t`Resize ${handleKey}`}
             tabIndex={-1}
             style={{ cursor: handle.cursor }}

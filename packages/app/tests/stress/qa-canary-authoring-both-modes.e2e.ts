@@ -67,7 +67,9 @@ test('what a person types in both editors, blank lines and a half-written compon
     await page.keyboard.press('Enter');
     await placeCaretAtEndOfText(page, 'Above.');
     for (let line = 0; line < 3; line += 1) await page.keyboard.press('Enter');
-    await page.keyboard.press('ControlOrMeta+Home');
+    await visualEditor(page)
+      .getByText('Above.')
+      .click({ position: { x: 1, y: 5 } });
     await waitForPmCaretAt(page, { text: 'Above.', edge: 'start' });
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
