@@ -16,6 +16,7 @@ import {
   invalidatePageListCache,
   setPageListCache,
 } from '@/editor/page-list-cache';
+import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -77,6 +78,8 @@ vi.doMock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => documentContext,
   useOptionalDocumentContext: () => documentContext,
 }));
+vi.doMock('@/lib/document-link', { spy: true });
+const { documentLink } = await import('@/lib/document-link');
 const { OutlinePanel } = await import('./OutlinePanel');
 
 function outlineLabels(): string[] {
@@ -283,6 +286,37 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
     expect(outlineLabels().at(-1)).toBe('Notes');
 
     expect(headingRequests).toBe(0);
+  });
+
+  test('editing a paragraph leaves outline labels and links alone until a heading changes', async () => {
+    const provider = createProvider();
+    const source = provider.document.getText('source');
+    source.insert(0, '# Notes\n\nDraft');
+    provider.synced = true;
+    documentContext.activeProvider = provider;
+    const labels = vi.spyOn(getSharedMarkdownManager(), 'readHeadingLabel');
+    vi.mocked(documentLink).mockClear();
+    renderPanel();
+    await waitFor(() => expect(outlineLabels()).toEqual(['Notes']));
+    expect(labels).toHaveBeenCalled();
+    labels.mockClear();
+    expect(documentLink).toHaveBeenCalledWith(DOC_PATH, 'notes', null);
+    vi.mocked(documentLink).mockClear();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      source.insert(source.length, ' text');
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    expect(labels).not.toHaveBeenCalled();
+    expect(documentLink).not.toHaveBeenCalled();
+
+    await act(async () => {
+      source.insert(2, 'Meeting ');
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    expect(outlineLabels()).toEqual(['Meeting Notes']);
+    expect(documentLink).toHaveBeenCalledWith(DOC_PATH, 'meeting-notes', null);
   });
 
   test('a cloud viewer following a steady stream of remote edits never asks the server for headings', async () => {

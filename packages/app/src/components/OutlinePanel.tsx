@@ -9,7 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQuery } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery } from '@tanstack/react-query';
 import {
   useEffect,
   useEffectEvent,
@@ -61,13 +61,14 @@ const OUTLINE_OPEN_PAGE_WAIT_MS = 30_000;
 
 interface LocalHeadings {
   readonly provider: HocuspocusProvider;
+  readonly scan: HeadingEntry[];
   readonly headings: HeadingEntry[];
 }
 
 function useLocalHeadings(
   provider: HocuspocusProvider | null,
   trustLocalCopy: boolean,
-): HeadingEntry[] | null {
+): LocalHeadings | null {
   const [local, setLocal] = useState<LocalHeadings | null>(null);
   const publishingFor = useRef<HocuspocusProvider | null>(null);
 
@@ -77,7 +78,13 @@ function useLocalHeadings(
     let publishing = false;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const publish = () => {
-      setLocal({ provider, headings: extractHeadings(ytext.toString()) });
+      const scan = extractHeadings(ytext.toString());
+      setLocal((previous) => ({
+        provider,
+        scan,
+        headings:
+          previous?.provider === provider ? replaceEqualDeep(previous.headings, scan) : scan,
+      }));
     };
     const onSynced = () => {
       const followsCopy = trustLocalCopy || publishingFor.current === provider;
@@ -104,7 +111,7 @@ function useLocalHeadings(
     };
   }, [provider, trustLocalCopy]);
 
-  return provider !== null && local?.provider === provider ? local.headings : null;
+  return provider !== null && local?.provider === provider ? local : null;
 }
 
 function isPageNotOnServer(error: unknown): boolean {
@@ -241,9 +248,10 @@ function OutlinePanelInner({
     openPageWaitEndedFor !== documentPath &&
     isPageNotOnServer(readFailure);
   const failure = hasOutline && localHeadings === null && !awaitsOpenPage ? readFailure : undefined;
-  const headings = hasOutline ? (localHeadings ?? remote.data?.items ?? []) : [];
+  const headings = hasOutline ? (localHeadings?.headings ?? remote.data?.items ?? []) : [];
   const hasMentions = headings.some((heading) => heading.text.includes('<@'));
   const mentionName = useMentionName(canResolve && hasMentions);
+  const links = headings.map(({ slug }) => documentLink(documentPath, slug, linkAddress));
   const labels = headings.map(
     (heading) =>
       getSharedMarkdownManager().readHeadingLabel(heading.level, heading.text, mentionName) ??
@@ -284,7 +292,7 @@ function OutlinePanelInner({
     if (panel) initialScroll.current = { documentPath, top: panel.scrollTop };
   }, [documentPath]);
 
-  const activeSlug = useActiveHeading(headings, {
+  const activeSlug = useActiveHeading(localHeadings?.scan ?? headings, {
     isSourceMode,
     documentPath,
     held: heldHeading,
@@ -378,7 +386,7 @@ function OutlinePanelInner({
               const isActive = heading.slug === activeSlug;
               const label = labels[index];
               const headingId = outlineHeadingId(documentPath, heading.slug);
-              const link = documentLink(documentPath, heading.slug, linkAddress);
+              const link = links[index];
               return (
                 <div
                   // biome-ignore lint/suspicious/noArrayIndexKey: headings are positionally stable per load

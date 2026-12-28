@@ -260,6 +260,41 @@ test('follows the reader, and lets go of a clicked row, while an edit is on its 
   expect(markedRow()).toBe('Alpha');
 });
 
+test('a paragraph edit can move the current section without changing headings or scrolling', async ({
+  signal,
+}) => {
+  const markdown = [section('# Alpha', 25), section('## Beta', 30)].join('\n\n');
+  const view = await openBesideOutline(markdown);
+  await waitFor(() => expect(markedRow()).toBe('Alpha'));
+  await document.fonts.ready;
+  await framesPassed(signal);
+  const scroller = view.getByTestId('editor-scroll-container');
+  scroller.style.overflowAnchor = 'none';
+  const betaTop = () =>
+    within(scroller).getByRole('heading', { name: 'Beta' }).getBoundingClientRect().top;
+  const middle = window.innerHeight / 2;
+  scroller.scrollTop += betaTop() - middle + 10;
+  await waitFor(() => expect(markedRow()).toBe('Beta'));
+  await framesPassed(signal);
+  expect(betaTop()).toBeGreaterThan(0);
+  expect(betaTop()).toBeLessThan(middle);
+  const position = scroller.scrollTop;
+  const at = markdown.indexOf('## Beta');
+  const added = 'Another line.\n\n';
+  useControlledTime();
+  view.source.insert(at, added);
+  view.opened.commands.setContent(manager.parse(view.source.toString()));
+  await advanceTime(300);
+  expect(scroller.scrollTop).toBe(position);
+  expect(betaTop()).toBeGreaterThan(middle);
+  expect(markedRow()).toBe('Alpha');
+
+  view.source.delete(at, added.length);
+  view.opened.commands.setContent(manager.parse(view.source.toString()));
+  await advanceTime(300);
+  expect(markedRow()).toBe('Beta');
+});
+
 test('a level change to the current heading does not reveal it in a scrolled outline', async () => {
   const view = await openBesideOutline(MANY_HEADINGS);
   await waitFor(() => expect(markedRow()).toBe('Heading 1'));
