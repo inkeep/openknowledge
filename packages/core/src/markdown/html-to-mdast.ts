@@ -321,7 +321,25 @@ function rehypeTablesInCellsAsLines() {
   return (tree: HastRoot) => walk(tree, false);
 }
 
+const PAGES_OWN_SITE = 'https://own-site.invalid';
+
+const baseHandler: RehypeRemarkHandler = (state, node) => {
+  if (state.baseFound) return;
+  state.baseFound = true;
+  const written = String((node as HastElement).properties.href ?? '');
+  const namesPathOnly = written.startsWith('/') && !written.startsWith('//');
+  if (!namesPathOnly && !URL.canParse(written)) return;
+  const base = new URL(written, PAGES_OWN_SITE);
+  state.resolve = (url) => {
+    if (url == null) return '';
+    if (!URL.canParse(url, base)) return url;
+    const { href, origin } = new URL(url, base);
+    return origin === PAGES_OWN_SITE ? href.slice(origin.length) : href;
+  };
+};
+
 const elementHandlers: RehypeRemarkHandlers = {
+  base: baseHandler,
   math: formulaFromHtml,
   u: underlineWrapperHandler('u'),
   ins: underlineWrapperHandler('ins'),
