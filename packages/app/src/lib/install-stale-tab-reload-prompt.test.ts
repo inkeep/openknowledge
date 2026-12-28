@@ -417,6 +417,21 @@ describe('stale tab reload prompt', () => {
     });
   });
 
+  test('an unkept draft withholds reload for a device save, not a network problem', async () => {
+    const { reload } = await refuse('unsaved', {
+      unsavedWorkReport: () => ({ sources: ['unkept-draft'], documentPaths: ['plan.md'] }),
+    });
+    expect(reload).not.toHaveBeenCalled();
+    expect(renderLastPrompt().props.detail).toBe(NOT_KEPT_ON_DEVICE_REFUSAL);
+    expect(withheldReloads()).toContainEqual(
+      expect.objectContaining({
+        reason: 'not-kept-on-device',
+        sources: ['unkept-draft'],
+        documentPaths: ['plan.md'],
+      }),
+    );
+  });
+
   test('a withheld reload names the unopened documents holding unsaved edits', async () => {
     await refuse('unsaved', {
       documentPathsToOpen: () => ['notes', 'plans/q4'],

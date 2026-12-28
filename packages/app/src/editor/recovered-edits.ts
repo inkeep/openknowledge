@@ -41,6 +41,7 @@ export type RecoveredEditReason =
   | 'document-converted'
   | 'merge-unavailable'
   | 'edit-refused'
+  | 'named-page-draft'
   | 'page-not-created'
   | 'created-page-not-saved';
 

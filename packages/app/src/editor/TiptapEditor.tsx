@@ -135,6 +135,7 @@ import { type LandingHandle, startLanding } from './landing-controller';
 import { startWysiwygLanding } from './mode-switch-landing';
 import { getMountId } from './mount-id-registry';
 import { mountTiptapEditorPromise } from './mount-promise';
+import { draftNeedsSource, receiveNamedPageDraft } from './named-page-draft';
 import { editorOutline, editorRowIndex, outlineRowHeadings } from './outline-heading-target';
 import { listenForPageHistory, PageHistory } from './page-history';
 import {
@@ -168,6 +169,7 @@ import { attachTypingBurstDetector } from './typing-burst-detector';
 import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { editorVisibleBand } from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
+import { getEditorContentMarkdownManager } from './utils/md-singleton';
 import { walkCurrencyExtension } from './walk-currency-extension';
 import { positionsAt } from './ysync-positions';
 
@@ -1067,6 +1069,17 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         }
       }
       clearRenameSnapshot(documentPath);
+      if (canClaimRenameFocus && access.canEdit && !draftNeedsSource(provider)) {
+        receiveNamedPageDraft(provider, (text) => {
+          if (!editor.isEmpty) return false;
+          const body = getEditorContentMarkdownManager().parseWithFallback(text);
+          if (!body.content?.length) return false;
+          return editor.commands.insertContentAt(
+            { from: 0, to: editor.state.doc.content.size },
+            body.content,
+          );
+        });
+      }
       const view = getEditorView(editor);
       if (view?.dom.isConnected && (editorContentRevision > 0 || portalTarget.contains(view.dom))) {
         claimRenameFocus(
@@ -1091,6 +1104,8 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
   }, [
     editor,
     documentPath,
+    access.canEdit,
+    provider,
     canClaimRenameFocus,
     editorContentRevision,
     portalTarget,

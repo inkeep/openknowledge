@@ -6639,6 +6639,15 @@ msgstr "Pobieranie wersji {version}"
 msgid "Downloads Folder"
 msgstr "Folder Pobrane rzeczy"
 
+msgid "Draft body"
+msgstr "Treść szkicu"
+
+msgid "Draft only"
+msgstr "Tylko szkic"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Tylko szkic. Po zamknięciu okna sprawdź, czy pod wskaźnikiem synchronizacji jest kopia odzyskiwania."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Przeciągnij {keyName}, aby zmienić kolejność"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub lub adres URL git."
 
 msgid "Give it a name before editing its colors."
 msgstr "Nadaj mu nazwę, zanim zaczniesz edytować jego kolory."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Nadaj temu szkicowi nazwę pliku z rozszerzeniem .md lub .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Twoja bieżąca wersja jest najpierw zapisywana, więc tę operację mo�
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Twój opis jest za długi, aby go wysłać. Skróć go i spróbuj ponownie."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "Szkic dokumentu {documentPath} jest na tym urządzeniu. Przed zapisaniem kolejnej kopii sprawdź sekcję Pliki."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Twoja wcześniejsza edycja tej wiadomości jest jeszcze zapisywana. Możesz zapisać, gdy zapisywanie się zakończy."

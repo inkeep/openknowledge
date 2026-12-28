@@ -49,6 +49,16 @@ interface HeldPageCreateOptions {
   readonly retrying?: (attempt: Promise<boolean>) => void;
 }
 
+export function poolForHeldPage(pool: ProviderPool | null | undefined): ProviderPool | null {
+  return pool &&
+    !pool.isDisposed &&
+    presentedPendingBrain() === null &&
+    brainOpenAllowsEditing() &&
+    storageLimitRefusing('createDocuments') === null
+    ? pool
+    : null;
+}
+
 export function useHeldPageCreate() {
   const { providerPool, remapTabIds } = useDocumentContext();
   const { pages, addPage } = usePageList();
@@ -70,13 +80,7 @@ export function useHeldPageCreate() {
       ...reserved,
     ]);
 
-  const poolOpeningFirst = (): ProviderPool | null =>
-    providerPool &&
-    presentedPendingBrain() === null &&
-    brainOpenAllowsEditing() &&
-    storageLimitRefusing('createDocuments') === null
-      ? providerPool
-      : null;
+  const poolOpeningFirst = () => poolForHeldPage(providerPool);
 
   const driveHeldCreate = (
     documentPath: DocumentPath,

@@ -6639,6 +6639,15 @@ msgstr "Mengunduh versi {version}"
 msgid "Downloads Folder"
 msgstr "Folder Unduhan"
 
+msgid "Draft body"
+msgstr "Isi draf"
+
+msgid "Draft only"
+msgstr "Hanya draf"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Hanya draf. Setelah menutup dialog ini, periksa indikator sinkronisasi untuk mencari salinan pemulihan."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Seret {keyName} untuk menata ulang"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub atau sebuah URL git."
 
 msgid "Give it a name before editing its colors."
 msgstr "Beri nama sebelum menyunting warnanya."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Beri draf ini nama berkas yang berakhiran .md atau .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Versi Anda saat ini disimpan lebih dulu, jadi ini bisa dikembalikan."
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Deskripsi Anda terlalu panjang untuk dikirim. Persingkat, lalu coba lagi."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "Draf {documentPath} ada di perangkat ini. Periksa Berkas sebelum menyimpan salinan lain."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Suntingan Anda sebelumnya untuk pesan ini masih dalam proses penyimpanan. Anda dapat menyimpan setelah selesai."

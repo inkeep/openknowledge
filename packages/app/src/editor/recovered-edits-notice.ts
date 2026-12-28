@@ -10,6 +10,7 @@ import { renderEntityName } from '@/components/entity-name';
 import { RecoveryVersionDetail, recoveredEditActions } from '@/components/RecoveredEditActions';
 import { pageLabelOf } from '@/lib/listed-entry';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
+import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 import { brainCapabilities, resolveStorageNamespace } from '../lib/brain-capabilities';
 import { getShownBrain, subscribeShownBrain } from '../lib/brain-scope';
 import { hashFromDocPath, navigateToHash } from '../lib/doc-hash';
@@ -159,6 +160,14 @@ function recoveredEditMessage(edit: RecoveredEdit) {
         msg({
           message:
             'You deleted {documentPath} while it had unsent edits. They were saved on this device.',
+        }),
+        { documentPath },
+      );
+    case 'named-page-draft':
+      return renderLocalizedMessage(
+        msg({
+          message:
+            'Your draft for {documentPath} is on this device. Check Files before saving another copy.',
         }),
         { documentPath },
       );
@@ -368,6 +377,16 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
       ? downloadMarkdown(edit.documentPath, edit.markdown, suffix)
       : downloadRecoveredFile(downloadedFile, edit.markdown, suffix);
   const render = () => {
+    if (
+      edit.reason === 'named-page-draft' &&
+      database !==
+        recoveredEditsDatabaseName({ namespace: null, storageScope: brainStorageScope() })
+    ) {
+      unsubscribe();
+      retire();
+      shown.delete(key);
+      return;
+    }
     const { version } = activeCopy;
     const creation = recoveryDocumentCreation(scope);
     if (creation !== null) createsWithContent = true;
@@ -431,7 +450,8 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
   };
   const activeCopy: ActiveCopy = { edit, render };
   const unsubscribeCreation = subscribeRecoveryDocumentCreation(scope, render);
-  const unsubscribeShown = subscribeShownBrain(render);
+  const unsubscribeShown =
+    edit.reason === 'named-page-draft' ? subscribePageBrain(render) : subscribeShownBrain(render);
   const unsubscribeHosts = subscribeSyncStatusHosts(render);
   const unsubscribe = () => {
     unsubscribeCreation();

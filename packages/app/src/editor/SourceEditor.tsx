@@ -44,6 +44,7 @@ import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import { markHumanPresenceActivity } from './human-presence-activity';
 import { getMountId } from './mount-id-registry';
+import { receiveNamedPageDraft } from './named-page-draft';
 import { landingFlashSource } from './plugins/landing-flash-source';
 import { requestPreviewTabPromotion } from './preview-tab-promotion';
 import {
@@ -442,11 +443,18 @@ export function SourceEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view?.dom.isConnected) return;
+    if (canClaimRenameFocus && !readOnly) {
+      receiveNamedPageDraft(provider, (text) => {
+        if (view.state.doc.length > 0) return false;
+        view.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.length } });
+        return true;
+      });
+    }
     claimRenameFocus(documentPath, 'source', canClaimRenameFocus, view, view.contentDOM, true, () =>
       view.focus(),
     );
     if (canClaimRenameFocus) finishRenameFocus(view, view.contentDOM);
-  }, [documentPath, canClaimRenameFocus]);
+  }, [documentPath, canClaimRenameFocus, provider, readOnly]);
 
   useEffect(() => {
     sourceModeActiveRef.current = isSourceModeActive;

@@ -6639,6 +6639,15 @@ msgstr "正在下載版本 {version}"
 msgid "Downloads Folder"
 msgstr "「下載項目」檔案夾"
 
+msgid "Draft body"
+msgstr "草稿內文"
+
+msgid "Draft only"
+msgstr "僅為草稿"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "僅為草稿。關閉後，請在同步指示器中查看是否有復原副本。"
+
 msgid "Drag {keyName} to reorder"
 msgstr "拖曳 {keyName} 以重新排序"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub 或一個 git URL。"
 
 msgid "Give it a name before editing its colors."
 msgstr "請先為主題命名，再編輯色彩。"
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "請為這份草稿指定以 .md 或 .mdx 結尾的檔名。"
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "你目前的版本會先存起來，所以這一步可以回復。"
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "你的描述太長，無法傳送。請縮短後再試一次。"
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "{documentPath} 的草稿已存放在這部裝置上。儲存另一份副本前，請先查看「檔案」。"
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "你對這則訊息的上一次編輯仍在儲存中。完成後即可儲存。"

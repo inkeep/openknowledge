@@ -1,4 +1,5 @@
 export type UnsavedWorkSourceKind =
+  | 'unkept-draft'
   | 'unacknowledged'
   | 'pending-sync'
   | 'unreadable-record'

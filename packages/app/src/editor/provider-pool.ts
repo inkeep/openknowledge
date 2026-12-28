@@ -122,6 +122,7 @@ import {
 } from './held-page-first-sync';
 import { isSystemDoc } from './is-system-doc';
 import { getMountId } from './mount-id-registry';
+import { deliverNamedPageDraft } from './named-page-draft';
 import { deferUntilPageReleased, isPageHeld } from './page-holds';
 import {
   getPageListCache,
@@ -173,6 +174,7 @@ import {
   removeRecoveredEdit,
   resumableHeldPages,
   type StoredDocument,
+  saveRecoveredEdit,
 } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
 import {
@@ -207,7 +209,12 @@ import {
   registerRecoveryBrain,
   setRecoveryDocumentCreation,
 } from './recovered-edits-save';
-import { clearRecoveryFailure, noteEditsBeingKept } from './recovery-failure';
+import {
+  clearRecoveryFailure,
+  currentRecoveryFailure,
+  editsBeingKeptSettled,
+  noteEditsBeingKept,
+} from './recovery-failure';
 import {
   consumeReplayOutboxEntry,
   listReplayOutboxNames,
@@ -379,6 +386,8 @@ interface HeldPageCopies {
   readonly lock: string;
   unlock: (() => void) | null;
 }
+
+export type NamedDraftStorage = 'empty' | 'writing' | 'kept' | 'failed';
 
 const HELD_PAGE_COPY_LOCK_PREFIX = 'ok-held-page-copy:';
 
@@ -778,6 +787,7 @@ export class ProviderPool {
   private readonly pendingClears = new Map<string, Promise<void>>();
   private readonly pendingRenames = new Map<string, Promise<void>>();
   private readonly pagesAwaitingCreate = new Map<string, AwaitingCreate>();
+  private readonly unkeptNamedDrafts = new Map<string, string>();
   private readonly pagesMovedAway = new Map<string, MovedPage>();
   private readonly tabsClosedWhileHeld = new Set<string>();
   private readonly pagesCreatedFromHold: HeldNewPage[] = [];
@@ -4913,6 +4923,111 @@ export class ProviderPool {
     return this.entries.has(documentPath);
   }
 
+  startNamedPageDraft(initialPath: string, onStorage?: (status: NamedDraftStorage) => void) {
+    const holdId = randomUUID();
+    const copies = newHeldPageCopies(`${HELD_PAGE_COPY_LOCK_PREFIX}${holdId}`);
+    const scope = this.recoveryScope();
+    const whileShown = getBrainScopeSignal();
+    let path = initialPath;
+    let report = onStorage;
+    let revision = 0;
+    let left = false;
+    const offer = () => {
+      this.endHeldPageCopies(copies, copies.kept, whileShown);
+      if (!whileShown.aborted && !this.disposed)
+        for (const edit of copies.kept) showRecoveredEdit(scope, edit);
+    };
+    const update = (markdown: string, documentPath = path) => {
+      path = documentPath;
+      const current = ++revision;
+      report?.(markdown ? 'writing' : 'empty');
+      this.unkeptNamedDrafts.set(holdId, documentPath);
+      const write = async () => {
+        if (current !== revision || copies.answered) return;
+        await this.lockHeldPageCopies(copies);
+        const earlier = copies.kept;
+        copies.kept =
+          markdown === ''
+            ? []
+            : [
+                await saveRecoveredEdit(scope, {
+                  documentPath,
+                  branch: UNKNOWN_BRANCH_SENTINEL,
+                  reason: 'named-page-draft',
+                  editorKind: 'markdown',
+                  markdown,
+                  heldBy: copies.lock,
+                }),
+              ];
+        await this.dropHeldPageCopies(copies, earlier, copies.kept);
+        if (current !== revision || copies.answered) return;
+        this.unkeptNamedDrafts.delete(holdId);
+        report?.(markdown ? 'kept' : 'empty');
+        clearRecoveryFailure(copies.lock, whileShown);
+        if (left) offer();
+        this.emitUnsyncedWork();
+      };
+      const keep = (): Promise<void> => {
+        copies.writing = copies.writing.then(write).catch((error: unknown) => {
+          this.emitStructuredClientRecoveryEvent({
+            event: 'ok-pool-held-page-copy-failed',
+            ...this.recoveryTelemetryBase(documentPath),
+            errorName: error instanceof Error ? error.name : typeof error,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+          if (current === revision && !copies.answered) {
+            report?.('failed');
+            showRecoveryFailure(copies.lock, whileShown, keep);
+          }
+        });
+        noteEditsBeingKept(copies.writing, whileShown);
+        return copies.writing;
+      };
+      void keep();
+    };
+    const leave = () => {
+      report = undefined;
+      void copies.writing.then(() => {
+        left = true;
+        if (!this.unkeptNamedDrafts.has(holdId)) offer();
+        else {
+          copies.unlock?.();
+          copies.unlock = null;
+        }
+      });
+    };
+    const open = (documentPath: string, documentId: string, text: string): boolean => {
+      if (
+        this.disposed ||
+        whileShown.aborted ||
+        this.pendingRenames.has(documentPath) ||
+        !this.holdUntilCreated(documentPath)
+      )
+        return false;
+      const entry = this.open(documentPath);
+      if (entry?.kind !== 'active') {
+        this.releaseCreated(documentPath, documentId);
+        return false;
+      }
+      report = undefined;
+      deliverNamedPageDraft(entry.provider, text, (inserted) => {
+        if (this._entries.get(documentPath) !== entry || this.disposed || whileShown.aborted) {
+          leave();
+          return;
+        }
+        const held = this.pagesAwaitingCreate.get(documentPath);
+        if (held && inserted && this.hasPendingEdits(entry)) {
+          copies.answered = true;
+          this.unkeptNamedDrafts.delete(holdId);
+          this.pagesAwaitingCreate.set(documentPath, { ...held, copies });
+        } else leave();
+        this.releaseCreated(documentPath, documentId);
+      });
+      return true;
+    };
+    return { update, leave, open };
+  }
+
   holdUntilCreated(documentPath: string): boolean {
     if (this._entries.has(documentPath) || this.pagesAwaitingCreate.has(documentPath)) return false;
     const holdId = randomUUID();
@@ -5784,7 +5899,10 @@ export class ProviderPool {
       }
     };
     const saves = Array.from(this._entries.values(), savePage);
+    if (this.unkeptNamedDrafts.size > 0) saves.push(editsBeingKeptSettled());
     const markLeftWithoutLocalSave = () => {
+      if (this.unkeptNamedDrafts.size > 0)
+        throw new Error('New file draft not kept on this device');
       for (const entry of leftWithoutLocalSave) this.departuresWithoutLocalSave.add(entry);
     };
     if (!device) {
@@ -5956,6 +6074,8 @@ export class ProviderPool {
   unsavedWorkReport(): UnsavedWorkReport {
     const sources: UnsavedWorkSourceKind[] = [];
     const documentPaths = new Set<string>();
+    if (this.unkeptNamedDrafts.size > 0) sources.push('unkept-draft');
+    for (const path of this.unkeptNamedDrafts.values()) documentPaths.add(path);
     const awaiting = this.documentPathsAwaitingAcknowledgement();
     if (awaiting.length > 0) sources.push('unacknowledged');
     for (const documentPath of awaiting) documentPaths.add(documentPath);
@@ -5978,6 +6098,7 @@ export class ProviderPool {
 
   resyncUnsavedWork(): void {
     if (this.mismatchInFlight !== null) return;
+    if (this.unkeptNamedDrafts.size > 0) currentRecoveryFailure()?.keepAgain?.();
     for (const entry of this._entries.values()) {
       if (entry.kind !== 'active' || entry.provider.unsyncedChanges === 0) continue;
       if (entry.provider.isAttached) entry.provider.forceSync();
@@ -6149,7 +6270,7 @@ export class ProviderPool {
   }
 
   hasUnsavedWork(): boolean {
-    return this.hasAnyUnsyncedWork() || this.hasPendingReplay();
+    return this.unkeptNamedDrafts.size > 0 || this.hasAnyUnsyncedWork() || this.hasPendingReplay();
   }
 
   hasPendingReplay(): boolean {

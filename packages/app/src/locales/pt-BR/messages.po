@@ -6639,6 +6639,15 @@ msgstr "Baixando a versão {version}"
 msgid "Downloads Folder"
 msgstr "Pasta Downloads"
 
+msgid "Draft body"
+msgstr "Conteúdo do rascunho"
+
+msgid "Draft only"
+msgstr "Apenas rascunho"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Apenas rascunho. Após fechar, procure uma cópia de recuperação no indicador de sincronização."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Arraste {keyName} para reordenar"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub ou uma URL de git."
 
 msgid "Give it a name before editing its colors."
 msgstr "Dê um nome antes de editar as cores."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Dê a este rascunho um nome de arquivo que termine em .md ou .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Sua versão atual é salva antes, então isto é reversível."
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Sua descrição é longa demais para ser enviada. Encurte-a e tente novamente."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "O rascunho de {documentPath} está neste dispositivo. Confira Arquivos antes de salvar outra cópia."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Sua edição anterior desta mensagem ainda está sendo salva. Você poderá salvar quando ela terminar."

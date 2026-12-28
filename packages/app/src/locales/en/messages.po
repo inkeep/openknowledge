@@ -6639,6 +6639,15 @@ msgstr "Downloading version {version}"
 msgid "Downloads Folder"
 msgstr "Downloads Folder"
 
+msgid "Draft body"
+msgstr "Draft body"
+
+msgid "Draft only"
+msgstr "Draft only"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Draft only. After closing, check the sync indicator for a recovery copy."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Drag {keyName} to reorder"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub or a git URL."
 
 msgid "Give it a name before editing its colors."
 msgstr "Give it a name before editing its colors."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Give this draft a .md or .mdx file name."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Your current version is saved first, so this is reversible."
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Your description is too long to send. Shorten it and try again."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "Your draft for {documentPath} is on this device. Check Files before saving another copy."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Your earlier edit of this message is still saving. You can save once it finishes."

@@ -1500,6 +1500,10 @@ section[data-editor-pane-id] {
   [data-slide-deck-editor] {
     --slide-preview-height: calc(100cqh - var(--ask-composer-height));
   }
+
+  [data-slide-deck-editor] .source-editor .cm-content {
+    transition: none;
+  }
 }
 
 [data-excalidraw-doc-editor] .layer-ui__wrapper__footer {

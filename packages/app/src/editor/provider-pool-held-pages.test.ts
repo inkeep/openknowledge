@@ -13,6 +13,7 @@ import {
   stepSyncStatus,
 } from '../lib/sync-status';
 import type { ClientPersistenceProvider, FullStateFlush } from './client-persistence';
+import { receiveNamedPageDraft } from './named-page-draft';
 import { ProviderPool, type ResumedHeldPage } from './provider-pool.test-helper';
 import { type RecoveredEdit, readRecoveredEdits, saveRecoveredEdit } from './recovered-edits';
 import { currentRecoveryFailure } from './recovery-failure';
@@ -226,6 +227,25 @@ function refusal(documentPath: string) {
 }
 
 describe('what the sync dot reads of new pages a pool holds until they are created', () => {
+  test('a named draft pins the first sync to the receipt, never just its path', async () => {
+    const pool = openPool();
+    const path = `named-${randomUUID()}.md`;
+    const id = randomUUID();
+    const draft = pool.startNamedPageDraft(path);
+    draft.update('Mine');
+    expect(draft.open(path, id, 'Mine')).toBe(true);
+    const entry = pool.peek(path);
+    if (entry?.kind !== 'active') throw new Error('Expected a held editor');
+    receiveNamedPageDraft(entry.provider, (text) => {
+      typeKeystrokes(entry.provider.document.getXmlFragment('default'), text);
+      return true;
+    });
+    expect(parseHocuspocusAuthToken(await entry.provider.getToken())?.expectedDocumentId).toBe(id);
+    expect(pool.documentPathsAwaitingCreate()).toEqual([]);
+    expect(pool.hasUnsavedWork()).toBe(true);
+    expect(pool.unsavedWorkReport().sources).not.toContain('unkept-draft');
+  });
+
   test('a held draft claims the created document ID before the provider first syncs', async () => {
     const pool = openPool();
     const documentPath = `untitled-${randomUUID()}`;
@@ -389,6 +409,55 @@ describe('a new page whose first view is still on screen when the page has anoth
 });
 
 describe('the recovery copy of a new page a pool holds until it is created', () => {
+  test('a Cloud update cannot reload past an unkept draft, even when no page is open', async () => {
+    const pool = new ProviderPool(3, DUMMY_WS, {
+      accountId: 'account',
+      storageNamespace: randomUUID(),
+    });
+    pools.add(pool);
+    const path = `named-${randomUUID()}.md`;
+    const draft = pool.startNamedPageDraft(path);
+    copyWrites.failingSaves = 1;
+    draft.update('Keep me');
+    await expect(pool.prepareForNavigation()).rejects.toThrow(
+      'New file draft not kept on this device',
+    );
+    expect(pool.unsavedWorkReport()).toEqual({ sources: ['unkept-draft'], documentPaths: [path] });
+    pool.resyncUnsavedWork();
+    await pool.prepareForNavigation();
+    expect(pool.hasUnsavedWork()).toBe(false);
+    draft.leave();
+  });
+
+  test('closing the dialog during a failed write leaves the newest draft recoverable by Try again', async () => {
+    const pool = openPool();
+    const path = `named-${randomUUID()}.md`;
+    const draft = pool.startNamedPageDraft(path);
+    draft.update('First');
+    await expect.poll(() => recoveryCopiesOf(path)).toMatchObject([{ markdown: 'First' }]);
+    copyWrites.failingSaves = 2;
+    draft.update('First and second');
+    expect(pool.hasUnsavedWork()).toBe(true);
+    draft.leave();
+    await waitUntil(() => currentRecoveryFailure() !== null, 'the device refusal');
+    currentRecoveryFailure()?.keepAgain?.();
+    await waitUntil(() => currentRecoveryFailure()?.retryFailed === true, 'the second refusal');
+    expect(pool.hasUnsavedWork()).toBe(true);
+    const saved = vi.fn();
+    const stop = pool.addUnsyncedWorkListener(() => {
+      if (!pool.hasUnsavedWork()) saved();
+    });
+    currentRecoveryFailure()?.keepAgain?.();
+    await waitUntil(() => currentRecoveryFailure() === null, 'Try again to write the draft');
+    stop();
+    expect(saved).toHaveBeenCalled();
+    expect(pool.hasUnsavedWork()).toBe(false);
+    expect(await recoveryCopiesOf(path)).toEqual([
+      { markdown: 'First and second', reason: 'named-page-draft' },
+    ]);
+    expect(pool.documentPathsAwaitingCreate()).toEqual([]);
+  });
+
   test('a copy that fails to be kept after its page was created leaves no recovery failure', async () => {
     const pool = openPool();
     const documentPath = `untitled-${randomUUID()}`;

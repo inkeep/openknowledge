@@ -6641,6 +6641,15 @@ msgstr "Загрузка версии {version}"
 msgid "Downloads Folder"
 msgstr "Папка «Загрузки»"
 
+msgid "Draft body"
+msgstr "Текст черновика"
+
+msgid "Draft only"
+msgstr "Только черновик"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Только черновик. После закрытия окна проверьте, есть ли копия для восстановления в меню индикатора синхронизации."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Перетащите свойство {keyName}, чтобы изменить порядок"
 
@@ -8041,6 +8050,9 @@ msgstr "GitHub или URL Git-репозитория."
 
 msgid "Give it a name before editing its colors."
 msgstr "Задайте название, прежде чем менять цвета."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Укажите для черновика имя файла с расширением .md или .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20223,6 +20235,9 @@ msgstr "Текущая версия будет предварительно со
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Описание слишком длинное для отправки. Сократите его и повторите попытку."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "Черновик {documentPath} хранится на этом устройстве. Прежде чем сохранить ещё одну копию, проверьте раздел «Файлы»."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Предыдущая правка этого сообщения ещё сохраняется. Дождитесь завершения, чтобы сохранить новые изменения."

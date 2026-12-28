@@ -6639,6 +6639,15 @@ msgstr "Téléchargement de la version {version}"
 msgid "Downloads Folder"
 msgstr "Dossier Téléchargements"
 
+msgid "Draft body"
+msgstr "Contenu du brouillon"
+
+msgid "Draft only"
+msgstr "Brouillon uniquement"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Brouillon uniquement. Après la fermeture, cherchez une copie de récupération dans l’indicateur de synchronisation."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Faites glisser {keyName} pour réorganiser"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub ou une URL git."
 
 msgid "Give it a name before editing its colors."
 msgstr "Donnez-lui un nom avant de modifier ses couleurs."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Donnez à ce brouillon un nom de fichier se terminant par .md ou .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Votre version actuelle est enregistrée au préalable, cette opération 
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Votre description est trop longue pour être envoyée. Raccourcissez-la, puis réessayez."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "Le brouillon de {documentPath} se trouve sur cet appareil. Vérifiez la section Fichiers avant d’enregistrer une autre copie."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Votre modification précédente de ce message est encore en cours d’enregistrement. Vous pourrez enregistrer une fois l’enregistrement terminé."

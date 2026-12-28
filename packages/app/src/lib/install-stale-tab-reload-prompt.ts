@@ -244,11 +244,13 @@ export function installStaleTabReloadPrompt(opts: {
     const documentPathsToOpen = opts.documentPathsToOpen();
     const unsaved = opts.unsavedWorkReport();
     const reason: ReloadRefusalReason =
-      result === 'unsaved' &&
-      unsaved.sources.length > 0 &&
-      unsaved.sources.every((source) => source === 'unreadable-record')
-        ? 'unreadable-record'
-        : result;
+      result === 'unsaved' && unsaved.sources.includes('unkept-draft')
+        ? 'not-kept-on-device'
+        : result === 'unsaved' &&
+            unsaved.sources.length > 0 &&
+            unsaved.sources.every((source) => source === 'unreadable-record')
+          ? 'unreadable-record'
+          : result;
     console.warn(
       JSON.stringify({
         event: 'ok-stale-tab-reload-withheld',

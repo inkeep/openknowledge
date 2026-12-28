@@ -6639,6 +6639,15 @@ msgstr "يجري تنزيل الإصدار {version}"
 msgid "Downloads Folder"
 msgstr "مجلد التنزيلات"
 
+msgid "Draft body"
+msgstr "نص المسودة"
+
+msgid "Draft only"
+msgstr "مسودة فقط"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "مسودة فقط. بعد الإغلاق، ابحث عن نسخة للاسترداد في مؤشر المزامنة."
+
 msgid "Drag {keyName} to reorder"
 msgstr "اسحب {keyName} لإعادة الترتيب"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub أو رابط git."
 
 msgid "Give it a name before editing its colors."
 msgstr "امنحها اسمًا قبل تعديل ألوانها."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "أعطِ هذه المسودة اسم ملف ينتهي بـ .md أو .mdx."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "تُحفظ نسختك الحالية أولًا، فهذا قابل لل
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "وصفك طويل جدًا بحيث لا يمكن إرساله. اختصره، ثم حاول مرة أخرى."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "مسودة {documentPath} موجودة على هذا الجهاز. تحقّق من «الملفات» قبل حفظ نسخة أخرى."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "لا يزال حفظ تعديلك السابق على هذه الرسالة جاريًا. يمكنك الحفظ بعد اكتماله."

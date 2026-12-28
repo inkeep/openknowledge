@@ -7,7 +7,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
+import {
+  ASK_COMPOSER_HEIGHT_RESERVE_PX,
+  publishAskComposerHeight,
+} from '@/editor/ask-composer-inset';
 import { evictCmEditor } from '@/editor/editor-cache';
 import { getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
 import { buildSeededPatternDProvider } from '@/editor/pattern-d-provider.test-helper';
@@ -882,6 +885,29 @@ test('jumping to the last slide keeps the side-by-side preview and caret above A
   await expect
     .poll(() => view.coordsAtPos(view.state.doc.length)?.bottom)
     .toBeLessThanOrEqual(bottom - inset + 1);
+});
+
+test('a jump while Ask AI grows keeps the last slide line above the expanded card', async () => {
+  const { view, port } = await mountDeckAboveAskAi(1100, ASK_COMPOSER_HEIGHT_RESERVE_PX);
+  const inset = 124;
+  publishAskComposerHeight(inset);
+  const resizing = view.contentDOM
+    .getAnimations()
+    .filter(
+      (animation) =>
+        animation instanceof CSSTransition && animation.transitionProperty === 'padding-bottom',
+    );
+  for (const animation of resizing) {
+    animation.pause();
+    animation.currentTime = 0;
+  }
+  await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
+  await expect.poll(() => view.state.selection.main.head).toBe(view.state.doc.length);
+  await expect.poll(() => port.scrollTop).toBeGreaterThan(0);
+  for (const animation of resizing) animation.finish();
+  await expect
+    .poll(() => view.coordsAtPos(view.state.doc.length)?.bottom)
+    .toBeLessThanOrEqual(port.getBoundingClientRect().bottom - inset + 1);
 });
 
 test('a tall Ask AI draft leaves the side-by-side slide in sight', async () => {

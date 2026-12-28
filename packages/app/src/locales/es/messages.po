@@ -6639,6 +6639,15 @@ msgstr "Descargando la versión {version}"
 msgid "Downloads Folder"
 msgstr "Carpeta Descargas"
 
+msgid "Draft body"
+msgstr "Contenido del borrador"
+
+msgid "Draft only"
+msgstr "Solo borrador"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "Solo borrador. Al cerrar, busca una copia de recuperación en el indicador de sincronización."
+
 msgid "Drag {keyName} to reorder"
 msgstr "Arrastra {keyName} para reordenar"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub o una URL de git."
 
 msgid "Give it a name before editing its colors."
 msgstr "Ponle un nombre antes de editar sus colores."
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "Usa un nombre de archivo que termine en .md o .mdx para este borrador."
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "Tu versión actual se guarda primero, así que esto es reversible."
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "Tu descripción es demasiado larga para enviarla. Acórtala y vuelve a intentarlo."
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "El borrador de {documentPath} está en este dispositivo. Consulta Archivos antes de guardar otra copia."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Tu edición anterior de este mensaje aún se está guardando. Podrás guardar cuando termine."

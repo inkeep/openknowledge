@@ -6639,6 +6639,15 @@ msgstr "সংস্করণ {version} ডাউনলোড হচ্ছে"
 msgid "Downloads Folder"
 msgstr "Downloads Folder"
 
+msgid "Draft body"
+msgstr "খসড়ার লেখা"
+
+msgid "Draft only"
+msgstr "শুধু খসড়া"
+
+msgid "Draft only. After closing, check the sync indicator for a recovery copy."
+msgstr "শুধু খসড়া। বন্ধ করার পর সিঙ্ক সূচকে পুনরুদ্ধারের কপি আছে কি না দেখুন।"
+
 msgid "Drag {keyName} to reorder"
 msgstr "ক্রম বদলাতে {keyName} টেনে আনুন"
 
@@ -8039,6 +8048,9 @@ msgstr "GitHub বা একটি git URL।"
 
 msgid "Give it a name before editing its colors."
 msgstr "রং সম্পাদনা করার আগে এটিকে একটি নাম দিন।"
+
+msgid "Give this draft a .md or .mdx file name."
+msgstr "এই খসড়ার ফাইলের নামের শেষে .md বা .mdx দিন।"
 
 #. Learn more summary for the first-launch Skill row
 msgid "Gives any agent on your computer guidance on how to set up, use, and best leverage OpenKnowledge brains."
@@ -20221,6 +20233,9 @@ msgstr "আপনার বর্তমান সংস্করণটি আগ
 
 msgid "Your description is too long to send. Shorten it and try again."
 msgstr "আপনার বিবরণ পাঠানোর জন্য খুব দীর্ঘ। এটি ছোট করে আবার চেষ্টা করুন।"
+
+msgid "Your draft for {documentPath} is on this device. Check Files before saving another copy."
+msgstr "{documentPath}-এর খসড়া এই ডিভাইসে আছে। আরেকটি কপি সেভ করার আগে ফাইল দেখুন।"
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "এই বার্তায় আপনার আগের সম্পাদনাটি এখনও সংরক্ষণ করা হচ্ছে। সেটি শেষ হলে আপনি সংরক্ষণ করতে পারবেন।"
