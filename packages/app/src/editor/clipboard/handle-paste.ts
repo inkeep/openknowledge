@@ -7,7 +7,7 @@ import {
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { t } from '@lingui/core/macro';
-import type { JSONContent } from '@tiptap/core';
+import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
 import {
   DOMSerializer,
   Fragment,
@@ -28,11 +28,14 @@ import {
   type TableRect,
 } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
+import { getEditorPath } from '../extensions/doc-context';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
+import { getPageListCache } from '../page-list-cache';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { undoManagerOf } from '../undo-isolation.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
@@ -53,7 +56,7 @@ import {
   isOnlyAddress,
 } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
-import { isLastCopiedMarkdown, lastCopiedSlice } from './own-clipboard-text.ts';
+import { isLastCopiedMarkdown, lastEditorCopy } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
@@ -118,11 +121,11 @@ function handleDropOrPaste(
   const slice = surface === 'paste' ? parsed : undefined;
   const isFromEditor = /data-pm-slice/i.test(html);
   const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
-  const copied =
+  const copy =
     isFromEditor && surface === 'paste'
-      ? lastCopiedSlice(plain, html, view.state.schema)
+      ? lastEditorCopy(plain, html, view.state.schema)
       : undefined;
-  const mayLink = !internal && (!isFromEditor || isOnlyAddress(plain, copied ?? parsed));
+  const mayLink = !internal && (!isFromEditor || isOnlyAddress(plain, copy?.slice ?? parsed));
   const mayLinkWords = mayLink && !view.state.selection.empty;
   const website = mayLinkWords ? detectLoneTrustedUrl(plain, 'website') : null;
   const href = website && (detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
@@ -141,7 +144,7 @@ function handleDropOrPaste(
   }
 
   const pastedBefore = surface === 'paste' ? pastedCellsKey.getState(view.state) : null;
-  const payload = copied ?? slice;
+  const payload = copy?.slice ?? slice;
   const ownCells =
     isFromEditor && payload && (pastedBefore || isInTable(view.state))
       ? pastedCells(payload)
@@ -177,13 +180,16 @@ function handleDropOrPaste(
     }
   }
 
+  const editor = copy?.page && (view.dom as TiptapEditorHTMLElement).editor;
+  const rebase =
+    copy?.page && editor && linksForPaste(copy.page, getEditorPath(editor), getPageListCache());
   const plainIsMarkdown = isMarkdown(plain, source);
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
       : plain;
 
-  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain)) {
+  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
     return true;
@@ -212,7 +218,7 @@ function handleDropOrPaste(
     !cells &&
     !isWholeCellsFromEditor &&
     !isPageText(markdown, html, 'wysiwyg', source) &&
-    tryBranchMarkdown(view, withCallouts(view, markdown, source), deps, 'B', source, plain)
+    tryBranchMarkdown(view, withCallouts(view, markdown, source), deps, 'B', source, plain, rebase)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
@@ -227,11 +233,17 @@ function handleDropOrPaste(
     });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
     if (ownCells) {
-      const tr = buildCellsTr(view.state, ownCells.rows);
+      const rows = rebase ? ownCells.rows.map(rebase) : ownCells.rows;
+      const tr = buildCellsTr(view.state, rows);
       tr.setMeta('paste', true).setMeta('uiEvent', 'paste');
       view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
       return true;
     }
+    const content = payload && rebase?.(payload.content);
+    const copied =
+      payload && content && content !== payload.content
+        ? new Slice(content, payload.openStart, payload.openEnd)
+        : copy?.slice;
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
     return (
       slice !== undefined &&
@@ -547,6 +559,7 @@ function tryBranchMarkdown(
   branchLabel: 'B' | 'E' | 'url' | 'internal',
   source: ClipboardSource,
   copied = '',
+  rebase?: Rebase,
 ): boolean {
   let json: JSONContent;
   try {
@@ -563,7 +576,7 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, branchLabel, copied);
+  return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase);
 }
 
 type ReadHtml =
@@ -1174,9 +1187,11 @@ function applyJsonSlice(
   branchLabel: ClipboardBranch,
   copied: string,
   html?: { bytes: number; copiedRows: number },
+  rebase?: Rebase,
 ): boolean {
   try {
-    const node = view.state.schema.nodeFromJSON(json);
+    const doc = view.state.schema.nodeFromJSON(json);
+    const node = rebase ? doc.copy(rebase(doc.content)) : doc;
     const inlineParagraph = inlineParagraphPayload(view.state, node);
     const tr = inlineParagraph
       ? replaceSelectionWithContent(

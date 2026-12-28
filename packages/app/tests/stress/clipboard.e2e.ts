@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, readSourceCaretHead, test, toggleMode } from './_helpers';
+import type { PageListCacheSnapshot } from '../../src/editor/page-list-cache';
+import { expect, readSourceCaretHead, test, toggleMode, waitForActiveEditor } from './_helpers';
 
 function sourceText(page: Page, documentPath: string): Promise<string> {
   return page.evaluate((name) => {
@@ -172,4 +173,106 @@ test('a large paste into Markdown keeps the line endings around it, for the next
     .poll(async () => (await readFile(path, 'utf8')) === written, { message: 'the saved file' })
     .toBe(true);
   await peer.close();
+});
+
+async function waitForCopySource(page: Page, from: string, file?: string) {
+  await page.waitForFunction(
+    ({ from, file }) => {
+      const cache = (window as Window & { __okPageListCache?: PageListCacheSnapshot })
+        .__okPageListCache;
+      return (
+        cache?.confirmed &&
+        cache.documentIndex?.authoritative &&
+        [...(cache.pagesByDocId?.values() ?? [])].includes(from) &&
+        cache.pages.has('Field/Birds.md') &&
+        (!file ||
+          cache.pages.has(file) ||
+          cache.filePaths?.has(file) ||
+          cache.assetPaths?.has(file))
+      );
+    },
+    { from, file },
+  );
+}
+
+test('a cut pasted in another folder still opens the original files across windows', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const from = 'Field/Notes.md';
+  const to = 'Review/Summary.md';
+  const source = 'See [birds](Birds.md#songs) and [counts](counts.csv).\n';
+  await api.seedDocs([
+    { name: from, markdown: source },
+    { name: 'Field/Birds.md', markdown: '# Songs\n' },
+    { name: to, markdown: 'Draft\n' },
+  ]);
+  const file = 'Field/counts.csv';
+  const path = join(workerServer.contentDir, file);
+  await writeFile(path, 'species,count\nRobin,2\n');
+  try {
+    await openDocument(page, workerServer.baseURL, from);
+    const other = await page.context().newPage();
+    await openDocument(other, workerServer.baseURL, to);
+    await waitForCopySource(page, from, file);
+    await waitForCopySource(other, from, file);
+
+    await selectPage(page);
+    await page.keyboard.press('ControlOrMeta+x');
+    await expect(editorOf(page)).toHaveText('');
+    await expect
+      .poll(() =>
+        other.evaluate(async (text) => {
+          const modulePath = '/src/editor/clipboard/own-clipboard-text.ts';
+          const copies: typeof import('../../src/editor/clipboard/own-clipboard-text') =
+            await import(modulePath);
+          return copies.isLastCopiedMarkdown(text);
+        }, source),
+      )
+      .toBe(true);
+    await selectPage(other);
+    await other.keyboard.press('ControlOrMeta+v');
+    await expect
+      .poll(() => sourceText(other, to))
+      .toBe('See [birds](../Field/Birds.md#songs) and [counts](../Field/counts.csv).\n');
+  } finally {
+    await rm(path);
+  }
+});
+
+test('copied table cells keep their links in another folder', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const from = 'Field/Sightings.md';
+  const to = 'Review/Report.md';
+  const table = '| Name | Count |\n| --- | --- |\n';
+  await api.seedDocs([
+    { name: from, markdown: `${table}| [Robin](Birds.md) | 2 |\n` },
+    { name: 'Field/Birds.md', markdown: '# Birds\n' },
+    { name: to, markdown: `${table}| Replace | 0 |\n` },
+  ]);
+  await openDocument(page, workerServer.baseURL, from);
+  await waitForCopySource(page, from);
+  await waitForActiveEditor(page, from);
+  await editorOf(page).focus();
+  await page.evaluate(() => {
+    const editor = window.__activeEditor;
+    if (!editor) throw new Error('No editor');
+    const table = editor.state.doc.firstChild;
+    if (!table) throw new Error('No table');
+    const first = table.child(0).nodeSize + 2;
+    editor.commands.setCellSelection({
+      anchorCell: first,
+      headCell: first + table.child(1).child(0).nodeSize,
+    });
+  });
+  await page.keyboard.press('ControlOrMeta+c');
+  await openDocument(page, workerServer.baseURL, to);
+  await waitForCopySource(page, from);
+  await editorOf(page).getByText('Replace').click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(() => sourceText(page, to)).toContain('| [Robin](../Field/Birds.md) | 2 |');
 });

@@ -402,8 +402,12 @@ export interface SrcsetCandidate {
   readonly descriptors: string;
 }
 
-export function parseSrcset(srcset: string): SrcsetCandidate[] {
-  const candidates: SrcsetCandidate[] = [];
+interface ParsedSrcsetCandidate extends SrcsetCandidate {
+  readonly urlStart: number;
+}
+
+export function parseSrcset(srcset: string): ParsedSrcsetCandidate[] {
+  const candidates: ParsedSrcsetCandidate[] = [];
   let at = 0;
   while (at < srcset.length) {
     while (at < srcset.length && (srcset[at] === ',' || SRCSET_SPACE.test(srcset[at] ?? ''))) at++;
@@ -425,7 +429,7 @@ export function parseSrcset(srcset: string): SrcsetCandidate[] {
       }
       descriptors = srcset.slice(descriptorStart, at).trim();
     }
-    candidates.push({ url, descriptors });
+    candidates.push({ url, descriptors, urlStart });
   }
   return candidates;
 }

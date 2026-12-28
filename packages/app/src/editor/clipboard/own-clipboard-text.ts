@@ -1,17 +1,35 @@
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { type Schema, Slice } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
+import { documentLineageId } from '../extensions/doc-context';
+import { getPageListCache } from '../page-list-cache';
+import { ySyncPositions } from '../ysync-positions';
 import { classifyError, logConversionFail } from './instrument.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
+
+export interface CopyPage {
+  scope: string;
+  id: string;
+  path: string;
+}
+
+function copyPage(state: EditorState): CopyPage | undefined {
+  const cache = getPageListCache();
+  const sync = ySyncPositions(state);
+  const id = sync && documentLineageId(sync.doc);
+  const path = id && cache?.pagesByDocId?.get(id);
+  if (cache?.confirmed && cache.scope && id && path) return { scope: cache.scope, id, path };
+}
 
 interface LastCopy {
   markdown: string | null;
   cells?: string;
   slice?: unknown;
+  page?: CopyPage;
   copiedAt: number;
 }
 
-interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'cells'> {
+interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'cells' | 'page'> {
   readonly slice: Slice | undefined;
 }
 
@@ -30,6 +48,7 @@ function withUnixLineEndings(text: string): string {
 
 export function offerCopiedMarkdown(markdown: string, slice: Slice, state: EditorState): string {
   offeredCopy = {
+    page: copyPage(state),
     markdown: withUnixLineEndings(markdown),
     slice: contentHtmlWouldChange(slice, state),
   };
@@ -42,7 +61,12 @@ const COPIED_CELLS_RE = new RegExp(`<table\\b[^>]*\\s${COPIED_CELLS_ATTRIBUTE}="
 export function offerCopiedCells(table: Element, slice: Slice, state: EditorState): void {
   const cells = randomUUID();
   table.setAttribute(COPIED_CELLS_ATTRIBUTE, cells);
-  offeredCopy = { markdown: null, cells, slice: contentHtmlWouldChange(slice, state) };
+  offeredCopy = {
+    markdown: null,
+    cells,
+    page: copyPage(state),
+    slice: contentHtmlWouldChange(slice, state),
+  };
 }
 
 function copiesNothing(event: ClipboardEvent): boolean {
@@ -80,10 +104,10 @@ function hearOtherWindow({ data }: MessageEvent<CopyMessage>): void {
     if (lastCopy) tellOtherWindows({ kind: 'copied', ...lastCopy });
     return;
   }
-  const { markdown, cells, slice, copiedAt } = data;
+  const { markdown, cells, slice, page, copiedAt } = data;
   const known = lastCopy?.copiedAt ?? 0;
   if (copiedAt < known || (copiedAt === known && cells === undefined)) return;
-  lastCopy = { markdown, cells, slice, copiedAt };
+  lastCopy = { markdown, cells, slice, page, copiedAt };
 }
 
 export function watchClipboardCopies(): void {
@@ -100,12 +124,20 @@ export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
 }
 
-export function lastCopiedSlice(text: string, html: string, schema: Schema): Slice | undefined {
+export function lastEditorCopy(text: string, html: string, schema: Schema) {
   const cells = COPIED_CELLS_RE.exec(html)?.[1];
   const isLastCopy = cells === undefined ? isLastCopiedMarkdown(text) : cells === lastCopy?.cells;
-  if (!isLastCopy || !lastCopy?.slice) return undefined;
+  if (!isLastCopy || !lastCopy) return undefined;
+  return {
+    slice: readSlice(schema, lastCopy.slice),
+    page: lastCopy.page,
+  };
+}
+
+function readSlice(schema: Schema, slice: unknown): Slice | undefined {
+  if (!slice) return undefined;
   try {
-    return Slice.fromJSON(schema, lastCopy.slice);
+    return Slice.fromJSON(schema, slice);
   } catch (err) {
     logConversionFail({
       view: 'wysiwyg',

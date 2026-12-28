@@ -5,8 +5,12 @@ import {
   SUPPORTED_DOC_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
+import {
+  replaceTagReferenceAttrs,
+  type TagAttr,
+  type TagAttrReplacer,
+} from '@inkeep/openknowledge-core/markdown/raw-html';
 import { type JsxSrcRefTagSpec, stripFrontmatter } from '@inkeep/openknowledge-core/rename-links';
-import { htmlAttributeUrl } from '@inkeep/openknowledge-core/utils/link-targets';
 import { isMap, isScalar, parseDocument, type Scalar, type YAMLMap } from 'yaml';
 import {
   createJsxSrcAttrRe,
@@ -162,55 +166,8 @@ export function tagEndScanner(
   };
 }
 
-export type AttrQuote = '"' | "'" | '“' | '';
-
-interface TagAttr {
-  readonly whole: string;
-  readonly prefix: string;
-  readonly name: string;
-  readonly value: string;
-  readonly quote: AttrQuote;
-}
-
-type TagAttrReplacer = (attr: TagAttr) => string | null;
-
-function attrQuote(double: unknown, single: unknown, curly: unknown): AttrQuote {
-  if (double !== undefined) return '"';
-  if (single !== undefined) return "'";
-  return curly !== undefined ? '“' : '';
-}
-
-const TAG_REFERENCE_ATTRIBUTES = ['href', 'src', 'poster'] as const;
-
-function tagAttrRe(names: readonly string[]): RegExp {
-  return new RegExp(
-    `(\\s(${names.join('|')})\\s*=\\s*)(?:"([^"\\n]*)"|'([^'\\n]*)'|“([^“”\\n]*)”|([^\\s"'=<>\`]+))`,
-    'gi',
-  );
-}
-
-const TAG_REFERENCE_ATTR_RE = tagAttrRe(TAG_REFERENCE_ATTRIBUTES);
-const TAG_REFERENCE_OR_TARGET_ATTR_RE = tagAttrRe([...TAG_REFERENCE_ATTRIBUTES, 'target']);
 const FILE_EMBED_TAG_RE = /^<WikiEmbedFile(?=[\s/>])/;
 const FILE_EMBED_TARGET_ATTR_RE = /(\starget\s*=\s*)(?:"([^"\n]*)"|'([^'\n]*)')/g;
-
-function replaceAttrs(tag: string, re: RegExp, replace: TagAttrReplacer): string {
-  return tag.replace(re, (whole, prefix, name: string, double, single, curly, bare) => {
-    const written: string = double ?? single ?? curly ?? bare;
-    const value = name.toLowerCase() === 'target' ? written : htmlAttributeUrl(written);
-    return (
-      replace({ whole, prefix, name, value, quote: attrQuote(double, single, curly) }) ?? whole
-    );
-  });
-}
-
-export function replaceTagReferenceAttrs(tag: string, replace: TagAttrReplacer): string {
-  return replaceAttrs(tag, TAG_REFERENCE_ATTR_RE, replace);
-}
-
-function replaceTagReferenceOrTargetAttrs(tag: string, replace: TagAttrReplacer): string {
-  return replaceAttrs(tag, TAG_REFERENCE_OR_TARGET_ATTR_RE, replace);
-}
 
 export function isFileEmbedTag(tag: string): boolean {
   return FILE_EMBED_TAG_RE.test(tag);
@@ -219,7 +176,7 @@ export function isFileEmbedTag(tag: string): boolean {
 export function replaceFileEmbedTargetAttrs(tag: string, replace: TagAttrReplacer): string {
   return tag.replace(FILE_EMBED_TARGET_ATTR_RE, (whole, prefix, double, single) => {
     const value: string = double ?? single;
-    const quote = attrQuote(double, single, undefined);
+    const quote = double !== undefined ? '"' : "'";
     return replace({ whole, prefix, name: 'target', value, quote }) ?? whole;
   });
 }
@@ -698,8 +655,10 @@ function visitTagReferenceAttrs(tag: string, visit: (value: string) => void): vo
     visit(attr.value);
     return null;
   };
-  replaceTagReferenceOrTargetAttrs(tag, (attr) =>
-    attr.name.toLowerCase() !== 'target' || fileEmbed ? collect(attr) : null,
+  replaceTagReferenceAttrs(
+    tag,
+    (attr) => (attr.name.toLowerCase() !== 'target' || fileEmbed ? collect(attr) : null),
+    'target',
   );
 }
 

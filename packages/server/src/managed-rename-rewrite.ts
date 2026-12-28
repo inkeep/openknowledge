@@ -17,6 +17,10 @@ import {
 } from '@inkeep/openknowledge-core';
 import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
+  type AttrQuote,
+  replaceTagReferenceAttrs,
+} from '@inkeep/openknowledge-core/markdown/raw-html';
+import {
   encodeHrefPath,
   encodeMediaSrcPathSegment,
   formatAngleDestination,
@@ -45,7 +49,6 @@ import {
 import { type DefinitionSite, markdownReferences } from './local-target-occurrences.ts';
 import { mdManager } from './md-manager.ts';
 import {
-  type AttrQuote,
   braceCloses,
   coverBrainPath,
   coverValuePath,
@@ -65,7 +68,6 @@ import {
   readImageRef,
   readPageFrontmatter,
   replaceFileEmbedTargetAttrs,
-  replaceTagReferenceAttrs,
   replaceUntil,
   rewriteAssetReferenceSitesInLine,
   rewriteJsxSrcRefSitesInLine,

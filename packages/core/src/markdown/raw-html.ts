@@ -1,3 +1,5 @@
+import { htmlAttributeUrl } from '../utils/link-targets.ts';
+
 export interface RawHtmlMark {
   readonly type: string;
   readonly attrs?: Readonly<Record<string, unknown>> | null;
@@ -175,8 +177,14 @@ export function isRawHtmlBlock(content: readonly RawHtmlInline[] = []): boolean 
   return name !== undefined && HTML_TAG_NAMES.has(name) && text.endsWith('>');
 }
 
+export function replaceHtmlTags(text: string, replace: (tag: string) => string): string {
+  return text.replace(HTML_TAG, (tag, name: string) =>
+    HTML_TAG_NAMES.has(name) ? replace(tag) : tag,
+  );
+}
+
 export function withoutHtmlTags(text: string): string {
-  return text.replace(HTML_TAG, (tag, name: string) => (HTML_TAG_NAMES.has(name) ? '' : tag));
+  return replaceHtmlTags(text, () => '');
 }
 
 export function rawComponentChildren(text: string): string {
@@ -185,4 +193,60 @@ export function rawComponentChildren(text: string): string {
 
 export function plainComponentChildren(children: unknown): string {
   return typeof children === 'string' && !MARKUP_CHARACTER.test(children) ? children : '';
+}
+
+export type AttrQuote = '"' | "'" | '“' | '';
+
+export interface TagAttr {
+  readonly whole: string;
+  readonly prefix: string;
+  readonly name: string;
+  readonly value: string;
+  readonly quote: AttrQuote;
+}
+
+export type TagAttrReplacer = (attr: TagAttr) => string | null;
+
+function attrQuote(double: unknown, single: unknown, curly: unknown): AttrQuote {
+  if (double !== undefined) return '"';
+  if (single !== undefined) return "'";
+  return curly !== undefined ? '“' : '';
+}
+
+export const TAG_REFERENCE_ATTRIBUTES = ['href', 'src', 'poster'] as const;
+
+function tagAttrRe(names: readonly string[], beforeValue = ''): RegExp {
+  return new RegExp(
+    `(\\s(${names.join('|')})\\s*=\\s*${beforeValue})(?:"([^"\\n]*)"|'([^'\\n]*)'|“([^“”\\n]*)”|([^\\s"'=<>\`]+))`,
+    'gi',
+  );
+}
+
+const TAG_REFERENCE_ATTR_RE = tagAttrRe(TAG_REFERENCE_ATTRIBUTES);
+const TAG_REFERENCE_OR_TARGET_ATTR_RE = tagAttrRe([...TAG_REFERENCE_ATTRIBUTES, 'target']);
+const STRING_EXPRESSION = String.raw`(?:\{\s*(?="[^"\n]*"\s*\}))?`;
+const TAG_REFERENCE_OR_SRCSET_ATTR_RE = new RegExp(
+  `${tagAttrRe([...TAG_REFERENCE_ATTRIBUTES, 'srcset'], STRING_EXPRESSION).source}|"[^"]*"|'[^']*'`,
+  'gi',
+);
+
+export function replaceTagReferenceAttrs(
+  tag: string,
+  replace: TagAttrReplacer,
+  extra?: 'target' | 'srcset',
+): string {
+  const re =
+    extra === 'target'
+      ? TAG_REFERENCE_OR_TARGET_ATTR_RE
+      : extra === 'srcset'
+        ? TAG_REFERENCE_OR_SRCSET_ATTR_RE
+        : TAG_REFERENCE_ATTR_RE;
+  return tag.replace(re, (whole, prefix, name: string | undefined, double, single, curly, bare) => {
+    if (name === undefined) return whole;
+    const written: string = double ?? single ?? curly ?? bare;
+    const value = name.toLowerCase() === 'target' ? written : htmlAttributeUrl(written);
+    return (
+      replace({ whole, prefix, name, value, quote: attrQuote(double, single, curly) }) ?? whole
+    );
+  });
 }

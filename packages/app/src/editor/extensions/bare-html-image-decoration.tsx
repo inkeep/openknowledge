@@ -129,7 +129,10 @@ export function parseBareHtmlImage(raw: string, sourceDocumentPath: string): Ima
   return imagePropsFromElement(image, sourceDocumentPath);
 }
 
-function isLiteralOnlyContext(node: ProseMirrorNode, parent: ProseMirrorNode | null): boolean {
+export function isLiteralOnlyContext(
+  node: ProseMirrorNode,
+  parent: ProseMirrorNode | null,
+): boolean {
   if (parent?.type.spec.code === true || parent?.type.name.toLowerCase().includes('codeblock')) {
     return true;
   }
