@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import type {
   BackgroundHostStatus,
+  OkNotificationToast,
   OkServerRestartOutcome,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { KeepaliveHandle } from '@inkeep/openknowledge-core/keepalive';
@@ -95,6 +96,7 @@ export interface LocalBrainServer {
 
 export interface ShellWindowMain {
   readonly states: ShellWindowStates;
+  offerToast(window: ShellWindowId, toast: OkNotificationToast): Promise<boolean>;
   brainFolder(brain: BrainIdentity): string | null;
   localBrainServer(brain: BrainIdentity): LocalBrainServer | null;
   ensureLocalBrainServer(brain: BrainIdentity): void;
@@ -190,12 +192,37 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
     home: deps.home,
   });
 
+  let delivery = 0;
+  let pendingToast: { window: ShellWindowId; finish(handled: boolean): void } | undefined;
+  const offerToast = async (window: ShellWindowId, toast: OkNotificationToast) => {
+    const waitMs = 5000;
+    const answerMs = 1000;
+    const answer = Promise.withResolvers<boolean>();
+    const sent = deps.registry.send(window, 'ok:shell-window:notification-toast', {
+      toast,
+      delivery: ++delivery,
+      expiresAt: Date.now() + waitMs - answerMs,
+    });
+    if (!sent) return false;
+    pendingToast = { window, finish: answer.resolve };
+    const timer = setTimeout(() => answer.resolve(false), waitMs);
+    try {
+      return await answer.promise;
+    } finally {
+      clearTimeout(timer);
+      pendingToast = undefined;
+    }
+  };
+
   registerDispatch(
     deps.ipc,
     'ok:shell-window:dispatch',
     shellWindowDispatch({
       registry: deps.registry,
       states,
+      toastResult(window, received, handled) {
+        if (pendingToast?.window === window && received === delivery) pendingToast.finish(handled);
+      },
       endpoint,
     }),
   );
@@ -304,6 +331,7 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
     deps.host.onBrainDeleted(({ brainId, requestId }) => deleted(brainId, requestId)),
     deps.registry.onFocused((window) => states.focused(window.id)),
     deps.registry.onClosed((window) => {
+      if (pendingToast?.window === window.id) pendingToast.finish(false);
       opener.windowClosed(window.id);
       states.closed(window.id);
     }),
@@ -329,6 +357,7 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
 
   return {
     states,
+    offerToast,
     brainFolder,
     localBrainServer(brain) {
       if (brain.host !== 'device') return null;
@@ -382,6 +411,7 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
     },
     startBrainByFolder: (window, brain, folder) => opener.startByFolder(window, brain, folder),
     dispose() {
+      pendingToast?.finish(false);
       waits.dispose();
       for (const stop of stops) stop();
       for (const channel of DISPATCH_CHANNELS) deps.ipc.removeHandler(channel);

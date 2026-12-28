@@ -520,6 +520,7 @@ import {
 } from './driver-boot-smoke.ts';
 import {
   type AccountRead,
+  accountHasLeft,
   accountIdFor,
   cloudAccountOf,
   createAccountRead,
@@ -2764,10 +2765,18 @@ function startDesktopPolling(frontDoor: FrontDoorAuth | undefined): void {
     notifications: ensureDesktopNotifications(),
     badge: ensureAppBadge(),
     pollingState: desktopPolling.sample,
-    focusedBrain: () => {
-      const focused = BrowserWindow.getFocusedWindow();
-      if (focused === null) return null;
-      return shownCloudWindows.spec(focused.webContents.id)?.projectUrl ?? null;
+    accountLeft: (origin, accountId) =>
+      accountRead !== null && accountHasLeft(accountRead.current(), origin, accountId),
+    focusedWindow: () => {
+      const window = mainWindowOf(BrowserWindow.getFocusedWindow()?.webContents);
+      if (window === undefined) return null;
+      const main = installedShellWindowMain();
+      const state = main.states.window(window);
+      if (!state?.toasts) return null;
+      return {
+        place: state.toasts,
+        offer: (toast) => main.offerToast(window, toast),
+      };
     },
     brainName: (brainUrl) =>
       appState.recentProjects.find((p) => p.kind === 'cloud' && p.path === brainUrl)?.name ?? null,
@@ -2786,6 +2795,10 @@ function openDesktopNotificationTarget(
   target: DesktopNotificationTarget,
   externalOpen: ExternalOpen,
 ): void {
+  if (target.kind === 'app') {
+    revealWindowForRelaunch();
+    return;
+  }
   if (target.kind === 'browser') {
     void shell.openExternal(target.url).catch((err: unknown) => {
       getLogger('desktop-notifications').warn({ err }, 'notification link did not open');

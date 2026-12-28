@@ -62,6 +62,11 @@ export interface LocalEndpointSource {
 
 export const ShellWindowRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('report'), ...WindowReportSchema.shape }),
+  z.strictObject({
+    kind: z.literal('toast-result'),
+    delivery: z.number().int().positive(),
+    handled: z.boolean(),
+  }),
   z.strictObject({ kind: z.literal('local-endpoint') }),
 ]);
 export type ShellWindowRequest = z.output<typeof ShellWindowRequestSchema>;
@@ -69,6 +74,7 @@ export type ShellWindowRequestInput = z.input<typeof ShellWindowRequestSchema>;
 
 export const ShellWindowResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('report'), result: z.null() }),
+  z.object({ kind: z.literal('toast-result'), result: z.null() }),
   z.object({ kind: z.literal('local-endpoint'), result: LocalEndpointReadSchema }),
 ]);
 export type ShellWindowResult = z.output<typeof ShellWindowResultSchema>;

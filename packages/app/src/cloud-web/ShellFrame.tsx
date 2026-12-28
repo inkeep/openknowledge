@@ -463,7 +463,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
             </div>
           </SettingsSearchProvider>
           {presented.brainPath === null ? <ShellCachedLanguage /> : null}
-          {desktopWindow ? null : <ShellNotificationToasts />}
+          <ShellNotificationToasts desktopWindow={desktopWindow} />
           {desktopWindow ? <div ref={setPanelLayer} className="contents" /> : null}
           <PendingBrainFollowers />
           <CornerCardStack hidden={!cardsCanShowAt(presented.place)} onFocusLost={focusContent} />

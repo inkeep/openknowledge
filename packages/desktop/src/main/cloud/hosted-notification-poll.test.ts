@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { OkNotificationToast } from '@inkeep/openknowledge-core/desktop-bridge';
+import { CloudPlaceRefSchema } from '@inkeep/openknowledge-core/names';
 import { type NotificationItem, publicApiContract } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import recorded from '../../../../../test-support/fixtures/notification-list-answers.json' with {
@@ -415,7 +417,8 @@ interface RigState {
   account: 'signed-in' | 'signed-out' | 'unavailable';
   accessToken: string;
   accountId: string | undefined;
-  focused: string | null;
+  accountKnown: boolean;
+  windowInFront: boolean;
   systemIdleMs: number | 'locked';
   random: number;
 }
@@ -454,7 +457,8 @@ function rig(
     account: 'signed-in',
     accessToken: SAM_TOKEN,
     accountId: SAM_ACCOUNT,
-    focused: null,
+    accountKnown: true,
+    windowInFront: false,
     systemIdleMs: options.locked ? 'locked' : 0,
     random: 0.5,
   };
@@ -479,6 +483,11 @@ function rig(
     onWake: () => {
       wakeRefresh = poll?.pollNow();
     },
+  });
+  const toasts: OkNotificationToast[] = [];
+  const offer = vi.fn(async (toast: OkNotificationToast) => {
+    toasts.push(toast);
+    return true;
   });
   const poll = createHostedNotificationPoll({
     account:
@@ -510,7 +519,20 @@ function rig(
     }),
     notifications,
     badge: { setUnread: (count) => badge.push(count) },
-    focusedBrain: () => state.focused,
+    accountLeft: (_origin, accountId) =>
+      state.accountKnown &&
+      (state.account !== 'signed-in' || (state.accountId ?? SAM_ACCOUNT) !== accountId),
+    focusedWindow: () =>
+      state.windowInFront
+        ? {
+            place: CloudPlaceRefSchema.parse({
+              host: 'cloud',
+              account: { server: ORIGIN, accountId: SAM_ACCOUNT },
+              workspaceId: WORKSPACE,
+            }),
+            offer,
+          }
+        : null,
     pollingState: desktop.sample,
     brainName: (brainUrl) => brainNames[brainUrl] ?? null,
     now: () => clock.now,
@@ -556,6 +578,8 @@ function rig(
     pending,
     fire,
     tokenRequests,
+    toasts,
+    offer,
     log,
   };
 }
@@ -681,11 +705,24 @@ describe('hosted notification banners from the account poll', () => {
   });
 
   test.each([
-    ['in one workspace', WORKSPACE, `/~/workspaces/${WORKSPACE}`],
-    ['from two workspaces', GLOBEX, '/'],
+    [
+      'in one workspace',
+      WORKSPACE,
+      {
+        kind: 'landing',
+        target: {
+          kind: 'notice',
+          account: { server: ORIGIN, accountId: SAM_ACCOUNT },
+          workspaceId: WORKSPACE,
+          brainId: null,
+          subject: { kind: 'workspace', id: WORKSPACE },
+        },
+      },
+    ],
+    ['from two workspaces', GLOBEX, { kind: 'app' }],
   ])(
-    'more than three new threads %s in one poll become one summary banner that opens that place',
-    async (_from, lastWorkspace, path) => {
+    'more than three new threads %s become one summary that brings the app forward',
+    async (_from, lastWorkspace, target) => {
       const r = rig();
       await started(r);
       for (const [index, thread] of ['a', 'b', 'c', 'd'].entries())
@@ -703,7 +740,7 @@ describe('hosted notification banners from the account poll', () => {
 
       expect(r.banners()).toEqual([{ title: '5 new notifications', body: '' }]);
       r.recorder.click(0);
-      expect(r.opened).toEqual([{ kind: 'browser', url: `${ORIGIN}${path}` }]);
+      expect(r.opened).toEqual([target]);
     },
   );
 
@@ -793,10 +830,10 @@ describe('hosted notification banners from the account poll', () => {
     ]);
   });
 
-  test('a brain whose window is focused gets no banner, while another brain still does', async () => {
+  test('a window in front shows the notices of every brain in its workspace instead of the system', async () => {
     const r = rig();
     await started(r);
-    r.state.focused = ROADMAP_URL;
+    r.state.windowInFront = true;
     r.server.record(comment('in-roadmap', { at: T0 + 1_000 }));
     r.server.record(
       comment('in-handbook', {
@@ -808,8 +845,147 @@ describe('hosted notification banners from the account poll', () => {
     );
     await r.fire();
 
-    expect(r.banners()).toEqual([{ title: 'Alex mentioned you in Onboarding', body: 'Handbook' }]);
+    expect(r.toasts.map(({ items }) => items.map((item) => item.id))).toEqual([
+      ['in-handbook', 'in-roadmap'],
+    ]);
+    expect(r.banners()).toEqual([]);
     expect(r.badge.at(-1)).toBe(2);
+  });
+
+  test('a burst reaches the window in front together and stays delivered after relaunch', async () => {
+    const markPath = join(scratchDir(), 'marks.json');
+    const r = rig({ markPath });
+    const poll = await started(r);
+    r.state.windowInFront = true;
+    r.clock.now += 60 * MINUTE;
+    r.server.record(comment('from-before-sleep', { at: T0 + 500 }));
+    for (let index = 0; index < 5; index++)
+      r.server.record(
+        comment(`m-${index}`, { threadId: `thread-${index}`, at: r.clock.now + 1000 + index }),
+      );
+    await r.fire();
+    expect(r.toasts.map((toast) => toast.items.length)).toEqual([5]);
+    expect(r.banners()).toEqual([]);
+    poll.stop();
+    const next = rig({ markPath, server: r.server, clock: r.clock });
+    await started(next);
+    expect(next.banners()).toEqual([]);
+  });
+
+  test('when the window loses focus before showing a toast, the system shows it once', async () => {
+    const r = rig();
+    await started(r);
+    r.state.windowInFront = true;
+    r.offer.mockResolvedValue(false);
+    r.server.record(comment('missed', { at: T0 + 1000 }));
+    await r.fire();
+    await r.fire();
+    expect(r.banners()).toEqual([{ title: 'Alex mentioned you in Q4 plan', body: 'Roadmap' }]);
+  });
+
+  test('a change of account during the feed read leaves the old arrival for that account', async () => {
+    const r = rig();
+    await started(r);
+    r.server.record(comment('old', { at: T0 + 1000 }));
+    const held = r.server.holdNextPage();
+    const pending = r.fire();
+    await held.asked;
+    r.state.accountId = DANA_ACCOUNT;
+    held.release();
+    await pending;
+    expect(r.banners()).toEqual([]);
+    expect(r.badge).toEqual([0]);
+    r.state.accountId = SAM_ACCOUNT;
+    await r.fire();
+    expect(r.banners()).toHaveLength(1);
+  });
+
+  test('a window in front gets shares, replies and brain invitations of its own workspace only', async () => {
+    const r = rig();
+    await started(r);
+    r.state.windowInFront = true;
+    r.server.record(fileShare('share', { at: T0 + 1000 }));
+    r.server.record(comment('reply', { at: T0 + 2000, eventName: 'comment_reply' }));
+    r.server.record(addedTo('brain', { at: T0 + 3000 }));
+    r.server.record(addedTo('workspace', { at: T0 + 4000, brainId: null }));
+    r.server.record(comment('elsewhere', { at: T0 + 5000, workspaceId: GLOBEX }));
+    await r.fire();
+    expect(r.toasts.map(({ items }) => items.map((item) => item.id))).toEqual([
+      ['brain', 'reply', 'share'],
+    ]);
+    expect(r.banners()).toEqual([{ title: 'Alex mentioned you in Q4 plan', body: 'Roadmap' }]);
+  });
+
+  test('while the account cannot be read, notices and the count go on as before', async () => {
+    const r = rig();
+    await started(r);
+    r.state.windowInFront = true;
+    r.state.accountKnown = false;
+    r.server.record(comment('here', { at: T0 + 1000 }));
+    r.server.record(comment('elsewhere', { at: T0 + 2000, workspaceId: GLOBEX }));
+    await r.fire();
+    expect(r.toasts.map(({ items }) => items.map((item) => item.id))).toEqual([['here']]);
+    expect(r.banners()).toHaveLength(1);
+    expect(r.badge.at(-1)).toBe(2);
+    await r.fire();
+    expect(r.toasts).toHaveLength(1);
+    expect(r.banners()).toHaveLength(1);
+  });
+
+  test('quitting while a window is asked brings every notice of that round after relaunch', async () => {
+    const markPath = join(scratchDir(), 'marks.json');
+    const r = rig({ markPath });
+    const poll = await started(r);
+    r.state.windowInFront = true;
+    r.server.record(comment('here', { at: T0 + 1000 }));
+    r.server.record(
+      comment('elsewhere', { threadId: 'thread-elsewhere', at: T0 + 2000, workspaceId: GLOBEX }),
+    );
+    r.offer.mockImplementationOnce(async () => {
+      poll.stop();
+      return false;
+    });
+    await r.fire();
+    expect(r.banners()).toEqual([]);
+    const next = rig({ markPath, server: r.server, clock: r.clock });
+    await started(next);
+    expect(next.banners()).toHaveLength(2);
+  });
+
+  test('a notice the system refuses to take does not bring its round back', async () => {
+    const r = rig();
+    await started(r);
+    r.server.record(comment('first', { at: T0 + 1000 }));
+    r.server.record(comment('second', { at: T0 + 2000 }));
+    const create = vi.spyOn(r.recorder.api, 'create').mockImplementation(() => {
+      throw new Error('no notification service');
+    });
+    await r.fire();
+    expect(create).toHaveBeenCalled();
+    expect(r.badge.at(-1)).toBe(2);
+    create.mockRestore();
+    await r.fire();
+    expect(r.banners()).toEqual([]);
+  });
+
+  test('signing out while a window is asked brings the notice once after signing in again', async () => {
+    const r = rig();
+    await started(r);
+    r.state.windowInFront = true;
+    r.server.record(comment('missed', { at: T0 + 1000 }));
+    r.offer.mockImplementationOnce(async () => {
+      r.state.account = 'signed-out';
+      return false;
+    });
+    await r.fire();
+    expect(r.banners()).toEqual([]);
+    expect(r.badge).toEqual([0]);
+    r.state.account = 'signed-in';
+    await r.fire();
+    await r.fire();
+    expect(r.toasts.map(({ items }) => items.map((item) => item.id))).toEqual([['missed']]);
+    expect(r.banners()).toEqual([]);
+    expect(r.badge.at(-1)).toBe(1);
   });
 
   test('a title another member wrote with line breaks and direction controls is escaped in the banner', async () => {

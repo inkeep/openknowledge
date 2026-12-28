@@ -8,7 +8,8 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import type { LocalEndpointRead, ShellWindowResult } from '@inkeep/openknowledge-core/shell-bridge';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import type { EventChannels } from '../../shared/ipc-events.ts';
 import type { LocalEndpointRead as HostEndpointRead } from '../background/client/host-client.ts';
 import type { ShellWindowMain } from './install.ts';
 import {
@@ -583,4 +584,84 @@ describe("a brain's folder and server, read by brain", () => {
     });
     expect(await main.locateBrainFolder(brain)).toBe('/Users/someone/Notes');
   });
+});
+
+test('only the addressed main window can accept a toast, and closing it releases the poll', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { main, registry, ipc } = installWithStandIns();
+  const window = registry.open(1);
+  const other = registry.open(2);
+  const { host, account, workspaceId } = cloudBrain();
+  const toast = { place: { host, account, workspaceId }, items: [], overflowed: false };
+  const accept = (sender: number, delivery: number) =>
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(sender), {
+      kind: 'toast-result',
+      delivery,
+      handled: true,
+    });
+
+  const first = main.offerToast(window, toast);
+  expect(registry.sent).toMatchObject([{ window, payload: { delivery: 1, toast } }]);
+  const answered = vi.fn();
+  void first.then(answered);
+  accept(2, 1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(answered).not.toHaveBeenCalled();
+  registry.close(1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(answered).toHaveBeenCalledExactlyOnceWith(false);
+  expect(await main.offerToast(window, toast)).toBe(false);
+
+  const next = main.offerToast(other, toast);
+  accept(2, 3);
+  expect(await next).toBe(true);
+});
+
+test('an unanswered toast expires and its late reply cannot accept the next one', async () => {
+  vi.useFakeTimers();
+  try {
+    const { main, registry, ipc } = installWithStandIns();
+    const window = registry.open(1);
+    const { host, account, workspaceId } = cloudBrain();
+    const toast = { place: { host, account, workspaceId }, items: [], overflowed: false };
+    const first = main.offerToast(window, toast);
+    vi.runOnlyPendingTimers();
+    expect(await first).toBe(false);
+    const next = main.offerToast(window, toast);
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(1), {
+      kind: 'toast-result',
+      delivery: 1,
+      handled: true,
+    });
+    main.dispose();
+    expect(await next).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a window that shows a toast at its last moment is still heard', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { main, registry, ipc } = installWithStandIns();
+  const window = registry.open(1);
+  const { host, account, workspaceId } = cloudBrain();
+  const toast = { place: { host, account, workspaceId }, items: [], overflowed: false };
+  const offered = main.offerToast(window, toast);
+  const [sent] = registry.sent;
+  if (sent === undefined) throw new Error('the window was not asked');
+  const { delivery, expiresAt } =
+    sent.payload as EventChannels['ok:shell-window:notification-toast']['payload'];
+  await vi.advanceTimersByTimeAsync(expiresAt - Date.now());
+  ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(1), {
+    kind: 'toast-result',
+    delivery,
+    handled: true,
+  });
+  expect(await offered).toBe(true);
 });

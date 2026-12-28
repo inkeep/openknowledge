@@ -68,6 +68,7 @@ import type {
   OkMenuUiDispatchRequest,
   OkNoteWindowMainAction,
   OkNoteWindowMainActionResult,
+  OkNotificationToast,
   OkOnboardingToastPayload,
   OkPtyData,
   OkPtyExit,
@@ -271,6 +272,19 @@ const localEndpoint = createLocalEndpointHolder(async () => {
   }
   return answer.result;
 });
+let offerToast: ((toast: OkNotificationToast) => boolean) | undefined;
+ipcRenderer.on(
+  'ok:shell-window:notification-toast',
+  (_event, offered: EventChannels['ok:shell-window:notification-toast']['payload']) => {
+    const handled = Date.now() < offered.expiresAt && offerToast?.(offered.toast) === true;
+    void invoke('ok:shell-window:dispatch', {
+      kind: 'toast-result',
+      delivery: offered.delivery,
+      handled,
+    });
+  },
+);
+
 ipcRenderer.on('ok:shell-window:local-endpoint', (_event, read: LocalEndpointRead) => {
   localEndpoint.receive(read);
 });
@@ -394,6 +408,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   shellWindow: {
+    onNotificationToast(listener) {
+      offerToast = listener;
+      return () => {
+        if (offerToast === listener) offerToast = undefined;
+      };
+    },
     report: async (report) => {
       const answer = await invoke('ok:shell-window:dispatch', { ...report, kind: 'report' });
       if (answer.kind !== 'report')

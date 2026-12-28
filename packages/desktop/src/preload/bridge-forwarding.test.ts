@@ -2757,6 +2757,27 @@ describe('preload members of shell windows reach their channels', () => {
   );
 });
 
+it('a window takes a toast only before its deadline and while the page listens', async () => {
+  const bridge = await loadBridge();
+  const listener = vi.fn(() => true);
+  const stop = issued(bridge.shellWindow).onNotificationToast(listener);
+  const offer = (delivery: number, expiresAt: number) => {
+    emit('ok:shell-window:notification-toast', { toast: { items: [] }, delivery, expiresAt });
+    return invokeMock.mock.lastCall;
+  };
+  const answer = (delivery: number, handled: boolean) => [
+    'ok:shell-window:dispatch',
+    { kind: 'toast-result', delivery, handled },
+  ];
+
+  expect(offer(1, Number.POSITIVE_INFINITY)).toEqual(answer(1, true));
+  expect(offer(2, 0)).toEqual(answer(2, false));
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
+  expect(offer(3, Number.POSITIVE_INFINITY)).toEqual(answer(3, false));
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
 describe('the local endpoint’s value in a window', () => {
   const AVAILABLE = {
     state: 'available',

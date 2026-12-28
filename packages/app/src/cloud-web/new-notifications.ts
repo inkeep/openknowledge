@@ -77,7 +77,7 @@ function hasSubject(entry: InboxEntry): entry is ArrivedEntry {
 
 const isMention = (item: NotificationItem): boolean => item.eventName === 'comment_mention';
 
-function entriesOf(newestFirst: readonly NotificationItem[]): readonly ArrivedEntry[] {
+export function entriesOf(newestFirst: readonly NotificationItem[]): readonly ArrivedEntry[] {
   const bySubject = new Map<string, NotificationItem[]>();
   for (const item of newestFirst.toReversed()) {
     const subject = notificationSubject(item);

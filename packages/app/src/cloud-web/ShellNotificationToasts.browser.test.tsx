@@ -2,6 +2,11 @@ import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { CommentOutboxProvider } from '@/comments/CommentOutboxStatus';
+import { documentThread } from '@/comments/cached-comments.test-helper';
+import { emitOpenThread, useOpenThread } from '@/comments/thread-bus';
+import { V1ThreadCard } from '@/comments/V1ThreadCard';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { expectToastExpiresIn, shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { testUploadClient } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
@@ -9,19 +14,24 @@ import {
   createCloudUploadQueue,
   hasPendingCloudUploads,
 } from '@/editor/image-upload/cloud-upload-queue';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainScopeFromPath, switchBrainScope } from '@/lib/brain-scope';
 import { reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { resetPageActivity } from '@/lib/input-modality';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
+import { toast } from '@/lib/toast';
 import { notificationKeys } from '@/notifications/notification-queries';
 import { notification, threadIdFor } from '@/notifications/notifications-api.test-helper';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import {
   ACME,
   closeShell,
@@ -39,6 +49,44 @@ beforeEach(() => {
 afterEach(resetLeaveRequestsForTests);
 
 afterEach(closeShell);
+
+const applied = async () => ({ kind: 'applied' as const });
+
+function ThreadCardInPanel({ threadId, closed }: { threadId: string; closed: boolean }) {
+  return (
+    <section inert={closed}>
+      <CommentOutboxProvider>
+        <V1ThreadCard
+          thread={documentThread('doc_01m7p56r9wf3jtg6dpvx1et023', threadId, 'A question.')}
+          anchorState="attached"
+          anchorText={null}
+          principalId={null}
+          active={useOpenThread() === threadId}
+          focused={false}
+          cardRef={() => {}}
+          onDeleteMessage={applied}
+          onStatus={applied}
+          onDeleteThread={applied}
+        />
+      </CommentOutboxProvider>
+    </section>
+  );
+}
+
+function showOpenThread(threadId: string) {
+  setBrowserBrainId(ROADMAP.brainId);
+  onTestFinished(() => {
+    emitOpenThread(null);
+    setBrowserBrainId(null);
+  });
+  const { rerender } = renderWithI18n(<ThreadCardInPanel threadId={threadId} closed={false} />);
+  act(() => emitOpenThread(threadId));
+  return {
+    closePanel: () => rerender(<ThreadCardInPanel threadId={threadId} closed />),
+    openPanel: () => rerender(<ThreadCardInPanel threadId={threadId} closed={false} />),
+    goToAnotherPage: () => rerender(<p>Another page</p>),
+  };
+}
 
 function onlyToast(): HTMLElement {
   const toasts = shownNoticeCards();
@@ -396,18 +444,12 @@ test('Open returns to the mentioned thread after a switch within its workspace',
   expect(shell.notifications.markReadBodies).toEqual([]);
 });
 
-test('Open routes within the brain without reading the mention before its thread is shown', async () => {
-  const runnerUrl = location.href;
-  history.replaceState(history.state, '', '/acme/roadmap/');
-  onTestFinished(() => history.replaceState(history.state, '', runnerUrl));
-  const navigations = recordDocumentNavigations();
-  act(() => switchBrainScope(brainScopeFromPath('/acme/roadmap/')));
-  const shell = await openShellAt('/acme/roadmap/');
+function answerThreadAsDeleted(threadId: string): void {
   const beneath = globalThis.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const pathname = new URL(input instanceof Request ? input.url : String(input), location.href)
       .pathname;
-    return pathname.endsWith(`/comments/${threadIdFor('thread-kim')}`)
+    return pathname.endsWith(`/comments/${threadId}`)
       ? Promise.resolve(
           Response.json(
             {
@@ -420,19 +462,21 @@ test('Open routes within the brain without reading the mention before its thread
         )
       : beneath(input, init);
   });
+}
+
+test('Open routes within the brain without reading the mention before its thread is shown', async () => {
+  const runnerUrl = location.href;
+  history.replaceState(history.state, '', '/acme/roadmap/');
+  onTestFinished(() => history.replaceState(history.state, '', runnerUrl));
+  const navigations = recordDocumentNavigations();
+  act(() => switchBrainScope(brainScopeFromPath('/acme/roadmap/')));
+  const shell = await openShellAt('/acme/roadmap/');
+  answerThreadAsDeleted(threadIdFor('thread-kim'));
   await waitFor(() => expect(shell.router.state.status).toBe('idle'));
   const before = navigations.all.length;
   await shell.poll(mention('kim'));
   await waitFor(() => onlyToast());
-  const pushed: string[] = [];
-  const pushState = history.pushState;
-  history.pushState = function (data, unused, url) {
-    pushed.push(String(url));
-    pushState.call(this, data, unused, url);
-  };
-  onTestFinished(() => {
-    history.pushState = pushState;
-  });
+  const pushed = recordPushedAddresses();
 
   await userEvent.click(within(onlyToast()).getByRole('button', { name: 'Open' }));
 
@@ -929,4 +973,165 @@ test('Shared with you does not reread on a feed poll with no file shared', async
   await waitFor(() => expect(toastTitle(onlyToast())).toBe('Alex mentioned you in Q3 plan'));
   await settled();
   expect(sharedFileReads()).toBe(before);
+});
+
+function openDesktopShellAt(path: string, options: Parameters<typeof renderCloudWebAt>[1]) {
+  const bridge = installDesktopBridgeStandIn({
+    windowKind: 'main',
+    otherMembers: {
+      signalThemeApplied: () => {},
+      editor: {
+        notifyBackgroundThrottle: () => {},
+        notifyViewMenuStateChanged: () => {},
+        notifyServerCapabilitiesChanged: () => {},
+        notifyActiveTargetChanged: () => {},
+      },
+    },
+  });
+  onTestFinished(cleanupCloudWeb);
+  const { notifications } = renderCloudWebAt(path, options, undefined, undefined, {
+    windowKind: 'main',
+  });
+  renderWithI18n(<BaseToaster />);
+  const readyPlace = async () => {
+    await waitFor(() =>
+      expect(bridge.requests.reports.at(-1)?.toasts?.workspaceId).toBe(ACME.workspaceId),
+    );
+    const place = bridge.requests.reports.at(-1)?.toasts;
+    if (!place) throw new Error('no workspace');
+    await waitFor(() => expect(bridge.listeningForToasts()).toBe(true));
+    window.focus();
+    expect(document.hasFocus()).toBe(true);
+    return place;
+  };
+  return { bridge, notifications, readyPlace };
+}
+
+function recordPushedAddresses(): readonly string[] {
+  const pushed: string[] = [];
+  const pushState = history.pushState;
+  history.pushState = function (data, unused, url) {
+    pushed.push(String(url));
+    pushState.call(this, data, unused, url);
+  };
+  onTestFinished(() => {
+    history.pushState = pushState;
+  });
+  return pushed;
+}
+
+function showBrainInAddressBar(path: string): void {
+  const runnerUrl = location.href;
+  history.replaceState(history.state, '', path);
+  onTestFinished(() => history.replaceState(history.state, '', runnerUrl));
+  act(() => switchBrainScope(brainScopeFromPath(path)));
+}
+
+const MENTIONED = 'Alex mentioned you in Q3 plan';
+const LAUNCH_MENTION = mention('launch', { brainId: LAUNCH.brainId, title: 'Launch list' });
+
+test.each(['/acme', '/acme/~/settings/members', '/acme/roadmap/'])(
+  'desktop at %s receives a mention once and opens it without polling the feed',
+  async (path) => {
+    const inBrain = path === '/acme/roadmap/';
+    if (inBrain) showBrainInAddressBar(path);
+    const { bridge, notifications, readyPlace } = openDesktopShellAt(path, {
+      workspaces: [ACME],
+      brains: [ROADMAP, LAUNCH],
+    });
+    const place = await readyPlace();
+    const batch = { place, items: [mention('desktop')], overflowed: false };
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    try {
+      expect(bridge.offerToast(batch)).toBe(false);
+    } finally {
+      focus.mockRestore();
+    }
+    for (const elsewhere of [
+      { ...place, account: { ...place.account, accountId: 'another' } },
+      { ...place, workspaceId: DOCS.workspaceId },
+    ])
+      expect(bridge.offerToast({ ...batch, place: elsewhere })).toBe(false);
+    const notice = page.getByRole('dialog', { name: MENTIONED });
+    await expect.element(notice).not.toBeInTheDocument();
+    act(() => {
+      expect(bridge.offerToast(batch)).toBe(true);
+    });
+    await expect.element(notice).toBeVisible();
+    if (inBrain) answerThreadAsDeleted(threadIdFor('thread-desktop'));
+    const pushed = recordPushedAddresses();
+    await notice.getByRole('button', { name: 'Open', exact: true }).click();
+    const landed = (brainId: string, threadId: string) => ({
+      kind: 'notice',
+      account: place.account,
+      workspaceId: ACME.workspaceId,
+      brainId,
+      subject: { kind: 'comment_thread', id: threadId },
+    });
+    if (inBrain) {
+      expect(pushed).toContain(`/acme/roadmap/?thread=${threadIdFor('thread-desktop')}`);
+      expect(bridge.requests.land).toEqual([]);
+      act(() => {
+        expect(bridge.offerToast({ ...batch, items: [LAUNCH_MENTION] })).toBe(true);
+      });
+      await page
+        .getByRole('dialog', { name: 'Alex mentioned you in Launch list' })
+        .getByRole('button', { name: 'Open', exact: true })
+        .click();
+      expect(bridge.requests.land).toEqual([landed(LAUNCH.brainId, threadIdFor('thread-launch'))]);
+    } else {
+      expect(bridge.requests.land).toEqual([
+        landed(ROADMAP.brainId, threadIdFor('thread-desktop')),
+      ]);
+    }
+    expect(notifications.listRequests).toEqual([]);
+  },
+);
+
+test.each([
+  ['a member', { workspaces: [ACME], brains: [ROADMAP] }],
+  [
+    'a guest of the brain',
+    { workspaces: [DOCS], brains: [{ ...ROADMAP, guestWorkspace: ACME, role: 'editor' as const }] },
+  ],
+])('on desktop %s gets a toast, unless its thread is on the screen', async (_reader, options) => {
+  showBrainInAddressBar('/acme/roadmap/');
+  const { bridge, readyPlace } = openDesktopShellAt('/acme/roadmap/', options);
+  const place = await readyPlace();
+  const thread = showOpenThread(threadIdFor('thread-open'));
+  const notice = page.getByRole('dialog', { name: MENTIONED });
+  const offer = () =>
+    act(() => {
+      expect(bridge.offerToast({ place, items: [mention('open')], overflowed: false })).toBe(true);
+    });
+  offer();
+  await expect.element(notice).not.toBeInTheDocument();
+  for (const leave of [thread.closePanel, thread.goToAnotherPage]) {
+    act(() => toast.clearAll());
+    await expect.element(notice).not.toBeInTheDocument();
+    thread.openPanel();
+    leave();
+    offer();
+    await expect.element(notice).toBeVisible();
+  }
+  answerThreadAsDeleted(threadIdFor('thread-open'));
+  const pushed = recordPushedAddresses();
+  await notice.getByRole('button', { name: 'Open', exact: true }).click();
+  expect(pushed).toContain(`/acme/roadmap/?thread=${threadIdFor('thread-open')}`);
+  expect(bridge.requests.land).toEqual([]);
+
+  thread.openPanel();
+  act(() => {
+    expect(
+      bridge.offerToast({
+        place,
+        items: [mention('open'), mention('other', { title: 'Launch list' })],
+        overflowed: false,
+      }),
+    ).toBe(true);
+  });
+  await expect
+    .element(page.getByRole('dialog', { name: 'Alex mentioned you in Launch list' }))
+    .toBeVisible();
+  await expect.element(notice).not.toBeInTheDocument();
 });

@@ -3,6 +3,8 @@ import { parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import { accountTokenOrThrow } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { type PollingState, pollInterval } from '@inkeep/openknowledge-core/cloud-constants';
+import type { OkNotificationToast } from '@inkeep/openknowledge-core/desktop-bridge';
+import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
   INBOX_NOTIFICATION_EVENT_NAMES,
   type InboxNotificationEventName,
@@ -64,7 +66,12 @@ export interface HostedNotificationPollDeps {
   readonly marks: HostedNotificationMarks;
   readonly notifications: Pick<DesktopNotifications, 'show'>;
   readonly badge: { setUnread(count: number): void };
-  readonly focusedBrain: () => string | null;
+  readonly accountLeft: (origin: string, accountId: string) => boolean;
+  readonly focusedWindow: () =>
+    | (Pick<OkNotificationToast, 'place'> & {
+        offer(toast: OkNotificationToast): Promise<boolean>;
+      })
+    | null;
   readonly pollingState: () => PollingState;
   readonly brainName: (brainUrl: string) => string | null;
   readonly now: () => number;
@@ -216,46 +223,76 @@ export function createHostedNotificationPoll(
     }
   };
 
-  const focusedBrainUrl = (): string | null => {
-    const focused = deps.focusedBrain();
-    return focused === null ? null : (parseCloudBrainUrl(focused)?.projectUrl ?? null);
-  };
+  const stoppedOrLeft = (origin: string, accountId: string): boolean =>
+    state === 'stopped' || deps.accountLeft(origin, accountId);
 
-  const announce = (
+  const announce = async (
     origin: string,
     read: ArrivalsRead<NotificationItem>,
     accountId: string,
-  ): void => {
+  ): Promise<void> => {
     const now = deps.now();
-    const focusedBrain = focusedBrainUrl();
-    const latestBySubject = new Map<string, FreshNotification>();
-    let count = 0;
-    for (const item of read.items.toReversed()) {
+    const focused = deps.focusedWindow();
+    const foreground = new Set<NotificationItem>();
+    const fresh: FreshNotification[] = [];
+    for (const item of read.items) {
       if (now - Date.parse(item.updatedAt) > HOSTED_NOTIFICATION_BANNER_MAX_AGE_MS) continue;
-      const brainUrl = brainUrlOf(origin, item.brainId);
-      if (brainUrl !== null && brainUrl === focusedBrain) continue;
       const { eventName } = item;
       if (!isKnownEventName(eventName)) continue;
       const subject = notificationSubject(item);
       if (subject === null || !notificationInterrupts({ eventName, subject })) continue;
+      fresh.push({ item, eventName, subject, projectUrl: brainUrlOf(origin, item.brainId) });
+      if (
+        focused !== null &&
+        focused.place.account.server === origin &&
+        focused.place.account.accountId === accountId &&
+        focused.place.workspaceId === item.workspaceId
+      )
+        foreground.add(item);
+    }
+    const handled =
+      focused !== null &&
+      foreground.size > 0 &&
+      (await focused.offer({
+        place: focused.place,
+        items: [...foreground],
+        overflowed: read.overflowed,
+      }));
+    if (stoppedOrLeft(origin, accountId)) return;
+    const latestBySubject = new Map<string, FreshNotification>();
+    let count = 0;
+    for (const candidate of fresh.toReversed()) {
+      const { item, subject } = candidate;
+      if (handled && foreground.has(item)) continue;
       count += 1;
       const key = JSON.stringify([item.brainId, subject.kind, subject.id]);
       const shown = latestBySubject.get(key);
       if (shown !== undefined && isMention(shown.item) && !isMention(item)) continue;
       latestBySubject.delete(key);
-      latestBySubject.set(key, { item, eventName, subject, projectUrl: brainUrl });
+      latestBySubject.set(key, candidate);
     }
     if (latestBySubject.size === 0) return;
     if (read.overflowed || latestBySubject.size > HOSTED_NOTIFICATION_BANNERS_PER_POLL) {
       const [workspaceId, ...others] = new Set(
         [...latestBySubject.values()].map(({ item }) => item.workspaceId),
       );
-      const path =
-        workspaceId === undefined || others.length > 0 ? '/' : workspacePathById(workspaceId);
+      const server = parseCloudServer(origin);
       deps.notifications.show({
         subject: HOSTED_NOTIFICATION_SUMMARY_SUBJECT,
         content: { kind: 'hosted-summary', count },
-        target: { kind: 'browser', url: new URL(path, origin).href },
+        target:
+          workspaceId === undefined || others.length > 0 || server === undefined
+            ? { kind: 'app' }
+            : {
+                kind: 'landing',
+                target: {
+                  kind: 'notice',
+                  account: { server, accountId },
+                  workspaceId,
+                  brainId: null,
+                  subject: { kind: 'workspace', id: workspaceId },
+                },
+              },
       });
       return;
     }
@@ -305,18 +342,25 @@ export function createHostedNotificationPoll(
             unread = count;
           },
         );
-        if (state !== 'stopped') {
-          deps.marks.write(origin, accountId, read.mark);
-          announce(origin, read, accountId);
+        if (stoppedOrLeft(origin, accountId)) return { kind: 'account-unavailable' };
+        try {
+          await announce(origin, read, accountId);
+        } finally {
+          if (!stoppedOrLeft(origin, accountId)) deps.marks.write(origin, accountId, read.mark);
         }
+        if (stoppedOrLeft(origin, accountId)) return { kind: 'account-unavailable' };
       } catch (error) {
+        if (stoppedOrLeft(origin, accountId)) return { kind: 'account-unavailable' };
         warn('arrivals', error);
         if (unread === undefined && publicApiRefusalSentRetryAfter(error))
           return { kind: 'count-unavailable' };
       }
       if (unread !== undefined) return { kind: 'counted', unread };
     }
-    return countUnread(client);
+    const count = await countUnread(client);
+    return accountId !== null && stoppedOrLeft(origin, accountId)
+      ? { kind: 'account-unavailable' }
+      : count;
   };
 
   const settle = (outcome: HostedNotificationPollOutcome): void => {

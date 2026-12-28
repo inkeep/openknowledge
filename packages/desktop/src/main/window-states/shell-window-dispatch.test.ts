@@ -29,6 +29,7 @@ function rig(kind: 'main' | 'note' | 'terminal' | 'lone-file' = 'main') {
   const dispatch = shellWindowDispatch({
     registry: writer.registry,
     states,
+    toastResult: () => {},
     endpoint: { current: () => ({ state: 'none-yet' }) },
   });
   return { dispatch, event, states };

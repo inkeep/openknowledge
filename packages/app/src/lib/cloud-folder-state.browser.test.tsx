@@ -9,8 +9,7 @@ import {
   DESKTOP_CLOUD_SERVER,
   openDesktopWindow,
 } from '@/cloud-web/desktop-window/desktop-window.test-helper';
-import { shellWindowOf } from '@/cloud-web/desktop-window/start-desktop-window';
-import { windowBridge } from '@/cloud-web/desktop-window/window-bridge';
+import { shellWindowOf, windowBridge } from '@/cloud-web/desktop-window/window-bridge';
 import { _resetAppliedWindowView, appliedWindowView } from './applied-window-report';
 import { _resetCloudFolderState, getCloudFolderState } from './cloud-folder-state';
 import {

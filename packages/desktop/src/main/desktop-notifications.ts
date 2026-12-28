@@ -55,6 +55,7 @@ export type DesktopNotificationContent =
   | { readonly kind: 'download-failed'; readonly fileName: string; readonly project: string };
 
 export type DesktopNotificationTarget =
+  | { readonly kind: 'app' }
   | {
       readonly kind: 'project';
       readonly projectKey: string;
@@ -88,6 +89,7 @@ export function landingTargetOf(target: DesktopNotificationTarget): WindowTarget
         ? { kind: 'brain', brain }
         : { kind: 'brain', brain, destination: brainDestinationOf(target.open) };
     }
+    case 'app':
     case 'browser':
       return null;
   }

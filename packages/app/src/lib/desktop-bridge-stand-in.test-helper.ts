@@ -22,6 +22,7 @@ import type {
   NameRecentsRequest,
   OkDesktopBridge,
   OkDesktopWindowKind,
+  OkNotificationToast,
   OkOnboardingToastPayload,
   OkStateSnapshot,
   OkUpdateDownloadedInfo,
@@ -161,6 +162,8 @@ export interface DesktopBridgeStandIn {
   sendAboutChanged(): void;
   sendDeleted(event: BrainDeletedEvent): void;
   sendOpenEvent(event: BrainOpenEvent): void;
+  offerToast(payload: OkNotificationToast): boolean;
+  listeningForToasts(): boolean;
   sendOnboardingToast(payload: OkOnboardingToastPayload): void;
   sendTarget(target: WindowTarget): number;
   holdRefusals(): () => void;
@@ -218,6 +221,7 @@ export function installDesktopBridgeStandIn(
   const answers = options.answers ?? {};
   const deleted = listenersOf<BrainDeletedEvent>();
   const openEvents = listenersOf<BrainOpenEvent>();
+  let offerToast: ((payload: OkNotificationToast) => boolean) | undefined;
   const onboardingToasts = listenersOf<OkOnboardingToastPayload>();
   const targets = listenersOf<WindowTargetDelivery>();
   const aboutChanges = listenersOf<void>();
@@ -378,6 +382,12 @@ export function installDesktopBridgeStandIn(
       ),
     },
     shellWindow: {
+      onNotificationToast(listener) {
+        offerToast = listener;
+        return () => {
+          offerToast = undefined;
+        };
+      },
       report: async ({ page, ...report }) => {
         requests.reports.push(report);
         if (page !== undefined) requests.pages.push(page);
@@ -465,6 +475,8 @@ export function installDesktopBridgeStandIn(
     sendOpenEvent: openEvents.send,
     sendDeleted: deleted.send,
     sendOnboardingToast: onboardingToasts.send,
+    listeningForToasts: () => offerToast !== undefined,
+    offerToast: (toast) => offerToast?.(toast) ?? false,
     sendTarget: (target) => {
       deliveries += 1;
       targets.send({ target, delivery: deliveries });

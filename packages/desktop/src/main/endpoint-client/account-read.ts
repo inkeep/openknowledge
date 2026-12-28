@@ -42,6 +42,14 @@ export function accountIdFor(account: SignedInAccount, brainUrl: string): string
     : null;
 }
 
+export function accountHasLeft(
+  account: SignedInAccount,
+  origin: string,
+  accountId: string,
+): boolean {
+  return account.status !== 'unknown' && accountIdFor(account, origin) !== accountId;
+}
+
 export function cloudAccountOf(account: SignedInAccount): CloudAccountRef | null {
   if (account.status !== 'signed-in') return null;
   const server = parseCloudServer(account.cloudOrigin);

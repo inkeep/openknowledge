@@ -48,9 +48,10 @@ import type {
   ReportBundleLevel,
 } from './logger-types.ts';
 import type { PlaceKey } from './names/keys.ts';
-import type { CloudServer } from './names/references.ts';
+import type { CloudPlaceRef, CloudServer } from './names/references.ts';
 import type { BrainAudience } from './public-api/brain-permissions.ts';
 import type { PublicApiClient } from './public-api/client.ts';
+import type { NotificationItem } from './public-api/schemas.ts';
 import type { FileOpsCapabilities } from './schemas/api/_envelope.ts';
 import type { AcpCatalogSuccess } from './schemas/api/acp-catalog.ts';
 import type { UploadIntake, UploadLimits, UploadPlacement } from './schemas/api/uploads.ts';
@@ -3818,7 +3819,14 @@ export interface OkLocalBrainsBridge {
   onOpenEvent(listener: (event: BrainOpenEvent) => void): OkUnsubscribe;
 }
 
+export interface OkNotificationToast {
+  readonly place: CloudPlaceRef;
+  readonly items: readonly NotificationItem[];
+  readonly overflowed: boolean;
+}
+
 export interface OkShellWindowBridge {
+  onNotificationToast(listener: (toast: OkNotificationToast) => boolean): OkUnsubscribe;
   report(report: WindowReport): Promise<void>;
   readonly localEndpoint: LocalEndpointSource;
 }

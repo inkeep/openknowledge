@@ -9,6 +9,7 @@ import type {
   OkHeldChat,
   OkMcpWiringShowPayload,
   OkNoteWindowMainAction,
+  OkNotificationToast,
   OkOnboardingToastPayload,
   OkUpdateDownloadedInfo,
   OkUpdateDownloadProgressInfo,
@@ -81,6 +82,9 @@ export interface EventChannels {
   'ok:local-brains:open-event': { payload: BrainOpenEvent };
   'ok:shell-window:local-endpoint': { payload: LocalEndpointRead };
   'ok:shell-window:native-fullscreen': { payload: boolean };
+  'ok:shell-window:notification-toast': {
+    payload: { toast: OkNotificationToast; delivery: number; expiresAt: number };
+  };
   'ok:landing:target': { payload: WindowTargetDelivery };
   'ok:agents:open-held-chat': { payload: OkHeldChat };
 }

@@ -13,8 +13,7 @@ import { shellBrainPath } from '../shell-paths';
 import { useAddressCloudBrain } from '../use-address-cloud-brain';
 import { usePresentedRoute } from '../use-shell-location';
 import { useSettledWindowTarget } from './settled-window-target';
-import { shellWindowOf } from './start-desktop-window';
-import { windowBridge } from './window-bridge';
+import { shellWindowOf, windowBridge } from './window-bridge';
 import {
   type Lookup,
   presentsBrainContent,

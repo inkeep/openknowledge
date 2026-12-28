@@ -1,7 +1,4 @@
-import type {
-  OkDesktopBridge,
-  OkShellWindowBridge,
-} from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { QueryClient } from '@tanstack/react-query';
 import type { RouterHistory } from '@tanstack/react-router';
 import {
@@ -31,6 +28,7 @@ import { recheckShellAccountSession } from '../shell-data';
 import { signInSettling } from './sign-in-action';
 import { askThisComputerWhoIsSignedIn } from './this-computer-account';
 import { windowBackgroundHost } from './window-background-host';
+import { shellWindowOf } from './window-bridge';
 import { shellWindowKindOf } from './window-kind';
 import { holdDesktopWindowRouter } from './window-router';
 import { openStartTarget, receiveWindowTargets, type WindowTargetInbox } from './window-targets';
@@ -45,12 +43,6 @@ export interface DesktopWindowStart {
   readonly windowKind: ShellWindowKind;
   readonly router: ShellRouter;
   readonly targets: WindowTargetInbox | null;
-}
-
-export function shellWindowOf(bridge: OkDesktopBridge): OkShellWindowBridge {
-  if (bridge.shellWindow === undefined)
-    throw new Error('This desktop window has no shell window bridge.');
-  return bridge.shellWindow;
 }
 
 export function installDesktopWindowClients(

@@ -5,6 +5,7 @@ import {
   ACCOUNT_SETTLE_LIMIT_MS,
   type AccountRead,
   type AccountReadDeps,
+  accountHasLeft,
   accountIdFor,
   createAccountRead,
   type MainEndpointSource,
@@ -238,6 +239,20 @@ describe('the account a brain is kept under', () => {
     expect(accountIdFor(signedInHere, brainOn('https://other-cloud.example'))).toBeNull();
     expect(accountIdFor({ status: 'signed-out' }, brainOn(CLOUD_ORIGIN))).toBeNull();
     expect(accountIdFor({ status: 'unknown' }, brainOn(CLOUD_ORIGIN))).toBeNull();
+  });
+
+  test.each([
+    ['still signed in', signedInHere, false],
+    ['not readable', { status: 'unknown' }, false],
+    ['signed out', { status: 'signed-out' }, true],
+    ['replaced by another account', { ...signedInHere, accountId: 'usr_other' }, true],
+    [
+      'signed in to another Cloud server',
+      { ...signedInHere, cloudOrigin: 'https://other-cloud.example' },
+      true,
+    ],
+  ] as const)('whether an account that is %s has left', (_state, account, left) => {
+    expect(accountHasLeft(account, CLOUD_ORIGIN, SIGNED_IN.accountId)).toBe(left);
   });
 });
 

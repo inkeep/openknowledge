@@ -4,6 +4,7 @@ import type {
   OkLandingBridge,
   OkLocalBrainsBridge,
   OkLoneFileBridge,
+  OkShellWindowBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 
 export function windowBridge(): OkDesktopBridge {
@@ -15,6 +16,10 @@ export function windowBridge(): OkDesktopBridge {
 function member<T>(value: T | undefined, name: string): T {
   if (value === undefined) throw new Error(`This desktop window has no ${name} bridge.`);
   return value;
+}
+
+export function shellWindowOf(bridge: OkDesktopBridge): OkShellWindowBridge {
+  return member(bridge.shellWindow, 'shellWindow');
 }
 
 export function localBrainsBridge(): OkLocalBrainsBridge {

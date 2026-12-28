@@ -93,7 +93,7 @@ async function sharedFilesForArrival(
   return cachedSharedFiles(accountId);
 }
 
-function quietNotifications(
+export function quietNotifications(
   accountId: string,
   listedBrainId: string | undefined,
 ): QuietNotification {
