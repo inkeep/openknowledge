@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
@@ -7,6 +8,8 @@ import { dynamicActivate } from '@/lib/activate-locale';
 import type { SettingsApiTrashEntry } from '@/lib/data/settings-api.test-helper';
 import { activatePseudoLocale } from '@/lib/dev-pseudo-locale';
 import { i18n } from '@/lib/i18n';
+import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
+import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import type { AwarenessUser } from '@/presence/identity';
 import { paneButton } from './pane-window.test-helper';
 import { expectOnScreen, openWebWindow } from './web-window.test-helper';
@@ -14,6 +17,10 @@ import { expectOnScreen, openWebWindow } from './web-window.test-helper';
 vi.mock('@inkeep/openknowledge-core/utils/github-stars', () => ({
   getGitHubStars: async () => 1234,
 }));
+
+vi.mock(import('@/lib/local-brain-folder'), { spy: true });
+
+routeQueryFocusToReturns(focusManager);
 
 const DOCUMENTS = { 'note.md': 'A note.', 'second.md': 'A second page.' };
 const header = page.getByRole('banner', { name: 'Application', exact: true });
@@ -147,7 +154,7 @@ async function tabThroughZones(): Promise<string[]> {
 
 test('the web page keeps its header first for the keyboard and clear of Files, the tabs and the editor, wide and on a phone, in English and in longer words', async () => {
   await openNote();
-  const english = ['Search brain', 'Settings', 'Resources', 'Agents'];
+  const english = ['Search Field Notes', 'Settings', 'Resources', 'Agents'];
   await expect.poll(headerNames).toEqual(english);
   await expectClearLayout();
   const zones = await tabThroughZones();
@@ -196,7 +203,7 @@ test('while the brain server does not answer, the web page says so in a notice, 
   const notice = page.getByText(/waiting for collab server/);
   await expect.element(notice).toBeVisible();
   connect();
-  await expect.element(headerButton('Search brain')).toBeVisible();
+  await expect.element(headerButton('Search Field Notes')).toBeVisible();
   await expect.element(notice).not.toBeInTheDocument();
   const files = page.getByRole('navigation', { name: 'File sidebar' });
   for (const name of ['New file', 'New folder', 'Tree view options'])
@@ -215,7 +222,9 @@ test('a narrowing web header folds Settings and Resources away beside a collabor
     await expectClearLayout();
   }
   await expect.element(moreActions).toBeVisible();
-  expect(headerNames()).toEqual(['Search brain', 'More actions', 'Editor', 'Agents']);
+  await expect
+    .poll(headerNames)
+    .toEqual(['Search Field Notes', 'More actions', 'Editor', 'Agents']);
   await moreActions.click();
   const panel = page.getByRole('dialog', { name: 'More actions', exact: true });
   await expect.element(panel.getByRole('button', { name: 'Follow Sam Lee' })).toBeVisible();
@@ -244,7 +253,7 @@ test('a narrowing web header folds Settings and Resources away beside a collabor
   expect(location.hash).toBe('#/note.md');
   await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
 
-  await headerButton('Search brain').click();
+  await headerButton('Search Field Notes').click();
   const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
   await expect.element(search.getByRole('combobox')).toHaveFocus();
   expect(document.title).toBe('note · Field Notes · OpenKnowledge');
@@ -258,13 +267,61 @@ test('a narrowing web header folds Settings and Resources away beside a collabor
 });
 
 test('the browser tab names the page alone until the name of its brain arrives', async () => {
-  const { promise: brainRecordRead, resolve: answerBrainRecord } = Promise.withResolvers<void>();
-  onTestFinished(() => answerBrainRecord());
-  await openWebWindow({ documents: DOCUMENTS, brainRecordRead });
+  const { promise: brainName, resolve: answerBrainName } = Promise.withResolvers<string>();
+  onTestFinished(() => answerBrainName('Field Notes'));
+  await openWebWindow({ documents: DOCUMENTS, readBrainName: () => brainName });
   await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
   await expect.poll(() => document.title).toBe('note · OpenKnowledge');
-  answerBrainRecord();
+  const files = page.getByRole('navigation', { name: 'File sidebar' });
+  await expect.element(headerButton('Search')).toBeVisible();
+  await expect.element(files.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
+  answerBrainName('Field Notes');
   await expect.poll(() => document.title).toBe('note · Field Notes · OpenKnowledge');
+  await expect.element(files.getByRole('button', { name: 'Field Notes' })).toBeVisible();
+  await expect.element(headerButton('Search Field Notes')).toBeVisible();
+});
+
+test('Files, Search and the tab name the folder only once the name of the brain could not be read, keep it while the name is read again, and show a hidden character in the name', async () => {
+  const folderRead = vi
+    .mocked(readShownLocalBrainFolder)
+    .mockResolvedValue({ contentDir: '/brain', pathSeparator: '/' });
+  onTestFinished(() => void folderRead.mockRestore());
+  const nameReads: PromiseWithResolvers<string>[] = [];
+  onTestFinished(() => {
+    for (const { resolve } of nameReads) resolve('Field Notes');
+  });
+  await openWebWindow({
+    documents: DOCUMENTS,
+    readBrainName: () => {
+      const read = Promise.withResolvers<string>();
+      nameReads.push(read);
+      return read.promise;
+    },
+  });
+  await expect.poll(() => folderRead.mock.settledResults).not.toEqual([]);
+  await expect.poll(() => nameReads.length).toBe(1);
+  await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
+  const files = page.getByRole('navigation', { name: 'File sidebar' });
+  const filesNamed = (name: string) => files.getByRole('button', { name, exact: true });
+  await expect.element(headerButton('Search')).toBeVisible();
+  await expect.element(filesNamed('Files')).toBeVisible();
+  expect(document.title).toBe('note · OpenKnowledge');
+
+  nameReads[0]?.reject(new TypeError('Failed to fetch'));
+  await expect.element(headerButton('Search brain')).toBeVisible();
+  await expect.element(filesNamed('brain')).toBeVisible();
+  await expect.poll(() => document.title).toBe('note · brain · OpenKnowledge');
+
+  const titles: string[] = [];
+  const titleChanges = new MutationObserver(() => titles.push(document.title));
+  onTestFinished(() => titleChanges.disconnect());
+  titleChanges.observe(document.head, { childList: true, characterData: true, subtree: true });
+  window.dispatchEvent(new Event('focus'));
+  await expect.poll(() => nameReads.length).toBe(2);
+  nameReads[1]?.resolve('Field\u202eNotes');
+  await expect.element(headerButton('Search Field\\u202eNotes')).toBeVisible();
+  await expect.element(filesNamed('Field\\u202eNotes')).toBeVisible();
+  await expect.poll(() => titles).toEqual(['note · Field\\u202eNotes · OpenKnowledge']);
 });
 
 test('the browser tab of a file opened on its own names the file', async () => {
@@ -274,6 +331,7 @@ test('the browser tab of a file opened on its own names the file', async () => {
 });
 
 const SAME_IN_CHINESE = [
+  'Field Notes',
   'OpenKnowledge',
   'Markdown',
   'GitHub',
@@ -348,6 +406,7 @@ test('in Chinese the page, the create page, Resources, the palette and the setti
     expect(english, surface).toEqual([]);
     expect(chinese, surface).toBeGreaterThan(10);
   };
+  await expect.element(page.getByRole('button', { name: '在 Field Notes 中搜索' })).toBeVisible();
   expectChineseOnly('the page');
   await page.getByTestId('editor-new-tab-button').click();
   await expect.element(page.getByTestId('empty-editor-state')).toBeVisible();

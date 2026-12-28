@@ -341,12 +341,11 @@ function FileSidebarInner() {
 
   const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
   const shownBrain = useShownBrain();
-  const shownBrainName = useShownBrainName();
   const workspace = useBrain();
   const offersSyncedReveal = useSyncedFolderActive() && workspace === null;
   const emptySpaceRevealAvailable = workspace !== null || offersSyncedReveal;
   const brainName =
-    shownBrainName || workspace?.contentDir.split('/').filter(Boolean).pop() || t`Files`;
+    useShownBrainName(workspace?.contentDir.split('/').filter(Boolean).pop()) || t`Files`;
   const handoffInstallStates = useInstalledAgents().states;
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
   const emptySpaceHandoffInput = buildBrainScopedHandoffInput({ workspace });

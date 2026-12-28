@@ -16,7 +16,7 @@ import {
 import { LOCAL_BRAIN_ALIAS } from '@inkeep/openknowledge-core/public-api-values';
 import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
-import { useSyncExternalStore } from 'react';
+import { createContext, use, useSyncExternalStore } from 'react';
 import type { AccountLinks } from '@/lib/account-links';
 import type { BrainOpenState } from './brain-open-store';
 import {
@@ -63,8 +63,15 @@ export function subscribeBrowserBrain(listener: () => void): () => void {
   };
 }
 
+export const LocalBrowserBrainNameContext = createContext<string | null | undefined>(undefined);
+
 export function useBrowserBrainName(): string | null {
-  return useSyncExternalStore(subscribeBrowserBrain, getBrowserBrainName, getBrowserBrainName);
+  const name = useSyncExternalStore(
+    subscribeBrowserBrain,
+    getBrowserBrainName,
+    getBrowserBrainName,
+  );
+  return use(LocalBrowserBrainNameContext) ?? name;
 }
 
 export function setBrowserBrainId(brainId: string | null): void {

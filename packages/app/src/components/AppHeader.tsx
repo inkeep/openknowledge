@@ -2,7 +2,6 @@ import { parseManagedArtifactName } from '@inkeep/openknowledge-core/constants/c
 import { APP_HEADER_HEIGHT } from '@inkeep/openknowledge-core/constants/chrome';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { useLingui } from '@lingui/react/macro';
-import { useQuery } from '@tanstack/react-query';
 import {
   type ReactNode,
   type Ref,
@@ -42,11 +41,7 @@ import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { documentTitle, useEditorTitle } from '@/editor/document-title';
 import { useTrailingOverflow } from '@/hooks/use-trailing-overflow';
-import {
-  brainCapabilities,
-  useLocalFilesConfirmed,
-  useServerServesSearch,
-} from '@/lib/brain-capabilities';
+import { brainCapabilities, useServerServesSearch } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
@@ -64,8 +59,7 @@ import { NotificationBell } from '@/notifications/NotificationBell';
 import { useHostedWorkspaceInbox } from '@/notifications/use-hosted-notifications';
 import { PresenceBar } from '@/presence/PresenceBar';
 import { usePresence } from '@/presence/use-presence';
-import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
-import { type BrainSettingsPlace, useKnownSettingsPlace } from '@/settings/root/settings-root';
+import { useKnownSettingsPlace } from '@/settings/root/settings-root';
 import {
   openBrainSettingsPanel,
   useBrainSettingsPanel,
@@ -235,17 +229,13 @@ function HostActionsClaim({ claim }: { claim: () => () => void }) {
   return null;
 }
 
-function LocalDocumentTitle({ place }: { place: BrainSettingsPlace }) {
+function LocalDocumentTitle({ brainName }: { brainName: string | null }) {
   const { t } = useLingui();
   const { activeTarget } = useDocumentContext();
   const editorTitle = useEditorTitle(activeTarget);
   const { open } = useBrainSettingsPanel();
-  const { data: brainName } = useQuery({
-    ...localBrainRecordReadOptions(place),
-    enabled: useLocalFilesConfirmed(),
-    select: (brain) => escapeNameForDisplay(brain.name),
-  });
-  return <title>{documentTitle(open ? t`Settings` : editorTitle, brainName ?? null)}</title>;
+  const name = brainName === null ? null : escapeNameForDisplay(brainName);
+  return <title>{documentTitle(open ? t`Settings` : editorTitle, name)}</title>;
 }
 
 function LocalFileTitle() {
@@ -282,13 +272,11 @@ function AppHeaderBar({
   const foldsBadges = isElectronHost && desktopBridge.platform !== 'darwin';
   const shownBrain = useShownBrain();
   const shownFolder = useShownLocalBrainFolder();
-  const shownBrainName = useShownBrainName();
   const project = useBrain();
   const place = useKnownSettingsPlace();
-  const brainName =
-    hostBrainName ??
-    shownBrainName ??
-    (project === null ? null : extractFolderBasename(project.contentDir) || null);
+  const folderName = project && extractFolderBasename(project.contentDir);
+  const shownBrainName = useShownBrainName(folderName || null);
+  const brainName = hostBrainName ?? shownBrainName;
   const [syncDotShown, setSyncDotShown] = useState(false);
   const canStartSync =
     desktopBridge !== undefined &&
@@ -530,7 +518,7 @@ function AppHeaderBar({
   return (
     <AppHeaderFrame ref={setHeader}>
       {!isElectronHost && !singleFile && place?.brain.host === 'device' && (
-        <LocalDocumentTitle place={place} />
+        <LocalDocumentTitle brainName={brainName} />
       )}
       {localFileHost === 'browser' && <LocalFileTitle />}
       <div

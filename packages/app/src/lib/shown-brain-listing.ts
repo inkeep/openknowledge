@@ -1,5 +1,7 @@
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
 import { useQuery } from '@tanstack/react-query';
+import { use } from 'react';
+import { LocalBrowserBrainNameContext } from './brain-capabilities';
 import { type ShownBrain, useShownBrain } from './brain-scope';
 import { queryClient } from './data/query-client';
 import { listedLocalBrain, thisComputerBrainsReadOptions } from './data/this-computer-brains';
@@ -21,10 +23,12 @@ export function useListedLocalBrains(load: boolean): readonly LocalListedBrain[]
   return useQuery({ ...thisComputerBrainsReadOptions(), enabled: load }, queryClient).data;
 }
 
-export function useShownBrainName(): string | null {
+export function useShownBrainName(folderName: string | null = null): string | null {
   const shown = useShownBrain();
   const listed = useShownLocalBrainListing();
-  return shown?.kind === 'cloud' ? shown.name : (listed?.name ?? null);
+  const browserName = use(LocalBrowserBrainNameContext);
+  if (browserName !== undefined) return browserName;
+  return shown?.kind === 'cloud' ? shown.name : (listed?.name ?? folderName);
 }
 
 export function useShownLocalBrainFolder({ load = false } = {}): string | null {

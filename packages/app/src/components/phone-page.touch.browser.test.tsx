@@ -97,7 +97,7 @@ test('on a phone fields are large enough that iOS does not zoom, table words sta
 
   await tap(page.getByRole('button', { name: /^Show Files \(/ }));
   const files = page.getByRole('region', { name: 'Files', exact: true });
-  const brain = files.getByText('brain', { exact: true });
+  const brain = files.getByText('Field Notes', { exact: true });
   await expect.element(brain).toBeVisible();
   expect(
     files.getByRole('button', { name: 'Back to editor' }).element().getBoundingClientRect().right,

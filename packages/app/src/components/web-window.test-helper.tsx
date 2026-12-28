@@ -56,7 +56,7 @@ interface WebWindowOptions {
   readonly viewport?: { readonly width: number; readonly height: number };
   readonly threadServer?: BrainThreadServer;
   readonly connected?: Promise<void>;
-  readonly brainRecordRead?: Promise<void>;
+  readonly readBrainName?: () => Promise<string>;
   readonly singleFile?: boolean;
   readonly trash?: readonly SettingsApiTrashEntry[];
 }
@@ -66,7 +66,7 @@ export async function openWebWindow({
   viewport = { width: 1280, height: 800 },
   threadServer = brainThreadServer({ threads: [], maxThreads: 4 }),
   connected,
-  brainRecordRead,
+  readBrainName = async () => 'Field Notes',
   singleFile = false,
   trash = [],
 }: WebWindowOptions): Promise<void> {
@@ -120,15 +120,13 @@ export async function openWebWindow({
     if (pathname.endsWith('/files')) return Response.json(filesListedAt(listed, url));
     if (pathname.endsWith('/skills'))
       return Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} });
-    if (/^\/v1\/brains\/[^/]+$/.test(pathname)) {
-      await brainRecordRead;
+    if (/^\/v1\/brains\/[^/]+$/.test(pathname))
       return Response.json({
         kind: 'local',
         id: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd',
-        name: 'Field Notes',
+        name: await readBrainName(),
         folder: '/brain',
       });
-    }
     if (pathname === '/v1/local/agents/installed') return Response.json({});
     if (pathname === '/v1/local/doc-notices')
       return Response.json({ items: [], nextCursor: null, totalCount: 0 });
