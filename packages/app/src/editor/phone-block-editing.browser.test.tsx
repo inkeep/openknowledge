@@ -216,3 +216,19 @@ function editNatively(command: 'insertParagraph' | 'insertText', value?: string)
   // oxlint-disable-next-line typescript/no-deprecated -- execCommand runs the browser's own editing on the current selection, the DOM change a phone keyboard leaves for the editor to read
   document.execCommand(command, false, value);
 }
+
+test('a letter taken off the end of a link, which Android reports late, is typed anew in the link', async () => {
+  const { editor, show, markdown } = openOnPhone(PHONES.Android);
+  show('see the [guidd](https://example.com/guide)\n');
+  act(() => void editor.commands.setTextSelection(editor.state.doc.content.size - 1));
+  const textRightAfter = vi.fn(() => editor.state.doc.textContent);
+  editor.view.dom.addEventListener('beforeinput', () => setTimeout(textRightAfter), { once: true });
+
+  const key = { type: 'keyDown', key: 'Unidentified', windowsVirtualKeyCode: 229 } as const;
+  await cdp().send('Input.dispatchKeyEvent', { ...key, commands: ['deleteBackward'] });
+  await expect.poll(() => editor.state.doc.textContent).toBe('see the guid');
+  expect(textRightAfter).toHaveReturnedWith('see the guidd');
+  await userEvent.keyboard('e now');
+
+  expect(markdown()).toBe('see the [guide](https://example.com/guide) now\n');
+});

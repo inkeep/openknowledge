@@ -18,7 +18,7 @@ import { isCodeTextblock, rangeHasCodeMark } from './literal-text-context';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
 const WHITESPACE_CLASS = '\\u0000-\\u0020\\u00A0\\u1680\\u180E\\u2000-\\u2029\\u205F\\u3000';
-const WHITESPACE_SPLIT = new RegExp(`[${WHITESPACE_CLASS}]`);
+export const WHITESPACE = new RegExp(`[${WHITESPACE_CLASS}]`);
 const TRAILING_WHITESPACE = new RegExp(`[${WHITESPACE_CLASS}]$`);
 
 const LINK_MARK = 'link';
@@ -61,7 +61,7 @@ function detectCandidates(doc: ProseMirrorNode, transform: Transform): LinkifyCa
     if (!textBlock || !textBeforeWhitespace) continue;
     if (isCodeTextblock(textBlock.node)) continue;
 
-    const words = textBeforeWhitespace.split(WHITESPACE_SPLIT).filter(Boolean);
+    const words = textBeforeWhitespace.split(WHITESPACE).filter(Boolean);
     const lastWord = words[words.length - 1];
     if (!lastWord) continue;
 

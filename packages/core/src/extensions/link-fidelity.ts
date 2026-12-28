@@ -1,5 +1,6 @@
 import { getAttributes } from '@tiptap/core';
 import Link from '@tiptap/extension-link';
+import { Selection } from '@tiptap/pm/state';
 import { SAFE_URL_SCHEMES } from '../markdown/safe-url.ts';
 
 const ALLOWED_LINK_SCHEMES: ReadonlySet<string> = new Set(SAFE_URL_SCHEMES.map((s) => `${s}:`));
@@ -21,6 +22,7 @@ const DERIVATION_ERROR = 'LinkFidelity must be derived from the Link extension';
 
 export const LinkFidelity = Link.extend({
   priority: 60,
+  inclusive: false,
 
   addOptions() {
     const inherited = this.parent?.();
@@ -78,7 +80,12 @@ export const LinkFidelity = Link.extend({
         const written: typeof attributes & { linkStyle?: LinkStyle } = leadsElsewhere
           ? { ...attributes, linkStyle: 'inline' }
           : attributes;
-        return setLink(written)(props);
+        if (!setLink(written)(props)) return false;
+        const { tr, dispatch } = props;
+        if (dispatch && !tr.selection.empty) {
+          tr.setSelection(Selection.near(tr.selection.$to, -1));
+        }
+        return true;
       },
     };
   },

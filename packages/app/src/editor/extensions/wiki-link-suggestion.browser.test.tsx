@@ -1,4 +1,4 @@
-import type { HeadingEntry } from '@inkeep/openknowledge-core';
+import { type HeadingEntry, LinkFidelity } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
@@ -126,7 +126,10 @@ function Frame({ host, children }: { host: Host; children: ReactNode }) {
   );
 }
 
-async function openNote(host: Host, extensions: Extensions = [StarterKit]): Promise<Editor> {
+async function openNote(
+  host: Host,
+  extensions: Extensions = [StarterKit.configure({ link: false }), LinkFidelity],
+): Promise<Editor> {
   enterHost(host);
   const created = new Editor({
     content: '<p></p>',

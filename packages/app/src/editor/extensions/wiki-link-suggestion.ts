@@ -519,7 +519,7 @@ function insertLink(
       return true;
     });
   if (markdownLink === null) chain.insertContent({ type: 'wikiLink', attrs }).run();
-  else chain.insertContent(markdownLink).unsetMark('link').run();
+  else chain.insertContent(markdownLink).run();
   return true;
 }
 

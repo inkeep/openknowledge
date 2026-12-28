@@ -652,7 +652,7 @@
       },
       "excludes": "link",
       "group": "",
-      "inclusive": true,
+      "inclusive": false,
       "spanning": true
     },
     "escapeMark": {

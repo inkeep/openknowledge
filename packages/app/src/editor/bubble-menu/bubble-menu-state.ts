@@ -78,7 +78,7 @@ export function assertNeverAddLinkAction(value: never): never {
 export function resolveAddLinkShortcutAction(editor: Editor): AddLinkShortcutAction | null {
   const { selection } = editor.state;
   if (selection.empty) {
-    if (!editor.isActive('link')) return null;
+    if (selection.$from.parentOffset > 0 && !editor.isActive('link')) return null;
     const markId = findMarkIdAt(editor.state, selection.from, 'link');
     return markId === null ? null : { kind: 'edit-link', markId };
   }

@@ -365,6 +365,7 @@ export function InternalLinkPropPanel({
           href: nextHref,
           ...(leadsElsewhere && { linkStyle: 'inline' satisfies LinkStyle }),
         })
+        .setTextSelection(live.to)
         .run();
       return;
     }

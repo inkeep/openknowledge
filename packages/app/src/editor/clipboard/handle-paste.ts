@@ -419,10 +419,9 @@ function linkifySelection(view: EditorView, href: string, source: ClipboardSourc
     const { state } = view;
     if (!canLinkSelection(state)) return false;
     const { from, to } = state.selection;
+    const tr = state.tr.addMark(from, to, state.schema.marks.link.create({ href }));
     view.dispatch(
-      state.tr
-        .addMark(from, to, state.schema.marks.link.create({ href }))
-        .setMeta(PREVENT_AUTOLINK_META, true),
+      tr.setSelection(TextSelection.create(tr.doc, to)).setMeta(PREVENT_AUTOLINK_META, true),
     );
     return true;
   } catch (err) {

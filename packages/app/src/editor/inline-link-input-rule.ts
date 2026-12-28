@@ -126,10 +126,7 @@ function collapseToLink(view: EditorView, { start, fullMatch, link }: TypedLink)
   const marks = state.doc.nodeAt(start)?.marks ?? [];
   const linked = linkedNode(state.schema, link, marks);
   try {
-    dispatchAsOwnUndoStep(
-      view,
-      state.tr.replaceRangeWith(start, end, linked).removeStoredMark(markType),
-    );
+    dispatchAsOwnUndoStep(view, state.tr.replaceRangeWith(start, end, linked));
   } catch (err) {
     console.warn('[inline-link-rule] collapse dispatch failed', { start, fullMatch }, err);
   }

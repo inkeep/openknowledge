@@ -781,7 +781,7 @@ describe('a dropped file whose link text someone edits while it uploads to the C
 
     await dropAt(editor, 'between two rules');
     await part.sent;
-    await typeInDroppedLink(editor, 0, 'my ');
+    await typeInDroppedLink(editor, 0, '{Shift>}{ArrowRight}{/Shift}my p');
     expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous', 'my parcel.dat']);
     part.refuse();
     await untilFailureShown();
@@ -801,15 +801,38 @@ describe('a dropped file whose link text someone edits while it uploads to the C
 
     await dropAt(editor, 'inside a paragraph');
     await part.sent;
-    await typeInDroppedLink(editor, DROPPED.length, ' v2');
-    expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous', 'parcel.dat v2']);
+    await typeInDroppedLink(editor, DROPPED.length, '{Backspace}t2');
+    expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous', 'parcel.dat2']);
     part.refuse();
     await untilFailureShown();
 
     expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous']);
     const after = pageOf(editor).markdown;
-    expect(after).toContain('parcel.dat v2');
-    expect(after.replace('parcel.dat v2', '')).toBe(before.markdown);
+    expect(after).toContain('parcel.dat2');
+    expect(after.replace('parcel.dat2', '')).toBe(before.markdown);
+
+    await userEvent.keyboard('b');
+    expect(editor.state.doc.textContent).toContain('parcel.dat2b');
+    expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous']);
+    editor.destroy();
+  });
+
+  test('what is typed where a refused upload took its link away is plain', async () => {
+    const cloud = cloudNaming(() => `docs/${DROPPED}`);
+    installQueue(cloud);
+    const part = partRefusedOnRelease(cloud);
+    const editor = mount(`${PREVIOUS}${PARAGRAPHS}`);
+
+    await dropAt(editor, 'inside a paragraph');
+    await part.sent;
+    await typeInDroppedLink(editor, DROPPED.length, '{Backspace}');
+    part.refuse();
+    await untilFailureShown();
+    expect(editor.state.doc.textContent).not.toContain('parcel');
+    await userEvent.keyboard('new');
+
+    expect(editor.state.doc.textContent).toContain('new');
+    expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous']);
     editor.destroy();
   });
 
@@ -821,16 +844,18 @@ describe('a dropped file whose link text someone edits while it uploads to the C
     await vi.waitFor(() =>
       expect(network.queue.jobForPath(`docs/${DROPPED}`)?.phase.kind).toBe('waiting'),
     );
-    await typeInDroppedLink(editor, DROPPED.length, ' v2');
+    await typeInDroppedLink(editor, DROPPED.length, '{Backspace}t2');
     network.goOnline();
     await vi.waitFor(() =>
       expect(network.queue.jobForPath('docs/parcel-1.dat')?.phase.kind).toBe('done'),
     );
     await tick();
+    await userEvent.keyboard('b enclosed');
 
     expect(linksIn(editor)).toEqual([
-      expect.objectContaining({ text: 'parcel.dat v2', href: 'parcel-1.dat' }),
+      expect.objectContaining({ text: 'parcel.dat2b', href: 'parcel-1.dat' }),
     ]);
+    expect(editor.state.doc.textContent).toContain('parcel.dat2b enclosed');
     editor.destroy();
   });
 });
@@ -1422,7 +1447,7 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
 
     await dropAt(editor, 'inside a paragraph');
     await part.sent;
-    await typeInDroppedLink(editor, DROPPED.length, ' v2');
+    await typeInDroppedLink(editor, DROPPED.length, '{Backspace}t2');
     collaboratorAppends(COLLABORATOR_EDIT);
     expect(editor.state.doc.textContent).toContain(`Southern coast${COLLABORATOR_EDIT}`);
     part.refuse();
@@ -1430,8 +1455,8 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
 
     expect(linksIn(editor)).toEqual([]);
     const after = pageOf(editor).markdown;
-    expect(after).toContain('parcel.dat v2');
-    expect(after.replace('parcel.dat v2', '')).toBe(
+    expect(after).toContain('parcel.dat2');
+    expect(after.replace('parcel.dat2', '')).toBe(
       before.replace('Southern coast', `Southern coast${COLLABORATOR_EDIT}`),
     );
     editor.destroy();

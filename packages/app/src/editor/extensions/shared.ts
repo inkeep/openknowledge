@@ -39,13 +39,13 @@ import { ImageReference } from './image-reference';
 import { InternalLink } from './internal-link';
 import { JsxComponent } from './jsx-component';
 import { JsxInline } from './jsx-inline';
+import { LinkEnd } from './link-end';
 import { LocalRenderDrag } from './local-render-drag';
 import { MarkdownCheckboxes } from './markdown-checkboxes';
 import { MathInline } from './math-inline';
 import { MentionSuggestionExtension } from './mention-suggestion';
 import { PageFolderDrop, takeDroppedFiles } from './page-file-drop';
 import { PastedFileUpload } from './pasted-file-upload';
-import { PastedLinkEnd } from './pasted-link-end';
 import { RawMdxFallback } from './raw-mdx-fallback';
 import { ReadOnlyPointerSelection } from './read-only-pointer-selection';
 import { RetargetedPressCaret } from './retargeted-press-caret';
@@ -127,7 +127,7 @@ export const sharedExtensions = [
   FileHandler.configure({ onDrop: takeDroppedFiles }),
   PastedCells,
   PastedFileUpload,
-  PastedLinkEnd,
+  LinkEnd,
   HeadingAnchors,
   HeadingCopyLink,
   TiptapFindReplace,

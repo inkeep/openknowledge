@@ -1,9 +1,10 @@
+import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import {
   renderWikiLink,
   type WikiLinkAttrs,
 } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
-import { Editor } from '@tiptap/core';
+import { Editor, isMacOS } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { createElement } from 'react';
@@ -21,6 +22,7 @@ import {
   mountClipboardEditor,
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
 import { createEditorClipboard } from '../../src/editor/clipboard/editor-clipboard';
+import { insertEmojiAtCaret } from '../../src/editor/components/EmojiInsertPopover';
 import { EditorContent } from '../../src/editor/EditorContent';
 import {
   insertLocal,
@@ -60,7 +62,7 @@ beforeEach(() => {
 
 type Shown =
   | string
-  | { readonly text: string; readonly href: string; readonly linkStyle: 'gfm-autolink' | 'inline' }
+  | { readonly text: string; readonly href: string; readonly linkStyle: LinkStyle }
   | { readonly formula: string; readonly sourceDelimiter: '$' | '$$' }
   | { readonly page: string };
 
@@ -919,7 +921,7 @@ describe('what stays as it was typed', () => {
 
     await type(' ');
 
-    expect(shown(editor)).toEqual([link('https://example.com ', 'https://example.org')]);
+    expect(shown(editor)).toEqual([link('https://example.com', 'https://example.org'), ' ']);
   });
 
   test('an address that lands while another field has the focus', async () => {
@@ -1149,6 +1151,862 @@ describe('words typed behind a pasted link stay out of it', () => {
     await type('x');
 
     expect(shown(editor)).toEqual([link('red guidexblue', GUIDE)]);
+  });
+});
+
+describe('the end of a link is closed', () => {
+  const GUIDE = 'https://example.com/guide';
+  const guide = link('guide', GUIDE);
+  const PAGE = `see the [guide](${GUIDE})`;
+  const LINE_END = isMacOS() ? '{Meta>}{ArrowRight}{/Meta}' : '{End}';
+
+  const press = (keys: string) => userEvent.keyboard(keys);
+
+  async function compose(...candidates: string[]): Promise<void> {
+    for (const text of candidates) {
+      const caret = { selectionStart: text.length, selectionEnd: text.length };
+      await cdp().send('Input.imeSetComposition', { text, ...caret });
+    }
+    await handOver(candidates.at(-1) ?? '');
+  }
+
+  function pastePlain(editor: Editor, text: string): void {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', text);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+  }
+
+  function select(editor: Editor, words: string): void {
+    const from = textPosition(editor, words);
+    editor.commands.setTextSelection({ from, to: from + words.length });
+  }
+
+  function someoneElse(page: Y.Doc, edit: (line: Y.XmlText) => void): void {
+    const theirs = new Y.Doc();
+    onTestFinished(() => theirs.destroy());
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(page));
+    const paragraph = theirs.getXmlFragment('default').get(0);
+    const line = paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
+    if (!(line instanceof Y.XmlText)) throw new Error('The page has no first paragraph');
+    edit(line);
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs), 'their edit');
+  }
+
+  test.each<[string, string, (editor: Editor) => unknown]>([
+    ['letters', 's', () => type('s')],
+    ['a space and words', ' by Ann', () => type(' by Ann')],
+    ['a period', '. Next', () => type('. Next')],
+    ['words after the arrow keys', 'x', () => press('{ArrowLeft}{ArrowRight}x')],
+    ['a composed word', '日本', () => compose('に', '日本')],
+    ['a letter with an accent', 'é', () => compose('´', 'é')],
+    ['an emoji from the picker', '🎉', (editor) => insertEmojiAtCaret(editor, '🎉')],
+    [
+      'a dash typed over the space',
+      '-',
+      async (editor) => {
+        await type(' ');
+        editor.commands.setTextSelection({
+          from: textPosition(editor, 'guide') + 5,
+          to: editor.state.selection.to,
+        });
+        await type('-');
+      },
+    ],
+    ['pasted plain text', ' and more', (editor) => pastePlain(editor, ' and more')],
+  ])('%s behind it', async (_what, typed, enter) => {
+    const { editor } = openPage(PAGE);
+
+    await enter(editor);
+
+    await expect.poll(() => shown(editor)).toEqual(['see the ', guide, typed]);
+    expect(saved(editor)).toBe(`${PAGE}${typed}\n`);
+  });
+
+  test('words behind it, after someone else changed the line', async () => {
+    const { editor, page } = openPage(PAGE);
+
+    someoneElse(page, (line) => line.insert(0, 'Please '));
+    await type(' first');
+
+    expect(shown(editor)).toEqual(['Please see the ', guide, ' first']);
+  });
+
+  test('a word composed in front of it in bold stays bold', async () => {
+    const { editor } = openPage(`[guide](${GUIDE})`);
+    editor.commands.setTextSelection(1);
+
+    await press('{ControlOrMeta>}b{/ControlOrMeta}');
+    await compose('に', '日本');
+
+    await expect.poll(() => saved(editor)).toBe(`**日本**[guide](${GUIDE})\n`);
+  });
+
+  test.each([
+    ['at the start of plain words', 'plain', 1],
+    ['inside the words of a link', `[guide](${GUIDE})`, 3],
+  ])('composing %s is left to the browser', async (_where, source, caret) => {
+    const { editor } = openPage(source);
+    editor.commands.setTextSelection(caret);
+    const onMarks = vi.fn();
+    editor.on('transaction', ({ transaction }) => transaction.storedMarksSet && onMarks());
+
+    await compose('に');
+
+    await expect.poll(() => editor.state.doc.textContent).toContain('に');
+    expect(onMarks).not.toHaveBeenCalled();
+  });
+
+  test('an arrow key with no open end beside the cursor sends nothing to the editor', async () => {
+    const { editor } = openPage(PAGE);
+    const onTransaction = vi.fn();
+    editor.on('transaction', onTransaction);
+
+    await press('{ArrowRight}');
+    expect(onTransaction).not.toHaveBeenCalled();
+    await press('{ArrowLeft}');
+    expect(onTransaction).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['that starts a line', `[guide](${GUIDE}) first`, []],
+    ['right behind a line break', `Start\\\n[guide](${GUIDE}) first`, ['Start', '<hardBreak>']],
+  ])('words in front of a link %s', async (_where, source, before) => {
+    for (const enter of [() => type('日本'), () => compose('に', '日本')]) {
+      const { editor } = openPage(source);
+      editor.commands.setTextSelection(textPosition(editor, 'guide'));
+
+      await enter();
+
+      await expect.poll(() => shown(editor)).toEqual([...before, '日本', guide, ' first']);
+    }
+  });
+
+  test('a word composed in front of it before the editor has heard where the caret went', async () => {
+    const { editor } = openPage(`[guide](${GUIDE}) first`);
+    const withhold = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener('selectionchange', withhold, true);
+    onTestFinished(() => window.removeEventListener('selectionchange', withhold, true));
+    const { node, offset } = editor.view.domAtPos(2);
+
+    document.getSelection()?.collapse(node, offset - 1);
+    expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
+    await compose('に', '日本');
+
+    await expect.poll(() => shown(editor)).toEqual(['日本', guide, ' first']);
+  });
+
+  test.each<[string, (editor: Editor, text: string) => unknown]>([
+    ['typed', (_editor, text) => type(text)],
+    ['pasted', pastePlain],
+  ])('text %s behind a link whose words are inline code is plain', async (_how, enter) => {
+    const { editor } = openPage(`[\`guide\`](${GUIDE})`);
+
+    await enter(editor, ' x');
+
+    expect(saved(editor)).toBe(`[\`guide\`](${GUIDE}) x\n`);
+  });
+
+  test('inline code switched on again behind a link in inline code, or typed on there, stays code', async () => {
+    const { editor } = openPage(`[\`guide\`](${GUIDE})`);
+    const code = () => [...editor.view.dom.querySelectorAll('code')].map((el) => el.textContent);
+
+    await press('{ControlOrMeta>}ee{/ControlOrMeta}x');
+    editor.commands.setTextSelection(1 + 'guide'.length);
+    await type('y');
+
+    expect(shown(editor)).toEqual([guide, 'yx']);
+    expect(code().join('')).toBe('guideyx');
+  });
+
+  test.each<[string, () => unknown]>([
+    ['typed', () => type('日本')],
+    ['composed', () => compose('に', '日本')],
+  ])('text %s in front of a link whose words are inline code is plain', async (_how, enter) => {
+    const { editor } = openPage(`[\`guide\`](${GUIDE})`);
+    editor.commands.setTextSelection(1);
+
+    await enter();
+
+    await expect.poll(() => saved(editor)).toBe(`日本[\`guide\`](${GUIDE})\n`);
+  });
+
+  test('a name typed over the link and words behind it is plain', async () => {
+    const { editor } = openPage(`${PAGE} today`);
+    select(editor, 'guide');
+    const { from, to } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to: to + ' today'.length });
+
+    await type('plan');
+
+    expect(shown(editor)).toEqual(['see the plan']);
+  });
+
+  describe('until its words are changed', () => {
+    test.each<[string, string, (editor: Editor) => unknown]>([
+      ['typed over them', 'new plan', () => type('new plan')],
+      ['that goes on from its address typed over them', `${GUIDE}/x`, () => type(`${GUIDE}/x`)],
+      ['composed over them', '日本', () => compose('に', 'にほ', '日本')],
+      [
+        'composed over them, selected from the end,',
+        '日本',
+        async (editor) => {
+          const { from, to } = editor.state.selection;
+          editor.commands.setTextSelection(to);
+          await press(`{Shift>}${'{ArrowLeft}'.repeat(to - from)}{/Shift}`);
+          await compose('に', '日本');
+        },
+      ],
+      ['pasted over them', 'plan', (editor) => pastePlain(editor, 'plan')],
+      [
+        'put there by Replace all',
+        'plan',
+        (editor) => {
+          editor.commands.setFindQuery('guide');
+          editor.commands.replaceAllFindMatches('plan');
+        },
+      ],
+    ])('a name %s keeps the link', async (_how, name, enter) => {
+      const { editor } = openPage(`[guide](${GUIDE}) today`);
+      select(editor, 'guide');
+
+      await enter(editor);
+
+      await expect.poll(() => shown(editor)).toEqual([link(name, GUIDE), ' today']);
+    });
+
+    test('a link pasted over the words takes the place of the link', () => {
+      const { editor } = openPage(PAGE);
+      select(editor, 'guide');
+
+      pastePlain(editor, '[plan](https://other.example)');
+
+      expect(shown(editor)).toEqual(['see the ', link('plan', 'https://other.example')]);
+    });
+
+    test('words with a link among them pasted over the words take the place of the link', () => {
+      const { editor } = openPage(PAGE);
+      select(editor, 'guide');
+
+      pastePlain(editor, 'new [plan](https://other.example)');
+
+      expect(shown(editor)).toEqual(['see the new ', link('plan', 'https://other.example')]);
+    });
+
+    test('words typed with a link switched on are its words', async () => {
+      const { editor } = openPage('see');
+
+      editor.commands.setLink({ href: GUIDE });
+      await type('new plan');
+
+      expect(shown(editor)).toEqual(['see', link('new plan', GUIDE)]);
+    });
+
+    test('the end of a name whose deletion was undone can be typed over with several words', async () => {
+      const { editor } = openPage(`[Old guide](${GUIDE})`);
+      select(editor, 'guide');
+
+      await press('{Backspace}');
+      await undo();
+      await type('and new');
+
+      expect(shown(editor)).toEqual([link('Old and new', GUIDE)]);
+    });
+
+    test('a name typed over the word and the space behind it keeps the link', async () => {
+      const { editor } = openPage(`${PAGE} today`);
+      select(editor, 'guide');
+      const { from, to } = editor.state.selection;
+      editor.commands.setTextSelection({ from, to: to + 1 });
+
+      await type('plan');
+
+      expect(shown(editor)).toEqual(['see the ', link('plan', GUIDE), 'today']);
+    });
+
+    test.each<[string, (page: Y.Doc, editor: Editor) => void]>([
+      [
+        'someone else changes the line',
+        (page) => someoneElse(page, (line) => line.insert(0, 'Please ')),
+      ],
+      ['something else lands in the line', (_page, editor) => insertLocal(editor, 'Please ', 1)],
+      [
+        'something else goes from the line',
+        (_page, editor) => {
+          insertLocal(editor, '-Please ', 1);
+          editor.view.dispatch(editor.state.tr.delete(1, 2));
+        },
+      ],
+    ])('a name being typed keeps the link while %s', async (_what, change) => {
+      const { editor, page } = openPage(PAGE);
+      select(editor, 'guide');
+
+      await type('new');
+      change(page, editor);
+      await type(' plan');
+
+      expect(shown(editor)).toEqual(['Please see the ', link('new plan', GUIDE)]);
+    });
+
+    const typedName = ['see the '.length, 'new'.length] as const;
+    test.each<[string, (line: Y.XmlText) => void, string]>([
+      ['unlinked', (line) => line.format(...typedName, { link: null }), 'see the new plan'],
+      ['deleted', (line) => line.delete(...typedName), 'see the  plan'],
+      [
+        'replaced',
+        (line) => {
+          line.delete(...typedName);
+          line.insert(typedName[0], 'old');
+        },
+        'see the  planold',
+      ],
+    ])('words behind a name that someone else %s are plain', async (_what, edit, shows) => {
+      const { editor, page } = openPage(PAGE);
+      select(editor, 'guide');
+
+      await type('new');
+      someoneElse(page, edit);
+      await type(' plan');
+
+      expect(shown(editor)).toEqual([shows]);
+    });
+
+    test.each<[string, (editor: Editor) => unknown]>([
+      ['End', () => press('{End}')],
+      ['Right Arrow', () => press('{ArrowRight}')],
+      [
+        'the cursor leaving and coming back',
+        ({ commands, state }) => {
+          commands.setTextSelection(1);
+          commands.setTextSelection(state.selection.head);
+        },
+      ],
+      [
+        'a click behind it',
+        ({ view, state }) => {
+          const { right, top } = view.coordsAtPos(state.selection.head);
+          const page = view.dom.getBoundingClientRect();
+          const position = { x: right - page.left + 20, y: top - page.top + 5 };
+          return userEvent.click(view.dom, { position });
+        },
+      ],
+    ])('%s closes it behind a new name', async (_way, lead) => {
+      const { editor } = openPage(PAGE);
+      select(editor, 'guide');
+      await type('plan');
+
+      await lead(editor);
+      await type(' x');
+
+      expect(shown(editor)).toEqual(['see the ', link('plan', GUIDE), ' x']);
+    });
+
+    test.each<[string, (editor: Editor) => unknown]>([
+      ['a paste', (editor) => pastePlain(editor, 'plan')],
+      [
+        'Replace all',
+        (editor) => {
+          editor.commands.setFindQuery('guide');
+          editor.commands.replaceAllFindMatches('plan');
+        },
+      ],
+      [
+        'Replace',
+        (editor) => {
+          editor.commands.setFindQuery('guide');
+          editor.commands.replaceCurrentFindMatch('plan');
+        },
+      ],
+    ])('%s closes it behind the new name', async (_way, rename) => {
+      const { editor } = openPage(PAGE);
+      select(editor, 'guide');
+
+      await rename(editor);
+      await type('s');
+
+      expect(shown(editor)).toEqual(['see the ', link('plan', GUIDE), 's']);
+    });
+
+    test('Backspace and letters correct its last word, and the next word is outside', async () => {
+      const { editor } = openPage(`see the [guidd](${GUIDE})`);
+
+      await press('{Backspace}');
+      await type('e by Ann');
+
+      expect(shown(editor)).toEqual(['see the ', guide, ' by Ann']);
+    });
+
+    test('words behind the name of a second link that someone else deleted are plain', async () => {
+      const { editor, page } = openPage(`[a](https://a.example)[guide](${GUIDE})`);
+      select(editor, 'guide');
+
+      await type('new');
+      someoneElse(page, (line) => line.delete(1, 'new'.length));
+      await type(' plan');
+
+      expect(shown(editor)).toEqual([link('a', 'https://a.example'), ' plan']);
+    });
+
+    test('Undo of a Backspace leads out', async () => {
+      const { editor } = openPage(PAGE);
+
+      await press('{Backspace}');
+      await undo();
+      await type('s');
+
+      expect(shown(editor)).toEqual(['see the ', guide, 's']);
+    });
+
+    test('Undo of a Delete in front of it leads out', async () => {
+      const { editor } = openPage(PAGE);
+      editor.commands.setTextSelection(textPosition(editor, 'guide'));
+
+      await press('{Delete}');
+      await undo();
+      await type('my');
+
+      expect(shown(editor)).toEqual(['see the my', guide]);
+    });
+
+    test('a jump to a link that starts another line leads out', async () => {
+      const { editor } = openPage(`[guide](${GUIDE})\n\n[Old plan](https://plan.example)`);
+      select(editor, 'Old');
+
+      await press('{Backspace}');
+      editor.commands.setTextSelection(1);
+      await type('my');
+
+      expect(shown(editor)).toEqual(['my', guide, link(' plan', 'https://plan.example')]);
+    });
+
+    test.each([
+      ['starts the line', '', []],
+      ['follows a space', '[a](https://a.example) ', [link('a', 'https://a.example')]],
+    ])('a paste in front of it, where it %s, leads out', async (_where, before, shows) => {
+      const { editor } = openPage(`${before}[Old guide](${GUIDE})`);
+      select(editor, 'Old ');
+
+      await press('{Backspace}');
+      pastePlain(editor, 'New ');
+      await type('big');
+
+      const inFront = before === '' ? 'New big' : ' New big';
+      expect(shown(editor)).toEqual([...shows, inFront, guide]);
+    });
+
+    test('a link pasted behind a new name leads out, also when its words end alike', async () => {
+      const { editor } = openPage(PAGE);
+      select(editor, 'guide');
+
+      await type('plan');
+      pastePlain(editor, ' and the [new plan](https://other.example)');
+      await type(' today');
+
+      expect(shown(editor)).toEqual([
+        'see the ',
+        link('plan', GUIDE),
+        ' and the ',
+        link('new plan', 'https://other.example'),
+        ' today',
+      ]);
+    });
+
+    test('letters for its deleted first word keep it while someone else changes the line', async () => {
+      const { editor, page } = openPage(`see the [Old guide](${GUIDE})`);
+      select(editor, 'Old');
+
+      await press('{Backspace}');
+      someoneElse(page, (line) => line.insert(0, 'Please '));
+      await type('New');
+
+      expect(shown(editor)).toEqual(['Please see the ', link('New guide', GUIDE)]);
+    });
+
+    test('Backspace into the word in front of it leads out', async () => {
+      const { editor } = openPage(`see the [Old guide](${GUIDE})`);
+      select(editor, 'Old ');
+
+      await press('{Backspace}');
+      await press('{Backspace}');
+      await type('ir');
+
+      expect(shown(editor)).toEqual(['see their', guide]);
+    });
+
+    test('Backspace and an accent from a dead key correct its last word', async () => {
+      const { editor } = openPage(`[cafe](${GUIDE})`);
+
+      await press('{Backspace}');
+      await compose('´', 'é');
+
+      await expect.poll(() => shown(editor)).toEqual([link('café', GUIDE)]);
+    });
+
+    test('Backspace over the first of its words and new letters keep the link', async () => {
+      for (const enter of [() => type('New'), () => compose('´', 'New')]) {
+        for (const isSelected of [true, false]) {
+          const { editor } = openPage(`[Old guide](${GUIDE})`);
+          select(editor, 'Old');
+          if (!isSelected) editor.commands.setTextSelection(editor.state.selection.to);
+
+          await press('{Backspace}'.repeat(isSelected ? 1 : 'Old'.length));
+          await enter();
+
+          await expect.poll(() => shown(editor)).toEqual([link('New guide', GUIDE)]);
+        }
+      }
+    });
+
+    test.each([
+      ['all of its words', 'guide', '日本'],
+      ['its last word', 'Old guide', 'Old 日本'],
+    ])(
+      'an arrow key that picks a candidate of an input method keeps what is composed over %s in the link',
+      async (_what, name, composed) => {
+        const { editor } = openPage(`see the [${name}](${GUIDE})`);
+        select(editor, 'guide');
+        const caret = { selectionStart: 1, selectionEnd: 1 };
+        await cdp().send('Input.imeSetComposition', { text: 'に', ...caret });
+
+        const key = { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 229 };
+        await cdp().send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+        await compose('にほ', '日本');
+
+        await expect.poll(() => shown(editor)).toEqual(['see the ', link(composed, GUIDE)]);
+      },
+    );
+  });
+
+  test.each<[string, (editor: Editor) => unknown]>([
+    ['Backspace', () => press('{Backspace}')],
+    ['Delete', () => press('{Delete}')],
+    ['Shift+Delete', () => press('{Shift>}{Delete}{/Shift}')],
+    ['a cut', (editor) => dispatchClipboardEvent(editor, 'cut', new DataTransfer())],
+    [
+      'Backspace, letter by letter',
+      (editor) => {
+        const { from, to } = editor.state.selection;
+        editor.commands.setTextSelection(to);
+        return press('{Backspace}'.repeat(to - from));
+      },
+    ],
+    [
+      'a phone keyboard, with no key of its own',
+      () => {
+        const key = { type: 'keyDown', key: 'Unidentified', windowsVirtualKeyCode: 229 } as const;
+        return cdp().send('Input.dispatchKeyEvent', { ...key, commands: ['deleteBackward'] });
+      },
+    ],
+    [
+      'an input method, in what it composed over them',
+      async () => {
+        for (const text of ['に', '']) {
+          const caret = { selectionStart: text.length, selectionEnd: text.length };
+          await cdp().send('Input.imeSetComposition', { text, ...caret });
+        }
+      },
+    ],
+  ])(
+    'letters typed where all words of a link were deleted with %s are plain',
+    async (_way, remove) => {
+      for (const [source, words, shows] of [
+        [`- [guide](${GUIDE})`, 'guide', ['Buy milk']],
+        [`${PAGE} today`, 'guide', ['see the Buy milk today']],
+        ['see https://a.example', 'https://a.example', ['see Buy milk']],
+        [`[a](${GUIDE})[b](https://b.example)`, 'b', [link('a', GUIDE), 'Buy milk']],
+      ] as const) {
+        const { editor } = openPage(source);
+        select(editor, words);
+
+        await remove(editor);
+        await expect.poll(() => editor.state.doc.textContent).not.toContain(words);
+        await type('Buy milk');
+
+        expect(shown(editor)).toEqual(shows);
+      }
+    },
+  );
+
+  test('letters typed on the line below a deleted link are plain', async () => {
+    const { editor } = openPage(`[guide](${GUIDE})`);
+
+    await press('{Backspace}'.repeat('guide'.length));
+    await press('{Enter}');
+    await type('plan');
+
+    expect(shown(editor)).toEqual(['plan']);
+  });
+
+  test.each<[string, string, string, Shown]>([
+    ['typed on', 'https://example.com', '/docs', address('https://example.com/docs')],
+    [
+      'typed on behind a dot',
+      'https://example.com/a',
+      '.html',
+      address('https://example.com/a.html'),
+    ],
+    [
+      'an email address typed on behind a dot',
+      'me@example.co',
+      '.uk',
+      { text: 'me@example.co.uk', href: 'mailto:me@example.co.uk', linkStyle: 'gfm-autolink' },
+    ],
+    [
+      'corrected back to a dot',
+      'https://example.com',
+      '{Backspace}{Backspace}{Backspace}org',
+      address('https://example.org'),
+    ],
+    [
+      'changed at its end',
+      'https://example.com/v1',
+      '{Shift>}{ArrowLeft}{/Shift}2',
+      address('https://example.com/v2'),
+    ],
+    [
+      'typed over with another',
+      'https://a.example',
+      '{Shift>}{Home}{/Shift}https://b.example',
+      address('https://b.example'),
+    ],
+    [
+      'typed over with an email address',
+      'https://a.example',
+      '{Shift>}{Home}{/Shift}me@b.example',
+      { text: 'me@b.example', href: 'mailto:me@b.example', linkStyle: 'gfm-autolink' },
+    ],
+    [
+      'typed anew behind its first letters',
+      'https://a.example',
+      `${'{Backspace}'.repeat('//a.example'.length)}//b.example`,
+      address('https://b.example'),
+    ],
+    [
+      'changed in its middle',
+      'https://example.com/docs',
+      `${'{ArrowLeft}'.repeat('/docs'.length)}{Shift>}${'{ArrowLeft}'.repeat(3)}{/Shift}org${LINE_END}`,
+      address('https://example.org/docs'),
+    ],
+  ])('a bare address %s leads where it says', async (_how, before, keys, after) => {
+    const { editor } = openPage(before);
+
+    await press(keys);
+
+    expect(shown(editor)).toEqual([after]);
+    expect(saved(editor)).toBe(`${editor.state.doc.textContent}\n`);
+    await type(' now');
+    expect(shown(editor)).toEqual([after, ' now']);
+  });
+
+  test('a bare address that is partly bold leads where it says as a whole', async () => {
+    const { editor } = openPage('https://example.com/docs');
+    const from = textPosition(editor, 'docs');
+    const bold = editor.schema.marks.strong.create();
+    editor.view.dispatch(editor.state.tr.addMark(from, from + 'docs'.length, bold));
+    editor.commands.setTextSelection(from + 1);
+
+    await press('{Backspace}');
+
+    const href = 'https://example.com/ocs';
+    expect(shown(editor)).toEqual([
+      { text: 'https://example.com/', href, linkStyle: 'gfm-autolink' },
+      { text: 'ocs', href, linkStyle: 'gfm-autolink' },
+    ]);
+  });
+
+  test.each([
+    ['https://example.com', 'https://example.com'],
+    ['https://example.com/a', 'https://example.com/a_'],
+  ])('%s and an underscore lead to %s, also from the file', async (before, href) => {
+    const { editor } = openPage(before);
+
+    await type('_');
+    for (const { state } of [editor, openPage(saved(editor)).editor]) {
+      expect(state.doc.firstChild?.firstChild?.marks[0]?.attrs.href).toBe(href);
+    }
+
+    putCaretAtEnd(editor);
+    await press('{Backspace}/b');
+    expect(shown(editor)).toEqual([address(`${before}/b`)]);
+  });
+
+  test.each<[string, (editor: Editor) => unknown]>([
+    ['typed', () => type('our site')],
+    ['pasted', (editor) => pastePlain(editor, 'our site')],
+  ])('words %s over a bare address keep it in the file', async (_how, enter) => {
+    const { editor } = openPage('https://a.example');
+    select(editor, 'https://a.example');
+
+    await enter(editor);
+
+    expect(shown(editor)).toEqual([
+      { text: 'our site', href: 'https://a.example', linkStyle: 'gfm-autolink' },
+    ]);
+    expect(saved(editor)).toBe('[our site](https://a.example)\n');
+  });
+
+  test.each([
+    ['A bare address', 'https://example.com/docs', 'https://other.org/docs'],
+    ['An address in angle brackets', '<https://example.com/docs>', '<https://other.org/docs>'],
+  ])(
+    '%s changed in two goes, with a click elsewhere in between, leads where it says',
+    async (_what, source, after) => {
+      const { editor } = openPage(`see ${source}`);
+      select(editor, 'example.com');
+
+      await press('{Backspace}');
+      const { left, top } = editor.view.coordsAtPos(1);
+      const page = editor.view.dom.getBoundingClientRect();
+      const position = { x: left - page.left + 1, y: top - page.top + 5 };
+      await userEvent.click(editor.view.dom, { position });
+      expect(editor.state.selection.head).toBe(1);
+      await press(`${'{ArrowRight}'.repeat('see https://'.length)}other.org`);
+
+      expect(saved(editor)).toBe(`see ${after}\n`);
+      expect(shown(editor)).toEqual([
+        'see ',
+        expect.objectContaining({ text: 'https://other.org/docs', href: 'https://other.org/docs' }),
+      ]);
+    },
+  );
+
+  test('what someone else changes in a bare address is shown as the shared page holds it', () => {
+    const { editor, page } = openPage('https://a.example');
+
+    someoneElse(page, (line) => line.insert('https://'.length, 'x'));
+
+    expect(shown(editor)).toEqual([
+      { text: 'https://xa.example', href: 'https://a.example', linkStyle: 'gfm-autolink' },
+    ]);
+  });
+
+  test.each<[string, Shown, (editor: Editor) => unknown]>([
+    ['gets another link', link('docs', GUIDE), (editor) => pastePlain(editor, GUIDE)],
+    ['loses its link', 'docs', (editor) => editor.commands.unsetLink()],
+  ])('a bare address whose end %s leads where the rest says', (_what, end, change) => {
+    const { editor } = openPage('https://example.com/docs');
+    select(editor, 'docs');
+
+    change(editor);
+
+    expect(shown(editor)).toEqual([address('https://example.com/'), end]);
+  });
+
+  test('a word that comes to stand right behind a bare address stays out of it', async () => {
+    const { editor } = openPage('https://example.com today');
+    editor.commands.setTextSelection(1 + 'https://example.com'.length);
+
+    await press('{Delete}');
+    await press(`${LINE_END}s`);
+
+    expect(shown(editor)).toEqual([address('https://example.com'), 'todays']);
+  });
+
+  test.each([
+    ['a full-width space', '\u3000'],
+    ['a no-break space', '\u00a0'],
+  ])('%s ends a bare address, behind it and in it', async (_what, space) => {
+    for (const [source, over, kept] of [
+      ['https://example.com', '', 'https://example.com'],
+      ['https://example.com/{id}', '', 'https://example.com/{id}'],
+      ['https://example.com/docs', 'docs', 'https://example.com/'],
+    ] as const) {
+      const { editor } = openPage(source);
+      if (over) select(editor, over);
+
+      await handOver(space);
+      await type('now');
+
+      await expect.poll(() => shown(editor)).toEqual([address(kept), `${space}now`]);
+    }
+  });
+
+  test('what is left of a bare address whose start was deleted with words before it leads where it says', async () => {
+    const { editor } = openPage('see https://www.example.com');
+    editor.commands.setTextSelection({ from: 1, to: 1 + 'see https://'.length });
+
+    await press('{Backspace}');
+
+    expect(shown(editor)).toEqual([
+      { text: 'www.example.com', href: 'http://www.example.com', linkStyle: 'gfm-autolink' },
+    ]);
+  });
+
+  test.each([
+    ['a named link with the same target', '[www.a.example guide](https://a.example)'],
+    ['an address with a sign that typing it leaves out', 'https://api.example.com/users/{id}'],
+  ])('typing elsewhere in the paragraph leaves %s as it is', async (_what, other) => {
+    const { editor } = openPage(`[https://a.example](https://a.example) and ${other} now`);
+    const before = shown(editor).slice(0, -1);
+
+    await type('s');
+
+    expect(shown(editor)).toEqual([...before, ' nows']);
+  });
+
+  test.each([
+    ['in angle brackets', '<https://example.com/docs>', '<https://example.org/docs>'],
+    [
+      'that has a title',
+      '[https://example.com/docs](https://example.com/docs "Docs")',
+      '[https://example.org/docs](https://example.com/docs "Docs")',
+    ],
+    [
+      'that starts a name',
+      '[https://example.com docs](https://example.com)',
+      '[https://example.org docs](https://example.com)',
+    ],
+  ])('an address %s that is changed is saved in its own form', async (_what, source, after) => {
+    const { editor } = openPage(source);
+    select(editor, 'com');
+
+    await type('org');
+
+    expect(saved(editor)).toBe(`${after}\n`);
+  });
+
+  test.each<[string, string, Shown]>([
+    ['a link', `[guide](${GUIDE})`, guide],
+    ['inline code', '`guide`', 'guide'],
+  ])('%s pasted right behind a bare address stays beside it', (_what, pasted, shows) => {
+    const { editor } = openPage('https://example.com');
+
+    pastePlain(editor, pasted);
+
+    expect(shown(editor)).toEqual([address('https://example.com'), shows]);
+  });
+
+  test.each([
+    ['behind', '', ' now'],
+    ['in front of', 's', ''],
+  ])(
+    'typing %s a Markdown link whose words are its address leaves it as written',
+    async (_where, before, behind) => {
+      const source = '[https://example.com](https://example.com)';
+      const { editor } = openPage(source);
+      if (before) editor.commands.setTextSelection(1);
+
+      await type(before + behind);
+
+      expect(saved(editor)).toBe(`${before}${source}${behind}\n`);
+    },
+  );
+
+  test('typing behind an address that opens another app leaves it as written', async () => {
+    const { editor } = openPage('<tel:112>');
+
+    await type('s');
+
+    expect(saved(editor)).toBe('<tel:112>s\n');
+  });
+
+  test('typing goes on behind words that an address was pasted over', async () => {
+    const { editor } = openPage('see the guide');
+    select(editor, 'guide');
+
+    pastePlain(editor, GUIDE);
+    await type(' first');
+
+    expect(shown(editor)).toEqual(['see the ', guide, ' first']);
   });
 });
 

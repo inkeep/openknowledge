@@ -51,9 +51,12 @@ describe('resolveAddLinkShortcutAction', () => {
     expect(resolveAddLinkShortcutAction(editor)).toBeNull();
   });
 
-  test("routes a caret inside a tracked link to that link's edit surface", () => {
-    const editor = editorWith('see [docs](https://example.com) now');
-    select(editor, 6);
+  test.each([
+    ['inside a tracked link', 'see [docs](https://example.com) now', 6],
+    ['in front of a tracked link that starts the line', '[docs](https://example.com) now', 1],
+  ])("routes a caret %s to that link's edit surface", (_where, markdown, caret) => {
+    const editor = editorWith(markdown);
+    select(editor, caret);
 
     const identity = markIdentityKey.getState(editor.state);
     const tracked = [...(identity?.byId.values() ?? [])].find((info) => info.markType === 'link');

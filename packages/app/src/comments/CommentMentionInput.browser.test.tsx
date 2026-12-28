@@ -121,8 +121,10 @@ function UnsharedComment({
   initialBody = '',
   audience = 'private',
   focusAt = 'end',
+  onBody,
 }: {
   initialBody?: string;
+  onBody?: (body: string) => void;
   audience?: string;
   focusAt?: 'start' | 'end';
 }) {
@@ -131,7 +133,10 @@ function UnsharedComment({
     <CommentMentionInput
       value={body}
       mentions={[]}
-      onChange={(next) => setBody(next.body)}
+      onChange={(next) => {
+        setBody(next.body);
+        onBody?.(next.body);
+      }}
       onSubmit={() => {}}
       audience={audience}
       focusOnMount={focusAt}
@@ -163,6 +168,123 @@ test.each([
 
   expect(field.querySelector('em')).toBeNull();
   expect(field.textContent).toBe(kept);
+});
+
+function pasteText(text: string): void {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  document.activeElement?.dispatchEvent(paste);
+}
+
+test.each<[string, string, () => unknown, string]>([
+  [
+    'typed behind a link stay out of it',
+    'See the [plan](https://example.com)',
+    () => userEvent.keyboard(' now'),
+    'See the [plan](https://example.com) now',
+  ],
+  [
+    'typed over the words of a link keep it',
+    'See the [plan](https://example.com)',
+    () => userEvent.keyboard(`{Shift>}${'{ArrowLeft}'.repeat(4)}{/Shift}new list`),
+    'See the [new list](https://example.com)',
+  ],
+  [
+    'typed after Redo of a Backspace stay out of the link',
+    'See the [plan](https://example.com)',
+    () =>
+      userEvent.keyboard(
+        '{Backspace}{ControlOrMeta>}z{/ControlOrMeta}{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}s',
+      ),
+    'See the [pla](https://example.com)s',
+  ],
+  [
+    'typed after Undo of a Delete in front of a link stay out of it',
+    'See the [plan](https://example.com)',
+    () =>
+      userEvent.keyboard(`${'{ArrowLeft}'.repeat(4)}{Delete}{ControlOrMeta>}z{/ControlOrMeta}my `),
+    'See the my [plan](https://example.com)',
+  ],
+  [
+    'typed after an address was pasted over others stay out of the link',
+    'See the plan',
+    async () => {
+      await userEvent.keyboard(`{Shift>}${'{ArrowLeft}'.repeat(4)}{/Shift}`);
+      pasteText('https://example.com');
+      await userEvent.keyboard(' now');
+    },
+    'See the [plan](https://example.com) now',
+  ],
+  [
+    'typed behind an address that became a link by itself join it',
+    '',
+    () => userEvent.keyboard('https://example.com {ArrowLeft}/docs'),
+    'https://example.com/docs',
+  ],
+  [
+    'typed over the middle of such an address change where it leads',
+    '',
+    async () => {
+      await userEvent.keyboard('https://example.com ');
+      await userEvent.keyboard(`{ArrowLeft}{Shift>}${'{ArrowLeft}'.repeat(3)}{/Shift}org`);
+    },
+    'https://example.org',
+  ],
+  [
+    'typed over the whole of such an address change where it leads',
+    '',
+    async () => {
+      await userEvent.keyboard('https://example.com ');
+      await userEvent.keyboard('{ArrowLeft}{Shift>}{Home}{/Shift}https://other.org');
+    },
+    '<https://other.org>',
+  ],
+  [
+    'typed into such an address in a second go change where it leads',
+    '',
+    async () => {
+      await userEvent.keyboard('https://example.com/docs ');
+      await userEvent.keyboard('{ArrowLeft}'.repeat('/docs '.length));
+      const host = '{ArrowLeft}'.repeat('example.com'.length);
+      await userEvent.keyboard(`{Shift>}${host}{/Shift}{Backspace}`);
+      await userEvent.keyboard('{ArrowLeft}{ArrowRight}other.org');
+    },
+    '<https://other.org/docs>',
+  ],
+  [
+    'typed over such an address stay a link',
+    '',
+    async () => {
+      await userEvent.keyboard('https://example.com ');
+      await userEvent.keyboard('{ArrowLeft}{Shift>}{Home}{/Shift}our site');
+    },
+    '[our site](https://example.com)',
+  ],
+])('words %s', async (_what, initialBody, enter, sent) => {
+  const onBody = vi.fn<(body: string) => void>();
+  renderWithI18n(<UnsharedComment initialBody={initialBody} onBody={onBody} />);
+  const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+
+  await enter();
+
+  expect(onBody).toHaveBeenLastCalledWith(sent);
+});
+
+test.each([
+  ['inline code', '`install`', 'planinstall'],
+  ['plain text', 'install', 'plan'],
+])('%s pasted behind a link in inline code stays what it is', async (_what, pasted, inCode) => {
+  renderWithI18n(<UnsharedComment initialBody="[`plan`](https://example.com)" />);
+  const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+
+  pasteText(pasted);
+
+  expect(field.textContent).toBe('planinstall');
+  const code = [...field.querySelectorAll('code')].map(({ textContent }) => textContent);
+  expect(code.join('')).toBe(inCode);
 });
 
 test('with Caps Lock on and nothing to redo, Redo keeps what was typed', async () => {

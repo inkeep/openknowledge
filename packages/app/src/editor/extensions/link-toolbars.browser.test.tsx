@@ -1135,6 +1135,20 @@ test('the text toolbar keeps the path of a page in the same folder', async () =>
   );
 });
 
+test('typing goes on behind words that were given an address in the text toolbar', async () => {
+  const { editor } = mountNote('See plan today', { formatting: true });
+  act(() => void editor.chain().focus().setTextSelection({ from: 5, to: 9 }).run());
+
+  const formatting = page.getByTestId('bubble-menu-bar');
+  await formatting.getByRole('button', { name: 'Insert link' }).click();
+  await formatting.getByRole('combobox').fill('https://example.com');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard(' now');
+
+  expect(savedText(editor)).toBe('See [plan](https://example.com) now today');
+});
+
 describe('Create page in the toolbar of a link', () => {
   test('writes the new page address from the note holding the link even after navigation', async () => {
     const source = 'notes/Desk.md';
@@ -1309,6 +1323,26 @@ describe('the edit dialog of a link', () => {
     );
   });
 
+  test.each([
+    ['address', 'Link target', 'https://b.example', '[the link](https://b.example)'],
+    ['words', /^Label/, 'the plan', '[the plan](https://a.example)'],
+  ])('typing goes on behind a link whose %s it changed', async (_what, name, text, saved) => {
+    const { editor } = mountNote(`See ${markdownLink('https://a.example')} today`);
+    act(() => void editor.commands.setTextSelection('See the'.length));
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+
+    await dialog()
+      .getByRole(name === 'Link target' ? 'combobox' : 'textbox', { name })
+      .fill(text);
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    editor.view.focus();
+    await userEvent.keyboard(' now');
+
+    expect(savedText(editor)).toBe(`See ${saved} now today`);
+  });
+
   test('takes a new link away again on Cancel', async () => {
     const editor = mountNewLink();
     setPendingLinkEdit(linkIds(editor)[0] ?? '');
@@ -1318,6 +1352,10 @@ describe('the edit dialog of a link', () => {
 
     await waitFor(() => expect(editor.getText()).toBe('See today'));
     expect(getInteractionLayer(editor).getActiveNode()).toBeNull();
+
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await userEvent.keyboard('plan ');
+    expect(savedText(editor)).toBe('See plan today');
   });
 
   test('closes when someone else removes the link, and leaves their text alone', async () => {
@@ -1613,8 +1651,9 @@ describe('the edit dialog of a link', () => {
     'a bare %s stays bare, and "%s" typed at its start stays plain, while its destination is not changed',
     async (address, typed) => {
       const { editor } = mountNote(`See ${address} today`);
-      const { schema, state, view } = editor;
-      if (typed) view.dispatch(state.tr.insert(5, schema.text(typed, state.doc.nodeAt(5)?.marks)));
+      act(() => void editor.chain().focus().setTextSelection(5).run());
+      await expect.poll(() => editor.view.hasFocus()).toBe(true);
+      if (typed) await userEvent.keyboard(typed);
 
       expect(await saveDestination(editor)).toBe(`See ${typed}${address} today`);
     },

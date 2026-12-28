@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { copiedWebLine, isBeforeFirstWord, withoutLineEnd } from '@/editor/clipboard/html-flavor';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
+import { LinkEnd } from '@/editor/extensions/link-end';
 import { RedoKeys } from '@/editor/extensions/redo-keys';
 import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
 import { ARRIVED_WHOLE_META } from '@/editor/suggestion-menu/suggestion-trigger';
@@ -264,6 +265,7 @@ export function CommentMentionInput({
     immediatelyRender: false,
     extensions: [
       ...commentMarkdownExtensions,
+      LinkEnd,
       RedoKeys,
       Placeholder.configure({ placeholder }),
       CommentFileMark,
@@ -318,7 +320,15 @@ export function CommentMentionInput({
       },
       handlePaste: (view, event) => {
         const paste = (content: JSONContent | JSONContent[]) =>
-          editorRef.current?.chain().setMeta(ARRIVED_WHOLE_META, true).insertContent(content).run();
+          editorRef.current
+            ?.chain()
+            .setMeta(ARRIVED_WHOLE_META, true)
+            .setMeta(
+              'paste',
+              [content].flat().some(({ marks }) => marks),
+            )
+            .insertContent(content)
+            .run();
         const names = allowMentions ? commentMentionNames() : null;
         const html = event.clipboardData?.getData('text/html') ?? '';
         const plain = event.clipboardData?.getData('text/plain');
