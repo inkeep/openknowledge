@@ -13,16 +13,17 @@ const BOARD_NOTE = '<!--\nDraft for the board only. Layoffs planned for March.\n
 const manager = new MarkdownManager({ extensions: sharedExtensions });
 const schema = getSchema(sharedExtensions);
 
-function summaryOf(frontmatter: string, body: string) {
+function summaryOf(
+  frontmatter: string,
+  body: string,
+  doc = schema.nodeFromJSON(manager.parse(body)),
+) {
   const source = frontmatter === '' ? body : `---\n${frontmatter}\n---\n\n${body}`;
   const document = new Y.Doc();
   document.getText('source').insert(0, source);
   return pageSummaryOf(
     { document, on() {}, off() {} },
-    {
-      isDestroyed: false,
-      state: EditorState.create({ doc: schema.nodeFromJSON(manager.parse(body)) }),
-    },
+    { isDestroyed: false, state: EditorState.create({ doc }) },
     'notes/roadmap.md',
     'Untitled',
     (userId) => NAMES.get(userId) ?? 'Unknown',
@@ -52,6 +53,18 @@ describe('the link preview card summary', () => {
     );
 
     expect(summary).toEqual({ title: 'Launch plan', description: 'Owner Unknown' });
+  });
+
+  test('a comment crossed out from its middle on keeps its first words off the card', () => {
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('Ready {/* ask Ana '),
+        schema.text('about it */} soon', [schema.mark('strike')]),
+        schema.text(' today.'),
+      ]),
+    ]);
+
+    expect(summaryOf('', '', doc).description).toBe('Ready today.');
   });
 
   test('a page with no title or heading is titled by its file name without the page extension', () => {

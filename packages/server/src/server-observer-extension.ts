@@ -337,6 +337,53 @@ function readPictureAnew(
 
 const MAX_STORED_PICTURES = 1_000;
 
+function notesIn(page: Node): Node[] {
+  const notes: Node[] = [];
+  page.descendants((node) => {
+    if (node.type.name === 'commentBlock') notes.push(node);
+    return !node.isTextblock;
+  });
+  return notes;
+}
+
+const NOTE_ABOVE_ITS_WORDS = /^\uFEFF?[ \t>]*(?:<!--|%%)[ \t]*\r?\n[ \t>]*[^\s>]/m;
+const MARKS_OF_NOTE = /^(?:%%|<!--)|(?:%%|-->)$/g;
+const CODE_OR_ESCAPED_SIGN = /(`+[^`]*`+)|\\([\p{P}\p{S}])/gu;
+
+function hasNoteOfOlderLayout(stored: Node, source: string): boolean {
+  const notes = notesIn(stored);
+  return (
+    notes.length > 0 &&
+    notes.every(({ attrs }) => attrs.sourceLayout !== 'tight') &&
+    NOTE_ABOVE_ITS_WORDS.test(source)
+  );
+}
+
+function withNotesOf(parsed: Node, stored: Node, { mdManager, schema }: FragmentSourceCheck): Node {
+  const written = ({ type, attrs, content }: Node) => {
+    const inOneLayout = type.create({ ...attrs, sourceLayout: 'block' }, content);
+    const page = schema.node('doc', null, [inOneLayout]);
+    const words = mdManager.serialize(page.toJSON()).trim().replace(MARKS_OF_NOTE, '').trim();
+    return `${attrs.sourceForm} ${words.replace(CODE_OR_ESCAPED_SIGN, '$1$2')}`;
+  };
+  const read = notesIn(parsed);
+  const notes = notesIn(stored);
+  if (notes.length !== read.length) return stored;
+  if (notes.some((note, index) => written(note) !== written(read[index]))) return stored;
+  let nth = 0;
+  const withNotes = (node: Node): Node => {
+    if (node.type.name === 'commentBlock') {
+      const note = read[nth++];
+      const { sourceLayout } = note.attrs;
+      return note.textContent === node.textContent
+        ? node.type.create({ ...node.attrs, sourceLayout }, node.content, node.marks)
+        : note;
+    }
+    return node.isTextblock ? node : node.copy(Fragment.from(node.children.map(withNotes)));
+  };
+  return withNotes(stored);
+}
+
 function storedReading(stored: Node, source: string) {
   const mayHoldHeadingLinks = source.includes('[[#');
   let pictures = 0;
@@ -380,7 +427,8 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
     holdsStructuralUnknownComponent(stored, check) ||
     lacksWindowsBlankLines(stored, source, check) ||
     hasOldTask;
-  if (fillsBlankLines || hasHeadingLink) {
+  const hasOldNote = hasNoteOfOlderLayout(stored, source);
+  if (fillsBlankLines || hasHeadingLink || hasOldNote) {
     const parsed = schema.nodeFromJSON(
       mdManager.parseWithFallback(
         parsedBodyOf(source),
@@ -388,6 +436,7 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
       ),
     );
     upgraded = withParsedSourceBlocks(upgraded, parsed, { ...check, fillsBlankLines });
+    if (hasOldNote) upgraded = withNotesOf(parsed, upgraded, check);
   }
   if (upgraded === stored) return stored;
   doc.transact(() => {

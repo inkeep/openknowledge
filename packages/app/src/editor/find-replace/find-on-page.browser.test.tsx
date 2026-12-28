@@ -42,6 +42,10 @@ vi.mock(import('../mentions/mention-discovery'), async (load) => ({
   getCachedMentionPerson: (userId) => ({ userId, displayName: 'Needle Smith', removed: false }),
 }));
 
+vi.mock('@/lib/brain-listing', () => ({
+  listBrainEntries: async () => ({ entries: [], truncated: false }),
+}));
+
 beforeEach(() => serveLocalBrainBootstrap());
 
 const extensions = scopeExtensionsToDocument(sharedExtensions, DOC_NAME);
@@ -842,6 +846,69 @@ test.each([
     await userEvent.keyboard('X');
 
     expect(markdown()).toBe(`See here.\n\nFirst ${typed} later.\n`);
+  },
+);
+
+test('Find in a tall block shown as source brings each line into view, typed or stepped to', async ({
+  task,
+}) => {
+  const lines = Array.from({ length: 60 }, (_, line) => `line ${line}`);
+  lines[2] = 'first needle';
+  lines[57] = 'second needle';
+  const { bar, editor, query, scroller } = await openPage('Above.');
+  const text = lines.join('\n');
+  const block = { type: 'rawMdxFallback', content: [{ type: 'text', text }] };
+  editor.commands.insertContentAt(editor.state.doc.content.size, block);
+  await expect
+    .poll(() => scroller.element().querySelector('.cm-line'), { timeout: task.timeout / 2 })
+    .not.toBeNull();
+  const matchesInView = () => {
+    const { top, bottom } = scroller.element().getBoundingClientRect();
+    return [...scroller.element().querySelectorAll('.cm-line')].flatMap((line) => {
+      const box = line.getBoundingClientRect();
+      const isInView = box.top >= top && box.bottom <= bottom;
+      return isInView && line.textContent.includes('needle') ? [line.textContent] : [];
+    });
+  };
+
+  await userEvent.keyboard(FIND);
+  await query.fill('second');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.poll(matchesInView).toEqual(['second needle']);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.poll(matchesInView).toEqual(['first needle']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(matchesInView).toEqual(['second needle']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(matchesInView).toEqual(['first needle']);
+});
+
+test.for([
+  ['after a click into it', true],
+  ['after it was put in', false],
+] as const)(
+  'closing Find leaves the cursor in the block shown as source it stood in, %s',
+  async ([_how, isClicked], { task }) => {
+    const { bar, editor, query, scroller } = await openPage('Above.');
+    const block = {
+      type: 'rawMdxFallback',
+      content: [{ type: 'text', text: '<Foo>a</Bar> needle' }],
+    };
+    editor.commands.insertContentAt(editor.state.doc.content.size, block);
+    const lineInBox = () => scroller.element().querySelector('.cm-line');
+    await expect.poll(lineInBox, { timeout: task.timeout / 2 }).not.toBeNull();
+    if (isClicked) await userEvent.click(lineInBox() as Element);
+
+    await userEvent.keyboard(FIND);
+    await query.fill('needle');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await userEvent.keyboard('s');
+    await expect
+      .poll(() => editor.state.doc.textBetween(0, editor.state.doc.content.size, '|'))
+      .toBe('Above.|<Foo>a</Bar> needles');
   },
 );
 

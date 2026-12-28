@@ -79,13 +79,14 @@ import {
   createAuthoredJsxSourceReader,
   plainJsxFlowElement,
 } from './jsx-authored-body.ts';
-import type {
-  CommentBlockMdast,
-  CommentMdast,
-  UnderlineMdast,
-  UserMentionMdast,
-  WikiLinkEmbedMdast,
-  WikiLinkMdast,
+import {
+  type CommentBlockMdast,
+  type CommentMdast,
+  noteLayoutOf,
+  type UnderlineMdast,
+  type UserMentionMdast,
+  type WikiLinkEmbedMdast,
+  type WikiLinkMdast,
 } from './mdast-augmentation.ts';
 import { parseWithFallback } from './parse-with-fallback.ts';
 import { restoreParserSource } from './parser-reservations.ts';
@@ -463,6 +464,18 @@ function withInlineCodeData(
   }
   if (Object.keys(dataEntry).length === 0) return node as unknown as MdastNodes;
   return { ...node, data: dataEntry } as unknown as MdastNodes;
+}
+
+function wordsInside(nodes: readonly MdastNodes[]): string {
+  return nodes
+    .map((node) => {
+      if (node.type === 'comment') return '';
+      if (node.type === 'mdxTextExpression') return `{${node.value}}`;
+      if (node.type === 'tag') return `#${node.value}`;
+      if ('value' in node) return node.value;
+      return 'children' in node ? wordsInside(node.children) : '';
+    })
+    .join('');
 }
 
 export function wrapAsInlineCode(
@@ -987,9 +1000,7 @@ function buildMdastToPmHandlers(
       if (inlineDescriptor && n.jsxInline) {
         const structuredAttrs = destructureAttrs(node.attributes, inlineDescriptor.props);
         const raw = rawFromData(node.data) ?? '';
-        const bodyText = (node.children ?? [])
-          .map((c) => (c && typeof c === 'object' && 'value' in c ? String(c.value ?? '') : ''))
-          .join('');
+        const bodyText = wordsInside(node.children);
         if (bodyText) {
           structuredAttrs.children = bodyText;
         }
@@ -1792,7 +1803,7 @@ function buildPmToMdastHandlers(
     nodeHandlers.commentBlock = fromPmNode('commentBlock', (pmNode: PmNode) => ({
       data: {
         sourceForm: pmNode.attrs.sourceForm === 'html' ? 'html' : 'percent',
-        sourceLayout: pmNode.attrs.sourceLayout === 'inline' ? 'inline' : 'block',
+        sourceLayout: noteLayoutOf(pmNode.attrs.sourceLayout),
       },
     }));
   }

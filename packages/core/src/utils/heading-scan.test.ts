@@ -250,6 +250,11 @@ describe('extractHeadings', () => {
       '',
       '   #### Indented #### ',
       '',
+      '%%',
+      'Noted',
+      '---',
+      '%%',
+      '',
       '## Rollout',
     ].join('\n');
 
@@ -259,6 +264,7 @@ describe('extractHeadings', () => {
       { level: 2, text: 'Quoted', slug: 'quoted' },
       { level: 3, text: 'Listed', slug: 'listed' },
       { level: 4, text: 'Indented', slug: 'indented' },
+      { level: 2, text: 'Noted', slug: 'noted' },
       { level: 2, text: 'Rollout', slug: 'rollout-1' },
     ]);
   });
@@ -282,6 +288,12 @@ describe('extractHeadings', () => {
     expect(extractHeadings(content).map(({ text }) => text)).toEqual([
       'Press <Kbd>K</Kbd> or `a b` for **more<br>of** it<br>now',
     ]);
+  });
+
+  test('begins a title below the closing tag of a folded section', () => {
+    const content = '<details>\n<summary>More</summary>\n\n- one\n</details>\nNext\n---\n';
+
+    expect(extractHeadings(content)).toEqual([{ level: 2, text: 'Next', slug: 'next' }]);
   });
 
   test('lists headings after a line of inline code with triple backticks', () => {

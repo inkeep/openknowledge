@@ -214,15 +214,18 @@ function readCallout(quote: Blockquote, source: string): MdxJsxFlowElement | nul
   };
   const title = tail.slice(0, titleEnd - (OPENER_RE.lastIndex - tail.length)).trim();
   const body: Paragraph = { ...paragraph, children: below };
+  const isMarkerAlone = below.length === 0;
+  const beginsRightBelow =
+    blocks[0]?.type === 'paragraph' && blocks[0].position?.start.line === start.line + 1;
   const end = paragraph.position?.end.offset;
-  if (below.length > 0 && end !== undefined) {
+  if (!isMarkerAlone && end !== undefined) {
     body.position = makePosition(source, titleEnd, end);
   }
   return {
     type: 'mdxJsxFlowElement',
     name: 'GFMCallout',
     attributes: calloutAttributes(rawType, fold, title),
-    children: title && below.length === 0 ? blocks : [body, ...blocks],
+    children: isMarkerAlone && (title || beginsRightBelow) ? blocks : [body, ...blocks],
     position: quote.position,
   };
 }

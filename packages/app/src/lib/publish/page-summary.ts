@@ -1,11 +1,16 @@
 import { bindFrontmatterDoc, type FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
 import { isUserMentionId } from '@inkeep/openknowledge-core/comments-api';
 import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link';
-import { maskMarkdownCode } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
+import {
+  canPairNotesOtherwise,
+  isPercentInWords,
+  maskMarkdownCode,
+} from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { restoreParserDocument } from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import {
   holdsWikiLabel,
   isRawHtmlBlock,
+  mdxCommentsIn,
   plainComponentChildren,
   rawComponentChildren,
   withoutHtmlTags,
@@ -21,10 +26,11 @@ const PERCENT_COMMENT = /%%[\s\S]*?%%/g;
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|--!>)/g;
 const MENTION_TOKEN = /<@(usr_[a-z0-9]{12})>/g;
 const MENTION_RESIDUE = /@usr_[a-z0-9]{12}/;
-const COMMENT_OPENER = /<!--|%%/;
+const PERCENT_SIGNS = /%%/g;
 const PERCENT_MARKER = /(?<!%)%%(?!%)/;
 const PERCENT_PAIR = new RegExp(`${PERCENT_MARKER.source}[\\s\\S]*?${PERCENT_MARKER.source}`, 'g');
 const LITERAL = '\uFFFC';
+const LITERAL_BRACE = '\uFDD0';
 const SKIPPED_BLOCKS: ReadonlySet<string> = new Set(['commentBlock', 'codeBlock']);
 const UNSHOWN_BODY_COMPONENTS: ReadonlySet<string> = new Set([
   'Mirror',
@@ -59,24 +65,33 @@ function collapse(text: string): string {
 
 type Reading = (text: string, left: readonly number[]) => number[];
 
-function leftBy(text: string, left: readonly number[], pattern: RegExp): number[] {
-  const joined = left.map((at) => text[at]).join('');
+type SpanFinder = (text: string) => readonly (readonly [start: number, end: number])[];
+
+function leftBy(text: string, left: readonly number[], commentsIn: SpanFinder): number[] {
   const removed = new Set<number>();
-  for (const { 0: comment, index } of joined.matchAll(pattern)) {
-    for (let at = index; at < index + comment.length; at += 1) removed.add(at);
+  for (const [start, end] of commentsIn(left.map((at) => text[at]).join(''))) {
+    for (let at = start; at < end; at += 1) removed.add(at);
   }
   return left.filter((_, index) => !removed.has(index));
 }
 
-const readHtml: Reading = (text, left) => leftBy(text, left, HTML_COMMENT);
-const readPercent: Reading = (text, left) => leftBy(text, left, PERCENT_COMMENT);
+function matchesOf(pattern: RegExp): SpanFinder {
+  return (text) =>
+    Array.from(text.matchAll(pattern), ({ 0: found, index }) => [index, index + found.length]);
+}
+
+const readHtml: Reading = (text, left) => leftBy(text, left, matchesOf(HTML_COMMENT));
+const readPercent: Reading = (text, left) => leftBy(text, left, matchesOf(PERCENT_COMMENT));
+const readMdx: Reading = (text, left) =>
+  leftBy(text, left, (words) => mdxCommentsIn(words).comments);
 const readPercentFromEnd: Reading = (text, left) => readPercent(text, left.toReversed()).reverse();
 
 const READING_ORDERS: readonly (readonly Reading[])[] = [
-  [readPercent, readHtml],
-  [readPercentFromEnd, readHtml],
-  [readHtml, readPercent],
-  [readHtml, readPercentFromEnd],
+  [readPercent, readHtml, readMdx],
+  [readPercentFromEnd, readHtml, readMdx],
+  [readHtml, readPercent, readMdx],
+  [readHtml, readPercentFromEnd, readMdx],
+  [readMdx],
 ];
 
 function withoutComments(text: string): string {
@@ -146,32 +161,28 @@ function rawText(node: JSONContent): string {
 function visibleText(node: JSONContent): string {
   if (holdsWikiLabel(node)) return wikiEmbedLabel(node);
   const text = node.text ?? '';
-  return hasMark(node, 'code') ? text : withoutHtmlTags(text);
+  const shown = hasMark(node, 'code') ? text : withoutHtmlTags(text);
+  const isLiteral = hasMark(node, 'code') || hasMark(node, 'escapeMark');
+  return isLiteral ? shown.replaceAll('{', LITERAL_BRACE) : shown;
 }
 
-function componentText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
+function componentText(node: JSONContent): string {
   const name = attrText(node, 'componentName');
   if (name === 'img' || name === 'WikiEmbedImage') return '';
-  if (name === '') return withoutComments(rawComponentChildren(rawText(node)));
-  if ((node.content?.length ?? 0) > 0) return childrenText(node, nameOf, includeStruck);
-  return withoutComments(plainComponentChildren(node.attrs?.props?.children));
-}
-
-function childrenText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
-  return cardText(
-    (node.content ?? []).map((child) =>
-      !includeStruck && hasMark(child, 'strike') ? null : shownText(child, nameOf, includeStruck),
-    ),
+  const isUnknown = name === '';
+  const source = isUnknown ? rawText(node) : attrText(node, 'sourceRaw');
+  if (canPairNotesOtherwise(source)) return '';
+  return withoutComments(
+    isUnknown ? rawComponentChildren(source) : plainComponentChildren(node.attrs?.props?.children),
   );
 }
 
-function shownText(child: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
-  if (hasMark(child, 'comment')) return '';
+function shownText(child: JSONContent, nameOf: NameOf): string {
   switch (child.type) {
     case 'text':
       return visibleText(child);
     case 'jsxInline':
-      return componentText(child, nameOf, includeStruck);
+      return componentText(child);
     case 'hardBreak':
       return ' ';
     case 'userMention':
@@ -188,8 +199,43 @@ function shownText(child: JSONContent, nameOf: NameOf, includeStruck: boolean): 
   }
 }
 
+interface ShownPart {
+  readonly text: string;
+  readonly isStruck: boolean;
+}
+
+function shownParts(node: JSONContent, nameOf: NameOf, isInStrike = false): ShownPart[] {
+  return (node.content ?? []).flatMap((child) => {
+    if (hasMark(child, 'comment')) return [];
+    const isStruck = isInStrike || hasMark(child, 'strike');
+    const isKnownComponent = attrText(child, 'componentName') !== '';
+    if (isKnownComponent && child.content?.length) return shownParts(child, nameOf, isStruck);
+    return [{ text: shownText(child, nameOf), isStruck }];
+  });
+}
+
+function withoutMdxCommentsAcross(parts: readonly ShownPart[]): ShownPart[] {
+  const { comments } = mdxCommentsIn(parts.map(({ text }) => text).join(''));
+  let end = 0;
+  const left = parts.map(({ text, isStruck }) => {
+    const start = end;
+    end += text.length;
+    const shown = comments.reduceRight(
+      (kept, [from, to]) =>
+        kept.slice(0, Math.max(from - start, 0)) + kept.slice(Math.max(to - start, 0)),
+      text,
+    );
+    return { text: shown, isStruck };
+  });
+  return left.filter(({ text }, index) => text !== '' || parts[index].text === '');
+}
+
 function inlineText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
-  return collapse(withNames(childrenText(node, nameOf, includeStruck), nameOf, '@'));
+  const parts = withoutMdxCommentsAcross(shownParts(node, nameOf));
+  const text = cardText(
+    parts.map(({ text, isStruck }) => (isStruck && !includeStruck ? null : text)),
+  );
+  return collapse(withNames(text.replaceAll(LITERAL_BRACE, '{'), nameOf, '@'));
 }
 
 function wikiLabelPiece(label: string): string {
@@ -208,8 +254,32 @@ function detectionPiece(child: JSONContent): string {
   return holdsWikiLabel(child) ? wikiLabelPiece(text) : text;
 }
 
-function opensComment(node: JSONContent): boolean {
-  return COMMENT_OPENER.test((node.content ?? []).map(detectionPiece).join(''));
+function isPercentComment({ marks }: JSONContent): boolean {
+  return (
+    marks?.some(({ type, attrs }) => type === 'comment' && attrs?.sourceForm === 'percent') === true
+  );
+}
+
+function holdsPercentMark(text: string): boolean {
+  return Array.from(text.matchAll(PERCENT_SIGNS)).some(
+    ({ index }) => !isPercentInWords(text, index),
+  );
+}
+
+function opensComment({ content = [] }: JSONContent): boolean {
+  if (content.map(detectionPiece).join('').includes('<!--')) return true;
+  const pieces = content.map((child) =>
+    hasMark(child, 'comment') ? LITERAL : detectionPiece(child),
+  );
+  const text = pieces.join('');
+  const mayPairUp =
+    Array.from(text.matchAll(PERCENT_SIGNS)).length > 1 && !content.some(isPercentComment);
+  return mayPairUp || [text, ...pieces].some(holdsPercentMark);
+}
+
+function holdsMark(node: JSONContent): boolean {
+  const content = node.content ?? [];
+  return content.some(holdsMark) || content.map(detectionPiece).join('').includes('%%');
 }
 
 function holdsOpener(text: string): boolean {
@@ -227,6 +297,27 @@ function leavesCommentOpen(source: string): boolean {
   );
 }
 
+function mayGoOnBehindAmount({ content = [] }: JSONContent): boolean {
+  let isBlankLine = true;
+  let startsLine = false;
+  for (const [at, child] of content.entries()) {
+    const isNote = isPercentComment(child);
+    if (isNote && !isPercentComment(content[at - 1] ?? {})) startsLine = isBlankLine;
+    const text = child.text ?? '';
+    if (isNote && startsLine && isPercentInWords(`${text}%%`, text.length)) return true;
+    const piece = detectionPiece(child);
+    const lineStart = piece.lastIndexOf('\n') + 1;
+    isBlankLine = (isBlankLine || lineStart > 0) && piece.slice(lineStart).trim() === '';
+  }
+  return false;
+}
+
+function leavesMark(node: JSONContent): boolean {
+  if (node.type === 'rawMdxFallback') return leavesCommentOpen(rawText(node));
+  if (node.type === 'heading' || node.type === 'paragraph') return opensComment(node);
+  return node.type !== 'commentBlock' && (node.content ?? []).some(leavesMark);
+}
+
 function hidesBody(node: JSONContent): boolean {
   return (
     attrText(node, 'kind') === 'expression' ||
@@ -237,9 +328,18 @@ function hidesBody(node: JSONContent): boolean {
 function leadOf(doc: JSONContent, nameOf: NameOf): CardLead {
   const lead = new CardLead();
   let hidden = false;
+  let isMarkLeft: boolean | undefined;
+  const mayGoOnBelow = (node: JSONContent): boolean => {
+    if (!mayGoOnBehindAmount(node)) return false;
+    isMarkLeft ??= leavesMark(doc);
+    return isMarkLeft;
+  };
   const visit = (node: JSONContent, shown: boolean): void => {
     if (hidden || lead.complete) return;
-    if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) return;
+    if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) {
+      hidden = attrText(node, 'sourceForm') === 'percent' && holdsMark(node);
+      return;
+    }
     if (node.type === 'rawMdxFallback') {
       hidden = leavesCommentOpen(rawText(node));
       return;
@@ -249,7 +349,7 @@ function leadOf(doc: JSONContent, nameOf: NameOf): CardLead {
       for (const child of node.content ?? []) visit(child, showsBody);
       return;
     }
-    if (opensComment(node)) {
+    if (opensComment(node) || mayGoOnBelow(node)) {
       hidden = true;
       return;
     }

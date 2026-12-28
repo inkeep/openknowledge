@@ -9,6 +9,9 @@ import { Selection } from '@tiptap/pm/state';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { LazyRawMdxFallbackView } from '../components/lazy-code-mirror-surfaces';
 
+const TEXT_SHOWN_BY_THE_BOX_ALONE =
+  '*:data-[node-view-content-react]:invisible *:data-[node-view-content-react]:absolute *:data-[node-view-content-react]:h-0 *:data-[node-view-content-react]:overflow-clip';
+
 export function computeArrowIntoTargetAtBoundary(
   state: EditorState,
   dir: 'up' | 'down' | 'left' | 'right',
@@ -46,6 +49,7 @@ export const RawMdxFallback = BaseRawMdxFallback.extend({
 
   addNodeView() {
     return ReactNodeViewRenderer(LazyRawMdxFallbackView, {
+      className: TEXT_SHOWN_BY_THE_BOX_ALONE,
       stopEvent: () => true,
       ignoreMutation: () => true,
     });

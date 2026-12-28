@@ -8,7 +8,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { updateYFragment } from '@tiptap/y-tiptap';
 import { createElement, use } from 'react';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import { EditorContent } from '@/editor/EditorContent';
@@ -30,6 +30,7 @@ import {
   pressPointerOn,
 } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { TiptapFindReplace } from '../find-replace/tiptap-find-replace-extension';
 import { RawMdxFallback } from './raw-mdx-fallback';
 import { sharedExtensions } from './shared';
 
@@ -301,6 +302,33 @@ async function clickLoadingBox(): Promise<void> {
   await sourceBox.click();
   expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
 }
+
+test('a block shown as source shows it once, and a jump to its text goes to its box', async () => {
+  const stylesheet = document.createElement('style');
+  document.head.append(stylesheet);
+  onTestFinished(() => stylesheet.remove());
+  stylesheet.textContent = await commands.buildAppStylesheet();
+  const source = '{/* for authors only */}';
+  const editor = pageWith(source, [StarterKit, RawMdxFallback, TiptapFindReplace]);
+  render(<Shell editor={editor} />);
+  await expect.element(sourceBox).toHaveValue(source);
+  expect(editor.view.dom.innerText).not.toContain(source);
+
+  boxLoad.current.resolve();
+  await expect.element(sourceBox).toHaveClass('cm-content');
+  expect(editor.view.dom.innerText.split(source)).toHaveLength(2);
+  const box = sourceBox.element().getBoundingClientRect();
+  const inText = editor.view.coordsAtPos(5);
+  expect(inText.bottom).toBeGreaterThan(box.top);
+  expect(inText.top).toBeLessThan(box.bottom);
+
+  editor.commands.setFindQuery('authors', { activeIndex: 0 });
+  const highlight = sourceBox.element().closest('.ok-find-match-active');
+  assert(highlight);
+  expect(getComputedStyle(highlight).boxShadow).not.toBe('none');
+  editor.commands.clearFindMatches();
+  expect(sourceBox.element().closest('.ok-find-match')).toBeNull();
+});
 
 test('typing in a box that is still loading goes on in the loaded editor, with no moment without focus', async () => {
   const editor = pageWith('<Steps>\n\nOriginal step body.\n\n</Steps>');

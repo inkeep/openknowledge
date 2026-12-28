@@ -162,6 +162,26 @@ function firstElementNamed(document: Y.Doc, name: string): Y.XmlElement {
   return found;
 }
 
+test('an edit beside a block with an older stored reading keeps the bytes of that block', async () => {
+  const source = '| Plan %%**ask** Ana%% | now %%later%% on\n\nEnd.\n';
+  const { document } = await load(source, source, 'notes', mdManager, {}, (stored) => {
+    const text = (value: string, ...marks: string[]) => ({
+      type: 'text',
+      text: value,
+      marks: marks.map((type) => ({ type })),
+    });
+    const line = [text('| Plan %%'), text('ask', 'strong'), text(' Ana%% | now %%later%% on')];
+    const older = [line, [text('End.')]].map((content) => ({ type: 'paragraph', content }));
+    writeFragment(stored, schema.nodeFromJSON({ type: 'doc', content: older }));
+  });
+  expect(readBridgeAttachCheck(document)).toBe('bytes-match');
+  document.transact(
+    () => xmlTextContaining(document.getXmlFragment('default'), 'End.').insert(4, ' Done.'),
+    'someone',
+  );
+  expect(document.getText('source').toString()).toBe(source.replace('End.', 'End. Done.'));
+});
+
 function* pagesOneLetterAway(page: PmNode): Generator<PmNode> {
   const places: number[] = [];
   page.descendants((node, pos) => {
@@ -179,6 +199,16 @@ const LINES_SPELLED_ANOTHER_WAY = [
   'one ~~==two==~~ three',
   'one <mark>two</mark> three',
   'one [<u>two</u>](https://a.example/) three',
+  'one [==two==](https://a.example/) three',
+  'one <u>==two==</u> three',
+];
+
+const FORMATS_ACROSS_NOTE_MARKS = [
+  'See %%ask **Ana%%** **%%not** yet%% today.',
+  'See %%ask [Ana%%](https://example.com/) today and *more %%not* yet%% done.',
+  'See **%%ask** Ana%% today.',
+  'See <!--ask **Ana-->** today.',
+  '%%ask **Ana%%**',
 ];
 
 function withoutDevelopmentChecks() {
@@ -209,7 +239,7 @@ describe.each([
   ['a page with more', (source: string) => source, ONE_MORE_PARAGRAPH],
   ['a file that changed while closed', () => 'An older page.\n', ONE_MORE_PARAGRAPH],
 ])('in %s', (_what, storedFor, below) => {
-  test.each(LINES_SPELLED_ANOTHER_WAY)(
+  test.each([...LINES_SPELLED_ANOTHER_WAY, ...FORMATS_ACROSS_NOTE_MARKS])(
     'the first letter typed or taken out anywhere in `%s`, and taken back, is saved as it reads on the page',
     async (line) => {
       withoutDevelopmentChecks();
@@ -228,6 +258,23 @@ describe.each([
       expect(wrong).toEqual([]);
     },
   );
+});
+
+test('a letter taken out of a comment that ends in a link, and typed again, leaves the comment whole', async () => {
+  const source = 'See <!-- ask [Ana -->](https://example.com/) today.\n';
+  const { document } = await load(source, source);
+  const page = yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema);
+  let at = 0;
+  page.descendants((node, pos) => {
+    if (node.text?.startsWith('Ana')) at = pos;
+  });
+  const saved = [new Transform(page).delete(at, at + 1).doc, page].map((next) =>
+    save(document, next),
+  );
+  expect(saved).toEqual([
+    'See <!-- ask [na](https://example.com/) --> today.\n',
+    'See <!-- ask [Ana](https://example.com/) --> today.\n',
+  ]);
 });
 
 test.each([
@@ -1906,6 +1953,79 @@ test('a callout in a quote that an earlier version read inside out follows its f
   );
 
   expect(rendered(document)).toBe(shownFor(file));
+});
+
+describe('a note on lines of its own that an earlier version stored', () => {
+  const openStored = (file: string) =>
+    load(file, file, 'notes', mdManager, {}, (stored) => {
+      const page = schema.nodeFromJSON(mdManager.parse(file));
+      const older = new Transform(page);
+      page.descendants((node, at) => {
+        if (node.type.name === 'tableCell') older.setNodeAttribute(at, 'colwidth', [120]);
+        if (node.type.name !== 'commentBlock') return;
+        const layout = node.attrs.sourceForm === 'html' ? 'inline' : 'block';
+        older.setNodeAttribute(at, 'sourceLayout', layout);
+      });
+      writeFragment(stored, older.doc);
+    });
+
+  test.each([
+    ['an HTML comment', '<!--\nask Ana\n-->'],
+    ['an HTML comment with indented lines', '<!--\n  ask Ana\n  and Ben\n-->'],
+    ['a note between `%%` marks', '%%\nask Ana\n%%'],
+    ['one of two notes', '<!-- first -->\n\n<!--\nask Ana\n-->'],
+  ])('leaves a table below it the widths somebody set: %s', async (_note, note) => {
+    const file = `${note}\n\n| a | b |\n| - | - |\n| c | d |\n\nLast words\n`;
+    const { document } = await openStored(file);
+    expect(firstElementNamed(document, 'tableCell').getAttribute('colwidth')).toEqual([120]);
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test.each([
+    ['a space', 'ask nowhere', 'ask now here'],
+    ['a backslash in code', 'ask `a*b`', 'ask `a\\*b`'],
+  ])('keeps an edit in it that the server never wrote: %s', async (_edit, before, after) => {
+    const file = `%%\n${before}\n%%\n\nLast words\n`;
+    const stored = (words: string) => {
+      const page = mdManager.parse(file.replace(before, words));
+      const older = new Transform(schema.nodeFromJSON(page));
+      return older.setNodeAttribute(0, 'sourceLayout', 'block').doc;
+    };
+    const written = new Y.Doc();
+    written.getText('source').insert(0, file);
+    writeFragment(written, stored(before));
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      {
+        readTextAuthorship: async () => ({
+          ...savedWith(file),
+          pageBeforeUnwrittenEdits: Y.encodeStateAsUpdate(written),
+        }),
+      },
+      (page) => writeFragment(page, stored(after)),
+    );
+
+    expect(document.getText('source').toString()).toContain(after);
+  });
+
+  test.each([
+    ['<!--', '-->'],
+    ['%%', '%%'],
+  ])('stays on lines of its own when somebody edits it: %s', async (open, close) => {
+    const file = `${open}\nask Ana\n${close}\n\nLast words\n`;
+    const { document } = await openStored(file);
+    const note = xmlTextContaining(document.getXmlFragment('default'), 'ask Ana');
+    document.transact(() => note.insert('ask Ana'.length, ' first'), 'a person');
+
+    expect(document.getText('source').toString()).toBe(file.replace('Ana', 'Ana first'));
+  });
 });
 
 describe('a line that an earlier version once read as words, stars and all', () => {

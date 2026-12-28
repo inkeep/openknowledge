@@ -28,7 +28,7 @@ openknowledge start
 
 ## What carries over
 
-Opening a vault leaves your Markdown files in place. Editing a page can tidy minor formatting (such as spacing inside multi-line `%%` comments); see [Markdown comments](/docs/features/editor#markdown-comments) and [Tables](/docs/features/editor#tables).
+Opening a vault leaves your Markdown files in place. Editing a page can tidy minor formatting (such as the form of a comment whose text holds `%%`); see [Markdown comments](/docs/features/editor#markdown-comments) and [Tables](/docs/features/editor#tables).
 
 | Obsidian syntax | Example | In OpenKnowledge |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Opening a vault leaves your Markdown files in place. Editing a page can tidy min
 | Tags | `#tag`, or `tags:` in frontmatter | Both forms are indexed and searchable. |
 | Callouts | `> [!note]`, `> [!warning]`, foldable `> [!tip]-` | 15 types including Obsidian's set (`success`, `question`, `failure`, `bug`, `example`, `quote`, and more). Aliases like `summary` and `tldr` fold to `abstract`. A foldable callout without a title shows its type when open or closed. |
 | Highlights | `==highlighted==` | Rendered as a highlight mark. |
-| Comments | `%%hidden note%%` | Shown dimmed in the editor, hidden in published output and cross-app paste, kept in the file (`<!-- -->` works too). |
+| Comments | `%%hidden note%%` | Hidden in published output and kept in the file (`<!-- -->` works too). Shown dimmed in the editor and left out of cross-app paste, except for [some comments](/docs/features/editor#markdown-comments). |
 | Math | `$inline$`, `$$block$$` | Rendered as LaTeX math. |
 | Mermaid | ` ```mermaid ` fenced blocks | Rendered as diagrams. |
 | Footnotes | `[^1]` with `[^1]: …` | Supported, including named footnotes. |

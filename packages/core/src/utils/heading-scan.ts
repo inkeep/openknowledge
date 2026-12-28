@@ -12,6 +12,7 @@ import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { getWikiLinkText, type WikiLinkAttrs } from '../extensions/wiki-link.ts';
 import { dedentBlockJsxClose } from '../markdown/dedent-block-jsx-close.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
+import { remarkNoteLine } from '../markdown/note-line-micromark.ts';
 import { splitPage } from '../markdown/parse-with-fallback.ts';
 import { protectParserSource, restoreParserSource } from '../markdown/parser-reservations.ts';
 import { hoistRefDefs } from '../markdown/ref-def-hoist.ts';
@@ -68,6 +69,7 @@ const editorSyntax = unified()
   .use(remarkMath, { singleDollarTextMath: false })
   .use(remarkWikiLink)
   .use(remarkUserMention)
+  .use(remarkNoteLine)
   .freeze();
 const HARD_BREAK_RE = /(?:(?<! ) {2,}|\\)\r?\n[ \t>]*/g;
 const LINE_BREAK_RE = /\r?\n[ \t>]*/g;

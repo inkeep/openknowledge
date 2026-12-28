@@ -86,8 +86,10 @@ function uniqueBlockPositions(doc: ProseMirrorNode): Map<ProseMirrorNode, number
   return positions;
 }
 
+const COMPONENT_NODES: readonly string[] = ['jsxComponent', 'rawMdxFallback'];
+
 function isChunkedBlock(node: ProseMirrorNode): boolean {
-  return !node.isInline && node.type.name !== 'jsxComponent';
+  return !node.isInline && !COMPONENT_NODES.includes(node.type.name);
 }
 
 function findFreshBlockPositions(

@@ -207,6 +207,9 @@ function closeFindForEditor(
   if (editor && !editor.isDestroyed) {
     editor.commands.clearFindMatches();
     getEditorView(editor)?.focus();
+    const { selection, tr } = editor.state;
+    if (selection.$head.parent.type.name === 'rawMdxFallback')
+      editor.emit('selectionUpdate', { editor, transaction: tr });
   }
   setFindState((prev) => ({ ...prev, open: false, activeIndex: 0 }));
   setMatchSummary(EMPTY_MATCH_SUMMARY);
@@ -291,11 +294,7 @@ function showMatchOfNewWords(
   const element = view && cover === null ? matchElement(view, matches[activeIndex]) : null;
   if (!element?.checkVisibility()) return isShown;
   const didScroll = runScrollNavigation(documentPath, 'find-match', () =>
-    element.scrollIntoView({
-      block: isShown ? 'nearest' : 'center',
-      inline: 'nearest',
-      behavior: 'auto',
-    }),
+    scrollMatchIntoView(editor, element, isShown ? 'nearest' : 'center'),
   );
   return isShown || didScroll;
 }
@@ -331,6 +330,29 @@ function showActiveFindMatch(
   return match && action !== 'replaceAll' ? 'seen' : 'unseen';
 }
 
+function depthInSourceBox(editor: Editor): number | undefined {
+  const { matches, activeIndex } = getFindReplaceState(editor.state);
+  const match = matches[activeIndex];
+  if (match?.target !== 'text') return undefined;
+  const { parent, parentOffset } = editor.state.doc.resolve(match.from);
+  if (parent.type.name !== 'rawMdxFallback') return undefined;
+  const linesDown = parent.textBetween(0, parentOffset).split('\n').length - 0.5;
+  return linesDown / parent.textContent.split('\n').length;
+}
+
+function scrollMatchIntoView(editor: Editor, match: Element, block: 'center' | 'nearest'): void {
+  const depth = depthInSourceBox(editor);
+  const box = depth === undefined ? null : match.closest<HTMLElement>('.ok-find-match-active');
+  if (depth === undefined || box === null) {
+    match.scrollIntoView({ block, inline: 'nearest', behavior: 'auto' });
+    return;
+  }
+  const { height } = box.getBoundingClientRect();
+  box.style.scrollMarginBlock = `${-depth * height}px ${(depth - 1) * height}px`;
+  box.scrollIntoView({ block, inline: 'nearest', behavior: 'auto' });
+  box.style.removeProperty('scroll-margin-block');
+}
+
 function scrollActiveFindMatchIntoView(editor: Editor | null): void {
   if (!editor || editor.isDestroyed || typeof window === 'undefined') return;
 
@@ -343,9 +365,7 @@ function scrollActiveFindMatchIntoView(editor: Editor | null): void {
     const activeMatch = view.dom.querySelector(
       '.ok-find-match-active:not([data-search-hit]), .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
     );
-    if (activeMatch instanceof HTMLElement) {
-      activeMatch.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
-    }
+    if (activeMatch) scrollMatchIntoView(editor, activeMatch, 'center');
   });
 }
 

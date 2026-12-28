@@ -454,7 +454,7 @@ function wikiLinkToMarkdownHandler(opener: string): ToMarkdownHandle {
       const separator = inTableCell && !out.endsWith('\\') ? '\\|' : '|';
       out += `${separator}${safe(aliasSegment)}`;
     }
-    return `${out}]]`;
+    return restoreParserSource(`${out}]]`);
   };
 }
 

@@ -55,6 +55,8 @@ Published pages live at an `openknowledge.page` address. Published pages can sho
 
 A file that the page embeds by name alone, such as `![[photo.jpg]]`, is published when it sits in the same folder as the page, or when no different file in the brain or its trash has that name. If it's missing from the published page, embed it by its path, such as `![[Trips/photo.jpg]]`. A file that the page reaches through a link in the brain, such as a linked folder, also needs its own path.
 
+A callout or another component on one line is left out of the published page when its text holds a `<`, or when its [hidden comments](/docs/features/editor#markdown-comments) can be read in two ways, as with a stray backtick. Put its text on lines of its own to show it.
+
 Links to other pages of the brain appear as plain text on a published page. So do links to a heading that isn't published, for example one inside a hidden comment.
 
 Publishing removes the location tags that phones and cameras add to photos (JPEG, PNG, APNG, WebP, HEIC, HEIF, AVIF, TIFF), videos (MP4, MOV, M4V), and M4A recordings. Other files that a page can show are published as they are. What a picture shows, its caption, and position tracks from drones and action cameras stay in the public copy. A file whose location data is damaged stays off the page.
