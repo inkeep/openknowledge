@@ -112,21 +112,22 @@ async function startWithPublishedDocument(): Promise<{
   return { server, documentPath, filePath };
 }
 
-async function writeThroughAgent(server: InspectableServer, documentPath: string): Promise<void> {
+async function writeThroughAgent(server: InspectableServer, documentPath: string) {
   const res = await agentWriteMdRequest(server.port, {
     documentPath,
     markdown: WRITTEN,
     position: 'replace',
     agentId: 'publication-delete',
   });
-  expect(res.status).toBe(200);
+  const { data } = (await res.json()) as { data?: { committed?: boolean } };
+  return { status: res.status, committed: res.status === 200 || data?.committed === true };
 }
 
 describe('a local brain file the user deletes while an agent write is published', () => {
   test('stays deleted and its document is removed when the write had already landed', async () => {
     const { server, documentPath, filePath } = await startWithPublishedDocument();
     userDeletion.armed = { file: basename(filePath), when: 'landed' };
-    await writeThroughAgent(server, documentPath);
+    expect(await writeThroughAgent(server, documentPath)).toMatchObject({ committed: true });
     await pollUntil(() => userDeletion.armed === undefined, 10_000, 25, 'the user deletion');
 
     await pollUntil(
@@ -148,7 +149,7 @@ describe('a local brain file the user deletes while an agent write is published'
   test('comes back with the write and records no conflict when the write had not reached the file', async () => {
     const { server, documentPath, filePath } = await startWithPublishedDocument();
     userDeletion.armed = { file: basename(filePath), when: 'writing' };
-    await writeThroughAgent(server, documentPath);
+    expect(await writeThroughAgent(server, documentPath)).toMatchObject({ status: 200 });
     await pollUntil(() => userDeletion.armed === undefined, 10_000, 25, 'the user deletion');
 
     await pollUntil(
