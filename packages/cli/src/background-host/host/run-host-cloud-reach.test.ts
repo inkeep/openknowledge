@@ -1,6 +1,8 @@
 import { once } from 'node:events';
+import { mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
+import { join } from 'node:path';
 import type { MenuBarReply } from '@inkeep/openknowledge-core/server';
 import { SYNC_GRAY_AFTER_MS, SYNC_RED_AFTER_MS } from '@inkeep/openknowledge-core/sync-tone';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -8,6 +10,7 @@ import {
   type HeldPort,
   stopListeningAndHoldPort,
 } from '../../../../../test-support/held-port.test-helper.ts';
+import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
 
@@ -111,6 +114,14 @@ afterEach(async () => {
   hostHome.remove();
 });
 
+function syncFolderWith(cloud: FakeIssuer): void {
+  const folder = join(hostHome.home, 'Team KB');
+  mkdirSync(folder);
+  writeSyncedFolderRegistry(hostHome.paths.stateRoot, [
+    { folder, projectUrl: `${cloud.base}/brains/b-team` },
+  ]);
+}
+
 async function signedOutHost(cloud: FakeIssuer) {
   vi.stubEnv('OK_DESKTOP_E2E_SMOKE', '1');
   vi.stubEnv('OK_CLOUD_TEST_CREDENTIAL_SEED', '[]');
@@ -156,9 +167,25 @@ const status = (bar: MenuBarReply) =>
 const signInRow = (bar: MenuBarReply) =>
   bar.layout.items.find((item) => item.kind === 'project' && item.name === 'Sign In…');
 
-test('signed out, a menu opened after the network drops shows Offline without a sign-in it cannot act on, and a view after a push asks Cloud nothing', async () => {
+test('signed out with no synced folder, the menu asks no one to sign in however long it lasts', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   issuer = await fakeIssuer();
+  const menu = await signedOutHost(issuer);
+  await menu.view(true);
+  await vi.waitFor(async () => expect((await menu.view()).reach).toBe('signed-out'), {
+    timeout: 10_000,
+  });
+  await menu.bar();
+  vi.setSystemTime(Date.now() + SYNC_RED_AFTER_MS);
+  const bar = await menu.bar();
+  expect(bar.layout.need).not.toBe('sign-in');
+  expect(signInRow(bar)).toBeUndefined();
+}, 60_000);
+
+test('signed out while a folder syncs, a menu opened after the network drops shows Offline without a sign-in it cannot act on, and a view after a push asks Cloud nothing', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  issuer = await fakeIssuer();
+  syncFolderWith(issuer);
   const menu = await signedOutHost(issuer);
   await menu.view(true);
   await vi.waitFor(async () => expect((await menu.view()).reach).toBe('signed-out'), {

@@ -860,13 +860,13 @@ describe('hostDownMode', () => {
   });
 });
 
-test('a model built from the host facts carries the undelayed signal, so a signed-out account reads red', () => {
+test('a model built from the host facts carries the undelayed signal, so a signed-out account with a synced folder reads red', () => {
   const built = buildMenuModel({
     product: PRODUCT,
     activity: { agents: () => [], lastTouched: () => null },
     local: [],
     cloud: { reach: 'signed-out', accountSignedOut: false, origin: null, projects: [] },
-    folders: new Map(),
+    folders: new Map([['b-1', { folder: '/Users/me/kb', sync: null }]]),
   });
   expect(built.attention).toEqual({
     tone: 'red',

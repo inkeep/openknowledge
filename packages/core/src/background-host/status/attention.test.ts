@@ -153,7 +153,7 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
     });
   });
 
-  test('a shared MCP port in use and an account-wide sign-out need the person', () => {
+  test('a shared MCP port in use needs the person, and so does an account-wide sign-out while a folder syncs', () => {
     expect(
       menuSignal(
         facts(synced(), { mcp: { state: 'port-in-use', localUrl: null, port: 1, connections: 0 } }),
@@ -162,6 +162,17 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
     expect(
       menuSignal(facts(null, { cloud: { reach: 'signed-out', signedOut: true, projects: [] } })),
     ).toEqual({ tone: 'red', needs: [{ kind: 'sign-in', folder: null }], offline: false });
+  });
+
+  test('being signed out needs no one while no folder syncs', () => {
+    expect(
+      menuSignal(
+        facts(null, {
+          cloud: { reach: 'signed-out', signedOut: true, projects: [] },
+          folders: [],
+        }),
+      ),
+    ).toEqual({ tone: 'none' });
   });
 
   test('a folder whose sync stopped needs the person, ahead of its other needs', () => {

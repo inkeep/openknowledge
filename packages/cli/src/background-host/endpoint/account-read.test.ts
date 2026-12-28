@@ -1,4 +1,6 @@
+import { mkdirSync } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createRemoteAccountAuth } from '@inkeep/openknowledge-core/cloud-auth';
 import {
   LOCAL_ACCOUNT_PATH,
@@ -13,6 +15,7 @@ import { tracedAtomicFs } from '@inkeep/openknowledge-server/fs-traced';
 import { BRAIN_INVALID_TOKEN_CHALLENGE } from '@inkeep/openknowledge-server/public-api-boundary';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
+import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
 import { type CloudStandIn, startCloudStandIn } from './cloud-stand-in.test-helper.ts';
@@ -368,11 +371,16 @@ test('a renewal the Cloud refuses reads as signed out while its revocation gets 
   expect(await restarted.account()).toEqual(signedOut());
 }, 60_000);
 
-test('after a session ends the menu view says so at once, and the menu bar asks to sign in once it has lasted', async () => {
+test('after a session ends while a folder syncs, the menu view says so at once, and the menu bar asks to sign in once it has lasted', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
+  const folder = join(hostHome.home, 'Team KB');
+  mkdirSync(folder);
+  writeSyncedFolderRegistry(hostHome.paths.stateRoot, [
+    { folder, projectUrl: `${cloud.origin}/brains/b-team` },
+  ]);
   const app = await startHost();
   await app.frontDoor.ensure(cloud.origin, { interactive: true });
   cloud.refuseRenewals();

@@ -103,7 +103,7 @@ function menuConditions(model: MenuModelFacts): MenuCondition[] {
   });
   const needs: KeyedNeed[] = [
     ...(model.cloud.outdated === true ? [accountNeed('host-too-old')] : []),
-    ...(model.cloud.signedOut === true ? [accountNeed('sign-in')] : []),
+    ...(model.cloud.signedOut === true && model.folders.length > 0 ? [accountNeed('sign-in')] : []),
     ...(model.mcp?.state === 'port-in-use' ? [accountNeed('port-in-use')] : []),
     ...model.folders.flatMap((binding): KeyedNeed[] => {
       const kind = binding.sync === null ? null : folderNeed(binding.sync);
