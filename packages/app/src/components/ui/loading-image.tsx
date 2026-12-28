@@ -19,6 +19,8 @@ type LoadingImageProps = ImgHTMLAttributes<HTMLImageElement> & {
   version?: AssetVersion;
   awaitingSource?: boolean;
   loadedOverlay?: ReactNode;
+  overlay?: ReactNode;
+  onSettled?: () => void;
   onUndisplayable?: () => void;
   selectLocalFile?: (
     selectedSrc: string,
@@ -75,6 +77,8 @@ export function LoadingImage({
   onUndisplayable,
   selectLocalFile,
   loadedOverlay,
+  overlay,
+  onSettled,
   ...imgProps
 }: LoadingImageProps) {
   const { t } = useLingui();
@@ -96,6 +100,26 @@ export function LoadingImage({
   const checkedSizes = selectLocalFile === undefined ? undefined : imgProps.sizes;
   const checkedCrossOrigin = selectLocalFile === undefined ? undefined : imgProps.crossOrigin;
   const checkedReferrerPolicy = selectLocalFile === undefined ? undefined : imgProps.referrerPolicy;
+
+  useLayoutEffect(() => {
+    const image = imgRef.current;
+    if (
+      !onSettled ||
+      !image ||
+      awaitingListing ||
+      awaitingSource ||
+      (!requestSrc && !imgProps.srcSet)
+    )
+      return;
+    let current = true;
+    const settle = () => {
+      if (current) onSettled();
+    };
+    void image.decode().then(settle, settle);
+    return () => {
+      current = false;
+    };
+  }, [onSettled, requestSrc, imgProps.srcSet, awaitingListing, awaitingSource]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: source selection and remounts are observed through the image element.
   useLayoutEffect(() => {
@@ -247,6 +271,7 @@ export function LoadingImage({
         />
       )}
       {loaded && !errorKind ? loadedOverlay : null}
+      {overlay}
       {errorKind && (
         <span
           role="img"

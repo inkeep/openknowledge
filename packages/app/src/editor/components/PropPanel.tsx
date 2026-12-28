@@ -667,10 +667,9 @@ function PropUploadButton({
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
+          e.target.value = '';
           const pick = pickTarget?.();
-          await action.upload(file, pick);
-          pick?.release();
-          if (inputRef.current) inputRef.current.value = '';
+          await action.upload(file, pick).finally(pick?.release);
         }}
       />
       <Button

@@ -10,6 +10,15 @@ const PIXEL_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const PIXEL = `data:image/png;base64,${PIXEL_BASE64}`;
 
+test('hands off to a decoded srcset candidate even without a primary source', async () => {
+  const settled = Promise.withResolvers<void>();
+  renderWithI18n(
+    <LoadingImage alt="Fallback" srcSet={`${PIXEL} 1x`} onSettled={settled.resolve} />,
+  );
+  await settled.promise;
+  expect(screen.getByAltText('Fallback')).toHaveProperty('naturalWidth', 1);
+});
+
 function renderInColumn(width: number, height: number): { column: HTMLElement; slot: HTMLElement } {
   renderWithI18n(
     <div data-testid="column" style={{ width: '755px' }}>

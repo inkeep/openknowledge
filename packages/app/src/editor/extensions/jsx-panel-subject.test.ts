@@ -59,7 +59,7 @@ function openPage(markdown: string) {
       return true;
     });
   };
-  const targets: ReturnType<typeof usePropUploadTargets>[] = [];
+  const targets: ReturnType<typeof usePropUploadTargets>['pickUploadTarget'][] = [];
   function Subject({ onTargets }: { onTargets: (pick: (typeof targets)[number]) => void }) {
     onTargets(
       usePropUploadTargets({
@@ -67,7 +67,7 @@ function openPage(markdown: string) {
         documentPath: () => PAGE,
         locate: () => componentOn(editor),
         write: editProperty,
-      }),
+      }).pickUploadTarget,
     );
     return null;
   }

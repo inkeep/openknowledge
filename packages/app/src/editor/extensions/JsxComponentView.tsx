@@ -69,6 +69,7 @@ import {
 } from '../components/lazy-code-mirror-surfaces';
 import { MermaidLightbox } from '../components/Mermaid';
 import { MermaidFilePicker } from '../components/MermaidFilePicker.tsx';
+import { PropImagePreviewContext } from '../components/PropImagePreview';
 import { emptyStringRemovesProp, PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
 import { usePropertyComponentName } from '../components/property-labels';
 import { mirrorSourcePath } from '../components/use-mirror-source.ts';
@@ -529,7 +530,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     showChangeNotice('removed'),
   );
 
-  const pickUploadTarget = usePropUploadTargets({
+  const { pickUploadTarget, preview } = usePropUploadTargets({
     editor,
     documentPath: () => resolveJsxSourcePath(extension.options, editor),
     locate: resolveElementTarget,
@@ -1298,20 +1299,22 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             rawComponentName={(node.attrs.componentName as string) ?? ''}
           >
             <JsxComponentHostProvider value={componentHost}>
-              <Comp
-                {...renderProps}
-                {...(expandableChart !== null
-                  ? { onExpand: () => setDiagramLightboxOpen(true) }
-                  : {})}
-                {...(boardExpandable
-                  ? { expandOpen: boardLightboxOpen, onExpandOpenChange: setBoardLightboxOpen }
-                  : {})}
-              >
-                <NodeViewContent
-                  className={jsxChildrenClassName(descriptor, node)}
-                  {...(isSelfClosingLeaf ? { contentEditable: false } : {})}
-                />
-              </Comp>
+              <PropImagePreviewContext value={preview}>
+                <Comp
+                  {...renderProps}
+                  {...(expandableChart !== null
+                    ? { onExpand: () => setDiagramLightboxOpen(true) }
+                    : {})}
+                  {...(boardExpandable
+                    ? { expandOpen: boardLightboxOpen, onExpandOpenChange: setBoardLightboxOpen }
+                    : {})}
+                >
+                  <NodeViewContent
+                    className={jsxChildrenClassName(descriptor, node)}
+                    {...(isSelfClosingLeaf ? { contentEditable: false } : {})}
+                  />
+                </Comp>
+              </PropImagePreviewContext>
             </JsxComponentHostProvider>
           </ComponentErrorBoundary>
         )}

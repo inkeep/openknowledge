@@ -18,6 +18,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '../../components/ui/base-popover.tsx';
+import { PropImagePreviewContext } from '../components/PropImagePreview';
 import { PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
 import { usePropertyComponentName } from '../components/property-labels';
 import { useEditorTakesEdits } from '../document-access';
@@ -146,7 +147,7 @@ function RegisteredInlineView({
     if (panelSubjectKey.current !== null) panelSubjectKey.current = liveSubjectKey();
   };
 
-  const pickUploadTarget = usePropUploadTargets({
+  const { pickUploadTarget, preview } = usePropUploadTargets({
     editor,
     documentPath: () => resolveJsxSourcePath(extension.options, editor),
     locate: resolveTarget,
@@ -210,7 +211,9 @@ function RegisteredInlineView({
               <span className="text-xs font-mono text-destructive">[{name}]</span>
             )}
           >
-            <Component {...renderProps} />
+            <PropImagePreviewContext value={preview}>
+              <Component {...renderProps} />
+            </PropImagePreviewContext>
           </ErrorBoundary>
         </span>
         {editable && (

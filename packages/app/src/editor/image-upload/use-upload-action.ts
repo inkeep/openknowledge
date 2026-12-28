@@ -19,6 +19,9 @@ import { uploadFile } from './upload-file.ts';
 import { type UploadedCommit, useUploadedValue } from './use-uploaded-value.ts';
 
 export interface UploadOwner {
+  readonly preview: (file: File) => void;
+  readonly waiting: (waiting: boolean) => void;
+  readonly superseded: () => boolean;
   readonly stillPicked: (url: string) => boolean;
   readonly set: (url: string) => void;
   readonly signal: AbortSignal;
@@ -81,6 +84,7 @@ export function useUploadAction({
     const attempt = latestAttempt.current;
     dispatch({ kind: 'picked', attempt });
     try {
+      if (!singleFile && accept.includes(file.type)) owner?.preview(file);
       const { url } = await uploadFile(file, accept, {
         entry,
         follow:
@@ -88,7 +92,10 @@ export function useUploadAction({
             ? uploaded.follow()
             : { signal: owner.signal, onMoved: (_fromUrl, toUrl) => owner.set(toUrl) },
         singleFile,
-        onWaiting: (waiting) => dispatch({ kind: 'waiting', attempt, waiting }),
+        onWaiting: (waiting) => {
+          owner?.waiting(waiting);
+          dispatch({ kind: 'waiting', attempt, waiting });
+        },
       });
       if (attempt !== latestAttempt.current) return undefined;
       const kept = owner === undefined ? keepAnswer?.() !== false : owner.stillPicked(url);
@@ -102,6 +109,10 @@ export function useUploadAction({
       return url;
     } catch (error) {
       const event = outcomeOfError(error, attempt);
+      if (owner?.superseded()) {
+        dispatch({ kind: 'stopped', attempt });
+        return undefined;
+      }
       dispatch(event);
       if (event.kind === 'left-page') toast.show({ title: event.message, tone: 'warning' });
       if (event.kind === 'failed' && attempt === latestAttempt.current) {

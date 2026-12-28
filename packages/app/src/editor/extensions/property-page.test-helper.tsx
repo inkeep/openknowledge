@@ -9,13 +9,10 @@ import { ParkingActivity } from '@/lib/activity-park';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { registerEditor, unregisterEditor } from '../active-editor';
+import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { EditorContent } from '../EditorContent';
-import {
-  applyRemoteChange,
-  buildSeededPatternDProvider,
-  fakeClipboard,
-} from '../pattern-d-provider.test-helper';
+import { applyRemoteChange, buildSeededPatternDProvider } from '../pattern-d-provider.test-helper';
 import { buildPatternDConstructorOptions } from '../TiptapEditor';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { setEditorPath } from './doc-context';
@@ -39,11 +36,12 @@ export function openPropertyPage(
   const editor = new Editor(
     buildPatternDConstructorOptions({
       provider: shared.provider,
-      clipboard: fakeClipboard,
+      clipboard: createEditorClipboard({}),
       ctorStart: 0,
     }),
   );
   editor.mount(document.createElement('div'));
+  const { schema } = editor;
   setEditorPath(editor, documentPath);
   registerEditor(documentPath, editor);
   onTestFinished(() => {
@@ -61,7 +59,7 @@ export function openPropertyPage(
     editor,
     saved: () =>
       getSharedMarkdownManager().serialize(
-        yXmlFragmentToProseMirrorRootNode(shared.fragment, editor.schema).toJSON(),
+        yXmlFragmentToProseMirrorRootNode(shared.fragment, schema).toJSON(),
       ),
     otherWriter: (next) =>
       applyRemoteChange(shared.ydoc, (remote) =>
@@ -72,12 +70,15 @@ export function openPropertyPage(
 
 export function pageTab(documentPath: string) {
   let setShown: (shown: boolean) => void = () => {};
+  let setFocused: (focused: boolean) => void = () => {};
   function PageTab({ children }: { children: ReactNode }) {
     const [shown, set] = useState(true);
+    const [focused, focus] = useState(true);
     setShown = set;
+    setFocused = focus;
     return (
       <ParkingActivity visible={shown}>
-        <EditorDocumentActivityProvider active={shown} documentPath={documentPath}>
+        <EditorDocumentActivityProvider active={shown && focused} documentPath={documentPath}>
           {children}
         </EditorDocumentActivityProvider>
       </ParkingActivity>
@@ -85,6 +86,7 @@ export function pageTab(documentPath: string) {
   }
   return {
     PageTab,
+    focusOtherPane: () => act(() => setFocused(false)),
     leave: () => act(() => setShown(false)),
     comeBack: () => act(() => setShown(true)),
   };

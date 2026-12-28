@@ -4,7 +4,7 @@ import {
   parseSrcset,
   toDesktopAssetHref,
 } from '@inkeep/openknowledge-core/utils/asset-href';
-import { type ImgHTMLAttributes, useState } from 'react';
+import { type ImgHTMLAttributes, use, useEffect, useState } from 'react';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUploadPlaceholder';
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
@@ -28,6 +28,11 @@ import {
 } from './asset-upload-view';
 import { basenameFromUrl, File } from './File';
 import { loneFileImageSelection, useImageTargetExistence } from './image-target-existence';
+import {
+  PropImagePreview,
+  PropImagePreviewContext,
+  StandaloneImagePreview,
+} from './PropImagePreview';
 
 export interface ImageProps {
   src?: string;
@@ -69,6 +74,13 @@ export function BareImg({ src, ...rest }: BareImgProps) {
   const fileName = useAssetFileName(props.src);
   const assetPath = useAssetRenderPath(props.src);
   const { openFrom, viewer } = useImageViewer();
+  const preview = use(PropImagePreviewContext);
+  const unavailable =
+    frame.kind === 'refused' || frame.kind === 'not-shared' || frame.kind === 'placeholder';
+  useEffect(() => {
+    if (unavailable && preview?.url === src) preview?.dismiss();
+  }, [unavailable, preview, src]);
+  if (unavailable && preview) return <StandaloneImagePreview preview={preview} />;
   if (frame.kind === 'refused') return null;
   if (frame.kind === 'not-shared') return <MediaNotShared className="ok-image-unavailable" />;
   const ready = (
@@ -143,6 +155,12 @@ function ReadyImg(
   const mainFailed = request.failed && local === undefined;
   const fallbackSrcSet = mainFailed ? withoutCandidates(srcset.srcSet, failedFallbacks) : undefined;
   const noSource = mainFailed && srcset.settled && fallbackSrcSet === undefined;
+  const preview = use(PropImagePreviewContext);
+  const handoff = preview?.url === props.src ? preview?.dismiss : undefined;
+  useEffect(() => {
+    if (noSource) handoff?.();
+  }, [noSource, handoff]);
+  if (preview && noSource) return <StandaloneImagePreview preview={preview} />;
   if (
     expandable.assetPath !== null &&
     local === undefined &&
@@ -175,7 +193,11 @@ function ReadyImg(
     onClick: (event: { currentTarget: HTMLImageElement }) =>
       expandable.onExpand(event.currentTarget),
     className: 'cursor-zoom-in',
-    loadedOverlay: <ExpandImageButton alt={props.alt ?? ''} onExpand={expandable.onExpand} />,
+    overlay: preview && <PropImagePreview preview={preview} />,
+    slotClassName: preview ? 'min-h-32 min-w-[min(100%,10rem)]' : undefined,
+    loadedOverlay: !preview && (
+      <ExpandImageButton alt={props.alt ?? ''} onExpand={expandable.onExpand} />
+    ),
     alt: props.alt ?? '',
     width: coerceDimension(props.width),
     height: coerceDimension(props.height),
@@ -228,6 +250,7 @@ function ReadyImg(
                 ? undefined
                 : toDesktopAssetHref(props.src))
       }
+      onSettled={handoff}
       onLoad={link ? (event) => link.loaded(event.currentTarget.src) : undefined}
       onError={(event) => {
         if (local !== undefined) localCopy.fail(local);

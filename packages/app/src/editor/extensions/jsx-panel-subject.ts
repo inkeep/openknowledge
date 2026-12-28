@@ -5,15 +5,19 @@ import {
 import { msg } from '@lingui/core/macro';
 import type { Editor, NodeViewProps } from '@tiptap/core';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
+import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { Transaction } from '@tiptap/pm/state';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { assetFileName } from '@/lib/asset-file-name';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { assetPathOfSrc } from '../components/asset-upload-view.ts';
+import type { ImagePreview } from '../components/PropImagePreview.tsx';
 import type { PropUploadTarget } from '../components/PropPanel.tsx';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import { isOwnUndoRedo } from './autonomous-fragment-edit.ts';
 import type { JsxElementTarget, JsxTargetLoss } from './jsx-node-target.ts';
 
 export function usePeerRemoval(
@@ -78,7 +82,7 @@ interface UploadSubject {
 }
 
 interface UploadPicks {
-  readonly latest: Map<string, object>;
+  readonly latest: Map<string, () => void>;
   writing: number;
 }
 
@@ -181,14 +185,37 @@ function pickUploadTarget(
   { editor, documentPath, locate, write, onTargetLost }: UploadSubject,
   picks: UploadPicks,
   propName: string,
-  signal: AbortSignal,
+  lifetime: AbortSignal | undefined,
+  show: (preview: ImagePreview | null) => void,
 ): PropUploadTarget {
-  const pick = {};
-  picks.latest.set(propName, pick);
+  picks.latest.get(propName)?.();
+  picks.latest.set(propName, release);
   const picked = locate();
+  const page = documentPath();
+  const brain = getBrainScopeSignal();
+  const signal = lifetime ? AbortSignal.any([brain, lifetime]) : brain;
+  const image =
+    propName === 'src' &&
+    typeof picked !== 'string' &&
+    (picked.node.attrs.componentName === 'img' ||
+      picked.node.attrs.componentName === 'CommonMarkImage');
+  let objectUrl: string | undefined;
+  let rasterPick = false;
   let pickedField = typeof picked === 'string' ? null : fieldOf(picked, propName);
   let kept = pickedField !== null;
   let ownership: UploadOwnership = 'none';
+  function leftPage() {
+    return rasterPick && (signal.aborted || documentPath() !== page);
+  }
+  function superseded() {
+    return brain.aborted || picks.latest.get(propName) !== release;
+  }
+  function dismiss() {
+    if (!objectUrl) return;
+    URL.revokeObjectURL(objectUrl);
+    objectUrl = undefined;
+    if (picks.latest.get(propName) === release) show(null);
+  }
   function onTransaction({ transaction }: { transaction: Transaction }): void {
     if (!transaction.docChanged) return;
     const now = locate();
@@ -196,20 +223,47 @@ function pickUploadTarget(
       if (typeof now !== 'string') pickedField = fieldOf(now, propName);
       return;
     }
-    kept = typeof now !== 'string' && fieldOf(now, propName) === pickedField;
+    kept =
+      typeof now !== 'string' &&
+      fieldOf(now, propName) === pickedField &&
+      !(rasterPick && (isOwnUndoRedo(transaction) || isHistoryTransaction(transaction)));
     if (!kept) release();
   }
   function release(): void {
     editor.off('transaction', onTransaction);
+    signal.removeEventListener('abort', release);
+    dismiss();
   }
   if (kept) editor.on('transaction', onTransaction);
   return {
+    superseded,
+    waiting(waiting) {
+      if (objectUrl && ownership === 'none') show({ objectUrl, url: null, waiting, dismiss });
+    },
+    preview(file) {
+      if (
+        !image ||
+        !kept ||
+        superseded() ||
+        !/^image\/(png|jpeg|gif|webp)$/.test(file.type) ||
+        !/\.(png|jpe?g|gif|webp)$/i.test(file.name)
+      )
+        return;
+      rasterPick = true;
+      if (leftPage()) return;
+      signal.addEventListener('abort', release, { once: true });
+      objectUrl = URL.createObjectURL(file);
+      show({ objectUrl, url: null, waiting: false, dismiss });
+    },
     stillPicked: (url) => {
-      release();
-      if (picks.latest.get(propName) !== pick) return false;
-      if (kept) {
+      if (superseded()) return false;
+      if (kept && !leftPage()) {
         ownership = 'admitted';
         return true;
+      }
+      if (kept) {
+        showUnusedUpload(url);
+        return false;
       }
       const now = locate();
       if (typeof now === 'string') {
@@ -223,7 +277,7 @@ function pickUploadTarget(
       return false;
     },
     set: (url) => {
-      if (ownership === 'none') return;
+      if (ownership === 'none' || brain.aborted || leftPage()) return;
       if (ownership === 'admitted') {
         ownership = 'none';
       } else {
@@ -239,30 +293,34 @@ function pickUploadTarget(
       const now = locate();
       if (typeof now !== 'string' && now.node.attrs.props?.[propName] === url) {
         ownership = { field: fieldOf(now, propName) };
+        if (objectUrl) show({ objectUrl, url, waiting: false, dismiss: release });
       } else {
         showUnusedUpload(url);
       }
     },
-    release,
+    release() {
+      if (typeof ownership !== 'object' || !objectUrl) release();
+    },
     signal,
   };
 }
 
-export function usePropUploadTargets(
-  subject: UploadSubject,
-): (propName: string) => PropUploadTarget {
+export function usePropUploadTargets(subject: UploadSubject) {
   const picks = useRef<UploadPicks>({ latest: new Map(), writing: 0 });
+  const [preview, show] = useState<ImagePreview | null>(null);
   const lifetime = useRef<AbortController | null>(null);
-  useEffect(() => {
+  const { editor } = subject;
+  useLayoutEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    return () => controller.abort();
-  }, []);
-  return (propName) =>
-    pickUploadTarget(
-      subject,
-      picks.current,
-      propName,
-      lifetime.current?.signal ?? AbortSignal.abort(),
-    );
+    const end = () => controller.abort();
+    editor.on('destroy', end);
+    return () => {
+      editor.off('destroy', end);
+      end();
+    };
+  }, [editor]);
+  const pickUploadTargetFor = (propName: string) =>
+    pickUploadTarget(subject, picks.current, propName, lifetime.current?.signal, show);
+  return { pickUploadTarget: pickUploadTargetFor, preview };
 }
