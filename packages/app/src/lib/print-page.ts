@@ -1,10 +1,15 @@
-import type { SavePagePdfResult } from '@inkeep/openknowledge-core/desktop-bridge';
+import {
+  CLOUD_LOCAL_RENDER_SCHEME,
+  type SavePagePdfResult,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
+import { localPageAssetServer } from '@/lib/brain-scope';
 import { pdfPrintPictures } from '@/lib/pdf-print-picture';
+import { printJpeg } from '@/lib/print-image';
 import { headingTitle } from '@/lib/publish/page-summary';
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
@@ -145,8 +150,14 @@ async function waitForPage(content: HTMLElement) {
   }
 }
 
+function isSignedAsset(url: URL) {
+  return (
+    url.pathname.startsWith('/v1/') && ['e', 'k', 's'].every((key) => url.searchParams.has(key))
+  );
+}
+
 function printableCopy(content: HTMLElement, into: Document, title: string) {
-  const copy = into.importNode(content, true);
+  const copy = into.implementation.createHTMLDocument().importNode(content, true);
   const viewers = content.querySelectorAll<HTMLElement>('.ok-pdf');
   const pdfs: { snapshot: HTMLElement; viewer: HTMLElement }[] = [];
   for (const [i, shown] of copy.querySelectorAll('.ok-pdf').entries()) {
@@ -211,12 +222,7 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   restorePortableLinks(copy);
   for (const link of copy.querySelectorAll('a[href]')) {
     const url = URL.parse(link.getAttribute('href') ?? '', document.baseURI);
-    if (
-      url !== null &&
-      (isAssetRequestPath(url.pathname) ||
-        (url.pathname.startsWith('/v1/') &&
-          ['e', 'k', 's'].every((key) => url.searchParams.has(key))))
-    ) {
+    if (url && (isAssetRequestPath(url.pathname) || isSignedAsset(url))) {
       link.removeAttribute('href');
     }
   }
@@ -239,7 +245,7 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   const slots = copy.querySelectorAll(`${BUSY_IMAGE}, [data-image-error]`);
   for (const slot of slots) slot.remove();
   const missing = slots.length + copy.querySelectorAll('.ok-image-unavailable').length;
-  const wrapper = into.createElement('div');
+  const wrapper = copy.ownerDocument.createElement('div');
   wrapper.className = 'tiptap-editor';
   wrapper.append(copy);
   return { wrapper, missing, pdfs };
@@ -318,6 +324,54 @@ function fitToPaper(page: Document) {
   });
 }
 
+function loadPrintImages(wrapper: HTMLElement, page: Document, signal: AbortSignal) {
+  const images: Promise<void>[] = [];
+  let processing: Promise<string | undefined> = Promise.resolve(undefined);
+  async function loadPhoto(copies: HTMLImageElement[], address: URL) {
+    const response = await fetch(address, {
+      cache: 'force-cache',
+      signal,
+      referrerPolicy: 'no-referrer',
+    });
+    if (!response.ok) return;
+    const file = await response.blob();
+    processing = processing
+      .then(async () => {
+        if (signal.aborted) return;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (signal.aborted || !page.defaultView) return;
+        const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+        const picture = jpeg ? new Blob([printJpeg(bytes)], { type: 'image/jpeg' }) : file;
+        bytes.buffer.transfer?.(0);
+        return page.defaultView.URL.createObjectURL(picture);
+      })
+      .catch(() => undefined);
+    const url = await processing;
+    if (!url) return;
+    for (const image of copies) image.src = url + address.hash;
+    await Promise.all(copies.filter((image) => !image.complete).map(settled));
+    if (copies.length === 1) URL.revokeObjectURL(url);
+  }
+  const localOrigin = localPageAssetServer();
+  const candidates = wrapper.querySelectorAll<HTMLImageElement>('img[src]:not([srcset])');
+  for (const [src, copies] of Map.groupBy(candidates, (image) => image.src)) {
+    const url = URL.parse(src, document.baseURI);
+    if (
+      url &&
+      (url.origin === location.origin ||
+        url.origin === localOrigin ||
+        url.protocol === 'data:' ||
+        url.protocol === 'blob:' ||
+        url.protocol === `${CLOUD_LOCAL_RENDER_SCHEME}:` ||
+        isSignedAsset(url))
+    ) {
+      images.push(loadPhoto(copies, url));
+      for (const image of copies) image.removeAttribute('src');
+    }
+  }
+  return images;
+}
+
 async function preparePage(content: HTMLElement, page: Document, title: string) {
   page.title = title;
   page.documentElement.lang = document.documentElement.lang;
@@ -332,6 +386,8 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   style.textContent = PRINT_STYLE;
   page.head.append(style);
   const { wrapper, missing, pdfs } = printableCopy(content, page, title);
+  const loading = new AbortController();
+  const images = loadPrintImages(wrapper, page, loading.signal);
   page.body.append(wrapper);
   const pictures = new Map<HTMLElement, HTMLImageElement>();
   const drawings = pdfs.map(async ({ snapshot, viewer }) => {
@@ -344,14 +400,14 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
     pictures.set(snapshot, image);
   });
   const fonts = Promise.all(styles).then(() => page.fonts.ready);
-  const images: Promise<void>[] = [];
   for (const image of page.images) if (!image.complete) images.push(settled(image));
   const limit = Promise.withResolvers<void>();
   const timer = setTimeout(limit.resolve, LOAD_LIMIT_MS);
   await Promise.race([
-    Promise.all([fonts, ...images, Promise.allSettled(drawings)]),
+    Promise.all([fonts, Promise.allSettled([...images, ...drawings])]),
     limit.promise,
   ]).finally(() => clearTimeout(timer));
+  loading.abort();
   const failed = [...page.images].filter((image) => !image.complete || !image.naturalWidth);
   for (const image of failed) image.remove();
   for (const [snapshot, picture] of pictures) snapshot.append(picture);

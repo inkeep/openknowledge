@@ -226,6 +226,10 @@ function localPageAddress(subject: ShownBrain | null): LocalPageServer | undefin
   };
 }
 
+export function localPageAssetServer(): string | undefined {
+  return localPageAddress(shown)?.origin;
+}
+
 function pageAssetOrigin() {
   const subject = shown;
   if (typeof window !== 'undefined' && window.okDesktop !== undefined && subject?.kind === 'cloud')

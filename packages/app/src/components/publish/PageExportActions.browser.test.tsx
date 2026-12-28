@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
@@ -21,6 +22,8 @@ import { File } from '@/editor/components/File';
 import { BareImg } from '@/editor/components/Image';
 import { EditorContent } from '@/editor/EditorContent';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import { enterBrain, holdShownLocalBrainServer, switchBrainScope } from '@/lib/brain-scope';
+import { bytesToBase64 } from '@/lib/bytes-to-base64';
 import {
   deadObjectLink,
   onePagePdf,
@@ -449,12 +452,12 @@ test('browser printing waits for a picture that has no image element until the l
   expect(printed[0]?.contentDocument?.images[0]?.naturalWidth).toBeGreaterThan(0);
 });
 
-function inspectDesktopCopy(inspect: (copy: Document) => void) {
+function inspectDesktopCopy(inspect: (copy: Document) => void | Promise<void>) {
   if (!window.okDesktop) throw new Error('Missing desktop bridge');
   window.okDesktop.shell.savePagePdf = async () => {
     const frame = document.querySelector<HTMLIFrameElement>('iframe[data-ok-print-frame]');
     if (!frame?.contentDocument) throw new Error('Missing print copy');
-    inspect(frame.contentDocument);
+    await inspect(frame.contentDocument);
     return { status: 'cancelled' };
   };
 }
@@ -699,6 +702,207 @@ test('printing drops blank paragraphs after the last words and keeps the ones be
   const paragraphs = printed[0].contentDocument?.querySelectorAll('.ProseMirror > p');
   if (!paragraphs) throw new Error('Missing page');
   expect([...paragraphs].map((p) => p.textContent)).toEqual(['First', '', 'Last']);
+});
+
+const HALF_BLACK_JPEG =
+  'ffd8ffe000104a46494600010100000100010000ffdb004300100b0c0e0c0a100e0d0e1211101318281a1816161831' +
+  '23251d283a333d3c3933383740485c4e404457453738506d51575f626768673e4d71797064785c656763ffc0000b08' +
+  '0008001001011100ffc40014000100000000000000000000000000000007ffc4001410010000000000000000000000' +
+  '0000000000ffdd00040001ffda0008010100003f003f7fffd0407fffd9';
+const DARKENING_PROFILE = [
+  'ffe200b04943435f50524f46494c45000101',
+  '000000a0000000000400000073636e724752415958595a20',
+  '00'.repeat(12),
+  '61637370',
+  '00'.repeat(28),
+  '0000f6d6000100000000d32d',
+  '00'.repeat(48),
+  '000000016b545243000000900000001063757276000000000000000200004000',
+].join('');
+const GPS_EXIF =
+  'ffe100e04578696600004d4d002a000000080006011200030000000100060000011a00050000000100000056' +
+  '011b0005000000010000005e0128000300000001000100000213000300000001000100008825000400000001' +
+  '0000006600000000000000010000000100000001000000010005000000010000000402030000000100020000' +
+  '0002530000000002000500000003000000a80003000200000002570000000004000500000003000000c00000' +
+  '0000000000000000000100000007000000010000001e0000000100000000000000010000000f000000010000000000000001';
+
+const DETAILS = [
+  [0xe1, 'http://ns.adobe.com/xap/1.0/\0<photoshop:City>Blue Shoal</photoshop:City>'],
+  [0xed, 'Photoshop 3.0\x008BIM\x04\x04\0\0\0\0\0\x0d\x1c\x02Z\0\x08Sea Test\0'],
+  [0xed, 'Adobe_Photoshop2.5:8BIM\x04\x04\0\0\0\0\0\x0e\x1c\x02Z\0\x09Reef Town'],
+  [0xfe, 'Kelp Pier'],
+] as const;
+const PLACES = /\uf788%|Blue Shoal|Sea Test|Reef Town|Kelp Pier/;
+
+function taggedPhoto(picture = HALF_BLACK_JPEG) {
+  const jpeg = Uint8Array.fromHex(picture);
+  const details = DETAILS.flatMap(([marker, text]) => [
+    new Uint8Array([0xff, marker, 0, text.length + 2]),
+    text,
+  ]);
+  const photo = new Blob(
+    [jpeg.slice(0, 2), Uint8Array.fromHex(GPS_EXIF), ...details, jpeg.slice(2)],
+    { type: 'image/jpeg' },
+  );
+  return { jpeg, photo };
+}
+
+async function printedBytes(copy: HTMLImageElement) {
+  const bytes = new Uint8Array(await (await fetch(copy.currentSrc)).arrayBuffer());
+  return { bytes, text: new TextDecoder('x-user-defined').decode(bytes) };
+}
+
+function pixels(image: HTMLImageElement) {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  const context = new OffscreenCanvas(width, height).getContext('2d');
+  if (!context) throw new Error('Missing canvas');
+  context.drawImage(image, 0, 0);
+  return { width, height, data: [...context.getImageData(0, 0, width, height).data] };
+}
+
+test('Export as PDF keeps a JPEG turned and its scan intact in both places, without the GPS directory or the second photo', async () => {
+  const { jpeg, photo } = taggedPhoto();
+  const source = URL.createObjectURL(new Blob([photo, photo], { type: photo.type }));
+  onTestFinished(() => URL.revokeObjectURL(source));
+  const { container } = render(
+    <>
+      <img alt="Buoy" src={source} />
+      <img alt="Same buoy" src={source} />
+    </>,
+  );
+  const original = screen.getByAltText<HTMLImageElement>('Buoy');
+  await original.decode();
+  const printed = catchPrints();
+  await printPageContent(container, 'Sea', () => null);
+  const copy = printed[0].contentDocument?.images[0];
+  if (!copy) throw new Error('Missing printed photo');
+  expect.soft(printed[0].contentDocument?.images[1]?.currentSrc).toBe(copy.currentSrc);
+  const { bytes, text } = await printedBytes(copy);
+  expect.soft(text).not.toMatch(PLACES);
+  expect.soft(bytes.filter((byte, i) => byte === 0xff && bytes[i + 1] === 0xd8)).toHaveLength(1);
+  expect.soft([copy.naturalWidth, copy.naturalHeight]).toEqual([8, 16]);
+  expect.soft(pixels(copy)).toEqual(pixels(original));
+  const scan = jpeg.findIndex((byte, i) => byte === 0xff && jpeg[i + 1] === 0xda);
+  expect.soft(bytes.slice(scan - jpeg.length)).toEqual(jpeg.slice(scan));
+  expect.soft(original.currentSrc).toBe(source);
+});
+
+test.each([
+  ['breaks off after its picture', HALF_BLACK_JPEG.slice(0, -4)],
+  ['pads its restart markers', HALF_BLACK_JPEG.replace('ffd0', 'ffffd0')],
+  ['has stray bytes between its segments', HALF_BLACK_JPEG.replace('ffdb', '0000ffdb')],
+  [
+    'names a place in the preview of its header',
+    HALF_BLACK_JPEG.replace(
+      '00104a46494600010100000100010000',
+      '00194a464946000101000001000103014b656c702050696572',
+    ),
+  ],
+  ['brings its own colors', HALF_BLACK_JPEG.replace('ffdb', `${DARKENING_PROFILE}ffdb`)],
+])('a JPEG that %s prints as the page shows it, without its place', async (_flaw, picture) => {
+  const src = URL.createObjectURL(taggedPhoto(picture).photo);
+  onTestFinished(() => URL.revokeObjectURL(src));
+  const { container } = render(
+    <>
+      <img src={src} alt="Buoy" />
+      <img src={src} alt="Same buoy" />
+    </>,
+  );
+  const original = screen.getByAltText<HTMLImageElement>('Same buoy');
+  await original.decode();
+  const printed = catchPrints();
+  await printPageContent(container, 'Sea', () => null);
+  const copy = printed[0].contentDocument?.images[0];
+  if (!copy) throw new Error('Missing printed photo');
+  expect.soft(pixels(copy)).toEqual(pixels(original));
+  expect((await printedBytes(copy)).text).not.toMatch(PLACES);
+});
+
+test.each([
+  ['is connected', false],
+  ['reconnects', true],
+])(
+  'a photo in a local brain prints without its place while the desktop app %s',
+  async (_state, held) => {
+    const host = installDesktopCloudHost({ bound: false });
+    onTestFinished(() => host.uninstall());
+    onTestFinished(() => commands.stopServingPathBytes());
+    const server = 'http://127.0.0.1:8080';
+    const { photo } = taggedPhoto();
+    await commands.servePathBytes({
+      origin: server,
+      pathname: '/buoy.jpg',
+      contentType: 'image/jpeg',
+      headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' },
+      body: { base64: bytesToBase64(new Uint8Array(await photo.arrayBuffer())) },
+    });
+    const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    if (!brainId) throw new Error('Refused brain id');
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    enterBrain({ brain: { host: 'device', brainId }, server });
+    if (held) onTestFinished(holdShownLocalBrainServer());
+    const { container } = render(
+      <>
+        <img src={`${server}/buoy.jpg`} alt="Buoy" />
+        <img src={`${server}/buoy.jpg`} alt="Same buoy" />
+      </>,
+    );
+    await screen.getByAltText<HTMLImageElement>('Same buoy').decode();
+    let printed = '';
+    inspectDesktopCopy(async (copy) => {
+      printed = (await printedBytes(copy.images[0])).text;
+    });
+    expect(await printPageContent(container, 'Sea', () => null)).toMatchObject({
+      missingImages: 0,
+    });
+    expect.soft(printed).toContain('JFIF');
+    expect.soft(printed).not.toMatch(PLACES);
+  },
+);
+
+test('the PDF shows the part of a drawing that its address names', async () => {
+  onTestFinished(() => commands.stopServingPathBytes());
+  await commands.servePathBytes({
+    pathname: '/notes/route.svg',
+    contentType: 'image/svg+xml',
+    headers: { 'cache-control': 'no-store' },
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 2 2"><rect width="1" height="2"/><view id="end" viewBox="1 0 1 1"/></svg>',
+  });
+  const { container } = render(<img src="/notes/route.svg#end" alt="Route" />);
+  const original = screen.getByAltText<HTMLImageElement>('Route');
+  await original.decode();
+  const printed = catchPrints();
+  await printPageContent(container, 'Route', () => null);
+  const copy = printed[0].contentDocument?.images[0];
+  if (!copy) throw new Error('Missing printed drawing');
+  expect(pixels(copy)).toEqual(pixels(original));
+});
+
+test('when only the browser can read the bytes, a public picture prints but a signed brain photo stays out', async () => {
+  const host = installDesktopCloudHost({ bound: false });
+  onTestFinished(() => host.uninstall());
+  onTestFinished(() => commands.stopServingPathBytes());
+  const { photo } = taggedPhoto();
+  const jpeg = {
+    contentType: 'image/jpeg',
+    headers: { 'access-control-allow-origin': 'https://elsewhere.example' },
+    body: { base64: bytesToBase64(new Uint8Array(await photo.arrayBuffer())) },
+  };
+  await commands.servePathBytes(
+    { ...jpeg, origin: 'http://127.0.0.1:8080', pathname: '/v1/brain/photo.jpg' },
+    { ...jpeg, origin: 'http://127.0.0.1:8080', pathname: '/sea.jpg' },
+  );
+  const { container } = render(
+    <>
+      <img src="http://127.0.0.1:8080/v1/brain/photo.jpg?e=1&k=test&s=signed" alt="Private" />
+      <img src="http://127.0.0.1:8080/sea.jpg" alt="Public" />
+    </>,
+  );
+  await Promise.all(Array.from(container.querySelectorAll('img'), (image) => image.decode()));
+  inspectDesktopCopy((copy) =>
+    expect.soft(Array.from(copy.images, (image) => image.alt)).toEqual(['Public']),
+  );
+  expect(await printPageContent(container, 'Sea', () => null)).toMatchObject({ missingImages: 1 });
 });
 
 test('a printed picture ends at the edge of the image', async () => {

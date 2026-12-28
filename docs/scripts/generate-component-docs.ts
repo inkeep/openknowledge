@@ -42,7 +42,7 @@ const AUTHORING_NOTES: Partial<Record<string, string>> = {
   Pdf: "In the editor, **Export as PDF** prints one page of the file as a picture: the one in the viewer's page number field. On a published page, the PDF is a link.",
   audio:
     'An embed written as `![[song.mp3]]` in its own paragraph, with a blank line between it and other text, has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its title.',
-  img: 'An embed written as `![[photo.png]]` has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its alt text or, when it is a number such as `200`, its width in pixels. In `200x100`, only the first number, the width, counts.',
+  img: 'An embed written as `![[photo.png]]` has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its alt text or, when it is a number such as `200`, its width in pixels. In `200x100`, only the first number, the width, counts.\n\n**Copy page > Export as PDF** leaves out what a JPEG photo saved in your brain carries besides the picture, such as its place, date, camera and embedded caption. This covers photos inserted as images with a single source. The original files stay unchanged.',
   video:
     'An embed written as `![[clip.mp4]]` in its own paragraph, with a blank line between it and other text, has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its title.',
   MermaidFence:
