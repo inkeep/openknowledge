@@ -30,7 +30,7 @@ import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
-import { misreadLines } from './misread-lines.ts';
+import { blocksInLog } from './misread-lines.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import { getLogger } from './runtime-logger.ts';
 import {
@@ -39,7 +39,7 @@ import {
   setupServerObservers,
 } from './server-observers.ts';
 import type { TextAuthorship } from './storage/providers.ts';
-import { takesFromPage } from './stored-page.ts';
+import { differOnlyOnPartOfCode, takesFromPage } from './stored-page.ts';
 import {
   awaitsSpelling,
   letSpellingWait,
@@ -437,7 +437,7 @@ function waitWithStoredPage(
       mdManager,
       authorship,
       stored.toJSON(),
-      misreadLines(
+      blocksInLog(
         authorship,
         doc.getXmlFragment('default'),
         schema,
@@ -459,6 +459,7 @@ function waitWithStoredPage(
 function asLastWritten(
   doc: Y.Doc,
   documentName: string,
+  stored: Node,
   { pageBeforeUnwrittenEdits }: TextAuthorship,
   check: FragmentSourceCheck,
   { fragmentBody }: AttachedFragment,
@@ -466,17 +467,16 @@ function asLastWritten(
   if (pageBeforeUnwrittenEdits === undefined) return undefined;
   const before = new Y.Doc();
   Y.applyUpdate(before, pageBeforeUnwrittenEdits);
-  const written = check.mdManager.serialize(
-    upgradeStoredReading(before, documentName, check).toJSON(),
-  );
+  const pageBefore = upgradeStoredReading(before, documentName, check).toJSON();
+  const written = check.mdManager.serialize(pageBefore);
   if (written === fragmentBody) return undefined;
   const bodyOf = (page: Y.Doc) => parsedBodyOf(page.getText('source').toString());
+  const isTextAsThen = bodyOf(before) === bodyOf(doc);
+  if (!isTextAsThen && differOnlyOnPartOfCode(check.mdManager, pageBefore, stored.toJSON()))
+    return undefined;
   return {
     fragmentBody: written,
-    beforeUnwrittenEdits: {
-      page: before.getXmlFragment('default'),
-      isTextAsThen: bodyOf(before) === bodyOf(doc),
-    },
+    beforeUnwrittenEdits: { page: before.getXmlFragment('default'), isTextAsThen },
   };
 }
 
@@ -619,7 +619,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
                 documentName,
                 doc,
                 () =>
-                  asLastWritten(doc, documentName, known, opts, attached) ??
+                  asLastWritten(doc, documentName, fragment, known, opts, attached) ??
                   waitWithStoredPage(doc, documentName, fragment, known, opts, attached),
               );
             if (weighed === true)

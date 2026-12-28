@@ -1,9 +1,9 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core';
 import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
-import { type AcceptsLines, holdSameWords } from './changed-lines.ts';
+import { type AcceptsLines, holdSameWords, type LinePlaces } from './changed-lines.ts';
 import { placesOfComponents, sourceAsWritten } from './component-places.ts';
-import type { WereMisread } from './misread-lines.ts';
+import type { BlocksInLog } from './misread-lines.ts';
 import type { TextAuthorship } from './storage/providers.ts';
 import { type Hand, type Hands, whoDeletedBefore, writerOf } from './written-text.ts';
 
@@ -125,28 +125,75 @@ function showsAllOf(mdManager: MarkdownManager, lines: string, now: string): boo
   );
 }
 
+const isCode = ({ marks = [] }: JSONContent): boolean => marks.some(({ type }) => type === 'code');
+
+function withSharedMarks(pieces: readonly JSONContent[]): JSONContent[] {
+  const keys = pieces.map(({ marks = [] }) => new Set(marks.map((mark) => JSON.stringify(mark))));
+  return pieces.map((piece) => ({
+    ...piece,
+    marks: piece.marks?.filter((mark) => keys.every((own) => own.has(JSON.stringify(mark)))),
+  }));
+}
+
+function withoutFormatsOnPartOfCode(node: JSONContent): JSONContent {
+  const content: JSONContent[] = [];
+  let code: JSONContent[] = [];
+  for (const child of node.content ?? []) {
+    if (isCode(child)) {
+      code.push(child);
+      continue;
+    }
+    content.push(...withSharedMarks(code), withoutFormatsOnPartOfCode(child));
+    code = [];
+  }
+  return node.content ? { ...node, content: [...content, ...withSharedMarks(code)] } : node;
+}
+
+export function differOnlyOnPartOfCode(
+  mdManager: MarkdownManager,
+  page: JSONContent,
+  other: JSONContent,
+): boolean {
+  const printed = (json: JSONContent): string =>
+    mdManager.serialize(withoutFormatsOnPartOfCode(json));
+  return printed(page) === printed(other);
+}
+
 function componentsAsWritten(node: JSONContent): string[] {
   const source = sourceAsWritten(node);
   if (node.content && source !== '') return [source];
   return (node.content ?? []).flatMap(componentsAsWritten);
 }
 
-function lengthOfSameStart(lines: string, now: string): number {
-  let length = 0;
-  while (length < lines.length && lines[length] === now[length]) length += 1;
-  return length;
+function rangeThatDiffers(lines: string, now: string): [from: number, to: number] {
+  const shorter = Math.min(lines.length, now.length);
+  let from = 0;
+  while (from < shorter && lines[from] === now[from]) from += 1;
+  let same = 0;
+  while (same < shorter - from && lines.at(-1 - same) === now.at(-1 - same)) same += 1;
+  return [from, lines.length - same];
 }
 
 export function takesFromPage(
   mdManager: MarkdownManager,
   { textInStep, hands, holdsWholePast }: TextAuthorship,
   page: JSONContent,
-  wereMisread: WereMisread,
+  { withMisreadCells, wereMisread, wereChangedOnPage }: BlocksInLog,
 ): AcceptsLines {
   const isInComponent = placesOfComponents(textInStep, componentsAsWritten(page));
-  return (at, lines, now, places) =>
-    !isInComponent(at + lengthOfSameStart(lines, now), at + lines.length) &&
+  const changesComponent = (at: number, lines: string, now: string): boolean => {
+    const [from, to] = rangeThatDiffers(lines, now);
+    return isInComponent(at + from, at + to);
+  };
+  const isFromPage = (at: number, lines: string, now: string, places: LinePlaces): boolean =>
+    !changesComponent(at, lines, now) &&
     (serverWroteWhatDiffers(hands.slice(at, at + lines.length + 1), lines, now) ||
-      (!holdsWholePast && showsAllOf(mdManager, lines, now))) &&
-    !(holdSameWords(lines, now) && wereMisread(places));
+      ((!holdsWholePast || wereChangedOnPage(places, lines, now)) &&
+        showsAllOf(mdManager, lines, now))) &&
+    !(holdSameWords(lines, now) && wereMisread(places, lines, now));
+  return (at, lines, now, places) => {
+    const mixed = withMisreadCells(places, lines, now);
+    if (mixed === undefined) return isFromPage(at, lines, now, places);
+    return mixed !== lines && isFromPage(at, lines, mixed, places) && mixed;
+  };
 }

@@ -87,7 +87,7 @@ export function carriedOver(
   for (const form of forms) {
     const { from, to, now } = form;
     const start = placeOf[from];
-    const end = now.length > to - from ? to + 1 : to;
+    const end = now.length === to - from ? to : to + 1;
     const isWhole =
       start !== undefined &&
       placeOf.slice(from, end).every((place, line) => place === start + line) &&

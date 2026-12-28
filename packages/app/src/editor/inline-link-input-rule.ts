@@ -2,21 +2,27 @@ import { isAllowedLinkUri } from '@inkeep/openknowledge-core/extensions/link-fid
 import {
   type MarkdownLinkMatch,
   matchMarkdownLinks,
+  matchWikiLinks,
+  type WikiLinkMatch,
 } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { Extension } from '@tiptap/core';
-import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
+import type { Mark, Node as PmNode, ResolvedPos, Schema } from '@tiptap/pm/model';
 import { Plugin, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { RAW_SOURCE_NODE_TYPES } from './literal-text-context';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
 const LINK_MARK = 'link';
 const IN_OPEN_CODE_RE = /(?:^|[^`\d\p{sc=Latn}\p{sc=Grek}\p{sc=Cyrl}])`[^`\s][^`]*$/u;
+const LINK_CLOSERS = [')', ']'];
+const ESCAPING_BACKSLASH_RE = /(?<!\\)(?:\\\\)*\\$/;
+
+type LinkMatch = MarkdownLinkMatch | WikiLinkMatch;
 
 interface TypedLink {
   start: number;
   fullMatch: string;
-  label: string;
-  href: string;
+  link: LinkMatch;
 }
 
 interface ComposedRange {
@@ -25,6 +31,10 @@ interface ComposedRange {
   replaced: string;
   open: boolean;
   lost: boolean;
+}
+
+function endsLink(text: string): boolean {
+  return LINK_CLOSERS.some((closer) => text.endsWith(closer));
 }
 
 function endsInsideUnfinishedDestination(text: string): boolean {
@@ -45,40 +55,64 @@ function plainTextBefore(parent: PmNode, to: number): string {
   return text;
 }
 
-function isInCode($pos: ResolvedPos): boolean {
-  if ($pos.parent.type.spec.code) return true;
+function isInLiteralText($pos: ResolvedPos): boolean {
+  const { type: parent } = $pos.parent;
+  if (parent.spec.code || RAW_SOURCE_NODE_TYPES.includes(parent.name)) return true;
   const node = $pos.nodeBefore ?? $pos.nodeAfter;
   return !!node?.marks.some(({ type }) => type.spec.code);
 }
 
-function findTypedLink(text: string): MarkdownLinkMatch | null {
+function findTypedWikiLink(text: string): WikiLinkMatch | null {
+  const link = matchWikiLinks(text).at(-1);
+  return link?.end === text.length && !link.embed ? link : null;
+}
+
+function findTypedMarkdownLink(text: string): MarkdownLinkMatch | null {
   const link = matchMarkdownLinks(text).at(-1);
   if (link?.end !== text.length) return null;
-  if (IN_OPEN_CODE_RE.test(text.slice(0, link.start + 1))) return null;
   const isImage = link.image || link.label.startsWith('![');
   if (isImage || link.label.includes(']') || link.titleSuffix) return null;
   if (!link.label || !link.href) return null;
   if (link.href.startsWith('<') && link.href.endsWith('>')) return null;
   if (!isAllowedLinkUri(link.href)) return null;
-  if (endsInsideUnfinishedDestination(text)) return null;
   return link;
 }
 
 function typedLinkEndingAt($end: ResolvedPos, inserted: string): TypedLink | null {
-  if (isInCode($end)) return null;
+  if (isInLiteralText($end)) return null;
   const run = plainTextBefore($end.parent, $end.parentOffset) + inserted;
-  const link = findTypedLink(run);
-  if (!link) return null;
+  const link = run.endsWith(']') ? findTypedWikiLink(run) : findTypedMarkdownLink(run);
+  if (!link || endsInsideUnfinishedDestination(run)) return null;
+  const before = run.slice(0, link.start);
+  if (IN_OPEN_CODE_RE.test(run.slice(0, link.start + 1)) || before.includes('$$')) return null;
+  if (ESCAPING_BACKSLASH_RE.test(before)) return null;
   const fullMatch = run.slice(link.start);
-  return {
-    start: $end.pos + inserted.length - fullMatch.length,
-    fullMatch,
-    label: link.label,
-    href: link.href,
-  };
+  return { start: $end.pos + inserted.length - fullMatch.length, fullMatch, link };
 }
 
-function collapseToLink(view: EditorView, { start, fullMatch, label, href }: TypedLink): void {
+function sourceUnlessClean(raw: string | null, clean: string | null): string | null {
+  return raw === clean ? null : raw;
+}
+
+function linkedNode(schema: Schema, link: LinkMatch, marks: readonly Mark[]): PmNode {
+  if ('href' in link) {
+    const sourceUrlForm = link.href.startsWith('<') ? 'angle-bracketed' : null;
+    const mark = schema.marks[LINK_MARK].create({ href: link.href, sourceUrlForm });
+    return schema.text(link.label, [mark]);
+  }
+  const { target, anchor, alias } = link;
+  const attrs = {
+    target,
+    anchor,
+    alias,
+    sourceTarget: sourceUnlessClean(link.targetRaw, target),
+    sourceAnchor: anchor === null ? null : sourceUnlessClean(link.anchorRaw, anchor),
+    sourceAlias: sourceUnlessClean(link.aliasRaw, alias),
+  };
+  return schema.nodes.wikiLink.create(attrs, null, marks);
+}
+
+function collapseToLink(view: EditorView, { start, fullMatch, link }: TypedLink): void {
   if (view.isDestroyed || view.composing) return;
   const { state } = view;
   const markType = state.schema.marks[LINK_MARK];
@@ -89,15 +123,15 @@ function collapseToLink(view: EditorView, { start, fullMatch, label, href }: Typ
   if (state.doc.textBetween(start, end) !== fullMatch) return;
   if (state.doc.rangeHasMark(start, end, markType)) return;
 
-  const sourceUrlForm = href.startsWith('<') ? 'angle-bracketed' : null;
-  const linked = state.schema.text(label, [markType.create({ href, sourceUrlForm })]);
+  const marks = state.doc.nodeAt(start)?.marks ?? [];
+  const linked = linkedNode(state.schema, link, marks);
   try {
     dispatchAsOwnUndoStep(
       view,
       state.tr.replaceRangeWith(start, end, linked).removeStoredMark(markType),
     );
   } catch (err) {
-    console.warn('[inline-link-rule] collapse dispatch failed', { start, label, href }, err);
+    console.warn('[inline-link-rule] collapse dispatch failed', { start, fullMatch }, err);
   }
 }
 
@@ -131,7 +165,7 @@ function linkComposedText(view: EditorView, { from, to, replaced, lost }: Compos
   if (lost || to <= from || view.isDestroyed || view.composing) return;
   const { doc } = view.state;
   const composed = doc.textBetween(from, to);
-  if (!composed.endsWith(')') || composed === replaced) return;
+  if (!endsLink(composed) || composed === replaced) return;
   const typed = typedLinkEndingAt(doc.resolve(to), '');
   if (!typed || typed.fullMatch.length <= sharedSuffixLength(composed, replaced)) return;
   collapseToLink(view, typed);
@@ -155,7 +189,7 @@ export const InlineLinkInputRule = Extension.create({
               if (current) widenComposedRange(current, view.state.doc, from, to);
               return false;
             }
-            if (!text.endsWith(')')) return false;
+            if (!endsLink(text)) return false;
             const typed = typedLinkEndingAt(view.state.doc.resolve(from), text);
             if (typed) queueMicrotask(() => collapseToLink(view, typed));
             return false;

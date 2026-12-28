@@ -21,6 +21,7 @@ import {
   replaceRawBody,
 } from './bridge-intake.ts';
 import { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
+import { withoutEscapeMarks } from './escaped-text-readback.ts';
 import {
   findXmlTextContaining,
   plainTextsContaining,
@@ -839,6 +840,21 @@ const PAGES_AN_EARLIER_VERSION_WROTE: [string, string, string][] = [
     '- one\n  > [!NOTE]\n  > abc\n  ![[plan.pdf]]\n',
     '- one\n\n  > [!NOTE]\n  > abc\n\n  ![[plan.pdf]]\n',
   ],
+  [
+    'a callout of a type that has two names',
+    '> [!QUESTION]- Can I?\n>\n> Yes.\n',
+    '> [!faq]- Can I?\n>\n> Yes.\n',
+  ],
+  [
+    'a to-do that begins with a callout',
+    '- [ ] one\n- [ ] <Callout type="note">\n    abc\n  </Callout>\n',
+    '- [ ] one\n- [ ] &#x20;\n  <Callout type="note">\n    abc\n  </Callout>\n',
+  ],
+  [
+    'a to-do that begins with code',
+    '- [ ] one\n- [ ] ```js\n  abc\n  ```\n',
+    '- [ ] one\n- [ ] &#x20;\n  ```js\n  abc\n  ```\n',
+  ],
 ];
 
 const BELOW = '\nIt has ~250 lines.\n\n-\tLast words\n';
@@ -852,7 +868,13 @@ function savedWith(textInStep: string, ...byServer: string[]): TextAuthorship {
     const at = textInStep.indexOf(words);
     hands = hands.slice(0, at) + '1'.repeat(words.length) + hands.slice(at + words.length);
   }
-  return { textInStep, hands, holdsWholePast: true, wasReadAsItStands: () => false };
+  return {
+    textInStep,
+    hands,
+    holdsWholePast: true,
+    wasReadAsItStands: () => false,
+    wasChangedOnPage: () => false,
+  };
 }
 
 function writtenInTurn(...versions: ['server' | 'others', string][]): TextAuthorship {
@@ -872,6 +894,7 @@ function writtenInTurn(...versions: ['server' | 'others', string][]): TextAuthor
     hands: wholeHands(written),
     holdsWholePast: true,
     wasReadAsItStands: () => false,
+    wasChangedOnPage: () => false,
   };
 }
 
@@ -1024,6 +1047,170 @@ describe.each(PAGES_AN_EARLIER_VERSION_WROTE)(
   },
 );
 
+test.each([
+  [
+    'both edited, the second with a list below its marker',
+    '> [!TIP] Hint\n>\n> one\n\nand\n\n> [!TIP] Hint\n>\n> - two\n',
+    '> [!tip] Hint\n> one\n\nand\n\n> [!tip] Hint\n>\n> - two\n',
+  ],
+  [
+    'only the first one edited',
+    '> [!NOTE]\n>\n> one\n\n> [!NOTE]\n> two\n',
+    '> [!note]\n> one\n\n> [!NOTE]\n> two\n',
+  ],
+])(
+  'two callouts that begin alike, %s, stand as the page has them until its next change writes them so',
+  async (_how, earlier, now) => {
+    const { document } = await loadEarlierPage(earlier, now);
+
+    expect(rendered(document)).toBe(shownFor(now + BELOW));
+    const { written } = writeAsAgent(document, (text) => text.replace('250', '300'));
+    expect(document.getText('source').toString()).toBe(written);
+    expect(rendered(document)).toBe(shownFor(now + BELOW.replace('250', '300')));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      now + BELOW.replace('250', '300').replace('Last words', 'Last words, typed'),
+    );
+  },
+);
+
+test('a note stands without the empty line that an earlier server put below its marker, beside a note that has none', async () => {
+  const other = '> [!NOTE]\n> other\n';
+  const [earlier, now] = [
+    `${other}\n> [!NOTE]\n>\n> abc\n>\n> - one\n`,
+    `${other}\n> [!NOTE]\n> abc\n>\n> - one\n`,
+  ];
+  const { document } = await loadEarlierPage(earlier, now, {
+    authorship: savedWith(earlier + BELOW),
+  });
+
+  expect(rendered(document)).toBe(shownFor(now + BELOW));
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    now + BELOW.replace('Last words', 'Last words, typed'),
+  );
+});
+
+describe('a line that nobody but others wrote', () => {
+  const code = 'run `git commit now` first\n';
+  const changedOnPage = (file: string): TextAuthorship => ({
+    ...savedWith(file),
+    wasChangedOnPage: () => true,
+  });
+
+  test('stands with the bold that somebody gave a part of its code and the earlier server did not write', async () => {
+    const now = 'run `git `**`commit`**` now` first\n';
+    const { document } = await loadEarlierPage(code, now, {
+      authorship: changedOnPage(code + BELOW),
+    });
+
+    expect(rendered(document)).toBe(shownFor(now + BELOW));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      now + BELOW.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  function loadRow(file: string, now: string, changedCell: string, readCell?: string) {
+    let [changed, read] = ['', ''];
+    return load(
+      file + BELOW,
+      now + BELOW,
+      'notes',
+      mdManager,
+      {
+        readTextAuthorship: async () => ({
+          ...savedWith(file + BELOW),
+          wasChangedOnPage: (block) => block === changed,
+          wasReadAsItStands: (block) => block === read,
+        }),
+      },
+      (stored) => {
+        const page = schema.nodeFromJSON(mdManager.parse(now + BELOW));
+        writeFragment(stored, withoutEscapeMarks(page));
+        const cellWith = (words: string) => {
+          const { parent } = xmlTextContaining(stored.getXmlFragment('default'), words);
+          return blockId(parent as Y.XmlElement);
+        };
+        changed = cellWith(changedCell);
+        if (readCell !== undefined) read = cellWith(readCell);
+      },
+    );
+  }
+
+  test.each([
+    ['nobody changed', (cell: string, spaces = '') => `| ${cell} | c ${spaces}|`],
+    ['nobody changed and end in a backslash', (cell: string) => `| c \\\\| ${cell} |`],
+  ])(
+    'stands with the bold on a part of its code in one cell of a table, whose other cells %s',
+    async (_what, row) => {
+      const head = '| a | b |\n| - | - |\n';
+      const file = `${head}${row(code.trim(), '  ')}\n`;
+      const now = `${head}${row('run `git `**`commit`**` now` first')}\n`;
+      const { document } = await loadRow(file, now, 'commit');
+
+      expect(rendered(document)).toBe(shownFor(now + BELOW));
+    },
+  );
+
+  test.each([
+    [
+      'bold',
+      '**`commit`**',
+      'holds equals signs around a link',
+      '==[the plan](https://example.com/plan)==',
+      '\\==[the plan](https://example.com/plan)\\==',
+      'highlight',
+    ],
+    [
+      'a link',
+      '[`commit`](https://example.com/commit)',
+      'holds an address in angle brackets',
+      '<https://www.example.com/plan>',
+      '\\<https://[www.example.com/plan>](https://www.example.com/plan)',
+      'link',
+    ],
+  ])(
+    'keeps %s on a part of its code (%s) in one cell of a table, whose other cell %s that an earlier version read otherwise',
+    async (_what, formatted, _other, other, readEarlier, format) => {
+      const row = (first: string, second: string) =>
+        `| a | b |\n| - | - |\n| ${first} | ${second} |\n`;
+      const part = `run \`git \`${formatted}\` now\` first`;
+      const file = row(code.trim(), other);
+      const { document } = await loadRow(file, row(part, readEarlier), 'commit', 'plan');
+
+      expect(rendered(document)).toBe(shownFor(row(part, other) + BELOW));
+      const words = xmlTextContaining(document.getXmlFragment('default'), 'plan').toDelta();
+      expect(words).toEqual([
+        expect.objectContaining({
+          attributes: expect.objectContaining({ [format]: expect.anything() }),
+        }),
+      ]);
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        row(part, other) + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('follows its file where that has less bold in a cell than the page, and only another cell was changed there', async () => {
+    const head = '| a | b |\n| - | - |\n';
+    const [file, now] = [`${head}| one | two |\n`, `${head}| one | **two** |\n`];
+    const { document } = await loadRow(file, now, 'one');
+
+    expect(rendered(document)).toBe(shownFor(file + BELOW));
+  });
+
+  test('follows its file where the page shows its bold as stars, also after somebody typed in it', async () => {
+    const [file, misread] = ['see **one** now\n', 'see \\*\\*one\\*\\* now\n'];
+    const { document } = await loadEarlierPage(file, misread, {
+      authorship: changedOnPage(file + BELOW),
+    });
+
+    expect(rendered(document)).toBe(shownFor(file + BELOW));
+  });
+});
+
 describe('a page with edits that the server never wrote into its text', () => {
   const file = '# Years\n\nAbove.\n\n+\tone\n+\ttwo\n\nBelow.\n';
   const stateOf = (source: string) => {
@@ -1101,6 +1288,47 @@ describe('a page with edits that the server never wrote into its text', () => {
     expect(document.getText('source').toString()).toBe(
       file.replace('Above.', 'Now above.').replace('Below.', 'Below. Typed.'),
     );
+  });
+
+  describe('that are only bold on a part of a code', () => {
+    const text = 'Above.\n\nrun `git commit now` first\n\nBelow.\n';
+    const now = text.replace('`git commit now`', '`git `**`commit`**` now`');
+    const openAfter = (change: Change) =>
+      load(change(text), now, 'notes', mdManager, {
+        readTextAuthorship: async () => ({
+          ...savedWith(text),
+          wasChangedOnPage: () => true,
+          pageBeforeUnwrittenEdits: stateOf(text),
+        }),
+      });
+
+    test('is written when it opens', async () => {
+      const { document } = await openAfter((same) => same);
+
+      expect(document.getText('source').toString()).toBe(now);
+      expect(rendered(document)).toBe(shownFor(now));
+    });
+
+    test.each<[string, Change, string]>([
+      [
+        'in that line',
+        (old) => old.replace('first', 'first, then push'),
+        text.replace('first', 'first, then push'),
+      ],
+      ['elsewhere', (old) => old.replace('Below', 'Under'), now.replace('Below', 'Under')],
+    ])('keeps what somebody changed %s in the text', async (_where, change, shown) => {
+      const { document } = await openAfter(change);
+
+      expect(rendered(document)).toBe(shownFor(shown));
+    });
+  });
+
+  test('keeps a space in code beside words that somebody changed in the text', async () => {
+    const before = 'Above.\n\n```python\nif a:\nprint(1)\n```\n\nBelow.\n';
+    const now = before.replace('print', '  print');
+    const { document } = await open(now, { text: before.replace('Below', 'Under'), before });
+
+    expect(document.getText('source').toString()).toBe(now.replace('Below', 'Under'));
   });
 
   test('is read from its text as before when the edits left no words, only a comment for example', async () => {
@@ -1486,6 +1714,26 @@ test('two like lines that the page shows with different words follow the file, s
   );
 });
 
+test('a callout in a quote that an earlier version read inside out follows its file', async () => {
+  const quote = '> > [!NOTE]\n> > abc';
+  const file = `${quote}\n${BELOW}`;
+  const { document } = await load(
+    file,
+    file,
+    'notes',
+    mdManager,
+    { readTextAuthorship: async () => savedWith(file, quote) },
+    (stored) => {
+      const { content = [], ...doc } = mdManager.parse(`> [!NOTE]\n> > abc\n${BELOW}`);
+      const [callout, ...below] = content;
+      const insideOut = { ...callout, attrs: { ...callout?.attrs, sourceRaw: quote } };
+      writeFragment(stored, schema.nodeFromJSON({ ...doc, content: [insideOut, ...below] }));
+    },
+  );
+
+  expect(rendered(document)).toBe(shownFor(file));
+});
+
 describe('a line that an earlier version once read as words, stars and all', () => {
   const LINES: [string, string][] = [
     ['an item of a list', '- see **one**\n- see **two**\n'],
@@ -1583,8 +1831,11 @@ describe('a line that an earlier version once read as words, stars and all', () 
     );
   });
 
-  test('stands where it shows words that its line does not have', async () => {
-    const [file, page] = ['see one end\n', 'see **the** one end\n'];
+  test.each([
+    ['', (words: string) => `${words}\n`],
+    [', in a cell of a table', (words: string) => `| a | b |\n| - | - |\n| ${words} | c |\n`],
+  ])('stands where it shows words that its line does not have%s', async (_where, lineWith) => {
+    const [file, page] = [lineWith('see one end'), lineWith('see **the** one end')];
     const { document } = await openMisread(file, { see: true }, () =>
       withWords(mdManager.parse(page + BELOW), ['the']),
     );

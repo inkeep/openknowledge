@@ -18,7 +18,8 @@ const GUARD_OPEN = '\uE000';
 const GUARD_CLOSE = '\uE001';
 const GUARD_COLON = '\uE002';
 const GUARD_AT = '\uE003';
-const GUARD_OPEN_BRACE = '\uE004';
+export const GUARD_OPEN_BRACE = '\uE004';
+const GUARD_WWW = '\uE00A';
 
 const LITERAL_SENTINEL_ESCAPES: ReadonlyArray<readonly [string, string]> = [
   [GUARD_OPEN, '\uE005'],
@@ -26,9 +27,10 @@ const LITERAL_SENTINEL_ESCAPES: ReadonlyArray<readonly [string, string]> = [
   [GUARD_COLON, '\uE007'],
   [GUARD_AT, '\uE008'],
   [GUARD_OPEN_BRACE, '\uE009'],
+  [GUARD_WWW, '\uE00B'],
 ];
-const HAS_LITERAL_SENTINEL_RE = /[\uE000-\uE004]/;
-const HAS_ESCAPED_LITERAL_SENTINEL_RE = /[\uE005-\uE009]/;
+const HAS_LITERAL_SENTINEL_RE = /[\uE000-\uE004\uE00A]/;
+const HAS_ESCAPED_LITERAL_SENTINEL_RE = /[\uE005-\uE009\uE00B]/;
 
 export const R23_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> = [
   { from: '<', to: GUARD_OPEN },
@@ -36,12 +38,15 @@ export const R23_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }
   { from: ':', to: GUARD_COLON },
   { from: '@', to: GUARD_AT },
   { from: '{', to: GUARD_OPEN_BRACE },
+  { from: 'w', to: GUARD_WWW },
 ];
 
 export const R23_SENTINEL_ESCAPE_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> =
   LITERAL_SENTINEL_ESCAPES.map(([from, to]) => ({ from, to }));
 
 const AUTOLINK_RE = /<([a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]+)>/g;
+
+const LAST_W_OF_WWW_RE = /(?<=ww)w(?=\.)/g;
 
 const HTML_CLOSE_TAG_RE = /<\/([a-z][a-z0-9]*)\s*>/g;
 
@@ -150,7 +155,8 @@ function isGuardSentinel(ch: string | undefined): boolean {
     ch === GUARD_CLOSE ||
     ch === GUARD_COLON ||
     ch === GUARD_AT ||
-    ch === GUARD_OPEN_BRACE
+    ch === GUARD_OPEN_BRACE ||
+    ch === GUARD_WWW
   );
 }
 
@@ -655,7 +661,10 @@ export function protectFromMdx(source: string): string {
 
   result = result.replace(AUTOLINK_RE, (match, uri: string, offset: number) => {
     if (angleDestinations.closes.has(offset + match.length - 1)) return match;
-    const safe = uri.replaceAll(':', GUARD_COLON).replaceAll('@', GUARD_AT);
+    const safe = uri
+      .replaceAll(':', GUARD_COLON)
+      .replaceAll('@', GUARD_AT)
+      .replace(LAST_W_OF_WWW_RE, GUARD_WWW);
     return `${GUARD_OPEN}${safe}${GUARD_CLOSE}`;
   });
 
@@ -864,7 +873,8 @@ export function restoreFromMdxString(s: string): string {
     .replaceAll(GUARD_CLOSE, '>')
     .replaceAll(GUARD_COLON, ':')
     .replaceAll(GUARD_AT, '@')
-    .replaceAll(GUARD_OPEN_BRACE, '{');
+    .replaceAll(GUARD_OPEN_BRACE, '{')
+    .replaceAll(GUARD_WWW, 'w');
   if (HAS_ESCAPED_LITERAL_SENTINEL_RE.test(out)) {
     for (const [sentinel, escapeChar] of LITERAL_SENTINEL_ESCAPES) {
       out = out.replaceAll(escapeChar, sentinel);

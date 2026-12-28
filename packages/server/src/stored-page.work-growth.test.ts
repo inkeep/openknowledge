@@ -34,9 +34,14 @@ test.each<[string, (count: number) => string[]]>([
           hands: '1'.repeat(text.length + 1),
           holdsWholePast: true,
           wasReadAsItStands: () => false,
+          wasChangedOnPage: () => false,
         },
         { type: 'doc', content },
-        () => false,
+        {
+          withMisreadCells: () => undefined,
+          wereMisread: () => false,
+          wereChangedOnPage: () => false,
+        },
       );
       let at = 0;
       return text.split(/(?<=\n)/).map((line, index) => {

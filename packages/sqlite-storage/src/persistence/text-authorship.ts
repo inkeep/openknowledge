@@ -156,6 +156,7 @@ interface TextInLog {
 function authorshipOf(
   { written, lines }: TextInLog,
   rowThatRead: ReadonlyMap<string, number>,
+  changedOnPage: ReadonlySet<string>,
   holdsWholePast: boolean,
 ): TextAuthorship {
   const hasChangedSince = changedSince(lines);
@@ -167,6 +168,7 @@ function authorshipOf(
       const row = rowThatRead.get(block);
       return row !== undefined && !hasChangedSince(row, inText);
     },
+    wasChangedOnPage: (block) => changedOnPage.has(block),
   };
 }
 
@@ -228,6 +230,7 @@ function followLog(
     let changedBlocks = new Set<Y.XmlElement>();
     let changedPage = false;
     const rowThatRead = new Map<string, number>();
+    const changedOnPage = new Set<string>();
     let row = 0;
     source.observe((event) => {
       text = {
@@ -267,13 +270,20 @@ function followLog(
         }
         if (!isPageAhead && !isTextAhead) inStepThrough = seq;
         const isReading = seq !== cameAsOneRow && (isDerived || changedText);
-        for (const block of changedBlocks)
-          if (isReading) rowThatRead.set(blockId(block), row);
-          else rowThatRead.delete(blockId(block));
+        for (const block of [...changedBlocks].map(blockId)) {
+          if (isReading) {
+            rowThatRead.set(block, row);
+            changedOnPage.delete(block);
+          } else {
+            rowThatRead.delete(block);
+            changedOnPage.add(block);
+          }
+        }
       }
     }
+    const holdsWholePast = start < FIRST_SEQ && cameAsOneRow === undefined;
     const authorship = inStep && {
-      ...authorshipOf(inStep, rowThatRead, start < FIRST_SEQ && cameAsOneRow === undefined),
+      ...authorshipOf(inStep, rowThatRead, changedOnPage, holdsWholePast),
       ...(isPageAhead && {
         pageBeforeUnwrittenEdits:
           pageThrough(tx, docId, epoch, inStepThrough) ?? pageThrough(tx, docId, epoch, start),

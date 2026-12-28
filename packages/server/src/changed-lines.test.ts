@@ -26,6 +26,38 @@ test('a text without a last line break stays without one', () => {
   expect(mended('one\ntwo', 'one\ntwo\n', 'one\n\n**two**\n', all).text).toBe('one\n\n**two**');
 });
 
+test.each([
+  [
+    'beside a callout that has none',
+    '> [!NOTE]\n> one\n\n> [!NOTE]\n>\n> two\n',
+    '> [!NOTE]\n> one\n\n> [!NOTE]\n> two\n',
+  ],
+  [
+    'in a list with Windows line ends',
+    '- one\r\n\r\n  > [!TIP] Title\r\n  >\r\n  > two\r\n',
+    '- one\r\n\r\n  > [!TIP] Title\r\n  > two\r\n',
+  ],
+])(
+  "the empty line below a callout's marker goes where the page has none, %s",
+  (_where, text, now) => {
+    const [before, printed] = [text, now].map((lines) => lines.replaceAll('\r\n', '\n'));
+
+    expect(mended(text, before, printed, () => false)).toEqual({ text: now, holdsAll: true });
+  },
+);
+
+test.each([
+  ['in small letters', '> [!EXAMPLE]\n>\n> one\n', '> [!example]\n> one\n'],
+  ['by another name', '- > [!QUESTION]- One\n  > two\n', '- > [!faq]- One\n  > two\n'],
+  [
+    'below the first line of a to-do',
+    '- [ ] > [!NOTE]\n  > one\n',
+    '- [ ] &#x20;\n  > [!NOTE]\n  > one\n',
+  ],
+])('a callout takes its type from the page, which has it %s', (_how, text, now) => {
+  expect(mended(text, text, now, all)).toEqual({ text: now, holdsAll: true });
+});
+
 test('of two changed lines side by side, the accepted one is carried and the other stays', () => {
   const carried = mended('a\none\ntwo\n', 'a\none\ntwo\n', 'a\n**one**\n**two**\n', (_at, lines) =>
     lines.startsWith('one'),
@@ -44,6 +76,7 @@ test.each([
   ['a longer line of signs', 'one\n===\n', 'one\n======\n'],
   ['a line without its box', '- [ ] one\n', '  one\n'],
   ['a ticked box', '- [ ] one\n', '- [x] one\n'],
+  ['another type of callout', '> [!NOTE]\n> one\n', '> [!TIP]\n> one\n'],
   ['an empty line less below one of two like lines', 'a\n\nb\na\n\nc\n', 'a\nb\na\n\nc\n'],
   ['another indentation of code', '- one\n  ```\n  two\n  ```\n', '- one\n  ```\n    two\n  ```\n'],
   ['the two halves of a hidden note', '%%ask\n\npay%%\n', '<!--ask\n\npay-->\n'],
@@ -143,13 +176,15 @@ test.each([
   expect(mended(text, text, `${above}a\\*b\n${below}`, all).text).toBe(text);
 });
 
-test('one line takes the words that the text never got', () => {
-  const now = 'Open the folder **C:\\\\dir**\n';
-
-  expect(mended('Open the folder\n', 'Open the folder\n', now, all)).toEqual({
-    text: now,
-    holdsAll: true,
-  });
+test.each([
+  ['a line', 'Open the folder\n', 'Open the folder **C:\\\\dir**\n'],
+  [
+    'the first line of a callout, whose empty line above it goes,',
+    '> [!NOTE]\n>\n> Open the folder\n',
+    '> [!NOTE]\n> Open the folder **C:\\\\dir**\n',
+  ],
+])('%s takes the words that the text never got', (_which, text, now) => {
+  expect(mended(text, text, now, all)).toEqual({ text: now, holdsAll: true });
 });
 
 test.each([
@@ -271,13 +306,18 @@ test('a line that moves below a new empty line goes there whole or not at all', 
   }
 });
 
-test('a form with an empty line more ends when somebody writes right below its line', () => {
-  const text = '- one\n  3. two\n';
-  const { forms } = weighed(text, text, '- one\n\n  3. two\n', all);
+test.each([
+  ['more', '- one\n  3. two\n', '- one\n\n  3. two\n', '- one\n  more\n  3. two\n'],
+  ['less', '> [!TIP] A\n>\n> b\n', '> [!TIP] A\n> b\n', '> [!TIP] A\n>\n> ---\n'],
+])(
+  'a form with an empty line %s ends when somebody writes right below its line',
+  (_what, text, now, edited) => {
+    const { forms } = weighed(text, text, now, all);
 
-  expect(inNewForm(text, forms)).toBe('- one\n\n  3. two\n');
-  expect(carriedOver(forms, text, '- one\n  more\n  3. two\n')?.standing).toEqual([]);
-});
+    expect(inNewForm(text, forms)).toBe(now);
+    expect(carriedOver(forms, text, edited)?.standing).toEqual([]);
+  },
+);
 
 const WORDS = ['ask', 'ask', 'ask', 'pay', '12', '15', '===', ''];
 const MARKS = [

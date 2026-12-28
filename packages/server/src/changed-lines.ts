@@ -3,7 +3,7 @@ import {
   documentBodyLineEnding,
   spellLineEndings,
 } from '@inkeep/openknowledge-core';
-import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
+import { calloutTypeOf, isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import {
   type ChangedLines,
@@ -63,18 +63,24 @@ function signsOfLine(line: string): string {
   return itemsOf(line) + (rest.replace(/[^\p{L}\p{M}\p{N}]/gu, '') || rest.replace(/[\s\\]/g, ''));
 }
 
-const withoutTargets = (lines: readonly string[]): string[] =>
+function withOneNameForType(line: string): string {
+  const markers = markersOf(line);
+  const typed = line.slice(markers.length);
+  return markers + typed.replace(/^\[!(\w+)\]/, (_, authored) => `[!${calloutTypeOf(authored)}]`);
+}
+
+const comparable = (lines: readonly string[]): string[] =>
   lines
     .join('')
     .replace(/\]\((?:\\[\s\S]?|[^\\)])*(\)|$)/g, (target, end) => (end === '' ? target : ''))
     .replace(/&(?:#x?[0-9a-f]+|[a-z]+);|\\vert\b/gi, '')
-    .split(/\r?\n|<br \/>/);
+    .split(/\r?\n|<br \/>/)
+    .map(withOneNameForType);
 
-const signsOf = (lines: readonly string[]): string =>
-  withoutTargets(lines).map(signsOfLine).join('');
+const signsOf = (lines: readonly string[]): string => comparable(lines).map(signsOfLine).join('');
 
 const wordsOf = (lines: readonly string[]): string[] =>
-  withoutTargets(lines).flatMap((line) => line.match(WORD) ?? []);
+  comparable(lines).flatMap((line) => line.match(WORD) ?? []);
 
 const countOf = (words: readonly string[]): Map<string, number> => {
   const counts = new Map<string, number>();
@@ -125,6 +131,42 @@ const isOneLineWithMore = (old: readonly string[], now: readonly string[]): bool
   /[\p{L}\p{N}]/u.test(signsOf(old)) &&
   holdsAllOf(now, old);
 
+const BLOCKS_AROUND = String.raw`(?:[\s>]|[-*+]\s|\d+[.)]\s)*`;
+const EMPTY_LINE_OF_TASK = new RegExp(String.raw`^(${BLOCKS_AROUND}\[[ xX]\] )&#x20;\r?\n[\s>]*`);
+const EMPTY_LINE_OF_CALLOUT = new RegExp(
+  String.raw`^(${BLOCKS_AROUND}\[![a-z]+\][^\n]*\n)[ \t>]*\r?\n`,
+  'i',
+);
+
+const onlyEmptiesLineOfTask = (old: readonly string[], now: readonly string[]): boolean =>
+  now.join('').replace(EMPTY_LINE_OF_TASK, '$1') === old.join('');
+
+const onlyEmptiesCallout = (old: readonly string[], now: readonly string[]): boolean =>
+  now.length < old.length && old.join('').replace(EMPTY_LINE_OF_CALLOUT, '$1') === now.join('');
+
+function onlyRespellsCallout(old: readonly string[], now: readonly string[]): boolean {
+  const [oldNamed, nowNamed] = [old, now].map((lines) => lines.map(withOneNameForType));
+  return oldNamed.join('') === nowNamed.join('') || onlyEmptiesCallout(oldNamed, nowNamed);
+}
+
+const hasEmptyLineOfCallout = (lines: readonly string[], at: number): boolean =>
+  at > 0 && EMPTY_LINE_OF_CALLOUT.test(lines.slice(at - 1, at + 1).join(''));
+
+function withEmptyLineOfCalloutApart(
+  before: readonly string[],
+  now: readonly string[],
+  hunk: ChangedLines,
+): ChangedLines[] {
+  const { from, to, nowFrom } = hunk;
+  const isMixed =
+    to > from + 1 && hasEmptyLineOfCallout(before, from) && !hasEmptyLineOfCallout(now, nowFrom);
+  if (!isMixed) return [hunk];
+  return [
+    { from, to: from + 1, nowFrom, nowTo: nowFrom },
+    { ...hunk, from: from + 1 },
+  ];
+}
+
 function keysOf(lines: readonly string[]): string[] {
   const keys = lines.map((line) => signsOf([line]));
   return lines.map((line, at) => keys[at] || `${line.trim()}\n${keys[at + 1] ?? ''}`);
@@ -139,7 +181,9 @@ const rowsOf = ({ from, to, nowFrom }: ChangedLines): ChangedLines[] =>
   }));
 
 function rangesOf(before: readonly string[], now: readonly string[]): ChangedLines[] | undefined {
-  const hunks = changedLines(keysOf(before), keysOf(now));
+  const hunks = changedLines(keysOf(before), keysOf(now))?.flatMap((hunk) =>
+    withEmptyLineOfCalloutApart(before, now, hunk),
+  );
   if (hunks === undefined) return undefined;
   const linesOfRow = (row: ChangedLines): [string[], string[]] => [
     [before[row.from]],
@@ -181,7 +225,12 @@ export interface LinePlaces {
   readonly ofPage: LineRange;
 }
 
-export type AcceptsLines = (at: number, lines: string, now: string, places: LinePlaces) => boolean;
+export type AcceptsLines = (
+  at: number,
+  lines: string,
+  now: string,
+  places: LinePlaces,
+) => boolean | string;
 
 interface Part {
   readonly form: NewForm;
@@ -223,7 +272,13 @@ function onlyAddsEmptyLines(text: readonly string[], { from, to, now }: NewForm)
 }
 
 function withoutLikeLines(text: readonly string[], forms: readonly NewForm[]): NewForm[] {
-  const rewriting = new Set(forms.filter((form) => !onlyAddsEmptyLines(text, form)));
+  const rewriting = new Set(
+    forms.filter(
+      (form) =>
+        !onlyAddsEmptyLines(text, form) &&
+        !onlyRespellsCallout(text.slice(form.from, form.to), form.now),
+    ),
+  );
   const numbers = new Map<string, number>();
   const formAt = new Map<number, number>();
   for (const { from, to, now } of rewriting) {
@@ -283,18 +338,23 @@ export function newFormsFor(
     const form = { from, to, now: [...inText.slice(from, start), ...next] };
     if (oldOf(form).join('') !== form.now.join('')) parts.push({ form, ofPage });
   }
-  const taken = parts.filter(({ form, ofPage }) => {
-    const { from, to, now } = form;
-    const old = oldOf(form);
-    return (
+  const taken = parts.flatMap((part): Part[] => {
+    const { from, to, now } = part.form;
+    const old = oldOf(part.form);
+    const accepted =
       old.length > 0 &&
       (signsOf(old) === signsOf(now) || isOneLineWithMore(old, now)) &&
       pricesAsFormulasIn(now) <= pricesAsFormulasIn(old) &&
       !isLiteral.slice(from, to).includes(true) &&
-      !literalLines(now).includes(true) &&
+      (onlyEmptiesLineOfTask(old, now) || !literalLines(now).includes(true)) &&
       ![old, now].some(holdsHalfANote) &&
-      accepts(startOf[from], old.join(''), now.join(''), { inText: [from, to], ofPage })
-    );
+      (onlyEmptiesCallout(old, now) ||
+        accepts(startOf[from], old.join(''), now.join(''), {
+          inText: [from, to],
+          ofPage: part.ofPage,
+        }));
+    if (accepted === false) return [];
+    return [accepted === true ? part : { ...part, form: { from, to, now: linesOf(accepted) } }];
   });
   const once = withoutDoubledWords(inText, inNow, taken);
   const joined: NewForm[] = [];
@@ -307,7 +367,8 @@ export function newFormsFor(
     }
   }
   const forms = withoutLikeLines(inText, joined);
-  const holdsAll = once.length === parts.length && forms.length === joined.length;
+  const kept = new Set(once);
+  const holdsAll = parts.every((part) => kept.has(part)) && forms.length === joined.length;
   const last = forms.at(-1);
   if (isOpenAtEnd && last?.to === inText.length)
     forms.splice(-1, 1, { ...last, now: linesOf(last.now.join('').replace(/\r?\n$/, '')) });

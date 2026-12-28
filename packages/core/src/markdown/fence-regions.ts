@@ -48,13 +48,19 @@ export function isTableDelimiterRow(line: string): boolean {
   return TABLE_DELIMITER_ROW_RE.test(line) && /[|:]/.test(line);
 }
 
-const BACKTICK_RUN_OR_CELL_BORDER_RE = /(\\?)(`+)|\\[\\|]|\|/g;
+const RUN_OR_CELL_BORDER_RE = {
+  '`': /(\\?)(`+)|\\[\\|]|\|/g,
+  $: /(\\?)(\$+)|\\[\\|]|\|/g,
+};
 
 const MIN_FENCE_LENGTH = 3;
 
 const BLOCK_START = { end: 0, opens: 0, closes: 0 };
 
-function findBacktickRunsByBlock(src: string): Array<typeof BLOCK_START> {
+function findRunsByBlock(
+  src: string,
+  marker: keyof typeof RUN_OR_CELL_BORDER_RE,
+): Array<typeof BLOCK_START> {
   const runs = [];
   const lines = src.split('\n');
   const unquoted = lines.map((line) => line.replace(/^[ \t\r>]*/, '').trimEnd());
@@ -82,7 +88,7 @@ function findBacktickRunsByBlock(src: string): Array<typeof BLOCK_START> {
     }
     isInTable ||= content.includes('|') && isTableDelimiterRow(unquoted[index + 1] ?? '');
     if (isInTable) runs.push(BLOCK_START);
-    for (const match of line.matchAll(BACKTICK_RUN_OR_CELL_BORDER_RE)) {
+    for (const match of line.matchAll(RUN_OR_CELL_BORDER_RE[marker])) {
       const closes = match[2]?.length ?? 0;
       const opens = closes - (match[1]?.length ?? 0);
       if (closes > 0) runs.push({ end: lineStart + match.index + match[0].length, opens, closes });
@@ -95,8 +101,17 @@ function findBacktickRunsByBlock(src: string): Array<typeof BLOCK_START> {
 }
 
 export function findInlineCodeRegions(src: string): SortedRegions {
-  const runs = src.includes('`') ? findBacktickRunsByBlock(src) : [];
+  return pairEqualRuns(src.includes('`') ? findRunsByBlock(src, '`') : []);
+}
 
+export function findDoubleDollarRegions(src: string, code: SortedRegions): SortedRegions {
+  const runs = src.includes('$$') ? findRunsByBlock(src, '$') : [];
+  return pairEqualRuns(
+    runs.filter(({ end, closes }) => closes === 0 || (closes > 1 && !isInsideFence(end - 1, code))),
+  );
+}
+
+function pairEqualRuns(runs: ReadonlyArray<typeof BLOCK_START>): SortedRegions {
   const closerOf: number[] = new Array(runs.length);
   const laterRunByLength = new Map<number, number>();
   for (let i = runs.length - 1; i >= 0; i--) {

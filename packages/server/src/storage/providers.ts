@@ -1501,6 +1501,7 @@ export interface TextAuthorship {
   readonly hands: Hands;
   readonly holdsWholePast: boolean;
   readonly wasReadAsItStands: (block: string, inText: LineRange) => boolean;
+  readonly wasChangedOnPage: (block: string) => boolean;
   readonly pageBeforeUnwrittenEdits?: Uint8Array;
 }
 

@@ -1,6 +1,14 @@
+import type { Node as PmNode } from '@tiptap/pm/model';
 import type { Code, Nodes as MdastNodes } from 'mdast';
+import { calloutTypeToken } from '../markdown/callout-transformer.ts';
 import { selectFenceChar } from '../markdown/code-fence.ts';
+import {
+  findDoubleDollarRegions,
+  findInlineCodeRegions,
+  isInsideFence,
+} from '../markdown/fence-regions.ts';
 import { setHtmlAttribute } from '../markdown/html-attribute.ts';
+import { maskMarkdownCode } from '../markdown/non-rendering-contexts.ts';
 import { authoredImageUrl, readWikiImageLabel } from '../markdown/resolve-image-url.ts';
 import type { CompatMeta, JsxComponentMeta, PropDef, PropDefString } from './types.ts';
 
@@ -62,16 +70,26 @@ export function serializeWikiEmbed(node: { attrs: { props?: unknown } }): MdastN
   } as unknown as MdastNodes;
 }
 
-const ALERT_CONTIGUOUS_BODY_TYPES: ReadonlySet<string> = new Set([
-  'paragraph',
-  'mdxJsxFlowElement',
-  'rawMdxFallback',
-]);
-
 const QUOTED_BLANK_LINE_RE = /^ {0,3}>[ \t\r]*$/;
 
-function bodyFollowsOpener(sourceRaw: unknown, first: MdastNodes | undefined): boolean {
-  if (typeof sourceRaw !== 'string' || !first || !ALERT_CONTIGUOUS_BODY_TYPES.has(first.type)) {
+function leavesCodeOrFormulaOpen(title: string): boolean {
+  const code = findInlineCodeRegions(title);
+  const formulas = findDoubleDollarRegions(title, code);
+  return [...title.matchAll(/\\.|`|\${2,}/g)].some(
+    ({ 0: sign, index }) =>
+      !sign.startsWith('\\') && !isInsideFence(index, code) && !isInsideFence(index, formulas),
+  );
+}
+
+function holdsNoteSign(title: string): boolean {
+  return /%%|<!--/.test(maskMarkdownCode(title).replace(/\\./g, ' '));
+}
+
+function textFollowsOpener(callout: PmNode, title: string): boolean {
+  const { sourceRaw } = callout.attrs;
+  const first = callout.firstChild;
+  if (typeof sourceRaw !== 'string' || first?.type.name !== 'paragraph') return false;
+  if (first.childCount === 0 || leavesCodeOrFormulaOpen(title) || holdsNoteSign(title)) {
     return false;
   }
   const lines = sourceRaw.split('\n', 2);
@@ -161,7 +179,10 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
           'quote',
         ]);
         const rawType = props?.type ?? 'note';
-        const type = (ACCEPTED_TYPES.has(rawType.toLowerCase()) ? rawType : 'note').toUpperCase();
+        const type = calloutTypeToken(
+          ACCEPTED_TYPES.has(rawType.toLowerCase()) ? rawType : 'note',
+          node.attrs.sourceRaw,
+        );
         const suffix = props?.collapsible ? (props.defaultOpen === false ? '-' : '+') : '';
         const titleSegment = props?.title ? ` ${props.title}` : '';
         const body = ctx.all(node).filter((child) => {
@@ -172,7 +193,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
         const marker = {
           type: 'html' as const,
           value: `[!${type}]${suffix}${titleSegment}`,
-          ...(bodyFollowsOpener(node.attrs.sourceRaw, body[0])
+          ...(textFollowsOpener(node, titleSegment)
             ? { data: { sourceContiguousNext: true } }
             : {}),
         };

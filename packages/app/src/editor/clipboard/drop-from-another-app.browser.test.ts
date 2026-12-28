@@ -446,7 +446,7 @@ test.each<[string, string, (editor: Editor) => void, string, string]>([
     'First line.\n\nLast `code words` here.',
     (editor) => select(editor, 'code words'),
     'words',
-    'First line.\n\nLast `code `https://example.com/`words` here.\n',
+    'First line.\n\nLast `code `<https://example.com/>`words` here.\n',
   ],
   [
     'selected words of a code block',
@@ -596,7 +596,7 @@ test.each<[string, string, Place, Readonly<Record<string, string>>, string]>([
     ACCORDION,
     middleOf('[data-jsx-component]'),
     CALLOUT_OF_NOTION,
-    `> [!NOTE]\n>\n> Rest\n\n${ACCORDION}`,
+    `> [!note]\n> Rest\n\n${ACCORDION}`,
   ],
 ])(
   '%s, and the table with the cursor stays as it is',

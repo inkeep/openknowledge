@@ -17,7 +17,13 @@ function pageAtSync(file: string, page: JSONContent) {
   const hands = '1'.repeat(file.length + 1);
   return {
     page: stored,
-    authorship: { textInStep: file, hands, holdsWholePast: true, wasReadAsItStands: () => false },
+    authorship: {
+      textInStep: file,
+      hands,
+      holdsWholePast: true,
+      wasReadAsItStands: () => false,
+      wasChangedOnPage: () => false,
+    },
   };
 }
 

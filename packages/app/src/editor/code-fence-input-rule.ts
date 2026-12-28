@@ -2,6 +2,7 @@ import { codeFenceInfo } from '@inkeep/openknowledge-core/markdown/code-fence';
 import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
 import { Extension, InputRule, textblockTypeInputRule } from '@tiptap/core';
 import { exitCode } from '@tiptap/pm/commands';
+import { TextSelection } from '@tiptap/pm/state';
 import { isInTable } from '@tiptap/pm/tables';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
@@ -36,14 +37,16 @@ export const CodeFenceInputRule = Extension.create({
   },
 
   addInputRules() {
+    const type = this.editor.schema.nodes.codeBlock;
+    const attributes = ([, fence, language]: RegExpMatchArray) => ({
+      ...codeFenceInfo(language, null),
+      fenceDelimiter: fence[0],
+      fenceLength: fence.length,
+    });
     const { find, handler } = textblockTypeInputRule({
       find: FINISHED_FENCE_LINE,
-      type: this.editor.schema.nodes.codeBlock,
-      getAttributes: ([, fence, language]) => ({
-        ...codeFenceInfo(language, null),
-        fenceDelimiter: fence[0],
-        fenceLength: fence.length,
-      }),
+      type,
+      getAttributes: attributes,
     });
     return [
       new InputRule({
@@ -51,7 +54,14 @@ export const CodeFenceInputRule = Extension.create({
         handler: (props) => {
           const $end = props.state.doc.resolve(props.range.to);
           const textFollows = $end.pos < $end.end();
-          return textFollows || isInTable(props.state) ? null : handler(props);
+          if (textFollows || isInTable(props.state)) return null;
+          const opensListItem = $end.node(-1).type.name === 'listItem' && $end.index(-1) === 0;
+          if (!opensListItem) return handler(props);
+          const { tr } = props.state;
+          tr.delete(props.range.from, props.range.to);
+          const behindFirstLine = tr.mapping.map($end.after());
+          tr.insert(behindFirstLine, type.create(attributes(props.match)));
+          tr.setSelection(TextSelection.create(tr.doc, behindFirstLine + 1));
         },
       }),
     ];

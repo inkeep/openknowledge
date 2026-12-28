@@ -426,7 +426,12 @@ function promoteSpanningInlineComments(tree: Root, source: string): void {
   });
 }
 
-const SPANNING_PARENT_TYPES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'tableCell']);
+const SPANNING_PARENT_TYPES: ReadonlySet<string> = new Set([
+  'paragraph',
+  'heading',
+  'tableCell',
+  'mark',
+]);
 
 interface SpanningFormSpec {
   sourceForm: 'percent' | 'html';

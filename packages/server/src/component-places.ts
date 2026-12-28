@@ -7,13 +7,15 @@ const BEFORE_WORDS = /^(?:[\s>]|[-*+]\s|\d+[.)]\s|\[[ xX]\]\s)*/;
 
 const wordsIn = (line: string): string => line.replace(BEFORE_WORDS, '').trimEnd();
 
+const lengthBeforeWords = (line: string): number => BEFORE_WORDS.exec(line)?.[0].length ?? 0;
+
 interface LinesRead {
   readonly next: Map<string, LinesRead>;
   shorter: LinesRead | undefined;
-  longestComponent: number;
+  longest: { readonly lines: number; readonly beforeWords: number } | undefined;
 }
 
-const linesRead = (): LinesRead => ({ next: new Map(), shorter: undefined, longestComponent: 0 });
+const linesRead = (): LinesRead => ({ next: new Map(), shorter: undefined, longest: undefined });
 
 function readOn(read: LinesRead | undefined, line: string): LinesRead | undefined {
   for (let from = read; from !== undefined; from = from.shorter) {
@@ -33,13 +35,14 @@ function readerOf(components: readonly string[]): LinesRead {
       read.next.set(line, next);
       read = next;
     }
-    read.longestComponent = lines.length;
+    const beforeWords = Math.max(lengthBeforeWords(component), read.longest?.beforeWords ?? 0);
+    read.longest = { lines: lines.length, beforeWords };
   }
   const reads = [start];
   for (const { next, shorter } of reads) {
     for (const [line, read] of next) {
       read.shorter = readOn(shorter, line) ?? start;
-      read.longestComponent ||= read.shorter.longestComponent;
+      read.longest ??= read.shorter.longest;
       reads.push(read);
     }
   }
@@ -52,15 +55,16 @@ export function placesOfComponents(
 ): (from: number, to: number) => boolean {
   const start = readerOf(components);
   const furthestEnds = new Uint32Array(text.length + 1);
-  const lineStarts: number[] = [];
+  const lines: { readonly start: number; readonly words: number }[] = [];
   let read = start;
   let lineStart = 0;
   for (const line of text.split('\n')) {
-    lineStarts.push(lineStart);
+    lines.push({ start: lineStart, words: lineStart + lengthBeforeWords(line) });
     lineStart += line.length + 1;
     read = readOn(read, wordsIn(line)) ?? start;
-    if (read.longestComponent > 0)
-      furthestEnds[lineStarts[lineStarts.length - read.longestComponent]] = lineStart;
+    if (read.longest === undefined) continue;
+    const first = lines[lines.length - read.longest.lines];
+    furthestEnds[Math.max(first.start, first.words - read.longest.beforeWords)] = lineStart;
   }
   for (let at = 1; at < furthestEnds.length; at += 1)
     furthestEnds[at] = Math.max(furthestEnds[at - 1], furthestEnds[at]);

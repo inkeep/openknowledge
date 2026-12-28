@@ -270,7 +270,9 @@ test('a picture in copied table cells is pasted with the file and width it had o
   dispatchClipboardEvent(target, 'paste', copied);
 
   expect(markdown.serialize(target.getJSON())).toBe(table('![[new.png\\|300]]'));
-  await expect.poll(() => target.view.dom.querySelector('img')?.width).toBe(300);
+  await expect
+    .poll(() => target.view.dom.querySelector<HTMLImageElement>('[data-jsx-inline] img')?.width)
+    .toBe(300);
 });
 
 test.each([
@@ -744,6 +746,33 @@ test.each([
 const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
 
+test('a component is copied without the empty image that holds the cursor beside it, and pictures behind it stay themselves', async () => {
+  const pictures = '![One](one.png) and ![Two](two.png)';
+  const editor = await mountClipboardEditor(`<Callout /> stands before ${pictures}.`);
+  expect(editor.view.dom.querySelector('img:not([src])')).not.toBeNull();
+  editor.commands.selectAll();
+
+  const page = pageOf(take(editor));
+
+  expect(page.textContent).toContain(`stands before ${pictures}.`);
+  expect(page.querySelector('img')).toBeNull();
+});
+
+test.each([
+  ['at the end of its line', 'Before <Callout />', 'Before <Callout />pasted\n', 0],
+  ['left alone on its line by a deletion', 'A<Callout />', '<Callout />pasted\n', 1],
+])('text pasted behind a component %s is saved there', async (_where, source, saved, deleted) => {
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', 'pasted');
+
+  const pasted = await pasteInto(source, clipboard, (target) => {
+    target.commands.deleteRange({ from: 1, to: 1 + deleted });
+    target.commands.focus('end');
+  });
+
+  expect(pasted).toBe(saved);
+});
+
 describe('a link definition', () => {
   const page = '[x]: https://e.com/a?b=1 "The title"\n\n[1]: ../notes.md\n\n[the *x*]: <>\n';
 
@@ -1169,7 +1198,7 @@ describe('a component in a marked part of a page', () => {
     [
       'an accordion in an alert',
       '> [!NOTE]\n> one\n>\n> <Accordion title="Snow">\n>\n> two\n>\n> </Accordion>',
-      '<blockquote><p>[!NOTE]</p><p>one</p><p><strong>Snow</strong></p><p>two</p></blockquote>',
+      '<blockquote><p>[!NOTE]<br>one</p><p><strong>Snow</strong></p><p>two</p></blockquote>',
     ],
     [
       'a callout in a list',
@@ -1213,7 +1242,7 @@ describe('a component in a marked part of a page', () => {
       'first',
       'alpha',
       ['first.', '[!NOTE] Ice', 'alpha'],
-      'first.\n\n> [!NOTE] Ice\n>\n> alpha\n',
+      'first.\n\n> [!NOTE] Ice\n> alpha\n',
     ],
     ['begins', 'gamma', 'go', ['gamma', 'Snow', 'delta', 'Then go'], 'gamma\n'],
   ])(

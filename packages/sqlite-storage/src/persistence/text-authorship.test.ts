@@ -455,6 +455,8 @@ describe('a block of the page', () => {
     if (at < 0) throw new Error(`The text has no line ${line}`);
     return read?.wasReadAsItStands(blockId(blockWith(words)), [at, at + 1]);
   };
+  const wasChangedOnPage = async (words: string) =>
+    (await readAuthorship())?.wasChangedOnPage(blockId(blockWith(words)));
   const lineOnBothSides = (words: string) => (doc: Y.Doc) => {
     inText(`${words}\n`)(doc);
     onPage(words)(doc);
@@ -586,15 +588,20 @@ describe('a block of the page', () => {
   });
 
   test('is ahead of the text from when somebody types in it until it is read again', async () => {
-    await save('agent', lineOnBothSides('one'));
+    await readTwoLines('one', 'two');
+    expect(await wasChangedOnPage('one')).toBe(false);
     await save('tab-1', () => wordsOf(blockWith('one')).insert(0, 'typed '));
     expect(await wasReadFrom('one')).toBe(false);
+    expect(await wasChangedOnPage('one')).toBe(true);
+    expect(await wasChangedOnPage('two')).toBe(false);
 
     await save(RESIDUAL_DERIVE_SESSION, inText('typed '));
     expect(await wasReadFrom('one', 'typed one\n')).toBe(false);
+    expect(await wasChangedOnPage('one')).toBe(true);
 
     await save(RESIDUAL_DERIVE_SESSION, () => wordsOf(blockWith('one')).delete(0, 1));
     expect(await wasReadFrom('one', 'typed one\n')).toBe(true);
+    expect(await wasChangedOnPage('one')).toBe(false);
   });
 
   test.each<[string, (inline: Y.XmlElement) => void]>([
