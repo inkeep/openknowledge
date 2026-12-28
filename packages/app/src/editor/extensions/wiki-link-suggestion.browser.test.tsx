@@ -3,7 +3,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, within } from '@testing-library/react';
-import { Editor, type JSONContent } from '@tiptap/core';
+import { Editor, type Extensions, type JSONContent } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import type { ReactNode } from 'react';
@@ -18,6 +18,7 @@ import {
 } from '@/lib/brain-capabilities';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf, listingUnreachable } from '@/lib/brain-listing.test-helper';
+import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
@@ -30,8 +31,10 @@ import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { __resetPageListCacheForTests } from '../page-list-cache';
+import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { setEditorPath } from './doc-context';
 import { setEditorSingleFileMode } from './editor-mode-context';
+import { sharedExtensions } from './shared';
 import { WikiLink } from './wiki-link';
 
 const listBrainEntries = vi.hoisted(() =>
@@ -49,6 +52,8 @@ vi.mock('@/lib/document-versions-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/document-versions-client')>()),
   listWikiLinkTargetHeadings,
 }));
+
+await loadBrainListing();
 
 const NOTE = 'trip-notes';
 
@@ -121,11 +126,11 @@ function Frame({ host, children }: { host: Host; children: ReactNode }) {
   );
 }
 
-async function openNote(host: Host): Promise<Editor> {
+async function openNote(host: Host, extensions: Extensions = [StarterKit]): Promise<Editor> {
   enterHost(host);
   const created = new Editor({
     content: '<p></p>',
-    extensions: [StarterKit, WikiLink.configure({ documentPath: NOTE })],
+    extensions: [...extensions, WikiLink.configure({ documentPath: NOTE })],
   });
   editor = created;
   if (host === 'cloud-file-share') setEditorSingleFileMode(created, true);
@@ -262,6 +267,126 @@ test.each([
     ]);
   },
 );
+
+function apartFromFreshness(content: JSONContent): JSONContent {
+  const isFreshness = (key: string) => key === 'sourceDirty';
+  return JSON.parse(
+    JSON.stringify(content, (key, value) => (isFreshness(key) ? undefined : value)),
+  );
+}
+
+describe('a name picked behind ![[ is what the page shows once it is opened again', () => {
+  beforeEach(() => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([
+        { kind: 'document', documentPath: 'Plan.md', docExt: '.md', title: 'Plan' },
+        { kind: 'asset', path: 'Bench/Shelf.jpg' },
+        { kind: 'asset', path: 'Bench/Rota.pdf' },
+        { kind: 'asset', path: 'Bench/Mark [1].png' },
+        { kind: 'asset', path: 'Bench/scan#1.pdf' },
+        { kind: 'asset', path: 'Bench/drop-shot.png ' },
+      ]),
+    );
+    publishListedDocuments(['Plan.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+  });
+
+  const WITH_COMPONENTS = sharedExtensions.filter(({ name }) => name !== 'wikiLink');
+  const SHELF = '![[/Bench/Shelf.jpg|Shelf.jpg]]';
+
+  async function pickOn(written: string, typed: string, prepare = (_note: Editor) => {}) {
+    const note = await openNote('brain', WITH_COMPONENTS);
+    const markdown = getEditorContentMarkdownManager();
+    act(() => {
+      note.chain().setContent(markdown.parse(written)).focus('end').run();
+      prepare(note);
+    });
+    await userEvent.keyboard(typed);
+    await screen.findByRole('option');
+    await userEvent.keyboard('{Enter}');
+    const [first] = note.getJSON().content ?? [];
+    const page = { type: 'doc', content: first ? [first] : [] };
+    const saved = markdown.serialize(page).trim();
+    return { note, page, saved, reopened: markdown.parseWithFallback(saved) };
+  }
+
+  test.each([
+    { typed: '![[[[Shelf', saved: SHELF },
+    { typed: '![[[[Rota', saved: '![[/Bench/Rota.pdf|Rota.pdf]]' },
+    { typed: '![[[[Plan', saved: '![[Plan]]' },
+    { typed: '![[[[Mark', saved: '![Mark \\[1\\].png](./Bench/Mark%20%5B1%5D.png)' },
+    { typed: 'See ![[[[Mark', saved: 'See ![Mark \\[1\\].png](./Bench/Mark%20%5B1%5D.png)' },
+    { typed: 'See ![[[[scan', saved: 'See \\![scan#1.pdf](./Bench/scan%231.pdf)' },
+    { typed: 'See ![[[[drop', saved: 'See ![drop-shot.png ](./Bench/drop-shot.png%20)' },
+    { typed: 'See ![[[[Shelf', saved: `See ${SHELF}` },
+    { typed: '- ![[[[Shelf', saved: `- ${SHELF}` },
+    { typed: 'Rack{Shift>}{Enter}{/Shift}![[[[Shelf', saved: `Rack\\\n${SHELF}` },
+    { typed: '(![[[[Shelf', saved: `(${SHELF}` },
+    { typed: '“![[[[Shelf', saved: `“${SHELF}` },
+    { written: '看', typed: '![[[[Shelf', saved: `看${SHELF}` },
+    { written: 'ดู', typed: '![[[[Shelf', saved: `ดู${SHELF}` },
+    { written: `See ${SHELF}`, typed: '![[[[Shelf', saved: `See ${SHELF}${SHELF}` },
+    { typed: 'Look![[[[Plan', saved: 'Look\\![[Plan]]' },
+    { typed: 'No 7![[[[Shelf', saved: 'No 7\\![[/Bench/Shelf.jpg|Shelf.jpg]]' },
+    { written: 'Regardé', typed: '![[[[Plan', saved: 'Regardé\\![[Plan]]' },
+    { written: 'See \\!', typed: '[[[[Plan', saved: 'See \\![[Plan]]' },
+    { typed: '`(!`[[[[Shelf', saved: '`(!`[[/Bench/Shelf.jpg|Shelf.jpg]]' },
+    { typed: '`run()!`[[[[Plan', saved: '`run()!`[[Plan]]' },
+    { typed: '**(!**[[[[Plan', saved: '**(!**[[Plan]]' },
+  ])('$saved', async ({ written = '', typed, saved }) => {
+    const picked = await pickOn(written, typed);
+    expect(picked.saved).toBe(saved);
+    expect(apartFromFreshness(picked.page).content).toEqual(
+      apartFromFreshness(picked.reopened).content,
+    );
+  });
+
+  test.each([
+    { place: 'a cell', prepare: () => {} },
+    { place: 'a list in a cell', prepare: (note: Editor) => note.commands.toggleBulletList() },
+    { place: 'a quote in a cell', prepare: (note: Editor) => note.commands.toggleBlockquote() },
+  ])('in $place it is a picture as well', async ({ prepare }) => {
+    const { page, saved } = await pickOn(
+      '| Rack |\n| --- |\n| x |',
+      '{Backspace}![[[[Shelf',
+      (note) => prepare(note),
+    );
+    expect(saved).toContain('![[/Bench/Shelf.jpg\\|Shelf.jpg]]');
+    expect(JSON.stringify(page)).toContain('"componentName":"WikiEmbedImage"');
+  });
+
+  test('and one writes on behind a picture in a sentence, with the next name from the list', async () => {
+    const { note } = await pickOn('', 'See ![[[[Shelf');
+    await userEvent.keyboard(' and [[[[Plan');
+    await screen.findByRole('option');
+    await userEvent.keyboard('{Enter}, please');
+
+    expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trim()).toBe(
+      `See ${SHELF} and [[Plan]], please`,
+    );
+  });
+
+  test.each([
+    { typed: 'See ![[[[foo [[x', text: 'See !', alias: 'foo [x' },
+    { typed: '![[[[foo [[x', text: '!', alias: 'foo [x' },
+    { typed: 'See ![[[[foo [[x </Bar>', text: 'See !', alias: 'foo [x </Bar>' },
+  ])('a missing page no embed can name stays a link: $typed', async ({ typed, text, alias }) => {
+    const { note, page } = await pickOn('', typed);
+    expect(note.state.doc.textBetween(0, note.state.doc.content.size, '', '')).toBe(text);
+    expect(wikiLinksIn(page)).toEqual([expect.objectContaining({ alias })]);
+  });
+
+  test('and one writes on below the picture', async () => {
+    const note = await openNote('brain', WITH_COMPONENTS);
+    await userEvent.keyboard('![[[[Shelf');
+    await screen.findByRole('option');
+    await userEvent.keyboard('{Enter}The rack is new.');
+
+    expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trim()).toBe(
+      '![[/Bench/Shelf.jpg|Shelf.jpg]]\n\nThe rack is new.',
+    );
+  });
+});
 
 describe('headings that take a while', () => {
   const heading = (text: string): HeadingEntry => ({ level: 2, text, slug: text.toLowerCase() });

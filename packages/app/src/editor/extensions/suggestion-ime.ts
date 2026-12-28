@@ -1,4 +1,5 @@
-import { type Editor, Extension, escapeForRegEx } from '@tiptap/core';
+import { type Editor, Extension, escapeForRegEx, type Range } from '@tiptap/core';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { SuggestionMatch, Trigger } from '@tiptap/suggestion';
 
@@ -36,6 +37,12 @@ export function createTriggerMatcher(
     if (from >= $position.pos || to < $position.pos) return null;
     return { range: { from, to }, query: match[0].slice(1), text: match[0] };
   };
+}
+
+export function rangeOfTyped($position: ResolvedPos, typed: string): Range | null {
+  const { parent, parentOffset, pos } = $position;
+  const isUnbroken = parent.textBetween(parentOffset - typed.length, parentOffset) === typed;
+  return isUnbroken ? { from: pos - typed.length, to: pos } : null;
 }
 
 export function allowOutsideComposition({

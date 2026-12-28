@@ -65,9 +65,11 @@ export function subscribeSelectionStats(listener: () => void): () => void {
 }
 
 export function selectionStatsFromWysiwyg(editor: Editor): DocumentStats | null {
-  const { from, to, empty } = editor.state.selection;
-  if (empty) return null;
-  const text = editor.state.doc.textBetween(from, to, '\n', ' ');
+  const { doc, selection } = editor.state;
+  if (selection.empty) return null;
+  const text = selection.ranges
+    .map(({ $from, $to }) => doc.textBetween($from.pos, $to.pos, '\n', ' '))
+    .join('\n');
   if (!text.trim()) return null;
   return computeSelectionStats(text, { isMarkdown: false });
 }

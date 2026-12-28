@@ -1,4 +1,6 @@
 import { wikiLinkStem } from '@inkeep/openknowledge-core/constants/doc-extensions';
+import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
+import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
   type BrainSearchCorpus,
   type BrainSearchDocument,
@@ -9,13 +11,14 @@ import {
   searchBrainCorpus,
 } from '@inkeep/openknowledge-core/search/brain-search';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
+import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import {
   resolveWikiLinkTargetPath,
   wikiLinkTargetForPage,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { t } from '@lingui/core/macro';
-import type { Editor, Range } from '@tiptap/core';
+import type { Editor, JSONContent, Range } from '@tiptap/core';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import type { Plugin } from '@tiptap/pm/state';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
@@ -25,14 +28,19 @@ import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
 import { type DocumentListing, fetchDocumentListShared } from '@/lib/documents-fetch';
 import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
+import { followsWordLetter } from '../find-replace/literal-matcher';
 import { getPageListCache } from '../page-list-cache';
+import { placeCaretBehindPastedBlocks } from '../selection/place-caret';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { type SuggestionSource, suggestionMenu } from '../suggestion-menu/suggestion-menu';
+import { isSelectionInTableCell } from '../table-cell-context';
+import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-suggestion/picked-link';
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
 import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
+import { rangeOfTyped } from './suggestion-ime';
 import { buildUnresolvedWikiLinkAttrs } from './wiki-link-helpers';
 
 export interface PageItem {
@@ -278,18 +286,12 @@ export function wikiLinkMatcher(config: {
 }): { range: { from: number; to: number }; query: string; text: string } | null {
   const { $position } = config;
   const textBefore = $position.parent.textBetween(0, $position.parentOffset, undefined, '\ufffc');
-  const match = textBefore.match(/\[\[([^\]\ufffc]*)$/);
+  const typed = textBefore.slice(textBefore.lastIndexOf('[['));
+  const match = typed.match(/^\[\[([^\]\ufffc]*)$/);
   if (!match) return null;
 
-  const query = match[1];
-  const blockStart = $position.start();
-  const triggerPos = blockStart + textBefore.lastIndexOf('[[');
-
-  return {
-    range: { from: triggerPos, to: $position.pos },
-    query,
-    text: match[0],
-  };
+  const range = rangeOfTyped($position, typed);
+  return range && { range, query: match[1], text: typed };
 }
 
 export interface FetchPagesOptions {
@@ -448,6 +450,55 @@ function pickedFrom(item: WikiLinkSuggestionItem): Picked | null {
   }
 }
 
+function followsBangInSameText({ nodeBefore, textOffset }: ResolvedPos): boolean {
+  return textOffset > 0 && nodeBefore?.text?.endsWith('!') === true;
+}
+
+function asksForEmbed($from: ResolvedPos): boolean {
+  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+  return followsBangInSameText($from) && !followsWordLetter(before, before.length - 1);
+}
+
+function embedMarkdown(
+  attrs: WikiLinkAttrs,
+  picked: Picked | null,
+  markdownLink: JSONContent | null,
+): string | null {
+  if (markdownLink === null) return `!${renderWikiLink(attrs)}`;
+  if (!picked || !IMAGE_EXTENSIONS.has(extensionOf(picked.path))) return null;
+  const line = { type: 'doc', content: [{ type: 'paragraph', content: [markdownLink] }] };
+  return `!${getEditorContentMarkdownManager().serialize(line).trim()}`;
+}
+
+function embedAsRead(embed: string, standsAlone: boolean): JSONContent | null {
+  const markdown = standsAlone ? embed : `Beside ${embed}`;
+  const block = getEditorContentMarkdownManager().parseWithFallback(markdown).content?.[0];
+  const read = block?.type === 'paragraph' ? block.content?.at(-1) : block;
+  const isComponent = ['jsxComponent', 'jsxInline', 'image'].includes(read?.type ?? '');
+  const isEmbedLink = read?.marks?.some(({ attrs }) => attrs?.sourceForm === 'wikiembed');
+  return read && (isComponent || isEmbedLink) ? read : null;
+}
+
+function insertEmbed(editor: Editor, range: Range, markdown: string): boolean {
+  const { doc, selection } = editor.state;
+  const { parent } = doc.resolve(range.from);
+  const isWholeParagraph =
+    parent.type.name === 'paragraph' && parent.content.size === range.to - range.from;
+  const embed = embedAsRead(markdown, isWholeParagraph && !isSelectionInTableCell(editor.state));
+  if (embed === null) return false;
+  return editor
+    .chain()
+    .focus()
+    .deleteRange(range)
+    .insertContent(embed)
+    .command(({ tr }) => {
+      if (embed.type === 'jsxComponent') placeCaretBehindPastedBlocks(tr, selection);
+      return true;
+    })
+    .unsetMark('link')
+    .run();
+}
+
 function insertLink(
   editor: Editor,
   range: Range,
@@ -457,7 +508,16 @@ function insertLink(
   if (attrs === null) return true;
   const markdownLink =
     picked && markdownLinkUnlessWikiLinkHolds(attrs, picked, getEditorPath(editor) ?? '');
+  const $from = editor.state.doc.resolve(range.from);
+  const bang = { from: range.from - 1, to: range.from };
+  const embed = asksForEmbed($from) ? embedMarkdown(attrs, picked, markdownLink) : null;
+  if (embed !== null && insertEmbed(editor, { from: bang.from, to: range.to }, embed)) return true;
   const chain = editor.chain().focus().deleteRange(range);
+  if (followsBangInSameText($from))
+    chain.command(({ tr, state }) => {
+      tr.addMark(bang.from, bang.to, state.schema.marks.escapeMark.create());
+      return true;
+    });
   if (markdownLink === null) chain.insertContent({ type: 'wikiLink', attrs }).run();
   else chain.insertContent(markdownLink).unsetMark('link').run();
   return true;

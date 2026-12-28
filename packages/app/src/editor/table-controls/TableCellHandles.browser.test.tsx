@@ -859,6 +859,39 @@ test.each([
   },
 );
 
+test.each([
+  ['Row options', 'Prep\tAda\tOpen\tMay'],
+  ['Column options', 'Owner\nAda\nBo\nCy'],
+] as const)('Copy and Cut take the marked cells while %s are open', async (name, cells) => {
+  const editor = await mountTasks();
+  const clipboard = createEditorClipboard({});
+  clipboard.attach(editor.view);
+  editor.view.setProps(clipboard.editorProps);
+  await userEvent.click(page.getByText('Ada', { exact: true }));
+  await page.getByRole('button', { name }).click();
+  const menu = page.getByRole('menu', { name });
+  await expect.poll(() => menu.element().contains(document.activeElement)).toBe(true);
+  const taken: string[] = [];
+  const take = ({ type, clipboardData }: ClipboardEvent) =>
+    taken.push(`${type}: ${clipboardData?.getData('text/plain')}`);
+  editor.view.dom.addEventListener('copy', take);
+  editor.view.dom.addEventListener('cut', take);
+  await userEvent.keyboard('{ArrowDown}');
+  const item = document.activeElement;
+  expect(item?.role).toBe('menuitem');
+
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+  expect(taken).toEqual([`copy: ${cells}`]);
+  expect(document.activeElement).toBe(item);
+  await expect.element(menu).toBeVisible();
+
+  await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+  expect(taken).toEqual([`copy: ${cells}`, `cut: ${cells}`]);
+  await expect.element(menu).not.toBeInTheDocument();
+  expect(editor.view.hasFocus()).toBe(true);
+  expect(tableText(editor).join(' ')).not.toContain('Ada');
+});
+
 test('each row and column option changes the table beside the cell in use', async () => {
   const { editor, rows } = await openTasks();
   const selected = () =>

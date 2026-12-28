@@ -293,7 +293,7 @@ describe('wikiLinkMatcher', () => {
     return {
       $position: {
         parent: {
-          textBetween: () => textBefore,
+          textBetween: (from: number, to: number) => textBefore.slice(from, to),
         },
         parentOffset: textBefore.length,
         start: () => blockStart,
@@ -311,24 +311,27 @@ describe('wikiLinkMatcher', () => {
     });
   });
 
-  test('a line break ends the link being typed', () => {
+  test('a line break or a picture ends the link being typed', () => {
     const schema = new Schema({
       nodes: {
         doc: { content: 'inline*' },
         text: { group: 'inline' },
         hardBreak: { inline: true, group: 'inline' },
+        jsxInline: { inline: true, group: 'inline', content: 'text*' },
       },
     });
-    const matchAtEnd = (second: string) => {
+    const matchAtEnd = (second: string, between = 'hardBreak') => {
       const doc = schema.node('doc', null, [
         schema.text('[[plan'),
-        schema.node('hardBreak'),
+        schema.node(between),
         schema.text(second),
       ]);
       return wikiLinkMatcher({ $position: doc.resolve(doc.content.size) });
     };
     expect(matchAtEnd('more notes')).toBeNull();
     expect(matchAtEnd('[[al')?.query).toBe('al');
+    expect(matchAtEnd('more notes', 'jsxInline')).toBeNull();
+    expect(matchAtEnd('[[al', 'jsxInline')?.range).toEqual({ from: 8, to: 12 });
   });
 
   test('matches [[ with query text', () => {
@@ -356,6 +359,11 @@ describe('wikiLinkMatcher', () => {
       query: 'foo',
       text: '[[foo',
     });
+  });
+
+  test('with two [[ it looks for what stands behind the last one, which is what it replaces', () => {
+    const result = wikiLinkMatcher(stubPosition('see [[foo and [[Plan', 1) as never);
+    expect(result).toEqual({ range: { from: 15, to: 21 }, query: 'Plan', text: '[[Plan' });
   });
 
   test('returns null when no [[ found', () => {

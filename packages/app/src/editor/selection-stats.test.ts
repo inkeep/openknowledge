@@ -1,6 +1,7 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { headlessEditor } from './headless-editor.test-helper';
 import {
@@ -54,6 +55,21 @@ test.each([
   });
   editor.commands.setTextSelection({ from, to });
   expect(selectionStatsFromWysiwyg(editor)).toEqual(count);
+});
+
+test('in the visual editor, marked cells count together', () => {
+  const editor = headlessEditor({
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(
+      '| Lead | Time |\n| --- | --- |\n| Ana Reed | 8 |\n| Benjamin | 9 |\n',
+    ),
+    extensions: sharedExtensions,
+  });
+  const cells: number[] = [];
+  editor.state.doc.descendants(({ type, textContent }, position) => {
+    if (type.spec.tableRole && ['Ana Reed', 'Benjamin'].includes(textContent)) cells.push(position);
+  });
+  editor.commands.setCellSelection({ anchorCell: cells[0], headCell: cells[1] });
+  expect(selectionStatsFromWysiwyg(editor)).toMatchObject({ words: 3, chars: 17 });
 });
 
 test.each([

@@ -85,9 +85,8 @@ test.each(['# ', '# Heading', 'abc#tag', 'plain text', '#9foo', '#-bad'])(
 function matchAt(typed: string, blockStart: number) {
   return tagMatcher({
     $position: {
-      parent: { textBetween: () => typed },
+      parent: { textBetween: (from: number, to: number) => typed.slice(from, to) },
       parentOffset: typed.length,
-      start: () => blockStart,
       pos: blockStart + typed.length,
     },
   } as never);

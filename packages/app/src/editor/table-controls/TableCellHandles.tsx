@@ -196,17 +196,22 @@ function computeActiveCell(editor: Editor): ActiveCell | null {
   };
 }
 
-function handCopyOrCutToPage(editor: Editor, event: ReactKeyboardEvent<HTMLButtonElement>): void {
+function handCopyOrCutToPage(
+  editor: Editor,
+  event: ReactKeyboardEvent<HTMLElement>,
+  closeMenu: () => void,
+): void {
   if (!matchesPrimaryModifier(event) || event.altKey || event.shiftKey) return;
   const key = shortcutKey(event);
   if (key !== 'c' && key !== 'x') return;
   if (!(editor.state.selection instanceof CellSelection)) return;
-  const handle = event.currentTarget;
+  const focused = document.activeElement;
+  const returnFocus = () => {
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  };
   editor.view.focus();
-  if (key !== 'c') return;
-  editor.view.dom.addEventListener('copy', () => handle.focus({ preventScroll: true }), {
-    once: true,
-  });
+  if (key === 'c') editor.view.dom.addEventListener('copy', returnFocus, { once: true });
+  else editor.view.dom.addEventListener('cut', closeMenu, { once: true });
 }
 
 function CellHandle({
@@ -297,7 +302,7 @@ function CellHandle({
               <Button
                 variant="secondary"
                 onPointerDown={drag.onPointerDown}
-                onKeyDown={(event) => handCopyOrCutToPage(editor, event)}
+                onKeyDown={(event) => handCopyOrCutToPage(editor, event, () => setOpen(false))}
                 className={cn(
                   'relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',
                   axis === 'column'
@@ -314,6 +319,7 @@ function CellHandle({
             align={axis === 'column' ? 'center' : 'start'}
             side={axis === 'column' ? 'bottom' : 'right'}
             className="w-auto min-w-44 whitespace-nowrap"
+            onKeyDown={(event) => handCopyOrCutToPage(editor, event, () => setOpen(false))}
           >
             {items.map((item) => (
               <Fragment key={item.id}>

@@ -32,8 +32,12 @@ function holdsAt(boundary: RegExp, text: string, index: number): boolean {
   return boundary.test(text);
 }
 
+export function followsWordLetter(text: string, index: number): boolean {
+  return holdsAt(WORD_BEFORE, text, index);
+}
+
 function isWholeWordMatch(text: string, start: number, end: number): boolean {
-  return !holdsAt(WORD_BEFORE, text, start) && !holdsAt(WORD_AFTER, text, end);
+  return !followsWordLetter(text, start) && !holdsAt(WORD_AFTER, text, end);
 }
 
 interface SearchableText {

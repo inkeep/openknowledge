@@ -12,6 +12,7 @@ import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { TagSuggestionMenu } from '../tag-suggestion/TagSuggestionMenu';
 import { suggestionAllow } from './suggestion-allow';
+import { rangeOfTyped } from './suggestion-ime';
 
 export const tagSuggestionKey = new PluginKey('tagSuggestion');
 
@@ -106,16 +107,9 @@ export function tagMatcher(config: {
   if (!match) return null;
 
   const query = match[2] ?? '';
-  const blockStart = $position.start();
-  const boundaryLen = match[1].length;
-  const hashOffset = (match.index ?? 0) + boundaryLen;
-  const triggerPos = blockStart + hashOffset;
-
-  return {
-    range: { from: triggerPos, to: $position.pos },
-    query,
-    text: `#${query}`,
-  };
+  const text = `#${query}`;
+  const range = rangeOfTyped($position, text);
+  return range && { range, query, text };
 }
 
 function insertTag(editor: Editor, range: Range, value: string): boolean {
