@@ -11,7 +11,7 @@ export const LINUX_DEB_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-arm64.de
 export const LINUX_RPM_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-x86_64.rpm`;
 export const LINUX_RPM_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-aarch64.rpm`;
 
-const WINDOWS_SETUP_SEEN_TO_OPEN = 'v1.2.0';
+const WINDOWS_SETUP_SEEN_TO_OPEN = 'v1.3.4';
 
 export type DetectedOs = 'macos' | 'windows' | 'linux' | 'unknown';
 
