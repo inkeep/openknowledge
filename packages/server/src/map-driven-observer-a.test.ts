@@ -57,10 +57,62 @@ function caretAtEndOf(page: PMNode, text: string): TextSelection {
   return TextSelection.create(page, end);
 }
 
+function parsedOutline(node: JSONContent, depth = 0): string[] {
+  const words = (node.content ?? []).flatMap((child) => child.text ?? []).join('');
+  const inner = node.type === 'listItem' ? depth + 1 : depth;
+  return [
+    ...(node.type === 'paragraph' ? [`${depth} ${words}`] : []),
+    ...(node.content ?? []).flatMap((child) => parsedOutline(child, inner)),
+  ];
+}
+
 function enterAndType(text: string, itemAttrs?: Record<string, unknown>): Command {
   return (state, dispatch) =>
     splitListItem(schema.nodes.listItem, itemAttrs)(state, (tr) => dispatch?.(tr.insertText(text)));
 }
+
+const tickItsTask: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.setNodeAttribute($from.before(-1), 'checked', true));
+  return true;
+};
+
+const boldItsLine: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.addMark($from.start(), $from.end(), schema.marks.strong.create()));
+  return true;
+};
+
+const deleteItsParagraph: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.delete($from.before(), $from.after()));
+  return true;
+};
+
+const deleteItsWords: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.delete($from.start(), $from.end()));
+  return true;
+};
+
+const addParagraphAbove =
+  (words: string): Command =>
+  ({ selection: { $from }, tr }, dispatch) => {
+    dispatch?.(tr.insert($from.before(), schema.nodes.paragraph.create(null, schema.text(words))));
+    return true;
+  };
+
+const joinItemBackward: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.join($from.before(-1), 2));
+  return true;
+};
+
+const removeItemAbove: Command = ({ selection: { $from }, tr }, dispatch) => {
+  const start = $from.before(-1);
+  dispatch?.(tr.delete(start - ($from.doc.resolve(start).nodeBefore?.nodeSize ?? 0), start));
+  return true;
+};
+
+const numberItsList: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.setNodeAttribute($from.before(-2), 'ordered', true));
+  return true;
+};
 
 const tickEveryTask: Command = (state, dispatch) => {
   const { tr } = state;
@@ -409,6 +461,42 @@ describe('map-driven Observer A — default Path A behavior', () => {
       expect(reasons).toEqual(['parse-error']);
     });
 
+    test('an added item goes in as the server prints it when the list with the margins of the file does not parse', () => {
+      const raw = '- a\n\t- b\n';
+      const unreadable = '- a\n\t- b\n\t- c\n';
+      const manager = new Proxy(mdManager, {
+        get(target, prop) {
+          if (prop === 'parseToEditorMdast') {
+            return (markdown: string) => {
+              if (markdown === unreadable) throw new Error('synthetic parser regression');
+              return target.parseToEditorMdast(markdown);
+            };
+          }
+          const value = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const reasons: string[] = [];
+
+      const splice = computeMapDrivenBodySplice(
+        raw,
+        mdManager.parse('- a\n  - b\n  - c\n'),
+        manager,
+        {
+          onFallback: (reason) => {
+            reasons.push(reason);
+          },
+        },
+      );
+
+      expect(splice).not.toBeNull();
+      if (!splice) return;
+      expect(raw.slice(0, splice.spliceStart) + splice.newSlice + raw.slice(splice.spliceEnd)).toBe(
+        '- a\n\t- b\n  - c\n',
+      );
+      expect(reasons).toEqual(['parse-error']);
+    });
+
     test('a sustained parse-error fallback warns once with the error message, then stays counter-only', () => {
       const raw = '# Heading\n\nFirst.\n\nSecond.\n';
       const { doc, xmlFragment, ytext } = createTestDoc();
@@ -692,6 +780,195 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
       becomes: '* [X] a\n* [ ] b\n',
     },
     {
+      edit: 'Enter between tab-indented items',
+      list: '- a\n\t- b\n\t\t- c\n\t\t- d\n',
+      at: 'c',
+      command: enterAndType('new'),
+      becomes: '- a\n\t- b\n\t\t- c\n\t\t- new\n\t\t- d\n',
+    },
+    {
+      edit: 'Tab below a tab-indented item',
+      list: '- a\n\t- b\n\t\t- c\n\t\t- d\n',
+      at: 'd',
+      command: sinkListItem(schema.nodes.listItem),
+      becomes: '- a\n\t- b\n\t\t- c\n\t\t\t- d\n',
+    },
+    {
+      edit: 'Tab under an empty tab-indented item',
+      list: '- a\n\t- first\n\t-\n\t- b\n\t\t- c\n',
+      at: 'b',
+      command: sinkListItem(schema.nodes.listItem),
+      becomes: '- a\n\t- first\n\t- - b\n\t    - c\n',
+    },
+    {
+      edit: 'ticking a tab-indented task with a continuation and a subtask',
+      list: '- [ ] a\n\t- [ ] b\n\t  details\n\t  go on\n\t\t- [ ] c\n',
+      at: 'a',
+      command: tickEveryTask,
+      becomes: '- [x] a\n\t- [x] b\n\t  details\n\t  go on\n\t\t- [x] c\n',
+    },
+    {
+      edit: 'Enter above the children of an item',
+      list: '- a\n  - b\n  - c\n',
+      at: 'a',
+      command: splitListItem(schema.nodes.listItem),
+      becomes: '- a\n- - b\n  - c\n',
+    },
+    {
+      edit: 'Enter above the tab-indented children of an item',
+      list: '- a\n\t- b\n\t- c\n',
+      at: 'a',
+      command: splitListItem(schema.nodes.listItem),
+      becomes: '- a\n- - b\n  - c\n',
+    },
+    {
+      edit: 'deleting the words of a tab-indented item above its children',
+      list: '- a\n\t- b\n\t\t- c\n\t\t- d\n- e\n',
+      at: 'b',
+      command: deleteItsWords,
+      becomes: '- a\n\t- - c\n\t  - d\n- e\n',
+    },
+    {
+      edit: 'deleting the pictures of a tab-indented item above its children',
+      list: '- a\n\t- ![b](b.png)![c](c.png)\n\t\t- d\n\t\t- e\n',
+      at: '',
+      command: deleteItsWords,
+      becomes: '- a\n\t- - d\n\t  - e\n',
+    },
+    {
+      edit: 'Enter above the tab-indented subtasks of a task',
+      list: '- [ ] a\n\t- [ ] b\n\t- [ ] c\n',
+      at: 'a',
+      command: splitListItem(schema.nodes.listItem),
+      becomes: '- [ ] a\n- [ ]\n\n  - [ ] b\n  - [ ] c\n',
+    },
+    {
+      edit: 'deleting the words of a tab-indented task above its subtasks',
+      list: '- [ ] a\n\t- [ ] b\n\t\t- [ ] c\n\t\t- [ ] d\n- [ ] e\n',
+      at: 'b',
+      command: deleteItsWords,
+      becomes: '- [ ] a\n\t- [ ]\n\n\t  - [ ] c\n\t  - [ ] d\n- [ ] e\n',
+    },
+    {
+      edit: 'a paragraph added above one with a list below it, both indented by four spaces',
+      list: '- a\n- b\n\n    - c\n    - d\n',
+      at: 'b',
+      command: addParagraphAbove('new'),
+      becomes: '- a\n- new\n\n    b\n\n    - c\n    - d\n',
+    },
+    {
+      edit: 'Enter in a child behind an empty tab-indented item',
+      list: '- a\n\t- b\n\t- - c\n',
+      at: 'c',
+      command: enterAndType('new'),
+      becomes: '- a\n\t- b\n\t- - c\n\t  - new\n',
+    },
+    {
+      edit: 'Enter in a child behind an empty numbered item',
+      list: '- a\n\t1. - b\n',
+      at: 'b',
+      command: enterAndType('new'),
+      becomes: '- a\n\t1. - b\n\t   - new\n',
+    },
+    {
+      edit: 'numbering a child whose parent has a tab behind its marker',
+      list: '-\ta\n\t  - b\n- c\n',
+      at: 'b',
+      command: numberItsList,
+      becomes: '-\ta\n\t  1. b\n- c\n',
+    },
+    {
+      edit: 'Enter in a tab-indented list with spaces at the next level',
+      list: '- a\n\t- b\n\t  - c\n\t  - d\n',
+      at: 'c',
+      command: enterAndType('new'),
+      becomes: '- a\n\t- b\n\t  - c\n\t  - new\n\t  - d\n',
+    },
+    {
+      edit: 'numbering a tab-indented item with a tab-indented child',
+      list: '- a\n\t- b\n\t\t- c\n- d\n',
+      at: 'b',
+      command: numberItsList,
+      becomes: '- a\n\t1. b\n\t\t- c\n- d\n',
+    },
+    {
+      edit: 'numbering a tab-indented item whose child then needs more room',
+      list: '- a\n\t- b\n\t  - c\n- d\n',
+      at: 'b',
+      command: numberItsList,
+      becomes: '- a\n\t1. b\n\t\t- c\n- d\n',
+    },
+    {
+      edit: 'numbering a deeper tab-indented item whose child then needs more room',
+      list: '- a\n\t- b\n\t\t- c\n\t\t  - d\n',
+      at: 'c',
+      command: numberItsList,
+      becomes: '- a\n\t- b\n\t\t1. c\n\t\t\t- d\n',
+    },
+    {
+      edit: 'numbering a tab-indented item above code that belongs to its parent',
+      list: '- a\n\n\t- b\n\t  - c\n\n    ```js\n    d();\n    ```\n',
+      at: 'b',
+      command: numberItsList,
+      becomes: '- a\n\n\t1. b\n\t\t- c\n\n    ```js\n    d();\n    ```\n',
+    },
+    {
+      edit: 'Enter in a deeper item 99 with a tab-indented item below it',
+      list: '- a\n\t- b\n\n\t\t99. c\n\t\t\t- d\n',
+      at: 'c',
+      command: enterAndType('new', { sourceOrdinal: null }),
+      becomes: '- a\n\t- b\n\n\t\t99. c\n\t\t100. new\n\t\t     - d\n',
+    },
+    {
+      edit: 'Shift+Tab on an item whose child would then stand too deep for other programs',
+      list: '- a\n\t  - b\n\t\t  - c\n- d\n',
+      at: 'b',
+      command: liftListItem(schema.nodes.listItem),
+      becomes: '- a\n- b\n  - c\n- d\n',
+    },
+    {
+      edit: 'Tab on a tab-indented item whose new siblings are indented by a tab and two spaces',
+      list: '- a\n\t- b\n\t  - c\n\t- d\n\t\t- e\n',
+      at: 'd',
+      command: sinkListItem(schema.nodes.listItem),
+      becomes: '- a\n\t- b\n\t  - c\n\t  - d\n\t    - e\n',
+    },
+    {
+      edit: 'Enter in item 99 with a tab-indented item below it',
+      list: '99. a\n\t- c\n',
+      at: 'a',
+      command: enterAndType('b', { sourceOrdinal: null }),
+      becomes: '99. a\n100. b\n     - c\n',
+    },
+    {
+      edit: 'ticking a task whose subtask is indented by a tab and the one below by spaces',
+      list: '- [ ] a\n\t- [ ] b\n        - [ ] c\n',
+      at: 'a',
+      command: tickItsTask,
+      becomes: '- [x] a\n\t- [ ] b\n        - [ ] c\n',
+    },
+    {
+      edit: 'ticking a task below one whose subtasks are indented otherwise',
+      list: '- first\n\t- tabbed\n- [ ] second\n  - kept\n',
+      at: 'second',
+      command: tickItsTask,
+      becomes: '- first\n\t- tabbed\n- [x] second\n  - kept\n',
+    },
+    {
+      edit: 'deleting the paragraph between a list and a paragraph indented as deep as its text',
+      list: '- a\n  - b\n\n  c\n\n    d\n',
+      at: 'c',
+      command: deleteItsParagraph,
+      becomes: '- a\n  - b\n\n  d\n',
+    },
+    {
+      edit: 'bold in an item with tab-indented code below its words',
+      list: '- a\n\t```js\n\tif (b) {\n\t\tc();\n\t}\n\t```\n- d\n',
+      at: 'a',
+      command: boldItsLine,
+      becomes: '- **a**\n\t```js\n\tif (b) {\n\t\tc();\n\t}\n\t```\n- d\n',
+    },
+    {
       edit: 'Tab',
       list: '- a\n- b\n',
       at: 'b',
@@ -761,6 +1038,92 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     expect(ytext.toString()).toBe(seed);
     return { doc, xmlFragment, ytext, cleanup };
   }
+
+  test.each([
+    ['a page', ''],
+    ['a page that opens with a byte order mark', '\uFEFF'],
+  ])('typing in the first list item of %s keeps its tab-indented branches', (_page, mark) => {
+    const seed = `${mark}- Garden\n\t- Herbs\n\t\t- Thyme\n\t\t- Sage\n\t- Trees\n`;
+    const { doc, xmlFragment, ytext, cleanup } = observed(seed);
+    const text = xmlTextContaining(xmlFragment, 'Garden');
+
+    for (const typed of ' beds') doc.transact(() => text.insert(text.length, typed), 'alice');
+
+    expect(ytext.toString()).toBe(seed.replace('Garden', 'Garden beds'));
+    cleanup();
+  });
+
+  const enter: Command = splitListItem(schema.nodes.listItem);
+  const tab: Command = sinkListItem(schema.nodes.listItem);
+  const shiftTab: Command = liftListItem(schema.nodes.listItem);
+  const typing = (text: string): Command[] =>
+    [...text].map((typed) => (state, dispatch) => {
+      dispatch?.(state.tr.insertText(typed));
+      return true;
+    });
+
+  test.each<{ steps: string; list: string; at: string; commands: Command[]; becomes: string }>([
+    {
+      steps: 'Enter above children, words',
+      list: '- a\n  - b\n  - c\n',
+      at: 'a',
+      commands: [enter, ...typing('new')],
+      becomes: '- a\n- new\n  - b\n  - c\n',
+    },
+    {
+      steps: 'Enter in a list that is indented by two spaces as a whole, the item above removed',
+      list: '  - a\n  - b\n    - c\n',
+      at: 'a',
+      commands: [enter, removeItemAbove, ...typing('new')],
+      becomes: '  - new\n- b\n  - c\n',
+    },
+    {
+      steps: 'the words of an indented item deleted, its children joined to the item above',
+      list: '  - a\n  - b\n  \t- c\n  \t- d\n  - e\n',
+      at: 'b',
+      commands: [deleteItsWords, joinItemBackward],
+      becomes: '  - a\n    - c\n  \t- d\n  - e\n',
+    },
+    {
+      steps: 'Enter above tab-indented children, words',
+      list: '- a\n\t- b\n\t\t- c\n\t\t- d\n',
+      at: 'b',
+      commands: [enter, ...typing('new')],
+      becomes: '- a\n\t- b\n\t- new\n\t  - c\n\t  - d\n',
+    },
+    {
+      steps: 'Enter above a tab-indented child, Shift+Tab, words',
+      list: '- a\n\t- b\n\t\t- c\n- d\n',
+      at: 'b',
+      commands: [enter, shiftTab, ...typing('new')],
+      becomes: '- a\n\t- b\n- new\n  - c\n- d\n',
+    },
+    {
+      steps: 'Tab on an item with tab-indented children, its words deleted',
+      list: '- a\n- b\n\t- c\n\t- d\n- e\n',
+      at: 'b',
+      commands: [tab, deleteItsWords],
+      becomes: '- a\n\t- - c\n\t  - d\n- e\n',
+    },
+  ])('$steps: the list keeps its order at every step', ({ list, at, commands, becomes }) => {
+    const { doc, xmlFragment, ytext, cleanup } = observed(`x\n\n${list}`);
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    let state = EditorState.create({ doc: page, selection: caretAtEndOf(page, at) });
+    const outline = (body: string) => parsedOutline(mdManager.parse(body));
+
+    for (const command of commands) {
+      command(state, (tr) => {
+        state = state.apply(tr);
+        doc.transact(() => {
+          updateYFragment(doc, xmlFragment, state.doc, { mapping: new Map(), isOMark: new Map() });
+        }, 'alice');
+      });
+      expect(outline(ytext.toString())).toEqual(parsedOutline(state.doc.toJSON()));
+    }
+
+    expect(ytext.toString()).toBe(`x\n\n${becomes}`);
+    cleanup();
+  });
 
   test('a one-character insertion in a long paragraph writes only that character', () => {
     const seed = `# Title\n\n${words}\n\nTail paragraph.\n`;
