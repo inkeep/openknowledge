@@ -13725,8 +13725,14 @@ msgstr "{name}을(를) {restoredName}(으)로 복원함"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "{name}을(를) {restoredFolder}에 복원함"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "{name}을(를) {restoredFolder}에 {restoredName}(으)로 복원함"
+
 msgid "Restored {name} to the top level"
 msgstr "{name}을(를) 최상위 수준에 복원함"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "{name}을(를) 최상위 수준에 {restoredName}(으)로 복원함"
 
 msgid "Restored from an earlier version"
 msgstr "이전 버전에서 복원됨"

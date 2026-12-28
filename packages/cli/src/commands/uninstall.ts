@@ -47,7 +47,7 @@ import { confirmDestructive } from '../ui/confirm.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { type DiscoverLockDirsOptions, discoverLockDirs } from '../utils/process-scan.ts';
 import { runningDesktopProduct } from './desktop-dispatch.ts';
-import { inspectLock } from './lock-state.ts';
+import { inspectLock, readLockFile } from './lock-state.ts';
 import { addRetiredOption } from './previous-option-names.ts';
 import {
   buildUninstallPlan,
@@ -413,10 +413,10 @@ function urlSchemeNote({ protocolScheme }: DesktopProduct): string {
   );
 }
 
-function lockOwnedByOtherChannel(lockDir: string, selfOwner: DesktopOwner): boolean {
+function namesOtherChannel(lock: string, selfOwner: DesktopOwner): boolean {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(lockFilePath(lockDir, 'server'), 'utf-8'));
+    parsed = JSON.parse(lock);
   } catch {
     return false;
   }
@@ -424,6 +424,14 @@ function lockOwnedByOtherChannel(lockDir: string, selfOwner: DesktopOwner): bool
     return false;
   const holder = toProcessLockMetadata(parsed as { pid: number }).channel;
   return typeof holder === 'string' && holder.length > 0 && holder !== selfOwner;
+}
+
+function lockOwnedByOtherChannel(lockDir: string, selfOwner: DesktopOwner): boolean {
+  try {
+    return namesOtherChannel(readFileSync(lockFilePath(lockDir, 'server'), 'utf-8'), selfOwner);
+  } catch {
+    return false;
+  }
 }
 
 function cancelled(exitCode: number): UninstallResult {
@@ -557,7 +565,12 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
         purgeContent,
       });
 
-  const attached = await describeAttachedClients(plan, opts.deps?.probeClients);
+  const ownOps = plan.ops.filter((op) => {
+    if (op.kind !== 'stop-server') return true;
+    const lock = readLockFile(op.lockDir, 'server');
+    return lock.status !== 'read' || !namesOtherChannel(lock.text, selfOwner);
+  });
+  const attached = await describeAttachedClients({ ops: ownOps }, opts.deps?.probeClients);
   const attachedBlock =
     attached.length > 0 ? `\n\n${attached.map((l) => warning(l)).join('\n')}` : '';
 

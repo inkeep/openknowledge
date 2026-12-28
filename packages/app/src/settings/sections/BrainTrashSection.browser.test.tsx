@@ -792,6 +792,19 @@ describe('restoring an entry', () => {
     );
   });
 
+  test.each([
+    ['explainers-1', 'Restored explainers to the top level as explainers-1'],
+    ['research/explainers-1', 'Restored explainers to research/ as explainers-1'],
+  ])(
+    'a missing folder and a taken name show the new location and name for %s',
+    async (path, title) => {
+      const entry = { ...EXPLAINERS, path: 'research/drafts/explainers' };
+      const h = mountTrash({ entries: [entry], restoredPaths: { [entry.id]: path } });
+      await h.user.click(await screen.findByRole('button', { name: 'Restore explainers' }));
+      expect(await screen.findByRole('dialog', { name: title })).toBeVisible();
+    },
+  );
+
   test('a restore whose answer was lost but which landed is shown as restored', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] }, { brain: FOLDER });
     h.fake.failNext('brains.trash.restore', { answer: 'none', applied: true });

@@ -178,6 +178,13 @@ async function openFootnote(): Promise<void> {
   await restsOnFootnote(true);
 }
 
+function clickReferenceInOneTask(): void {
+  references
+    .first()
+    .element()
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+}
+
 function heightOfDiagrams(): number {
   return [...pane().querySelectorAll('[data-component-type="mermaid"]')].reduce(
     (height, shown) => height + shown.getBoundingClientRect().height,
@@ -261,10 +268,7 @@ test('a footnote opened without a pointer while the page still lands on a linked
   );
   expect(landing).not.toBeNull();
   expect(definitionInView(), 'the heading and the footnote do not share a view').toBe(false);
-  references
-    .first()
-    .element()
-    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  clickReferenceInOneTask();
   await restsOnFootnote(true);
   await diagramFailsToLoad();
   expect(definitionInView()).toBe(true);
@@ -429,4 +433,18 @@ test('told by scrollend only, a page already at the footnote does not go back to
   await restsElsewhere();
   const { scrollHeight, clientHeight, scrollTop } = pane();
   expect(scrollHeight - clientHeight - scrollTop).toBeLessThan(1);
+});
+
+test('a jump follows the same footnote when the editor redraws a longer page on the way', async () => {
+  await openPage(NO_DIAGRAM);
+  pane().addEventListener(
+    'click',
+    () =>
+      shown.commands.setContent(
+        manager.parse(`Claim[^1].\n\n${paragraphs('New', 80)}\n\n[^1]: The first definition.`),
+      ),
+    { once: true },
+  );
+  clickReferenceInOneTask();
+  await restsOnFootnote(true);
 });

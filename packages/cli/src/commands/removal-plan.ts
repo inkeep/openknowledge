@@ -9,6 +9,7 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   AGENTS_SKILLS_ROOT,
@@ -1192,15 +1193,31 @@ export async function describeAttachedClients(
   probe: (lockDir: string) => Promise<number | null> = probeCollabClients,
 ): Promise<string[]> {
   const lines: string[] = [];
-  for (const op of plan.ops) {
-    if (op.kind !== 'stop-server') continue;
-    const clients = await probe(op.lockDir);
+  const home = plan.ops.find((op) => op.group === 'Global directory');
+  const removesDatabases =
+    home?.kind === 'remove-path' &&
+    !home.unlinkOnly &&
+    !home.preserve?.includes(LOCAL_BRAINS_FOLDER);
+  const stops = await Promise.all(
+    plan.ops
+      .filter((op) => op.kind === 'stop-server')
+      .map(async ({ lockDir, preserveBrainState }) => {
+        const folder = resolve(lockDir, '../..');
+        const realFolder = await realpath(folder).catch(() => folder);
+        return { lockDir: join(realFolder, relative(folder, lockDir)), preserveBrainState };
+      }),
+  );
+  for (const [lockDir, group] of Map.groupBy(stops, (op) => op.lockDir)) {
+    const clients = await probe(lockDir);
     if (clients === null || clients === 0) continue;
+    const warning =
+      removesDatabases || group.some((op) => !op.preserveBrainState)
+        ? 'Those windows will stop working, and restarting will NOT recover them — this removes the brain state they depend on.'
+        : 'Those windows will disconnect. Save what you are writing first.';
     lines.push(
       `${clients} collaboration client${clients === 1 ? '' : 's'} ` +
         `(editor window${clients === 1 ? '' : 's'} or agents) ${clients === 1 ? 'is' : 'are'} ` +
-        `connected to the server at ${op.lockDir}. Those windows will stop working, and ` +
-        'restarting will NOT recover them — this removes the brain state they depend on.',
+        `connected to the server at ${lockDir}. ${warning}`,
     );
   }
   return lines;

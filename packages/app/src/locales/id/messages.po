@@ -13725,8 +13725,14 @@ msgstr "{name} dipulihkan sebagai {restoredName}"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "{name} dipulihkan ke {restoredFolder}"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "{name} dipulihkan ke {restoredFolder} sebagai {restoredName}"
+
 msgid "Restored {name} to the top level"
 msgstr "{name} dipulihkan ke tingkat teratas"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "{name} dipulihkan ke tingkat teratas sebagai {restoredName}"
 
 msgid "Restored from an earlier version"
 msgstr "Dipulihkan dari versi sebelumnya"

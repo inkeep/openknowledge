@@ -13725,8 +13725,14 @@ msgstr "{name} {restoredName} নামে ফিরিয়ে আনা হ�
 msgid "Restored {name} to {restoredFolder}"
 msgstr "{name} {restoredFolder} ফোল্ডারে ফিরিয়ে আনা হয়েছে"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "{name} {restoredFolder} ফোল্ডারে {restoredName} নামে ফিরিয়ে আনা হয়েছে"
+
 msgid "Restored {name} to the top level"
 msgstr "{name} শীর্ষ স্তরে ফিরিয়ে আনা হয়েছে"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "{name} শীর্ষ স্তরে {restoredName} নামে ফিরিয়ে আনা হয়েছে"
 
 msgid "Restored from an earlier version"
 msgstr "আগের একটি সংস্করণ থেকে পুনরুদ্ধার"

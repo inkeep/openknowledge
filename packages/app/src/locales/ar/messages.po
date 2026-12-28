@@ -13725,8 +13725,14 @@ msgstr "تمت استعادة {name} باسم {restoredName}"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "تمت استعادة {name} إلى {restoredFolder}"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "تمت استعادة {name} إلى {restoredFolder} باسم {restoredName}"
+
 msgid "Restored {name} to the top level"
 msgstr "تمت استعادة {name} إلى المستوى الأعلى"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "تمت استعادة {name} إلى المستوى الأعلى باسم {restoredName}"
 
 msgid "Restored from an earlier version"
 msgstr "استعادة من إصدار سابق"

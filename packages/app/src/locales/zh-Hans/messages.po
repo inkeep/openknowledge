@@ -13725,8 +13725,14 @@ msgstr "已将 {name} 恢复为 {restoredName}"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "已将 {name} 恢复到 {restoredFolder}"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "已将 {name} 恢复到 {restoredFolder} 并重命名为 {restoredName}"
+
 msgid "Restored {name} to the top level"
 msgstr "已将 {name} 恢复到顶层"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "已将 {name} 恢复到顶层并重命名为 {restoredName}"
 
 msgid "Restored from an earlier version"
 msgstr "从较早版本恢复"

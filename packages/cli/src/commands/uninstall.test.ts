@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -1185,14 +1186,162 @@ describe('runUninstall attached-client disclosure', () => {
       expect(result.status).toBe('dry-run');
       expect(result.exitCode).toBe(0);
       expect(result.message).toContain('1 collaboration client');
-      expect(result.message).toContain('restarting will NOT recover them');
+      expect(result.message).toContain(
+        'Those windows will disconnect. Save what you are writing first.',
+      );
+      expect(result.message).not.toContain('restarting will NOT recover them');
       expect(result.message).not.toContain('--force');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
   });
 
-  test('--json --dry-run carries the probe result', async () => {
+  test('warns once per server when only one running folder is selected for cleanup', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-uninst-clients-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'selected');
+    write(join(folder, '.openknowledge', 'config.yml'), 'x\n');
+    const selected = join(folder, '.openknowledge', 'local');
+    const kept = join(home, 'kept', '.openknowledge', 'local');
+    const result = await runUninstall({
+      home,
+      cwd: home,
+      dryRun: true,
+      json: true,
+      brainPaths: [folder],
+      deps: {
+        discoverLockDirs: async () => [selected, kept],
+        probeClients: async () => 1,
+      },
+    });
+    expect(JSON.parse(result.message).attachedClients).toEqual([
+      expect.stringContaining(`at ${selected}. Those windows will stop working`),
+      expect.stringContaining(`at ${kept}. Those windows will disconnect`),
+    ]);
+  });
+
+  test('says nothing about the windows of a selected folder that another edition is serving', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-uninst-clients-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const [theirs, ours] = ['beta', 'stable'].map((channel, index) => {
+      const folder = join(home, channel);
+      write(join(folder, '.openknowledge', 'config.yml'), 'x\n');
+      const lockDir = join(folder, '.openknowledge', 'local');
+      const lock = { pid: process.pid, hostname: hostname(), port: 51111 + index, channel };
+      write(join(lockDir, 'server.lock'), JSON.stringify(lock));
+      return { folder, lockDir };
+    });
+    const result = await runUninstall({
+      home,
+      cwd: home,
+      env: { OPENKNOWLEDGE_CHANNEL: 'stable' },
+      dryRun: true,
+      json: true,
+      brainPaths: [theirs.folder, ours.folder],
+      deps: {
+        discoverLockDirs: async () => [theirs.lockDir, ours.lockDir],
+        probeClients: async () => 1,
+      },
+    });
+    expect(JSON.parse(result.message).attachedClients).toEqual([
+      expect.stringContaining(`at ${ours.lockDir}. Those windows will stop working`),
+    ]);
+  });
+
+  test('warns once about a server that is reached through a linked home folder', async () => {
+    const parent = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-uninst-clients-')));
+    onTestFinished(() => rmSync(parent, { recursive: true, force: true }));
+    const target = join(parent, 'target');
+    const home = join(parent, 'home');
+    const folder = join(target, 'selected');
+    write(join(folder, '.openknowledge', 'config.yml'), 'x\n');
+    symlinkSync(target, home, 'junction');
+    const linked = brainLockDir(folder, 'folder', home);
+    mkdirSync(linked, { recursive: true });
+    const discovered = realpathSync.native(linked);
+    const result = await runUninstall({
+      home,
+      cwd: home,
+      dryRun: true,
+      json: true,
+      brainPaths: [folder],
+      deps: {
+        discoverLockDirs: async () => [discovered],
+        probeClients: async (lockDir) =>
+          existsSync(lockDir) && realpathSync.native(lockDir) === discovered ? 1 : null,
+      },
+    });
+    expect(linked).not.toBe(discovered);
+    expect(JSON.parse(result.message).attachedClients).toEqual([
+      expect.stringContaining(`at ${discovered}. Those windows will stop working`),
+    ]);
+  });
+
+  test('says the windows of a kept brain only disconnect when a selected folder links its lock folder there', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-uninst-clients-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const lockDir = join(home, 'kept', '.openknowledge', 'local');
+    const lock = { pid: process.pid, hostname: hostname(), port: 51111, channel: 'stable' };
+    write(join(lockDir, 'server.lock'), JSON.stringify(lock));
+    const folder = join(home, 'selected');
+    write(join(folder, '.openknowledge', 'config.yml'), 'x\n');
+    symlinkSync(lockDir, join(folder, '.openknowledge', 'local'), 'junction');
+    const result = await runUninstall({
+      home,
+      cwd: home,
+      env: { OPENKNOWLEDGE_CHANNEL: 'stable' },
+      dryRun: true,
+      json: true,
+      brainPaths: [folder],
+      deps: {
+        discoverLockDirs: async () => [lockDir],
+        probeClients: async (dir) => (inspectLock(dir, 'server').status === 'alive' ? 1 : null),
+      },
+    });
+    expect(JSON.parse(result.message).attachedClients).toEqual([
+      expect.stringContaining(`at ${lockDir}. Those windows will disconnect`),
+    ]);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'previews a selected folder whose server lock is a pipe, without waiting on it',
+    async ({ signal }) => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-uninst-clients-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, 'selected');
+      write(join(folder, '.openknowledge', 'config.yml'), 'x\n');
+      mkdirSync(join(folder, '.openknowledge', 'local'));
+      execFileSync('mkfifo', [join(folder, '.openknowledge', 'local', 'server.lock')]);
+      const preview = promisify(execFile)(
+        process.execPath,
+        [
+          resolve(import.meta.dirname, '../../dist/cli.mjs'),
+          'uninstall',
+          '--dry-run',
+          '--json',
+          `--brain-path=${folder}`,
+          `--brain-path=${join(home, 'missing')}`,
+        ],
+        {
+          cwd: home,
+          env: { ...process.env, HOME: home, USERPROFILE: home, OPENKNOWLEDGE_CHANNEL: 'stable' },
+          signal,
+          killSignal: 'SIGKILL',
+        },
+      );
+      const { code, stdout } = await preview.catch((error) => error);
+      expect(code).toBe(64);
+      expect(JSON.parse(stdout)).toMatchObject({ attachedClients: [] });
+      expect(stdout).toContain(`Stop the brain server at ${folder}`);
+    },
+  );
+
+  test.each([
+    { channel: 'stable', purgeContent: true },
+    { channel: 'beta', purgeContent: false },
+    { channel: 'cloud', purgeContent: false },
+  ])('warns for $channel (purge=$purgeContent)', async ({ channel, purgeContent }) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
     const home = mkdtempSync(join(tmpdir(), 'ok-uninst-clients-'));
     try {
       write(join(home, '.openknowledge', 'auth.yml'), 'x\n');
@@ -1201,6 +1350,7 @@ describe('runUninstall attached-client disclosure', () => {
         platform: 'darwin',
         cwd: home,
         dryRun: true,
+        purgeContent,
         json: true,
         deps: {
           discoverLockDirs: async () => ['/some/proj/.openknowledge/local'],

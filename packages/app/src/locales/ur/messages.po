@@ -13725,8 +13725,14 @@ msgstr "{name} کو {restoredName} کے نام سے بحال کیا گیا"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "{name} کو {restoredFolder} میں بحال کیا گیا"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "{name} کو {restoredFolder} میں {restoredName} کے نام سے بحال کیا گیا"
+
 msgid "Restored {name} to the top level"
 msgstr "{name} کو سب سے اوپر کی سطح پر بحال کیا گیا"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "{name} کو سب سے اوپر کی سطح پر {restoredName} کے نام سے بحال کیا گیا"
 
 msgid "Restored from an earlier version"
 msgstr "پرانے ورژن سے بحال کیا گیا"

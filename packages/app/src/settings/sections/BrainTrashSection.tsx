@@ -599,16 +599,23 @@ function useRestore(shown: ShownEntry, rowReturns: (entryId: string) => void) {
       });
       return;
     }
+    const renamed = restoredName !== name;
+    const values = { name: renderEntityName(name), restoredName: renderEntityName(restoredName) };
     toast.show({
       title:
         restoredFolder === ''
-          ? renderLocalizedMessage(msg({ message: 'Restored {name} to the top level' }), {
-              name: renderEntityName(name),
-            })
-          : renderLocalizedMessage(msg({ message: 'Restored {name} to {restoredFolder}' }), {
-              restoredFolder: renderFilePath(`${restoredFolder}/`),
-              name: renderEntityName(name),
-            }),
+          ? renderLocalizedMessage(
+              renamed
+                ? msg({ message: 'Restored {name} to the top level as {restoredName}' })
+                : msg({ message: 'Restored {name} to the top level' }),
+              values,
+            )
+          : renderLocalizedMessage(
+              renamed
+                ? msg({ message: 'Restored {name} to {restoredFolder} as {restoredName}' })
+                : msg({ message: 'Restored {name} to {restoredFolder}' }),
+              { ...values, restoredFolder: renderFilePath(`${restoredFolder}/`) },
+            ),
       tone: 'success',
       description: t`The folder it was deleted from is no longer there.`,
     });

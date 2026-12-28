@@ -13725,8 +13725,14 @@ msgstr "{name} restaurado como {restoredName}"
 msgid "Restored {name} to {restoredFolder}"
 msgstr "{name} restaurado em {restoredFolder}"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "{name} restaurado em {restoredFolder} como {restoredName}"
+
 msgid "Restored {name} to the top level"
 msgstr "{name} restaurado no nível superior"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "{name} restaurado no nível superior como {restoredName}"
 
 msgid "Restored from an earlier version"
 msgstr "Restauração de uma versão anterior"

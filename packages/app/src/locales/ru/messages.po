@@ -13727,8 +13727,14 @@ msgstr "Элемент {name} восстановлен под именем {rest
 msgid "Restored {name} to {restoredFolder}"
 msgstr "Элемент {name} восстановлен в папке {restoredFolder}"
 
+msgid "Restored {name} to {restoredFolder} as {restoredName}"
+msgstr "Элемент {name} восстановлен в папке {restoredFolder} под именем {restoredName}"
+
 msgid "Restored {name} to the top level"
 msgstr "Элемент {name} восстановлен на верхнем уровне"
+
+msgid "Restored {name} to the top level as {restoredName}"
+msgstr "Элемент {name} восстановлен на верхнем уровне под именем {restoredName}"
 
 msgid "Restored from an earlier version"
 msgstr "Восстановлено из более ранней версии"

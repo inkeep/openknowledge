@@ -99,24 +99,21 @@ export const FootnoteAnchorScroll = Extension.create({
                 unsubscribeRoute();
                 owner?.release();
               };
-              const isCurrent = () =>
+              const currentDefinition = () =>
+                !attempt.signal.aborted &&
                 currentRoute() === route &&
                 getEditorPath(editor) === documentPath &&
-                view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) === pane &&
-                view.dom.querySelector(selector) === definition;
-              const precedesDefinition = (diagram: Element) =>
+                view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) === pane
+                  ? view.dom.querySelector<HTMLElement>(selector)
+                  : null;
+              const precedesDefinition = (diagram: Element, note: HTMLElement) =>
                 view.dom.contains(diagram) &&
-                Boolean(
-                  diagram.compareDocumentPosition(definition) & Node.DOCUMENT_POSITION_FOLLOWING,
-                );
+                Boolean(diagram.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING);
               const settle = () => {
-                if (attempt.signal.aborted) return;
-                if (!isCurrent()) {
-                  cancel();
-                  return;
-                }
+                const note = currentDefinition();
+                if (!note) return cancel();
                 for (const [diagram, previousHeight] of pendingDiagramHeights) {
-                  const precedes = precedesDefinition(diagram);
+                  const precedes = precedesDefinition(diagram, note);
                   if (precedes && diagram.classList.contains('mermaid-rendering')) continue;
                   pendingDiagramHeights.delete(diagram);
                   if (
@@ -129,7 +126,7 @@ export const FootnoteAnchorScroll = Extension.create({
                 }
                 if (pendingDiagramHeights.size > 0) return;
                 const correctionTop = diagramLayoutChanged
-                  ? missedDefinitionScrollTop(pane, definition)
+                  ? missedDefinitionScrollTop(pane, note)
                   : undefined;
                 cancel();
                 if (correctionTop !== undefined) scrollToDefinition(pane, correctionTop);
@@ -152,25 +149,22 @@ export const FootnoteAnchorScroll = Extension.create({
                 doc.addEventListener(type, onInput, options);
               }
               const arrive = () => {
-                if (attempt.signal.aborted) return;
-                if (!isCurrent()) {
-                  cancel();
-                  return;
-                }
-                const missedTop = missedDefinitionScrollTop(pane, definition);
+                const note = currentDefinition();
+                if (!note) return cancel();
+                const missedTop = missedDefinitionScrollTop(pane, note);
                 if (
                   missedTop !== undefined &&
                   (missedTop !== correctedTop || pane.scrollTop !== correctedFrom)
                 ) {
                   correctedTop = missedTop;
                   correctedFrom = pane.scrollTop;
-                  follow(scrollToDefinition(pane, missedTop));
+                  follow(scrollToDefinition(pane, missedTop), note);
                   return;
                 }
                 for (const diagram of view.dom.querySelectorAll(
                   '.mermaid-rendering[data-component-type="mermaid"]',
                 )) {
-                  if (precedesDefinition(diagram)) {
+                  if (precedesDefinition(diagram, note)) {
                     pendingDiagramHeights.set(diagram, diagram.getBoundingClientRect().height);
                   }
                 }
@@ -184,10 +178,10 @@ export const FootnoteAnchorScroll = Extension.create({
                   attributeFilter: ['class'],
                 });
               };
-              const follow = (scroll: unknown) => {
-                void scrollFinished(scroll, pane, definition, attempt.signal).then(arrive, cancel);
+              const follow = (scroll: unknown, note: HTMLElement) => {
+                void scrollFinished(scroll, pane, note, attempt.signal).then(arrive, cancel);
               };
-              follow(result);
+              follow(result, definition);
               return true;
             },
           },
