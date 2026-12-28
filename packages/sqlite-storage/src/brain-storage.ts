@@ -198,7 +198,7 @@ export async function createBrainStorageProviders(
       ...links,
       docsRevived: (tx, docIds) => {
         reconcileRevivedRenameWaits(tx, docIds, db.now());
-        if (options.persistedSearch) enqueueRevivedHeads(tx, docIds, db.now());
+        enqueueRevivedHeads(tx, docIds, db.now());
         links.docsRevived(tx, docIds);
       },
       docKindChanged: (tx, docId) => {

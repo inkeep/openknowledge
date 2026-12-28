@@ -18,6 +18,7 @@ import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
 import { UpdateAppender } from '../persistence/append.ts';
 import { assetEtagOf } from '../registry/asset-records.ts';
 import { HeadMirrorProjection } from '../search-projection.ts';
+import { linkTablesReader } from './reads.ts';
 import { writeRewrittenPageLinks } from './rename-window.ts';
 import { rewritePageLinks } from './writer.ts';
 
@@ -636,6 +637,43 @@ test('restoring a deleted folder writes the link rows of its pages again from th
 
   expect(restored?.ok).toBe(true);
   expect(await tables()).toEqual(GUIDE_TABLES);
+});
+
+test('restoring a folder after a local restart brings back backlinks and tags without opening its pages', async ({
+  signal,
+}) => {
+  await closeStorage();
+  storage = await openStorage(false);
+  await createPage(storedDocumentPath('notes/target.md'), '# Target\n');
+  await createPage(storedDocumentPath('notes/guide.md'), GUIDE);
+  await storage.collaborationPersistence.drain?.(5000);
+  await mirror();
+  expect(await tables()).toEqual(GUIDE_TABLES);
+  const deleted = await storage.docRegistry.delete({
+    scope: 'subtree',
+    path: 'notes',
+    attribution,
+  });
+  if (!deleted.ok || deleted.tombstone === undefined) throw new Error('the folder delete failed');
+
+  await closeStorage();
+  storage = await openStorage(false);
+  await storage.collaborationPersistence.reconcileStoredHeads?.(signal);
+  expect(await rows('SELECT doc_id FROM doc_md_heads')).toEqual([]);
+  expect(await rows('SELECT doc_id FROM search_jobs')).toEqual([]);
+
+  const restored = await storage.docRegistry.restoreDeleted({
+    tombstone: deleted.tombstone,
+    attribution,
+  });
+  if (!restored.ok) throw new Error('the folder restore failed');
+  await mirror();
+
+  await db.transaction((tx) => {
+    const links = linkTablesReader(tx, brainId);
+    expect.soft(links.backlinkPaths('notes/target.md')).toEqual(['notes/guide.md']);
+    expect.soft(links.taggedDocumentCount('topic/sub')).toBe(1);
+  });
 });
 
 test('a text file is a link target with a catalog row and writes no link rows of its own', async () => {
