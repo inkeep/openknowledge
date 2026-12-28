@@ -18,8 +18,9 @@ import { BoardCursorOverlay, type SnapshotFrame } from './BoardCursorOverlay.tsx
 import { boardPathFromSrc } from './board-src.ts';
 import { useEmbeddingDocumentTakesEdits, useJsxComponentHost } from './jsx-host-context.tsx';
 import { LIVE_DOC_POOL_MAX, useLiveDoc } from './live-doc-pool.ts';
-import { loadPanzoom, PanzoomControls } from './Mermaid.tsx';
+import { loadPanzoom } from './Mermaid.tsx';
 import { NewBoardButton } from './NewBoardButton.tsx';
+import { PanzoomControls } from './PanzoomControls.tsx';
 import { releaseSnapshotUrl, retainSnapshotUrl } from './snapshot-url-pool.ts';
 import { useAppColorMode } from './use-app-color-mode.ts';
 
@@ -542,12 +543,7 @@ function ExcalidrawLightbox({
             ) : null}
           </div>
           {frame ? <BoardCursorOverlay image={image} awareness={awareness} frame={frame} /> : null}
-          <PanzoomControls
-            panzoomRef={panzoomRef}
-            label={t`Board controls`}
-            testId="excalidraw-lightbox-actions"
-            unavailable={panzoomFailed}
-          />
+          <PanzoomControls panzoomRef={panzoomRef} unavailable={panzoomFailed} />
         </div>
       </DialogContent>
     </Dialog>

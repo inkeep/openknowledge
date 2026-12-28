@@ -2,21 +2,10 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { PanzoomObject } from '@panzoom/panzoom';
 import type { MermaidWysiwygEditor, TextEdit } from '@visimer/core';
 import type { MermaidCanvasView, MermaidLike } from '@visimer/dom';
-import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Maximize2,
-  RefreshCcw,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
-import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { createActivityParks, useActivityPark } from '@/lib/activity-park.tsx';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy.ts';
 import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error.ts';
@@ -64,16 +53,6 @@ export function compensatedMaxScale(paintedWidth: number, viewBoxWidth: number):
   const displayScale = paintedWidth / viewBoxWidth;
   return Math.max(MERMAID_ZOOM_MAX, MERMAID_ZOOM_MAX / displayScale);
 }
-
-const MERMAID_PAN_STEP = 48;
-const MERMAID_PAN_ANIMATE_MS = 200;
-const MERMAID_PAN_EASING = 'ease-out';
-const buttonProps: ComponentProps<typeof Button> = {
-  type: 'button',
-  size: 'icon-sm',
-  variant: 'secondary',
-  className: 'border-border',
-};
 
 const loadWysiwyg = createRetryingLoader(() =>
   Promise.all([import('@visimer/core'), import('@visimer/dom')]),
@@ -761,125 +740,5 @@ export function MermaidLightbox({
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function PanzoomControls({
-  panzoomRef,
-  label,
-  testId,
-  onExpand,
-  unavailable,
-}: {
-  panzoomRef: React.RefObject<PanzoomObject | null>;
-  label: string;
-  testId: string;
-  onExpand?: () => void;
-  unavailable?: boolean;
-}) {
-  const { t } = useLingui();
-  const reducedMotion = useReducedMotion();
-  const panButtonProps = { ...buttonProps, disabled: unavailable };
-  const labels = {
-    zoomIn: t`Zoom in`,
-    zoomOut: t`Zoom out`,
-    reset: t`Reset view`,
-    panUp: t`Pan up`,
-    panDown: t`Pan down`,
-    panLeft: t`Pan left`,
-    panRight: t`Pan right`,
-    expand: t`Expand diagram`,
-    toolbar: label,
-  } as const;
-
-  const panBy = (x: number, y: number) => {
-    panzoomRef.current?.pan(x, y, {
-      animate: !reducedMotion,
-      duration: MERMAID_PAN_ANIMATE_MS,
-      easing: MERMAID_PAN_EASING,
-      relative: true,
-    });
-  };
-
-  return (
-    <div
-      className={cn(
-        'absolute right-3 bottom-3 grid grid-cols-3 gap-1',
-        onExpand && 'max-sm:pointer-coarse:flex max-sm:pointer-coarse:*:not-first:hidden',
-      )}
-      data-testid={testId}
-      role="toolbar"
-      aria-label={labels.toolbar}
-    >
-      {onExpand ? (
-        <Button
-          {...buttonProps}
-          title={labels.expand}
-          aria-label={labels.expand}
-          onClick={onExpand}
-        >
-          <Maximize2 className="size-4" aria-hidden="true" />
-        </Button>
-      ) : (
-        <span aria-hidden="true" />
-      )}
-      <Button
-        {...panButtonProps}
-        title={labels.panUp}
-        aria-label={labels.panUp}
-        onClick={() => panBy(0, MERMAID_PAN_STEP)}
-      >
-        <ArrowUp className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        {...panButtonProps}
-        title={labels.zoomIn}
-        aria-label={labels.zoomIn}
-        onClick={() => panzoomRef.current?.zoomIn()}
-      >
-        <ZoomIn className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        {...panButtonProps}
-        title={labels.panLeft}
-        aria-label={labels.panLeft}
-        onClick={() => panBy(MERMAID_PAN_STEP, 0)}
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        {...panButtonProps}
-        title={labels.reset}
-        aria-label={labels.reset}
-        onClick={() => panzoomRef.current?.reset({ ...DEFAULT_PANZOOM_VIEWPORT, relative: false })}
-      >
-        <RefreshCcw className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        {...panButtonProps}
-        title={labels.panRight}
-        aria-label={labels.panRight}
-        onClick={() => panBy(-MERMAID_PAN_STEP, 0)}
-      >
-        <ArrowRight className="size-4" aria-hidden="true" />
-      </Button>
-      <span aria-hidden="true" />
-      <Button
-        {...panButtonProps}
-        title={labels.panDown}
-        aria-label={labels.panDown}
-        onClick={() => panBy(0, -MERMAID_PAN_STEP)}
-      >
-        <ArrowDown className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        {...panButtonProps}
-        title={labels.zoomOut}
-        aria-label={labels.zoomOut}
-        onClick={() => panzoomRef.current?.zoomOut()}
-      >
-        <ZoomOut className="size-4" aria-hidden="true" />
-      </Button>
-    </div>
   );
 }

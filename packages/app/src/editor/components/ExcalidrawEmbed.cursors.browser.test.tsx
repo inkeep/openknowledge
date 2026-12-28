@@ -1,4 +1,5 @@
 import * as excalidraw from '@excalidraw/excalidraw';
+import '@panzoom/panzoom';
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -199,6 +200,38 @@ describe('a board embedded in a page', () => {
     pointAt(600, 110);
 
     await waitFor(() => expect(document.querySelector('[data-board-cursor]')).toBeNull());
+  });
+
+  test('Tab visits the board controls once and the arrow keys choose an action', async () => {
+    renderWithI18n(<ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen />);
+    await adaAloneOnTheBoard();
+    const dialog = page.getByRole('dialog', { name: 'Flow board' });
+    const image = await dialog.getByRole('img', { name: 'Flow board' }).findElement();
+    const controls = dialog.getByRole('toolbar', { name: 'Board controls' });
+    const close = dialog.getByRole('button', { name: 'Close' });
+    const view = () => image.getBoundingClientRect().toJSON();
+    await waitFor(() => {
+      expect(image).toHaveProperty('complete', true);
+      expect(image.style.transform).not.toBe('');
+      expect(dialog.element().getAnimations({ subtree: true })).toHaveLength(0);
+    });
+    const original = view();
+
+    close.element().focus();
+    await userEvent.tab({ shift: true });
+    expect(controls.getByRole('button', { name: 'Pan up' }).element()).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => view().y).toBeGreaterThan(original.y);
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(controls.getByRole('button', { name: 'Zoom in' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => view().width).toBeGreaterThan(original.width);
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    await expect.element(controls.getByRole('button', { name: 'Reset view' })).toHaveFocus();
+    await userEvent.keyboard('{Space}');
+    await expect.poll(view).toEqual(original);
+    await userEvent.tab();
+    await expect.element(close).toHaveFocus();
   });
 
   test('keeps the cursor on the same spot of the board, at the same size, through an animated zoom in the full-screen view', async () => {
