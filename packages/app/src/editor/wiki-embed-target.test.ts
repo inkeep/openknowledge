@@ -1,9 +1,10 @@
 import { createTargetNamespace } from '@inkeep/openknowledge-core';
+import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { describe, expect, test } from 'vitest';
 import { resolveMarkdownLink } from './markdown-link-destination';
 import { buildPagesByBasenameIndex, buildPagesBySlugIndex } from './page-list-cache';
-import { resolveUnresolvedWikiEmbedHref } from './wiki-embed-target';
+import { resolveUnresolvedWikiEmbedHref, wikiEmbedTargetForPage } from './wiki-embed-target';
 
 const listing = {
   pages: new Set<string>(),
@@ -41,12 +42,20 @@ describe('what an inline wiki embed of a note opens', () => {
   const pages = createTargetNamespace('document', [
     'Guide.md',
     'notes/Guide.md',
+    'Why? Part 2.md',
+    'notes/Why.md',
+    'notes/Why? Part 2.md',
     'notes-guide.md',
     'a/2026.12.28.md',
     'notes/2026.12.28.md',
     'a/Overview.md',
     'projects/Overview.md',
     'notes/Meeting PDF.md',
+    'notes/deep/my-page.md',
+    'logo.png.md',
+    'Guide.md.md',
+    'archive.md',
+    'Map? draft.png.md',
   ]);
   const files = createTargetNamespace('file', ['files/meeting.pdf', 'archive/100%20done.md']);
   const cache = {
@@ -81,6 +90,7 @@ describe('what an inline wiki embed of a note opens', () => {
       'notes/Today.md',
       'notes/2026.12.28.md',
     ],
+    ['a question mark in the nearer name', 'Why? Part 2', 'notes/Today.md', 'notes/Why? Part 2.md'],
     ['a note only another folder has', 'Overview', 'notes/Today.md', 'a/Overview.md'],
     ['a path from its own folder', './Guide', 'notes/Today.md', 'notes/Guide.md'],
     ['a path from the folder above', '../Guide', 'notes/drafts/Today.md', 'notes/Guide.md'],
@@ -99,6 +109,50 @@ describe('what an inline wiki embed of a note opens', () => {
       documentPath: opened,
       anchor: 'Setup',
     });
+  });
+
+  test.each([
+    ['a bare name, beside the note', 'Board', 'notes/Board'],
+    ['a name with a folder, from the top folder', 'projects/Board', 'projects/Board'],
+    ['a leading slash, from the top folder', '/Board', 'Board'],
+    ['a path from its own folder', './projects/Board', 'notes/projects/Board'],
+    ['a question mark in the name', 'Why? Part 3', 'notes/Why? Part 3'],
+    ['beside the note, where a similar name is', 'deep/My Page', 'notes/deep/my-page.md'],
+  ])('where a note that does not exist belongs, %s: %s', (_case, target, documentPath) => {
+    const attrs = { href: target, target, sourceForm: 'wikiembed' };
+    const href = resolveUnresolvedWikiEmbedHref(attrs, 'notes/Today.md', cache) ?? target;
+    expect(classifyMarkdownHref(href, 'notes/Today.md')).toMatchObject({
+      kind: 'doc',
+      documentPath,
+    });
+  });
+
+  test.each([
+    ['references/setup', '.openknowledge/skills/demo/references/setup'],
+    ['/other', '.openknowledge/skills/other/SKILL.md'],
+  ])('a skill reads the unlisted %s as its own', (target, documentPath) => {
+    const source = '.openknowledge/skills/demo/SKILL.md';
+    const attrs = { href: target, target, sourceForm: 'wikiembed' };
+    const href = resolveUnresolvedWikiEmbedHref(attrs, source, cache) ?? target;
+    expect(classifyMarkdownHref(href, source)).toMatchObject({ kind: 'doc', documentPath });
+  });
+
+  test.each([
+    ['notes/Board.md', 'notes/Board'],
+    ['Board.md', '/Board'],
+    ['Why? Part 3', '/Why? Part 3'],
+    ['Guide.md', '/Guide'],
+    ['notes/2026.12.28.md', 'notes/2026.12.28'],
+    ['C# notes.md', undefined],
+    ['logo.png.md', undefined],
+    ['Map? draft.png.md', undefined],
+    ['Board.mdx', undefined],
+    ['archive.md', 'archive'],
+    ['projects.md', '/projects.md'],
+    ['projects.md', '/projects.md', '/projects'],
+    ['Guide.md.md', 'Guide.md.md', '/Guide'],
+  ])('the name of %s in an embed of a note in notes: %s', (path, name, current = 'draft') => {
+    expect(wikiEmbedTargetForPage(path, current, 'notes/Today.md', cache)).toBe(name);
   });
 
   test.each([

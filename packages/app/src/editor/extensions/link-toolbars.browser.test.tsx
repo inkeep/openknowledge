@@ -6,6 +6,10 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import {
+  destinationMessage,
+  validateDestinationPath,
+} from '@inkeep/openknowledge-core/util/doc-name';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { act, cleanup, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
@@ -78,17 +82,32 @@ vi.mock(import('@/lib/document-versions-client'), async (load) => ({
   listWikiLinkTargetHeadings: headingsRead,
 }));
 
-const creating = vi.hoisted(() => ({ path: '', refusal: null as Error | null }));
-vi.mock(import('@/lib/create-page'), async (load) => ({
-  ...(await load()),
-  createPageFromSeedAndUpdate: async (_seed, { addPage, onCreated }) => {
-    if (creating.refusal !== null) throw creating.refusal;
-    const path = storedDocumentPath(creating.path);
-    addPage(path);
-    onCreated?.(path);
-    return { path };
-  },
+const creating = vi.hoisted(() => ({
+  path: '',
+  refusal: null as Error | null,
+  answer: null as Promise<void> | null,
+  answered: false,
 }));
+vi.mock(import('@/lib/create-page'), async (load) => {
+  const actual = await load();
+  return {
+    ...actual,
+    createPageFromSeedAndUpdate: async (seed, { addPage, onCreated }) => {
+      if (creating.refusal !== null) throw creating.refusal;
+      await creating.answer;
+      const path = storedDocumentPath(creating.path || actual.createPagePathFromSeed(seed));
+      const checked = validateDestinationPath(path);
+      if (!checked.ok) {
+        const title = destinationMessage(checked);
+        throw new actual.CreatePageFailure({ kind: 'http', status: 400, title });
+      }
+      addPage(path);
+      onCreated?.(path);
+      creating.answered = true;
+      return { path };
+    },
+  };
+});
 
 const NOTE = 'trip-notes.md';
 const NOTE_HASH = `#/${NOTE}`;
@@ -168,7 +187,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   __resetPageListCacheForTests();
   listed.pageList = undefined;
-  creating.refusal = null;
+  Object.assign(creating, { path: '', refusal: null, answer: null, answered: false });
   setBrainOpenState(BRAIN_OPEN);
   setBrowserBrainId(null);
   switchBrainScope({ brainPath: null });
@@ -1117,6 +1136,40 @@ test('the text toolbar keeps the path of a page in the same folder', async () =>
 });
 
 describe('Create page in the toolbar of a link', () => {
+  test('writes the new page address from the note holding the link even after navigation', async () => {
+    const source = 'notes/Desk.md';
+    listPages([source, NOTE]);
+    window.location.hash = `#/${source}`;
+    creating.path = 'notes/Board.md';
+    const { editor } = mountNote('See [route](Board.md#map) today', { documentPath: source });
+    activate(editor);
+    const create = page.getByRole('button', { name: 'Create page' });
+    await expect.element(create).toBeVisible();
+    window.location.hash = NOTE_HASH;
+    await create.click();
+    await toolbarClosed();
+
+    expect(savedText(editor)).toBe('See [route](./Board.md#map) today');
+  });
+
+  test('a section cleared before creating an embedded page stays cleared', async () => {
+    const { editor } = mountNote('See ![[Board#Map]] today');
+    creating.path = 'Board.md';
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const section = page.getByRole('combobox', { name: /^Section/ });
+    await expect.element(section).toHaveValue('Map');
+    await section.fill('');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await toolbarClosed();
+    await userEvent.hover(page.getByRole('link', { name: 'Board' }));
+    await page.getByRole('button', { name: 'Create page' }).click();
+    await toolbarClosed();
+
+    listPages([NOTE, creating.path]);
+    expect((await showLinkToolbar(editor)).getAttribute('href')).toBe('#/Board.md');
+  });
+
   test('opens the created page, past any # in its name, and points the link at it, section and all', async () => {
     const { editor } = mountNote(
       `See ${markdownLink('ghost/tokens.md#sizes')} and ${wikiLink('ghost/colors#dark')} today`,
@@ -1139,15 +1192,46 @@ describe('Create page in the toolbar of a link', () => {
     );
   });
 
+  test.for([
+    {
+      place: 'a brain that is no longer shown',
+      leave: () => switchBrainScope({ brainPath: '/other' }),
+      shown: NOTE,
+    },
+    {
+      place: 'an editor that became read-only',
+      leave: (editor: Editor) => editor.setEditable(false),
+      shown: 'Board.md',
+    },
+    {
+      place: 'an editor that is gone',
+      leave: (editor: Editor) => editor.destroy(),
+      shown: 'Board.md',
+    },
+  ])('a late answer leaves the link alone in $place', async ({ leave, shown }, { signal }) => {
+    const answer = Promise.withResolvers<void>();
+    creating.answer = answer.promise;
+    const { editor } = mountNote('See [route](Board.md) today');
+    const written = editor.getJSON();
+    activate(editor);
+    await page.getByRole('button', { name: 'Create page' }).click();
+    signal.throwIfAborted();
+    act(() => void leave(editor));
+    answer.resolve();
+    await vi.waitFor(() => expect(creating.answered).toBe(true));
+
+    expect(editor.getJSON()).toEqual(written);
+    expect(docPathFromHash(window.location.hash)).toBe(shown);
+  });
+
   test.each([
     ['forecast', NOTE, 'forecast.md'],
-    ['guides/Guide', 'notes/Source.md', 'notes/guides/Guide.md'],
+    ['guides/Guide', 'notes/Source.md', 'guides/Guide.md'],
     ['./Guide', 'notes/Source.md', 'notes/Guide.md'],
     ['../Forecast', 'notes/Source.md', 'Forecast.md'],
   ])('an embed of %s in %s keeps its heading after Create page', async (name, source, created) => {
     listPages([source]);
     window.location.hash = `#/${source}`;
-    creating.path = created;
     const { editor } = mountNote(`See ![[${name}#Next week]] today`, { documentPath: source });
     activate(editor);
     await page.getByRole('button', { name: 'Create page' }).click();
@@ -1156,7 +1240,9 @@ describe('Create page in the toolbar of a link', () => {
     listPages([source, created]);
     window.location.hash = `#/${source}`;
     const link = await showLinkToolbar(editor);
-    expect(link.getAttribute('href')).toBe(`#/${created}#Next%20week`);
+    const address = link.getAttribute('href') ?? '';
+    expect(docPathFromHash(address)).toBe(created);
+    expect(address).toMatch(/#Next%20week$/);
     expect(link.textContent).toContain('#Next week');
     expect(savedText(editor)).toBe(`See ![[${name}#Next week]] today`);
   });
@@ -1251,7 +1337,10 @@ describe('the edit dialog of a link', () => {
   async function saveDestination(editor: Editor, destination?: string): Promise<string> {
     setPendingLinkEdit(linkIds(editor)[0] ?? '');
     activate(editor);
-    if (destination) await dialog().getByRole('combobox').first().fill(destination);
+    if (destination) {
+      await dialog().getByRole('combobox').first().fill(destination);
+      await userEvent.tab();
+    }
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect.element(dialog()).not.toBeInTheDocument();
     await closeToolbar(editor);
@@ -1268,6 +1357,186 @@ describe('the edit dialog of a link', () => {
       await dialog().getByRole('combobox').first().fill('garden.example');
       await userEvent.keyboard('{Enter}');
       expect(savedText(editor)).toBe('See [hours](./garden.example) today');
+    },
+  );
+
+  test.each([
+    ['draft', 'notes/Map.md', 'Stops', 'draft', '![[notes/Map.md#Stops]]'],
+    ['draft#Stops|Trip', 'notes/Map.mdx', '', 'Trip', '![[notes/Map.mdx|Trip]]'],
+    ['draft#Stops', 'draft.md', 'Times', 'Schedule', '![[draft#Times|Schedule]]'],
+    ['draft#Stops|Trip', 'draft.md', '', '', '![[draft]]'],
+  ])(
+    'edits the embed %s to %s with section "%s" and label "%s"',
+    async (before, path, section, label, after) => {
+      listPages([NOTE, 'draft.md', 'notes/Map.md', 'notes/Map.mdx']);
+      headingsRead.mockReset().mockResolvedValue([]);
+      const { editor } = mountNote(`See ![[${before}]] today`);
+      const textAfterCursor = () => {
+        const { doc, selection } = editor.state;
+        return doc.textBetween(selection.to, doc.content.size);
+      };
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1 - 'ay'.length);
+      expect(textAfterCursor()).toBe('ay');
+      activate(editor);
+      await page.getByRole('button', { name: 'Edit' }).click();
+      await dialog().getByRole('combobox', { name: 'Page' }).fill(path);
+      await userEvent.tab();
+      await dialog()
+        .getByRole('combobox', { name: /^Section/ })
+        .fill(section);
+      await dialog()
+        .getByRole('textbox', { name: /^Label/ })
+        .fill(label);
+      await dialog().getByRole('button', { name: 'Save' }).click();
+      expect(savedText(editor)).toBe(`See ${after} today`);
+      expect(editor.state.selection.empty).toBe(true);
+      expect(textAfterCursor()).toBe('ay');
+    },
+  );
+
+  test.each([
+    ['notes/Board.md', '![[notes/Board]]', 'notes/Board.md'],
+    ['Board.md', '![[/Board]]', 'Board.md'],
+    ['projects/Board.md', '![[projects/Board.md]]', 'projects/Board.md'],
+  ])(
+    'an embed pointed at the missing page %s saves %s, and Create page makes %s',
+    async (typed, saved, created) => {
+      const documentPath = 'notes/Desk.md';
+      listPages([documentPath], { folders: ['notes', 'projects', 'projects/Board'] });
+      const { editor } = mountNote('See ![[draft]] today', { documentPath });
+      expect(await saveDestination(editor, typed)).toBe(`See ${saved} today`);
+
+      await userEvent.hover(page.getByRole('link', { name: saved.slice(3, -2) }));
+      await page.getByRole('button', { name: 'Create page' }).click();
+      await toolbarClosed();
+      expect(docPathFromHash(window.location.hash)).toBe(created);
+    },
+  );
+
+  test.each([
+    ['![[Why? Part 2#Next week]]', undefined, '![[Why? Part 2#Next week]]'],
+    ['![[draft]]', 'Why? Part 2', '![[/Why? Part 2]]'],
+  ])(
+    'Create page for %s, pointed at %s, gives the reason the name is refused',
+    async (before, typed, saved) => {
+      const documentPath = 'notes/Desk.md';
+      listPages([documentPath, 'notes/Why.md']);
+      const { editor } = mountNote(`See ${before} today`, { documentPath });
+      if (typed) await saveDestination(editor, typed);
+      expect(savedText(editor)).toBe(`See ${saved} today`);
+      await userEvent.hover(page.getByRole('link', { name: saved.slice(3, -2) }));
+      await page.getByRole('button', { name: 'Create page' }).click();
+
+      await waitFor(() =>
+        expect(shownNotices().map(({ title }) => title)).toEqual([
+          'Invalid path component "Why? Part 2.md". Remove any of < > : " \\ | ? * from the name.',
+        ]),
+      );
+      expect(savedText(editor)).toBe(`See ${saved} today`);
+      expect(window.location.hash).toBe(NOTE_HASH);
+    },
+  );
+
+  test.each(['projects/Board', 'Why? Part 2'])(
+    'a new label leaves the missing page %s of an embed as it was',
+    async (target) => {
+      const documentPath = 'notes/Desk.md';
+      listPages([documentPath, 'notes/Why.md']);
+      const { editor } = mountNote(`See ![[${target}]] today`, { documentPath });
+      activate(editor);
+      await page.getByRole('button', { name: 'Edit' }).click();
+      await dialog()
+        .getByRole('textbox', { name: /^Label/ })
+        .fill('New');
+      await dialog().getByRole('button', { name: 'Save' }).click();
+      expect(savedText(editor)).toBe(`See ![[${target}|New]] today`);
+    },
+  );
+
+  test('a partly bold label gets its new page as a whole, and its new words', async () => {
+    listPages([NOTE, 'draft.md', 'notes/Map.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See ![[draft|Trip]] today');
+    editor.chain().setTextSelection({ from: 7, to: 9 }).toggleBold().run();
+    await saveDestination(editor, 'notes/Map.md');
+    const targets: unknown[] = [];
+    editor.state.doc.descendants(({ marks }) => {
+      for (const { type, attrs } of marks) if (type.name === 'link') targets.push(attrs.target);
+    });
+    expect(targets).toEqual(['notes/Map', 'notes/Map']);
+
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    const label = dialog().getByRole('textbox', { name: /^Label/ });
+    await expect.element(label).toHaveValue('Trip');
+    await label.fill('Train');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    expect(savedText(editor)).toBe('See ![[notes/Map|Train]] today');
+  });
+
+  test('an embed that becomes an ordinary link keeps its section', async () => {
+    listPages([NOTE, 'Guide.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See ![[Guide#Code %41|Trip]] today');
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await dialog()
+      .getByRole('textbox', { name: /^Label/ })
+      .fill('Trip [map]');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    expect(savedText(editor)).toBe('See [Trip \\[map\\]](./Guide.md#Code%20%2541) today');
+  });
+
+  test('picking the root page keeps it distinct from the page beside this note', async () => {
+    const documentPath = 'notes/Desk.md';
+    listPages([documentPath, 'Guide.md', 'notes/Guide.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See ![[draft]] today', { documentPath });
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await dialog().getByRole('combobox', { name: 'Page' }).fill('Guide.md');
+    await userEvent.tab();
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await toolbarClosed();
+    expect((await showLinkToolbar(editor)).getAttribute('href')).toBe('#/Guide.md');
+  });
+
+  test('a label edited while the dialog is open survives conversion to a web link', async () => {
+    const { editor } = mountNote('See ![[draft|Trip]] today');
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await dialog().getByRole('combobox').first().fill('https://garden.example');
+    editor.view.dispatch(editor.state.tr.insertText('ail tr', 7));
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    expect(savedText(editor)).toBe('See [Trail trip](https://garden.example) today');
+  });
+
+  test.each([
+    ['https://garden.example', 'https://garden.example'],
+    ['#hours', '#hours'],
+    ['C# notes.md', './C%23%20notes.md'],
+    ['logo.png.md', './logo.png.md'],
+  ])('saves %s in place of an embed that cannot hold it', async (typed, address) => {
+    listPages([NOTE, 'C# notes.md', 'logo.png.md']);
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See ![[draft|Trip]] today');
+    expect(await saveDestination(editor, typed)).toBe(`See [Trip](${address}) today`);
+  });
+
+  test.each(['![[Guide#Code %41]]', '[Guide](Guide.md#Code%20A)'])(
+    'saving %s unchanged leaves no edit to undo',
+    async (link) => {
+      listPages([NOTE, 'Guide.md']);
+      headingsRead.mockReset().mockResolvedValue([]);
+      const { editor } = mountNote(`See ${link} today`);
+      const edits = vi.fn();
+      editor.on('transaction', ({ transaction }) => {
+        if (transaction.docChanged) edits();
+      });
+
+      await saveDestination(editor);
+
+      expect(edits).not.toHaveBeenCalled();
     },
   );
 

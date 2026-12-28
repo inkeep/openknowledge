@@ -1,5 +1,7 @@
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
+import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
+  buildRelativeMarkdownHref,
   type ClassifiedLinkTarget,
   classifyMarkdownHref,
   isExternalHref,
@@ -8,7 +10,7 @@ import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-inter
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/core';
-import { posToDOMRect } from '@tiptap/core';
+import { getMarkRange, posToDOMRect } from '@tiptap/core';
 import { CircleAlert, File, FolderOpen, Globe, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useFileLinkAccess } from '@/cloud-web/use-file-link-access';
@@ -52,10 +54,8 @@ import { pageLabelOf } from '../../lib/listed-entry';
 import { cn } from '../../lib/utils';
 import { editorOpensFileUrlLinks, opensFileUrlLink } from '../file-url-link-click';
 import {
-  buildCurrentRelativeMarkdownHref,
   type ChipLinkNavigation,
   chipLinkActivation,
-  classifyCurrentMarkdownHref,
   sectionHashHref,
   toMarkdownTargetHashHref,
 } from '../internal-link-helpers';
@@ -67,7 +67,11 @@ import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
 import { inferTypedLinkHref } from '../typed-link';
-import { resolveUnresolvedWikiEmbedHref, wikiEmbedHrefAnchor } from '../wiki-embed-target';
+import {
+  resolveUnresolvedWikiEmbedHref,
+  wikiEmbedHrefAnchor,
+  wikiEmbedTargetForPage,
+} from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
@@ -93,17 +97,21 @@ function getInitialMarkdownLinkEditMode(target: ClassifiedLinkTarget | null): Ma
   return 'external';
 }
 
+type Destination = string | { path: string; anchor: string | null };
+
 interface EditMarkdownLinkDialogProps {
   open: boolean;
   href: string;
+  classified: ClassifiedLinkTarget | null;
   text: string;
   onOpenChange: (open: boolean) => void;
-  onSave: (href: string, text: string, labelChanged: boolean) => void;
+  onSave: (destination: Destination, text: string, labelChanged: boolean) => void;
 }
 
 function EditMarkdownLinkDialog({
   open,
   href,
+  classified,
   text,
   onOpenChange,
   onSave,
@@ -119,7 +127,7 @@ function EditMarkdownLinkDialog({
   const { t } = useLingui();
 
   const prevOpenRef = useRef(false);
-  const labelSnapshotRef = useRef('');
+  const initial = useRef({ target: '', anchor: '', text: '' });
 
   useEffect(() => {
     if (!open) {
@@ -129,23 +137,17 @@ function EditMarkdownLinkDialog({
     if (prevOpenRef.current) return;
     prevOpenRef.current = true;
     setTypedTarget(null);
-    labelSnapshotRef.current = text;
     setEditLabel(text);
-    const classified = classifyCurrentMarkdownHref(href);
     setEditMode(getInitialMarkdownLinkEditMode(classified));
-    if (classified?.kind === 'doc') {
-      setSelectedTarget(resolveName(pages, classified.documentPath) ?? classified.documentPath);
-      setEditAnchor(classified.anchor ?? '');
-      return;
-    }
-    if (classified?.kind === 'anchor') {
-      setSelectedTarget(`#${classified.anchor}`);
-      setEditAnchor('');
-      return;
-    }
-    setSelectedTarget(classified?.kind === 'external' ? classified.url : href);
-    setEditAnchor('');
-  }, [open, href, text, pages]);
+    const target =
+      classified?.kind === 'doc'
+        ? (resolveName(pages, classified.documentPath) ?? classified.documentPath)
+        : href.trim();
+    const anchor = classified?.kind === 'doc' ? (classified.anchor ?? '') : '';
+    initial.current = { target, anchor, text };
+    setSelectedTarget(target);
+    setEditAnchor(anchor);
+  }, [open, href, classified, text, pages]);
 
   const docTarget = normalizeDocPathInput(editTarget);
   const targetPath = resolveWikiLinkTargetPath(docTarget, pages) ?? docTarget;
@@ -158,11 +160,14 @@ function EditMarkdownLinkDialog({
 
   function handleSave() {
     if (!trimmedTarget) return;
-    const nextHref = docTargetMode
-      ? buildCurrentRelativeMarkdownHref(targetPath, editAnchor.trim() || null)
+    const destination = docTargetMode
+      ? { path: targetPath, anchor: editAnchor.trim() || null }
       : (inferred ?? trimmedTarget);
-    const labelChanged = editLabel.trim() !== labelSnapshotRef.current.trim();
-    onSave(nextHref, editLabel, labelChanged);
+    const { target, anchor, text } = initial.current;
+    const labelChanged = editLabel.trim() !== text.trim();
+    if (editTarget !== target || editAnchor !== anchor || labelChanged) {
+      onSave(destination, editLabel, labelChanged);
+    }
     onOpenChange(false);
   }
 
@@ -332,13 +337,25 @@ export function InternalLinkPropPanel({
     return null;
   }
 
-  const linkText = editor.state.doc.textBetween(info.from, info.to);
+  const wholeLink = ({ from, to, attrs }: typeof info) =>
+    getMarkRange(editor.state.doc.resolve(from), editor.schema.marks.link, attrs) ?? { from, to };
+  const shown = wholeLink(info);
+  const linkText = editor.state.doc.textBetween(shown.from, shown.to);
 
-  function handleSave(nextHref: string, nextText: string, labelChanged: boolean) {
+  function handleSave(destination: Destination, nextText: string, labelChanged: boolean) {
     const live = getCurrentMarkInfo(editor.state, nodeId);
     if (!live) return;
     const trimmedText = nextText.trim();
-    if (!labelChanged || !trimmedText) {
+    const embed = live.attrs.sourceForm === 'wikiembed';
+    const nextHref =
+      typeof destination === 'string'
+        ? destination
+        : buildRelativeMarkdownHref(
+            sourceDocumentPath,
+            destination.path,
+            embed ? wikiEmbedHrefAnchor(destination) : destination.anchor,
+          );
+    if (!embed && (!labelChanged || !trimmedText)) {
       const leadsElsewhere = live.attrs.href !== nextHref;
       editor
         .chain()
@@ -353,9 +370,28 @@ export function InternalLinkPropPanel({
     }
     const linkType = editor.schema.marks.link;
     if (!linkType) return;
-    const linkMark = linkType.create({ href: nextHref });
-    const textNode = editor.schema.text(trimmedText, [linkMark]);
-    editor.view.dispatch(editor.state.tr.replaceWith(live.from, live.to, textNode));
+    const { from, to } = wholeLink(live);
+    const { doc, tr } = editor.state;
+    const oldLabel = doc.textBetween(from, to);
+    let linkMark = linkType.create({ href: nextHref });
+    let label = labelChanged && trimmedText ? trimmedText : oldLabel;
+    if (embed && typeof destination !== 'string') {
+      const { path, anchor } = destination;
+      const old = live.attrs.target;
+      const page = wikiEmbedTargetForPage(path, old, sourceDocumentPath, listing);
+      const automatic = live.attrs.anchor ? `${old}#${live.attrs.anchor}` : old;
+      const previous = live.attrs.alias || oldLabel !== automatic ? oldLabel : null;
+      if (page && !/[[\]|]/.test(anchor ?? '') && !/[[\]]/.test(label)) {
+        const alias = labelChanged ? trimmedText || null : previous;
+        const attrs = { target: page, anchor, alias };
+        linkMark = linkType.create({ sourceForm: 'wikiembed', href: page, ...attrs });
+        label = getWikiLinkText(attrs);
+      }
+    }
+    const marks = embed ? linkMark.addToSet(doc.nodeAt(from)?.marks ?? []) : [linkMark];
+    if (label === oldLabel) tr.addMark(from, to, linkMark);
+    else tr.replaceWith(from, to, editor.schema.text(label, marks));
+    editor.view.dispatch(tr);
   }
 
   function handleRemove() {
@@ -393,7 +429,8 @@ export function InternalLinkPropPanel({
   const editDialog = canEditDestination ? (
     <EditMarkdownLinkDialog
       open={editDialogOpen}
-      href={heading ? href.replace(`#${anchor}`, () => `#${heading}`) : href}
+      href={href}
+      classified={target?.kind === 'doc' ? { ...target, anchor: heading } : target}
       text={linkText}
       onOpenChange={href ? setEditDialogOpen : handleEmptyHrefDialogOpenChange}
       onSave={handleSave}
@@ -421,10 +458,7 @@ export function InternalLinkPropPanel({
       .setTextSelection({ from: live.from, to: live.to })
       .extendMarkRange('link')
       .updateAttributes('link', {
-        href: buildCurrentRelativeMarkdownHref(
-          path,
-          target?.kind === 'doc' ? (target.anchor ?? wikiEmbedHrefAnchor(live.attrs)) : null,
-        ),
+        href: buildRelativeMarkdownHref(sourceDocumentPath, path, anchor),
       })
       .run();
   }
@@ -591,7 +625,8 @@ export function InternalLinkPropPanel({
       await createPageFromSeedAndUpdate(missingCreateSeed, {
         addPage,
         onCreated(path) {
-          updateMissingLinkHref(path);
+          if (getBrainScopeGeneration() !== createStartedInScopeGeneration) return;
+          if (editor.isEditable) updateMissingLinkHref(path);
           writeCreatedPageHash(path, createStartedInScopeGeneration);
           onClose();
         },
