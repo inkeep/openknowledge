@@ -76,8 +76,13 @@ describe('readWikiLinkAt', () => {
     expect(readWikiLinkAt('[[ ]]', 0)).toBeNull();
   });
 
-  test('empty target with only anchor or alias rejects', () => {
-    expect(readWikiLinkAt('[[#only-anchor]]', 0)).toBeNull();
+  test('empty target requires a heading', () => {
+    expect(readWikiLinkAt('[[#only-anchor]]', 0)).toMatchObject({
+      target: '',
+      anchor: 'only-anchor',
+    });
+    expect(readWikiLinkAt('[[#^block]]', 0)).toBeNull();
+    expect(readWikiLinkAt('![[#Here]]', 0)).toBeNull();
     expect(readWikiLinkAt('[[|only-alias]]', 0)).toBeNull();
   });
 

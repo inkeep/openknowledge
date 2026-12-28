@@ -1,7 +1,9 @@
 import {
   getWikiLinkText,
   normalizeNullableString,
+  renderWikiLink,
 } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { readWikiLinkAt } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import {
   resolveWikiLinkTarget,
@@ -49,6 +51,7 @@ import {
 import { Field, FieldLabel } from '../../components/ui/base-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/base-tooltip';
 import { Input } from '../../components/ui/input';
+import { hrefOfRoute } from '../../lib/app-route';
 import { getBrainScopeGeneration } from '../../lib/brain-scope';
 import {
   type CreatePageSeed,
@@ -61,6 +64,7 @@ import { cn } from '../../lib/utils';
 import {
   type ChipLinkNavigation,
   chipLinkActivation,
+  sectionHashHref,
   toInternalHashHref,
 } from '../internal-link-helpers';
 import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-suggestions';
@@ -70,6 +74,7 @@ import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { inferTypedLinkHref } from '../typed-link';
+import { wikiHrefAnchor } from '../wiki-embed-target';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
 import { useHeadings } from './use-headings';
 import { isResolvedWikiLinkTarget, resolveWikiLinkAssetTarget } from './wiki-link-helpers';
@@ -124,12 +129,17 @@ function EditWikiLinkDialog({
   }, [open, target, alias, anchor]);
 
   const trimmedTarget = editTarget.trim();
+  const heading = editAnchor.trim();
+  const linkOnThisPage = renderWikiLink({ target: '', anchor: heading, alias: editAlias.trim() });
+  const read = readWikiLinkAt(linkOnThisPage, 0);
+  const pageRequired = read?.anchor !== heading || read.end !== linkOnThisPage.length;
+  const hasDestination = Boolean(trimmedTarget) || !pageRequired;
   const inferred =
     trimmedTarget === selectedTarget ? null : inferTypedLinkHref(trimmedTarget, listing, 'name');
 
   function handleSave() {
-    if (!trimmedTarget) return;
-    const section = inferred === null ? editAnchor.trim() || null : null;
+    if (!hasDestination) return;
+    const section = inferred === null ? heading || null : null;
     onSave(inferred ?? trimmedTarget, editAlias.trim() || null, section);
     onOpenChange(false);
   }
@@ -166,7 +176,10 @@ function EditWikiLinkDialog({
             <Field>
               <FieldLabel>
                 <Trans>
-                  Page <span className="text-destructive">*</span>
+                  Page{' '}
+                  <span hidden={!pageRequired} className="text-destructive">
+                    *
+                  </span>
                 </Trans>
               </FieldLabel>
               <LinkPathSuggestionInput
@@ -179,7 +192,7 @@ function EditWikiLinkDialog({
                 onSuggestionSelect={handlePathSuggestionSelect}
                 placeholder={t`page-name`}
                 autoFocus
-                aria-required="true"
+                aria-required={pageRequired}
                 onKeyDown={handleKeyDown}
               />
             </Field>
@@ -214,7 +227,7 @@ function EditWikiLinkDialog({
           <DialogCancel>
             <Trans>Cancel</Trans>
           </DialogCancel>
-          <Button onClick={handleSave} disabled={!trimmedTarget}>
+          <Button onClick={handleSave} disabled={!hasDestination}>
             <Trans>Save</Trans>
           </Button>
         </DialogFooter>
@@ -224,6 +237,7 @@ function EditWikiLinkDialog({
 }
 
 interface WikiLinkPropPanelProps {
+  documentPath: string;
   editor: Editor;
   nodeId: string;
   getPos: () => number | undefined;
@@ -232,6 +246,7 @@ interface WikiLinkPropPanelProps {
 }
 
 export function WikiLinkPropPanel({
+  documentPath,
   editor,
   nodeId,
   getPos,
@@ -253,8 +268,10 @@ export function WikiLinkPropPanel({
     pages,
     pagesBySlug,
     pagesByBasename,
-    loading,
+    loading: pagesLoading,
   } = usePageList();
+  const section = target ? null : wikiHrefAnchor({ anchor });
+  const loading = section === null && pagesLoading;
   const singleFileHost = useLocalSingleFileHost();
   const browserNoteId = useId();
   const classifiedTarget = resolveWikiLinkTarget(target, anchor, {
@@ -270,9 +287,10 @@ export function WikiLinkPropPanel({
       ? (resolveWikiLinkAssetTarget(classifiedTarget.url, assetPaths, filePaths) ??
         classifiedTarget.url.replace(/^\//, ''))
       : null;
-  const linkIntent = assetPath
-    ? null
-    : resolveWikiLinkIntent(target, { pages, folderPaths, pagesBySlug, pagesByBasename });
+  const linkIntent =
+    assetPath || section
+      ? null
+      : resolveWikiLinkIntent(target, { pages, folderPaths, pagesBySlug, pagesByBasename });
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
@@ -366,6 +384,7 @@ export function WikiLinkPropPanel({
 
   const isAsset = !externalTarget && !loading && assetPath !== null;
   const isResolved =
+    section !== null ||
     fileLink?.kind === 'open' ||
     (fileLink === null &&
       !externalTarget &&
@@ -384,19 +403,21 @@ export function WikiLinkPropPanel({
   const isFileBesideNote = isMissing && singleFileHost !== null;
 
   const isExternalLink = !!externalTarget;
-  const linkHref = externalTarget
-    ? isSafeNavigationUrl(externalTarget.url)
-      ? externalTarget.url
-      : null
-    : isAsset && assetPath
-      ? hashFromAssetPath(assetPath)
-      : fileLink?.kind === 'open'
-        ? hashFromDocPath(fileLink.path, anchor)
-        : isResolved && linkIntent?.kind === 'navigate'
-          ? toInternalHashHref({ documentPath: linkIntent.hashPath, anchor })
-          : isFileBesideNote
-            ? toInternalHashHref({ documentPath: target, anchor })
-            : null;
+  const linkHref = section
+    ? hrefOfRoute(sectionHashHref(section, documentPath))
+    : externalTarget
+      ? isSafeNavigationUrl(externalTarget.url)
+        ? externalTarget.url
+        : null
+      : isAsset && assetPath
+        ? hashFromAssetPath(assetPath)
+        : fileLink?.kind === 'open'
+          ? hashFromDocPath(fileLink.path, anchor)
+          : isResolved && linkIntent?.kind === 'navigate'
+            ? toInternalHashHref({ documentPath: linkIntent.hashPath, anchor })
+            : isFileBesideNote
+              ? toInternalHashHref({ documentPath: target, anchor })
+              : null;
   const opensAsset = isAsset && singleFileHost !== 'browser';
   const opensFileBesideNote = isFileBesideNote && singleFileHost === 'desktop';
   const chipHref = linkHref ?? (opensFileBesideNote ? target : null);
@@ -452,7 +473,7 @@ export function WikiLinkPropPanel({
   } else if (isResolved || isFileBesideNote) {
     stateLabel = {
       icon: <File className="size-3.5 shrink-0" aria-hidden="true" />,
-      text: t`Wiki link`,
+      text: target ? t`Wiki link` : t`Anchor in this page`,
       className: 'text-muted-foreground',
     };
   } else {

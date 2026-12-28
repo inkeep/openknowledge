@@ -312,3 +312,9 @@ describe('which blocks a comment outlines as media', () => {
     expect(isCommentMediaNode(chart)).toBe(false);
   });
 });
+
+test('a comment on a same-page wiki link quotes the heading and finds it in the source', () => {
+  const source = 'See [[#Early trains]] today.';
+  expect.soft(quote(source)).toBe('See Early trains today.');
+  expect(findPassage(source, 'See Early trains today.', { syntaxIn: 'haystack' })).not.toBeNull();
+});

@@ -1,4 +1,5 @@
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
+import { getWikiLinkText, parseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
@@ -266,6 +267,10 @@ export function stripLineMarkup(
 }
 
 function wikiLinkDisplay(inner: string): string {
+  if (inner.startsWith('#')) {
+    const link = parseWikiLink(`[[${inner}]]`);
+    if (link) return getWikiLinkText(link);
+  }
   const pipeIndex = inner.indexOf('|');
   if (pipeIndex >= 0) {
     const alias = inner.slice(pipeIndex + 1).trim();

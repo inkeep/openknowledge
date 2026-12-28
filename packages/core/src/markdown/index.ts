@@ -63,7 +63,7 @@ import {
 } from '../bridge/structural-freshness.ts';
 import { imageWords } from '../comments/leaf-text.ts';
 import type { LinkStyle } from '../extensions/link-fidelity.ts';
-import { renderWikiLink } from '../extensions/wiki-link.ts';
+import { getWikiLinkText, renderWikiLink } from '../extensions/wiki-link.ts';
 import { COMMENT_THREAD_MARK_NAME } from '../protocol-version.ts';
 import { serializeWikiEmbed } from '../registry/built-ins.ts';
 import {
@@ -1704,7 +1704,7 @@ function buildPmToMdastHandlers(
       const target = String(pmNode.attrs.target ?? '');
       const anchor = pmNode.attrs.anchor === null ? null : String(pmNode.attrs.anchor);
       const alias = pmNode.attrs.alias === null ? null : String(pmNode.attrs.alias);
-      const label = alias ? alias : anchor ? `${target}#${anchor}` : target;
+      const label = getWikiLinkText({ target, anchor, alias });
       const sourceTarget: string | null =
         typeof pmNode.attrs.sourceTarget === 'string' ? pmNode.attrs.sourceTarget : null;
       const sourceAnchor: string | null =

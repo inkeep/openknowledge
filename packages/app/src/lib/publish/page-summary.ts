@@ -1,5 +1,6 @@
 import { bindFrontmatterDoc, type FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
 import { isUserMentionId } from '@inkeep/openknowledge-core/comments-api';
+import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { maskMarkdownCode } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { restoreParserDocument } from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import {
@@ -118,8 +119,11 @@ function attrText(node: JSONContent, key: string): string {
 }
 
 function wikiTargetLabel(node: JSONContent): string {
-  const anchor = attrText(node, 'anchor');
-  return anchor === '' ? attrText(node, 'target') : `${attrText(node, 'target')}#${anchor}`;
+  return getWikiLinkText({
+    target: attrText(node, 'target'),
+    anchor: attrText(node, 'anchor'),
+    alias: null,
+  });
 }
 
 function wikiLinkLabel(node: JSONContent): string {

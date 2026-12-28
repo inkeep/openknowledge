@@ -323,6 +323,15 @@ describe('relative Markdown page links after a rename', () => {
     expect(rewriteInCorpus(before, 'Team/Home.md', new Map([[page, to]])).markdown).toBe(after);
   });
 
+  test('leaves links to headings on the same page as they are when that page or a namesake moves', () => {
+    const page = 'See [[#Plan]] and [[#Plan|later]].\n';
+    const renames = new Map([
+      ['Team/Board.md', 'Board.md'],
+      ['Plan.md', 'Archive/Old plan.md'],
+    ]);
+    expect(rewriteInCorpus(page, 'Team/Board.md', renames).markdown).toBe(page);
+  });
+
   test('keeps an outbound link pointing to the same page when its source moves', () => {
     const renames = new Map([['Draft', 'Guide/Topics/Overview']]);
     const context = createWikiRenameContext(['Draft', 'Guide'], renames);

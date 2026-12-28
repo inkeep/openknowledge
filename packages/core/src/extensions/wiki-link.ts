@@ -1,6 +1,9 @@
 import { Node } from '@tiptap/core';
 import {
   escapeDecodedTableCellPipes,
+  getWikiLinkText,
+  goesOnAsMarkdownLink,
+  isWikiHeading,
   normalizeWikiSeparatorEscapes,
 } from '../markdown/wiki-escape.ts';
 import { isExternalWikiTarget } from '../utils/link-targets.ts';
@@ -13,7 +16,7 @@ export interface WikiLinkAttrs {
   resolved: boolean;
 }
 
-const WIKI_LINK_PATTERN = /^\[\[([^[\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/;
+const WIKI_LINK_PATTERN = /^\[\[([^[\]|#]*?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/;
 const WIKI_TARGET_SYNTAX_CHARACTERS = /[[\]|#\r\n]/;
 
 export function wikiLinkHoldsTarget(target: string): boolean {
@@ -49,7 +52,8 @@ export function parseWikiLink(src: string): {
     },
     { separatorCrossed: match[3] !== undefined },
   );
-  if (!target) return null;
+  const isLinkLabel = goesOnAsMarkdownLink(src.slice(match[0].length));
+  if (!target && (match[1] !== '' || isLinkLabel || !isWikiHeading({ anchor, alias }))) return null;
 
   return {
     type: 'wikilink',
@@ -60,10 +64,7 @@ export function parseWikiLink(src: string): {
   };
 }
 
-export function getWikiLinkText(attrs: Pick<WikiLinkAttrs, 'target' | 'alias' | 'anchor'>): string {
-  if (attrs.alias) return attrs.alias;
-  return attrs.anchor ? `${attrs.target}#${attrs.anchor}` : attrs.target;
-}
+export { getWikiLinkText };
 
 export function renderWikiLink(attrs: Pick<WikiLinkAttrs, 'target' | 'alias' | 'anchor'>): string {
   let rendered = `[[${attrs.target}`;
@@ -145,13 +146,10 @@ export const WikiLink = Node.create({
         getAttrs: (node) => {
           if (typeof node === 'string') return false;
           const target = node.getAttribute('data-target') ?? '';
-          if (!target) return false;
-          return {
-            target,
-            alias: normalizeNullableString(node.getAttribute('data-alias')),
-            anchor: normalizeNullableString(node.getAttribute('data-anchor')),
-            resolved: false,
-          };
+          const alias = normalizeNullableString(node.getAttribute('data-alias'));
+          const anchor = normalizeNullableString(node.getAttribute('data-anchor'));
+          if (!target && !isWikiHeading({ anchor, alias })) return false;
+          return { target, alias, anchor, resolved: false };
         },
       },
     ];

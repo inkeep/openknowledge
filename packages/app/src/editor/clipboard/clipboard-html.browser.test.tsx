@@ -441,8 +441,9 @@ describe('what another app receives for something it could not load or draw', ()
   });
 });
 
-test('a link to another page of the brain is copied with its name and what it points to', async () => {
-  const source = 'See [[Page|Alias]], [[Other Doc#Section Name]] and [[Café Menu]].';
+test('a wiki link is copied with its name and what it points to', async () => {
+  const source =
+    'See [[Page|Alias]], [[Other Doc#Section Name]] and [[Café Menu]], [[#Early trains]].';
   const editor = await mountClipboardEditor(source);
   editor.commands.selectAll();
 
@@ -456,6 +457,7 @@ test('a link to another page of the brain is copied with its name and what it po
     ['Alias', '#page', 'Page'],
     ['Other Doc#Section Name', '#other-doc-section-name', 'Other Doc'],
     ['Café Menu', '#cafe-menu', 'Café Menu'],
+    ['Early trains', '#early-trains', ''],
   ]);
   expect(links[0]?.getAttributeNames().join()).not.toContain('resolved');
 });

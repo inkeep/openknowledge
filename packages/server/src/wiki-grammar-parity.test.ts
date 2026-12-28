@@ -190,6 +190,61 @@ const FIXTURES: Array<{
     expected: null,
   },
   {
+    name: 'a heading on the same page',
+    source: '[[#Heading|Alias]]',
+    expected: { target: '', anchor: 'Heading', alias: 'Alias' },
+  },
+  {
+    name: 'a heading on the same page behind an escaped separator',
+    source: String.raw`[[#Heading\|Alias]]`,
+    expected: { target: '', anchor: 'Heading', alias: 'Alias' },
+  },
+  {
+    name: 'a heading link before another wiki link',
+    source: '[[#Heading]][[Page]]',
+    expected: { target: '', anchor: 'Heading', alias: null },
+  },
+  {
+    name: 'a heading link before a footnote',
+    source: '[[#Heading]][^1]',
+    expected: { target: '', anchor: 'Heading', alias: null },
+  },
+  {
+    name: 'a heading in brackets that a Markdown reference follows',
+    source: '[[#123]][gate]',
+    expected: null,
+  },
+  {
+    name: 'an escape-then-whitespace heading on the same page',
+    source: String.raw`[[#\ |Alias]]`,
+    expected: null,
+  },
+  {
+    name: 'a hidden note from the heading into the alias',
+    source: '[[#Early %%old | draft%% trains]]',
+    expected: null,
+  },
+  {
+    name: 'an HTML comment in the heading',
+    source: '[[#Early <!-- old --> trains]]',
+    expected: null,
+  },
+  {
+    name: 'a sign that Markdown reads as markup in the heading',
+    source: '[[#Fewer than < 5 seats]]',
+    expected: null,
+  },
+  {
+    name: 'a coded sign in the heading',
+    source: '[[#Food &amp; drink]]',
+    expected: null,
+  },
+  {
+    name: 'an MDX comment in the alias',
+    source: '[[#Early trains|Early {/* old */} trains]]',
+    expected: null,
+  },
+  {
     name: 'an escape-backslash target before a hash anchor stays a link',
     source: String.raw`[[ \#Heading]]`,
     expected: { target: '\\', anchor: 'Heading', alias: null },

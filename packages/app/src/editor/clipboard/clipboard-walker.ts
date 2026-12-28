@@ -447,8 +447,8 @@ function applyWikiLinkTransform(root: Element): void {
   const spans = root.querySelectorAll('span[data-wiki-link]');
   for (const span of Array.from(spans)) {
     const target = span.getAttribute('data-target') ?? '';
-    if (!target) continue;
     const anchor = normalizeNullableString(span.getAttribute('data-anchor'));
+    if (!target && !anchor) continue;
     const alias = normalizeNullableString(span.getAttribute('data-alias'));
     const href = wikiLinkHref(target, anchor);
     const a = span.ownerDocument.createElement('a');

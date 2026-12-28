@@ -8,6 +8,8 @@ description: Connect pages with wiki links, explore your brain in the graph view
 
 Type `[[` anywhere in a page to create a wiki link. Add `#` after the page name to link to a specific heading, or `|` for custom display text (`[[guides/setup|Setup guide]]`). Standard Markdown links (`[Plan](./spec.md)`) work the same way. To link to a page or file with `#`, `|`, `[`, or `]` in its name, type another part of the name after `[[` and pick it from the menu. This inserts a Markdown link, because wiki links reserve those characters.
 
+To jump to a heading on the same page, use `[[#Getting started]]` or give it a label with `[[#Getting started|Start here]]`. The link still works when you publish the page if the heading is visible. For a heading that contains `<`, `>`, `{`, `}` or `%%`, use a Markdown link: `[Seats](#fewer-than-5-seats)`.
+
 When you rename or move a page or file, OpenKnowledge updates links pointing to it automatically. If the new name contains `#`, `|`, `[`, or `]`, wiki links to it become Markdown links. Some links, such as embeds and wiki links in headings, stay as written, so update those yourself.
 
 When you copy, cut or drag in the visual editor from one page to another of the same brain, OpenKnowledge updates relative links to known pages and files. A link to a heading you left behind opens it on the original page. To keep a reference link (`[text][label]`), copy its definition too. Without it, the link usually becomes an inline link, but text pasted as Markdown, such as a paragraph with bold words, loses it.

@@ -3,8 +3,12 @@ import type { Handle as ToMarkdownHandle } from 'mdast-util-to-markdown';
 import type { Construct, Extension, State, Token, Tokenizer } from 'micromark-util-types';
 import type { Processor } from 'unified';
 import type { WikiLinkEmbedMdast, WikiLinkMdast } from './mdast-augmentation.ts';
+import { restoreParserSource } from './parser-reservations.ts';
+import { normalizeReferenceLabel } from './reference-label.ts';
 import {
   escapeTableCellPipes,
+  getWikiLinkText,
+  isWikiHeading,
   normalizeWikiSeparatorEscapes,
   rawSegmentOr,
   separatorEscapeLeavesEmpty,
@@ -28,6 +32,8 @@ const CODE_LBRACKET = 91;
 const CODE_RBRACKET = 93;
 const CODE_PIPE = 124;
 const CODE_HASH = 35;
+const CODE_LPAREN = 40;
+const CODE_CARET = 94;
 const CODE_VIRTUAL_SPACE = -1;
 const CODE_HORIZONTAL_TAB = -2;
 
@@ -37,9 +43,25 @@ function characterForCode(code: number): string {
   return String.fromCharCode(code);
 }
 
-const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
-  let anchorSize = 0;
-  let aliasSize = 0;
+const markdownLinkTail: Construct = {
+  partial: true,
+  tokenize: (effects, ok, nok) => {
+    return (code) => {
+      if (code === CODE_LPAREN) return ok(code);
+      if (code !== CODE_LBRACKET) return nok(code);
+      effects.enter('wikiLinkMarker');
+      effects.consume(code);
+      effects.exit('wikiLinkMarker');
+      return (next) => (next === CODE_LBRACKET || next === CODE_CARET ? nok(next) : ok(next));
+    };
+  },
+};
+
+const tokenizeWikiLink: Tokenizer = function (effects, ok, nok) {
+  const followsBang = this.previous === CODE_BANG;
+  const { defined } = this.parser;
+  let anchorRaw = '';
+  let aliasRaw = '';
   let targetRaw = '';
 
   return start;
@@ -56,8 +78,12 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
     if (code !== CODE_LBRACKET) return nok(code);
     effects.consume(code);
     effects.exit('wikiLinkMarker');
-    effects.enter('wikiLinkTarget');
-    return target as State;
+    return beginTarget;
+  }
+
+  function beginTarget(code: number | null): State | undefined {
+    if (code !== CODE_HASH) effects.enter('wikiLinkTarget');
+    return target(code);
   }
 
   function target(code: number | null): State | undefined {
@@ -69,8 +95,12 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
       return close1(code);
     }
     if (code === CODE_HASH) {
-      if (targetRaw.trim() === '') return nok(code);
-      effects.exit('wikiLinkTarget');
+      if (targetRaw === '') {
+        if (followsBang) return nok(code);
+      } else {
+        if (!targetRaw.trim()) return nok(code);
+        effects.exit('wikiLinkTarget');
+      }
       effects.enter('wikiLinkSeparator');
       effects.consume(code);
       effects.exit('wikiLinkSeparator');
@@ -95,12 +125,12 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
     if (code === null || code === -5 || code === -4 || code === -3) return nok(code);
     if (code === CODE_LBRACKET) return nok(code);
     if (code === CODE_RBRACKET) {
-      if (anchorSize === 0) return nok(code);
+      if (!anchorRaw) return nok(code);
       effects.exit('wikiLinkAnchor');
       return close1(code);
     }
     if (code === CODE_PIPE) {
-      if (anchorSize === 0) return nok(code);
+      if (!anchorRaw) return nok(code);
       effects.exit('wikiLinkAnchor');
       effects.enter('wikiLinkSeparator');
       effects.consume(code);
@@ -109,7 +139,7 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
       return alias as State;
     }
     effects.consume(code);
-    anchorSize++;
+    anchorRaw += characterForCode(code);
     return anchor as State;
   }
 
@@ -117,12 +147,12 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
     if (code === null || code === -5 || code === -4 || code === -3) return nok(code);
     if (code === CODE_LBRACKET) return nok(code);
     if (code === CODE_RBRACKET) {
-      if (aliasSize === 0) return nok(code);
+      if (!aliasRaw) return nok(code);
       effects.exit('wikiLinkAlias');
       return close1(code);
     }
     effects.consume(code);
-    aliasSize++;
+    aliasRaw += characterForCode(code);
     return alias as State;
   }
 
@@ -138,7 +168,22 @@ const tokenizeWikiLink: Tokenizer = (effects, ok, nok) => {
     effects.consume(code);
     effects.exit('wikiLinkMarker');
     effects.exit('wikiLink');
-    return ok;
+    return targetRaw ? ok : effects.check(markdownLinkTail, nok, ifLinkToHeading);
+  }
+
+  function ifLinkToHeading(code: number | null): State | undefined {
+    const separatorCrossed = aliasRaw !== '';
+    const label = `#${anchorRaw}${separatorCrossed ? `|${aliasRaw}` : ''}`;
+    const heading = normalizeWikiSeparatorEscapes(
+      {
+        target: '',
+        anchor: restoreParserSource(anchorRaw).trim(),
+        alias: restoreParserSource(aliasRaw),
+      },
+      { separatorCrossed },
+    );
+    const isReference = defined.includes(normalizeReferenceLabel(label));
+    return isReference || !isWikiHeading(heading) ? nok(code) : ok(code);
   }
 };
 
@@ -358,7 +403,7 @@ function normalizeSeparatorEscapes(node: WikiLinkMdast | WikiLinkEmbedMdast): vo
 function finalizeLabel(node: WikiLinkMdast | WikiLinkEmbedMdast): void {
   normalizeSeparatorEscapes(node);
   const { target, anchor, alias } = node.data;
-  const label = alias ? alias : anchor ? `${target}#${anchor}` : target;
+  const label = getWikiLinkText({ target, anchor, alias });
   node.value = label;
   node.children = [{ type: 'text', value: label }];
 }

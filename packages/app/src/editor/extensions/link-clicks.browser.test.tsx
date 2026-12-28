@@ -36,6 +36,7 @@ import { hashFromStudioPath } from '@/lib/doc-hash';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { installOwnLinkHandOffInThisPage } from '@/lib/own-link-hand-off';
 import { toast } from '@/lib/toast';
+import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { dragPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -1241,5 +1242,40 @@ describe('a click on a wiki link while the page list is being read again', () =>
       listFiles();
       expect(window.location.hash).toBe(NOTE_HASH);
     },
+  );
+});
+
+test.each([
+  ['[[#Early trains]]', 'Early trains'],
+  ['[[#Early trains|departures]]', 'departures'],
+])('opens %s on this page', async (source, label) => {
+  const { element, target } = mountLink(source);
+  expect(element.textContent).toBe(label);
+  await userEvent.click(target);
+  expect(window.location.hash).toBe(`${NOTE_HASH}#Early%20trains`);
+});
+
+test('typing the second closing bracket links the heading on this page', async () => {
+  stubApiRoutes({
+    '/v1/brains/local/files': () =>
+      Response.json({ items: [], nextCursor: null, folderRevision: null }),
+  });
+  const { editor } = mountPage([]);
+  editor.view.focus();
+  await userEvent.keyboard('[[[[#Early trains|departures]');
+  expect(editor.state.doc.textContent).toBe('[[#Early trains|departures]');
+  await userEvent.keyboard(']');
+  await browserPage.getByRole('button', { name: 'Wiki link: departures' }).click();
+  expect(window.location.hash).toBe(`${NOTE_HASH}#Early%20trains`);
+});
+
+test('a wiki heading in a property links to the section on this page', () => {
+  const { getByRole } = renderWithI18n(
+    <FrontmatterBindingProvider binding={null} documentPath={NOTE} shown={{}}>
+      <PropertyInlineLinks text="[[#Early trains|departures]]" />
+    </FrontmatterBindingProvider>,
+  );
+  expect(getByRole('link', { name: 'departures' }).getAttribute('href')).toBe(
+    `${NOTE_HASH}#Early%20trains`,
   );
 });

@@ -63,6 +63,16 @@ function renderSegment(
       return <span key={key}>{seg.value}</span>;
 
     case 'wikilink': {
+      if (!seg.target && seg.anchor) {
+        return (
+          <MarkdownLink
+            key={key}
+            href={`#${encodeURIComponent(seg.anchor)}`}
+            label={seg.alias ?? seg.anchor}
+            pageList={pageList}
+          />
+        );
+      }
       const label = seg.alias ?? (seg.anchor ? `${seg.target}#${seg.anchor}` : seg.target);
       const hash = toInternalHashHref({ documentPath: seg.target, anchor: seg.anchor }, pageList);
       return (

@@ -69,8 +69,8 @@ import { linksToAnotherFile } from '../single-file-link-click';
 import { inferTypedLinkHref } from '../typed-link';
 import {
   resolveUnresolvedWikiEmbedHref,
-  wikiEmbedHrefAnchor,
   wikiEmbedTargetForPage,
+  wikiHrefAnchor,
 } from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
 import { isResolvedAssetHref } from './link-resolution';
@@ -353,7 +353,7 @@ export function InternalLinkPropPanel({
         : buildRelativeMarkdownHref(
             sourceDocumentPath,
             destination.path,
-            embed ? wikiEmbedHrefAnchor(destination) : destination.anchor,
+            embed ? wikiHrefAnchor(destination) : destination.anchor,
           );
     if (!embed && (!labelChanged || !trimmedText)) {
       const leadsElsewhere = live.attrs.href !== nextHref;

@@ -1,7 +1,11 @@
 import { unescapeLinkDestination } from './angle-destination-escapes.ts';
-import { normalizeWikiSeparatorEscapes } from './wiki-escape.ts';
+import {
+  goesOnAsMarkdownLink,
+  isWikiHeading,
+  normalizeWikiSeparatorEscapes,
+} from './wiki-escape.ts';
 
-const WIKI_BODY_SOURCE = String.raw`\[\[([^\n#[\]|]+)(?:#([^\n[\]|]+))?(?:\|([^\n[\]]+))?\]\]`;
+const WIKI_BODY_SOURCE = String.raw`\[\[([^\n#[\]|]*)(?:#([^\n[\]|]+))?(?:\|([^\n[\]]+))?\]\]`;
 
 const TITLE_LEAD_SOURCE = String.raw`(?:[^\S\r\n]+(?:\r?\n[^\S\r\n]*)?|\r?\n[^\S\r\n]*)`;
 const PAREN_TITLE_START_RE = new RegExp(String.raw`${TITLE_LEAD_SOURCE}\(`, 'y');
@@ -54,7 +58,9 @@ function toWikiLinkMatch(match: RegExpExecArray, start: number): WikiLinkMatch |
     },
     { separatorCrossed: aliasRaw !== null },
   );
-  if (!target) return null;
+  const isLinkLabel = goesOnAsMarkdownLink(match.input.slice(match.index + match[0].length));
+  if (!target && (targetRaw !== '' || match[1] || isLinkLabel || !isWikiHeading({ anchor, alias })))
+    return null;
   return {
     embed: match[1] === '!',
     target,
@@ -189,7 +195,8 @@ export function readWikiLinkAt(line: string, start: number): WikiLinkMatch | nul
   WIKI_AT_RE.lastIndex = start;
   const match = WIKI_AT_RE.exec(line);
   if (!match) return null;
-  return toWikiLinkMatch(match, start);
+  const link = toWikiLinkMatch(match, start);
+  return link?.target === '' && line[start - 1] === '!' ? null : link;
 }
 
 export type ReferenceUses = ReadonlyMap<number, { readonly end: number }>;

@@ -32,7 +32,7 @@ Opening a vault leaves your Markdown files in place. Editing a page can tidy min
 
 | Obsidian syntax | Example | In OpenKnowledge |
 | --- | --- | --- |
-| Wiki links | `[[Page]]`, `[[Page\|alias]]`, `[[Page#Heading]]` | Resolved to the target document; feed backlinks and the graph. Inside table cells, escape the alias separator as `\|`. |
+| Wiki links | `[[Page]]`, `[[Page\|alias]]`, `[[Page#Heading]]`, `[[#Heading]]` | `[[#Heading]]` links to a heading on this page. Links to other pages feed backlinks and the graph. Inside table cells, escape the alias separator as `\|`. |
 | Markdown links | `[text](./page.md)` | Fully supported alongside wiki links. |
 | YAML frontmatter | `---` block at the top | Any keys preserved (`aliases`, `tags`, `cssclasses`, dates, lists). Edit in the [Properties panel](/docs/features/editor#properties). |
 | Tags | `#tag`, or `tags:` in frontmatter | Both forms are indexed and searchable. |
@@ -50,6 +50,8 @@ Opening a vault leaves your Markdown files in place. Editing a page can tidy min
 | --- | --- |
 | **Note transclusion** (`![[Some Note]]`) | The editor shows a link to the note, even across folders, and the note beside the open page comes first if several share the name. Use `![[Some Note#Heading]]` to open a section. The link doesn't display the note's contents. |
 | **Block references** (`^block-id`, `[[Page#^block-id]]`) | Not recognized. Heading links (`[[Page#Heading]]`) work, but `#^block-id` fragments don't resolve. |
+| **Links to a subheading by its path** (`[[#Trip#Supplies]]`) | The path is read as one heading name. Link to the subheading alone: `[[#Supplies]]`. If two headings share that name, the first one opens; `[[#Supplies-1]]` opens the second. |
+| **Heading links with signs of markup** (`[[#Fewer than < 5 seats]]`) | A link like `[[#…]]` stays text when its heading or label holds `<`, `>`, `{`, `}`, `%%` or a code such as `&amp;`. Use a Markdown link: `[Seats](#fewer-than-5-seats)`. |
 | **`.obsidian/` folder** | Obsidian preferences, themes, hotkeys and plugin settings aren't read. Configure OpenKnowledge under **Settings > Appearance and editing** and **Plugins** on desktop. |
 | **Community plugins** | Don't run. Built-in features cover callouts, tags, math, Mermaid and embeds; plugin-specific syntax (like Dataview queries) stays as plain text. |
 | **Canvas (`.canvas`) and Bases (`.base`)** | Open in a read-only text viewer instead of interactive canvases or bases. They stay in the brain and remain linkable from your pages. |

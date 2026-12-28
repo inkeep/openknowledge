@@ -391,13 +391,16 @@ test('a plain click on a same-page heading link while another page is shown open
   await waitFor(() => expect(window.location.hash).toBe(`#/${NOTE}#details`));
 });
 
-test('a same-page heading link on a Cloud page address gives its popover name the page address', async () => {
-  initializeBrainScope(brainScopeFromPath('/acme/handbook'));
-  onTestFinished(() => initializeBrainScope({ brainPath: null }));
-  const name = await openedLinkName(markdownLink('#details'));
+test.each([markdownLink('#details'), wikiLink('#details')])(
+  'a same-page heading link %s on a Cloud page address gives its popover name the page address',
+  async (source) => {
+    initializeBrainScope(brainScopeFromPath('/acme/handbook'));
+    onTestFinished(() => initializeBrainScope({ brainPath: null }));
+    const name = await openedLinkName(source);
 
-  expect(name.getAttribute('href')).toBe('/acme/handbook/~/trip-notes.md#details');
-});
+    expect(name.getAttribute('href')).toBe('/acme/handbook/~/trip-notes.md#details');
+  },
+);
 
 describe('the link name in a popover in a brain window', () => {
   test.each([
@@ -861,6 +864,7 @@ test('the name of a link in its toolbar leads to the page, section or file the l
     [markdownLink('notes/roadmap.md#launch'), '#/notes/roadmap.md#launch'],
     [wikiLink('acp.daemon'), '#/notes/acp.daemon.md', 'Opening words of notes/acp.daemon.md.'],
     [wikiLink('roadmap#launch'), '#/notes/roadmap.md#launch'],
+    [wikiLink('#Early trains'), '#/trip-notes.md#Early%20trains'],
     ['![[roadmap#Next steps|start]]', '#/notes/roadmap.md#Next%20steps', 'Next steps Pick a date.'],
     [wikiLink('meeting.pdf'), '#/__asset__/files/meeting.pdf'],
     [wikiLink('absent.pdf'), '#/__asset__/absent.pdf'],
@@ -1577,6 +1581,29 @@ describe('the edit dialog of a link', () => {
       expect(edits).not.toHaveBeenCalled();
     },
   );
+
+  test('a wiki link needs a page name only when it has no heading', async () => {
+    const { editor } = mountNote('See [[#Early trains]] today');
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit wiki link' });
+    const section = edit.getByRole('combobox', { name: /^Section/ });
+    const save = edit.getByRole('button', { name: 'Save' });
+    await expect.element(section).toHaveValue('Early trains');
+    await section.fill('');
+    await expect.element(save).toBeDisabled();
+    for (const unusable of ['^block', 'Plan [draft]', 'A | B']) {
+      await section.fill(unusable);
+      await expect.element(save).toBeDisabled();
+    }
+    await section.fill('Last train');
+    const label = edit.getByRole('textbox', { name: /^Label/ });
+    await label.fill('next]] (draft)');
+    await expect.element(save).toBeDisabled();
+    await label.fill('');
+    await save.click();
+    expect(savedText(editor)).toBe('See [[#Last train]] today');
+  });
 
   test('shows the heading of an embedded note as it is written', async () => {
     listPages([NOTE, 'notes/roadmap.md'], { folders: ['notes'] });

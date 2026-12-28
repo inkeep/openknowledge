@@ -327,6 +327,7 @@ function mountWikiLink(access: FileAccess | null, target: string) {
   renderWithI18n(
     <Frame access={access}>
       <WikiLinkPropPanel
+        documentPath="f-shared.md"
         editor={fake}
         nodeId="wiki-link-under-test"
         getPos={() => 1}

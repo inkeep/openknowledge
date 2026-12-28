@@ -548,6 +548,54 @@ test.each([
   expect(updates).not.toContain(OBSERVER_SYNC_ORIGIN);
 });
 
+function storeHeadingLinksAsText(stored: Y.Doc, source: string, prepare = (page: PmNode) => page) {
+  const mark = '\u2060';
+  const read = mdManager.parse(source.replaceAll('[[#', `[${mark}[#`));
+  const page = schema.nodeFromJSON(JSON.parse(JSON.stringify(read).replaceAll(mark, '')));
+  writeFragment(stored, prepare(page));
+  expect(rendered(stored)).toBe(source);
+}
+
+test('attach reads the links to headings on a stored page as its file has them', async () => {
+  const source = [
+    'See [[#Early trains]], **[[#Late trains|departures]]** and [[#^block]].',
+    '[[#Early trains]][[Plan]] and [[#Early trains|the **first**]]',
+    '- [[#Early trains]]\n  - [ ] [[#Late trains]] now',
+    '> [!note]\n> [[#Early trains]]',
+    '| a | b |\n| - | - |\n| [[#Early trains\\|departures]] | d |',
+    '`[[#Early trains]]` and \\[[#Early trains]]',
+    'A <Term>[[#Early trains]]</Term> now',
+    '```\n[[#Early trains]]\n```',
+    '## Early trains\n',
+  ].join('\n\n');
+  const { document } = await load(source, source, 'notes', mdManager, {}, (stored) =>
+    storeHeadingLinksAsText(stored, source),
+  );
+  expect(
+    yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema).toJSON(),
+  ).toEqual(schema.nodeFromJSON(mdManager.parse(source)).toJSON());
+  expect(readBridgeAttachCheck(document)).toBe('bytes-match');
+  expect(document.getText('source').toString()).toBe(source);
+});
+
+test('attach leaves a line with a comment on it as it is, also inside a component', async () => {
+  const source =
+    'See [[#Early trains]] now.\n\nThen [[#Late trains]].\n\n[[#Early trains]] or <Term>later</Term>\n';
+  const { document } = await load(source, source, 'notes', mdManager, {}, (stored) =>
+    storeHeadingLinksAsText(stored, source, (page) =>
+      withThread(withThread(page, 'now', 'on-a-word'), 'later', 'on-a-term'),
+    ),
+  );
+  expect(threadPassages(document)).toEqual({ 'on-a-word': ['now'], 'on-a-term': ['later'] });
+  expect(
+    document
+      .getXmlFragment('default')
+      .toString()
+      .match(/<wikilink/gi),
+  ).toHaveLength(1);
+  expect(document.getText('source').toString()).toBe(source);
+});
+
 test('attach gives a stored Windows page its pictures and its blank lines in one step', async () => {
   const source = 'See ![[hill.png]] here.\r\n\r\n\r\n\r\nLast.\r\n';
   const { document, updates } = await load(source, source, 'notes', mdManager, {}, (stored) =>
@@ -1306,6 +1354,35 @@ describe('a line that nobody but others wrote', () => {
 
     expect(rendered(document)).toBe(shownFor(file + BELOW));
   });
+});
+
+test.each([
+  ['a word typed', 'See [[#Early trains]] right now.\n\nLast words\n'],
+  ['a blank line taken out', 'See [[#Early trains]] now.\n\nLast words\n'],
+])('attach keeps %s beside a link to a heading before it reached the file', async (edit, now) => {
+  const blankLines = edit === 'a word typed' ? '' : '\n\n';
+  const file = `See [[#Early trains]] now.\n\n${blankLines}Last words\n`;
+  const before = new Y.Doc();
+  storeHeadingLinksAsText(before, file);
+  before.getText('source').insert(0, file);
+  const { document } = await load(
+    file,
+    file,
+    'notes',
+    mdManager,
+    {
+      readTextAuthorship: async () => ({
+        ...savedWith(file),
+        pageBeforeUnwrittenEdits: Y.encodeStateAsUpdate(before),
+      }),
+    },
+    (stored) => storeHeadingLinksAsText(stored, now),
+  );
+  expect(rendered(document)).toBe(now);
+  typeBelow(document);
+  expect(document.getText('source').toString().replace(blankLines, '')).toBe(
+    now.replace('Last words', 'Last words, typed'),
+  );
 });
 
 describe('a page with edits that the server never wrote into its text', () => {

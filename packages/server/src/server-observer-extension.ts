@@ -1,5 +1,6 @@
 import type { Extension } from '@hocuspocus/server';
 import {
+  COMMENT_THREAD_MARK_NAME,
   composeWithDerivedBody,
   composeWithSourceHead,
   extensionOf,
@@ -26,6 +27,7 @@ import { newFormsFor } from './changed-lines.ts';
 import { createDocCanonicalizer } from './doc-canonicalizer.ts';
 import { identifiedLineageOfLoadedDoc } from './doc-lineage-guard.ts';
 import { seedEmptyFragment } from './empty-fragment-seed.ts';
+import { matchWikiLinks } from './link-syntax.ts';
 import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 import { mdManager, schema } from './md-manager.ts';
@@ -226,7 +228,38 @@ function oldTaskMarker(item: Node): string | undefined {
   if (text?.text && !text.marks.length && /^\[[ xX]\]$/.test(text.text)) return text.text;
 }
 
-function sourceBlockAt(stored: Node, parsed: Node): Node {
+function holdsHeadingLinkAsText(node: Node): boolean {
+  if (!node.isTextblock || node.type.spec.code) return false;
+  const words = node.children.map(({ text = '\ufffc', marks }) =>
+    marks.some(({ type }) => type.spec.code || type.name === 'escapeMark') ? '\ufffc' : text,
+  );
+  return matchWikiLinks(words.join('')).some(({ target }) => target === '');
+}
+
+function withHeadingLinks(
+  stored: Node,
+  parsed: Node,
+  { mdManager, schema }: FragmentSourceCheck,
+): Node {
+  let hasThread = false;
+  stored.descendants(({ marks }) => {
+    hasThread ||= marks.some(({ type }) => type.name === COMMENT_THREAD_MARK_NAME);
+  });
+  const read = stored.copy(parsed.content);
+  if (hasThread || read.eq(stored)) return stored;
+  const [now, before] = [read, stored].map((block) =>
+    mdManager.serialize(schema.node('doc', null, [block]).toJSON()),
+  );
+  return now === before ? read : stored;
+}
+
+interface SourceBlocks extends FragmentSourceCheck {
+  readonly fillsBlankLines: boolean;
+}
+
+function sourceBlockAt(stored: Node, parsed: Node, check: SourceBlocks): Node {
+  if (stored.type === parsed.type && holdsHeadingLinkAsText(stored))
+    return withHeadingLinks(stored, parsed, check);
   if (
     parsed.type.name === 'listItem' &&
     typeof parsed.attrs.checked === 'boolean' &&
@@ -239,7 +272,7 @@ function sourceBlockAt(stored: Node, parsed: Node): Node {
     }
   }
   if (!isStructuralUnknownComponent(stored)) {
-    return stored.type === parsed.type ? withParsedSourceBlocks(stored, parsed) : stored;
+    return stored.type === parsed.type ? withParsedSourceBlocks(stored, parsed, check) : stored;
   }
   const { sourceRaw, sourceDirty } = stored.attrs;
   const current =
@@ -260,14 +293,16 @@ function splitAtBlankLines(node: Node): { blocks: Node[]; blankLines: Node[][] }
   return { blocks, blankLines };
 }
 
-function withParsedSourceBlocks(stored: Node, parsed: Node): Node {
+function withParsedSourceBlocks(stored: Node, parsed: Node, check: SourceBlocks): Node {
   const own = splitAtBlankLines(stored);
   const read = splitAtBlankLines(parsed);
   if (own.blocks.length !== read.blocks.length) return stored;
   const children = own.blankLines.flatMap((kept, index) => [
     ...kept,
-    ...read.blankLines[index].slice(kept.length),
-    ...own.blocks.slice(index, index + 1).map((block) => sourceBlockAt(block, read.blocks[index])),
+    ...(check.fillsBlankLines ? read.blankLines[index].slice(kept.length) : []),
+    ...own.blocks
+      .slice(index, index + 1)
+      .map((block) => sourceBlockAt(block, read.blocks[index], check)),
   ]);
   const unchanged =
     children.length === stored.childCount &&
@@ -302,14 +337,17 @@ function readPictureAnew(
 
 const MAX_STORED_PICTURES = 1_000;
 
-function storedReading(stored: Node) {
+function storedReading(stored: Node, source: string) {
+  const mayHoldHeadingLinks = source.includes('[[#');
   let pictures = 0;
   let hasOldTask = false;
+  let hasHeadingLink = false;
   stored.descendants((node) => {
     if (storedPictureLink(node) !== undefined) pictures++;
     hasOldTask ||= oldTaskMarker(node) !== undefined;
+    hasHeadingLink ||= mayHoldHeadingLinks && holdsHeadingLinkAsText(node);
   });
-  return { pictures, hasOldTask };
+  return { pictures, hasOldTask, hasHeadingLink };
 }
 
 function withStoredPictures(stored: Node, documentName: string, check: FragmentSourceCheck): Node {
@@ -335,21 +373,21 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
   const xmlFragment = doc.getXmlFragment('default');
   const { doc: stored, meta } = initProseMirrorDoc(xmlFragment, schema);
   const source = doc.getText('source').toString();
-  const { pictures, hasOldTask } = storedReading(stored);
+  const { pictures, hasOldTask, hasHeadingLink } = storedReading(stored, source);
   let upgraded =
     pictures <= MAX_STORED_PICTURES ? withStoredPictures(stored, documentName, check) : stored;
-  if (
+  const fillsBlankLines =
     holdsStructuralUnknownComponent(stored, check) ||
     lacksWindowsBlankLines(stored, source, check) ||
-    hasOldTask
-  ) {
+    hasOldTask;
+  if (fillsBlankLines || hasHeadingLink) {
     const parsed = schema.nodeFromJSON(
       mdManager.parseWithFallback(
         parsedBodyOf(source),
         resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
       ),
     );
-    upgraded = withParsedSourceBlocks(upgraded, parsed);
+    upgraded = withParsedSourceBlocks(upgraded, parsed, { ...check, fillsBlankLines });
   }
   if (upgraded === stored) return stored;
   doc.transact(() => {

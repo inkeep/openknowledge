@@ -104,7 +104,7 @@ export function resolveListedWikiEmbed(
   return resolveWikiEmbed(target, sourceDocumentPath, listing, fileNamed);
 }
 
-export function wikiEmbedHrefAnchor(attrs: Record<string, unknown>): string | null {
+export function wikiHrefAnchor(attrs: Record<string, unknown>): string | null {
   return typeof attrs.anchor === 'string' ? encodeURIComponent(attrs.anchor) : null;
 }
 
@@ -120,7 +120,7 @@ export function resolveUnresolvedWikiEmbedHref(
   const found = resolveListedWikiEmbed(target, sourceDocumentPath, listing);
   if (found?.kind === 'file') return `/${found.path}`;
   if (isExternalWikiTarget(target)) return undefined;
-  const anchor = wikiEmbedHrefAnchor(attrs);
+  const anchor = wikiHrefAnchor(attrs);
   if (found) return buildRelativeMarkdownHref(sourceDocumentPath, found.path, anchor);
   const fromTopFolder = /^(?!\.{0,2}\/).+\//.test(target);
   const missing = encodeHrefPath(fromTopFolder ? `/${target}` : target);

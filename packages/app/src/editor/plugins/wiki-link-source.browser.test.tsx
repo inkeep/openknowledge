@@ -472,3 +472,24 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
     },
   );
 });
+
+test('Cmd-click follows a same-page wiki heading in Markdown view', () => {
+  publishListedDocuments([]);
+  onTestFinished(() => __resetPageListCacheForTests());
+  cmdClickInside('`[[#Early trains]]`', 6);
+  expect(window.location.hash).toBe(NOTE_HASH);
+  cmdClickInside('[[#Early trains|departures]]', 6);
+  expect(window.location.hash).toBe(`${NOTE_HASH}#Early%20trains`);
+});
+
+test('Markdown view marks links to a heading on the page and leaves issue numbers alone', () => {
+  const first = '[[#What’s new v2.1]]';
+  const second = '[[#whats-new-v21-1|Next]]';
+  const view = new EditorView({
+    parent: document.body,
+    doc: `${first} ${second} [[#]] [[# ]] ![[#Gone]] [[#123]](https://example.com/123) [[#`,
+    extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
+  });
+  views.push(view);
+  expect(markedLinks(view)).toEqual([first, second]);
+});

@@ -1,3 +1,4 @@
+import { readWikiLinkAt } from '../markdown/inline-link.ts';
 import { decodeInlineWhitespaceNumericCharRef } from '../markdown/whitespace-char-ref.ts';
 
 export interface PassageMatch {
@@ -130,6 +131,7 @@ function syntaxRunAt(text: string, i: number): number {
     const window = text.slice(i, i + BRACKET_WINDOW);
     const alias = WIKI_ALIAS_HEAD.exec(window)?.[0].length;
     if (alias !== undefined) return alias;
+    if (window.startsWith('[[#') && text[i - 1] !== '!' && readWikiLinkAt(window, 0)) return 3;
     if (FOOTNOTE_HEAD.test(window)) return 2;
     return 1;
   }

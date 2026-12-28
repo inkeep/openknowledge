@@ -40,6 +40,7 @@ export function getHeadingSlug(text: string, slugCounts: Map<string, number>): s
 }
 
 export function wikiLinkHref(target: string, anchor: string | null): string {
+  if (target === '' && anchor) return `#${toWikiLinkSlug(anchor)}`;
   const slug = toWikiLinkSlug(target);
   return anchor ? `#${slug}-${toWikiLinkSlug(anchor)}` : `#${slug}`;
 }

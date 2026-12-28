@@ -4,6 +4,27 @@ export interface WikiSegments {
   alias: string | null;
 }
 
+const MARKUP_RE = /%%|;!--|[<>{}]|&#?\w+;/;
+
+export function isWikiHeading({ anchor, alias }: Omit<WikiSegments, 'target'>): boolean {
+  const heading = anchor?.trim() ?? '';
+  return (
+    heading !== '' &&
+    !heading.startsWith('^') &&
+    ![heading, alias ?? ''].some((words) => MARKUP_RE.test(words))
+  );
+}
+
+export function getWikiLinkText(attrs: WikiSegments): string {
+  if (attrs.alias) return attrs.alias;
+  if (!attrs.target && attrs.anchor) return attrs.anchor;
+  return attrs.anchor ? `${attrs.target}#${attrs.anchor}` : attrs.target;
+}
+
+export function goesOnAsMarkdownLink(rest: string): boolean {
+  return /^(?:\(|\[(?![[^]))/.test(rest);
+}
+
 export type CleanWikiSegments = WikiSegments;
 
 export function normalizeWikiSeparatorEscapes(

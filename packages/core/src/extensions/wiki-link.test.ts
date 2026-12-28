@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
+import { Transform } from '@tiptap/pm/transform';
 import { describe, expect, test } from 'vitest';
 import { MarkdownManager } from '../markdown/index.ts';
 import { sharedExtensions } from './shared';
@@ -378,4 +379,19 @@ describe('inline embeds with escaped alias separators round-trip through the lin
       alias: 'alt',
     });
   });
+});
+
+test('same-page headings keep their spelling after editing nearby text', () => {
+  const source = 'See [[# Early trains ]] and [[#Last train| returns ]].\n';
+  const doc = schema.nodeFromJSON(mdManager.parse(source));
+  const labels: string[] = [];
+  doc.descendants((node) => {
+    if (node.type.name === 'wikiLink') {
+      const { target, anchor, alias } = node.attrs;
+      labels.push(getWikiLinkText({ target, anchor, alias }));
+    }
+  });
+  expect.soft(labels).toEqual(['Early trains', 'returns']);
+  const edited = new Transform(doc).replaceWith(1, 4, schema.text('Check')).doc;
+  expect(mdManager.serialize(edited.toJSON())).toBe(source.replace('See', 'Check'));
 });

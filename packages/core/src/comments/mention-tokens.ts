@@ -319,6 +319,7 @@ function commentMarkup(body: string) {
     if (start !== undefined && end !== undefined) codeRanges.push({ start, end });
   });
   visit(tree, 'wikiLink', (node) => {
+    if (!node.data.target) return;
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (start !== undefined && end !== undefined)

@@ -531,3 +531,9 @@ test('a divider below an opening comment stays a divider', () => {
   expect(extractDocExcerpt(page)).toBe('Opening. Later.');
   expect(extractDocExcerpt(`---\ntitle: Plan\n---\n${page}`)).toBe('Opening. Later.');
 });
+
+test('shows same-page heading labels in the excerpt', () => {
+  expect(extractDocExcerpt('See [[#Early trains]] and [[#Last train|returns]].')).toBe(
+    'See Early trains and returns.',
+  );
+});

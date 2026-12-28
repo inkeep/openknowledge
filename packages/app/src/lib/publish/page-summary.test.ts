@@ -60,3 +60,17 @@ describe('the link preview card summary', () => {
     expect(summary).toEqual({ title: 'roadmap', description: 'Visible lead.' });
   });
 });
+
+test('a published summary shows the heading name for a same-page wiki link', () => {
+  expect(summaryOf('', 'See [[#Early trains]] today.\n').description).toBe(
+    'See Early trains today.',
+  );
+});
+
+test.each([
+  'See [[#Early %%draft%% trains]] today.',
+  'See [[#Early <!--draft--> trains]] today.',
+  'See [[#Early %%draft | draft%% trains]] today.',
+])('a hidden note inside the brackets of a heading link stays out of the summary: %s', (line) => {
+  expect(summaryOf('', `${line}\n`).description).toBe('See [[#Early trains]] today.');
+});

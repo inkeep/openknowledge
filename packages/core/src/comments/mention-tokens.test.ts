@@ -461,3 +461,9 @@ test('a stored file mention carries its full path and refuses a separate extensi
   expect(CommentMentionSchema.parse(mention)).toEqual(mention);
   expect(CommentMentionSchema.safeParse({ ...mention, extension: '.mdx' }).success).toBe(false);
 });
+
+test('a same-page heading in a comment is not a file mention', () => {
+  expect(parseCommentTokens('[[#Early trains]]')).toEqual([
+    { kind: 'text', text: '[[#Early trains]]' },
+  ]);
+});

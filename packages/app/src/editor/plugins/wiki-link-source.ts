@@ -10,6 +10,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { readWikiLinkAt } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
@@ -39,6 +40,7 @@ import {
 import { frontmatterFenceLines } from '../frontmatter-fence-lines';
 import {
   currentLinkSourcePath,
+  navigateToMarkdownTarget,
   openHashHrefInNewTab,
   shouldOpenInNewTab,
 } from '../internal-link-helpers';
@@ -216,13 +218,18 @@ function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null
   for (const { from, to } of view.visibleRanges) {
     const text = view.state.doc.sliceString(from, to);
     for (const m of text.matchAll(WIKI_LINK_RE)) {
-      if (!allowed(from + m.index)) continue;
+      const start = from + m.index;
+      if (!allowed(start)) continue;
+      const isOnThisPage = m[0].startsWith('[[#');
+      if (isOnThisPage && !readWikiLinkAt(text, m.index)) continue;
       const inner = m[0].slice(2, -2);
-      const file = embedPath(view, from + m.index, inner.split(/[#|]/)[0].trim());
-      const className = wikiLinkSourceClass(inner, list, list?.folderPaths);
+      const file = embedPath(view, start, inner.split(/[#|]/)[0].trim());
+      const className = isOnThisPage
+        ? 'cm-wiki-link'
+        : wikiLinkSourceClass(inner, list, list?.folderPaths);
       const broken = file === undefined && className.includes('cm-wiki-link-broken');
       const mark = broken ? wikiLinkBrokenMark : wikiLinkMark;
-      builder.add(from + m.index, from + m.index + m[0].length, mark);
+      builder.add(start, start + m[0].length, mark);
     }
   }
   return builder.finish();
@@ -267,8 +274,6 @@ function isEmbed(state: EditorState, linkStart: number): boolean {
   return !inProperties && wikiLinkAllowed(state)(linkStart - 1);
 }
 
-const WIKI_LINK_FULL_RE = /\[\[([^[\]|#]+?)(?:#([^[\]|]+?))?(?:\|([^[\]]+?))?\]\]/g;
-
 const wikiLinkClickHandler = EditorView.domEventHandlers({
   mousedown(event: MouseEvent, view: EditorView) {
     if (!event.ctrlKey && !event.metaKey) return false;
@@ -276,46 +281,47 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
     if (pos === null) return false;
 
     const line = view.state.doc.lineAt(pos);
-    WIKI_LINK_FULL_RE.lastIndex = 0;
-    let m = WIKI_LINK_FULL_RE.exec(line.text);
-    while (m !== null) {
+    for (const m of line.text.matchAll(WIKI_LINK_RE)) {
       const start = line.from + m.index;
       const end = start + m[0].length;
       if (pos >= start && pos <= end) {
         if (!wikiLinkAllowed(view.state)(start)) return false;
-        const target = m[1]?.trim();
-        const anchor = m[2]?.trim() || null;
-        if (target) {
-          const sourcePath = currentLinkSourcePath();
-          const claimed = claimSingleFileLinkClick({ text: target, kind: 'wiki' }, sourcePath, {
-            repeat: event.detail > 1,
-          });
-          if (claimed !== null) {
-            if (claimed) event.preventDefault();
-            return claimed;
-          }
-          const destination = resolveSourceWikiLinkDestination(
-            target,
-            anchor,
-            getPageListCache() ?? EMPTY_WIKI_LINK_LOOKUP,
-            currentDocumentIndex(),
-            isEmbed(view.state, start)
-              ? sourcePath || view.state.facet(editorPagePath)[0]
-              : undefined,
-          );
-          if (!destination) return false;
+        const link = readWikiLinkAt(line.text, m.index);
+        if (!link) return false;
+        const { target, anchor } = link;
+        if (!target && anchor) {
           event.preventDefault();
-          if (destination.kind === 'external') {
-            openExternalUrl(destination.url, { newWindow: shouldOpenInNewTab(event) });
-          } else if (shouldOpenInNewTab(event)) {
-            openHashHrefInNewTab(destination.href);
-          } else {
-            pushRoute(destination.href);
-          }
+          navigateToMarkdownTarget({ kind: 'anchor', anchor: encodeURIComponent(anchor) });
+          return true;
+        }
+        const sourcePath = currentLinkSourcePath();
+        const claimed = claimSingleFileLinkClick({ text: target, kind: 'wiki' }, sourcePath, {
+          repeat: event.detail > 1,
+        });
+        if (claimed !== null) {
+          if (claimed) event.preventDefault();
+          return claimed;
+        }
+        const destination = resolveSourceWikiLinkDestination(
+          target,
+          anchor,
+          getPageListCache() ?? EMPTY_WIKI_LINK_LOOKUP,
+          currentDocumentIndex(),
+          isEmbed(view.state, start)
+            ? sourcePath || view.state.facet(editorPagePath)[0]
+            : undefined,
+        );
+        if (!destination) return false;
+        event.preventDefault();
+        if (destination.kind === 'external') {
+          openExternalUrl(destination.url, { newWindow: shouldOpenInNewTab(event) });
+        } else if (shouldOpenInNewTab(event)) {
+          openHashHrefInNewTab(destination.href);
+        } else {
+          pushRoute(destination.href);
         }
         return true;
       }
-      m = WIKI_LINK_FULL_RE.exec(line.text);
     }
     return false;
   },

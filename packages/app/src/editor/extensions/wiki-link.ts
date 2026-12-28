@@ -1,4 +1,7 @@
-import { WikiLink as BaseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import {
+  WikiLink as BaseWikiLink,
+  getWikiLinkText,
+} from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { resolveWikiLinkTarget } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { i18n } from '@lingui/core';
@@ -19,6 +22,7 @@ import {
   isLinkValidationVisible,
   subscribeToLinkValidationPolicy,
 } from '../link-validation-policy';
+import { openMarkdownLink } from '../markdown-link-destination';
 import {
   getPageListCache,
   type PageListCacheSnapshot,
@@ -29,6 +33,7 @@ import {
 } from '../page-list-cache';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
+import { wikiHrefAnchor } from '../wiki-embed-target';
 import {
   isInMissingLinkBubbleMenu,
   repositionMissingLinkBubbleMenu,
@@ -89,7 +94,7 @@ function buildWikiLinkChipDom(params: {
   dom.style.touchAction = 'manipulation';
 
   const address = wikiLinkAddress(params.target, params.anchor);
-  const labelText = params.alias ?? address;
+  const labelText = getWikiLinkText(params);
   nameWikiLinkChip(dom, labelText, address);
   const labelNode = docImpl.createTextNode(labelText);
   dom.appendChild(labelNode);
@@ -125,7 +130,7 @@ function computeWikiLinkResolutionState(
   anchor: string | null,
   cache: PageListCacheSnapshot | null,
 ): string | null {
-  if (!target) return null;
+  if (!target) return anchor ? 'anchor' : null;
   const classified = resolveWikiLinkTarget(target, anchor, cache ?? new Set<string>());
   if (!classified) return null;
   if (classified.kind === 'external') return 'external';
@@ -288,7 +293,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
       const unsubscribeLocale = i18n.on('change', () => {
         const { target = '', alias, anchor = '' } = dom.dataset;
         const address = wikiLinkAddress(target, anchor);
-        nameWikiLinkChip(dom, alias || address, address);
+        nameWikiLinkChip(dom, getWikiLinkText({ target, alias: alias ?? null, anchor }), address);
       });
 
       const handlePrimary = ({
@@ -303,7 +308,13 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         clearPendingActivation();
         const live = currentNode.attrs;
         const liveTarget = String(live.target ?? '');
-        if (!liveTarget) return false;
+        if (!liveTarget) {
+          const anchor = wikiHrefAnchor(live);
+          return (
+            !!anchor &&
+            openMarkdownLink({ kind: 'section', anchor }, { documentPath: notePath, newTab })
+          );
+        }
         const singleFileClick = claimSingleFileLinkClick(
           { text: liveTarget, kind: 'wiki' },
           notePath,
@@ -339,6 +350,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
             createElement(WikiLinkPropPanel, {
               editor,
               nodeId: ctx.nodeId,
+              documentPath: notePath,
               getPos: safeGetPos,
               onClose: ctx.deactivate,
               onNavigate: (newTab: boolean, repeat: boolean, newWindow?: boolean) =>
@@ -376,7 +388,11 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           dom.setAttribute('data-alias', newAlias ?? '');
           dom.setAttribute('data-anchor', newAnchor ?? '');
           const address = wikiLinkAddress(newTarget, newAnchor);
-          const labelText = newAlias ?? address;
+          const labelText = getWikiLinkText({
+            target: newTarget,
+            alias: newAlias,
+            anchor: newAnchor,
+          });
           nameWikiLinkChip(dom, labelText, address);
           const lastChild = dom.lastChild;
           if (lastChild && lastChild.nodeType === 3) {

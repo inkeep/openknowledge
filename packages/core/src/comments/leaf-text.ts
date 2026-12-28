@@ -74,7 +74,7 @@ export function commentLeafText(
 ): string {
   switch (node.type.name) {
     case 'wikiLink':
-      return attr(node, 'alias') || attr(node, 'target');
+      return attr(node, 'alias') || attr(node, 'target') || attr(node, 'anchor');
     case 'wikiLinkEmbed':
       return attr(node, 'target');
     case 'tag':
