@@ -473,6 +473,7 @@ import { createDaemonLogger, type DaemonLogger } from './logger.ts';
 import { ManagedCopyPaths } from './managed-copies.ts';
 import { type HeldPublication, Materializer, type RecoveredPublication } from './materializer.ts';
 import { NoticeRecorder } from './notices.ts';
+import type { ContentLane } from './outbound-plan.ts';
 import {
   OUTSTANDING_PUSH_NONE,
   OUTSTANDING_PUSH_TRANSITIONS,
@@ -1005,6 +1006,7 @@ export const DEFAULT_RECONCILE_INTERVAL_MS = 60_000;
 export const DEFAULT_LIVE_RECONCILE_INTERVAL_MS = 600_000;
 
 const DEFAULT_MAINTENANCE_INTERVAL_MS = 2_000;
+const LEFT_OUT_AFTER_THE_RULE_MS = 20_000;
 
 const SUSPENSION_THRESHOLD_MS = 5_000;
 
@@ -1813,6 +1815,8 @@ export class SyncCoordinator {
   readonly #diskFull: DiskFullHold;
   #diskFullKeptCause: string | null = null;
   #lastInventoryMs = 0;
+  #leftOutWithoutRuleSince: ReadonlyMap<PathFold, number> = new Map();
+  #leftOutAndGone: readonly string[] = [];
   readonly #pendingPolicyPaths = new Map<PathFold, string>();
   #pendingPolicyRescan = false;
   #lostEventsWalkQueued = false;
@@ -2380,7 +2384,7 @@ export class SyncCoordinator {
     try {
       const scope = createFolderScope(
         this.#boundFolder,
-        (relPath) => this.#localOnly.keeps(relPath),
+        (relPath) => this.#localOnly.keeps(relPath) || this.#leftOutUntilItWent(relPath),
         this.#log,
         this.#folderDiagnostics,
         {
@@ -2397,6 +2401,118 @@ export class SyncCoordinator {
       this.#scopeUnavailable = true;
       return CLOSED_FOLDER_SCOPE;
     }
+  }
+
+  #leftOutUntilItWent(relPath: string): boolean {
+    if (!this.#localOnly.leftOut(relPath)) return false;
+    try {
+      lstatSync(join(this.#boundFolder, relPath));
+      return false;
+    } catch (error) {
+      if (!isMissingEntry(error)) return false;
+    }
+    return this.#inputsClosed() || !this.#isUndecided(relPath);
+  }
+
+  #isUndecided(relPath: string): boolean {
+    const page = this.#custody.findMappingByPath(this.#workspaceId, relPath);
+    if (page === null) return false;
+    const key: DocKey = { workspaceId: this.#workspaceId, docId: page.docId };
+    return (
+      this.#custody.readPublication(key) !== null ||
+      this.#custody.readConflicts(key).length > 0 ||
+      this.#conflictOpen(page.docId)
+    );
+  }
+
+  #hasUnsentEdit(docId: string): boolean {
+    return (
+      this.#outstandingPush.has(docId) ||
+      this.#unacked.isUnfenced(docId) ||
+      this.#unacked.isFenced(docId)
+    );
+  }
+
+  #noteWalk(walk: FolderWalk, from: string | undefined): void {
+    this.#folders.noteWalk(walk, this.#walkedFrom(from));
+    if (from === undefined) this.#scope.readPolicyOnce(() => this.#noteLeftOut(walk));
+  }
+
+  #noteLeftOut(walk: FolderWalk): void {
+    const walked = new Set([...walk.document, ...walk.asset].map(pathFold));
+    const now = this.#clock.awake();
+    const withoutRuleSince = new Map<PathFold, number>();
+    const leftOut: string[] = [];
+    const gone: string[] = [];
+    const look = (lane: ContentLane, relPath: string) => {
+      const fold = pathFold(relPath);
+      const noted = this.#localOnly.leftOut(relPath);
+      if (!noted && walked.has(fold)) return;
+      const admission =
+        lane === 'document'
+          ? this.#scope.documentAdmission(relPath)
+          : this.#scope.assetAdmission(relPath as RelPath);
+      const ruledOut =
+        admission.kind === 'excluded' && this.#scope.isIgnoredByRules(relPath, 'file');
+      if (!ruledOut && !noted) return;
+      if (!ruledOut && admission.kind !== 'unavailable') {
+        const since = this.#leftOutWithoutRuleSince.get(fold) ?? now;
+        withoutRuleSince.set(fold, since);
+        const decided = now - since >= LEFT_OUT_AFTER_THE_RULE_MS;
+        const missing = this.#leftOutUntilItWent(relPath);
+        if (decided && !missing) return;
+        if (decided && this.#mayLetGo(relPath)) gone.push(relPath);
+      }
+      leftOut.push(relPath);
+    };
+    for (const { relPath } of this.#custody.allMappings(this.#workspaceId))
+      look('document', relPath);
+    for (const { relPath } of this.#custody.assets.settlements(this.#workspaceId))
+      look('asset', relPath);
+    this.#leftOutWithoutRuleSince = withoutRuleSince;
+    this.#leftOutAndGone = gone;
+    this.#localOnly.noteLeftOut(leftOut);
+  }
+
+  #letGoOfWhatWentWithItsRule(): void {
+    let letGo = false;
+    this.#scope.readPolicyOnce(() => {
+      for (const relPath of this.#leftOutAndGone)
+        if (this.#leftOutUntilItWent(relPath) && !this.#scope.isIgnoredByRules(relPath, 'file'))
+          letGo = this.#letGo(relPath) || letGo;
+    });
+    if (letGo) this.#requestReconcile();
+  }
+
+  #mayLetGo(relPath: string): boolean {
+    const page = this.#custody.findMappingByPath(this.#workspaceId, relPath);
+    return (
+      page === null ||
+      !(
+        this.#publicationPending({ lane: 'document', path: relPath }) ||
+        this.#hasUnsentEdit(page.docId)
+      )
+    );
+  }
+
+  #letGo(relPath: string): boolean {
+    if (!this.#mayLetGo(relPath)) return false;
+    const page = this.#custody.findMappingByPath(this.#workspaceId, relPath);
+    try {
+      this.#advanceBaseline({ relPath }, () =>
+        this.#forgetBaseline({ lane: page === null ? 'asset' : 'document', path: relPath }),
+      );
+      if (page !== null) this.#stuck.clear(page.docId, 'local');
+    } catch (error) {
+      if (!isSafetyRefusal(error))
+        this.#log.warn(
+          { err: asError(error), relPath },
+          'a file that went with its ignore rule keeps its sync record until the next look',
+        );
+      return false;
+    }
+    this.#localOnly.forgetLeftOut(relPath);
+    return true;
   }
 
   #isAssetClaimed(fold: PathFold): boolean {
@@ -5869,9 +5985,7 @@ export class SyncCoordinator {
       const text = local.kind === 'found' ? local.text : null;
       const unsynced =
         docId === null ||
-        this.#outstandingPush.has(docId) ||
-        this.#unacked.isUnfenced(docId) ||
-        this.#unacked.isFenced(docId) ||
+        this.#hasUnsentEdit(docId) ||
         local.kind === 'refused' ||
         local.kind === 'unadmitted' ||
         local.kind === 'undetermined' ||
@@ -6549,7 +6663,7 @@ export class SyncCoordinator {
             walk: (from) =>
               walkFolder(this.#boundFolder, this.#router, this.#scope, undefined, from).then(
                 (walk) => {
-                  this.#folders.noteWalk(walk, this.#walkedFrom(from));
+                  this.#noteWalk(walk, from);
                   return walk;
                 },
               ),
@@ -6668,6 +6782,7 @@ export class SyncCoordinator {
       this.#rememberRescannedAssets(observation);
       this.#rememberFirstFolderFiles(observation.local);
     }
+    this.#letGoOfWhatWentWithItsRule();
     this.#prepareReplacementRestore(observation);
     const gone: FeedEntry[] = [];
     const read: FeedEntry[] = [];
@@ -12231,7 +12346,7 @@ export class SyncCoordinator {
       this.#onAssetPaths(from === undefined ? 'walk' : 'watcher', walk.asset);
     }
     this.#noteDiskLinks(walk.links, from === undefined);
-    this.#folders.noteWalk(walk, this.#walkedFrom(from));
+    this.#noteWalk(walk, from);
     if (this.#folders.unsettled()) this.#requestReconcile();
     if (from === undefined) this.#projectLocalSkips(walk, discovery.scope);
     this.#reportWalkFailures(walk);
@@ -15463,7 +15578,7 @@ export class SyncCoordinator {
       });
       span.setAttributes({ 'inventory.changed': changed.length });
       const carried = this.#newInventoryChanges(changed);
-      this.#carry(carried);
+      this.#carry([...carried, ...this.#leftOutAndGone]);
       this.#log.debug(
         {
           event: 'inventory.complete',

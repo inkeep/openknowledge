@@ -1,5 +1,6 @@
 import { type Dirent, readFileSync, realpathSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/server';
 import {
   compileIgnoreFile,
@@ -34,6 +35,7 @@ const LocalOnlyListSchema = z.looseObject({
   kept: z.array(z.string()).optional(),
   movedTwins: z.array(z.string()).optional(),
   ignoreFiles: z.array(z.object({ directory: z.string(), content: z.string() })).optional(),
+  leftOut: z.array(z.string()).optional(),
 });
 
 type LocalOnlyList = z.infer<typeof LocalOnlyListSchema>;
@@ -56,6 +58,9 @@ export interface LocalOnlyFiles {
         finish(): void;
       }
     | undefined;
+  noteLeftOut(relPaths: readonly string[]): void;
+  leftOut(relPath: string): boolean;
+  forgetLeftOut(relPath: string): void;
   covers(hold: AssetHold): boolean;
   keeps(relPath: string): boolean;
 }
@@ -138,10 +143,11 @@ export function readLocalOnlyFiles(
   logger: DaemonLogger = getDaemonLogger('local-only-files'),
 ): LocalOnlyFiles {
   const file = join(stateDir, LOCAL_ONLY_FILE);
-  const list = readList(file);
+  let list = readList(file);
   let retained: ReadonlyMap<string, RetainedIgnoreFile> = new Map(
     list.ignoreFiles?.map((ignoreFile) => [ignoreFile.directory, ignoreFile]),
   );
+  const leftOut = new Set(list.leftOut?.map(pathFold));
   const byFold = new Map<PathFold, LocalOnlyFile>();
   const kept = new Set<string>();
   for (const raw of list.files ?? []) {
@@ -152,9 +158,13 @@ export function readLocalOnlyFiles(
   }
   for (const relPath of list.kept ?? []) if (relPath.length > 0) kept.add(cloudNameFold(relPath));
   const movedTwins = new Set((list.movedTwins ?? []).map(pathFold));
+  const save = (change: Pick<LocalOnlyList, 'ignoreFiles' | 'leftOut'>) => {
+    const next = { ...list, ...change };
+    atomicWriteFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flush: true });
+    list = next;
+  };
   const retain = (next: ReadonlyMap<string, RetainedIgnoreFile>) => {
-    const state = { ...list, ignoreFiles: [...next.values()] };
-    atomicWriteFileSync(file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, flush: true });
+    save({ ignoreFiles: [...next.values()] });
     retained = next;
   };
   return {
@@ -217,6 +227,20 @@ export function readLocalOnlyFiles(
           }
         },
       };
+    },
+    noteLeftOut(relPaths) {
+      leftOut.clear();
+      for (const relPath of relPaths) leftOut.add(pathFold(relPath));
+      if (isDeepStrictEqual(list.leftOut ?? [], relPaths)) return;
+      try {
+        save({ leftOut: [...relPaths] });
+      } catch (err) {
+        logger.warn({ err }, 'which synced files are left out here could not be noted for now');
+      }
+    },
+    leftOut: (relPath) => leftOut.has(pathFold(relPath)),
+    forgetLeftOut(relPath) {
+      leftOut.delete(pathFold(relPath));
     },
     covers(hold) {
       if (!ACKNOWLEDGED_REASONS.has(hold.reason)) return false;

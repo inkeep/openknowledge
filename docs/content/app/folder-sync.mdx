@@ -29,6 +29,7 @@ New empty folders you make on your computer appear in the cloud too. When you de
 
 - A folder you emptied but kept on your computer
 - A folder holding anything your computer doesn't have, such as a page a teammate just added
+- A folder holding files that synced before you [excluded them](#ignore-rules-and-limits)
 
 An empty folder made in the cloud doesn't appear on your computer until it holds a file. An empty folder that was already on your computer when you updated to a version that syncs them stays on your computer only. To sync it, add a file to it. You can also delete it and make it again while OpenKnowledge is open.
 
@@ -42,7 +43,7 @@ Scripts can arrive with permission to run without the usual OS download warning.
 
 ## Ignore rules and limits
 
-Add private files to `.gitignore` before putting them in the folder. Adding a rule won't recall an upload or remove an existing cloud copy.
+Add private files to `.gitignore` before putting them in the folder. Adding a rule won't recall an upload or remove an existing cloud copy. That copy also stays when you move or delete the excluded file on your computer, and can then download again to the old path. The same holds when the folder with the rule in it goes too, if folder sync was running and connected for about a minute after you saved the rule. A copy that comes back without its rule syncs like any other file after about a minute, so deleting it then removes it for everyone. To remove a cloud copy for everyone, delete it in the cloud.
 
 If a tool's sign-in file, such as `~/.codex/auth.json`, is already in the cloud, first update OpenKnowledge on every computer that syncs that folder. Then delete the file in the cloud and replace the sign-in, since anyone with access could have read it.
 

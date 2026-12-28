@@ -306,3 +306,26 @@ test('rules of the ignore file at the top hold while anything below matches, and
   await scan();
   expect(scope.isIgnoredByRules('media/next.log', 'file')).toBe(false);
 });
+
+test('what a rule leaves out is remembered beside the retained rules, also when it could not be saved at first', () => {
+  const file = join(stateDir, LOCAL_ONLY_FILE);
+  const page = 'media/private.md';
+  writeFileSync(join(folder, 'media/.gitignore'), '*.log\n');
+  const localOnly = readLocalOnlyFiles(stateDir);
+  const saved = () => {
+    const read = readLocalOnlyFiles(stateDir);
+    return { leftOut: read.leftOut(page), rules: read.ignoreFile(folder, join(folder, 'media')) };
+  };
+
+  mkdirSync(file);
+  localOnly.noteLeftOut([page]);
+  expect(localOnly.leftOut(page)).toBe(true);
+  rmdirSync(file);
+  localOnly.noteLeftOut([page]);
+  expect(saved()).toMatchObject({ leftOut: true });
+  localOnly.retainIgnoreFile(folder, 'media/.gitignore');
+  expect(saved()).toEqual({ leftOut: true, rules: '*.log\n' });
+
+  localOnly.noteLeftOut([]);
+  expect(saved()).toEqual({ leftOut: false, rules: '*.log\n' });
+});
