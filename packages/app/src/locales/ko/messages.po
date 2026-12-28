@@ -13630,6 +13630,9 @@ msgstr "행 옵션"
 msgid "Ruminating…"
 msgstr "곰곰이 생각 중…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "이 에이전트가 실행 중인 컴퓨터의 터미널에서 “{command}” 명령을 실행해 로그인한 다음 “{retry}”를 선택하세요. 명령을 찾을 수 없으면 먼저 설치하거나 PATH에 추가하세요."
+
 msgid "Run {0} {1} without verification?"
 msgstr "검증 없이 {0} {1}을(를) 실행할까요?"
 
@@ -14487,6 +14490,9 @@ msgstr "다시 로그인한 후 설정 › 멤버에서 켜세요."
 
 msgid "Sign in first"
 msgstr "먼저 로그인하세요"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "이 에이전트가 실행 중인 컴퓨터에서 로그인한 다음 “{retry}”를 선택하세요."
 
 msgid "Sign in or create an account"
 msgstr "로그인하거나 계정 만들기"

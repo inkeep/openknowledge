@@ -3,8 +3,10 @@ import type {
   ThreadInfo,
   ThreadStatus,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { type AgentId, agentIdForAcpAgent } from '@inkeep/openknowledge-core/agent-registry';
 import type { TerminalCli } from '@inkeep/openknowledge-core/handoff';
 import { t } from '@lingui/core/macro';
+import { agentDisplayName } from '@/lib/acp/agent-display';
 
 export type ThreadAuthActionKind = 'resume' | 'retry' | 'new-chat' | 'terminal-sign-in';
 
@@ -16,7 +18,12 @@ export type ThreadAuthOfferWithoutSignIn =
       readonly guidance?: string;
       readonly terminalMethods?: readonly ThreadAuthMethod[];
     }
-  | { readonly kind: 'none'; readonly headline: string; readonly actionLabel: null };
+  | {
+      readonly kind: 'none';
+      readonly headline: string;
+      readonly actionLabel: null;
+      readonly guidance?: string;
+    };
 
 export type ThreadAuthOffer =
   | ThreadAuthOfferWithoutSignIn
@@ -33,7 +40,7 @@ export interface ThreadAuthOfferInput {
   readonly resumable: boolean;
   readonly status: ThreadStatus;
   readonly authMethods: readonly ThreadAuthMethod[];
-  readonly agentName: string;
+  readonly agent: ThreadInfo['agent'];
   readonly terminalCli: TerminalCli | null | undefined;
   readonly terminalAvailable: boolean;
 }
@@ -105,25 +112,46 @@ function threadAuthTerminalOffer(
   };
 }
 
+const SIGN_IN_COMMANDS: Partial<Record<AgentId, string>> = {
+  claude: 'claude auth login',
+  codex: 'codex login',
+  copilot: 'copilot login',
+  cursor: 'cursor-agent login',
+  gemini: 'gemini',
+  opencode: 'opencode auth login',
+  pi: 'pi',
+};
+
+function signInGuidance(agent: ThreadInfo['agent']): string {
+  const id = agent.source === 'registry' ? agentIdForAcpAgent(agent.id) : undefined;
+  const command = id === undefined ? undefined : SIGN_IN_COMMANDS[id];
+  const retry = t`Try again`;
+  return command === undefined
+    ? t`Sign in on the computer running this agent, then choose ${retry}.`
+    : t`Run “${command}” in a terminal on the computer running this agent, sign in, then choose ${retry}. If the command isn't found, install it or add it to your PATH first.`;
+}
+
 function threadAuthSignedOutOffer(
-  agentName: string,
-  terminalCli: TerminalCli | null | undefined,
+  agent: ThreadInfo['agent'],
+  kind: 'none' | 'retry',
+  showGuidance: boolean,
 ): ThreadAuthOfferWithoutSignIn {
-  if (terminalCli != null) return threadAuthTerminalOffer(agentName);
-  return {
-    kind: 'retry',
-    headline: t`${agentName} needs you to sign in.`,
-    actionLabel: t`Try again`,
-  };
+  const agentName = agentDisplayName(agent.name);
+  const headline = t`${agentName} needs you to sign in.`;
+  const guidance = showGuidance ? signInGuidance(agent) : undefined;
+  return kind === 'none'
+    ? { kind, headline, actionLabel: null, guidance }
+    : { kind, headline, actionLabel: t`Try again`, guidance };
 }
 
 export function threadAuthOfferWithoutSignInMethods({
   archived,
   resumable,
   status,
-  agentName,
+  agent,
   terminalCli,
 }: Omit<ThreadAuthOfferInput, 'authMethods' | 'terminalAvailable'>): ThreadAuthOfferWithoutSignIn {
+  const agentName = agentDisplayName(agent.name);
   if (archived) {
     if (!resumable) {
       return threadAuthNewChatOffer(agentName);
@@ -138,7 +166,13 @@ export function threadAuthOfferWithoutSignInMethods({
   switch (status) {
     case 'auth_required':
     case 'authenticating':
-      return threadAuthSignedOutOffer(agentName, terminalCli);
+      return terminalCli != null
+        ? threadAuthTerminalOffer(agentName)
+        : threadAuthSignedOutOffer(
+            agent,
+            'retry',
+            status === 'auth_required' && terminalCli === null,
+          );
     case 'error':
       return {
         kind: 'retry',
@@ -163,13 +197,14 @@ export function threadAuthOfferWithoutSignInMethods({
 
 export function threadAuthOffer({
   authMethods,
-  agentName,
+  agent,
   terminalCli,
   terminalAvailable,
 }: Pick<
   ThreadAuthOfferInput,
-  'authMethods' | 'agentName' | 'terminalCli' | 'terminalAvailable'
+  'authMethods' | 'agent' | 'terminalCli' | 'terminalAvailable'
 >): ThreadAuthOffer {
+  const agentName = agentDisplayName(agent.name);
   const terminalMethods = terminalAvailable ? terminalAuthMethods(authMethods) : [];
   if (clickableAuthMethods(authMethods).length > 0) {
     return {
@@ -183,14 +218,9 @@ export function threadAuthOffer({
   if (terminalCli != null) return threadAuthTerminalOffer(agentName);
   if (terminalCli === null && terminalMethods.length > 0)
     return threadAuthTerminalOffer(agentName, terminalMethods);
-  if (manualAuthMethods(authMethods).length > 0) {
-    return { kind: 'none', headline: t`${agentName} needs you to sign in.`, actionLabel: null };
-  }
-  return threadAuthOfferWithoutSignInMethods({
-    archived: false,
-    resumable: true,
-    status: 'auth_required',
-    agentName,
-    terminalCli,
-  });
+  return threadAuthSignedOutOffer(
+    agent,
+    authMethods.length > 0 ? 'none' : 'retry',
+    terminalCli === null,
+  );
 }

@@ -13630,6 +13630,9 @@ msgstr "قطار کے اختیارات"
 msgid "Ruminating…"
 msgstr "گہری سوچ جاری ہے…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "جس کمپیوٹر پر یہ ایجنٹ چل رہا ہے، اس کے ٹرمینل میں “{command}” چلا کر سائن ان کریں، پھر “{retry}” منتخب کریں۔ اگر کمانڈ نہ ملے تو پہلے اسے انسٹال کریں یا اپنے PATH میں شامل کریں۔"
+
 msgid "Run {0} {1} without verification?"
 msgstr "کیا {0} {1} کو تصدیق کے بغیر چلائیں؟"
 
@@ -14487,6 +14490,9 @@ msgstr "دوبارہ سائن ان کریں، پھر اسے ترتیبات › �
 
 msgid "Sign in first"
 msgstr "پہلے سائن ان کریں"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "جس کمپیوٹر پر یہ ایجنٹ چل رہا ہے، اس پر سائن ان کریں، پھر “{retry}” منتخب کریں۔"
 
 msgid "Sign in or create an account"
 msgstr "سائن ان کریں یا اکاؤنٹ بنائیں"

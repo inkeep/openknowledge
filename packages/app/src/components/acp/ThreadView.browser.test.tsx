@@ -1748,6 +1748,9 @@ describe('ThreadView retry', () => {
     expect(screen.queryByTestId('agent-thread-auth-method')).toBeNull();
     expect(screen.getByTestId('agent-thread-auth-manual').textContent).toContain('CLI Login');
     expect(screen.getByTestId('agent-thread-auth-manual').textContent).toContain('agent login');
+    expect(screen.getByTestId('agent-thread-retry')).toHaveAccessibleDescription(
+      /computer running this agent.*Try again/,
+    );
     expect(screen.getByTestId('agent-thread-notice').textContent).toContain('Already signed in?');
     expect(screen.getByTestId('agent-thread-retry')).toBeDefined();
   });
@@ -2607,6 +2610,7 @@ describe('ThreadView auth-required dead ends', () => {
     expect(surface.textContent).not.toContain('Retry to sign in');
     expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
     expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('retry');
+    expect(offerButton()).toHaveAccessibleDescription(/computer running this agent.*Try again/);
 
     await userEvent.click(within(surface).getByRole('button', { name: 'Try again' }));
     expect(retryThread).toHaveBeenCalledWith('thread-1');
@@ -2998,6 +3002,7 @@ describe('ThreadView auth-required dead ends', () => {
         );
         expect(authSurface().textContent).toContain('Claude needs you to sign in.');
         expect(within(authSurface()).queryByTestId('agent-thread-auth-action')).toBeNull();
+        expect(authSurface().textContent).not.toContain('claude auth login');
 
         installed.resolve({ claude: true });
         await waitFor(() =>
@@ -3084,9 +3089,17 @@ describe('ThreadView auth-required dead ends', () => {
         { ...authNotice({ authMethods: undefined }), shownUserMessageSeq: 0 },
       ],
     });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
+    const agent = { id: 'claude-acp', name: 'Claude', source: 'registry' } as const;
+    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required', agent })} />);
 
-    await userEvent.click(within(authSurface()).getByTestId('agent-thread-retry'));
+    const notice = within(authSurface());
+    const retry = notice.getByRole('button', { name: 'Try again' });
+    const guidance = notice.getByText(
+      /claude auth login.*terminal.*computer running this agent.*Try again.*isn't found, install it or add it to your PATH/,
+    );
+    expect(guidance).toBeVisible();
+    expect(retry).toHaveAccessibleDescription(guidance.textContent);
+    await userEvent.click(retry);
     await waitFor(() =>
       expect(prompt).toHaveBeenCalledWith(
         'thread-1',

@@ -13630,6 +13630,9 @@ msgstr "पंक्ति विकल्प"
 msgid "Ruminating…"
 msgstr "मनन किया जा रहा है…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "जिस कंप्यूटर पर यह एजेंट चल रहा है, उसके टर्मिनल में “{command}” चलाकर साइन इन करें, फिर “{retry}” चुनें। अगर कमांड न मिले, तो पहले उसे इंस्टॉल करें या अपने PATH में जोड़ें।"
+
 msgid "Run {0} {1} without verification?"
 msgstr "क्या {0} {1} को सत्यापन के बिना चलाएँ?"
 
@@ -14487,6 +14490,9 @@ msgstr "फिर से साइन इन करें, फिर इसे �
 
 msgid "Sign in first"
 msgstr "पहले साइन इन करें"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "जिस कंप्यूटर पर यह एजेंट चल रहा है, उस पर साइन इन करें, फिर “{retry}” चुनें।"
 
 msgid "Sign in or create an account"
 msgstr "साइन इन करें या खाता बनाएँ"

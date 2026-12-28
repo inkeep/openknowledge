@@ -13630,6 +13630,9 @@ msgstr "Opciones de fila"
 msgid "Ruminating…"
 msgstr "Rumiando…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "Ejecuta «{command}» en una terminal del equipo donde se ejecuta este agente, inicia sesión y selecciona «{retry}». Si no se encuentra el comando, instálalo o añádelo a tu PATH primero."
+
 msgid "Run {0} {1} without verification?"
 msgstr "¿Ejecutar {0} {1} sin verificación?"
 
@@ -14487,6 +14490,9 @@ msgstr "Vuelve a iniciar sesión y actívalo en Ajustes › Miembros."
 
 msgid "Sign in first"
 msgstr "Inicia sesión primero"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "Inicia sesión en el equipo donde se ejecuta este agente y selecciona «{retry}»."
 
 msgid "Sign in or create an account"
 msgstr "Inicia sesión o crea una cuenta"

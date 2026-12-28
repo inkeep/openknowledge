@@ -13630,6 +13630,9 @@ msgstr "列選項"
 msgid "Ruminating…"
 msgstr "反覆琢磨中…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "請在執行這個智慧代理的電腦上開啟終端機，執行「{command}」並登入，再選取「{retry}」。如果找不到該命令，請先安裝，或將其加入你的 PATH。"
+
 msgid "Run {0} {1} without verification?"
 msgstr "要在未經驗證的情況下執行 {0} {1} 嗎？"
 
@@ -14487,6 +14490,9 @@ msgstr "請重新登入，然後在「設定 › 成員」中開啟。"
 
 msgid "Sign in first"
 msgstr "請先登入"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "請在執行這個智慧代理的電腦上登入，再選取「{retry}」。"
 
 msgid "Sign in or create an account"
 msgstr "登入或建立帳號"

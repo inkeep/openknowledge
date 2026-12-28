@@ -13630,6 +13630,9 @@ msgstr "সারির বিকল্প"
 msgid "Ruminating…"
 msgstr "ভেবে দেখা হচ্ছে…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "যে কম্পিউটারে এই এজেন্টটি চলছে, সেটির টার্মিনালে “{command}” চালিয়ে সাইন ইন করুন, তারপর “{retry}” বেছে নিন। কমান্ডটি পাওয়া না গেলে আগে সেটি ইনস্টল করুন বা আপনার PATH-এ যোগ করুন।"
+
 msgid "Run {0} {1} without verification?"
 msgstr "যাচাই ছাড়া {0} {1} চালাবেন?"
 
@@ -14487,6 +14490,9 @@ msgstr "আবার সাইন ইন করুন, তারপর সেট
 
 msgid "Sign in first"
 msgstr "প্রথমে সাইন ইন করুন"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "যে কম্পিউটারে এই এজেন্টটি চলছে, সেটিতে সাইন ইন করুন, তারপর “{retry}” বেছে নিন।"
 
 msgid "Sign in or create an account"
 msgstr "সাইন ইন করুন বা অ্যাকাউন্ট তৈরি করুন"

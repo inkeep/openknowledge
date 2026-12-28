@@ -13630,6 +13630,9 @@ msgstr "Opcje wiersza"
 msgid "Ruminating…"
 msgstr "Przetrawiam…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "W terminalu na komputerze, na którym działa ten agent, uruchom polecenie „{command}”, zaloguj się i wybierz „{retry}”. Jeśli polecenie nie zostanie znalezione, najpierw je zainstaluj lub dodaj do PATH."
+
 msgid "Run {0} {1} without verification?"
 msgstr "Uruchomić {0} {1} bez weryfikacji?"
 
@@ -14487,6 +14490,9 @@ msgstr "Zaloguj się ponownie, a potem włącz to w Ustawienia › Członkowie."
 
 msgid "Sign in first"
 msgstr "Najpierw się zaloguj"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "Zaloguj się na komputerze, na którym działa ten agent, a następnie wybierz „{retry}”."
 
 msgid "Sign in or create an account"
 msgstr "Zaloguj się lub utwórz konto"

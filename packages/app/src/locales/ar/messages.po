@@ -13630,6 +13630,9 @@ msgstr "خيارات الصف"
 msgid "Ruminating…"
 msgstr "يجري التفكير مليًا…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "شغّل «{command}» في الطرفية على الكمبيوتر الذي يعمل عليه هذا الوكيل، وسجّل الدخول، ثم اختر «{retry}». إذا لم يُعثر على الأمر، فثبّته أو أضِفه إلى PATH أولًا."
+
 msgid "Run {0} {1} without verification?"
 msgstr "هل تريد تشغيل {0} {1} دون تحقق؟"
 
@@ -14487,6 +14490,9 @@ msgstr "سجّل الدخول مرة أخرى، ثم فعّل ذلك من الإ
 
 msgid "Sign in first"
 msgstr "سجّل الدخول أولًا"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "سجّل الدخول على الكمبيوتر الذي يعمل عليه هذا الوكيل، ثم اختر «{retry}»."
 
 msgid "Sign in or create an account"
 msgstr "سجّل الدخول أو أنشئ حسابًا"

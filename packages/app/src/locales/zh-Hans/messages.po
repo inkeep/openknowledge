@@ -13630,6 +13630,9 @@ msgstr "行选项"
 msgid "Ruminating…"
 msgstr "正在反复琢磨…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "在运行此智能体的电脑上打开终端，运行“{command}”并登录，然后选择“{retry}”。如果找不到该命令，请先安装，或将其添加到你的 PATH。"
+
 msgid "Run {0} {1} without verification?"
 msgstr "不经验证运行 {0} {1}？"
 
@@ -14487,6 +14490,9 @@ msgstr "请重新登录，然后在“设置 › 成员”中开启。"
 
 msgid "Sign in first"
 msgstr "请先登录"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "在运行此智能体的电脑上登录，然后选择“{retry}”。"
 
 msgid "Sign in or create an account"
 msgstr "登录或创建账号"

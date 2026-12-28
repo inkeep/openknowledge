@@ -13630,6 +13630,9 @@ msgstr "Row options"
 msgid "Ruminating…"
 msgstr "Ruminating…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+
 msgid "Run {0} {1} without verification?"
 msgstr "Run {0} {1} without verification?"
 
@@ -14487,6 +14490,9 @@ msgstr "Sign in again, then turn that on in Settings › Members."
 
 msgid "Sign in first"
 msgstr "Sign in first"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "Sign in on the computer running this agent, then choose {retry}."
 
 msgid "Sign in or create an account"
 msgstr "Sign in or create an account"

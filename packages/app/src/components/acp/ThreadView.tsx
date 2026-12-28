@@ -2061,7 +2061,7 @@ export function ThreadView({
     archived,
     resumable,
     status,
-    agentName,
+    agent: info.agent,
     terminalCli,
   });
   const authOfferNoticeIndex =
@@ -2302,7 +2302,7 @@ export function ThreadView({
       ? null
       : threadAuthOffer({
           authMethods: authPrompt.authMethods ?? [],
-          agentName,
+          agent: info.agent,
           terminalCli,
           terminalAvailable,
         });
@@ -3224,6 +3224,7 @@ function ThreadEmptyState({
 }): ReactNode {
   const { t } = useLingui();
   const agentName = agentDisplayName(agent.name);
+  const guidanceId = useId();
   const [showSettle, setShowSettle] = useState(justSettled);
   const [previousJustSettled, setPreviousJustSettled] = useState(justSettled);
   if (previousJustSettled !== justSettled) {
@@ -3264,9 +3265,12 @@ function ThreadEmptyState({
           iconUrl={agent.iconUrl}
           className={cn('size-12', !waitingOnSignIn && 'opacity-25 grayscale')}
         />
-        <p className="text-muted-foreground text-sm">{authOffer.headline}</p>
+        <p id={guidanceId} className="text-muted-foreground text-sm wrap-anywhere">
+          {authOffer.headline} {authOffer.guidance}
+        </p>
         <ThreadAuthOfferButton
           offer={authOffer}
+          describedBy={authOffer.guidance === undefined ? undefined : guidanceId}
           runningAuthAction={runningAuthAction}
           onAction={onAuthAction}
         />
@@ -3732,7 +3736,7 @@ function ThreadAuthPrompt({
   const terminalChoices =
     offer.kind === 'sign-in' || terminalMethods.length > 1 ? terminalMethods : [];
   const buttonMethods = [...signInMethods, ...terminalChoices];
-  const guidance = offer.kind === 'none' ? undefined : offer.guidance;
+  const guidance = offer.guidance;
   const describedBy = guidance === undefined ? undefined : guidanceId;
   const manualMethods = manualAuthMethods(authMethods).filter(
     (method) => !terminalChoices.includes(method),
@@ -3819,6 +3823,11 @@ function ThreadAuthPrompt({
               size="xs"
               className="h-auto p-0"
               disabled={runningAuthAction !== null}
+              aria-describedby={
+                !signingIn && (offer.kind === 'retry' || offer.kind === 'none')
+                  ? describedBy
+                  : undefined
+              }
               onClick={onRetry}
               data-testid="agent-thread-retry"
             >

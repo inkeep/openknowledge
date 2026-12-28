@@ -13632,6 +13632,9 @@ msgstr "Параметры строки"
 msgid "Ruminating…"
 msgstr "Обмозговывает…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "Выполните команду «{command}» в терминале на компьютере, где работает этот агент, войдите в аккаунт и выберите «{retry}». Если команда не найдена, сначала установите её или добавьте в PATH."
+
 msgid "Run {0} {1} without verification?"
 msgstr "Запустить агента {0} {1} без проверки?"
 
@@ -14489,6 +14492,9 @@ msgstr "Войдите снова, затем включите это в раз�
 
 msgid "Sign in first"
 msgstr "Сначала войдите в аккаунт"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "Войдите в аккаунт на компьютере, где работает этот агент, и выберите «{retry}»."
 
 msgid "Sign in or create an account"
 msgstr "Войдите или создайте аккаунт"

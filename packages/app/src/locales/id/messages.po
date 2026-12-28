@@ -13630,6 +13630,9 @@ msgstr "Opsi baris"
 msgid "Ruminating…"
 msgstr "Merenung…"
 
+msgid "Run “{command}” in a terminal on the computer running this agent, sign in, then choose {retry}. If the command isn't found, install it or add it to your PATH first."
+msgstr "Jalankan “{command}” di terminal pada komputer yang menjalankan agen ini, masuk, lalu pilih “{retry}”. Jika perintah tidak ditemukan, instal atau tambahkan ke PATH Anda terlebih dahulu."
+
 msgid "Run {0} {1} without verification?"
 msgstr "Jalankan {0} {1} tanpa verifikasi?"
 
@@ -14487,6 +14490,9 @@ msgstr "Masuk lagi, lalu aktifkan di Pengaturan › Anggota."
 
 msgid "Sign in first"
 msgstr "Masuk terlebih dahulu"
+
+msgid "Sign in on the computer running this agent, then choose {retry}."
+msgstr "Masuk di komputer yang menjalankan agen ini, lalu pilih “{retry}”."
 
 msgid "Sign in or create an account"
 msgstr "Masuk atau buat akun"
