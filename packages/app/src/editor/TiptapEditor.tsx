@@ -284,7 +284,7 @@ interface BuildEditorOptionsArgs {
   ctorStart: number;
   prebuiltMapping?: ProsemirrorMapping;
   onWedged?: (detail: WedgeDetail) => void;
-  holdUntilServerHasEdits?: (run: () => void) => boolean;
+  holdUntilServerHasEdits?: (resume: (mayWrite: boolean) => void) => boolean;
 }
 
 interface PrewarmBoundCollaboration {
@@ -577,7 +577,7 @@ interface BuildPatternDConstructorOptionsArgs {
   clipboard: EditorClipboard;
   ctorStart: number;
   onWedged?: (detail: WedgeDetail) => void;
-  holdUntilServerHasEdits?: (run: () => void) => boolean;
+  holdUntilServerHasEdits?: (resume: (mayWrite: boolean) => void) => boolean;
 }
 
 type PatternDConstructorOptions = Partial<EditorOptions> & { element: null };
@@ -653,16 +653,16 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
           mark('ok/editor/binding-wedge-recycle', { documentPath, externalSeq, appliedSeq });
           recycleDocument(documentPath);
         },
-        holdUntilServerHasEdits: (run) => {
+        holdUntilServerHasEdits: (resume) => {
           if (providerPool?.localEditsAwaitServer(provider) !== true) return false;
           providerPool.holdWriteUntilServerHoldsLocalEdits(provider, mountToken, {
             write: (current) => {
-              if (current !== provider || !hasDocumentEditAccess(provider)) return 'taken';
-              if (!canEditDocument(provider)) return 'still-held';
-              run();
+              const mayWrite = current === provider && hasDocumentEditAccess(provider);
+              if (mayWrite && !canEditDocument(provider)) return 'still-held';
+              resume(mayWrite);
               return 'taken';
             },
-            pageClosed: () => {},
+            pageClosed: () => resume(false),
           });
           return true;
         },

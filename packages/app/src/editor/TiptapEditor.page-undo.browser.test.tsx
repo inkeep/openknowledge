@@ -30,7 +30,7 @@ const UNDO = '{ControlOrMeta>}z{/ControlOrMeta}';
 const REDO = '{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}';
 
 const server = vi.hoisted(() => {
-  const held = new Map<object, () => void>();
+  const held = new Map<object, (current?: HocuspocusProvider) => void>();
   const state = { awaiting: false };
   return {
     state,
@@ -42,15 +42,15 @@ const server = vi.hoisted(() => {
         owner: object,
         handlers: HeldWriteHandlers,
       ) {
-        held.set(owner, () => {
-          if (handlers.write(provider) === 'taken') held.delete(owner);
+        held.set(owner, (current = provider) => {
+          if (handlers.write(current) === 'taken') held.delete(owner);
         });
       },
       releaseHeldWrite: (_provider: HocuspocusProvider, owner: object) => held.delete(owner),
     },
-    hasTheEdits() {
+    hasTheEdits(current?: HocuspocusProvider) {
       state.awaiting = false;
-      for (const attempt of held.values()) attempt();
+      for (const attempt of held.values()) attempt(current);
     },
   };
 });
@@ -284,6 +284,22 @@ test('an Undo that waits for the server keeps its step until it is applied, so a
   await userEvent.keyboard(UNDO);
 
   expect(only.source()).toBe(ONE_PROPERTY);
+});
+
+test('an Undo that waits for the server is given up with its connection, and the next one does that step alone', async () => {
+  const { only, other } = await openPages({ only: ONE_PROPERTY, other: 'Another page\n' });
+  await only.text.click();
+  await userEvent.keyboard('Typed ');
+  await only.control('Remove status').click();
+  server.state.awaiting = true;
+  await userEvent.keyboard(UNDO);
+
+  server.hasTheEdits(other.provider);
+  expect(server.held.size).toBe(0);
+  await userEvent.keyboard(UNDO);
+
+  expect(only.source()).toBe(ONE_PROPERTY);
+  await expect.element(only.text).toMatchTextContent('Typed');
 });
 
 test('an Undo that waits for the server goes on waiting while the page cannot be edited for a moment', async () => {

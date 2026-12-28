@@ -31,6 +31,20 @@ function stepsOf(history: UndoManager, direction: HistoryDirection) {
   return direction === 'undo' ? history.undoStack : history.redoStack;
 }
 
+const OPPOSITE = { undo: 'redo', redo: 'undo' } as const satisfies Record<
+  HistoryDirection,
+  HistoryDirection
+>;
+
+interface HeldEdit {
+  readonly step: UndoManager['undoStack'][number];
+  readonly edit: FrontmatterEdit;
+  readonly direction: HistoryDirection;
+  readonly place: number;
+}
+
+const heldEdits = new WeakMap<UndoManager, readonly HeldEdit[]>();
+
 function trackPropertyEdits(history: UndoManager): void {
   const source = history.doc.getText('source');
   if (history.scope.includes(source)) return;
@@ -46,36 +60,71 @@ function trackPropertyEdits(history: UndoManager): void {
     stackItem.meta.set(PROPERTY_EDIT, propertyEdit);
     history.stopCapturing();
   });
+  history.on('stack-cleared', ({ undoStackCleared }) => {
+    if (undoStackCleared) heldEdits.delete(history);
+  });
   history.addToScope(source);
   history.addTrackedOrigin(FORM_WRITE_ORIGIN);
 }
 
 interface PageHistoryOptions {
-  readonly holdUntilServerHasEdits: (run: () => void) => boolean;
+  readonly holdUntilServerHasEdits: (resume: (mayWrite: boolean) => void) => boolean;
+}
+
+function takeBack(history: UndoManager, { step, edit, direction }: HeldEdit): boolean {
+  const reversals = stepsOf(history, OPPOSITE[direction]);
+  const travelling = direction === 'undo' ? 'undoing' : 'redoing';
+  const count = reversals.length;
+  history[travelling] = true;
+  try {
+    if (!takeBackFrontmatterEdit(history.doc.getText('source'), edit, history)) return false;
+  } finally {
+    history[travelling] = false;
+  }
+  const made = reversals.splice(count);
+  const at = reversals.indexOf(step);
+  if (at !== -1) reversals.splice(at, 1, ...made);
+  return true;
+}
+
+function settleHeldEdits(history: UndoManager, mayWrite: boolean): void {
+  const held = [...(heldEdits.get(history) ?? [])];
+  heldEdits.delete(history);
+  while (mayWrite && held.length > 0 && takeBack(history, held[0])) held.shift();
+  for (const { step, direction, place } of held.reverse()) {
+    const reversals = stepsOf(history, OPPOSITE[direction]);
+    const at = reversals.indexOf(step);
+    if (at !== -1) reversals.splice(at, 1);
+    stepsOf(history, direction).splice(place, 0, step);
+  }
+}
+
+function settleUnlessHeld(
+  history: UndoManager,
+  { holdUntilServerHasEdits }: PageHistoryOptions,
+): void {
+  if (!heldEdits.get(history)?.length) return;
+  const settle = (mayWrite: boolean) => settleHeldEdits(history, mayWrite);
+  const { fenced } = detectFmRegion(history.doc.getText('source').toString());
+  if (fenced !== '' || !holdUntilServerHasEdits(settle)) settle(true);
 }
 
 function travel(
   history: UndoManager,
   direction: HistoryDirection,
-  { holdUntilServerHasEdits }: PageHistoryOptions,
+  options: PageHistoryOptions,
 ): void {
   const steps = stepsOf(history, direction);
   const step = steps.at(-1);
   const edit: FrontmatterEdit | undefined = step?.meta.get(PROPERTY_EDIT);
-  if (edit !== undefined) {
-    const source = history.doc.getText('source');
-    const travelling = direction === 'undo' ? 'undoing' : 'redoing';
-    const takeBack = () => {
-      if (stepsOf(history, direction).at(-1) !== step) return;
-      history[travelling] = true;
-      try {
-        if (takeBackFrontmatterEdit(source, edit, history)) stepsOf(history, direction).pop();
-      } finally {
-        history[travelling] = false;
-      }
-    };
-    const hasProperties = detectFmRegion(source.toString()).fenced !== '';
-    if (hasProperties || !holdUntilServerHasEdits(takeBack)) takeBack();
+  if (step !== undefined && edit !== undefined) {
+    steps.pop();
+    stepsOf(history, OPPOSITE[direction]).push(step);
+    const held = heldEdits.get(history) ?? [];
+    const others = held.filter((earlier) => earlier.step !== step);
+    if (others.length === held.length) others.push({ step, edit, direction, place: steps.length });
+    heldEdits.set(history, others);
+    settleUnlessHeld(history, options);
     return;
   }
   const lastPropertyStep = steps.findLastIndex(({ meta }) => meta.has(PROPERTY_EDIT));
@@ -86,7 +135,7 @@ function travel(
   } finally {
     steps.unshift(...earlier);
   }
-  if (!stepped && earlier.length > 0) travel(history, direction, { holdUntilServerHasEdits });
+  if (!stepped && earlier.length > 0) travel(history, direction, options);
 }
 
 const travelCommand =
@@ -95,6 +144,7 @@ const travelCommand =
   ({ tr, state, dispatch }: CommandProps): boolean => {
     tr.setMeta('preventDispatch', true);
     const history = historyOf(state);
+    if (dispatch) settleUnlessHeld(history, options);
     if (stepsOf(history, direction).length === 0) return false;
     if (dispatch) travel(history, direction, options);
     return true;

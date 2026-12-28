@@ -62,7 +62,7 @@ function seededPage(markdown = START): SeededPatternDProvider {
 
 function openVisualEditor(
   markdown = START,
-  holdUntilServerHasEdits?: (run: () => void) => boolean,
+  holdUntilServerHasEdits?: (resume: (mayWrite: boolean) => void) => boolean,
 ): OpenEditor & { readonly editor: Editor } {
   const page = seededPage(markdown);
   const editor = new Editor(
@@ -455,25 +455,137 @@ describe('a property edit is a step of its own in the history of the visual edit
     expect(properties.current().map).toEqual(original);
   });
 
-  test("the page's only property comes back once the server holds the typing, and stays the next step until then", async () => {
-    const held: (() => void)[] = [];
-    const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n', (run) => {
-      held.push(run);
-      return true;
+  describe('while Undo or Redo waits for the server to bring back the only property', () => {
+    const TOO = ' too';
+    const REDO = REDO_KEYS[0].press;
+    const START = 'Meeting notes';
+    const MINE = 'Meeting notes mine';
+    const DRAFT = { status: 'draft' };
+    const NONE = {};
+
+    function openPageThatWaits(markdown: string) {
+      const resumes: ((mayWrite: boolean) => void)[] = [];
+      const visual = openVisualEditor(markdown, (resume) => {
+        resumes.push(resume);
+        return true;
+      });
+      joinQuickChangesIntoOneUndoStep(visual.editor);
+      const panel = propertiesOf(visual);
+      return {
+        visual,
+        panel,
+        state: () => ({ text: visual.read().shown, properties: panel.current().map }),
+        resume: (mayWrite: boolean) => resumes.at(-1)?.(mayWrite),
+      };
+    }
+
+    test.each([
+      { keys: [UNDO], shown: [MINE, DRAFT], redone: [MINE, NONE] },
+      { keys: [UNDO, UNDO], shown: [START, DRAFT], redone: [MINE, DRAFT] },
+      { keys: [UNDO, UNDO, TOO], shown: [`${START}${TOO}`, DRAFT] },
+      { keys: [UNDO, TOO], shown: [`${MINE}${TOO}`, DRAFT] },
+      { keys: [UNDO, TOO, REDO], shown: [`${MINE}${TOO}`, DRAFT] },
+      { keys: [UNDO, TOO, UNDO], shown: [MINE, DRAFT], redone: [`${MINE}${TOO}`, DRAFT] },
+      { keys: [UNDO, UNDO, REDO], shown: [MINE, DRAFT], redone: [MINE, NONE] },
+      { keys: [UNDO, REDO], shown: [MINE, NONE] },
+      { keys: [UNDO, UNDO, REDO, REDO], shown: [MINE, NONE] },
+      { keys: [UNDO, REDO, UNDO], shown: [MINE, DRAFT], redone: [MINE, NONE] },
+    ])(
+      '$keys change the text at once and the property as they would without a wait, and Redo goes on from there',
+      async ({ keys, shown: [text, properties], redone = [text, properties] }) => {
+        const page = openPageThatWaits('---\nstatus: draft\n---\nMeeting notes\n');
+        await typeAtEndInOneStep(page.visual, ' mine');
+        page.panel.patch({ status: null });
+
+        for (const key of keys) await userEvent.keyboard(key);
+        expect(page.state()).toEqual({ text, properties: NONE });
+
+        page.resume(true);
+        expect(page.state()).toEqual({ text, properties });
+
+        await userEvent.keyboard(REDO);
+        expect(page.state()).toEqual({ text: redone[0], properties: redone[1] });
+      },
+    );
+
+    test('typing after a Redo that waits stays, and Undo then steps back through both', async () => {
+      const page = openPageThatWaits('Meeting notes\n');
+      await typeAtEndInOneStep(page.visual, ' mine');
+      page.panel.patch({ status: 'draft' });
+
+      await userEvent.keyboard(UNDO);
+      await userEvent.keyboard(REDO);
+      await userEvent.keyboard(TOO);
+      page.resume(true);
+      const [both, property, text, start] = [
+        { text: 'Meeting notes mine too', properties: { status: 'draft' } },
+        { text: 'Meeting notes mine', properties: { status: 'draft' } },
+        { text: 'Meeting notes mine', properties: {} },
+        { text: 'Meeting notes', properties: {} },
+      ];
+      expect(page.state()).toEqual(both);
+      for (const step of [property, text, start]) {
+        await userEvent.keyboard(UNDO);
+        expect(page.state()).toEqual(step);
+      }
     });
-    const properties = propertiesOf(visual);
-    await typeAtEndInOneStep(visual, ' mine');
-    properties.patch({ status: null });
 
-    await userEvent.keyboard(UNDO);
-    await userEvent.keyboard(UNDO);
-    expect(properties.current().map).toEqual({});
-    expect(visual.read().shown).toBe('Meeting notes mine');
+    test('the next key does the one that waits first once nothing holds it, and a late answer does nothing more', async () => {
+      const answers = [true, false];
+      const resumes: ((mayWrite: boolean) => void)[] = [];
+      const visual = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n', (resume) => {
+        resumes.push(resume);
+        return answers.shift() ?? false;
+      });
+      const panel = propertiesOf(visual);
+      await typeAtEndInOneStep(visual, ' mine');
+      panel.patch({ status: null });
 
-    for (const run of held) run();
-    expect(held).toHaveLength(2);
-    expect(properties.current().map).toEqual({ status: 'draft' });
-    expect(visual.read().shown).toBe('Meeting notes mine');
+      await userEvent.keyboard(UNDO);
+      expect(panel.current().map).toEqual({});
+      await userEvent.keyboard(UNDO);
+      const both = '---\nstatus: draft\n---\nMeeting notes';
+      const source = () => visual.page.ydoc.getText('source').toString();
+      expect(source()).toContain(both);
+      expect(visual.read().shown).toBe('Meeting notes');
+
+      panel.patch({ status: null });
+      resumes[0](true);
+      expect(panel.current().map).toEqual({});
+    });
+
+    test('two property edits come back with one answer, and behind a newer word when the right to edit went and returned', async () => {
+      const page = openPageThatWaits('---\nstatus: draft\n---\nMeeting notes\n');
+      page.panel.patch({ status: 'done' });
+      page.panel.patch({ status: null });
+
+      await userEvent.click(page.visual.surface);
+      await userEvent.keyboard(UNDO);
+      await userEvent.keyboard(UNDO);
+      await typeAtEndInOneStep(page.visual, TOO);
+      page.resume(false);
+      expect(page.state()).toEqual({ text: `${START}${TOO}`, properties: NONE });
+
+      await userEvent.keyboard(UNDO);
+      expect(page.state()).toEqual({ text: START, properties: NONE });
+      await userEvent.keyboard(UNDO);
+      await userEvent.keyboard(UNDO);
+      page.resume(true);
+      expect(page.state().properties).toEqual(DRAFT);
+      await userEvent.keyboard(REDO);
+      expect(page.state().properties).toEqual({ status: 'done' });
+    });
+
+    test('a restored version keeps its properties', async () => {
+      const page = openPageThatWaits('---\nstatus: draft\n---\nMeeting notes\n');
+      page.panel.patch({ status: null });
+      await userEvent.click(page.visual.surface);
+      await userEvent.keyboard(UNDO);
+
+      markRestored(page.visual.page.ydoc);
+      page.resume(true);
+      expect(page.state().properties).toEqual({});
+    });
   });
 
   test('the browser running its own Undo from a text field that holds no typing steps through the page history', async () => {
