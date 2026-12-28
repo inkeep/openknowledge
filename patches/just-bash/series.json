@@ -212,6 +212,36 @@
       "source": "this queue; ls -la dates . from the stat that already read the folder. #763 also dates .., which costs a second stat of the parent folder",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/763",
       "dropWhen": "upstream ls -la shows the date of the listed folder"
+    },
+    {
+      "file": "patches/0036-xargs-lines-and-joined-values.patch",
+      "source": "adapted from #536 for a value joined to -I, -d, -n and -P. This queue also takes each input line as one item under -I, puts it in unchanged, and measures the words of one call against maxLiveBytes before it builds them",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/536",
+      "dropWhen": "upstream xargs takes a value joined to -I, -d, -n and -P, also behind -0, -t and -r as in -0I{}, without copying the argument list for each option. Under -I without -0 or -d it takes each line as one item, without the blanks at its front and a carriage return at its end, skips blank lines without counting them as items, and leaves quotes and backslashes alone. Under -I it puts in a name that holds $$ or $& unchanged, and builds the words of one call only when they fit together in maxLiveBytes"
+    },
+    {
+      "file": "patches/0037-read-input-as-text.patch",
+      "source": "adapted from #832 for characters under -n and -N and the first byte of -d, and from #809 for mapfile, descriptors, a byte order mark and an input of its own that is empty. A line with bytes that are not UTF-8 keeps its other characters. mapfile still splits at the whole of a longer -d. Input opened with <> and a descriptor handed to a function or to eval are not decoded twice",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/832",
+      "dropWhen": "#832 is merged into the chosen base, and there mapfile stores characters as read does, mapfile splits at the whole of a longer -d, neither decodes a second time what comes from a numbered descriptor, also through a function or eval, or from <>, a function or eval with an input of its own inside a loop on a numbered descriptor reads that input as bytes, both keep a leading byte order mark and the valid characters of a line that also holds other bytes, and both take an empty redirection, pipe or process substitution as the end of input inside a loop that has input of its own"
+    },
+    {
+      "file": "patches/0038-find-exec-path-in-words.patch",
+      "source": "this queue; find -exec with ; puts the path in place of every {} inside a word, unchanged when it holds $$ or $&, and measures the words of one call against maxLiveBytes before it builds them",
+      "upstreamPr": null,
+      "dropWhen": "upstream find -exec with ; replaces every {} inside a word, leaves $$ and $& in a path alone, and builds the words of one call only when they fit together in maxLiveBytes"
+    },
+    {
+      "file": "patches/0039-for-positional-parameters-pr729.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/729, only its rule for a for loop without a list, and still without empty arguments. 0018 already passes every argument to source and to scripts",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/729",
+      "dropWhen": "#729 is merged into the chosen base, and there rm refuses an empty operand"
+    },
+    {
+      "file": "patches/0040-tr-sets.patch",
+      "source": "adapted from #549 for escapes and ranges. This queue also matches characters outside the basic plane, works on bytes only when a set that the call uses names an octal escape above \\177, and refuses nothing that was accepted before",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/549",
+      "dropWhen": "upstream tr decodes the escapes of GNU tr, also at the ends of a range, reads \\200 to \\377 as bytes when a set that the call uses names one, keeps é one character in every other call, also beside \\012 and beside an unused set, matches an emoji as one character, and still accepts a reversed range, an empty second set, an unknown class and an extra set"
     }
   ]
 }

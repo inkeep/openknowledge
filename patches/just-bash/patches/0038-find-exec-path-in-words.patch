@@ -1,0 +1,85 @@
+diff --git a/packages/just-bash/src/commands/find/find.exec.test.ts b/packages/just-bash/src/commands/find/find.exec.test.ts
+index aba3b5af..67e08968 100644
+--- a/packages/just-bash/src/commands/find/find.exec.test.ts
++++ b/packages/just-bash/src/commands/find/find.exec.test.ts
+@@ -57,6 +57,25 @@ describe("find -exec", () => {
+     });
+   });
+ 
++  describe("{} inside a longer word", () => {
++    it("names each file, also one that holds $$ or $&", async () => {
++      const env = new Bash({
++        files: { "/d/a b.md": "one\n", "/d/US$$ $&.md": "two\n" },
++        cwd: "/d",
++      });
++      const result = await env.exec(
++        "find . -type f -exec mv {} {}.bak \\; ; find . -type f -exec printf '[%s]' '{}{}' '<{}>' \\;",
++      );
++      expect(result).toMatchObject({
++        stdout:
++          "[./US$$ $&.md.bak./US$$ $&.md.bak][<./US$$ $&.md.bak>][./a b.md.bak./a b.md.bak][<./a b.md.bak>]",
++        stderr: "",
++        exitCode: 0,
++      });
++      expect(await env.readFile("/d/US$$ $&.md.bak")).toBe("two\n");
++    });
++  });
++
+   describe("-exec command {} +", () => {
+     it("should execute command once with all files", async () => {
+       const env = new Bash({
+diff --git a/packages/just-bash/src/commands/find/find.ts b/packages/just-bash/src/commands/find/find.ts
+index f924588c..e5c4dbd6 100644
+--- a/packages/just-bash/src/commands/find/find.ts
++++ b/packages/just-bash/src/commands/find/find.ts
+@@ -4,9 +4,11 @@ import type { ExecutionScope } from "../../execution-scope.js";
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+ import type { DirentEntry } from "../../fs/interface.js";
+ import { FileTraversalBudget } from "../../fs/traversal.js";
++import { replaceInWords } from "../../helpers/replace-in-words.js";
+ import { shellJoinArgs } from "../../helpers/shell-quote.js";
+ import { ExecutionLimitError } from "../../interpreter/errors.js";
+ import { getErrorCode } from "../../interpreter/helpers/errors.js";
++import { VariableBytes } from "../../interpreter/variable-bytes.js";
+ import type {
+   ExecResult,
+   RuntimeCommand,
+@@ -127,7 +129,7 @@ const findHelp = {
+     "-not, !          negate the following expression",
+     "-a, -and         logical AND (default)",
+     "-o, -or          logical OR",
+-    "-exec CMD {} ;   execute CMD on each file ({} is replaced by filename)",
++    "-exec CMD {} ;   execute CMD on each file ({} anywhere is replaced by filename)",
+     "-exec CMD {} +   execute CMD with multiple files at once",
+     "-print           print the full file name (default action)",
+     "-print0          print the full file name followed by a null character",
+@@ -944,9 +946,7 @@ export const findCommand: RuntimeCommand = {
+             batchExecPaths.set(action, paths);
+             break;
+           }
+-          const cmdWithFile = action.command.map((part) =>
+-            part === "{}" ? file : part,
+-          );
++          const cmdWithFile = wordsWithPath(action.command, file, ctx);
+           const result = await ctx.exec(shellJoinArgs([cmdWithFile[0]]), {
+             cwd: ctx.cwd,
+             signal: ctx.signal,
+@@ -993,6 +993,18 @@ export const findCommand: RuntimeCommand = {
+   },
+ };
+ 
++function wordsWithPath(
++  command: string[],
++  path: string,
++  ctx: RuntimeCommandContext,
++): string[] {
++  using held = new VariableBytes(ctx.executionScope);
++  return replaceInWords(command, "{}", path, held, {
++    command: "find",
++    maxStringLength: ctx.limits.maxStringLength,
++  });
++}
++
+ function collectActions(expr: Expression | null): FindAction[] {
+   if (!expr) return [];
+   if (expr.type === "action") return [expr.action];

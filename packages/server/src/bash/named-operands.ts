@@ -313,6 +313,7 @@ const RUNNER_VALUE_OPTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['timeout', new Set(['-k', '-s', '--kill-after', '--signal'])],
   ['xargs', new Set(['-I', '-d', '-n', '-P'])],
 ]);
+const GROUPED_XARGS_FLAGS = /^-[0tr]+(?=[IdnP]$)/;
 const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 const STRING_RUNNERS: ReadonlySet<string> = new Set(['.', 'alias', 'bash', 'eval', 'sh', 'source']);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -378,7 +379,7 @@ function runnerCommand(
 ): readonly string[] | 'unknown' {
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? '';
-    if (valueOptions.has(word)) index += 1;
+    if (valueOptions.has(word.replace(GROUPED_XARGS_FLAGS, '-'))) index += 1;
     else if (!RUNNER_OPERAND.test(word) && !ASSIGNMENT.test(word))
       return invokedWords(words.slice(index));
   }

@@ -93,6 +93,125 @@ describe('search pattern size', () => {
 });
 
 describe('shell commands behave as bash does', () => {
+  test.each([
+    `find old -name '*.md' | xargs -I {} rm -f "{}"`,
+    `find old -name '*.md' | xargs -I{} rm -f {}`,
+    `find old -name '*.md' -print0 | xargs -0I{} rm -f {}`,
+  ])('%s deletes only the page found', async (command) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ "old/Team  O'Brien's Plan $$.md": 'draft', 'Plan.md': 'current' }),
+      command,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    expect(result.changes?.wrote).toEqual([
+      { path: "old/Team  O'Brien's Plan $$.md", op: 'delete' },
+    ]);
+  });
+
+  test.each([
+    ['xargs -I {} echo {}', '  a "b" \\n\r\n\nc', 'a "b" \\n\nc\n', 0],
+    ["xargs -I @ echo 'x@y@'", 'US$$ $&\n', 'xUS$$ $&yUS$$ $&\n', 0],
+    ['xargs -n1 -P4 echo', 'a b\n', 'a\nb\n', 0],
+    ["xargs -d'\\n' -n1 echo", 'a b\nc\n', 'a b\nc\n', 0],
+    ['xargs echo', "it's  $$\n", "it's $$\n", 0],
+    ['xargs echo ran', '', '', 0],
+    ['xargs -d ab echo', 'cabd\n', 'c d\n', 0],
+    ["xargs -n 1 sh -c 'echo $0; exit $0'", '3 0\n', '3\n0\n', 3],
+  ])('%s on %j', async (command, stdin, stdout, exitCode) => {
+    expect(await runBrainCommand({ store: memoryStore({}), command, stdin })).toMatchObject({
+      stdout,
+      exitCode,
+    });
+  });
+
+  test.each([
+    `find old -name 'C*' | while read -r f; do rm -f "$f"; done`,
+    `find old -name 'C*' -print0 | while IFS= read -r -d '' f; do rm -f "$f"; done`,
+    `mapfile -t pages < <(find old -name 'C*'); rm -f "\${pages[@]}"`,
+    `find old -name 'C*' -exec sh -c 'for p; do rm -f "$p"; done' _ {} +`,
+    `find old -name 'C*' -exec sh -c 'rm -f "{}"' \\;`,
+    `find old -name 'C*' | tr '\\n' '\\0' | xargs -0 rm -f`,
+    `find old -name 'C*' | tr '\\012' '\\000' | xargs -0 rm -f`,
+  ])('%s deletes only the page found', async (command) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'old/Café  日本 🎉.md': 'draft', 日本: 'keep', '🎉.md': 'keep' }),
+      command,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    expect(result.changes?.wrote).toEqual([{ path: 'old/Café  日本 🎉.md', op: 'delete' }]);
+  });
+
+  test('for p; do rm -rf "$p" does not take an empty argument for the current folder', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'old/a.md': 'a', 'old/b.md': 'b' }),
+      command: `cd old; sh -c 'for p; do rm -rf "$p"; done' _ '' a.md`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    expect(result.changes?.wrote).toEqual([{ path: 'old/a.md', op: 'delete' }]);
+  });
+
+  test('find -exec mv {} {}.bak renames each page', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a b.md': 'one\n', 'US$$ $&.md': 'two\n' }),
+      command: `find . -name '*.md' -exec mv {} {}.bak \\; ; cat 'a b.md.bak' 'US$$ $&.md.bak'`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'one\ntwo\n', stderr: '' });
+  });
+
+  test.each([
+    `read -r hit < /dev/null`,
+    `read -r hit < <(grep -h absent *.md)`,
+    `mapfile -t hit < <(grep -h absent *.md)`,
+  ])('%s takes no page name from the loop around it', async (command) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': '', 'b.md': '', 'c.md': '' }),
+      command: `printf '%s\\n' *.md | while read -r f; do ${command}; echo "$f[$hit]"; done`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'a.md[]\nb.md[]\nc.md[]\n' });
+  });
+
+  test.each([
+    [`read a b; printf '[%s]' "$a" "$b" "\${#a}"`, 'é\\ü  x y \n', '[éü][x y][2]'],
+    [`IFS=: read -ra w; printf '[%s]' "\${w[@]}"`, 'é::日 本\n', '[é][][日 本]'],
+    [`read -rn2 a; read -rN1 b; printf '[%s]' "$a" "$b"`, '日🎉é', '[日🎉][é]'],
+    [`while read -r a; do last=$a; done; printf '[%s]' "$a" "$last"`, 'é\nü', '[ü][é]'],
+    [`read -r a; printf '[%s]' "$a"`, '', '[]'],
+    [`printf 'é \\xff\\n' | { read -r a; [ "$a" = 'é ÿ' ] && echo kept; }`, '', 'kept\n'],
+    [`read -ru3 a 3<<< 'Ã©'; printf '%s' "\${#a}"`, '', '2'],
+    [`echo 'Ã©' > n.md; read -r a <> n.md; printf '%s' "\${#a}"`, '', '2'],
+    [`f() { read -r a; }; f 3<<< 'Ã©' <&3; printf '%s' "\${#a}"`, '', '2'],
+    [
+      `f() { read -r a; }; while read -r x; do f <<< é; printf '%s' "$x\${#a}"; done 3<<< 'x' <&3`,
+      '',
+      'x1',
+    ],
+    [`mapfile -t -d é:: a; printf '[%s]' "\${a[@]}"`, 'a:bé::cé::', '[a:b][c]'],
+    [
+      `set -- 'a  b' '' '*' é; for p; do printf '[%s]' "$p"; done; echo "$p"`,
+      '',
+      '[a  b][*][é]é\n',
+    ],
+    [
+      `f() { for p do printf '[%s]' "$p"; done; }; f 1 2 3 4 5 6 7 8 9 'ten 10'`,
+      '',
+      '[1][2][3][4][5][6][7][8][9][ten 10]',
+    ],
+    [`set --; for p; do echo ran; done`, '', ''],
+    [`tr '\\0-\\037' _`, 'é\tü\n', 'é_ü_'],
+    [`tr -d '\\015'`, 'é\r\n', 'é\n'],
+    [`tr -s '\\012' ' '`, 'é\n\nü', 'é ü'],
+    [`tr -cs a-zé '\\n'`, 'café, thé', 'café\nthé'],
+    [`tr -d '\\200-\\377'`, 'café 日', 'caf '],
+    [`tr -d é '\\200'`, 'èé', 'è'],
+    [`tr é e '\\200'`, 'é', 'e'],
+  ])('%s on %j keeps characters whole', async (command, stdin, stdout) => {
+    expect(await runBrainCommand({ store: memoryStore({}), command, stdin })).toMatchObject({
+      stdout,
+      stderr: '',
+      exitCode: 0,
+    });
+  });
+
   test('ls -la dates the listed folder as ls -ld does', async () => {
     const result = await runBrainCommand({
       store: memoryStore({

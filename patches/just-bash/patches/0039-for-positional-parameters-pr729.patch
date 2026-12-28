@@ -1,0 +1,62 @@
+diff --git a/packages/just-bash/src/interpreter/control-flow.test.ts b/packages/just-bash/src/interpreter/control-flow.test.ts
+index baf11143..56b97f59 100644
+--- a/packages/just-bash/src/interpreter/control-flow.test.ts
++++ b/packages/just-bash/src/interpreter/control-flow.test.ts
+@@ -148,15 +148,17 @@ describe("control flow execution", () => {
+     });
+ 
+     it("should iterate over positional parameters when no list given", async () => {
+-      const env = new Bash({
+-        env: { "@": "arg1 arg2 arg3" },
+-      });
++      const env = new Bash();
+       const result = await env.exec(`
++        set -- 'arg  1' '' "it's" '*' 5 6 7 8 9 ten
+         for i; do
+-          echo $i
++          echo "[$i]"
+         done
++        echo "$i"
+       `);
+-      expect(result.stdout).toBe("arg1\narg2\narg3\n");
++      expect(result.stdout).toBe(
++        "[arg  1]\n[it's]\n[*]\n[5]\n[6]\n[7]\n[8]\n[9]\n[ten]\nten\n",
++      );
+       expect(result.exitCode).toBe(0);
+     });
+ 
+diff --git a/packages/just-bash/src/interpreter/control-flow.ts b/packages/just-bash/src/interpreter/control-flow.ts
+index c3a1b496..f082a81c 100644
+--- a/packages/just-bash/src/interpreter/control-flow.ts
++++ b/packages/just-bash/src/interpreter/control-flow.ts
+@@ -35,6 +35,7 @@ import {
+   isScopeExitError,
+   SubshellExitError,
+ } from "./errors.js";
++import { getPositionalParams } from "./expansion/positional-params.js";
+ import {
+   expandWord,
+   expandWordForPattern,
+@@ -230,8 +231,7 @@ async function executeForBody(
+   using held = new VariableBytes(ctx.executionScope);
+   let words: string[] = [];
+   if (node.words === null) {
+-    words = (ctx.state.env.get("@") || "")
+-      .split(" ")
++    words = getPositionalParams(ctx)
+       .filter(Boolean)
+       .map((word) => held.hold(word));
+   } else if (node.words.length === 0) {
+diff --git a/packages/just-bash/src/interpreter/expansion/positional-params.ts b/packages/just-bash/src/interpreter/expansion/positional-params.ts
+index df883523..bd7d5d4e 100644
+--- a/packages/just-bash/src/interpreter/expansion/positional-params.ts
++++ b/packages/just-bash/src/interpreter/expansion/positional-params.ts
+@@ -63,7 +63,7 @@ export type ExpandWordPartsAsyncFn = (
+ /**
+  * Get positional parameters from context
+  */
+-function getPositionalParams(ctx: InterpreterContext): string[] {
++export function getPositionalParams(ctx: InterpreterContext): string[] {
+   const numParams = Number.parseInt(ctx.state.env.get("#") || "0", 10);
+   if (numParams > ctx.limits.maxArrayElements) {
+     throw new ExecutionLimitError(
