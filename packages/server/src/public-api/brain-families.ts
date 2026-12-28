@@ -3,6 +3,7 @@ import type { BrainApplication } from '../brain-application.ts';
 import type { ImportedFileUpload, ImportedRequestAnswer } from '../brain-pages/index.ts';
 import type { BrainLocalTrash } from '../brain-trash.ts';
 import { createCatalogTrashOperations } from '../catalog-trash.ts';
+import type { PassageMarker } from '../comments/passage-marker.ts';
 import type { DocumentItemReader } from '../document-listing.ts';
 import type { FileItemOptions, ReadListingRevision } from '../file-listing.ts';
 import type { FolderSyncAdmission } from '../folder-sync/admission.ts';
@@ -62,6 +63,7 @@ export interface BrainFamiliesSource {
   readonly fileItems?: FileItemOptions;
   readonly listingRevision?: ReadListingRevision;
   readonly documentItem?: DocumentItemReader;
+  readonly markPassage?: PassageMarker;
   readonly skillStores?: StudioSkillStoreFor;
   readonly localSkills?: LocalSkillHost;
   readonly skillProvenance?: StudioSkillProvenanceHost;
@@ -88,7 +90,7 @@ export interface BrainFamiliesSource {
 
 export interface BrainFamiliesHost {
   readonly bootstrap?: BrainBootstrapReader;
-  readonly comments?: Pick<BrainCommentsPublicApiOptions, 'providers'>;
+  readonly comments?: Pick<BrainCommentsPublicApiOptions, 'providers' | 'marksPrivateComments'>;
   readonly localBrain?: LocalBrainIdentity;
   readonly uploads?: LocalUploads;
   readonly slideSource?: SlideSourceReader;
@@ -228,6 +230,7 @@ export function createBrainPublicApiFamilies(
             ...host.comments,
             registry: application.docRegistry,
             documents: application.documentReadService,
+            ...(source.markPassage === undefined ? {} : { markPassage: source.markPassage }),
           }),
         }),
     folderSync:

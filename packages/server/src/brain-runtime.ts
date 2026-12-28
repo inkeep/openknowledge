@@ -85,6 +85,7 @@ import {
   type FrameSegmentRefusalCause,
 } from './collaboration-admission.ts';
 import { createCollaborationSizeGuard } from './collaboration-size-guard.ts';
+import { createPassageMarker } from './comments/passage-marker.ts';
 import {
   type ConditionalDocumentsRequest,
   type ConditionalDocumentsResult,
@@ -2056,6 +2057,15 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       fileItems,
       ...(listingRevision === undefined ? {} : { listingRevision }),
       documentItem,
+      markPassage: createPassageMarker({
+        hocuspocus,
+        registry: storage.docRegistry,
+        fragmentFormat,
+        admission,
+        ...(application.admitDocument === undefined
+          ? {}
+          : { admitDocument: application.admitDocument }),
+      }),
       agentPresence,
       ...(storage.namespaceRepository === undefined
         ? {}

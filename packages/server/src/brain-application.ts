@@ -229,9 +229,9 @@ export function createBrainApplication(options: BrainApplicationOptions) {
       ));
   const admitEdit =
     admitResident &&
-    (async (name: DocumentPath, document: Document) => {
-      await options.settleReceivedEdits(name);
-      return admitResident(name, document);
+    (async (name: DocumentPath, document: Document, owner?: AdmissionOwner) => {
+      if (owner === undefined) await options.settleReceivedEdits(name);
+      return admitResident(name, document, owner);
     });
   const documentReadService = createDocumentReadService({
     hocuspocus,

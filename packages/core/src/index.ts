@@ -384,11 +384,7 @@ export {
   type PassageMatchOptions,
   rewriteCeiling,
 } from './comments/passage-match.ts';
-export {
-  type CommentThreadAnchor,
-  captureCommentThreadAnchors,
-  reattachCommentThreadMarks,
-} from './comments/thread-mark-bridge.ts';
+export { carryCommentThreadMarks } from './comments/thread-mark-bridge.ts';
 export { composeCommitSubject, formatRenameSubject } from './commit-subject.ts';
 export {
   ACTIVITY_TTL_MS,

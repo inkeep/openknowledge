@@ -18,6 +18,7 @@ import {
   exceedsCommentLimits,
   requireCommentAuthority,
 } from '../comments/authorization.ts';
+import type { PassageMarker } from '../comments/passage-marker.ts';
 import {
   type CommentsApiProviders,
   type CommentsAuthorityContext,
@@ -55,6 +56,8 @@ export interface BrainCommentsPublicApiOptions
   readonly providers: CommentsApiProviders;
   readonly registry: Pick<DocRegistry, 'resolvePath' | 'pathForId'>;
   readonly documents: Pick<DocumentReadService, 'readDoc'>;
+  readonly markPassage?: PassageMarker;
+  readonly marksPrivateComments?: boolean;
 }
 
 type CommentCreateErrors = ORPCErrorConstructorMap<
@@ -378,6 +381,11 @@ export function createBrainCommentsPublicApi(options: BrainCommentsPublicApiOpti
             await assertAgentTarget(errors, context, who, operation);
           const result = await apply(who, operation);
           if ('ok' in result) return providerFailure(errors, result);
+          const { target, visibility } = result.thread;
+          const isMarkable = visibility === 'shared' || options.marksPrivateComments === true;
+          const isNew = result.state === 'applied';
+          if (isNew && agentCall(context) && isMarkable && target.kind === 'text')
+            await options.markPassage?.(result.thread);
           return withPassage(errors, who, result.thread);
         }),
         get: api.brains.comments.get.handler(async ({ context, input, errors }) => {

@@ -332,9 +332,19 @@ export class DocumentAdmission implements DocumentSettlementSink {
     ];
   }
 
-  async admit(keys: Iterable<AdmissionKey>, purpose: AdmissionPurpose): Promise<AdmissionOwner> {
+  admit(
+    keys: Iterable<AdmissionKey>,
+    purpose: 'mutation',
+    options: { readonly deadlineMs: number },
+  ): Promise<AdmissionOwner>;
+  admit(keys: Iterable<AdmissionKey>, purpose: AdmissionPurpose): Promise<AdmissionOwner>;
+  async admit(
+    keys: Iterable<AdmissionKey>,
+    purpose: AdmissionPurpose,
+    options: { readonly deadlineMs?: number } = {},
+  ): Promise<AdmissionOwner> {
     const sorted = sortedKeys(keys);
-    await this.waitToEnter(sorted, purpose);
+    await this.waitToEnter(sorted, purpose, options.deadlineMs);
     const owner = new Owner(this.nextOwnerId++, 'shared', purpose, sorted, (released) =>
       this.releaseShared(released),
     );
@@ -1039,6 +1049,7 @@ export class DocumentAdmission implements DocumentSettlementSink {
   private async waitToEnter(
     sorted: readonly AdmissionKey[],
     purpose: AdmissionPurpose,
+    deadlineMs = this.options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   ): Promise<void> {
     let expired = false;
     let deadline: unknown;
@@ -1051,7 +1062,7 @@ export class DocumentAdmission implements DocumentSettlementSink {
           deadline = this.timers.setTimeout(() => {
             expired = true;
             for (const key of sorted) this.notify(key);
-          }, this.options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS);
+          }, deadlineMs);
         await this.change(sorted);
       }
     } finally {

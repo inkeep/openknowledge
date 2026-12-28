@@ -150,11 +150,7 @@ export type {
   PassageMatch,
   rewriteCeiling,
 } from '@inkeep/openknowledge-core/comments/passage-match';
-export type {
-  CommentThreadAnchor,
-  captureCommentThreadAnchors,
-  reattachCommentThreadMarks,
-} from '@inkeep/openknowledge-core/comments/thread-mark-bridge';
+export type { carryCommentThreadMarks } from '@inkeep/openknowledge-core/comments/thread-mark-bridge';
 export type {
   evictStaleEntries,
   FLASH_DEBOUNCE_MS,

@@ -1,11 +1,15 @@
+import { carryCommentThreadMarks } from '@inkeep/openknowledge-core/comments/thread-mark-bridge';
 import {
-  captureCommentThreadAnchors,
-  reattachCommentThreadMarks,
-} from '@inkeep/openknowledge-core/comments/thread-mark-bridge';
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
+import { getLogger } from '../runtime-logger.ts';
+
+const log = getLogger('comments.passages');
 
 /**
  * UPSTREAM(@tiptap/y-tiptap@3.0.7): `marksToAttributes` keys a mark as `<name>` or, for a
@@ -64,8 +68,16 @@ export function withPreservedCommentThreadMarks(
   fragmentRoot?: PMNode,
 ): PMNode {
   if (!fragmentHasCommentThreadMark(xmlFragment)) return pmNode;
-  const anchors = captureCommentThreadAnchors(
-    fragmentRoot ?? yXmlFragmentToProseMirrorRootNode(xmlFragment, schema),
-  );
-  return reattachCommentThreadMarks(pmNode, anchors);
+  try {
+    const marked = carryCommentThreadMarks(
+      fragmentRoot ?? yXmlFragmentToProseMirrorRootNode(xmlFragment, schema),
+      pmNode,
+    );
+    if (marked.textContent === pmNode.textContent) return marked;
+    throw new Error('Carrying the markers changed the text of the page');
+  } catch (error) {
+    const docId = xmlFragment.doc?.getMap(LIFECYCLE_ROOT).get(LINEAGE_DOC_ID_KEY);
+    log.warn({ docId, err: error }, 'Comments left without their page markers');
+    return pmNode;
+  }
 }

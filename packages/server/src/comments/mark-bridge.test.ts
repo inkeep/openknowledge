@@ -1,11 +1,15 @@
 import { COMMENT_THREAD_MARK_NAME, findCommentThreadRange } from '@inkeep/openknowledge-core';
+import { carryCommentThreadMarks } from '@inkeep/openknowledge-core/comments/thread-mark-bridge';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { mdManager, schema } from '../md-manager.ts';
+import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { fragmentHasCommentThreadMark, withPreservedCommentThreadMarks } from './mark-bridge.ts';
+
+vi.mock('@inkeep/openknowledge-core/comments/thread-mark-bridge', { spy: true });
 
 function parse(markdown: string): PmNode {
   return schema.nodeFromJSON(mdManager.parse(markdown));
@@ -119,6 +123,36 @@ describe('withPreservedCommentThreadMarks', () => {
     );
 
     expect(findCommentThreadRange(derived, 'thread-1')).toBeNull();
+  });
+
+  test.each<{ when: string; carry: typeof carryCommentThreadMarks }>([
+    {
+      when: 'throws',
+      carry: () => {
+        throw new Error('planted');
+      },
+    },
+    { when: 'changes a letter of the page', carry: () => parse('Alpha beta gamma deltas.') },
+  ])('an edit gets through without markers when carrying them $when', ({ carry }) => {
+    const warnings: unknown[] = [];
+    const ignore = () => {};
+    const restore = setRuntimeLoggerFactory((name) => ({
+      error: ignore,
+      warn: (_data, message) => warnings.push([name, message]),
+      info: ignore,
+      debug: ignore,
+    }));
+    onTestFinished(() => {
+      setRuntimeLoggerFactory(restore);
+    });
+    vi.mocked(carryCommentThreadMarks).mockImplementationOnce(carry);
+    const { fragment } = fragmentHolding(
+      withThread(parse('Alpha beta gamma.'), 'beta', 'thread-1'),
+    );
+    const edited = parse('Alpha beta gamma delta.');
+
+    expect(withPreservedCommentThreadMarks(fragment, schema, edited)).toBe(edited);
+    expect(warnings).toEqual([['comments.passages', 'Comments left without their page markers']]);
   });
 
   test.each([

@@ -155,7 +155,7 @@ export function createBrowserApi(options: {
   const hostFamilies = options.runtime.createPublicApiFamilies(
     {},
     {
-      comments: { providers: comments },
+      comments: { providers: comments, marksPrivateComments: true },
       bootstrap: readBootstrap,
       slideSource: options.slideSource,
       ...(options.localBrain === undefined ? {} : { localBrain: options.localBrain }),

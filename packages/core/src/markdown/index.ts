@@ -8,7 +8,13 @@ import {
 } from '@handlewithcare/remark-prosemirror';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
-import type { Mark as PmMark, Node as PmNode, Schema } from '@tiptap/pm/model';
+import {
+  Fragment,
+  type MarkType,
+  type Mark as PmMark,
+  type Node as PmNode,
+  type Schema,
+} from '@tiptap/pm/model';
 import type {
   AlignType,
   Blockquote,
@@ -58,6 +64,7 @@ import {
 import { imageWords } from '../comments/leaf-text.ts';
 import type { LinkStyle } from '../extensions/link-fidelity.ts';
 import { renderWikiLink } from '../extensions/wiki-link.ts';
+import { COMMENT_THREAD_MARK_NAME } from '../protocol-version.ts';
 import { serializeWikiEmbed } from '../registry/built-ins.ts';
 import {
   createRegistry,
@@ -176,6 +183,7 @@ function embedWords({ data: { target, alias }, value }: WikiLinkEmbedMdast): str
 
 export class MarkdownManager {
   private schema: Schema;
+  private commentThreadMark: MarkType | undefined;
   private handlers: RemarkProseMirrorOptions['handlers'];
   private pmNodeHandlers: FromProseMirrorOptions<string, string>['nodeHandlers'];
   private pmMarkHandlers: FromProseMirrorOptions<string, string>['markHandlers'];
@@ -194,6 +202,7 @@ export class MarkdownManager {
 
   constructor(options: MarkdownManagerOptions) {
     this.schema = getSchema(options.extensions);
+    this.commentThreadMark = this.schema.marks[COMMENT_THREAD_MARK_NAME];
     this.unknownComponentParse.asSource = options.unknownComponents === 'source';
     this.handlers = buildMdastToPmHandlers(this.schema, this.parseCtx, this.unknownComponentParse);
     this.freshnessHolder.checker = options.deriveStructuralFreshness
@@ -346,7 +355,10 @@ export class MarkdownManager {
   serialize(json: JSONContent, opts?: SerializeCallOptions): string {
     let doc: PmNode;
     try {
-      doc = this.schema.nodeFromJSON(json) as PmNode;
+      const page = this.schema.nodeFromJSON(json) as PmNode;
+      const mark = this.commentThreadMark;
+      const isMarked = mark !== undefined && page.rangeHasMark(0, page.content.size, mark);
+      doc = isMarked ? withoutMark(page, mark) : page;
     } catch (err) {
       const msg = `MarkdownManager.serialize() failed: schema rejected JSONContent (type=${json.type}, childCount=${json.content?.length ?? 0})`;
       throw new Error(msg, { cause: err });
@@ -371,6 +383,12 @@ export class MarkdownManager {
       this.freshnessHolder.checker = heldChecker;
     }
   }
+}
+
+function withoutMark(node: PmNode, mark: MarkType): PmNode {
+  const children = node.content.content.map((child) => withoutMark(child, mark));
+  const bare = node.isText ? node : node.copy(Fragment.fromArray(children));
+  return bare.mark(mark.removeFromSet(node.marks));
 }
 
 const registry = createRegistry();

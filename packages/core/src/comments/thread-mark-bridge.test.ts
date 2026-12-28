@@ -4,12 +4,11 @@ import { Transform } from '@tiptap/pm/transform';
 import { describe, expect, test } from 'vitest';
 import {
   COMMENT_THREAD_MARK_NAME,
-  findCommentThreadRange,
   findCommentThreadRanges,
 } from '../extensions/comment-thread-mark.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import { MarkdownManager } from '../markdown/index.ts';
-import { captureCommentThreadAnchors, reattachCommentThreadMarks } from './thread-mark-bridge.ts';
+import { carryCommentThreadMarks } from './thread-mark-bridge.ts';
 
 const schema = getSchema(sharedExtensions);
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
@@ -18,210 +17,451 @@ function parse(markdown: string): PmNode {
   return schema.nodeFromJSON(mdManager.parse(markdown));
 }
 
-function rangeOf(doc: PmNode, phrase: string, occurrence = 1): { from: number; to: number } {
-  let seen = 0;
-  let found: { from: number; to: number } | null = null;
+function rangeOf(doc: PmNode, phrase: string, occurrence: number): { from: number; to: number } {
+  const places: number[] = [];
   doc.descendants((node, pos) => {
-    if (found !== null || !node.isText || node.text == null) return true;
-    let at = node.text.indexOf(phrase);
-    while (at !== -1) {
-      seen += 1;
-      if (seen === occurrence) {
-        found = { from: pos + at, to: pos + at + phrase.length };
-        return true;
-      }
-      at = node.text.indexOf(phrase, at + 1);
+    if (!node.isText || node.text === undefined) return;
+    for (let at = node.text.indexOf(phrase); at !== -1; at = node.text.indexOf(phrase, at + 1))
+      places.push(pos + at);
+  });
+  const from = places[occurrence - 1];
+  if (from === undefined) throw new Error(`no occurrence ${occurrence} of ${phrase}`);
+  return { from, to: from + phrase.length };
+}
+
+function withThread(doc: PmNode, range: { from: number; to: number }, threadId: string): PmNode {
+  const mark = schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId });
+  return new Transform(doc).addMark(range.from, range.to, mark).doc;
+}
+
+function commented(markdown: string): PmNode {
+  const parts = markdown.split(/[⟦⟧]/);
+  const doc = parse(parts.join(''));
+  return parts.reduce((page, part, i) => {
+    if (i % 2 === 0) return page;
+    const before = parts.slice(0, i).join('');
+    return withThread(page, rangeOf(doc, part, before.split(part).length), 'thread-1');
+  }, doc);
+}
+
+function rebuilt(page: PmNode, markdown: string): PmNode {
+  return carryCommentThreadMarks(page, parse(markdown.replaceAll(/[⟦⟧]/g, '')));
+}
+
+function table(...rows: readonly (readonly string[])[]): string {
+  const [head, ...body] = rows.map((cells) => `| ${cells.join(' | ')} |`);
+  return [head, `|${' --- |'.repeat(rows[0].length)}`, ...body].join('\n');
+}
+
+const week = (number: number, owner: string) =>
+  `## Week ${number}\n\n${table(['Task', 'Owner'], ['Sharing', owner], ['Folders', 'Omar'])}`;
+
+const members = (stateOf: (n: number) => string) =>
+  table(
+    ['Member', 'State'],
+    ...Array.from({ length: 60 }, (_, n) => [`Member ${n % 7} of ${n}`, stateOf(n)]),
+  );
+
+describe('a comment keeps its place when', () => {
+  test.each([
+    {
+      name: 'the next line of a short page changes',
+      before: '1. ⟦Toss the chicken.⟧\n2. Thread onto skewers.\n3. Serve.',
+      after: '1. ⟦Toss the chicken.⟧\n2. Skip the skewers.\n3. Serve.',
+    },
+    {
+      name: 'it is one of many equal words and text is added behind them',
+      before: 'ab ab ab ⟦ab⟧ ab ab',
+      after: 'ab ab ab ⟦ab⟧ ab ab tail.',
+    },
+    {
+      name: 'other words take its place',
+      before: 'The ⟦quick brown⟧ fox jumps over the lazy dog.',
+      after: 'The ⟦swift red⟧ fox jumps over the lazy dog.',
+    },
+    {
+      name: 'another word takes its place at the start of a sentence',
+      before: '⟦Monday⟧ is the day we ship the new site.',
+      after: '⟦Friday⟧ is the day we ship the new site.',
+    },
+    {
+      name: 'its word is doubled',
+      before: 'It is ⟦very⟧ good.',
+      after: 'It is ⟦very very⟧ good.',
+    },
+    {
+      name: 'a letter is typed over the space behind it',
+      before: 'Ria ⟦opens, Bram locks⟧ up.',
+      after: 'Ria ⟦opens, Bram locks⟧sup.',
+    },
+    {
+      name: 'one of its words changes and the dot behind it is not part of it',
+      before: '(Ask ⟦Ana first)⟧. Then go.',
+      after: '(Ask ⟦Ben first)⟧. Then go.',
+    },
+    {
+      name: 'it begins with a space and everything in front of it goes',
+      before: 'Alpha⟦ beta⟧ gamma.',
+      after: '⟦beta⟧ gamma.',
+    },
+    {
+      name: 'one of its two sentences changes',
+      before: 'Intro. ⟦The first point is price. The second point is speed.⟧ The end.',
+      after: 'Intro. ⟦The first point is price. The second point is size.⟧ The end.',
+    },
+    {
+      name: 'its paragraph gets more text on both sides',
+      before: 'We ship ⟦the beta⟧ soon.',
+      after: 'Good news: we ship ⟦the beta⟧ this week, and Dana tells the partners.',
+    },
+    {
+      name: 'its paragraph is wrapped again',
+      before: 'We keep every backup for thirty days. ⟦Refunds are paid⟧\nwithin fourteen days.',
+      after:
+        'We now keep every single backup for thirty days. ⟦Refunds\nare paid⟧ within fourteen days.',
+    },
+    {
+      name: 'its paragraph is cut into bullets',
+      before: 'We ship on Monday. ⟦Dana tells the partners.⟧ Ana prints the badges.',
+      after: '- We ship on Monday\n- ⟦Dana tells the partners⟧\n- Ana prints the badges',
+    },
+    {
+      name: 'its heading is written in capitals',
+      before: '## ⟦Open questions⟧\n\nWho has the keys?',
+      after: '## ⟦OPEN QUESTIONS⟧\n\nNobody knows who has them.',
+    },
+    {
+      name: 'an equal line is added above it',
+      before:
+        'Two people joined.\n\nThe build is slow.\n\n⟦Support is busy.⟧\n\nThe contract ends.',
+      after: 'Support is busy.\n\nTwo people joined.\n\nWe met on Monday.\n\n⟦Support is busy.⟧',
+    },
+    {
+      name: 'all of its line changes but a bold name',
+      before: '- **Sharing** ⟦needs a review⟧\n- **Folders** are done',
+      after: '- **Sharing** ⟦was approved yesterday⟧\n- **Folders** are done',
+    },
+    {
+      name: 'all of its line changes but a name with a wide colon',
+      before: '- 状态：⟦等待批准中⟧\n- 负责人：小王',
+      after: '- 状态：⟦已经全部完成了⟧\n- 负责人：小李',
+    },
+    {
+      name: 'all of its row changes but the first cell',
+      before: table(['Room', 'State'], ['Hall', '⟦open for everyone⟧'], ['Bath', 'done']),
+      after: table(
+        ['Room', 'State'],
+        ['Hall', '⟦closed until further notice⟧'],
+        ['Bath', 'painted'],
+      ),
+    },
+    {
+      name: 'its sentence changes on both sides in a language without spaces',
+      before: '我们保证⟦退款⟧会在十四天内支付。',
+      after: '公司保证⟦退款⟧一定在七天内支付。',
+    },
+    {
+      name: 'its line of code changes and so do most others',
+      before: '```yaml\npreview:\n  replicas: one\n  memory: ⟦512 MB⟧\n  region: north\n```',
+      after:
+        '```yaml\nstaging:\n  nodes: two\n  memory: ⟦1 GB⟧\n  zone: south\n  image: small\n```',
+    },
+    {
+      name: 'the last word of its last line of code changes',
+      before: '```ts\nconst a = 1;\nconst ⟦b = 2;\nconst c = two⟧\n```',
+      after: '```ts\nconst a = 1;\nconst ⟦b = 2;\nconst c = three⟧\n```',
+    },
+    {
+      name: 'a line with the same ending is added below it and the line above changes',
+      before: 'Updated Monday.\n\nShip the app by ⟦Friday⟧.\n\nQuestions go to Ana.',
+      after:
+        'Updated Tuesday.\n\nShip the app by ⟦Friday⟧.\n\nShip the docs by Friday.\n\nQuestions go to Ana.',
+    },
+    {
+      name: 'it covers two lines and the code below them repeats the second',
+      before: '```ts\n⟦const a = 1;\nsave();⟧\nreturn a;\n```',
+      after: '```ts\n⟦const a = 1;\nsave();⟧\nconst b = 2;\nsave();\nreturn b;\n```',
+    },
+    {
+      name: 'it covers two lines and a rewrite below them ends like the second',
+      before: '```ts\n⟦start()\nfinish()⟧\nold()\n```',
+      after: '```ts\n⟦start()\nfinish()⟧ // done\nrestart()\nfinish()\n```',
+    },
+    {
+      name: 'a line that differs only in letter case is added below it and the line above changes',
+      before: 'Updated Monday.\n\nShip the APP by ⟦Friday⟧.\n\nQuestions go to Ana.',
+      after:
+        'Updated Tuesday.\n\nShip the APP by ⟦Friday⟧.\n\nShip the app by Friday.\n\nQuestions go to Ana.',
+    },
+    {
+      name: 'its line trades places and another word on it changes case',
+      before: '⟦Open⟧ urgent billing issue.\n\nOpen overdue access issue.',
+      after: 'Open overdue access issue.\n\n⟦Open⟧ Urgent billing issue.',
+    },
+    {
+      name: 'another line repeats the old code with a lowercase identifier',
+      before: '```ts\nif (⟦ADMIN⟧) allow()\n```',
+      after: '```ts\nif (⟦ADMIN⟧) audit()\nif (admin) allow()\n```',
+    },
+    {
+      name: 'its line trades places with one that begins alike',
+      before: '⟦Open⟧ urgent billing issue.\n\nOpen overdue access issue.',
+      after: 'Open overdue access issue.\n\n⟦Open⟧ urgent billing issue.',
+    },
+    {
+      name: 'its line trades places with one that ends alike',
+      before: 'Urgent billing issue is open\n\nOverdue access issue is ⟦open⟧',
+      after: 'Overdue access issue is ⟦open⟧\n\nUrgent billing issue is open',
+    },
+    {
+      name: 'its line of code moves',
+      before: '```ts\nconst min = 1;\nconst max = ⟦5⟧;\nstart(min, max);\n```',
+      after:
+        '```ts\nconst max = ⟦5⟧;\nconst min = 1;\nconst step = 2;\nstart(min, max, step);\n```',
+    },
+    {
+      name: 'its row moves to the others of its type',
+      before: table(
+        ['Type', 'Task', 'Owner'],
+        ['Bug', 'Fix the login', 'Ana'],
+        ['Idea', 'Add a map', 'Ben'],
+        ['Task', 'Water the plants', 'Eve'],
+        ['Bug', 'Clean the export', '⟦Cy⟧'],
+      ),
+      after: table(
+        ['Type', 'Task', 'Owner'],
+        ['Bug', 'Fix the login', 'Ana'],
+        ['Bug', 'Clean the export', '⟦Cy⟧'],
+        ['Idea', 'Add a map', 'Ben'],
+        ['Task', 'Water the plants', 'Eve'],
+      ),
+    },
+    {
+      name: 'two weeks trade the owners of a task',
+      before: `${week(47, '⟦Ana⟧')}\n\n${week(46, 'Mei')}`,
+      after: `${week(47, '⟦Mei⟧')}\n\n${week(46, 'Ana')}`,
+    },
+    {
+      name: 'its state passes on to the next entry',
+      before:
+        '**Login**\n\n- Owner: Bob\n- State: ⟦in review⟧\n\n**Search**\n\n- Owner: Mei\n- State: open',
+      after:
+        '**Login**\n\n- Owner: Bob\n- State: ⟦done⟧\n\n**Search**\n\n- Owner: Mei\n- State: in review',
+    },
+    {
+      name: 'its week is copied to the top and the old one is edited',
+      before: '# Log\n\n## ⟦Week 47⟧\n\n- Update the mentions page\n- Check the icons page',
+      after:
+        '# Log\n\n## Week 48\n\n- Update the mentions page\n- Check the icons page\n\n## ⟦Week 47⟧\n\n- Update the mentions export\n- Check the icons page',
+    },
+    {
+      name: 'it runs over two paragraphs and a line is added above them',
+      before: 'Hello.\n\nWe ship ⟦on Monday.⟧\n\n⟦Dana tells⟧ the partners.',
+      after: 'Hello.\n\nThanks.\n\nWe ship ⟦on Monday.⟧\n\n⟦Dana tells⟧ the partners, then Ana.',
+    },
+    {
+      name: 'a word is replaced on every line of a long table',
+      before: members((n) => (n === 31 ? '⟦active⟧ since May' : 'active since May')),
+      after: members((n) => (n === 31 ? '⟦active⟧ since June' : 'active since June')),
+    },
+  ])('$name', ({ before, after }) => {
+    const page = commented(before);
+
+    expect(findCommentThreadRanges(page)).not.toEqual([]);
+    expect(findCommentThreadRanges(rebuilt(page, after))).toEqual(
+      findCommentThreadRanges(commented(after)),
+    );
+  });
+
+  test.each([
+    { side: 'before', pageOf: (typed: string) => `Sit down, ${typed}⟦they tell you⟧ later.` },
+    { side: 'after', pageOf: (typed: string) => `Sit down, ⟦they tell you⟧${typed} later.` },
+  ])('someone types right $side it, letter by letter', ({ pageOf }) => {
+    const text = 'in the big hall ';
+    let page = commented(pageOf(''));
+    for (let typed = 1; typed <= text.length; typed += 1) {
+      const after = pageOf(text.slice(0, typed));
+      page = rebuilt(page, after);
+      expect(findCommentThreadRanges(page), after).toEqual(
+        findCommentThreadRanges(commented(after)),
+      );
     }
-    return true;
   });
-  if (found === null) throw new Error(`no occurrence ${occurrence} of ${JSON.stringify(phrase)}`);
-  return found;
-}
+});
 
-function withThread(doc: PmNode, phrase: string, threadId: string, occurrence = 1): PmNode {
-  const { from, to } = rangeOf(doc, phrase, occurrence);
-  const transform = new Transform(doc);
-  transform.addMark(from, to, schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId }));
-  return transform.doc;
-}
+describe('a comment is on no words when', () => {
+  test.each([
+    {
+      name: 'its word is deleted',
+      before: 'We ship the ⟦new⟧ site on Monday.',
+      after: 'We ship the site on Monday.',
+    },
+    {
+      name: 'nothing of its page is left',
+      before: 'The ⟦quick brown fox⟧ jumps over the lazy dog.',
+      after: 'Entirely different prose.',
+    },
+    {
+      name: 'its line is deleted and another one has the same words',
+      before: 'First mentions the ⟦target phrase⟧ here.\n\nSecond mentions the target phrase too.',
+      after: 'Second mentions the target phrase too.',
+    },
+    {
+      name: 'its line is deleted, the next one begins alike and a later one changes',
+      before: '- Call ⟦the bank⟧ about the loan\n- Call the bank about the card\n- Lunch at noon',
+      after: '- Call the bank about the card\n- Lunch at one',
+    },
+    {
+      name: 'a new paragraph separates the words around its deleted value',
+      before: 'Alpha ⟦target⟧ Omega.',
+      after: 'Alpha\n\nA separate announcement.\n\nOmega.',
+    },
+    {
+      name: 'its table cell is emptied and the next one filled',
+      before: '| Room | State | Owner |\n|---|---|---|\n| Hall | ⟦closed⟧ | |',
+      after: '| Room | State | Owner |\n|---|---|---|\n| Hall | | Alice |',
+    },
+    {
+      name: 'its cell and the start of the next one change',
+      before: '| Room | State | Owner |\n|---|---|---|\n| Hall | ⟦closed⟧ | Bob |',
+      after: '| Room | State | Owner |\n|---|---|---|\n| Hall | done | Alice Bob |',
+    },
+    {
+      name: 'another task takes its place',
+      before: '- Paint the ⟦fence⟧\n- Mow the lawn',
+      after: '- Order the chairs\n- Mow the lawn',
+    },
+    {
+      name: 'a very long text takes the place of its word',
+      before: 'Alpha ⟦beta⟧ gamma.',
+      after: `Alpha ${'and then something else happened '.repeat(12)}gamma.`,
+    },
+    {
+      name: 'the first of two equal lines had it and one of them is deleted',
+      before: '- ⟦hi⟧\n- hi',
+      after: '- hi',
+    },
+    {
+      name: 'the last of three equal lines had it and one of them is deleted',
+      before: '- hi\n- hi\n- ⟦hi⟧',
+      after: '- hi\n- hi',
+    },
+    {
+      name: 'one new line is equally like its line and the next one',
+      before: 'Notes.\n\n⟦Ask Ana for the keys.⟧\n\nAsk Ben for the keys.\n\nLunch is booked.',
+      after: 'Notes.\n\nAsk Mei for the keys.\n\nLunch is booked.',
+    },
+    {
+      name: 'its state passes on to the next entry and nothing else tells the two apart',
+      before: '## Login\n\n**State:** ⟦in review⟧\n\n## Search\n\n**State:** open',
+      after: '## Login\n\n**State:** done\n\n## Search\n\n**State:** in review',
+    },
+  ])('$name', ({ before, after }) => {
+    const page = commented(before);
 
-function threadText(doc: PmNode, threadId: string): string | null {
-  const range = findCommentThreadRange(doc, threadId);
-  return range === null ? null : doc.textBetween(range.from, range.to);
-}
+    expect(findCommentThreadRanges(page)).not.toEqual([]);
+    expect(rebuilt(page, after).toJSON()).toEqual(parse(after).toJSON());
+  });
+});
 
-function rebuild(markedOld: PmNode, newMarkdown: string): PmNode {
-  return reattachCommentThreadMarks(parse(newMarkdown), captureCommentThreadAnchors(markedOld));
-}
+test.each(['Alpha ⟦beta ⟧gamma.', 'Alpha⟦ beta⟧ gamma.', 'Alpha ⟦be⟧ta gamma.', 'Alpha⟦ ⟧beta.'])(
+  'a rebuild that changes nothing leaves a comment on exactly its letters: %s',
+  (markdown) => {
+    const page = commented(markdown);
 
-describe('capture', () => {
-  test('captures the quoted passage and its surrounding context per thread', () => {
-    const marked = withThread(parse('Alpha beta gamma delta.'), 'beta gamma', 'thread-1');
+    expect(rebuilt(page, markdown).toJSON()).toEqual(page.toJSON());
+  },
+);
 
-    expect(captureCommentThreadAnchors(marked)).toEqual([
-      {
-        threadId: 'thread-1',
-        quote: 'beta gamma',
-        prefix: 'Alpha ',
-        suffix: ' delta.',
-        uniqueInSource: true,
-      },
+test.each([
+  { on: 'only a mention', page: 'Ask <@usr_7km2xp9qa4ls> first.', kept: [] },
+  {
+    on: 'three paragraphs with a mention between them',
+    page: 'Alpha.\n\n<@usr_7km2xp9qa4ls>\n\nBeta.',
+    kept: ['Alpha.', 'Beta.'],
+  },
+  {
+    on: 'a mention at the top of the page and the words below it',
+    page: '<@usr_7km2xp9qa4ls>\n\nAlpha.',
+    kept: ['Alpha.'],
+  },
+])('a comment on $on leaves the page as it is when another line changes', ({ page, kept }) => {
+  const doc = parse(`${page}\n\nMore.`);
+  const range =
+    kept.length === 0 ? { from: 5, to: 6 } : { from: 1, to: rangeOf(doc, 'More.', 1).from - 2 };
+  const marked = withThread(doc, range, 'thread-1');
+  expect(findCommentThreadRanges(marked)).toHaveLength(kept.length + 1);
+  const next = `${page}\n\nMore of it.\n`;
+
+  const after = rebuilt(marked, next);
+
+  expect(mdManager.serialize(after.toJSON())).toBe(next);
+  expect(findCommentThreadRanges(after).map(({ from, to }) => after.textBetween(from, to))).toEqual(
+    kept,
+  );
+});
+
+test('three thousand comments keep their places in a long table that gets a column', () => {
+  const orders = Array.from({ length: 3_000 }, (_, n) => [
+    `Order ${n}`,
+    `Customer ${n * 7} wants ${n % 40} chairs and two tables by the window, paid in advance.`,
+  ]);
+  const tableOf = (rows: readonly (readonly string[])[]) =>
+    schema.node('doc', null, [
+      schema.node(
+        'table',
+        null,
+        rows.map((cells) =>
+          schema.node(
+            'tableRow',
+            null,
+            cells.map((text) =>
+              schema.node('tableCell', null, [schema.node('paragraph', null, [schema.text(text)])]),
+            ),
+          ),
+        ),
+      ),
     ]);
+  const page = new Transform(tableOf(orders));
+  page.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text?.startsWith('Customer')) return;
+    const threadId = node.text.split(' ')[1];
+    page.addMark(pos, pos + 8, schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId }));
   });
-
-  test('records that a repeated passage was already ambiguous in the source', () => {
-    const marked = withThread(parse('One target here.\n\nTwo target there.'), 'target', 'thread-1');
-
-    expect(captureCommentThreadAnchors(marked)[0]?.uniqueInSource).toBe(false);
-  });
-
-  test('captures each thread separately when several passages are commented', () => {
-    const once = withThread(parse('Alpha beta.\n\nGamma delta.'), 'Alpha', 'thread-1');
-    const twice = withThread(once, 'delta', 'thread-2');
-
-    expect(captureCommentThreadAnchors(twice).map((a) => [a.threadId, a.quote])).toEqual([
-      ['thread-1', 'Alpha'],
-      ['thread-2', 'delta'],
+  const customers = (doc: PmNode) =>
+    findCommentThreadRanges(doc).map(({ threadId, to }) => [
+      threadId,
+      doc.textBetween(to, to + 1 + threadId.length),
     ]);
-  });
 
-  test('a document with no thread marks captures nothing', () => {
-    expect(captureCommentThreadAnchors(parse('Alpha beta gamma.'))).toEqual([]);
-  });
+  const after = carryCommentThreadMarks(
+    page.doc,
+    tableOf(orders.map((cells) => [...cells, 'Open'])),
+  );
+
+  expect(customers(page.doc)).toHaveLength(3_000);
+  expect(customers(after)).toEqual(customers(page.doc));
 });
 
-describe('reattach after a rebuild', () => {
-  test('an unchanged rebuild puts the mark back on the same words', () => {
-    const source = 'Alpha beta gamma delta.';
-    const marked = withThread(parse(source), 'beta gamma', 'thread-1');
+test('every comment of a page is carried, and none of them reaches the Markdown', () => {
+  const doc = parse('Alpha beta.\n\nGamma delta.');
+  const page = withThread(
+    withThread(doc, rangeOf(doc, 'Alpha', 1), 'thread-1'),
+    rangeOf(doc, 'delta', 1),
+    'thread-2',
+  );
+  const next = 'Alpha beta.\n\nGamma delta.\n\nMore.\n';
 
-    expect(threadText(rebuild(marked, source), 'thread-1')).toBe('beta gamma');
-  });
+  const after = rebuilt(page, next);
 
-  test('an edit in another block leaves the mark on its own words', () => {
-    const marked = withThread(
-      parse('Intro paragraph.\n\nAlpha beta gamma delta.'),
-      'beta gamma',
-      'thread-1',
-    );
-
-    const rebuilt = rebuild(marked, 'Rewritten intro.\n\nAlpha beta gamma delta.');
-
-    expect(threadText(rebuilt, 'thread-1')).toBe('beta gamma');
-  });
-
-  test('an edit inside the same block but outside the range keeps the mark', () => {
-    const marked = withThread(parse('Alpha beta gamma delta.'), 'beta gamma', 'thread-1');
-
-    const rebuilt = rebuild(marked, 'Alpha beta gamma delta epsilon.');
-
-    expect(threadText(rebuilt, 'thread-1')).toBe('beta gamma');
-  });
-
-  test('every thread in a multi-thread document is reattached', () => {
-    const once = withThread(parse('Alpha beta.\n\nGamma delta.'), 'Alpha', 'thread-1');
-    const marked = withThread(once, 'delta', 'thread-2');
-
-    const rebuilt = rebuild(marked, 'Alpha beta.\n\nGamma delta.\n\nA new closing line.');
-
-    expect(threadText(rebuilt, 'thread-1')).toBe('Alpha');
-    expect(threadText(rebuilt, 'thread-2')).toBe('delta');
-  });
-
-  test('a structured replacement of the passage carries the mark to the replacement', () => {
-    const marked = withThread(
-      parse('The quick brown fox jumps over the lazy dog.'),
-      'quick brown fox',
-      'thread-1',
-    );
-
-    const rebuilt = rebuild(marked, 'The swift red hound jumps over the lazy dog.');
-
-    expect(threadText(rebuilt, 'thread-1')).toBe('swift red hound');
-  });
-
-  test('a passage that moves to another block follows its own words', () => {
-    const marked = withThread(
-      parse('Alpha beta gamma delta.\n\nSecond block.'),
-      'beta gamma',
-      'thread-1',
-    );
-
-    const rebuilt = rebuild(marked, 'Second block.\n\nAlpha beta gamma delta.');
-
-    expect(threadText(rebuilt, 'thread-1')).toBe('beta gamma');
-  });
-});
-
-describe('refusing to guess', () => {
-  test('deleting the commented passage leaves no mark', () => {
-    const marked = withThread(
-      parse('The quick brown fox jumps over the lazy dog.'),
-      'quick brown fox',
-      'thread-1',
-    );
-
-    const rebuilt = rebuild(marked, 'Nothing of the original sentence survives here.');
-
-    expect(findCommentThreadRanges(rebuilt)).toEqual([]);
-  });
-
-  test('deleting the passage while identical words survive elsewhere leaves no mark', () => {
-    const marked = withThread(
-      parse('First mentions the target phrase here.\n\nSecond mentions the target phrase too.'),
-      'target phrase',
-      'thread-1',
-    );
-
-    const rebuilt = rebuild(marked, 'Second mentions the target phrase too.');
-
-    expect(findCommentThreadRanges(rebuilt)).toEqual([]);
-  });
-
-  test('indistinguishable repeated text leaves no mark rather than picking an occurrence', () => {
-    const repeated = Array.from({ length: 40 }, () => 'ab').join(' ');
-    const marked = withThread(parse(repeated), 'ab', 'thread-1', 10);
-
-    const rebuilt = rebuild(marked, `${repeated} tail.`);
-
-    expect(findCommentThreadRanges(rebuilt)).toEqual([]);
-  });
-
-  test('repeated text with distinguishable context resolves to the right occurrence', () => {
-    const source = 'Alpha marker one.\n\nBeta marker two.';
-    const marked = withThread(parse(source), 'marker', 'thread-1', 2);
-
-    const rebuilt = rebuild(marked, 'Alpha marker one.\n\nBeta marker two.\n\nTail.');
-
-    expect(findCommentThreadRange(rebuilt, 'thread-1')).toEqual({
-      threadId: 'thread-1',
-      ...rangeOf(rebuilt, 'marker', 2),
-    });
-  });
-});
-
-describe('documents without thread marks', () => {
-  test('reattach returns the parsed node untouched when there is nothing to reattach', () => {
-    const parsed = parse('Alpha beta gamma.');
-
-    expect(reattachCommentThreadMarks(parsed, [])).toBe(parsed);
-  });
-
-  test('reattach returns the parsed node untouched when no anchor can be placed', () => {
-    const marked = withThread(parse('Alpha beta gamma.'), 'beta', 'thread-1');
-    const parsed = parse('Entirely different prose.');
-
-    expect(reattachCommentThreadMarks(parsed, captureCommentThreadAnchors(marked))).toBe(parsed);
-  });
-});
-
-describe('markdown stays free of thread metadata', () => {
-  test('a rebuilt document with a reattached mark serializes to the input markdown', () => {
-    const source = 'Alpha beta gamma delta.';
-    const marked = withThread(parse(source), 'beta gamma', 'thread-1');
-    const rebuilt = rebuild(marked, source);
-
-    expect(findCommentThreadRange(rebuilt, 'thread-1')).not.toBeNull();
-    expect(mdManager.serialize(rebuilt.toJSON())).toBe(mdManager.serialize(parse(source).toJSON()));
-  });
+  expect(
+    findCommentThreadRanges(after).map(({ threadId, from, to }) => [
+      threadId,
+      after.textBetween(from, to),
+    ]),
+  ).toEqual([
+    ['thread-1', 'Alpha'],
+    ['thread-2', 'delta'],
+  ]);
+  expect(mdManager.serialize(after.toJSON())).toBe(next);
 });

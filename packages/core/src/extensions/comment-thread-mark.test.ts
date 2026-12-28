@@ -205,9 +205,34 @@ describe('the mark survives Yjs replication', () => {
 });
 
 describe('markdown serialization carries no thread metadata', () => {
-  test('a commented range serializes as plain text', () => {
-    const marked = commentThread(stateFor('The quick brown fox.'), 5, 10, 'thread-1');
-    expect(mdManager.serialize(marked.doc.toJSON()).trim()).toBe('The quick brown fox.');
+  const pageWriter = new MarkdownManager({
+    extensions: sharedExtensions,
+    deriveStructuralFreshness: true,
+  });
+
+  test.each([
+    { on: 'a sentence', markdown: 'The quick brown fox.\n', words: 'quick' },
+    { on: 'a note box', markdown: '> [!NOTE]\n> Keep the key safe.\n', words: 'the key' },
+    {
+      on: 'a component around one paragraph',
+      markdown: '<Callout>\nKeep the key safe.\n</Callout>\n',
+      words: 'the key',
+    },
+    {
+      on: 'part of a bare link',
+      markdown: 'See https://example.com/keys today.\n',
+      words: 'example',
+    },
+  ])('a comment on $on leaves the Markdown as it was', ({ markdown, words }) => {
+    const plain = stateFor(markdown);
+    let from = -1;
+    plain.doc.descendants((node, pos) => {
+      if (node.isText && node.text?.includes(words)) from = pos + node.text.indexOf(words);
+    });
+    const marked = commentThread(plain, from, from + words.length, 'thread-1');
+
+    expect(markedText(marked.doc, 'thread-1')).toBe(words);
+    expect(pageWriter.serialize(marked.doc.toJSON())).toBe(markdown);
   });
 
   test('a thread split across table cells keeps every piece, and quotes them all in order', () => {
