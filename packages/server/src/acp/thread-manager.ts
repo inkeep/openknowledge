@@ -6052,6 +6052,7 @@ export class AcpThreadManager {
       ),
       this.launchWarmupStopped(),
     ]);
+    await this.persistence.whenAllIdle();
   }
 
   private killGraceAtShutdown(threadId: string): number {

@@ -317,6 +317,16 @@ export class ThreadPersistenceStore {
     return this.savedLogs.get(threadId)?.tail ?? Promise.resolve();
   }
 
+  async whenAllIdle(): Promise<void> {
+    const running = () =>
+      [...this.savedLogs.values()].flatMap(({ tail, removal }) => [tail, removal]);
+    let awaited: Promise<unknown>[];
+    do {
+      awaited = running();
+      await Promise.allSettled(awaited);
+    } while (running().some((work, i) => work !== awaited[i]));
+  }
+
   async scan(reads: ThreadMetaReads = {}): Promise<PersistedThreadMeta[]> {
     const metas: PersistedThreadMeta[] = [];
     const seen = new Set<string>();

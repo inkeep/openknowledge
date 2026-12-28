@@ -1,10 +1,15 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getLogger } from '../logger.ts';
-import { type PersistedThreadMeta, ThreadPersistenceStore } from './thread-persistence.ts';
+import { makeManager } from './thread-manager.test-helper.ts';
+import {
+  acpThreadsDir,
+  type PersistedThreadMeta,
+  ThreadPersistenceStore,
+} from './thread-persistence.ts';
 
 const gates = vi.hoisted(() => ({
   rename: Promise.resolve(),
@@ -124,4 +129,53 @@ test('appends queued behind a failed one never land, even once the disk has room
     { threadId: T1, failure: { reason: 'disk-full', since: expect.any(Number) } },
   ]);
   expect(existsSync(store.eventsPath(T1))).toBe(false);
+});
+
+test('the chat manager has ended only once a mode picked on a closed chat is saved and no save is still under way', async () => {
+  const localDir = mkdtempSync(join(tmpdir(), 'acp-persist-ordering-'));
+  dirs.push(localDir);
+  const store = new ThreadPersistenceStore({ primaryDir: localDir, log });
+  await store.init();
+  await store.writeMeta(T1, {
+    ...meta,
+    info: {
+      ...info,
+      modes: {
+        currentModeId: 'ask',
+        availableModes: [
+          { id: 'ask', name: 'Ask' },
+          { id: 'plan', name: 'Plan' },
+        ],
+      },
+    },
+  });
+  const manager = makeManager(localDir, localDir);
+  await manager.init();
+
+  await Promise.all([
+    manager.setMode(T1, 'plan'),
+    manager.destroy().then(() => gates.fsOrder.push('ended')),
+  ]);
+
+  expect(gates.fsOrder.slice(-2)).toEqual(['renamed', 'ended']);
+  const [saved] = await store.scan();
+  expect(saved?.info.modes?.currentModeId).toBe('plan');
+});
+
+test('a chat deleted right before the chat manager ends is gone from the disk once it has ended', async () => {
+  const localDir = mkdtempSync(join(tmpdir(), 'acp-persist-ordering-'));
+  dirs.push(localDir);
+  const store = new ThreadPersistenceStore({ primaryDir: localDir, log });
+  await store.init();
+  store.appendEvents(T1, [{ kind: 'user_message', content: 'm0', ts: 0 }]);
+  await store.writeMeta(T1, meta);
+  const manager = makeManager(localDir, localDir);
+  await manager.init();
+
+  const deleting = manager.deleteThread(T1);
+  await manager.destroy();
+  const left = readdirSync(acpThreadsDir(localDir));
+
+  expect(left).toEqual([]);
+  await deleting;
 });
