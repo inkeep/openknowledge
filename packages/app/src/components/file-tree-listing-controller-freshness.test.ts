@@ -706,6 +706,42 @@ describe('FileTreeListingController after a folder write', () => {
     expect(paths()).toEqual(['Welcome.md']);
   });
 
+  test('a next page asked for while its folder is being read again is read once, after the last of those reads', async () => {
+    const { controller, paths, takeRequest } = startListing({ pageSize: 1 });
+    const replyToRoot = await takeRequest('');
+    await replyToRoot(page([document('a.md')], 1, 'page-2 of 1'));
+
+    controller.handleFilesChanged(['']);
+    const replyToReread = await takeRequest('');
+    controller.loadMore('');
+    controller.loadMore('');
+    controller.handleFilesChanged(['']);
+    await replyToReread(page([document('a.md')], 2, 'page-2 of 2'));
+    const replyToLastReread = await takeRequest('');
+    await replyToLastReread(page([document('a.md')], 3, 'page-2 of 3'));
+
+    const replyToNextPage = await takeRequest('', 'page-2 of 3');
+    await replyToNextPage(page([document('b.md')], 3, 'page-3 of 3'));
+    expect(paths()).toEqual(['a.md', 'b.md']);
+    await expect(takeRequest('')).rejects.toThrow('Expected a listing request');
+  });
+
+  test('a next page asked for during a read is forgotten when that read brings the whole folder', async () => {
+    const { controller, takeRequest } = startListing({ pageSize: 1 });
+    const replyToRoot = await takeRequest('');
+    await replyToRoot(page([document('a.md')], 1, 'page-2 of 1'));
+
+    controller.handleFilesChanged(['']);
+    const replyToReread = await takeRequest('');
+    controller.loadMore('');
+    await replyToReread(page([document('a.md')], 2, null));
+
+    controller.handleFilesChanged(['']);
+    const replyToLaterRead = await takeRequest('');
+    await replyToLaterRead(page([document('a.md')], 3, 'page-2 of 3'));
+    await expect(takeRequest('')).rejects.toThrow('Expected a listing request');
+  });
+
   test('reads a folder afresh when its next page, requested before the folder was named again, comes back missing', async () => {
     const { controller, paths, takeRequest } = startListing({ pageSize: 1 });
     const welcome = document('Welcome.md');

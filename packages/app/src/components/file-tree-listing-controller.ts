@@ -237,6 +237,7 @@ export class FileTreeListingController {
   #folders = new Map<string, FileEntry>();
   readonly #directories = new Map<string, DirectoryMeta>();
   readonly #inflight = new Map<string, InflightRequest>();
+  readonly #nextPagesOwed = new Set<string>();
   readonly #optimisticAdds = new Map<string, number>();
   readonly #emptyVisibleAutoPages = new Map<string, number>();
   readonly #prefetched = new Map<string, PrefetchedWindow>();
@@ -340,6 +341,7 @@ export class FileTreeListingController {
     this.#active = null;
     for (const request of this.#inflight.values()) request.controller.abort();
     this.#inflight.clear();
+    this.#nextPagesOwed.clear();
     this.#discardPrefetches();
     this.#directories.clear();
     this.#clearRetry();
@@ -500,8 +502,10 @@ export class FileTreeListingController {
     this.#evictToBudget();
   }
 
-  loadMore(folderTreePath: string): void {
-    void this.#loadNextPage(folderPathOfTreeDirectory(folderTreePath));
+  loadMore(folderTreePath: string, cameIntoView = true): void {
+    const path = folderPathOfTreeDirectory(folderTreePath);
+    if (!cameIntoView && this.#missesNextPage(path)) return;
+    void this.#loadNextPage(path);
   }
 
   handleFilesChanged(dirs: readonly string[] | undefined): void {
@@ -1104,6 +1108,7 @@ export class FileTreeListingController {
     this.#directories.delete(this.#directoryKey(path));
     this.#inflight.get(path)?.controller.abort();
     this.#inflight.delete(path);
+    this.#nextPagesOwed.delete(path);
     this.#settleRereads(path, Number.POSITIVE_INFINITY);
     this.#discardPrefetch(path);
     this.#prefetchFailedAt.delete(path);
@@ -1274,7 +1279,8 @@ export class FileTreeListingController {
   async #loadWindow(path: string, kind: 'first' | 'refresh'): Promise<void> {
     const cutsOffNextPage = this.#inflight.get(path)?.kind === 'more';
     await this.#readWindow(path, kind);
-    const wantsNextPage = cutsOffNextPage || this.#missesNextPage(path);
+    const wantsNextPage =
+      cutsOffNextPage || this.#nextPagesOwed.has(path) || this.#missesNextPage(path);
     if (wantsNextPage && !this.#directory(path)?.stale) await this.#loadNextPage(path);
   }
 
@@ -1612,8 +1618,15 @@ export class FileTreeListingController {
   async #loadNextPage(path: string, restarts = 0): Promise<void> {
     const meta = this.#directory(path);
     const cursor = meta?.cursors.at(-1);
-    if (meta === undefined || !cursor || this.#inflight.has(path)) return;
+    if (meta === undefined || !cursor) {
+      this.#nextPagesOwed.delete(path);
+      return;
+    }
+    const inflight = this.#inflight.get(path);
+    if (inflight?.kind === 'refresh') this.#nextPagesOwed.add(path);
+    if (inflight !== undefined) return;
     if (this.#refusalTimer !== null && this.#refused.has(path)) return;
+    this.#nextPagesOwed.delete(path);
     const controller = new AbortController();
     const request: InflightRequest = { kind: 'more', controller, rerun: false };
     this.#inflight.set(path, request);

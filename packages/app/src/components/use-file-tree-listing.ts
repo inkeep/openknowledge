@@ -129,7 +129,7 @@ export interface FileTreeListingHandle {
   truncatedShownCount: number | null;
   observeExpandedFolderPaths(paths: readonly string[]): void;
   ensureDirectoriesLoaded(folderPaths: readonly string[]): void;
-  loadMore(folderTreePath: string): void;
+  loadMore(folderTreePath: string, cameIntoView?: boolean): void;
   prefetchFolder(folderTreePath: string): void;
   directoriesWithMore: ReadonlySet<string>;
   loadingDirectories: ReadonlySet<string>;
@@ -244,7 +244,7 @@ export function useFileTreeListing({
     truncatedShownCount: snapshot.truncatedShownCount,
     observeExpandedFolderPaths: (paths) => controller.observeExpandedFolderPaths(paths),
     ensureDirectoriesLoaded: (folderPaths) => controller.ensureDirectoriesLoaded(folderPaths),
-    loadMore: (folderTreePath) => controller.loadMore(folderTreePath),
+    loadMore: (folderTreePath, cameIntoView) => controller.loadMore(folderTreePath, cameIntoView),
     prefetchFolder: (folderTreePath) => controller.prefetchFolder(folderTreePath),
     directoriesWithMore: snapshot.directoriesWithMore,
     loadingDirectories: snapshot.loadingDirectories,

@@ -37,6 +37,7 @@ import {
   treeRoot,
 } from './file-tree-changes.test-helper';
 import {
+  anotherPersonTrashes,
   eventually,
   HIGHLIGHTED_NAME_COLOR,
   markHighlightedNames,
@@ -94,6 +95,13 @@ const outOfStorage: ChangeAnswer = () => {
 
 const nameUsed: ChangeAnswer = () =>
   publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'File already exists.');
+
+function takenNotice() {
+  return page
+    .getByRole('region', { name: 'Notifications', exact: true })
+    .getByText(/already exists/)
+    .first();
+}
 
 async function nameFieldReady(name: string): Promise<void> {
   await expect.element(nameField(name)).toBeVisible();
@@ -1081,6 +1089,83 @@ test('a rename types over the whole name after select all, and canceling it clea
   expect(sentPaths('rename')).toEqual([]);
 });
 
+test.for([
+  {
+    item: 'New file',
+    suggested: 'Untitled.md',
+    typed: 'source',
+    taken: 'source.md',
+    next: 'Plan.md',
+  },
+  { item: 'New folder', suggested: 'New Folder', typed: 'v1.2', taken: 'v1.2', next: 'Plan' },
+] as const)(
+  'after $item, a taken name stays selected and marked as taken for the next attempt',
+  async ({ item, suggested, typed, taken, next }) => {
+    const { sentPaths } = await openFilesWindow({ documents: [...documents, 'v1.2/draft.md'] });
+    await toolbar(item).click();
+    await nameFieldReady(suggested);
+    await userEvent.keyboard(`${typed}{Enter}`);
+    await expect.element(takenNotice()).toBeVisible();
+    const field = nameField(suggested);
+    expect(field.element()).toHaveValue(taken);
+    await expect
+      .element(field)
+      .toHaveAccessibleDescription('Something with that name already exists.');
+    await expect.element(field).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.keyboard('{Enter}Plan');
+    expect(field.element()).toHaveValue(next);
+    await expect.element(field).toHaveAttribute('aria-invalid', 'false');
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => sentPaths(item === 'New file' ? 'create' : 'create folder'))
+      .toEqual([next]);
+  },
+);
+
+test('a full file name typed over a taken one replaces its extension too', async () => {
+  const { sentPaths } = await openFilesWindow({
+    documents,
+    items: [assetItem('data.csv')],
+  });
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await userEvent.keyboard('data.csv{Enter}');
+  await expect.element(takenNotice()).toBeVisible();
+  const field = nameField('Untitled.md');
+  await userEvent.keyboard('other.csv');
+  expect(field.element()).toHaveValue('other.csv');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => sentPaths('create')).toEqual(['other.csv']);
+});
+
+test.for([
+  { outcome: 'leaving the field gives the new page up', enter: false, created: ['Plan.md'] },
+  { outcome: 'Enter creates the page', enter: true, created: ['source.md', 'Plan.md'] },
+])('once a taken name is free again, $outcome', async ({ enter, created }) => {
+  const { files, sentPaths } = await openFilesWindow({ documents });
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await userEvent.keyboard('source{Enter}');
+  await expect.element(takenNotice()).toBeVisible();
+  const field = nameField('Untitled.md');
+  anotherPersonTrashes(files, 'source.md');
+  await expect.element(row('source.md')).not.toBeInTheDocument();
+  await expect.element(field).toHaveValue('source.md');
+
+  if (enter) await userEvent.keyboard('{Enter}');
+  else await row('notes').click();
+  await expect.element(field).not.toBeInTheDocument();
+  if (!enter) await expect.element(row('source.md')).not.toBeInTheDocument();
+
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await nameField('Untitled.md').fill('Plan');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => sentPaths('create').map((path) => path.replace('notes/', '')))
+    .toEqual(created);
+});
+
 test('a name already used in the folder keeps the name field open, says so and sends nothing, on a click on the folder and on Enter', async () => {
   const { sentPaths } = await openFilesWindow({ documents });
   await chooseFromRowMenu('notes', 'New file');
@@ -1088,7 +1173,7 @@ test('a name already used in the folder keeps the name field open, says so and s
 
   for (const leave of [() => row('notes').click(), () => userEvent.keyboard('{Enter}')]) {
     await leave();
-    await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+    await expect.element(takenNotice()).toBeVisible();
     await expect.element(nameField('Untitled.md')).toBeVisible();
     await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'true');
     await nameField('Untitled.md').fill('draft.md');
@@ -1227,7 +1312,7 @@ test('Enter on a new file name already used, while its field is scrolled out of 
 
   await userEvent.keyboard('{Enter}');
 
-  await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+  await expect.element(takenNotice()).toBeVisible();
   await expect.poll(() => nameFieldShown('Untitled.md', scroller)).toBe(true);
   expect(sentPaths('create')).toEqual([]);
 });
@@ -1346,7 +1431,7 @@ test('clicking the sticky folder header while a new file below it has a name alr
   await nameField('Untitled.md').fill('plan.md');
   await clickStickyNotesHeader();
 
-  await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+  await expect.element(takenNotice()).toBeVisible();
   await expect.element(nameField('Untitled.md')).toBeVisible();
   await expect.element(row('plan.md')).toBeVisible();
   expect(sentPaths('create')).toEqual([]);
@@ -1497,6 +1582,6 @@ test('a file extension typed over the selected part of Untitled.md replaces the 
   await toolbar('New file').click();
   await nameFieldReady('Untitled.md');
   await userEvent.keyboard('source.md{Enter}');
-  await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+  await expect.element(takenNotice()).toBeVisible();
   await nameFieldReady('Untitled.md');
 });

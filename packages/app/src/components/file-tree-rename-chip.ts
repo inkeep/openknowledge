@@ -108,7 +108,7 @@ export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => vo
   if (isPagePath(extension)) setActiveRenameExt(extension);
 
   if (input.hasAttribute(RENAME_SELECTION_MARKER)) return;
-  selectFilenameStem(input);
+  selectFilenameStem(input, treePath);
   if (isPagePath(extension) && isNewFileRow(treePath)) {
     input.addEventListener('beforeinput', (event) => {
       const { selectionStart, selectionEnd, value } = input;
@@ -117,7 +117,7 @@ export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => vo
         !event.data ||
         selectionStart === null ||
         selectionEnd === null ||
-        value.slice(selectionEnd) !== extension
+        value.slice(selectionEnd) !== input.getAttribute(RENAME_SELECTION_MARKER)
       )
         return;
       if (namesOwnType(value.slice(0, selectionStart) + event.data)) {
@@ -126,13 +126,16 @@ export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => vo
     });
     input.addEventListener('compositionend', () => {
       const { selectionEnd, value } = input;
-      if (selectionEnd === null || value.slice(selectionEnd) !== extension) return;
+      if (
+        selectionEnd === null ||
+        value.slice(selectionEnd) !== input.getAttribute(RENAME_SELECTION_MARKER)
+      )
+        return;
       if (!namesOwnType(value.slice(0, selectionEnd))) return;
       input.setRangeText('', selectionEnd, value.length, 'end');
       input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
     });
   }
-  input.setAttribute(RENAME_SELECTION_MARKER, '');
 }
 
 export function observeRenameInputAffordance(
@@ -214,8 +217,8 @@ function syncRenameOverlay(root: ParentNode): void {
   }
 }
 
-function selectFilenameStem(input: HTMLInputElement): void {
-  const extension = getFileExtension(input.value);
-  const selectionEnd = extension ? input.value.length - extension.length : input.value.length;
-  input.setSelectionRange(0, selectionEnd);
+export function selectFilenameStem(input: HTMLInputElement, treePath: string): void {
+  const extension = treePath.endsWith('/') ? '' : getFileExtension(input.value);
+  input.setSelectionRange(0, input.value.length - extension.length);
+  input.setAttribute(RENAME_SELECTION_MARKER, extension);
 }

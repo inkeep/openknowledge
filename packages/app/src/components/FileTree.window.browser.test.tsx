@@ -733,6 +733,52 @@ test('the open page’s row comes into view when it arrives while a person write
   expect(focusedInTree()).toBe(late);
 });
 
+test('End in Files loads one more page without another scroll', async () => {
+  const cursors: string[] = [];
+  await openTreeWindow(numbered('Page', 450), {
+    answerRequest: (url, _init, files) => {
+      const cursor = url.searchParams.get('cursor');
+      if (cursor !== null && isListingOf(url, '', files)) cursors.push(cursor);
+      return undefined;
+    },
+  });
+  await focusRow('Page-00.md');
+  await userEvent.keyboard('{End}');
+  await expect.element(treeRow('Page-200.md')).toBeVisible();
+  expect(cursors).toEqual(['200']);
+});
+
+test('a next page the server refused is asked for again at the end of the list, not while a person scrolls the rows above', async () => {
+  let asked = 0;
+  await openTreeWindow(numbered('Page', 450), {
+    answerRequest: (url, _init, files) => {
+      if (url.searchParams.get('cursor') === null || !isListingOf(url, '', files)) return undefined;
+      asked += 1;
+      return publicApiError(500, 'INTERNAL_ERROR', 'The next page is sealed.');
+    },
+  });
+  await focusRow('Page-00.md');
+  await userEvent.keyboard('{End}');
+  await expect.element(page.getByText('The next page is sealed.').first()).toBeVisible();
+  const scroller = await treeScroller();
+  const end = scroller.scrollTop;
+  const askedAtTheEnd = asked;
+
+  for (const [top, name] of [
+    [0, 'Page-00.md'],
+    [end / 2, 'Page-100.md'],
+    [0, 'Page-00.md'],
+  ] as const) {
+    scroller.scrollTop = top;
+    await expect.element(treeRow(name)).toBeInViewport();
+    await twoFrames();
+  }
+  expect(asked).toBe(askedAtTheEnd);
+
+  scroller.scrollTop = end;
+  await expect.poll(() => asked).toBeGreaterThan(askedAtTheEnd);
+});
+
 test('a long folder loads as a person scrolls to its end', async () => {
   const pages = Array.from({ length: 450 }, (_, index) => `Archive/${index + 100}.md`);
   const listings: (string | null)[] = [];

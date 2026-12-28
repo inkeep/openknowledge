@@ -173,6 +173,7 @@ import {
 import {
   FILE_TREE_RENAME_INPUT_CSS,
   observeRenameInputAffordance,
+  selectFilenameStem,
 } from '@/components/file-tree-rename-chip';
 import { FileTreeRenameHint, type RenameHint } from '@/components/file-tree-rename-hint';
 import { getFileExtension, inlineDestination } from '@/components/file-tree-rename-validation';
@@ -722,6 +723,7 @@ const SIDEBAR_DRAG_END_EVENTS = ['drop', 'dragend', 'touchend', 'touchcancel'] a
 interface PendingCreate {
   readonly kind: 'file' | 'folder';
   renamePath: string;
+  taken: { readonly name: string; readonly message: string } | null;
   readonly row: HeldTreeCreate;
   readonly returnFocus: () => void;
   disposeListeners: () => void;
@@ -2417,9 +2419,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     handleDuplicateTargetRef.current = handleDuplicateTarget;
   });
 
-  function recoverMarkdownRenameConflict(message: string): boolean {
-    const bareDestinationPath = parseAlreadyExistsRenamePath(message);
-    if (!bareDestinationPath || isPagePath(bareDestinationPath)) return false;
+  function recoverMarkdownRenameConflict(bareDestinationPath: string): boolean {
+    if (isPagePath(bareDestinationPath)) return false;
 
     const sourceTreePath = model.getFocusedPath() ?? model.getSelectedPaths()[0] ?? null;
     if (!sourceTreePath || sourceTreePath.endsWith('/') || isAssetTreePath(sourceTreePath)) {
@@ -2452,6 +2453,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       ?.shadowRoot?.querySelector<HTMLInputElement>('input[data-item-rename-input]');
     const rowPath = input?.closest<HTMLElement>('[data-item-path]')?.dataset.itemPath;
     return input && rowPath?.replace(/\/$/, '') === renamePath.replace(/\/$/, '') ? input : null;
+  };
+
+  const leftTakenName = (naming: PendingCreate) => {
+    const input = renameInputFor(naming.renamePath);
+    return input !== null && input.value === naming.taken?.name && deepActiveElement() !== input;
   };
 
   const dropPendingCreate = (pending: PendingCreate) => {
@@ -2665,17 +2671,28 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (loading || directoriesWithMore.size === 0) return;
     const shadow = fileTreeHostRef.current?.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot;
     if (!shadow) return;
+    let tailsInView: ReadonlySet<string> = new Set();
     const requestRenderedTails = () => {
       const tails = pagingTailPathsRef.current;
       if (tails.size === 0) return;
+      const inView = new Set<string>();
       for (const row of shadow.querySelectorAll<HTMLElement>('[data-item-path]')) {
-        const directory = tails.get(row.dataset.itemPath ?? '');
-        if (directory !== undefined) loadMoreRef.current(directory);
+        const path = row.dataset.itemPath ?? '';
+        const directory = tails.get(path);
+        if (directory === undefined) continue;
+        inView.add(path);
+        loadMoreRef.current(directory, !tailsInView.has(path));
       }
+      tailsInView = inView;
     };
     requestRenderedTails();
     const observer = new MutationObserver(requestRenderedTails);
-    observer.observe(shadow, { subtree: true, childList: true });
+    observer.observe(shadow, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-item-path'],
+    });
     return () => observer.disconnect();
   }, [loading, directoriesWithMore]);
 
@@ -3260,6 +3277,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (pendingCreateRef.current === pending) pendingCreateRef.current = null;
     pending.disposeListeners();
     pending.renamePath = treePath;
+    pending.taken = null;
     setError(null);
     const openedFirst = openNewPageFirst(pending, treePath);
     if (openedFirst !== null) {
@@ -3937,6 +3955,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       {
         kind,
         renamePath: placeholder.renamePath,
+        taken: null,
         row: holdPendingTreeCreate(kind, placeholder.addPath),
         returnFocus: captureReturnOrShownPage(),
         disposeListeners: () => {},
@@ -4099,13 +4118,25 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         });
       }
     };
-    handleRenameErrorRef.current = (message) => {
-      if (recoverMarkdownRenameConflict(message)) return;
+    handleRenameErrorRef.current = (error) => {
+      const taken = parseAlreadyExistsRenamePath(error);
+      if (taken && recoverMarkdownRenameConflict(taken)) return;
+      const message = taken ? t`Something with that name already exists.` : error;
       const naming = pendingCreateRef.current;
       if (naming !== null && model.getFocusedPath() === naming.renamePath) {
+        if (leftTakenName(naming)) {
+          cancelPendingCreate(naming);
+          return;
+        }
+        const input = taken ? renameInputFor(naming.renamePath) : null;
         toast.show({ title: message, tone: 'error' });
         naming.disposeListeners();
         nameCreatedItem(naming, 'withdraw');
+        if (input && pendingCreateRef.current === naming) {
+          naming.taken = { name: input.value, message };
+          input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+          selectFilenameStem(input, naming.renamePath);
+        }
         return;
       }
       toast.show({ title: message, tone: 'error' });
@@ -4113,10 +4144,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     handleRenameRef.current = (event) => {
       const source = renameSourceTreePath(event);
       const raw = renameInputFor(source)?.value ?? treeLeafName(event.destinationPath);
-      const result = treeInputDestination(source, raw, pendingCreateRef.current?.renamePath);
-      if (!result.ok) {
-        toast.show({ title: pathInputError(result), tone: 'error' });
-        const pending = pendingCreateRef.current;
+      const pending = pendingCreateRef.current;
+      const result = treeInputDestination(source, raw, pending?.renamePath);
+      const givenUp = pending?.renamePath === source && leftTakenName(pending);
+      if (!result.ok || givenUp) {
+        if (!result.ok) toast.show({ title: pathInputError(result), tone: 'error' });
         queueMicrotask(() => {
           if (pending?.renamePath === source) dropPendingCreate(pending);
           resetModelToDocuments();
@@ -4395,23 +4427,22 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     (input: HTMLInputElement, submit: boolean, showHidden: boolean) => {
       const source = input.closest<HTMLElement>('[data-item-path]')?.dataset.itemPath;
       if (!source) return true;
-      const result = treeInputDestination(
-        source,
-        input.value,
-        pendingCreateRef.current?.renamePath,
-      );
+      const naming = pendingCreateRef.current;
+      const result = treeInputDestination(source, input.value, naming?.renamePath);
+      const taken = naming?.taken?.name === input.value ? naming.taken.message : null;
       const hidden = result.ok && isHiddenByHiddenFilesToggle({ path: result.path }, showHidden);
-      const description = result.ok
-        ? pathInputHint(result.path, treeLeafName(result.path) !== input.value, hidden)
-        : pathInputError(result);
-      input.ariaInvalid = String(!result.ok);
+      const description = !result.ok
+        ? pathInputError(result)
+        : (taken ?? pathInputHint(result.path, treeLeafName(result.path) !== input.value, hidden));
+      const invalid = !result.ok || taken !== null;
+      input.ariaInvalid = String(invalid);
       input.ariaDescription = description;
       if (description === null) {
         setRenameHint(null);
       } else {
-        const tone = !result.ok ? 'error' : hidden ? 'warning' : 'info';
+        const tone = invalid ? 'error' : hidden ? 'warning' : 'info';
         let message = description;
-        if (hidden) message = t`Will be hidden from this list.`;
+        if (hidden && !invalid) message = t`Will be hidden from this list.`;
         if (
           !result.ok &&
           result.reason === 'trailing-dot-or-space' &&
@@ -4423,7 +4454,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           tone,
           description,
           message,
-          reveal: result.ok ? lastInputWasKeyboard() : submit,
+          reveal: result.ok ? taken === null && lastInputWasKeyboard() : submit,
         });
       }
       return result.ok;
