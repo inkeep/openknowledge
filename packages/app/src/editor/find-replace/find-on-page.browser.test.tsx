@@ -1,5 +1,5 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { cleanup } from '@testing-library/react';
+import { cleanup, fireEvent } from '@testing-library/react';
 import { Editor, isMacOS } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -331,20 +331,29 @@ test('Find steps back up to the title of a component and shows it, and once clos
   expect(markdown()).toContain('xBody text.');
 });
 
-test('closing Find leaves the match it stepped to selected, so typing replaces it', async () => {
-  const { bar, query, paragraph, markdown } = await openPage('Meeting notes live here.\n\nLast.');
-  await userEvent.click(paragraph('Last.'));
-  await userEvent.keyboard(FIND);
-  await query.fill('Meeting notes');
-  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
-  await userEvent.keyboard('{Enter}');
-  await bar.getByRole('button', { name: 'Close find' }).click();
-  await expect.poll(() => window.getSelection()?.toString()).toBe('Meeting notes');
+test.each([
+  ['Meeting notes', 'Z'],
+  ['**Meeting** notes', '**Z**'],
+])(
+  'closing Find on %s leaves the match it stepped to selected, so typing replaces it',
+  async (words, typed) => {
+    const { editor, bar, query, paragraph, markdown } = await openPage(
+      `${words} live here.\n\nLast.`,
+    );
+    await userEvent.click(paragraph('Last.'));
+    await userEvent.keyboard(FIND);
+    await query.fill('Meeting notes');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Enter}');
+    await bar.getByRole('button', { name: 'Close find' }).click();
+    await expect.poll(() => window.getSelection()?.toString()).toBe('Meeting notes');
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
 
-  await userEvent.keyboard('Z');
+    await userEvent.keyboard('Z');
 
-  expect(markdown()).toBe('Z live here.\n\nLast.\n');
-});
+    expect(markdown()).toBe(`${typed} live here.\n\nLast.\n`);
+  },
+);
 
 test('Escape closes Find and leaves the page where the person was reading, although the caret is elsewhere', async () => {
   layOutEveryBlock();
@@ -393,10 +402,8 @@ test('Escape closes Find while the tooltip of the button just pressed is still l
   expect(markdown()).toBe('marker one marker two.\n');
 });
 
-test("someone else's edit leaves the match selected and owned by Find, so no toolbar opens over it", async () => {
-  const shared = buildSeededPatternDProvider('find', (doc) =>
-    replaceRawBody(doc, 'Owner: Alex.\n\nThe launch date.\n'),
-  );
+function mountShared(markdown: string) {
+  const shared = buildSeededPatternDProvider('find', (doc) => replaceRawBody(doc, markdown));
   onTestFinished(shared.cleanup);
   const editor = new Editor(
     buildPatternDConstructorOptions({
@@ -412,16 +419,263 @@ test("someone else's edit leaves the match selected and owned by Find, so no too
     host.remove();
   });
   editor.view.focus();
+  return { editor, host, ydoc: shared.ydoc };
+}
+
+test("someone else's edit leaves the match selected and owned by Find, so no toolbar opens over it", async () => {
+  const { editor, host, ydoc } = mountShared('Owner: Alex.\n\nThe launch date.\n');
   editor.commands.setFindQuery('launch');
   editor.commands.selectNextFindMatch();
   expect(window.getSelection()?.toString()).toBe('launch');
   expect(shouldShowBubbleMenu({ editor, view: editor.view })).toBe(false);
 
-  applyRemoteChange(shared.ydoc, (remote) =>
+  applyRemoteChange(ydoc, (remote) =>
     replaceRawBody(remote, 'Owner: Alex and the design team.\n\nThe launch date.\n'),
   );
 
   expect(host.textContent).toContain('Alex and the design team.');
   expect(window.getSelection()?.toString()).toBe('launch');
   expect(shouldShowBubbleMenu({ editor, view: editor.view })).toBe(false);
+});
+
+test('closing Find leaves the words selected that Undo has just selected again', async () => {
+  const { editor } = mountShared('Read [more](https://example.org) now.\n\nThe launch date.\n');
+  editor.commands.setTextSelection({ from: 1, to: 10 });
+  editor.commands.toggleBold();
+  editor.commands.setFindQuery('launch');
+  editor.commands.selectNextFindMatch();
+  editor.commands.undo();
+  expect(window.getSelection()?.toString()).toBe('Read more');
+
+  editor.commands.clearFindMatches();
+
+  expect(window.getSelection()?.toString()).toBe('Read more');
+});
+
+test('Find highlights page links and tags but Replace all changes only editable text across formatting', async () => {
+  const protectedText =
+    'Visit [[Rose bed]] and [[Map|Rose bed layout]]. See #rose bed.\n\nRose  \nbed.\n';
+  const { bar, query, replacement, markdown } = await openPage(
+    `${protectedText}\n**Rose** bed and Rose **bed**.\n`,
+  );
+  await userEvent.keyboard(REPLACE);
+  await expect.element(query).toHaveFocus();
+  await query.fill('rose bed');
+  await expect.element(bar).toMatchTextContent(/1 \/ 6/);
+  const highlighted = (name: string) =>
+    [...(CSS.highlights.get(name) ?? [])].map(({ startContainer, startOffset, endOffset }) =>
+      startContainer.textContent?.slice(startOffset, endOffset),
+    );
+  await expect.poll(() => highlighted('ok-find-node-match-active')).toEqual(['Rose bed']);
+  expect(highlighted('ok-find-node-match')).toEqual(['Rose bed', 'rose']);
+  const litText = [...document.querySelectorAll('.ok-find-match')].map((lit) => lit.textContent);
+  expect(litText).toEqual([' bed', 'Rose', 'bed', 'Rose', ' bed', 'Rose ', 'bed']);
+
+  await replacement.fill('Lawn');
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  expect(markdown()).toBe(`${protectedText}\n**Lawn** and Lawn.\n`);
+  await expect.element(bar).toMatchTextContent(/1 \/ 4/);
+  await expect.element(bar.getByRole('button', { name: 'Replace all matches' })).toBeDisabled();
+});
+
+test('Replace keeps the new words in their hidden note, link or comment, and leaves a phrase that runs across the edge of one', async () => {
+  const { editor, paragraph, bar, query, replacement, markdown } = await openPage(
+    [
+      'Send the draft now.',
+      'Send %%the draft%% now.',
+      '%%Send the draft now%%',
+      'Send [the draft](https://example.org) now.',
+      '[Send the draft now](https://example.org).',
+      'Keep the draft now.',
+      'Print the draft now.',
+    ].join('\n\n'),
+  );
+  const comment = (line: string, words: string) => {
+    const from = editor.view.posAtDOM(paragraph(line).element(), 0) + line.indexOf(words);
+    editor
+      .chain()
+      .setTextSelection({ from, to: from + words.length })
+      .setCommentThread('one')
+      .run();
+  };
+  comment('Keep the draft now.', 'the draft');
+  comment('Print the draft now.', 'Print the draft now');
+  await userEvent.keyboard(REPLACE);
+  await query.fill('the draft now');
+  await expect.element(bar).toMatchTextContent(/1 \/ 7/);
+  await replacement.fill('it today');
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  expect(markdown().split('\n\n')).toEqual([
+    'Send it today.',
+    'Send %%the draft%% now.',
+    '%%Send it today%%',
+    'Send [the draft](https://example.org) now.',
+    '[Send it today](https://example.org).',
+    'Keep the draft now.',
+    'Print it today.\n',
+  ]);
+  const commented: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.marks.some(({ type }) => type.name === 'commentThread'))
+      commented.push(node.text ?? '');
+  });
+  expect(commented).toEqual(['the draft', 'Print it today']);
+});
+
+test.each([
+  ['on a page link', 'map', null],
+  ['on a phrase with a page link', 'see road', null],
+  [
+    'after a page link and a search without results',
+    'map',
+    { words: 'nowhere', count: /No results/ },
+  ],
+  ['after a page link and a search for a letter', 'map', { words: 'e', count: /1 \/ 4/ }],
+])(
+  'closing Find %s leaves the caret behind the link, so typing keeps it',
+  async (_when, words, next) => {
+    const { editor, bar, query, paragraph, markdown } = await openPage(
+      'See [[Roadmap]] here.\n\nLast.',
+    );
+    await userEvent.click(paragraph('Last.'));
+    await userEvent.keyboard(FIND);
+    await query.fill(words);
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Enter}');
+    if (next) {
+      await query.fill(next.words);
+      await expect.element(bar).toMatchTextContent(next.count);
+    }
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    await userEvent.keyboard('X');
+
+    expect(markdown()).toBe('See [[Roadmap]]X here.\n\nLast.\n');
+  },
+);
+
+test.each([
+  ['a web link', '[Read](https://example.org) more', '[Read](https://example.org) moreX'],
+  ['a hidden note', '%%Read%% more', '%%Read%% moreX'],
+])(
+  'typing after Replace all and Escape goes behind a phrase that Replace left for %s in it',
+  async (_what, left, typed) => {
+    const { editor, bar, query, replacement, markdown } = await openPage(
+      `Read more here.\n\nFirst ${left} later.`,
+    );
+    await userEvent.keyboard(REPLACE);
+    await query.fill('read more');
+    await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+    await replacement.fill('See');
+    await bar.getByRole('button', { name: 'Replace all matches' }).click();
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    await userEvent.keyboard('X');
+
+    expect(markdown()).toBe(`See here.\n\nFirst ${typed} later.\n`);
+  },
+);
+
+test('Find reveals a match inside a closed section and a tab without changing the page', async () => {
+  const { query, bar, markdown } = await openPage(`<details>
+<summary>Growing herbs</summary>
+
+<Tabs>
+  <Tab label="Outdoors">
+    Choose a sunny spot.
+  </Tab>
+  <Tab label="Indoors">
+    Keep basil near a bright window.
+  </Tab>
+</Tabs>
+
+</details>
+
+Plant basil in spring.
+`);
+  const before = markdown();
+  await userEvent.keyboard(FIND);
+  await expect.element(query).toHaveFocus();
+  await query.fill('basil');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  const section = page.getByText('Growing herbs').element().closest('details');
+  expect(section?.open).toBe(false);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(section?.open).toBe(false);
+
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect
+    .poll(() => document.querySelector('.tab-panel .ok-find-match-active'))
+    .toBeInViewport();
+  await expect
+    .element(page.getByRole('tab', { name: 'Indoors' }))
+    .toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(section?.open).toBe(true);
+  expect(markdown()).toBe(before);
+});
+
+test('Replace reveals the next match and Replace all leaves a matching link folded', async () => {
+  const { bar, query, replacement } = await openPage(`Plant basil.
+
+> [!tip]- Watering
+>
+> Water basil.
+
+<Accordion title="Harvest">
+
+Pick [[basil]].
+
+</Accordion>
+`);
+  await userEvent.keyboard(REPLACE);
+  await expect.element(query).toHaveFocus();
+  await query.fill('basil');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await replacement.fill('sage');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => document.querySelector('.callout-body .ok-find-match-active'))
+    .toBeInViewport();
+
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  expect(page.getByText('Harvest').element().closest('details')?.open).toBe(false);
+
+  await bar.getByRole('button', { name: 'Previous match' }).click();
+  await expect.poll(() => document.querySelector('.ok-find-atom-match-active')).toBeInViewport();
+});
+
+test('Find shortcuts use the latest letters when deciding which section to open', async () => {
+  const { query, bar } = await openPage(`Cats.
+
+<Accordion title="First">
+
+Cat.
+
+</Accordion>
+
+<Accordion title="Second">
+
+Cats.
+
+</Accordion>
+`);
+  await userEvent.keyboard(FIND);
+  await expect.element(query).toHaveFocus();
+  await query.fill('cat');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  fireEvent.change(query.element(), { target: { value: 'cats' } });
+  fireEvent.keyDown(query.element(), { key: 'F3' });
+  expect(
+    [...document.querySelectorAll('details[open] summary')].map((el) => el.textContent),
+  ).toEqual(['Second']);
 });

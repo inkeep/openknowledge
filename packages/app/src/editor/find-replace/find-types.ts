@@ -24,9 +24,13 @@ export type FindRenderedMatch = FindRenderedText & {
   end: number;
 };
 
-export type FindMatchRange = FindTextMatch | FindRenderedMatch;
+export type FindMatchPart = FindTextMatch | FindRenderedMatch;
 
-export type FindMatchTarget = FindMatchRange['target'];
+export type FindMatchRange =
+  | FindMatchPart
+  | { target: 'mixed'; from: number; to: number; text: string; parts: FindMatchPart[] };
+
+export type FindMatchTarget = FindMatchPart['target'];
 
 export interface FindCommentText {
   threadId: string;
@@ -43,6 +47,11 @@ export interface FindCommentMatch {
 }
 
 export type FindMatch = FindMatchRange | FindCommentMatch;
+
+export function findMatchParts(match: FindMatch): FindMatchPart[] {
+  if (match.target === 'comment') return [];
+  return match.target === 'mixed' ? match.parts : [match];
+}
 
 export type FindNodeText = (node: ProseMirrorNode) => FindRenderedText[];
 

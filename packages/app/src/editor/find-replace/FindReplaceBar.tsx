@@ -92,12 +92,12 @@ export function FindReplaceBar({
       data-find-current={current}
       data-find-total={total}
       aria-label={t`Find and replace`}
-      className="pointer-events-auto flex max-w-[min(calc(100vw-1rem),720px)] max-sm:w-full max-sm:flex-wrap touch-manipulation items-center gap-1 rounded-[calc(var(--radius)+2px)] border border-input bg-popover/95 p-1 text-popover-foreground shadow-md shadow-black/10 backdrop-blur"
+      className="pointer-events-auto flex max-w-[min(100%,720px)] max-sm:w-full @max-2xl:flex-wrap @max-sm:pointer-coarse:gap-x-0 touch-manipulation items-center gap-1 rounded-[calc(var(--radius)+2px)] border border-input bg-popover/95 p-1 text-popover-foreground shadow-md shadow-black/10 backdrop-blur"
     >
       <label className="sr-only" htmlFor="ok-find-input">
         <Trans>Find</Trans>
       </label>
-      <InputGroup className="h-7 w-56 rounded-[min(var(--radius-md),12px)] max-sm:w-auto max-sm:min-w-32 max-sm:flex-1">
+      <InputGroup className="h-7 w-56 rounded-[min(var(--radius-md),12px)] min-w-40 @max-2xl:flex-1 @max-xs:min-w-full">
         <InputGroupInput
           ref={findInputRef}
           id="ok-find-input"
@@ -110,7 +110,7 @@ export function FindReplaceBar({
           className="h-7 px-2 text-sm"
         />
         <InputGroupAddon align="inline-end" className="gap-0.5">
-          <Tooltip>
+          <Tooltip disableHoverablePopup>
             <TooltipTrigger
               render={
                 <Toggle
@@ -130,7 +130,7 @@ export function FindReplaceBar({
             </TooltipContent>
           </Tooltip>
 
-          <Tooltip>
+          <Tooltip disableHoverablePopup>
             <TooltipTrigger
               render={
                 <Toggle
@@ -155,13 +155,13 @@ export function FindReplaceBar({
       <span
         role="status"
         aria-live="polite"
-        className="min-w-14 px-1 text-right max-sm:min-w-0 max-sm:empty:sr-only text-muted-foreground text-xs tabular-nums shrink-0"
+        className="min-w-14 px-1 text-right max-sm:min-w-0 max-sm:empty:sr-only @max-xs:me-auto @max-sm:pointer-coarse:px-0 text-muted-foreground text-xs tabular-nums shrink-0"
       >
         {statusText}
         {hasMatch && inComment ? <span className="sr-only"> {t`in a comment`}</span> : null}
       </span>
 
-      <Tooltip>
+      <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
             <Button
@@ -181,7 +181,7 @@ export function FindReplaceBar({
         </TooltipContent>
       </Tooltip>
 
-      <Tooltip>
+      <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
             <Button
@@ -201,7 +201,7 @@ export function FindReplaceBar({
         </TooltipContent>
       </Tooltip>
 
-      <Tooltip>
+      <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
             <Button
@@ -224,7 +224,7 @@ export function FindReplaceBar({
 
       {replaceOpen ? (
         <>
-          <div aria-hidden="true" className="hidden basis-full max-sm:block" />
+          <div aria-hidden="true" className="hidden basis-full @max-2xl:block" />
           <label className="sr-only" htmlFor="ok-replace-input">
             <Trans>Replace</Trans>
           </label>
@@ -236,10 +236,10 @@ export function FindReplaceBar({
             placeholder={t`Replace`}
             autoComplete="off"
             spellCheck={false}
-            className="h-7 w-48 rounded-[min(var(--radius-md),12px)] px-2 text-sm shadow-none focus-visible:ring-2 max-sm:w-auto max-sm:min-w-32 max-sm:flex-1"
+            className="h-7 w-48 rounded-[min(var(--radius-md),12px)] px-2 text-sm shadow-none focus-visible:ring-2 min-w-32 @max-2xl:flex-1"
           />
 
-          <Tooltip>
+          <Tooltip disableHoverablePopup>
             <TooltipTrigger
               render={
                 <Button
@@ -259,7 +259,7 @@ export function FindReplaceBar({
             </TooltipContent>
           </Tooltip>
 
-          <Tooltip>
+          <Tooltip disableHoverablePopup>
             <TooltipTrigger
               render={
                 <Button
@@ -281,7 +281,7 @@ export function FindReplaceBar({
         </>
       ) : null}
 
-      <Tooltip>
+      <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
             <Button

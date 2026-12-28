@@ -42,16 +42,17 @@ interface RenderedTagChipProps {
 
 function RenderedTagChip({ value }: RenderedTagChipProps) {
   const linkGraph = useHasLinkGraph();
+  const label = `#${value}`;
   if (!linkGraph) {
     return (
       <span className="tag" data-tag={value}>
-        #{value}
+        {label}
       </span>
     );
   }
   return (
     <a className="tag" data-tag={value} href={`#tag/${value}`}>
-      #{value}
+      {label}
     </a>
   );
 }

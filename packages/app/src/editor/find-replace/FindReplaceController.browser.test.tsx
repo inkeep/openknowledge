@@ -562,3 +562,51 @@ test('Replace all matches leaves focus in the Find box when no match is left and
     .toBeDisabled();
   await expect.element(find).toHaveFocus();
 });
+
+test('Find and Replace keep both words and controls in a narrow page in a wide window', async () => {
+  await page.viewport(1280, 800);
+  openPage('<p>Summerwind</p>');
+  renderWithI18n(
+    <section
+      aria-label="Page"
+      data-editor-pane-id="page"
+      style={{ width: 390, overflow: 'hidden' }}
+    >
+      <FindReplaceController activePath={DOC_NAME} isSourceMode={false} />
+    </section>,
+  );
+  await userEvent.keyboard(FIND_SHORTCUT);
+  const bar = page.getByTestId('find-replace-bar');
+  const query = bar.getByRole('textbox', { name: 'Find', exact: true });
+  await query.fill('Summerwind');
+  await expect.element(bar.getByRole('status')).toHaveTextContent('1 / 1');
+
+  function expectFit() {
+    const bounds = page.getByRole('region', { name: 'Page' }).element().getBoundingClientRect();
+    for (const control of bar.element().querySelectorAll('input, button')) {
+      const box = control.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(box.right).toBeLessThanOrEqual(bounds.right);
+      if (control instanceof HTMLInputElement) {
+        expect(control.scrollWidth).toBe(control.clientWidth);
+      }
+    }
+  }
+
+  expectFit();
+  await bar.getByRole('button', { name: 'Show replace' }).click();
+  await bar.getByRole('textbox', { name: 'Replace', exact: true }).fill('Wildflower');
+  expectFit();
+
+  await bar.getByRole('button', { name: 'Next match' }).hover();
+  await expect.element(page.getByRole('tooltip')).toBeVisible();
+  await bar.getByRole('button', { name: 'Replace all matches' }).hover({ force: true });
+  await expect.element(page.getByText('Next match', { exact: true })).not.toBeInTheDocument();
+  for (const name of ['Replace current match', 'Replace all matches', 'Close find']) {
+    const button = bar.getByRole('button', { name }).element();
+    const { x, y, width, height } = button.getBoundingClientRect();
+    expect(button.contains(document.elementFromPoint(x + width / 2, y + height / 2)), name).toBe(
+      true,
+    );
+  }
+});

@@ -1,5 +1,5 @@
 import type { EditorView } from '@tiptap/pm/view';
-import type { FindRenderedMatch, FindReplacePluginState } from './find-types';
+import { type FindRenderedMatch, type FindReplacePluginState, findMatchParts } from './find-types';
 
 const MATCH_HIGHLIGHT = 'ok-find-node-match';
 const ACTIVE_HIGHLIGHT = 'ok-find-node-match-active';
@@ -37,10 +37,11 @@ export function paintNodeMatchHighlights(
   const resting: StaticRange[] = [];
   const active: StaticRange[] = [];
   state.matches.forEach((match, index) => {
-    if (match.target === 'text' || match.target === 'comment') return;
-    const range = matchRange(view, match);
-    if (range === null) return;
-    (index === state.activeIndex ? active : resting).push(range);
+    for (const part of findMatchParts(match)) {
+      if (part.target === 'text') continue;
+      const range = matchRange(view, part);
+      if (range) (index === state.activeIndex ? active : resting).push(range);
+    }
   });
   if (resting.length === 0 && active.length === 0) return noop;
 

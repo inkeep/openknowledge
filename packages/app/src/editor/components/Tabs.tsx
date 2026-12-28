@@ -117,6 +117,21 @@ export function Tabs({ id, children }: TabsProps) {
     syncTabSlots();
   });
 
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const revealPanel = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const index = Array.from(root.querySelectorAll(SLOT_SELECTOR)).findIndex((slot) =>
+        slot.contains(target),
+      );
+      if (index >= 0) setActiveIndex(index);
+    };
+    root.addEventListener('openknowledge:reveal-match', revealPanel);
+    return () => root.removeEventListener('openknowledge:reveal-match', revealPanel);
+  }, []);
+
   useEffect(() => {
     const root = contentRef.current;
     if (!root) return;

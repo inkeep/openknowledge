@@ -74,6 +74,7 @@ test.each([
   ['bold words at its end', 'See %%the **red fox**%% here.\n'],
   ['the end of an HTML comment', 'See <!-- a quick red fox --> here.\n'],
   ['words behind a component', 'See %%press <Kbd>K</Kbd>red fox today%% here.\n'],
+  ['words in front of a component', 'See %%press red fox<Kbd>K</Kbd> today%% here.\n'],
   ['the last line of a note over several lines', '%%\nFirst line.\n\nA red fox\n%%\n'],
 ])(
   'Replace keeps the new words in a hidden note when they take the place of %s',
@@ -203,3 +204,14 @@ test.each([
     matches.length > 0 ? 'ok-find-atom-match ok-find-atom-match-active' : undefined,
   );
 });
+
+test.each(['replaceCurrentFindMatch', 'replaceAllFindMatches'] as const)(
+  '%s takes formatting from the first letter even with italics on at the cursor',
+  (command) => {
+    const { editor, saved } = pageWith('Start.\n\n**Field** notes.\n');
+    editor.commands.setMark('emphasis');
+    editor.commands.setFindQuery('Field notes');
+    editor.commands[command]('Journal');
+    expect(saved()).toBe('Start.\n\n**Journal**.\n');
+  },
+);

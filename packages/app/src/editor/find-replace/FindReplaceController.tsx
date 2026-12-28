@@ -207,25 +207,34 @@ function controlsOf(bar: HTMLElement | null): HTMLElement[] {
   return bar === null ? [] : [...bar.querySelectorAll<HTMLElement>('input, button')];
 }
 
-function activeMatchIsInComment(editor: Editor): boolean {
+function revealMatch(editor: Editor, position: number): void {
+  const view = getEditorView(editor);
+  if (!view) return;
+  const { node } = view.domAtPos(position);
+  for (let parent: Node | null = node; parent && parent !== view.dom; parent = parent.parentNode) {
+    if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true;
+  }
+  node.dispatchEvent(new Event('openknowledge:reveal-match', { bubbles: true }));
+}
+
+function showActiveFindMatch(
+  editor: Editor,
+  cover: FindReplaceCover | null,
+  action: 'step' | 'replace' | 'replaceAll',
+): void {
+  if (editor.isDestroyed) return;
   const { matches, activeIndex } = getFindReplaceState(editor.state);
-  return matches[activeIndex]?.target === 'comment';
-}
-
-function showActivePageMatch(editor: Editor | null, cover: FindReplaceCover | null): void {
-  if (!editor || editor.isDestroyed || activeMatchIsInComment(editor)) return;
-  cover?.onPageMatch();
-  scrollActiveFindMatchIntoView(editor);
-}
-
-function showActiveFindMatch(editor: Editor | null, cover: FindReplaceCover | null): void {
-  if (!editor || editor.isDestroyed) return;
-  if (!activeMatchIsInComment(editor)) {
-    showActivePageMatch(editor, cover);
+  const match = matches[activeIndex];
+  if (match?.target === 'comment') {
+    if (action === 'step') {
+      revealComments('doc');
+      requestCommentFindScroll();
+    }
     return;
   }
-  revealComments('doc');
-  requestCommentFindScroll();
+  if (match && action !== 'replaceAll') revealMatch(editor, match.from);
+  cover?.onPageMatch();
+  scrollActiveFindMatchIntoView(editor);
 }
 
 function scrollActiveFindMatchIntoView(editor: Editor | null): void {
@@ -380,7 +389,35 @@ export function FindReplaceController({
     };
   }, [editor, findState.open, isSourceMode]);
 
-  const showFoundMatch = useEffectEvent(() => showActiveFindMatch(editor, cover));
+  function applyFindQueryToEditor(): boolean {
+    if (!editor || editor.isDestroyed) return false;
+    dispatchFindQuery(editor, { ...findState, comments: findComments }, activeIndexRef.current);
+    return true;
+  }
+
+  function syncSummaryFromEditor() {
+    if (!editor || editor.isDestroyed) return;
+    const pluginState = getFindReplaceState(editor.state);
+    const nextSummary = matchSummaryFromEditor(editor);
+    setMatchSummary((prev) => (isSameMatchSummary(prev, nextSummary) ? prev : nextSummary));
+    setFindState((prev) =>
+      prev.activeIndex === pluginState.activeIndex
+        ? prev
+        : { ...prev, activeIndex: pluginState.activeIndex },
+    );
+  }
+
+  function step(previous: boolean) {
+    if (!editor || editor.isDestroyed) return;
+    applyFindQueryToEditor();
+    const didSelect = previous
+      ? editor.commands.selectPreviousFindMatch()
+      : editor.commands.selectNextFindMatch();
+    if (didSelect) showActiveFindMatch(editor, cover, 'step');
+    syncSummaryFromEditor();
+  }
+
+  const stepFromKeyboard = useEffectEvent(step);
   const closeFindFromKeyboard = useEffectEvent(() =>
     closeFindForEditor(editor, setFindState, setMatchSummary, cover),
   );
@@ -417,10 +454,7 @@ export function FindReplaceController({
         if (isFindNext || isFindPrevious) {
           if (isOverlayLayerOpen()) return;
           event.preventDefault();
-          const didSelect = isFindPrevious
-            ? editor?.commands.selectPreviousFindMatch()
-            : editor?.commands.selectNextFindMatch();
-          if (didSelect) showFoundMatch();
+          stepFromKeyboard(isFindPrevious);
           return;
         }
       }
@@ -453,49 +487,15 @@ export function FindReplaceController({
     [activePath, editor, findState.open, isSourceMode],
   );
 
-  function applyFindQueryToEditor(): boolean {
-    if (!editor || editor.isDestroyed) return false;
-    dispatchFindQuery(editor, { ...findState, comments: findComments }, activeIndexRef.current);
-    return true;
-  }
-
-  function syncSummaryFromEditor() {
-    if (!editor || editor.isDestroyed) return;
-    const pluginState = getFindReplaceState(editor.state);
-    const nextSummary = matchSummaryFromEditor(editor);
-    setMatchSummary((prev) => (isSameMatchSummary(prev, nextSummary) ? prev : nextSummary));
-    setFindState((prev) =>
-      prev.activeIndex === pluginState.activeIndex
-        ? prev
-        : { ...prev, activeIndex: pluginState.activeIndex },
-    );
-  }
-
   function closeFind() {
     closeFindForEditor(editor, setFindState, setMatchSummary, cover);
-  }
-
-  function selectNext() {
-    if (!editor || editor.isDestroyed) return;
-    applyFindQueryToEditor();
-    const didSelect = editor.commands.selectNextFindMatch();
-    if (didSelect) showActiveFindMatch(editor, cover);
-    syncSummaryFromEditor();
-  }
-
-  function selectPrevious() {
-    if (!editor || editor.isDestroyed) return;
-    applyFindQueryToEditor();
-    const didSelect = editor.commands.selectPreviousFindMatch();
-    if (didSelect) showActiveFindMatch(editor, cover);
-    syncSummaryFromEditor();
   }
 
   function replaceCurrent() {
     if (!editor || editor.isDestroyed) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceCurrentFindMatch(findState.replacement);
-    if (didReplace) showActivePageMatch(editor, cover);
+    if (didReplace) showActiveFindMatch(editor, cover, 'replace');
     syncSummaryFromEditor();
   }
 
@@ -503,7 +503,7 @@ export function FindReplaceController({
     if (!editor || editor.isDestroyed) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceAllFindMatches(findState.replacement);
-    if (didReplace) showActivePageMatch(editor, cover);
+    if (didReplace) showActiveFindMatch(editor, cover, 'replaceAll');
     syncSummaryFromEditor();
   }
 
@@ -524,7 +524,7 @@ export function FindReplaceController({
         coverHost === null ? 'editor-content-aligned z-30 shrink-0 px-2 pt-2' : 'shrink-0 px-2 pb-2'
       }
     >
-      <div className="flex justify-end">
+      <div className="@container flex justify-end">
         <FindReplaceBar
           findInputRef={findInputRef}
           query={findState.query}
@@ -543,8 +543,8 @@ export function FindReplaceController({
             setFindState((prev) => ({ ...prev, caseSensitive }))
           }
           onWholeWordChange={(wholeWord) => setFindState((prev) => ({ ...prev, wholeWord }))}
-          onNext={selectNext}
-          onPrevious={selectPrevious}
+          onNext={() => step(false)}
+          onPrevious={() => step(true)}
           onReplaceCurrent={replaceCurrent}
           onReplaceAll={replaceAll}
           onClose={closeFind}

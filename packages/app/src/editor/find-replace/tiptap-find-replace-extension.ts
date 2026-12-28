@@ -11,12 +11,18 @@ import {
   EMPTY_FIND_STATE,
   type FindCommentText,
   type FindMatch,
-  type FindMatchRange,
+  type FindMatchPart,
   type FindMatchTarget,
   type FindOptions,
   type FindReplacePluginState,
+  findMatchParts,
 } from './find-types';
-import { findLiteralMatchesInComments, findLiteralMatchesInDoc } from './literal-matcher';
+import {
+  findLiteralMatchesInComments,
+  findLiteralMatchesInDoc,
+  isOneText,
+  marksBeyondLooks,
+} from './literal-matcher';
 
 interface SetFindQueryMeta {
   type: 'setQuery';
@@ -87,6 +93,7 @@ function matchSelection(doc: ProseMirrorNode, match: FindMatch): Selection | nul
   switch (match.target) {
     case 'comment':
       return null;
+    case 'mixed':
     case 'text':
       return TextSelection.create(doc, match.from, match.to);
     case 'atom':
@@ -110,7 +117,7 @@ const MATCH_CLASS: Record<FindMatchTarget, string> = {
   prop: 'ok-find-prop-match',
 };
 
-function matchDecoration(match: FindMatchRange, active: boolean): Decoration {
+function matchDecoration(match: FindMatchPart, active: boolean): Decoration {
   const base = MATCH_CLASS[match.target];
   const attrs = { class: active ? `${base} ${base}-active` : base };
   return match.target === 'text'
@@ -180,10 +187,12 @@ function replaceMatch(
   replacement: string,
 ): Transaction {
   const { from, to } = match;
-  const note = tr.doc.nodeAt(from)?.marks.find(({ type }) => type.name === 'comment');
-  if (!note) return tr.insertText(replacement, from, to);
-  const words = keepPercentSignsApart(tr.doc, note, match, replacement);
-  return tr.insertText(words, from, to).addMark(from, from + words.length, note);
+  const kept = marksBeyondLooks(tr.doc.nodeAt(from)?.marks ?? []);
+  const note = kept.find(({ type }) => type.name === 'comment');
+  const words = note ? keepPercentSignsApart(tr.doc, note, match, replacement) : replacement;
+  tr.insertText(words, from, to);
+  for (const mark of kept) tr.addMark(from, from + words.length, mark);
+  return tr;
 }
 
 export function createReplaceAllFindMatchesTransaction(
@@ -194,7 +203,7 @@ export function createReplaceAllFindMatchesTransaction(
   const textMatches = pluginState.matches.filter((match) => match.target === 'text');
   if (textMatches.length === 0) return null;
 
-  const tr = state.tr;
+  const tr = state.tr.setStoredMarks(null);
   for (const match of textMatches.reverse()) replaceMatch(tr, match, replacement);
   const nextMatches = findMatches(
     tr.doc,
@@ -234,8 +243,10 @@ export function findOwnsSelection(state: EditorState): boolean {
 }
 
 function isRemoteDocumentChange(tr: Transaction): boolean {
-  const sync = tr.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined;
-  return sync?.isChangeOrigin === true;
+  const sync = tr.getMeta(ySyncPluginKey) as
+    | { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean }
+    | undefined;
+  return sync?.isChangeOrigin === true && !sync.isUndoRedoOperation;
 }
 
 function ownedSelectionAfter(
@@ -326,9 +337,9 @@ export function findReplacePlugin(): Plugin {
         return DecorationSet.create(
           state.doc,
           pluginState.matches.flatMap((match, index) =>
-            match.target === 'comment'
-              ? []
-              : [matchDecoration(match, index === pluginState.activeIndex)],
+            findMatchParts(match).map((part) =>
+              matchDecoration(part, index === pluginState.activeIndex),
+            ),
           ),
         );
       },
@@ -422,7 +433,7 @@ export const TiptapFindReplace = Extension.create({
             return true;
           }
 
-          const tr = replaceMatch(state.tr, match, replacement);
+          const tr = replaceMatch(state.tr.setStoredMarks(null), match, replacement);
           const nextMatches = findMatches(
             tr.doc,
             pluginState.query,
@@ -459,11 +470,13 @@ export const TiptapFindReplace = Extension.create({
         () =>
         ({ state, dispatch }) => {
           if (!dispatch) return true;
-          dispatch(
-            state.tr.setMeta(findReplacePluginKey, {
-              type: 'clear',
-            } satisfies FindReplaceMeta),
-          );
+          const { ownedSelection } = getFindReplaceState(state);
+          const tr = state.tr.setMeta(findReplacePluginKey, {
+            type: 'clear',
+          } satisfies FindReplaceMeta);
+          if (ownedSelection && !isOneText(state.doc, ownedSelection.from, ownedSelection.to))
+            tr.setSelection(TextSelection.near(tr.doc.resolve(ownedSelection.to), -1));
+          dispatch(tr);
           return true;
         },
     };

@@ -1,7 +1,9 @@
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { projectToLf } from '@inkeep/openknowledge-core/bridge';
+import { Mark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
   FindCommentMatch,
   FindCommentText,
+  FindMatchPart,
   FindMatchRange,
   FindNodeText,
   FindOptions,
@@ -115,6 +117,44 @@ export function findLiteralMatchesInText(
   return matches;
 }
 
+const MARKS_BEYOND_LOOKS = new Set(['link', 'comment', 'commentThread']);
+
+export function marksBeyondLooks(marks: readonly Mark[]): readonly Mark[] {
+  return marks.filter(({ type }) => MARKS_BEYOND_LOOKS.has(type.name));
+}
+
+export function isOneText(doc: ProseMirrorNode, from: number, to: number): boolean {
+  let marks: readonly Mark[] | undefined;
+  let isOne = true;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isInline || (!node.isText && pos < from)) return;
+    const own = marksBeyondLooks(node.marks);
+    marks ??= own;
+    isOne &&= node.isText && Mark.sameSet(marks, own);
+  });
+  return isOne;
+}
+
+interface InlineSpan {
+  target: 'text' | 'atom';
+  marks: readonly Mark[];
+  from: number;
+  to: number;
+  start: number;
+  end: number;
+}
+
+function matchedPart(span: InlineSpan, text: string, start: number, end: number): FindMatchPart {
+  const left = Math.max(span.start, start);
+  const right = Math.min(span.end, end);
+  const value = text.slice(left, right);
+  const from = left - span.start;
+  const to = right - span.start;
+  return span.target === 'text'
+    ? { target: 'text', from: span.from + from, to: span.from + to, text: value }
+    : { target: 'atom', from: span.from, to: span.to, start: from, end: to, text: value };
+}
+
 export function findLiteralMatchesInDoc(
   doc: ProseMirrorNode,
   query: string,
@@ -124,16 +164,64 @@ export function findLiteralMatchesInDoc(
   if (query.length === 0) return [];
 
   const matches: FindMatchRange[] = [];
-  doc.descendants((node, pos) => {
-    if (node.isText && typeof node.text === 'string') {
-      for (const match of findLiteralMatchesInText(node.text, query, options)) {
-        matches.push({
-          from: pos + match.start,
-          to: pos + match.end,
-          text: match.text,
-          target: 'text',
-        });
+  let text = '';
+  let isCode = false;
+  const spans: InlineSpan[] = [];
+
+  function flush() {
+    if (!text) return;
+    const lines = projectToLf(text);
+    const searched = isCode ? lines.text : lines.text.replaceAll('\n', ' ');
+    let first = 0;
+    for (const match of findLiteralMatchesInText(searched, query, options)) {
+      const start = lines.toRawOffset(match.start);
+      const end = lines.toRawOffset(match.end);
+      while (spans[first].end <= start) first++;
+      const parts: FindMatchPart[] = [];
+      for (let i = first; i < spans.length && spans[i].start < end; i++) {
+        parts.push(matchedPart(spans[i], text, start, end));
       }
+      matches.push(
+        parts.length === 1
+          ? parts[0]
+          : {
+              target: 'mixed',
+              from: parts[0].from,
+              to: parts[parts.length - 1].to,
+              text: match.text,
+              parts,
+            },
+      );
+    }
+    text = '';
+    spans.length = 0;
+  }
+
+  function append(
+    { target, from, to }: Pick<InlineSpan, 'target' | 'from' | 'to'>,
+    value: string,
+    marks: readonly Mark[] = [],
+  ) {
+    const previous = spans.at(-1);
+    const start = text.length;
+    text += value;
+    if (target === 'text' && previous?.target === 'text' && Mark.sameSet(previous.marks, marks)) {
+      previous.end = text.length;
+      previous.to = to;
+    } else {
+      spans.push({ target, marks, from, to, start, end: text.length });
+    }
+  }
+
+  doc.descendants((node, pos, parent) => {
+    if (spans.length && spans[spans.length - 1].to !== pos) flush();
+    if (node.isText && typeof node.text === 'string') {
+      isCode = parent?.type.spec.code === true;
+      append(
+        { target: 'text', from: pos, to: pos + node.nodeSize },
+        node.text,
+        marksBeyondLooks(node.marks),
+      );
       return;
     }
     for (const rendered of nodeText(node)) {
@@ -141,6 +229,11 @@ export function findLiteralMatchesInDoc(
         rendered.target === 'atom'
           ? rendered.searchPrefixes?.find((char) => query.startsWith(char))
           : undefined;
+      if (rendered.target === 'atom' && prefix === undefined) {
+        append({ target: 'atom', from: pos, to: pos + node.nodeSize }, rendered.text);
+        continue;
+      }
+      flush();
       const searched = prefix === undefined ? query : query.slice(prefix.length);
       const found = searched
         ? findLiteralMatchesInText(rendered.text, searched, options)
@@ -157,6 +250,7 @@ export function findLiteralMatchesInDoc(
       }
     }
   });
+  flush();
   return matches;
 }
 

@@ -171,15 +171,26 @@ describe('findLiteralMatchesInDoc', () => {
     ]);
   });
 
-  test('v1 does not match across text node boundaries', () => {
+  test('a change of formatting inside a word does not create a word boundary', () => {
     const doc = paragraphDoc([{ text: 'hel' }, { text: 'lo', strong: true }]);
-    expect(
-      findLiteralMatchesInDoc(doc, 'hello', {
-        caseSensitive: false,
-        wholeWord: false,
-      }),
-    ).toEqual([]);
+    const whole = { ...insensitive, wholeWord: true };
+    expect(findLiteralMatchesInDoc(doc, 'hello', whole)).toEqual([
+      { from: 1, to: 6, text: 'hello', target: 'text' },
+    ]);
+    expect(findLiteralMatchesInDoc(doc, 'hel', whole)).toEqual([]);
   });
+
+  test.each(['\n', '\r\n'])(
+    'a space finds a line wrap (%j) without shifting later hits',
+    (wrap) => {
+      const doc = paragraphDoc([{ text: `red${wrap}oak, red oak!` }]);
+      const matches = findLiteralMatchesInDoc(doc, 'red oak', insensitive);
+      expect(matches.map(({ from, to }) => doc.textBetween(from, to))).toEqual([
+        `red${wrap}oak`,
+        'red oak',
+      ]);
+    },
+  );
 
   test('counts every occurrence in the text a node shows', () => {
     const doc = paragraphDoc([{ text: 'body' }]);
