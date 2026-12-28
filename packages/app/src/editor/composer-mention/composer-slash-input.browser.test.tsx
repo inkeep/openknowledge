@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
+import { closeHistory, undo } from '@tiptap/pm/history';
 import { act, createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -450,10 +451,25 @@ describe('picker lifecycle', () => {
   test('a mid-message pick with the caret mid-token replaces the whole token', async () => {
     const { editor } = renderComposer({ slashCommands: COMMANDS });
     editor.commands.focus('end');
-    editor.commands.insertContent('run /create_plan now');
-    editor.commands.setTextSelection(8);
+    editor.commands.insertContent('run /c_old now');
+    editor.commands.setTextSelection(7);
+    editor.commands.insertContent('r');
     expect(await pressKeyOnceItemsLoad(editor, 'Enter')).toBe(true);
     expect(editor.state.doc.textContent).toBe('run /create_plan now');
+  });
+
+  test('Undo behind an earlier command leaves the picker closed', async () => {
+    const { editor } = renderComposer({ slashCommands: COMMANDS });
+    editor.commands.focus('end');
+    editor.commands.insertContent('see /rev');
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.commands.insertContent(' /cre');
+    expect(composerSlashSuggestionKey.getState(editor.state)?.active).toBe(true);
+
+    undo(editor.state, editor.view.dispatch);
+
+    expect(editor.state.doc.textContent).toBe('see /rev');
+    expect(composerSlashSuggestionKey.getState(editor.state)?.active).toBe(false);
   });
 
   test.each(['see docs/rev', 'https://example.test/rev'])(

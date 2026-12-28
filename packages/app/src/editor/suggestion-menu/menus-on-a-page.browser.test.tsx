@@ -227,6 +227,83 @@ test.each([
   },
 );
 
+test('End after an existing @name leaves Enter free to start the next task', async () => {
+  const { editor, putCaretAfter } = await openPage('- [ ] Review @alpha\n\nDraft\n', 'Draft');
+  await userEvent.keyboard(' @al');
+  await expect.poll(options).toHaveLength(2);
+
+  await putCaretAfter('Review');
+  await userEvent.keyboard('{End}');
+  await twoFrames();
+  expect(popup()).toBeNull();
+  await userEvent.keyboard('{Enter}Follow up');
+
+  await expect
+    .poll(() => savedMarkdown(editor))
+    .toBe('- [ ] Review @alpha\n- [ ] Follow up\n\nDraft @al\n');
+});
+
+test('deleting the space after /table leaves Enter free to split the line', async () => {
+  const { editor } = await openPage('New /table today\n', 'New /table ');
+  await userEvent.keyboard('{Backspace}');
+  await expect.poll(() => savedMarkdown(editor)).toBe('New /tabletoday\n');
+  await twoFrames();
+  await userEvent.keyboard('{Enter}');
+
+  await expect.poll(() => savedMarkdown(editor)).toBe('New /table\n\ntoday\n');
+});
+
+test('a / typed over the whole selected page opens the commands', async () => {
+  const { editor } = await openPage('First\n\nSecond\n', 'First');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}/');
+
+  await expect.poll(options).not.toEqual([]);
+  expect(editor.getText()).toBe('/');
+});
+
+test('a / typed over a selection from a list item into the paragraph below opens the commands', async () => {
+  const { editor } = await openPage('- First item\n\nSecond line\n', 'First');
+  editor.commands.setTextSelection({
+    from: textPosition(editor, ' item') + 1,
+    to: textPosition(editor, ' line'),
+  });
+  await userEvent.keyboard('/');
+
+  await expect.poll(options).not.toEqual([]);
+  expect(savedMarkdown(editor)).toBe('- First / line\n');
+});
+
+test('Undo that leads back to an earlier @name leaves Enter free to split the line', async () => {
+  const { editor } = await openPage('Ask @alto\n', 'Ask @alto');
+  await userEvent.keyboard(' or @al');
+  await expect.poll(options).toHaveLength(2);
+
+  editor.commands.undo();
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask @alto\n');
+  await twoFrames();
+  expect(popup()).toBeNull();
+  await userEvent.keyboard('{Enter}Next');
+
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask @alto\n\nNext\n');
+});
+
+test('moving within a typed name keeps suggestions, moving to another waits for typing', async () => {
+  const { putCaretAfter } = await openPage('- First\n- Review @al\n\nDraft\n', 'Draft');
+  await userEvent.keyboard(' @alp');
+  await expect.poll(options).toHaveLength(1);
+  await userEvent.keyboard('{ArrowLeft}');
+  await expect.poll(options).toHaveLength(2);
+
+  await putCaretAfter('Review @al');
+  await twoFrames();
+  expect(popup()).toBeNull();
+  await userEvent.keyboard('{Tab}');
+  await twoFrames();
+  expect(popup()).toBeNull();
+  await userEvent.keyboard('p');
+  await expect.element(page.getByRole('option', { selected: true })).toMatchTextContent('Alpha');
+});
+
 const MENUS = [
   { typed: '/quo', next: 't', more: 'e' },
   { typed: '@men', next: 'u', more: '-' },

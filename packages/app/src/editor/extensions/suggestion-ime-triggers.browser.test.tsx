@@ -119,12 +119,8 @@ async function expectNoMenu(): Promise<void> {
   expect(document.querySelector('[data-suggestion-popup]')).toBeNull();
 }
 
-const compose = (text: string) =>
-  cdp().send('Input.imeSetComposition', {
-    text,
-    selectionStart: text.length,
-    selectionEnd: text.length,
-  });
+const compose = (text: string, caret = text.length) =>
+  cdp().send('Input.imeSetComposition', { text, selectionStart: caret, selectionEnd: caret });
 const commit = (text: string) => cdp().send('Input.insertText', { text });
 
 const KEY_CODE_OF_AN_INPUT_METHOD = 229;
@@ -264,3 +260,17 @@ test.each([
     expect(changes()).toBe(1);
   },
 );
+
+test('a name composed with an input method opens its menu when it is done, also when the cursor moved inside it meanwhile', async () => {
+  serveOnePageAndOneTag();
+  const { box } = visualEditor();
+  await userEvent.click(box);
+
+  await compose('@al');
+  await compose('@al', 2);
+  await compose('@al');
+  await expectNoMenu();
+  await commit('@al');
+
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+});

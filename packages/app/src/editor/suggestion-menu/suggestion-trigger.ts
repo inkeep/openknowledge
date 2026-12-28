@@ -2,7 +2,9 @@ import type { Editor } from '@tiptap/core';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { ReplaceAroundStep, ReplaceStep, type Step } from '@tiptap/pm/transform';
 import Suggestion, { exitSuggestion, type SuggestionOptions } from '@tiptap/suggestion';
+import { bringsSomebodyElsesChange } from '../extensions/switched-on-marks';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin';
 
 export interface SuggestionTriggerOptions<Item>
@@ -31,6 +33,16 @@ function arrivedWhole(transaction: Transaction): boolean {
     transaction.getMeta(PREVENT_AUTOLINK_META) === true ||
     transaction.getMeta(ARRIVED_WHOLE_META) === true
   );
+}
+
+function insertsText(step: Step, { selection }: EditorState): boolean {
+  if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep)) return false;
+  const { content } = step.slice;
+  if (content.firstChild?.isText) return true;
+  const replacedTo = step instanceof ReplaceAroundStep ? step.gapFrom : step.to;
+  const replacesSelection =
+    !selection.empty && step.from === selection.from && replacedTo === selection.to;
+  return replacesSelection && content.textBetween(0, content.size) !== '';
 }
 
 export function suggestionTrigger<Item>({
@@ -63,14 +75,20 @@ export function suggestionTrigger<Item>({
           if (transaction.getMeta(pluginKey)?.exit) {
             return { triggerAt: at, untilTyping: transaction.getMeta(heldClosedKey) !== 'escape' };
           }
-          const rewritten = isChangeOrigin(transaction);
-          if (held && (rewritten || transaction.mapping.map(held.triggerAt) === at)) {
-            const typedOn = transaction.docChanged && !arrivedWhole(transaction);
+          if (!transaction.docChanged && !transaction.selectionSet) return held;
+          const typedOn =
+            !arrivedWhole(transaction) &&
+            transaction.steps.some((step) => insertsText(step, before));
+          const word = held?.triggerAt ?? triggerAt(before);
+          const sameWord =
+            word !== null &&
+            (word === at ||
+              transaction.mapping.map(word) === at ||
+              bringsSomebodyElsesChange(transaction));
+          if (held && sameWord) {
             return held.untilTyping && typedOn ? null : { ...held, triggerAt: at };
           }
-          return arrivedWhole(transaction) && !isOpen(before)
-            ? { triggerAt: at, untilTyping: true }
-            : null;
+          return typedOn || sameWord ? null : { triggerAt: at, untilTyping: true };
         },
       },
       props: {
