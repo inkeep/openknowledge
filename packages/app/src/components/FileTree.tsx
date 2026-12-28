@@ -3780,6 +3780,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         outcome: await outcome,
       })),
     );
+    const renames: { readonly key: string; readonly notice: ReactNode }[] = [];
     let uploadedCount = 0;
     let addedCount = 0;
     let existingCount = 0;
@@ -3808,10 +3809,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     for (const { file, path, outcome } of settled) {
       switch (outcome.kind) {
         case 'uploaded':
-          uploadedCount += 1;
-          break;
         case 'added':
-          addedCount += 1;
+          if (outcome.kind === 'uploaded') uploadedCount += 1;
+          else addedCount += 1;
+          if (treeLeafName(outcome.path) !== file.name)
+            renames.push({
+              key: outcome.path,
+              notice: renderLocalizedMessage(msg({ message: 'Renamed {0} → {1}' }), {
+                0: renderFilePath(folderUnder(drop.parentDir, [path])),
+                1: renderFilePath(outcome.path),
+              }),
+            });
           break;
         case 'exists':
           existingCount += 1;
@@ -3844,6 +3852,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       ...(uploadedTo === null ? {} : { uploadedTo }),
       uploadedCount,
       addedCount,
+      renames,
     });
     if (drop.summarized)
       showFolderDropSummary(drop.parentDir, existingCount, failedFiles, drop.unreadableFolders);
@@ -4037,12 +4046,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   function reportExternalUploads(
     parentDir: string,
     report: {
+      readonly renames: Parameters<typeof renderListedNotices>[0];
       readonly uploadedCount: number;
       readonly addedCount: number;
       readonly uploadedTo?: string;
     },
   ) {
-    const { uploadedCount, addedCount, uploadedTo } = report;
+    const { uploadedCount, addedCount, uploadedTo, renames } = report;
     const fileCount = uploadedCount + addedCount;
     if (fileCount === 0) return;
     emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
@@ -4052,7 +4062,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           ? addedFilesTitle(fileCount, uploadedTo)
           : uploadedFilesTitle(fileCount, uploadedTo),
       tone: 'success',
-      description: parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>,
+      description:
+        renames.length > 0 ? (
+          renderListedNotices(renames)
+        ) : parentDir ? (
+          renderFilePath(parentDir)
+        ) : (
+          <Trans>Brain root</Trans>
+        ),
+      lifetime: renames.length > 1 ? { kind: 'until-closed' } : undefined,
     });
   }
 

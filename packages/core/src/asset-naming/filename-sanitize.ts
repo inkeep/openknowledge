@@ -1,5 +1,7 @@
 import { RGI_SUBDIVISION_FLAG } from '../unsafe-name-characters.ts';
 import { graphemePrefix } from '../utils/grapheme-clip.ts';
+import { isStorableAssetName } from './stored-asset-path.ts';
+import { windowsSegmentHazard } from './windows-names.ts';
 
 const UNSAFE_FILENAME_CHARS = new RegExp(
   `(${RGI_SUBDIVISION_FLAG})|[^\\p{L}\\p{N}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{Regional_Indicator}\\u200C\\u200D.\\-_ ]`,
@@ -16,6 +18,23 @@ const STRIP_ON_SIGHT = /[/\\\x00-\x1f\x7f]/g;
 
 function keepOrUnderscore(_character: string, kept: string | undefined): string {
   return kept ?? '_';
+}
+
+const UNPORTABLE_CHARS = new RegExp(
+  `(${RGI_SUBDIVISION_FLAG})|[^\\p{L}\\p{N}\\p{M}\\p{P}\\p{S}\\p{Zs}\\u200C\\u200D]`,
+  'gu',
+);
+
+export function portableFilename(name: string): string {
+  const trimmed = name.trim();
+  const hazard = windowsSegmentHazard(trimmed);
+  const isPortable =
+    isStorableAssetName(trimmed) &&
+    !trimmed.startsWith('.') &&
+    (hazard === null || hazard === 'device-name') &&
+    trimmed.replace(UNPORTABLE_CHARS, keepOrUnderscore).replace(JOINER, keepOrUnderscore) ===
+      trimmed;
+  return isPortable ? trimmed : sanitizeFilename(name);
 }
 
 export function sanitizeFilename(name: string): string {

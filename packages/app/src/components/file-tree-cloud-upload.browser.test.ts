@@ -51,7 +51,7 @@ test('a file dropped on a Cloud folder logs the attempt and where the upload que
     getBrainScopeSignal(),
   );
 
-  expect(await handedOver.settled).toEqual({ kind: 'uploaded' });
+  expect(await handedOver.settled).toEqual({ kind: 'uploaded', path: 'docs/gate.png' });
   const [attempt] = breadcrumbs(info, 'ok-upload-attempt');
   expect(attempt).toEqual(
     expect.objectContaining({ entry: 'file-tree', targetFolder: 'docs', assetName: 'gate.png' }),
@@ -135,7 +135,7 @@ test('a file dropped on a Cloud folder keeps its sidebar row from the drop until
   });
 
   expect(rows.result.current).toEqual(new Set(['docs/gate.png']));
-  expect(await (await handedOver).settled).toEqual({ kind: 'uploaded' });
+  expect(await (await handedOver).settled).toEqual({ kind: 'uploaded', path: 'docs/gate.png' });
   await act(async () => {});
   expect(rows.result.current).toEqual(new Set(['docs/gate.png']));
 

@@ -222,7 +222,7 @@ test('a sidebar upload whose create the cloud refused keeps its retry state in t
 
   await act(async () => {
     cloud.acceptResentCreate();
-    expect(await handed.settled).toEqual({ kind: 'uploaded' });
+    expect(await handed.settled).toEqual({ kind: 'uploaded', path });
   });
 
   expect(openFileReads()).not.toBe('retrying');

@@ -26,9 +26,7 @@ import { uploadActionOf } from '@/lib/storage-limit-capability';
 import { storageLimitRefusing } from '@/lib/workspace-storage-refusal';
 
 type SidebarCloudUpload =
-  | { readonly kind: 'uploaded' }
-  | { readonly kind: 'added' }
-  | { readonly kind: 'exists'; readonly path: string }
+  | { readonly kind: 'uploaded' | 'added' | 'exists'; readonly path: string }
   | { readonly kind: 'failed'; readonly copy: UploadFailureCopy }
   | { readonly kind: 'stopped' };
 
@@ -61,10 +59,9 @@ async function queuedOutcome(
   noteCloudUploadSettled(attempt, result);
   if (result.kind === 'failed') return result;
   if (result.kind !== 'done') return { kind: 'stopped' };
-  if (!result.deduped) return { kind: 'uploaded' };
-  row.release();
+  if (result.deduped) row.release();
   return {
-    kind: 'exists',
+    kind: result.deduped ? 'exists' : 'uploaded',
     path: uploadedPathForSidebarDrop(parentDir, { src: result.src, path: result.path }),
   };
 }
@@ -108,11 +105,11 @@ export async function startCloudSidebarUpload(
     void waitForCreated(written.path, Number.POSITIVE_INFINITY, getBrainScopeSignal()).then(() =>
       row.release(),
     );
-    return settledNow({ kind: 'added' });
+    return settledNow({ kind: 'added', path: written.path });
   }
   row.release();
   if (written.kind === 'written')
-    return settledNow(written.deduped ? { kind: 'exists', path: written.path } : { kind: 'added' });
+    return settledNow({ kind: written.deduped ? 'exists' : 'added', path: written.path });
   return settledNow({
     kind: 'failed',
     get copy() {

@@ -135,6 +135,53 @@ test('an upload names its brain on creation and subsequent reads', async () => {
   });
 });
 
+test.each([
+  { dropped: 'Costs (3).csv', stored: 'Costs (3).csv' },
+  { dropped: '__main__.py', stored: '__main__.py' },
+  { dropped: 'Q&A  [#2] 50%.txt', stored: 'Q&A  [#2] 50%.txt' },
+  { dropped: '\u00a0Costs (3).csv ', stored: 'Costs (3).csv' },
+  { dropped: '👩🏽‍💻 (1)..zip', stored: '👩🏽‍💻 (1)..zip' },
+  { dropped: 'What now?.md', stored: 'What now_.md' },
+  { dropped: '2026: Week 3 | "Plan".md', stored: '2026_ Week 3 _ _Plan_.md' },
+  { dropped: 'invoice\u202efdp.exe', stored: 'invoice_fdp.exe' },
+  { dropped: 'pay\u200dpal.txt', stored: 'pay_pal.txt' },
+  { dropped: 'report.md~', stored: 'report.md_' },
+  { dropped: '~$budget.xlsx', stored: 'budget.xlsx' },
+  { dropped: '.notes (1).csv', stored: 'notes _1_.csv' },
+])('$dropped dropped into a folder is stored as $stored', async ({ dropped, stored }) => {
+  const { contentDir, uploads, started, sendPart } = rig();
+  const id = await started(dropped, { target: { kind: 'new', folder: 'Project', name: dropped } });
+  const path = `Project/${stored}`;
+  expect(await uploads.get(CALLER, id, READS)).toMatchObject({ value: { path } });
+  await sendPart(id);
+  expect(await uploads.complete(CALLER, id, READS)).toMatchObject({ kind: 'ok', value: { path } });
+  expect(readFileSync(join(contentDir, path))).toEqual(BYTES);
+});
+
+test('a file dropped at the top of the brain keeps its name, also behind a number when that name is taken meanwhile', async () => {
+  const { contentDir, uploads, started, sendPart } = rig();
+  const target = { kind: 'new', folder: '', name: 'Costs (3).csv' } as const;
+  const id = await started(target.name, { target });
+  await sendPart(id);
+  writeFileSync(join(contentDir, target.name), 'written outside');
+
+  expect(await uploads.complete(CALLER, id, READS)).toMatchObject({
+    kind: 'ok',
+    value: { path: 'Costs (3)-1.csv' },
+  });
+});
+
+test('a file dropped on a page gets a name that its own link can hold', async () => {
+  const { contentDir, uploads, started, sendPart } = rig();
+  const id = await started('Data #1 [new].csv');
+  await sendPart(id);
+  expect(await uploads.complete(CALLER, id, READS)).toMatchObject({
+    kind: 'ok',
+    value: { path: 'Data _1 _new_.csv' },
+  });
+  expect(readFileSync(join(contentDir, 'Data _1 _new_.csv'))).toEqual(BYTES);
+});
+
 test('an empty file is stored like any other', async () => {
   const { contentDir, uploads, started } = rig();
   const sha256 = createHash('sha256').digest('hex');

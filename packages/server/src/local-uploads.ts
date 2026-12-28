@@ -35,6 +35,7 @@ import {
 import type * as z from 'zod';
 import { ifMatchSatisfied } from './asset-conditional.ts';
 import { isReservedBrainStatePath } from './content/managed-doc-enum.ts';
+import { isAlwaysSkipFile } from './content-filter.ts';
 import { classifyFilesystemErrno } from './fs-errno.ts';
 import { tracedCreateWriteStream } from './fs-traced.ts';
 import { createKeyedSerializer } from './keyed-serializer.ts';
@@ -162,6 +163,7 @@ type Destination =
       readonly parentDocumentPath: string;
       readonly paste: boolean;
       readonly exact: boolean;
+      readonly keepsName: boolean;
     }
   | { readonly kind: 'skill_file'; readonly folder: string; readonly name: string }
   | {
@@ -496,12 +498,16 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
             message: uploadParentNotFoundMessage(anchor),
           });
         const paste = target.naming === 'paste' && isGenericPasteName(target.name);
-        const proposed = proposeUploadName({
-          filename: target.name,
-          sniffedExt: undefined,
-          ...(paste ? { intake: 'clipboard_paste' as const } : {}),
-          now: new Date(now()),
-        });
+        const keepsName = target.folder !== undefined && !isAlwaysSkipFile(target.name);
+        const proposed = proposeUploadName(
+          {
+            filename: target.name,
+            sniffedExt: undefined,
+            ...(paste ? { intake: 'clipboard_paste' as const } : {}),
+            now: new Date(now()),
+          },
+          keepsName,
+        );
         const nameReason = assetNameShapeRefusalOf(proposed, hostNameRulesOf(process.platform));
         if (nameReason !== undefined)
           return refused('urn:openknowledge:error:asset-name-refused', { nameReason });
@@ -513,6 +519,7 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
           parentDocumentPath,
           paste,
           exact: target.naming === 'exact',
+          keepsName,
         };
       }
     }
@@ -686,6 +693,7 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
         ),
       );
     const parentPath = destination.kind === 'new' ? destination.parentDocumentPath : '';
+    const keepsName = destination.kind === 'new' && destination.keepsName;
     const stored = await options.assets.storeUpload({
       tempPath,
       sha: sha256,
@@ -695,6 +703,7 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
       placement: undefined,
       folder: destination.folder,
       exact: true,
+      keepsName,
     });
     if (stored.ok) return { path: stored.path, sha256, deduped: stored.deduped };
     if (stored.kind !== 'name-taken') return options.storeRefusal(stored, session.size);
@@ -710,6 +719,7 @@ export function createLocalUploads(options: LocalUploadsOptions): LocalUploads {
       parentPath,
       placement: undefined,
       folder: destination.folder,
+      keepsName,
       reservedNames: reservedNamesIn(destination.folder),
       ...(destination.paste ? { intake: 'clipboard_paste' } : {}),
     });

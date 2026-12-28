@@ -14,6 +14,7 @@ import {
   useRef,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { unreadableFile } from '@/editor/image-upload/unreadable-file.test-helper';
@@ -595,6 +596,17 @@ async function renderEmptyTreeAt(pathname: string) {
   return await screen.findByRole('region', { name: 'File drop zone' });
 }
 
+function createdBehindANumber(request: CreateBody, id: string): Response {
+  const name = request.target.name.replace('.png', '-1.png');
+  createBodies.set(id, { target: { ...request.target, name } });
+  return createdUpload(request, id);
+}
+
+async function showNotices() {
+  const { BaseToaster } = await import('./ui/base-toast');
+  renderWithI18n(<BaseToaster />);
+}
+
 function dropExternalFile(dropZone: HTMLElement, file: File) {
   return dispatchDrag(dropZone, 'drop', externalFileDataTransfer([file]));
 }
@@ -694,6 +706,29 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
       { method: 'POST', url: `${BROWSER_UPLOADS}/u1/complete` },
     ]);
     expect(errorNotices).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { dropped: ['map'], title: 'Uploaded one file', told: 'Renamed map.png → map-1.png' },
+    {
+      dropped: ['a', 'b', 'c', 'd', 'e'],
+      title: 'Uploaded 5 files',
+      told: 'Renamed a.png → a-1.png Renamed b.png → b-1.png Renamed c.png → c-1.png and 2 more',
+    },
+  ])('a drop of $dropped names what it had to rename', async ({ dropped, title, told }) => {
+    offerUpload(true);
+    createResponse = createdBehindANumber;
+    const dropZone = await renderEmptyTreeAt(LOCAL_PATHNAME);
+    await showNotices();
+
+    dropExternalFiles(
+      dropZone,
+      dropped.map((stem) => photoFile(`${stem}.png`)),
+    );
+
+    await expect
+      .element(page.getByRole('dialog', { name: title }))
+      .toHaveAccessibleDescription(told);
   });
 
   test('a drop that cannot be read reports it in a notice and leaves no alert in the sidebar, before or after the next drop', async () => {
@@ -1140,6 +1175,19 @@ describe('FileTree populated-tree external file drop is gated on the upload capa
       expect(uploadedFileNames).toEqual([]);
       cleanup();
     }
+  });
+
+  test('a drop into a folder tells the old and the new name from the same place', async () => {
+    offerUpload(true);
+    createResponse = createdBehindANumber;
+    const row = await renderPopulatedTreeAt(LOCAL_PATHNAME);
+    await showNotices();
+
+    dispatchAtRow(row, 'drop', externalFileDataTransfer([photoFile('map.png')]));
+
+    await expect
+      .element(page.getByRole('dialog', { name: /Uploaded one file/ }))
+      .toHaveAccessibleDescription('Renamed notes/map.png → notes/map-1.png');
   });
 
   test('a cloud brain that offers upload creates the row drop in its drop-target folder', async () => {

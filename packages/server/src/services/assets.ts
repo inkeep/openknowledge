@@ -41,6 +41,7 @@ import {
   foldAssetName,
   type HostNameRules,
   hostNameRulesOf,
+  portableFilename,
   proposeCloudAssetName,
   resolveUploadPlacement,
   sanitizeFilename,
@@ -97,6 +98,7 @@ interface StoreUploadInput {
   folder?: string;
   intake?: Extract<UploadIntake, 'clipboard_paste'> | undefined;
   exact?: boolean;
+  keepsName?: boolean;
   reservedNames?: readonly string[];
 }
 
@@ -225,8 +227,9 @@ function joinContentRelative(dir: string, name: string): string {
   return dir === '' ? name : `${dir}/${name}`;
 }
 
-export function proposeUploadName(naming: CloudAssetNameProposal): string {
-  return takesPasteName(naming) ? proposeCloudAssetName(naming) : sanitizeFilename(naming.filename);
+export function proposeUploadName(naming: CloudAssetNameProposal, keepsName = false): string {
+  if (takesPasteName(naming)) return proposeCloudAssetName(naming);
+  return keepsName ? portableFilename(naming.filename) : sanitizeFilename(naming.filename);
 }
 
 export function firstFreeUploadName(
@@ -331,7 +334,7 @@ export function createAssetService(deps: AssetServiceDeps): AssetService {
 
   async function storeUpload(input: StoreUploadInput): Promise<StoreUploadOutcome> {
     const { tempPath, sha, byteLength, filename, parentPath, placement, folder } = input;
-    const { intake, exact, reservedNames } = input;
+    const { intake, exact, reservedNames, keepsName } = input;
 
     const cleanupTempfile = () => {
       unlinkStagedQuiet(tempPath, UPLOAD_STAGING_CLEANUP);
@@ -449,7 +452,7 @@ export function createAssetService(deps: AssetServiceDeps): AssetService {
     const store = deps.getAssetStore();
     const destDirRelative = toContentSeparators(relative(resolvedContentDir, destDir));
     const naming = { filename, sniffedExt: detectedExt, intake, now: new Date() };
-    const proposed = proposeUploadName(naming);
+    const proposed = proposeUploadName(naming, keepsName);
     const shapeRefusal = assetNameShapeRefusalOf(
       proposed,
       deps.hostNameRules ?? hostNameRulesOf(process.platform),
