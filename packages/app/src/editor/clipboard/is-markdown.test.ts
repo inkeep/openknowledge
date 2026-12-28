@@ -55,6 +55,41 @@ const numbered = (count: number, line: (n: number) => string) =>
 
 test.each([
   ['ten points', numbered(10, (n) => `- point ${n}`)],
+  [
+    'instructions with a shared margin',
+    '   Preparing the studio\n\n   1. Set up lights\n      1. Test lamps\n      2. Check cables\n   2. Focus lens',
+  ],
+  [
+    'two lists separated by a fence',
+    '1. Save\n2. Close\n```\nstart\n```\n1. Load\n2. Read\n3. Edit\n4. Save\n5. Close',
+  ],
+  ['steps aligned after a tab', '1.\tStart\n   2. Wait\n3. Finish'],
+  ...['```', '~~~'].map((fence) => [
+    `a title above settings between ${fence}`,
+    `## Configure\n\n${fence}\n${numbered(12, (n) => `PORT_${n}=${3000 + n}`)}\n${fence}`,
+  ]),
+  ['points that begin with a list on their own line', numbered(10, (n) => `- - - Orchard ${n}`)],
+  [
+    'notes with a word above each list',
+    `Notes from Tuesday\n\n${['Attendees', 'Decisions', 'Actions'].map((word) => `${word}:\n\n- Ask Maria\n- Call Tom`).join('\n\n')}`,
+  ],
+  [
+    'points with a word in front of each detail',
+    numbered(4, (n) => `- City ${n}\n  - Hotel: booked\n  - Flight: booked`),
+  ],
+  ['points set in by one space with a star', `## Notes\n\n${numbered(10, (n) => ` * point ${n}`)}`],
+  [
+    'steps set in below a sentence that ends in a colon',
+    `Here are the steps to follow:\n${numbered(10, (n) => `  - Open project ${n}`)}`,
+  ],
+  [
+    'paragraphs set in below their titles',
+    numbered(4, (n) => `## Pump ${n}\n\n  Open the pump first.\n  Then water the beds.\n`),
+  ],
+  [
+    'a paragraph that begins with the word class',
+    `## Timetable\n\nclass starts at nine in the morning\n\n${numbered(9, () => 'We watered the beds.')}`,
+  ],
   ['forty numbers', numbered(40, (n) => `${n}. step`)],
   ['ten to-dos', numbered(10, (n) => `- [ ] task ${n}`)],
   [
@@ -205,6 +240,57 @@ test.each([
   ],
   ['years marked behind the margin of the first', '1990. Beans\n  1993. Pump\n  1996. Well'],
   ['dates set in below a point', '1. Holidays\n   1. Januar\n   6. Januar\n   25. Dezember'],
+  ...[' ', '  ', '\t'].map((gap) => [
+    `a table of times for cron with ${JSON.stringify(gap)} before each command`,
+    `${numbered(7, (n) => `* * * * *${gap}/opt/quay/job-${n}`)}\n0 8 * * *${gap}/opt/quay/open\n0 18 * * *${gap}/opt/quay/close\n0 20 * * *${gap}/opt/quay/report`,
+  ]),
+  [
+    'settings with comments that look like titles',
+    '## Service schedule\n\n# Working hours\nOPEN=07:00\nCLOSE=17:00\n\n# Trips\nMAX_TRIPS=14\n# Contact\nCONTACT=desk',
+  ],
+  [
+    'a list of settings with a list in it',
+    `- name: web\n  ports:\n${numbered(10, (n) => `    - ${9000 + n}`)}`,
+  ],
+  [
+    'columns in a database dump',
+    `\`primary_key\` text NOT NULL,\n${numbered(10, (n) => ` \`backup_${n}\` text NOT NULL,`)}`,
+  ],
+  [
+    'indented values after blank lines',
+    '## Billing\n\nlocal:\n\n  tax: 5\n  fee: 1\n\nremote:\n\n  tax: 3\n  fee: 2',
+  ],
+  [
+    'a class with methods separated by blank lines',
+    '## Counter\n\nclass Counter:\n\n    def reset(self):\n        self.n = 0\n\n    def add(self):\n        self.n += 1\n\n',
+  ],
+  [
+    'a broken component below a title',
+    `## Setup\n\n<Guide>\n${numbered(12, () => 'Read this instruction.')}\n</Steps>`,
+  ],
+  [
+    'an outline set in below points',
+    numbered(4, (n) => `- Group ${n}\n  Parent heading\n    Child heading`),
+  ],
+  ['scripts set in below points', numbered(4, (n) => `- run: |\n    echo ${n}\n    npm test`)],
+  ...['service', '"service one"', "'service one'"].map((key) => [
+    `settings set in below ${key}`,
+    numbered(4, () => `- ${key}:\n    image: beds\n    port: 80`),
+  ]),
+  [
+    'the middle of a comment above a function',
+    ' * Waters the beds.\n *\n * Beds that are wet are left out.\n * Beds without a pump, too.\n *\n * Each bed gets three litres.\n * The pump stops by itself.\n * It starts again at noon.\n * Call it once a day.\n * Rain counts as water.',
+  ],
+  [
+    'settings indented like code',
+    '## Prices\n\nadult:\n\n    price: 15\n    fee: 2\n\nchild:\n\n    price: 5\n    fee: 1',
+  ],
+  ['repeated firsts in a schedule', numbered(12, (n) => `1. Month ${n}, rent due`)],
+  [
+    'years below an underlined title',
+    `Timeline\n--\n${numbered(10, (n) => `${1990 + 2 * n}. A new store`)}`,
+  ],
+  ['dates inside a point with a heading', '1. # Winter\n   3. January\n   8. January\n2. Spring'],
   ['one year on each line', numbered(10, (n) => `2024. We planted bed ${n} with beans.`)],
   [
     'years that come up more than once, set in below a title',
@@ -237,6 +323,39 @@ describe('a long piece of code needs more than a stray sign', () => {
   });
 });
 
+describe('a text of many pages is judged like a short one', () => {
+  const STEP =
+    'Place the microphone near the speaker and record a short sample so you can check the level before starting the next interview.';
+  const TITLE = '## Recording plan\n\n**Check the room.**\n\n';
+
+  test.each([
+    [
+      'an answer with a title, bold words and steps',
+      TITLE + numbered(400, (n) => `${n}. ${STEP}`),
+      true,
+    ],
+    [
+      'an answer with titles and points',
+      numbered(80, (n) => `## Part ${n}\n\n${STEP}\n\n- ${STEP}`),
+      true,
+    ],
+    ['points alone', numbered(400, () => `- ${STEP}`), true],
+    [
+      'years below a title and bold words',
+      TITLE + numbered(400, (n) => `${1200 + 2 * n}. ${STEP}`),
+      false,
+    ],
+    [
+      'settings below a title',
+      `## Rooms\n\n${numbered(400, (n) => `room-${n}:\n  seats: ${n}\n`)}`,
+      false,
+    ],
+  ])('%s', (_what, text, markdown) => {
+    expect(text.length).toBeGreaterThan(8_000);
+    expect(isMarkdown(text)).toBe(markdown);
+  });
+});
+
 test('a text of nothing but blank lines is judged at once', { timeout: 5_000 }, () => {
   expect(isMarkdown(' \n'.repeat(120_000))).toBe(false);
 });
@@ -246,6 +365,7 @@ describe('a very long text is read at its start and end only', () => {
   const SIGNS = '# Heading\n\n- bullet\n\n```\ncode\n```\n';
 
   test.each([
+    ['a schedule whose numbers repeat', '1. Monthly booking\n'.repeat(16_000), false],
     ['signs at its start', SIGNS + FILLER, true],
     ['signs at its end', `${FILLER}\n${SIGNS}`, true],
     ['signs in its middle', `${FILLER}\n${SIGNS}${FILLER}`, false],

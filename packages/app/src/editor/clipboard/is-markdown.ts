@@ -1,9 +1,11 @@
-import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
+import { type MdastNode, parseMarkdownToMdast } from '@inkeep/openknowledge-core/markdown';
 import type { ClipboardSource } from './detect-source.ts';
+
+type MdastRoot = ReturnType<typeof parseMarkdownToMdast>;
 
 const FENCE_RE = /^```/m;
 const HEADING_RE = /^#{1,6} /m;
-const BULLET_RE = /^[-*+] /m;
+const BULLET_RE = /^(?!(?:\*[ \t]+){3,}[^*\s])[-*+] /m;
 const TODO_RE = /^[ \t]*- \[[ x]\] /m;
 const NUMBERED_RE = /^\d+[.)] /m;
 const INLINE_LINK_RE = /\[[^\]\n]+\]\([^)\n]+\)/;
@@ -40,18 +42,18 @@ const SIGNS_IN_TEXT = [
   SINGLE_UNDER_EM_RE,
 ];
 const SECTION_TITLE_RE = /^#{2,6} .*\n[ \t]*$/m;
-const LIST_OR_TABLE_LINE_RE = /^[ \t]*(?:[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
-const LIST_ITEM_RE = /^([-*+]|(\d{1,9})[.)])(?:( {1,4})(?=\S)|\s|$)/;
-const TITLE_QUOTE_OR_RULE_RE = /^(?:#{1,6}(?:\s|$)|>|(?:[-*_]\s*){3,}$)/;
-const MARKER_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
+const LIST_OR_TABLE_LINE_RE =
+  /^[ \t]*(?:(?!(?:\*[ \t]+){3,}[^*\s])[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
+const ASSIGNMENT_RE = /^[ \t]*(?:export )?[\w.-]+[ \t]*=/;
 const OPENS_TEXT_RE = /: [|>][-+]?$/;
-const SETTING_RE = /^[ \t]*[\w.-]+:(?:\s|$)/;
+const SETTING_RE = /^[ \t]*(?:[\w.-]+|"[^"]*"|'[^']*'):(?:\s|$)/;
+const OPENS_PYTHON_RE = /^\s*(?:class|def)\s.*:$/;
 const HTML_RE = /^[ \t]*<[a-z!/]/i;
-const LINK_DEFINITION_RE = /^[ \t]*\[[^\]\n]+\]:[ \t]*$/;
 const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
 const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
-const DIFF_OR_COMMENT_RE = /^(?:\+ |[ \t]*(?:\/\*|\*\/))/m;
+const DIFF_OR_COMMENT_RE = /^(?:\+ | \*(?: @\w|$)|[ \t]*(?:\/\*|\*\/))/m;
 
+const READ_LENGTH = 32 * 1024;
 const HEURISTIC_SAMPLE_THRESHOLD = 256 * 1024;
 const HEURISTIC_SAMPLE_HALF = 32 * 1024;
 
@@ -75,85 +77,83 @@ function isWritten(line: string): boolean {
   return LIST_OR_TABLE_LINE_RE.test(line) || isSentence(line);
 }
 
-function widthOf(start: string): number {
-  return start.replaceAll('\t', '    ').length;
+function beginning(sample: string): string {
+  if (sample.length <= READ_LENGTH) return sample;
+  const end = sample.lastIndexOf('\n', READ_LENGTH);
+  return sample.slice(0, end > 0 ? end : READ_LENGTH);
 }
 
 function indentation(line: string): number {
-  return widthOf(line.slice(0, line.search(/[^ \t]/)));
+  return line.search(/\S/);
 }
 
-function withoutFencedCode(sample: string): string {
-  const isInFence = createCodeFenceTracker();
-  return sample
-    .split('\n')
-    .map((line) => (isInFence(line) || line.trim() === '' ? '' : line))
-    .join('\n');
+function keepsLinesOfItem([first = '', ...rest]: string[], column: number): boolean {
+  const [second] = rest;
+  if (second === undefined) return true;
+  if (SETTING_RE.test(first.slice(column)) && SETTING_RE.test(second)) return false;
+  const deepest = Math.max(column, indentation(second));
+  if (deepest > column && OPENS_TEXT_RE.test(first)) return false;
+  return rest.every((line) => indentation(line) <= deepest);
 }
 
-function isNestedBelow(line: string, above: string, margin: number): boolean {
-  if (LIST_OR_TABLE_LINE_RE.test(line) || LINK_DEFINITION_RE.test(above)) return false;
-  const marker = above.match(MARKER_RE)?.[0];
-  if (marker === undefined) return indentation(line) >= Math.max(margin, indentation(above)) + 2;
-  const opensLines = OPENS_TEXT_RE.test(above) || (above.endsWith(':') && SETTING_RE.test(line));
-  return opensLines && indentation(line) >= widthOf(marker) + 2;
-}
-
-function wouldLoseIndentation(text: string): boolean {
-  const shared = filledLines(text)
-    .slice(1)
-    .reduce((least, line) => Math.min(least, indentation(line)), Infinity);
-  const margin = shared < 4 ? shared : 0;
-  return text.split(/\n{2,}/).some((block) => {
-    const lines = block.split('\n');
-    if (HTML_RE.test(block) || indentation(block) >= margin + 4) return false;
-    return lines.slice(1).some((line, index) => isNestedBelow(line, lines[index] ?? '', margin));
-  });
-}
-
-function numberedLists(text: string): number[][] {
-  const lists: number[][] = [];
-  const open: { column: number; sign?: string; numbers: number[] }[] = [{ column: 0, numbers: [] }];
-  let isInParagraph = false;
-  for (const line of text.split('\n')) {
-    const words = line.trimStart();
-    const depth = indentation(line);
-    const parent = open.findLast(({ column }) => column <= depth);
-    if (words === '' || !parent) {
-      isInParagraph = false;
-      continue;
-    }
-    const isBlock = TITLE_QUOTE_OR_RULE_RE.test(words);
-    const [, marker = '', number, space = ' '] = (!isBlock && words.match(LIST_ITEM_RE)) || [];
-    const endsParagraph =
-      isBlock || (marker !== '' && (parent !== open.at(-1) || !number || number === '1'));
-    if (isInParagraph && !endsParagraph) continue;
-    isInParagraph = !isBlock;
-    open.length = open.indexOf(parent) + 1;
-    const sign = marker.at(-1);
-    if (sign !== parent.sign) Object.assign(parent, { sign, numbers: [] });
-    if (number && parent.numbers.push(Number(number)) === 1) lists.push(parent.numbers);
-    if (marker) open.push({ column: depth + marker.length + space.length, numbers: [] });
+function keepsLayout(root: MdastRoot, lines: string[]): boolean {
+  const [first = ''] = lines;
+  const opening = isSentence(first) && /[.!?:]$/.test(first);
+  const margin = lines
+    .slice(opening ? 1 : 0)
+    .reduce(
+      (least, line) =>
+        !line.trim() || LIST_OR_TABLE_LINE_RE.test(line)
+          ? least
+          : Math.min(least, indentation(line)),
+      Infinity,
+    );
+  function fits(node: MdastNode, inList: boolean): boolean {
+    if (node.type === 'list' || node.type === 'listItem')
+      return node.children.every((child) => fits(child, true));
+    if (node.type === 'code' && node.data?.sourceStyle === 'indented')
+      return node !== root.children[0] && !/^[\w.-]+: /.test(node.value);
+    if (node.type !== 'paragraph') return true;
+    const { position } = node;
+    if (!position) return false;
+    const block = lines.slice(position.start.line - 1, position.end.line);
+    if (inList) return keepsLinesOfItem(block, position.start.column - 1);
+    const [start = ''] = block;
+    if (HTML_RE.test(start)) return true;
+    if (OPENS_PYTHON_RE.test(start)) return false;
+    const isEven = block.every((line) => indentation(line) === indentation(start));
+    if (isEven && !SETTING_RE.test(start)) return true;
+    return block.every((line) => indentation(line) <= margin);
   }
-  return lists;
+  return root.children.every((node) => fits(node, false));
 }
 
-function hasNumbersThatJump(text: string): boolean {
-  return numberedLists(withoutFencedCode(text)).some(
-    ([first = 0, ...rest]) =>
-      rest.some((number, index) => number !== first + index + 1) &&
-      (first > 1 || rest.some((number) => number !== first)),
+function keepsNumbers(node: MdastNode, allowRepeated: boolean): boolean {
+  if (node.type === 'list' && node.ordered) {
+    const start = node.start ?? 1;
+    const repeats =
+      allowRepeated &&
+      (start === 0 || start === 1) &&
+      node.children.every((item) => item.data?.sourceOrdinal === start);
+    if (!repeats && node.children.some((item, i) => item.data?.sourceOrdinal !== start + i))
+      return false;
+  }
+  return (
+    !('children' in node) || node.children.every((child) => keepsNumbers(child, allowRepeated))
   );
 }
 
+function isMostlySettings(lines: string[]): boolean {
+  const untitled = lines.filter((line) => !line.startsWith('#'));
+  return untitled.filter((line) => ASSIGNMENT_RE.test(line)).length * 2 > untitled.length;
+}
+
 function isMarkedUpText(sample: string): boolean {
-  if (DIFF_OR_COMMENT_RE.test(sample)) return false;
-  const unfenced = withoutFencedCode(sample);
-  if (hasNumbersThatJump(sample) || wouldLoseIndentation(unfenced)) return false;
-  if (SECTION_TITLE_RE.test(sample)) return true;
+  const filled = filledLines(sample);
+  const isFenced = FENCE_RE.test(sample) || TILDE_FENCE_RE.test(sample);
+  if (SECTION_TITLE_RE.test(sample) && (isFenced || !isMostlySettings(filled))) return true;
   if (!SIGNS_IN_TEXT.some((sign) => sign.test(sample))) return false;
-  const lines = filledLines(sample);
-  return lines.filter(isWritten).length * 3 >= lines.length * 2;
+  return filled.filter(isWritten).length * 3 >= filled.length * 2;
 }
 
 export function isMarkdownInCodeBlock(text: string): boolean {
@@ -179,16 +179,18 @@ export function isMarkdown(
   if (!text) return false;
   const sample = sampleForHeuristic(text);
   if (source === 'notion' && TODO_RE.test(sample)) return true;
-  return (place === 'page' && isMarkedUpText(sample)) || hasEnoughSigns(sample);
+  return matchesMarkdown(sample, place === 'page');
 }
 
 export function hasEnoughSigns(text: string): boolean {
-  const sample = sampleForHeuristic(text);
+  return matchesMarkdown(sampleForHeuristic(text), false);
+}
+
+function matchesMarkdown(sample: string, allowProse: boolean): boolean {
   let signals = 0;
   if (FENCE_RE.test(sample)) signals++;
   if (HEADING_RE.test(sample)) signals++;
   if (BULLET_RE.test(sample)) signals++;
-  if (NUMBERED_RE.test(sample) && !hasNumbersThatJump(sample)) signals++;
   if (INLINE_LINK_RE.test(sample)) signals++;
   if (TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample)) signals++;
   if (MATH_BLOCK_RE.test(sample)) signals++;
@@ -205,7 +207,27 @@ export function hasEnoughSigns(text: string): boolean {
   if (TILDE_FENCE_RE.test(sample)) signals++;
   if (BACKSLASH_ESCAPE_RE.test(sample)) signals++;
 
-  const lineCount = sample.split('\n').length;
-  const threshold = Math.min(3, Math.floor(lineCount / 5));
-  return signals >= Math.max(1, threshold);
+  const lines = sample.split('\n');
+  const threshold = Math.max(1, Math.min(3, Math.floor(lines.length / 5)));
+  if (signals >= threshold) return true;
+  const enoughWithNumber = signals + 1 === threshold && NUMBERED_RE.test(sample);
+  if (!enoughWithNumber && (!allowProse || DIFF_OR_COMMENT_RE.test(sample))) return false;
+  const needsList = !enoughWithNumber && !isMarkedUpText(sample);
+  if (needsList) {
+    const [first = ''] = lines;
+    if (!isSentence(first) || !lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line))) return false;
+  }
+  const read = beginning(sample);
+  let root: MdastRoot;
+  try {
+    root = parseMarkdownToMdast(read);
+  } catch {
+    return enoughWithNumber;
+  }
+  if (needsList && (root.children[0]?.type !== 'paragraph' || root.children[1]?.type !== 'list'))
+    return false;
+  return (
+    keepsNumbers(root, enoughWithNumber || signals > 0) &&
+    (enoughWithNumber || keepsLayout(root, read.split('\n')))
+  );
 }
