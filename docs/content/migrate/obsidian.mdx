@@ -48,7 +48,7 @@ Opening a vault leaves your Markdown files in place. Editing a page can tidy min
 
 | Obsidian feature | What happens in OpenKnowledge |
 | --- | --- |
-| **Note transclusion** (`![[Some Note]]`) | Renders as a clickable link rather than inlining the other page's content. |
+| **Note transclusion** (`![[Some Note]]`) | The editor shows a link to the note, even across folders. Use `![[Some Note#Heading]]` to open a section. The link doesn't display the note's contents. |
 | **Block references** (`^block-id`, `[[Page#^block-id]]`) | Not recognized. Heading links (`[[Page#Heading]]`) work, but `#^block-id` fragments don't resolve. |
 | **`.obsidian/` folder** | Obsidian preferences, themes, hotkeys and plugin settings aren't read. Configure OpenKnowledge under **Settings > Appearance and editing** and **Plugins** on desktop. |
 | **Community plugins** | Don't run. Built-in features cover callouts, tags, math, Mermaid and embeds; plugin-specific syntax (like Dataview queries) stays as plain text. |

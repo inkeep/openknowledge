@@ -67,6 +67,7 @@ import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
 import { inferTypedLinkHref } from '../typed-link';
+import { resolveUnresolvedWikiEmbedHref, wikiEmbedHrefAnchor } from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
@@ -265,7 +266,11 @@ export function InternalLinkPropPanel({
   onNavigate,
 }: InternalLinkPropPanelProps) {
   const info = getCurrentMarkInfo(editor.state, nodeId);
-  const href = (info?.attrs?.href as string | undefined) ?? '';
+  const listing = usePageList();
+  const href =
+    resolveUnresolvedWikiEmbedHref(info?.attrs, sourceDocumentPath, listing) ??
+    (info?.attrs?.href as string | undefined) ??
+    '';
   const linkStyle = info?.attrs?.linkStyle;
   const canEditDestination =
     linkStyle !== 'full' && linkStyle !== 'collapsed' && linkStyle !== 'shortcut';
@@ -286,7 +291,7 @@ export function InternalLinkPropPanel({
     pagesBySlug,
     pagesByBasename,
     loading,
-  } = usePageList();
+  } = listing;
   const { t } = useLingui();
   const singleFileHost = useLocalSingleFileHost();
   const browserNoteId = useId();
@@ -309,6 +314,9 @@ export function InternalLinkPropPanel({
   const fileLink = useFileLinkAccess(
     target?.kind === 'doc' && !namesTrackedFile ? { form: 'markdown', text: href } : null,
   );
+  const anchor = target?.kind === 'doc' ? target.anchor : null;
+  const heading =
+    info?.attrs?.sourceForm === 'wikiembed' && anchor ? decodeHrefAnchor(anchor) : anchor;
   const docPreview = useInternalDocPreview({
     documentPath:
       target?.kind === 'doc' &&
@@ -316,7 +324,7 @@ export function InternalLinkPropPanel({
       docIntent.displayState === 'resolved'
         ? docIntent.hashPath
         : null,
-    anchor: target?.kind === 'doc' ? target.anchor : null,
+    anchor: heading,
     enabled: true,
   });
 
@@ -385,7 +393,7 @@ export function InternalLinkPropPanel({
   const editDialog = canEditDestination ? (
     <EditMarkdownLinkDialog
       open={editDialogOpen}
-      href={href}
+      href={heading ? href.replace(`#${anchor}`, () => `#${heading}`) : href}
       text={linkText}
       onOpenChange={href ? setEditDialogOpen : handleEmptyHrefDialogOpenChange}
       onSave={handleSave}
@@ -398,7 +406,7 @@ export function InternalLinkPropPanel({
 
   const displayHref =
     target?.kind === 'doc'
-      ? `${pageLabelOf(target.documentPath)}${target.anchor ? `#${target.anchor}` : ''}`
+      ? `${pageLabelOf(target.documentPath)}${heading ? `#${heading}` : ''}`
       : target?.kind === 'anchor'
         ? `#${target.anchor}`
         : target?.kind === 'external'
@@ -415,7 +423,7 @@ export function InternalLinkPropPanel({
       .updateAttributes('link', {
         href: buildCurrentRelativeMarkdownHref(
           path,
-          target?.kind === 'doc' ? (target.anchor ?? null) : null,
+          target?.kind === 'doc' ? (target.anchor ?? wikiEmbedHrefAnchor(live.attrs)) : null,
         ),
       })
       .run();

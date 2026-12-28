@@ -182,6 +182,7 @@ const markdownLink = (href: string) => `[the link](${href})`;
 const wikiLink = (target: string) => `[[${target}]]`;
 
 interface NoteOptions {
+  readonly documentPath?: string;
   readonly editable?: boolean;
   readonly formatting?: boolean;
   readonly fileAccess?: FileAccess;
@@ -190,21 +191,27 @@ interface NoteOptions {
 
 function mountNote(
   markdown: string,
-  { editable = true, formatting = false, fileAccess, opensFileUrlLinks = true }: NoteOptions = {},
+  {
+    documentPath = NOTE,
+    editable = true,
+    formatting = false,
+    fileAccess,
+    opensFileUrlLinks = true,
+  }: NoteOptions = {},
 ): { host: HTMLElement; editor: Editor } {
   const scroller = document.body.appendChild(document.createElement('div'));
   scroller.className = `${DOCUMENT_SCROLL_HOST_CLASS} h-dvh overflow-y-auto`;
   const host = scroller.appendChild(document.createElement('div'));
   host.className = 'tiptap-editor';
-  const extensions = scopeExtensionsToDocument(sharedExtensions, NOTE).map((extension) =>
+  const extensions = scopeExtensionsToDocument(sharedExtensions, documentPath).map((extension) =>
     extension.name === InternalLink.name
-      ? InternalLink.configure({ documentPath: NOTE, opensFileUrlLinks })
+      ? InternalLink.configure({ documentPath, opensFileUrlLinks })
       : extension,
   );
   const editor = new Editor({ element: host, extensions, editable });
   liveEditors.add(editor);
   editor.commands.setContent(
-    new MarkdownManager({ extensions }).parse(markdown, { sourcePath: NOTE }) as object,
+    new MarkdownManager({ extensions }).parse(markdown, { sourcePath: documentPath }) as object,
   );
   renderWithI18n(
     <FileAccessContext value={fileAccess ?? null}>
@@ -814,6 +821,11 @@ test('the name of a link in its toolbar leads to the page, section or file the l
   stubApiRoutes({
     '/v1/brains/local/documents/content': ({ searchParams }) => {
       const path = searchParams.get('path') ?? '';
+      if (path === 'notes/roadmap.md') {
+        return Response.json(
+          documentContent(path, 'Introduction.\n\n## Next steps\n\nPick a date.'),
+        );
+      }
       return Response.json(documentContent(path, `Opening words of ${path}.`));
     },
   });
@@ -830,6 +842,7 @@ test('the name of a link in its toolbar leads to the page, section or file the l
     [markdownLink('notes/roadmap.md#launch'), '#/notes/roadmap.md#launch'],
     [wikiLink('acp.daemon'), '#/notes/acp.daemon.md', 'Opening words of notes/acp.daemon.md.'],
     [wikiLink('roadmap#launch'), '#/notes/roadmap.md#launch'],
+    ['![[roadmap#Next steps|start]]', '#/notes/roadmap.md#Next%20steps', 'Next steps Pick a date.'],
     [wikiLink('meeting.pdf'), '#/__asset__/files/meeting.pdf'],
     [wikiLink('absent.pdf'), '#/__asset__/absent.pdf'],
   ] as const;
@@ -1126,6 +1139,28 @@ describe('Create page in the toolbar of a link', () => {
     );
   });
 
+  test.each([
+    ['forecast', NOTE, 'forecast.md'],
+    ['guides/Guide', 'notes/Source.md', 'notes/guides/Guide.md'],
+    ['./Guide', 'notes/Source.md', 'notes/Guide.md'],
+    ['../Forecast', 'notes/Source.md', 'Forecast.md'],
+  ])('an embed of %s in %s keeps its heading after Create page', async (name, source, created) => {
+    listPages([source]);
+    window.location.hash = `#/${source}`;
+    creating.path = created;
+    const { editor } = mountNote(`See ![[${name}#Next week]] today`, { documentPath: source });
+    activate(editor);
+    await page.getByRole('button', { name: 'Create page' }).click();
+    await toolbarClosed();
+
+    listPages([source, created]);
+    window.location.hash = `#/${source}`;
+    const link = await showLinkToolbar(editor);
+    expect(link.getAttribute('href')).toBe(`#/${created}#Next%20week`);
+    expect(link.textContent).toContain('#Next week');
+    expect(savedText(editor)).toBe(`See ![[${name}#Next week]] today`);
+  });
+
   test('says when the workspace is out of storage', async () => {
     creating.refusal = new CreatePageFailure({ kind: 'http', status: 507, outOfStorage: true });
     const { editor } = mountNote(`See ${markdownLink('ghost/tokens.md')} today`);
@@ -1235,6 +1270,25 @@ describe('the edit dialog of a link', () => {
       expect(savedText(editor)).toBe('See [hours](./garden.example) today');
     },
   );
+
+  test('shows the heading of an embedded note as it is written', async () => {
+    listPages([NOTE, 'notes/roadmap.md'], { folders: ['notes'] });
+    headingsRead.mockReset().mockResolvedValue([]);
+    const { editor } = mountNote('See ![[roadmap#Next steps]] today');
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+
+    await expect
+      .element(dialog().getByRole('combobox', { name: /^Section/ }))
+      .toHaveValue('Next steps');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await closeToolbar(editor);
+    const link = await showLinkToolbar(editor);
+    expect(link.getAttribute('href')).toBe('#/notes/roadmap.md#Next%20steps');
+    expect(link.textContent).toContain('#Next steps');
+    expect(savedText(editor)).toBe('See ![[roadmap#Next steps]] today');
+  });
 
   test('replaces a page and its section with a web address', async () => {
     const { editor } = mountNote('See [hours](./visits.md#times) today');

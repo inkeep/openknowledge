@@ -1034,6 +1034,21 @@ describe('a link inside a brain', () => {
     },
   );
 
+  test.each([
+    ['![[roadmap]]', '#/notes/roadmap.md'],
+    ['![[packing-list#Warm layers|layers]]', '#/packing-list.md#Warm%20layers'],
+    ['![[roadmap.md#Next steps]]', '#/notes/roadmap.md#Next%20steps'],
+  ])('opens the embedded note %s at %s', async (link, address) => {
+    listBrain();
+    const { element, target } = mountLink(link);
+
+    expect(element.querySelector('[data-mark-id]')?.getAttribute('data-resolution-state')).toBe(
+      'resolved',
+    );
+    await userEvent.click(target);
+    await waitFor(() => expect(window.location.hash).toBe(address));
+  });
+
   test('embeds the file nearest its own page when two have the name', async () => {
     listBrain();
     const { target } = mountLink('![[twin.pdf]]', 'a/Near.md');

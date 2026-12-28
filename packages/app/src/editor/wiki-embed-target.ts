@@ -1,6 +1,15 @@
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
-import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-targets';
-import { createWikiEmbedResolver } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
+import {
+  buildRelativeMarkdownHref,
+  isExternalWikiTarget,
+  resolveAssetBrainPath,
+} from '@inkeep/openknowledge-core/utils/link-targets';
+import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
+import {
+  createWikiEmbedResolver,
+  resolveWikiLinkTargetPath,
+  type WikiLinkLookupIndex,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { type ListedFileTargetSource, listedFileTargets } from './listed-file-targets.ts';
 
 type WikiEmbedResolver = ReturnType<typeof createWikiEmbedResolver>;
@@ -70,13 +79,25 @@ export function resolveUnresolvedWikiEmbedSrc(
   return resolved === null ? undefined : `/${resolved}`;
 }
 
+export function wikiEmbedHrefAnchor(attrs: Record<string, unknown>): string | null {
+  return typeof attrs.anchor === 'string' ? encodeURIComponent(attrs.anchor) : null;
+}
+
 export function resolveUnresolvedWikiEmbedHref(
   attrs: Record<string, unknown> | undefined,
   sourceDocumentPath: string,
-  listing: TrackedFileListing | null,
+  listing: (TrackedFileListing & WikiLinkLookupIndex) | null,
 ): string | undefined {
-  if (attrs?.sourceForm !== 'wikiembed') return undefined;
-  return resolveUnresolvedWikiEmbedSrc(attrs.href, attrs.target, sourceDocumentPath, listing);
+  if (attrs?.sourceForm !== 'wikiembed' || !listing) return undefined;
+  const { href, target } = attrs;
+  const file = resolveUnresolvedWikiEmbedSrc(href, target, sourceDocumentPath, listing);
+  if (file || href !== target || typeof target !== 'string' || isExternalWikiTarget(target))
+    return file;
+  const fromOpenPage = resolveAssetBrainPath(target, sourceDocumentPath, { literal: true });
+  const page =
+    (fromOpenPage === null ? undefined : resolveName(listing.pages, fromOpenPage)) ??
+    resolveWikiLinkTargetPath(target.replace(/^\/+/, ''), listing);
+  return page && buildRelativeMarkdownHref(sourceDocumentPath, page, wikiEmbedHrefAnchor(attrs));
 }
 
 export function effectiveWikiEmbedSrc(

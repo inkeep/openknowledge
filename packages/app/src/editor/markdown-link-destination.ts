@@ -122,10 +122,12 @@ export function resolveMarkdownLink({
     if (cache === null) return { kind: 'unlisted-file', brainRelPath };
     const file = resolveStoredAssetActivation(activation, documentPath, cache);
     if (file !== null) return { kind: 'file', file };
-    const documentName = resolveDocumentForFileHref(url, documentPath, cache.pages, { literal });
-    return documentName === undefined
-      ? { kind: 'unlisted-file', brainRelPath }
-      : { kind: 'page', documentPath: documentName, anchor: null };
+    if (target?.kind !== 'doc') {
+      const documentName = resolveDocumentForFileHref(url, documentPath, cache.pages, { literal });
+      return documentName === undefined
+        ? { kind: 'unlisted-file', brainRelPath }
+        : { kind: 'page', documentPath: documentName, anchor: null };
+    }
   }
 
   if (!target) return null;
