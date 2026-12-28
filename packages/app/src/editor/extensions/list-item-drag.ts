@@ -17,6 +17,7 @@ import {
   normalizeList,
   normalizeListNode,
 } from './list-editing-helpers.ts';
+import type { DraggedPiece } from './piece-from-other-page.ts';
 import { positionOutsideSelfClosingComponent } from './self-closing-component-selection.ts';
 
 type DragRange = {
@@ -46,15 +47,31 @@ function selectionBoundary(doc: PmNode, pos: number, edge: 'start' | 'end'): num
   return $pos.depth ? (end ? $pos.after(1) : $pos.before(1)) : pos;
 }
 
+function isListLike(list: PmNode, node: PmNode | null | undefined): node is PmNode {
+  return (
+    node?.type === list.type &&
+    node.attrs.ordered === list.attrs.ordered &&
+    node.attrs.bulletMarker === list.attrs.bulletMarker &&
+    node.attrs.listMarkerDelimiter === list.attrs.listMarkerDelimiter
+  );
+}
+
+function draggedPiece(doc: PmNode, { from, to, listPos }: DragRange): DraggedPiece {
+  const slice = doc.slice(from, to);
+  return listPos === null
+    ? { slice: closeMixedSlice(slice), move: true }
+    : { slice, move: true, list: doc.nodeAt(listPos) };
+}
+
+function insideNeighboringList(doc: PmNode, pos: number, list: PmNode): number {
+  const { nodeBefore, nodeAfter } = doc.resolve(pos);
+  if (isListLike(list, nodeAfter)) return pos + 1;
+  return isListLike(list, nodeBefore) ? pos - 1 : pos;
+}
+
 function appendListBlock(content: PmNode[], node: PmNode): void {
   const previous = content.at(-1);
-  if (
-    previous?.type.name === 'list' &&
-    node.type === previous.type &&
-    node.attrs.ordered === previous.attrs.ordered &&
-    node.attrs.bulletMarker === previous.attrs.bulletMarker &&
-    node.attrs.listMarkerDelimiter === previous.attrs.listMarkerDelimiter
-  ) {
+  if (node.type.name === 'list' && isListLike(node, previous)) {
     content[content.length - 1] = normalizeListNode(
       previous.type.create(
         {
@@ -253,8 +270,10 @@ function stylePreview(preview: HTMLElement, view: EditorView, source: Element | 
   }
 }
 
+export const listItemDragKey = new PluginKey<DragState>('listItemDrag');
+
 export function createListItemDragController(documentPath: () => string | null) {
-  const key = new PluginKey<DragState>('listItemDrag');
+  const key = listItemDragKey;
   let dragView: EditorView | null = null;
   let preview: HTMLElement | null = null;
   let dragDocument: Document | null = null;
@@ -321,16 +340,17 @@ export function createListItemDragController(documentPath: () => string | null) 
           cleanup();
         } else if (current?.status === 'active' && view.dragging) {
           const { range } = current;
-          const sourceSlice = view.state.doc.slice(range.from, range.to);
-          view.dragging = {
-            slice: range.listPos === null ? closeMixedSlice(sourceSlice) : sourceSlice,
-            move: true,
-          };
+          view.dragging = draggedPiece(view.state.doc, range);
         }
       },
     }),
     props: {
       handleDOMEvents: {
+        dragover({ state }, { dataTransfer }) {
+          if (dataTransfer && key.getState(state)?.status === 'active')
+            dataTransfer.dropEffect = 'move';
+          return false;
+        },
         drop(view, event) {
           const active = key.getState(view.state);
           if (!active || active.status === 'idle') return false;
@@ -346,13 +366,16 @@ export function createListItemDragController(documentPath: () => string | null) 
             const dropTarget = positionOutsideSelfClosingComponent(doc, hit.pos);
             const sourceSlice = doc.slice(source.from, source.to);
             let slice = source.listPos === null ? closeMixedSlice(sourceSlice) : sourceSlice;
+            const sourceList = source.listPos === null ? null : doc.nodeAt(source.listPos);
             let insertPos = dropPoint(doc, dropTarget, slice);
+            if (insertPos !== null && sourceList) {
+              insertPos = insideNeighboringList(doc, insertPos, sourceList);
+            }
             if (insertPos === null || (insertPos >= source.from && insertPos <= source.to)) {
               return true;
             }
             const $insert = doc.resolve(insertPos);
             const targetListPos = $insert.parent.type.name === 'list' ? $insert.before() : null;
-            const sourceList = source.listPos === null ? null : doc.nodeAt(source.listPos);
             if (sourceList && targetListPos === null) {
               slice = new Slice(Fragment.from(sourceList.copy(slice.content)), 0, 0);
               insertPos = dropPoint(doc, dropTarget, slice);
@@ -429,7 +452,7 @@ export function createListItemDragController(documentPath: () => string | null) 
         'text/plain',
         exported.content.textBetween(0, exported.content.size, '\n'),
       );
-      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.effectAllowed = 'copyMove';
       preview = ownerDocument.createElement('div');
       preview.appendChild(
         pageSerializer(schema, documentPath()).serializeFragment(slice.content, {
@@ -456,7 +479,7 @@ export function createListItemDragController(documentPath: () => string | null) 
         selectedNode?.nodeSize === range.to - range.from
           ? NodeSelection.create(doc, range.from)
           : view.state.selection;
-      view.dragging = { slice: content, move: true };
+      view.dragging = draggedPiece(doc, range);
       dragView = view;
       view.dispatch(
         view.state.tr.setSelection(selection).setMeta(key, {

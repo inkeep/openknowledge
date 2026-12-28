@@ -444,6 +444,35 @@ function renderTabsWithoutHeader(tabs: ReactNode, chrome: WorkspaceHeaderChrome)
   );
 }
 
+// STOP: one frame for the focused and the unfocused pane, so that a change of sides never takes a page out of the document
+function DocumentFrame({
+  activityMount,
+  above,
+  covers,
+  composer,
+  footer,
+}: {
+  activityMount: ReactNode;
+  above?: ReactNode;
+  covers?: ReactNode;
+  composer?: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <div className="relative flex h-full flex-col">
+      {above}
+      <div className="relative min-h-0 flex-1">
+        <div className="relative h-full">
+          {activityMount}
+          {covers}
+        </div>
+        {composer}
+      </div>
+      {footer}
+    </div>
+  );
+}
+
 export function EditorArea(props: EditorAreaProps) {
   return (
     <ProfilerBoundary name="editor-area">
@@ -1623,30 +1652,34 @@ function EditorAreaInner({
         syncResolved: syncPromiseHasResolved(activePath),
       });
       return (
-        <div className="relative flex h-full flex-col">
-          {externalSkillEdit ? (
-            <Suspense fallback={null}>
-              <SkillEditBanner name={externalSkillEdit.name} />
-            </Suspense>
-          ) : null}
-          <DocChangeNotice documentPath={activePath} />
-          <FindReplaceController
-            ref={findRef}
-            activePath={activePath}
-            isSourceMode={activeDocumentShowsSource}
-            cover={
-              docPanelCoversEditor && docPanelCoverFindHost !== null
-                ? {
-                    host: docPanelCoverFindHost,
-                    onPageMatch: closeDocPanelCover,
-                    onFindClose: () => docPanelBackRef.current?.focus(),
-                  }
-                : null
-            }
-          />
-          <div className="relative min-h-0 flex-1">
-            <div className="relative h-full">
-              {activityMount}
+        <DocumentFrame
+          activityMount={activityMount}
+          above={
+            <>
+              {externalSkillEdit ? (
+                <Suspense fallback={null}>
+                  <SkillEditBanner name={externalSkillEdit.name} />
+                </Suspense>
+              ) : null}
+              <DocChangeNotice documentPath={activePath} />
+              <FindReplaceController
+                ref={findRef}
+                activePath={activePath}
+                isSourceMode={activeDocumentShowsSource}
+                cover={
+                  docPanelCoversEditor && docPanelCoverFindHost !== null
+                    ? {
+                        host: docPanelCoverFindHost,
+                        onPageMatch: closeDocPanelCover,
+                        onFindClose: () => docPanelBackRef.current?.focus(),
+                      }
+                    : null
+                }
+              />
+            </>
+          }
+          covers={
+            <>
               {showLoadOverlay ? (
                 <div className="absolute inset-0 z-10 bg-background">
                   <EditorSkeleton />
@@ -1662,8 +1695,10 @@ function EditorAreaInner({
                   />
                 </Suspense>
               ) : null}
-            </div>
-            {showBottomComposer ? (
+            </>
+          }
+          composer={
+            showBottomComposer ? (
               <BottomComposer
                 documentPath={activePath}
                 surface={editingSurface}
@@ -1673,29 +1708,31 @@ function EditorAreaInner({
                 onDismiss={() => setComposerDismissed(true)}
                 onReopen={() => setComposerDismissed(false)}
               />
-            ) : null}
-          </div>
-          <EditorFooter
-            stats={stats === 'pending' ? EMPTY_STATS : stats}
-            selectionStats={selectionStats}
-            showStats={showStats}
-            noticePath={
-              !noteWindow && activeDocConflict === null && !showTimelineDiff
-                ? activePath
-                : undefined
-            }
-            statsWithheld={
-              (stats === 'pending' && selectionStats === null) ||
-              pendingBrain !== null ||
-              (hostsPreviousDocument && !showLoadOverlay && !showTimelineDiff)
-            }
-            composerBadge={
-              showBottomComposer && composerFolded
-                ? { onReopen: () => setComposerDismissed(false) }
-                : null
-            }
-          />
-        </div>
+            ) : null
+          }
+          footer={
+            <EditorFooter
+              stats={stats === 'pending' ? EMPTY_STATS : stats}
+              selectionStats={selectionStats}
+              showStats={showStats}
+              noticePath={
+                !noteWindow && activeDocConflict === null && !showTimelineDiff
+                  ? activePath
+                  : undefined
+              }
+              statsWithheld={
+                (stats === 'pending' && selectionStats === null) ||
+                pendingBrain !== null ||
+                (hostsPreviousDocument && !showLoadOverlay && !showTimelineDiff)
+              }
+              composerBadge={
+                showBottomComposer && composerFolded
+                  ? { onReopen: () => setComposerDismissed(false) }
+                  : null
+              }
+            />
+          }
+        />
       );
     };
 
@@ -1924,6 +1961,11 @@ function EditorAreaInner({
     terminalEditorRegion.focus({ preventScroll: true });
     setDestinationFocusPath(activePath);
   }, [focusPageAfterAddressWait, unresolvedAddress, terminalEditorRegion, activePath]);
+  useLayoutEffect(() => {
+    const pane = document.activeElement?.closest<HTMLElement>('[data-editor-pane-id]');
+    if (pane && pane.dataset.editorPaneId !== focusedPaneId)
+      terminalEditorRegion?.focus({ preventScroll: true });
+  }, [focusedPaneId, terminalEditorRegion]);
   useEffect(() => {
     if (
       filesCover ||
@@ -2013,7 +2055,7 @@ function EditorAreaInner({
     pane,
   }: EditorWorkspacePaneRenderContext): ReactNode {
     const target = pane.activeTarget;
-    if (activityMount) return activityMount;
+    if (activityMount) return <DocumentFrame activityMount={activityMount} />;
     if (target?.kind === 'large-file') {
       return (
         <LargeFileView documentPath={target.documentPath} size={target.size} limit={target.limit} />

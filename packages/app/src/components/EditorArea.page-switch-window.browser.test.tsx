@@ -150,6 +150,43 @@ test('two pages of one name side by side keep their own names, counts and select
   await expect.element(tab('amber/page.md')).toBeVisible();
 });
 
+test('a page opened from the search window in the other pane takes the keyboard away from the page one wrote on', async () => {
+  await openPaneWindow({
+    documents: ['morning.md', 'evening.md'],
+    documentText: (path) => (path === 'morning.md' ? 'Coffee' : 'Tea'),
+  });
+  await row('morning.md').dblClick();
+  await row('evening.md').dblClick();
+  await tab('evening.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  const pane = (position: number) =>
+    page.getByRole('region', { name: `pane ${position}`, exact: true });
+  const coffee = pane(1).getByText('Coffee', { exact: true });
+  await coffee.click();
+  await expect.element(pane(1)).toHaveAttribute('aria-current', 'true');
+  await expect
+    .poll(async () => {
+      await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
+      return getSelection()?.toString();
+    })
+    .toBe('Coffee');
+  await userEvent.keyboard('{ControlOrMeta>}p{/ControlOrMeta}');
+  const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await expect.element(search.getByRole('combobox')).toHaveFocus();
+  await userEvent.keyboard('evening.md');
+  await expect
+    .element(page.getByTestId('command-palette-nav-file-evening.md'))
+    .toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(search).not.toBeInTheDocument();
+  await expect.element(pane(2)).toHaveAttribute('aria-current', 'true');
+  await userEvent.keyboard('x');
+
+  await expect.element(coffee).toBeVisible();
+  await expect.element(pane(2).getByText('Tea', { exact: true })).toBeVisible();
+});
+
 test('an empty page returned to after several others holds only its own words, in either mode', async () => {
   const others = ['written.md', 'second.md', 'third.md', 'fourth.md'];
   await openPaneWindow({

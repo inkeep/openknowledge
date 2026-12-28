@@ -3,12 +3,14 @@ import {
   replaceTagReferenceAttrs,
   TAG_REFERENCE_ATTRIBUTES,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
+import { normalizeReferenceLabel } from '@inkeep/openknowledge-core/markdown/reference-label';
 import { authoredImageUrl } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import { parseSrcset } from '@inkeep/openknowledge-core/utils/asset-href';
 import {
   buildRelativeMarkdownHref,
   classifyMarkdownHref,
 } from '@inkeep/openknowledge-core/utils/link-targets';
+import { decodeHrefPathSegment } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { Fragment, type Node } from '@tiptap/pm/model';
 import { resolveNavigationTarget } from '../../components/navigation-targets';
 import { isLiteralOnlyContext } from '../extensions/bare-html-image-decoration';
@@ -16,6 +18,7 @@ import { resolveAssetHrefPath, resolveDocumentForFileHref } from '../extensions/
 import { DOC_RELATIVE_SRC_COMPONENTS } from '../extensions/media-render-props';
 import { listedFileTargets } from '../listed-file-targets';
 import type { PageListCacheSnapshot } from '../page-list-cache';
+import { opensCopiedHeading } from './copied-headings';
 import type { CopyPage } from './own-clipboard-text';
 
 function folder(path: string): string {
@@ -24,9 +27,36 @@ function folder(path: string): string {
 
 export type Rebase = (content: Fragment) => Fragment;
 
+interface Destination {
+  readonly path: string | null;
+  readonly page: Node;
+}
+
+interface CopiedAlong {
+  readonly opensHere: (anchor: string) => boolean;
+  readonly inlineLabels: (label: string) => boolean;
+  readonly isSpare: (node: Node) => boolean;
+}
+
+function labelsIn(content: Fragment) {
+  const definitions = new Map<string, string>();
+  const links = new Set<string>();
+  const pictures = new Set<string>();
+  content.descendants(({ type, attrs, marks }) => {
+    if (type.name === 'linkRefDef') {
+      const label = normalizeReferenceLabel(attrs.label);
+      if (!definitions.has(label)) definitions.set(label, attrs.href);
+    }
+    if (type.name === 'imageReference') pictures.add(normalizeReferenceLabel(attrs.identifier));
+    for (const { attrs } of marks)
+      if (attrs.refLabel) links.add(normalizeReferenceLabel(attrs.refLabel));
+  });
+  return { definitions, links, pictures };
+}
+
 export function linksForPaste(
   from: CopyPage,
-  to: string | null,
+  { path: to, page }: Destination,
   cache: PageListCacheSnapshot | null,
 ): Rebase | undefined {
   if (
@@ -35,7 +65,7 @@ export function linksForPaste(
     !cache.documentIndex?.authoritative ||
     from.scope !== cache.scope ||
     cache.pagesByDocId?.get(from.id) !== from.path ||
-    folder(from.path) === folder(to)
+    from.path === to
   )
     return;
 
@@ -65,8 +95,14 @@ export function linksForPaste(
     }
   };
 
-  const address = (href: unknown, media = false) => {
+  const address = (href: unknown, { opensHere }: Pick<CopiedAlong, 'opensHere'>, media = false) => {
     if (typeof href !== 'string' || href.startsWith('/')) return;
+    if (!media && href.startsWith('#') && href.length > 1) {
+      const anchor = href.slice(1);
+      if (opensHere(decodeHrefPathSegment(anchor))) return;
+      return buildRelativeMarkdownHref(to, from.path, anchor);
+    }
+    if (folder(from.path) === folder(to)) return;
     const before = target(href, from.path, media);
     if (!before || before.opens === target(href, to, media)?.opens) return;
     const suffix = href.search(/[?#]/);
@@ -77,50 +113,76 @@ export function linksForPaste(
     if (next !== href) return next;
   };
 
-  const attribute = (name: string, value: unknown) => {
+  const copiedAlong = (content: Fragment): CopiedAlong => {
+    const opensHere = opensCopiedHeading(content, page, from.headings);
+    const { definitions, links, pictures } = labelsIn(content);
+    const taken = definitions.size > 0 ? labelsIn(page.content).definitions : definitions;
+    const clashes = (label: string) => {
+      const href = definitions.get(label);
+      return taken.has(label) && taken.get(label) !== (address(href, { opensHere }) ?? href);
+    };
+    return {
+      opensHere,
+      inlineLabels: (label) => !definitions.has(label) || clashes(label),
+      isSpare: ({ type, attrs }) => {
+        if (type.name !== 'linkRefDef') return false;
+        const label = normalizeReferenceLabel(attrs.label);
+        return links.has(label) && !pictures.has(label) && clashes(label);
+      },
+    };
+  };
+
+  const attribute = (name: string, value: unknown, along: CopiedAlong) => {
     if (typeof value !== 'string') return;
-    if (name !== 'srcset') return address(value, name !== 'href');
+    if (name !== 'srcset') return address(value, along, name !== 'href');
     let next = '';
     let cursor = 0;
     for (const { url, urlStart } of parseSrcset(value)) {
-      next += value.slice(cursor, urlStart) + (address(url, true) ?? url);
+      next += value.slice(cursor, urlStart) + (address(url, along, true) ?? url);
       cursor = urlStart + url.length;
     }
     next += value.slice(cursor);
     if (next !== value) return next;
   };
 
-  const tagAddresses = (tag: string) =>
+  const tagAddresses = (tag: string, along: CopiedAlong) =>
     replaceTagReferenceAttrs(
       tag,
       ({ name, value, whole, prefix }) => {
-        const next = attribute(name.toLowerCase(), value);
+        const next = attribute(name.toLowerCase(), value, along);
         return next ? prefix + whole.slice(prefix.length).replace(value, () => next) : null;
       },
       'srcset',
     );
 
-  const rewrite = (node: Node, parent: Node | null): Node => {
+  const rewrite = (node: Node, parent: Node | null, along: CopiedAlong): Node => {
     const { type, attrs } = node;
     let result = node;
     for (const mark of node.marks) {
       if (mark.type.name !== 'link' || mark.attrs.sourceForm === 'wikiembed') continue;
-      const href = address(mark.attrs.href);
-      if (href)
-        result = result.mark(mark.type.create({ ...mark.attrs, href }).addToSet(result.marks));
+      const href = address(mark.attrs.href, along);
+      const label = mark.attrs.refLabel;
+      const inline = label && mark.attrs.href && along.inlineLabels(normalizeReferenceLabel(label));
+      if (!href && !inline) continue;
+      const link = mark.type.create({
+        ...mark.attrs,
+        href: href ?? mark.attrs.href,
+        ...(inline ? { linkStyle: 'inline', refLabel: null } : {}),
+      });
+      result = result.mark(link.addToSet(result.marks));
     }
     if (node.isText) {
       if (!node.text?.includes('<') || isLiteralOnlyContext(node, parent)) return result;
-      const text = replaceHtmlTags(node.text, tagAddresses);
+      const text = replaceHtmlTags(node.text, (tag) => tagAddresses(tag, along));
       return text === node.text ? result : type.schema.text(text, result.marks);
     }
 
     let next = attrs;
     if (type.name === 'linkRefDef') {
-      const href = address(attrs.href);
+      const href = address(attrs.href, along);
       if (href) next = { ...attrs, href };
     } else if (type.name === 'image') {
-      const src = address(authoredImageUrl(attrs.src, attrs.sourceUrl), true);
+      const src = address(authoredImageUrl(attrs.src, attrs.sourceUrl), along, true);
       if (src) next = { ...attrs, src, sourceUrl: null };
     } else if (
       attrs.kind === 'element' &&
@@ -133,7 +195,7 @@ export function linksForPaste(
       }
       for (const name of [...TAG_REFERENCE_ATTRIBUTES, 'srcset']) {
         if (name !== 'href' && !DOC_RELATIVE_SRC_COMPONENTS.has(attrs.componentName)) continue;
-        const updated = attribute(name, props[name]);
+        const updated = attribute(name, props[name], along);
         if (!updated) continue;
         props[name] = updated;
         next = { ...attrs, props };
@@ -144,20 +206,25 @@ export function linksForPaste(
         );
         const raw = attrs.sourceRaw;
         next = raw.startsWith('<')
-          ? { ...next, attributes, sourceRaw: tagAddresses(raw) }
+          ? { ...next, attributes, sourceRaw: tagAddresses(raw, along) }
           : { ...next, attributes, sourceDirty: true };
       }
     }
-    const content = inside(node.content, node);
+    const content = inside(node.content, node, along);
     if (content !== node.content && type.name === 'jsxComponent')
       next = { ...next, sourceDirty: true };
     return next === attrs ? result.copy(content) : type.create(next, content, result.marks);
   };
 
-  function inside(content: Fragment, parent: Node | null): Fragment {
+  function inside(content: Fragment, parent: Node | null, along: CopiedAlong): Fragment {
     if (!content.size) return content;
-    const nodes = content.content.map((node) => rewrite(node, parent));
-    return nodes.some((node, i) => node !== content.child(i)) ? Fragment.fromArray(nodes) : content;
+    const needed = content.content.filter((node) => !along.isSpare(node));
+    const nodes = (needed.length > 0 ? needed : content.content).map((node) =>
+      rewrite(node, parent, along),
+    );
+    return nodes.length !== content.childCount || nodes.some((node, i) => node !== content.child(i))
+      ? Fragment.fromArray(nodes)
+      : content;
   }
-  return (content) => inside(content, null);
+  return (content) => inside(content, null, copiedAlong(content));
 }

@@ -36,12 +36,13 @@ export async function pressPointerOn(
   target: Element,
   button: 'left' | 'middle' = 'left',
   modifiers = 0,
+  wait?: { readonly timeout: number },
 ): Promise<(over?: Element) => Promise<void>> {
   await expect
     .poll(async () => {
       await movePointerOnto(target);
       return target.matches(':hover');
-    })
+    }, wait)
     .toBe(true);
   const press = { ...windowPoint(target), button, modifiers, clickCount: 1 } as const;
   let held = true;

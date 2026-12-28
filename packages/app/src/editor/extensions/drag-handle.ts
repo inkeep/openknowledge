@@ -13,7 +13,6 @@ import {
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
 import type { XmlElement } from 'yjs';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
@@ -23,6 +22,7 @@ import { isYSyncTransaction } from '../ysync-positions.ts';
 import { getEditorPath } from './doc-context.ts';
 import { GUTTER_PLUS_SVG } from './gutter-plus-icon.ts';
 import { createListItemDragController } from './list-item-drag.ts';
+import { copyPiecesFromOtherPages, type DraggedPiece } from './piece-from-other-page.ts';
 import { posOfYElement, yElementAtPos } from './y-element-identity.ts';
 
 const HANDLE_HEIGHT = 20;
@@ -143,7 +143,7 @@ function posAfterOwnEdits(
   return from;
 }
 
-type Dragging = NonNullable<EditorView['dragging']> & { readonly node?: NodeSelection };
+type Dragging = DraggedPiece & { readonly node?: NodeSelection };
 
 function wholeNodesIn(state: EditorState, selection: Selection): XmlElement[] {
   const nodes: XmlElement[] = [];
@@ -180,7 +180,8 @@ function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean
         update(view, previous) {
           const { state } = view;
           const dragged: Dragging | null = view.dragging;
-          if (!dragged || state.doc === previous.doc || isListItemDrag(state)) return;
+          if (!dragged || dragged.isFromOtherPage) return;
+          if (state.doc === previous.doc || isListItemDrag(state)) return;
           if (taken.length === 0 && dragged.node) return;
           const pos = taken.length === 1 ? posOfYElement(state, taken[0]) : null;
           const node = pos === null ? undefined : NodeSelection.create(state.doc, pos);
@@ -428,6 +429,7 @@ export const BlockDragHandle = Extension.create({
         },
       }),
       dragHandle,
+      copyPiecesFromOtherPages(),
       keepDraggedPieceCurrent((state) => listItemDrag.plugin.getState(state)?.status !== 'idle'),
     ];
   },

@@ -1,9 +1,10 @@
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
-import { type Schema, Slice } from '@tiptap/pm/model';
+import { type Fragment, type Schema, Slice } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import { documentLineageId } from '../extensions/doc-context';
 import { getPageListCache } from '../page-list-cache';
 import { ySyncPositions } from '../ysync-positions';
+import { headingNamesKept } from './copied-headings.ts';
 import { classifyError, logConversionFail } from './instrument.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
 
@@ -11,14 +12,19 @@ export interface CopyPage {
   scope: string;
   id: string;
   path: string;
+  headings?: readonly string[];
 }
 
-function copyPage(state: EditorState): CopyPage | undefined {
+export function copyPage(
+  state: EditorState,
+  copied: Fragment = state.selection.content().content,
+): CopyPage | undefined {
   const cache = getPageListCache();
   const sync = ySyncPositions(state);
   const id = sync && documentLineageId(sync.doc);
   const path = id && cache?.pagesByDocId?.get(id);
-  if (cache?.confirmed && cache.scope && id && path) return { scope: cache.scope, id, path };
+  if (cache?.confirmed && cache.scope && id && path)
+    return { scope: cache.scope, id, path, headings: headingNamesKept(copied, state.doc) };
 }
 
 interface LastCopy {

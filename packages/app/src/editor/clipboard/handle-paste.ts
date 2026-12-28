@@ -194,7 +194,13 @@ function handleDropOrPaste(
 
   const editor = copy?.page && (view.dom as TiptapEditorHTMLElement).editor;
   const rebase =
-    copy?.page && editor && linksForPaste(copy.page, getEditorPath(editor), getPageListCache());
+    copy?.page &&
+    editor &&
+    linksForPaste(
+      copy.page,
+      { path: getEditorPath(editor), page: view.state.tr.deleteSelection().doc },
+      getPageListCache(),
+    );
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
   const plainIsMarkdown = isFromEditor
     ? hasEnoughSigns(plain)

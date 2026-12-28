@@ -1,8 +1,10 @@
 import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import Collaboration from '@tiptap/extension-collaboration';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useState } from 'react';
 import { expect, onTestFinished } from 'vitest';
+import type * as Y from 'yjs';
 import { V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
@@ -17,16 +19,22 @@ function ClipboardEditor({
   source,
   documentPath,
   readOnly,
+  shared,
   onReady,
 }: {
   source: string;
   documentPath: string | null;
   readOnly: boolean;
+  shared: Y.Doc | undefined;
   onReady: (editor: Editor) => void;
 }) {
   const [clipboard] = useState(() => createEditorClipboard({}));
   const editor = useEditor({
-    extensions: [...sharedExtensions, V1CommentAnchors],
+    extensions: [
+      ...sharedExtensions,
+      V1CommentAnchors,
+      ...(shared ? [Collaboration.configure({ document: shared })] : []),
+    ],
     immediatelyRender: true,
     editable: !readOnly,
     content: markdown.parse(source),
@@ -49,7 +57,7 @@ function ClipboardEditor({
 export async function mountClipboardEditor(
   source: string,
   documentPath: string | null = null,
-  { readOnly = false } = {},
+  { readOnly = false, shared }: { readOnly?: boolean; shared?: Y.Doc } = {},
 ) {
   let mounted: Editor | undefined;
   const render = renderWithPersonalSettings(
@@ -57,6 +65,7 @@ export async function mountClipboardEditor(
       source={source}
       documentPath={documentPath}
       readOnly={readOnly}
+      shared={shared}
       onReady={(editor) => {
         mounted = editor;
       }}
@@ -66,6 +75,7 @@ export async function mountClipboardEditor(
   await expect.poll(() => mounted?.view.dom.isConnected).toBe(true);
   const editor = mounted;
   if (!editor) throw new Error('The clipboard editor did not mount');
+  if (shared) editor.commands.setContent(markdown.parse(source));
   return editor;
 }
 

@@ -3,6 +3,11 @@ import type { EditorView } from '@tiptap/pm/view';
 import { EDITOR_BUBBLE_MENU_KEY } from './bubble-menu-key';
 import { selectionShowsBubbleMenu } from './bubble-menu-state';
 
+function isWritingElsewhere({ dom }: EditorView): boolean {
+  const written = dom.ownerDocument.activeElement?.closest('.ProseMirror');
+  return written != null && written !== dom;
+}
+
 export function createDragMenuLifecycle(editor: Editor) {
   let activeView: EditorView | null = null;
   let dragDocument: Document | null = null;
@@ -22,7 +27,7 @@ export function createDragMenuLifecycle(editor: Editor) {
     view.dispatch(
       view.state.tr.setMeta(
         EDITOR_BUBBLE_MENU_KEY,
-        selectionShowsBubbleMenu({ editor, view }) ? 'show' : 'hide',
+        selectionShowsBubbleMenu({ editor, view }) && !isWritingElsewhere(view) ? 'show' : 'hide',
       ),
     );
   };

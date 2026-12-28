@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 76e34aed83b1da924e34f1e598b741387a984fc1..66f335060d17c9d832111243946e15344d162e45 100644
+index 76e34aed83b1da924e34f1e598b741387a984fc1..6087687c629faa8dafca5c7f9473d510cd692eda 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -18,6 +18,7 @@ let _tiptap_pm_model = require("@tiptap/pm/model");
@@ -172,7 +172,24 @@ index 76e34aed83b1da924e34f1e598b741387a984fc1..66f335060d17c9d832111243946e1534
  				});
  			},
  			handleDOMEvents: { compositionend: (view) => {
-@@ -6906,8 +6966,10 @@ function nodeInputRule(config) {
+@@ -5108,16 +5168,6 @@ function pasteRulesPlugin(props) {
+ 				drop: (view, event) => {
+ 					isDroppedFromProseMirror = dragSourceElement === view.dom.parentElement;
+ 					dropEvent = event;
+-					if (!isDroppedFromProseMirror) {
+-						const dragFromOtherEditor = tiptapDragFromOtherEditor;
+-						if (dragFromOtherEditor === null || dragFromOtherEditor === void 0 ? void 0 : dragFromOtherEditor.isEditable) setTimeout(() => {
+-							const selection = dragFromOtherEditor.state.selection;
+-							if (selection) dragFromOtherEditor.commands.deleteRange({
+-								from: selection.from,
+-								to: selection.to
+-							});
+-						}, 10);
+-					}
+ 					return false;
+ 				},
+ 				paste: (_view, event) => {
+@@ -6906,8 +6956,10 @@ function nodeInputRule(config) {
  				let matchStart = start + match[0].lastIndexOf(match[1]);
  				if (matchStart > end) matchStart = end;
  				else end = matchStart + match[1].length;
@@ -185,7 +202,7 @@ index 76e34aed83b1da924e34f1e598b741387a984fc1..66f335060d17c9d832111243946e1534
  				tr.replaceWith(matchStart, end, newNode);
  			} else if (match[0]) {
  				const insertionStart = config.type.isInline ? start : start - 1;
-@@ -7738,7 +7800,8 @@ var NodeView = class {
+@@ -7738,7 +7790,8 @@ var NodeView = class {
  		if (this.node.isLeaf || this.node.isAtom) return true;
  		if (mutation.type === "selection") return false;
  		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
@@ -196,7 +213,7 @@ index 76e34aed83b1da924e34f1e598b741387a984fc1..66f335060d17c9d832111243946e1534
  		if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
  		if (this.contentDOM.contains(mutation.target)) return false;
 diff --git a/dist/index.js b/dist/index.js
-index 8329cc761a10603dde4a4714a8b681ff940d939b..7b383834520a36de33588fbf29d048969ed592ac 100644
+index 8329cc761a10603dde4a4714a8b681ff940d939b..43c8aceffef79b1060b33f9fcba22ec03c51cee6 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -6,6 +6,7 @@ import { DOMParser, DOMSerializer, Fragment as Fragment$1, Node as Node$1, Schem
@@ -369,7 +386,24 @@ index 8329cc761a10603dde4a4714a8b681ff940d939b..7b383834520a36de33588fbf29d04896
  				});
  			},
  			handleDOMEvents: { compositionend: (view) => {
-@@ -6894,8 +6954,10 @@ function nodeInputRule(config) {
+@@ -5096,16 +5156,6 @@ function pasteRulesPlugin(props) {
+ 				drop: (view, event) => {
+ 					isDroppedFromProseMirror = dragSourceElement === view.dom.parentElement;
+ 					dropEvent = event;
+-					if (!isDroppedFromProseMirror) {
+-						const dragFromOtherEditor = tiptapDragFromOtherEditor;
+-						if (dragFromOtherEditor === null || dragFromOtherEditor === void 0 ? void 0 : dragFromOtherEditor.isEditable) setTimeout(() => {
+-							const selection = dragFromOtherEditor.state.selection;
+-							if (selection) dragFromOtherEditor.commands.deleteRange({
+-								from: selection.from,
+-								to: selection.to
+-							});
+-						}, 10);
+-					}
+ 					return false;
+ 				},
+ 				paste: (_view, event) => {
+@@ -6894,8 +6944,10 @@ function nodeInputRule(config) {
  				let matchStart = start + match[0].lastIndexOf(match[1]);
  				if (matchStart > end) matchStart = end;
  				else end = matchStart + match[1].length;
@@ -382,7 +416,7 @@ index 8329cc761a10603dde4a4714a8b681ff940d939b..7b383834520a36de33588fbf29d04896
  				tr.replaceWith(matchStart, end, newNode);
  			} else if (match[0]) {
  				const insertionStart = config.type.isInline ? start : start - 1;
-@@ -7726,7 +7788,8 @@ var NodeView = class {
+@@ -7726,7 +7778,8 @@ var NodeView = class {
  		if (this.node.isLeaf || this.node.isAtom) return true;
  		if (mutation.type === "selection") return false;
  		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {

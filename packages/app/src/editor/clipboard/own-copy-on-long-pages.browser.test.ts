@@ -1,3 +1,7 @@
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   COMMENT_THREAD_MARK_NAME,
@@ -448,6 +452,37 @@ test('copied words that end like a command open no menu until the user types on'
   await expect.poll(isOpen).toBe(true);
 });
 
+function listFieldPages() {
+  const [notes, birds, summary] = ['Field/Notes.md', 'Field/Birds.md', 'Review/Summary.md'];
+  const scope = brainDirectoryScope();
+  const pages = new Set([notes, birds, summary].map(storedDocumentPath));
+  setPageListCache({
+    pages,
+    folderPaths: new Set(['Field', 'Review']),
+    pagesBySlug: new Map(),
+    pagesByDocId: new Map([['notes', notes]]),
+    documentIndex: documentIndexOf(pages, true),
+    scope,
+    confirmed: true,
+  });
+  onTestFinished(__resetPageListCacheForTests);
+  return { notes, summary, scope };
+}
+
+test('a copied section keeps the link to its own heading, also in place of one with that heading', async () => {
+  const { notes, summary } = listFieldPages();
+  const shared = new Y.Doc();
+  shared.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'notes');
+  const source = 'See [birds](#birds) and [fish](#fish).\n\n## Birds\n\n## Fish\n';
+  const page = await mountClipboardEditor(source, notes, { shared });
+
+  const clipboard = take(page, from('See', 'Birds'), 'copy');
+
+  expect(saved(await pasteInto('## Birds\n', everything, clipboard, summary))).toBe(
+    'See [birds](#birds) and [fish](../Field/Notes.md#fish).\n\n## Birds\n',
+  );
+});
+
 describe('a copy made in another window', () => {
   const SOURCE = `${NOTES}\n\n![map](./map.png)\n`;
 
@@ -581,19 +616,7 @@ describe('a copy made in another window', () => {
   });
 
   test('takes its links along only while the clipboard holds the name of the copy', async () => {
-    const [notes, birds, summary] = ['Field/Notes.md', 'Field/Birds.md', 'Review/Summary.md'];
-    const scope = brainDirectoryScope();
-    const pages = new Set([notes, birds, summary].map(storedDocumentPath));
-    setPageListCache({
-      pages,
-      folderPaths: new Set(['Field', 'Review']),
-      pagesBySlug: new Map(),
-      pagesByDocId: new Map([['notes', notes]]),
-      documentIndex: documentIndexOf(pages, true),
-      scope,
-      confirmed: true,
-    });
-    onTestFinished(__resetPageListCacheForTests);
+    const { notes, summary, scope } = listFieldPages();
     const { clipboard, sent } = await copyAndHear('See [birds](Birds.md) now.');
     await tell({
       ...sent,

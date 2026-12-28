@@ -37,7 +37,6 @@ import {
   uploadDecorationPlugin,
 } from '../image-upload/index';
 import { setEditorPath } from './doc-context';
-import { createListItemDragController } from './list-item-drag';
 import { sharedExtensions } from './shared';
 
 vi.mock('../../components/PageListContext', () => ({
@@ -319,6 +318,20 @@ function putDown(editor: Editor, image: HTMLImageElement, transfer: DataTransfer
   });
 }
 
+async function dragByHandle(editor: Editor, text: string, name: string, target: Element) {
+  const over = centreOf(paragraph(editor, text));
+  editor.view.dom.dispatchEvent(
+    new MouseEvent('mousemove', { bubbles: true, clientX: over.x, clientY: over.y }),
+  );
+  const handle = page.getByRole('button', { name });
+  await expect.element(handle).toBeVisible();
+  const grip = handle.element();
+  const transfer = new DataTransfer();
+  grip.dispatchEvent(dragEvent('dragstart', transfer, centreOf(grip)));
+  editor.view.dom.dispatchEvent(dragEvent('drop', transfer, centreOf(target)));
+  grip.dispatchEvent(dragEvent('dragend', transfer, centreOf(target)));
+}
+
 describe('page content dragged onto a block without content lands beside it', () => {
   test('a word leaves its paragraph', async () => {
     const editor = await mount(AROUND(IMAGE));
@@ -341,17 +354,7 @@ describe('page content dragged onto a block without content lands beside it', ()
   test('a paragraph moves by its handle and stays selected', async () => {
     const editor = await mount(`Moved paragraph\n\n${AROUND(IMAGE)}`);
     const image = await shownIn(editor, 'img');
-    const over = centreOf(paragraph(editor, 'Moved paragraph'));
-    editor.view.dom.dispatchEvent(
-      new MouseEvent('mousemove', { bubbles: true, clientX: over.x, clientY: over.y }),
-    );
-    const handle = page.getByRole('button', { name: 'Select paragraph' });
-    await expect.element(handle).toBeVisible();
-    const grip = handle.element();
-    const transfer = new DataTransfer();
-    grip.dispatchEvent(dragEvent('dragstart', transfer, centreOf(grip)));
-    editor.view.dom.dispatchEvent(dragEvent('drop', transfer, centreOf(image)));
-    grip.dispatchEvent(dragEvent('dragend', transfer, centreOf(image)));
+    await dragByHandle(editor, 'Moved paragraph', 'Select paragraph', image);
 
     expect(blocks(editor.state.doc)).toEqual([
       'Paragraph above',
@@ -369,15 +372,7 @@ describe('page content dragged onto a block without content lands beside it', ()
   test('a list item moves out of its list', async () => {
     const editor = await mount(`- Moved item\n- Kept item\n\n${IMAGE}\n\nParagraph below\n`);
     const image = await shownIn(editor, 'img');
-    const listItemDrag = createListItemDragController(() => null);
-    onTestFinished(listItemDrag.destroy);
-    editor.registerPlugin(listItemDrag.plugin);
-    const item = editor.state.doc.nodeAt(1);
-    const transfer = new DataTransfer();
-    expect(
-      listItemDrag.start(dragEvent('dragstart', transfer, { x: 0, y: 0 }), editor.view, item, 1),
-    ).toBe(true);
-    editor.view.dom.dispatchEvent(dragEvent('drop', transfer, centreOf(image)));
+    await dragByHandle(editor, 'Moved item', 'Select list item', image);
 
     expect(blocks(editor.state.doc)).toEqual(['Kept item', 'img', 'Moved item', 'Paragraph below']);
     expect(editor.state.doc.child(2).type.name).toBe('list');

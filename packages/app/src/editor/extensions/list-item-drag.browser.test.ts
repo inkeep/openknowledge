@@ -1,4 +1,10 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import { Editor, Extension, getSchema } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { DragHandlePlugin } from '@tiptap/extension-drag-handle';
@@ -14,12 +20,27 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
+import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
+import {
+  moveHeldPointer,
+  pressPointerOn,
+} from '../../../tests/foundation/native-pointer.test-helper';
 import { EDITOR_BUBBLE_MENU_KEY } from '../bubble-menu/bubble-menu-key';
 import { shouldShowBubbleMenu } from '../bubble-menu/bubble-menu-state';
-import { mountClipboardEditor } from '../clipboard/clipboard-editor.test-helper';
+import {
+  markdown as clipboardMarkdown,
+  mountClipboardEditor,
+} from '../clipboard/clipboard-editor.test-helper';
 import { createClipboardHtmlSerializer } from '../clipboard/serialize.ts';
-import { readUndoManager } from '../editor-rig.test-helper';
+import { documentIndexOf } from '../document-index';
+import {
+  insertLocal,
+  joinQuickChangesIntoOneUndoStep,
+  readUndoManager,
+  textPosition,
+} from '../editor-rig.test-helper';
+import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import { BlockMover } from './block-mover';
 import { BlockDragHandle } from './drag-handle.ts';
 import { createListItemDragController } from './list-item-drag';
@@ -96,6 +117,234 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('dragging into another page', () => {
+  function blockWith(editor: Editor, words: string): Element {
+    const block = [...editor.view.dom.querySelectorAll('p, h2')].find((element) =>
+      element.textContent.includes(words),
+    );
+    if (!block) throw new Error(`No block says ${words}`);
+    return block;
+  }
+
+  async function dragAcross(
+    source: string,
+    gripName: string,
+    {
+      target = 'Studio notes.\n\nInstall lights.\n',
+      documents = [],
+      beforeDrag,
+      duringDrag,
+    }: {
+      target?: string;
+      documents?: readonly Y.Doc[];
+      beforeDrag?: (editor: Editor, other: Editor) => void;
+      duringDrag?: (editor: Editor, other: Editor) => void;
+    } = {},
+  ) {
+    const first = await mountClipboardEditor(source, 'Field/workshop.md', { shared: documents[0] });
+    const second = await mountClipboardEditor(target, 'Review/studio.md', { shared: documents[1] });
+    beforeDrag?.(first, second);
+    const dataTransfer = new DataTransfer();
+    let firstMenu: unknown;
+    first.on('transaction', ({ transaction }) => {
+      firstMenu = transaction.getMeta(EDITOR_BUBBLE_MENU_KEY) ?? firstMenu;
+    });
+    await page.elementLocator(blockWith(first, 'boards')).hover();
+    const grip = page.getByRole('button', { name: gripName }).first();
+    await expect.element(grip).toBeVisible();
+    const handle = grip.element();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    handle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+
+    const { bottom, right } = blockWith(second, 'Install').getBoundingClientRect();
+    const place = { bubbles: true, cancelable: true, clientX: right - 1, clientY: bottom - 1 };
+    second.view.dom.dispatchEvent(new DragEvent('dragover', { ...place, dataTransfer }));
+    duringDrag?.(first, second);
+    second.view.dom.dispatchEvent(new DragEvent('drop', { ...place, dataTransfer }));
+    handle.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
+    vi.advanceTimersByTime(50);
+    return {
+      first: clipboardMarkdown.serialize(first.getJSON()),
+      second: clipboardMarkdown.serialize(second.getJSON()),
+      focused: second.view.hasFocus(),
+      firstMenu,
+    };
+  }
+
+  test('a step dropped between numbered steps is counted with them', async () => {
+    const { second } = await dragAcross('1. Saw\n2. Cut boards\n', 'Select list item', {
+      target: '1. Sweep\n2. Install lights\n3. Lock up\n',
+    });
+
+    expect(second).toBe('1. Sweep\n2. Install lights\n3. Cut boards\n4. Lock up\n');
+  });
+
+  test('a picture brings its address along, and a comment stays with its page', async () => {
+    const source = 'Cut the ![Oak][k] boards.\n\nTools.\n\n[k]: oak.png\n';
+    let copied: PmNode | undefined;
+    const { first, second } = await dragAcross(source, 'Select paragraph', {
+      beforeDrag({ state, view }, other) {
+        const thread = state.schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId: 'first' });
+        view.dispatch(state.tr.addMark(1, 4, thread));
+        other.on('update', () => {
+          copied = other.state.doc;
+        });
+      },
+    });
+
+    expect(first).toBe(source);
+    expect(second).toBe('Studio notes.\n\nInstall lights.\n\nCut the ![Oak](oak.png) boards.\n');
+    expect(copied?.textContent).toContain('Cut the');
+    expect(JSON.stringify(copied)).not.toContain(COMMENT_THREAD_MARK_NAME);
+  });
+
+  test('a picture in a callout brings its address along', async () => {
+    const callout = '<Callout type="info">\n  Cut the ![Oak][k] boards.\n</Callout>\n';
+
+    const { second } = await dragAcross(`${callout}\n[k]: oak.png\n`, 'Select Callout');
+
+    expect(second).toBe(
+      `Studio notes.\n\nInstall lights.\n\n${callout.replace('[k]', '(oak.png)')}`,
+    );
+  });
+
+  test('links lead where they did, and one Undo takes the copy back and no typing', async () => {
+    const paths = ['Field/workshop.md', 'Field/Timber.md', 'Review/studio.md'];
+    const pages = new Set(paths.map(storedDocumentPath));
+    setPageListCache({
+      pages,
+      folderPaths: new Set(['Field', 'Review']),
+      pagesBySlug: new Map(),
+      pagesByDocId: new Map([['workshop', 'Field/workshop.md']]),
+      documentIndex: documentIndexOf(pages, true),
+      scope: brainDirectoryScope(),
+      confirmed: true,
+    });
+    disposers.push(__resetPageListCacheForTests);
+    const documents = [new Y.Doc(), new Y.Doc()];
+    documents[0].getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'workshop');
+    let studio: Editor | undefined;
+    const type = (text: string) => {
+      if (!studio) throw new Error('The receiving page did not mount');
+      insertLocal(studio, text, textPosition(studio, 'Studio'));
+    };
+
+    const { second } = await dragAcross(
+      'Cut [oak](Timber.md) boards to [size](#sizes).\n\n## Sizes\n',
+      'Select paragraph',
+      {
+        documents,
+        beforeDrag(_from, other) {
+          studio = other;
+          joinQuickChangesIntoOneUndoStep(other);
+          readUndoManager(other)?.clear();
+          type('Old ');
+        },
+      },
+    );
+    type('Our ');
+
+    const page = () => studio && clipboardMarkdown.serialize(studio.getJSON());
+    const copy = 'Cut [oak](../Field/Timber.md) boards to [size](../Field/workshop.md#sizes).\n';
+    expect(second).toBe(`Old Studio notes.\n\nInstall lights.\n\n${copy}`);
+    studio?.commands.undo();
+    expect(page()).toBe(second);
+    studio?.commands.undo();
+    expect(page()).toBe('Old Studio notes.\n\nInstall lights.\n');
+    studio?.commands.undo();
+    expect(page()).toBe('Studio notes.\n\nInstall lights.\n');
+  });
+
+  test('the browser hands an item taken by its handle to the other page as a copy, and to its own as a move', async () => {
+    const first = await mountClipboardEditor('- Saw\n- Cut boards\n- Sand\n', 'workshop');
+    const second = await mountClipboardEditor('Studio notes.\n', 'studio');
+    for (const { view } of [first, second])
+      if (view.dom.parentElement) view.dom.parentElement.style.paddingInline = '80px';
+    const saved = (editor: Editor) => clipboardMarkdown.serialize(editor.getJSON());
+    const effects: (string | undefined)[] = [];
+    const note = ({ dataTransfer }: DragEvent) => effects.push(dataTransfer?.dropEffect);
+    document.addEventListener('dragend', note);
+    disposers.push(() => document.removeEventListener('dragend', note));
+    const wait = { timeout: 10_000 };
+    const drag = async (words: string, onto: Element) => {
+      await page.elementLocator(blockWith(first, words)).hover();
+      const grip = page.getByRole('button', { name: 'Select list item' }).first();
+      await expect.element(grip).toBeVisible();
+      const release = await pressPointerOn(grip.element(), 'left', 0, wait);
+      const { left, top, width, height } = onto.getBoundingClientRect();
+      const ended = effects.length + 1;
+      const isOver = vi.fn();
+      onto.addEventListener('dragover', isOver);
+      await expect
+        .poll(async () => {
+          await moveHeldPointer({ clientX: left + width / 2, clientY: top + height / 2 });
+          return isOver.mock.calls.length;
+        }, wait)
+        .toBeGreaterThan(0);
+      await release(onto);
+      await expect.poll(() => effects).toHaveLength(ended);
+      await expect.poll(() => document.querySelector('[class*=dropcursor]')).toBeNull();
+    };
+
+    await drag('boards', blockWith(second, 'Studio'));
+    await drag('boards', blockWith(first, 'Sand'));
+
+    expect({ effects, first: saved(first), second: saved(second) }).toEqual({
+      effects: ['copy', 'move'],
+      first: '- Saw\n- Sand\n- Cut boards\n',
+      second: 'Studio notes.\n\n- Cut boards\n',
+    });
+  });
+
+  test('a page that somebody changes under the piece does not become the page it comes from', async () => {
+    const { second } = await dragAcross('Cut the boards.\n\nTools.\n', 'Select paragraph', {
+      duringDrag(_from, other) {
+        expect(other.view.dragging).not.toBeNull();
+        other.commands.insertContentAt(1, 'New ');
+        other.view.dom.dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
+        expect(other.view.dragging).toBeNull();
+      },
+    });
+
+    expect(second).toBe('New Studio notes.\n\nInstall lights.\n\nCut the boards.\n');
+  });
+
+  test('deleting the item during the drag cancels the copy into the other page', async () => {
+    const { first, second } = await dragAcross(
+      '- screws\n- boards\n- nails\n',
+      'Select list item',
+      {
+        duringDrag(editor) {
+          editor.commands.deleteSelection();
+        },
+      },
+    );
+    expect(first).toBe('- screws\n- nails\n');
+    expect(second).toBe('Studio notes.\n\nInstall lights.\n');
+  });
+
+  test.each([
+    ['a paragraph', 'Cut [oak boards](Timber.md) to size.', 'Select paragraph'],
+    ['a heading', '## Oak boards', 'Select heading'],
+    ['a to-do', '- [x] Sand [both boards](Timber.md)', 'Select list item'],
+    [
+      'a paragraph whose links are named like addresses',
+      'Cut [example.com](https://example.com/pricing) boards, see [Map.md](Map.md).',
+      'Select paragraph',
+    ],
+  ])('%s taken by its handle arrives whole and stays where it was', async (_kind, block, grip) => {
+    const source = `Materials.\n\n${block}\n\nTools.\n`;
+
+    const { first, second, focused, firstMenu } = await dragAcross(source, grip);
+
+    expect(focused).toBe(true);
+    expect(firstMenu).toBe('hide');
+
+    expect(first).toBe(source);
+    expect(second).toBe(`Studio notes.\n\nInstall lights.\n\n${block}\n`);
+  });
+});
+
 describe('list item dragging', () => {
   test('dragging an item by its handle asks only for the shown address of its image and exports the written one', async () => {
     const written = './assets/dragged.svg';
@@ -147,6 +396,47 @@ describe('list item dragging', () => {
     expect(destination.serialize()).toBe('Before\n\n- Bravo\n- Charlie\n\nAfter\n');
     expect(source.serialize()).toBe('- Alpha\n- Bravo %%private note%%\n- Charlie\n- Delta\n');
   });
+
+  test.each([
+    [
+      'above the first point',
+      'C',
+      'before A',
+      'Before\n\n1. C\n2. A\n3. B\n\nBetween\n\n1. X\n2. Y\n',
+    ],
+    [
+      'below the last point',
+      'A',
+      'behind C',
+      'Before\n\n1. B\n2. C\n3. A\n\nBetween\n\n1. X\n2. Y\n',
+    ],
+    [
+      'above another list',
+      'B',
+      'before X',
+      'Before\n\n1. A\n2. C\n\nBetween\n\n1. B\n2. X\n3. Y\n',
+    ],
+    [
+      'beside its own place',
+      'A',
+      'before A',
+      'Before\n\n1. A\n2. B\n3. C\n\nBetween\n\n1. X\n2. Y\n',
+    ],
+  ])(
+    'a point dropped %s of a numbered list counts on with it',
+    (_where, moved, place, expected) => {
+      const { start, drop, position, serialize } = setup(
+        'Before\n\n1. A\n2. B\n3. C\n\nBetween\n\n1. X\n2. Y\n',
+      );
+      const [side, neighbor] = place.split(' ');
+      const at = side === 'before' ? position(neighbor) - 1 : position(neighbor) + 6;
+
+      start(moved);
+      drop(at);
+
+      expect(serialize()).toBe(expected);
+    },
+  );
 
   test('keeps task previews out of focus navigation and the accessibility tree', () => {
     const { start, dragImage } = setup('- [ ] First\n- [x] Second\n');

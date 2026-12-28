@@ -2,10 +2,11 @@ import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { getSchema } from '@tiptap/core';
-import type { Node } from '@tiptap/pm/model';
+import { Fragment, type Node } from '@tiptap/pm/model';
 import { expect, test } from 'vitest';
 import { documentIndexOf } from '../document-index';
 import type { PageListCacheSnapshot } from '../page-list-cache';
+import { headingNamesKept } from './copied-headings';
 import { linksForPaste } from './copied-links';
 
 const md = new MarkdownManager({
@@ -48,9 +49,26 @@ const listing: PageListCacheSnapshot = {
 };
 
 function pasted(markdown: string, cache = listing, to = 'Review/New.md') {
-  const doc = schema.nodeFromJSON(md.parse(markdown, { sourcePath: from.path }));
-  const rebase = linksForPaste(from, to, cache);
-  return rebase ? doc.copy(rebase(doc.content)) : doc;
+  return pastedOnto('', markdown, 0, cache, to);
+}
+
+function pastedOnto(
+  destination: string,
+  source: string,
+  firstBlock = 0,
+  cache = listing,
+  path = 'Review/New.md',
+) {
+  const parse = (markdown: string, sourcePath: string) =>
+    schema.nodeFromJSON(md.parse(markdown, { sourcePath }));
+  const doc = parse(source, from.path);
+  const copied = Fragment.fromArray(doc.content.content.slice(firstBlock));
+  const rebase = linksForPaste(
+    { ...from, headings: headingNamesKept(copied, doc) },
+    { path, page: parse(destination, path) },
+    cache,
+  );
+  return doc.copy(rebase ? rebase(copied) : copied);
 }
 
 function saved(doc: Node) {
@@ -73,6 +91,27 @@ test.each([
   ['unchanged destination', '[Listen](../Field/./Birds.md)', '[Listen](../Field/./Birds.md)'],
   ['page with a namesake in Review', '[Map](Map.md)', '[Map](../Field/Map.md)'],
   ['picture with a namesake in Review', '![Bird](robin.png)', '![Bird](../Field/robin.png)'],
+  ['heading on the source page', '[Listen](#song)', '[Listen](../Field/Notes.md#song)'],
+  [
+    'heading that is copied along',
+    '[Songs](#songs-at-dawn), [Fish](#fish)\n\n## Songs at dawn',
+    '[Songs](#songs-at-dawn), [Fish](../Field/Notes.md#fish)\n\n## Songs at dawn',
+  ],
+  [
+    'heading that is copied along, named as it reads',
+    '[Songs](#Songs%20at%20dawn)\n\n## Songs at dawn',
+    '[Songs](#Songs%20at%20dawn)\n\n## Songs at dawn',
+  ],
+  [
+    'heading that is copied along, named as on GitHub',
+    '[New](#v21)\n\n## v2.1',
+    '[New](#v21)\n\n## v2.1',
+  ],
+  [
+    'headings of one name that are copied along',
+    '## Song\n\n## Song\n\n[Second](#song-1)',
+    '## Song\n\n## Song\n\n[Second](#song-1)',
+  ],
   ['page and heading', '[Listen](Birds.md#song)', '[Listen](../Field/Birds.md#song)'],
   ['file', '[Counts](counts.csv)', '[Counts](../Field/counts.csv)'],
   [
@@ -177,4 +216,63 @@ test('an inline picture uses its written src even beside a sourceUrl', () => {
     src: '../Field/cover.png',
     sourceUrl: 'big.png',
   });
+});
+
+test('a heading link still opens the source page from a page beside it', () => {
+  expect(saved(pasted('[Listen](#song)', listing, 'Field/Birds.md'))).toBe(
+    '[Listen](./Notes.md#song)',
+  );
+});
+
+test.each([
+  ['the first of that name', '[Song](#song)', '[Song](../Field/Notes.md#song)'],
+  ['the copied one, by its name there', '[Song](#song-1)', '[Song](../Field/Notes.md#song-1)'],
+])(
+  'beside the second of two headings of one name, a link to %s opens the source page',
+  (_, link, expected) => {
+    const copied = pastedOnto(
+      '',
+      `## Song\n\nDawn.\n\n## Song\n\n## Fish\n\n${link}, [Fish](#fish)`,
+      2,
+    );
+    expect(saved(copied)).toBe(`## Song\n\n## Fish\n\n${expected}, [Fish](#fish)`);
+  },
+);
+
+test.each([
+  ['the same', '../Field/Notes.md#song', '# Trip\n\n## Song'],
+  ['another', '#song', '# Trip'],
+])(
+  'a link to a heading that is copied into a page with %s heading leads to %s',
+  (_, href, page) => {
+    expect(saved(pastedOnto(page, '[Song](#song)\n\n## Song'))).toBe(`[Song](${href})\n\n## Song`);
+  },
+);
+
+test.each([
+  ['another address', '[key]: Other.md', '[a map](../Field/Birds.md)'],
+  ['the same address', '[KEY]: ../Field/Birds.md', '[a map][key]\n\n[key]: ../Field/Birds.md'],
+])('a copied link and its definition, in a page where the label has %s', (_, page, expected) => {
+  expect(saved(pastedOnto(page, '[a map][key]\n\n[key]: Birds.md'))).toBe(expected);
+});
+
+test('a definition stays when only a picture or nothing that is copied uses it', () => {
+  const page = '[key]: Other.md\n\n[free]: Other.md';
+  const source = '![Bird][key], [a map][key]\n\n[key]: Birds.md\n\n[free]: Birds.md';
+  expect(saved(pastedOnto(page, source))).toBe(
+    '![Bird][key], [a map](../Field/Birds.md)\n\n[key]: ../Field/Birds.md\n\n[free]: ../Field/Birds.md',
+  );
+});
+
+test('a paragraph copied without its link definition carries the resolved address', () => {
+  const doc = schema.nodeFromJSON(md.parse('See [a map][key].\n\n[key]: Map.md "Route"'));
+  const rebase = linksForPaste(
+    from,
+    { path: 'Review/New.md', page: schema.nodeFromJSON(md.parse('')) },
+    listing,
+  );
+  const paragraph = doc.content.cut(0, doc.child(0).nodeSize);
+  expect(saved(doc.copy(rebase?.(paragraph) ?? paragraph))).toBe(
+    'See [a map](../Field/Map.md "Route").',
+  );
 });

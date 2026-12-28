@@ -94,6 +94,30 @@ function canBeOpen(node: Node | null): boolean {
   return node !== null && !node.isLeaf && !node.type.spec.isolating && !node.type.spec.code;
 }
 
+function showsPictureByLabel(node: Node): boolean {
+  let isFound = false;
+  node.descendants(({ type }) => {
+    isFound ||= type.name === 'imageReference';
+    return !isFound;
+  });
+  return isFound;
+}
+
+export function withoutTiesTo(page: Node, content: Fragment): Fragment {
+  return Fragment.fromArray(
+    content.content.map((node) => {
+      const marks = node.marks.filter(({ type }) => type.name !== COMMENT_THREAD_MARK_NAME);
+      if (node.type.name === 'imageReference') return pictureFromLabel(node, page).mark(marks);
+      if (node.isText) return node.mark(marks);
+      const attrs =
+        node.type.name === 'jsxComponent' && showsPictureByLabel(node)
+          ? { ...node.attrs, sourceDirty: true }
+          : node.attrs;
+      return node.type.create(attrs, withoutTiesTo(page, node.content), marks);
+    }),
+  );
+}
+
 function independentFragment(content: Fragment, page: Node): Fragment {
   return Fragment.fromArray(content.content.flatMap((node) => independentNode(node, page) ?? []));
 }

@@ -1,6 +1,6 @@
 import { loneFileDigest, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { cleanup, screen } from '@testing-library/react';
-import type { ComponentProps, ReactNode } from 'react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { type ComponentProps, type ReactNode, useState } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
@@ -129,13 +129,24 @@ vi.doMock('./EditorWorkspace', async (importOriginal) => {
         pane: { id: string };
         isFocused: boolean;
         activityPath: string | null;
+        activityMount: ReactNode;
       }) => ReactNode;
-    }) =>
-      renderPane({
-        pane: { id: 'pane-test' },
-        isFocused: true,
-        activityPath: null,
-      }),
+    }) => {
+      const [isFocused, setIsFocused] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setIsFocused(!isFocused)}>
+            Change sides
+          </button>
+          {renderPane({
+            pane: { id: 'pane-test' },
+            isFocused,
+            activityPath: null,
+            activityMount: <textarea aria-label="Page" />,
+          })}
+        </>
+      );
+    },
   };
 });
 vi.doMock('react-resizable-panels', async (importOriginal) => {
@@ -374,6 +385,20 @@ describe('EditorArea keeps the Ask composer beside the Agents panel', () => {
     docCtx = docCtxFor('notes', folder);
     renderEditorArea('wysiwyg', { agentsVisible: true });
     expect(screen.queryByTestId('bottom-composer')).not.toBeNull();
+  });
+
+  test('a page stays in the document while its pane stops and starts being the active one', () => {
+    docCtx = docCtxFor('notes');
+    renderEditorArea('wysiwyg');
+    const page = screen.getByRole('textbox', { name: 'Page' });
+    page.focus();
+
+    for (const composers of [0, 1]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Change sides' }));
+      expect(screen.queryAllByTestId('bottom-composer')).toHaveLength(composers);
+      expect(screen.getByRole('textbox', { name: 'Page' })).toBe(page);
+      expect(document.activeElement).toBe(page);
+    }
   });
 
   test('switching from the editor to Agents and back keeps the composer mounted', () => {

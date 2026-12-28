@@ -1,5 +1,6 @@
+import { history, undo } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { textPosition } from '../editor-rig.test-helper';
 import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
@@ -94,7 +95,7 @@ function drop(
   expect(event.defaultPrevented).toBe(true);
 }
 
-function dragWithin(editor: Editor, text: string, place: Place): void {
+function dragText(editor: Editor, text: string, destination: Editor, place: Place): void {
   editor.view.focus();
   const dataTransfer = new DataTransfer();
   const at = ({ x, y }: Point) => ({
@@ -105,8 +106,8 @@ function dragWithin(editor: Editor, text: string, place: Place): void {
     clientY: y,
   });
   editor.view.dom.dispatchEvent(new DragEvent('dragstart', at(before(text)(editor))));
-  const target = at(place(editor));
-  editor.view.dom.dispatchEvent(new DragEvent('drop', target));
+  const target = at(place(destination));
+  destination.view.dom.dispatchEvent(new DragEvent('drop', target));
   editor.view.dom.dispatchEvent(new DragEvent('dragend', target));
 }
 
@@ -116,6 +117,27 @@ function select(editor: Editor, text: string): void {
 }
 
 const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
+
+test('undoing words dragged to another page leaves the original sentence intact', async () => {
+  const source = await mountClipboardEditor('Cut oak boards.\n', 'workshop');
+  const destination = await mountClipboardEditor('Use boards.\n', 'studio');
+  destination.registerPlugin(history());
+  select(source, 'oak ');
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  dragText(source, 'oak', destination, before('boards'));
+  vi.advanceTimersByTime(50);
+
+  expect(saved(source)).toBe('Cut oak boards.\n');
+  expect(saved(destination)).toBe('Use oak boards.\n');
+  expect(destination.view.hasFocus()).toBe(true);
+  undo(destination.state, destination.view.dispatch);
+  expect(saved(destination)).toBe('Use boards.\n');
+  expect(saved(source)).toBe('Cut oak boards.\n');
+});
 
 const WEB = { 'text/html': '<p>new <b>words</b></p>', 'text/plain': 'new words' };
 const ADDRESS = { 'text/plain': 'https://example.com/' };
@@ -317,7 +339,7 @@ test.each([
   const editor = await mountClipboardEditor(source);
   select(editor, 'this');
 
-  dragWithin(editor, 'this', before(target));
+  dragText(editor, 'this', editor, before(target));
 
   expect(saved(editor)).toBe(expected);
 });
@@ -351,7 +373,7 @@ test.each<[string, (editor: Editor) => void, Place, string]>([
   );
   selectIt(editor);
 
-  dragWithin(editor, 'this', place);
+  dragText(editor, 'this', editor, place);
 
   expect(saved(editor)).toBe(expected);
 });
@@ -367,7 +389,7 @@ test('code dragged onto an empty line stays code', async () => {
     return { x: box.left, y: box.top + box.height / 2 };
   };
 
-  dragWithin(editor, 'this', emptyLine);
+  dragText(editor, 'this', editor, emptyLine);
 
   expect(saved(editor)).toBe('```\nTake  away.\n```\n\nLast part.\n\n```\nthis\n```\n\nEnd.\n');
 });

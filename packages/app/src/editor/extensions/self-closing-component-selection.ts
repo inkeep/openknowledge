@@ -1,9 +1,10 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PmNode, ResolvedPos, Slice } from '@tiptap/pm/model';
-import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { getDescriptor, hasEditableChildren } from '../registry/index.ts';
+import { putDroppedPiece } from './put-dropped-piece.ts';
 
 export function isSelfClosingComponent(node: PmNode): boolean {
   return (
@@ -48,29 +49,7 @@ function dropOutsideSelfClosingComponent(
       tr.deleteSelection();
     }
   }
-  const pos = tr.mapping.map(insertPos);
-  const node =
-    slice.openStart === 0 && slice.openEnd === 0 && slice.content.childCount === 1
-      ? slice.content.firstChild
-      : null;
-  const beforeInsert = tr.doc;
-  if (node) tr.replaceRangeWith(pos, pos, node);
-  else tr.replaceRange(pos, pos, slice);
-  if (tr.doc.eq(beforeInsert)) return true;
-  const $pos = tr.doc.resolve(pos);
-  if (node && NodeSelection.isSelectable(node) && $pos.nodeAfter?.sameMarkup(node)) {
-    tr.setSelection(new NodeSelection($pos));
-  } else {
-    let end = tr.mapping.map(insertPos);
-    tr.mapping.maps.at(-1)?.forEach((_from, _to, _newFrom, newTo) => {
-      end = newTo;
-    });
-    const $end = tr.doc.resolve(end);
-    tr.setSelection(
-      view.someProp('createSelectionBetween', (create) => create(view, $pos, $end)) ??
-        TextSelection.between($pos, $end),
-    );
-  }
+  if (!putDroppedPiece(view, tr, insertPos, slice)) return true;
   view.focus();
   view.dispatch(tr.setMeta('uiEvent', 'drop'));
   return true;
