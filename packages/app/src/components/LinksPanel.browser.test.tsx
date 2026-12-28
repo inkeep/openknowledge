@@ -12,7 +12,12 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
-import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  brainApiQuery,
+  brainApiRoute,
+  createsPage,
+  pageCreatedAnswer,
+} from '@/test-utils/brain-api-fetch.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -58,8 +63,8 @@ beforeEach(() => {
   pageListState.current = null;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === 'brain:createPage') return Response.json({ documentPath: createdPath });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (createsPage(input, init)) return pageCreatedAnswer(createdPath);
       if (brainApiQuery(input).get('path') !== servedPath)
         return new Response(null, { status: 404 });
       const route = brainApiRoute(input);
@@ -504,11 +509,6 @@ test('a failed file listing shows in every section with a retry, whether or not 
 });
 
 expectPageListDoublesToConform('usePageList');
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 
 test('Show more brings in the links past the first five', async () => {
   forwardItems = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map((title) =>

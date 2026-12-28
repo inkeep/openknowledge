@@ -895,6 +895,51 @@ test.each(ANSWERED_CHANGES)(
   },
 );
 
+test.each([
+  {
+    answered: 'without a path for the copy',
+    answer: () => Response.json({ id: fixtureId('document', 'notes/source copy.md') }),
+    shown: [
+      {
+        type: 'error',
+        title: 'Could not confirm the change. Check Files before trying again.',
+        description: null,
+      },
+    ],
+  },
+  {
+    answered: 'with a refusal',
+    answer: () => refusal('CONFLICT', 'The name is taken.'),
+    shown: [],
+  },
+])(
+  'a duplicate answered $answered while the brain leaves the screen says only what could not be confirmed, and not in the next brain',
+  async ({ answer, shown }) => {
+    const answered = Promise.withResolvers<void>();
+    onTestFinished(() => answered.resolve());
+    installLocalWindow(() => answered.promise.then(answer));
+    const view = await renderTree();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => expect(sentActions('duplicate')).toHaveLength(1));
+
+    view.rerender(<BaseToaster />);
+    markBrainScopeLeaving();
+    await act(async () => {
+      answered.resolve();
+      await Promise.allSettled(changes);
+    });
+    expect(changes).not.toHaveLength(0);
+    expect(brainScopeLeaving()).toBe(true);
+    expect(shownNotices()).toEqual(shown);
+
+    act(() => {
+      switchBrainScope({ brainPath: null });
+      showLocalBrain(BINDER, BINDER_SERVER, 'Binder');
+    });
+    expect(shownNotices()).toEqual([]);
+  },
+);
+
 describe('a change to two pages whose second page gets no good answer while the brain leaves the screen', () => {
   const CHANGES = [
     {

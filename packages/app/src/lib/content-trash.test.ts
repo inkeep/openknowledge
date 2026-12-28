@@ -1,10 +1,10 @@
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import type { DeletePathSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Notice } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
+import type { TrashReceipt } from './brain-files';
 import { switchBrainScope } from './brain-scope';
 import {
   __resetContentTrashForTests,
@@ -85,8 +85,8 @@ function trashed(id: string, label: string): TrashedItem {
   return { id, item: { kind: label.endsWith('/') ? 'folder' : 'file', path }, label };
 }
 
-function deleteAnswered(item: TreeItem, label: string, answer: DeletePathSuccess): FileOpStep {
-  const entry = trashedItem(item, label, answer);
+function deleteAnswered(item: TreeItem, label: string, entryInTrash: TrashReceipt): FileOpStep {
+  const entry = trashedItem(item, label, entryInTrash);
   const step = deleteStep(entry === null ? [] : [entry]);
   if (step === null) throw new Error('the delete answered no trash entry');
   return step;
@@ -371,23 +371,15 @@ describe('a delete refusal', () => {
       type: 'reserved-document-name',
       sentence: "This path is reserved for the brain's own files or for credentials files.",
     },
-  ])('of type $type says why in the app’s own words', ({ type, sentence }) => {
-    expect(
-      deleteRefusalSentence({
-        type: `urn:openknowledge:error:${type}`,
-        title: SERVER_SENTENCE,
-        status: 503,
-      }),
-    ).toBe(sentence);
+  ] as const)('of type $type says why in the app’s own words', ({ type, sentence }) => {
+    expect(deleteRefusalSentence({ type, data: {} })).toBe(sentence);
   });
 
   test('gives an example of an excluded page and explains how to delete the folder', () => {
     expect(
       deleteRefusalSentence({
-        type: 'urn:openknowledge:error:concurrent-operation',
-        title: SERVER_SENTENCE,
-        status: 409,
-        excludedPage: 'kept/a\u202a.md',
+        type: 'concurrent-operation',
+        data: { excludedPage: 'kept/a\u202a.md' },
       }),
     ).toBe(
       'Nothing was deleted. The folder holds pages that a rule excludes, such as kept/a\\u202a.md. Delete them first, or remove the rule.',
@@ -397,17 +389,16 @@ describe('a delete refusal', () => {
   test('of items still moving names them, with control and bidirectional characters made visible', () => {
     expect(
       deleteRefusalSentence({
-        type: 'urn:openknowledge:error:concurrent-operation',
-        title: SERVER_SENTENCE,
-        status: 503,
-        reason: 'busy',
-        stillMoving: {
-          folder: 'no\u202ates',
-          items: [
-            { path: 'a\u0007.md', movingTo: 'drafts' },
-            { path: 'b.md', movingTo: '' },
-          ],
-          total: 2,
+        type: 'concurrent-operation',
+        data: {
+          stillMoving: {
+            folder: 'no\u202ates',
+            items: [
+              { path: 'a\u0007.md', movingTo: 'drafts' },
+              { path: 'b.md', movingTo: '' },
+            ],
+            total: 2,
+          },
         },
       }),
     ).toBe(
@@ -416,13 +407,7 @@ describe('a delete refusal', () => {
   });
 
   test('of a type the app does not explain leaves the server sentence to show', () => {
-    expect(
-      deleteRefusalSentence({
-        type: 'urn:openknowledge:error:storage-error',
-        title: SERVER_SENTENCE,
-        status: 503,
-      }),
-    ).toBeUndefined();
+    expect(deleteRefusalSentence({ type: 'storage-error', data: {} })).toBeUndefined();
   });
 });
 
@@ -506,9 +491,8 @@ describe('a delete undone through the Cloud trash', () => {
     trashRestores = { e1: { kind: 'document', path: 'notes.md', restoredPath: 'notes.md' } };
     recordFileOp(
       deleteAnswered({ kind: 'file', path: 'notes' }, 'notes.md', {
-        deletedPaths: [],
-        trashEntryId: 'e1',
-        trashEntryExpiresAt: new Date(20_000).toISOString(),
+        id: 'e1',
+        expiresAt: new Date(20_000).toISOString(),
       }),
     );
 
@@ -527,10 +511,9 @@ describe('a delete undone through the Cloud trash', () => {
       vi.useRealTimers();
     });
     trashRestores = { e2: { kind: 'document', path: 'b', restoredPath: 'b' } };
-    const answered = (id: string, endsAt: number): DeletePathSuccess => ({
-      deletedPaths: [],
-      trashEntryId: id,
-      trashEntryExpiresAt: new Date(endsAt).toISOString(),
+    const answered = (id: string, endsAt: number): TrashReceipt => ({
+      id,
+      expiresAt: new Date(endsAt).toISOString(),
     });
     const entries = [
       trashedItem({ kind: 'file', path: 'a' }, 'a.md', answered('e1', 20_000)),

@@ -17,7 +17,15 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import type { Notice } from '@/lib/toast';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
+import {
+  type FileActionFixtureRequest,
+  fileDeletedAnswer,
+  fileDuplicatedAnswer,
+  fileMovedAnswer,
+  namespaceListingResponse,
+  parseFileActionRequest,
+  parseNamespaceRequest,
+} from './file-tree-namespace.test-helper';
 
 const CLOUD_BRAIN_PATHNAME = '/acme/knowledge-base';
 const CLOUD_BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
@@ -26,36 +34,25 @@ const UPLOADING_MESSAGE = 'This file is still uploading. Try again once it finis
 
 let listedDocuments: readonly Record<string, unknown>[] = [];
 
-interface RecordedRequest {
-  readonly url: string;
-  readonly body: unknown;
-}
-
-const mutationRequests: RecordedRequest[] = [];
+const mutationRequests: FileActionFixtureRequest[] = [];
 
 function makeFetchMock() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url === 'brain:duplicateItem') {
-      mutationRequests.push({ url, body: JSON.parse(String(init?.body)) });
-      return Response.json({
-        kind: 'file',
-        path: 'README copy.md',
-        duplicatedPaths: ['README copy.md'],
-      });
-    }
-    if (url === 'brain:moveItem' || url === 'brain:deleteItem') {
-      const body = JSON.parse(String(init?.body)) as { path: string };
-      mutationRequests.push({ url, body });
-      if (url === 'brain:deleteItem')
-        listedDocuments = listedDocuments.filter(
-          (entry) => (entry.path ?? entry.documentPath) !== body.path,
-        );
-      return Response.json(
-        url === 'brain:deleteItem'
-          ? { deletedPaths: [], trashEntryId: null }
-          : { renamed: [], renamedAssets: [] },
-      );
+    const change = parseFileActionRequest(url, init);
+    if (change !== undefined) {
+      mutationRequests.push(change);
+      switch (change.action) {
+        case 'duplicate':
+          return fileDuplicatedAnswer('document', 'README copy.md');
+        case 'move':
+          return fileMovedAnswer(change, String(change.body.path));
+        case 'delete':
+          listedDocuments = listedDocuments.filter(
+            (entry) => (entry.path ?? entry.documentPath) !== change.path,
+          );
+          return fileDeletedAnswer(change, null);
+      }
     }
     const namespaceRequest = parseNamespaceRequest(url, init);
     if (namespaceRequest)
@@ -207,10 +204,6 @@ function useContextMenuItem(): ContextItem | null {
 
 const errorNotices = vi.fn<(notice: Notice) => void>();
 const infoNotices = vi.fn<(notice: Notice) => void>();
-vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 
 vi.doMock('@/lib/toast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/toast')>();

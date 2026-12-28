@@ -1,6 +1,6 @@
-import type { callBrainFiles } from '@/lib/brain-api-fetch';
+import { documentItem } from './file-items.test-helper';
 
-const BRAIN_ROUTE = /^(?:\/projects\/[^/]+)?\/v1\/brains\/[^/]+\/(.+)$/;
+const BRAIN_ROUTE = /^(?:\/[^/]+\/[^/]+)?\/v1\/brains\/[^/]+\/(.+)$/;
 const LOCAL_ROUTE = /^\/v1\/local\/(.+)$/;
 
 function requestUrl(input: RequestInfo | URL): URL {
@@ -45,10 +45,11 @@ export function trashRestoreEntryId(input: RequestInfo | URL): string | null {
   return id === undefined ? null : decodeURIComponent(id);
 }
 
-export const callBrainFilesByFetch: typeof callBrainFiles = (operation, { body, signal }) =>
-  fetch(`brain:${operation}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
+export function createsPage(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  return method === 'POST' && brainApiRoute(input) === 'documents';
+}
+
+export function pageCreatedAnswer(path: string): Response {
+  return Response.json({ document: documentItem(path) }, { status: 201 });
+}

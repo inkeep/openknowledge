@@ -6636,9 +6636,6 @@ msgstr "একই নাম \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "নির্বাচিত ফাইল বা ফোল্ডারের প্রতিলিপি করুন"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "প্রতিলিপি সফল হয়েছে কিন্তু সাইডবার পুরোনো হতে পারে — আবার সিঙ্ক করতে সতেজ করুন"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "ফোকাস Files সাইডবারে থাকলে ফোকাস করা ফাইল-ট্রি আইটেমের প্রতিলিপি করুন।"
 
@@ -7264,9 +7261,6 @@ msgstr "আইটেম যোগ করতে ব্যর্থ"
 msgid "Failed to add property"
 msgstr "প্রপার্টি যোগ করতে ব্যর্থ"
 
-msgid "Failed to create folder"
-msgstr "ফোল্ডার তৈরি করতে ব্যর্থ"
-
 msgid "Failed to create page"
 msgstr "পাতা তৈরি করতে ব্যর্থ"
 
@@ -7278,9 +7272,6 @@ msgstr "পথ মুছতে ব্যর্থ"
 
 msgid "Failed to delete property"
 msgstr "প্রপার্টি মুছতে ব্যর্থ"
-
-msgid "Failed to duplicate path"
-msgstr "পথের প্রতিলিপি করতে ব্যর্থ"
 
 msgid "Failed to load assets"
 msgstr "সম্পদ লোড করতে ব্যর্থ"
@@ -7335,9 +7326,6 @@ msgstr "সাম্প্রতিক ব্রেইন লোড করতে
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "ট্যাগ লোড করতে ব্যর্থ। <0>Esc</0> চেপে আবার খুলে চেষ্টা করুন।"
-
-msgid "Failed to move"
-msgstr "সরাতে ব্যর্থ"
 
 msgid "Failed to open brain."
 msgstr "ব্রেইন খুলতে ব্যর্থ।"

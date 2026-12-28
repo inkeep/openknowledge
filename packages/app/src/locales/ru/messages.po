@@ -6638,9 +6638,6 @@ msgstr "Имя «{keyName}» уже используется"
 msgid "Duplicate selected file or folder"
 msgstr "Дублировать выбранный файл или папку"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Копия создана, но данные на боковой панели могли устареть — обновите страницу для синхронизации"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Создать дубликат элемента дерева файлов, когда фокус находится на боковой панели «Файлы»."
 
@@ -7266,9 +7263,6 @@ msgstr "Не удалось добавить элемент"
 msgid "Failed to add property"
 msgstr "Не удалось добавить свойство"
 
-msgid "Failed to create folder"
-msgstr "Не удалось создать папку"
-
 msgid "Failed to create page"
 msgstr "Не удалось создать страницу"
 
@@ -7280,9 +7274,6 @@ msgstr "Не удалось удалить элемент"
 
 msgid "Failed to delete property"
 msgstr "Не удалось удалить свойство"
-
-msgid "Failed to duplicate path"
-msgstr "Не удалось создать копию элемента"
 
 msgid "Failed to load assets"
 msgstr "Не удалось загрузить ресурсы"
@@ -7337,9 +7328,6 @@ msgstr "Не удалось загрузить недавние мозги."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "Не удалось загрузить теги. Нажмите <0>Esc</0> и откройте палитру снова, чтобы повторить попытку."
-
-msgid "Failed to move"
-msgstr "Не удалось переместить"
 
 msgid "Failed to open brain."
 msgstr "Не удалось открыть мозг."

@@ -10,14 +10,6 @@ import type {
 import { brainKey, identityOf } from '@inkeep/openknowledge-core/names';
 import { directorySortSpecKey } from '@inkeep/openknowledge-core/namespace/order';
 import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
-import {
-  CreateFolderSuccessSchema,
-  type DeletePathSuccess,
-  DeletePathSuccessSchema,
-  normalizeDeleteReceipt,
-  PublicDuplicatePathSuccessSchema,
-  standingDeleteOf,
-} from '@inkeep/openknowledge-core/schemas/api';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { msg, plural, t } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
@@ -47,7 +39,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { z } from 'zod';
 import { usePresentedBrainAccessAt } from '@/cloud-web/file-access';
 import { takeFilesArrivalFocus } from '@/cloud-web/files-arrival';
 import { Confirmation } from '@/components/confirmation/confirmation';
@@ -132,7 +123,6 @@ import {
   entryIdentity,
   type FileTreeDeleteTarget,
   type FileTreeTarget,
-  knownPathKind,
   type RenamedAssetMapping,
   type RenamedDocMapping,
   type RenamedFolderMapping,
@@ -227,7 +217,6 @@ import {
 } from '@/components/file-tree-trash-copy';
 import {
   applyUploadStateIndicators,
-  assetUploadingRefusalMessage,
   FILE_TREE_UPLOAD_STATE_CSS,
 } from '@/components/file-tree-upload-state';
 import {
@@ -307,6 +296,7 @@ import {
   useControlPlane,
   useLocalFilesConfirmed,
 } from '@/lib/brain-capabilities';
+import { createFolder, duplicateItem, moveItem, type TrashReceipt } from '@/lib/brain-files';
 import { joinBrainPath } from '@/lib/brain-paths';
 import {
   brainScopeLeaving,
@@ -368,7 +358,12 @@ import { captureReturnOrShownPage, deepActiveElement } from '@/lib/focus-return'
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
-import { sendFileDelete, sendKeyedFileChange } from '@/lib/keyed-file-change';
+import {
+  type FileChangeFailure,
+  type FileChangeOutcome,
+  sendFileDelete,
+  sendKeyedFileChange,
+} from '@/lib/keyed-file-change';
 import { isPagePath, pageExtensionOf } from '@/lib/listed-entry';
 import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import { messageContent, messageText, namedMessage, type ProseMessage } from '@/lib/named-message';
@@ -378,17 +373,15 @@ import {
   parseStrandedDocs,
   refusedBeforeApplying,
 } from '@/lib/parse-api-error';
-import { parseServerResponse, parseSuccessOrWarn } from '@/lib/parse-server-response';
 import { normalizePathInput } from '@/lib/path-input';
 import { pathInputError, pathInputHint } from '@/lib/path-input-message';
 import { presentedPendingBrain, usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { deletePendingDraftPath, renamePendingDraftPath } from '@/lib/pending-draft-file-ops';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
-import { thrownWriteMayHaveApplied, writeOutcomeUnknown } from '@/lib/public-api-failure';
+import { thrownWriteMayHaveApplied } from '@/lib/public-api-failure';
 import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { recordRenameLinkRepair } from '@/lib/rename-link-repair';
-import { RenamePathReceiptSchema } from '@/lib/rename-path-receipt';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 import { brainNameOf } from '@/lib/shown-brain-listing';
 import {
@@ -601,8 +594,6 @@ function warnUnsupportedMenuTarget(
 
 const NO_TREE_PATHS: ReadonlySet<string> = new Set();
 
-const ReceivedDeleteSchema = z.preprocess(normalizeDeleteReceipt, DeletePathSuccessSchema);
-
 const FILE_TREE_ROOT_DROP_CSS = `
   [data-file-tree-virtualized-root][data-file-tree-root-drag-target="true"] {
     position: relative;
@@ -792,11 +783,9 @@ function hasLeftBrain(signal: AbortSignal): boolean {
   return signal.aborted || brainScopeLeaving();
 }
 
-function answerMayHaveApplied(res: Response, body: unknown): boolean {
+function answerMayHaveApplied({ unconfirmed, refusal }: FileChangeFailure): boolean {
   return (
-    writeOutcomeUnknown(res) ||
-    appliedBeforeFailing(body) ||
-    (res.status >= 500 && !refusedBeforeApplying(body))
+    unconfirmed || (refusal !== null && refusal.status >= 500 && !refusedBeforeApplying(refusal))
   );
 }
 
@@ -856,8 +845,9 @@ function toastFileChangeFailure(
 ): void {
   const message = messageContent(failure);
   if (unconfirmed) {
+    const scope = brainScopeLeaving() ? 'brain' : undefined;
     refreshAfterUnconfirmedChange();
-    showUnconfirmedChange(message, description);
+    showUnconfirmedChange(message, description, scope);
   } else {
     toast.show({
       group: FILE_CHANGE_FAILURES,
@@ -867,6 +857,12 @@ function toastFileChangeFailure(
       description,
     });
   }
+}
+
+function deleteFailureMessage({ message, refusal }: FileChangeFailure): string {
+  if (refusal === null) return message;
+  if (refusal.type === 'asset-uploading') return assetStillUploadingMessage();
+  return deleteRefusalSentence(refusal) ?? message;
 }
 
 interface FileTreeDeleteRequest {
@@ -1253,11 +1249,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const [leavesAtMount] = useState(getBrainScopeLeaveCount);
   const connectionsLeft = (signal: AbortSignal) =>
     signal.aborted || getBrainScopeLeaveCount() !== leavesAtMount;
-  const renameFailureMessage = (failure: { title: string; body: unknown }) => {
-    const uploading = assetUploadingRefusalMessage(failure.body);
-    if (uploading !== undefined) return uploading;
-    const stranded = parseStrandedDocs(failure.body);
-    if (stranded === null) return failure.title;
+  const renameFailureMessage = ({ message, refusal }: FileChangeFailure) => {
+    if (refusal?.type === 'asset-uploading') return assetStillUploadingMessage();
+    const stranded = parseStrandedDocs(refusal?.data);
+    if (stranded === null) return message;
     const sample = stranded.docs.slice(0, 3);
     const names = sample.join(', ');
     const overflow = stranded.docs.length - sample.length;
@@ -1266,7 +1261,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       overflow > 0
         ? t`The file is at ${assetPath}. These documents still link to it by its old path and need updating: ${names}, +${overflow} more`
         : t`The file is at ${assetPath}. These documents still link to it by its old path and need updating: ${names}`;
-    return `${failure.title} ${clause}`;
+    return `${message} ${clause}`;
   };
   const fileOps = useFileOpsCapabilities();
   const { canEdit } = useDocumentAccess();
@@ -2307,57 +2302,33 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
 
     try {
-      const res = await sendKeyedFileChange('duplicateItem', {
-        body: {
-          kind: target.kind,
-          path: target.path,
-          ...targetIdentity(target, documentsRef.current),
+      const sent = await sendKeyedFileChange(
+        duplicateItem,
+        {
+          item: {
+            kind: target.kind,
+            path: target.path,
+            ...targetIdentity(target, documentsRef.current),
+          },
         },
-        scope: requestScope,
-      });
-      const parsed = await parseServerResponse(res, t`Failed to duplicate path`);
-      if (signal.aborted || (!parsed.ok && brainScopeLeaving())) {
+        { scope: requestScope },
+      );
+      if (signal.aborted || (!sent.ok && sent.refusal !== null && brainScopeLeaving())) {
         placeholder.release();
         return;
       }
 
-      if (!parsed.ok) {
-        const unconfirmed = writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body);
-        if (unconfirmed) settleUnconfirmed();
+      if (!sent.ok) {
+        if (sent.unconfirmed) settleUnconfirmed();
         else placeholder.release();
-        toastFileChangeFailure(parsed.title, unconfirmed);
+        toastFileChangeFailure(sent.message, sent.unconfirmed);
         resetModelToDocuments();
         emitDocumentsChanged(['files']);
         return;
       }
 
-      const answer = parseSuccessOrWarn(
-        PublicDuplicatePathSuccessSchema,
-        parsed.body,
-        'duplicate-path',
-        null,
-      );
-      if (answer === null) {
-        toast.show({
-          title: t`Duplicate succeeded but the sidebar may be out of date — refresh to resync`,
-          tone: 'error',
-        });
-        settleUnconfirmed();
-        emitDocumentsChanged(['files', 'backlinks', 'graph']);
-        resetModelToDocuments();
-        return;
-      }
-
-      const kind = knownPathKind(answer.kind);
-      if (kind === null) {
-        settleUnconfirmed();
-        emitDocumentsChanged(['files', 'backlinks', 'graph']);
-        resetModelToDocuments();
-        return;
-      }
-
       placeholder.release();
-      const success = { ...answer, kind };
+      const success = sent.answer;
       const nextDocumentsForDuplicate = transformDocuments((current) =>
         applyDuplicateToDocuments(current, target, success),
       );
@@ -2936,11 +2907,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
   };
 
-  const renamePathPayload = (move: TreeMove) => {
-    const source = findEntryByTreePath(move.from, documentsRef.current);
-    return { ...renamePathFields(move, source), ...entryIdentity(source) };
-  };
-
   const renamePathFields = ({ from, to }: TreeMove, source: FileEntry | undefined) => {
     if (from.endsWith('/')) {
       return {
@@ -3007,7 +2973,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       try {
         for (const move of moves) {
           if (signal.aborted) break;
-          const payload = renamePathPayload(move);
+          const source = findEntryByTreePath(move.from, documentsRef.current);
+          const payload = renamePathFields(move, source);
           const draft =
             pendingBrain === null
               ? null
@@ -3028,38 +2995,26 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             failure = { message: refusal, offline: false, unconfirmed: false };
             break;
           }
-          const res = await sendKeyedFileChange('moveItem', {
-            body: payload,
-            scope: requestScope,
-          });
-          const parsed = await parseServerResponse(res, t`Failed to rename path`);
-          if (!parsed.ok) {
-            unconfirmed = answerMayHaveApplied(res, parsed.body);
+          const { kind, fromPath, toPath } = payload;
+          const sent = await sendKeyedFileChange(
+            moveItem,
+            { item: { kind, path: fromPath, ...entryIdentity(source) }, toPath },
+            { scope: requestScope },
+          );
+          if (!sent.ok) {
+            unconfirmed = answerMayHaveApplied(sent);
             failure = {
-              message: renameFailureMessage(parsed),
+              message: renameFailureMessage(sent),
               offline: false,
-              unconfirmed: writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body),
+              unconfirmed: sent.unconfirmed,
             };
             break;
           }
-          const success = parseSuccessOrWarn(RenamePathReceiptSchema, parsed.body, 'rename-path', {
-            renamed: [],
-            renamedAssets: [],
-            rewrittenDocs: [],
-            skippedDocs: [],
-            linksNotRewritten: null,
-          });
-          if (!signal.aborted)
-            recordRenameLinkRepair({
-              fromPath: payload.fromPath,
-              toPath: payload.toPath,
-              result: success,
-            });
-          renamed.push(...success.renamed);
-          renamedAssets.push(...success.renamedAssets);
-          if (payload.kind === 'folder') {
-            renamedFolders.push({ fromPath: payload.fromPath, toPath: payload.toPath });
-          }
+          const { path: movedPath, links } = sent.answer;
+          if (!signal.aborted) recordRenameLinkRepair({ fromPath, toPath, links });
+          if (kind === 'file') renamed.push({ fromPath, toPath: movedPath });
+          if (kind === 'asset') renamedAssets.push({ fromPath, toPath: movedPath });
+          if (kind === 'folder') renamedFolders.push({ fromPath, toPath });
           moved.push(move);
         }
       } catch (err) {
@@ -3152,28 +3107,21 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     treePath: string,
     scope: BrainRequestScope,
   ): Promise<PendingCreateOutcome> {
-    let res: Response;
-    let parsed: Awaited<ReturnType<typeof parseServerResponse>>;
+    let sent: FileChangeOutcome<{ readonly path: string }>;
     try {
-      res = await sendKeyedFileChange('createFolder', {
-        body: { path: treeDirectoryPathToFolderPath(treePath) },
-        scope,
-      });
-      parsed = await parseServerResponse(res, t`Failed to create folder`);
+      sent = await sendKeyedFileChange(
+        createFolder,
+        { path: treeDirectoryPathToFolderPath(treePath) },
+        { scope },
+      );
     } catch (err) {
       console.warn('[FileTree] create folder failed:', err);
       return { kind: 'unknown', message: createPageErrorMessage({ kind: 'network' }) };
     }
-    if (!parsed.ok && !writeOutcomeUnknown(res) && !appliedBeforeFailing(parsed.body)) {
-      if (!scope.signal.aborted) toast.show({ title: parsed.title, tone: 'error' });
-      return { kind: 'refused' };
-    }
-    const success = parsed.ok
-      ? parseSuccessOrWarn(CreateFolderSuccessSchema, parsed.body, 'create-folder', null)
-      : null;
-    return success === null
-      ? { kind: 'unknown', message: unconfirmedCreateCopy('folder') }
-      : { kind: 'created', path: success.path };
+    if (sent.ok) return { kind: 'created', path: sent.answer.path };
+    if (sent.unconfirmed) return { kind: 'unknown', message: unconfirmedCreateCopy('folder') };
+    if (!scope.signal.aborted) toast.show({ title: sent.message, tone: 'error' });
+    return { kind: 'refused' };
   }
 
   function showCreatedFolder(folderPath: string) {
@@ -3453,8 +3401,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     );
     await (async () => {
       const progress = startMoveProgress(operations.length);
-      let renamed: RenamedDocMapping[] = [];
-      let renamedAssets: RenamedAssetMapping[] = [];
+      const renamed: RenamedDocMapping[] = [];
+      const renamedAssets: RenamedAssetMapping[] = [];
       const renamedFolders: RenamedFolderMapping[] = [];
       const activeBeforeRename = {
         documentPath: activePathRef.current,
@@ -3494,49 +3442,30 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             findEntryByTreePath(operation.sourcePath, documentsRef.current),
           );
 
-          const res = await sendKeyedFileChange('moveItem', {
-            body: { ...payload, ...identity },
-            scope: requestScope,
-          });
-          const parsed = await parseServerResponse(res, t`Failed to move`);
-          unconfirmed = !parsed.ok && answerMayHaveApplied(res, parsed.body);
+          const { kind, fromPath, toPath } = payload;
+          const sent = await sendKeyedFileChange(
+            moveItem,
+            { item: { kind, path: fromPath, ...identity }, toPath },
+            { scope: requestScope },
+          );
+          unconfirmed = !sent.ok && answerMayHaveApplied(sent);
           if (signal.aborted) {
-            if (parsed.ok)
+            if (sent.ok)
               moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
             break;
           }
 
-          if (!parsed.ok) {
-            failureMessage = renameFailureMessage(parsed);
-            failureUnconfirmed = writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body);
+          if (!sent.ok) {
+            failureMessage = renameFailureMessage(sent);
+            failureUnconfirmed = sent.unconfirmed;
             if (unconfirmed) failureCause = 'unknown';
             break;
           }
-          const success = parseSuccessOrWarn(
-            RenamePathReceiptSchema,
-            parsed.body,
-            'rename-path:drop',
-            {
-              renamed: [],
-              renamedAssets: [],
-              rewrittenDocs: [],
-              skippedDocs: [],
-              linksNotRewritten: null,
-            },
-          );
-          recordRenameLinkRepair({
-            fromPath: payload.fromPath,
-            toPath: payload.toPath,
-            result: success,
-          });
-          renamed = renamed.concat(success.renamed);
-          renamedAssets = renamedAssets.concat(success.renamedAssets);
-          if (isFolder) {
-            renamedFolders.push({
-              fromPath: treeDirectoryPathToFolderPath(operation.sourcePath),
-              toPath: treeDirectoryPathToFolderPath(operation.destinationTreePath),
-            });
-          }
+          const { path: movedPath, links } = sent.answer;
+          recordRenameLinkRepair({ fromPath, toPath, links });
+          if (kind === 'file') renamed.push({ fromPath, toPath: movedPath });
+          if (kind === 'asset') renamedAssets.push({ fromPath, toPath: movedPath });
+          if (kind === 'folder') renamedFolders.push({ fromPath, toPath });
           moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
           progress?.advance(moved.length);
         }
@@ -4705,12 +4634,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const deletedFolderPaths: string[] = [];
     const successfulTargets: FileTreeTarget[] = [];
     const trashed: TrashedItem[] = [];
-    function recordDeleted(target: FileTreeTarget, deletion: DeletePathSuccess) {
-      deletedPaths.push(...deletion.deletedPaths);
+    function recordDeleted(
+      target: FileTreeTarget,
+      documentPaths: readonly string[],
+      trashEntry: TrashReceipt | null,
+    ) {
+      deletedPaths.push(...documentPaths);
       const entry = trashedItem(
         { kind: target.kind, path: target.path },
         trashTargetDisplayName(target),
-        deletion,
+        trashEntry,
       );
       if (entry !== null) trashed.push(entry);
       if (target.kind === 'folder') {
@@ -4741,42 +4674,34 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         if (draft.kind === 'deleted') {
           if (draft.warning !== undefined) toast.show({ title: draft.warning, tone: 'warning' });
           discardedDraftPaths.push(...draft.deletedPaths);
-          recordDeleted(target, {
-            deletedPaths: [...draft.deletedPaths],
-            trashEntryId: null,
-          });
+          recordDeleted(target, draft.deletedPaths, null);
           return null;
         }
       }
-      const res = await sendFileDelete('deleteItem', {
-        body: {
-          kind,
-          path: target.path,
-          ...(target.identity ?? targetIdentity(target, documentsBeforeRemovalsRef.current)),
-          ...(permanent ? { permanent } : {}),
+      const sent = await sendFileDelete(
+        {
+          item: {
+            kind,
+            path: target.path,
+            ...(target.identity ?? targetIdentity(target, documentsBeforeRemovalsRef.current)),
+          },
+          permanent,
         },
-        scope: requestScope,
-      });
-      const parsed = await parseServerResponse(res, t`Failed to delete path`);
-      if (!parsed.ok) {
-        const standing = standingDeleteOf(parsed.body);
-        if (standing !== undefined) recordDeleted(target, standing);
-        else unconfirmed = answerMayHaveApplied(res, parsed.body);
+        { scope: requestScope },
+      );
+      if (!sent.ok) {
+        const { refusal } = sent;
+        if (refusal !== null && appliedBeforeFailing(refusal.data)) recordDeleted(target, [], null);
+        else unconfirmed = answerMayHaveApplied(sent);
         return {
           kind: 'refused',
           target,
-          message:
-            assetUploadingRefusalMessage(parsed.body) ??
-            deleteRefusalSentence(parsed.body) ??
-            parsed.title,
-          unconfirmed: writeOutcomeUnknown(res),
+          message: deleteFailureMessage(sent),
+          unconfirmed: sent.unconfirmed,
         };
       }
-      const fallback: DeletePathSuccess = { deletedPaths: [], trashEntryId: null };
-      recordDeleted(
-        target,
-        parseSuccessOrWarn(ReceivedDeleteSchema, parsed.body, 'delete-path', fallback),
-      );
+      const { path, trashEntry } = sent.answer;
+      recordDeleted(target, kind === 'file' ? [path] : [], trashEntry);
       return null;
     }
     async function deleteSequentially(): Promise<DeleteFailure | null> {

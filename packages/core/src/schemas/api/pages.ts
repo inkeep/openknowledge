@@ -1,7 +1,6 @@
 import * as z from 'zod';
 import { isTextDocumentName } from '../../constants/upload.ts';
 import { fileRouteOfName } from '../../file-route.ts';
-import { responseEnum } from '../../public-api/response-enum.ts';
 import { responseUnion } from '../../public-api/response-union.ts';
 import { warningsField } from '../../public-api/warnings.ts';
 import { ProblemDetailsSchema, ProblemTypeSchema } from './_envelope.ts';
@@ -9,7 +8,6 @@ import { agentIdentityFields, summaryField } from './_shared.ts';
 import { SummaryResponseFieldSchema } from './agent-write.ts';
 import { RenameRewrittenDocSchema } from './asset-links.ts';
 import { DocumentSchema } from './document-read.ts';
-import { FolderSchema } from './file-items.ts';
 import { UploadedAssetSchema } from './uploads.ts';
 
 export * from './asset-links.ts';
@@ -105,13 +103,6 @@ export const DuplicatePathSuccessSchema = z
   })
   .loose();
 export type DuplicatePathSuccess = z.infer<typeof DuplicatePathSuccessSchema>;
-export const PublicDuplicatePathSuccessSchema = DuplicatePathSuccessSchema.extend({
-  folderId: FolderSchema.shape.id.min(1).optional(),
-  hasChildren: FolderSchema.shape.hasChildren.optional(),
-  kind: responseEnum(['file', 'folder', 'asset'], {
-    description: DuplicatePathSuccessSchema.shape.kind.description,
-  }),
-});
 
 export const RenamePathRequestSchema = z
   .object({
@@ -141,64 +132,6 @@ export const LINKS_NOT_REWRITTEN_REASONS = [
   'failed',
 ] as const;
 export type LinksNotRewrittenReason = (typeof LINKS_NOT_REWRITTEN_REASONS)[number];
-
-const EARLIER_SKIPPED_LINK_PAGE_REASONS: Readonly<Record<string, SkippedLinkPageReason>> = {
-  'too-large': 'too_large',
-  'rewrite-failed': 'rewrite_failed',
-};
-
-const EARLIER_LINKS_NOT_REWRITTEN_REASONS: Readonly<Record<string, LinksNotRewrittenReason>> = {
-  'too-many-linking-pages': 'too_many_linking_documents',
-  too_many_linking_pages: 'too_many_linking_documents',
-  'too-much-linking-text': 'too_much_linking_text',
-  'storage-full': 'storage_full',
-  'storage-refused': 'storage_refused',
-  'access-refused': 'access_refused',
-};
-
-function withPublishedReason<Reason extends string>(
-  entry: unknown,
-  earlier: Readonly<Record<string, Reason>>,
-): unknown {
-  if (typeof entry !== 'object' || entry === null) return entry;
-  const { reason } = entry as { readonly reason?: unknown };
-  const published = typeof reason === 'string' ? earlier[reason] : undefined;
-  return published === undefined ? entry : { ...entry, reason: published };
-}
-
-function normalizeSkippedDocs(skippedDocs: unknown): unknown {
-  if (!Array.isArray(skippedDocs)) return skippedDocs;
-  const normalized = skippedDocs.map((entry) =>
-    withPublishedReason(entry, EARLIER_SKIPPED_LINK_PAGE_REASONS),
-  );
-  return normalized.every((entry, at) => entry === skippedDocs[at]) ? skippedDocs : normalized;
-}
-
-export function normalizeMoveReceipt(receipt: unknown): unknown {
-  if (typeof receipt !== 'object' || receipt === null) return receipt;
-  const record = receipt as {
-    readonly renamed?: unknown;
-    readonly rewrittenDocs?: unknown;
-    readonly skippedDocs?: unknown;
-    readonly linksNotRewritten?: unknown;
-  };
-  if (!Array.isArray(record.renamed)) return receipt;
-  const rewrittenDocs = record.rewrittenDocs === undefined ? [] : record.rewrittenDocs;
-  const skippedDocs = normalizeSkippedDocs(
-    record.skippedDocs === undefined ? [] : record.skippedDocs,
-  );
-  const linksNotRewritten = withPublishedReason(
-    record.linksNotRewritten ?? null,
-    EARLIER_LINKS_NOT_REWRITTEN_REASONS,
-  );
-  if (
-    rewrittenDocs === record.rewrittenDocs &&
-    skippedDocs === record.skippedDocs &&
-    linksNotRewritten === record.linksNotRewritten
-  )
-    return receipt;
-  return { ...record, rewrittenDocs, skippedDocs, linksNotRewritten };
-}
 
 const RewriteSkippedPageSchema = z
   .object({
@@ -279,69 +212,6 @@ export const DeletePathSuccessSchema = z
   })
   .loose();
 export type DeletePathSuccess = z.infer<typeof DeletePathSuccessSchema>;
-
-const TrashFailedProblemSchema = ProblemDetailsSchema.extend({
-  type: ProblemTypeSchema.extract(['urn:openknowledge:error:trash-failed']),
-});
-
-export const DeletePathTrashFailureSchema = z.discriminatedUnion('deleteOutcome', [
-  TrashFailedProblemSchema.extend({
-    deleteOutcome: z.literal('nothing-deleted'),
-    deletedPaths: z.array(z.string().min(1)).max(0),
-    trashEntryId: z.never().optional(),
-  }),
-  TrashFailedProblemSchema.extend({
-    deleteOutcome: z.literal('deleted-in-trash'),
-    deletedPaths: z.array(z.string().min(1)),
-    trashEntryId: z.string().min(1),
-  }),
-  TrashFailedProblemSchema.extend({
-    deleteOutcome: z.literal('deleted-not-in-trash'),
-    deletedPaths: z.array(z.string().min(1)),
-    trashEntryId: z.never().optional(),
-  }),
-]);
-export type DeletePathTrashFailure = z.infer<typeof DeletePathTrashFailureSchema>;
-export type TrashDeleteOutcome = DeletePathTrashFailure['deleteOutcome'];
-
-const STANDING_TRASH_DELETE: Record<TrashDeleteOutcome, boolean> = {
-  'nothing-deleted': false,
-  'deleted-in-trash': true,
-  'deleted-not-in-trash': true,
-};
-
-export function isStandingTrashDelete(outcome: TrashDeleteOutcome): boolean {
-  return STANDING_TRASH_DELETE[outcome];
-}
-
-const CommittedDeleteFailureSchema = ProblemDetailsSchema.extend({ committed: z.literal(true) });
-
-export function normalizeDeleteReceipt(receipt: unknown): unknown {
-  if (typeof receipt !== 'object' || receipt === null) return receipt;
-  const record = receipt as {
-    readonly type?: unknown;
-    readonly deletedPaths?: unknown;
-    readonly trashEntryId?: unknown;
-  };
-  if (
-    !Array.isArray(record.deletedPaths) ||
-    record.type !== undefined ||
-    record.trashEntryId !== undefined
-  )
-    return receipt;
-  return { ...record, trashEntryId: null };
-}
-
-export function standingDeleteOf(failureBody: unknown): DeletePathSuccess | undefined {
-  const trashFailure = DeletePathTrashFailureSchema.safeParse(failureBody);
-  if (trashFailure.success)
-    return isStandingTrashDelete(trashFailure.data.deleteOutcome)
-      ? { ...trashFailure.data, trashEntryId: trashFailure.data.trashEntryId ?? null }
-      : undefined;
-  return CommittedDeleteFailureSchema.safeParse(failureBody).success
-    ? { deletedPaths: [], trashEntryId: null }
-    : undefined;
-}
 
 export const TrashEntrySchema = z
   .object({

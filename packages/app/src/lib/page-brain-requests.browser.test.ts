@@ -16,12 +16,13 @@ import { cleanup, render, renderHook } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AgentThreadClientBinder } from '@/components/acp/AgentThreadClientBinder';
+import { createsPage, pageCreatedAnswer } from '@/test-utils/brain-api-fetch.test-helper';
 import { getAgentThreadClient, threadUrlFromCollabUrl } from './acp/thread-client';
 import { fetchApiConfig } from './api-config';
 import { fileDownloadHref } from './asset-download';
-import { callBrainFiles } from './brain-api-fetch';
 import { connectBrainApi } from './brain-api-support';
 import { setBrowserBrainId } from './brain-capabilities';
+import { createPage } from './brain-files';
 import { enterBrain, switchBrainScope } from './brain-scope';
 import { installClientFetchWrapper } from './client-fetch';
 import { createDesktopClients } from './data/clients/desktop-clients';
@@ -78,6 +79,7 @@ function observeNetwork() {
       origin: url.origin,
       name: req.headers.get('openknowledge-brain-id'),
     });
+    if (createsPage(req)) return pageCreatedAnswer('request-scope.md');
     return Response.json(
       url.pathname === '/v1/brains/local/bootstrap'
         ? {
@@ -191,7 +193,7 @@ test('a local tab names its brain on subsequent configuration, typed calls, uplo
     origin: location.origin,
     name: a,
   });
-  await callBrainFiles('createPage', { body: { path: 'request-scope.md' }, scope });
+  await createPage({ path: 'request-scope.md' }, crypto.randomUUID(), { scope });
   await startUpload();
   expect(sent.slice(-2).map((req) => [req.path, req.name])).toEqual([
     [`/v1/brains/${a}/documents`, a],
@@ -245,7 +247,7 @@ test('a shell names its bound local brain, also after another library rewraps fe
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => wrapped(input, init));
   await bound?.clientLogs.submit({ entries: [] });
   await expect(
-    callBrainFiles('createPage', { body: { path: 'request-scope.md' }, scope }),
+    createPage({ path: 'request-scope.md' }, crypto.randomUUID(), { scope }),
   ).rejects.toThrow('This brain’s server is not open in this window, so the request was not sent.');
   await startUpload();
   expect(sent.slice(-2)).toEqual([

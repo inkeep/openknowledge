@@ -1,7 +1,14 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
+import {
+  createsPage,
+  pageCreatedAnswer,
+  publicApiError,
+} from '@/test-utils/brain-api-fetch.test-helper';
+import { showBrainWindowInNode } from '@/test-utils/brain-window.test-helper';
 import { windowAt } from '@/test-utils/window-address.test-helper';
+import { setBrowserBrainId } from './brain-capabilities';
 import { getBrainScopeGeneration } from './brain-scope';
 import {
   createPageErrorMessage,
@@ -12,10 +19,6 @@ import {
   openCreatedPage,
 } from './create-page';
 import { forgetAwaitedListedAddress } from './followed-rename-address';
-
-vi.mock('./brain-api-fetch', async () => ({
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 
 beforeEach(installWebStorageInNode);
 
@@ -101,23 +104,22 @@ describe('openCreatedPage', () => {
 
 describe('createPageFromSeedAndUpdate', () => {
   afterEach(() => {
+    setBrowserBrainId(null);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it('adds the server name, emits changes, then calls the UI callback without navigating itself', async () => {
     const calls: unknown[] = [];
-    const location = { hash: '#/original' };
-    vi.stubGlobal('window', {
-      location,
-      dispatchEvent: (event: CustomEvent) => {
-        calls.push(event.detail);
-        return true;
-      },
+    const shown = showBrainWindowInNode();
+    shown.location.hash = '#/original';
+    vi.spyOn(shown, 'dispatchEvent').mockImplementation((event) => {
+      if (event instanceof CustomEvent) calls.push(event.detail);
+      return true;
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => Response.json({ documentPath: 'server/name.md' })),
+      vi.fn(async () => pageCreatedAnswer('server/name.md')),
     );
     const result = await createPageFromSeedAndUpdate(
       { initialDir: '/notes/', suggestedName: 'new' },
@@ -132,29 +134,43 @@ describe('createPageFromSeedAndUpdate', () => {
       { channels: ['files', 'backlinks', 'graph'] },
       ['created', 'server/name.md'],
     ]);
-    expect(location.hash).toBe('#/original');
-    const [, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(shown.location.hash).toBe('#/original');
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = vi.mocked(fetch).mock.calls[0] ?? expect.unreachable();
+    expect(createsPage(url, init)).toBe(true);
     expect(JSON.parse(String(init?.body))).toEqual({
       path: 'notes/new.md',
+      content: '',
       idempotencyKey: expect.any(String),
     });
   });
 
-  it('publishes no success effect for a refused create', async () => {
-    const effect = vi.fn();
-    vi.stubGlobal('window', { dispatchEvent: effect });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ title: 'Already exists' }, { status: 409 })),
-    );
-    await expect(
-      createPageFromSeedAndUpdate(
-        { initialDir: '', suggestedName: 'missing' },
-        { addPage: effect, onCreated: effect },
-      ),
-    ).rejects.toThrow('Already exists');
-    expect(effect).not.toHaveBeenCalled();
-  });
+  it.each([200, 409])(
+    'does not publish success effects for an unusable response with status %i',
+    async (status) => {
+      const addPage = vi.fn();
+      const onCreated = vi.fn();
+      const dispatchEvent = vi.spyOn(showBrainWindowInNode(), 'dispatchEvent');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          status === 200
+            ? Response.json({})
+            : publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'Already exists'),
+        ),
+      );
+      await expect(
+        createPageFromSeedAndUpdate(
+          { initialDir: '', suggestedName: 'missing' },
+          { addPage, onCreated },
+        ),
+      ).rejects.toThrow(status === 200 ? PAGE_MAY_EXIST : 'Already exists');
+      expect(addPage).not.toHaveBeenCalled();
+      expect(onCreated).not.toHaveBeenCalled();
+      expect(dispatchEvent).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('formats boundary errors in the UI adapter', () => {
     expect(createPageErrorMessage({ kind: 'http', status: 503 })).toBe('Server error (HTTP 503)');

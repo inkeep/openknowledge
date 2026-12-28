@@ -17,7 +17,9 @@ import {
 import { createPagesMadeDuringSetup } from '@/editor/pages-made-during-setup';
 import { cloudBrainScope } from '@/editor/stored-names.test-helper';
 import { idempotencyKeyOf, sentFileChange } from '@/lib/keyed-file-change.test-helper';
+import { createsPage, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
+import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -62,7 +64,7 @@ const accountId = 'creator';
 const brainId = '11111111-2222-4333-8444-555555555555';
 const copies: string[] = [];
 const documentId = fixtureId('document', 'untitled.md');
-const receipt = { documentPath: 'untitled.md', documentId };
+const receipt = { document: documentItem('untitled.md', { id: documentId }) };
 
 function storedCopyName(documentPath: string, brain: string): string {
   return (
@@ -116,13 +118,22 @@ function failNextLocalRead(): void {
   );
 }
 
-const unavailable = () => Response.json({ title: 'Unavailable' }, { status: 503 });
-const unanswered = () => Response.json({}, { status: 504 });
-const alreadyExists = () =>
-  Response.json(
-    { type: 'urn:openknowledge:error:document-already-exists', title: 'Already exists' },
-    { status: 409 },
-  );
+const REFUSAL_CODES = {
+  403: 'FORBIDDEN',
+  408: 'TIMEOUT',
+  429: 'TOO_MANY_REQUESTS',
+  502: 'BAD_GATEWAY',
+  503: 'SERVICE_UNAVAILABLE',
+  504: 'GATEWAY_TIMEOUT',
+} as const;
+
+function createRefused(status: keyof typeof REFUSAL_CODES): Response {
+  return publicApiError(status, REFUSAL_CODES[status], 'Unavailable');
+}
+
+const unavailable = () => createRefused(503);
+const unanswered = () => createRefused(504);
+const alreadyExists = () => publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'Already exists');
 const stillOwed = [{ phase: 'ready', pages: ['untitled.md'] }];
 
 async function listedNames() {
@@ -175,8 +186,8 @@ function recordCreates(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.endsWith(`/documents/${documentId}`)) return readDocument();
-      if (!url.endsWith('brain:createPage')) return new Response(null, { status: 404 });
-      created.push(typeof init?.body === 'string' ? sentFileChange(init.body) : null);
+      if (!createsPage(input, init)) return new Response(null, { status: 404 });
+      created.push({ path: sentFileChange<{ path: string }>(init?.body).path });
       keys?.push(idempotencyKeyOf(init?.body));
       return answer();
     }),
@@ -349,11 +360,11 @@ test('a create still running when the brain is reset makes no page, in this Brai
 });
 
 test('a create still running when setup finishes is made on the server instead', async () => {
-  const created = recordCreates(() => Response.json({ documentPath: 'untitled.md' }));
+  const created = recordCreates();
   const creating = createPageRequest({ path: 'untitled.md' });
   presentPendingBrain(null);
 
-  expect(await creating).toEqual({ ok: true, path: 'untitled.md' });
+  expect(await creating).toEqual({ ok: true, path: 'untitled.md', documentId });
   expect(created).toEqual([{ path: 'untitled.md' }]);
 });
 
@@ -584,7 +595,7 @@ test.each([
   { late: 504, early: 403, reusesKey: true },
   { late: 429, early: 429, reusesKey: true },
   { late: 403, early: 403, reusesKey: false },
-])(
+] as const)(
   'after overlapping setup sends answered $late and $early, a later tab sends the same key again: $reusesKey',
   async ({ late, early, reusesKey }) => {
     await setupFinishedWithPages('untitled.md');
@@ -597,9 +608,9 @@ test.each([
     }, keys);
     const first = sendPagesMadeDuringSetup();
     await sent.promise;
-    recordCreates(() => Response.json({ committed: false }, { status: early }), keys);
+    recordCreates(() => createRefused(early), keys);
     await sendPagesMadeDuringSetup();
-    delayed.resolve(Response.json({ committed: false }, { status: late }));
+    delayed.resolve(createRefused(late));
     await first;
     expect(keys).toEqual([expect.any(String), keys[0]]);
 
@@ -653,12 +664,12 @@ test.each([
       return sendPagesMadeDuringSetup();
     },
   },
-])(
+] as const)(
   'after a $status the receipt must match a live document before the pending page is cleared, by $again',
   async ({ status, later }) => {
     await setupFinishedWithPages('untitled.md');
     const keys: unknown[] = [];
-    recordCreates(() => Response.json({}, { status }), keys);
+    recordCreates(() => createRefused(status), keys);
     await sendPagesMadeDuringSetup();
     const read = vi
       .fn<() => Response>()
@@ -714,9 +725,9 @@ test.each(['refused', 'expired'])(
     let lookups = 0;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.endsWith('brain:createPage')) {
+      if (createsPage(input, init)) {
         keys.push(idempotencyKeyOf(init?.body));
-        if (keys.length > 1) return Response.json({ documentPath: 'untitled.md' });
+        if (keys.length > 1) return Response.json(receipt);
         return reason === 'refused' ? alreadyExists() : Response.json({});
       }
       if (url.includes('/documents/lookup')) lookups++;
@@ -741,25 +752,28 @@ test.each(['refused', 'expired'])(
   },
 );
 
-test('a 503 as setup finishes keeps the page and its key for a retry after reload', async () => {
-  await setupFinishedWithPages('untitled.md');
-  const keys: unknown[] = [];
-  const refused = recordCreates(unavailable, keys);
-  await sendPagesMadeDuringSetup();
+test.each([503, 429] as const)(
+  'a %s as setup finishes keeps the page and its key for a retry after reload',
+  async (status) => {
+    await setupFinishedWithPages('untitled.md');
+    const keys: unknown[] = [];
+    const refused = recordCreates(() => createRefused(status), keys);
+    await sendPagesMadeDuringSetup();
 
-  expect(refused).toEqual([{ path: 'untitled.md' }]);
-  expect(owedPages()).toEqual(stillOwed);
-  expect(pageCreateRefusals()).toEqual([
-    { documentPath: 'untitled.md', detail: null, attempt: 'refused', keptIn: 'device' },
-  ]);
+    expect(refused).toEqual([{ path: 'untitled.md' }]);
+    expect(owedPages()).toEqual(stillOwed);
+    expect(pageCreateRefusals()).toEqual([
+      { documentPath: 'untitled.md', detail: null, attempt: 'refused', keptIn: 'device' },
+    ]);
 
-  reopenAfterSetup();
-  afterTheServerForgotItsKeys();
-  recordCreates(() => Response.json(receipt), keys);
-  await sendPagesMadeDuringSetup();
-  expect(keys).toEqual([expect.any(String), keys[0]]);
-  expect(readPendingBrains(accountId)).toEqual([]);
-});
+    reopenAfterSetup();
+    afterTheServerForgotItsKeys();
+    recordCreates(() => Response.json(receipt), keys);
+    await sendPagesMadeDuringSetup();
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+    expect(readPendingBrains(accountId)).toEqual([]);
+  },
+);
 
 function SetupSyncIndicator() {
   const refusals = useSyncExternalStore(subscribePageCreateRefusals, pageCreateRefusals);
@@ -772,7 +786,7 @@ function SetupSyncIndicator() {
 test('retrying a refused page made during setup sends one create while the same notice shows progress', async () => {
   await setupFinishedWithPages('untitled.md');
   const answer = Promise.withResolvers<Response>();
-  onTestFinished(() => answer.resolve(Response.json({ documentPath: 'untitled.md' })));
+  onTestFinished(() => answer.resolve(Response.json(receipt)));
   const keys: unknown[] = [];
   recordCreates(unavailable, keys);
   await sendPagesMadeDuringSetup();
@@ -808,13 +822,13 @@ test('retrying a refused page made during setup sends one create while the same 
   await expect.element(stillRefused.getByRole('button', { name: 'Try again' })).toBeEnabled();
   expect(created).toEqual([{ path: 'untitled.md' }]);
   const finalAnswer = Promise.withResolvers<Response>();
-  onTestFinished(() => finalAnswer.resolve(Response.json({ documentPath: 'untitled.md' })));
+  onTestFinished(() => finalAnswer.resolve(Response.json(receipt)));
   const finalCreates = recordCreates(() => finalAnswer.promise, keys);
   await stillRefused.getByRole('button', { name: 'Try again' }).click();
   await expect.poll(() => finalCreates).toEqual([{ path: 'untitled.md' }]);
   expect(card).toHaveAccessibleName("Still couldn't create untitled");
   await expect.element(stillRefused.getByRole('button', { name: 'Trying again' })).toBeDisabled();
-  finalAnswer.resolve(Response.json({ documentPath: 'untitled.md' }));
+  finalAnswer.resolve(Response.json(receipt));
   await expect.element(stillRefused).not.toBeInTheDocument();
   expect(keys).toEqual([expect.any(String), keys[0], keys[0]]);
   expect(pageCreateRefusals()).toEqual([]);
@@ -867,9 +881,9 @@ test('after the first local read fails, Try again sends only the selected setup 
 test('a retry after a failed local read does not announce an existing page as newly created', async () => {
   await setupFinishedWithPages('untitled.md');
   failNextLocalRead();
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url.endsWith('brain:createPage')) return alreadyExists();
+    if (createsPage(input, init)) return alreadyExists();
     if (url.includes('/documents/lookup'))
       return Response.json(sharedDocument(brainId, documentId, 'untitled'));
     return new Response(null, { status: 404 });
@@ -953,23 +967,4 @@ test('a tab that starts following the pages made during setup before its account
 
   await vi.waitFor(() => expect(changed).toContainEqual(['files']));
   expect(await listedNames()).toEqual([]);
-});
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  const { callBrainFilesByFetch } = await import('@/test-utils/brain-api-fetch.test-helper');
-  const { sendWithinScope } = await import('@/lib/public-api-client');
-  return {
-    ...actual,
-    callBrainFiles: (
-      operation: Parameters<typeof actual.callBrainFiles>[0],
-      request: Parameters<typeof actual.callBrainFiles>[1],
-    ) => {
-      return request.scope === undefined
-        ? callBrainFilesByFetch(operation, request)
-        : sendWithinScope(request.scope, request.signal, (signal) =>
-            callBrainFilesByFetch(operation, { ...request, signal }),
-          );
-    },
-  };
 });

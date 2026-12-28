@@ -16,9 +16,11 @@ const UNCONFIRMED_CHANGES: NoticeGroup = {
 export function showUnconfirmedChange(
   message: Notice['title'],
   description?: Notice['description'],
+  scope?: Notice['scope'],
 ): void {
   toast.show({
     group: UNCONFIRMED_CHANGES,
+    scope,
     title: message,
     tone: 'error',
     lifetime: { kind: 'until-closed' },

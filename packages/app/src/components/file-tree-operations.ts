@@ -1,11 +1,8 @@
 import { storedAssetMediaKind } from '@inkeep/openknowledge-core/asset-type';
 import type {
-  DuplicatePathSuccess,
-  PublicDuplicatePathSuccessSchema,
   RenamedAssetMapping,
   RenamedDocMapping,
 } from '@inkeep/openknowledge-core/schemas/api';
-import type { z } from 'zod';
 import { resolveExtensionlessAssetPath } from '@/components/file-tree-adapter';
 import { getFileExtension } from '@/components/file-tree-rename-validation';
 import {
@@ -15,6 +12,7 @@ import {
   isFolderEntry,
   synthesizeFileAssetExt,
 } from '@/components/file-tree-utils';
+import type { DuplicatedItem, FileItemIdentity } from '@/lib/brain-files';
 import { isPagePath, pageExtensionOf } from '@/lib/listed-entry';
 
 export type { RenamedAssetMapping, RenamedDocMapping };
@@ -30,12 +28,7 @@ export interface FileTreeTarget {
   name: string;
 }
 
-export type FileTargetIdentity =
-  | { readonly id: string; readonly symlinkId?: undefined }
-  | { readonly symlinkId: string; readonly id?: undefined }
-  | Record<string, never>;
-
-export type FileTreeDeleteTarget = FileTreeTarget & { readonly identity?: FileTargetIdentity };
+export type FileTreeDeleteTarget = FileTreeTarget & { readonly identity?: FileItemIdentity };
 
 const ENTRY_KEY_PREFIX = { folder: 'folder:', file: 'doc:', asset: 'asset:' } as const;
 const SYMLINK_KEY_PREFIX = 'symlink:';
@@ -43,7 +36,7 @@ const SYMLINK_KEY_PREFIX = 'symlink:';
 function identityOfEntryKey(
   kind: FileTreeTarget['kind'],
   entryKey: string | undefined,
-): FileTargetIdentity {
+): FileItemIdentity {
   if (entryKey === undefined) return {};
   if (entryKey.startsWith(SYMLINK_KEY_PREFIX))
     return { symlinkId: entryKey.slice(SYMLINK_KEY_PREFIX.length) };
@@ -51,7 +44,7 @@ function identityOfEntryKey(
   return entryKey.startsWith(prefix) ? { id: entryKey.slice(prefix.length) } : {};
 }
 
-export function entryIdentity(entry: FileEntry | undefined): FileTargetIdentity {
+export function entryIdentity(entry: FileEntry | undefined): FileItemIdentity {
   if (entry === undefined) return {};
   const kind = isFolderEntry(entry) ? 'folder' : isDocumentEntry(entry) ? 'file' : 'asset';
   return identityOfEntryKey(kind, entry.entryKey);
@@ -60,7 +53,7 @@ export function entryIdentity(entry: FileEntry | undefined): FileTargetIdentity 
 export function targetIdentity(
   target: Pick<FileTreeTarget, 'kind' | 'path'>,
   documents: readonly FileEntry[],
-): FileTargetIdentity {
+): FileItemIdentity {
   const entry = documents.find((candidate) =>
     target.kind === 'folder'
       ? isFolderEntry(candidate) && candidate.path === target.path
@@ -175,14 +168,10 @@ export function canonicalizeAssetTargetForDelete<Target extends FileTreeTarget>(
   };
 }
 
-export function knownPathKind(kind: string): DuplicatePathSuccess['kind'] | null {
-  return kind === 'file' || kind === 'folder' || kind === 'asset' ? kind : null;
-}
-
 export function applyDuplicateToDocuments(
   documents: FileEntry[],
   target: FileTreeTarget,
-  duplicate: z.input<typeof PublicDuplicatePathSuccessSchema>,
+  duplicate: DuplicatedItem,
   modified = new Date().toISOString(),
 ): FileEntry[] {
   let changed = false;
@@ -235,7 +224,7 @@ export function applyDuplicateToDocuments(
   addEntry({
     kind: 'folder',
     path: duplicate.path,
-    ...(duplicate.folderId !== undefined ? { entryKey: `folder:${duplicate.folderId}` } : {}),
+    entryKey: `folder:${duplicate.folderId}`,
     hasChildren: duplicate.hasChildren,
     size: sourceFolder?.size ?? 0,
     modified,

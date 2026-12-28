@@ -9,10 +9,6 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
 }));
@@ -29,6 +25,8 @@ import {
   documentMetadataAnswer,
   documentVersionsRequest,
   listsDocumentVersions,
+  restoredVersionOf,
+  versionRestoredAnswer,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -143,16 +141,16 @@ describe('TimelineContent — restoring an earlier version', () => {
     const earlierVersion = 'c'.repeat(40);
     const rollbackBodies: unknown[] = [];
     const items = [editEntry('a'.repeat(40), 'Alice'), editEntry(earlierVersion, 'Bob')];
-    globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
       const metadata = documentMetadataAnswer(input);
       if (metadata !== null) return Promise.resolve(metadata);
       if (listsDocumentVersions(input)) {
         return Promise.resolve(Response.json({ nextCursor: null, items }));
       }
-      if (url.includes('brain:restoreVersion')) {
-        rollbackBodies.push(init?.body ? JSON.parse(init.body as string) : null);
-        return Promise.resolve(new Response(null, { status: 200 }));
+      const restored = restoredVersionOf(input);
+      if (restored !== null) {
+        rollbackBodies.push(restored);
+        return Promise.resolve(versionRestoredAnswer(restored.documentPath));
       }
       return Promise.resolve(new Response(null, { status: 404 }));
     }) as never;
@@ -293,10 +291,9 @@ describe('TimelineContent — a listed history that can no longer be read', () =
       const asked = documentVersionsRequest(input);
       if (asked?.kind === 'list')
         return Promise.resolve(asked.query.has('cursor') ? olderPage() : listAnswer());
-      if (!String(input).includes('brain:restoreVersion') || !init?.signal)
-        return Promise.resolve(new Response(null, { status: 404 }));
+      if (asked?.kind !== 'restore') return Promise.resolve(new Response(null, { status: 404 }));
       const { promise, resolve } = Promise.withResolvers<Response>();
-      restores.push({ signal: init.signal, answer: resolve });
+      restores.push({ signal: new Request(input, init).signal, answer: resolve });
       return promise;
     }) as never;
   });
@@ -354,7 +351,7 @@ describe('TimelineContent — a listed history that can no longer be read', () =
       await screen.findByText(copy);
       expect(restores[0].signal.aborted).toBe(false);
 
-      restores[0].answer(new Response(null, { status: 200 }));
+      restores[0].answer(versionRestoredAnswer('notes.md'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await refreshAnswers(listed);
       await waitFor(() => expect(screen.queryByText(copy)).toBeNull());

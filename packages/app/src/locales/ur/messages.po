@@ -6636,9 +6636,6 @@ msgstr "دہرا نام «{keyName}»"
 msgid "Duplicate selected file or folder"
 msgstr "منتخب فائل یا فولڈر کی نقل بنائیں"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "نقل بن گئی مگر سائیڈ بار پرانا ہو سکتا ہے — دوبارہ مطابقت کے لیے تازہ کریں"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "جب فوکس فائلوں کے سائیڈ بار میں ہو تو فوکس شدہ فائل ٹری آئٹم کی نقل بنائیں۔"
 
@@ -7264,9 +7261,6 @@ msgstr "آئٹم شامل نہیں ہو سکا"
 msgid "Failed to add property"
 msgstr "خصوصیت شامل نہیں ہو سکی"
 
-msgid "Failed to create folder"
-msgstr "فولڈر نہیں بن سکا"
-
 msgid "Failed to create page"
 msgstr "صفحہ نہیں بن سکا"
 
@@ -7278,9 +7272,6 @@ msgstr "راستہ حذف نہیں ہو سکا"
 
 msgid "Failed to delete property"
 msgstr "خصوصیت حذف نہیں ہو سکی"
-
-msgid "Failed to duplicate path"
-msgstr "راستے کی نقل نہیں بن سکی"
 
 msgid "Failed to load assets"
 msgstr "اثاثے لوڈ نہیں ہو سکے"
@@ -7335,9 +7326,6 @@ msgstr "حالیہ دماغ لوڈ نہیں ہو سکے۔"
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "ٹیگز لوڈ نہیں ہو سکے۔ دوبارہ کوشش کے لیے <0>Esc</0> دبائیں اور دوبارہ کھولیں۔"
-
-msgid "Failed to move"
-msgstr "منتقل نہیں ہو سکا"
 
 msgid "Failed to open brain."
 msgstr "دماغ نہیں کھل سکا۔"

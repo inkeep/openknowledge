@@ -1,10 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
 }));
@@ -16,7 +12,7 @@ vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
 
-import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-helper';
+import { editEntry } from '@/components/timeline-fixtures.test-helper';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { retryDelayMs } from '@/lib/connectivity-retry';
 import { queryClient } from '@/lib/data/query-client';
@@ -32,6 +28,8 @@ import {
   documentMetadataAnswer,
   listsDocumentVersions,
   readsDocumentVersion,
+  restoredVersionOf,
+  versionRestoredAnswer,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { SourceDiffWorker } from '@/test-utils/source-diff-worker.test-helper';
@@ -79,22 +77,23 @@ function mockTimeline({
       nextCursor: null,
     }),
   read = versionContent,
-  rollback = () => new Response(null, { status: 200 }),
+  rollback,
 }: TimelineAnswers): { rollbacks: Row[] } {
   const rollbacks: Row[] = [];
   const rowNamed = (version: string) =>
     [NEWER, OLDER].find((candidate) => candidate.version === version);
-  globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
     const metadata = documentMetadataAnswer(input);
     if (metadata !== null) return Promise.resolve(metadata);
     if (listsDocumentVersions(input)) return Promise.resolve(list());
     const readVersion = readsDocumentVersion(input);
     const readRow = readVersion === null ? undefined : rowNamed(readVersion);
     if (readRow) return Promise.resolve(read(readRow));
-    if (String(input).includes('brain:restoreVersion')) {
-      const row = rowNamed((JSON.parse(String(init?.body)) as { version: string }).version);
+    const restored = restoredVersionOf(input);
+    if (restored !== null) {
+      const row = rowNamed(restored.version);
       if (row) rollbacks.push(row);
-      return Promise.resolve(rollback());
+      return Promise.resolve(rollback?.() ?? versionRestoredAnswer(restored.documentPath));
     }
     return Promise.resolve(new Response(null, { status: 404 }));
   }) as never;
@@ -220,8 +219,7 @@ afterEach(() => {
 describe('restoring a version from the timeline list', () => {
   test('an unreachable archive asks the user to try again and keeps the restore on offer', async () => {
     const restoring = mockTimeline({
-      rollback: () =>
-        problemResponse(503, 'urn:openknowledge:error:history-unavailable', 'History unavailable'),
+      rollback: () => publicApiError(503, 'HISTORY_UNAVAILABLE', 'History unavailable'),
     });
     renderTimeline(documentPath);
 
@@ -236,8 +234,7 @@ describe('restoring a version from the timeline list', () => {
 
   test('an unreadable version says it can no longer be read, and its row says so in place of the restore, with focus on that row', async () => {
     const restoring = mockTimeline({
-      rollback: () =>
-        problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable'),
+      rollback: () => publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable'),
     });
     renderTimeline(documentPath);
     await waitFor(() => expect(rowOf(OLDER)).toBeTruthy());
@@ -258,8 +255,7 @@ describe('restoring a version from the timeline list', () => {
 
   test('an unreadable version restored without a confirmation leaves focus on its row', async () => {
     const restoring = mockTimeline({
-      rollback: () =>
-        problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable'),
+      rollback: () => publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable'),
     });
     renderTimeline(documentPath);
 
@@ -368,8 +364,7 @@ describe('previewing a version whose stored history cannot be read', () => {
 
   test('a restore from the preview answered as unreadable takes the restore away', async () => {
     mockTimeline({
-      rollback: () =>
-        problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable'),
+      rollback: () => publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable'),
     });
 
     renderTimeline(documentPath, { row: NEWER, parent: null });

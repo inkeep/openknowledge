@@ -3,6 +3,7 @@ import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { docTabId } from '@/editor/editor-tabs';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
@@ -14,6 +15,7 @@ import { fixtureId, parseNamespaceRequest } from './file-tree-namespace.test-hel
 const rig = vi.hoisted(() => ({
   openTarget: vi.fn((_target: unknown) => {}),
   addPage: vi.fn((_documentPath: string) => {}),
+  closeRemovedTabs: vi.fn(async (_removal: unknown) => {}),
 }));
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -25,8 +27,14 @@ vi.mock('@/editor/DocumentContext', () => ({
     isNewTabActive: false,
     openTarget: rig.openTarget,
     prewarm: () => {},
-    reconcileLocalRemoval: async () => {},
+    reconcileLocalRemoval: rig.closeRemovedTabs,
     reconcileLocalRename: async () => {},
+    openTabs: [],
+    tabMountKeys: new Map(),
+    providerPool: {
+      documentPathsAwaitingCreate: () => [],
+      localDocumentIds: async () => new Map(),
+    },
   }),
 }));
 vi.mock('@/components/PageListContext', async () => {
@@ -200,7 +208,7 @@ function throughBrainApi() {
   onTestFinished(() => setBrainRuntime(false));
 }
 
-async function confirmLinkDelete(dialog: HTMLElement) {
+async function confirmDelete(dialog: HTMLElement) {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
   await vi.waitUntil(() => deletesSent().length > 0, ROW_TIMEOUT);
 }
@@ -441,11 +449,35 @@ describe('the file tree on a brain with links', () => {
 
     await userEvent.click(await settledRow('notes/'));
     await userEvent.keyboard('{Delete}');
-    await confirmLinkDelete(await screen.findByRole('alertdialog', { name: 'Delete link notes' }));
+    await confirmDelete(await screen.findByRole('alertdialog', { name: 'Delete link notes' }));
 
     expect(deletesSent()).toEqual([
       expect.stringMatching(new RegExp(`/symlinks/${fixtureId('symlink', 'notes')}$`)),
     ]);
+  });
+
+  test('confirming the delete of a page reached through a folder link closes its tab at the real path too', async () => {
+    throughBrainApi();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'DELETE'
+          ? Promise.resolve(Response.json({ document: pageItem('docs/a.md'), trashEntry: null }))
+          : serve(input, init),
+      ),
+    );
+    renderWithPersonalSettings(<SizedTree />);
+
+    await userEvent.click(await settledRow('notes/'));
+    await userEvent.click(await settledRow('notes/a.md'));
+    await userEvent.keyboard('{Delete}');
+    await confirmDelete(await screen.findByRole('alertdialog', { name: 'Delete a.md' }));
+
+    await vi.waitUntil(() => rig.closeRemovedTabs.mock.calls.length > 0, ROW_TIMEOUT);
+    expect(rig.closeRemovedTabs.mock.calls[0]?.[0]).toMatchObject({
+      tabIdsToClose: expect.arrayContaining(['notes/a.md', 'docs/a.md'].map(docTabId)),
+      documentPathsToClear: expect.arrayContaining(['notes/a.md', 'docs/a.md']),
+    });
   });
 
   test('a link delete whose name a folder took while it was open says so and deletes nothing', async () => {

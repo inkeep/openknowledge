@@ -1,7 +1,4 @@
-import {
-  DocumentListEntrySchema,
-  type RenamedDocMapping,
-} from '@inkeep/openknowledge-core/schemas/api';
+import { DocumentListEntrySchema } from '@inkeep/openknowledge-core/schemas/api';
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -9,7 +6,12 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
-import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
+import {
+  fileMovedAnswer,
+  namespaceListingResponse,
+  parseFileActionRequest,
+  parseNamespaceRequest,
+} from './file-tree-namespace.test-helper';
 import type { FileEntry } from './file-tree-utils';
 
 const MODIFIED = '2026-11-15T00:00:00.000Z';
@@ -111,7 +113,6 @@ function parentOf(path: string): string {
 }
 
 function moveFolder(fromPath: string, toPath: string) {
-  const renamed: RenamedDocMapping[] = [];
   const moved = (path: string) =>
     path.startsWith(`${fromPath}/`) ? `${toPath}${path.slice(fromPath.length)}` : path;
   scenario.project = scenario.project.map((entry) => {
@@ -120,30 +121,28 @@ function moveFolder(fromPath: string, toPath: string) {
         ? { ...entry, path: toPath }
         : { ...entry, path: moved(entry.path) };
     if (entry.kind !== 'document') return entry;
-    const toDocumentPath = moved(entry.documentPath);
-    if (toDocumentPath === entry.documentPath) return entry;
-    renamed.push({ fromPath: entry.documentPath, toPath: toDocumentPath });
-    return { ...entry, documentPath: toDocumentPath };
+    return { ...entry, documentPath: moved(entry.documentPath) };
   });
-  return renamed;
 }
 
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request =
     input instanceof Request ? input : new Request(new URL(String(input), location.origin), init);
-  const { pathname } = new URL(request.url);
-  if (pathname === 'moveItem' && request.method === 'POST') {
-    const body: { kind: string; fromPath: string; toPath: string } = await request.json();
-    if (body.kind !== 'folder') throw new Error(`unexpected ${body.kind} move`);
-    const renamed = moveFolder(body.fromPath, body.toPath);
+  const change = parseFileActionRequest(request.url, init);
+  if (change?.action === 'move') {
+    if (change.kind !== 'folder' || change.path === undefined)
+      throw new Error(`unexpected ${change.kind} move`);
+    const fromPath = change.path;
+    const toPath = String(change.body.path);
+    moveFolder(fromPath, toPath);
     scenario.moveRequests += 1;
     scenario.listingsRead = 0;
     if (scenario.holdDestination !== null && scenario.moveRequests === 1)
       scenario.project = [...scenario.project, page('Projects/refreshed.md')];
-    emitDocumentsChanged(['files'], { dirs: [parentOf(body.fromPath), parentOf(body.toPath)] });
+    emitDocumentsChanged(['files'], { dirs: [parentOf(fromPath), parentOf(toPath)] });
     if (!scenario.releaseMoves)
       await new Promise<void>((resolve) => scenario.heldMoves.push(resolve));
-    return Response.json({ renamed, renamedAssets: [] });
+    return fileMovedAnswer(change, toPath);
   }
   const listing = parseNamespaceRequest(request.url, init);
   if (listing === undefined) return Response.json({});
@@ -370,8 +369,3 @@ describe('dragging expanded folders onto another folder', () => {
     releaseMove();
   });
 });
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));

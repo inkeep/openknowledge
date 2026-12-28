@@ -39,6 +39,7 @@ import {
   recordAcceptedBrain,
   signedInAccountUnacknowledgedWritingNames,
 } from '@/lib/pending-brain-record';
+import { createsPage, pageCreatedAnswer } from '@/test-utils/brain-api-fetch.test-helper';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import {
   documentItem,
@@ -58,9 +59,11 @@ vi.mock('@/lib/cloud-connection-copy', async (importOriginal) => ({
   isCloudBrain: () => true,
 }));
 
-let throughPublicApi = false;
-
 const ACCOUNT = 'creator';
+async function answerUntitled(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return createsPage(input, init) ? pageCreatedAnswer('untitled.md') : Response.json({});
+}
+
 const owned: { pool: ProviderPool; session: CollaborationSession }[] = [];
 
 function newBrain(): string {
@@ -124,7 +127,6 @@ function recordOf(brainId: string) {
 let leaveCloudWebPage: () => void = () => {};
 
 beforeEach(() => {
-  throughPublicApi = false;
   leaveCloudWebPage = enterCloudWebPage();
   installClients(
     createWebClients({
@@ -302,25 +304,19 @@ test('once the writing of a ready Brain has synced, the pages made during setup 
   });
   presentPendingBrain(null);
   markPendingBrainReady(ACCOUNT, brainId);
-  const asked: { url: string; body: unknown }[] = [];
+  const created: unknown[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      asked.push({
-        url: String(input instanceof Request ? input.url : input),
-        body: typeof init?.body === 'string' ? sentFileChange(init.body) : null,
-      });
-      return Response.json({ documentPath: 'untitled.md' });
+      if (createsPage(input, init))
+        created.push({ path: sentFileChange<{ path: string }>(init?.body).path });
+      return answerUntitled(input, init);
     }),
   );
 
   pendingPool();
 
-  await vi.waitFor(() =>
-    expect(asked.filter(({ url }) => url.endsWith('brain:createPage'))).toEqual([
-      { url: 'brain:createPage', body: { path: 'untitled.md' } },
-    ]),
-  );
+  await vi.waitFor(() => expect(created).toEqual([{ path: 'untitled.md' }]));
   await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
 });
 
@@ -339,10 +335,9 @@ test.for([
     const createsSent: string[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input instanceof Request ? input.url : input);
-        if (url.endsWith('brain:createPage')) createsSent.push(url);
-        return Response.json({ documentPath: 'untitled.md' });
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (createsPage(input, init)) createsSent.push(String(input));
+        return answerUntitled(input, init);
       }),
     );
     const setupPagesHandled = vi.fn();
@@ -372,7 +367,6 @@ test('keeps a ready Brain pending until edits made during setup page creation ar
   onTestFinished,
 }) => {
   vi.stubGlobal('okDesktop', { config: { cloudServer: pageCloudServer() } });
-  throughPublicApi = true;
   const brainId = newBrain();
   presentPendingBrain(brainId);
   const draftPath = 'ready-draft.md';
@@ -494,12 +488,12 @@ test('a page made during setup stays in the file tree of the tab that made it wh
   let createAsked = false;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input instanceof Request ? input.url : input).endsWith('brain:createPage')) {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (createsPage(input, init)) {
         createAsked = true;
         await createAnswered.promise;
       }
-      return Response.json({ documentPath: 'untitled.md' });
+      return answerUntitled(input, init);
     }),
   );
   const serverListsNothing = createPublicApiClient({
@@ -549,10 +543,7 @@ test('a page made during setup stays in the file tree of the tab that made it wh
   });
   presentPendingBrain(null);
   markPendingBrainReady(ACCOUNT, brainId);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ documentPath: 'untitled.md' })),
-  );
+  vi.stubGlobal('fetch', vi.fn(answerUntitled));
   const listingAnswered = Promise.withResolvers<void>();
   let listingAsked = false;
   const serverBeforeTheCreate = createPublicApiClient({
@@ -618,9 +609,8 @@ test('a page made during setup stays in the page list of the tab that made it wh
         await listingAnswered.promise;
         return filePageAnswer([], { etag: '"7"' });
       }
-      if (url.pathname.endsWith('createPage') && typeof init?.body === 'string')
-        created.push(sentFileChange<{ path: string }>(init.body).path);
-      return Response.json({ documentPath: 'untitled.md' });
+      if (createsPage(input, init)) created.push(sentFileChange<{ path: string }>(init?.body).path);
+      return answerUntitled(input, init);
     }),
   );
 
@@ -655,11 +645,11 @@ test('a tab that made no pages during setup creates the pages another tab made b
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input instanceof Request ? input.url : input).endsWith('brain:createPage')) {
-        created.push(typeof init?.body === 'string' ? sentFileChange(init.body) : null);
+      if (createsPage(input, init)) {
+        created.push({ path: sentFileChange<{ path: string }>(init?.body).path });
         await createAnswered.promise;
       }
-      return Response.json({ documentPath: 'untitled.md' });
+      return answerUntitled(input, init);
     }),
   );
 
@@ -684,9 +674,9 @@ test('a tab that still shows setup when the brain turns ready creates the pages 
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input instanceof Request ? input.url : input).endsWith('brain:createPage'))
-        created.push(typeof init?.body === 'string' ? sentFileChange(init.body) : null);
-      return Response.json({ documentPath: 'untitled.md' });
+      if (createsPage(input, init))
+        created.push({ path: sentFileChange<{ path: string }>(init?.body).path });
+      return answerUntitled(input, init);
     }),
   );
   pendingPool();
@@ -695,24 +685,4 @@ test('a tab that still shows setup when the brain turns ready creates the pages 
 
   await vi.waitFor(() => expect(created).toEqual([{ path: 'untitled.md' }]));
   await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
-});
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  const { callBrainFilesByFetch } = await import('@/test-utils/brain-api-fetch.test-helper');
-  const { sendWithinScope } = await import('@/lib/public-api-client');
-  return {
-    ...actual,
-    callBrainFiles: (
-      operation: Parameters<typeof actual.callBrainFiles>[0],
-      request: Parameters<typeof actual.callBrainFiles>[1],
-    ) => {
-      if (throughPublicApi) return actual.callBrainFiles(operation, request);
-      return request.scope === undefined
-        ? callBrainFilesByFetch(operation, request)
-        : sendWithinScope(request.scope, request.signal, (signal) =>
-            callBrainFilesByFetch(operation, { ...request, signal }),
-          );
-    },
-  };
 });

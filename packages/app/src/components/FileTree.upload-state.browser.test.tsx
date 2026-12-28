@@ -6,13 +6,14 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import type { Notice } from '@/lib/toast';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
+import {
+  type FileActionFixtureRequest,
+  namespaceListingResponse,
+  parseFileActionRequest,
+  parseNamespaceRequest,
+} from './file-tree-namespace.test-helper';
 
 const CLOUD_BRAIN_PATHNAME = '/acme/knowledge-base';
 const CLOUD_BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
@@ -24,31 +25,18 @@ const LISTED_DOCUMENTS = [
   { kind: 'asset', path: 'logo.png', assetExt: 'png', size: 4, modified: MODIFIED },
 ];
 
-interface RecordedRequest {
-  readonly url: string;
-  readonly body: unknown;
-}
-
-const mutationRequests: RecordedRequest[] = [];
+const mutationRequests: FileActionFixtureRequest[] = [];
 let listedDocuments = LISTED_DOCUMENTS;
-
-function problemResponse(type: string, title: string, status: number): Response {
-  return new Response(JSON.stringify({ type, title, status }), {
-    status,
-    headers: { 'content-type': 'application/problem+json' },
-  });
-}
 
 function makeFetchMock() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url === 'brain:moveItem' || url === 'brain:deleteItem') {
-      mutationRequests.push({ url, body: JSON.parse(String(init?.body)) });
-      return problemResponse(
-        'urn:openknowledge:error:asset-uploading',
-        'The file is still uploading.',
-        409,
-      );
+    const change = parseFileActionRequest(url, init);
+    if (change !== undefined) {
+      mutationRequests.push(change);
+      return publicApiError(409, 'ASSET_UPLOADING', 'Refused by the server.', {
+        type: 'urn:openknowledge:error:asset-uploading',
+      });
     }
     const namespaceRequest = parseNamespaceRequest(url, init);
     if (namespaceRequest)
@@ -384,22 +372,44 @@ describe('FileTree upload states', () => {
     expect(shadowRow('logo.png')).not.toBeNull();
   });
 
-  test('renaming a file the listing shows uploading shows the still-uploading message and sends nothing', async () => {
-    await renderTree();
-    await waitFor(() => expect(capturedOptions?.renaming?.onRename).toBeDefined());
+  test.each([
+    { known: 'the listing shows uploading', path: 'clip.mp4', renamed: 'renamed.mp4', sent: 0 },
+    { known: 'only the server knows is uploading', path: 'logo.png', renamed: 'new.png', sent: 1 },
+  ])(
+    'renaming a file $known shows the still-uploading message and sends $sent requests',
+    async ({ path, renamed, sent }) => {
+      await renderTree();
+      await waitFor(() => expect(capturedOptions?.renaming?.onRename).toBeDefined());
 
-    capturedOptions?.renaming?.onRename?.({
-      sourcePath: 'clip.mp4',
-      destinationPath: 'renamed.mp4',
-      isFolder: false,
-    });
+      capturedOptions?.renaming?.onRename?.({
+        sourcePath: path,
+        destinationPath: renamed,
+        isFolder: false,
+      });
+
+      await waitFor(() =>
+        expect(errorNotices).toHaveBeenCalledWith(
+          expect.objectContaining({ title: UPLOADING_MESSAGE }),
+        ),
+      );
+      expect(mutationRequests).toHaveLength(sent);
+    },
+  );
+
+  test('deleting a file only the server knows is uploading shows the still-uploading message', async () => {
+    await renderTree();
+    model.selectedPaths = ['logo.png'];
+    await userEvent.click(rowOf('logo.png'));
+    await userEvent.keyboard('{Delete}');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() =>
       expect(errorNotices).toHaveBeenCalledWith(
         expect.objectContaining({ title: UPLOADING_MESSAGE }),
       ),
     );
-    expect(mutationRequests).toEqual([]);
+    expect(mutationRequests).toHaveLength(1);
   });
 
   test('deleting a file the listing shows uploading shows the still-uploading message without asking to confirm, and sends nothing', async () => {

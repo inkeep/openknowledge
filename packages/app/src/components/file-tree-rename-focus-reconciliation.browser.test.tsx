@@ -4,14 +4,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { listingOf } from '@/lib/brain-listing.test-helper';
-import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { dismissRenameLinkRepair } from '@/lib/rename-link-repair';
-import { RenamePathReceiptSchema } from '@/lib/rename-path-receipt';
 import type { Notice } from '@/lib/toast';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
+  fileMovedAnswer,
+  fixtureFileItem,
   fixtureId,
+  fixtureLookupAnswer,
+  NO_LINK_CHANGES,
   namespaceListingResponse,
+  parseFileActionRequest,
   parseNamespaceRequest,
 } from './file-tree-namespace.test-helper';
 import type { FileEntry } from './file-tree-utils';
@@ -202,22 +206,10 @@ class StubModel {
 let model = new StubModel();
 let capturedOptions: unknown = null;
 let documentsFetchResult: FileEntry[] = INITIAL_DOCUMENTS;
-let renameResponseBody: unknown = {
-  renamed: [{ fromPath: 'foo.md', toPath: 'bar.md' }],
-  renamedAssets: [],
-  rewrittenDocs: [],
-  skippedDocs: [],
-  linksNotRewritten: null,
-};
-let renameStatus = 200;
+let storedPath: string | null = null;
+let moveLinks: object = NO_LINK_CHANGES;
+let refuseMove: (() => Response) | null = null;
 let fetchCalls: FetchCall[] = [];
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
 
 function makeFetchMock() {
   const movedFolders = new Map<string, string>();
@@ -234,35 +226,28 @@ function makeFetchMock() {
         ]).entries,
       );
     if (/\/v1\/brains\/[^/]+$/.test(url)) {
-      return jsonResponse({
+      return Response.json({
         kind: 'local',
         id: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd',
         name: 'Notes',
         folder: '/tmp/open-knowledge',
       });
     }
-    if (url === 'brain:moveItem') {
-      if (renameStatus === 200) {
-        const result = RenamePathReceiptSchema.parse(renameResponseBody);
-        const body = JSON.parse(String(init?.body)) as {
-          kind: string;
-          fromPath: string;
-          toPath: string;
-        };
-        if (body.kind === 'folder')
-          movedFolders.set(body.toPath, fixtureId('folder', body.fromPath));
-        documentsFetchResult = documentsFetchResult.map((entry) => {
-          if (entry.kind !== 'document') return entry;
-          if (body.kind === 'folder' && entry.documentPath.startsWith(`${body.fromPath}/`))
-            return {
-              ...entry,
-              documentPath: body.toPath + entry.documentPath.slice(body.fromPath.length),
-            };
-          const renamed = result.renamed.find((mapping) => mapping.fromPath === entry.documentPath);
-          return renamed === undefined ? entry : { ...entry, documentPath: renamed.toPath };
-        });
-      }
-      return jsonResponse(renameResponseBody, renameStatus);
+    const lookedUp = fixtureLookupAnswer(url, init, () => true);
+    if (lookedUp) return lookedUp;
+    const change = parseFileActionRequest(url, init);
+    if (change?.action === 'move') {
+      if (refuseMove !== null) return refuseMove();
+      const fromPath = change.path ?? '';
+      const toPath = storedPath ?? String(change.body.path);
+      if (change.kind === 'folder') movedFolders.set(toPath, change.id);
+      documentsFetchResult = documentsFetchResult.map((entry) => {
+        if (entry.kind !== 'document') return entry;
+        if (change.kind === 'folder' && entry.documentPath.startsWith(`${fromPath}/`))
+          return { ...entry, documentPath: toPath + entry.documentPath.slice(fromPath.length) };
+        return entry.documentPath === fromPath ? { ...entry, documentPath: toPath } : entry;
+      });
+      return fileMovedAnswer(change, toPath, { links: moveLinks });
     }
     throw new Error(`unexpected fetch: ${url}`);
   });
@@ -472,14 +457,9 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
     model.resetPaths(['aaa.md', 'foo.md', 'zzz.md']);
     capturedOptions = null;
     documentsFetchResult = INITIAL_DOCUMENTS;
-    renameResponseBody = {
-      renamed: [{ fromPath: 'foo.md', toPath: 'bar.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
-    renameStatus = 200;
+    storedPath = null;
+    moveLinks = NO_LINK_CHANGES;
+    refuseMove = null;
     fetchCalls = [];
     vi.stubGlobal('fetch', makeFetchMock());
     toastSuccessMock.mockClear();
@@ -525,13 +505,7 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('renaming a page to Published.MDX settles its row at the Published.mdx path the server stored', async () => {
-    renameResponseBody = {
-      renamed: [{ fromPath: 'foo.md', toPath: 'Published.mdx' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
+    storedPath = 'Published.mdx';
     renderWithI18n(<FileTree />);
     await waitFor(() => {
       expect(capturedOptions).not.toBeNull();
@@ -550,12 +524,10 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('a rename whose answer names a link-rewrite reason this version does not know still applies the rename', async () => {
-    renameResponseBody = {
-      renamed: [{ fromPath: 'foo.md', toPath: 'bar.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [{ path: 'aaa.md', reason: 'locked-by-review' }],
-      linksNotRewritten: { reason: 'quota-exceeded', detail: 'The rewrite stopped.' },
+    moveLinks = {
+      rewritten: [],
+      skipped: [{ document: fixtureFileItem('document', 'aaa.md'), reason: 'locked_by_review' }],
+      incomplete: { reason: 'quota_exceeded' },
     };
     renderWithI18n(<FileTree />);
     await waitFor(() => {
@@ -571,11 +543,7 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
     });
     expect(addPageMock).toHaveBeenCalledWith('bar.md', '.md');
     expect(consoleWarnSpy).not.toHaveBeenCalledWith(
-      '[parse-server-response] schema drift:',
-      'rename-path',
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
+      '[files] public API response this build cannot read',
       expect.anything(),
     );
   });
@@ -612,14 +580,7 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('DRAG_DROP — Pierre store already canonical post-drop; reconciliation guard short-circuits without throwing', async () => {
-    renameResponseBody = {
-      renamed: [{ fromPath: 'foo.md', toPath: 'subfolder/foo.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
-
+    storedPath = 'subfolder/foo.md';
     renderWithI18n(<FileTree />);
 
     await waitFor(() => {
@@ -687,13 +648,6 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('FOLDER_CASCADE — children pre-canonical in Pierre store; reconciliation guard short-circuits per child', async () => {
-    renameResponseBody = {
-      renamed: [],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
     documentsFetchResult = [
       {
         kind: 'document',
@@ -757,14 +711,13 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('STRANDED_DOCS — a failed rename naming stranded documents surfaces them beside the server title', async () => {
-    renameStatus = 500;
-    renameResponseBody = {
-      type: 'urn:openknowledge:error:storage-error',
-      title: 'The file was renamed but the pages linking to it were not updated.',
-      status: 500,
-      strandedDocs: ['aaa.md', 'zzz.md'],
-      assetPath: 'notes/sunset.png',
-    };
+    refuseMove = () =>
+      publicApiError(
+        503,
+        'STORAGE_ERROR',
+        'The file was renamed but the pages linking to it were not updated.',
+        { strandedDocs: ['aaa.md', 'zzz.md'], assetPath: 'notes/sunset.png' },
+      );
 
     renderWithI18n(<FileTree />);
     await waitFor(() => {
@@ -786,12 +739,7 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('STRANDED_DOCS — a failed rename with no stranded list shows only the server title', async () => {
-    renameStatus = 409;
-    renameResponseBody = {
-      type: 'urn:openknowledge:error:document-already-exists',
-      title: 'Document already exists.',
-      status: 409,
-    };
+    refuseMove = () => publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'Document already exists.');
 
     renderWithI18n(<FileTree />);
     await waitFor(() => {
@@ -810,14 +758,6 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
   });
 
   test('NULL_SOURCE — server returns fromPath absent from current state; source==null guard short-circuits', async () => {
-    renameResponseBody = {
-      renamed: [{ fromPath: 'nonexistent.md', toPath: 'whatever.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
-
     renderWithI18n(<FileTree />);
     await waitFor(() => {
       expect(capturedOptions).not.toBeNull();
@@ -870,10 +810,13 @@ describe('FileTree rename of a text document', () => {
     };
   }
 
-  function renameBodies(): unknown[] {
-    return fetchCalls
-      .filter((call) => call.url === 'brain:moveItem')
-      .map((call) => sentFileChange(call.init?.body));
+  function renamesSent(): unknown[] {
+    return fetchCalls.flatMap(({ url, init }) => {
+      const change = parseFileActionRequest(url, init);
+      return change?.action === 'move'
+        ? [{ kind: change.kind, id: change.id, toPath: change.body.path }]
+        : [];
+    });
   }
 
   async function renderTreeHolding(documentPath: string): Promise<void> {
@@ -899,7 +842,9 @@ describe('FileTree rename of a text document', () => {
   beforeEach(() => {
     model = new StubModel();
     capturedOptions = null;
-    renameStatus = 200;
+    storedPath = null;
+    moveLinks = NO_LINK_CHANGES;
+    refuseMove = null;
     fetchCalls = [];
     vi.stubGlobal('fetch', makeFetchMock());
     toastErrorMock.mockClear();
@@ -920,13 +865,6 @@ describe('FileTree rename of a text document', () => {
   ])(
     'renaming the text document $from to $to sends a document rename and registers it as a text document',
     async ({ from, to }) => {
-      renameResponseBody = {
-        renamed: [{ fromPath: from, toPath: to }],
-        renamedAssets: [],
-        rewrittenDocs: [],
-        skippedDocs: [],
-        linksNotRewritten: null,
-      };
       await renderTreeHolding(from);
 
       fetchCalls = [];
@@ -935,21 +873,14 @@ describe('FileTree rename of a text document', () => {
       await waitFor(() => {
         expect(addPageMock).toHaveBeenCalledWith(to, '');
       });
-      expect(renameBodies()).toEqual([
-        { kind: 'file', fromPath: from, toPath: to, id: fixtureId('document', from) },
+      expect(renamesSent()).toEqual([
+        { kind: 'document', id: fixtureId('document', from), toPath: to },
       ]);
       expect(toastErrorMock).not.toHaveBeenCalled();
     },
   );
 
   test('renaming the text document README.txt to README.md registers the page extension the rename produced', async () => {
-    renameResponseBody = {
-      renamed: [{ fromPath: 'README.txt', toPath: 'README.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    };
     await renderTreeHolding('README.txt');
 
     fetchCalls = [];
@@ -958,18 +889,8 @@ describe('FileTree rename of a text document', () => {
     await waitFor(() => {
       expect(addPageMock).toHaveBeenCalledWith('README.md', '.md');
     });
-    expect(renameBodies()).toEqual([
-      {
-        kind: 'file',
-        fromPath: 'README.txt',
-        toPath: 'README.md',
-        id: fixtureId('document', 'README.txt'),
-      },
+    expect(renamesSent()).toEqual([
+      { kind: 'document', id: fixtureId('document', 'README.txt'), toPath: 'README.md' },
     ]);
   });
 });
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));

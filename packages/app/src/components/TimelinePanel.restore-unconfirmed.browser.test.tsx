@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { TimelineDiffPane } from '@/components/TimelineDiffPane';
 import { TimelineContent } from '@/components/TimelinePanel';
-import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-helper';
+import { editEntry } from '@/components/timeline-fixtures.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
@@ -13,22 +13,19 @@ import { getDocumentVersion } from '@/lib/document-versions-client';
 import { LATE_COMMIT_WINDOW_MS, resetHistoryRestoresForTests } from '@/lib/history-restore';
 import { closeTimelineDiff, useTimelineDiffView } from '@/lib/timeline-diff-store';
 import { toast } from '@/lib/toast';
-import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentContent,
   documentMetadataAnswer,
   listsDocumentVersions,
   readsDocumentVersion,
+  restoredVersionOf,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock(import('@/lib/document-content-client'), { spy: true });
 vi.mock(import('@/lib/document-versions-client'), { spy: true });
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
@@ -85,7 +82,7 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
     const next = pageAnswers.shift() ?? pageHolds(NEWEST);
     return next();
   }
-  if (String(input).includes('brain:restoreVersion')) {
+  if (restoredVersionOf(input) !== null) {
     const rollback: Rollback = {
       signal: init?.signal ?? null,
       answer: Promise.withResolvers<Response>(),
@@ -155,8 +152,7 @@ function toastTitles(): string[] {
   return shownNotices().map((shown) => shown.title ?? '');
 }
 
-const GATEWAY_TIMEOUT = () =>
-  problemResponse(504, 'urn:openknowledge:error:api-timeout', 'Gateway Timeout');
+const GATEWAY_TIMEOUT = () => publicApiError(504, 'GATEWAY_TIMEOUT', 'Gateway Timeout');
 
 const NOT_APPLIED = "The page doesn't match that version. Restore it again if you still need it.";
 const CHECK_FAILED =
@@ -402,12 +398,34 @@ describe('a Timeline restore the gateway could not confirm', () => {
     expectRestoreBlocked(false);
     expect(document.activeElement).toBe(timelineHeading());
   });
+
+  test.each([
+    {
+      name: 'a server error',
+      answer: () => publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Internal Server Error'),
+    },
+    {
+      name: 'a gateway page instead of an answer',
+      answer: () => new Response('<html>gateway</html>', { status: 502 }),
+    },
+  ])(
+    '$name may have restored the page, so it is checked rather than reported as failed',
+    async ({ answer }) => {
+      pageAnswers.push(pageHolds(EARLIER));
+      await confirmEarlierRestore();
+
+      rollbacks[0].answer.resolve(answer());
+
+      await waitFor(() => expect(toastTitles()).toEqual([CONFIRMED]));
+      expect(pageReads).toBe(1);
+    },
+  );
 });
 
 describe('a Timeline restore that did not happen', () => {
   const refused = (rollback: Rollback) =>
     rollback.answer.resolve(
-      problemResponse(409, 'urn:openknowledge:error:document-not-open', 'Open the page first.'),
+      publicApiError(409, 'CONCURRENT_OVERWRITE_REFUSED', 'Open the page first.'),
     );
   const neverSent = (rollback: Rollback) =>
     rollback.answer.reject(publicApiCallNotSent(new Error('the app is not connected')));

@@ -1,9 +1,7 @@
-import { ProblemDetailsSchema } from '@inkeep/openknowledge-core/schemas/api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import type { UploadLimits } from '@inkeep/openknowledge-core/uploads';
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { i18n } from '@lingui/core';
-import { uploadProblemMessage } from '@/editor/image-upload/upload-failure';
 import { fileStatusMark } from '@/lib/file-status';
 import { fileStatusCopy, isReportableFileStatus } from './file-status-copy';
 import fileStatusDotCss from './file-status-dot.css?inline';
@@ -13,8 +11,6 @@ import { OFFLINE_UNAVAILABLE_ROW_ATTR } from './file-tree-offline';
 import type { FileRowStatus } from './file-tree-status';
 
 const OK_UPLOAD_STATE_ROW_ATTR = 'data-ok-upload-state';
-
-const ASSET_UPLOADING_PROBLEM_TYPE = 'urn:openknowledge:error:asset-uploading';
 
 export const FILE_TREE_UPLOAD_STATE_CSS = `
   [data-type='item'][${OK_UPLOAD_STATE_ROW_ATTR}] [data-item-section='content'] {
@@ -134,10 +130,4 @@ function upsertStatusMark(
     slot.removeAttribute('aria-label');
     if (row.getAttribute('aria-labelledby') === slot.id) row.removeAttribute('aria-labelledby');
   }
-}
-
-export function assetUploadingRefusalMessage(body: unknown): string | undefined {
-  const problem = ProblemDetailsSchema.safeParse(body);
-  if (!problem.success || problem.data.type !== ASSET_UPLOADING_PROBLEM_TYPE) return undefined;
-  return uploadProblemMessage(problem.data);
 }

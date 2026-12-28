@@ -9,11 +9,7 @@ import {
   type StillMovingRefusal,
   StillMovingRefusalSchema,
 } from '@inkeep/openknowledge-core/public-api';
-import {
-  type DeletePathSuccess,
-  ProblemDetailsSchema,
-  type TrashEntry,
-} from '@inkeep/openknowledge-core/schemas/api';
+import type { TrashEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
@@ -29,6 +25,8 @@ import { msUntil } from '@/lib/time';
 import { type ToastId, toast } from '@/lib/toast';
 import { assetFileName } from './asset-file-name';
 import { callBrainApi, connectBrainApi } from './brain-api-support';
+import type { Refusal } from './brain-call-failure';
+import type { TrashReceipt } from './brain-files';
 import { getBrainScopeGeneration, registerBrainScopeReset } from './brain-scope';
 import { emitDocumentsChanged } from './documents-events';
 import { resolveErrorMessage } from './error-state';
@@ -173,8 +171,6 @@ export function restoreRefusalReason(error: unknown): ExplainedRefusalReason | u
   return explainedReason(Reflect.get(failure.data, 'reason'));
 }
 
-const PROBLEM_TYPE_PREFIX = 'urn:openknowledge:error:';
-
 function stillMovingSentence({ folder, items, total }: StillMovingRefusal): string {
   const shown = items.map((item) => escapeNameForDisplay(item.path));
   const rest = total - shown.length;
@@ -189,17 +185,17 @@ function stillMovingSentence({ folder, items, total }: StillMovingRefusal): stri
   });
 }
 
-export function deleteRefusalSentence(problem: unknown): string | undefined {
-  const parsed = ProblemDetailsSchema.safeParse(problem);
-  if (!parsed.success) return undefined;
-  const slug = parsed.data.type.slice(PROBLEM_TYPE_PREFIX.length);
-  const reason = explainedReason(OPERATION_REFUSAL_REASONS_BY_SLUG[slug]);
+export function deleteRefusalSentence({
+  type,
+  data,
+}: Pick<Refusal, 'type' | 'data'>): string | undefined {
+  const reason = explainedReason(OPERATION_REFUSAL_REASONS_BY_SLUG[type]);
   if (reason === undefined) return undefined;
-  if (reason === 'busy' && typeof parsed.data.excludedPage === 'string') {
-    const page = escapeNameForDisplay(parsed.data.excludedPage);
+  if (reason === 'busy' && typeof data.excludedPage === 'string') {
+    const page = escapeNameForDisplay(data.excludedPage);
     return t`Nothing was deleted. The folder holds pages that a rule excludes, such as ${page}. Delete them first, or remove the rule.`;
   }
-  const moving = StillMovingRefusalSchema.safeParse(parsed.data.stillMoving);
+  const moving = StillMovingRefusalSchema.safeParse(data.stillMoving);
   return reason === 'busy' && moving.success
     ? stillMovingSentence(moving.data)
     : refusalSentence(reason);
@@ -309,17 +305,10 @@ function inTrash(step: PlacedStep, entries: readonly TrashedItem[]): PlacedStep 
 export function trashedItem(
   item: TreeItem,
   label: string,
-  answer: DeletePathSuccess,
+  trashEntry: TrashReceipt | null,
 ): TrashedItem | null {
-  if (answer.trashEntryId == null) return null;
-  return {
-    id: answer.trashEntryId,
-    attachmentsLeftInFolder:
-      answer.warnings?.some(({ code }) => code === 'attachments_left_in_folder') ?? false,
-    item,
-    label,
-    ...(answer.trashEntryExpiresAt === undefined ? {} : { expiresAt: answer.trashEntryExpiresAt }),
-  };
+  if (trashEntry === null) return null;
+  return { ...trashEntry, item, label };
 }
 
 export function deleteStep(trashed: readonly TrashedItem[]): PlacedStep | null {

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import type { MoveLinks } from '@/lib/brain-files';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
-import type { RenamePathReceipt } from '@/lib/rename-path-receipt';
 
 interface RenameLinkReport {
   readonly id: number;
@@ -29,14 +29,13 @@ registerBrainScopeReset(dismissRenameLinkRepair);
 export function recordRenameLinkRepair({
   fromPath,
   toPath,
-  result,
+  links,
 }: {
   fromPath: string;
   toPath: string;
-  result: RenamePathReceipt;
+  links: MoveLinks;
 }) {
-  const pages = (result.skippedDocs ?? []).map(({ path }) => path);
-  const unlisted = result.linksNotRewritten != null;
+  const { skippedPages: pages, incomplete: unlisted } = links;
   if (pages.length === 0 && !unlisted) return;
   reports = [...reports, { id: nextId++, fromPath, toPath, pages, unlisted }];
   notify();

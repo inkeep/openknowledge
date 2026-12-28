@@ -17,8 +17,11 @@ import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-
 import { AppErrorBoundary } from './AppErrorBoundary';
 import type { FileTreeHandle } from './FileTree';
 import {
+  fileDeletedAnswer,
+  fileMovedAnswer,
   fixtureId,
   namespaceListingResponse,
+  parseFileActionRequest,
   parseNamespaceRequest,
 } from './file-tree-namespace.test-helper';
 import type { FileEntry } from './file-tree-utils';
@@ -117,12 +120,6 @@ const { emitFileTreeMenuActionDelete, emitFileTreeMenuActionRename } = await imp
   '@/lib/file-tree-menu-action-events'
 );
 
-async function requestFields(request: Request): Promise<ReadonlyMap<string, string>> {
-  const body: unknown = await request.json();
-  if (typeof body !== 'object' || body === null) throw new Error('a write without a JSON body');
-  return new Map(Object.entries(body).map(([key, value]) => [key, String(value)]));
-}
-
 function withoutDocument(path: string): void {
   scenario.project = scenario.project.filter(
     (entry) => entry.kind !== 'document' || entry.documentPath !== path,
@@ -132,25 +129,19 @@ function withoutDocument(path: string): void {
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request =
     input instanceof Request ? input : new Request(new URL(String(input), location.origin), init);
-  const { pathname } = new URL(request.url);
-  if (pathname === 'deleteItem' && request.method === 'POST') {
-    const path = (await requestFields(request)).get('path') ?? '';
-    withoutDocument(path);
-    return Response.json({ deletedPaths: [path], trashEntryId: null });
+  const change = parseFileActionRequest(request.url, init);
+  if (change?.action === 'delete') {
+    withoutDocument(change.path ?? '');
+    return fileDeletedAnswer(change, null);
   }
-  if (pathname === 'moveItem' && request.method === 'POST') {
-    const fields = await requestFields(request);
-    const fromPath = fields.get('fromPath') ?? '';
-    const toPath = fields.get('toPath') ?? '';
-    withoutDocument(fromPath);
+  if (change?.action === 'move') {
+    const toPath = String(change.body.path);
+    withoutDocument(change.path ?? '');
     scenario.project = [
       ...scenario.project,
       isPagePath(toPath) ? page(toPath) : textDocument(toPath),
     ];
-    return Response.json({
-      renamed: [{ fromPath, toPath }],
-      renamedAssets: [],
-    });
+    return fileMovedAnswer(change, toPath);
   }
   const listing = parseNamespaceRequest(request.url, init);
   if (listing === undefined) return Response.json({});
@@ -160,6 +151,14 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     listingOf(scenario.project).entries,
     { revision: 1 },
   );
+}
+
+function movesSent(): number {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(
+      ([input, init]) => parseFileActionRequest(String(input), init)?.action === 'move',
+    ).length;
 }
 
 beforeEach(() => {
@@ -653,9 +652,9 @@ describe('Folders first, nested files', () => {
 
     act(() => emitFileTreeMenuActionRename(architecturePage, 'design.md'));
 
-    await waitFor(() => expect(visibleOrder()).toContain('design.md'));
+    await waitFor(() => expect(visibleOrder()).toContain('architecture.png'));
+    expect(visibleOrder()).toContain('design.md');
     expect(visibleOrder()).not.toContain('architecture.md');
-    expect(visibleOrder()).toContain('architecture.png');
   });
 
   test('switching to another sort and back restores the rows each sort draws', async () => {
@@ -700,9 +699,7 @@ describe('Renaming a page with an input method', () => {
       expect(nameField()).toBe(input);
       expect(input.value).toBe('にほん.md');
     }
-    expect(vi.mocked(fetch).mock.calls.some(([request]) => request === 'brain:moveItem')).toBe(
-      false,
-    );
+    expect(movesSent()).toBe(0);
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(nameField()).toBeNull());
@@ -731,11 +728,7 @@ describe('Renaming a page to a text name', () => {
       await userEvent.fill(input, 'notes.txt');
       await userEvent.keyboard('{Enter}');
 
-      await waitFor(() =>
-        expect(vi.mocked(fetch).mock.calls.some(([request]) => request === 'brain:moveItem')).toBe(
-          true,
-        ),
-      );
+      await waitFor(() => expect(movesSent()).toBe(1));
       await waitFor(() =>
         expect(document.querySelector('file-tree-container')?.getAttribute('data-state')).toBe(
           'idle',
@@ -749,8 +742,3 @@ describe('Renaming a page to a text name', () => {
     }
   });
 });
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));

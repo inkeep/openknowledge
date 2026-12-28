@@ -3,7 +3,6 @@ import { afterEach, assert, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { dismissRenameLinkRepair, recordRenameLinkRepair } from '@/lib/rename-link-repair';
-import { RenamePathReceiptSchema } from '@/lib/rename-path-receipt';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { RenameLinkWarning } from './RenameLinkWarning';
 
@@ -23,7 +22,7 @@ test('a clean move stays silent; an incomplete search names the old path and cle
     recordRenameLinkRepair({
       fromPath: 'Inbox/clean',
       toPath: 'Archive/clean',
-      result: RenamePathReceiptSchema.parse({ renamed: [], renamedAssets: [] }),
+      links: { skippedPages: [], incomplete: false },
     });
   });
   expect(status).toBeEmptyDOMElement();
@@ -31,14 +30,7 @@ test('a clean move stays silent; an incomplete search names the old path and cle
     recordRenameLinkRepair({
       fromPath: 'Inbox/note',
       toPath: 'Archive/note',
-      result: RenamePathReceiptSchema.parse({
-        renamed: [],
-        renamedAssets: [],
-        linksNotRewritten: {
-          reason: 'too_many_linking_documents',
-          detail: 'Not user-facing raw server detail.',
-        },
-      }),
+      links: { skippedPages: [], incomplete: true },
     });
   });
   expect(screen.getByRole('status')).toBe(status);
@@ -48,7 +40,6 @@ test('a clean move stays silent; an incomplete search names the old path and cle
   });
   expect(notice.textContent).toContain('Inbox/note');
   expect(notice.textContent).toContain('Some affected pages could not be listed.');
-  expect(notice.textContent).not.toContain('Not user-facing raw server detail.');
   await userEvent.tab();
   expect(
     screen.getByRole('list', { name: 'Move completed. Some links need repair.' }),
@@ -65,11 +56,7 @@ test('accumulated repairs update the short live summary and retain navigable det
     recordRenameLinkRepair({
       fromPath: 'Inbox/first',
       toPath: 'Archive/first',
-      result: RenamePathReceiptSchema.parse({
-        renamed: [],
-        renamedAssets: [],
-        skippedDocs: [{ path: 'First referrer.md', reason: 'rewrite_failed' }],
-      }),
+      links: { skippedPages: ['First referrer.md'], incomplete: false },
     });
   });
   const status = screen.getByRole('status');
@@ -81,11 +68,7 @@ test('accumulated repairs update the short live summary and retain navigable det
     recordRenameLinkRepair({
       fromPath: 'Inbox/second',
       toPath: 'Archive/second',
-      result: RenamePathReceiptSchema.parse({
-        renamed: [],
-        renamedAssets: [],
-        skippedDocs: [{ path: 'Second referrer.mdx', reason: 'rewrite_failed' }],
-      }),
+      links: { skippedPages: ['Second referrer.mdx'], incomplete: false },
     });
   });
   expect(

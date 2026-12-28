@@ -6,7 +6,11 @@ import { isValidElement } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { readShellQuery, shellQueries, showSignedInAccount } from '@/cloud-web/shell-data';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
-import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  brainApiRoute,
+  pageCreatedAnswer,
+  publicApiError,
+} from '@/test-utils/brain-api-fetch.test-helper';
 import {
   bindBrowserBrainPrincipal,
   getBrowserBrainPrincipalReply,
@@ -427,12 +431,12 @@ describe('what the app learns from a refusal', () => {
     expect(asked).toEqual(['new page', 'access']);
 
     answers.access = () => WITH_ROOM;
-    answers.createPage = () => Response.json({ documentPath: 'notes/plan.md' });
+    answers.createPage = () => pageCreatedAnswer('notes/plan.md');
     expect(await createPageRequest({ path: 'notes/plan.md' })).toEqual(outOfStorage);
     await vi.waitFor(() => expect(storageLimitRefusing('createDocuments')).toBeNull());
     expect(asked).toEqual(['new page', 'access', 'access']);
 
-    expect(await createPageRequest({ path: 'notes/plan.md' })).toEqual({
+    expect(await createPageRequest({ path: 'notes/plan.md' })).toMatchObject({
       ok: true,
       path: 'notes/plan.md',
     });

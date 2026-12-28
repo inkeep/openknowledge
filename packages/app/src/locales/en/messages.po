@@ -6636,9 +6636,6 @@ msgstr "Duplicate name \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "Duplicate selected file or folder"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Duplicate the focused file-tree item when focus is in the Files sidebar."
 
@@ -7264,9 +7261,6 @@ msgstr "Failed to add item"
 msgid "Failed to add property"
 msgstr "Failed to add property"
 
-msgid "Failed to create folder"
-msgstr "Failed to create folder"
-
 msgid "Failed to create page"
 msgstr "Failed to create page"
 
@@ -7278,9 +7272,6 @@ msgstr "Failed to delete path"
 
 msgid "Failed to delete property"
 msgstr "Failed to delete property"
-
-msgid "Failed to duplicate path"
-msgstr "Failed to duplicate path"
 
 msgid "Failed to load assets"
 msgstr "Failed to load assets"
@@ -7335,9 +7326,6 @@ msgstr "Failed to load recent brains."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "Failed to load tags. Press <0>Esc</0> and re-open to retry."
-
-msgid "Failed to move"
-msgstr "Failed to move"
 
 msgid "Failed to open brain."
 msgstr "Failed to open brain."

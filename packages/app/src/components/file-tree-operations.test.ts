@@ -246,7 +246,6 @@ describe('file-tree-operations', () => {
       {
         kind: 'file',
         path: 'docs/source copy.mdx',
-        duplicatedPaths: ['docs/source copy.mdx'],
       },
       '2026-05-20T00:00:00.000Z',
     );
@@ -282,7 +281,7 @@ describe('file-tree-operations', () => {
     const next = applyDuplicateToDocuments(
       [source],
       { kind: 'asset', path: 'img/john.png', name: 'john.png' },
-      { kind: 'asset', path: 'img/john copy.png', duplicatedPaths: [] },
+      { kind: 'asset', path: 'img/john copy.png' },
       '2026-05-20T00:00:00.000Z',
     );
 
@@ -304,7 +303,7 @@ describe('file-tree-operations', () => {
     const next = applyDuplicateToDocuments(
       [],
       { kind: 'asset', path: 'img/clip.mp4', name: 'clip.mp4' },
-      { kind: 'asset', path: 'img/clip copy.mp4', duplicatedPaths: [] },
+      { kind: 'asset', path: 'img/clip copy.mp4' },
       '2026-05-20T00:00:00.000Z',
     );
 
@@ -332,7 +331,8 @@ describe('file-tree-operations', () => {
       {
         kind: 'folder',
         path: 'docs copy',
-        duplicatedPaths: [],
+        folderId: 'F3',
+        hasChildren: true,
       },
       '2026-05-20T00:00:00.000Z',
     );
@@ -375,7 +375,6 @@ describe('file-tree-operations', () => {
       {
         kind: 'folder',
         path: 'docs copy',
-        duplicatedPaths: [],
         folderId: 'F3',
         hasChildren: true,
       },

@@ -1,3 +1,4 @@
+import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
 import { type MouseEventHandler, type ReactNode, useState } from 'react';
@@ -6,16 +7,17 @@ import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { listingOf } from '@/lib/brain-listing.test-helper';
-import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import type { Notice } from '@/lib/toast';
-import {
-  callBrainFilesByFetch,
-  publicApiError,
-  trashRestoreEntryId,
-} from '@/test-utils/brain-api-fetch.test-helper';
+import { publicApiError, trashRestoreEntryId } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
+  type FileActionFixtureRequest,
+  fileDeletedAnswer,
+  fileDuplicatedAnswer,
+  fileMovedAnswer,
   fixtureId,
+  fixtureLookupAnswer,
+  fixtureTrashEntry,
   namespaceListingResponse,
   parseFileActionRequest,
   parseNamespaceRequest,
@@ -196,13 +198,12 @@ let treeOptions: {
 };
 let menuItem: { kind: 'file' | 'directory'; path: string };
 let closeMenuMock = vi.fn<CloseMenu>(() => {});
-let duplicateResponse: unknown;
-let duplicateStatus = 200;
+let copyPath = 'notes/source copy.mdx';
+let duplicateAnswer: (() => Response) | null = null;
 let duplicateGate: Promise<void> | null = null;
 let duplicateFetchError: Error | null = null;
 let fetchCalls: FetchCall[] = [];
 let extraDocuments: FileEntry[] = [];
-let renameReplies: Array<{ status: number; body: unknown }> = [];
 let deleteConfirmationProps: {
   itemName?: string;
   customTitle?: string;
@@ -219,24 +220,23 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function changesSent(action: FileActionFixtureRequest['action']) {
+  return fetchCalls.flatMap(({ url, init }) => {
+    const change = parseFileActionRequest(url, init);
+    return change?.action === action ? [change] : [];
+  });
+}
+
 function duplicateCalls() {
-  return fetchCalls.filter((call) => call.url === 'brain:duplicateItem');
+  return changesSent('duplicate');
 }
 
 function renamePathCalls() {
-  return fetchCalls.filter((call) => call.url === 'brain:moveItem');
+  return changesSent('move');
 }
 
 function deletePathCalls() {
-  return fetchCalls.filter((call) => call.url === 'brain:deleteItem');
-}
-
-function restoreCalls() {
-  return fetchCalls.filter((call) => trashRestoreEntryId(call.url) !== null);
-}
-
-function requestBody(call: FetchCall | undefined): unknown {
-  return sentFileChange(call?.init?.body);
+  return changesSent('delete');
 }
 
 function expectMenuOrder(labels: readonly RegExp[]) {
@@ -253,10 +253,20 @@ function expectMenuOrder(labels: readonly RegExp[]) {
   }
 }
 
-let deletePathReply: { readonly body: unknown; readonly status: number } = {
-  body: { deletedPaths: [], trashEntryId: null },
-  status: 200,
+const deletedForGood = (change: FileActionFixtureRequest) => fileDeletedAnswer(change, null);
+const trashedPaths = new Map<string, string>();
+const trashedUnderItsOwnEntry = (change: FileActionFixtureRequest) => {
+  const path = change.path ?? '';
+  const entryId = `entry-${trashedPaths.size + 1}`;
+  trashedPaths.set(entryId, path);
+  return fileDeletedAnswer(change, fixtureTrashEntry('document', path, entryId));
 };
+let deleteAnswer: (change: FileActionFixtureRequest) => Response | Promise<Response> =
+  deletedForGood;
+
+function restoredEntries(): string[] {
+  return fetchCalls.flatMap(({ url }) => trashRestoreEntryId(url) ?? []);
+}
 
 function makeFetchMock() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -276,44 +286,42 @@ function makeFetchMock() {
         folder: '/tmp/open-knowledge',
       });
     }
-    if (url === 'brain:deleteItem')
-      return jsonResponse(deletePathReply.body, deletePathReply.status);
     const id = trashRestoreEntryId(url);
     if (id !== null) {
       return jsonResponse({
         entry: {
           id,
           kind: 'document',
-          path: 'notes/source copy.mdx',
+          path: trashedPaths.get(id) ?? 'notes/source copy.mdx',
           deletedAt: new Date(1).toISOString(),
           createdAt: new Date(1).toISOString(),
           expiresAt: new Date(2).toISOString(),
           bytes: 1,
           fileCount: 1,
         },
-        restoredPath: 'notes/source copy.mdx',
+        restoredPath: trashedPaths.get(id) ?? 'notes/source copy.mdx',
         filesMissing: false,
       });
     }
-    if (url === 'brain:moveItem') {
-      const reply = renameReplies.shift();
-      if (reply) return jsonResponse(reply.body, reply.status);
-      return jsonResponse({ renamed: [], renamedAssets: [], rewrittenDocs: [] });
-    }
-    if (url === 'brain:duplicateItem') {
+    const located = fixtureLookupAnswer(url, init, () => true);
+    if (located !== undefined) return located;
+    const change = parseFileActionRequest(url, init);
+    if (change?.action === 'delete') return deleteAnswer(change);
+    if (change?.action === 'move') return fileMovedAnswer(change, String(change.body.path));
+    if (change?.action === 'duplicate' && change.kind !== 'symlink') {
       if (duplicateGate) await duplicateGate;
       if (duplicateFetchError) throw duplicateFetchError;
-      const dup = duplicateResponse as { kind?: string; path?: string } | undefined;
-      if (duplicateStatus === 200 && dup?.kind === 'folder' && typeof dup.path === 'string') {
+      if (duplicateAnswer !== null) return duplicateAnswer();
+      if (change.kind === 'folder') {
         extraDocuments = [
-          { kind: 'folder', path: dup.path, size: 0, modified: '2026-05-18T00:00:00.000Z' },
+          { kind: 'folder', path: copyPath, size: 0, modified: '2026-05-18T00:00:00.000Z' },
         ];
       }
-      if (duplicateStatus === 200 && dup?.kind === 'asset' && typeof dup.path === 'string') {
+      if (change.kind === 'asset') {
         extraDocuments = [
           {
             kind: 'asset',
-            path: dup.path,
+            path: copyPath,
             assetExt: '.png',
             mediaKind: 'image',
             referencedBy: [],
@@ -322,7 +330,7 @@ function makeFetchMock() {
           } as FileEntry,
         ];
       }
-      return jsonResponse(duplicateResponse, duplicateStatus);
+      return fileDuplicatedAnswer(change.kind, copyPath);
     }
     throw new Error(`unexpected fetch: ${url}`);
   });
@@ -454,16 +462,6 @@ vi.doMock('@/components/DeleteConfirmationDialog', async (importOriginal) => {
   };
 });
 
-let throughPublicApi = false;
-vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  return {
-    ...actual,
-    callBrainFiles: (...call: Parameters<typeof actual.callBrainFiles>) =>
-      (throughPublicApi ? actual.callBrainFiles : callBrainFilesByFetch)(...call),
-  };
-});
-
 vi.doMock('@/components/use-selection-mirror', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/use-selection-mirror')>();
   return {
@@ -549,6 +547,7 @@ const {
   setFileOpsCapabilities,
 } = await import('@/lib/file-ops-capability-store');
 const { setBrainRuntime } = await import('@/lib/runtime-profile');
+const { emitDocumentsChanged } = await import('@/lib/documents-events');
 const { switchBrainScope } = await import('@/lib/brain-scope');
 const { __resetServerCapabilitiesStoreForTests, setAdvertisedServerCapabilities } = await import(
   '@/lib/server-capabilities-store'
@@ -584,12 +583,6 @@ async function revealAssetFolder() {
   act(() => model.getItem('images/')?.expand());
   await waitFor(() => expect(model.getItem('images/logo.png')).not.toBeNull());
 }
-
-const ASSET_COPY_RESPONSE = {
-  kind: 'asset',
-  path: 'images/logo copy.png',
-  duplicatedPaths: [],
-} as const;
 
 const ASSET_NAVIGATION_TARGET = {
   kind: 'asset',
@@ -643,18 +636,14 @@ describe('FileTree duplicate action runtime behavior', () => {
     model = new StubModel();
     menuItem = { kind: 'file', path: 'notes/source.mdx' };
     closeMenuMock = vi.fn<CloseMenu>(() => {});
-    duplicateResponse = {
-      kind: 'file',
-      path: 'notes/source copy.mdx',
-      duplicatedPaths: ['notes/source copy.mdx'],
-    };
-    duplicateStatus = 200;
+    copyPath = 'notes/source copy.mdx';
+    duplicateAnswer = null;
     duplicateGate = null;
     duplicateFetchError = null;
     fetchCalls = [];
     extraDocuments = [];
     deleteConfirmationProps = null;
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: null }, status: 200 };
+    deleteAnswer = deletedForGood;
     vi.stubGlobal('fetch', makeFetchMock());
     toastSuccessMock.mockClear();
     toastErrorMock.mockClear();
@@ -671,7 +660,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     __resetServerCapabilitiesStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     setBrainRuntime(false);
-    throughPublicApi = false;
     Reflect.deleteProperty(window, 'okDesktop');
   });
 
@@ -682,8 +670,8 @@ describe('FileTree duplicate action runtime behavior', () => {
 
     await chooseRowMenuItem(/duplicate/i);
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    act(() => switchBrainScope({ brainPath: null }));
     expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('busy');
+    act(() => switchBrainScope({ brainPath: null }));
     releaseDuplicate();
     await waitFor(() =>
       expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('idle'),
@@ -698,13 +686,13 @@ describe('FileTree duplicate action runtime behavior', () => {
   test('a duplicate that fails after the brain changed shows no failure in the brain now shown', async () => {
     const { promise, resolve: releaseDuplicate } = Promise.withResolvers<void>();
     duplicateGate = promise;
-    duplicateFetchError = new Error('network offline');
+    duplicateFetchError = new TypeError('Failed to fetch');
     renderFileTree();
 
     await chooseRowMenuItem(/duplicate/i);
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    act(() => switchBrainScope({ brainPath: null }));
     expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('busy');
+    act(() => switchBrainScope({ brainPath: null }));
     releaseDuplicate();
     await waitFor(() =>
       expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('idle'),
@@ -724,11 +712,7 @@ describe('FileTree duplicate action runtime behavior', () => {
       },
     ];
     menuItem = { kind: 'file', path: 'Makefile' };
-    duplicateResponse = {
-      kind: 'file',
-      path: 'Makefile copy',
-      duplicatedPaths: ['Makefile copy'],
-    };
+    copyPath = 'Makefile copy';
     renderFileTree();
 
     await chooseRowMenuItem(/duplicate/i);
@@ -779,12 +763,8 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(treeOptions.renaming.canRename({ path: 'notes/source.mdx' })).toBe(false);
   });
 
-  test('a duplicate answered with a kind this version does not know is reconciled from the listing, without opening the copy or offering Undo', async () => {
-    duplicateResponse = {
-      kind: 'bundle',
-      path: 'notes/source copy.mdx',
-      duplicatedPaths: ['notes/source copy.mdx'],
-    };
+  test('a duplicate whose answer this version cannot read is reconciled from the listing, without opening the copy or offering Undo', async () => {
+    duplicateAnswer = () => Response.json({ id: fixtureId('document', 'notes/source copy.mdx') });
     const { promise, resolve: releaseDuplicate } = Promise.withResolvers<void>();
     duplicateGate = promise;
     renderFileTree();
@@ -807,15 +787,10 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(addPageMock).not.toHaveBeenCalled();
     expect(openTargetMock).not.toHaveBeenCalled();
     expect(hasFileOp('undo')).toBe(false);
-    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
-  test('duplicate response is schema-validated before UI reconciliation', async () => {
-    duplicateResponse = {
-      kind: 'file',
-      path: 42,
-      duplicatedPaths: 'not-an-array',
-    };
+  test('a duplicate answered in a shape this version cannot read says it could not be confirmed, and opens nothing', async () => {
+    duplicateAnswer = () => Response.json({ id: 'doc_1', path: 42 });
     renderFileTree();
 
     fetchCalls = [];
@@ -823,22 +798,37 @@ describe('FileTree duplicate action runtime behavior', () => {
 
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
     expect(addPageMock).not.toHaveBeenCalled();
-    expect(consoleWarnSpy).toHaveBeenCalledWith(
-      '[parse-server-response] schema drift:',
-      'duplicate-path',
-      'bodyShape=',
-      ['kind', 'path', 'duplicatedPaths'],
-      'issues=',
-      expect.any(Array),
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Could not confirm the change. Check Files before trying again.',
+        }),
+      ),
     );
     expect(addPageMock).not.toHaveBeenCalled();
     expect(openTargetMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).not.toHaveBeenCalled();
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Duplicate succeeded but the sidebar may be out of date — refresh to resync',
-      }),
+  });
+
+  test('a duplicate that could not be sent shows a generic error toast and does not reconcile', async () => {
+    duplicateFetchError = publicApiCallNotSent(new Error('network offline'));
+    renderFileTree();
+
+    fetchCalls = [];
+    await chooseRowMenuItem(/duplicate/i);
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Could not duplicate item',
+          description: 'network offline',
+        }),
+      ),
     );
+    expect(duplicateCalls()).toHaveLength(1);
+    expect(addPageMock).not.toHaveBeenCalled();
+    expect(openTargetMock).not.toHaveBeenCalled();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -854,11 +844,7 @@ describe('FileTree duplicate action runtime behavior', () => {
         modified: '2026-05-18T00:00:00.000Z',
       },
     ];
-    duplicateResponse = {
-      kind: 'file',
-      path: 'notes/diagram copy.mmd',
-      duplicatedPaths: ['notes/diagram copy.mmd'],
-    };
+    copyPath = 'notes/diagram copy.mmd';
     renderFileTree();
     await waitForListing();
     await waitFor(() => expect(model.getItem('notes/')).not.toBeNull());
@@ -871,8 +857,8 @@ describe('FileTree duplicate action runtime behavior', () => {
 
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
     expect(duplicateEvent.defaultPrevented).toBe(true);
-    expect(requestBody(duplicateCalls()[0])).toEqual({
-      kind: 'file',
+    expect(duplicateCalls()[0]).toMatchObject({
+      kind: 'document',
       path: 'notes/diagram.mmd',
       id: fixtureId('document', 'notes/diagram.mmd'),
     });
@@ -936,7 +922,7 @@ describe('FileTree duplicate action runtime behavior', () => {
 
   test('an asset row menu offers its paths, Rename and Delete, nothing for agents, and a Duplicate that copies the asset, also when pages cannot be duplicated', async () => {
     act(() => setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }));
-    duplicateResponse = ASSET_COPY_RESPONSE;
+    copyPath = 'images/logo copy.png';
     menuItem = { kind: 'file', path: 'images/logo.png' };
     renderFileTree();
     await revealAssetFolder();
@@ -951,7 +937,7 @@ describe('FileTree duplicate action runtime behavior', () => {
 
     await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toMatchObject({
+    expect(duplicateCalls()[0]).toMatchObject({
       kind: 'asset',
       path: 'images/logo.png',
     });
@@ -986,7 +972,7 @@ describe('FileTree duplicate action runtime behavior', () => {
   });
 
   test('desktop duplicate event bus duplicates an asset target the sidebar has not listed yet', async () => {
-    duplicateResponse = ASSET_COPY_RESPONSE;
+    copyPath = 'images/logo copy.png';
     renderFileTree();
     await waitForListing();
     fetchCalls = [];
@@ -996,7 +982,7 @@ describe('FileTree duplicate action runtime behavior', () => {
     });
 
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
+    expect(duplicateCalls()[0]).toMatchObject({
       kind: 'asset',
       path: 'images/logo.png',
     });
@@ -1029,7 +1015,7 @@ describe('FileTree duplicate action runtime behavior', () => {
     });
 
     await waitFor(() => expect(deletePathCalls()).toHaveLength(1));
-    expect(sentFileChange(deletePathCalls()[0]?.init?.body)).toEqual({
+    expect(deletePathCalls()[0]).toMatchObject({
       kind: 'folder',
       path: 'notes',
       id: NOTES_ID,
@@ -1057,92 +1043,43 @@ describe('FileTree duplicate action runtime behavior', () => {
     });
 
     await waitFor(() => expect(deletePathCalls()).toHaveLength(1));
-    expect(sentFileChange(deletePathCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
+    expect(deletePathCalls()[0]).toMatchObject({
+      kind: 'document',
       path: 'notes/source.mdx',
       id: SOURCE_ID,
     });
   });
 
+  const SOURCE_NAVIGATION_TARGET = {
+    kind: 'doc',
+    target: 'notes/source.mdx',
+    documentPath: 'notes/source.mdx',
+  } satisfies ResolvedNavigationTarget;
+
   test.each([
-    ['deleted-in-trash', { trashEntryId: 'entry-1' }, true],
-    ['deleted-not-in-trash', {}, true],
-    ['nothing-deleted', {}, false],
-  ] as const)(
-    'a %s trash failure shows its title and clears the page only when the delete stands',
-    async (deleteOutcome, extra, stands) => {
-      setBrainRuntime(true);
-      const title = `Trash failed: ${deleteOutcome}`;
-      deletePathReply = {
-        status: 500,
-        body: {
-          type: 'urn:openknowledge:error:trash-failed',
-          title,
-          status: 500,
-          deleteOutcome,
-          deletedPaths: stands ? ['notes/source.mdx'] : [],
-          ...extra,
-        },
-      };
-      renderFileTree();
-      reconcileLocalRemovalMock.mockClear();
-
-      act(() => {
-        emitFileTreeMenuActionDelete({
-          kind: 'doc',
-          target: 'notes/source.mdx',
-          documentPath: 'notes/source.mdx',
-        } satisfies ResolvedNavigationTarget);
-      });
-      await screen.findByTestId('delete-confirmation-dialog');
-      await act(async () => {
-        await deleteConfirmationProps?.onDelete?.();
-      });
-
-      await waitFor(() =>
-        expect(toastErrorMock).toHaveBeenCalledWith(expect.objectContaining({ title: title })),
-      );
-      expect(reconcileLocalRemovalMock.mock.calls).toEqual(
-        stands ? [[expect.objectContaining({ documentPathsToClear: ['notes/source.mdx'] })]] : [],
-      );
+    {
+      item: 'page',
+      target: SOURCE_NAVIGATION_TARGET,
+      committed: true,
+      clears: ['notes/source.mdx'],
     },
-  );
-
-  test.each([
-    [true, true],
-    [false, false],
-  ] as const)(
-    'a /v1 delete refusal with committed %s clears the page only when the delete stands',
-    async (committed, stands) => {
+    { item: 'attachment', target: ASSET_NAVIGATION_TARGET, committed: true, clears: [] },
+    { item: 'page', target: SOURCE_NAVIGATION_TARGET, committed: false, clears: null },
+  ] satisfies {
+    item: string;
+    target: ResolvedNavigationTarget;
+    committed: boolean;
+    clears: string[] | null;
+  }[])(
+    'a $item delete refusal with committed $committed shows its title and clears the item only when the delete stands',
+    async ({ target, committed, clears }) => {
       setBrainRuntime(true);
-      throughPublicApi = true;
       const title = `Trash failed, committed ${String(committed)}`;
-      const answerLegacy = globalThis.fetch;
-      const publicDeletes: string[] = [];
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = input instanceof Request ? input.url : String(input);
-          const action = parseFileActionRequest(url, init);
-          if (action?.action !== 'delete' || action.id !== SOURCE_ID)
-            return answerLegacy(input, init);
-          publicDeletes.push(url);
-          return publicApiError(503, 'SERVICE_UNAVAILABLE', title, {
-            reason: 'storage_error',
-            committed,
-          });
-        }),
-      );
+      deleteAnswer = () => publicApiError(503, 'STORAGE_ERROR', title, { committed });
       renderFileTree();
       reconcileLocalRemovalMock.mockClear();
 
-      act(() => {
-        emitFileTreeMenuActionDelete({
-          kind: 'doc',
-          target: 'notes/source.mdx',
-          documentPath: 'notes/source.mdx',
-        } satisfies ResolvedNavigationTarget);
-      });
+      act(() => emitFileTreeMenuActionDelete(target));
       await screen.findByTestId('delete-confirmation-dialog');
       await act(async () => {
         await deleteConfirmationProps?.onDelete?.();
@@ -1151,10 +1088,9 @@ describe('FileTree duplicate action runtime behavior', () => {
       await waitFor(() =>
         expect(toastErrorMock).toHaveBeenCalledWith(expect.objectContaining({ title: title })),
       );
-      expect(publicDeletes).toHaveLength(1);
-      expect(deletePathCalls()).toEqual([]);
+      expect(deletePathCalls()).toHaveLength(1);
       expect(reconcileLocalRemovalMock.mock.calls).toEqual(
-        stands ? [[expect.objectContaining({ documentPathsToClear: ['notes/source.mdx'] })]] : [],
+        clears === null ? [] : [[expect.objectContaining({ documentPathsToClear: clears })]],
       );
     },
   );
@@ -1199,29 +1135,17 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
     );
   }
 
-  function renamed(fromPath: string, toPath: string) {
-    return {
-      status: 200,
-      body: { renamed: [{ fromPath, toPath }], renamedAssets: [] },
-    };
-  }
-
   beforeEach(() => {
     model = new StubModel();
     menuItem = { kind: 'file', path: 'notes/source.mdx' };
     closeMenuMock = vi.fn<CloseMenu>(() => {});
-    duplicateResponse = {
-      kind: 'file',
-      path: 'notes/source copy.mdx',
-      duplicatedPaths: ['notes/source copy.mdx'],
-    };
-    duplicateStatus = 200;
+    copyPath = 'notes/source copy.mdx';
+    duplicateAnswer = null;
     duplicateGate = null;
     duplicateFetchError = null;
     fetchCalls = [];
     extraDocuments = [];
-    renameReplies = [];
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: null }, status: 200 };
+    deleteAnswer = deletedForGood;
     vi.stubGlobal('fetch', makeFetchMock());
     toastSuccessMock.mockClear();
     toastErrorMock.mockClear();
@@ -1240,7 +1164,6 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
   async function renameSourceToIdeas(): Promise<void> {
     renderFileTree();
     await waitFor(() => expect(model.getItem('notes/source.mdx')).not.toBeNull());
-    renameReplies = [renamed('notes/source.mdx', 'notes/ideas.mdx')];
     act(() => {
       treeOptions.renaming.onRename({
         sourcePath: 'notes/source.mdx',
@@ -1249,17 +1172,19 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
       });
     });
     await waitFor(() => expect(renamePathCalls()).toHaveLength(1));
-    expect(requestBody(renamePathCalls()[0])).toEqual({
-      kind: 'file',
-      fromPath: 'notes/source.mdx',
-      toPath: 'notes/ideas.mdx',
+    expect(renamePathCalls()[0]).toMatchObject({
+      kind: 'document',
       id: SOURCE_ID,
+      body: { path: 'notes/ideas.mdx' },
     });
   }
 
   test('without a trash, Cmd/Ctrl+Z after a rename does nothing to files', async () => {
     setContentTrashRetentionDays(undefined);
     await renameSourceToIdeas();
+    await waitFor(() =>
+      expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('idle'),
+    );
     await pressFileOpChord();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1287,19 +1212,8 @@ async function deleteSource(): Promise<void> {
 }
 
 describe('FileTree delete whose trash step failed', () => {
-  function trashFailure(deleteOutcome: string, extra: Record<string, unknown> = {}) {
-    return {
-      status: 500,
-      body: {
-        type: 'urn:openknowledge:error:trash-failed',
-        title: `Trash failed: ${deleteOutcome}`,
-        status: 500,
-        deleteOutcome,
-        deletedPaths: deleteOutcome === 'nothing-deleted' ? [] : ['notes/source.mdx'],
-        ...extra,
-      },
-    };
-  }
+  const trashFailed = (committed: boolean) => () =>
+    publicApiError(503, 'STORAGE_ERROR', 'Trash failed.', { committed });
 
   function undoAction(): (() => void) | undefined {
     const action = toastMock.mock.calls.find(
@@ -1330,51 +1244,18 @@ describe('FileTree delete whose trash step failed', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: null }, status: 200 };
+    deleteAnswer = deletedForGood;
     consoleWarnSpy.mockRestore();
     __resetContentTrashForTests();
   });
 
-  test('a delete the trash could only partly keep leaves the tree and can still be undone', async () => {
-    deletePathReply = trashFailure('deleted-in-trash', { trashEntryId: 'kept-entry' });
-    await deleteSource();
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Trash failed: deleted-in-trash' }),
-      ),
-    );
-    expect(reconcileLocalRemovalMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        documentPathsToClear: expect.arrayContaining(['notes/source.mdx']),
-      }),
-    );
-    expect(hasFileOp('undo')).toBe(true);
-    const undo = undoAction();
-    expect(undo).toBeTypeOf('function');
-
-    await act(async () => {
-      undo?.();
-    });
-    await waitFor(() =>
-      expect(fetchCalls.filter((call) => trashRestoreEntryId(call.url) !== null)).toHaveLength(1),
-    );
-    const [restore] = fetchCalls.filter((call) => trashRestoreEntryId(call.url) !== null);
-    expect(trashRestoreEntryId(restore?.url ?? '')).toBe('kept-entry');
-    await waitFor(() =>
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Restored source.mdx' }),
-      ),
-    );
-  });
-
   test('a delete the trash could not keep at all leaves the tree with nothing to undo', async () => {
-    deletePathReply = trashFailure('deleted-not-in-trash');
+    deleteAnswer = trashFailed(true);
     await deleteSource();
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Trash failed: deleted-not-in-trash' }),
+        expect.objectContaining({ title: 'Trash failed.' }),
       ),
     );
     expect(reconcileLocalRemovalMock).toHaveBeenCalledWith(
@@ -1386,93 +1267,100 @@ describe('FileTree delete whose trash step failed', () => {
     expect(undoAction()).toBeUndefined();
   });
 
-  test('redoing a delete that the trash only partly kept can be undone again', async () => {
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: 'first' }, status: 200 };
-    await deleteSource();
+  test('undo restores each of two deleted pages, and a redo refused half way keeps the first undoable', async () => {
+    extraDocuments = [
+      {
+        kind: 'document',
+        documentPath: 'notes/other.md',
+        docExt: '.md',
+        size: 1,
+        modified: '2026-05-18T00:00:00.000Z',
+      },
+    ];
+    deleteAnswer = trashedUnderItsOwnEntry;
+    renderFileTree();
+    await waitFor(() => expect(model.getItem('notes/other.md')).not.toBeNull());
+    focusTreeRow('notes/source.mdx');
+    model.selectedPaths = ['notes/source.mdx', 'notes/other.md'];
+    await pressKey('{Delete}');
+    await screen.findByTestId('delete-confirmation-dialog');
     await act(async () => {
-      undoAction()?.();
+      await deleteConfirmationProps?.onDelete?.();
     });
-    await waitFor(() => expect(restoreCalls()).toHaveLength(1));
+    await act(async () => {
+      await undoOrRedoFileOp('undo');
+    });
+    expect(
+      restoredEntries()
+        .map((entryId) => trashedPaths.get(entryId))
+        .toSorted(),
+    ).toEqual(['notes/other.md', 'notes/source.mdx']);
 
-    deletePathReply = trashFailure('deleted-in-trash', { trashEntryId: 'second' });
+    fetchCalls = [];
+    deleteAnswer = (change) =>
+      deletePathCalls().length === 1
+        ? trashedUnderItsOwnEntry(change)
+        : publicApiError(409, 'CONCURRENT_OVERWRITE_REFUSED', 'In conflict');
     await act(async () => {
       await undoOrRedoFileOp('redo');
     });
     expect(deletePathCalls()).toHaveLength(2);
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "Couldn't redo the change to source.mdx: Trash failed: deleted-in-trash",
-      }),
-    );
-    expect(hasFileOp('undo')).toBe(true);
-
     await act(async () => {
       await undoOrRedoFileOp('undo');
     });
-    expect(restoreCalls()).toHaveLength(2);
-    expect(trashRestoreEntryId(restoreCalls()[1]?.url ?? '')).toBe('second');
+
+    expect(restoredEntries()).toEqual([[...trashedPaths.keys()].at(-1)]);
+  });
+
+  test('a folder that takes the path of one still waiting to be deleted is left alone', async () => {
+    const folder = (path: string, folderId?: string) =>
+      ({
+        kind: 'folder',
+        path,
+        size: 0,
+        modified: '2026-05-18T00:00:00.000Z',
+        ...(folderId === undefined ? {} : { folderId }),
+      }) as FileEntry;
+    const newcomer = fixtureId('folder', 'elsewhere/newcomer');
+    const asked = ['notes/first', 'notes/second'].map((path) => fixtureId('folder', path));
+    const firstAnswer = Promise.withResolvers<void>();
+    extraDocuments = [folder('notes/first'), folder('notes/second')];
+    deleteAnswer = async (change) => {
+      if (deletePathCalls().length === 1) await firstAnswer.promise;
+      return fileDeletedAnswer(change, null);
+    };
+    renderFileTree();
+    await waitFor(() => expect(model.getItem('notes/second/')).not.toBeNull());
+    focusTreeRow('notes/first/');
+    model.selectedPaths = ['notes/first/', 'notes/second/'];
+    await pressKey('{Delete}');
+    await screen.findByTestId('delete-confirmation-dialog');
+    const deleting = Promise.resolve(deleteConfirmationProps?.onDelete?.());
+    await waitFor(() => expect(deletePathCalls()).toHaveLength(1));
+
+    extraDocuments = [folder('notes/second', newcomer), folder('notes/third')];
+    act(() => emitDocumentsChanged(['files'], { dirs: ['notes'] }));
+    await waitFor(() => expect(model.getItem('notes/third/')).not.toBeNull());
+    firstAnswer.resolve();
+    await act(async () => {
+      await deleting;
+    });
+
+    expect(deletePathCalls().map(({ id }) => id)).toEqual(asked);
   });
 
   test('a trash failure that deleted nothing stays an ordinary failed delete', async () => {
-    deletePathReply = trashFailure('nothing-deleted');
+    deleteAnswer = trashFailed(false);
     await deleteSource();
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Trash failed: nothing-deleted' }),
+        expect.objectContaining({ title: 'Trash failed.' }),
       ),
     );
     expect(reconcileLocalRemovalMock).not.toHaveBeenCalled();
     expect(model.getItem('notes/source.mdx')).not.toBeNull();
     expect(hasFileOp('undo')).toBe(false);
-  });
-});
-
-describe('FileTree delete reply from an earlier local server', () => {
-  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    model = new StubModel();
-    menuItem = { kind: 'file', path: 'notes/source.mdx' };
-    closeMenuMock = vi.fn<CloseMenu>(() => {});
-    fetchCalls = [];
-    extraDocuments = [];
-    deleteConfirmationProps = null;
-    vi.stubGlobal('fetch', makeFetchMock());
-    toastMock.mockClear();
-    reconcileLocalRemovalMock.mockClear();
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    __resetContentTrashForTests();
-    setContentTrashRetentionDays(30);
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: null }, status: 200 };
-    consoleWarnSpy.mockRestore();
-    __resetContentTrashForTests();
-  });
-
-  test('a reply without trashEntryId still clears every document it names', async () => {
-    deletePathReply = {
-      body: { deletedPaths: ['notes/source.mdx', 'notes/unlisted.md'] },
-      status: 200,
-    };
-    await deleteSource();
-
-    await waitFor(() =>
-      expect(reconcileLocalRemovalMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          documentPathsToClear: expect.arrayContaining(['notes/source.mdx', 'notes/unlisted.md']),
-        }),
-      ),
-    );
-    expect(
-      consoleWarnSpy.mock.calls.filter(([message]: unknown[]) =>
-        String(message).includes('schema drift'),
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -1503,7 +1391,7 @@ describe('FileTree delete of an attachment on a brain with no trash', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    deletePathReply = { body: { deletedPaths: [], trashEntryId: null }, status: 200 };
+    deleteAnswer = deletedForGood;
     __resetContentTrashForTests();
   });
 

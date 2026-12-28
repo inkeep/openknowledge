@@ -63,6 +63,15 @@ export function documentVersion(path: string, version: string, content: string) 
   } satisfies PublicApiOutputs['brains']['documents']['versions']['get'];
 }
 
+export function versionRestoredAnswer(path: string, version: string | null = 'e2.1'): Response {
+  return Response.json({
+    document: documentMetadata(path),
+    version,
+    etag: '"e2"',
+    summary: null,
+  });
+}
+
 const HEADINGS_ROUTE = /^documents\/([^/]+)\/headings$/;
 
 export function headingsPath(input: RequestInfo | URL): string | null {
@@ -108,4 +117,13 @@ export function listsDocumentVersions(input: RequestInfo | URL): boolean {
 export function readsDocumentVersion(input: RequestInfo | URL): string | null {
   const request = documentVersionsRequest(input);
   return request?.kind === 'get' ? request.version : null;
+}
+
+export function restoredVersionOf(
+  input: RequestInfo | URL,
+): { readonly documentPath: string; readonly version: string } | null {
+  const request = documentVersionsRequest(input);
+  if (request?.kind !== 'restore') return null;
+  const { documentPath, version } = request;
+  return { documentPath, version };
 }

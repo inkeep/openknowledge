@@ -1,21 +1,23 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { retryAfterMs } from '@inkeep/openknowledge-core/public-api';
 import { fileRouteOfName } from '@inkeep/openknowledge-core/route-admit';
-import {
-  type CreatePageRequest,
-  CreatePageSuccessSchema,
-} from '@inkeep/openknowledge-core/schemas/api';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type { ReactElement } from 'react';
 import { notePageCreatedHere } from '@/editor/pages-created-here';
 import { connectBrainApi } from '@/lib/brain-api-support';
+import type { Refusal } from '@/lib/brain-call-failure';
+import { type CreatedPage, createPage } from '@/lib/brain-files';
 import { getBrainScopeGeneration } from '@/lib/brain-scope';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
 import { emitDocumentsChanged } from '@/lib/documents-events';
-import { sendKeyedFileChange } from '@/lib/keyed-file-change';
+import {
+  type FileChangeFailure,
+  type FileChangeOutcome,
+  sendKeyedFileChange,
+} from '@/lib/keyed-file-change';
 import { KEYED_FILE_CHANGE_TIMING } from '@/lib/keyed-file-change-timing';
 import { messageText, namedMessage } from '@/lib/named-message';
+import { appliedBeforeFailing } from '@/lib/parse-api-error';
 import {
   claimPendingBrainPage,
   type PendingPageName,
@@ -24,14 +26,8 @@ import {
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { noteFileCreated } from '@/lib/proactive-cards-store';
 import type { BrainRequestScope } from '@/lib/public-api-client';
-import { thrownWriteMayHaveApplied, writeOutcomeUnknown } from '@/lib/public-api-failure';
-import {
-  isWorkspaceStorageRefusal,
-  recheckStorageLimit,
-  storageLimitRefusing,
-} from '@/lib/workspace-storage-refusal';
-import { isFailedOpenRefusal, isNameTakenRefusal } from './parse-api-error';
-import { parseServerResponse } from './parse-server-response';
+import { thrownWriteMayHaveApplied } from '@/lib/public-api-failure';
+import { recheckStorageLimit, storageLimitRefusing } from '@/lib/workspace-storage-refusal';
 
 export type CreatePageError =
   | {
@@ -128,32 +124,53 @@ export interface CreatePageAttempt {
   readonly madeDuringSetup?: true;
 }
 
-function retryAfterAnswer(res: Response): { retryAfterMs?: number } {
-  if (res.status !== 429 && res.status !== 503) return {};
-  const wait = retryAfterMs(res.headers.get('Retry-After'), Date.now());
-  return wait === undefined ? {} : { retryAfterMs: wait };
+const NAME_TAKEN: ReadonlySet<Refusal['type']> = new Set([
+  'document-already-exists',
+  'name-collision',
+]);
+
+function refusedCreate({
+  refusal,
+  unconfirmed,
+  message,
+  retryAfterMs,
+}: FileChangeFailure): CreatePageError {
+  if (refusal === null) return { kind: 'unconfirmed' };
+  if (unconfirmed)
+    return appliedBeforeFailing(refusal.data)
+      ? { kind: 'unconfirmed', committed: true }
+      : { kind: 'unconfirmed' };
+  const { status, type } = refusal;
+  return {
+    kind: 'http',
+    status,
+    title: message,
+    ...(type === 'brain-open-failed' ? { brainOpenFailed: true } : {}),
+    ...(type === 'storage-limit-reached' ? { outOfStorage: true } : {}),
+    ...(status === 409 && NAME_TAKEN.has(type) ? { nameTaken: true } : {}),
+    ...(retryAfterMs !== undefined && (status === 429 || status === 503) ? { retryAfterMs } : {}),
+  };
 }
 
 export async function createPageRequest(
-  args: Pick<CreatePageRequest, 'path'>,
+  { path }: { readonly path: string },
   scope?: BrainRequestScope,
   attempt: CreatePageAttempt = {},
 ): Promise<CreatePageResult> {
   const pendingBrain = presentedPendingBrain();
-  if (pendingBrain !== null) return createPendingBrainPage(pendingBrain, args.path);
+  if (pendingBrain !== null) return createPendingBrainPage(pendingBrain, path);
   if (storageLimitRefusing('createDocuments') !== null) {
     recheckStorageLimit();
     return { ok: false, error: { kind: 'http', status: 507, outOfStorage: true } };
   }
-  const requestBody: Pick<CreatePageRequest, 'path'> = { path: args.path };
   const createStartedInScopeGeneration = getBrainScopeGeneration();
 
-  let res: Response;
+  let sent: FileChangeOutcome<CreatedPage>;
   try {
-    res = await sendKeyedFileChange(
-      'createPage',
+    sent = await sendKeyedFileChange(
+      createPage,
+      { path },
       {
-        body: requestBody,
         ...(scope === undefined ? {} : { scope }),
         ...(attempt.callerManagedKey === undefined
           ? {}
@@ -173,74 +190,33 @@ export async function createPageRequest(
         : { kind: 'network', notSent: true },
     };
   }
+  if (!sent.ok) return { ok: false, error: refusedCreate(sent) };
 
-  if (writeOutcomeUnknown(res)) return { ok: false, error: { kind: 'unconfirmed' } };
-
-  let createdPath: DocumentPath;
-  let documentId: string | undefined;
-  try {
-    const parsed = await parseServerResponse(res, '');
-    if (!parsed.ok) {
-      if (
-        typeof parsed.body === 'object' &&
-        parsed.body !== null &&
-        'committed' in parsed.body &&
-        parsed.body.committed === true
-      )
-        return { ok: false, error: { kind: 'unconfirmed', committed: true } };
-      return {
-        ok: false,
-        error: {
-          kind: 'http',
-          status: res.status,
-          title: parsed.title || undefined,
-          ...(isFailedOpenRefusal(parsed.body) ? { brainOpenFailed: true as const } : {}),
-          ...(isWorkspaceStorageRefusal(parsed.body) ? { outOfStorage: true as const } : {}),
-          ...(res.status === 409 && isNameTakenRefusal(parsed.body)
-            ? { nameTaken: true as const }
-            : {}),
-          ...retryAfterAnswer(res),
-        },
-      };
-    }
-    const success = CreatePageSuccessSchema.safeParse(parsed.body);
-    if (!success.success) {
-      console.warn('[create-page-request] invalid success response:', {
-        bodyType:
-          parsed.body === null ? 'null' : Array.isArray(parsed.body) ? 'array' : typeof parsed.body,
-        issues: success.error.issues.map(({ code, path }) => ({ code, path })),
-      });
-      return { ok: false, error: { kind: 'unconfirmed' } };
-    }
-    createdPath = storedDocumentPath(success.data.documentPath);
-    const id = success.data.documentId;
-    if (typeof id === 'string' && id.length > 0) documentId = id;
-    if (attempt.recovering) {
-      if (documentId === undefined)
-        return { ok: false, error: { kind: 'unconfirmed', committed: true } };
+  const documentId = sent.answer.id;
+  let createdPath = storedDocumentPath(sent.answer.path);
+  if (attempt.recovering) {
+    const unconfirmed = {
+      ok: false,
+      error: { kind: 'unconfirmed', committed: true, documentId },
+    } as const;
+    try {
       const { api, brainId } = await connectBrainApi('full', scope === undefined ? {} : { scope });
       const current = await api.brains.documents.get(
         { brainId, documentId },
         attempt.signal === undefined ? {} : { signal: attempt.signal },
       );
-      if (current.id !== documentId || current.documentType !== 'markdown')
-        return { ok: false, error: { kind: 'unconfirmed', committed: true, documentId } };
+      if (current.id !== documentId || current.documentType !== 'markdown') return unconfirmed;
       createdPath = storedDocumentPath(current.path);
+    } catch (err) {
+      console.warn('[create-page-request] created page unreadable:', err);
+      return unconfirmed;
     }
-    if (
-      fileRouteOfName(args.path) === 'page' &&
-      getBrainScopeGeneration() === createStartedInScopeGeneration
-    ) {
-      notePageCreatedHere(createdPath);
-    }
-  } catch (err) {
-    console.warn('[create-page-request] response unreadable:', err);
-    if (documentId !== undefined)
-      return { ok: false, error: { kind: 'unconfirmed', committed: true, documentId } };
-    return {
-      ok: false,
-      error: res.ok ? { kind: 'unconfirmed' } : { kind: 'http', status: res.status },
-    };
+  }
+  if (
+    fileRouteOfName(path) === 'page' &&
+    getBrainScopeGeneration() === createStartedInScopeGeneration
+  ) {
+    notePageCreatedHere(createdPath);
   }
   if (
     attempt.madeDuringSetup !== true &&
@@ -248,5 +224,5 @@ export async function createPageRequest(
   ) {
     noteFileCreated();
   }
-  return { ok: true, path: createdPath, ...(documentId === undefined ? {} : { documentId }) };
+  return { ok: true, path: createdPath, documentId };
 }

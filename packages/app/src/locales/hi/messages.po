@@ -6636,9 +6636,6 @@ msgstr "दोहरा नाम \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "चयनित फ़ाइल या फ़ोल्डर की नकल बनाएँ"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "नकल बन गई पर साइडबार पुराना हो सकता है — फिर से सिंक करने के लिए ताज़ा करें"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "जब फ़ोकस Files साइडबार में हो तब फ़ोकस किए गए फ़ाइल-ट्री आइटम की नकल बनाएँ।"
 
@@ -7264,9 +7261,6 @@ msgstr "आइटम जोड़ने में विफल"
 msgid "Failed to add property"
 msgstr "प्रॉपर्टी जोड़ने में विफल"
 
-msgid "Failed to create folder"
-msgstr "फ़ोल्डर बनाने में विफल"
-
 msgid "Failed to create page"
 msgstr "पेज बनाने में विफल"
 
@@ -7278,9 +7272,6 @@ msgstr "पथ हटाने में विफल"
 
 msgid "Failed to delete property"
 msgstr "प्रॉपर्टी हटाने में विफल"
-
-msgid "Failed to duplicate path"
-msgstr "पथ की नकल बनाने में विफल"
 
 msgid "Failed to load assets"
 msgstr "एसेट लोड करने में विफल"
@@ -7335,9 +7326,6 @@ msgstr "हाल के ब्रेन लोड करने में वि
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "टैग लोड करने में विफल। <0>Esc</0> दबाएँ और फिर कोशिश करने के लिए दोबारा खोलें।"
-
-msgid "Failed to move"
-msgstr "हिलाने में विफल"
 
 msgid "Failed to open brain."
 msgstr "ब्रेन खोलने में विफल।"

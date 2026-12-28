@@ -1,5 +1,4 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_ENDPOINT_CAPABILITY_HEADER } from '@inkeep/openknowledge-core/local-api';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
@@ -7,12 +6,9 @@ import {
   listPublicApiProcedures,
   PUBLIC_API_ERROR_STATUS_MAP,
   type PublicApiClient,
-  publicApiCallNotSent,
   publicApiContract,
 } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
-import { ProblemDetailsSchema } from '@inkeep/openknowledge-core/schemas/api';
-import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import {
   afterEach,
   beforeEach,
@@ -24,21 +20,15 @@ import {
   vi,
 } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
-import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { serverActionRefusal } from '@/test-utils/brain-action-refusal.test-helper';
 import { linkedAssetItem } from '@/test-utils/file-items.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import type { BrainFileOperation } from './brain-api-fetch';
-import { thrownWriteMayHaveApplied } from './public-api-failure';
-import { RenamePathReceiptSchema } from './rename-path-receipt';
 
 const PLAN_ID = generateResourceId('document');
 const FOLDER_ID = generateResourceId('folder');
-const ASSET_ID = generateResourceId('asset');
-const SYMLINK_ID = generateResourceId('symlink');
 
 const planMetadata = (path: string) => ({
   kind: 'document',
@@ -170,8 +160,6 @@ vi.mock('@/editor/image-upload/cloud-upload-queue', () => ({ cloudUploadClient: 
 const runtime = vi.hoisted(() => ({ brainRuntime: true }));
 vi.mock('@/lib/runtime-profile', () => ({ hasBrainRuntime: () => runtime.brainRuntime }));
 
-const { callBrainFiles } = await import('./brain-api-fetch');
-const { restoreOutcomeOf } = await import('./history-restore');
 const {
   createSkill,
   deleteSkill,
@@ -194,14 +182,10 @@ const {
 } = await import('./skills-api');
 const { readSkillList } = await import('./data/skill-lists');
 const { queryClient } = await import('./data/query-client');
-const { subscribeToDocumentsChanged } = await import('./documents-events');
 const { i18n } = await import('./i18n');
-const { parseServerResponse } = await import('./parse-server-response');
-const { restoreFailureOf } = await import('./history-refusal');
 const { BrainApiUnavailableError, resetBrainApiReportsForTests } = await import(
   './brain-api-support'
 );
-const { BRAIN_OPEN, setBrainOpenState } = await import('./brain-open-store');
 const { presentPendingBrain } = await import('./pending-brain-presentation');
 const { enterBrain, switchBrainScope } = await import('./brain-scope');
 const { takeBrainRequestScope } = await import('./public-api-client');
@@ -252,26 +236,6 @@ async function serverRefused(...refusal: Parameters<typeof serverActionRefusal>)
 const EDIT_ACCESS_COPY =
   'You can view this brain but not change it. Ask a brain Owner or Editor for edit access.';
 
-async function failed(status: 500 | 504, message: string): Promise<unknown> {
-  const client = createPublicApiClient({
-    connection: { connectionType: 'cli' },
-    validation: 'except-outputs',
-    origin: 'https://project.example',
-    fetch: async () => Response.json({ code: CODE_BY_STATUS.get(status), message }, { status }),
-  });
-  return client.brains.skills.list({ brainId: 'p1' }).then(
-    () => expect.unreachable('the failed call resolved'),
-    (error: unknown) => error,
-  );
-}
-
-function recordDocumentsChanged(): DerivedViewChannel[][] {
-  vi.stubGlobal('window', new EventTarget());
-  const changes: DerivedViewChannel[][] = [];
-  subscribeToDocumentsChanged((channels) => changes.push(channels));
-  return changes;
-}
-
 function reimportRefused(status: number, message: string, data: unknown) {
   return refused(status, message, data, (client) =>
     client.brains.skills.reimport({ params: { brainId: 'p1', name: 'refused' } }),
@@ -298,35 +262,6 @@ function takeCalls(): string[] {
   }
   return calls.map(([operation]) => operation);
 }
-
-const FILE_REQUESTS: Readonly<
-  Record<
-    BrainFileOperation,
-    readonly [body: Readonly<Record<string, unknown>>, reaches: readonly string[]]
-  >
-> = {
-  createPage: [{ path: 'notes/a.md' }, ['brains_documents_create']],
-  moveItem: [
-    { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    ['brains_documents_lookup', 'brains_documents_move'],
-  ],
-  deleteItem: [
-    { kind: 'file', path: 'notes/a.md', permanent: true },
-    ['brains_documents_lookup', 'brains_documents_delete'],
-  ],
-  createFolder: [{ path: 'notes' }, ['brains_folders_create']],
-  duplicateItem: [
-    { kind: 'file', path: 'notes/a.md' },
-    ['brains_documents_lookup', 'brains_documents_duplicate'],
-  ],
-  restoreVersion: [
-    { documentPath: 'plan.md', version: 'v1' },
-    ['brains_documents_lookup', 'brains_documents_versions_restore'],
-  ],
-};
-
-const callFile = (operation: BrainFileOperation) =>
-  callBrainFiles(operation, { body: FILE_REQUESTS[operation][0] });
 
 const DEMO = { scope: 'project', name: 'demo', host: undefined } as const;
 
@@ -460,27 +395,6 @@ describe('brain API operations', () => {
       path,
     }));
   }
-
-  it('sends each brain file operation to the /v1 operations that carry it', async () => {
-    answerEveryOperation();
-    const reached: Record<string, (string | undefined)[]> = {};
-    for (const operation of Object.keys(FILE_REQUESTS) as BrainFileOperation[]) {
-      const response = await callFile(operation);
-      expect(response.ok, operation).toBe(true);
-      expect(fetchSpy, operation).not.toHaveBeenCalled();
-      reached[operation] = takeCalls()
-        .map((called) => operationIds.get(called))
-        .sort();
-    }
-    expect(reached).toEqual(
-      Object.fromEntries(
-        Object.entries(FILE_REQUESTS).map(([operation, [, reaches]]) => [
-          operation,
-          [...reaches].sort(),
-        ]),
-      ),
-    );
-  });
 
   it('sends each brain skill operation to the /v1 operations that carry it', async () => {
     answerEveryOperation();
@@ -703,19 +617,6 @@ describe('brain API operations', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('calls the /v1 operation without the agent identity fields', async () => {
-    brains.folders.create.mockResolvedValue({ kind: 'folder', id: FOLDER_ID, path: 'notes' });
-    const response = await callBrainFiles('createFolder', {
-      body: { path: 'notes', agentId: 'a1', summary: 'Add notes' },
-    });
-    expect(brains.folders.create).toHaveBeenCalledWith(
-      { params: { brainId: 'p1' }, body: { path: 'notes', summary: 'Add notes' } },
-      {},
-    );
-    expect(await response.json()).toEqual({ path: 'notes' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
   it('creates a blank brain skill only where the name is free', async () => {
     brains.skills.replace.mockResolvedValueOnce(brainSkill('demo'));
     const skill = { name: 'demo', description: 'Demo skill.' };
@@ -825,363 +726,30 @@ describe('brain API operations', () => {
     );
   });
 
-  it('discards a new page for good, past the trash, with the body the file tree sends', async () => {
-    brains.documents.delete.mockResolvedValue({
-      document: planMetadata('Untitled.md'),
-      trashEntry: null,
-    });
-    const response = await callBrainFiles('deleteItem', {
-      body: { kind: 'file', path: 'Untitled.md', permanent: true, agentId: 'a1' },
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deletedPaths: ['Untitled.md'], trashEntryId: null });
-    expect(brains.documents.delete).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', documentId: PLAN_ID }, query: { permanent: true } },
-      {},
-    );
-  });
-
-  it('deletes into the trash when the file tree does not ask for a permanent delete', async () => {
-    brains.documents.delete.mockResolvedValue({
-      document: planMetadata('notes/a.md'),
-      trashEntry: { id: 'trash-1', expiresAt: '2026-12-13T00:00:00.000Z' },
-    });
-    const response = await callBrainFiles('deleteItem', {
-      body: { kind: 'file', path: 'notes/a.md', permanent: false },
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      deletedPaths: ['notes/a.md'],
-      trashEntryId: 'trash-1',
-      trashEntryExpiresAt: '2026-12-13T00:00:00.000Z',
-    });
-    expect(brains.documents.delete).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', documentId: PLAN_ID }, query: {} },
-      {},
-    );
-  });
-
-  it('keeps Undo available for an unfamiliar trash kind with a valid receipt', async () => {
-    const deletedAt = '2026-12-13T00:00:00.000Z';
-    const expiresAt = '2026-12-20T00:00:00.000Z';
-    brains.documents.delete.mockResolvedValue({
-      document: planMetadata('notes/a.md'),
-      trashEntry: {
-        kind: 'unknown',
-        raw: {
-          kind: 'bundle',
-          id: 'trash-bundle',
-          path: 'notes/a.md',
-          fileCount: 2,
-          bytes: null,
-          createdAt: deletedAt,
-          deletedAt,
-          expiresAt,
-        },
-      },
-    });
-    const response = await callBrainFiles('deleteItem', {
-      body: { kind: 'file', path: 'notes/a' },
-    });
-    expect(await response.json()).toMatchObject({
-      trashEntryId: 'trash-bundle',
-      trashEntryExpiresAt: expiresAt,
-    });
-  });
-
-  it('moves the document a rename names by its ID without looking up its path', async () => {
-    brains.documents.move.mockResolvedValueOnce({
-      document: planMetadata('notes/b.md'),
-      links: {
-        rewritten: [{ document: planMetadata('notes/index.md'), rewrites: 2 }],
-        skipped: [{ document: planMetadata('notes/huge.md'), reason: 'too_large' }],
-        incomplete: null,
-      },
-    });
-
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', id: PLAN_ID, fromPath: 'notes/a.md', toPath: 'notes/b.md' },
-    });
-
-    const receipt = await response.json();
-    expect(receipt).toEqual({
-      renamed: [{ fromPath: 'notes/a.md', toPath: 'notes/b.md' }],
-      renamedAssets: [],
-      rewrittenDocs: [{ path: 'notes/index.md', rewrites: 2 }],
-      skippedDocs: [{ path: 'notes/huge.md', reason: 'too_large' }],
-      linksNotRewritten: null,
-    });
-    expect(RenamePathReceiptSchema.safeParse(receipt).success).toBe(true);
-    expect(brains.documents.move).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', documentId: PLAN_ID }, body: { path: 'notes/b.md' } },
-      {},
-    );
-    expect(brains.documents.lookup).not.toHaveBeenCalled();
-  });
-
-  it('handles a folder move without requesting descendants', async () => {
-    brains.folders.lookup.mockResolvedValueOnce({ kind: 'folder', id: FOLDER_ID, path: 'notes' });
-    brains.folders.move.mockResolvedValueOnce({
-      folder: { kind: 'folder', id: FOLDER_ID, path: 'archive/notes' },
-      links: { rewritten: [], skipped: [], incomplete: { reason: 'too_many_linking_documents' } },
-    });
-
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'folder', fromPath: 'notes', toPath: 'archive/notes' },
-    });
-
-    const receipt = await response.json();
-    expect(receipt).toEqual({
-      renamed: [],
-      renamedAssets: [],
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: { reason: 'too_many_linking_documents' },
-    });
-    expect(RenamePathReceiptSchema.safeParse(receipt).success).toBe(true);
-    expect(brains.folders.lookup).toHaveBeenCalledWith({ brainId: 'p1', path: 'notes' }, {});
-    expect(brains.folders.move).toHaveBeenCalledWith(
-      {
-        params: { brainId: 'p1', folderId: FOLDER_ID },
-        body: { path: 'archive/notes' },
-      },
-      {},
-    );
-  });
-
-  it('handles a folder delete without requesting descendants', async () => {
-    brains.folders.delete.mockResolvedValueOnce({
-      folder: { kind: 'folder', id: FOLDER_ID, path: 'notes' },
-      trashEntry: { id: 'trash-2', expiresAt: '2026-12-18T00:00:00.000Z' },
-    });
-
-    const response = await callBrainFiles('deleteItem', {
-      body: { kind: 'folder', id: FOLDER_ID, path: 'notes' },
-    });
-
-    expect(await response.json()).toEqual({
-      deletedPaths: [],
-      trashEntryId: 'trash-2',
-      trashEntryExpiresAt: '2026-12-18T00:00:00.000Z',
-    });
-    expect(brains.files.list).not.toHaveBeenCalled();
-    expect(brains.folders.delete).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', folderId: FOLDER_ID }, query: {} },
-      {},
-    );
-  });
-
-  it('handles a folder copy without requesting descendants', async () => {
-    const copyId = generateResourceId('folder');
-    brains.folders.duplicate.mockResolvedValueOnce({
-      folder: { kind: 'folder', id: copyId, path: 'notes copy', hasChildren: true },
-    });
-
-    const response = await callBrainFiles('duplicateItem', {
-      body: { kind: 'folder', id: FOLDER_ID, path: 'notes' },
-    });
-
-    expect(await response.json()).toEqual({
-      kind: 'folder',
-      path: 'notes copy',
-      folderId: copyId,
-      hasChildren: true,
-      duplicatedPaths: [],
-    });
-    expect(brains.folders.duplicate).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', folderId: FOLDER_ID }, body: {} },
-      {},
-    );
-  });
-
-  it('deletes a link through the link route, never what it points to', async () => {
-    brains.symlinks.delete.mockResolvedValueOnce({});
-
-    const response = await callBrainFiles('deleteItem', {
-      body: { kind: 'file', path: 'notes/link.md', symlinkId: SYMLINK_ID },
-    });
-
-    expect(await response.json()).toEqual({ deletedPaths: [], trashEntryId: null });
-    expect(brains.symlinks.delete).toHaveBeenCalledWith(
-      { params: { brainId: 'p1', symlinkId: SYMLINK_ID } },
-      {},
-    );
-    expect(brains.documents.delete).not.toHaveBeenCalled();
-  });
-
-  describe('a folder named without an ID whose path a link now holds', () => {
-    const stamps = { createdAt: '2026-12-06T00:00:00.000Z', updatedAt: '2026-12-06T00:00:00.000Z' };
-    const folder = (path: string, id = generateResourceId('folder')) => ({
-      kind: 'folder',
-      id,
-      path,
-    });
-    const symlink = (path: string) => ({
-      kind: 'symlink',
-      id: SYMLINK_ID,
-      path,
-      linkTarget: '../archive/real',
-      resolved: { kind: 'folder', folderId: FOLDER_ID },
-      ...stamps,
-    });
-
-    function serveFolders(
-      lookups: Readonly<Record<string, ReturnType<typeof folder>>>,
-      links: Readonly<Record<string, readonly ReturnType<typeof symlink>[]>>,
-    ) {
-      brains.folders.lookup.mockImplementation(async ({ path }) => {
-        const found = lookups[path];
-        if (found === undefined)
-          throw await refused(404, 'Folder not found', { resource: 'folder' });
-        return found;
-      });
-      brains.files.list.mockImplementation(async ({ query }) => ({
-        status: 200,
-        headers: {},
-        body: {
-          items:
-            query?.kind?.includes('symlink') === true ? (links[query.folderPath ?? ''] ?? []) : [],
-          nextCursor: null,
-        },
-      }));
-    }
-
-    const LINK_AT_PATH = () =>
-      serveFolders(
-        { 'docs/notes': folder('archive/real', FOLDER_ID), docs: folder('docs') },
-        { docs: [symlink('docs/notes')] },
-      );
-
-    it('deletes the link, not the folder it points to', async () => {
-      LINK_AT_PATH();
-      brains.symlinks.delete.mockResolvedValueOnce({});
-
-      const response = await callBrainFiles('deleteItem', {
-        body: { kind: 'folder', path: 'docs/notes' },
-      });
-
-      expect(await response.json()).toEqual({ deletedPaths: [], trashEntryId: null });
-      expect(brains.symlinks.delete).toHaveBeenCalledWith(
-        { params: { brainId: 'p1', symlinkId: SYMLINK_ID } },
-        {},
-      );
-      expect(brains.folders.delete).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['moveItem', { fromPath: 'docs/notes', toPath: 'docs/moved' }],
-      ['duplicateItem', { path: 'docs/notes' }],
-    ] as const)('refuses %s, with nothing sent', async (route, fields) => {
-      LINK_AT_PATH();
-      const response = await callBrainFiles(route, { body: { kind: 'folder', ...fields } });
-
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
-        type: 'urn:openknowledge:error:symlink-refused',
-      });
-      expect(brains.folders.move).not.toHaveBeenCalled();
-      expect(brains.folders.duplicate).not.toHaveBeenCalled();
-    });
-
-    it('deletes a link inside a linked folder, which the listing names under the real folder', async () => {
-      serveFolders(
-        { 'alias/team': folder('archive/real', FOLDER_ID), alias: folder('docs') },
-        { docs: [symlink('docs/team')] },
-      );
-      brains.symlinks.delete.mockResolvedValueOnce({});
-
-      await callBrainFiles('deleteItem', { body: { kind: 'folder', path: 'alias/team' } });
-
-      expect(brains.symlinks.delete).toHaveBeenCalledWith(
-        { params: { brainId: 'p1', symlinkId: SYMLINK_ID } },
-        {},
-      );
-      expect(brains.folders.delete).not.toHaveBeenCalled();
-    });
-
-    it('sends nothing when the path leads somewhere else and no link is there', async () => {
-      serveFolders(
-        { 'docs/notes': folder('archive/real', FOLDER_ID), docs: folder('docs') },
-        { docs: [] },
-      );
-
-      const sent = await callBrainFiles('deleteItem', {
-        body: { kind: 'folder', path: 'docs/notes' },
-      }).then(
-        (response) => ({ response }),
-        (error: unknown) => ({ error }),
-      );
-
-      if (!('error' in sent)) expect.unreachable('the delete answered');
-      expect(thrownWriteMayHaveApplied(sent.error)).toBe(false);
-      expect(brains.folders.delete).not.toHaveBeenCalled();
-      expect(brains.symlinks.delete).not.toHaveBeenCalled();
-    });
-
-    it('deletes the real folder a path reaches through a linked parent', async () => {
-      serveFolders(
-        { 'alias/sub': folder('docs/sub', FOLDER_ID), alias: folder('docs') },
-        { docs: [] },
-      );
-      brains.folders.delete.mockResolvedValueOnce({
-        folder: folder('docs/sub', FOLDER_ID),
-        trashEntry: null,
-        deleted: [],
-      });
-
-      await callBrainFiles('deleteItem', { body: { kind: 'folder', path: 'alias/sub' } });
-
-      expect(brains.folders.delete).toHaveBeenCalledWith(
-        expect.objectContaining({ params: { brainId: 'p1', folderId: FOLDER_ID } }),
-        {},
-      );
-      expect(brains.symlinks.delete).not.toHaveBeenCalled();
-    });
-  });
-
-  it.each([
-    ['moveItem', { fromPath: 'notes/link.md', toPath: 'b.md' }],
-    ['duplicateItem', { path: 'notes/link.md' }],
-  ] as const)('refuses %s for a link, with nothing sent', async (route, fields) => {
-    const response = await callBrainFiles(route, {
-      body: { kind: 'file', symlinkId: SYMLINK_ID, ...fields },
-    });
-
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:symlink-refused',
-      title: 'A link can only be deleted. Move or copy what it points to instead.',
-    });
-    for (const sent of [
-      brains.documents.move,
-      brains.folders.move,
-      brains.assets.move,
-      brains.documents.duplicate,
-      brains.folders.duplicate,
-      brains.assets.duplicate,
-      brains.documents.lookup,
-    ])
-      expect(sent).not.toHaveBeenCalled();
-  });
-
-  it('reports a file change whose read before the write failed as never sent, with nothing written', async () => {
-    brains.folders.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const folderDelete = await callBrainFiles('deleteItem', {
-      body: { kind: 'folder', path: 'notes' },
-    }).then(
-      () => expect.unreachable('the change answered'),
-      (error: unknown) => error,
-    );
+  it('reports a skill file delete whose read before the write failed as never sent, with nothing written', async () => {
     brains.skills.get.mockResolvedValue(brainSkill('demo'));
     brains.documents.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const skillFileDelete = await deleteSkillFile({ ...DEMO, path: 'a.md' });
 
-    expect(thrownWriteMayHaveApplied(folderDelete)).toBe(false);
     expect(skillFileDelete).toMatchObject({ ok: false });
     expect(skillFileDelete).not.toHaveProperty('unconfirmed');
-    expect(brains.folders.delete).not.toHaveBeenCalled();
     expect(brains.documents.delete).not.toHaveBeenCalled();
     expect(brains.assets.delete).not.toHaveBeenCalled();
+  });
+
+  it('answers a move of a skill file that is gone as not found, naming it', async () => {
+    const emptyFolder = { status: 200, headers: {}, body: { items: [], nextCursor: null } };
+    brains.files.list.mockResolvedValue(emptyFolder);
+    brains.skills.get.mockResolvedValue(brainSkill('demo'));
+    brains.documents.lookup.mockRejectedValueOnce(
+      await refused(404, 'Document not found.', { resource: 'document' }),
+    );
+    const skillFileMove = await renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' });
+
+    expect(skillFileMove).toEqual({ ok: false, error: 'a.md is no longer in this skill' });
+    expect(brains.assets.delete).not.toHaveBeenCalled();
+    expect(brains.documents.move).not.toHaveBeenCalled();
+    expect(brains.assets.move).not.toHaveBeenCalled();
   });
 
   it('answers that a skill file was not there when the folder that held it is gone too', async () => {
@@ -1216,569 +784,6 @@ describe('brain API operations', () => {
     });
     expect(brains.documents.delete).not.toHaveBeenCalled();
     expect(brains.assets.delete).not.toHaveBeenCalled();
-  });
-
-  it('answers a change to an attachment or skill file that is gone as not found, naming it', async () => {
-    const emptyFolder = { status: 200, headers: {}, body: { items: [], nextCursor: null } };
-    brains.files.list.mockResolvedValue(emptyFolder);
-    const attachmentDelete = await callBrainFiles('deleteItem', {
-      body: { kind: 'asset', path: 'notes/x.png' },
-    });
-    brains.skills.get.mockResolvedValue(brainSkill('demo'));
-    brains.documents.lookup.mockRejectedValueOnce(
-      await refused(404, 'Document not found.', { resource: 'document' }),
-    );
-    const skillFileMove = await renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' });
-
-    expect(attachmentDelete.status).toBe(404);
-    expect(await attachmentDelete.json()).toMatchObject({
-      type: 'urn:openknowledge:error:not-found',
-      title: 'notes/x.png is no longer in this brain.',
-    });
-    expect(skillFileMove).toEqual({ ok: false, error: 'a.md is no longer in this skill' });
-    expect(brains.assets.delete).not.toHaveBeenCalled();
-    expect(brains.documents.move).not.toHaveBeenCalled();
-    expect(brains.assets.move).not.toHaveBeenCalled();
-  });
-
-  it('turns a refusal back into the problem body the editor reads', async () => {
-    brains.documents.move.mockRejectedValue(
-      await refused(409, 'A file named b already exists.', { reason: 'name_collision' }),
-    );
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      type: 'urn:openknowledge:error:name-collision',
-      title: 'A file named b already exists.',
-      status: 409,
-    });
-  });
-
-  it('answers a Brain call with the setup copy while the Brain is being set up, and calls the server once it is ready', async () => {
-    brains.documents.move.mockResolvedValue({ document: planMetadata('b.md'), links: NO_LINKS });
-    const changes = recordDocumentsChanged();
-    presentPendingBrain('p1');
-
-    const pending = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(pending.status).toBe(501);
-    expect(await pending.json()).toEqual({
-      type: 'urn:openknowledge:error:feature-disabled',
-      title: 'Available when setup finishes.',
-      status: 501,
-    });
-    expect(brains.documents.move).not.toHaveBeenCalled();
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    presentPendingBrain(null);
-    expect(changes).toEqual([['files', 'backlinks', 'graph']]);
-    const ready = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(ready.status).toBe(200);
-    expect(brains.documents.move).toHaveBeenCalledTimes(1);
-  });
-
-  it('names an upgrade refusal without blaming the request', async () => {
-    brains.documents.move.mockRejectedValue(
-      await refused(409, 'Update required.', {
-        reason: 'client-outdated',
-        minAppVersion: '2.0.0',
-        appVersion: '1.0.0',
-      }),
-    );
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(response.status).toBe(409);
-    const problem = await response.json();
-    expect(problem).toMatchObject({
-      type: 'urn:openknowledge:error:client-outdated',
-      title: 'Reload the page to keep working with this brain.',
-      minAppVersion: '2.0.0',
-      appVersion: '1.0.0',
-    });
-    expect(ProblemDetailsSchema.safeParse(problem).success).toBe(true);
-  });
-
-  it('keeps the stranded pages a refused asset move reports', async () => {
-    brains.assets.move.mockRejectedValue(
-      await refused(403, 'This action needs edit access.', {
-        reason: 'permission',
-        permission: 'can_edit',
-        assetPath: 'img/b.png',
-        strandedDocs: ['notes/a'],
-      }),
-    );
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'asset', id: ASSET_ID, fromPath: 'img/a.png', toPath: 'img/b.png' },
-    });
-    expect(await response.json()).toEqual({
-      type: 'urn:openknowledge:error:forbidden',
-      title: EDIT_ACCESS_COPY,
-      status: 403,
-      permission: 'can_edit',
-      assetPath: 'img/b.png',
-      strandedDocs: ['notes/a'],
-    });
-  });
-
-  it('names a missing document by its /api problem type', async () => {
-    brains.documents.move.mockRejectedValue(
-      await refused(404, 'Not found.', { resource: 'document' }),
-    );
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:document-not-found',
-    });
-  });
-
-  it.each([
-    ['edit', { permission: 'can_edit' }, EDIT_ACCESS_COPY],
-    [
-      'comment',
-      { permission: 'can_comment' },
-      'You can view this brain but not comment on it. Ask a brain Owner or Editor for edit access.',
-    ],
-    [
-      'view',
-      { permission: 'can_view' },
-      "You don't have access to this brain. Ask a brain Owner or Editor for access.",
-    ],
-    ['Owner-only', { permission: 'can_delete' }, 'Only a brain Owner can do this.'],
-    [
-      'read-only workspace',
-      { permission: 'can_edit', reasons: ['workspace_read_only'] },
-      'This workspace is read-only until a workspace owner subscribes.',
-    ],
-    [
-      'read-only workspace and role',
-      { permission: 'can_edit', reasons: ['insufficient_role', 'workspace_read_only'] },
-      EDIT_ACCESS_COPY,
-    ],
-    [
-      'role in a workspace in good standing',
-      { permission: 'can_edit', reasons: ['insufficient_role'] },
-      EDIT_ACCESS_COPY,
-    ],
-    [
-      'unnamed permission',
-      undefined,
-      "You don't have permission to do this. Ask a brain Owner or Editor for access.",
-    ],
-  ] as const)(
-    'shows a server %s refusal in plain words without the relation name',
-    async (_label, denied, copy) => {
-      brains.documents.duplicate.mockRejectedValueOnce(await serverRefused('permission', denied));
-      const response = await callFile('duplicateItem');
-      const shown = await parseServerResponse(response, 'fallback');
-      if (shown.ok) expect.unreachable('the refused duplicate succeeded');
-      expect(shown.title).toBe(copy);
-      expect(shown.title).not.toMatch(/can_/);
-    },
-  );
-
-  it('passes on the server message for an access refusal that is not about a permission', async () => {
-    brains.documents.duplicate.mockRejectedValueOnce(
-      await serverRefused('superseded', { permission: 'can_edit' }),
-    );
-    const response = await callFile('duplicateItem');
-    expect(await parseServerResponse(response, 'fallback')).toMatchObject({
-      ok: false,
-      title: 'Brain access changed. Ask a brain Owner to confirm your access before retrying.',
-    });
-  });
-
-  it('answers a created file with its path', async () => {
-    const path = 'notes/a.md';
-    brains.documents.create.mockResolvedValueOnce({
-      document: planMetadata(path),
-      etag: '"sha256-0"',
-      summary: null,
-      warnings: [],
-      brokenLinks: [],
-      brokenLinkSuppression: null,
-      hints: [],
-    });
-
-    const response = await callBrainFiles('createPage', { body: { path } });
-
-    expect(brains.documents.create).toHaveBeenCalledWith({ brainId: 'p1', path, content: '' }, {});
-    expect(await response.json()).toEqual({ documentPath: path, documentId: PLAN_ID });
-  });
-
-  it('resolves a replayed create by the original ID after a move and replacement', async () => {
-    installWebStorageInNode();
-    recordDocumentsChanged();
-    const { createPageRequest } = await import('./create-page-request');
-    const { createNewPage } = await import('./new-page-create');
-    brains.documents.create
-      .mockRejectedValueOnce(await failed(504, 'Gateway Timeout'))
-      .mockResolvedValueOnce({ document: planMetadata('old.md') });
-    brains.documents.get.mockResolvedValueOnce(planMetadata('moved.md'));
-    const created = vi.fn(() => true);
-    const result = await createNewPage(storedDocumentPath('old.md'), {
-      signal: new AbortController().signal,
-      send: (path, callerManagedKey, recovering) =>
-        createPageRequest({ path }, undefined, { callerManagedKey, recovering }),
-      freeName: () => expect.unreachable(),
-      rename: () => expect.unreachable(),
-      created,
-      refused: () => expect.unreachable(),
-      waitToResend: async () => {},
-    });
-    expect(result).toBe(true);
-    expect(brains.documents.create).toHaveBeenCalledTimes(2);
-    expect(brains.documents.create.mock.calls[1]).toEqual(brains.documents.create.mock.calls[0]);
-    expect(brains.documents.get).toHaveBeenCalledWith({ brainId: 'p1', documentId: PLAN_ID }, {});
-    expect(created).toHaveBeenCalledExactlyOnceWith('old.md', 'moved.md', PLAN_ID);
-  });
-
-  it('does not release a replayed create to the old name if its ID no longer resolves', async () => {
-    installWebStorageInNode();
-    const { createPageRequest } = await import('./create-page-request');
-    brains.documents.create.mockResolvedValueOnce({ document: planMetadata('old.md') });
-    brains.documents.get.mockRejectedValueOnce(await refused(404, 'Deleted'));
-    const result = await createPageRequest({ path: 'old.md' }, undefined, {
-      callerManagedKey: crypto.randomUUID(),
-      recovering: true,
-    });
-    expect(result).toEqual({
-      ok: false,
-      error: { kind: 'unconfirmed', committed: true, documentId: PLAN_ID },
-    });
-    expect(brains.documents.create).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the commit flag from a public API error when the server lost the create result', async () => {
-    const { createPageRequest } = await import('./create-page-request');
-    recordDocumentsChanged();
-    brains.documents.create.mockRejectedValueOnce(
-      await refused(503, 'Answer unavailable', { reason: 'storage_error', committed: true }),
-    );
-    const result = await createPageRequest({ path: 'old.md' }, undefined, {
-      callerManagedKey: crypto.randomUUID(),
-    });
-    expect(result).toEqual({ ok: false, error: { kind: 'unconfirmed', committed: true } });
-    expect(brains.documents.create).toHaveBeenCalledOnce();
-  });
-
-  it('passes a create answer that names no document on to its caller unchanged', async () => {
-    brains.documents.create.mockResolvedValueOnce({});
-
-    const response = await callBrainFiles('createPage', { body: { path: 'notes/a.md' } });
-
-    expect(response.ok).toBe(true);
-    expect(await response.json()).toEqual({});
-  });
-
-  const FILE_ACTIONS = [
-    ['createFolder', brains.folders.create],
-    ['createPage', brains.documents.create],
-    ['moveItem', brains.documents.move],
-    ['deleteItem', brains.documents.delete],
-    ['duplicateItem', brains.documents.duplicate],
-  ] as const;
-
-  it.each(FILE_ACTIONS)(
-    'says a %s the server could not confirm may already be done, and refreshes the file views',
-    async (route, operation) => {
-      const changes = recordDocumentsChanged();
-      operation.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
-
-      const response = await callFile(route);
-
-      expect(response.status).toBe(504);
-      expect(await response.json()).toEqual({
-        type: 'urn:openknowledge:error:api-timeout',
-        title: 'Could not confirm the change. Check Files before trying again.',
-        status: 504,
-      });
-      expect(changes).toEqual([['files', 'backlinks', 'graph']]);
-    },
-  );
-
-  it.each([
-    [
-      'createPage',
-      brains.documents.create,
-      'Could not confirm the change. Check Files before trying again.',
-      [['files', 'backlinks', 'graph']],
-    ],
-    ['deleteItem', brains.documents.delete, 'Storage failed', []],
-  ] as const)(
-    'answers a %s the server applied before failing, and refreshes the file views except after a delete',
-    async (route, operation, title, refreshed) => {
-      const changes = recordDocumentsChanged();
-      operation.mockRejectedValueOnce(
-        await refused(503, 'Storage failed', { reason: 'storage_error', committed: true }),
-      );
-
-      const response = await callFile(route);
-
-      expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ title, committed: true });
-      expect(changes).toEqual(refreshed);
-    },
-  );
-
-  it('keeps a server error a server error and leaves the file views alone', async () => {
-    const changes = recordDocumentsChanged();
-    brains.documents.move.mockRejectedValueOnce(await failed(500, 'Internal Server Error'));
-
-    const response = await callFile('moveItem');
-
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({
-      type: 'urn:openknowledge:error:internal',
-      title: 'Internal Server Error',
-      status: 500,
-    });
-    expect(changes).toEqual([]);
-  });
-
-  it.each([
-    [400, { issues: [] }, 'invalid-request'],
-    [404, { resource: 'brain' }, 'not-found'],
-    [502, {}, 'internal'],
-  ])('gives a %i refusal with %j and no known reason the %s type', async (status, data, type) => {
-    const changes = recordDocumentsChanged();
-    brains.documents.move.mockRejectedValue(await refused(status, 'Refused.', data));
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(await response.json()).toMatchObject({
-      type: `urn:openknowledge:error:${type}`,
-      status,
-    });
-    expect(changes).toEqual(status === 502 ? [['files', 'backlinks', 'graph']] : []);
-  });
-
-  it.each([
-    [410, 'urn:openknowledge:error:version-unreadable', 'unreadable'],
-    [503, 'urn:openknowledge:error:history-unavailable', 'unavailable'],
-  ] as const)(
-    'keeps a %i restore refusal typed %s so the timeline reads it as %s',
-    async (status, type, refusal) => {
-      brains.documents.versions.restore.mockRejectedValue(
-        await refused(status, 'Refused.', { type }),
-      );
-      const response = await callBrainFiles('restoreVersion', {
-        body: { documentPath: 'plan.md', version: 'v1' },
-      });
-      expect(await restoreFailureOf(response)).toMatchObject({ refusal });
-    },
-  );
-
-  it('leaves a restore answered 503 under a code this build does not know unconfirmed', async () => {
-    const client = createPublicApiClient({
-      connection: { connectionType: 'cli' },
-      validation: 'except-outputs',
-      origin: 'https://project.example',
-      fetch: async () =>
-        Response.json(
-          { code: 'A_CODE_THIS_BUILD_DOES_NOT_KNOW', message: 'Try again later.' },
-          { status: 503 },
-        ),
-    });
-    brains.documents.versions.restore.mockRejectedValue(
-      await client.brains.documents.versions
-        .restore({ brainId: 'p1', documentId: PLAN_ID, version: 'v1' })
-        .then(
-          () => expect.unreachable('the restore resolved'),
-          (error: unknown) => error,
-        ),
-    );
-    const response = await callBrainFiles('restoreVersion', {
-      body: { documentPath: 'plan.md', version: 'v1' },
-    });
-    expect(await restoreOutcomeOf({ response })).toEqual({ kind: 'unconfirmed' });
-  });
-
-  it('keeps the type a 503 refusal carries rather than the one its reason implies', async () => {
-    const type = 'urn:openknowledge:error:brain-open-failed';
-    brains.documents.move.mockRejectedValue(
-      await refused(503, 'Refused.', { reason: 'unavailable', type }, (client) =>
-        client.brains.documents.move({
-          params: { brainId: 'p1', documentId: PLAN_ID },
-          body: { path: 'b.md' },
-        }),
-      ),
-    );
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(await response.json()).toMatchObject({
-      type,
-      status: 503,
-      title: "This brain couldn't finish opening, so editing is off.",
-    });
-  });
-
-  it.each([
-    [
-      'still opening',
-      { phase: 'checking', done: 1, total: 10 },
-      'You can edit once this brain has opened.',
-    ],
-    ['open', { phase: 'open' }, 'The project is still opening.'],
-  ] as const)(
-    'titles a busy refusal answered while the project is %s with the matching text',
-    async (_phase, state, title) => {
-      setBrainOpenState(state);
-      onTestFinished(() => setBrainOpenState(BRAIN_OPEN));
-      const type = 'urn:openknowledge:error:brain-busy';
-      brains.documents.move.mockRejectedValue(
-        await refused(
-          503,
-          'The project is still opening.',
-          { reason: 'unavailable', type, committed: false, retryAfterSeconds: 2 },
-          (client) =>
-            client.brains.documents.move({
-              params: { brainId: 'p1', documentId: PLAN_ID },
-              body: { path: 'b.md' },
-            }),
-        ),
-      );
-      const response = await callBrainFiles('moveItem', {
-        body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-      });
-      expect(await response.json()).toMatchObject({ type, status: 503, title });
-    },
-  );
-
-  it('types a restore timeout as a gateway timeout', async () => {
-    brains.documents.versions.restore.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
-
-    const response = await callFile('restoreVersion');
-
-    expect(response.status).toBe(504);
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:api-timeout',
-    });
-  });
-
-  it('restores a page version under the document ID its path looks up', async () => {
-    const restored = {
-      document: { kind: 'document', id: PLAN_ID, path: 'plan.md' },
-      version: 'v2',
-      etag: '"e2"',
-      summary: {
-        value: 'Back to the outline',
-        truncatedFrom: null,
-        hint: null,
-      },
-    };
-    brains.documents.versions.restore.mockResolvedValueOnce(restored);
-
-    const response = await callBrainFiles('restoreVersion', {
-      body: { documentPath: 'plan.md', version: 'v1', summary: 'Back to the outline' },
-    });
-
-    expect(await response.json()).toEqual(restored);
-    expect(brains.documents.lookup).toHaveBeenCalledWith({ brainId: 'p1', path: 'plan.md' }, {});
-    expect(brains.documents.versions.restore).toHaveBeenCalledWith(
-      { brainId: 'p1', documentId: PLAN_ID, version: 'v1', summary: 'Back to the outline' },
-      {},
-    );
-  });
-
-  it('looks up the exact file whose path ends in .md.md', async () => {
-    publishListedDocuments(['beta.md', 'beta.md.md']);
-    answerEveryOperation();
-
-    const body = { documentPath: 'beta.md.md', version: 'v1' };
-    expect((await callBrainFiles('restoreVersion', { body })).ok).toBe(true);
-
-    expect(brains.documents.lookup).toHaveBeenCalledWith({ brainId: 'p1', path: 'beta.md.md' }, {});
-    expect(brains.documents.lookup).not.toHaveBeenCalledWith(
-      { brainId: 'p1', path: 'beta.md' },
-      expect.anything(),
-    );
-  });
-
-  it('tells a restore that never left the window apart from one whose answer was lost', async () => {
-    const restore = { body: { documentPath: 'plan.md', version: 'v1' } };
-    const sendRestore = () =>
-      callBrainFiles('restoreVersion', restore).then(
-        (response) => ({ response }),
-        (error: unknown) => ({ error }),
-      );
-    connection.failure = new BrainApiUnavailableError('no-client');
-    const cloudOffline = await sendRestore();
-    connection.failure = undefined;
-    brains.documents.versions.restore.mockRejectedValueOnce(
-      publicApiCallNotSent(
-        new Error(
-          'The desktop app’s background process is not available, so the request was not sent.',
-        ),
-      ),
-    );
-    const desktopUnsent = await sendRestore();
-    brains.documents.versions.restore.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const answerLost = await sendRestore();
-
-    expect(await restoreOutcomeOf(cloudOffline)).toEqual({ kind: 'not-sent' });
-    expect(await restoreOutcomeOf(desktopUnsent)).toEqual({ kind: 'not-sent' });
-    expect(await restoreOutcomeOf(answerLost)).toEqual({ kind: 'unconfirmed' });
-  });
-
-  it('reports a restore whose page lookup failed as never sent, and a refused lookup as refused', async () => {
-    const restore = { body: { documentPath: 'plan.md', version: 'v1' } };
-    const sendRestore = () =>
-      callBrainFiles('restoreVersion', restore).then(
-        (response) => ({ response }),
-        (error: unknown) => ({ error }),
-      );
-    brains.documents.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const lookupLost = await sendRestore();
-    brains.documents.lookup.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
-    const lookupTimedOut = await sendRestore();
-    brains.documents.lookup.mockRejectedValueOnce(await refused(404, 'Document not found.'));
-    const lookupRefused = await sendRestore();
-    const missing = await refused(404, 'Document not found.', { resource: 'document' }, (client) =>
-      client.brains.documents.lookup({ brainId: 'p1', path: 'plan.md' }),
-    );
-    brains.documents.lookup.mockRejectedValueOnce(missing);
-    const noDocumentAtItsPath = await sendRestore();
-    expect(await restoreOutcomeOf(lookupLost)).toEqual({ kind: 'not-sent' });
-    expect(await restoreOutcomeOf(lookupTimedOut)).toEqual({ kind: 'not-sent' });
-    expect(await restoreOutcomeOf(lookupRefused)).toMatchObject({ kind: 'refused' });
-    expect(await restoreOutcomeOf(noDocumentAtItsPath)).toMatchObject({ kind: 'refused' });
-    expect(brains.documents.lookup.mock.calls.at(-1)?.[0].path).toBe('plan.md');
-    expect(brains.documents.versions.restore).not.toHaveBeenCalled();
-  });
-
-  it.each(['Failed to fetch', 'network error'])(
-    'says that the cloud is out of reach when the lookup before a change loses its connection: %s',
-    async (browserWords) => {
-      stored.cloud = true;
-      onTestFinished(() => {
-        stored.cloud = false;
-      });
-      brains.documents.lookup.mockRejectedValueOnce(new TypeError(browserWords));
-      await expect(
-        callBrainFiles('restoreVersion', { body: { documentPath: 'plan.md', version: 'v1' } }),
-      ).rejects.toThrow("You're offline or can't reach the cloud. Reconnect and try again.");
-      expect(brains.documents.versions.restore).not.toHaveBeenCalled();
-    },
-  );
-
-  it("passes the caller's abort signal to the /v1 call", async () => {
-    brains.folders.create.mockResolvedValue({ kind: 'folder', id: FOLDER_ID, path: 'notes' });
-    const controller = new AbortController();
-    await callBrainFiles('createFolder', {
-      body: { path: 'notes' },
-      signal: controller.signal,
-    });
-    expect(brains.folders.create).toHaveBeenCalledWith(expect.anything(), {
-      signal: controller.signal,
-    });
   });
 
   it('moves a skill into .agents by its name alone', async () => {

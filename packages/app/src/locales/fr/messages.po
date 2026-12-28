@@ -6636,9 +6636,6 @@ msgstr "Nom en double « {keyName} »"
 msgid "Duplicate selected file or folder"
 msgstr "Dupliquer le fichier ou dossier sélectionné"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Duplication réussie, mais la barre latérale n'est peut-être pas à jour — actualisez pour resynchroniser"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Duplique l'élément de l'arborescence ayant le focus lorsque le focus est dans la barre latérale Fichiers."
 
@@ -7264,9 +7261,6 @@ msgstr "Échec de l'ajout de l'élément"
 msgid "Failed to add property"
 msgstr "Échec de l'ajout de la propriété"
 
-msgid "Failed to create folder"
-msgstr "Échec de la création du dossier"
-
 msgid "Failed to create page"
 msgstr "Échec de la création de la page"
 
@@ -7278,9 +7272,6 @@ msgstr "Échec de la suppression du chemin"
 
 msgid "Failed to delete property"
 msgstr "Échec de la suppression de la propriété"
-
-msgid "Failed to duplicate path"
-msgstr "Échec de la duplication du chemin"
 
 msgid "Failed to load assets"
 msgstr "Échec du chargement des ressources"
@@ -7335,9 +7326,6 @@ msgstr "Échec du chargement des cerveaux récents."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "Échec du chargement des étiquettes. Appuyez sur <0>Échap</0> puis rouvrez pour réessayer."
-
-msgid "Failed to move"
-msgstr "Échec du déplacement"
 
 msgid "Failed to open brain."
 msgstr "Échec de l'ouverture du cerveau."

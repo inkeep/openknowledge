@@ -19,16 +19,19 @@ import {
   getTimelineDiffSnapshot,
   useTimelineDiffView,
 } from '@/lib/timeline-diff-store';
+import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  documentContent,
+  documentVersion,
+  readsDocumentVersion,
+  versionRestoredAnswer,
+} from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let rollback: RollbackHarness;
 let documentPath: string;
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
@@ -151,7 +154,17 @@ describe('page Timeline diff restore', () => {
     );
   });
 
-  test('a restore answered after its diff was closed leaves the diff the person opened next alone', async () => {
+  test('a restore settled after its diff was closed leaves the diff the person opened next alone', async () => {
+    const restoredText = 'Restored words.\n';
+    const pageRead = Promise.withResolvers<void>();
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const version = readsDocumentVersion(input);
+      if (version !== null)
+        return Response.json(documentVersion(documentPath, version, restoredText));
+      if (brainApiRoute(input) !== 'documents/content') return rollback.answer(input);
+      await pageRead.promise;
+      return Response.json(documentContent(documentPath, restoredText));
+    });
     await userEvent.click(await openDiff(0));
     await waitFor(() => expect(rollback.requests()).toBe(1));
     await userEvent.click(screen.getByTestId('timeline-diff-close'));
@@ -159,8 +172,7 @@ describe('page Timeline diff restore', () => {
     await userEvent.click(screen.getAllByTestId('timeline-entry-open')[1]);
     const restoreNext = await screen.findByTestId('timeline-diff-restore');
 
-    rollback.resolve(Response.json({ success: true }));
-    rollback.rearm();
+    pageRead.resolve();
 
     await userEvent.click(restoreNext);
     expect(await screen.findByTestId('timeline-diff-restore-confirm')).toBeTruthy();
@@ -191,7 +203,7 @@ describe('page Timeline diff restore keyboard focus', () => {
       rollback.rearm();
       await userEvent.keyboard('{Enter}');
       await waitFor(() => expect(rollback.requests()).toBe(2));
-      rollback.resolve(Response.json({ success: true }));
+      rollback.resolve(versionRestoredAnswer(documentPath));
       await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
       await waitFor(() =>
         expect(document.activeElement).toBe(screen.getAllByTestId('timeline-entry-open')[index]),
@@ -210,7 +222,7 @@ describe('page Timeline diff restore keyboard focus', () => {
 
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(rollback.requests()).toBe(1));
-    rollback.resolve(Response.json({ success: true }));
+    rollback.resolve(versionRestoredAnswer(documentPath));
 
     await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(toggle));
@@ -225,7 +237,7 @@ describe('page Timeline diff restore keyboard focus', () => {
 
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(rollback.requests()).toBe(1));
-    rollback.resolve(Response.json({ success: true }));
+    rollback.resolve(versionRestoredAnswer(documentPath));
 
     await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(panelToggle()));
@@ -241,7 +253,7 @@ describe('page Timeline diff restore keyboard focus', () => {
 
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(rollback.requests()).toBe(1));
-    rollback.resolve(Response.json({ success: true }));
+    rollback.resolve(versionRestoredAnswer(documentPath));
 
     await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
     await waitFor(() => expect(restore.querySelector('[role="status"]')).toBeNull());
@@ -300,7 +312,7 @@ describe('page Timeline row restore keyboard focus', () => {
     rollback.rearm();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(rollback.requests()).toBe(2));
-    rollback.resolve(Response.json({ success: true }));
+    rollback.resolve(versionRestoredAnswer(documentPath));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(restore));
   });
@@ -321,7 +333,7 @@ describe('page Timeline row restore keyboard focus', () => {
     expect(getTimelineDiffSnapshot()).toBeNull();
     expect(document.activeElement).toBe(restore);
 
-    rollback.resolve(Response.json({ success: true }));
+    rollback.resolve(versionRestoredAnswer(documentPath));
     await waitFor(() => expect(restore.querySelector('[role="status"]')).toBeNull());
     expect(document.activeElement).toBe(restore);
   });

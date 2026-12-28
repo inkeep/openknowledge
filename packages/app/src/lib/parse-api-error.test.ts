@@ -1,28 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseApiError, parseStrandedDocs } from './parse-api-error.ts';
-
-describe('parseApiError', () => {
-  test('reads the title of a problem answer', () => {
-    expect(
-      parseApiError({
-        type: 'urn:openknowledge:error:document-already-exists',
-        title: 'Exists.',
-        status: 409,
-        colliding: [{ existing: 'a', incoming: 'b' }],
-      }),
-    ).toBe('Exists.');
-  });
-
-  test.each([
-    ['null', null],
-    ['text', 'a string body'],
-    ['an object with no title', { status: 400, error: 'non-conforming field' }],
-    ['a title that is not text', { title: 42 }],
-    ['an empty title', { title: '' }],
-  ])('finds no title in %s', (_body, body) => {
-    expect(parseApiError(body)).toBeUndefined();
-  });
-});
+import { parseStrandedDocs } from './parse-api-error.ts';
 
 describe('parseStrandedDocs', () => {
   test('reads the asset and its pages, leaving out entries that name no page', () => {

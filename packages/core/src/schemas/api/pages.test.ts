@@ -5,15 +5,11 @@ import {
   CreatePageSuccessSchema,
   DeletePathRequestSchema,
   DeletePathSuccessSchema,
-  DeletePathTrashFailureSchema,
   DocumentSchema,
   DuplicatePathSuccessSchema,
   EmptyRequestSchema,
   ImportedFileSchema,
-  isStandingTrashDelete,
-  normalizeMoveReceipt,
   ProblemTypeSchema,
-  PublicDuplicatePathSuccessSchema,
   RemoveAssetLinksSuccessSchema,
   RenamedDocMappingSchema,
   RenamePathRequestSchema,
@@ -179,19 +175,6 @@ describe('DuplicatePathSuccessSchema', () => {
       }).success,
     ).toBe(true);
   });
-  test('validates the copied folder ID and child flag on the client', () => {
-    const copy = { kind: 'folder', path: 'notes copy', duplicatedPaths: [] };
-    expect(
-      PublicDuplicatePathSuccessSchema.safeParse({ ...copy, folderId: 'folder-1' }).success,
-    ).toBe(true);
-    expect(PublicDuplicatePathSuccessSchema.safeParse({ ...copy, folderId: '' }).success).toBe(
-      false,
-    );
-    expect(PublicDuplicatePathSuccessSchema.safeParse({ ...copy, hasChildren: 1 }).success).toBe(
-      false,
-    );
-  });
-
   test('parses an asset copy, which duplicates no documents', () => {
     expect(
       DuplicatePathSuccessSchema.safeParse({
@@ -377,48 +360,6 @@ describe('RenamePathSuccessSchema', () => {
   });
 });
 
-describe('normalizeMoveReceipt', () => {
-  const moved = {
-    renamed: [{ fromPath: 'notes/a.md', toPath: 'archive/b.mdx' }],
-    renamedAssets: [],
-  };
-
-  test.each(['too-many-linking-pages', 'too_many_linking_pages'])(
-    'publishes the document limit when replaying a move saved with %s',
-    (reason) => {
-      const receipt = normalizeMoveReceipt({
-        ...moved,
-        linksNotRewritten: { reason, detail: 'Limit reached' },
-      });
-      expect(RenamePathSuccessSchema.parse(receipt).linksNotRewritten).toEqual({
-        reason: 'too_many_linking_documents',
-        detail: 'Limit reached',
-      });
-    },
-  );
-
-  test('fills lists and the stop reason an earlier receipt left out', () => {
-    const normalized = normalizeMoveReceipt(moved);
-
-    expect(normalized).toEqual({
-      ...moved,
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    });
-    expect(RenamePathSuccessSchema.safeParse(normalized).success).toBe(true);
-  });
-
-  test('keeps an explicit null list, so the receipt still fails validation', () => {
-    for (const field of ['rewrittenDocs', 'skippedDocs'] as const) {
-      const normalized = normalizeMoveReceipt({ ...moved, [field]: null });
-
-      expect(normalized).toMatchObject({ [field]: null });
-      expect(RenamePathSuccessSchema.safeParse(normalized).success).toBe(false);
-    }
-  });
-});
-
 describe('DeletePathRequestSchema', () => {
   test('parses a valid file delete', () => {
     expect(DeletePathRequestSchema.safeParse({ kind: 'file', path: 'a.md' }).success).toBe(true);
@@ -447,64 +388,6 @@ describe('DeletePathSuccessSchema', () => {
     expect(
       DeletePathSuccessSchema.safeParse({ deletedPaths: [], trashEntryId: null }).success,
     ).toBe(true);
-  });
-});
-
-describe('DeletePathTrashFailureSchema', () => {
-  const problem = {
-    type: 'urn:openknowledge:error:trash-failed',
-    title: 'Delete failed',
-    status: 500,
-  };
-  test.each([
-    { deleteOutcome: 'nothing-deleted', deletedPaths: [] },
-    { deleteOutcome: 'deleted-in-trash', deletedPaths: ['a'], trashEntryId: 'entry-1' },
-    { deleteOutcome: 'deleted-not-in-trash', deletedPaths: ['a'] },
-  ])('accepts $deleteOutcome', (body) => {
-    expect(DeletePathTrashFailureSchema.safeParse({ ...problem, ...body }).success).toBe(true);
-  });
-  test.each([
-    [
-      'an entry id the trash does not hold',
-      { deleteOutcome: 'nothing-deleted', deletedPaths: [], trashEntryId: 'entry-1' },
-    ],
-    [
-      'deleted pages when nothing was deleted',
-      { deleteOutcome: 'nothing-deleted', deletedPaths: ['a'] },
-    ],
-    [
-      'no entry id for an entry in the trash',
-      { deleteOutcome: 'deleted-in-trash', deletedPaths: ['a'] },
-    ],
-    [
-      'an entry id for a delete outside the trash',
-      { deleteOutcome: 'deleted-not-in-trash', deletedPaths: ['a'], trashEntryId: 'entry-1' },
-    ],
-  ])('rejects %s', (_label, body) => {
-    expect(DeletePathTrashFailureSchema.safeParse({ ...problem, ...body }).success).toBe(false);
-  });
-  const standing = { deleteOutcome: 'deleted-not-in-trash', deletedPaths: ['a'] };
-  test.each([
-    ['without a problem status', { type: problem.type, title: problem.title }],
-    ['with another problem type', { ...problem, type: 'urn:openknowledge:error:internal' }],
-  ])('rejects a body %s', (_label, envelope) => {
-    expect(DeletePathTrashFailureSchema.safeParse({ ...envelope, ...standing }).success).toBe(
-      false,
-    );
-  });
-  test('keeps extension members', () => {
-    const parsed = DeletePathTrashFailureSchema.parse({ ...problem, ...standing, handler: 'x' });
-    expect(parsed).toMatchObject({ handler: 'x' });
-  });
-});
-
-describe('isStandingTrashDelete', () => {
-  test.each([
-    ['nothing-deleted', false],
-    ['deleted-in-trash', true],
-    ['deleted-not-in-trash', true],
-  ] as const)('%s stands: %s', (outcome, stands) => {
-    expect(isStandingTrashDelete(outcome)).toBe(stands);
   });
 });
 

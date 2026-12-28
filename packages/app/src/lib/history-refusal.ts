@@ -2,9 +2,10 @@ import {
   classifyPublicApiError,
   isPublicApiAnswerObject,
 } from '@inkeep/openknowledge-core/public-api';
-import { ProblemDetailsSchema, type ProblemType } from '@inkeep/openknowledge-core/schemas/api';
+import type { ProblemType } from '@inkeep/openknowledge-core/schemas/api';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
+import { type Refusal, refusalText } from '@/lib/brain-call-failure';
 
 export type HistoryRefusal = 'unavailable' | 'unreadable';
 
@@ -64,10 +65,10 @@ export interface RestoreFailure {
   readonly refusal: HistoryRefusal | null;
 }
 
-export async function restoreFailureOf(response: Response): Promise<RestoreFailure> {
-  const body: unknown = await response.json().catch(() => undefined);
-  const problem = ProblemDetailsSchema.safeParse(body);
-  if (!problem.success) return { detail: `HTTP ${response.status}`, refusal: null };
-  const refusal = historyRefusalOfProblemType(problem.data.type);
-  return { detail: refusal === null ? problem.data.title : historyRefusalCopy(refusal), refusal };
+export function restoreFailureOf(refused: Refusal): RestoreFailure {
+  const refusal = historyRefusalOfProblemType(`urn:openknowledge:error:${refused.type}`);
+  return {
+    detail: refusal === null ? refusalText(refused) : historyRefusalCopy(refusal),
+    refusal,
+  };
 }

@@ -6636,9 +6636,6 @@ msgstr "اسم مكرر «{keyName}»"
 msgid "Duplicate selected file or folder"
 msgstr "تكرار الملف أو المجلد المحدد"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "نجح التكرار لكن الشريط الجانبي قد يكون قديمًا — حدّث لإعادة المزامنة"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "كرّر عنصر شجرة الملفات المركَّز عليه عندما يكون التركيز في شريط الملفات الجانبي."
 
@@ -7264,9 +7261,6 @@ msgstr "فشلت إضافة العنصر"
 msgid "Failed to add property"
 msgstr "فشلت إضافة الخاصية"
 
-msgid "Failed to create folder"
-msgstr "فشل إنشاء المجلد"
-
 msgid "Failed to create page"
 msgstr "فشل إنشاء الصفحة"
 
@@ -7278,9 +7272,6 @@ msgstr "فشل حذف المسار"
 
 msgid "Failed to delete property"
 msgstr "فشل حذف الخاصية"
-
-msgid "Failed to duplicate path"
-msgstr "فشل تكرار المسار"
 
 msgid "Failed to load assets"
 msgstr "فشل تحميل الأصول"
@@ -7335,9 +7326,6 @@ msgstr "فشل تحميل الأدمغة الأخيرة."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "فشل تحميل الوسوم. اضغط <0>Esc</0> وأعد الفتح للمحاولة مرة أخرى."
-
-msgid "Failed to move"
-msgstr "فشل النقل"
 
 msgid "Failed to open brain."
 msgstr "فشل فتح الدماغ."

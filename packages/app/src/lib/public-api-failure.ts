@@ -304,14 +304,3 @@ export function refusedAfterFailedOpen(error: unknown): boolean {
 export function failedOpenWriteGuidance(): string {
   return t`This brain couldn't finish opening, so editing is off.`;
 }
-
-export function brainOpenRefusalTitle(body: unknown): string | undefined {
-  if (isFailedOpenRefusal(body)) return failedOpenWriteGuidance();
-  if (
-    body !== null &&
-    typeof body === 'object' &&
-    busyWhileOpening((body as { type?: unknown }).type)
-  )
-    return openingWriteGuidance();
-  return undefined;
-}

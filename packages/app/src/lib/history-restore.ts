@@ -1,14 +1,14 @@
 import { CONTROL_PLANE_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   classifyPublicApiError,
-  isPublicApiAnswerObject,
   PUBLIC_API_ERROR_STATUS_MAP,
   publicApiChangeMayHaveApplied,
   publicApiErrorKindForStatus,
 } from '@inkeep/openknowledge-core/public-api';
 import { t } from '@lingui/core/macro';
 import { useSyncExternalStore } from 'react';
-import { callBrainFiles } from '@/lib/brain-api-fetch';
+import { type Refusal, refusalOf } from '@/lib/brain-call-failure';
+import { restoreDocumentVersion } from '@/lib/brain-files';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { readDocumentContent } from '@/lib/document-content-client';
 import { getDocumentVersion } from '@/lib/document-versions-client';
@@ -32,13 +32,8 @@ type RestoreFailure = Extract<RestoreOutcome, { kind: 'refused' | 'not-sent' }>;
 
 type AnsweredOutcome = Exclude<RestoreOutcome, { kind: 'busy' }>;
 
-type RestoreRequestResult = { readonly response: Response } | { readonly error: unknown };
-
-function answerMayHaveApplied(status: number, body: unknown): boolean {
-  const laterCause =
-    isPublicApiAnswerObject(body) && typeof body.laterCause === 'string'
-      ? body.laterCause
-      : undefined;
+function answerMayHaveApplied({ status, data }: Refusal): boolean {
+  const laterCause = typeof data.laterCause === 'string' ? data.laterCause : undefined;
   return (
     status !== PUBLIC_API_ERROR_STATUS_MAP.NOT_IMPLEMENTED &&
     publicApiChangeMayHaveApplied({
@@ -50,21 +45,15 @@ function answerMayHaveApplied(status: number, body: unknown): boolean {
   );
 }
 
-export async function restoreOutcomeOf(result: RestoreRequestResult): Promise<AnsweredOutcome> {
-  if ('error' in result)
-    return publicApiChangeMayHaveApplied(classifyPublicApiError(result.error))
+export function restoreFailureOutcome(error: unknown): AnsweredOutcome {
+  const refusal = refusalOf(error);
+  if (refusal === undefined)
+    return publicApiChangeMayHaveApplied(classifyPublicApiError(error))
       ? { kind: 'unconfirmed' }
       : { kind: 'not-sent' };
-  const { response } = result;
-  if (response.ok) return { kind: 'restored' };
-  const body: unknown = await response
-    .clone()
-    .json()
-    .catch(() => undefined);
-  if (answerMayHaveApplied(response.status, body)) return { kind: 'unconfirmed' };
-  if (appliedBeforeFailing(body)) return { kind: 'restored' };
-  const { detail, refusal } = await restoreFailureOf(response);
-  return { kind: 'refused', detail, refusal };
+  if (answerMayHaveApplied(refusal)) return { kind: 'unconfirmed' };
+  if (appliedBeforeFailing(refusal.data)) return { kind: 'restored' };
+  return { kind: 'refused', ...restoreFailureOf(refusal) };
 }
 
 export type UnsettledRestorePhase = 'sending' | 'checking' | 'check-failed' | 'not-applied';
@@ -260,26 +249,26 @@ export async function restoreVersion(
   lastAttempt += 1;
   const attempt = lastAttempt;
   store(documentPath, { restore: { attempt, version, phase: 'sending' }, window: null });
-  let result: RestoreRequestResult;
+  let outcome: AnsweredOutcome;
+  let failure: unknown;
   try {
-    result = {
-      response: await callBrainFiles('restoreVersion', { body: { documentPath, version }, signal }),
-    };
+    await restoreDocumentVersion({ documentPath, version }, { signal });
+    outcome = { kind: 'restored' };
   } catch (error) {
-    result = { error };
+    failure = error;
+    outcome = restoreFailureOutcome(error);
   }
-  const outcome = await restoreOutcomeOf(result);
   if (outcome.kind === 'unconfirmed') {
     const cause: UnsettledRestoreCause =
       signal.reason instanceof RestoreCancelled ? 'cancelled' : 'unanswered';
-    const facts = {
-      documentPath,
-      version,
-      ...('error' in result ? { err: result.error } : { status: result.response.status }),
-    };
+    const facts = { documentPath, version };
     if (cause === 'cancelled')
-      console.info('[timeline] restore cancelled after it was sent; checking the page', facts);
-    else console.error('[timeline] restore outcome unconfirmed', facts);
+      console.info(
+        '[timeline] restore cancelled after it was sent; checking the page',
+        facts,
+        failure,
+      );
+    else console.error('[timeline] restore outcome unconfirmed', facts, failure);
     if (!isCurrent(documentPath, attempt)) return outcome;
     const checking: SettlingRestore = { attempt, version, phase: 'checking', cause };
     store(documentPath, { restore: checking, window: openLateCommitWindow() });

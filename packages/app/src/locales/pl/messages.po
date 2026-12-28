@@ -6636,9 +6636,6 @@ msgstr "Zduplikowana nazwa \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "Duplikuj zaznaczony plik lub folder"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Duplikowanie powiodło się, ale pasek boczny może być nieaktualny — odśwież, aby zsynchronizować"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Duplikuje aktywny element drzewa plików, gdy fokus jest w pasku bocznym Pliki."
 
@@ -7264,9 +7261,6 @@ msgstr "Nie udało się dodać elementu"
 msgid "Failed to add property"
 msgstr "Nie udało się dodać właściwości"
 
-msgid "Failed to create folder"
-msgstr "Nie udało się utworzyć folderu"
-
 msgid "Failed to create page"
 msgstr "Nie udało się utworzyć strony"
 
@@ -7278,9 +7272,6 @@ msgstr "Nie udało się usunąć ścieżki"
 
 msgid "Failed to delete property"
 msgstr "Nie udało się usunąć właściwości"
-
-msgid "Failed to duplicate path"
-msgstr "Nie udało się zduplikować ścieżki"
 
 msgid "Failed to load assets"
 msgstr "Nie udało się wczytać zasobów"
@@ -7335,9 +7326,6 @@ msgstr "Nie udało się wczytać ostatnich mózgów."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "Nie udało się wczytać tagów. Naciśnij <0>Esc</0> i otwórz ponownie, aby spróbować jeszcze raz."
-
-msgid "Failed to move"
-msgstr "Nie udało się przenieść"
 
 msgid "Failed to open brain."
 msgstr "Nie udało się otworzyć mózgu."

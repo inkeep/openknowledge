@@ -6636,9 +6636,6 @@ msgstr "Nombre duplicado \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "Duplicar el archivo o la carpeta seleccionados"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Se duplicó correctamente, pero puede que la barra lateral esté desactualizada; actualízala para resincronizar"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Duplica el elemento enfocado del árbol de archivos cuando el foco está en la barra lateral Archivos."
 
@@ -7264,9 +7261,6 @@ msgstr "No se pudo añadir el elemento"
 msgid "Failed to add property"
 msgstr "No se pudo añadir la propiedad"
 
-msgid "Failed to create folder"
-msgstr "No se pudo crear la carpeta"
-
 msgid "Failed to create page"
 msgstr "No se pudo crear la página"
 
@@ -7278,9 +7272,6 @@ msgstr "No se pudo eliminar la ruta"
 
 msgid "Failed to delete property"
 msgstr "No se pudo eliminar la propiedad"
-
-msgid "Failed to duplicate path"
-msgstr "No se pudo duplicar la ruta"
 
 msgid "Failed to load assets"
 msgstr "No se pudieron cargar los recursos"
@@ -7335,9 +7326,6 @@ msgstr "No se pudieron cargar los cerebros recientes."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "No se pudieron cargar las etiquetas. Pulsa <0>Esc</0> y vuelve a abrirlo para reintentarlo."
-
-msgid "Failed to move"
-msgstr "No se pudo mover"
 
 msgid "Failed to open brain."
 msgstr "No se pudo abrir el cerebro."

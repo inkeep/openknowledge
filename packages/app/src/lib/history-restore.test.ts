@@ -1,6 +1,7 @@
 import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { restoreDocumentVersion } from '@/lib/brain-files';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
   CHECK_READ_DEADLINE_MS,
@@ -9,24 +10,22 @@ import {
   dismissUnsettledRestore,
   LATE_COMMIT_WINDOW_MS,
   resetHistoryRestoresForTests,
-  restoreOutcomeOf,
+  restoreFailureOutcome,
   restoreVersion,
   unsettledRestore,
 } from '@/lib/history-restore';
 import { toast } from '@/lib/toast';
-import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentContent,
   documentMetadataAnswer,
   readsDocumentVersion,
+  restoredVersionOf,
+  versionRestoredAnswer,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 
 vi.mock(import('@/lib/toast'), { spy: true });
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
 
 const VERSION = 'b'.repeat(40);
 const EARLIER = '# Notes\n\nEarlier words.\n';
@@ -48,7 +47,7 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
     if (next === undefined) throw new Error('an unexpected page read');
     return next(init?.signal ?? null);
   }
-  if (String(input).includes('brain:restoreVersion')) {
+  if (restoredVersionOf(input) !== null) {
     const rollback = Promise.withResolvers<Response>();
     rollbacks.push(rollback);
     return rollback.promise;
@@ -88,10 +87,7 @@ async function restoreAwaitingItsCheck() {
 }
 
 function gatewayTimeout(): Response {
-  return Response.json(
-    { type: 'urn:openknowledge:error:api-timeout', title: 'Gateway Timeout', status: 504 },
-    { status: 504 },
-  );
+  return publicApiError(504, 'GATEWAY_TIMEOUT', 'Gateway Timeout');
 }
 
 function sendRestore(controller = new AbortController()) {
@@ -139,7 +135,7 @@ describe('the unsettled restore of a page', () => {
     expect(await sendRestore()).toEqual({ kind: 'busy' });
     expect(rollbacks).toHaveLength(1);
 
-    rollbacks[0].resolve(Response.json({ ok: true }));
+    rollbacks[0].resolve(versionRestoredAnswer('notes.md'));
     expect(await first).toEqual({ kind: 'restored' });
     expect(unsettledRestore('notes.md')).toBeNull();
   });
@@ -286,26 +282,42 @@ describe('the unsettled restore of a page', () => {
   });
 });
 
-function problem(status: number, type: string, title: string): Response {
-  return Response.json(
-    { type, title, status },
-    { status, headers: { 'Content-Type': 'application/problem+json' } },
+async function restoreAnswered(answer: () => Response | Promise<Response>) {
+  const requests: ReturnType<typeof restoredVersionOf>[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const located = documentMetadataAnswer(input);
+      if (located !== null) return located;
+      requests.push(restoredVersionOf(input));
+      return answer();
+    }),
   );
+  const outcome = await restoreDocumentVersion(
+    { documentPath: 'notes.md', version: 'v1' },
+    {},
+  ).then(() => ({ kind: 'restored' }), restoreFailureOutcome);
+  expect(requests).toEqual([{ documentPath: 'notes.md', version: 'v1' }]);
+  return outcome;
 }
 
 describe('the outcome of a history restore request', () => {
   test('an accepted restore that answered is restored', async () => {
-    expect(await restoreOutcomeOf({ response: Response.json({ ok: true }) })).toEqual({
+    expect(await restoreAnswered(() => versionRestoredAnswer('notes.md'))).toEqual({
       kind: 'restored',
     });
   });
 
+  test.each([{}, null, [], { ok: true }, { document: { id: 'doc_1' } }])(
+    'an answer of %j is no word that the version was restored',
+    async (body) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect(await restoreAnswered(() => Response.json(body))).toEqual({ kind: 'unconfirmed' });
+    },
+  );
+
   test('a refusal the server answered keeps its sentence and stays a refusal', async () => {
-    expect(
-      await restoreOutcomeOf({
-        response: problem(410, 'urn:openknowledge:error:version-unreadable', 'Gone'),
-      }),
-    ).toEqual({
+    expect(await restoreAnswered(() => publicApiError(410, 'VERSION_UNREADABLE', 'Gone'))).toEqual({
       kind: 'refused',
       detail: 'This version can no longer be read.',
       refusal: 'unreadable',
@@ -313,37 +325,21 @@ describe('the outcome of a history restore request', () => {
   });
 
   test.each([
-    ['history that cannot be reached', 503, 'urn:openknowledge:error:history-unavailable'],
-    ['a page that is not open', 409, 'urn:openknowledge:error:document-not-open'],
-    ['an operation the host does not offer', 501, 'urn:openknowledge:error:feature-disabled'],
-  ] as const)('a refusal for %s stays a refusal', async (_name, status, type) => {
-    expect(await restoreOutcomeOf({ response: problem(status, type, 'Refused') })).toEqual(
-      expect.objectContaining({ kind: 'refused' }),
-    );
-  });
-
-  test('a refusal with no readable sentence says only its status', async () => {
-    const response = new Response('<html>gateway</html>', { status: 502 });
-    expect(await restoreOutcomeOf({ response })).toEqual({
+    ['history that cannot be reached', 503, 'HISTORY_UNAVAILABLE', 'unavailable'],
+    ['a page that changed', 409, 'CONCURRENT_OVERWRITE_REFUSED', null],
+    ['an operation the host does not offer', 501, 'NOT_IMPLEMENTED', null],
+  ] as const)('a refusal for %s stays a refusal', async (_name, status, code, refusal) => {
+    expect(await restoreAnswered(() => publicApiError(status, code, 'Refused'))).toMatchObject({
       kind: 'refused',
-      detail: 'HTTP 502',
-      refusal: null,
+      refusal,
     });
   });
 
   test('a restore whose answer failed after it committed is restored, not refused', async () => {
     expect(
-      await restoreOutcomeOf({
-        response: Response.json(
-          {
-            type: 'urn:openknowledge:error:storage-error',
-            title: 'Storage error',
-            status: 503,
-            committed: true,
-          },
-          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
-        ),
-      }),
+      await restoreAnswered(() =>
+        publicApiError(503, 'STORAGE_ERROR', 'Storage error', { committed: true }),
+      ),
     ).toEqual({ kind: 'restored' });
   });
 
@@ -354,19 +350,22 @@ describe('the outcome of a history restore request', () => {
       'The desktop app’s background process is not available, so the request was not sent.',
     ],
   ])('a request refused before it left because %s never wrote', async (_name, message) => {
-    expect(await restoreOutcomeOf({ error: publicApiCallNotSent(new Error(message)) })).toEqual({
-      kind: 'not-sent',
-    });
+    expect(
+      await restoreAnswered(() => Promise.reject(publicApiCallNotSent(new Error(message)))),
+    ).toEqual({ kind: 'not-sent' });
   });
 
   test.each([
-    ['a gateway that gave up waiting', { response: problem(504, 'urn:x', 'Gateway Timeout') }],
-    ['a request timeout', { response: problem(408, 'urn:x', 'Request Timeout') }],
-    ['a server error', { response: problem(500, 'urn:x', 'Internal Server Error') }],
-    ['a dropped connection after sending', { error: new TypeError('Failed to fetch') }],
-    ['a wait abandoned after sending', { error: new DOMException('aborted', 'AbortError') }],
-    ['an error the Cloud adapter does not recognize', { error: new Error('unreadable answer') }],
-  ] as const)('%s leaves the restore unconfirmed', async (_name, result) => {
-    expect(await restoreOutcomeOf(result)).toEqual({ kind: 'unconfirmed' });
+    ['a gateway that gave up waiting', () => publicApiError(504, 'GATEWAY_TIMEOUT', 'Lost')],
+    ['a request timeout', () => publicApiError(408, 'TIMEOUT', 'Timed out')],
+    ['a server error', () => publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Broken')],
+    ['a code this build does not know', () => publicApiError(503, 'A_LATER_CODE', 'Later')],
+    ['a dropped connection after sending', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'a wait abandoned after sending',
+      () => Promise.reject(new DOMException('aborted', 'AbortError')),
+    ],
+  ] as const)('%s leaves the restore unconfirmed', async (_name, answer) => {
+    expect(await restoreAnswered(answer)).toEqual({ kind: 'unconfirmed' });
   });
 });

@@ -7,6 +7,7 @@ import { listingOf } from '@/lib/brain-listing.test-helper';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { toast } from '@/lib/toast';
+import { createsPage, pageCreatedAnswer } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
 import type { FileEntry } from './file-tree-utils';
@@ -76,10 +77,8 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   if (request.method === 'GET') return Promise.resolve(Response.json({}));
   const path = new URL(request.url).pathname;
   writes.push(`${request.method} ${path}`);
-  if (request.method === 'POST' && path.endsWith('createPage')) {
-    const created = sentFileChange<{ path: string }>(init?.body).path;
-    return Promise.resolve(Response.json({ documentPath: created }));
-  }
+  if (createsPage(input, init))
+    return Promise.resolve(pageCreatedAnswer(sentFileChange<{ path: string }>(init?.body).path));
   return Promise.resolve(Response.json({ code: 'FORBIDDEN', message: 'Refused' }, { status: 403 }));
 }
 
@@ -269,8 +268,3 @@ describe('Create your first file in a brain with no files, for each brain role',
     );
   });
 });
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));

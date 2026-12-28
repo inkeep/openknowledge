@@ -6636,9 +6636,6 @@ msgstr "名称重复 \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "为选中的文件或文件夹创建副本"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "副本创建成功，但侧边栏可能不是最新的——请刷新以重新同步"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "当焦点在「文件」侧边栏时，为聚焦的文件树项目创建副本。"
 
@@ -7264,9 +7261,6 @@ msgstr "添加项目失败"
 msgid "Failed to add property"
 msgstr "添加属性失败"
 
-msgid "Failed to create folder"
-msgstr "创建文件夹失败"
-
 msgid "Failed to create page"
 msgstr "创建页面失败"
 
@@ -7278,9 +7272,6 @@ msgstr "删除路径失败"
 
 msgid "Failed to delete property"
 msgstr "删除属性失败"
-
-msgid "Failed to duplicate path"
-msgstr "复制路径失败"
 
 msgid "Failed to load assets"
 msgstr "加载资源失败"
@@ -7335,9 +7326,6 @@ msgstr "加载最近的大脑失败。"
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "加载标签失败。按 <0>Esc</0> 后重新打开可重试。"
-
-msgid "Failed to move"
-msgstr "移动失败"
 
 msgid "Failed to open brain."
 msgstr "打开大脑失败。"

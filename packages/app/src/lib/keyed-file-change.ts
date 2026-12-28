@@ -1,135 +1,185 @@
 import {
-  PUBLIC_API_ERROR_STATUS_MAP,
   publicApiCallNotSent,
+  publicApiRefusalRetryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
-import { callBrainFiles, type FileChangeOperation } from '@/lib/brain-api-fetch';
+import { type Refusal, refusalOf, refusalText } from '@/lib/brain-call-failure';
+import {
+  type DeletedItem,
+  deleteItem,
+  type FileCall,
+  type FileCopy,
+  type FileDelete,
+  type FileMove,
+  type NewFile,
+  UnreadableFileAnswer,
+} from '@/lib/brain-files';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import {
   KEYED_FILE_CHANGE_TIMING,
   type KeyedFileChangeTiming,
 } from '@/lib/keyed-file-change-timing';
-import { type BrainRequestScope, endedScopeInFlight } from '@/lib/public-api-client';
+import { appliedBeforeFailing } from '@/lib/parse-api-error';
+import { endedScopeInFlight } from '@/lib/public-api-client';
 import {
   thrownAsLostConnection,
   thrownWriteMayHaveApplied,
   writeOutcomeUnknown,
 } from '@/lib/public-api-failure';
+import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { offlineWithoutServer } from '@/lib/server-reachability';
 
-type Attempt = { readonly response: Response } | { readonly thrown: unknown };
-
-type FileChangeRequest = {
-  readonly body: Readonly<Record<string, unknown>>;
-  readonly signal?: AbortSignal | null;
-  readonly scope?: BrainRequestScope;
-};
-
-type FileChange = FileChangeOperation;
-
-function send(change: FileChange, request: FileChangeRequest): Promise<Response> {
-  return callBrainFiles(change, {
-    body: request.body,
-    signal: request.signal,
-    scope: request.scope,
-  });
+export interface FileChangeFailure {
+  readonly ok: false;
+  readonly message: string;
+  readonly unconfirmed: boolean;
+  readonly refusal: Refusal | null;
+  readonly retryAfterMs?: number;
 }
 
-async function attempt(change: FileChange, request: FileChangeRequest): Promise<Attempt> {
+export type FileChangeOutcome<Answer> =
+  | { readonly ok: true; readonly answer: Answer }
+  | FileChangeFailure;
+
+type Attempt<Answer> =
+  | { readonly kind: 'done'; readonly answer: Answer }
+  | { readonly kind: 'refused'; readonly refusal: Refusal; readonly error: unknown }
+  | { readonly kind: 'unconfirmed' }
+  | { readonly kind: 'unanswered'; readonly error: unknown };
+
+interface Resending {
+  readonly timing: KeyedFileChangeTiming;
+  readonly unconfirmed: (refusal: Refusal) => boolean;
+}
+
+async function attempt<Answer>(send: () => Promise<Answer>): Promise<Attempt<Answer>> {
   const offlineAtSend = offlineWithoutServer();
   try {
-    return { response: await send(change, request) };
+    return { kind: 'done', answer: await send() };
   } catch (error) {
+    if (error instanceof UnreadableFileAnswer) return { kind: 'unconfirmed' };
+    const refusal = refusalOf(error);
+    if (refusal !== undefined) return { kind: 'refused', refusal, error };
     return {
-      thrown: offlineAtSend && thrownAsLostConnection(error) ? publicApiCallNotSent(error) : error,
+      kind: 'unanswered',
+      error: offlineAtSend && thrownAsLostConnection(error) ? publicApiCallNotSent(error) : error,
     };
   }
 }
 
-function outcomeUnknown(answer: Attempt): boolean {
-  return 'response' in answer
-    ? writeOutcomeUnknown(answer.response)
-    : thrownWriteMayHaveApplied(answer.thrown);
+function canResend(answer: Attempt<unknown>): boolean {
+  switch (answer.kind) {
+    case 'refused':
+      return writeOutcomeUnknown(answer.refusal);
+    case 'unanswered':
+      return thrownWriteMayHaveApplied(answer.error);
+    case 'done':
+    case 'unconfirmed':
+      return false;
+  }
 }
 
-function settle(answer: Attempt): Response {
-  if ('response' in answer) return answer.response;
-  throw answer.thrown;
+function settle<Answer>(
+  answer: Attempt<Answer>,
+  unconfirmed: Resending['unconfirmed'],
+): FileChangeOutcome<Answer> {
+  switch (answer.kind) {
+    case 'done':
+      return { ok: true, answer: answer.answer };
+    case 'unanswered':
+      throw answer.error;
+    case 'unconfirmed':
+      return {
+        ok: false,
+        message: unconfirmedFileChangeGuidance(),
+        unconfirmed: true,
+        refusal: null,
+      };
+    case 'refused': {
+      const { refusal, error } = answer;
+      const mayBeDone = unconfirmed(refusal);
+      const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now());
+      return {
+        ok: false,
+        message: mayBeDone ? unconfirmedFileChangeGuidance() : refusalText(refusal),
+        unconfirmed: mayBeDone,
+        refusal,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      };
+    }
+  }
 }
 
-function resendWasSent(resent: Attempt): boolean {
-  return 'response' in resent || outcomeUnknown(resent);
-}
-
-function resendFoundItsItem(resent: Attempt): boolean {
-  return (
-    resendWasSent(resent) &&
-    !('response' in resent && resent.response.status === PUBLIC_API_ERROR_STATUS_MAP.NOT_FOUND)
-  );
-}
-
-async function sendWithResends(
-  change: FileChange,
-  request: FileChangeRequest,
-  timing: KeyedFileChangeTiming,
-  resendSettles: (resent: Attempt) => boolean,
-): Promise<Response> {
-  const stopOn = request.scope?.signal ?? getBrainScopeSignal();
+async function sendWithResends<Answer>(
+  send: () => Promise<Answer>,
+  scope: FileCall['scope'],
+  { timing, unconfirmed }: Resending,
+): Promise<FileChangeOutcome<Answer>> {
+  const stopOn = scope?.signal ?? getBrainScopeSignal();
   const startedAt = timing.now();
   const withinWindow = (delay: number) => {
     const elapsed = timing.now() - startedAt;
     return elapsed >= 0 && elapsed + delay <= timing.retryWindowMs;
   };
-  let answer = await attempt(change, request);
+  const sendOnce = async () => {
+    const answer = await attempt(send);
+    if (answer.kind === 'refused' && unconfirmed(answer.refusal))
+      emitDocumentsChanged(['files', 'backlinks', 'graph']);
+    return answer;
+  };
+  let answer = await sendOnce();
   for (const delay of timing.retryDelaysMs) {
-    if (!outcomeUnknown(answer) || stopOn.aborted) break;
+    if (!canResend(answer) || stopOn.aborted) break;
     const pause = delay * timing.jitter();
     if (!withinWindow(pause)) break;
     if (!(await timing.wait(pause, stopOn))) break;
     if (stopOn.aborted || !withinWindow(0)) break;
-    const retried = await attempt(change, request);
-    if (!resendSettles(retried)) break;
-    answer = retried;
+    const resent = await sendOnce();
+    if (resent.kind === 'unanswered' && !canResend(resent)) break;
+    if (
+      resent.kind === 'refused' &&
+      !canResend(resent) &&
+      !appliedBeforeFailing(resent.refusal.data)
+    ) {
+      answer = { kind: 'unconfirmed' };
+      break;
+    }
+    answer = resent;
   }
-  if (request.scope?.signal.aborted === true && outcomeUnknown(answer)) throw endedScopeInFlight();
-  return settle(answer);
+  if (scope?.signal.aborted === true && (answer.kind === 'unconfirmed' || canResend(answer)))
+    throw endedScopeInFlight();
+  return settle(answer, unconfirmed);
 }
-
-const ACTIONS_ON_AN_EXISTING_ITEM: ReadonlySet<FileChange> = new Set(['moveItem', 'duplicateItem']);
 
 function withoutResends(timing: KeyedFileChangeTiming): KeyedFileChangeTiming {
   return { ...timing, retryDelaysMs: [] };
 }
 
-export function sendKeyedFileChange(
-  change: Exclude<FileChange, 'deleteItem'>,
+export function sendKeyedFileChange<Change extends NewFile | FileMove | FileCopy, Answer>(
+  send: (change: Change, idempotencyKey: string, call: FileCall) => Promise<Answer>,
+  change: Change,
   {
     idempotencyKey = crypto.randomUUID(),
-    ...request
-  }: FileChangeRequest & { readonly idempotencyKey?: string },
+    ...call
+  }: FileCall & { readonly idempotencyKey?: string } = {},
   timing: KeyedFileChangeTiming = KEYED_FILE_CHANGE_TIMING,
-): Promise<Response> {
-  const fields = request.body;
-  const addressedOnlyByPath =
-    ACTIONS_ON_AN_EXISTING_ITEM.has(change) && typeof fields.id !== 'string';
-  return sendWithResends(
-    change,
-    { ...request, body: { ...fields, idempotencyKey } },
-    addressedOnlyByPath ? withoutResends(timing) : timing,
-    resendWasSent,
-  );
+): Promise<FileChangeOutcome<Answer>> {
+  const addressedOnlyByPath = 'item' in change && change.item.id === undefined;
+  return sendWithResends(() => send(change, idempotencyKey, call), call.scope, {
+    timing: addressedOnlyByPath ? withoutResends(timing) : timing,
+    unconfirmed: (refusal) => writeOutcomeUnknown(refusal) || appliedBeforeFailing(refusal.data),
+  });
 }
 
 export function sendFileDelete(
-  change: 'deleteItem',
-  request: FileChangeRequest,
+  change: FileDelete,
+  call: FileCall = {},
   timing: KeyedFileChangeTiming = KEYED_FILE_CHANGE_TIMING,
-): Promise<Response> {
-  const fields = request.body;
-  const addressedById = typeof fields.id === 'string' || typeof fields.symlinkId === 'string';
-  return sendWithResends(
-    change,
-    request,
-    addressedById ? timing : withoutResends(timing),
-    resendFoundItsItem,
-  );
+): Promise<FileChangeOutcome<DeletedItem>> {
+  const { item } = change;
+  const addressedOnlyByPath = item.id === undefined && item.symlinkId === undefined;
+  return sendWithResends(() => deleteItem(change, call), call.scope, {
+    timing: addressedOnlyByPath ? withoutResends(timing) : timing,
+    unconfirmed: writeOutcomeUnknown,
+  });
 }

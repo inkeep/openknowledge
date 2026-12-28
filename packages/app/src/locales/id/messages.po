@@ -6636,9 +6636,6 @@ msgstr "Nama ganda \"{keyName}\""
 msgid "Duplicate selected file or folder"
 msgstr "Gandakan berkas atau folder terpilih"
 
-msgid "Duplicate succeeded but the sidebar may be out of date — refresh to resync"
-msgstr "Penggandaan berhasil tetapi bilah sisi mungkin tidak mutakhir — segarkan untuk menyinkronkan ulang"
-
 msgid "Duplicate the focused file-tree item when focus is in the Files sidebar."
 msgstr "Menggandakan item pohon berkas yang difokus ketika fokus ada di bilah sisi Berkas."
 
@@ -7264,9 +7261,6 @@ msgstr "Gagal menambahkan item"
 msgid "Failed to add property"
 msgstr "Gagal menambahkan properti"
 
-msgid "Failed to create folder"
-msgstr "Gagal membuat folder"
-
 msgid "Failed to create page"
 msgstr "Gagal membuat halaman"
 
@@ -7278,9 +7272,6 @@ msgstr "Gagal menghapus jalur"
 
 msgid "Failed to delete property"
 msgstr "Gagal menghapus properti"
-
-msgid "Failed to duplicate path"
-msgstr "Gagal menggandakan jalur"
 
 msgid "Failed to load assets"
 msgstr "Gagal memuat aset"
@@ -7335,9 +7326,6 @@ msgstr "Gagal memuat otak terbaru."
 
 msgid "Failed to load tags. Press <0>Esc</0> and re-open to retry."
 msgstr "Gagal memuat tag. Tekan <0>Esc</0> lalu buka lagi untuk mencoba ulang."
-
-msgid "Failed to move"
-msgstr "Gagal memindahkan"
 
 msgid "Failed to open brain."
 msgstr "Gagal membuka otak."

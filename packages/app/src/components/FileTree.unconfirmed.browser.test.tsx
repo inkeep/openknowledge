@@ -8,10 +8,14 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { listingOf } from '@/lib/brain-listing.test-helper';
-import { idempotencyKeyOf } from '@/lib/keyed-file-change.test-helper';
+import { idempotencyKeyOf, sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { toast } from '@/lib/toast';
 import { serverActionRefusal } from '@/test-utils/brain-action-refusal.test-helper';
-import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  brainApiRoute,
+  pageCreatedAnswer,
+  publicApiError,
+} from '@/test-utils/brain-api-fetch.test-helper';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
@@ -89,16 +93,27 @@ function folderTrashed(): Response {
   );
 }
 
+const SOURCE_ENTRY = {
+  kind: 'document',
+  documentPath: 'notes/source.md',
+  docExt: '.md',
+  size: 1,
+  modified: '2026-05-18T00:00:00.000Z',
+} satisfies FileEntry;
+
 const DOCUMENTS: FileEntry[] = [
   { kind: 'folder', path: 'notes', size: 0, modified: '2026-05-18T00:00:00.000Z' },
-  {
-    kind: 'document',
-    documentPath: 'notes/source.md',
-    docExt: '.md',
-    size: 1,
-    modified: '2026-05-18T00:00:00.000Z',
-  },
+  SOURCE_ENTRY,
 ];
+
+const PHOTO: FileEntry = {
+  kind: 'asset',
+  path: 'notes/photo.png',
+  assetExt: 'png',
+  mediaKind: 'image',
+  size: 1,
+  modified: '2026-05-18T00:00:00.000Z',
+};
 
 class StubItem {
   expanded = false;
@@ -567,7 +582,12 @@ const { subscribeToDocumentsChanged } = await import('@/lib/documents-events');
 const { offlineWithoutServer } = await import('@/lib/server-reachability');
 const { notifyConnectionRecovered } = await import('@/lib/connectivity-retry');
 const { assetTabId, docTabId, folderTabId } = await import('@/editor/editor-tabs');
-const { __resetContentTrashForTests, setDeleteUndo } = await import('@/lib/content-trash');
+const {
+  __resetContentTrashForTests,
+  setContentTrashRetentionDays,
+  setDeleteUndo,
+  undoOrRedoFileOp,
+} = await import('@/lib/content-trash');
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -734,7 +754,7 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     setBrowserBrainId(OTHER_BRAIN_ID);
     const sentBeforeChange = requests.length;
     await act(async () => {
-      namedCreate.resolve(Response.json({ documentPath: 'notes/plan.py' }, { status: 201 }));
+      namedCreate.resolve(pageCreatedAnswer('notes/plan.py'));
       await namedCreate.promise;
     });
 
@@ -851,22 +871,32 @@ describe('renaming a page in the tree to a name that is not a page name', () => 
 });
 
 describe('dragging a listed page', () => {
-  test('moves it by the ID its row was listed with, without looking up what holds its name now', async () => {
-    refuseWrites = (action) =>
-      action?.action === 'move' ? fileMovedAnswer(action, 'source.md') : workerRefusal(500);
-    await renderTree();
+  test.each([
+    ['page', 'notes/source.md', `documents/${SOURCE_ID}/move`],
+    ['attachment', 'notes/photo.png', `assets/${fixtureId('asset', 'notes/photo.png')}/move`],
+  ])(
+    'moves a %s by the ID its row was listed with, without looking up what holds its name now',
+    async (_kind, path, route) => {
+      listedDocuments = [...DOCUMENTS, PHOTO];
+      refuseWrites = (action) =>
+        action?.action === 'move'
+          ? fileMovedAnswer(action, String(action.body.path))
+          : workerRefusal(500);
+      await renderTree();
+      await waitFor(() => expect(model.getItem(path)).not.toBeNull());
 
-    await act(async () => {
-      treeOptions.dragAndDrop.onDropComplete({
-        draggedPaths: ['notes/source.md'],
-        target: { kind: 'root', directoryPath: null, flattenedSegmentPath: null },
+      await act(async () => {
+        treeOptions.dragAndDrop.onDropComplete({
+          draggedPaths: [path],
+          target: { kind: 'root', directoryPath: null, flattenedSegmentPath: null },
+        });
       });
-    });
-    await waitFor(() => expect(moveRequests()).toHaveLength(1));
+      await waitFor(() => expect(moveRequests()).toHaveLength(1));
 
-    expect(moveRequests().map((request) => request.route)).toEqual([`documents/${SOURCE_ID}/move`]);
-    expect(requestsTo('documents/lookup')).toEqual([]);
-  });
+      expect(moveRequests().map((request) => request.route)).toEqual([route]);
+      expect(requestsTo('documents/lookup')).toEqual([]);
+    },
+  );
 });
 
 describe('a link row in the tree', () => {
@@ -927,6 +957,7 @@ describe('a file action whose first answer is lost', () => {
 
     await userEvent.click(await screen.findByRole('menuitem', { name: /duplicate/i }));
     await waitFor(() => expect(writeRequests()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('tree').getAttribute('data-state')).toBe('idle'));
     await waitPastDefaultToastLifetime();
 
     expect(sentWithOneKey(writeRequests())).toBe(true);
@@ -983,58 +1014,60 @@ describe('a file action whose first answer is lost', () => {
   });
 });
 
+const FILE_ACTIONS = [
+  {
+    action: 'duplicate',
+    sentAsOneChange: sentWithOneKey,
+    run: async () => {
+      await userEvent.click(await screen.findByRole('menuitem', { name: /duplicate/i }));
+    },
+  },
+  {
+    action: 'rename',
+    sentAsOneChange: sentWithOneKey,
+    run: async () => {
+      await act(async () => {
+        treeOptions.renaming.onRename({
+          sourcePath: 'notes/source.md',
+          destinationPath: 'notes/renamed.md',
+          isFolder: false,
+        });
+      });
+    },
+  },
+  {
+    action: 'move',
+    sentAsOneChange: sentWithOneKey,
+    run: async () => {
+      await act(async () => {
+        treeOptions.dragAndDrop.onDropComplete({
+          draggedPaths: ['notes/source.md'],
+          target: { kind: 'root', directoryPath: null, flattenedSegmentPath: null },
+        });
+      });
+    },
+  },
+  {
+    action: 'delete',
+    sentAsOneChange: sentToTheSourcePage,
+    run: async () => {
+      act(() =>
+        emitFileTreeMenuActionDelete({
+          kind: 'doc',
+          target: 'notes/source.md',
+          documentPath: 'notes/source.md',
+        } satisfies ResolvedNavigationTarget),
+      );
+      await waitFor(() => expect(deleteConfirmation?.onDelete).toBeDefined());
+      await act(async () => {
+        await deleteConfirmation?.onDelete?.();
+      });
+    },
+  },
+];
+
 describe('a file action Cloud cannot confirm', () => {
-  test.each([
-    {
-      action: 'duplicate',
-      sentAsOneChange: sentWithOneKey,
-      run: async () => {
-        await userEvent.click(await screen.findByRole('menuitem', { name: /duplicate/i }));
-      },
-    },
-    {
-      action: 'rename',
-      sentAsOneChange: sentWithOneKey,
-      run: async () => {
-        await act(async () => {
-          treeOptions.renaming.onRename({
-            sourcePath: 'notes/source.md',
-            destinationPath: 'notes/renamed.md',
-            isFolder: false,
-          });
-        });
-      },
-    },
-    {
-      action: 'move',
-      sentAsOneChange: sentWithOneKey,
-      run: async () => {
-        await act(async () => {
-          treeOptions.dragAndDrop.onDropComplete({
-            draggedPaths: ['notes/source.md'],
-            target: { kind: 'root', directoryPath: null, flattenedSegmentPath: null },
-          });
-        });
-      },
-    },
-    {
-      action: 'delete',
-      sentAsOneChange: sentToTheSourcePage,
-      run: async () => {
-        act(() =>
-          emitFileTreeMenuActionDelete({
-            kind: 'doc',
-            target: 'notes/source.md',
-            documentPath: 'notes/source.md',
-          } satisfies ResolvedNavigationTarget),
-        );
-        await waitFor(() => expect(deleteConfirmation?.onDelete).toBeDefined());
-        await act(async () => {
-          await deleteConfirmation?.onDelete?.();
-        });
-      },
-    },
-  ])(
+  test.each(FILE_ACTIONS)(
     '($action) sends it again with its key, then says to check Files and leaves the message up until it is closed',
     async ({ run, sentAsOneChange }) => {
       await renderTree();
@@ -1309,7 +1342,7 @@ describe('a file action whose request gets no answer at all', () => {
     expect(refreshed).toContainEqual(expect.arrayContaining(['files', 'backlinks', 'graph']));
   });
 
-  test('a drag of three rows whose second move gets no answer keeps the second where it was put and the third where it was', async () => {
+  test('a drag of three rows whose second move gets no answer keeps the second where it was put and the third where it was, and undo takes back the first alone', async () => {
     listedDocuments = [
       ...DOCUMENTS,
       {
@@ -1327,6 +1360,8 @@ describe('a file action whose request gets no answer at all', () => {
         modified: '2026-05-18T00:00:00.000Z',
       },
     ];
+    setContentTrashRetentionDays(30);
+    onTestFinished(__resetContentTrashForTests);
     let answered = 0;
     refuseWrites = (action) => {
       answered += 1;
@@ -1358,7 +1393,24 @@ describe('a file action whose request gets no answer at all', () => {
     expect(model.getItem('notes/other.md')).toBeNull();
     expect(model.getItem('notes/third.md')).not.toBeNull();
     expect(model.getItem('third.md')).toBeNull();
+    listedDocuments = [
+      ...listedDocuments.filter((entry) => entry !== SOURCE_ENTRY),
+      { ...SOURCE_ENTRY, documentPath: 'source.md' },
+    ];
     releaseListings();
+    await waitFor(() => expect(model.getItem('source.md')).not.toBeNull());
+
+    const sentBeforeUndo = moveRequests().length;
+    refuseWrites = (action) =>
+      action === undefined ? workerRefusal(500) : fileMovedAnswer(action, 'notes/source.md');
+    await act(async () => {
+      await undoOrRedoFileOp('undo');
+    });
+    expect(
+      moveRequests()
+        .slice(sentBeforeUndo)
+        .map(({ body }) => sentFileChange(body)),
+    ).toEqual([{ path: 'notes/source.md' }]);
   });
 
   test('a drag of three rows whose second move is refused says how many moved and leaves the rest where they were', async () => {
@@ -1517,20 +1569,27 @@ describe.each(['rename', 'drop'])('completed %s link repair results', (action) =
       release.resolve();
       signal.removeEventListener('abort', abort);
     });
-    const responseJson = Response.json;
-    vi.spyOn(Response, 'json').mockImplementation((data, init) => {
-      const response = responseJson(data, init);
-      if (typeof data === 'object' && data !== null && 'skippedDocs' in data) {
-        const readJson = response.json.bind(response);
-        vi.spyOn(response, 'json').mockImplementation(async () => {
-          const body: unknown = await readJson();
-          entered.resolve();
-          await release.promise;
-          return body;
-        });
-      }
-      return response;
-    });
+    const answerMove = movedWithSkippedLinks('rewrite_failed');
+    refuseWrites = (request) => {
+      const { status, headers, body } = answerMove(request);
+      assert(body);
+      const reader = body.getReader();
+      return new Response(
+        new ReadableStream(
+          {
+            async pull(controller) {
+              entered.resolve();
+              await release.promise;
+              const { done, value } = await reader.read();
+              if (done) controller.close();
+              else controller.enqueue(value);
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        { status, headers },
+      );
+    };
     return { entered: entered.promise, release: () => release.resolve() };
   }
 
@@ -1664,6 +1723,29 @@ describe('a file action Cloud refuses for the person’s access', () => {
     expect(writeRequests()).toHaveLength(1);
     expect(shownNotices()).toEqual([{ type: 'error', title: copy, description: null }]);
   });
+
+  test.each([
+    ...FILE_ACTIONS,
+    { action: 'new folder', run: () => namePlaceholderAs('notes/plan', /new folder/i) },
+  ])('($action) says why, once', async ({ action, run }) => {
+    if (action === 'new folder') menuItem = { kind: 'directory', path: 'notes/' };
+    refuseWrites = () => serverActionRefusal('permission', { permission: 'can_edit' });
+    await renderTree();
+
+    await run();
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title:
+            'You can view this brain but not change it. Ask a brain Owner or Editor for edit access.',
+          description: null,
+        },
+      ]),
+    );
+    expect(writeRequests()).toHaveLength(1);
+  });
 });
 
 describe('deleting on Cloud, which keeps every delete in the trash', () => {
@@ -1775,7 +1857,7 @@ describe('deleting on Cloud, which keeps every delete in the trash', () => {
   test('naming a new page after a page still moving to the Trash keeps the new row in the tree', async () => {
     menuItem = { kind: 'directory', path: 'notes/' };
     const release = holdTrashOfSource();
-    createPageAnswers = [() => Response.json({ documentPath: 'notes/source.md' }, { status: 201 })];
+    createPageAnswers = [() => pageCreatedAnswer('notes/source.md')];
     await renderTree();
     await confirmDeleteOf(SOURCE_PAGE);
     await waitFor(() => expect(requestsTo(`documents/${SOURCE_ID}`)).toHaveLength(1));
@@ -1800,14 +1882,7 @@ describe('deleting on Cloud, which keeps every delete in the trash', () => {
     listedDocuments = [
       ...DOCUMENTS,
       { kind: 'folder', path: 'notes/old', size: 0, modified: '2026-05-18T00:00:00.000Z' },
-      {
-        kind: 'asset',
-        path: 'notes/photo.png',
-        assetExt: 'png',
-        mediaKind: 'image',
-        size: 1,
-        modified: '2026-05-18T00:00:00.000Z',
-      },
+      PHOTO,
     ];
     deleteAnswers = [folderTrashed];
     const removals: unknown[] = [];

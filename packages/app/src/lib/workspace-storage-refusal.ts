@@ -5,10 +5,7 @@ import {
   readBrainCapabilities,
   whyNot,
 } from '@inkeep/openknowledge-core/public-api';
-import type {
-  PrincipalSuccess as Principal,
-  ProblemType,
-} from '@inkeep/openknowledge-core/schemas/api';
+import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
 import { msg, t } from '@lingui/core/macro';
 import { readShellQuery, shellQueries } from '@/cloud-web/shell-data';
 import { workspaceSettingsUrl } from './account-links';
@@ -31,13 +28,6 @@ import { renderLocalizedMessage } from './render-localized-message';
 import { toast, toastId } from './toast';
 
 export type StorageRefusedLimit = EntitlementLimitName;
-
-const STORAGE_LIMIT_REACHED = 'urn:openknowledge:error:storage-limit-reached' satisfies ProblemType;
-
-export function isWorkspaceStorageRefusal(body: unknown): boolean {
-  if (body === null || typeof body !== 'object') return false;
-  return (body as { readonly type?: unknown }).type === STORAGE_LIMIT_REACHED;
-}
 
 export function workspaceStorageRefusalMessage(limit: StorageRefusedLimit): string {
   return t(REASON_COPY.storage_limit_reached(limit));
