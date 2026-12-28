@@ -4,6 +4,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { dragPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { sharedExtensions } from '../extensions/shared';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
@@ -40,6 +41,13 @@ async function selectByTouch(editor: Editor): Promise<void> {
   await expect.element(bar).toBeVisible();
 }
 
+async function selectByMouse(): Promise<void> {
+  const { left, right, top, height } = word.element().getBoundingClientRect();
+  const clientY = top + height / 2;
+  await dragPointer({ clientX: left + 1, clientY }, { clientX: right - 1, clientY });
+  await expect.element(bar).toBeVisible();
+}
+
 const gapBelowWord = (at: DOMRect) => at.top - word.element().getBoundingClientRect().bottom;
 
 test('the toolbar clears touch selection handles below the word and stays above a mouse selection', async () => {
@@ -52,8 +60,7 @@ test('the toolbar clears touch selection handles below the word and stays above 
 
   await word.click();
   await expect.element(bar).not.toBeInTheDocument();
-  await userEvent.dblClick(word);
-  await expect.element(bar).toBeVisible();
+  await selectByMouse();
   await expect.poll(() => bar.element().getBoundingClientRect().bottom).toBeLessThan(line.top);
 });
 
@@ -66,8 +73,7 @@ test('the toolbar keeps its side for as long as the same words stay selected', a
 
   await word.click();
   await expect.element(bar).not.toBeInTheDocument();
-  await userEvent.dblClick(word);
-  await expect.element(bar).toBeVisible();
+  await selectByMouse();
   await tapElementCenter(bar.getByRole('button', { name: 'bold' }).element());
   await expect.poll(() => editor.isActive('bold')).toBe(false);
   expect(gapBelowWord(await placedByTiptap(editor, bar))).toBeLessThan(0);
