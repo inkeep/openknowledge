@@ -42,7 +42,7 @@ test("when this computer's server restarts, every page keeps its unsent words, t
   await localCopyOf(again);
   expect((await claimOf(again)).expectedServerInstanceId).toBe('server-two');
   expect(textOf(again)).toBe('Typed in the shown page. Saved text.');
-  expect(tab.pool.openPaths()).toEqual([shown.documentPath]);
+  expect([...tab.pool.editorEntries.keys()]).toEqual([shown.documentPath]);
   expect(tab.pool.documentPathsUncommitted()).toEqual(
     [hidden.documentPath, shown.documentPath].sort(),
   );

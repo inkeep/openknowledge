@@ -47,6 +47,8 @@ import { onTestFinished } from 'vitest';
 import { TEST_STOP_HOLD_ENV } from '../host/holds.ts';
 import { endRegisteredProcesses } from '../registry/end-registered.ts';
 
+export { getFreePort as freePort } from '../../../../app/tests/free-port.test-helper.ts';
+
 const STOP_HOLD_FILE = 'stop-hold';
 
 const gatewayLock = { assess: assessLockHolder, holds: verdictHoldsLock };
@@ -288,15 +290,6 @@ export function startHostProcess(
       if (child.exitCode === null) child.kill('SIGKILL');
     },
   };
-}
-
-export async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  if (!address || typeof address === 'string') throw new Error('no port');
-  return address.port;
 }
 
 export const STOP_HOST_AND_SERVERS_HOOK_MS = HOST_STOP_WAIT_MS + 25_000;
