@@ -4019,6 +4019,9 @@ msgstr "正在檢查 URL"
 msgid "Checking this brain"
 msgstr "正在檢查這個大腦"
 
+msgid "Checking what deleting your account changes"
+msgstr "正在檢查刪除你的帳戶會帶來哪些變化"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "正在確認 {count, plural, other {# 項變更是否已套用}}"
 
@@ -9439,6 +9442,9 @@ msgstr "載入方式"
 msgid "Loading {fileName}"
 msgstr "正在載入 {fileName}"
 
+msgid "Loading access"
+msgstr "正在載入存取權限"
+
 msgid "Loading agents…"
 msgstr "正在載入代理…"
 
@@ -9496,6 +9502,9 @@ msgstr "正在載入通知"
 msgid "Loading OpenKnowledge skills"
 msgstr "正在載入 OpenKnowledge 技能"
 
+msgid "Loading page name"
+msgstr "正在載入頁面名稱"
+
 msgid "Loading pages"
 msgstr "正在載入頁面"
 
@@ -9514,6 +9523,9 @@ msgstr "正在載入熱門技能"
 msgid "Loading preview"
 msgstr "正在載入預覽"
 
+msgid "Loading sign-in options"
+msgstr "正在載入登入選項"
+
 msgid "Loading skills"
 msgstr "正在載入技能"
 
@@ -9528,6 +9540,9 @@ msgstr "正在載入對話"
 
 msgid "Loading timeline history"
 msgstr "正在載入時間軸記錄"
+
+msgid "Loading workspace setup"
+msgstr "正在載入工作區設定"
 
 msgid "Loading your reports"
 msgstr "正在載入你的回報"

@@ -18,7 +18,6 @@ import {
 import { Button } from '@/components/ui/base-button';
 import { Field, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
-import { Spinner } from '@/components/ui/spinner';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
 
 interface ConfirmationProps {
@@ -119,26 +118,19 @@ export function ConfirmationAction({
   | { readonly type: 'submit'; readonly onConfirm?: never }
   | { readonly type?: 'button'; readonly onConfirm: () => void }
 )) {
+  const shownLabel = pending ? pendingLabel : label;
   return (
     <Button
       className={truncateLabel ? 'min-w-0 shrink' : undefined}
       type={activation.type ?? 'button'}
       variant={variant}
-      disabled={pending || !available}
-      focusableWhenDisabled={pending || focusableWhenUnavailable || describedBy !== undefined}
-      aria-busy={pending || undefined}
+      pending={pending}
+      disabled={!available}
+      focusableWhenDisabled={focusableWhenUnavailable || describedBy !== undefined}
       aria-describedby={describedBy}
       onClick={activation.onConfirm}
     >
-      {pending ? (
-        <>
-          <Spinner aria-hidden="true" className="size-4" /> {pendingLabel}
-        </>
-      ) : truncateLabel ? (
-        <span className="truncate">{label}</span>
-      ) : (
-        label
-      )}
+      {truncateLabel ? <span className="truncate">{shownLabel}</span> : shownLabel}
     </Button>
   );
 }

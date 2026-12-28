@@ -1,4 +1,4 @@
-import { Trans } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type MouseEvent,
   type ReactElement,
@@ -171,6 +171,7 @@ function RecoveryAction({
   kind: RecoveryDialogKind;
   dialogRef: RefObject<HTMLDivElement | null>;
 }): ReactElement {
+  const { t } = useLingui();
   function activate(event: MouseEvent<HTMLButtonElement>): void {
     const button = event.currentTarget;
     if (button.ownerDocument.activeElement === button) {
@@ -185,8 +186,9 @@ function RecoveryAction({
 
   switch (kind) {
     case 'saving':
+      return <Spinner aria-label={t`Saving your edits`} />;
     case 'finishing':
-      return <Spinner />;
+      return <Spinner aria-label={t`Finishing up`} />;
     case 'save-failed':
       return (
         <Button autoFocus onClick={activate}>

@@ -121,6 +121,7 @@ async function createFixture(parent: BrowserContext, deadline: number): Promise<
         include: [
           '@sentry/react-original',
           '@inkeep/openknowledge-core > diff-match-patch',
+          '@tanstack/react-router',
           'react',
           'react-dom',
           'react/compiler-runtime',

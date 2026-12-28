@@ -21,7 +21,7 @@ export function ShellListStatus({
       className={cn('flex items-center gap-1.5 text-muted-foreground text-xs', className)}
     >
       {online ? (
-        <Spinner aria-hidden="true" className="size-3" />
+        <Spinner className="size-3" />
       ) : (
         <>
           <WifiOffIcon aria-hidden="true" className="size-3" />

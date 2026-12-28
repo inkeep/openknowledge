@@ -4019,6 +4019,9 @@ msgstr "Checking the URL"
 msgid "Checking this brain"
 msgstr "Checking this brain"
 
+msgid "Checking what deleting your account changes"
+msgstr "Checking what deleting your account changes"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 
@@ -9439,6 +9442,9 @@ msgstr "Loading"
 msgid "Loading {fileName}"
 msgstr "Loading {fileName}"
 
+msgid "Loading access"
+msgstr "Loading access"
+
 msgid "Loading agents…"
 msgstr "Loading agents…"
 
@@ -9496,6 +9502,9 @@ msgstr "Loading notifications"
 msgid "Loading OpenKnowledge skills"
 msgstr "Loading OpenKnowledge skills"
 
+msgid "Loading page name"
+msgstr "Loading page name"
+
 msgid "Loading pages"
 msgstr "Loading pages"
 
@@ -9514,6 +9523,9 @@ msgstr "Loading popular skills"
 msgid "Loading preview"
 msgstr "Loading preview"
 
+msgid "Loading sign-in options"
+msgstr "Loading sign-in options"
+
 msgid "Loading skills"
 msgstr "Loading skills"
 
@@ -9528,6 +9540,9 @@ msgstr "Loading the chat"
 
 msgid "Loading timeline history"
 msgstr "Loading timeline history"
+
+msgid "Loading workspace setup"
+msgstr "Loading workspace setup"
 
 msgid "Loading your reports"
 msgstr "Loading your reports"

@@ -3,7 +3,6 @@ import { Trans } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import { type RefObject, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import type { WritingCarryTarget } from '@/lib/pending-brain-record';
 import { writingLanded } from '@/lib/writing-move-outcome';
@@ -54,10 +53,9 @@ export function MoveSetupWritingButton({
       size={size}
       variant={variant}
       aria-description={description}
-      aria-disabled={moving || undefined}
+      pending={moving}
       onClick={() => void move()}
     >
-      {moving ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
       <span>
         <Trans>Move it into {name}</Trans>
       </span>

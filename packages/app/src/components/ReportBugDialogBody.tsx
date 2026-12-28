@@ -1025,9 +1025,9 @@ function ReportBugDialog({
               </Button>
               <Button
                 onClick={() => (desktop ? void handleCreate() : handleCloudSend())}
-                disabled={busy || recordingActivity !== 'idle'}
+                pending={busy}
+                disabled={recordingActivity !== 'idle'}
               >
-                {busy && <Spinner className="size-4" aria-hidden="true" />}
                 <span>
                   {desktop && !skipReview ? (
                     <Trans>Create report</Trans>

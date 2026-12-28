@@ -13,7 +13,7 @@ import { InboxPanel, type InboxTargetOf } from '@/notifications/InboxPanel';
 import { InboxPopover } from '@/notifications/InboxPopover';
 import { NotificationCountBadge } from '@/notifications/NotificationBell';
 import type { UnreadCounts } from '@/notifications/notification-queries';
-import { isPlainActivation, openSharedFile, switchToBrain } from './brain-switch';
+import { isPlainActivation, switchToBrain } from './brain-switch';
 import { openBellPage } from './open-bell-page';
 import { ShellInboxInvitations } from './ShellInboxInvitations';
 import { useGuestWorkspace, useSharedFiles } from './shared-files';
@@ -213,7 +213,7 @@ function WorkspaceInbox({
           });
         };
         if (destination.kind === 'shared-file') {
-          void openSharedFile(router, {
+          void switchToBrain(router, {
             ...destination.target,
             name: destination.name,
             focus: 'stay',

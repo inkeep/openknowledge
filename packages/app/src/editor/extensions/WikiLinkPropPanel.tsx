@@ -419,7 +419,7 @@ export function WikiLinkPropPanel({
   let stateLabel: { icon: React.ReactNode; text: string; className: string };
   if (loading || fileLink?.kind === 'checking') {
     stateLabel = {
-      icon: <Spinner className="size-3.5 shrink-0" aria-hidden="true" />,
+      icon: <Spinner className="size-3.5 shrink-0" />,
       text: t`Loading`,
       className: 'text-muted-foreground/80',
     };
@@ -567,7 +567,7 @@ export function WikiLinkPropPanel({
                   element ? showCreatePageControl(editor, { nodeId, element, getPos }) : undefined
                 }
                 {...heldControlProps(hold)}
-                disabled={isCreating}
+                pending={isCreating}
                 onClick={() => {
                   if (hold === null) void handleCreatePage();
                 }}

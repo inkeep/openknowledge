@@ -71,9 +71,7 @@ export function LocalBrainFolderMissing({
         )}
         <Button
           variant={findFolder === undefined ? 'default' : 'outline-mono'}
-          disabled={retryPending}
-          focusableWhenDisabled
-          aria-busy={retryPending}
+          pending={retryPending}
           onClick={tryAgain}
         >
           {retryPending ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}

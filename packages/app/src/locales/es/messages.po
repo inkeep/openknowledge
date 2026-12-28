@@ -4019,6 +4019,9 @@ msgstr "Comprobando la URL"
 msgid "Checking this brain"
 msgstr "Comprobando este cerebro"
 
+msgid "Checking what deleting your account changes"
+msgstr "Comprobando qué cambia al eliminar tu cuenta"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "Comprobando si {count, plural, one {se aplicó # cambio} many {se aplicaron # cambios} other {se aplicaron # cambios}}"
 
@@ -9439,6 +9442,9 @@ msgstr "Carga"
 msgid "Loading {fileName}"
 msgstr "Cargando {fileName}"
 
+msgid "Loading access"
+msgstr "Cargando los permisos de acceso"
+
 msgid "Loading agents…"
 msgstr "Cargando agentes…"
 
@@ -9496,6 +9502,9 @@ msgstr "Cargando notificaciones"
 msgid "Loading OpenKnowledge skills"
 msgstr "Cargando las habilidades de OpenKnowledge"
 
+msgid "Loading page name"
+msgstr "Cargando el nombre de la página"
+
 msgid "Loading pages"
 msgstr "Cargando páginas"
 
@@ -9514,6 +9523,9 @@ msgstr "Cargando las habilidades populares"
 msgid "Loading preview"
 msgstr "Cargando la vista previa"
 
+msgid "Loading sign-in options"
+msgstr "Cargando las opciones de inicio de sesión"
+
 msgid "Loading skills"
 msgstr "Cargando habilidades"
 
@@ -9528,6 +9540,9 @@ msgstr "Cargando el chat"
 
 msgid "Loading timeline history"
 msgstr "Cargando el historial de la cronología"
+
+msgid "Loading workspace setup"
+msgstr "Cargando la configuración del espacio de trabajo"
 
 msgid "Loading your reports"
 msgstr "Cargando tus informes"

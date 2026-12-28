@@ -98,6 +98,54 @@ async function openTitleComposer() {
   return screen.findByRole<HTMLTextAreaElement>('textbox');
 }
 
+async function holdCommentStorage(): Promise<() => void> {
+  const stored = (await indexedDB.databases()).find(({ name }) =>
+    name?.includes('ok-comment-drafts'),
+  );
+  if (stored?.name === undefined) throw new Error('The comment drafts have no database yet.');
+  const opening = indexedDB.open(stored.name);
+  await new Promise<void>((resolve, reject) => {
+    opening.onsuccess = () => resolve();
+    opening.onerror = () => reject(opening.error);
+  });
+  const database = opening.result;
+  const names = [...database.objectStoreNames];
+  const transaction = database.transaction(names, 'readwrite');
+  let held = true;
+  const keepOpen = () => {
+    if (held) transaction.objectStore(names[0]).count().onsuccess = keepOpen;
+    else database.close();
+  };
+  keepOpen();
+  return () => {
+    held = false;
+  };
+}
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+test('Add Comment keeps the keyboard while the comment is being saved', async () => {
+  renderWithI18n(<PropertyCommentButton propertyKey="title" />);
+  await userEvent.fill(await openTitleComposer(), 'Rename this');
+  const add = screen.getByRole('button', { name: 'Add Comment' });
+  await expect.element(add).toBeEnabled();
+  await openPropertyDraftSession();
+  const release = await holdCommentStorage();
+  try {
+    add.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(add).toHaveAttribute('aria-disabled', 'true');
+    await nextFrame();
+    await nextFrame();
+    expect(document.activeElement).toBe(add);
+  } finally {
+    release();
+  }
+  await expect
+    .poll(queuedOperations)
+    .toMatchObject([{ kind: 'create', payload: { body: 'Rename this' } }]);
+});
+
 test('a Cloud property comment stays open until its text is saved, comes back with its audience after a remount, and is posted to whom its writer chose', async () => {
   pretendCloudWeb();
   const first = renderWithI18n(<PropertyCommentButton propertyKey="title" />);

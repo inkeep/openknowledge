@@ -1,10 +1,9 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowUpRight, CircleArrowUp, CircleCheck, Clock3 } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { UpdateDownloadProgressText } from '@/components/UpdateDownloadTrack';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { useActivityClock } from '@/lib/acp/activity-clock';
 import { appDownloadUrl } from '@/lib/app-download-url';
 import { useAppUpdateRequired } from '@/lib/app-update-required';
@@ -16,6 +15,7 @@ import type {
   OkUpdateStatus,
 } from '@/lib/desktop-bridge-types';
 import { openExternalUrl } from '@/lib/external-link';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { hostPageCheckAnswer, hostPageUpdateOffer } from '@/lib/page-update-offer';
 import { msSince } from '@/lib/time';
 import { timeBefore } from '@/lib/time-display';
@@ -40,7 +40,7 @@ import {
 import { SettingsBrowserLink } from '@/settings/kit/settings-browser-link';
 import { SettingsStatusLine } from '@/settings/kit/settings-row';
 import { settingRowWrite, useSavedCheck } from '@/settings/kit/settings-row-write';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
 import { SettingsSwitchRowBody } from '@/settings/kit/settings-switch-row';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
@@ -91,14 +91,7 @@ function SelfManagedUpdates({ bridge }: Pick<AboutUpdatesProps, 'bridge'>) {
 const RECENT_CHECK_MS = 2 * 60 * 60 * 1000;
 
 function DownloadLink({ href, handFocusOn }: { href: string; handFocusOn: () => void }) {
-  const link = useRef<HTMLAnchorElement>(null);
-  const handOn = useEffectEvent(handFocusOn);
-  useLayoutEffect(() => {
-    const shown = link.current;
-    return () => {
-      if (shown !== null && shown.ownerDocument.activeElement === shown) handOn();
-    };
-  }, []);
+  const link = useHandFocusOn(handFocusOn);
   return (
     <SettingsBrowserLink ref={link} href={href} variant="link">
       <Trans>Download</Trans>
@@ -293,13 +286,7 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
   useEffect(() => (updateOffered ? hostPageUpdateOffer() : undefined), [updateOffered]);
   useEffect(() => (rowAnswers ? hostPageCheckAnswer() : undefined), [rowAnswers]);
   return (
-    <SettingsSectionForm
-      entry="about.section"
-      hideTitle
-      location={title}
-      open={open}
-      values={{ automatic: mode.value === 'automatic' }}
-    >
+    <SettingsRowsSection entry="about.section" hideTitle location={title} open={open}>
       <SyncPausedForUpdateNotice
         brains={pausedBrains}
         bridge={bridge}
@@ -340,29 +327,20 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
                     ref={action}
                     variant={restart ? 'default' : 'outline-mono'}
                     size="sm"
+                    pending={busy}
                     disabled={!available}
-                    aria-disabled={busy || undefined}
-                    // oxlint-disable-next-line shadcn/no-restyle -- Button only dims native disabled controls. This busy action stays focusable.
-                    className="aria-disabled:opacity-50"
                     aria-describedby={errorId}
-                    onClick={busy ? undefined : (restart ?? startCheck)}
+                    onClick={restart ?? startCheck}
                   >
-                    {restart || waiting ? (
-                      <span>
+                    <span>
+                      {restart || waiting ? (
                         <Trans>Restart to update</Trans>
-                      </span>
-                    ) : checking ? (
-                      <>
-                        <Spinner aria-hidden="true" />
-                        <span>
-                          <Trans>Checking for updates</Trans>
-                        </span>
-                      </>
-                    ) : (
-                      <span>
+                      ) : checking ? (
+                        <Trans>Checking for updates</Trans>
+                      ) : (
                         <Trans>Check for updates</Trans>
-                      </span>
-                    )}
+                      )}
+                    </span>
                   </Button>
                   {result?.kind === 'manual-download' ||
                   (result?.kind === 'failed' && (asked || result.reason === 'download-failed')) ? (
@@ -392,7 +370,7 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
         )}
         {available && mode.answeredEntry !== undefined && (
           <SettingsSwitchRowBody
-            name="automatic"
+            value={mode.value === 'automatic'}
             entry="about.autoUpdate"
             write={write}
             viewOnly={!mode.canChange}
@@ -427,6 +405,6 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
             )
           ))}
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }

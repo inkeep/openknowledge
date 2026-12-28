@@ -26,7 +26,6 @@ import {
   SelectValue,
 } from '@/components/ui/base-select';
 import { Input } from '@/components/ui/input';
-import { Spinner } from '@/components/ui/spinner';
 import { announceSkillImport } from '@/lib/skill-import-toast';
 import { useSkillScopeLabels } from '@/lib/skill-scope';
 import { discoverSkillsInSource, importSkill, uploadSkill } from '@/lib/skills-api';
@@ -442,22 +441,22 @@ export function ImportSkillForm({
         <Button
           data-testid={isUpload ? 'skill-upload-button' : 'skill-import-button'}
           onClick={() => void runSubmit()}
+          pending={busy}
           disabled={!canSubmit}
         >
-          {busy ? (
-            <>
-              <Spinner aria-hidden="true" className="size-4" />
-              <span>{isUpload ? <Trans>Uploading</Trans> : <Trans>Importing</Trans>}</span>
-            </>
-          ) : isUpload ? (
-            <span>
-              <Trans>Upload</Trans>
-            </span>
-          ) : (
-            <span>
+          <span>
+            {isUpload ? (
+              busy ? (
+                <Trans>Uploading</Trans>
+              ) : (
+                <Trans>Upload</Trans>
+              )
+            ) : busy ? (
+              <Trans>Importing</Trans>
+            ) : (
               <Trans>Import</Trans>
-            </span>
-          )}
+            )}
+          </span>
         </Button>
       </DialogFooter>
     </>

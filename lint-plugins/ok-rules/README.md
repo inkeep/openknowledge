@@ -259,6 +259,8 @@ A browser can leave `#`, `?` and `%` untouched in a fragment, so a working link 
 
 ### `no-raw-route-hash-access`
 
+Write addresses through [app-route](../../packages/app/src/lib/app-route.ts) or the router. Calling `pushState` directly leaves the router without an index for Back. The [history rule](../../oxlint.config.ts) catches property access, but misses a method destructured from `history`.
+
 On the Cloud web a fragment can identify a heading on the current page.
 Pass an internal route through [routeHref](../../packages/app/src/lib/app-route.ts) before `window.open` or a new tab can reopen the same page.
 For `ok/no-raw-route-hash-access` on code that also opens file URLs, see [asset dispatch](../../packages/app/src/editor/asset-dispatch/dispatcher.ts).
@@ -376,6 +378,8 @@ The Leave confirmation takes the destructive treatment.
 A trash icon alone stays `ghost` with an accessible label.
 
 ### `no-hand-rolled-spinner`
+
+Use `<Button pending>` for an action in progress. Give a standalone `Spinner` an `aria-label` naming what is loading. Leave one beside text, or one that marks a background refresh of what is already shown, silent.
 
 Slowing `animate-spin` still leaves a loading indicator that can spin through reduced motion.
 For a rotation unrelated to loading, put the class attribute on its own line with a [next-line reason](#suppression) immediately above it.

@@ -194,7 +194,7 @@ describe('revealing a comment', () => {
     expect(captured.scrolled).toBe(1);
   });
 
-  test('going to another address ends the settle window immediately', () => {
+  test('going to another address ends the settle window immediately', async () => {
     const address = window.location.href;
     onTestFinished(() => window.history.replaceState(null, '', address));
     editor = makeEditor('press the tofu first');
@@ -202,7 +202,7 @@ describe('revealing a comment', () => {
     expect(captured.scrolled).toBe(1);
 
     window.history.replaceState(null, '', '#/recipes/stir-fry.md#shopping-list');
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await Promise.resolve();
 
     displaced = true;
     vi.advanceTimersByTime(RETRY_MS * 4);

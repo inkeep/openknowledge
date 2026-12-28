@@ -3,7 +3,7 @@ import { isClassNameAttribute } from '../jsx.mjs';
 
 const URL = docsUrl('no-hand-rolled-spinner');
 
-const MESSAGE = `Hand-rolled loading spinner. Use \`<Spinner />\` from \`@/components/ui/spinner\` so reduced motion and the accessible name come for free — pass \`icon\` to keep a meaningful glyph, \`aria-hidden\` when a wrapper already announces the state. See ${URL}`;
+const MESSAGE = `Hand-rolled loading spinner. Use \`<Spinner />\` from \`@/components/ui/spinner\` so reduced motion comes for free. Pass \`icon\` to keep a meaningful glyph, and \`aria-label\` when it stands alone. A \`Button\` that is working takes \`pending\`. See ${URL}`;
 
 const ANIMATE_SPIN = /\banimate-spin\b/;
 
@@ -12,7 +12,7 @@ export const noHandRolledSpinner = {
     type: 'problem',
     docs: {
       description:
-        'Loading spinners come from the Spinner primitive so reduced-motion support and the accessible name are inherited.',
+        'Loading spinners come from the Spinner primitive so reduced-motion support is inherited.',
       url: URL,
     },
   },

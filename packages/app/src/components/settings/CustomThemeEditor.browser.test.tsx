@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/base-button';
 import { DEFAULT_CUSTOM_SCHEME } from '@/lib/color-themes';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { useSavedThemes } from '@/lib/saved-themes-client';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { ColorThemesDisclosure } from './ColorThemesDisclosure';
 import { CustomThemeEditor } from './CustomThemeEditor';
@@ -69,14 +69,9 @@ async function renderEditor() {
 
 async function renderEditorInGallery() {
   const h = mountThemes(
-    <SettingsSectionForm
-      entry="appearance.themes"
-      location="Preferences"
-      open={() => {}}
-      values={{}}
-    >
+    <SettingsRowsSection entry="appearance.themes" location="Preferences" open={() => {}}>
       <ColorThemesDisclosure />
-    </SettingsSectionForm>,
+    </SettingsRowsSection>,
   );
   await userEvent.click(screen.getByRole('button', { name: 'Change color themes' }));
   return { ...h, editor: await editActive() };

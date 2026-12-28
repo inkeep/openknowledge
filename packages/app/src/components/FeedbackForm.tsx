@@ -299,7 +299,7 @@ export const FeedbackForm = ({
             <Button
               type="submit"
               size={compact ? 'sm' : 'default'}
-              disabled={form.formState.isSubmitting}
+              pending={form.formState.isSubmitting}
             >
               {form.formState.isSubmitting ? <Trans>Sending</Trans> : <Trans>Send</Trans>}
             </Button>

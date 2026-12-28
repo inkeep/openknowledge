@@ -2,6 +2,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-n
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { userEvent as browserUserEvent } from 'vitest/browser';
 import type { GraphNodeSelection } from '@/components/graph-view-utils';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -194,8 +195,13 @@ test('creating a graph target waits for creation before registering and opening 
       ready = onReady;
     }),
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
-  expect(create).toHaveBeenCalledWith({ path: 'docs/New.md' });
+  const createButton = screen.getByRole('button', { name: 'Create page' });
+  createButton.focus();
+  await browserUserEvent.keyboard('{Enter}');
+  expect(createButton).toHaveFocus();
+  expect(createButton).toHaveAttribute('aria-busy', 'true');
+  await browserUserEvent.keyboard('{Enter}');
+  expect(create).toHaveBeenCalledExactlyOnceWith({ path: 'docs/New.md' });
   expect(addPage).not.toHaveBeenCalled();
   expect(destination).not.toHaveBeenCalled();
   expect(window.location.hash).toBe('#/docs/Active.md');

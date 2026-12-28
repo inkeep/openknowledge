@@ -4021,6 +4021,9 @@ msgstr "Проверка адреса"
 msgid "Checking this brain"
 msgstr "Проверка этого мозга"
 
+msgid "Checking what deleting your account changes"
+msgstr "Проверка того, что изменится после удаления вашего аккаунта"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "Проверка применения {count, plural, one {# изменения} few {# изменений} many {# изменений} other {# изменения}}"
 
@@ -9441,6 +9444,9 @@ msgstr "Загрузка"
 msgid "Loading {fileName}"
 msgstr "Загрузка файла {fileName}"
 
+msgid "Loading access"
+msgstr "Загрузка прав доступа"
+
 msgid "Loading agents…"
 msgstr "Загрузка агентов…"
 
@@ -9498,6 +9504,9 @@ msgstr "Загрузка уведомлений"
 msgid "Loading OpenKnowledge skills"
 msgstr "Загрузка навыков OpenKnowledge"
 
+msgid "Loading page name"
+msgstr "Загрузка названия страницы"
+
 msgid "Loading pages"
 msgstr "Загрузка страниц"
 
@@ -9516,6 +9525,9 @@ msgstr "Загрузка популярных навыков"
 msgid "Loading preview"
 msgstr "Загрузка предпросмотра"
 
+msgid "Loading sign-in options"
+msgstr "Загрузка вариантов входа"
+
 msgid "Loading skills"
 msgstr "Загрузка навыков"
 
@@ -9530,6 +9542,9 @@ msgstr "Загрузка чата"
 
 msgid "Loading timeline history"
 msgstr "Загрузка хронологии"
+
+msgid "Loading workspace setup"
+msgstr "Загрузка настройки рабочего пространства"
 
 msgid "Loading your reports"
 msgstr "Загрузка отчётов"

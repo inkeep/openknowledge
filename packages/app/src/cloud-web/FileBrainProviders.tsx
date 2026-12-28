@@ -3,7 +3,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter, useRouterState } from '@tanstack/react-router';
+import { useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
 import { BrainProviders } from '@/App';
 import {
@@ -15,7 +15,7 @@ import {
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { showSoleDocument } from '@/editor/page-list-cache';
 import type { ReadOnlyRejection } from '@/editor/read-only-document';
-import { brainAddressOfRoute, routeOfBrainAddress } from '@/lib/app-route';
+import { routeOfBrainAddress } from '@/lib/app-route';
 import { recheckBrainAccess } from '@/lib/brain-admission';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
@@ -25,6 +25,7 @@ import {
   canonicalDocRouteHash,
   docPathFromHash,
   hashFromDocPath,
+  replaceHashWithoutNavigation,
 } from '@/lib/doc-hash';
 import { pageTitleOf } from '@/lib/listed-entry';
 import { useSyncStatus } from '@/presence/use-sync-status';
@@ -149,7 +150,6 @@ export function FileBrainProviders({
   const binding = useRef<{ path: DocumentPath; brainId: string; documentId: string } | null>(
     entered === undefined ? null : entered.locator,
   );
-  const router = useRouter();
   const queryKey = [accountQueryPrefix(access.principalId), 'file-view', workspace, brain, path];
   const file = useQuery({
     queryKey,
@@ -229,10 +229,7 @@ export function FileBrainProviders({
       documentId: locator.documentId,
     };
     const anchor = anchorFromHash(routeOfBrainAddress(brainPath, window.location));
-    void router.navigate({
-      href: brainAddressOfRoute(brainPath, hashFromDocPath(locator.path, anchor)),
-      replace: true,
-    });
+    replaceHashWithoutNavigation(hashFromDocPath(locator.path, anchor), 'permanent');
   }
   const followObservedRename = useEffectEvent(followRename);
   const observedRename =
@@ -248,8 +245,8 @@ export function FileBrainProviders({
     if (file.data?.locator.path !== path) return;
     const canonical = canonicalDocRouteHash(route);
     if (canonical === null || canonical === route) return;
-    void router.navigate({ href: brainAddressOfRoute(brainPath, canonical), replace: true });
-  }, [file.data, path, route, brainPath, router]);
+    replaceHashWithoutNavigation(canonical, 'permanent');
+  }, [file.data, path, route]);
   const [pageTrace] = useState(openFileConnectionTrace);
   const [lookupTracker] = useState(() =>
     trackFileConnection<FileLookupLabel, 'derived', FileLookupRefusalCause>(

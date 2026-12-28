@@ -1041,7 +1041,7 @@ describe('App runtime wiring', () => {
 
   test('an address change to the document already open shows a hidden editor unless the workspace wrote it', async () => {
     activeTarget = { kind: 'doc', target: 'page-a.md', documentPath: 'page-a.md' };
-    setHash('#/page-a.md');
+    setHash('#/page-b.md');
     renderApp();
     await Promise.resolve();
     __resetPaneVisibilityStoreForTests();
@@ -1049,10 +1049,15 @@ describe('App runtime wiring', () => {
     paneVisibilityStore.subscribeRequests((request) => requests.push(request));
 
     noteWorkspaceHashWrite('#/page-a.md');
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    setHash('#/page-a.md');
+    await Promise.resolve();
     expect(requests).toEqual([]);
 
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    setHash('#/page-b.md');
+    await Promise.resolve();
+    requests.length = 0;
+    setHash('#/page-a.md');
+    await Promise.resolve();
     expect(requests).toEqual([{ pane: 'editor', open: true }]);
     expect(openTargetTransitionMock).toHaveBeenCalledWith(
       { kind: 'doc', target: 'page-a.md', documentPath: 'page-a.md' },

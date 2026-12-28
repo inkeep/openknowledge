@@ -1,6 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
-import type { FieldPathByValue, FieldValues } from 'react-hook-form';
 import { Field, FieldLabel } from '@/components/ui/base-field';
 import { Switch } from '@/components/ui/base-switch';
 import {
@@ -13,20 +12,16 @@ import {
   SettingsSearchedText,
   SettingsViewOnlyRow,
 } from './settings-action-row';
-import { useSettingsPick } from './settings-choice-field';
 import { SettingsRowControl, SettingsRowDescription, viewOnlyStatus } from './settings-row';
 import { SettingsFieldNote } from './settings-row-note';
 import type { SettingsRowWrite } from './settings-row-write';
 import { SettingsViewOnlySwitch } from './settings-view-only-focus';
 
-export type SettingsSwitchRowBodyProps<
-  TValues extends FieldValues,
-  TIntent,
-  TRead,
-> = SettingsRowName & SwitchRowBodyShape<TValues, TIntent, TRead>;
+export type SettingsSwitchRowBodyProps<TIntent, TRead> = SettingsRowName &
+  SwitchRowBodyShape<TIntent, TRead>;
 
-interface SwitchRowBodyShape<TValues extends FieldValues, TIntent, TRead> {
-  readonly name: FieldPathByValue<TValues, boolean>;
+interface SwitchRowBodyShape<TIntent, TRead> {
+  readonly value: boolean;
   readonly icon?: ReactNode;
   readonly description?: ReactNode;
   readonly badge?: ReactNode;
@@ -37,8 +32,8 @@ interface SwitchRowBodyShape<TValues extends FieldValues, TIntent, TRead> {
   readonly intent: (value: boolean) => TIntent;
 }
 
-export function SettingsSwitchRowBody<TValues extends FieldValues, TIntent, TRead>(
-  props: SettingsSwitchRowBodyProps<TValues, TIntent, TRead>,
+export function SettingsSwitchRowBody<TIntent, TRead>(
+  props: SettingsSwitchRowBodyProps<TIntent, TRead>,
 ) {
   return (
     <SettingsSearchRow entry={props.entry}>
@@ -47,27 +42,18 @@ export function SettingsSwitchRowBody<TValues extends FieldValues, TIntent, TRea
   );
 }
 
-function SwitchRowBody<TValues extends FieldValues, TIntent, TRead>(
-  props: SettingsSwitchRowBodyProps<TValues, TIntent, TRead>,
-) {
-  const { name, entry, icon, badge, description, note, write, viewOnly, intent } = props;
+function SwitchRowBody<TIntent, TRead>(props: SettingsSwitchRowBodyProps<TIntent, TRead>) {
+  const { value, entry, icon, badge, description, note, write, viewOnly, intent } = props;
   const readOnly = props.readOnly ?? false;
   const { t } = useLingui();
   const text = useSettingsRowName(props);
   const label = text.label;
   const shownDescription = description ?? text.description;
-  const { value, committed, pick, onBlur, ref, status } = useSettingsPick<
-    TValues,
-    boolean,
-    TIntent,
-    TRead
-  >({
-    name,
-    write,
-    viewOnly,
-    intent,
-    confirmation: (on) => (on ? t`${label} turned on` : t`${label} turned off`),
-  });
+  const flip = (on: boolean) => {
+    write.commit(intent(on), {
+      confirmation: on ? t`${label} turned on` : t`${label} turned off`,
+    });
+  };
 
   const shownLabel =
     badge === undefined && icon === undefined ? (
@@ -87,9 +73,9 @@ function SwitchRowBody<TValues extends FieldValues, TIntent, TRead>(
           entry={entry}
           label={shownLabel}
           description={shownDescription}
-          value={committed === true ? t`On` : t`Off`}
+          value={value ? t`On` : t`Off`}
           note={note}
-          status={viewOnlyStatus(status)}
+          status={viewOnlyStatus(write.status)}
         />
       }
       editable={
@@ -97,13 +83,11 @@ function SwitchRowBody<TValues extends FieldValues, TIntent, TRead>(
           <SettingsActionRow
             entry={entry}
             action={
-              <SettingsRowControl status={status}>
+              <SettingsRowControl status={write.status}>
                 <Switch
-                  checked={value === true}
-                  onCheckedChange={readOnly ? undefined : pick}
+                  checked={value}
+                  onCheckedChange={readOnly ? undefined : flip}
                   aria-readonly={readOnly || undefined}
-                  onBlur={onBlur}
-                  inputRef={ref}
                 />
               </SettingsRowControl>
             }

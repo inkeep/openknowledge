@@ -948,7 +948,7 @@ test.each(['running', 'could-not-start'] as const)(
       await userEvent.keyboard('{Tab}');
       const returned = screen.getByRole('button', { name: 'Try again' });
       expect(returned).toHaveFocus();
-      expect(returned.getAttribute('aria-disabled')).toBe('false');
+      expect(returned).not.toHaveAttribute('aria-disabled', 'true');
       await userEvent.keyboard('{Enter}');
       expect(calls).toEqual(['start', 'show-log []', 'start']);
       await expectNotice(down);

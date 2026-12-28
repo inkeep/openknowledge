@@ -77,6 +77,7 @@ export function NoticeIcon(
     | { kind: 'avatar'; children: ReactNode }
     | { kind: 'mascot'; busy?: boolean; children: ReactNode },
 ) {
+  const { _ } = useLingui();
   if (props.kind === 'mascot') return <MascotIcon busy={props.busy}>{props.children}</MascotIcon>;
   let glyph: ReactNode;
   if (props.kind === 'avatar') glyph = props.children;
@@ -89,7 +90,7 @@ export function NoticeIcon(
     glyph = (
       <Spinner
         className="size-[18px] text-muted-foreground"
-        {...(props.decorative && { role: undefined, 'aria-label': undefined, 'aria-hidden': true })}
+        aria-label={props.decorative ? undefined : _(msg`Loading`)}
       />
     );
   else {
@@ -180,26 +181,20 @@ export function NoticeActionControl({
       size="sm"
       variant={variant}
       className={NOTICE_ACTION_CLASS}
-      disabled={action.busy}
-      focusableWhenDisabled={action.busy}
+      pending={action.busy}
       aria-label={action.ariaLabel?.(_)}
-      aria-busy={action.busy}
       onClick={(event) => {
         buttonProps?.onClick?.(event);
         action.onSelect(event.currentTarget);
         complete();
       }}
     >
-      {action.busy ? (
-        <Spinner aria-hidden="true" data-icon="inline-start" />
-      ) : (
-        action.kind === 'retry' && <RotateCw aria-hidden="true" data-icon="inline-start" />
-      )}
+      {action.kind === 'retry' && <RotateCw aria-hidden="true" data-icon="inline-start" />}
       <span className="min-w-0">{label}</span>
-      {!action.busy && action.kind === 'page' && (
+      {action.kind === 'page' && (
         <ChevronRight aria-hidden="true" data-icon="inline-end" className="rtl:-scale-x-100" />
       )}
-      {!action.busy && action.kind === 'leave-app' && (
+      {action.kind === 'leave-app' && (
         <ArrowUpRight aria-hidden="true" data-icon="inline-end" className="rtl:-scale-x-100" />
       )}
     </Button>

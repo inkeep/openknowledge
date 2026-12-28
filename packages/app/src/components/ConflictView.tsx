@@ -15,7 +15,6 @@ import { UnresolvedFile } from '@pierre/diffs';
 import { type ReactNode, useEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { useConflictFooterHeightVar } from '@/hooks/use-conflict-footer-height';
 import { okPierreTheme } from '@/lib/pierre-theme';
 import type { ConflictSnapshot } from './conflict-history';
@@ -522,8 +521,7 @@ export function ConflictView({
           <Button
             type="button"
             size="sm"
-            disabled={saving}
-            aria-busy={saving || undefined}
+            pending={saving}
             onClick={() => {
               if (applyingRef.current) return;
               applyingRef.current = true;
@@ -534,7 +532,6 @@ export function ConflictView({
               });
             }}
           >
-            {saving ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
             {applyLabel ?? t`Apply changes`}
           </Button>
         )}

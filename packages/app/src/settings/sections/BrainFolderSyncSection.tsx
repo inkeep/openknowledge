@@ -30,7 +30,6 @@ import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
 import { FolderSyncProgress } from '@/components/FolderSyncProgress';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import { useBackgroundHostIconPlace } from '@/lib/background-host-status';
 import { getCloudBrain } from '@/lib/brain-capabilities';
@@ -43,6 +42,7 @@ import {
   useReadableCloudFolderState,
 } from '@/lib/cloud-folder-state';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { useHandFocusOn } from '@/lib/focus-return';
 import {
   type FolderLinkStatus,
   type FolderNotFoundCause,
@@ -338,7 +338,6 @@ function FolderSync({
   const stopTrigger = useRef<HTMLButtonElement>(null);
   const replaceTrigger = useRef<HTMLButtonElement>(null);
   const checkTrigger = useRef<HTMLButtonElement>(null);
-  const restartFocused = useRef(false);
   const noticeFocused = useRef(false);
 
   const setup = useFolderSetupWrite(bridge.cloud, brainUrl, hold);
@@ -378,13 +377,8 @@ function FolderSync({
   const notLinkedRowStatus = stopSyncing.status === 'saved' ? 'saved' : 'idle';
   const noticeStatus = attempted === 'check' ? checkStatus : pickStatus;
   const restart = state == null ? null : cloudFolderRestartAction(state);
-  const offersRestart = restart !== null;
 
-  useEffect(() => {
-    if (offersRestart || !restartFocused.current) return;
-    restartFocused.current = false;
-    folderAction.current?.focus();
-  }, [offersRestart]);
+  const restartRef = useHandFocusOn(() => folderAction.current?.focus());
 
   useEffect(() => {
     if (notFound !== null || busy || !noticeFocused.current) return;
@@ -481,21 +475,14 @@ function FolderSync({
   const restartButton =
     restart === null ? null : (
       <Button
+        ref={restartRef}
         variant="outline-mono"
         size="sm"
-        disabled={busy || retrying}
-        focusableWhenDisabled={retrying}
-        aria-busy={retrying}
+        pending={retrying}
+        disabled={busy}
         data-testid="cloud-folder-retry"
         onClick={restartFolder}
-        onFocus={() => {
-          restartFocused.current = true;
-        }}
-        onBlur={() => {
-          restartFocused.current = false;
-        }}
       >
-        {retrying ? <Spinner aria-hidden="true" /> : null}
         <span>
           {restart === 'retry-now' ? (
             <Trans>Retry now</Trans>
@@ -539,12 +526,10 @@ function FolderSync({
                       <Button
                         ref={folderAction}
                         size="sm"
+                        pending={changing}
                         disabled={busy}
-                        focusableWhenDisabled={changing}
-                        aria-busy={changing}
                         onClick={() => choose('change')}
                       >
-                        {changing ? <Spinner aria-hidden="true" /> : null}
                         <span>
                           <Trans>Choose new folder</Trans>
                         </span>
@@ -640,12 +625,10 @@ function FolderSync({
                             ref={folderAction}
                             variant="outline-mono"
                             size="sm"
+                            pending={changing}
                             disabled={busy}
-                            focusableWhenDisabled={changing}
-                            aria-busy={changing}
                             onClick={() => choose('change')}
                           >
-                            {changing ? <Spinner aria-hidden="true" /> : null}
                             <span>
                               <Trans>Change folder</Trans>
                             </span>
@@ -672,13 +655,11 @@ function FolderSync({
                         <Button
                           ref={checkTrigger}
                           size="sm"
+                          pending={check.kind === 'pending'}
                           disabled={busy}
-                          focusableWhenDisabled={check.kind === 'pending'}
-                          aria-busy={check.kind === 'pending'}
                           onClick={() => checkAgain(expect)}
                           {...noticeFocus}
                         >
-                          {check.kind === 'pending' ? <Spinner aria-hidden="true" /> : null}
                           <span>
                             <Trans>Check again</Trans>
                           </span>
@@ -688,13 +669,11 @@ function FolderSync({
                         ref={folderAction}
                         variant={expect === null ? 'default' : 'outline-mono'}
                         size="sm"
+                        pending={locating}
                         disabled={busy}
-                        focusableWhenDisabled={locating}
-                        aria-busy={locating}
                         onClick={() => choose('locate')}
                         {...noticeFocus}
                       >
-                        {locating ? <Spinner aria-hidden="true" /> : null}
                         <span>
                           <Trans>Locate folder</Trans>
                         </span>
@@ -710,7 +689,7 @@ function FolderSync({
                           <div className="flex flex-wrap items-center justify-end gap-2">
                             <Button
                               size="sm"
-                              disabled={commands.busy}
+                              pending={commands.busy}
                               data-testid="cloud-folder-repair-confirm"
                               onClick={repairFolder}
                             >

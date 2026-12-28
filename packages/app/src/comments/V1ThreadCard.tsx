@@ -533,6 +533,7 @@ function MessageView({
                     composer.state.kind === 'queued' ||
                     Boolean(recovery.setAside)
                   }
+                  focusableWhenDisabled={composer.inFlight}
                   onClick={() => void save()}
                 >
                   <Trans>Save</Trans>

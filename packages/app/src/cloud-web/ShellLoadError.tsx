@@ -1,17 +1,11 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RotateCcwIcon } from 'lucide-react';
-import {
-  type MouseEventHandler,
-  type ReactNode,
-  useEffectEvent,
-  useId,
-  useLayoutEffect,
-  useRef,
-} from 'react';
+import { type MouseEventHandler, type ReactNode, useId } from 'react';
 import { AppUpdateAction, AppUpdateMenuItem } from '@/components/AppUpdateRequiredBanner';
 import { Button } from '@/components/ui/base-button';
 import { DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
 import { CLOUD_UNAVAILABLE_OFFLINE_MESSAGE } from '@/lib/cloud-connection-copy';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { cn } from '@/lib/utils';
 import { useSettingsSearchFailed } from '@/settings/search/settings-search';
 import { useQueryOnline } from './shell-data';
@@ -50,20 +44,13 @@ export function ShellLoadError({
   message: ReactNode;
   guidance?: AppUpdateGuidance;
   onRetry: MouseEventHandler<HTMLButtonElement>;
-  onFocusedRetryLeave?: (button: HTMLButtonElement) => void;
+  onFocusedRetryLeave?: () => void;
   worksOffline?: boolean;
   className?: string;
 }) {
   useSettingsSearchFailed();
   const online = useQueryOnline() || worksOffline;
-  const retry = useRef<HTMLButtonElement>(null);
-  const notifyLeave = useEffectEvent((button: HTMLButtonElement) => onFocusedRetryLeave?.(button));
-  useLayoutEffect(() => {
-    const button = retry.current;
-    return () => {
-      if (button && button.ownerDocument.activeElement === button) notifyLeave(button);
-    };
-  }, []);
+  const retry = useHandFocusOn(() => onFocusedRetryLeave?.());
   return (
     <div
       data-slot="shell-load-error"

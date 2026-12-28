@@ -64,13 +64,7 @@ function CouldNotStartNotice({ announce }: { announce: Announce }) {
       <AnnounceText text={notice} announce={announce} />
       <AlertTitle>{notice}</AlertTitle>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button
-          variant="outline-mono"
-          size="sm"
-          disabled={attempt === 'starting'}
-          focusableWhenDisabled
-          onClick={start}
-        >
+        <Button variant="outline-mono" size="sm" pending={attempt === 'starting'} onClick={start}>
           <Trans>Try again</Trans>
         </Button>
         <Button

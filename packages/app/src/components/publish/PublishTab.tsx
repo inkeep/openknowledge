@@ -300,7 +300,7 @@ function SiteAccessBody({
           onRetry();
         }}
       >
-        {access.retrying ? <Spinner aria-hidden="true" className="size-3" /> : null}
+        {access.retrying ? <Spinner className="size-3" /> : null}
         <span>
           <Trans>Try again</Trans>
         </span>
@@ -465,7 +465,7 @@ export function PublishTab({
             >
               {primary.kind === 'publishing' ? (
                 <>
-                  <Spinner aria-hidden="true" className="size-4" />{' '}
+                  <Spinner className="size-4" />{' '}
                   <span>
                     <Trans>Publishing</Trans>
                   </span>
@@ -564,22 +564,10 @@ export function UnpublishConfirm({
           type="button"
           variant="destructive"
           onClick={() => void confirm()}
-          aria-disabled={submitting || undefined}
-          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          pending={submitting}
           data-testid="unpublish-confirm"
         >
-          {submitting ? (
-            <>
-              <Spinner aria-hidden="true" className="size-4" />{' '}
-              <span>
-                <Trans>Unpublishing</Trans>
-              </span>
-            </>
-          ) : (
-            <span>
-              <Trans>Unpublish</Trans>
-            </span>
-          )}
+          <span>{submitting ? <Trans>Unpublishing</Trans> : <Trans>Unpublish</Trans>}</span>
         </Button>
       </DialogFooter>
     </>

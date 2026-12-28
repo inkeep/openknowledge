@@ -123,10 +123,9 @@ function BackgroundHostState({
       <Button
         size="sm"
         variant="outline"
-        className="h-6 px-2 text-xs aria-disabled:opacity-50"
-        aria-disabled={startingAgain || undefined}
+        className="h-6 px-2 text-xs"
+        pending={startingAgain}
         onClick={() => {
-          if (startingAgain) return;
           setStartingAgain(true);
           void startBackgroundHost()
             .catch((error: unknown) => {

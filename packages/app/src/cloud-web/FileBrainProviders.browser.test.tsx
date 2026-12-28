@@ -10,9 +10,10 @@ import {
 } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
-import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { ReadOnlyDocument } from '@/editor/read-only-document';
+import { subscribeRoute } from '@/lib/app-route';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -20,12 +21,10 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { type FileAccess, presentedFileStateAt, setPresentedBrainAccess } from './file-access';
 
 const rig = vi.hoisted(() => ({
-  href: '/workspace/project/~/shared.md',
   ended: false,
   mounts: 0,
   sync: 'synced',
   activePath: undefined as string | undefined,
-  navigate: vi.fn(),
   live: undefined as ReadOnlyDocument | undefined,
   me: vi.fn(),
   resolve: vi.fn(),
@@ -33,11 +32,18 @@ const rig = vi.hoisted(() => ({
   known: undefined as Record<string, unknown> | undefined,
   reconnect: undefined as (() => void) | undefined,
 }));
-vi.mock('@tanstack/react-router', () => ({
-  useRouterState: () => rig.href,
-  useMatch: () => null,
-  useRouter: () => rig,
-}));
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    window.navigation.addEventListener('currententrychange', listener);
+    return () => window.navigation.removeEventListener('currententrychange', listener);
+  };
+  return {
+    ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+    useRouterState: () => useSyncExternalStore(subscribe, shownAddress),
+    useMatch: () => null,
+  };
+});
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
     activePath: rig.activePath ?? rig.live?.documentPath,
@@ -126,12 +132,27 @@ beforeAll(() => {
   );
 });
 
+function shownAddress(): string {
+  const { pathname, search, hash } = window.location;
+  return `${pathname}${search}${hash}`;
+}
+
+const runnerAddress = shownAddress();
+
+function showAddress(address: string): void {
+  act(() => window.history.replaceState(null, '', address));
+}
+
+beforeEach(() => {
+  switchBrainScope({ brainPath: '/workspace/project' });
+  showAddress('/workspace/project/~/shared.md');
+});
+
 afterEach(() => {
   cleanup();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
   vi.clearAllMocks();
-  rig.href = '/workspace/project/~/shared.md';
   rig.ended = false;
   rig.mounts = 0;
   rig.sync = 'synced';
@@ -139,6 +160,8 @@ afterEach(() => {
   rig.reconnect = undefined;
   rig.live = undefined;
   rig.known = undefined;
+  switchBrainScope({ brainPath: null });
+  window.history.replaceState(null, '', runnerAddress);
 });
 
 function mount(image: string | null = null) {
@@ -253,13 +276,11 @@ test('a page the entry check found is read again after the reader opens another 
     email: 'guest@example.test',
     image: null,
   };
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
-  rig.href = '/workspace/project/~/another.md';
-  refresh();
+  showAddress('/workspace/project/~/another.md');
   await waitFor(() => expect(rig.live?.documentPath).toBe('another.md'));
-  rig.href = '/workspace/project/~/shared.md';
-  refresh();
+  showAddress('/workspace/project/~/shared.md');
   await waitFor(() =>
     expect(rig.resolve).toHaveBeenCalledWith(
       { brainId: 'project', path: 'shared.md' },
@@ -321,7 +342,7 @@ test.each([
 });
 
 test('refusal clears the current document but cannot poison a different authorized file', async () => {
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
   expect(document.title).toBe(`shared · ${PRODUCT_NAME}`);
   const old = rig.live;
@@ -329,8 +350,7 @@ test('refusal clears the current document but cannot poison a different authoriz
   expect(document.title).toBe(PRODUCT_NAME);
   expect(screen.queryByText('Document')).toBeNull();
   expect(screen.getByText('Unavailable')).toBeTruthy();
-  rig.href = '/workspace/project/~/another.md';
-  refresh();
+  showAddress('/workspace/project/~/another.md');
   await screen.findByText('Document');
   act(() => old?.onRejected('doc-deleted'));
   expect(screen.queryByText('Unavailable')).toBeNull();
@@ -372,7 +392,8 @@ test('transient failures retry only after revalidating access', async () => {
 });
 
 test('a differently encoded address to a shared file is replaced with the canonical one once it opens', async () => {
-  rig.href = '/workspace/project/~/notes/Caf%c3%a9.md#launch%2dsteps';
+  showAddress('/workspace/project/~/notes/Caf%c3%a9.md#launch%2dsteps');
+  const entry = window.navigation.currentEntry?.key;
   mount();
   await screen.findByText('Document');
   expect(rig.resolve).toHaveBeenCalledWith(
@@ -380,39 +401,30 @@ test('a differently encoded address to a shared file is replaced with the canoni
     expect.anything(),
   );
   await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/notes/Caf%C3%A9.md#launch-steps',
-      replace: true,
-    }),
+    expect(shownAddress()).toBe('/workspace/project/~/notes/Caf%C3%A9.md#launch-steps'),
   );
-  expect(rig.navigate).toHaveBeenCalledTimes(1);
+  expect(window.navigation.currentEntry?.key).toBe(entry);
 });
 
 test('a differently encoded address visited again is replaced with the canonical one again', async () => {
-  rig.href = '/workspace/project/~/notes/Caf%c3%a9.md';
-  const view = mount();
+  showAddress('/workspace/project/~/notes/Caf%c3%a9.md');
+  mount();
   await screen.findByText('Document');
-  await waitFor(() => expect(rig.navigate).toHaveBeenCalledTimes(1));
-  rig.href = '/workspace/project/~/notes/Caf%C3%A9.md';
-  view.refresh();
-  rig.href = '/workspace/project/~/notes/Caf%c3%a9.md';
-  view.refresh();
-  await waitFor(() => expect(rig.navigate).toHaveBeenCalledTimes(2));
-  expect(rig.navigate).toHaveBeenLastCalledWith({
-    href: '/workspace/project/~/notes/Caf%C3%A9.md',
-    replace: true,
-  });
+  const canonical = '/workspace/project/~/notes/Caf%C3%A9.md';
+  await waitFor(() => expect(shownAddress()).toBe(canonical));
+  showAddress('/workspace/project/~/notes/Caf%c3%a9.md');
+  await waitFor(() => expect(shownAddress()).toBe(canonical));
 });
 
 test('a canonical address to a shared file is left as it is', async () => {
-  rig.href = '/workspace/project/~/notes/Caf%C3%A9.md#launch-steps';
+  showAddress('/workspace/project/~/notes/Caf%C3%A9.md#launch-steps');
   mount();
   await screen.findByText('Document');
-  expect(rig.navigate).not.toHaveBeenCalled();
+  expect(shownAddress()).toBe('/workspace/project/~/notes/Caf%C3%A9.md#launch-steps');
 });
 
 test('a guest at a page address asks for the file at that exact path, extension included', async () => {
-  rig.href = '/workspace/project/~/Q4%20roadmap.md';
+  showAddress('/workspace/project/~/Q4%20roadmap.md');
   mount();
   await screen.findByText('Document');
   expect(rig.resolve).toHaveBeenCalledWith(
@@ -422,7 +434,7 @@ test('a guest at a page address asks for the file at that exact path, extension 
 });
 
 test('a guest at an address without the extension asks for that literal path once and sees the refused page', async () => {
-  rig.href = '/workspace/project/~/Q4%20roadmap';
+  showAddress('/workspace/project/~/Q4%20roadmap');
   rig.resolve.mockImplementationOnce(() => refusedFileRequest());
   mount();
   await waitFor(() =>
@@ -434,22 +446,22 @@ test('a guest at an address without the extension asks for that literal path onc
   expect(screen.queryByText('Document')).toBeNull();
 });
 
-test('an authenticated socket rename replaces the URL without changing file identity', async () => {
+test('an authenticated socket rename replaces the URL without changing file identity or counting as the reader going somewhere', async () => {
   mount();
   await screen.findByText('Document');
+  const entry = window.navigation.currentEntry?.key;
+  const wentSomewhere = vi.fn();
+  onTestFinished(subscribeRoute(wentSomewhere));
   rig.get.mockResolvedValue({
     ...fileAnswer,
     id: 'shared-id',
     path: 'renamed.md',
   });
   act(() => rig.live?.onRenameRedirect('renamed.md'));
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/renamed.md',
-      replace: true,
-    }),
-  );
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/renamed.md'));
   expect(screen.queryByText('Unavailable')).toBeNull();
+  expect(window.navigation.currentEntry?.key).toBe(entry);
+  expect(wentSomewhere).not.toHaveBeenCalled();
 });
 
 test('a rename whose file lookup fails shows the file as unavailable with a retry instead of staying on the detached editor', async () => {
@@ -474,14 +486,14 @@ test('a rename whose file lookup still shows the page path offers retry and remo
     'could-not-connect',
   );
   expect(screen.queryByText('Document')).toBeNull();
-  expect(rig.navigate).not.toHaveBeenCalled();
+  expect(shownAddress()).toBe('/workspace/project/~/shared.md');
   act(() => screen.getByText('Unavailable').click());
   await screen.findByText('Document');
   await waitFor(() => expect(rig.mounts).toBe(2));
 });
 
 test('a rename keeps the authorized stable ID and never resolves a replacement by name', async () => {
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
   rig.resolve.mockResolvedValue({
     ...fileAnswer,
@@ -494,14 +506,7 @@ test('a rename keeps the authorized stable ID and never resolves a replacement b
     id: 'shared-id',
   });
   act(() => rig.live?.onRenameRedirect('renamed.md'));
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenLastCalledWith({
-      href: '/workspace/project/~/renamed.md',
-      replace: true,
-    }),
-  );
-  rig.href = '/workspace/project/~/renamed.md';
-  refresh();
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/renamed.md'));
   await screen.findByText('Document');
   expect(rig.live?.collaborationUrl).toContain('documentId=shared-id');
   expect(rig.resolve).toHaveBeenCalledTimes(1);
@@ -509,14 +514,14 @@ test('a rename keeps the authorized stable ID and never resolves a replacement b
 });
 
 test('disposed file callbacks cannot redirect another active file', async () => {
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
   const old = rig.live;
-  rig.href = '/workspace/project/~/another.md';
-  refresh();
+  showAddress('/workspace/project/~/another.md');
   await waitFor(() => expect(rig.live?.documentPath).toBe('another.md'));
-  act(() => old?.onRenameRedirect('renamed.md'));
-  expect(rig.navigate).not.toHaveBeenCalled();
+  rig.get.mockResolvedValue({ ...fileAnswer, path: 'renamed.md', id: 'shared-id' });
+  await act(async () => old?.onRenameRedirect('renamed.md'));
+  expect(shownAddress()).toBe('/workspace/project/~/another.md');
 });
 
 test('focus and disconnect recheck the stable ID without resolving a stale name', async () => {
@@ -544,7 +549,7 @@ test('a transient focus check keeps the editor and an account change removes it'
 });
 
 test('chained rename events retain the stable ID at each replacement URL', async () => {
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
   rig.get.mockResolvedValue({
     ...fileAnswer,
@@ -552,30 +557,13 @@ test('chained rename events retain the stable ID at each replacement URL', async
     path: 'intermediate.md',
   });
   act(() => rig.live?.onRenameRedirect('intermediate.md'));
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenLastCalledWith({
-      href: '/workspace/project/~/intermediate.md',
-      replace: true,
-    }),
-  );
-  rig.href = '/workspace/project/~/intermediate.md';
-  refresh();
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/intermediate.md'));
   await waitFor(() => expect(rig.live?.documentPath).toBe('intermediate.md'));
   rig.get.mockResolvedValue({ ...fileAnswer, id: 'shared-id', path: 'final.md' });
   act(() => rig.live?.onRenameRedirect('final.md'));
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenLastCalledWith({
-      href: '/workspace/project/~/final.md',
-      replace: true,
-    }),
-  );
-  rig.href = '/workspace/project/~/final.md';
-  refresh();
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/final.md'));
   await waitFor(() => expect(rig.live?.documentPath).toBe('final.md'));
-  expect(rig.navigate).toHaveBeenLastCalledWith({
-    href: '/workspace/project/~/final.md',
-    replace: true,
-  });
+  expect(shownAddress()).toBe('/workspace/project/~/final.md');
   expect(rig.live?.collaborationUrl).toContain('documentId=shared-id');
   expect(rig.resolve).toHaveBeenCalledTimes(1);
 });
@@ -624,7 +612,7 @@ test('a terminal refusal synchronously rejects a stale rename callback', async (
     old?.onRejected('resident-limit');
     old?.onRenameRedirect('renamed.md');
   });
-  expect(rig.navigate).not.toHaveBeenCalled();
+  expect(shownAddress()).toBe('/workspace/project/~/shared.md');
   expect(screen.queryByText('Document')).toBeNull();
   expect(screen.getByText('Unavailable').getAttribute('data-reason')).toBe('refused');
 });
@@ -651,7 +639,7 @@ test.each(['disconnect', 'focus'] as const)(
 );
 
 test('an HTTP stable-ID check follows a rename missed while disconnected', async () => {
-  const { refresh } = mount();
+  mount();
   await screen.findByText('Document');
   rig.get.mockResolvedValue({
     ...fileAnswer,
@@ -661,14 +649,7 @@ test('an HTTP stable-ID check follows a rename missed while disconnected', async
   await act(async () => {
     await rig.live?.onDisconnected();
   });
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/latest.md',
-      replace: true,
-    }),
-  );
-  rig.href = '/workspace/project/~/latest.md';
-  refresh();
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/latest.md'));
   await waitFor(() => expect(rig.live?.documentPath).toBe('latest.md'));
   expect(rig.live?.collaborationUrl).toContain('documentId=shared-id');
 });
@@ -695,7 +676,7 @@ test('a transient stable-ID outage keeps an admitted editor mounted', async () =
 });
 
 test('a definitive focus refusal stays refused across a later outage without retrying the revoked file', async () => {
-  const { client, refresh } = mount();
+  const { client } = mount();
   await screen.findByText('Document');
   rig.get.mockImplementation(() => refusedFileRequest());
   await focusWindow(client);
@@ -707,8 +688,7 @@ test('a definitive focus refusal stays refused across a later outage without ret
   expect(screen.getByText('Unavailable').getAttribute('data-reason')).toBe('refused');
   expect(rig.get).toHaveBeenCalledTimes(probes);
   expect(rig.mounts).toBe(1);
-  rig.href = '/workspace/project/~/another.md';
-  refresh();
+  showAddress('/workspace/project/~/another.md');
   await screen.findByText('Document');
   expect(rig.live?.documentPath).toBe('another.md');
 });
@@ -731,39 +711,24 @@ test('account and file probes run concurrently and account mismatch wins over a 
   expect(screen.getByText('Unavailable').getAttribute('data-reason')).toBe('refused');
 });
 
-test('focus-detected rename carries its locator without a skeleton or an extra provider before navigation', async () => {
-  const { client, refresh } = mount();
+test('a rename found on focus moves to the new address with its locator, without a skeleton or an extra provider', async () => {
+  const { client } = mount();
   await screen.findByText('Document');
-  rig.get.mockResolvedValueOnce({
-    ...fileAnswer,
-    id: 'shared-id',
-    path: 'renamed.md',
-  });
-  await focusWindow(client);
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/renamed.md',
-      replace: true,
-    }),
-  );
-  expect(rig.mounts).toBe(1);
-  expect(rig.live?.documentPath).toBe('shared.md');
+  const renamed = { ...fileAnswer, id: 'shared-id', path: 'renamed.md' };
   const refreshAnswer = Promise.withResolvers<object>();
-  rig.get.mockReturnValue(refreshAnswer.promise);
-  rig.href = '/workspace/project/~/renamed.md';
-  refresh();
+  rig.get.mockResolvedValueOnce(renamed).mockReturnValue(refreshAnswer.promise);
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/renamed.md'));
   expect(screen.getByText('Document')).toBeTruthy();
   expect(screen.queryByText('Connecting')).toBeNull();
-  expect(rig.live?.documentPath).toBe('renamed.md');
+  await waitFor(() => expect(rig.live?.documentPath).toBe('renamed.md'));
   await waitFor(() => expect(rig.mounts).toBe(2));
-  await act(async () =>
-    refreshAnswer.resolve({
-      ...fileAnswer,
-      id: 'shared-id',
-      path: 'renamed.md',
-    }),
-  );
-  await waitFor(() => expect(rig.mounts).toBe(2));
+  await act(async () => refreshAnswer.resolve(renamed));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(rig.mounts).toBe(2);
 });
 
 test('a settled transient admission probe presents retry instead of claiming access was revoked', async () => {

@@ -11,7 +11,7 @@ import { type Notice, type ToastId, toast, toastId } from '@/lib/toast';
 import { ActorAvatar } from '@/notifications/InboxRow';
 import { NotificationSentence } from '@/notifications/notification-copy';
 import { entryRead, markNotificationsRead } from '@/notifications/notification-queries';
-import { openSharedFile, switchToBrain } from './brain-switch';
+import { switchToBrain } from './brain-switch';
 import type { ArrivedEntry } from './new-notifications';
 import { openBellPage } from './open-bell-page';
 import { shellNotificationsSource, type shellQueries, useSignedInAccount } from './shell-data';
@@ -107,7 +107,7 @@ function WorkspaceNotificationToasts({
       });
     };
     if (destination.kind === 'shared-file') {
-      void openSharedFile(router, {
+      void switchToBrain(router, {
         ...destination.target,
         name: destination.name,
         focus: 'stay',

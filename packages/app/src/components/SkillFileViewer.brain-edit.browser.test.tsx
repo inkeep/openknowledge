@@ -97,7 +97,7 @@ async function editAndSave(text: string) {
   const source = await screen.findByRole('textbox', { name: 'Script source' });
   fireEvent.change(source, { target: { value: text } });
   const save = screen.getByRole('button', { name: 'Save' });
-  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'false'));
   fireEvent.click(save);
   return save;
 }
@@ -110,7 +110,10 @@ describe('a script in a project skill opened in Skills Studio', () => {
     const source = await screen.findByRole('textbox', { name: 'Script source' });
     fireEvent.change(source, { target: { value: 'console.log("two");\n' } });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false),
+      expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      ),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -196,7 +199,7 @@ describe('a script in a project skill opened in Skills Studio', () => {
 
     const reload = await screen.findByRole('button', { name: 'Discard edits and reload' });
     expect(screen.getByRole('alert').textContent).toContain('your edits were not saved');
-    expect(save.hasAttribute('disabled')).toBe(true);
+    expect(save).toHaveAttribute('aria-disabled', 'true');
 
     const LATEST = 'console.log("latest");\n';
     loaded.mockImplementation(async () => ({ ok: true, text: LATEST, storedFile: undefined }));
@@ -210,7 +213,7 @@ describe('a script in a project skill opened in Skills Studio', () => {
       return shown;
     });
     expect(screen.queryByRole('button', { name: 'Discard edits and reload' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.contains(reloaded)).toBe(true);
 
@@ -235,7 +238,7 @@ describe('a script in a project skill opened in Skills Studio', () => {
     rerender(<DraftKeptByTheEditorArea opening={2} />);
 
     expect(await screen.findByRole('button', { name: 'Discard edits and reload' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   test.each(['editor', 'viewer'] as const)(

@@ -6,7 +6,6 @@ import { type SignedInAccount, showSignedInAccount } from '@/cloud-web/shell-dat
 import { renderEntityName } from '@/components/entity-name';
 import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { REASON_COPY } from '@/lib/reason-copy';
@@ -362,12 +361,9 @@ function WrongFileInvitationAccount({
       actions={
         <Button
           onClick={() => switchAccount(account.id)}
-          disabled={switching}
-          focusableWhenDisabled
-          aria-busy={switching}
+          pending={switching}
           data-testid="file-invitation-switch-account"
         >
-          {switching ? <Spinner data-icon="inline-start" /> : null}
           <span>
             <Trans>Switch account</Trans>
           </span>

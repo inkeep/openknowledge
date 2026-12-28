@@ -896,18 +896,24 @@ describe('ReportBugDialog', () => {
     onTestFinished,
   }) => {
     const failure = 'zip destination not writable';
-    const log = installBridge({
-      create: () => Promise.resolve({ ok: false, error: failure }),
-    });
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    const log = installBridge({ create: () => creating.promise });
     toast.clearAll();
     renderWithI18n(<BaseToaster />);
     onTestFinished(() => toast.clearAll());
     await renderDialog();
 
     const dialog = page.getByRole('dialog', { name: 'Report a bug' });
-    await dialog.getByRole('button', { name: 'Create report' }).click();
+    const create = dialog.getByRole('button', { name: 'Create report' });
+    await create.click();
+    await expect.element(create).toHaveAttribute('aria-busy', 'true');
+    await browserUserEvent.keyboard('{Enter}');
+    expect(create.element()).toHaveFocus();
+    creating.resolve({ ok: false, error: failure });
 
     const alert = await screen.findByRole('alert');
+    expect(create.element()).toHaveFocus();
+    expect(log.createCalls).toHaveLength(1);
     expect(alert.textContent).toContain("Couldn't create the report");
     expect(alert.textContent).toContain(failure);
     expect(alert.textContent).toContain(

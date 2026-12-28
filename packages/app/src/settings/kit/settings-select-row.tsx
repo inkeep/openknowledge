@@ -1,6 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, useRef } from 'react';
-import type { FieldPathByValue, FieldValues } from 'react-hook-form';
 import { Field, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
@@ -17,7 +16,7 @@ import {
   SettingsSearchedText,
   SettingsViewOnlyRow,
 } from './settings-action-row';
-import { commitOnLeaving, useSettingsPick } from './settings-choice-field';
+import { commitOnLeaving, type HeldPick, useSettingsPick } from './settings-choice-field';
 import { SettingsRowControl, SettingsRowDescription, viewOnlyStatus } from './settings-row';
 import { SettingsFieldNote } from './settings-row-note';
 import type { SettingsRowWrite } from './settings-row-write';
@@ -41,8 +40,9 @@ function OptionText({ option }: { readonly option: SettingsSelectOption }) {
   );
 }
 
-export interface SettingsSelectRowBodyProps<TValues extends FieldValues, TIntent, TRead> {
-  readonly name: FieldPathByValue<TValues, string>;
+export interface SettingsSelectRowBodyProps<TIntent, TRead> {
+  readonly value: string;
+  readonly held?: HeldPick;
   readonly entry: SettingsSearchEntryId;
   readonly description?: string;
   readonly options: readonly SettingsSelectOption[];
@@ -56,8 +56,8 @@ export interface SettingsSelectRowBodyProps<TValues extends FieldValues, TIntent
   readonly confirmation?: (picked: string) => SettingsConfirmation;
 }
 
-export function SettingsSelectRowBody<TValues extends FieldValues, TIntent, TRead>(
-  props: SettingsSelectRowBodyProps<TValues, TIntent, TRead>,
+export function SettingsSelectRowBody<TIntent, TRead>(
+  props: SettingsSelectRowBodyProps<TIntent, TRead>,
 ) {
   return (
     <SettingsSearchRow entry={props.entry}>
@@ -66,8 +66,9 @@ export function SettingsSelectRowBody<TValues extends FieldValues, TIntent, TRea
   );
 }
 
-function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
-  name,
+function SelectRowBody<TIntent, TRead>({
+  value,
+  held,
   entry,
   description: givenDescription,
   options,
@@ -79,7 +80,7 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
   intent,
   onPick,
   confirmation,
-}: SettingsSelectRowBodyProps<TValues, TIntent, TRead>) {
+}: SettingsSelectRowBodyProps<TIntent, TRead>) {
   const { t } = useLingui();
   const text = useSettingsEntryText(entry);
   const label = text.label;
@@ -92,13 +93,9 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
     const option = optionOf(value);
     return option === undefined ? value : <OptionText option={option} />;
   };
-  const { value, committed, hold, commitHeld, onBlur, ref, status } = useSettingsPick<
-    TValues,
-    string,
-    TIntent,
-    TRead
-  >({
-    name,
+  const { shown, pick, hold, commitHeld } = useSettingsPick({
+    value,
+    held,
     write,
     viewOnly,
     intent,
@@ -107,10 +104,8 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
       const choice = optionOf(picked)?.label ?? picked;
       return t`${label} set to ${choice}`;
     },
-    onCommitted: ({ from, to }) => onPick?.({ from: typeof from === 'string' ? from : '', to }),
+    onCommitted: onPick,
   });
-  const shown = typeof value === 'string' ? value : '';
-  const saved = typeof committed === 'string' ? committed : '';
 
   return (
     <SettingsViewOnlySwitch
@@ -120,9 +115,9 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
           entry={entry}
           label={label}
           description={description}
-          value={textOf(saved)}
+          value={textOf(value)}
           note={note}
-          status={viewOnlyStatus(status)}
+          status={viewOnlyStatus(write.status)}
         />
       }
       editable={
@@ -130,13 +125,13 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
           <SettingsActionRow
             entry={entry}
             action={
-              <SettingsRowControl status={status}>
+              <SettingsRowControl status={write.status}>
                 <Select<string>
                   value={shown}
                   onValueChange={(next, details) => {
                     if (next === null) return;
-                    hold(next);
-                    if (details.reason === 'item-press') commitHeld();
+                    if (details.reason === 'item-press') pick(next);
+                    else hold(next);
                   }}
                   onOpenChange={(open, details) => {
                     if (open) return;
@@ -144,12 +139,10 @@ function SelectRowBody<TValues extends FieldValues, TIntent, TRead>({
                       commitHeld();
                     }
                   }}
-                  inputRef={ref}
                 >
                   <SelectTrigger
                     ref={commitOnLeaving(commitHeld, list)}
                     className="w-fit max-w-full min-w-48"
-                    onBlur={onBlur}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' && commitHeld()) event.preventDefault();
                     }}

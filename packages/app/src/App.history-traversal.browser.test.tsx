@@ -353,7 +353,7 @@ describe('history traversal and the preview tab slot', () => {
     expect(openTabIds()).toEqual(['page-a.md']);
   });
 
-  test('back to a doc opened as a preview reuses the preview slot, also when the app re-renders between the popstate and its hashchange', async () => {
+  test('back to a doc opened as a preview reuses the preview slot, also when the app re-renders during traversal', async () => {
     const view = render(<App />, { wrapper: AppProviders });
     for (const doc of ['page-a.md', 'page-b.md', 'page-c.md']) {
       clickDocRow(doc, true);

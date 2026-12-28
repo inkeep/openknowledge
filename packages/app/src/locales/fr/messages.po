@@ -4019,6 +4019,9 @@ msgstr "Vérification de l’URL"
 msgid "Checking this brain"
 msgstr "Vérification de ce cerveau"
 
+msgid "Checking what deleting your account changes"
+msgstr "Vérification de ce que change la suppression de votre compte"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "Vérification de l’application de {count, plural, one {# modification} many {# modifications} other {# modifications}}"
 
@@ -9439,6 +9442,9 @@ msgstr "Chargement"
 msgid "Loading {fileName}"
 msgstr "Chargement de {fileName}"
 
+msgid "Loading access"
+msgstr "Chargement des droits d’accès"
+
 msgid "Loading agents…"
 msgstr "Chargement des agents…"
 
@@ -9496,6 +9502,9 @@ msgstr "Chargement des notifications"
 msgid "Loading OpenKnowledge skills"
 msgstr "Chargement des compétences OpenKnowledge"
 
+msgid "Loading page name"
+msgstr "Chargement du nom de la page"
+
 msgid "Loading pages"
 msgstr "Chargement des pages"
 
@@ -9514,6 +9523,9 @@ msgstr "Chargement des compétences populaires"
 msgid "Loading preview"
 msgstr "Chargement de l'aperçu"
 
+msgid "Loading sign-in options"
+msgstr "Chargement des options de connexion"
+
 msgid "Loading skills"
 msgstr "Chargement des compétences"
 
@@ -9528,6 +9540,9 @@ msgstr "Chargement du chat"
 
 msgid "Loading timeline history"
 msgstr "Chargement de l'historique de la chronologie"
+
+msgid "Loading workspace setup"
+msgstr "Chargement de la configuration de l'espace de travail"
 
 msgid "Loading your reports"
 msgstr "Chargement de vos rapports"

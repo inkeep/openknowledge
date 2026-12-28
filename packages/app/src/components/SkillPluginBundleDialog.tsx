@@ -17,7 +17,6 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { Label } from '@/components/ui/base-label';
-import { Spinner } from '@/components/ui/spinner';
 import { useSkills } from '@/hooks/use-skills';
 import { useAddableSkillScopes } from '@/lib/device-skills';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
@@ -233,10 +232,10 @@ function OpenSkillPluginBundleDialog({
           {addScopes.map((scope) => (
             <Button
               key={scope}
+              pending={adding === scope}
               disabled={busy || selected.size === 0}
               onClick={() => void add(scope)}
             >
-              {adding === scope ? <Spinner aria-hidden="true" className="size-4" /> : null}
               <span>
                 {scope === 'project' ? (
                   adding === scope ? (

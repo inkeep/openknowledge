@@ -1,12 +1,13 @@
 import { PICKER_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { ModeCardArt } from '@/components/mode-card-art';
 import { COLOR_THEMES } from '@/lib/color-themes';
 import { paintForTheme, type SlotMode } from '@/lib/theme-paint';
 import { SettingsActionGroup } from './settings-action-row';
 import { type SettingsChoice, SettingsChoiceFieldBody } from './settings-choice-field';
-import type { SettingsFieldStatus } from './settings-row-write';
-import { SettingsSectionForm } from './settings-section';
+import type { SettingsFieldStatus, SettingsRowWrite } from './settings-row-write';
+import { SettingsRowsSection } from './settings-section';
 import { SettingsSectionLayout, SettingsSectionStack } from './settings-section-layout';
 import { type SettingsSelectOption, SettingsSelectRowBody } from './settings-select-row';
 import { SettingsSwitchRowBody } from './settings-switch-row';
@@ -36,48 +37,62 @@ function Preferences({
   readonly viewOnly: boolean;
   readonly note?: string;
 }) {
+  const [theme, setTheme] = useState('light');
+  const [language, setLanguage] = useState('system');
+  const [wordWrap, setWordWrap] = useState(true);
+  const [previewTabs, setPreviewTabs] = useState(false);
   const section = { viewOnly, location: 'Account settings', open: () => {} };
-  const row = { write: { commit: () => true, status, saving: false }, viewOnly, note };
+  const row = { viewOnly, note };
+  function writeTo<Value>(keep: (value: Value) => void): SettingsRowWrite<Value, void> {
+    return {
+      commit: (value) => {
+        keep(value);
+        return true;
+      },
+      status,
+      saving: false,
+    };
+  }
   return (
     <div className="max-w-xl">
       <SettingsSectionStack>
-        <SettingsSectionForm {...section} entry="appearance.themes" values={{ theme: 'light' }}>
+        <SettingsRowsSection {...section} entry="appearance.themes">
           <SettingsChoiceFieldBody
             {...row}
-            name="theme"
+            value={theme}
+            write={writeTo(setTheme)}
             entry="appearance.theme"
             choices={THEMES}
-            intent={(theme) => theme}
+            intent={(picked) => picked}
           />
-        </SettingsSectionForm>
-        <SettingsSectionForm
-          {...section}
-          entry="appearance.editor"
-          values={{ language: 'system', wordWrap: true, previewTabs: false }}
-        >
+        </SettingsRowsSection>
+        <SettingsRowsSection {...section} entry="appearance.editor">
           <SettingsActionGroup>
             <SettingsSelectRowBody
               {...row}
-              name="language"
+              value={language}
+              write={writeTo(setLanguage)}
               entry="appearance.language"
               options={LANGUAGES}
-              intent={(language) => language}
+              intent={(picked) => picked}
             />
             <SettingsSwitchRowBody
               {...row}
-              name="wordWrap"
+              value={wordWrap}
+              write={writeTo(setWordWrap)}
               entry="appearance.wordWrap"
               description="Wrap long lines in the markdown source editor"
               intent={(on) => on}
             />
             <SettingsSwitchRowBody
               {...row}
-              name="previewTabs"
+              value={previewTabs}
+              write={writeTo(setPreviewTabs)}
               entry="appearance.previewTabs"
               intent={(on) => on}
             />
           </SettingsActionGroup>
-        </SettingsSectionForm>
+        </SettingsRowsSection>
       </SettingsSectionStack>
     </div>
   );
@@ -87,7 +102,7 @@ const meta = {
   title: 'Settings kit/Rows',
   component: Preferences,
   subcomponents: {
-    SettingsSectionForm,
+    SettingsRowsSection,
     SettingsSectionLayout,
     SettingsSectionStack,
     SettingsChoiceFieldBody,

@@ -183,6 +183,26 @@ test('a saved value that cannot be used is explained at its setting, and its Res
   expect(screen.queryByText(UNUSABLE)).toBeNull();
 });
 
+test('a language typed right after its Reset is picked, without opening the list first', async () => {
+  const h = await openPersonalSettingsPage('Cloud web', {
+    'appearance.language': 'not a usable value',
+  });
+  const reset = await screen.findByRole('button', { name: 'Reset to default Language' });
+  reset.focus();
+  await h.user.keyboard('{Enter}');
+  await waitFor(() => expect(reset).not.toBeInTheDocument());
+  await h.settled();
+  const language = screen.getByRole('combobox', { name: 'Language' });
+  expect(language).toHaveFocus();
+  await waitFor(() =>
+    expect(screen.getByRole('option', { name: 'English', hidden: true })).toBeInTheDocument(),
+  );
+
+  await h.user.keyboard('e');
+
+  await waitFor(() => expect(language).toMatchTextContent('English'));
+});
+
 test('a Reset that is refused comes back inside its row and leaves focus on the control', async () => {
   const h = await openPersonalSettingsPage('Cloud web', { 'editor.wordWrap': 42 });
   const name = 'Reset to default Word wrap';

@@ -1,4 +1,11 @@
-import { type RefObject, useEffect, useEffectEvent, useRef } from 'react';
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 
 const ITEM_IDENTITY_ATTRIBUTE = 'data-item-path';
@@ -150,4 +157,29 @@ export function useDialogFocusReturn(
       return false;
     },
   };
+}
+
+type HandOn = (parent: HTMLElement | null) => void;
+
+export function useHandFocusOn(
+  handOn: HandOn,
+): (part: HTMLElement | null) => (() => void) | undefined {
+  const latest = useRef(handOn);
+  useLayoutEffect(() => {
+    latest.current = handOn;
+  });
+  const [ref] = useState(() => (part: HTMLElement | null) => {
+    if (part === null) return;
+    return () => {
+      const { ownerDocument, parentElement } = part;
+      if (!part.contains(ownerDocument.activeElement)) return;
+      latest.current(parentElement);
+      queueMicrotask(() => {
+        const focused = ownerDocument.activeElement;
+        if (part.isConnected || (focused !== null && focused !== ownerDocument.body)) return;
+        latest.current(parentElement);
+      });
+    };
+  });
+  return ref;
 }

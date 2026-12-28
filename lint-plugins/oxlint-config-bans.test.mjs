@@ -8,11 +8,13 @@ import {
   EDITOR_CACHE_IMPLEMENTATIONS,
   EDITOR_LIFECYCLE_FILES,
   HANDOFF_DISPATCH_HOMES,
+  HISTORY_OWNER,
   LOCAL_MENU_ACTION_BUS,
   PAGE_FUNCTION_MODULES,
   PLAYWRIGHT_SPECS,
   SERVER_BRIDGE_OBSERVER,
   SOURCE_POLISH_DIR,
+  STANDALONE_SIGN_IN,
 } from '../oxlint.config.ts';
 import { gitCleanEnv } from '../scripts/git-clean-env.mjs';
 import { PLAYWRIGHT_SPEC_GLOB } from './oxlint-config-bans.reads.mjs';
@@ -534,6 +536,70 @@ describe('app source listens for native menu actions only through the local bus'
 
   test('the bus file the exemption names exists in the tree', () => {
     expect(scopedFilesMissing([LOCAL_MENU_ACTION_BUS])).toEqual([]);
+  });
+});
+
+describe('the router and standalone sign-in own their histories', () => {
+  const SYNTAX = 'eslint-js(no-restricted-syntax)';
+  const [EDITOR_CACHE, TIPTAP_EDITOR] = EDITOR_LIFECYCLE_FILES;
+  const write = "window.history.replaceState(null, '', address);\n";
+  const run = lintAtProductionPaths({
+    'packages/app/src/lib/doc-hash.ts': [
+      "import { pushRoute, replaceRoute } from './app-route';",
+      "window.history.pushState(null, '', address);",
+      "history.replaceState(null, '', address);",
+      "window.history?.pushState?.(null, '', address);",
+      "window.history['replaceState'](null, '', address);",
+      'export const held = window.history.pushState;',
+      'export const state = window.history.state;',
+      'pushRoute(address);',
+      'replaceRoute(address);',
+      "router.history.push('/acme');",
+      'history.back();',
+      '',
+    ].join('\n'),
+    [HISTORY_OWNER]: `${write}export const off = bridge.onMenuAction(handler);\n`,
+    [STANDALONE_SIGN_IN]: `${write}export const off = bridge.onMenuAction(handler);\n`,
+    [LOCAL_MENU_ACTION_BUS]: write,
+    [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `export function ${name}() {}`).join('\n')}\n${write}`,
+    [TIPTAP_EDITOR]: write,
+    [`${SOURCE_POLISH_DIR}/view-plugin.ts`]: write,
+    'packages/app/src/App.browser.test.tsx': write,
+    'packages/app/src/lib/address.test-helper.ts': write,
+    'packages/app/tests/stress/history.e2e.ts': write,
+    'packages/desktop/src/preload/history.ts': write,
+  });
+  const historyFires = run.fires
+    .filter((fire) => fire.code === SYNTAX && fire.message.includes('lib/app-route.ts'))
+    .map((fire) => `${fire.file} ${fire.line}:${fire.column}`);
+
+  test('refuses any use of pushState or replaceState in app source outside app-route.ts, standalone sign-in and tests, the files with their own syntax bans included', () => {
+    expectLinted(run);
+    expect(historyFires).toEqual([
+      `${EDITOR_CACHE} 8:1`,
+      `${SOURCE_POLISH_DIR}/view-plugin.ts 1:1`,
+      `${TIPTAP_EDITOR} 1:1`,
+      'packages/app/src/lib/doc-hash.ts 2:1',
+      'packages/app/src/lib/doc-hash.ts 3:1',
+      'packages/app/src/lib/doc-hash.ts 4:1',
+      'packages/app/src/lib/doc-hash.ts 5:1',
+      'packages/app/src/lib/doc-hash.ts 6:21',
+      `${LOCAL_MENU_ACTION_BUS} 1:1`,
+    ]);
+  });
+
+  test('keeps the other app bans in both history owners', () => {
+    for (const file of [HISTORY_OWNER, STANDALONE_SIGN_IN]) {
+      expect(
+        run.fires
+          .filter((fire) => fire.code === SYNTAX && fire.file === file)
+          .map((fire) => `${fire.line}:${fire.column} ${fire.message.slice(0, 30)}`),
+      ).toEqual(['2:20 Subscribe to native menu actio']);
+    }
+  });
+
+  test('the files the exemption names exist in the tree', () => {
+    expect(scopedFilesMissing([HISTORY_OWNER, STANDALONE_SIGN_IN])).toEqual([]);
   });
 });
 

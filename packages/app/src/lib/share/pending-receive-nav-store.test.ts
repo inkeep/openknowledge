@@ -1,15 +1,13 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   type ResolvedNavigationTarget,
   resolveNavigationTarget,
 } from '@/components/navigation-targets';
 import {
-  createPendingReceiveNavStore,
   hashSelectsPendingNav,
   matchesShareReceiveMiss,
   type PendingReceiveNav,
-  type PendingReceiveNavStore,
 } from './pending-receive-nav-store';
 
 const DOC_NAV: PendingReceiveNav = { kind: 'doc', path: storedDocumentPath('notes/plan.md') };
@@ -86,84 +84,5 @@ describe('hashSelectsPendingNav', () => {
     const rootNav: PendingReceiveNav = { kind: 'folder', path: '' };
     expect(hashSelectsPendingNav('#/', rootNav)).toBe(true);
     expect(hashSelectsPendingNav('#/somewhere', rootNav)).toBe(false);
-  });
-});
-
-describe('pendingReceiveNavStore lifecycle', () => {
-  let hashHandler: ((event: { oldURL: string }) => void) | null = null;
-  const stores: PendingReceiveNavStore[] = [];
-
-  beforeEach(() => {
-    hashHandler = null;
-    const fakeWindow = {
-      location: { hash: '' },
-      addEventListener: (type: string, fn: (event: { oldURL: string }) => void) => {
-        if (type === 'hashchange') hashHandler = fn;
-      },
-      removeEventListener: (type: string, fn: (event: { oldURL: string }) => void) => {
-        if (type === 'hashchange' && hashHandler === fn) hashHandler = null;
-      },
-    };
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow });
-  });
-
-  afterEach(() => {
-    for (const s of stores.splice(0)) s.dispose();
-    Reflect.deleteProperty(globalThis, 'window');
-  });
-
-  function freshStore(): PendingReceiveNavStore {
-    const s = createPendingReceiveNavStore();
-    stores.push(s);
-    return s;
-  }
-  function navigateTo(hash: string): void {
-    (window as unknown as { location: { hash: string } }).location.hash = hash;
-    hashHandler?.({ oldURL: '' });
-  }
-
-  test('arm publishes the pending nav and notifies subscribers', () => {
-    const store = freshStore();
-    let notifications = 0;
-    store.subscribe(() => {
-      notifications += 1;
-    });
-    store.arm(DOC_NAV);
-    expect(store.getSnapshot()).toEqual(DOC_NAV);
-    expect(notifications).toBe(1);
-  });
-
-  test('navigating away from the armed target self-clears the pending nav', () => {
-    const store = freshStore();
-    navigateTo('#/notes/plan.md?branch=feature');
-    store.arm(DOC_NAV);
-    expect(store.getSnapshot()).toEqual(DOC_NAV);
-
-    navigateTo('#/somewhere-else.md');
-    expect(store.getSnapshot()).toBeNull();
-  });
-
-  test('a hashchange that stays on the armed target keeps the pending nav', () => {
-    const store = freshStore();
-    navigateTo('#/notes/plan.md');
-    store.arm(DOC_NAV);
-
-    navigateTo('#/notes/plan.md?branch=feature');
-    expect(store.getSnapshot()).toEqual(DOC_NAV);
-  });
-
-  test('a share target with a file extension survives its own arming hashchange', () => {
-    const store = freshStore();
-    const mdNav: PendingReceiveNav = { kind: 'doc', path: storedDocumentPath('docs/moved.md') };
-    store.arm(mdNav);
-    navigateTo('#/docs/moved.md?branch=main');
-    expect(store.getSnapshot()).toEqual(mdNav);
-  });
-
-  test('clear resets the pending nav', () => {
-    const store = freshStore();
-    store.arm(DOC_NAV);
-    store.clear();
-    expect(store.getSnapshot()).toBeNull();
   });
 });

@@ -406,7 +406,7 @@ export function RecordScreenButton({
         .join(' ')}
       icon={
         requesting ? (
-          <Spinner className="size-4" aria-hidden="true" />
+          <Spinner className="size-4" />
         ) : (
           <VideoIcon className="size-4" aria-hidden="true" />
         )
@@ -497,7 +497,7 @@ export function AttachVideoButton({
       {preparing ? (
         <div className="flex h-7 items-center gap-1 ps-1.5 text-xs text-muted-foreground">
           <span aria-hidden="true" className="flex items-center gap-2 tabular-nums">
-            <Spinner className="size-3.5" aria-hidden="true" />
+            <Spinner className="size-3.5" />
             <Trans>
               Preparing video {elapsed} / {total}
             </Trans>

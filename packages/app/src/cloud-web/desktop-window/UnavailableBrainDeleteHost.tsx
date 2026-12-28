@@ -292,7 +292,7 @@ function Review({ request }: { request: Request }) {
   if (!review) return null;
   const updating = t`Restart OpenKnowledge to finish updating, then try again.`;
   const check = (
-    <Button type="button" disabled={checking} variant="outline" onClick={() => void recheck()}>
+    <Button type="button" pending={checking} variant="outline" onClick={() => void recheck()}>
       <Trans>Check status</Trans>
     </Button>
   );

@@ -2,7 +2,6 @@ import { Trans } from '@lingui/react/macro';
 import { useRouteContext, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { GoToHome } from './ShellUnavailablePage';
 import { useSignedInAccount } from './shell-data';
@@ -58,8 +57,7 @@ function AccountOffer({
         </Trans>
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={requestSignOut} disabled={busy} focusableWhenDisabled aria-busy={busy}>
-          {busy ? <Spinner data-icon="inline-start" /> : null}
+        <Button onClick={requestSignOut} pending={busy}>
           <span>{desktopWindow ? <Trans>Sign out</Trans> : <Trans>Switch account</Trans>}</span>
         </Button>
         {home}

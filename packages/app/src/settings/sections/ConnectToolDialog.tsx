@@ -372,8 +372,8 @@ export function ConnectToolDialog({
           ) : (
             <Button
               variant={overwriting || removingCount > 0 ? 'destructive' : 'default'}
-              disabled={saving || (sharedChoice !== null && !widenable)}
-              focusableWhenDisabled={saving}
+              pending={saving}
+              disabled={sharedChoice !== null && !widenable}
               onClick={save}
             >
               {saving ? (

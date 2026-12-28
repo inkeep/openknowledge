@@ -172,7 +172,9 @@ test('a save this computer refuses keeps the edit, says why, and can be sent aga
   await edit(SKILL_MD);
   await typeAtEnd('Kept.');
   skill.answerSaves(() => refuse('INTERNAL_SERVER_ERROR', 'The disk is full.'));
-  await save.click();
+  await expect.element(save).toBeEnabled();
+  save.element().focus();
+  await userEvent.keyboard('{Enter}');
 
   await expect
     .element(page.getByText(/Couldn't save/))
@@ -180,12 +182,15 @@ test('a save this computer refuses keeps the edit, says why, and can be sent aga
   expect(notSaved.element().closest('[role="status"]')).not.toBeNull();
   expect(editorText()).toBe(`${SKILL_MD}Kept.`);
   expect(skill.saves).toEqual([]);
+  await expect.element(save).toHaveFocus();
 
   skill.answerSaves(() => undefined);
-  await save.click();
+  await userEvent.keyboard('{Enter}');
 
   await expect.poll(() => skill.saves).toEqual([`${SKILL_MD}Kept.`]);
   await expect.element(notSaved).not.toBeInTheDocument();
+  await expect.element(save).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(save).toHaveFocus();
 });
 
 test('text typed while a save is on its way stays, and the next save sends it', async () => {
@@ -216,6 +221,7 @@ test('saving over a change made outside in the same place is refused, and both v
   await save.click();
 
   await expect.element(page.getByRole('alert')).toHaveTextContent(CHANGED_SINCE_OPENED);
+  await expect.element(save).toHaveAccessibleDescription(CHANGED_SINCE_OPENED);
   expect(skill.saves).toEqual([]);
   expect(editorText()).toBe(`${SKILL_MD}Typed here.`);
 

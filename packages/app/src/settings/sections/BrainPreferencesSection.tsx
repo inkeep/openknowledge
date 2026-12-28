@@ -1,6 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
-import type { ReactNode } from 'react';
-import { useFormContext, useWatch } from 'react-hook-form';
+import { type ReactNode, useState } from 'react';
 import { z } from 'zod';
 import { AttachmentPathExample } from '@/components/settings/AttachmentPathExample';
 import {
@@ -14,14 +13,9 @@ import {
   editedAttachmentPath,
   isAttachmentPlacementMode,
 } from '@/components/settings/attachment-placement';
-import {
-  SettingSelectRow,
-  SettingTextEditRow,
-  settingFieldPick,
-  settingPick,
-} from '@/settings/kit/setting-rows';
+import { SettingSelectRow, SettingTextEditRow } from '@/settings/kit/setting-rows';
 import { SettingsActionGroup } from '@/settings/kit/settings-action-row';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import {
@@ -96,18 +90,12 @@ export function BrainPreferencesSection({
 
 function BrainContentRulesForm({ location, open }: BrainPreferencesFormProps) {
   const { t } = useLingui();
-  const links = useSetting('validation.links');
   return (
-    <SettingsSectionForm
-      entry="filesAndLinks.contentRules"
-      values={{ links: settingFieldPick(links, settingPick(links.entry, DEFAULT_PICK, String)) }}
-      location={location}
-      open={open}
-    >
+    <SettingsRowsSection entry="filesAndLinks.contentRules" location={location} open={open}>
       <SettingsActionGroup>
         <SettingSelectRow
           setting="validation.links"
-          name="links"
+          pickOf={String}
           entry="filesAndLinks.brokenLinks"
           defaultOption={{ value: DEFAULT_PICK, label: t`Default (Show)` }}
           options={[
@@ -117,33 +105,18 @@ function BrainContentRulesForm({ location, open }: BrainPreferencesFormProps) {
           intent={linksIntent}
         />
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
 function BrainAttachmentsForm({ location, open }: BrainPreferencesFormProps) {
-  const folder = useSetting(ATTACHMENTS);
-  return (
-    <SettingsSectionForm
-      entry="filesAndLinks.attachments"
-      values={{
-        mode: settingPick(folder.entry, DEFAULT_PICK, attachmentModeFromPath),
-      }}
-      location={location}
-      open={open}
-    >
-      <BrainAttachmentsRows
-        path={folder.source === 'chosen' ? folder.value : settingDefault(ATTACHMENTS)}
-      />
-    </SettingsSectionForm>
-  );
-}
-
-function BrainAttachmentsRows({ path }: { readonly path: AttachmentFolder }) {
   const { t } = useLingui();
-  const form = useFormContext<{ mode: string }>();
-  const picked = useWatch({ control: form.control, name: 'mode' });
-  const mode = isAttachmentPlacementMode(picked) ? picked : attachmentModeFromPath(path);
+  const saved = useSetting(ATTACHMENTS);
+  const held = useState<string | null>(null);
+  const [unsent] = held;
+  const path = saved.source === 'chosen' ? saved.value : settingDefault(ATTACHMENTS);
+  const mode =
+    unsent !== null && isAttachmentPlacementMode(unsent) ? unsent : attachmentModeFromPath(path);
   const storedText = attachmentFolderTextFromPath(path);
   const folderForPick = (next: AttachmentPlacementMode): string => {
     const kept = folderRule(path, next).safeParse(storedText);
@@ -157,24 +130,27 @@ function BrainAttachmentsRows({ path }: { readonly path: AttachmentFolder }) {
     return { kind: 'set', value: editedAttachmentPath(path, choice, folder) };
   };
   return (
-    <SettingsActionGroup>
-      <SettingSelectRow
-        setting={ATTACHMENTS}
-        name="mode"
-        entry="filesAndLinks.attachmentLocation"
-        defaultOption={{ value: DEFAULT_PICK, label: t`Default (Folder named after the file)` }}
-        options={[
-          { value: 'same-folder', label: t`Same folder as current file` },
-          { value: 'content-root', label: t`Content root` },
-          { value: 'current-folder-subfolder', label: t`Subfolder under current folder` },
-          { value: 'content-root-folder', label: t`Fixed folder in content root` },
-        ]}
-        intent={modeIntent}
-      />
-      {attachmentModeTakesFolder(mode) ? (
-        <BrainAttachmentFolderRow path={path} mode={mode} />
-      ) : null}
-    </SettingsActionGroup>
+    <SettingsRowsSection entry="filesAndLinks.attachments" location={location} open={open}>
+      <SettingsActionGroup>
+        <SettingSelectRow
+          setting={ATTACHMENTS}
+          pickOf={attachmentModeFromPath}
+          held={held}
+          entry="filesAndLinks.attachmentLocation"
+          defaultOption={{ value: DEFAULT_PICK, label: t`Default (Folder named after the file)` }}
+          options={[
+            { value: 'same-folder', label: t`Same folder as current file` },
+            { value: 'content-root', label: t`Content root` },
+            { value: 'current-folder-subfolder', label: t`Subfolder under current folder` },
+            { value: 'content-root-folder', label: t`Fixed folder in content root` },
+          ]}
+          intent={modeIntent}
+        />
+        {attachmentModeTakesFolder(mode) ? (
+          <BrainAttachmentFolderRow path={path} mode={mode} />
+        ) : null}
+      </SettingsActionGroup>
+    </SettingsRowsSection>
   );
 }
 

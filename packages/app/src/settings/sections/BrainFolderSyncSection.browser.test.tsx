@@ -229,7 +229,7 @@ test('the picker shows the refused folder with its reason, opens again on Try ag
   await userEvent.click(chooser());
   expect(await dialog.findByText(FOLDER)).toBeVisible();
   expect(dialog.queryByRole('alert')).toBeNull();
-  expect(chooser()).toHaveAttribute('aria-busy', 'false');
+  expect(chooser()).not.toHaveAttribute('aria-busy');
   expect(bridge.bindFolder.mock.calls).toEqual(
     Array.from({ length: 4 }, () => [{ projectUrl: BRAIN_URL }]),
   );
@@ -1444,10 +1444,7 @@ test('Change folder shows nothing in between, and waits for the new folder even 
   );
   await expect.poll(shownPath).toBe(ELSEWHERE);
   expect(statusLine()).toBeNull();
-  expect(screen.getByRole('button', { name: 'Change folder' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
+  expect(screen.getByRole('button', { name: 'Change folder' })).not.toHaveAttribute('aria-busy');
   expect(inBetween()).toEqual([]);
 });
 
@@ -1527,12 +1524,12 @@ test('a folder whose sync stopped unexpectedly says so, restarts once per press,
   await expect.element(restart).toHaveAttribute('aria-busy', 'true');
   expect(bridge.retryFolder.mock.calls).toEqual([[{ projectUrl: BRAIN_URL }]]);
   await act(async () => restarted.resolve());
-  await expect.element(restart).toHaveAttribute('aria-busy', 'false');
+  await expect.element(restart).not.toHaveAttribute('aria-busy');
   expect(screen.queryByRole('alert')).toBeNull();
 
   await userEvent.click(restart);
   expect(await screen.findByRole('alert')).toHaveTextContent(TRY_AGAIN);
-  await expect.element(restart).toHaveAttribute('aria-busy', 'false');
+  await expect.element(restart).not.toHaveAttribute('aria-busy');
   expect(restart).toBeEnabled();
 });
 

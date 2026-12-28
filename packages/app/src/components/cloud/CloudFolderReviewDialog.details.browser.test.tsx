@@ -395,7 +395,7 @@ describe('reviewing bulk folder changes', () => {
       const item = await screen.findByTestId('cloud-folder-review-item');
       expect(item.getAttribute('aria-busy')).toBe('true');
       expect(within(item).queryByText(/Change details loaded/)).toBeNull();
-      expect(within(item).getByRole('status', { name: 'Loading' })).toBeTruthy();
+      expect(within(item).getByText('Loading')).toBeVisible();
       pending.resolve(
         reply === 'success'
           ? {

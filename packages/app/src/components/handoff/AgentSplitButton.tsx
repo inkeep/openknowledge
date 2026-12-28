@@ -138,8 +138,7 @@ export function AgentSplitButton({
         size="sm"
         className={cn('gap-1.5 text-[13.5px]', primaryClassName)}
         disabled={primaryDisabled}
-        aria-busy={primaryBusy || undefined}
-        aria-disabled={primaryBusy || undefined}
+        pending={primaryBusy}
         aria-haspopup={primaryOpensMenu ? 'menu' : undefined}
         aria-expanded={primaryOpensMenu ? menuOpen === true : undefined}
         onClick={onPrimary}

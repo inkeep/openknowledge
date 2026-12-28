@@ -205,11 +205,11 @@ function BranchDialogView({
           </Button>
           {blocked ? null : (
             <Button
-              disabled={!confirmable || busy || loading}
+              pending={busy}
+              disabled={!confirmable || loading}
               onClick={onConfirm}
               data-testid="cloud-folder-branch-confirm"
             >
-              {busy ? <Spinner /> : null}
               <span>{confirmLabel}</span>
             </Button>
           )}

@@ -44,6 +44,7 @@ import {
 } from '@/lib/pending-brain-record';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { forgetBrainEntryAnswers } from '../brain-entry';
+import { closeBrainSettings } from '../brain-settings-navigation';
 import {
   openBrainSettingsFor,
   switchToBrain,
@@ -280,16 +281,28 @@ test.each([
   },
 );
 
-test('a window handed the web address of a settings page of the brain it shows opens those settings over the page it had, leaving its editor there', async () => {
-  const window = await openAt('/acme/wiki/~/first');
-  const heardByEditor: string[] = [];
-  onTestFinished(subscribeRoute(() => heardByEditor.push(currentRoute())));
+test.each([
+  ['page', '#/second', '/acme/wiki/~/second'],
+  ['picture', '#/__asset__/photo.png', '/acme/wiki/~/photo.png'],
+])(
+  'a window handed the web address of a settings page of the brain it shows opens and closes those settings over the %s it had, leaving its editor there',
+  async (_kind, route, address) => {
+    const window = await openAt('/acme/wiki/~/first');
+    pushRoute(route);
+    await expect.poll(addressShown).toBe(address);
+    const heardByEditor: string[] = [];
+    onTestFinished(subscribeRoute(() => heardByEditor.push(currentRoute())));
 
-  window.bridge.sendTarget(pageAt('/acme/wiki/~/settings/people'));
+    window.bridge.sendTarget(pageAt('/acme/wiki/~/settings/people'));
 
-  await expect.poll(addressShown).toBe('/acme/wiki/~/first?settings=people');
-  expect(heardByEditor).toEqual([]);
-});
+    await expect.poll(addressShown).toBe(`${address}?settings=people`);
+    expect(currentRoute()).toBe(route);
+    closeBrainSettings(window.router, '/acme/wiki');
+    await expect.poll(addressShown).toBe(address);
+    expect(currentRoute()).toBe(route);
+    expect(heardByEditor).toEqual([]);
+  },
+);
 
 test('a settings page of the brain a window is leaving, handed over while the next brain is still being checked, opens over the brain it names', async () => {
   const window = await openAt('/acme/wiki/~/first', admittedToWiki());
@@ -1322,7 +1335,11 @@ test('a switch whose access recheck refuses the reader ends when its own page ch
 test('a page link to a settings page of another brain leaves the state of the source entry behind', async () => {
   const window = await openAt(WIKI);
   const { history } = window.router;
-  history.replace(history.location.href, { ...history.location.state, ofTheSourceEntry: true });
+  history.replace(
+    history.location.href,
+    { ...history.location.state, ofTheSourceEntry: true },
+    { ignoreBlocker: true },
+  );
   expect(history.location.state).toHaveProperty('ofTheSourceEntry', true);
 
   window.bridge.sendTarget(pageAt('/acme/team-plans/~/settings/people'));

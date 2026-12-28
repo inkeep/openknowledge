@@ -112,7 +112,13 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     title: msg`Settings`,
     description: msg`Open Settings.`,
     scope: msg`Global outside text fields`,
-    bindings: [{ mac: '⌘ ,', windowsLinux: 'Ctrl ,', match: { key: ',', anyMod: true } }],
+    bindings: [
+      {
+        mac: '⌘ ,',
+        windowsLinux: 'Ctrl ,',
+        match: { key: ',', anyMod: true, allowShiftKey: true },
+      },
+    ],
   },
   {
     id: 'new-item',

@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/base-dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/base-toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
-import { Spinner } from '@/components/ui/spinner';
 import { useDocumentAccess } from '@/editor/document-access';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
@@ -474,21 +473,17 @@ export function TimelineDiffPane({
               ref={restoreButtonRef}
               variant="outline"
               size="sm"
-              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              pending={restoring}
+              disabled={blocked}
+              focusableWhenDisabled
               data-testid="timeline-diff-restore"
               aria-describedby={blockedReason === null ? undefined : blockedReasonId}
-              aria-disabled={restoring || blocked || undefined}
               onClick={() => {
-                if (restoring || blocked) return;
                 if (laterEdits > 0) setDialogOpen(true);
                 else void handleRestore();
               }}
             >
-              {restoring ? (
-                <Spinner aria-hidden="true" className="mr-1.5 size-3.5" />
-              ) : (
-                <Undo2 className="mr-1.5 size-3.5" />
-              )}
+              <Undo2 className="mr-1.5 size-3.5" />
               <span>
                 <Trans>Restore</Trans>
               </span>
@@ -572,11 +567,11 @@ export function TimelineDiffPane({
             <Button
               variant="destructive"
               data-testid="timeline-diff-restore-confirm"
-              aria-disabled={restoring || blocked || undefined}
-              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              pending={restoring}
+              disabled={blocked}
+              focusableWhenDisabled
               onClick={handleRestore}
             >
-              {restoring ? <Spinner aria-hidden="true" className="mr-2 size-4" /> : null}
               <span>
                 <Trans>Restore</Trans>
               </span>

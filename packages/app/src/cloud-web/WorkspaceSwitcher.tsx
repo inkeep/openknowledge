@@ -359,7 +359,7 @@ export function WorkspaceSwitcher({
             </span>
           )}
           {busy ? (
-            <Spinner aria-hidden="true" className="ms-auto" />
+            <Spinner className="ms-auto" />
           ) : (
             <ChevronsUpDownIcon aria-hidden="true" className="ms-auto text-muted-foreground" />
           )}
@@ -690,7 +690,7 @@ function WorkspaceOptions({
                   <Trans>Joining</Trans>
                 </span>
               </span>
-              <Spinner aria-hidden="true" className="ms-auto" />
+              <Spinner className="ms-auto" />
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
@@ -760,7 +760,7 @@ function WorkspaceOptions({
                   </span>
                 </span>
                 {openingThis ? (
-                  <Spinner aria-hidden="true" className="ms-auto" />
+                  <Spinner className="ms-auto" />
                 ) : (
                   <Badge variant="gray" size="sm" className="ms-auto">
                     <Trans>Guest</Trans>

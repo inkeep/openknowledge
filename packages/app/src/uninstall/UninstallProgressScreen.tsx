@@ -5,7 +5,7 @@ export function UninstallProgressScreen() {
   return (
     <main className="grid h-dvh place-items-center bg-background text-foreground">
       <div role="status" className="max-w-dvw px-7 py-7 text-center">
-        <Spinner aria-hidden="true" className="mx-auto mb-4 size-8 text-primary" />
+        <Spinner className="mx-auto mb-4 size-8 text-primary" />
         <h1 className="mb-2 font-medium text-base leading-none">
           {/* oxlint-disable-next-line ok/microcopy-ellipsis -- the uninstall migration to React is a
               pure render-swap — this heading is carried over verbatim from the screen it replaces,

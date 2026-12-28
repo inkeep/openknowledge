@@ -229,7 +229,7 @@ function ReadProblem({
 function Loading() {
   return (
     <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner aria-hidden="true" className="size-4" />
+      <Spinner className="size-4" />
       <Trans>Loading</Trans>
     </p>
   );

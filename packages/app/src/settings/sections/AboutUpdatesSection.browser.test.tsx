@@ -450,6 +450,7 @@ describe('About while Cloud refuses to sync this version', () => {
       act(() => emit({ phase: 'started' }));
       const checking = within(notice).getByRole('button', { name: 'Checking for updates' });
       expect(checking).toHaveAttribute('aria-disabled', 'true');
+      expect(checking).toHaveAttribute('aria-busy', 'true');
       expect(checking).toHaveFocus();
       expect(step).toHaveTextContent('Checking for updates');
 

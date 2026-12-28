@@ -165,7 +165,7 @@ export function BrainUrlPreview({
           )}
           {status === 'checking' ? (
             <>
-              <Spinner aria-hidden="true" className="size-3 shrink-0" />
+              <Spinner className="size-3 shrink-0" />
               <span className="sr-only">
                 <Trans>Checking the URL</Trans>
               </span>

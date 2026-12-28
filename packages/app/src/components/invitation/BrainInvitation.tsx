@@ -20,7 +20,6 @@ import {
 import { useSavePersonName } from '@/components/setup/use-save-person-name';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
 import { endAccountSession } from '@/lib/data/end-account-session';
@@ -217,13 +216,7 @@ export function BrainInvitationPreview({
             <Trans>Sign in to continue</Trans>
           </a>
         ) : (
-          <Button
-            disabled={busy}
-            focusableWhenDisabled
-            aria-busy={busy}
-            onClick={() => switchAccount(account.id)}
-          >
-            {busy ? <Spinner data-icon="inline-start" /> : null}
+          <Button pending={busy} onClick={() => switchAccount(account.id)}>
             <span>
               <Trans>Switch account</Trans>
             </span>
@@ -457,25 +450,25 @@ export function BrainInvitation({
       <Button
         variant="outline-mono"
         size={actionSize}
-        focusableWhenDisabled={surface.inbox}
+        pending={answer.isPending && answer.variables === 'decline'}
         disabled={answer.isPending}
+        focusableWhenDisabled={surface.inbox}
         aria-describedby={describedBy}
         onClick={() => respond('decline')}
       >
-        {answer.isPending && answer.variables === 'decline' && <Spinner />}
         <span>
           <Trans>Decline</Trans>
         </span>
       </Button>
       <Button
         size={actionSize}
+        pending={answer.isPending && answer.variables === 'accept'}
         focusableWhenDisabled={surface.inbox}
         aria-describedby={describedBy}
         disabled={answer.isPending || (offer.role !== 'viewer' && offer.role !== 'editor')}
         type="submit"
         form={formId}
       >
-        {answer.isPending && answer.variables === 'accept' && <Spinner />}
         <span>
           <Trans>Accept</Trans>
         </span>

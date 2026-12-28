@@ -526,6 +526,52 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     expect(dispatchCalls).toHaveLength(0);
   });
 
+  test('a message that failed to send and then went to a desktop agent no longer says it was not sent', async () => {
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    renderComposer();
+    await typePrompt('summarize this doc');
+    await pressEnterInPrompt();
+    await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+    act(() => startThreadOpts[0]?.onSettled?.(false));
+    expect((await screen.findByRole('alert')).textContent).toContain('Message not sent.');
+
+    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
+    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-codex'));
+    await userEvent.click(sendButton());
+
+    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  test('retrying an older message in a desktop agent leaves the notice that a newer one was not sent', async () => {
+    dispatchImpl = () => Promise.resolve({ ok: false });
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    renderComposer();
+    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
+    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-codex'));
+    await typePrompt('summarize this doc');
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    const retryOlder = lastDispatchOptions?.onRetryOpened;
+
+    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
+    await userEvent.click(
+      await screen.findByTestId('ask-ai-agent-option-thread-registry:claude-acp'),
+    );
+    await typePrompt('list the open questions');
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+    act(() => startThreadOpts[0]?.onSettled?.(false));
+    expect((await screen.findByRole('alert')).textContent).toContain('Message not sent.');
+
+    act(() => retryOlder?.());
+
+    expect(recordAskedAiSpy).toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Message not sent.');
+    expect(getInput().value).toBe('list the open questions');
+  });
+
   test('registered agents get their own thread rows; picking one becomes the default', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
     registerAgent({ source: 'registry', id: 'cursor-acp', name: 'Cursor Agent' });

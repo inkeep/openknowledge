@@ -314,7 +314,7 @@ describe('the brain opening status', () => {
 
     act(() => setBrainOpenState(failed(1, ['notes/log.md'])));
 
-    expect(button.getAttribute('aria-disabled')).toBe('false');
+    expect(button).not.toHaveAttribute('aria-disabled', 'true');
     expect(failureMessage().textContent).toContain(
       "OpenKnowledge's copy of notes/log.md doesn't match the file.",
     );
@@ -346,7 +346,7 @@ describe('the brain opening status', () => {
     expect(notStarted.getAttribute('role')).toBe('alert');
     expect(liveAncestor(notStarted)).toBeNull();
     expect(banner.textContent).not.toContain('again to reopen this brain.');
-    expect(button.getAttribute('aria-disabled')).toBe('false');
+    expect(button).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(button);
     await waitFor(() => expect(importAgainCalls).toEqual(['POST', 'POST']));
   });

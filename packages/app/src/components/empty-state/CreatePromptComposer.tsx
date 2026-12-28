@@ -269,6 +269,12 @@ export function CreatePromptComposer({
   );
 
   const [launchError, setLaunchError] = useLaunchError();
+  const launchSequence = useRef(0);
+  const alertLaunch = useRef(0);
+  const reportUnsent = (message: string) => {
+    alertLaunch.current = 0;
+    setLaunchError(message);
+  };
   const threadClient = useAgentThreadClient();
   const startsEarly = scenario !== 'home';
   const {
@@ -294,7 +300,7 @@ export function CreatePromptComposer({
     keptElsewhere: (file) => peekHomeAsk()?.files.includes(file) === true,
     ...(startsEarly ? { newChatFolder: threadClient.newChat } : {}),
     onError: (message, phase) => {
-      if (phase === 'preparation') setLaunchError(message);
+      if (phase === 'preparation') reportUnsent(message);
       else toast.show({ title: message, tone: 'error' });
     },
   });
@@ -383,7 +389,6 @@ export function CreatePromptComposer({
   const { usedAgents } = useOnboardingCardState(thisDeviceOnboardingStore).steps;
   const [holdsOwnText, setHoldsOwnText] = useState(initialDraftDoc !== undefined);
 
-  const launchSequence = useRef(0);
   const submissionPending = useRef(false);
   const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
   const [sendOwed, setSendOwed] = useState(false);
@@ -487,7 +492,10 @@ export function CreatePromptComposer({
   ) {
     const unedited = sent === JSON.stringify(inputRef.current?.getContent());
     const unchanged = unedited && attached === getAttachments();
-    if (unchanged) clearSentPrompt();
+    if (unchanged) {
+      setLaunchError(null);
+      clearSentPrompt();
+    }
     if (unchanged || (unedited && window.okDesktop !== undefined)) clearSent(attached);
     if (arrival !== null) endArrival(arrival, sent);
     releaseSeed?.();
@@ -536,10 +544,11 @@ export function CreatePromptComposer({
       });
       const refusal = home?.refusal() ?? null;
       if (refusal !== null) {
-        setLaunchError(refusal);
+        reportUnsent(refusal);
         return;
       }
       const sequence = ++launchSequence.current;
+      alertLaunch.current = sequence;
       const attachedBefore = submission.attachments;
       let ownTurn = true;
       await new Promise<void>((resolve) => {
@@ -556,7 +565,7 @@ export function CreatePromptComposer({
               resolve();
             },
             () => {
-              if (sequence === launchSequence.current) setLaunchError(null);
+              if (sequence === alertLaunch.current) setLaunchError(null);
             },
           ),
           onSettled: (started, message) => {
@@ -575,7 +584,7 @@ export function CreatePromptComposer({
               if (carriedArrival !== null) endArrival(carriedArrival, before);
             } else sentDraft.failed();
             resolve();
-            if (sequence !== launchSequence.current) return;
+            if (sequence !== alertLaunch.current) return;
             setLaunchError(
               started
                 ? null
@@ -585,11 +594,16 @@ export function CreatePromptComposer({
         });
       });
     };
-    await operation().finally(() => {
-      sentDraft.failed();
-      submissionPending.current = false;
-      setPendingRecipient(null);
-    });
+    await operation()
+      .catch((error: unknown) => {
+        console.error('[agent-thread] the send failed before the chat could start', error);
+        reportUnsent(t`Message not sent. Your draft was kept. Reconnect and try again.`);
+      })
+      .finally(() => {
+        sentDraft.failed();
+        submissionPending.current = false;
+        setPendingRecipient(null);
+      });
   }
 
   function refusesAttachments(): boolean {
@@ -628,6 +642,7 @@ export function CreatePromptComposer({
     const attached = getAttachments();
     const sentDraft = sentPrompt();
     const sequence = ++launchSequence.current;
+    alertLaunch.current = sequence;
     submissionPending.current = true;
     setPendingRecipient({ kind: 'cli', cli });
     setLaunchError(null);
@@ -640,7 +655,7 @@ export function CreatePromptComposer({
           setPendingRecipient(null);
           if (!started) {
             sentDraft.failed();
-            if (sequence === launchSequence.current)
+            if (sequence === alertLaunch.current)
               setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
             return;
           }
@@ -652,7 +667,7 @@ export function CreatePromptComposer({
           if (sequence !== launchSequence.current || !sentDraft.resume()) return false;
           submissionPending.current = true;
           setPendingRecipient({ kind: 'cli', cli });
-          setLaunchError(null);
+          if (sequence === alertLaunch.current) setLaunchError(null);
           return true;
         },
       );

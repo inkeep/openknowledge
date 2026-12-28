@@ -128,12 +128,12 @@ describe('the subscribe dialog with a signed-in account', () => {
     const submit = screen.getByTestId('subscribe-submit');
     await userEvent.click(submit);
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(submit.hasAttribute('disabled')).toBe(true);
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: 'Cancel' }).hasAttribute('disabled')).toBe(true);
 
     signIn();
 
-    expect(submit.hasAttribute('disabled')).toBe(true);
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
     expect(input.value).toBe('typed@example.test');
     answer.resolve(Response.json({}));
     expect(await screen.findByText(/Watch your inbox/i)).not.toBeNull();

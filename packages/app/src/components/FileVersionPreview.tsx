@@ -349,7 +349,7 @@ export function FileVersionPreview({
       <div className="min-h-0 flex-1">
         {shownState.kind === 'loading' ? (
           <div className="flex h-full items-center justify-center">
-            <Spinner />
+            <Spinner aria-label={t`Loading preview`} />
           </div>
         ) : null}
         <div

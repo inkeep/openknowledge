@@ -133,7 +133,8 @@ async function rewriteSavedLists(
 beforeAll(() => {
   const location = { origin: 'https://cloud.example.test', pathname: '/', protocol: 'https:' };
   vi.stubGlobal('location', location);
-  vi.stubGlobal('window', Object.assign(new EventTarget(), { location }));
+  const history = { state: null, pushState: () => {}, replaceState: () => {} };
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location, history }));
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
 });
 

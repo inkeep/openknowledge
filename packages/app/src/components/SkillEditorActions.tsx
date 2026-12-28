@@ -109,11 +109,7 @@ export function useSkillEditorActions({
   };
 
   const moveLabel = moving ? <Trans>Moving to .agents</Trans> : <Trans>Move to .agents</Trans>;
-  const moveIcon = moving ? (
-    <Spinner aria-hidden="true" className="size-4" />
-  ) : (
-    <FolderInput aria-hidden="true" />
-  );
+  const moveIcon = moving ? <Spinner className="size-4" /> : <FolderInput aria-hidden="true" />;
   const moveButton = (
     <Button
       ref={moveRef}

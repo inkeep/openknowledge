@@ -57,9 +57,7 @@ export function FileStatusMenuSection({
           {mark === 'offline' && (
             <CloudOff aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           )}
-          {mark === 'spinner' && (
-            <Spinner aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          )}
+          {mark === 'spinner' && <Spinner className="size-3.5 shrink-0 text-muted-foreground" />}
           {(mark === 'red' || mark === 'gray') && (
             <span
               aria-hidden="true"

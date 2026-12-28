@@ -1,9 +1,9 @@
-import { type NavigationOrder, openSharedFile } from './brain-switch';
+import { type NavigationOrder, switchToBrain } from './brain-switch';
 import { sharedFileTarget } from './shared-file-target';
 import { rereadSharedFiles } from './shell-data';
 
 export async function openAcceptedFile(
-  router: Parameters<typeof openSharedFile>[0],
+  router: Parameters<typeof switchToBrain>[0],
   accountId: string,
   address: string,
   name: string,
@@ -16,5 +16,5 @@ export async function openAcceptedFile(
     return;
   }
   void rereadSharedFiles(accountId).catch(() => undefined);
-  await openSharedFile(router, { ...target, name, focus: 'heading' }, order.attempt());
+  await switchToBrain(router, { ...target, name, focus: 'heading' }, order.attempt());
 }

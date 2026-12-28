@@ -1673,64 +1673,6 @@ describe('Cmd+K menu-parity backfill', () => {
   });
 });
 
-describe('CommandPalette ⌘K — overlay gate', () => {
-  beforeEach(() => {
-    cleanup();
-    activePath = 'docs/active';
-    activeTarget = { kind: 'doc', documentPath: 'docs/active' };
-    pageListLoading = false;
-  });
-
-  function pressChord(key: 'k' | 'p'): boolean {
-    const presses = [{ metaKey: true }, { ctrlKey: true }].map(
-      (modifier) =>
-        new KeyboardEvent('keydown', { key, ...modifier, bubbles: true, cancelable: true }),
-    );
-    for (const press of presses) fireEvent(document.body, press);
-    return presses.some((press) => press.defaultPrevented);
-  }
-
-  test('the palette chords are kept from the browser but open nothing over another dialog, open the palette once it is gone, and close it', async () => {
-    const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
-      '@/components/ui/base-dialog'
-    );
-    const { CommandPalette } = await import('./CommandPalette');
-    const onOpenChange = vi.fn(() => {});
-    const bridge = createBridge() as never;
-    const paletteWhile = (open: boolean) => (
-      <CommandPalette bridge={bridge} open={open} onOpenChange={onOpenChange} />
-    );
-    const { rerender } = render(
-      <>
-        {paletteWhile(false)}
-        <Dialog open>
-          <DialogContent>
-            <DialogTitle>Settings</DialogTitle>
-            <DialogDescription>Settings body</DialogDescription>
-          </DialogContent>
-        </Dialog>
-      </>,
-    );
-    await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull());
-
-    expect([pressChord('k'), pressChord('p')]).toEqual([true, true]);
-    expect(onOpenChange).not.toHaveBeenCalled();
-
-    rerender(paletteWhile(false));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    pressChord('k');
-    pressChord('p');
-    expect(onOpenChange.mock.calls).toEqual([[true], [true]]);
-
-    onOpenChange.mockClear();
-    rerender(paletteWhile(true));
-    await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull());
-    pressChord('k');
-    pressChord('p');
-    expect(onOpenChange.mock.calls).toEqual([[false], [false]]);
-  });
-});
-
 describe('CommandPalette Open with AI on the host OS', () => {
   beforeEach(() => {
     cleanup();

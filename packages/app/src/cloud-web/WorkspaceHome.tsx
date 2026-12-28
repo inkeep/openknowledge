@@ -25,6 +25,7 @@ import {
 } from '@/components/launcher/creation-watch-state';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { ASK_HASH } from '@/lib/home-ask';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { cloudAccountRef } from '@/lib/storage-scope';
@@ -114,7 +115,6 @@ function HomeContent({
   const dialogOpenedFrom = useRef<HTMLButtonElement>(null);
   const emptyHomeHeldFocus = useRef(false);
   const jumpHeading = useRef<HTMLHeadingElement>(null);
-  const departedRetryFocus = useRef<HTMLElement>(null);
   const dismissedLast = useRef(false);
   const homePage = useRef<HTMLElement>(null);
   const greeting = useGreeting(accountName);
@@ -144,23 +144,20 @@ function HomeContent({
     );
   };
 
-  useLayoutEffect(() => {
-    const departed = departedRetryFocus.current;
-    departedRetryFocus.current = null;
-    if (!departed || departed.isConnected) return;
-    const doc = departed.ownerDocument;
-    if (doc.activeElement !== doc.body) return;
-    if (view.kind === 'empty') {
-      const welcome = homePage.current?.querySelector<HTMLElement>('[data-slot="arrival-heading"]');
-      if (welcome) {
-        welcome.dataset.retryFocus = '';
-        welcome.focus();
-      }
-    } else if (jumpHeading.current) {
+  const focusHomeHeading = () => {
+    if (view.kind === 'restoring') return;
+    if (jumpHeading.current !== null) {
       jumpHeading.current.tabIndex = -1;
       jumpHeading.current.focus();
+      return;
     }
-  });
+    const welcome = homePage.current?.querySelector<HTMLElement>('[data-slot="arrival-heading"]');
+    if (!welcome) return;
+    welcome.dataset.retryFocus = '';
+    welcome.focus();
+  };
+  const handJumpHeadingOn = useHandFocusOn(focusHomeHeading);
+  const handRestoringSupportOn = useHandFocusOn(focusHomeHeading);
 
   useLayoutEffect(() => {
     if (view.kind !== 'listed' || !emptyHomeHeldFocus.current) return;
@@ -280,9 +277,9 @@ function HomeContent({
                     heading.removeAttribute('tabindex');
                 };
                 heading.addEventListener('blur', retireTabIndex);
+                const handOn = handJumpHeadingOn(heading);
                 return () => {
-                  if (heading.ownerDocument.activeElement === heading)
-                    departedRetryFocus.current = heading;
+                  handOn?.();
                   heading.removeEventListener('blur', retireTabIndex);
                   jumpHeading.current = null;
                 };
@@ -304,14 +301,7 @@ function HomeContent({
                 />
                 <LiveRegion aria-live="polite">
                   {view.kind === 'restoring' ? (
-                    <p
-                      ref={(line) => () => {
-                        const focused = document.activeElement;
-                        if (focused instanceof HTMLElement && line?.contains(focused))
-                          departedRetryFocus.current = focused;
-                      }}
-                      className="mt-1 text-muted-foreground text-sm"
-                    >
+                    <p ref={handRestoringSupportOn} className="mt-1 text-muted-foreground text-sm">
                       <RestoringSupport />
                     </p>
                   ) : null}
@@ -320,9 +310,7 @@ function HomeContent({
                   <ShellLoadError
                     message={<Trans>Brains couldn't be loaded.</Trans>}
                     onRetry={() => void query.refetch()}
-                    onFocusedRetryLeave={(button) => {
-                      departedRetryFocus.current = button;
-                    }}
+                    onFocusedRetryLeave={focusHomeHeading}
                   />
                 ) : view.kind === 'loading' ? (
                   <JumpBackInPlaceholders />

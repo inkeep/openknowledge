@@ -53,8 +53,14 @@ function PageName({
   brainId,
   documentId,
 }: Directory & { brainId: string; documentId: string }) {
+  const { t } = useLingui();
   const page = useQuery(guestPageReadOptions(host, scope, brainId, documentId));
-  if (!page.data) return page.isPending ? <Spinner /> : <Trans>Shared page</Trans>;
+  if (!page.data)
+    return page.isPending ? (
+      <Spinner aria-label={t`Loading page name`} />
+    ) : (
+      <Trans>Shared page</Trans>
+    );
   return <EntityName>{pageTitleOf(page.data.path)}</EntityName>;
 }
 
@@ -74,7 +80,7 @@ function Grants({ host, scope, userId }: Directory & { userId: string }) {
         }}
       />
     );
-  if (!details.data || !brains.data) return <Spinner />;
+  if (!details.data || !brains.data) return <Spinner aria-label={t`Loading access`} />;
   const hiddenPages =
     details.data.documentCount - rows.filter((grant) => grant.kind === 'document').length;
   const hidden = details.data.brainCount - rows.filter((grant) => grant.kind === 'brain').length;

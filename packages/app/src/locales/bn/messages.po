@@ -4019,6 +4019,9 @@ msgstr "URL যাচাই করা হচ্ছে"
 msgid "Checking this brain"
 msgstr "এই ব্রেইনটি যাচাই করা হচ্ছে"
 
+msgid "Checking what deleting your account changes"
+msgstr "আপনার অ্যাকাউন্ট মুছলে কী বদলাবে তা যাচাই করা হচ্ছে"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "{count, plural, one {#টি পরিবর্তন প্রয়োগ হয়েছে} other {#টি পরিবর্তন প্রয়োগ হয়েছে}} কি না যাচাই করা হচ্ছে"
 
@@ -9439,6 +9442,9 @@ msgstr "লোড করার ধরন"
 msgid "Loading {fileName}"
 msgstr "{fileName} লোড হচ্ছে"
 
+msgid "Loading access"
+msgstr "অ্যাক্সেসের তথ্য লোড হচ্ছে"
+
 msgid "Loading agents…"
 msgstr "এজেন্ট লোড হচ্ছে…"
 
@@ -9496,6 +9502,9 @@ msgstr "বিজ্ঞপ্তি লোড হচ্ছে"
 msgid "Loading OpenKnowledge skills"
 msgstr "OpenKnowledge স্কিল লোড হচ্ছে"
 
+msgid "Loading page name"
+msgstr "পাতার নাম লোড হচ্ছে"
+
 msgid "Loading pages"
 msgstr "পাতা লোড হচ্ছে"
 
@@ -9514,6 +9523,9 @@ msgstr "জনপ্রিয় স্কিল লোড হচ্ছে"
 msgid "Loading preview"
 msgstr "প্রাকদর্শন লোড হচ্ছে"
 
+msgid "Loading sign-in options"
+msgstr "সাইন ইনের বিকল্প লোড হচ্ছে"
+
 msgid "Loading skills"
 msgstr "স্কিল লোড হচ্ছে"
 
@@ -9528,6 +9540,9 @@ msgstr "চ্যাট লোড হচ্ছে"
 
 msgid "Loading timeline history"
 msgstr "কালানুক্রমের ইতিহাস লোড হচ্ছে"
+
+msgid "Loading workspace setup"
+msgstr "ওয়ার্কস্পেস সেটআপ লোড হচ্ছে"
 
 msgid "Loading your reports"
 msgstr "আপনার রিপোর্ট লোড হচ্ছে"

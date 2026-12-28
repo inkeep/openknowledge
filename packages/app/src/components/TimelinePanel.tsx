@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
-
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import type { WriterCredit } from '@inkeep/openknowledge-core/public-api/schemas';
@@ -451,11 +449,7 @@ function EntryRow({
                       />
                     }
                   >
-                    {restoring ? (
-                      <Spinner aria-hidden="true" className="size-3" />
-                    ) : (
-                      <Undo2 className="size-3" />
-                    )}
+                    {restoring ? <Spinner className="size-3" /> : <Undo2 className="size-3" />}
                   </TooltipTrigger>
                   <TooltipContent side="top">
                     {blockedReason ?? t`Restore to this point`}
@@ -519,11 +513,11 @@ function EntryRow({
               variant="destructive"
               data-testid="timeline-entry-restore-confirm"
               aria-description={blockedReason}
-              aria-disabled={restoring || blocked || undefined}
-              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              pending={restoring}
+              disabled={blocked}
+              focusableWhenDisabled
               onClick={handleRestore}
             >
-              {restoring ? <Spinner aria-hidden="true" className="mr-2 size-4" /> : null}
               <span>
                 <Trans>Restore</Trans>
               </span>
@@ -713,11 +707,9 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
                   ref={showOlderRef}
                   variant="outline"
                   size="sm"
-                  aria-disabled={loadingOlder || undefined}
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  pending={loadingOlder}
                   onClick={() => void showOlder(history, continuation)}
                 >
-                  {loadingOlder ? <Spinner aria-hidden="true" /> : null}
                   <span>{t`Show older`}</span>
                 </Button>
               )}

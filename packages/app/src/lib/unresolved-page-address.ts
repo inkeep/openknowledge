@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { currentRoute, subscribeRoute } from './app-route';
+import { currentRoute, shownRoute, subscribeAddress } from './app-route';
 import { registerBrainScopeReset } from './brain-scope';
-import { subscribeHashWrites } from './doc-hash';
 
 export type UnresolvedPageAddress = 'not-found' | 'awaiting-listing';
 
@@ -38,7 +37,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 function currentUnresolvedAddress(): UnresolvedPageAddress | null {
-  return unresolved !== null && unresolved.hash === currentRoute() ? unresolved.kind : null;
+  return unresolved !== null && unresolved.hash === shownRoute() ? unresolved.kind : null;
 }
 
 export function useUnresolvedPageAddress(): UnresolvedPageAddress | null {
@@ -46,5 +45,4 @@ export function useUnresolvedPageAddress(): UnresolvedPageAddress | null {
 }
 
 registerBrainScopeReset(clearUnresolvedPageAddress);
-subscribeHashWrites(clearWhenAddressChanged);
-if (typeof window !== 'undefined') subscribeRoute(clearWhenAddressChanged);
+if (typeof window !== 'undefined') subscribeAddress(clearWhenAddressChanged);

@@ -46,7 +46,7 @@ function StageRow({ stage, state }: { stage: ActiveStage; state: StageState }) {
       {state === 'done' ? (
         <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
       ) : state === 'current' ? (
-        <Spinner aria-hidden="true" role="presentation" className="shrink-0 text-primary" />
+        <Spinner className="shrink-0 text-primary" />
       ) : (
         <Circle aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/60" />
       )}

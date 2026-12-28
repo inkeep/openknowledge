@@ -1051,7 +1051,7 @@ describe('WelcomeApp social sign-in', () => {
     expect(liveRegions).toContain(status);
     expect(host.hidden).toBe(false);
     expect(screen.getAllByRole('status').filter((node) => node.textContent)).toEqual([status]);
-    expect(google.querySelector('svg[aria-hidden="true"][role="presentation"]')).not.toBeNull();
+    expect(google.querySelector('[data-slot="spinner"]')).toBeVisible();
     expect(google).toHaveAccessibleName('Continue with Google');
     for (const row of rows.slice(1)) {
       expect(row.hasAttribute('data-disabled')).toBe(true);
@@ -1070,12 +1070,12 @@ describe('WelcomeApp social sign-in', () => {
     expect(new Headers(posts[0]?.headers).get('x-captcha-response')).toBe('proof');
     expect(reset).toHaveBeenCalledExactlyOnceWith('widget');
     expect(status.textContent).toBe('');
-    const spinner = within(google).getByRole('status', { name: 'Loading' });
+    expect(google.querySelector('[data-slot="spinner"]')).toBeVisible();
     expect(
       screen
         .getAllByRole('status')
         .filter((node) => node.textContent || node.hasAttribute('aria-label')),
-    ).toEqual([spinner]);
+    ).toEqual([]);
     expect(google).toHaveAccessibleName('Continue with Google');
     expect(google.getAttribute('aria-busy')).toBe('true');
     await Promise.allSettled(google.getAnimations().map((animation) => animation.finished));
@@ -1256,9 +1256,8 @@ describe('WelcomeApp social sign-in', () => {
     await screen.findByTestId('welcome-email-address');
     await act(async () => challenge.callback('proof'));
     expect(posts).toEqual([]);
-    expect(navigations.all).toEqual([
-      { type: 'traverse', url: resolvedHref('/welcome?method=email') },
-    ]);
+    expect(location.href).toBe(resolvedHref('/welcome?method=email'));
+    expect(navigations.all).toEqual([]);
   });
 
   test('abandons a wait when the page is hidden, left or restored, even when proof arrives later', async () => {
@@ -1521,12 +1520,11 @@ describe('WelcomeApp email code', () => {
 
     history.back();
     expect(await screen.findByTestId('welcome-email-address')).toBeTruthy();
+    expect(location.href).toBe(emailHref);
     history.forward();
     expect(await screen.findByTestId('welcome-email-code')).toBeTruthy();
-    expect(navigations.all).toEqual([
-      { type: 'traverse', url: emailHref },
-      { type: 'traverse', url: chooserHref },
-    ]);
+    expect(location.href).toBe(chooserHref);
+    expect(navigations.all).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(renderWidget).toHaveBeenCalledTimes(1);
   });
@@ -1629,11 +1627,11 @@ describe('WelcomeApp email code', () => {
     history.back();
     expect(await screen.findByTestId('welcome-email-code')).toBeTruthy();
     expect(signal.aborted).toBe(true);
-    const chooserNavigation = { type: 'traverse', url: resolvedHref('/welcome') };
     await act(async () => {
       verificationReply.resolve(Response.json({ token: 't', user: {} }));
     });
-    expect(navigations.all).toEqual([chooserNavigation]);
+    expect(location.href).toBe(resolvedHref('/welcome'));
+    expect(navigations.all).toEqual([]);
   });
 
   test('shows the chooser when method=email is asked for but the server does not offer it', async () => {
@@ -2126,7 +2124,7 @@ describe('WelcomeApp after the browser translates the page', () => {
     await waitFor(() => expect(requests).toContain('/auth/sign-in/social'));
     await waitFor(() => expect(google.getAttribute('aria-busy')).toBe('true'));
     expect(google.isConnected).toBe(true);
-    expect(within(google).getByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(google.querySelector('[data-slot="spinner"]')).toBeVisible();
     expect(google.textContent).toBe('Continue with Google');
   });
 
@@ -2144,7 +2142,7 @@ describe('WelcomeApp after the browser translates the page', () => {
     await userEvent.click(send);
     await waitFor(() => expect(send.getAttribute('aria-busy')).toBe('true'));
     expect(send.isConnected).toBe(true);
-    expect(within(send).getByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(send.querySelector('[data-slot="spinner"]')).toBeVisible();
     expect(send.textContent).toBe('Send code');
     sent.resolve(Response.json({ success: true }));
     await screen.findByTestId('welcome-code-sent-to');
@@ -2155,7 +2153,7 @@ describe('WelcomeApp after the browser translates the page', () => {
     await waitFor(() => expect(requests).toContain('/auth/sign-in/email-otp'));
     await waitFor(() => expect(verify.getAttribute('aria-busy')).toBe('true'));
     expect(verify.isConnected).toBe(true);
-    expect(within(verify).getByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(verify.querySelector('[data-slot="spinner"]')).toBeVisible();
     expect(verify.textContent).toBe('Verify');
   });
 });

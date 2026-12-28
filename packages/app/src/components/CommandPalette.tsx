@@ -177,16 +177,11 @@ import { runWithToast as runWithToastBase } from '@/lib/error-state';
 import { openExternalUrl as openExternalUrlViaHost } from '@/lib/external-link';
 import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-capability-store';
 import { isTargetOfferedOnHost, VISIBLE_TARGETS } from '@/lib/handoff/targets';
-import {
-  formatShortcut,
-  formatShortcutLabel,
-  matchesKeyboardShortcut,
-} from '@/lib/keyboard-shortcuts';
+import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { isPagePath } from '@/lib/listed-entry';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useNativeMenuSnapshot } from '@/lib/native-menu-snapshot';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { revealEditor } from '@/lib/reveal-editor';
 import { physicalSide, useChatHistorySide } from '@/lib/sidebar-side-store';
@@ -467,18 +462,6 @@ export function CommandPalette({ bridge = null, open, onOpenChange }: CommandPal
   const installedAgents = useInstalledAgents();
   const { activeTarget } = useDocumentContext();
   const initialCreateDir = createDirForNavigationTarget(activeTarget);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const isTrigger = matchesKeyboardShortcut(e, 'command-palette');
-      if (!isTrigger) return;
-      e.preventDefault();
-      if (!open && isOverlayLayerOpen()) return;
-      onOpenChange(!open);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onOpenChange, open]);
 
   return (
     <>
@@ -1827,7 +1810,7 @@ function CommandPaletteBody({
           aria-live="polite"
           data-testid="command-palette-search-preparing"
         >
-          <Spinner aria-hidden="true" className="size-4" />
+          <Spinner className="size-4" />
           <Trans>Preparing search</Trans>
         </div>
       ) : null}

@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { terminalCommandWaitsText } from '@/lib/temporary-place';
 import {
   SettingsActionGroup,
@@ -51,6 +52,7 @@ export function TerminalCommandSection({
   const [status, setStatus] = useState<OkIntegrationsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const focusNextAction = useRef(false);
+  const removeRef = useHandFocusOn((actions) => actions?.querySelector('button')?.focus());
   const [failure, setFailure] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   useEffect(() => {
@@ -159,7 +161,7 @@ export function TerminalCommandSection({
             {outdated ? (
               <Button
                 {...actionProps}
-                ref={focusFirstActionOnRemoval}
+                ref={removeRef}
                 variant="destructive"
                 aria-label={t`Remove ${commandName} from PATH`}
                 onClick={() => void change(false)}
@@ -249,14 +251,6 @@ export function TerminalCommandSection({
       {inGroup && !searchScoped ? row : <SettingsActionGroup>{row}</SettingsActionGroup>}
     </SettingsSectionLayout>
   );
-}
-
-function focusFirstActionOnRemoval(button: HTMLButtonElement | null) {
-  if (button === null) return;
-  return () => {
-    if (button.ownerDocument.activeElement === button)
-      button.parentElement?.querySelector('button')?.focus();
-  };
 }
 
 function RcFileList({ files }: { readonly files: readonly string[] }) {

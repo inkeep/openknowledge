@@ -47,7 +47,7 @@ export function LoadingNote({ className }: { className: string }) {
     <div role="status" aria-live="polite">
       {shown ? (
         <div className={className} data-testid="lazy-surface-loading">
-          <Spinner aria-hidden="true" />
+          <Spinner />
           <span className="sr-only">{t`Loading`}</span>
         </div>
       ) : null}

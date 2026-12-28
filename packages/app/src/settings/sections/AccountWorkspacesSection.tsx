@@ -193,7 +193,7 @@ function JoiningWorkspaceRow({ join }: { readonly join: JoinedInvitation }) {
         action={
           <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
             <Trans>Joining</Trans>
-            <Spinner aria-hidden="true" />
+            <Spinner />
           </span>
         }
       >

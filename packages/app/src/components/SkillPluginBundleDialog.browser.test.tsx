@@ -67,6 +67,7 @@ const importedSkill = (name: unknown) => ({
   outcome: 'created',
 });
 let changeBrainOnImport = false;
+let importHeld: Promise<void> | undefined;
 let refused: { skill: string; status: number; body: object } | undefined;
 
 function answer(seen: SeenRequest): Response {
@@ -83,6 +84,7 @@ beforeEach(() => {
   requests = [];
   bulkImports.length = 0;
   changeBrainOnImport = false;
+  importHeld = undefined;
   refused = undefined;
   setBrowserBrainId(BRAIN_ID);
   setBrainRuntime(true);
@@ -94,6 +96,7 @@ beforeEach(() => {
       requests.push(seen);
       if (changeBrainOnImport && seen.route === 'skills/import')
         switchBrainScope({ brainPath: '/projects/another-brain' });
+      if (seen.route === 'skills/import') await importHeld;
       return answer(seen);
     }),
   );
@@ -139,7 +142,10 @@ describe('what the plugin bundle dialog says it adds', () => {
 });
 
 describe('adding a plugin bundle', () => {
-  test('a brain with no Global skills offers only Add to brain, and the add imports the picked skill into no agent', async () => {
+  test('a brain with no Global skills offers only Add to brain, which keeps focus while it imports the picked skill into no agent', async () => {
+    const held = Promise.withResolvers<void>();
+    onTestFinished(() => held.resolve());
+    importHeld = held.promise;
     const onOpenChange = renderBundle(['alpha', 'beta']);
     const dialog = await screen.findByRole('dialog', { name: 'Add skills from Example' });
     const addToBrain = within(dialog).getByRole('button', { name: 'Add to brain' });
@@ -148,6 +154,11 @@ describe('adding a plugin bundle', () => {
 
     await userEvent.click(within(dialog).getByRole('checkbox', { name: /alpha/ }));
     await userEvent.click(addToBrain);
+    await waitFor(() => expect(addRequests()).toHaveLength(1));
+    await userEvent.keyboard('{Enter}');
+    expect(addToBrain).toHaveFocus();
+    expect(addToBrain).toHaveTextContent('Adding to brain');
+    held.resolve();
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(addRequests().map((r) => [r.route, r.body?.skill, r.body?.scope ?? 'project'])).toEqual([

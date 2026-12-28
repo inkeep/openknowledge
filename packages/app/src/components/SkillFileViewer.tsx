@@ -5,7 +5,7 @@ import { isProtectedSkillName } from '@inkeep/openknowledge-core/skills-catalog/
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { Eye, Pencil } from 'lucide-react';
-import { type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react';
+import { type RefObject, type SetStateAction, useEffect, useId, useRef, useState } from 'react';
 import { AssetPreviewBody } from '@/components/AssetPreview';
 import { EntityName } from '@/components/entity-name';
 import { LazyTextViewer } from '@/components/LazyTextViewer';
@@ -207,6 +207,7 @@ export function SkillFileViewer({
       : listedCopies.some(isGlobalSkillFork);
   const staleSave =
     draft !== null && (draft.stale === true || anotherCopyInUse || (!editsListedCopy && listRead));
+  const staleReasonId = useId();
   const setDraft = (value: SetStateAction<SkillFileDraft | null>) => {
     if (onDraftChange) onDraftChange(value, view);
     else setOwnDraft(value);
@@ -415,7 +416,10 @@ export function SkillFileViewer({
           <Button
             type="button"
             size="sm"
-            disabled={draft === null || saving || staleSave}
+            pending={saving}
+            disabled={draft === null || staleSave}
+            focusableWhenDisabled
+            aria-describedby={staleSave ? staleReasonId : undefined}
             onClick={() => void save()}
           >
             {t`Save`}
@@ -437,7 +441,7 @@ export function SkillFileViewer({
       )}
       {staleSave ? (
         <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-1.5 text-muted-foreground text-sm">
-          <p role="alert" className="min-w-0 flex-1">
+          <p id={staleReasonId} role="alert" className="min-w-0 flex-1">
             {anotherCopyInUse
               ? t`Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one.`
               : t`This file changed since you opened it, so your edits were not saved. Copy them, then reload the latest version.`}

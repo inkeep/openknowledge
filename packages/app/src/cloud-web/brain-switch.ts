@@ -1,4 +1,3 @@
-import { formatDocRoute, parseDocRoute } from '@inkeep/openknowledge-core/doc-route';
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import type { HistoryLocation } from '@tanstack/react-router';
 import { type MouseEvent, useSyncExternalStore } from 'react';
@@ -9,15 +8,9 @@ import {
   isSelectingDocumentAutomatically,
   wasAutomaticDocumentSelection,
 } from '@/editor/initial-document-selection';
-import {
-  announceRouterNavigation,
-  brainAddressOfRoute,
-  currentRoute,
-  notifyRouteChange,
-  routeOfBrainAddress,
-} from '@/lib/app-route';
+import { brainAddressOfRoute, currentRoute } from '@/lib/app-route';
 import { getBrowserBrainId, getBrowserBrainName } from '@/lib/brain-capabilities';
-import { getBrainScope, registerBrainScopeReset, subscribeBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, subscribeBrainScope } from '@/lib/brain-scope';
 import {
   accountSignInHref,
   hasReachedDeviceHome,
@@ -62,7 +55,6 @@ import { setFilesArrival } from './files-arrival';
 import { nextNavigationStay, noteNavigationStayed } from './navigation-stays';
 import type { ShellRouter } from './router';
 import { focusLeftOnShellPage } from './ShellPage';
-import type { SharedFileTarget } from './shared-file-target';
 import { leavesBrain, workspaceHomePath } from './shell-paths';
 import {
   isLocalBrainPath,
@@ -107,37 +99,6 @@ interface SwitchAttempt {
 interface SettlingSwitch {
   readonly attempt: number;
   readonly entry: string;
-}
-
-interface PendingSharedFile {
-  readonly brainPath: string;
-  readonly destination: string;
-  readonly previousRoute: string;
-  readonly completion: Promise<void>;
-  readonly release: () => void;
-}
-
-const pendingSharedFiles = new Map<CloudWebRouter['history'], PendingSharedFile>();
-const editorRoutes = new Map<
-  CloudWebRouter['history'],
-  { brainPath: string; read: () => string }
->();
-registerBrainScopeReset(() => {
-  for (const file of pendingSharedFiles.values()) file.release();
-  pendingSharedFiles.clear();
-  editorRoutes.clear();
-});
-
-export function registerBrainEditorRoute(
-  router: CloudWebRouter,
-  brainPath: string,
-  read: () => string,
-): () => void {
-  const binding = { brainPath, read };
-  editorRoutes.set(router.history, binding);
-  return () => {
-    if (editorRoutes.get(router.history) === binding) editorRoutes.delete(router.history);
-  };
 }
 
 // precedent #project-scope-as-one-unit app-wide: numbers switch attempts across projects, so a newer choice supersedes an older one.
@@ -375,12 +336,11 @@ function watchReaderSteps(
     const counter = { traversals: 0, toAnotherPage: 0 };
     let shown = history.location;
     history.subscribe(({ action, location }) => {
-      const index: number | undefined = location.state.__TSR_index;
-      const moved = index !== shown.state.__TSR_index;
-      if (action.type === 'REPLACE' && index !== undefined && moved) return;
+      const moved = location.state.__TSR_index !== shown.state.__TSR_index;
+      if (action.type === 'REPLACE' && moved) return;
       const samePage = location.pathname === shown.pathname;
       shown = location;
-      if (!moved || action.type === 'REPLACE') return;
+      if (!moved) return;
       if (!samePage && !isSelectingDocumentAutomatically()) counter.toAnotherPage += 1;
       if (action.type === 'PUSH') return;
       counter.traversals += 1;
@@ -453,99 +413,6 @@ function presentsBrainEditor(router: CloudWebRouter, brainPath: string): boolean
         routeId === '/$workspace/$brain/_editor' || routeId === '/this-device/$brainId/',
     )
   );
-}
-
-function appliedEditorRoute(read: () => string, routes: readonly string[]): string {
-  const applied = read();
-  for (const route of routes) {
-    const parsed = parseDocRoute(route);
-    if (parsed !== null && isSameHash(formatDocRoute(parsed), applied)) return route;
-  }
-  return applied;
-}
-
-export function openSharedFile(
-  router: CloudWebRouter,
-  target: SharedFileTarget & { name: string; focus: 'stay' | 'heading' },
-  attempt?: SwitchAttempt,
-): Promise<void> {
-  const brainPath = targetBrainPath(target);
-  const editor = editorRoutes.get(router.history);
-  if (editor?.brainPath !== brainPath || !presentsBrainEditor(router, brainPath))
-    return switchToBrain(router, target, attempt);
-
-  const destination = `#${target.hash}`;
-  const pending = pendingSharedFiles.get(router.history);
-  if (pending?.brainPath === brainPath && isSameHash(pending.destination, destination)) {
-    if (target.focus === 'heading') requestArrivalFocus(brainPath);
-    return pending.completion;
-  }
-
-  const departure = currentRoute();
-  const previousRoute = appliedEditorRoute(
-    editor.read,
-    pending ? [departure, pending.previousRoute, pending.destination] : [departure],
-  );
-  pending?.release();
-
-  const { history } = router;
-  const start = history.location;
-  const matchesTarget = (href: string) =>
-    isSameHash(routeOfBrainAddress(brainPath, new URL(href, window.location.origin)), destination);
-  let entry = matchesTarget(start.href) ? start.state.__TSR_key : undefined;
-  let pushed = false;
-  const stop = history.subscribe(({ action, location }) => {
-    if (!pushed && action.type === 'PUSH' && matchesTarget(location.href)) {
-      pushed = true;
-      entry = location.state.__TSR_key;
-      return;
-    }
-    const sameEntry =
-      entry === undefined
-        ? location.href === start.href && location.state.__TSR_key === start.state.__TSR_key
-        : location.state.__TSR_key === entry && matchesTarget(location.href);
-    if (action.type === 'PUSH' || !sameEntry) release();
-  });
-  const completion = Promise.withResolvers<void>();
-  const file = { brainPath, destination, previousRoute, completion: completion.promise, release };
-  pendingSharedFiles.set(router.history, file);
-  void announceWhenSettled().then(completion.resolve, completion.reject);
-  return file.completion;
-
-  function release() {
-    stop();
-    if (pendingSharedFiles.get(router.history) === file) pendingSharedFiles.delete(router.history);
-  }
-
-  async function announceWhenSettled() {
-    let from = previousRoute;
-    try {
-      if (attempt === undefined) beginAttempt(router);
-      dispatch({ kind: 'failure-cleared' });
-      if (target.focus === 'heading') requestArrivalFocus(brainPath);
-      await navigateToSwitchTarget(router, target, target.hash);
-      const resolved = router.state.resolvedLocation;
-      const shown = editorRoutes.get(router.history);
-      if (
-        pendingSharedFiles.get(router.history) !== file ||
-        shown?.brainPath !== brainPath ||
-        entry === undefined ||
-        history.location.state.__TSR_key !== entry ||
-        resolved?.state.__TSR_key !== entry ||
-        !matchesTarget(resolved.href) ||
-        !isSameHash(currentRoute(), destination) ||
-        !presentsBrainEditor(router, brainPath)
-      )
-        return;
-      if (isSameHash(from, destination)) {
-        from = appliedEditorRoute(shown.read, [destination]);
-        if (isSameHash(from, destination)) return;
-      }
-    } finally {
-      release();
-    }
-    notifyRouteChange(from);
-  }
 }
 
 export function retryBrainSwitch(
@@ -929,17 +796,7 @@ async function navigateInOpenBrain(
     requestRepeatAnchorNavigation();
     return;
   }
-  const stopFollowing = router.history.subscribe(() => {
-    stopFollowing();
-    queueMicrotask(() => {
-      if (inBrain()) announceRouterNavigation(previousRoute);
-    });
-  });
-  try {
-    await navigateToSwitchTarget(router, target, hash);
-  } finally {
-    stopFollowing();
-  }
+  await navigateToSwitchTarget(router, target, hash);
 }
 
 function navigateToSwitchTarget(

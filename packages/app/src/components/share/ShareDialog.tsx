@@ -652,12 +652,10 @@ function AddPeopleField({
           type="button"
           size="lg"
           data-testid="share-send"
+          pending={sending}
           disabled={chosen.length === 0 && typed.trim() === ''}
-          aria-disabled={sending || undefined}
-          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
           onClick={invite}
         >
-          {sending ? <Spinner aria-hidden="true" /> : null}
           <span>
             <Trans>Invite</Trans>
           </span>
@@ -1229,7 +1227,7 @@ function GeneralAccessRow({
         <>
           <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
             {busy ? (
-              <Spinner aria-hidden="true" className="size-3.5" />
+              <Spinner className="size-3.5" />
             ) : audience === null ? (
               <CircleHelp aria-hidden="true" className="size-3.5" />
             ) : (

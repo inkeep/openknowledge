@@ -34,10 +34,10 @@ import {
 import { SettingsRowControl, viewOnlyStatus } from '@/settings/kit/settings-row';
 import { SettingsFieldNote } from '@/settings/kit/settings-row-note';
 import { settingRowWrite, useSavedCheck } from '@/settings/kit/settings-row-write';
-import { SettingsSectionForm, useSettingsSection } from '@/settings/kit/settings-section';
+import { SettingsRowsSection, useSettingsSection } from '@/settings/kit/settings-section';
 import { SettingsViewOnlySwitch } from '@/settings/kit/settings-view-only-focus';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
-import { useSetting, useSettingsRead, useSettingValue } from '@/settings/root/use-setting';
+import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import { offersSpellingLanguages } from './spelling-languages';
 
@@ -288,7 +288,6 @@ function SpellcheckLanguagesRow({
 export function SpellingSection({ open }: { readonly open: () => void }) {
   const { t } = useLingui();
   const settings = useSettingsRead(['spelling.checkWhileTyping', 'spelling.languages']);
-  const enabled = useSettingValue('spelling.checkWhileTyping');
   const bridge = window.okDesktop;
   if (settings.failed)
     return (
@@ -306,26 +305,16 @@ export function SpellingSection({ open }: { readonly open: () => void }) {
       </div>
     );
   return (
-    <SettingsSectionForm
-      entry="spelling.section"
-      hideTitle
-      location={t`Spelling`}
-      open={open}
-      values={{ enabled }}
-    >
+    <SettingsRowsSection entry="spelling.section" hideTitle location={t`Spelling`} open={open}>
       <UnreadableSettingsNotice unreadable={settings.unreadable} />
       <SettingsActionGroup>
-        <SettingSwitchRow
-          setting="spelling.checkWhileTyping"
-          name="enabled"
-          entry="spelling.checkWhileTyping"
-        />
+        <SettingSwitchRow setting="spelling.checkWhileTyping" entry="spelling.checkWhileTyping" />
         {bridge && offersSpellingLanguages(bridge.platform) && (
           <SettingsSearchRow entry="spelling.languages">
             <SpellcheckLanguagesRow spellcheck={bridge.spellcheck} />
           </SettingsSearchRow>
         )}
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }

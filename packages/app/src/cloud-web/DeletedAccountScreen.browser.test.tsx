@@ -226,7 +226,7 @@ describe('a signed-in browser of a deleted account', () => {
         'OpenKnowledge did not confirm whether your account was reactivated. Trying again is safe.',
       ),
     ).toBeTruthy();
-    expect(reactivateButton().getAttribute('aria-disabled')).toBeNull();
+    expect(reactivateButton()).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(reactivateButton());
     await inTheApp();
   });

@@ -213,10 +213,20 @@ const noBridgeMenuListener = {
 };
 
 export const LOCAL_MENU_ACTION_BUS = 'packages/app/src/lib/local-menu-action-bus.ts';
+export const HISTORY_OWNER = 'packages/app/src/lib/app-route.ts';
+export const STANDALONE_SIGN_IN = 'packages/app/src/components/welcome/WelcomeApp.tsx';
 export const BROWSER_STORAGE_ACCESSOR_FILES = [
   'packages/app/src/lib/browser-storage/web-storage.ts',
 ];
-const appSourceSyntax = [...restrictedSyntax, noBridgeMenuListener];
+
+const noHandWrittenHistory = {
+  selector:
+    'MemberExpression[property.name=/^(push|replace)State$/], MemberExpression[property.value=/^(push|replace)State$/]',
+  message:
+    "Write the page's address through lib/app-route.ts (pushRoute, replaceRoute, writeRouteWithoutNavigation, pushEntry, rewriteEntry) or the router. An entry written around that one history can lack a place in the router's order, and Stay after a Back then reloads the page.",
+};
+
+const appSourceSyntax = [...restrictedSyntax, noBridgeMenuListener, noHandWrittenHistory];
 
 export const SERVER_BRIDGE_OBSERVER = 'packages/server/src/server-observers.ts';
 
@@ -669,13 +679,21 @@ export default defineConfig({
     },
     {
       files: ['packages/app/src/**'],
-      excludeFiles: [
-        LOCAL_MENU_ACTION_BUS,
-        'packages/app/src/**/*.{test,test-helper}.*',
-        'packages/app/src/**/*.e2e.ts',
-      ],
+      excludeFiles: ['packages/app/src/**/*.{test,test-helper}.*', 'packages/app/src/**/*.e2e.ts'],
       rules: {
         'eslint-js/no-restricted-syntax': ['error', ...appSourceSyntax],
+      },
+    },
+    {
+      files: [LOCAL_MENU_ACTION_BUS],
+      rules: {
+        'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax, noHandWrittenHistory],
+      },
+    },
+    {
+      files: [HISTORY_OWNER, STANDALONE_SIGN_IN],
+      rules: {
+        'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax, noBridgeMenuListener],
       },
     },
     {

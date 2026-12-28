@@ -3,7 +3,7 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { TriangleAlertIcon } from 'lucide-react';
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { RestartServerButton } from '@/components/RestartServerButton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
@@ -13,6 +13,7 @@ import { brainCapabilities } from '@/lib/brain-capabilities';
 import { type BrainOpenState, useBrainOpenState } from '@/lib/brain-open-store';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
 import { BRAIN_SETUP_UNAVAILABLE_MESSAGE } from '@/lib/cloud-connection-copy';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { importBrainAgain, useImportAgainState } from '@/lib/import-again';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 
@@ -67,7 +68,7 @@ function BrainOpenCheckingLine({
       data-testid="project-open-status"
       className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/35 px-3 py-2 text-muted-foreground text-sm"
     >
-      <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+      <Spinner className="size-3.5 shrink-0" />
       <p className="min-w-0 break-words">{message}</p>
       {done < total && (
         <p className="ms-auto shrink-0 text-xs tabular-nums">
@@ -81,7 +82,9 @@ function BrainOpenCheckingLine({
 function BrainOpenFailedBanner({ state }: { state: FailedBrainOpen }) {
   const { t } = useLingui();
   const detailsId = useId();
-  const bannerRef = useRef<HTMLDivElement>(null);
+  const bannerRef = useHandFocusOn((documentArea) =>
+    documentArea?.querySelector<HTMLElement>('[data-editor-region]')?.focus(),
+  );
   const [detailsOpen, setDetailsOpen] = useState(false);
   const importAgain = useImportAgainState();
   const pending = importAgain === 'starting' || importAgain === 'running';
@@ -94,15 +97,6 @@ function BrainOpenFailedBanner({ state }: { state: FailedBrainOpen }) {
     'stored-copy': t`Its stored copy doesn't match the file.`,
     history: t`Its saved edit history doesn't match the file.`,
   };
-
-  useLayoutEffect(() => {
-    const banner = bannerRef.current;
-    return () => {
-      if (banner === null || !banner.contains(document.activeElement)) return;
-      const documentArea = banner.parentElement?.querySelector<HTMLElement>('[data-editor-region]');
-      requestAnimationFrame(() => documentArea?.focus());
-    };
-  }, []);
 
   return (
     <div ref={bannerRef} data-testid="project-open-failed" className="shrink-0 border-b bg-card">
@@ -148,12 +142,7 @@ function BrainOpenFailedBanner({ state }: { state: FailedBrainOpen }) {
           {importAgain === 'stopped' ? (
             <RestartServerButton primary />
           ) : (
-            <ImportAgainButton
-              pending={pending}
-              onClick={() => {
-                if (!pending) void importBrainAgain(state);
-              }}
-            />
+            <ImportAgainButton pending={pending} onClick={() => void importBrainAgain(state)} />
           )}
           <Button
             size="sm"
@@ -183,28 +172,10 @@ function BrainOpenFailedBanner({ state }: { state: FailedBrainOpen }) {
 
 function ImportAgainButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
   const { t } = useLingui();
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  useLayoutEffect(() => {
-    const button = buttonRef.current;
-    const actions = button?.parentElement ?? null;
-    return () => {
-      if (actions === null || document.activeElement !== button) return;
-      requestAnimationFrame(() => {
-        if (actions.isConnected) actions.querySelector<HTMLElement>('button')?.focus();
-      });
-    };
-  }, []);
+  const buttonRef = useHandFocusOn((actions) => actions?.querySelector('button')?.focus());
 
   return (
-    <Button
-      ref={buttonRef}
-      size="sm"
-      className="aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:active:translate-y-0"
-      aria-disabled={pending}
-      onClick={onClick}
-    >
-      {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
+    <Button ref={buttonRef} size="sm" pending={pending} onClick={onClick}>
       <span>{t`Import again`}</span>
     </Button>
   );

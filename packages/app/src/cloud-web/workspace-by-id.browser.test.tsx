@@ -316,7 +316,7 @@ describe('a workspace opened by its id', () => {
     await vi.waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('true'));
     expect(retry.isConnected).toBe(true);
     held.release();
-    await vi.waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('false'));
+    await vi.waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
     expect(document.activeElement).toBe(retry);
     expect(
       screen.getByRole('heading', { name: 'Your workspace access is being applied' }),
@@ -686,7 +686,7 @@ describe('a workspace opened by its id', () => {
     await answerUnsentCommentsQuestion('Stay signed in');
     expect(states()).toEqual([
       { busy: 'true', disabled: 'true', label: 'Switch account' },
-      { busy: 'false', disabled: 'false', label: 'Switch account' },
+      { busy: null, disabled: null, label: 'Switch account' },
     ]);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(button));

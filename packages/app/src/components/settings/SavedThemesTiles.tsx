@@ -322,7 +322,7 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
             >
               {t`Cancel`}
             </Button>
-            <Button type="submit" form="create-saved-theme-form" disabled={isCreating}>
+            <Button type="submit" form="create-saved-theme-form" pending={isCreating}>
               {isCreating ? t`Creating…` : t`Create & edit`}
             </Button>
           </DialogFooter>

@@ -1,4 +1,4 @@
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   currentRoute,
   pushRoute,
@@ -7,7 +7,14 @@ import {
   writeRouteWithoutNavigation,
 } from './app-route';
 import { brainScopeFromPath, switchBrainScope } from './brain-scope';
-import { navigateToHash } from './doc-hash';
+import {
+  clearHashWithoutNavigation,
+  isManagedHashHistoryState,
+  markCurrentHashHistoryEntry,
+  navigateToHash,
+  pushHashWithoutNavigation,
+  readManagedHashHistoryEntry,
+} from './doc-hash';
 
 const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
 
@@ -89,6 +96,7 @@ test('closing the last This Mac note behind open brain settings goes home in the
   try {
     switchBrainScope(brainScopeFromPath(`/this-device/${BRAIN_ID}/`));
     window.history.pushState({}, '', `/this-device/${BRAIN_ID}/?settings=preferences#/notes`);
+    await Promise.resolve();
     const heard: string[] = [];
     onTestFinished(subscribeRoute((previous) => heard.push(`${previous} to ${currentRoute()}`)));
 
@@ -117,4 +125,61 @@ test('opening a page from a brain settings address leaves settings for the page'
   } finally {
     window.history.replaceState(null, '', original);
   }
+});
+
+describe('the history of a page shown without navigating', () => {
+  const original = window.location.href;
+  afterEach(() => {
+    window.history.replaceState(null, '', original);
+  });
+
+  function show(route: string): string | undefined {
+    window.history.replaceState({ preserved: 'value' }, '', `/app?workspace=ok${route}`);
+    return window.navigation.currentEntry?.key;
+  }
+
+  test('a page shown without navigating gets its own entry, which keeps the path, the query and what the last one held', () => {
+    const entry = show('#/old');
+
+    pushHashWithoutNavigation('#/new', 'preview');
+
+    expect(`${shownAddress()}${window.location.hash}`).toBe('/app?workspace=ok#/new');
+    expect(window.navigation.currentEntry?.key).not.toBe(entry);
+    expect(window.history.state).toMatchObject({ preserved: 'value' });
+    expect(readManagedHashHistoryEntry(window.history.state)).toEqual({ disposition: 'preview' });
+
+    pushHashWithoutNavigation('#/next', 'permanent');
+    expect(readManagedHashHistoryEntry(window.history.state)).toEqual({ disposition: 'permanent' });
+  });
+
+  test('showing the page already in the address adds no entry', () => {
+    const entry = show('#/current');
+
+    pushHashWithoutNavigation('#/current', 'permanent');
+
+    expect(window.navigation.currentEntry?.key).toBe(entry);
+  });
+
+  test('marking the shown entry keeps what it holds, and marking it again changes nothing', () => {
+    show('#/current');
+
+    markCurrentHashHistoryEntry();
+    const marked: unknown = window.history.state;
+    expect(marked).toMatchObject({ preserved: 'value' });
+    expect(isManagedHashHistoryState(marked)).toBe(true);
+
+    markCurrentHashHistoryEntry();
+    expect(window.history.state).toEqual(marked);
+  });
+
+  test('clearing the page leaves the path and the query in the same entry', () => {
+    const entry = show('#/current');
+
+    clearHashWithoutNavigation();
+
+    expect(`${shownAddress()}${window.location.hash}`).toBe('/app?workspace=ok');
+    expect(window.navigation.currentEntry?.key).toBe(entry);
+    expect(window.history.state).toMatchObject({ preserved: 'value' });
+    expect(isManagedHashHistoryState(window.history.state)).toBe(true);
+  });
 });

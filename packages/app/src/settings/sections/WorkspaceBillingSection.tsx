@@ -18,7 +18,6 @@ import {
   useEffect,
   useEffectEvent,
   useId,
-  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -81,6 +80,7 @@ import {
   workspaceUsageReadOptions,
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
 import {
   type OfferedPrice,
@@ -805,7 +805,7 @@ function BillingPage({
   )
     return (
       <p role="status" className="flex items-center gap-2 text-1sm text-muted-foreground">
-        <Spinner aria-hidden="true" />
+        <Spinner />
         <Trans>Opening Stripe</Trans>
       </p>
     );
@@ -919,7 +919,7 @@ function ReturnNotice({
       >
         {status === 'confirming' ? (
           <>
-            <Spinner aria-hidden="true" />
+            <Spinner />
             <span>
               <Trans>Confirming your payment</Trans>
             </span>
@@ -1165,7 +1165,7 @@ function BillingIntervalChoice({
   readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
   const { t: translate } = useLingui();
-  const groupRef = usePlanActionRef<HTMLDivElement>(focusFallback);
+  const groupRef = useHandFocusOn(() => focusFallback.current?.focus());
   return (
     <SegmentedRadioGroup<PlanPriceInterval>
       ref={groupRef}
@@ -1224,7 +1224,7 @@ function IntervalCheckoutRow({
 }) {
   const { t: translate } = useLingui();
   const id = useId();
-  const groupRef = usePlanActionRef<HTMLDivElement>(focusFallback);
+  const groupRef = useHandFocusOn(() => focusFallback.current?.focus());
   const options = [
     { interval: 'month', label: <Trans>Monthly</Trans>, saving: null },
     { interval: 'year', label: <Trans>Yearly</Trans>, saving },
@@ -1616,24 +1616,13 @@ function PlanSections({
   );
 }
 
-function usePlanActionRef<T extends HTMLElement>(focusFallback?: RefObject<HTMLElement | null>) {
-  const ref = useRef<T>(null);
-  useLayoutEffect(() => {
-    const action = ref.current;
-    return () => {
-      if (action?.contains(document.activeElement)) focusFallback?.current?.focus();
-    };
-  }, [focusFallback]);
-  return ref;
-}
-
 function NoticeButton({
   focusFallback,
   ...button
 }: ComponentProps<typeof AlertButton> & {
   readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
-  const buttonRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
+  const buttonRef = useHandFocusOn(() => focusFallback.current?.focus());
   return <AlertButton {...button} ref={buttonRef} />;
 }
 
@@ -1641,7 +1630,7 @@ function PlanTextLink({
   focusFallback,
   ...link
 }: TextLinkProps & { readonly focusFallback: RefObject<HTMLElement | null> }) {
-  const linkRef = usePlanActionRef<HTMLAnchorElement>(focusFallback);
+  const linkRef = useHandFocusOn(() => focusFallback.current?.focus());
   return <TextLink {...link} ref={linkRef} />;
 }
 
@@ -1656,7 +1645,7 @@ function BillingBrowserLink({
   className?: string;
   children: ReactNode;
 }) {
-  const linkRef = usePlanActionRef<HTMLAnchorElement>(focusFallback);
+  const linkRef = useHandFocusOn(() => focusFallback?.current?.focus());
   return <SettingsBrowserLink ref={linkRef} variant={variant} {...link} />;
 }
 
@@ -1677,7 +1666,7 @@ function SessionButton({
   className?: string;
   children: ReactNode;
 }) {
-  const buttonRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
+  const buttonRef = useHandFocusOn(() => focusFallback?.current?.focus());
   return (
     <Button
       ref={buttonRef}
@@ -1685,12 +1674,10 @@ function SessionButton({
       variant={variant}
       size="sm"
       className={className}
+      pending={pending}
       disabled={disabled}
-      focusableWhenDisabled={pending}
-      aria-busy={pending || undefined}
       onClick={onClick}
     >
-      {pending ? <Spinner aria-hidden="true" /> : null}
       {children}
     </Button>
   );
@@ -1847,7 +1834,7 @@ function RejoinTrialButton({
   focusFallback: RefObject<HTMLElement | null>;
 }) {
   const noteId = useId();
-  const buttonRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
+  const buttonRef = useHandFocusOn(() => focusFallback.current?.focus());
   return (
     <>
       <Button
@@ -1855,13 +1842,11 @@ function RejoinTrialButton({
         type="button"
         size="sm"
         className="w-full"
+        pending={rejoin.pending}
         disabled={busy}
-        focusableWhenDisabled={rejoin.pending}
-        aria-busy={rejoin.pending || undefined}
         aria-describedby={noteId}
         onClick={rejoin.start}
       >
-        {rejoin.pending ? <Spinner aria-hidden="true" /> : null}
         <span>
           <Trans>Back to {offeredName} trial</Trans>
         </span>
@@ -1898,7 +1883,7 @@ function ChangePlanDialog({
 }) {
   const [open, setOpen] = useState(false);
   const closedByOwner = useRef(false);
-  const triggerRef = usePlanActionRef<HTMLButtonElement>(planHeading);
+  const triggerRef = useHandFocusOn(() => planHeading.current?.focus());
   const plan = details.plan.name ?? details.plan.id;
   const endsAt = details.billing?.nextCharge?.dueAt ?? activeTrialEnd(details.trial);
   const endDate = endsAt === null ? null : billingDate(endsAt, locale);
@@ -1913,12 +1898,10 @@ function ChangePlanDialog({
       variant="outline-mono"
       size="sm"
       className="w-full"
+      pending={pending}
       disabled={busy}
-      focusableWhenDisabled={pending}
-      aria-busy={pending || undefined}
       onClick={() => onLeave(close)}
     >
-      {pending ? <Spinner aria-hidden="true" /> : null}
       <span>
         <Trans>Switch to {fallbackName}</Trans>
       </span>
@@ -2158,7 +2141,16 @@ function BillingSubscriptionSection({
   readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const cancelRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
+  const cancelButton = useRef<HTMLElement>(null);
+  const handFocusOn = useHandFocusOn(() => focusFallback.current?.focus());
+  const [cancelRef] = useState(() => (button: HTMLElement | null) => {
+    cancelButton.current = button;
+    const detach = handFocusOn(button);
+    return () => {
+      cancelButton.current = null;
+      detach?.();
+    };
+  });
   return (
     <SettingsSectionLayout entry="billing.subscription">
       <SettingsActionGroup>
@@ -2200,7 +2192,7 @@ function BillingSubscriptionSection({
             pending={pending}
             failure={failure}
             onConfirm={onCancel}
-            finalFocus={() => cancelRef.current ?? focusFallback.current}
+            finalFocus={() => cancelButton.current ?? focusFallback.current}
           />
         ) : null}
       </Confirmation>

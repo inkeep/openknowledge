@@ -431,7 +431,7 @@ export function InternalLinkPropPanel({
 
   if (loading) {
     stateLabel = {
-      icon: <Spinner className="size-3.5 shrink-0" aria-hidden="true" />,
+      icon: <Spinner className="size-3.5 shrink-0" />,
       text: t`Loading`,
       className: 'text-muted-foreground/80',
     };
@@ -455,7 +455,7 @@ export function InternalLinkPropPanel({
     };
   } else if (target?.kind === 'doc' && fileLink?.kind === 'checking') {
     stateLabel = {
-      icon: <Spinner className="size-3.5 shrink-0" aria-hidden="true" />,
+      icon: <Spinner className="size-3.5 shrink-0" />,
       text: t`Loading`,
       className: 'text-muted-foreground/80',
     };
@@ -669,7 +669,7 @@ export function InternalLinkPropPanel({
                 size="sm"
                 variant="link"
                 {...heldControlProps(hold)}
-                disabled={isCreating}
+                pending={isCreating}
                 onClick={() => {
                   if (hold === null) void handleCreatePage();
                 }}

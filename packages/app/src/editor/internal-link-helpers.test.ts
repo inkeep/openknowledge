@@ -3,7 +3,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { windowAt } from '@/test-utils/window-address.test-helper';
+import { pageHistory } from '@/lib/app-route';
 import { deriveKnownFolderPaths } from '../components/navigation-targets';
 import { hashFromSkillFile } from '../lib/doc-hash';
 import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
@@ -46,7 +46,13 @@ function listDocuments(...documentPaths: readonly string[]): void {
 
 function showWindow(address: string, okDesktop?: object) {
   const tab = vi.fn<(...of: string[]) => null>(() => null);
-  const shown = Object.assign(windowAt(`http://localhost${address}`), { open: tab, okDesktop });
+  pageHistory.replace(address);
+  const shown = {
+    location: new URL(address, 'http://localhost'),
+    open: tab,
+    okDesktop,
+    dispatchEvent: (_event: Event) => true,
+  };
   vi.stubGlobal('window', shown);
   return { shown, tabs: () => tab.mock.calls };
 }
@@ -114,11 +120,11 @@ describe('a link to a file', () => {
   const CLOUD = '/projects/12345678-1234-4234-8234-123456789012';
 
   function follow(from: string, url: string, path: string, newTab: boolean) {
-    const { shown, tabs } = showWindow(from);
+    const { tabs } = showWindow(from);
     const title = path.split('/').at(-1) ?? path;
     const ext = title.includes('.') ? (title.split('.').at(-1) ?? '') : '';
     activateAssetLink({ url, brainRelPath: path, ext, title, newTab });
-    return { route: shown.location.hash, tabs: tabs() };
+    return { route: pageHistory.location.hash, tabs: tabs() };
   }
 
   test('a click shows it in the app', () => {
@@ -350,9 +356,9 @@ describe('a link to a section', () => {
 
   test('goes to the section of the other page', () => {
     listDocuments('p.mdx', 'q.md');
-    const { shown } = showWindow('/#/q.md');
+    showWindow('/#/q.md');
     navigateToMarkdownTarget({ kind: 'doc', documentPath: 'p.mdx', anchor: 'my%20heading' });
-    expect(shown.location.hash).toBe('#/p.mdx#my%20heading');
+    expect(pageHistory.location.hash).toBe('#/p.mdx#my%20heading');
   });
 
   test.each([
@@ -360,15 +366,15 @@ describe('a link to a section', () => {
     ['a skill in the Studio', STUDIO, `${STUDIO}#my%20heading`],
     ['an attachment, which has no sections', '#/__asset__/img/x.png', '#/__asset__/img/x.png'],
   ])('of the same page stays on %s', (_where, address, after) => {
-    const { shown } = showWindow(`/${address}`);
+    showWindow(`/${address}`);
     navigateToMarkdownTarget({ kind: 'anchor', anchor: 'my%20heading' }, address);
-    expect(shown.location.hash).toBe(after);
+    expect(pageHistory.location.hash).toBe(after);
   });
 
   test('of the open page is reached before the list of files has loaded', () => {
-    const { shown } = showWindow('/#/docs/guide.md');
+    showWindow('/#/docs/guide.md');
     navigateToSection('install', 'docs/guide.md');
-    expect(shown.location.hash).toBe('#/docs/guide.md#install');
+    expect(pageHistory.location.hash).toBe('#/docs/guide.md#install');
   });
 
   test('that is open already asks the page to scroll there again', () => {
@@ -382,6 +388,6 @@ describe('a link to a section', () => {
       REPEAT_ANCHOR_NAV_EVENT,
       REPEAT_ANCHOR_NAV_EVENT,
     ]);
-    expect(shown.location.hash).toBe(open);
+    expect(pageHistory.location.hash).toBe(open);
   });
 });

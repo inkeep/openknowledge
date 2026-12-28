@@ -835,7 +835,7 @@ export function AddToCloudDialog({
         data-testid="add-to-cloud-preview-state"
         data-state={previewState.kind}
       >
-        {previewBusy ? <Spinner aria-hidden="true" role="presentation" className="mt-0.5" /> : null}
+        {previewBusy ? <Spinner className="mt-0.5" /> : null}
         <p className="min-w-0">{previewMessage}</p>
       </div>
     );
@@ -1165,7 +1165,7 @@ export function AddToCloudDialog({
           {step === 'progress' ? (
             status === null ? (
               <div className="flex items-center gap-3 text-sm" data-testid="add-to-cloud-starting">
-                <Spinner aria-hidden="true" role="presentation" />
+                <Spinner />
                 <Trans>Starting setup</Trans>
               </div>
             ) : (
@@ -1270,13 +1270,10 @@ export function AddToCloudDialog({
                 type="button"
                 variant="outline"
                 onClick={() => void closeDialog()}
-                disabled={closePending}
-                focusableWhenDisabled
+                pending={closePending}
                 aria-describedby={closeFailed ? closeErrorId : undefined}
-                aria-busy={closePending || undefined}
                 data-testid="add-to-cloud-cancel"
               >
-                {closePending ? <Spinner aria-hidden="true" role="presentation" /> : null}
                 <span>
                   <Trans>Cancel</Trans>
                 </span>
@@ -1285,7 +1282,7 @@ export function AddToCloudDialog({
                 <Button
                   type="button"
                   onClick={() => requestPreview(true)}
-                  disabled={previewState.kind === 'signing-in'}
+                  pending={previewState.kind === 'signing-in'}
                   data-testid="add-to-cloud-sign-in"
                 >
                   <Trans>Sign in</Trans>
@@ -1383,13 +1380,10 @@ export function AddToCloudDialog({
                         : 'outline'
                   }
                   onClick={() => void closeDialog()}
-                  disabled={closePending}
-                  focusableWhenDisabled
+                  pending={closePending}
                   aria-describedby={closeFailed ? closeErrorId : undefined}
-                  aria-busy={closePending || undefined}
                   data-testid="add-to-cloud-close"
                 >
-                  {closePending ? <Spinner aria-hidden="true" role="presentation" /> : null}
                   <span>
                     {uploadPaused ? (
                       <Trans>Cancel upload</Trans>
@@ -1404,13 +1398,12 @@ export function AddToCloudDialog({
               {handoffPending ? (
                 <Button
                   onClick={() => void onResume()}
+                  pending={resuming}
                   disabled={!resumable}
                   focusableWhenDisabled
                   aria-describedby={resumeFailure !== null ? resumeErrorId : undefined}
-                  aria-busy={resuming || undefined}
                   data-testid="add-to-cloud-resume"
                 >
-                  {resuming ? <Spinner aria-hidden="true" role="presentation" /> : null}
                   <span>
                     {cloudWindowFailed ? <Trans>Open cloud brain</Trans> : <Trans>Try again</Trans>}
                   </span>

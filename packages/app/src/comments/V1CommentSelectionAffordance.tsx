@@ -444,6 +444,7 @@ function SelectionComposer({
               composer.state.kind === 'queued' ||
               Boolean(draft.setAside)
             }
+            focusableWhenDisabled={composer.inFlight}
             aria-label={t`Add Comment (Enter)`}
           >
             <ArrowUp className="size-4" aria-hidden="true" />

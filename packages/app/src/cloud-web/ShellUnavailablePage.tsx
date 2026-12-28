@@ -172,13 +172,8 @@ function PageActions({
       {onRetry !== undefined && (
         <Button
           variant={updateBridge === null ? 'default' : 'outline-mono'}
-          onClick={() => {
-            if (!retryPending) onRetry();
-          }}
-          // oxlint-disable-next-line shadcn/no-restyle -- Retry stays focusable while it runs, so it dims through aria-disabled. Button has no aria-disabled style yet.
-          className="aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:active:translate-y-0"
-          aria-disabled={retryPending || undefined}
-          aria-busy={retryPending}
+          onClick={() => onRetry()}
+          pending={retryPending}
         >
           {retryPending ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}
         </Button>

@@ -415,6 +415,7 @@ function StuckActionButton({
           {...label}
           size="xs"
           disabled={handlers.busy}
+          focusableWhenDisabled
           data-testid="cloud-folder-stuck-repair"
           onClick={() => handlers.onRepair(doc)}
         >
@@ -427,6 +428,7 @@ function StuckActionButton({
           {...label}
           size="xs"
           disabled={handlers.busy}
+          focusableWhenDisabled
           data-testid="cloud-folder-stuck-download-again"
           onClick={() => handlers.onRepair(doc)}
         >
@@ -439,6 +441,7 @@ function StuckActionButton({
           {...label}
           size="xs"
           disabled={handlers.busy}
+          focusableWhenDisabled
           data-testid="cloud-folder-stuck-keep-as-file"
           onClick={() => handlers.onKeepAsFile(doc)}
         >
@@ -464,6 +467,7 @@ function StuckActionButton({
           size="xs"
           variant={outline}
           disabled={handlers.busy}
+          focusableWhenDisabled
           data-testid="cloud-folder-stuck-retry"
           onClick={() => handlers.onRetry(doc)}
         >
@@ -477,6 +481,7 @@ function StuckActionButton({
           size="xs"
           variant={outline}
           disabled={handlers.busy}
+          focusableWhenDisabled
           data-testid="cloud-folder-stuck-try-again"
           onClick={() => handlers.onRetry(doc)}
         >

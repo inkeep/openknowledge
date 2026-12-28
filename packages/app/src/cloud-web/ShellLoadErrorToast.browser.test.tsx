@@ -145,7 +145,7 @@ test('shows retry progress, prevents overlapping retries and explains another fa
   const pending = busy.element();
   expect(pending.closest('[data-slot="notice-card"]')).toBe(card);
   expect(pending).toHaveAttribute('aria-disabled', 'true');
-  expect(pending.querySelector('[role="status"]')).toBeVisible();
+  expect(pending.querySelector('[data-slot="spinner"]')).toBeVisible();
   const sidebar = screen.getByRole('button', { name: 'Sidebar' });
   sidebar.focus();
   await commands.parkPointerOutsideViewport();

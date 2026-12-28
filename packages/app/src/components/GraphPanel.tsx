@@ -64,6 +64,7 @@ import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { hubsReadOptions, linkGraphReadOptions, orphansReadOptions } from '@/lib/data/graph-reads';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
@@ -245,27 +246,13 @@ function FullscreenSkillFailure({
   onLeave: () => void;
 }) {
   const { t } = useLingui();
-  const stateRef = useRef<HTMLDivElement>(null);
-  const leave = useEffectEvent(onLeave);
-  useLayoutEffect(() => {
-    const state = stateRef.current;
-    return () => {
-      if (state?.contains(document.activeElement)) leave();
-    };
-  }, []);
+  const stateRef = useHandFocusOn(onLeave);
   return (
     <div ref={stateRef} className="mb-3 space-y-2">
       <PanelError key={failureVersion} role="alert">
         {t`Couldn't load skill pages. Try again or hide skill nodes.`}
       </PanelError>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-disabled={retrying || undefined}
-        aria-busy={retrying || undefined}
-        className="aria-disabled:opacity-50"
-        onClick={onRetry}
-      >
+      <Button variant="outline" size="sm" pending={retrying} onClick={onRetry}>
         {retrying ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}
       </Button>
     </div>
@@ -300,7 +287,7 @@ function FullscreenSkillStatus({
   if (skills.status === 'building') {
     return (
       <PanelEmpty role="status" className="mb-3 flex items-center gap-2">
-        <Spinner aria-hidden="true" className="size-3.5" />
+        <Spinner className="size-3.5" />
         <Trans>Preparing links</Trans>
       </PanelEmpty>
     );
@@ -417,7 +404,7 @@ function FullscreenOrphansView({
         ) : null}
         {building ? (
           <PanelEmpty role="status" className="flex items-center gap-2">
-            <Spinner aria-hidden="true" className="size-3.5" />
+            <Spinner className="size-3.5" />
             <Trans>Preparing links</Trans>
           </PanelEmpty>
         ) : error ? (
@@ -491,7 +478,7 @@ function FullscreenHubsView({
         ) : null}
         {building ? (
           <PanelEmpty role="status" className="flex items-center gap-2">
-            <Spinner aria-hidden="true" className="size-3.5" />
+            <Spinner className="size-3.5" />
             <Trans>Preparing links</Trans>
           </PanelEmpty>
         ) : error ? (
@@ -1078,24 +1065,19 @@ export function GraphPanel({
                   ref={selectionActionRef}
                   size="sm"
                   className={cn(
-                    'shrink-0 aria-disabled:opacity-50',
+                    'shrink-0',
                     !isExpanded && 'col-start-2 col-end-4 justify-self-start',
                   )}
-                  aria-disabled={selectedNodeCreating || undefined}
-                  aria-busy={selectedNodeCreating || undefined}
+                  pending={selectedNodeCreating}
                   aria-describedby={
                     [isExpanded ? null : selectionLabelId, opensFile ? selectionHintId : null]
                       .filter((id) => id !== null)
                       .join(' ') || undefined
                   }
                   onClick={() => {
-                    if (selectedNodeCreating) return;
                     selectedNodeState.onAction(openSelectedNode, revealDocument);
                   }}
                 >
-                  {selectedNodeCreating ? (
-                    <Spinner data-icon="inline-start" aria-hidden="true" />
-                  ) : null}
                   {selectedNodeState.actionLabel}
                 </Button>
               </section>

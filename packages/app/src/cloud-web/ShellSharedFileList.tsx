@@ -11,7 +11,7 @@ import {
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
 import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
-import { isPlainActivation, openSharedFile, switchToBrain } from './brain-switch';
+import { isPlainActivation, switchToBrain } from './brain-switch';
 import { GuestBrainMenu } from './GuestBrainMenu';
 import { ShellLoadError } from './ShellLoadError';
 import { sharedFileHref, sharedFileTarget } from './shared-file-target';
@@ -133,7 +133,7 @@ function SharedFileRow({ file }: { file: SharedFile }) {
             onClick={(event) => {
               if (!isPlainActivation(event)) return;
               event.preventDefault();
-              void openSharedFile(router, {
+              void switchToBrain(router, {
                 ...target,
                 name: file.title,
                 focus: 'stay',

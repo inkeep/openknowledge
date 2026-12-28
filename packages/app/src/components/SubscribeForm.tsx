@@ -23,7 +23,6 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
-import { Spinner } from '@/components/ui/spinner';
 import { type SubscribeSource, submitSubscribe } from '@/lib/subscribe';
 
 interface SubscribeValues {
@@ -118,8 +117,7 @@ export function SubscribeEmailForm({
           <DialogCancel disabled={isSubmitting}>
             <Trans>Cancel</Trans>
           </DialogCancel>
-          <DialogAction type="submit" disabled={isSubmitting} data-testid="subscribe-submit">
-            {isSubmitting ? <Spinner aria-hidden="true" /> : null}
+          <DialogAction type="submit" pending={isSubmitting} data-testid="subscribe-submit">
             <span>
               <Trans>Subscribe</Trans>
             </span>
@@ -152,26 +150,15 @@ export function SubscribeEmailForm({
               />
               <Button
                 type="submit"
-                disabled={isSubmitting}
+                pending={isSubmitting}
                 size="icon"
                 className="mr-1 ml-auto size-8 shrink-0 rounded-lg"
                 data-testid="subscribe-submit"
               >
-                {isSubmitting ? (
-                  <>
-                    <Spinner className="size-3.5" aria-hidden />
-                    <span className="sr-only">
-                      <Trans>Subscribing...</Trans>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowRight className="size-4" aria-hidden />
-                    <span className="sr-only">
-                      <Trans>Subscribe</Trans>
-                    </span>
-                  </>
-                )}
+                <ArrowRight className="size-4" aria-hidden />
+                <span className="sr-only">
+                  {isSubmitting ? <Trans>Subscribing...</Trans> : <Trans>Subscribe</Trans>}
+                </span>
               </Button>
             </InputGroup>
             {errorMessage ? <FieldError match>{errorMessage}</FieldError> : null}

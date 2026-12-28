@@ -491,7 +491,7 @@ describe('brain invitations', () => {
     renderInvitation();
     await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(calls.filter((call) => call === 'get')).toHaveLength(2));
-    expect(screen.getByRole('button', { name: /Accept/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Accept' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByTestId('brain-invitation-unconfirmed')).toBeNull();
     readBack.resolve(
       detail({
@@ -1022,7 +1022,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     const dialog = await screen.findByRole('alertdialog');
     const confirm = screen.getByTestId('invitation-confirm-decline');
     await userEvent.click(confirm);
-    await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(true));
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'));
     expect(declines).toHaveBeenCalledTimes(1);
     await userEvent.keyboard('{Escape}');
     expect(dialog.hasAttribute('data-open')).toBe(true);

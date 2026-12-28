@@ -102,7 +102,7 @@ function StatusLine({
     case 'installing':
       return (
         <p className="flex items-center gap-2" data-testid="slidev-plugin-installing">
-          <Spinner aria-hidden />
+          <Spinner />
           <span>
             <Trans>
               Downloading Slidev (about <span className="whitespace-nowrap">{downloadMB} MB</span>)

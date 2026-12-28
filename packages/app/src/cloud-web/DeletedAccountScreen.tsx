@@ -5,7 +5,6 @@ import { renderEntityNameList } from '@/components/entity-name';
 import { SetupShell } from '@/components/setup/SetupShell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { queryClient } from '@/lib/data/query-client';
 import { renderOnLocaleChange } from '@/lib/render-localized-message';
 import { absoluteTime } from '@/lib/time-display';
@@ -135,12 +134,10 @@ function DeletedAccountScreen({
           <Button
             type="button"
             onClick={() => void reactivate()}
-            // oxlint-disable-next-line shadcn/no-restyle -- Reactivate account stays focusable while a request runs, so it dims through aria-disabled. Button has no aria-disabled style yet.
-            className="aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:active:translate-y-0"
-            aria-disabled={busy || undefined}
-            aria-busy={reactivating}
+            pending={reactivating}
+            disabled={busy}
+            focusableWhenDisabled
           >
-            {reactivating ? <Spinner data-icon="inline-start" /> : null}
             <span>
               <Trans>Reactivate account</Trans>
             </span>
@@ -149,11 +146,10 @@ function DeletedAccountScreen({
             type="button"
             variant="outline-mono"
             onClick={requestSignOut}
+            pending={signingOut}
             disabled={busy}
             focusableWhenDisabled
-            aria-busy={signingOut}
           >
-            {signingOut ? <Spinner data-icon="inline-start" /> : null}
             <span>
               <Trans>Sign out</Trans>
             </span>

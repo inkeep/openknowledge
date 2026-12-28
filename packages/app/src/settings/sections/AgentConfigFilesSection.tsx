@@ -1,11 +1,10 @@
 import type { BrainTrustAnswer } from '@inkeep/openknowledge-core/settings';
 import { useLingui } from '@lingui/react/macro';
 import { useShownBrain } from '@/lib/brain-scope';
-import { SettingSelectRow, settingFieldPick } from '@/settings/kit/setting-rows';
+import { SettingSelectRow } from '@/settings/kit/setting-rows';
 import { SettingsActionGroup } from '@/settings/kit/settings-action-row';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
-import type { SettingChange } from '@/settings/root/setting-names';
-import { useSetting } from '@/settings/root/use-setting';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
+import type { SettingChange, SettingValue } from '@/settings/root/setting-names';
 
 const ASK = 'ask';
 
@@ -17,22 +16,20 @@ export function AgentConfigFilesSection({
   readonly open: () => void;
 }) {
   const shown = useShownBrain();
-  const trust = useSetting('agents.trustedBrains');
   if (window.okDesktop === undefined) return null;
   if (shown?.kind !== 'local' && shown?.kind !== 'cloud') return null;
   const brainId: string = shown.brain.brainId;
-  const saved = trust.value[brainId];
   return (
-    <SettingsSectionForm
+    <SettingsRowsSection
       entry="folderSync.agentConfigSection"
       hideTitle
       location={location}
       open={open}
-      values={{ agentConfig: settingFieldPick(trust, saved ?? ASK) }}
     >
       <SettingsActionGroup>
         <AgentConfigFilesRow
           shared={shown.kind === 'cloud'}
+          pickOf={(trusted) => trusted[brainId] ?? ASK}
           intent={(picked) => ({
             kind: 'set',
             value: (answers) => {
@@ -46,15 +43,17 @@ export function AgentConfigFilesSection({
           })}
         />
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
 function AgentConfigFilesRow({
   shared,
+  pickOf,
   intent,
 }: {
   readonly shared: boolean;
+  readonly pickOf: (trusted: SettingValue<'agents.trustedBrains'>) => string;
   readonly intent: (picked: string) => SettingChange<'agents.trustedBrains'>;
 }) {
   const { t } = useLingui();
@@ -66,7 +65,7 @@ function AgentConfigFilesRow({
   return (
     <SettingSelectRow
       setting="agents.trustedBrains"
-      name="agentConfig"
+      pickOf={pickOf}
       entry="folderSync.agentConfig"
       description={
         shared

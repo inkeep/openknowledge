@@ -17,7 +17,7 @@ import {
   SettingsRowLabel,
   SettingsSearchedText,
 } from '@/settings/kit/settings-action-row';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
 import {
@@ -46,7 +46,7 @@ export function PluginsSection({ open }: { readonly open: () => void }) {
     </TextLink>
   );
   return (
-    <SettingsSectionForm
+    <SettingsRowsSection
       entry="plugins.section"
       description={
         <>
@@ -56,7 +56,6 @@ export function PluginsSection({ open }: { readonly open: () => void }) {
       hideTitle
       location={t`Plugins`}
       open={open}
-      values={{ enabled: setting.value }}
     >
       {settings.failed ? (
         <ShellLoadError message={t`This section couldn't be loaded.`} onRetry={settings.retry} />
@@ -77,7 +76,6 @@ export function PluginsSection({ open }: { readonly open: () => void }) {
           <SettingsActionGroup>
             <SettingSwitchRow
               setting="slides.enabled"
-              name="enabled"
               entry="plugins.slidev"
               badge={<PluginBetaBadge />}
               description={
@@ -124,6 +122,6 @@ export function PluginsSection({ open }: { readonly open: () => void }) {
           </SettingsActionGroup>
         </>
       )}
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }

@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { pagesThatArrived, writingLanded } from '@/lib/writing-move-outcome';
 import { DiscardSetupWriting } from './DiscardSetupWriting';
@@ -51,13 +50,7 @@ export function SetupWritingNoticeBody({
             variant="ghost"
             focusAfterDiscard={contentAfterNotice}
           />
-          <Button
-            size="sm"
-            variant="outline"
-            aria-disabled={moving || undefined}
-            onClick={() => void move()}
-          >
-            {moving ? <Spinner aria-hidden="true" className="size-3" /> : null}
+          <Button size="sm" variant="outline" pending={moving} onClick={() => void move()}>
             <span>
               <Trans>Move it here</Trans>
             </span>

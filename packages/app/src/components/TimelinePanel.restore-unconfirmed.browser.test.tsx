@@ -267,7 +267,7 @@ describe('a Timeline restore whose answer was lost after it was sent', () => {
         place === 'the open version' ? 1 : 0,
       );
       for (const restore of screen.getAllByTestId(RESTORE_IN[place]))
-        expect(restore.getAttribute('aria-disabled')).toBeNull();
+        expect(restore).not.toHaveAttribute('aria-disabled', 'true');
       expect(rollbacks).toHaveLength(1);
     },
   );
@@ -394,7 +394,10 @@ describe('a Timeline restore the gateway could not confirm', () => {
 
     expect(noticeStatus()).toBe('');
     expect(screen.queryByTestId('timeline-diff-restore-blocked')).toBeNull();
-    expect(screen.getByTestId('timeline-diff-restore').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByTestId('timeline-diff-restore')).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expectRestoreBlocked(false);
     expect(document.activeElement).toBe(timelineHeading());
   });
@@ -458,9 +461,10 @@ describe('a Timeline restore that did not happen', () => {
 
       await waitFor(() => expect(shownNotices()).toEqual([{ type: 'error', ...notice }]));
       await waitFor(() =>
-        expect(
-          within(dialog).getByTestId(`${RESTORE_IN[place]}-confirm`).getAttribute('aria-disabled'),
-        ).toBeNull(),
+        expect(within(dialog).getByTestId(`${RESTORE_IN[place]}-confirm`)).not.toHaveAttribute(
+          'aria-disabled',
+          'true',
+        ),
       );
       expect(dialog.hasAttribute('data-closed')).toBe(false);
       expect(pageReads).toBe(0);

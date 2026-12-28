@@ -719,9 +719,7 @@ export function V1CommentsPanel({
             <Trans>Comments</Trans>
           </PanelTitle>
           <PanelCount>{openCount}</PanelCount>
-          {refreshingCachedList && (
-            <Spinner aria-hidden="true" className="size-3 text-muted-foreground" />
-          )}
+          {refreshingCachedList && <Spinner className="size-3 text-muted-foreground" />}
         </div>
         {resolvedCount > 0 && (
           <Tooltip>

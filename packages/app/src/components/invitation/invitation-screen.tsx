@@ -10,7 +10,7 @@ export function InvitationLoading({ testId = 'invitation-loading' }: { testId?: 
   const { t } = useLingui();
   return (
     <SetupShell testId={testId} title={t`Opening your invitation`}>
-      <Spinner className="size-5" />
+      <Spinner className="size-5" aria-label={t`Opening your invitation`} />
     </SetupShell>
   );
 }

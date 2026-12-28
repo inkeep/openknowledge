@@ -1,6 +1,5 @@
 import { I18nProvider } from '@lingui/react';
 import {
-  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -14,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { SyncStatusIndicator } from '@/components/SyncStatusDot';
 import { dynamicActivate } from '@/lib/activate-locale';
-import { pushRoute } from '@/lib/app-route';
+import { currentRoute, pageHistory, pushRoute, useCurrentRoute } from '@/lib/app-route';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { markCurrentHashHistoryEntry } from '@/lib/doc-hash';
 import { i18n } from '@/lib/i18n';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
@@ -24,6 +24,7 @@ import {
   recordAcceptedBrain,
   resetPendingBrainsForTests,
 } from '@/lib/pending-brain-record';
+import { markPageAddressNotFound, useUnresolvedPageAddress } from '@/lib/unresolved-page-address';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { PendingWritingLeaveGuard } from './PendingWritingLeaveGuard';
 
@@ -79,6 +80,7 @@ function renderInBrain(
       </>
     ),
   });
+  const file = createRoute({ getParentRoute: () => brain, path: '/~/$', component: () => null });
   const page = createRoute({
     getParentRoute: () => brain,
     path: '/settings',
@@ -90,7 +92,7 @@ function renderInBrain(
     component: () => <p>Workspace home</p>,
   });
   const router = createRouter({
-    routeTree: root.addChildren([brain.addChildren([page]), home]),
+    routeTree: root.addChildren([brain.addChildren([page, file]), home]),
     history,
   });
   render(
@@ -100,6 +102,15 @@ function renderInBrain(
     </I18nProvider>,
   );
   return router;
+}
+
+function PageAddressState() {
+  const route = useCurrentRoute();
+  return (
+    <output data-testid="page-address-state">
+      {route} {useUnresolvedPageAddress()}
+    </output>
+  );
 }
 
 async function leaveForHome(router: ReturnType<typeof renderInBrain>) {
@@ -176,14 +187,10 @@ describe('leaving a brain being set up', () => {
 
   test("in a browser tab, Stay after Back and then a second way out, both held while the dot's popover asks, puts the address back on the brain", async () => {
     window.history.replaceState(null, '', '/acme');
-    const history = createBrowserHistory();
-    onTestFinished(() => {
-      history.destroy();
-      window.history.replaceState(null, '', '/');
-    });
+    onTestFinished(() => window.history.replaceState(null, '', '/'));
     recordBrainBeingSetUp();
     notePendingWriting(ACCOUNT, BRAIN);
-    const router = renderInBrain(history, { withDot: true });
+    const router = renderInBrain(pageHistory, { withDot: true });
     await screen.findByText('Workspace home');
     act(() => {
       void router.navigate({
@@ -217,14 +224,10 @@ describe('leaving a brain being set up', () => {
     "in a browser tab, after a held Back and then a Forward back into the brain, Stay on %s still lets the next Back ask in the dot's popover",
     async (_which, askAboutLaterWayOut) => {
       window.history.replaceState(null, '', '/acme');
-      const history = createBrowserHistory();
-      onTestFinished(() => {
-        history.destroy();
-        window.history.replaceState(null, '', '/');
-      });
+      onTestFinished(() => window.history.replaceState(null, '', '/'));
       recordBrainBeingSetUp();
       notePendingWriting(ACCOUNT, BRAIN);
-      const router = renderInBrain(history, { withDot: true });
+      const router = renderInBrain(pageHistory, { withDot: true });
       await screen.findByText('Workspace home');
       act(() => {
         void router.navigate({
@@ -260,36 +263,65 @@ describe('leaving a brain being set up', () => {
     },
   );
 
-  test('after a page link in a brain on this computer, Stay after Back puts the address back on the brain being set up', async () => {
-    window.history.replaceState(null, '', '/this-device/notes');
-    const history = createBrowserHistory();
-    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+  test.each([
+    ['a page link', () => pushRoute('#/Welcome.md')],
+    ['a file the desktop app opened by its hash', () => window.location.assign('#/Welcome.md')],
+  ])(
+    'after %s in a brain on this computer, Stay after Back puts the address back on the brain being set up',
+    async (_opened, openPage) => {
+      window.history.replaceState(null, '', '/this-device/notes');
+      onTestFinished(() => window.history.replaceState(null, '', '/'));
+      const router = renderInBrain(pageHistory);
+      await screen.findByText('In the brain');
+      act(openPage);
+      await waitFor(() => expect(window.location.hash).toBe('#/Welcome.md'));
+      act(() => markCurrentHashHistoryEntry());
+      recordBrainBeingSetUp();
+      await act(() =>
+        router.navigate({
+          to: '/$workspace/$brain',
+          params: { workspace: 'acme', brain: 'field-notes' },
+        }),
+      );
+      act(() => notePendingWriting(ACCOUNT, BRAIN));
+
+      act(() => window.history.back());
+      const confirm = await screen.findByRole('alertdialog', {
+        name: 'Leave before your writing reaches Field notes?',
+      });
+      await userEvent.click(within(confirm).getByRole('button', { name: 'Stay' }));
+
+      await waitFor(() => expect(window.location.pathname).toBe('/acme/field-notes'));
+      expect(window.location.hash).toBe('');
+    },
+  );
+
+  test('after Back and then Stay, a page that does not exist still says so', async () => {
+    pageHistory.replace('/acme');
+    pageHistory.flush();
     onTestFinished(() => {
-      go.mockRestore();
-      history.destroy();
+      switchBrainScope({ brainPath: null });
       window.history.replaceState(null, '', '/');
     });
-    const router = renderInBrain(history);
-    await screen.findByText('In the brain');
-    act(() => pushRoute('#/Welcome.md'));
-    await waitFor(() => expect(window.location.hash).toBe('#/Welcome.md'));
-    act(() => markCurrentHashHistoryEntry());
     recordBrainBeingSetUp();
-    await act(() =>
-      router.navigate({
-        to: '/$workspace/$brain',
-        params: { workspace: 'acme', brain: 'field-notes' },
-      }),
-    );
+    const router = renderInBrain(pageHistory);
+    const state = render(<PageAddressState />);
+    await screen.findByText('Workspace home');
+    switchBrainScope({ brainPath: '/acme/field-notes' });
+    await act(() => router.navigate({ href: '/acme/field-notes/~/lost.md' }));
+    act(() => markPageAddressNotFound(currentRoute()));
+    expect(screen.getByTestId('page-address-state')).toHaveTextContent('#/lost.md not-found');
     act(() => notePendingWriting(ACCOUNT, BRAIN));
 
     act(() => window.history.back());
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Leave before your writing reaches Field notes?',
-    });
+    const confirm = await screen.findByRole('alertdialog');
+    expect(window.location.pathname).toBe('/acme');
+    state.rerender(<PageAddressState />);
     await userEvent.click(within(confirm).getByRole('button', { name: 'Stay' }));
 
-    expect(go.mock.calls).toEqual([[1]]);
+    await waitFor(() => expect(window.location.pathname).toBe('/acme/field-notes/~/lost.md'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(screen.getByTestId('page-address-state')).toHaveTextContent('#/lost.md not-found');
   });
 
   test('asks before leaving with writing the brain has not received, and Stay keeps you there', async () => {

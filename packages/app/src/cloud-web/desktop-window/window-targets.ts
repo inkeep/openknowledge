@@ -31,7 +31,7 @@ import { warnPublicApiFailure } from '@/lib/public-api-failure';
 import { seedInitialDocHash } from '@/lib/single-file-initial-doc';
 import { requestUpdateCheck } from '@/lib/update-check-request';
 import { notificationWorkspacePath } from '@/notifications/inbox-entry-target';
-import { arriveAsNotice, openSharedFile, openShellPage } from '../brain-switch';
+import { arriveAsNotice, openShellPage, switchToBrain } from '../brain-switch';
 import { nextNavigationStay } from '../navigation-stays';
 import type { ShellRouter } from '../router';
 import type { ShellWindowKind } from '../router-context';
@@ -112,7 +112,7 @@ async function openSharedDocument(
     if (shared === null || arrival.outrun()) return;
     opened = true;
     const { title, target } = shared;
-    await openSharedFile(router, { ...target, name: title, focus: 'heading' });
+    await switchToBrain(router, { ...target, name: title, focus: 'heading' });
   } finally {
     arrival.leave(opened);
   }

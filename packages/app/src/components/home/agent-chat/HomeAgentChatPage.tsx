@@ -39,6 +39,7 @@ import {
 } from '@/components/window-agent-panel';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { useTrailingOverflow } from '@/hooks/use-trailing-overflow';
 import { desktopHostsAgents } from '@/lib/acp/agent-host';
 import { AGENT_SETUP_SHORTCUT, isAgentSetupShortcut } from '@/lib/acp/agent-setup';
@@ -47,9 +48,7 @@ import { dockTerminalPlacement } from '@/lib/dock-arrangement-store';
 import type { DockPaneLength } from '@/lib/dock-layout';
 import { dockPaneMinExtent } from '@/lib/dock-layout';
 import { DEFAULT_DOCK_TREE, type DockNode } from '@/lib/dock-tree';
-import { matchesRendererShortcut } from '@/lib/keyboard-shortcuts';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
 import {
   armRestoreVisibilityGate,
@@ -146,17 +145,7 @@ function HomeAgentSetup({ page, focusPage }: { page: ReactNode; focusPage: () =>
   useLayoutEffect(() => {
     if (covered && pageBox.current?.contains(document.activeElement)) heading.current?.focus();
   }, [covered]);
-  const toggleEvent = useEffectEvent(toggle);
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!isAgentSetupShortcut(event)) return;
-      if (isOverlayLayerOpen()) return;
-      event.preventDefault();
-      toggleEvent();
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, []);
+  useShortcut(isAgentSetupShortcut, toggle, { capture: true });
   return (
     <OpenHomeAgentSetupContext value={open}>
       <div className="relative flex min-h-0 flex-1 gap-2">
@@ -264,29 +253,23 @@ function HomeAgentsDock({
   useBrainListRefreshOnAgentTurns();
   const toggleVisible = useEffectEvent(() => chooseVisible((shown) => !shown));
   useEffect(() => subscribeLocalMenuAction(['toggle-agent-panel'], () => toggleVisible()), []);
-  const toggleTerminal = useEffectEvent(() => chooseTerminalVisible((shown) => !shown));
+  const toggleTerminal = () => chooseTerminalVisible((shown) => !shown);
+  const toggleTerminalEvent = useEffectEvent(toggleTerminal);
   const showTerminal = useEffectEvent(() => chooseTerminalVisible(true));
   useEffect(() => {
     if (!terminalAvailable) return;
     return subscribeLocalMenuAction(['toggle-terminal', 'new-terminal'], (action) => {
-      if (action === 'toggle-terminal') toggleTerminal();
+      if (action === 'toggle-terminal') toggleTerminalEvent();
       else showTerminal();
     });
   }, [terminalAvailable]);
   const terminalLaunches = useTerminalLaunches(terminalAvailable, () =>
     chooseTerminalVisible(true),
   );
-  useEffect(() => {
-    if (!terminalAvailable) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!matchesRendererShortcut(event, 'toggle-terminal-panel', true)) return;
-      if (isOverlayLayerOpen()) return;
-      event.preventDefault();
-      toggleTerminal();
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [terminalAvailable]);
+  useShortcut('toggle-terminal-panel', toggleTerminal, {
+    capture: true,
+    enabled: terminalAvailable,
+  });
   const pendingPreferredSessionsRef = useRef(0);
   function drainPendingPreferredSessions() {
     while (pendingPreferredSessionsRef.current > 0) {
@@ -294,19 +277,13 @@ function HomeAgentsDock({
       pendingPreferredSessionsRef.current -= 1;
     }
   }
-  const launchPreferredSession = useEffectEvent(() => {
-    if (!requestPreferredSession()) pendingPreferredSessionsRef.current += 1;
-  });
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!matchesRendererShortcut(event, 'new-terminal-tab', true)) return;
-      if (isOverlayLayerOpen()) return;
-      event.preventDefault();
-      launchPreferredSession();
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, []);
+  useShortcut(
+    'new-terminal-tab',
+    () => {
+      if (!requestPreferredSession()) pendingPreferredSessionsRef.current += 1;
+    },
+    { capture: true },
+  );
   useEffect(() => {
     if (terminalRestoreRevealRef.current) {
       terminalRestoreRevealRef.current = false;

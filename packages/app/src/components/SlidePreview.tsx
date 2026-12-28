@@ -271,7 +271,7 @@ export function SlidePreview({
               {copy.unavailable}
               {failure && query.isFetching && (
                 <span className="flex items-center gap-2">
-                  <Spinner aria-hidden data-testid="slide-preview-retry" />
+                  <Spinner data-testid="slide-preview-retry" />
                   <Trans>Retrying</Trans>
                 </span>
               )}
@@ -326,7 +326,7 @@ export function SlidePreview({
             </div>
           ) : (
             <>
-              <Spinner aria-hidden />
+              <Spinner />
               <span>
                 <Trans>Loading preview</Trans>
               </span>

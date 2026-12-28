@@ -4019,6 +4019,9 @@ msgstr "جارٍ التحقق من عنوان URL"
 msgid "Checking this brain"
 msgstr "يجري التحقق من هذا الدماغ"
 
+msgid "Checking what deleting your account changes"
+msgstr "يجري التحقق مما يتغيّر عند حذف حسابك"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "يجري التحقق من تطبيق {count, plural, zero {# تغيير} one {# تغيير} two {# تغييرين} few {# تغييرات} many {# تغييرًا} other {# تغيير}}"
 
@@ -9439,6 +9442,9 @@ msgstr "التحميل"
 msgid "Loading {fileName}"
 msgstr "يجري تحميل {fileName}"
 
+msgid "Loading access"
+msgstr "يجري تحميل صلاحيات الوصول"
+
 msgid "Loading agents…"
 msgstr "يجري تحميل الوكلاء…"
 
@@ -9496,6 +9502,9 @@ msgstr "جارٍ تحميل الإشعارات"
 msgid "Loading OpenKnowledge skills"
 msgstr "يجري تحميل مهارات OpenKnowledge"
 
+msgid "Loading page name"
+msgstr "يجري تحميل اسم الصفحة"
+
 msgid "Loading pages"
 msgstr "يجري تحميل الصفحات"
 
@@ -9514,6 +9523,9 @@ msgstr "يجري تحميل المهارات الشائعة"
 msgid "Loading preview"
 msgstr "يجري تحميل المعاينة"
 
+msgid "Loading sign-in options"
+msgstr "يجري تحميل خيارات تسجيل الدخول"
+
 msgid "Loading skills"
 msgstr "يجري تحميل المهارات"
 
@@ -9528,6 +9540,9 @@ msgstr "جارٍ تحميل المحادثة"
 
 msgid "Loading timeline history"
 msgstr "يجري تحميل سجل الخط الزمني"
+
+msgid "Loading workspace setup"
+msgstr "يجري تحميل إعداد مساحة العمل"
 
 msgid "Loading your reports"
 msgstr "يجري تحميل تقاريرك"

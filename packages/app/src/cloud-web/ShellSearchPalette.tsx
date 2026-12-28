@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { AtSign, Brain, Hash } from 'lucide-react';
-import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { use, useRef, useState } from 'react';
 import {
   CommandPaletteBrainMentionResults,
   CommandPaletteTagList,
@@ -53,10 +53,9 @@ import {
 } from '@/components/ui/command';
 import { usePaletteBadges } from '@/components/use-palette-badges';
 import { useSettledBrainsSearch } from '@/components/use-settled-brains-search';
+import { usePaletteShortcut } from '@/hooks/use-shortcut';
 import { announceSearchOpen } from '@/lib/cloud-search-open';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
-import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { localBrainRowKey } from './shell-palette-brains';
 
 const BRAIN_ROWS_SHOWN = 10;
@@ -71,17 +70,7 @@ export function ShellSearchPalette() {
     setOpen(next);
   };
 
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (!matchesKeyboardShortcut(event, 'command-palette')) return;
-    if (!open && isOverlayLayerOpen()) return;
-    event.preventDefault();
-    changeOpen(!open);
-  });
-
-  useLayoutEffect(() => {
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  usePaletteShortcut(open, changeOpen);
 
   return (
     <>

@@ -613,16 +613,9 @@ test.each([
   },
 );
 
-test('Create gives a prompt back above what replaced it when preparing its files breaks off', async () => {
+test('Create gives a prompt back above what replaced it when preparing its files breaks off, and says it was not sent', async () => {
   const launches: AgentThreadLaunchDetail[] = [];
   onTestFinished(subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail)));
-  const broken: unknown[] = [];
-  const onRejection = (event: PromiseRejectionEvent) => {
-    event.preventDefault();
-    broken.push(event.reason);
-  };
-  window.addEventListener('unhandledrejection', onRejection);
-  onTestFinished(() => window.removeEventListener('unhandledrejection', onRejection));
   const bridge = stagingBridge();
   const folder = Promise.withResolvers<never>();
   let folderNeverComes = false;
@@ -650,10 +643,9 @@ test('Create gives a prompt back above what replaced it when preparing its files
   await userEvent.click(screen.getByTestId('create-with-agent'));
   await userEvent.fill(input, 'Newer draft');
 
-  const failure = new Error('staging-unavailable');
-  await act(async () => folder.reject(failure));
+  await act(async () => folder.reject(new Error('staging-unavailable')));
 
-  await waitFor(() => expect(broken).toEqual([failure]));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Message not sent.'));
   expect(launches).toHaveLength(1);
   expect([...input.querySelectorAll('p')].map((line) => line.textContent)).toEqual([
     'Original draft',

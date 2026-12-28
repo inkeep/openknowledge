@@ -32,7 +32,6 @@ import { useInstalledAgents } from '@/components/handoff/useInstalledAgents';
 import { RotatingComposerPlaceholder } from '@/components/RotatingComposerPlaceholder';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import {
   ASK_COMPOSER_HEIGHT_RESERVE_PX,
   publishAskComposerHeight,
@@ -61,6 +60,7 @@ import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useConflictComposerPrefill } from '@/hooks/use-conflict-composer-prefill';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useSelectionContext } from '@/hooks/use-selection-context';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { isDesktopTargetEnabled, isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { type ChatPlace, prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
@@ -95,7 +95,6 @@ import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry'
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { toast } from '@/lib/toast';
 import {
   IN_APP_THREAD_ID,
@@ -195,6 +194,12 @@ export function BottomComposer({
   );
 
   const [launchError, setLaunchError] = useLaunchError();
+  const launchSequence = useRef(0);
+  const alertLaunch = useRef(0);
+  const reportUnsent = (message: string) => {
+    alertLaunch.current = 0;
+    setLaunchError(message);
+  };
   const threadClient = useAgentThreadClient();
   const {
     pendingAttachments,
@@ -216,7 +221,7 @@ export function BottomComposer({
     pathSeparator: workspace?.pathSeparator,
     newChatFolder: threadClient.newChat,
     onError: (message, phase) => {
-      if (phase === 'preparation') setLaunchError(message);
+      if (phase === 'preparation') reportUnsent(message);
       else toast.show({ title: message, tone: 'error' });
     },
   });
@@ -339,18 +344,11 @@ export function BottomComposer({
     return subscribeToOpenAskAiComposer(openAndFocus);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!readPaintedOver().editorVisible) return;
-      if (!matchesKeyboardShortcut(event, 'open-ask-ai')) return;
-      if (isOverlayLayerOpen()) return;
-      if (isNativeTextControl(event.target)) return;
-      event.preventDefault();
-      emitOpenAskAiComposer();
-    };
-    window.addEventListener('keydown', onKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, []);
+  useShortcut(
+    (event) => matchesKeyboardShortcut(event, 'open-ask-ai') && !isNativeTextControl(event.target),
+    emitOpenAskAiComposer,
+    { capture: true, enabled: editorVisible },
+  );
 
   const prevDismissedRef = useRef(dismissed);
   useEffect(() => {
@@ -553,7 +551,6 @@ export function BottomComposer({
     saveStickyAgent(IN_APP_THREAD_ID);
   };
 
-  const launchSequence = useRef(0);
   const submissionPending = useRef(false);
   const primarySelection = pendingRecipient ?? selection;
   const clearSentContext = (attachments: ReturnType<typeof getAttachments>) => {
@@ -586,6 +583,7 @@ export function BottomComposer({
           if (window.okDesktop !== undefined) clearSent(attachedBefore);
           return 'holds-newer-draft';
         }
+        setLaunchError(null);
         input.clear();
         clearSentContext(attachedBefore);
         return 'cleared';
@@ -604,6 +602,7 @@ export function BottomComposer({
     }
     if (isThreadSelected) {
       const sequence = ++launchSequence.current;
+      alertLaunch.current = sequence;
       let ownTurn = true;
       return new Promise<AgentSendOutcome>((resolve) => {
         startAgentThreadForInput(input, {
@@ -620,7 +619,7 @@ export function BottomComposer({
               resolve('held');
             },
             () => {
-              if (sequence === launchSequence.current) setLaunchError(null);
+              if (sequence === alertLaunch.current) setLaunchError(null);
             },
           ),
           onSettled: (started, message) => {
@@ -629,7 +628,7 @@ export function BottomComposer({
             if (started === true) delivered(newerIsPending);
             else if (started === false) sentDraft.failed();
             resolve(started === true ? 'sent' : started === 'forwarded' ? 'forwarded' : 'not-sent');
-            if (sequence !== launchSequence.current) return;
+            if (sequence !== alertLaunch.current) return;
             setLaunchError(
               started
                 ? null
@@ -641,6 +640,7 @@ export function BottomComposer({
     }
     if (selectedCli !== null && terminalLaunch !== null) {
       const sequence = ++launchSequence.current;
+      alertLaunch.current = sequence;
       setLaunchError(null);
       return new Promise<AgentSendOutcome>((resolve) => {
         try {
@@ -651,12 +651,12 @@ export function BottomComposer({
               if (started) delivered();
               else sentDraft.failed();
               resolve(started ? 'sent' : 'not-sent');
-              if (!started && sequence === launchSequence.current)
+              if (!started && sequence === alertLaunch.current)
                 setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
             },
             () => {
               if (sequence !== launchSequence.current || !sentDraft.resume()) return false;
-              setLaunchError(null);
+              if (sequence === alertLaunch.current) setLaunchError(null);
               return true;
             },
           );
@@ -790,7 +790,8 @@ export function BottomComposer({
         (error: unknown) => {
           sentDraft.failed();
           record('failed');
-          throw error;
+          console.error('[agent-thread] the send failed before the chat could start', error);
+          reportUnsent(t`Message not sent. Your draft was kept. Reconnect and try again.`);
         },
       )
       .finally(() => {
@@ -1059,7 +1060,6 @@ export function BottomComposer({
                 {primarySelection.kind === 'desktop' ? (
                   <ArrowUpRight aria-hidden className="size-3" />
                 ) : null}
-                {showSubmissionPending ? <Spinner className="size-3.5" aria-hidden /> : null}
               </>
             }
             onPrimary={submit}

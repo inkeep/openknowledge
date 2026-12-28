@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
-import { windowAt } from '@/test-utils/window-address.test-helper';
 import { switchBrainScope } from './brain-scope';
 import {
   homeAskAgent,
@@ -23,7 +22,7 @@ const ASK = {
 
 beforeEach(() => {
   installWebStorageInNode();
-  vi.stubGlobal('window', windowAt('https://app.example.test/'));
+  vi.stubGlobal('window', { location: new URL('https://app.example.test/') });
 });
 
 afterEach(() => {

@@ -18,7 +18,7 @@ import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { rememberThisComputerAsLastPlace } from '@/lib/last-open-brain';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
-import { openSharedFile, takePlaceInNavigationOrder } from '../brain-switch';
+import { switchToBrain, takePlaceInNavigationOrder } from '../brain-switch';
 import { sharedFileTarget } from '../shared-file-target';
 import type { SharedFile } from '../shared-files';
 import { resetShellAccountExitForTests } from '../shell-data';
@@ -276,10 +276,7 @@ test('a document notice for the brain that the window shows opens its file in pl
     focus: 'heading',
   } as const;
 
-  const opening = openSharedFile(watched(), file);
-
-  expect(openSharedFile(watched(), file)).toBe(opening);
-  await opening;
+  await Promise.all([switchToBrain(watched(), file), switchToBrain(watched(), file)]);
   await expectSharedFileOpen();
 });
 

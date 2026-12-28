@@ -41,7 +41,7 @@ import {
 } from '@/settings/kit/settings-list-finder';
 import { SettingsRowNote } from '@/settings/kit/settings-row-note';
 import { useSavedCheck } from '@/settings/kit/settings-row-write';
-import { SettingsSectionForm, useSettingsSection } from '@/settings/kit/settings-section';
+import { SettingsRowsSection, useSettingsSection } from '@/settings/kit/settings-section';
 import { SettingsSwitchRowBody } from '@/settings/kit/settings-switch-row';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import { BlockedSettingNote } from '@/settings/kit/unusable-setting-note';
@@ -67,12 +67,6 @@ interface MenuRow {
   readonly opens?: 'terminal' | 'app';
   readonly keywords?: readonly string[];
   readonly fullName?: string;
-}
-
-type MenuValues = { readonly menus: Readonly<Record<string, boolean>> };
-
-function fieldOf(key: string): string {
-  return key.replace(/[^a-zA-Z0-9-]/g, '_');
 }
 
 function agentKey(agent: { readonly source: string; readonly id: string }): string {
@@ -201,13 +195,12 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
   if (rows.length === 0 && inAppNote === null) return null;
 
   return (
-    <SettingsSectionForm<MenuValues>
+    <SettingsRowsSection
       entry="deviceAgents.menus"
       searchUnit="whole"
       description={t`The agents you can pick in the composer.`}
       location={location}
       open={open}
-      values={{ menus: Object.fromEntries(rows.map((row) => [fieldOf(row.key), row.shown])) }}
     >
       <UnreadableSettingsNotice unreadable={settings.unreadable} />
       {problem === undefined ? null : (
@@ -229,7 +222,7 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
           />
         </SettingsListFinder>
       )}
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
@@ -385,8 +378,8 @@ function MenuSwitch({ row }: { readonly row: MenuRow }) {
     commit: (shown, handlers) => setting.set((saved) => ({ ...saved, [row.key]: shown }), handlers),
   });
   return (
-    <SettingsSwitchRowBody<MenuValues, boolean, void>
-      name={`menus.${fieldOf(row.key)}`}
+    <SettingsSwitchRowBody
+      value={row.shown}
       entry={null}
       label={row.label}
       icon={row.icon}

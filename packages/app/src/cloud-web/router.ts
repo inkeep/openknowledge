@@ -1,11 +1,7 @@
 import type { ThisMacArrival } from '@inkeep/openknowledge-core/shell-bridge';
-import {
-  createBrowserHistory,
-  createRouter,
-  type HistoryLocation,
-  type RouterHistory,
-} from '@tanstack/react-router';
+import { createRouter, type HistoryLocation, type RouterHistory } from '@tanstack/react-router';
 import { openBrainRootByOneForm } from '@/cloud-web/brain-entry';
+import { pageHistory } from '@/lib/app-route';
 import type { Clients } from '@/lib/data/clients/clients';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { routeTree } from '@/routeTree.gen';
@@ -50,7 +46,7 @@ export type ShellRouter = ReturnType<typeof createShellRouter>;
 
 export function createCloudWebRouter(): ShellRouter {
   openBrainRootByOneForm();
-  return createShellRouter({ clients: clients(), history: createBrowserHistory() });
+  return createShellRouter({ clients: clients(), history: pageHistory });
 }
 
 declare module '@tanstack/react-router' {

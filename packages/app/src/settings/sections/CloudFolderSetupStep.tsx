@@ -168,7 +168,7 @@ export function CloudFolderSetupStep({
           <div className="flex flex-col gap-2">
             {suggestion === null ? (
               <p role="status" className="flex items-center gap-2 text-muted-foreground">
-                <Spinner aria-hidden="true" />
+                <Spinner />
                 <Trans>Finding a folder</Trans>
               </p>
             ) : null}
@@ -226,11 +226,10 @@ export function CloudFolderSetupStep({
           {!pickerRefused || chooseBusy ? (
             <Button
               variant={preferPicker ? 'default' : 'outline'}
+              pending={chooseBusy}
               disabled={disabled}
-              aria-busy={chooseBusy}
               onClick={() => choose({ kind: 'picker' }, 'choose')}
             >
-              {chooseBusy ? <Spinner aria-hidden="true" /> : null}
               <span>
                 <Trans>Choose another folder</Trans>
               </span>
@@ -238,11 +237,10 @@ export function CloudFolderSetupStep({
           ) : null}
           <Button
             variant={preferPicker ? 'outline' : 'default'}
+            pending={primaryBusy}
             disabled={disabled}
-            aria-busy={primaryBusy}
             onClick={retry}
           >
-            {primaryBusy ? <Spinner aria-hidden="true" /> : null}
             <span>
               {pickerRefused ? (
                 <Trans>Choose another folder</Trans>

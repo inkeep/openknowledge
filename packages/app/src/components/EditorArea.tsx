@@ -79,6 +79,7 @@ import { useDocumentStats } from '@/hooks/use-document-stats';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { usePhoneLayout } from '@/hooks/use-phone-layout';
 import { useSelectionStats } from '@/hooks/use-selection-stats';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { useOffersAgentSetup } from '@/lib/acp/agent-setup';
 import { currentRoute, pushRoute, useCurrentRoute } from '@/lib/app-route';
 import { isCloudHost } from '@/lib/brain-capabilities';
@@ -99,7 +100,6 @@ import { focusAwayFromHiddenEditor, focusWaitsForEditor } from '@/lib/editor-hid
 import { type EditorSidebar, resolveEditorSidebarFit } from '@/lib/editor-sidebar-fit';
 import { subscribeShownPageFocus } from '@/lib/focus-return';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
-import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { isNoteWindow } from '@/lib/note-window-mode';
@@ -1387,20 +1387,7 @@ function EditorAreaInner({
     togglePanel,
   ]);
 
-  useEffect(() => {
-    if (window.okDesktop != null) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!matchesKeyboardShortcut(event, 'toggle-document-panel')) return;
-      if (isOverlayLayerOpen()) return;
-      event.preventDefault();
-      togglePanel();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    // biome-ignore lint/correctness/useExhaustiveDependencies: togglePanel is render-bound; re-subscribing keeps the handler fresh (mirrors sidebar.tsx ⌥⌘S effect)
-    togglePanel,
-  ]);
+  useShortcut('toggle-document-panel', togglePanel, { enabled: window.okDesktop == null });
 
   const previousPathRef = useRef<string | null>(null);
   const [previousPath, setPreviousPath] = useState<string | null>(null);

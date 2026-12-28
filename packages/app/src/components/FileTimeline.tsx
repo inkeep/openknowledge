@@ -55,7 +55,6 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { PanelHeader, PanelTitle } from '@/components/ui/panel';
-import { Spinner } from '@/components/ui/spinner';
 import { useDocumentAccess } from '@/editor/document-access';
 import { useFocusKeptAfterRemoval } from '@/hooks/use-focus-kept-after-removal';
 import { useMentionNames } from '@/hooks/use-mention-name';
@@ -747,15 +746,12 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
                   ref={showOlderButton}
                   variant="outline"
                   size="sm"
-                  aria-disabled={listed.older.kind === 'loading' || undefined}
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  pending={listed.older.kind === 'loading'}
                   onClick={() => {
-                    if (listed.older.kind === 'loading') return;
                     if (listed.list.nextCursor !== null)
                       void showOlder(listed.list.assetId, listed.list.nextCursor);
                   }}
                 >
-                  {listed.older.kind === 'loading' ? <Spinner aria-hidden="true" /> : null}
                   <span>{t`Show older`}</span>
                 </Button>
                 <p
@@ -851,13 +847,11 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
             </Button>
             <Button
               data-testid="file-version-restore-confirm"
-              aria-disabled={restoring || undefined}
-              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              pending={restoring}
               onClick={() => {
                 if (restore.kind === 'confirming') void confirmRestore(restore.target);
               }}
             >
-              {restoring ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
               <span>{t`Restore`}</span>
             </Button>
           </DialogFooter>

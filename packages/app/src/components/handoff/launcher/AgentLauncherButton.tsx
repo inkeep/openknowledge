@@ -4,7 +4,6 @@ import {
   type AgentSplitButtonTestIds,
 } from '@/components/handoff/AgentSplitButton';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
-import { Spinner } from '@/components/ui/spinner';
 import type { LauncherSelection } from '@/lib/acp/launcher-selection';
 import { AgentLauncherLabel } from './AgentLauncherLabel';
 import { agentSplitButtonMenu } from './agent-split-button-menu';
@@ -34,16 +33,13 @@ export function AgentLauncherButton({
   return (
     <AgentSplitButton
       primary={
-        <>
-          {busy ? <Spinner className="size-3.5" aria-hidden="true" /> : null}
-          {opensMenu ? (
-            <span>
-              <Trans>Choose agent</Trans>
-            </span>
-          ) : (
-            <AgentLauncherLabel selection={pendingRecipient ?? launcher.selection} />
-          )}
-        </>
+        opensMenu ? (
+          <span>
+            <Trans>Choose agent</Trans>
+          </span>
+        ) : (
+          <AgentLauncherLabel selection={pendingRecipient ?? launcher.selection} />
+        )
       }
       onPrimary={onSend}
       primaryDisabled={sendDisabled}

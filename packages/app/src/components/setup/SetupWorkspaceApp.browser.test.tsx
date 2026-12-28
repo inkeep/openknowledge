@@ -1434,8 +1434,8 @@ describe('SetupWorkspaceApp', () => {
 
     function expectCreateControls(busy: boolean) {
       const submit = screen.getByTestId<HTMLButtonElement>('setup-create');
-      expect(submit.disabled).toBe(busy);
-      expect(within(submit).queryByRole('status', { name: 'Loading' }) !== null).toBe(busy);
+      expect(submit.matches(held)).toBe(busy);
+      expect(submit.ariaBusy === 'true').toBe(busy);
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).readOnly).toBe(
         busy,
       );
@@ -1543,6 +1543,7 @@ describe('SetupWorkspaceApp', () => {
       const creation = Promise.withResolvers<unknown>();
       try {
         await submitTeam(() => creation.promise);
+        expect(screen.getByTestId('setup-create')).toHaveFocus();
         await pageTransition('pagehide');
         await pageTransition('pageshow');
         expectCreateControls(true);
@@ -1588,7 +1589,7 @@ describe('SetupWorkspaceApp', () => {
         'OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.',
       );
       expect(await noticeTitlesUntilNow()).toEqual([UNCONFIRMED_MESSAGE]);
-      expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(true);
+      expect(screen.getByTestId('setup-create')).toHaveAttribute('aria-disabled', 'true');
       await userEvent.click(name);
       await userEvent.keyboard('{Enter}');
       expect(calls.create).toHaveBeenCalledTimes(1);
@@ -2725,6 +2726,7 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.getByTestId<HTMLInputElement>('setup-team-name').value).toBe('Acme Research');
     expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
+    expect(screen.getByTestId('setup-create')).toHaveFocus();
     expect(submitSubscribe).not.toHaveBeenCalled();
     expect(navigations.urls()).toEqual([]);
   });
@@ -3067,6 +3069,7 @@ describe('invite teammates step', () => {
     await enter('ana@acme.com, bo@acme.com, cy@acme.com');
     await waitFor(() => expect(calls.invite).toHaveBeenCalled());
     expect(invitationsField()).toBeDisabled();
+    expect(screen.getByTestId('setup-invite-send')).toHaveAttribute('aria-busy', 'true');
     await userEvent.dblClick(screen.getByText('ana@acme.com'), { force: true });
     expect(invitationsField().value).toBe('');
     expect(chips()).toEqual(emails);
@@ -3278,6 +3281,7 @@ describe('invite teammates step', () => {
       'bo@acme.com',
     ]);
     expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com']);
+    expect(screen.getByTestId('setup-invite-send')).toHaveFocus();
     expect(screen.getByTestId('setup-invite-skip').textContent).toBe('Continue');
 
     await enter('not-an-email');

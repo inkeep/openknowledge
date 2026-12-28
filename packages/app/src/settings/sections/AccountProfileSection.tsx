@@ -9,7 +9,6 @@ import { renderEntityName } from '@/components/entity-name';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { Button } from '@/components/ui/base-button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { accountProfileWrite, type SettingsWriteHost } from '@/lib/data/settings-write';
 import {
@@ -154,21 +153,12 @@ function ProfilePictureRow({ host, scope, account, location, open }: AccountProf
             variant={removes ? 'ghost' : 'outline-mono'}
             size={removes ? 'icon-sm' : 'sm'}
             aria-label={removes ? action.name : undefined}
-            disabled={awaitingPicture}
-            focusableWhenDisabled={awaitingPicture}
-            aria-busy={awaitingPicture}
+            pending={awaitingPicture}
             onClick={() =>
               write.commit({ imageSource: action.next }, { confirmation: action.confirmation })
             }
           >
-            {removes ? (
-              <Trash2Icon aria-hidden="true" />
-            ) : (
-              <>
-                {awaitingPicture ? <Spinner aria-hidden="true" /> : null}
-                <span>{action.name}</span>
-              </>
-            )}
+            {removes ? <Trash2Icon aria-hidden="true" /> : <span>{action.name}</span>}
           </Button>
         </div>
       }

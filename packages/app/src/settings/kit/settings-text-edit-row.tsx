@@ -303,7 +303,7 @@ function TextEditRowBody<TIntent, TRead>({
                     />
                   }
                 >
-                  {savePending ? <Spinner aria-hidden="true" /> : <PencilIcon aria-hidden="true" />}
+                  {savePending ? <Spinner /> : <PencilIcon aria-hidden="true" />}
                 </DialogTrigger>
                 <DialogContent
                   closeDisabled={write.saving}
@@ -553,11 +553,11 @@ function SettingsTextEditForm<TIntent, TRead>({
         {blockedMessage === undefined && (
           <DialogAction
             type="submit"
+            pending={write.saving}
             ref={(save: HTMLButtonElement | null) => () => {
               saveHeldFocus.current = save !== null && save === document.activeElement;
             }}
           >
-            {write.saving ? <Spinner aria-hidden="true" /> : null}
             <span>
               <Trans>Save</Trans>
             </span>

@@ -18,7 +18,6 @@ import {
   PanelHeader,
   PanelTitle,
 } from '@/components/ui/panel';
-import { Spinner } from '@/components/ui/spinner';
 import { useVisibleEditorForDoc } from '@/editor/active-editor';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { useControlPlane } from '@/lib/brain-capabilities';
@@ -149,15 +148,12 @@ function CommentsPanelFailed({
           type="button"
           size="sm"
           variant="outline"
-          disabled={retrying}
-          focusableWhenDisabled
-          aria-busy={retrying}
+          pending={retrying}
           onClick={onRetry}
           onBlur={(event) => {
             if (event.currentTarget.isConnected) onFocusMovedAway();
           }}
         >
-          {retrying && <Spinner aria-hidden="true" />}
           <span>
             <Trans>Try again</Trans>
           </span>

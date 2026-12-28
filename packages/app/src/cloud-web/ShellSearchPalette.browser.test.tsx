@@ -4,7 +4,7 @@ import { PaletteBrainSwitchContext } from '@/components/palette-brain-switch';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ShellSearchPalette } from './ShellSearchPalette';
 
-test('typing finds a brain, Enter opens it, picking a brain to search in starts from the first row, and a browser that translates the page leaves every name', async () => {
+test('typing finds a brain, Enter opens it, the shortcut opens the search again, picking a brain to search in starts from the first row, and a browser that translates the page leaves every name', async () => {
   const opened = vi.fn();
   const names = ['Harvest plans', 'Orchard manual', 'Orchard budget'];
   const brains = names.map((name) => ({ key: name, name, icon: null }));
@@ -37,7 +37,7 @@ test('typing finds a brain, Enter opens it, picking a brain to search in starts 
   await expect.poll(() => opened.mock.calls).toEqual([['Orchard budget']]);
   await expect.element(search).not.toBeInTheDocument();
 
-  await page.getByRole('button', { name: 'Search' }).click();
+  await userEvent.keyboard('{ControlOrMeta>}p{/ControlOrMeta}');
   await expect.element(search).toHaveFocus();
   await page.getByRole('button', { name: 'In a brain' }).click();
   await expect.element(rows).toHaveLength(3);

@@ -6,7 +6,6 @@ import { useEffect } from 'react';
 import { useFailureToast } from '@/components/failure-toast';
 import { useJoinFailureText } from '@/components/setup/join-failure-text';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { type JoinRow, rowWorkspaceId } from '@/lib/invitations-for-you';
 import { useWorkspacesBeingJoined } from '@/lib/invitations-for-you-actions';
 import { useGuestWorkspace } from './shared-files';
@@ -78,18 +77,12 @@ export function ShellJoinWorkspaceButton() {
     <Button
       type="button"
       size="sm"
-      disabled={joining}
-      focusableWhenDisabled
-      aria-busy={joining}
+      pending={joining}
       onClick={join}
       data-testid="top-bar-join-workspace"
       data-top-bar-join={rowWorkspaceId(row)}
     >
-      {joining ? (
-        <Spinner aria-hidden="true" data-icon="inline-start" />
-      ) : (
-        <PlusIcon aria-hidden="true" data-icon="inline-start" />
-      )}
+      <PlusIcon aria-hidden="true" data-icon="inline-start" />
       <span>{joining ? <Trans>Joining</Trans> : <Trans>Join workspace</Trans>}</span>
     </Button>
   );

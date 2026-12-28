@@ -730,7 +730,7 @@ describe('Load more', () => {
     const failure = await screen.findByRole('alert');
     expect(failure.textContent).toBe("Couldn't load more notifications.");
     expect(document.activeElement).toBe(load);
-    expect(within(load).queryByRole('status', { hidden: true })).toBeNull();
+    expect(load).not.toHaveAttribute('aria-busy');
 
     api.failList = false;
     await browserUserEvent.keyboard('{Enter}');
@@ -772,9 +772,7 @@ describe('Load more', () => {
     translateTextLikeChrome(document.body);
     const { load, release } = await startPageLoad();
 
-    await waitFor(() =>
-      expect(within(load).queryByRole('status', { hidden: true })).not.toBeNull(),
-    );
+    await waitFor(() => expect(load.querySelector('[data-slot="spinner"]')).toBeVisible());
     expect(load.isConnected).toBe(true);
     expect(load.textContent).toBe('Load more');
     release();

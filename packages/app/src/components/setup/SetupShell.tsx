@@ -88,7 +88,11 @@ export function SetupLoading() {
   const { t } = useLingui();
   return (
     <SetupShell title={t`Set up your workspace`}>
-      <Spinner className="size-5" data-testid="setup-loading" />
+      <Spinner
+        className="size-5"
+        aria-label={t`Loading workspace setup`}
+        data-testid="setup-loading"
+      />
     </SetupShell>
   );
 }

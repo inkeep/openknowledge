@@ -8,13 +8,13 @@ import { useQuery } from '@tanstack/react-query';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import { windowsTerminalShellName } from '@/lib/windows-terminal-shell-name';
-import { SettingSelectRow, settingFieldPick, useSettingNote } from '@/settings/kit/setting-rows';
+import { SettingSelectRow, useSettingNote } from '@/settings/kit/setting-rows';
 import {
   SettingsActionGroup,
   SettingsActionRowSkeleton,
   SettingsViewOnlyRow,
 } from '@/settings/kit/settings-action-row';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
 import { useSettingsEntryText } from '@/settings/search/settings-search';
@@ -72,12 +72,11 @@ export function WindowsTerminalShellSection({
         ? 'finding'
         : 'failed';
   return (
-    <SettingsSectionForm
+    <SettingsRowsSection
       entry="deviceAgents.terminalShellSection"
       hideTitle
       location={location}
       open={open}
-      values={{ shell: settingFieldPick(shell, shell.value) }}
     >
       <UnreadableSettingsNotice unreadable={settings.unreadable} />
       <SettingsActionGroup>
@@ -87,7 +86,7 @@ export function WindowsTerminalShellSection({
           <ShellPicker offered={list} chosen={shell.value} />
         )}
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
@@ -110,7 +109,7 @@ function ShellPicker({
   return (
     <SettingSelectRow
       setting="terminal.windowsShell"
-      name="shell"
+      pickOf={String}
       entry="deviceAgents.terminalShell"
       description={missing ? t`New terminal tabs use Automatic instead` : undefined}
       options={(['automatic', ...offered] as const).map((choice) => ({

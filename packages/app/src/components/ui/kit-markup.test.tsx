@@ -40,20 +40,16 @@ test('an alert interrupts unless its caller gives it another role', () => {
   });
 });
 
-test('a spinner says that something is loading unless its caller names it or hides it', () => {
-  expect(attributes(markup(<Spinner />))).toMatchObject({
-    role: 'status',
-    'aria-label': 'Loading',
-  });
+test('a spinner stays silent unless its caller names it', () => {
+  const silent = attributes(markup(<Spinner />));
+  expect(silent).toHaveProperty('aria-hidden', 'true');
+  expect(silent).not.toHaveProperty('role');
   expect(
     attributes(markup(<Spinner icon={RefreshCw} aria-label="Syncing project" />)),
   ).toMatchObject({
     role: 'status',
     'aria-label': 'Syncing project',
     class: expect.stringContaining('lucide-refresh-cw'),
-  });
-  expect(attributes(markup(<Spinner aria-hidden="true" />))).toMatchObject({
-    'aria-hidden': 'true',
   });
 });
 

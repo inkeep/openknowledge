@@ -217,6 +217,7 @@ export function PropertyCommentButton({
                 composer.state.kind === 'queued' ||
                 Boolean(persisted.setAside)
               }
+              focusableWhenDisabled={composer.inFlight}
             >
               <Trans>Add Comment</Trans>
             </Button>

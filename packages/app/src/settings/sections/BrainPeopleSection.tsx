@@ -757,7 +757,7 @@ function MakePrivateDialog({
         {inherited.length === 0 ? null : directory.data === undefined ? (
           directory.isError ? null : (
             <p role="status" className="mt-3 flex items-center gap-2 text-muted-foreground">
-              <Spinner aria-hidden="true" className="size-4" />
+              <Spinner className="size-4" />
               <Trans>Loading</Trans>
             </p>
           )

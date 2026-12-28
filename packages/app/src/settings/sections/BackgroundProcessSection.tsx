@@ -5,8 +5,7 @@ import {
   StartAtLoginChoiceSchema,
 } from '@inkeep/openknowledge-core/local-api';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type ReactNode, useId, useRef, useState } from 'react';
-import { useWatch } from 'react-hook-form';
+import { useId, useRef, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { LiveAnnouncement, useAnnouncement } from '@/components/LiveAnnouncement';
 import { Button } from '@/components/ui/base-button';
@@ -32,6 +31,7 @@ import {
 import { okProductName } from '@/lib/channel-cli-copy';
 import type { ThisComputerClients } from '@/lib/data/clients/clients';
 import { createSettingsWriteNotice } from '@/lib/data/settings-write-notice';
+import { useHandFocusOn } from '@/lib/focus-return';
 import { runsFromTemporaryPlace, startAtLoginWaitsText } from '@/lib/temporary-place';
 import { SettingSwitchRow } from '@/settings/kit/setting-rows';
 import {
@@ -43,7 +43,7 @@ import {
 } from '@/settings/kit/settings-action-row';
 import { SettingsRowControl, SpokenFullStop } from '@/settings/kit/settings-row';
 import { SettingsFieldNote } from '@/settings/kit/settings-row-note';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import { useDesktopOperationWrite } from '@/settings/kit/use-desktop-operation-write';
 import { useSettingsRead, useSettingValue } from '@/settings/root/use-setting';
@@ -164,6 +164,9 @@ function StartAtLoginRow({
   const productName = okProductName();
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const handSettingsButtonOn = useHandFocusOn(() =>
+    trigger.current === null ? focusSection() : trigger.current.focus(),
+  );
   const controlHasFocus = (control: HTMLButtonElement) =>
     document.activeElement === control || list.current?.contains(document.activeElement) === true;
   return (
@@ -231,12 +234,7 @@ function StartAtLoginRow({
                     if (trigger.current !== null && controlHasFocus(trigger.current))
                       button.focus();
                   });
-                  return () => {
-                    if (document.activeElement !== button) return;
-                    queueMicrotask(() =>
-                      trigger.current === null ? focusSection() : trigger.current.focus(),
-                    );
-                  };
+                  return handSettingsButtonOn(button);
                 }}
                 onClick={() => void openLoginItemsSettings()}
               >
@@ -263,13 +261,13 @@ function StartAtLoginRowBesideIcon(row: {
   readonly open: () => void;
   readonly focusSection: () => void;
 }) {
-  const iconOn = useWatch<{ showIcon: boolean }>({ name: 'showIcon' });
+  const iconOn = useSettingValue('background.showIcon');
   return <StartAtLoginRow {...row} iconOn={iconOn} />;
 }
 
 function MenuBarHint() {
   const { t } = useLingui();
-  const showIcon = useWatch<{ showIcon: boolean }>({ name: 'showIcon' });
+  const showIcon = useSettingValue('background.showIcon');
   return showIcon ? (
     <span className="block">
       {t`If hidden on macOS 26+, check System Settings > Menu Bar`}
@@ -297,22 +295,6 @@ function LoadingSkeleton() {
         <SettingsActionRowSkeleton value="short" />
       </SettingsActionGroup>
     </div>
-  );
-}
-
-function IconSettingsForm({ open, children }: { open: () => void; children: ReactNode }) {
-  const { t } = useLingui();
-  const showIcon = useSettingValue('background.showIcon');
-  return (
-    <SettingsSectionForm
-      entry="background.section"
-      hideTitle
-      location={t`Startup and background`}
-      open={open}
-      values={{ showIcon }}
-    >
-      {children}
-    </SettingsSectionForm>
   );
 }
 
@@ -390,7 +372,6 @@ function SettingsRows({
           {showIconRow ? (
             <SettingSwitchRow
               setting="background.showIcon"
-              name="showIcon"
               entry={backgroundIconEntry(iconPlace)}
               description={
                 <>
@@ -435,13 +416,25 @@ function SettingsRows({
       )}
     </>
   );
-  return showIconRow ? <IconSettingsForm open={open}>{rows}</IconSettingsForm> : rows;
+  return showIconRow ? (
+    <SettingsRowsSection
+      entry="background.section"
+      hideTitle
+      location={t`Startup and background`}
+      open={open}
+    >
+      {rows}
+    </SettingsRowsSection>
+  ) : (
+    rows
+  );
 }
 
 export function BackgroundProcessSection({ open }: { readonly open: () => void }) {
   const { t } = useLingui();
   const { status, answered } = useBackgroundHostStatusRead();
   const section = useRef<HTMLFieldSetElement>(null);
+  const bodyRef = useHandFocusOn(() => section.current?.focus());
   const [announcement, announce] = useAnnouncement();
   const [previousStatus, setPreviousStatus] = useState(status);
   if (status !== previousStatus) {
@@ -458,15 +451,7 @@ export function BackgroundProcessSection({ open }: { readonly open: () => void }
       className="min-w-0 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <LiveAnnouncement announcement={announcement} slot="background-process-announcement" />
-      <div
-        key={status}
-        ref={(body) => {
-          if (!body) return;
-          return () => {
-            if (body.contains(document.activeElement)) section.current?.focus();
-          };
-        }}
-      >
+      <div key={status} ref={bodyRef}>
         {status === 'running' ? (
           <RunningSettings open={open} focusSection={() => section.current?.focus()} />
         ) : status === null ? (

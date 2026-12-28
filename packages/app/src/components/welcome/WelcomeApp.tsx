@@ -442,9 +442,7 @@ export function WelcomeApp() {
         onClick={() => chooseProvider(provider)}
         data-testid={`welcome-${provider}`}
         icon={
-          waiting === provider ? (
-            <Spinner aria-hidden="true" role="presentation" />
-          ) : starting === provider ? (
+          waiting === provider || starting === provider ? (
             <Spinner />
           ) : (
             <Icon aria-hidden="true" className="size-4" />
@@ -525,7 +523,11 @@ export function WelcomeApp() {
             onSignedIn={navigate}
           />
         ) : state.status === 'loading' ? (
-          <Spinner className="size-5" data-testid="welcome-loading" />
+          <Spinner
+            className="size-5"
+            aria-label={t`Loading sign-in options`}
+            data-testid="welcome-loading"
+          />
         ) : state.status === 'unavailable' ? (
           <div className="flex w-full flex-col items-center" data-testid="welcome-unavailable">
             <Button

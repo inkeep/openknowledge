@@ -43,7 +43,6 @@ export function ListingFailedState({
   }, [onLeave]);
 
   function retry() {
-    if (retrying) return;
     setRetrying(true);
     void onRetry().then((outcome) => {
       setRetrying(false);
@@ -73,13 +72,7 @@ export function ListingFailedState({
       </EmptyHeader>
       <div className="w-full max-w-sm">
         <EmptyContent>
-          <Button
-            ref={retryRef}
-            variant="default"
-            className="aria-disabled:opacity-50"
-            aria-disabled={retrying || undefined}
-            onClick={retry}
-          >
+          <Button ref={retryRef} variant="default" pending={retrying} onClick={retry}>
             {retrying ? <Trans>Retrying</Trans> : <Trans>Try again</Trans>}
           </Button>
         </EmptyContent>

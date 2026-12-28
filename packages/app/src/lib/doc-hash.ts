@@ -26,7 +26,13 @@ import {
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import type { DocumentIndex } from '@/editor/document-index';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
-import { currentRoute, pushRoute, writeRouteWithoutNavigation } from './app-route';
+import {
+  currentRoute,
+  pageHistory,
+  pushRoute,
+  rewriteEntry,
+  writeRouteWithoutNavigation,
+} from './app-route';
 import { brainScopeFromPath, getBrainScope } from './brain-scope';
 import { isPagePath } from './listed-entry';
 
@@ -219,20 +225,7 @@ export function urlHasLeftScopedBrain(): boolean {
 
 export function markCurrentHashHistoryEntry(): void {
   if (urlHasLeftScopedBrain() || isManagedHashHistoryState(window.history.state)) return;
-  window.history.replaceState(managedHashHistoryState(window.history.state), '');
-}
-
-const hashWriteListeners = new Set<() => void>();
-
-export function subscribeHashWrites(listener: () => void): () => void {
-  hashWriteListeners.add(listener);
-  return () => {
-    hashWriteListeners.delete(listener);
-  };
-}
-
-function notifyHashWrite(): void {
-  for (const listener of Array.from(hashWriteListeners)) listener();
+  rewriteEntry(managedHashHistoryState(pageHistory.location.state));
 }
 
 function replaceManagedHashEntry(hash: string, entry?: ManagedHashHistoryEntry): void {
@@ -242,7 +235,6 @@ function replaceManagedHashEntry(hash: string, entry?: ManagedHashHistoryEntry):
     hash,
     managedHashHistoryState(window.history.state, entry),
   );
-  notifyHashWrite();
 }
 
 export function replaceHashWithoutNavigation(hash: string, disposition: TabOpenDisposition): void {
@@ -275,17 +267,10 @@ export function pushHashWithoutNavigation(hash: string, disposition: TabOpenDisp
     hash,
     managedHashHistoryState(window.history.state, { disposition }),
   );
-  notifyHashWrite();
 }
 
 export function pushPreviewHash(hash: string): void {
-  const before = currentRoute();
-  pushRoute(hash);
-  if (currentRoute() === before) return;
-  window.history.replaceState(
-    managedHashHistoryState(window.history.state, { disposition: 'preview' }),
-    '',
-  );
+  pushRoute(hash, managedHashHistoryState(null, { disposition: 'preview' }));
 }
 
 export function hashFromFolderPath(folderPath: string, anchor?: string | null): string {

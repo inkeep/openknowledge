@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/base-select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
 import { TextLink } from '@/components/ui/text-link';
 import { formatLocalizedDecimalByteSize } from '@/lib/byte-size';
 import { billingOffered } from '@/lib/cloud-brain-catalog';
@@ -368,15 +367,7 @@ function MoreBrainRows({
     );
   return (
     <div className="flex justify-center py-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-disabled={more.loading || undefined}
-        onClick={() => {
-          if (!more.loading) void more.load();
-        }}
-      >
-        {more.loading ? <Spinner aria-hidden="true" /> : null}
+      <Button variant="ghost" size="sm" pending={more.loading} onClick={() => void more.load()}>
         <span>
           <Trans>Load more</Trans>
         </span>

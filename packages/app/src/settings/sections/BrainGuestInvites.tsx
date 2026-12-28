@@ -329,12 +329,7 @@ export function BrainGuestInvites({
               }}
             />
           </div>
-          <Button
-            variant="outline-mono"
-            type="submit"
-            disabled={send.isPending}
-            focusableWhenDisabled
-          >
+          <Button variant="outline-mono" type="submit" pending={send.isPending}>
             {send.isPending ? t`Inviting` : t`Invite`}
           </Button>
         </div>

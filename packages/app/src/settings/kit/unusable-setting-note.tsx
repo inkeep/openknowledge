@@ -3,6 +3,7 @@ import { msg } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { useRef } from 'react';
 import { TextLinkButton } from '@/components/ui/text-link';
+import { focusIsDropped, useHandFocusOn } from '@/lib/focus-return';
 import { isolatePath } from '@/lib/path-utils';
 
 function controlDescribedByNote(button: HTMLElement) {
@@ -21,22 +22,16 @@ export function UnusableSettingNote({
   readonly onReset?: () => void;
 }) {
   const resetControl = useRef<HTMLElement | null>(null);
-  const onButtonMount = (button: HTMLElement | null) => {
-    if (!button) return;
-    return () => {
-      const control = resetControl.current;
-      const doc = button.ownerDocument;
-      if (!control || doc.activeElement !== button) return;
-      queueMicrotask(() => {
-        if (button.isConnected || doc.activeElement !== doc.body) return;
-        const group = control.closest('[role="radiogroup"]');
-        const target = group
-          ? group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
-          : control;
-        target?.focus();
-      });
-    };
+  const focusControl = () => {
+    if (!focusIsDropped()) return;
+    const control = resetControl.current;
+    const group = control?.closest('[role="radiogroup"]');
+    const target = group
+      ? group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+      : control;
+    target?.focus();
   };
+  const resetRef = useHandFocusOn(() => queueMicrotask(focusControl));
   return (
     <>
       <Trans>The saved value can't be used, so the default is in effect.</Trans>
@@ -44,10 +39,7 @@ export function UnusableSettingNote({
         <>
           {' '}
           <TextLinkButton
-            ref={onButtonMount}
-            onBlur={() => {
-              resetControl.current = null;
-            }}
+            ref={resetRef}
             onClick={(event) => {
               resetControl.current = controlDescribedByNote(event.currentTarget);
               onReset();

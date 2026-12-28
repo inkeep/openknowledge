@@ -472,8 +472,7 @@ function CapacityWait({ error, canClaimFocus, onRecovered, announce, onLeave }: 
           <Button
             ref={retryRef}
             variant="default"
-            className="aria-disabled:opacity-50"
-            aria-disabled={retrying || undefined}
+            pending={retrying}
             onClick={() => retryRefusedOpenNow(error)}
           >
             {retrying ? <Trans>Retrying</Trans> : <Trans>Retry now</Trans>}

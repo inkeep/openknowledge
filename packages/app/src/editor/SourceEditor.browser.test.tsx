@@ -525,17 +525,14 @@ describe('SourceEditor outline navigation', () => {
     if (!view) throw new Error('Source editor unavailable');
     await act(async () => {
       window.history.replaceState(null, '', pageHash(documentPath, 'same-1'));
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(view.state.selection.main.head).toBe(view.state.doc.line(3).from);
     await act(async () => {
       window.history.replaceState(null, '', pageHash(documentPath, 'last'));
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
     await act(async () => {
       window.history.replaceState(null, '', pageHash('another-doc.md', 'same'));
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
   });

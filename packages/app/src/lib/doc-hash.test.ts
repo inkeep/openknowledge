@@ -1,10 +1,9 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { documentIndexOf, UNLISTED_DOCUMENT_INDEX } from '@/editor/document-index';
 import {
   anchorFromHash,
   assetPathFromHash,
-  clearHashWithoutNavigation,
   docPathFromHash,
   documentPathFromHash,
   encodeShareTargetForHash,
@@ -23,12 +22,9 @@ import {
   hashNamesDocument,
   hashNamesDocumentOrFolder,
   isContentRootHash,
-  isManagedHashHistoryState,
   isSameHash,
-  markCurrentHashHistoryEntry,
   pageNameFromHash,
   pathOfPageToCreate,
-  pushHashWithoutNavigation,
   readManagedHashHistoryEntry,
   type SkillFileHashTarget,
   type SkillPreviewHashTarget,
@@ -327,153 +323,14 @@ describe('isSameHash', () => {
   });
 });
 
-describe('pushHashWithoutNavigation', () => {
-  function installWindow(hash: string) {
-    const pushState = vi.fn();
-    const replaceState = vi.fn();
-    const previousWindow = globalThis.window;
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        location: {
-          hash,
-          href: `http://localhost/app?workspace=ok${hash}`,
-          pathname: '/app',
-          search: '?workspace=ok',
-        },
-        history: {
-          pushState,
-          replaceState,
-          state: { preserved: 'value' },
-        },
-        dispatchEvent: () => true,
-      },
-    });
-    return {
-      pushState,
-      replaceState,
-      restore: () => {
-        if (previousWindow === undefined) {
-          Reflect.deleteProperty(globalThis, 'window');
-          return;
-        }
-        Object.defineProperty(globalThis, 'window', {
-          configurable: true,
-          value: previousWindow,
-        });
-      },
-    };
-  }
-
-  test('pushes a distinct hash while preserving the current path and query', () => {
-    const { pushState, restore } = installWindow('#/old');
-    try {
-      pushHashWithoutNavigation('#/new', 'permanent');
-    } finally {
-      restore();
-    }
-
-    expect(pushState).toHaveBeenCalledOnce();
-    expect(pushState).toHaveBeenCalledWith(
-      expect.objectContaining({ preserved: 'value' }),
-      '',
-      '/app?workspace=ok#/new',
-    );
-    expect(isManagedHashHistoryState(pushState.mock.calls[0]?.[0])).toBe(true);
-  });
-
-  test('stores the disposition while preserving unrelated state', () => {
-    const { pushState, restore } = installWindow('#/old');
-    try {
-      pushHashWithoutNavigation('#/preview', 'preview');
-      const firstState = pushState.mock.calls[0]?.[0];
-      Object.defineProperty(window.history, 'state', {
-        configurable: true,
-        value: firstState,
-      });
-      Object.defineProperty(window.location, 'hash', {
-        configurable: true,
-        value: '#/preview',
-      });
-      pushHashWithoutNavigation('#/permanent', 'permanent');
-      const firstEntry = readManagedHashHistoryEntry(firstState);
-      const secondEntry = readManagedHashHistoryEntry(pushState.mock.calls[1]?.[0]);
-      expect(firstEntry?.disposition).toBe('preview');
-      expect(secondEntry?.disposition).toBe('permanent');
-      expect(pushState.mock.calls[1]?.[0]).toEqual(expect.objectContaining({ preserved: 'value' }));
-    } finally {
-      restore();
-    }
-  });
-
-  test('ignores incomplete managed metadata', () => {
-    expect(readManagedHashHistoryEntry({ __okHashHistoryEntry: true })).toBeNull();
-    expect(
-      readManagedHashHistoryEntry({
-        __okHashHistoryEntry: true,
-        __okHashHistoryDisposition: 'other',
-      }),
-    ).toBeNull();
-  });
-
-  test('does not push when the hash is already current', () => {
-    const { pushState, restore } = installWindow('#/current');
-    try {
-      pushHashWithoutNavigation('#/current', 'permanent');
-    } finally {
-      restore();
-    }
-
-    expect(pushState).not.toHaveBeenCalled();
-  });
-
-  test('marks the current entry while preserving existing history state', () => {
-    const { replaceState, restore } = installWindow('#/current');
-    try {
-      markCurrentHashHistoryEntry();
-    } finally {
-      restore();
-    }
-
-    expect(replaceState).toHaveBeenCalledOnce();
-    expect(replaceState).toHaveBeenCalledWith(expect.objectContaining({ preserved: 'value' }), '');
-    expect(isManagedHashHistoryState(replaceState.mock.calls[0]?.[0])).toBe(true);
-  });
-
-  test('does not mark an entry that is already managed', () => {
-    const { replaceState, restore } = installWindow('#/current');
-    try {
-      markCurrentHashHistoryEntry();
-      const managedState = replaceState.mock.calls[0]?.[0];
-      Object.defineProperty(window.history, 'state', {
-        configurable: true,
-        value: managedState,
-      });
-      replaceState.mockClear();
-
-      markCurrentHashHistoryEntry();
-    } finally {
-      restore();
-    }
-
-    expect(replaceState).not.toHaveBeenCalled();
-  });
-
-  test('clears the current hash while preserving managed history state', () => {
-    const { replaceState, restore } = installWindow('#/current');
-    try {
-      clearHashWithoutNavigation();
-    } finally {
-      restore();
-    }
-
-    expect(replaceState).toHaveBeenCalledWith(
-      expect.objectContaining({ preserved: 'value' }),
-      '',
-      '/app?workspace=ok',
-    );
-    expect(isManagedHashHistoryState(replaceState.mock.calls[0]?.[0])).toBe(true);
-  });
+test('incomplete managed entry metadata reads as no entry', () => {
+  expect(readManagedHashHistoryEntry({ __okHashHistoryEntry: true })).toBeNull();
+  expect(
+    readManagedHashHistoryEntry({
+      __okHashHistoryEntry: true,
+      __okHashHistoryDisposition: 'other',
+    }),
+  ).toBeNull();
 });
 
 test('a shared page or folder opens at the address of its own path', () => {

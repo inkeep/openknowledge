@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/base-button';
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
 import { Label } from '@/components/ui/base-label';
 import { Switch } from '@/components/ui/base-switch';
-import { Spinner } from '@/components/ui/spinner';
 import { InboxLoading } from './InboxLoading';
 import { InboxRow, type InboxRowTarget } from './InboxRow';
 import type { InboxEntry } from './inbox-entries';
@@ -364,10 +363,9 @@ function InboxList({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                  aria-disabled={list.more === 'loading' || undefined}
+                  pending={list.more === 'loading'}
                   onClick={() => {
-                    if (list.more === 'loading' || paginationFocus.current !== null) return;
+                    if (paginationFocus.current !== null) return;
                     paginationFocus.current = {
                       filter,
                       pages: list.pages,
@@ -376,7 +374,6 @@ function InboxList({
                     actions.loadMore();
                   }}
                 >
-                  {list.more === 'loading' ? <Spinner aria-hidden="true" /> : null}
                   <span>
                     <Trans>Load more</Trans>
                   </span>

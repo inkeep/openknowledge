@@ -37,6 +37,7 @@ import {
 import { subscribeToViewInSource } from '@/editor/view-in-source-event';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { isAgentSetupShortcut, useOffersAgentSetup } from '@/lib/acp/agent-setup';
 import type { ThreadLaunchOutcome } from '@/lib/acp/launch-agent-thread';
 import { LAUNCHER_KIND_PANE } from '@/lib/acp/launcher-selection';
@@ -61,7 +62,7 @@ import { readWebDockSessionOrder } from '@/lib/dock-session-persistence';
 import type { DockEdge, DockNode } from '@/lib/dock-tree';
 import { focusAwayFromHiddenEditor, focusIsOnEditorButton } from '@/lib/editor-hidden-focus';
 import { focusShownPage } from '@/lib/focus-return';
-import { matchesKeyboardShortcut, matchesRendererShortcut } from '@/lib/keyboard-shortcuts';
+import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
   isExplicitInitialDocumentNavigation,
@@ -70,7 +71,6 @@ import {
   writeShownNarrowWorkspaceSession,
 } from '@/lib/narrow-workspace-session';
 import { isNoteWindow } from '@/lib/note-window-mode';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import {
   assertNeverPaneId,
   type HideablePaneId,
@@ -973,22 +973,24 @@ export function EditorPane() {
     return () => window.removeEventListener(RAW_MDX_NAV_EVENT, onRawMdxNav);
   }, [activePath, setEditorMode]);
 
-  const launchNewChatEvent = useEffectEvent(() => launchNewChat());
-  const toggleAgentsEvent = useEffectEvent(() => {
+  function toggleAgents() {
     const next = !effectiveAgentsVisible;
     if (next) setAgentsFocusRevealNonce((nonce) => nonce + 1);
     else if (offersAgentSetup && placements.agents.container?.contains(document.activeElement))
       focusEditorOrFallback();
     handleAgentsVisibleChange(next);
-  });
-  const showTerminalEvent = useEffectEvent(() => {
+  }
+  function showTerminal() {
     if (!effectiveTerminalVisible) setTerminalFocusRevealNonce((nonce) => nonce + 1);
     handleTerminalVisibleChange(true);
-  });
-  const toggleTerminalEvent = useEffectEvent(() => {
+  }
+  function toggleTerminal() {
     if (effectiveTerminalVisible) handleTerminalVisibleChange(false);
-    else showTerminalEvent();
-  });
+    else showTerminal();
+  }
+  const toggleAgentsEvent = useEffectEvent(toggleAgents);
+  const showTerminalEvent = useEffectEvent(showTerminal);
+  const toggleTerminalEvent = useEffectEvent(toggleTerminal);
 
   useEffect(() => {
     if (noteWindow) return;
@@ -1006,18 +1008,10 @@ export function EditorPane() {
     });
   }, [noteWindow, terminalAvailable, agentsAvailable, chatsAvailable, sendSelectionToAgents]);
 
-  useEffect(() => {
-    const hasNativeMenu = window.okDesktop != null;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!matchesRendererShortcut(event, 'toggle-terminal-panel', hasNativeMenu)) return;
-      if (isOverlayLayerOpen()) return;
-      if (!terminalAvailable) return;
-      event.preventDefault();
-      toggleTerminalEvent();
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [terminalAvailable]);
+  useShortcut('toggle-terminal-panel', toggleTerminal, {
+    capture: true,
+    enabled: terminalAvailable,
+  });
 
   useEffect(() => {
     if (!chatsAvailable) return;
@@ -1026,41 +1020,30 @@ export function EditorPane() {
     });
   }, [chatsAvailable, askAiAboutSelection]);
 
-  useEffect(() => {
-    if (!agentsAvailable || window.okDesktop != null) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      const pressed = chatsAvailable
-        ? matchesKeyboardShortcut(event, 'toggle-agent-panel')
-        : isAgentSetupShortcut(event);
-      if (!pressed) return;
-      if (isOverlayLayerOpen()) return;
-      if (!chatsAvailable && event.defaultPrevented) return;
-      event.preventDefault();
-      if (chatsAvailable && sendSelectionToAgents()) return;
-      toggleAgentsEvent();
-    }
-    function handleKeyDownBeforeTarget(event: KeyboardEvent) {
-      if (chatsAvailable || !isInCodeEditor(event.target)) handleKeyDown(event);
-    }
-    window.addEventListener('keydown', handleKeyDownBeforeTarget, { capture: true });
-    if (!chatsAvailable) window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDownBeforeTarget, { capture: true });
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [agentsAvailable, chatsAvailable, sendSelectionToAgents]);
-
-  useEffect(() => {
-    if (!localFolder && !terminalAvailable) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!matchesKeyboardShortcut(event, 'new-terminal-tab')) return;
-      if (isOverlayLayerOpen()) return;
-      event.preventDefault();
-      if (!sendSelectionToTerminal(true)) launchNewChatEvent();
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [localFolder, terminalAvailable, sendSelectionToTerminal]);
+  const agentShortcutsHere = agentsAvailable && desktopBridge === null;
+  const pressesAgentShortcut = (event: KeyboardEvent) =>
+    chatsAvailable
+      ? matchesKeyboardShortcut(event, 'toggle-agent-panel')
+      : isAgentSetupShortcut(event) && !event.defaultPrevented;
+  const runAgentShortcut = () => {
+    if (chatsAvailable && sendSelectionToAgents()) return;
+    toggleAgents();
+  };
+  useShortcut(
+    (event) => pressesAgentShortcut(event) && (chatsAvailable || !isInCodeEditor(event.target)),
+    runAgentShortcut,
+    { capture: true, enabled: agentShortcutsHere },
+  );
+  useShortcut(pressesAgentShortcut, runAgentShortcut, {
+    enabled: agentShortcutsHere && !chatsAvailable,
+  });
+  useShortcut(
+    'new-terminal-tab',
+    () => {
+      if (!sendSelectionToTerminal(true)) launchNewChat();
+    },
+    { capture: true, enabled: localFolder || terminalAvailable },
+  );
 
   useEffect(() => {
     if (!localFolder && !terminalAvailable) return;
@@ -1223,18 +1206,18 @@ export function EditorPane() {
     setPersistedMode,
   });
 
-  const toggleEditorModeEvent = useEffectEvent(() => {
+  function toggleEditorMode() {
     if (activeDeckSource.mode === 'latched') {
       activeDeckSource.chooseMode('wysiwyg', handleModeChange);
       return;
     }
     if (fixedEditingSurface !== null) return;
     handleModeChange(editorMode === 'source' ? 'wysiwyg' : 'source');
-  });
+  }
   const canViewInSource =
     editingSurface === 'wysiwyg' && Boolean(activePath) && Boolean(activeProvider);
 
-  const requestViewInSourceEvent = useEffectEvent(() => {
+  function requestViewAtCursor() {
     if (sourceModeHeld()) {
       announceSourceModeHeld();
       return;
@@ -1248,29 +1231,15 @@ export function EditorPane() {
       documentPath: activePath,
       ytext: activeProvider.document.getText('source'),
     });
-  });
+  }
+  const requestViewInSourceEvent = useEffectEvent(requestViewAtCursor);
 
   useEffect(() => {
     window.okDesktop?.editor.notifyViewMenuStateChanged({ canViewInSource });
   }, [canViewInSource]);
 
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (matchesKeyboardShortcut(event, 'toggle-editor-mode')) {
-        if (isOverlayLayerOpen()) return;
-        event.preventDefault();
-        toggleEditorModeEvent();
-        return;
-      }
-      if (matchesKeyboardShortcut(event, 'view-source-at-cursor')) {
-        if (isOverlayLayerOpen()) return;
-        event.preventDefault();
-        requestViewInSourceEvent();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, []);
+  useShortcut('toggle-editor-mode', toggleEditorMode, { capture: true });
+  useShortcut('view-source-at-cursor', requestViewAtCursor, { capture: true });
 
   useEffect(() => {
     return subscribeLocalMenuAction(['toggle-source'], () => {

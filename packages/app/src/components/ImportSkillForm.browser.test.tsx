@@ -313,3 +313,26 @@ test('an import sent before the source is checked offers the skills it found, an
     { source: 'owner/repo', skill: 'writer', scope: 'global' },
   ]);
 });
+
+test('Import keeps the focus while it works and after a source that cannot be reached, to try again', async () => {
+  const answered = Promise.withResolvers<Awaited<ReturnType<typeof importSkill>>>();
+  vi.mocked(importSkill).mockReturnValue(answered.promise);
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  await browserUserEvent.fill(
+    screen.getByRole('textbox', { name: 'Remote skill source' }),
+    'https://git.example.test/team/skills.git',
+  );
+  const send = screen.getByRole('button', { name: 'Import' });
+  await browserUserEvent.click(send);
+  await expect.element(send).toHaveTextContent('Importing');
+  await browserUserEvent.keyboard('{Enter}');
+  expect(send).toHaveFocus();
+
+  answered.resolve({ ok: false, status: 400, error: 'git clone failed' });
+  await expect.poll(() => send.textContent).toBe('Import');
+  expect(send).toHaveFocus();
+  expect(importSkill).toHaveBeenCalledTimes(1);
+
+  await browserUserEvent.keyboard('{Enter}');
+  expect(importSkill).toHaveBeenCalledTimes(2);
+});

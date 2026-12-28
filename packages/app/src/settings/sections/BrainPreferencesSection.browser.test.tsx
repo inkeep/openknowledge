@@ -1164,6 +1164,29 @@ describe('Attachment folder rows', () => {
     );
   });
 
+  test('a fixed folder typed on the closed Location list shows the Folder row before it is saved, and Tab lands on Edit folder and stays there once it is', async () => {
+    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: '/' } });
+    const location = await screen.findByRole('combobox', { name: 'Location' });
+    expect(screen.queryByRole('button', { name: 'Edit folder' })).toBeNull();
+    location.focus();
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('option', { name: 'Fixed folder in content root', hidden: true }),
+      ).toBeTruthy(),
+    );
+    await h.user.keyboard('f');
+    const edit = await screen.findByRole('button', { name: 'Edit folder' });
+    expect(await shownLocation()).toBe('Fixed folder in content root');
+    expect(writes(h.fake)).toEqual([]);
+
+    await h.user.tab();
+    expect(document.activeElement).toBe(edit);
+    await h.settled();
+    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: 'attachments' });
+    expect(await shownFolder()).toBe('attachments');
+    expect(document.activeElement).toBe(edit);
+  });
+
   function blockFolderOnNextSave(h: SettingsSectionHarness) {
     h.fake.replaceEveryAnswer('brains.settings.get', {
       settings: {

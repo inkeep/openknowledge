@@ -5737,7 +5737,7 @@ function FileTreeHeaderNotice({
       )}
     >
       {kind === 'reconnecting' ? (
-        <Spinner aria-hidden="true" icon={RefreshCw} className={iconClassName} />
+        <Spinner icon={RefreshCw} className={iconClassName} />
       ) : (
         <Icon aria-hidden="true" className={iconClassName} />
       )}

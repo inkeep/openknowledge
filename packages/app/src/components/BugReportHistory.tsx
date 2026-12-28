@@ -214,12 +214,14 @@ function ReportRow({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {row.retryable ? (
-          <Button variant="outline" size="xs" disabled={busy} onClick={() => onRetry(row)}>
-            {pending === 'retrying' ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <RotateCwIcon aria-hidden="true" />
-            )}
+          <Button
+            variant="outline"
+            size="xs"
+            pending={pending === 'retrying'}
+            disabled={busy}
+            onClick={() => onRetry(row)}
+          >
+            <RotateCwIcon aria-hidden="true" />
             <span>
               <Trans>Try again</Trans>
             </span>
@@ -253,15 +255,12 @@ function ReportRow({
         <Button
           variant="ghost"
           size="icon-xs"
+          pending={pending === 'deleting'}
           disabled={busy}
           aria-label={t`Delete report`}
           onClick={() => onDelete(row)}
         >
-          {pending === 'deleting' ? (
-            <Spinner aria-hidden="true" />
-          ) : (
-            <Trash2Icon aria-hidden="true" />
-          )}
+          <Trash2Icon aria-hidden="true" />
         </Button>
       </div>
     </li>
@@ -299,7 +298,7 @@ export function BugReportHistoryList({ onReportABug }: { onReportABug?: () => vo
   if (history.status === 'loading') {
     return (
       <div role="status" className="flex items-center gap-2.5 py-6 text-sm text-muted-foreground">
-        <Spinner className="size-4" aria-hidden="true" />
+        <Spinner className="size-4" />
         <Trans>Loading your reports</Trans>
       </div>
     );

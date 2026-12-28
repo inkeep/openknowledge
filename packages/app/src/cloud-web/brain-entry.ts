@@ -9,7 +9,7 @@ import { brainBootstrapPath } from '@inkeep/openknowledge-core/public-api';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { type Query, type QueryKey, queryOptions } from '@tanstack/react-query';
 import { notFound, redirect } from '@tanstack/react-router';
-import { routeOfBrainAddress } from '@/lib/app-route';
+import { rewriteEntry, routeOfBrainAddress } from '@/lib/app-route';
 import { noteBrainAccessChecked } from '@/lib/brain-admission';
 import { getBrowserBrainId, isDesktopPage } from '@/lib/brain-capabilities';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
@@ -105,7 +105,7 @@ interface BrainEntry {
 export function openBrainRootByOneForm(): void {
   const { pathname, search, hash } = window.location;
   if (isCloudBrainPath(pathname) || brainPathPrefix(pathname) !== pathname) return;
-  window.history.replaceState(window.history.state, '', `${pathname}/${search}${hash}`);
+  rewriteEntry(window.history.state, `${pathname}/${search}${hash}`);
 }
 
 const BRAIN_ENTRY_REUSE_MS = 10_000;

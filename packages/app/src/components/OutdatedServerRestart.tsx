@@ -42,18 +42,14 @@ export function OutdatedServerRestart({
       <Button
         variant={buttonVariant}
         size="sm"
-        className={cn(
-          'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+        className={
           buttonVariant === 'outline-mono'
             ? 'shrink-0'
-            : 'h-auto min-h-(--btn-h) py-0.5 whitespace-normal',
-        )}
-        aria-disabled={restarting || undefined}
+            : 'h-auto min-h-(--btn-h) py-0.5 whitespace-normal'
+        }
+        pending={restarting}
         aria-describedby={warningId}
-        onClick={() => {
-          if (restarting) return;
-          void restartServerWithAppVersion(bridge);
-        }}
+        onClick={() => void restartServerWithAppVersion(bridge)}
       >
         {restarting ? t(restartingServerMessage) : t(restartWithAppVersionLabel)}
       </Button>

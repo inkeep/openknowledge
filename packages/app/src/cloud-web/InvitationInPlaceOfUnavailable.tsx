@@ -23,7 +23,6 @@ import {
 } from '@/components/invitation/invitation-data';
 import { MessageScreen } from '@/components/invitation/invitation-screen';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { routeOfBrainAddress } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
@@ -439,8 +438,7 @@ function FileInvitationScreen({
   const retrying = acceptance.retrying;
   const tryAgain = (
     <>
-      <Button onClick={retry} aria-disabled={retrying} aria-busy={retrying}>
-        {retrying ? <Spinner data-icon="inline-start" /> : null}
+      <Button onClick={retry} pending={retrying}>
         <span>
           <Trans>Try again</Trans>
         </span>

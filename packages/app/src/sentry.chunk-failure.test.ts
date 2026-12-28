@@ -11,7 +11,11 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.stubEnv('VITE_SENTRY_DSN', 'https://public@sentry.test/1');
-  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('window', {
+    addEventListener: vi.fn(),
+    history: { state: null, pushState: vi.fn(), replaceState: vi.fn() },
+    location: new URL('https://app.test/'),
+  });
   vi.stubGlobal('document', { readyState: 'complete' });
 });
 

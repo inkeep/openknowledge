@@ -4,10 +4,10 @@ import { createElement } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { subscribeDocumentIndex } from '@/editor/page-list-cache';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { currentRoute, subscribeRoute } from './app-route';
+import { currentRoute, subscribeAddress } from './app-route';
 import { assetFileName } from './asset-file-name';
 import { registerBrainScopeReset } from './brain-scope';
-import { hashFromDocOrArtifactName, isSameHash, subscribeHashWrites } from './doc-hash';
+import { hashFromDocOrArtifactName, isSameHash } from './doc-hash';
 
 export const FOLLOWED_RENAME_TOAST_ID = 'followed-rename';
 
@@ -117,13 +117,7 @@ function watchNavigationWhileHolding(): void {
     stopWatchingNavigation = null;
     return;
   }
-  if (stopWatchingNavigation !== null) return;
-  const stopHashWrites = subscribeHashWrites(forgetOnNavigation);
-  const stopRoute = typeof window !== 'undefined' ? subscribeRoute(forgetOnNavigation) : () => {};
-  stopWatchingNavigation = () => {
-    stopHashWrites();
-    stopRoute();
-  };
+  stopWatchingNavigation ??= subscribeAddress(forgetOnNavigation);
 }
 
 registerBrainScopeReset(() => {

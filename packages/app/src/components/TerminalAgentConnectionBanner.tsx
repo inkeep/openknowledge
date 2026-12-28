@@ -5,7 +5,6 @@ import { TriangleAlert } from 'lucide-react';
 import { use, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
 import { EntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import {
   type ApplyAgentConnectionsResult,
   applyAgentConnectionIntents,
@@ -143,15 +142,11 @@ export function TerminalAgentConnectionBanner({
         {connectionCheckFailed && !notConnectedDismissed && !restartRequired ? (
           <TerminalNoticeBanner
             testId="terminal-connection-check-failed-banner"
-            icon={
-              checkingAgain ? <Spinner className="size-4 shrink-0" aria-hidden="true" /> : undefined
-            }
             action={
               <Button
                 ref={actionRef}
                 size="sm"
-                aria-disabled={checkingAgain || undefined}
-                className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                pending={checkingAgain}
                 onClick={() => sendRead({ kind: 'retry-requested' })}
               >{t`Try again`}</Button>
             }

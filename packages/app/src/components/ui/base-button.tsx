@@ -2,6 +2,8 @@
 
 import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
+import type { MouseEvent } from 'react';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
@@ -50,17 +52,35 @@ const buttonVariants = cva(
   },
 );
 
+const UNAVAILABLE_YET_FOCUSABLE = {
+  'aria-disabled': true,
+  'data-disabled': '',
+  onClick: (event: MouseEvent) => event.preventDefault(),
+  onMouseDown: undefined,
+  onPointerDown: undefined,
+  onKeyDown: undefined,
+  onKeyUp: undefined,
+} as const;
+
 type ButtonStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
 function Button({
   className,
   variant = 'default',
   size = 'default',
+  pending = false,
+  disabled: unavailable,
+  focusableWhenDisabled,
+  children,
   ...props
-}: ButtonStyleProps<ButtonPrimitive.Props> & VariantProps<typeof buttonVariants>) {
+}: ButtonStyleProps<ButtonPrimitive.Props> &
+  VariantProps<typeof buttonVariants> & { pending?: boolean }) {
+  const disabled = pending || unavailable;
+  const focusable = pending || focusableWhenDisabled;
+  const keepsFocus = disabled === true && focusable === true;
   const outOfTabOrder =
-    props.disabled === true &&
-    props.focusableWhenDisabled !== true &&
+    disabled === true &&
+    !keepsFocus &&
     props.nativeButton !== false &&
     props.tabIndex === undefined;
   return (
@@ -68,14 +88,22 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      disabled={disabled && !keepsFocus}
+      focusableWhenDisabled={focusable}
+      aria-busy={pending || undefined}
       className={cn(
         buttonVariants({ variant, size }),
         'data-disabled:pointer-events-none data-disabled:opacity-50',
+        pending && '[&>img]:hidden [&>svg:not([data-slot=spinner])]:hidden',
         className,
       )}
       {...props}
       {...(outOfTabOrder ? { tabIndex: undefined } : {})}
-    />
+      {...(keepsFocus ? UNAVAILABLE_YET_FOCUSABLE : {})}
+    >
+      {children}
+      {pending ? <Spinner data-icon="inline-start" className="order-first" /> : null}
+    </ButtonPrimitive>
   );
 }
 

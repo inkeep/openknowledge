@@ -560,7 +560,7 @@ export function ImageViewer({
           ) : null}
           {loadState === 'loading' ? (
             <span className="absolute inset-0 grid place-items-center">
-              <Spinner />
+              <Spinner aria-label={t`Loading image`} />
             </span>
           ) : null}
           {loadState === 'failed' ? (

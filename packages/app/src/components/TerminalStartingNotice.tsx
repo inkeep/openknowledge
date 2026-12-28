@@ -29,7 +29,7 @@ export function TerminalStartingNotice({ className }: TerminalStartingNoticeProp
     >
       <div role="status" className="flex flex-col items-center gap-3">
         <span className="flex items-center gap-2.5">
-          <Spinner aria-hidden="true" />
+          <Spinner />
           {t`Starting terminal…`}
         </span>
         {slow ? (

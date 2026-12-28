@@ -406,8 +406,7 @@ function TrashRow({
                       ref={removalFocus.returnRef(entry.id)}
                       variant="ghost"
                       size="icon-sm"
-                      disabled={restore.isPending}
-                      focusableWhenDisabled
+                      pending={restore.isPending}
                       onClick={(event) => {
                         if (event.detail > 1) return;
                         restore.mutate({ entryId: entry.id });

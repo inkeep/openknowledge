@@ -9,7 +9,7 @@ import {
   type SettingsSectionHarnessOptions,
 } from '@/lib/data/settings-section-harness.test-helper';
 import { toast } from '@/lib/toast';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { ColorThemesDisclosure } from './ColorThemesDisclosure';
 
@@ -31,14 +31,9 @@ async function openGallery(options: SettingsSectionHarnessOptions = OCEAN_ACTIVE
   const h = mountSettingsSection(
     () => (
       <ShellAccountSettings>
-        <SettingsSectionForm
-          entry="appearance.themes"
-          location="Preferences"
-          open={() => {}}
-          values={{}}
-        >
+        <SettingsRowsSection entry="appearance.themes" location="Preferences" open={() => {}}>
           <ColorThemesDisclosure />
-        </SettingsSectionForm>
+        </SettingsRowsSection>
       </ShellAccountSettings>
     ),
     options,

@@ -21,7 +21,7 @@ import { hashFromAssetPath, hashFromDocPath, hashFromFolderPath } from '@/lib/do
 import { nextPageQuery, readListPages } from '@/lib/list-pages';
 import { thisComputerLabel } from '@/lib/platform-labels';
 import { BrainAudienceIcon } from './BrainAudienceIcon';
-import { openSharedFile, switchToBrain } from './brain-switch';
+import { switchToBrain } from './brain-switch';
 import { thisComputerTreeRows } from './brain-tree-rows';
 import { switchToLocalBrain } from './desktop-window/local-brain-navigation';
 import {
@@ -243,7 +243,7 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
       open: (brainKey, entry) => {
         const brain = scoped.find((candidate) => candidate.brainId === brainKey);
         if (brain === undefined) return;
-        void openSharedFile(router, {
+        void switchToBrain(router, {
           workspace: brain.workspaceAlias,
           brain: brain.alias,
           hash: resultHash(entry).slice(1),

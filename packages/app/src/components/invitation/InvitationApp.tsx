@@ -31,7 +31,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { invitationHoldUpMessage } from '@/lib/invitation-hold-up';
 import { inviterLabel } from '@/lib/invitations-for-you';
@@ -579,12 +578,9 @@ function WrongAccount({
           <GoHome variant="outline-mono" />
           <Button
             onClick={() => switchAccount(account.id)}
-            disabled={switching}
-            focusableWhenDisabled
-            aria-busy={switching}
+            pending={switching}
             data-testid="invitation-switch-account"
           >
-            {switching ? <Spinner data-icon="inline-start" /> : null}
             <span>
               <Trans>Switch account</Trans>
             </span>
@@ -879,11 +875,10 @@ export function PendingInvitation({
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              disabled={declining}
+              pending={declining}
               onClick={() => void decline()}
               data-testid="invitation-confirm-decline"
             >
-              {declining ? <Spinner data-icon="inline-start" /> : null}
               <span>
                 <Trans>Decline</Trans>
               </span>

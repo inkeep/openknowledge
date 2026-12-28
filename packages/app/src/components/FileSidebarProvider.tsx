@@ -3,6 +3,7 @@ import { useLingui } from '@lingui/react/macro';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { SidebarProvider, SidebarRail } from '@/components/ui/base-sidebar';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { useSidebarResize } from '@/hooks/use-sidebar-resize';
 import {
   FILE_SIDEBAR_WIDTH_COOKIE,
@@ -10,7 +11,6 @@ import {
   readSidePanelOpen,
 } from '@/lib/brain-layout';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
-import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { revealEditorBeforeActing } from '@/lib/reveal-editor';
 import { LEFT_COLLAPSE_THRESHOLD, resolvePartition } from '@/lib/sidebar-partition';
@@ -210,17 +210,13 @@ export function FileSidebarProvider({
     return () => window.removeEventListener('keydown', collapseOnEscape, { capture: true });
   }, [partition, open, canDock, cover]);
 
-  const toggleOnShortcut = React.useEffectEvent((event: KeyboardEvent) => {
-    if (!matchesKeyboardShortcut(event, 'toggle-files-sidebar')) return;
-    if (isOverlayLayerOpen()) return;
-    event.preventDefault();
-    if (toggleSidebar()) revealEditorBeforeActing();
-  });
-  React.useEffect(() => {
-    if (window.okDesktop != null) return;
-    window.addEventListener('keydown', toggleOnShortcut);
-    return () => window.removeEventListener('keydown', toggleOnShortcut);
-  }, []);
+  useShortcut(
+    'toggle-files-sidebar',
+    () => {
+      if (toggleSidebar()) revealEditorBeforeActing();
+    },
+    { enabled: window.okDesktop == null },
+  );
 
   return (
     <FileSidebarContext.Provider

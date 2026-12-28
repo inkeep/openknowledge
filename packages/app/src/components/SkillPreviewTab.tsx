@@ -18,7 +18,6 @@ import type { SkillBundleDisclosure } from '@/components/SkillPluginBundleDialog
 import { requestSkillsDockOpen } from '@/components/skills-dock-expanded-store';
 import { Badge } from '@/components/ui/base-badge';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { findLocalSkillPreviewTabId } from '@/editor/editor-tabs';
 import {
@@ -455,14 +454,13 @@ function ExploreAddControl({
   return (
     <Button
       size="sm"
-      disabled={adding}
-      focusableWhenDisabled
+      pending={adding}
       onClick={() => {
         focusOpen.current = true;
         void previewAdd.add(scope);
       }}
     >
-      {adding ? <Spinner aria-hidden="true" className="size-4" /> : <ScopeIcon scope={scope} />}
+      <ScopeIcon scope={scope} />
       <span>
         {scope === 'project' ? (
           adding ? (

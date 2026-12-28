@@ -80,7 +80,7 @@ export function SignedOutSwitcher({
               id={signInLine}
               className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground text-xs"
             >
-              <Spinner aria-hidden="true" className="size-3" />
+              <Spinner className="size-3" />
               <Trans>Continue in your browser to sign in</Trans>
             </p>
           ) : null}

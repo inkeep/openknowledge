@@ -1,12 +1,6 @@
 import { can } from '@inkeep/openknowledge-core/public-api';
 import type { SettingReading, UnreadableSettings } from '@inkeep/openknowledge-core/settings';
-import {
-  matchMutation,
-  notifyManager,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { matchMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { latestPendingLeaf, type SettingsWriteFailure } from '@/lib/data/settings-write';
 import type { SettingsWritePlace } from '@/lib/data/settings-write-notice';
@@ -52,16 +46,14 @@ function useNamedRead<N extends SettingName>(name: N) {
   const run = settingWriteRun(places, name);
   const mutations = queries.getMutationCache();
   const pending = useSyncExternalStore(
-    (notify) => {
-      const changed = notifyManager.batchCalls(notify);
-      return mutations.subscribe(({ mutation }) => {
+    (notify) =>
+      mutations.subscribe(({ mutation }) => {
         if (
           mutation !== undefined &&
           matchMutation({ mutationKey: run.track.mutationKey, exact: true }, mutation)
         )
-          changed();
-      });
-    },
+          notify();
+      }),
     () => latestPendingLeaf(queries, run.track, name),
   );
   const answeredEntry = namedSettingEntry(read.data, name);

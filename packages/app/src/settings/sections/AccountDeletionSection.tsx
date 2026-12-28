@@ -446,7 +446,10 @@ function AccountDeletionDialog({
           </>
         ) : (
           <div className="flex justify-center" aria-busy="true">
-            <Spinner className="size-5" />
+            <Spinner
+              className="size-5"
+              aria-label={t`Checking what deleting your account changes`}
+            />
           </div>
         )}
         <AlertDialogFooter key="footer">

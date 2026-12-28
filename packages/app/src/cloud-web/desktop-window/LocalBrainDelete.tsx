@@ -335,6 +335,7 @@ function LocalBrainDeletion({
             <Button
               type="button"
               variant="outline"
+              pending={check.isPending}
               disabled={pending}
               onClick={() => check.mutate()}
             >

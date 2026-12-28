@@ -16,7 +16,6 @@ import {
   SettingSelectRow,
   SettingSwitchRow,
   SettingUnanswered,
-  settingFieldPick,
   useSettingNote,
 } from '@/settings/kit/setting-rows';
 import {
@@ -29,7 +28,7 @@ import { type SettingsChoice, SettingsChoiceFieldBody } from '@/settings/kit/set
 import { SettingsRowControl, SettingsRowDescription } from '@/settings/kit/settings-row';
 import { SettingsRowNote } from '@/settings/kit/settings-row-note';
 import { settingRowWrite, useSavedCheck } from '@/settings/kit/settings-row-write';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
 import { usePersonalConnection } from '@/settings/root/personal-connection';
@@ -181,16 +180,10 @@ function PersonalThemeSettings({ location, open }: PersonalPagePlace) {
   });
   if (theme.answeredEntry === undefined) return <SettingUnanswered handle={theme} />;
   return (
-    <SettingsSectionForm
-      entry="appearance.themes"
-      hideTitle
-      values={{ theme: theme.value }}
-      location={location}
-      open={open}
-    >
+    <SettingsRowsSection entry="appearance.themes" hideTitle location={location} open={open}>
       <SettingsSearchRow entry="appearance.theme">
         <SettingsChoiceFieldBody
-          name="theme"
+          value={theme.value}
           entry="appearance.theme"
           choices={choices}
           note={note}
@@ -224,7 +217,7 @@ function PersonalThemeSettings({ location, open }: PersonalPagePlace) {
           <ColorThemesDisclosure />
         </SettingsSearchRow>
       ) : null}
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
@@ -245,16 +238,11 @@ function PersonalLanguageSettings({ location, open }: PersonalPagePlace) {
   )
     return <SettingUnanswered handle={language} />;
   return (
-    <SettingsSectionForm
-      entry="appearance.languageSection"
-      values={{ language: settingFieldPick(language, language.value) }}
-      location={location}
-      open={open}
-    >
+    <SettingsRowsSection entry="appearance.languageSection" location={location} open={open}>
       <SettingsActionGroup>
         <SettingSelectRow
           setting="appearance.language"
-          name="language"
+          pickOf={String}
           entry="appearance.language"
           options={[
             { value: 'system', label: t`System` },
@@ -269,7 +257,7 @@ function PersonalLanguageSettings({ location, open }: PersonalPagePlace) {
           confirmation={(picked) => <LanguageSetConfirmation picked={picked} />}
         />
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 
@@ -279,23 +267,14 @@ function PersonalEditorSettings({ location, open }: PersonalPagePlace) {
   if (wordWrap.answeredEntry === undefined && previewTabs.answeredEntry === undefined)
     return <SettingUnanswered handle={wordWrap} />;
   return (
-    <SettingsSectionForm
-      entry="appearance.editor"
-      values={{ wordWrap: wordWrap.value, previewTabs: previewTabs.value }}
-      location={location}
-      open={open}
-    >
+    <SettingsRowsSection entry="appearance.editor" location={location} open={open}>
       <SettingsActionGroup>
-        <SettingSwitchRow setting="editor.wordWrap" name="wordWrap" entry="appearance.wordWrap" />
-        <SettingSwitchRow
-          setting="editor.previewTabs"
-          name="previewTabs"
-          entry="appearance.previewTabs"
-        />
+        <SettingSwitchRow setting="editor.wordWrap" entry="appearance.wordWrap" />
+        <SettingSwitchRow setting="editor.previewTabs" entry="appearance.previewTabs" />
         <FollowAgentEditsRow />
         <SettingsSlashRow />
       </SettingsActionGroup>
-    </SettingsSectionForm>
+    </SettingsRowsSection>
   );
 }
 

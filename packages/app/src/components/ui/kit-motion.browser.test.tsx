@@ -9,7 +9,7 @@ test('a spinner turns and a file being uploaded or read shimmers, and both stand
   await preferMotion('no-preference');
   renderWithI18n(
     <>
-      <Spinner />
+      <Spinner aria-label="Loading" />
       {(['uploading', 'processing', 'done'] as const).map((state) => (
         <Attachment key={state} state={state}>
           <AttachmentContent>

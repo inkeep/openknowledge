@@ -1155,7 +1155,7 @@ export function GraphView({
         </p>
       ) : building ? (
         <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-          <Spinner aria-hidden="true" className="size-4" />
+          <Spinner className="size-4" />
           <Trans>Preparing graph</Trans>
         </p>
       ) : displayData.nodes.length === 0 && !loading ? (
@@ -1169,7 +1169,7 @@ export function GraphView({
               role="status"
               className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 p-4 text-sm text-muted-foreground"
             >
-              <Spinner aria-hidden="true" className="size-4" />
+              <Spinner className="size-4" />
               <Trans>Loading graph</Trans>
             </p>
           ) : null}

@@ -197,7 +197,7 @@ describe('page Timeline diff restore keyboard focus', () => {
       expect(rollback.requests()).toBe(1);
 
       rollback.resolve(restoreRefusal('document-not-open'));
-      await waitFor(() => expect(sender.querySelector('[role="status"]')).toBeNull());
+      await waitFor(() => expect(sender).not.toHaveAttribute('aria-busy'));
       expect(sender.closest('[data-closed]')).toBeNull();
       expect(document.activeElement).toBe(sender);
       rollback.rearm();
@@ -256,7 +256,7 @@ describe('page Timeline diff restore keyboard focus', () => {
     rollback.resolve(versionRestoredAnswer(documentPath));
 
     await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
-    await waitFor(() => expect(restore.querySelector('[role="status"]')).toBeNull());
+    await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled'));
     expect(document.activeElement).toBe(restore);
   });
 
@@ -305,7 +305,7 @@ describe('page Timeline row restore keyboard focus', () => {
     expect(rollback.requests()).toBe(1);
 
     rollback.resolve(restoreRefusal('document-not-open'));
-    await waitFor(() => expect(confirm.querySelector('[role="status"]')).toBeNull());
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-busy'));
     expect(confirm.closest('[data-closed]')).toBeNull();
     expect(document.activeElement).toBe(confirm);
 
@@ -334,7 +334,7 @@ describe('page Timeline row restore keyboard focus', () => {
     expect(document.activeElement).toBe(restore);
 
     rollback.resolve(versionRestoredAnswer(documentPath));
-    await waitFor(() => expect(restore.querySelector('[role="status"]')).toBeNull());
+    await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled'));
     expect(document.activeElement).toBe(restore);
   });
 });

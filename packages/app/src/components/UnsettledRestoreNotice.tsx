@@ -84,7 +84,7 @@ export function UnsettledRestoreNotice({
           {phase === null ? null : (
             <>
               {phase === 'checking' ? (
-                <Spinner aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <Spinner className="mt-0.5 size-3.5 shrink-0" />
               ) : cancelled ? (
                 <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               ) : (
@@ -108,14 +108,12 @@ export function UnsettledRestoreNotice({
                 key="try-again"
                 size="sm"
                 variant="outline"
-                aria-disabled={phase === 'checking' || undefined}
+                pending={phase === 'checking'}
                 onClick={() => {
-                  if (phase !== 'check-failed') return;
                   setRetrying(true);
                   void checkUnsettledRestore(documentPath);
                 }}
               >
-                {phase === 'checking' ? <Spinner aria-hidden="true" className="size-3" /> : null}
                 <span>
                   <Trans>Try again</Trans>
                 </span>

@@ -4,7 +4,6 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { currentRoute } from '@/lib/app-route';
 import { getBrainScopeGeneration } from '@/lib/brain-scope';
 import {
@@ -87,25 +86,12 @@ export function NewBoardButton({
       type="button"
       variant="outline"
       size="sm"
-      aria-disabled={busy || undefined}
-      className={cn('gap-1.5 aria-disabled:opacity-50', className)}
+      pending={busy}
+      className={cn('gap-1.5', className)}
       onClick={createAndChoose}
     >
-      {busy ? (
-        <>
-          <Spinner className="size-3.5" aria-hidden="true" />
-          <span>
-            <Trans>Creating board</Trans>
-          </span>
-        </>
-      ) : (
-        <>
-          <Plus className="size-3.5" aria-hidden="true" />
-          <span>
-            <Trans>New board</Trans>
-          </span>
-        </>
-      )}
+      <Plus className="size-3.5" aria-hidden="true" />
+      <span>{busy ? <Trans>Creating board</Trans> : <Trans>New board</Trans>}</span>
     </Button>
   );
 }

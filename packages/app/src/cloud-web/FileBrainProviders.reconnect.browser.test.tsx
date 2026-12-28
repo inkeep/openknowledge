@@ -7,7 +7,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { type ReactNode, useLayoutEffect } from 'react';
-import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { DocumentProvider, useDocumentContext } from '@/editor/DocumentContext';
 import type { ReadOnlyDocument } from '@/editor/read-only-document';
 import { holdBrainAdmission } from '@/lib/brain-admission';
@@ -25,14 +25,19 @@ const rig = vi.hoisted(() => ({
   me: vi.fn(),
   resolve: vi.fn(),
   get: vi.fn(),
-  navigate: vi.fn(),
-  href: '/workspace/project/~/shared.md',
 }));
-vi.mock('@tanstack/react-router', () => ({
-  useRouterState: () => rig.href,
-  useMatch: () => null,
-  useRouter: () => ({ navigate: rig.navigate }),
-}));
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    window.navigation.addEventListener('currententrychange', listener);
+    return () => window.navigation.removeEventListener('currententrychange', listener);
+  };
+  return {
+    ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+    useRouterState: () => useSyncExternalStore(subscribe, shownAddress),
+    useMatch: () => null,
+  };
+});
 vi.mock('./shell-data', () => ({
   installShellClients: () => installTestClients(),
   accountApiOf: () => ({
@@ -91,12 +96,28 @@ function installTestClients() {
 }
 beforeAll(installTestClients);
 
+function shownAddress(): string {
+  const { pathname, search, hash } = window.location;
+  return `${pathname}${search}${hash}`;
+}
+
+const runnerAddress = shownAddress();
+
+function showAddress(address: string): void {
+  act(() => window.history.replaceState(null, '', address));
+}
+
+beforeEach(() => {
+  switchBrainScope({ brainPath: '/workspace/project' });
+  showAddress('/workspace/project/~/shared.md');
+});
+
 afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
   vi.clearAllMocks();
   switchBrainScope({ brainPath: null });
-  rig.href = '/workspace/project/~/shared.md';
+  window.history.replaceState(null, '', runnerAddress);
 });
 
 async function mount(fromMember = false) {
@@ -173,7 +194,6 @@ async function mount(fromMember = false) {
   return {
     session,
     pool,
-    refresh: () => rendered.rerender(view()),
     currentPool: () => context?.providerPool,
   };
 }
@@ -264,12 +284,7 @@ test('an authorization-change close follows an extension-only rename to the path
       event: { code: 1008, reason: 'Project authorization changed' },
     }),
   );
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/shared.mdx',
-      replace: true,
-    }),
-  );
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/shared.mdx'));
 });
 
 test.each([
@@ -311,18 +326,11 @@ test('a stale-name protocol denial follows the still-shared stable ID instead of
     ...fileAnswer,
     path: 'renamed.md',
   });
-  const { pool, refresh, currentPool } = await mount();
+  const { pool, currentPool } = await mount();
   const entry = pool.open(access.documentPath);
   if (!entry) throw new Error('Guest provider missing');
   act(() => entry.provider.permissionDeniedHandler('permission-denied'));
-  await waitFor(() =>
-    expect(rig.navigate).toHaveBeenCalledWith({
-      href: '/workspace/project/~/renamed.md',
-      replace: true,
-    }),
-  );
-  rig.href = '/workspace/project/~/renamed.md';
-  refresh();
+  await waitFor(() => expect(shownAddress()).toBe('/workspace/project/~/renamed.md'));
   await waitFor(() => expect(currentPool()?.readOnlyDocument?.documentPath).toBe('renamed.md'));
   expect(currentPool()?.readOnlyDocument?.collaborationUrl).toContain(
     `documentId=${access.documentId}`,

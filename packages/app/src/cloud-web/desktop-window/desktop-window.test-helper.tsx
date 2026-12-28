@@ -8,7 +8,6 @@ import type { CloudServer } from '@inkeep/openknowledge-core/names';
 import type { LoneFileSession, WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserHistory } from '@tanstack/react-router';
 import { waitFor } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import { StrictMode } from 'react';
@@ -18,6 +17,7 @@ import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { WindowReportHost } from '@/components/WindowReportHost';
+import { pageHistory } from '@/lib/app-route';
 import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
@@ -196,13 +196,11 @@ export async function openDesktopWindow(
   const desktopBridge = installedBridge();
   const previousAddress = window.location.href;
   window.history.replaceState(null, '', options.startAddress ?? '/');
-  const history = createBrowserHistory();
   onTestFinished(() => {
-    history.destroy();
     window.history.replaceState(null, '', previousAddress);
     toast.clearAll();
   });
-  const start = await startDesktopWindowPage(desktopBridge, history, {
+  const start = await startDesktopWindowPage(desktopBridge, pageHistory, {
     fetch: endpoint.inputs.fetch,
     WebSocket: endpoint.inputs.WebSocket,
   });

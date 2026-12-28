@@ -911,8 +911,9 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
           )}
           <Button
             onClick={() => void onContinue()}
-            aria-disabled={busy || keepRunningPending}
-            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            pending={busyAction === 'finish'}
+            disabled={busy || keepRunningPending}
+            focusableWhenDisabled
             data-testid="mcp-consent-add"
           >
             {busyAction === 'finish' ? (

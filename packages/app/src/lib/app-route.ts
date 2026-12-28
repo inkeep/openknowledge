@@ -4,6 +4,7 @@ import {
   cloudPageAddress,
   isCloudBrainPath,
 } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { createBrowserHistory, createMemoryHistory } from '@tanstack/react-router';
 import { useSyncExternalStore } from 'react';
 import { isLocalBrainPath } from '@/cloud-web/this-computer-paths';
 import { brainScopeFromPath, getBrainScope, subscribeBrainScope } from './brain-scope';
@@ -20,11 +21,7 @@ import {
 } from './hash-route-prefixes';
 
 const ROUTE_STATE_KEY = '__okRoute';
-const ROUTER_INDEX_STATE_KEY = '__TSR_index';
 const ROUTE_ADDRESS_STATE_KEY = '__okRouteAddress';
-const ROUTE_CHANGE_EVENT = 'ok:route-change';
-const ROUTE_SYNC_EVENT = 'ok:route-sync';
-const ROUTE_SNAPSHOT_EVENTS = ['hashchange', 'popstate', ROUTE_CHANGE_EVENT, ROUTE_SYNC_EVENT];
 const SETTINGS_VIEW = 'settings';
 
 const APP_VIEW_PATHS = [
@@ -122,17 +119,20 @@ export function siteAddress(address: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function currentAddress(): string {
-  const { pathname, search, hash } = window.location;
-  return `${pathname}${search}${hash}`;
+function withoutBrainSettings(address: string): string {
+  const { pathname, search, hash } = new URL(address, window.location.href);
+  return `${pathname}${searchWithoutBrainSettings(search)}${hash}`;
 }
 
 function stateRoute(): string | null {
   const state: unknown = window.history.state;
   if (!isHistoryState(state)) return null;
   const route = state[ROUTE_STATE_KEY];
-  if (typeof route !== 'string' || state[ROUTE_ADDRESS_STATE_KEY] !== currentAddress()) return null;
-  return route;
+  const address = state[ROUTE_ADDRESS_STATE_KEY];
+  if (typeof route !== 'string' || typeof address !== 'string') return null;
+  return withoutBrainSettings(address) === withoutBrainSettings(window.location.href)
+    ? route
+    : null;
 }
 
 export function settingsAddressShown(): boolean {
@@ -155,17 +155,8 @@ export function currentRoute(): string {
   return routeInBrain(getBrainScope().brainPath);
 }
 
-function subscribeRouteSnapshot(listener: () => void): () => void {
-  for (const event of ROUTE_SNAPSHOT_EVENTS) window.addEventListener(event, listener);
-  const unsubscribeScope = subscribeBrainScope(listener);
-  return () => {
-    for (const event of ROUTE_SNAPSHOT_EVENTS) window.removeEventListener(event, listener);
-    unsubscribeScope();
-  };
-}
-
 export function useCurrentRoute(): string {
-  return useSyncExternalStore(subscribeRouteSnapshot, currentRoute, () => '');
+  return useSyncExternalStore(subscribeAddress, shownRoute, () => '');
 }
 
 export function routeHref(route: string): string {
@@ -208,11 +199,13 @@ function routeState(state: unknown, route: string | null, address: string): Hist
   return { ...next, [ROUTE_STATE_KEY]: route, [ROUTE_ADDRESS_STATE_KEY]: address };
 }
 
-function withRouterEntry(state: HistoryState): HistoryState {
-  const index: unknown = window.history.state?.[ROUTER_INDEX_STATE_KEY];
-  if (typeof index !== 'number') return state;
-  const key = crypto.randomUUID();
-  return { ...state, [ROUTER_INDEX_STATE_KEY]: index + 1, key, __TSR_key: key };
+export function pushEntry(state: HistoryState, address: string): void {
+  pageHistory.push(address, state, { ignoreBlocker: true });
+  pageHistory.flush();
+}
+
+export function rewriteEntry(state: HistoryState, address?: string): void {
+  window.history.replaceState(state, '', address);
 }
 
 const SETTINGS_OPENED_HERE_STATE_KEY = 'brainSettingsOpenedHere';
@@ -248,40 +241,26 @@ function writeRoute(
         : routeAddress,
   );
   const next = routeState(state, keepsPage || brainPath === null ? null : route, address);
-  if (mode === 'push' && settingsOpen && keepsSettings && !keepsPage) {
+  if (mode === 'replace') rewriteEntry(next, address);
+  else if (settingsOpen && keepsSettings && !keepsPage) {
     closeBrainSettingsInAddress();
-    window.history.pushState(withRouterEntry(settingsNotOpenedHere(next)), '', address);
-  } else if (mode === 'push') window.history.pushState(withRouterEntry(next), '', address);
-  else window.history.replaceState(next, '', address);
-  if (!navigates) {
-    window.dispatchEvent(new Event(ROUTE_SYNC_EVENT));
-    return;
-  }
-  queueMicrotask(() => notifyRouteChange(previousRoute));
+    pushEntry(settingsNotOpenedHere(next), address);
+  } else pushEntry(next, address);
+  if (!navigates) hearAddress(false);
 }
 
-export function notifyRouteChange(previousRoute: string): void {
-  window.dispatchEvent(new CustomEvent<string>(ROUTE_CHANGE_EVENT, { detail: previousRoute }));
-}
-
-export function announceRouterNavigation(previousRoute: string): void {
-  if (currentRoute() !== previousRoute) notifyRouteChange(previousRoute);
-}
-
-export function pushRoute(route: string): void {
+export function pushRoute(route: string, state: HistoryState | null = null): void {
   if (routeAsShown(route) === currentRoute()) return;
-  writeRoute('push', route, null, true);
+  writeRoute('push', route, state, true);
 }
 
 export function closeBrainSettingsInAddress(): void {
   if (typeof window === 'undefined' || brainSettingsSectionOf(window.location.search) === null)
     return;
-  const { pathname, search, hash } = window.location;
   const state: unknown = window.history.state;
-  window.history.replaceState(
+  rewriteEntry(
     settingsNotOpenedHere(isHistoryState(state) ? state : {}),
-    '',
-    `${pathname}${searchWithoutBrainSettings(search)}${hash}`,
+    withoutBrainSettings(window.location.href),
   );
 }
 
@@ -308,38 +287,59 @@ export function dropDialogRoute(): void {
   writeRoute('replace', '', window.history.state, false);
 }
 
-export function subscribeRoute(listener: (previousRoute: string) => void): () => void {
-  let last = currentRoute();
-  const onHashChange = () => {
-    if (pagesBrain() !== null) return;
-    const previous = last;
-    last = currentRoute();
-    listener(previous);
-  };
-  const onPopState = () => {
-    if (pagesBrain() === null) return;
-    const next = currentRoute();
-    if (next === last) return;
-    const previous = last;
-    last = next;
-    listener(previous);
-  };
-  const onRouteChange = (event: Event) => {
-    const { detail } = event as CustomEvent<string>;
-    last = currentRoute();
-    listener(detail);
-  };
-  const onSync = () => {
-    last = currentRoute();
-  };
-  window.addEventListener('hashchange', onHashChange);
-  window.addEventListener('popstate', onPopState);
-  window.addEventListener(ROUTE_CHANGE_EVENT, onRouteChange);
-  window.addEventListener(ROUTE_SYNC_EVENT, onSync);
+type RouteListener = (previousRoute: string, traversed: boolean) => void;
+
+export const pageHistory =
+  typeof document === 'undefined' ? createMemoryHistory() : createBrowserHistory();
+
+const addressListeners = new Set<() => void>();
+const routeListeners = new Set<RouteListener>();
+// precedent #project-scope-as-one-unit app-wide: the route the listeners last heard, which every scope switch brings up to date.
+let heardRoute = '';
+
+function nobodyListens(): boolean {
+  return addressListeners.size + routeListeners.size === 0;
+}
+
+export function shownRoute(): string {
+  const state: unknown = window.history.state;
+  const entry = isHistoryState(state) ? state.__TSR_key : undefined;
+  const backIsHeld = entry !== undefined && entry !== pageHistory.location.state.__TSR_key;
+  return backIsHeld ? heardRoute : currentRoute();
+}
+
+function listen<Listener>(listeners: Set<Listener>, listener: Listener): () => void {
+  if (nobodyListens()) heardRoute = currentRoute();
+  listeners.add(listener);
   return () => {
-    window.removeEventListener('hashchange', onHashChange);
-    window.removeEventListener('popstate', onPopState);
-    window.removeEventListener(ROUTE_CHANGE_EVENT, onRouteChange);
-    window.removeEventListener(ROUTE_SYNC_EVENT, onSync);
+    listeners.delete(listener);
   };
+}
+
+function hearAddress(navigates: boolean, traversed = false): void {
+  if (nobodyListens()) return;
+  const previousRoute = heardRoute;
+  heardRoute = currentRoute();
+  if (heardRoute === previousRoute) return;
+  for (const listener of addressListeners) listener();
+  if (!navigates) return;
+  for (const listener of routeListeners) listener(previousRoute, traversed);
+}
+
+// precedent #project-scope-as-one-unit app-wide: the history's last location, which a refused Back announces again unchanged.
+let heardLocation = pageHistory.location;
+pageHistory.subscribe(({ action, location }) => {
+  if (location === heardLocation) return;
+  heardLocation = location;
+  const traversed = action.type !== 'PUSH' && action.type !== 'REPLACE';
+  queueMicrotask(() => hearAddress(true, traversed));
+});
+subscribeBrainScope(() => hearAddress(false));
+
+export function subscribeAddress(listener: () => void): () => void {
+  return listen(addressListeners, listener);
+}
+
+export function subscribeRoute(listener: RouteListener): () => void {
+  return listen(routeListeners, listener);
 }

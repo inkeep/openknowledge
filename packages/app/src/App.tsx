@@ -114,6 +114,7 @@ import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { DocNoticesProvider } from '@/hooks/use-doc-notices';
 import { OfflineStatusProvider } from '@/hooks/use-offline-status';
 import { useReconcileSkillTabs } from '@/hooks/use-reconcile-skill-tabs';
+import { usePaletteShortcut, useShortcut } from '@/hooks/use-shortcut';
 import { prepareChatLaunch } from '@/lib/acp/chat-launch';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import { activeTargetSnapshot, sameActiveTargetSnapshot } from '@/lib/active-target-snapshot';
@@ -124,6 +125,7 @@ import {
   replaceRoute,
   routeHref,
   routeOfLinkHref,
+  subscribeAddress,
   subscribeRoute,
   useCurrentRoute,
 } from '@/lib/app-route';
@@ -158,7 +160,6 @@ import {
   skillPreviewFromHash,
   skillsFromHash,
   studioPathFromHash,
-  subscribeHashWrites,
   threadIdFromHash,
   urlNamesAnotherBrain,
 } from '@/lib/doc-hash';
@@ -169,7 +170,6 @@ import {
   holdsAddressOfFollowedRename,
 } from '@/lib/followed-rename-address';
 import { ASK_HASH, homeAskAgent, peekHomeAsk, queueHomeArrival } from '@/lib/home-ask';
-import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { pageExtensionOf, pageLabelOf } from '@/lib/listed-entry';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -178,7 +178,6 @@ import { isExplicitInitialDocumentNavigation } from '@/lib/narrow-workspace-sess
 import { NEW_DOC_HASH, takeNewDocumentIntent } from '@/lib/new-doc-intent';
 import { createKeyStillRemembered, type NewPageCreateKey } from '@/lib/new-page-create';
 import { isNoteWindow } from '@/lib/note-window-mode';
-import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { mark, ProfilerBoundary } from '@/lib/perf';
 import { revealEditor } from '@/lib/reveal-editor';
@@ -422,20 +421,13 @@ function NavigationHandler({
     }
     syncTargetFromHash(historyTraversalUrlRef.current, false);
 
-    function onPopState(event: PopStateEvent) {
-      historyTraversalUrlRef.current = isManagedHashHistoryState(event.state)
-        ? window.location.href
-        : null;
+    function forgetTraversal() {
+      historyTraversalUrlRef.current = null;
     }
 
-    function forgetTraversalOnceAddressLeavesIt() {
-      if (historyTraversalUrlRef.current !== window.location.href) {
-        historyTraversalUrlRef.current = null;
-      }
-    }
-
-    function onRouteChange(previousHash: string) {
-      forgetTraversalOnceAddressLeavesIt();
+    function onRouteChange(previousHash: string, traversed: boolean) {
+      if (traversed && isManagedHashHistoryState(window.history.state))
+        historyTraversalUrlRef.current = window.location.href;
       const traversedUrl = historyTraversalUrlRef.current;
       const route = currentRoute();
       const rewrittenSidebarDeliberate = sidebarDeliberateForRewrite(route);
@@ -796,14 +788,12 @@ function NavigationHandler({
       mark('ok/nav/hash-change', { documentPath, kind: target.kind });
       openHashTarget(target);
     }
-    window.addEventListener('popstate', onPopState);
+    const unsubscribeAddress = subscribeAddress(forgetTraversal);
     const unsubscribeRoute = subscribeRoute(onRouteChange);
-    const unsubscribeHashWrites = subscribeHashWrites(forgetTraversalOnceAddressLeavesIt);
     return () => {
       disposed = true;
-      window.removeEventListener('popstate', onPopState);
+      unsubscribeAddress();
       unsubscribeRoute();
-      unsubscribeHashWrites();
     };
   }, [
     activeNewTabId,
@@ -1063,7 +1053,7 @@ function NewItemShortcutHandler() {
     });
   }, [providerPool]);
 
-  const createUntitledOrPrompt = useEffectEvent((paneId?: string, fileName?: string) => {
+  function createUntitledOrPrompt(paneId?: string, fileName?: string) {
     const pane = paneId === undefined ? undefined : panes.find((each) => each.id === paneId);
     if (pane !== undefined) focusPane(pane.id);
     const dir = pane === undefined ? initialDir : createDirForNavigationTarget(pane.activeTarget);
@@ -1073,7 +1063,8 @@ function NewItemShortcutHandler() {
       return;
     }
     void openBeforeCreate(nextFreePagePath(dir, takenNames(pool), fileName), pool, { fileName });
-  });
+  }
+  const createUntitledOrPromptEvent = useEffectEvent(createUntitledOrPrompt);
 
   useEffect(() => {
     if (newDocIntentConsumedRef.current || currentRoute() !== NEW_DOC_HASH) return;
@@ -1081,38 +1072,15 @@ function NewItemShortcutHandler() {
     newDocIntentConsumedRef.current = true;
     dropDialogRoute();
     const intent = takeNewDocumentIntent(window.location.pathname);
-    if (intent !== null) createUntitledOrPrompt(undefined, intent.fileName);
+    if (intent !== null) createUntitledOrPromptEvent(undefined, intent.fileName);
   }, [pagesLoading]);
 
   useEffect(
-    () => subscribeToCreateUntitledFile((request) => createUntitledOrPrompt(request.paneId)),
+    () => subscribeToCreateUntitledFile((request) => createUntitledOrPromptEvent(request.paneId)),
     [],
   );
 
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
-      if (
-        !isNewItemShortcut({
-          target,
-          metaKey: e.metaKey,
-          ctrlKey: e.ctrlKey,
-          altKey: e.altKey,
-          shiftKey: e.shiftKey,
-          key: e.key,
-          code: e.code,
-        })
-      ) {
-        return;
-      }
-      if (isOverlayLayerOpen()) return;
-      e.preventDefault();
-      createUntitledOrPrompt();
-    }
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useShortcut(isNewItemShortcut, () => createUntitledOrPrompt());
 
   return (
     <NewItemDialog
@@ -1236,34 +1204,21 @@ export function AppBody() {
   const canActivateFilesPalette = paletteMode === 'pending' || paletteMode === 'files';
   const mountCommandPalette =
     paletteMode !== 'unavailable' && (paletteMode !== 'files' || filesPaletteActivated);
-  const commandPaletteOpenRef = useRef(false);
   function changeCommandPaletteOpen(next: boolean): void {
     if (next && paletteMode === 'unavailable') return;
     if (next && canActivateFilesPalette) setFilesPaletteActivated(true);
-    if (next === commandPaletteOpenRef.current) return;
+    if (next === commandPaletteOpen) return;
     if (next) announceSearchOpen('command-palette');
     else opening?.restoreFocus();
-    commandPaletteOpenRef.current = next;
     setOpening(next ? beginPaletteOpening() : null);
   }
-  const openCommandPaletteFromShortcut = useEffectEvent(() => changeCommandPaletteOpen(true));
 
   useLayoutEffect(() => {
     if (!canActivateFilesPalette) setFilesPaletteActivated(false);
-    if (mountCommandPalette) return;
-    commandPaletteOpenRef.current = false;
-    setOpening(null);
+    if (!mountCommandPalette) setOpening(null);
   }, [mountCommandPalette, canActivateFilesPalette]);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!matchesKeyboardShortcut(event, 'command-palette') || isOverlayLayerOpen()) return;
-      event.preventDefault();
-      openCommandPaletteFromShortcut();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  usePaletteShortcut(commandPaletteOpen, changeCommandPaletteOpen);
 
   return (
     <div data-app-shell="" className="contents" style={appShellStyle}>

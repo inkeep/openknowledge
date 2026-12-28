@@ -287,7 +287,7 @@ describe("the account page's settings sidebar", () => {
         const busy = await screen.findByRole('button', { name: 'Retrying…' });
         expect(card).toContainElement(busy);
         expect(busy).toHaveAttribute('aria-disabled', 'true');
-        expect(busy.querySelector('[role="status"]')).toBeVisible();
+        expect(busy.querySelector('[data-slot="spinner"]')).toBeVisible();
         expect(card).toHaveAccessibleName("Couldn't load workspaces.");
         expect.soft(card).toHaveAccessibleDescription(failedLine);
         expect.soft(card.querySelector(errorGlyph)).toBeVisible();

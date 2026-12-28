@@ -38,8 +38,7 @@ export function UnreadableCommentDraft({
         type="button"
         size="sm"
         variant="outline"
-        disabled={status === 'pending'}
-        focusableWhenDisabled
+        pending={status === 'pending'}
         onClick={(event) => void setAside(event.currentTarget)}
       >
         <Trans>Set draft aside</Trans>

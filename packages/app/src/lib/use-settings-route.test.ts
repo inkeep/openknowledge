@@ -12,6 +12,12 @@ describe('the Settings shortcut', () => {
     expect(isSettingsShortcut(pressCommaOn({ tagName: 'BUTTON' }))).toBe(true);
   });
 
+  test('a comma typed with Shift, as on a Russian keyboard, opens Settings', () => {
+    expect(
+      isSettingsShortcut({ ...pressCommaOn(null), metaKey: false, ctrlKey: true, shiftKey: true }),
+    ).toBe(true);
+  });
+
   test.each([{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { isContentEditable: true }])(
     'is left to the person typing in %o',
     (field) => {

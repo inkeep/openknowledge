@@ -20,7 +20,7 @@ import {
 } from '@/lib/local-diagnostics/signed-in-cloud-page.test-helper';
 import { accountStorageScope } from '@/lib/storage-scope';
 import { SettingSwitchRow } from '@/settings/kit/setting-rows';
-import { SettingsSectionForm } from '@/settings/kit/settings-section';
+import { SettingsRowsSection } from '@/settings/kit/settings-section';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { createBrowserDeviceSettings } from './browser-device-settings';
 import { peerSaves, refuseProfileReads } from './browser-device-settings.test-helper';
@@ -160,20 +160,11 @@ test('an answered browser place shows the recording row and omits the unserved S
   function Rows() {
     const slides = useSetting('slides.enabled');
     return (
-      <SettingsSectionForm
-        entry="localDiagnostics.section"
-        location="Settings"
-        open={() => {}}
-        values={{ record: true, slides: false }}
-      >
+      <SettingsRowsSection entry="localDiagnostics.section" location="Settings" open={() => {}}>
         <output aria-label="Slidev read">{slides.state}</output>
-        <SettingSwitchRow
-          setting="diagnostics.record"
-          name="record"
-          entry="localDiagnostics.record"
-        />
-        <SettingSwitchRow setting="slides.enabled" name="slides" entry="plugins.slidev" />
-      </SettingsSectionForm>
+        <SettingSwitchRow setting="diagnostics.record" entry="localDiagnostics.record" />
+        <SettingSwitchRow setting="slides.enabled" entry="plugins.slidev" />
+      </SettingsRowsSection>
     );
   }
   renderWithI18n(

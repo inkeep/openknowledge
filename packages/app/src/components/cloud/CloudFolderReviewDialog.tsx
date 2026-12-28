@@ -875,11 +875,11 @@ function ReviewSession({
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={loadingPage || (!hasMoreLoaded && !canLoadMore)}
+                                  pending={loadingPage}
+                                  disabled={!hasMoreLoaded && !canLoadMore}
                                   data-testid="cloud-folder-review-next"
                                   onClick={onNext}
                                 >
-                                  {loadingPage ? <Spinner /> : null}
                                   <span>
                                     {hasMoreLoaded || !canLoadMore ? t`Next page` : t`Load more`}
                                   </span>
@@ -914,11 +914,11 @@ function ReviewSession({
           {review === null ? null : (
             <Button
               variant="outline"
+              pending={busy === 'keeping'}
               disabled={busy !== null || applying}
               data-testid="cloud-folder-review-keep-paused"
               onClick={onKeepPaused}
             >
-              {busy === 'keeping' ? <Spinner /> : null}
               <span>
                 <Trans>Keep paused</Trans>
               </span>
@@ -937,22 +937,22 @@ function ReviewSession({
           ) : null}
           {review === null ? null : zeroChange ? (
             <Button
+              pending={busy === 'resuming'}
               disabled={busy !== null || !fresh}
               data-testid="cloud-folder-review-resume"
               onClick={onResume}
             >
-              {busy === 'resuming' ? <Spinner /> : null}
               <span>
                 <Trans>Resume sync</Trans>
               </span>
             </Button>
           ) : (
             <Button
+              pending={busy === 'applying'}
               disabled={busy !== null || applying || !fresh}
               data-testid="cloud-folder-review-apply"
               onClick={onApprove}
             >
-              {busy === 'applying' ? <Spinner /> : null}
               <span>
                 <Trans>Apply changes</Trans>
               </span>

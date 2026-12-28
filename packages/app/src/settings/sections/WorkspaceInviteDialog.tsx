@@ -440,7 +440,7 @@ export function WorkspaceInviteForm({
           </div>
         ) : roster.kind === 'loading' ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner aria-hidden="true" className="size-4" />
+            <Spinner className="size-4" />
             <Trans>Loading</Trans>
           </p>
         ) : null}
@@ -462,26 +462,20 @@ export function WorkspaceInviteForm({
           </DialogCancel>
           <Button
             type="submit"
-            disabled={sending || invitable.length === 0 || !offered}
+            pending={sending}
+            disabled={invitable.length === 0 || !offered}
             focusableWhenDisabled={listed.length > 0}
             aria-describedby={offered ? undefined : goneId}
           >
-            {sending ? (
-              <>
-                <Spinner aria-hidden="true" className="size-4" />{' '}
-                <span>
-                  <Trans>Sending</Trans>
-                </span>
-              </>
-            ) : (
-              <span>
-                {invitable.length === 0 ? (
-                  <Trans>Send invites</Trans>
-                ) : (
-                  <Plural value={invitable.length} one="Send # invite" other="Send # invites" />
-                )}
-              </span>
-            )}
+            <span>
+              {sending ? (
+                <Trans>Sending</Trans>
+              ) : invitable.length === 0 ? (
+                <Trans>Send invites</Trans>
+              ) : (
+                <Plural value={invitable.length} one="Send # invite" other="Send # invites" />
+              )}
+            </span>
           </Button>
         </DialogFooter>
       </form>

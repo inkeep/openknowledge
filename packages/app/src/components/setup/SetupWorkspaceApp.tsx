@@ -31,6 +31,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { PlanBadge } from '@/components/workspace-plan/WorkspacePlan';
 import { subscribeAccountSignOut } from '@/lib/account-sign-out';
+import { pushEntry, rewriteEntry, siteAddress } from '@/lib/app-route';
 import {
   brainSessionSigningOut,
   noteAccountSessionEnded,
@@ -130,11 +131,11 @@ function signInAgain(): void {
   navigate(signInHref());
 }
 
-function documentStepUrl(step: SetupStep): URL {
+function documentStepAddress(step: SetupStep): string {
   const url = new URL(window.location.href);
   if (step === 'join') url.searchParams.delete('step');
   else url.searchParams.set('step', step);
-  return url;
+  return siteAddress(url.href);
 }
 
 function useDocumentSetupStep(): SetupStepNavigation {
@@ -147,11 +148,11 @@ function useDocumentSetupStep(): SetupStepNavigation {
   return {
     step,
     go: (next: SetupStep) => {
-      window.history.pushState(window.history.state, '', documentStepUrl(next));
+      pushEntry(window.history.state, documentStepAddress(next));
       setStep(next);
     },
     replace: (next: SetupStep) => {
-      window.history.replaceState(window.history.state, '', documentStepUrl(next));
+      rewriteEntry(window.history.state, documentStepAddress(next));
       setStep(next);
     },
     back: () => window.history.back(),
@@ -1176,8 +1177,7 @@ function InviteTeammates({
             >
               {results.length > 0 ? <Trans>Continue</Trans> : <Trans>Skip for now</Trans>}
             </Button>
-            <Button type="submit" disabled={sending} data-testid="setup-invite-send">
-              {sending ? <Spinner className="size-4" /> : null}
+            <Button type="submit" pending={sending} data-testid="setup-invite-send">
               <span>
                 <Trans>Send invites</Trans>
               </span>

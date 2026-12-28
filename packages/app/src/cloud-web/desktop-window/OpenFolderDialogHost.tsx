@@ -649,9 +649,7 @@ function OpenFolderDialog({
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={workspaces.isRetrying}
-                        focusableWhenDisabled
-                        aria-busy={workspaces.isRetrying || undefined}
+                        pending={workspaces.isRetrying}
                         onClick={workspaces.retry}
                       >
                         <Trans>Try again</Trans>
@@ -749,9 +747,9 @@ function OpenFolderDialog({
             ref={submit}
             form={form}
             type="submit"
+            pending={pending === 'open' || pending === 'create'}
             disabled={!canSubmit}
-            focusableWhenDisabled={pending === 'open' || pending === 'create' || unavailable}
-            aria-busy={pending === 'open' || pending === 'create' || undefined}
+            focusableWhenDisabled={unavailable}
           >
             <SubmitLabel destination={destination} pending={pending} consent={consent !== null} />
           </Button>

@@ -460,7 +460,7 @@ describe('rename focus handoff', () => {
     expect(getRenameFocusTarget()).toBeNull();
   });
 
-  test('real keyboard navigation or route change cancels an in-flight request', () => {
+  test('real keyboard navigation or route change cancels an in-flight request', async () => {
     const control = document.createElement('input');
     document.body.appendChild(control);
     publishRenameFocusIdentity({ documentPath: 'old', mode: 'source' });
@@ -474,7 +474,7 @@ describe('rename focus handoff', () => {
     beginExplicitRenameFocus('old');
     resolveExplicitRenameFocus([{ fromPath: 'old', toPath: 'new' }]);
     window.history.replaceState({}, '', '#/other');
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await Promise.resolve();
     publishRenameFocusIdentity({ documentPath: 'new', mode: 'source' });
     expect(claimRenameFocus('new', 'source', true, {}, control, true, () => {})).toBe(false);
   });

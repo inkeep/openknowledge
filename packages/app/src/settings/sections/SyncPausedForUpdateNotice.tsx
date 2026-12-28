@@ -13,7 +13,6 @@ import {
   toastABody,
 } from '@/components/UpdateNotices.shared';
 import { Alert, AlertButton } from '@/components/ui/alert';
-import { Spinner } from '@/components/ui/spinner';
 import { appDownloadUrl } from '@/lib/app-download-url';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
@@ -155,15 +154,12 @@ function StepActions({ step, check, downloadUrl }: UpdateOffer & { readonly down
         <Trans>Download</Trans>
       </SettingsBrowserLink>
     );
-  const checking = step.kind === 'checking';
   return (
     <div className="flex flex-wrap items-center gap-2">
       <AlertButton
-        disabled={checking}
-        focusableWhenDisabled
+        pending={step.kind === 'checking'}
         onClick={step.kind === 'relaunch' ? step.relaunch : check}
       >
-        {checking ? <Spinner aria-hidden="true" /> : null}
         <span>
           <StepButtonLabel step={step} />
         </span>

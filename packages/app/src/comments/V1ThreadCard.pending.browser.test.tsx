@@ -848,7 +848,7 @@ test('Save that finds the earlier edit just taken for sending says that edit is 
   const reads = holdOutboxReads();
   await settleAs(first, { status: 'attempting', attempts: 1 });
   await userEvent.click(save);
-  expect(save.getAttribute('aria-disabled')).toBeNull();
+  await waitFor(() => expect(save.getAttribute('aria-disabled')).toBeNull());
   reads.release();
 
   expect((await screen.findByRole('alert')).textContent).toBe(EARLIER_EDIT_SENDING);

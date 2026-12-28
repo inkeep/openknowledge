@@ -10,7 +10,6 @@ import { BrainInvitation, SharedBrainSummary } from '@/components/invitation/Bra
 import type { InvitationReload } from '@/components/invitation/InvitationApp';
 import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { type InvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import {
   declineInvitationForYou,
@@ -289,13 +288,12 @@ export function ShellInboxInvitations({
                 </Button>
                 <Button
                   size="xs"
+                  pending={busyThis}
                   disabled={locked}
                   focusableWhenDisabled
-                  aria-busy={busyThis}
                   aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
                   onClick={() => void answer('join', invitation)}
                 >
-                  {busyThis ? <Spinner aria-hidden="true" /> : null}
                   <span>{joiningThis ? <Trans>Joining</Trans> : <Trans>Join</Trans>}</span>
                 </Button>
               </span>

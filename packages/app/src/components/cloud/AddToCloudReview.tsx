@@ -328,8 +328,7 @@ export function AddToCloudReview({
               variant="outline"
               size="sm"
               onClick={onCheckAgain}
-              disabled={checking}
-              focusableWhenDisabled
+              pending={checking}
               data-testid="add-to-cloud-check-again"
             >
               {checking ? <Trans>Checking</Trans> : <Trans>Check again</Trans>}

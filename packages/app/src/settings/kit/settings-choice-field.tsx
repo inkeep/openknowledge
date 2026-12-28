@@ -8,25 +8,16 @@ import {
   type RefObject,
   useEffect,
   useEffectEvent,
-  useRef,
+  useState,
 } from 'react';
-import {
-  type FieldPathByValue,
-  type FieldValues,
-  get,
-  useController,
-  useFormContext,
-  useFormState,
-} from 'react-hook-form';
 import { FieldDescription, FieldItem } from '@/components/ui/base-field';
 import { CardRadioGroup, CardRadioItem } from '@/components/ui/base-radio-group';
 import type { SettingsConfirmation } from '@/lib/data/settings-write';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
-import { acknowledgeSetting } from './settings-binding';
 import { SettingsFieldRow } from './settings-row';
 import { SettingsRowNote } from './settings-row-note';
-import type { SettingsFieldStatus, SettingsRowWrite } from './settings-row-write';
+import type { SettingsRowWrite } from './settings-row-write';
 
 export interface SettingsChoice {
   readonly value: string;
@@ -39,54 +30,41 @@ export interface SettingsChoice {
   readonly description?: string | null;
 }
 
-interface SettingsPick<TValue> {
-  readonly value: unknown;
-  readonly committed: unknown;
-  readonly pick: (next: TValue) => void;
-  readonly hold: (next: TValue) => void;
-  readonly commitHeld: () => boolean;
-  readonly onBlur: () => void;
-  readonly ref: (element: HTMLElement | null) => void;
-  readonly status: SettingsFieldStatus;
-}
+export type HeldPick = readonly [unsent: string | null, setUnsent: (unsent: string | null) => void];
 
-export function useSettingsPick<TValues extends FieldValues, TValue, TIntent, TRead>({
-  name,
+const BACK_TO_SAVED = '';
+
+export function useSettingsPick<TIntent, TRead>({
+  value,
+  held,
   write,
   viewOnly,
   intent,
   confirmation,
   onCommitted,
 }: {
-  readonly name: FieldPathByValue<TValues, TValue>;
+  readonly value: string;
+  readonly held?: HeldPick;
   readonly write: SettingsRowWrite<TIntent, TRead>;
   readonly viewOnly: boolean;
-  readonly intent: (value: TValue) => TIntent;
-  readonly confirmation: (value: TValue) => SettingsConfirmation;
-  readonly onCommitted?: (committed: { readonly from: unknown; readonly to: TValue }) => void;
-}): SettingsPick<TValue> {
-  const form = useFormContext<TValues>();
-  const { field } = useController({ control: form.control, name });
-  const { defaultValues } = useFormState({ control: form.control, name });
-  const held = useRef<{ readonly value: TValue } | null>(null);
+  readonly intent: (value: string) => TIntent;
+  readonly confirmation: (value: string) => SettingsConfirmation;
+  readonly onCommitted?: (committed: { readonly from: string; readonly to: string }) => void;
+}) {
+  const own = useState<string | null>(null);
+  const [unsent, setUnsent] = held ?? own;
+  const shown = unsent || value;
 
-  const hold = (next: TValue) => {
-    field.onChange(next);
-    held.current = { value: next };
+  const pick = (next: string, closingPage = false) => {
+    setUnsent(null);
+    if (next === value) return;
+    const sent = write.commit(intent(next), { closingPage, confirmation: confirmation(next) });
+    if (sent) onCommitted?.({ from: value, to: next });
   };
 
-  const commitHeld = (closingPage: boolean): boolean => {
-    const shown = held.current;
-    if (viewOnly || shown === null) return false;
-    held.current = null;
-    const from: unknown = get(defaultValues, name);
-    if (Object.is(shown.value, from) || !Object.is(shown.value, form.getValues(name))) return true;
-    const sent = write.commit(intent(shown.value), {
-      closingPage,
-      confirmation: confirmation(shown.value),
-    });
-    acknowledgeSetting(form, name, shown.value);
-    if (sent) onCommitted?.({ from, to: shown.value });
+  const commitHeld = (closingPage = false): boolean => {
+    if (viewOnly || unsent === null) return false;
+    pick(shown, closingPage);
     return true;
   };
 
@@ -101,17 +79,10 @@ export function useSettingsPick<TValues extends FieldValues, TValue, TIntent, TR
   }, []);
 
   return {
-    value: field.value,
-    committed: get(defaultValues, name),
-    pick: (next) => {
-      hold(next);
-      commitHeld(false);
-    },
-    hold,
-    commitHeld: () => commitHeld(false),
-    onBlur: field.onBlur,
-    ref: field.ref,
-    status: write.status,
+    shown,
+    pick,
+    hold: (next: string) => setUnsent(next === value ? BACK_TO_SAVED : next),
+    commitHeld,
   };
 }
 
@@ -138,8 +109,8 @@ function ChoiceText({ choice }: { readonly choice: SettingsChoice }) {
   return <span lang={choice.lang}>{choice.label}</span>;
 }
 
-export interface SettingsChoiceFieldBodyProps<TValues extends FieldValues, TIntent, TRead> {
-  readonly name: FieldPathByValue<TValues, string>;
+export interface SettingsChoiceFieldBodyProps<TIntent, TRead> {
+  readonly value: string;
   readonly entry: SettingsSearchEntryId;
   readonly choices: readonly SettingsChoice[];
   readonly intent: (value: string) => TIntent;
@@ -148,8 +119,8 @@ export interface SettingsChoiceFieldBodyProps<TValues extends FieldValues, TInte
   readonly note?: ReactNode;
 }
 
-export function SettingsChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>(
-  props: SettingsChoiceFieldBodyProps<TValues, TIntent, TRead>,
+export function SettingsChoiceFieldBody<TIntent, TRead>(
+  props: SettingsChoiceFieldBodyProps<TIntent, TRead>,
 ) {
   return (
     <SettingsSearchRow entry={props.entry}>
@@ -158,25 +129,20 @@ export function SettingsChoiceFieldBody<TValues extends FieldValues, TIntent, TR
   );
 }
 
-function ChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>({
-  name,
+function ChoiceFieldBody<TIntent, TRead>({
+  value,
   entry,
   choices,
   intent,
   write,
   viewOnly,
   note,
-}: SettingsChoiceFieldBodyProps<TValues, TIntent, TRead>) {
+}: SettingsChoiceFieldBodyProps<TIntent, TRead>) {
   const { t } = useLingui();
   const text = useSettingsEntryText(entry);
   const label = text.label;
-  const { value, committed, hold, commitHeld, onBlur, ref, status } = useSettingsPick<
-    TValues,
-    string,
-    TIntent,
-    TRead
-  >({
-    name,
+  const { shown, pick, hold, commitHeld } = useSettingsPick({
+    value,
     write,
     viewOnly,
     intent,
@@ -185,15 +151,13 @@ function ChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>({
       return t`${label} set to ${choice}`;
     },
   });
-  const shown = typeof value === 'string' ? value : '';
-  const saved = typeof committed === 'string' ? committed : '';
-  const savedChoice = choices.find((choice) => choice.value === saved);
+  const savedChoice = choices.find((choice) => choice.value === value);
+  const pickOnClick = (choice: SettingsChoice) => (event: MouseEvent<HTMLElement>) => {
+    if (fromChoice(event)) pick(choice.value);
+  };
   const radioGroup = {
     value: shown,
     onValueChange: hold,
-    onClick: (event: MouseEvent<HTMLDivElement>) => {
-      if (fromChoice(event)) commitHeld();
-    },
     onKeyDown: (event: BaseUIEvent<KeyboardEvent<HTMLDivElement>>) => {
       if (!fromChoice(event)) {
         event.preventBaseUIHandler();
@@ -204,24 +168,23 @@ function ChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>({
     onFocus: (event: { readonly target: EventTarget }) => {
       if (!fromChoice(event)) commitHeld();
     },
-    onBlur,
     ref: commitOnLeaving(commitHeld),
-    inputRef: ref,
   };
 
   return (
     <SettingsFieldRow
       entry={entry}
       description={text.description}
-      status={status}
+      status={write.status}
       viewOnly={viewOnly}
       note={note}
-      value={savedChoice === undefined ? saved : <ChoiceText choice={savedChoice} />}
+      value={savedChoice === undefined ? value : <ChoiceText choice={savedChoice} />}
       control={
         <CardRadioGroup {...radioGroup}>
           {choices.map((choice) => (
             <FieldItem
               key={choice.value}
+              onClick={pickOnClick(choice)}
               className={choice.note === undefined ? undefined : 'flex min-w-0 flex-col'}
             >
               <CardRadioItem value={choice.value}>

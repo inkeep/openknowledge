@@ -34,7 +34,6 @@ vi.mock('@/lib/public-api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/public-api-client')>()),
   takeBrainRequestScope: () => ({ signal: new AbortController().signal }),
 }));
-vi.stubGlobal('window', new EventTarget());
 
 function showSkillsList(skills: readonly SkillsListEntry[]) {
   for (const wait of pendingListWaits.splice(0))

@@ -23,7 +23,7 @@ const SourceDiff = lazyWithPreload(async () => {
 function LoadingDiff() {
   return (
     <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
-      <Spinner aria-hidden="true" className="size-3" />
+      <Spinner className="size-3" />
       <Trans>Loading diff</Trans>
     </div>
   );
@@ -167,7 +167,7 @@ export function DiffPresentationBody({
               : 'sr-only'
           }
         >
-          {body.status === 'loading' && <Spinner aria-hidden="true" className="size-3" />}
+          {body.status === 'loading' && <Spinner className="size-3" />}
           <span ref={announcement} />
         </p>
       </div>

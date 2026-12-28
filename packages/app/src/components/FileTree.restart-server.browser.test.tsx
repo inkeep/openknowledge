@@ -260,17 +260,6 @@ vi.doMock('./sidebar-hover-prewarm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sidebar-hover-prewarm')>();
   return { ...actual, cancelHoverPrewarm: () => {}, scheduleHoverPrewarm: () => {} };
 });
-vi.doMock('@/components/ui/base-button', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/ui/base-button')>();
-  return {
-    ...actual,
-    Button: ({ children, ...props }: { children?: ReactNode; [k: string]: unknown }) => (
-      <button type="button" {...props}>
-        {children}
-      </button>
-    ),
-  };
-});
 vi.doMock('@/components/ui/base-dropdown-menu', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/ui/base-dropdown-menu')>();
   return {
@@ -455,13 +444,13 @@ describe('FileTree unreachable-server restart action', () => {
 
     const restart = await screen.findByRole('button', { name: RESTART_LABEL });
     await userEvent.click(restart);
-    expect((restart as HTMLButtonElement).disabled).toBe(true);
+    expect(restart).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.click(restart, { force: true });
     expect(restartServer).toHaveBeenCalledTimes(1);
 
     restartReply.resolve({ ok: true });
-    await waitFor(() => expect((restart as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(restart).not.toHaveAttribute('aria-disabled', 'true'));
   });
 });
 

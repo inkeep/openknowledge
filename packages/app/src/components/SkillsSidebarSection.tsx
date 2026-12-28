@@ -367,7 +367,7 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
             role="status"
             aria-live="polite"
           >
-            <Spinner className="size-3.5" aria-hidden />
+            <Spinner className="size-3.5" />
             <Trans>Loading skills</Trans>
           </div>
         ) : null}

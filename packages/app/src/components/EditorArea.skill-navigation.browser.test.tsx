@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,6 +7,7 @@ import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { Button } from '@/components/ui/base-button';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { clearHashWithoutNavigation } from '@/lib/doc-hash';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { filePageAnswer, isFileListRequest } from '@/test-utils/file-items.test-helper';
@@ -222,6 +223,17 @@ describe.each(['sqlite', 'cloud-in-electron'] as const)(
       await screen.findByText('Start writing.');
       expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
       expect(document.querySelector('.cm-editor')).toBeNull();
+    });
+
+    test('a page that is still loading gives way as soon as its address is cleared', async () => {
+      window.location.hash = '#/pending-page';
+      renderWorkspace();
+      const loading = page.getByRole('status', { name: 'Loading document' });
+      await expect.element(loading).toBeVisible();
+
+      act(clearHashWithoutNavigation);
+
+      expect(loading.query()).toBeNull();
     });
 
     test('shows a blank tab after leaving a pending page address', async () => {

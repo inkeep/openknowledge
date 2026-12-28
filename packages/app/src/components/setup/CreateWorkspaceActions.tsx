@@ -2,7 +2,6 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useFailureToast } from '@/components/failure-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { type CreateFailure, type CreateFormState, shownCreateFailure } from './create-form-state';
 import { isCreating, type SetupActionState } from './setup-action-state';
 
@@ -66,10 +65,11 @@ export function CreateWorkspaceActions({
       <Button
         type="submit"
         className="h-11 w-full"
+        pending={isCreating(action)}
         disabled={!mayCreate(form, action)}
+        focusableWhenDisabled={failure?.reason === 'cannot-confirm'}
         data-testid="setup-create"
       >
-        {isCreating(action) ? <Spinner className="size-4" /> : null}
         <span>
           <Trans>Create workspace</Trans>
         </span>

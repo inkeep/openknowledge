@@ -24,7 +24,7 @@ export function RestartServerButton({
       variant={primary ? 'default' : 'outline-mono'}
       size={size}
       className={className}
-      disabled={restarting}
+      pending={restarting}
       onClick={() => {
         setRestarting(true);
         restartCollabServer(bridge)

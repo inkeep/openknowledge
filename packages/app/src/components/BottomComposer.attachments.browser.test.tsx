@@ -8,7 +8,12 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
-import { setComposerDraftDoc } from '@/components/composer-draft-store';
+import {
+  __resetComposerDraftForTests,
+  setComposerDraftAgent,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
+import type { TerminalLaunchContextValue } from '@/components/handoff/TerminalLaunchContext';
 import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
@@ -25,6 +30,7 @@ import {
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { terminalCliId, threadAgentId } from '@/lib/unified-agent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 composerArrivesAtRest();
@@ -177,6 +183,7 @@ async function acceptLaunch(launch: AgentThreadLaunchDetail) {
 }
 
 let activeSurface: 'ask' | 'create' = 'ask';
+const launchInTerminal = vi.fn<TerminalLaunchContextValue['launchInTerminal']>();
 
 function sendButton() {
   return screen.getByTestId(activeSurface === 'ask' ? 'ask-ai-send' : 'create-with-agent');
@@ -185,13 +192,14 @@ function sendButton() {
 async function renderComposer() {
   const { BottomComposer } = await import('./BottomComposer');
   const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
-  if (activeSurface === 'create') {
-    const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
-    return renderWithI18n(<CreatePromptComposer scenario="new-project" />);
-  }
+  const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
   return renderWithI18n(
-    <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: { claude: true } }}>
-      <BottomComposer documentPath="notes.md" surface="wysiwyg" />
+    <TerminalLaunchProvider value={{ launchInTerminal, installedClis: { claude: true } }}>
+      {activeSurface === 'create' ? (
+        <CreatePromptComposer scenario="new-project" />
+      ) : (
+        <BottomComposer documentPath="notes.md" surface="wysiwyg" />
+      )}
     </TerminalLaunchProvider>,
   );
 }
@@ -219,6 +227,7 @@ beforeEach(() => {
   consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   installStates = { ...ALL_INSTALLED };
   toast.clearAll();
+  launchInTerminal.mockReset();
   launches = [];
   confirmLaunches = true;
   unsubscribeLaunches = subscribeToAgentThreadLaunchRequests((detail) => {
@@ -226,6 +235,7 @@ beforeEach(() => {
     if (confirmLaunches) queueMicrotask(() => detail.onSettled?.(true));
   });
   window.localStorage.clear();
+  __resetComposerDraftForTests();
   setComposerDraftDoc(null);
   reloadRegisteredAgentsFromStorage();
 });
@@ -287,6 +297,150 @@ test.each(['ask', 'create'] as const)(
         for (const launch of launches) launch.onSettled?.(false);
       });
     }
+  },
+);
+
+const QUICK_AGENT = { source: 'custom', id: 'quick-agent' } as const;
+
+const NO_ANSWER = {
+  how: 'the app fails to answer for its attachments',
+  says: 'Message not sent. Your draft was kept.',
+  answers: false,
+} as const;
+const REFUSED = {
+  how: 'its attachments are refused',
+  says: 'Attachments could not be prepared',
+  answers: true,
+} as const;
+
+async function openWithFailingAttachments(failure: typeof NO_ANSWER | typeof REFUSED) {
+  await commands.chatAttachmentStore({ kind: 'open' });
+  let answers = true;
+  installDesktop({
+    getPathForFile: () => null,
+    chatAttachments: {
+      dispatch: (request) =>
+        answers
+          ? storeChannel.dispatch(request)
+          : Promise.reject(
+              new Error("Error invoking remote method 'ok:chat-attachments:dispatch': Error"),
+            ),
+    },
+    platform: 'darwin',
+    config: { cloudProject: null },
+  });
+  confirmLaunches = false;
+  registerAgent({ ...QUICK_AGENT, name: 'Scripted quick-agent' });
+  seedInstructionDraft();
+  return {
+    async sendUnprepared() {
+      answers = failure.answers;
+      await commands.chatAttachmentStore({ kind: 'block-uploads' });
+      await userEvent.click(sendButton());
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(failure.says));
+      await waitFor(() => expect(screen.queryByText('Sending')).toBeNull());
+    },
+  };
+}
+
+async function attach(name: string) {
+  dropFileOn(getInput(), new File([name], name, { type: 'application/pdf' }));
+  await waitFor(() => expect(attachmentChipEvidence(name)).not.toBeNull());
+}
+
+async function sendToOlderChat() {
+  await userEvent.click(sendButton());
+  await waitFor(() => expect(launches).toHaveLength(1));
+}
+
+async function failToStartOlderChat() {
+  await act(async () => launches[0]?.onSettled?.(false, 'The older chat did not start.'));
+  expect(screen.getByRole('alert').textContent).toContain('The older chat did not start.');
+}
+
+test.each([
+  { surface: 'ask', ...NO_ANSWER },
+  { surface: 'ask', ...REFUSED },
+  { surface: 'create', ...NO_ANSWER },
+  { surface: 'create', ...REFUSED },
+] as const)(
+  '$surface says the message was not sent when $how, also while an older chat is tried again',
+  async ({ surface, ...failure }) => {
+    activeSurface = surface;
+    const { sendUnprepared } = await openWithFailingAttachments(failure);
+    await renderComposer();
+    await attach('retained.pdf');
+    await sendToOlderChat();
+    await userEvent.fill(getInput(), 'Newer draft');
+    await failToStartOlderChat();
+
+    await sendUnprepared();
+
+    expect(launches).toHaveLength(1);
+    expect(getInput().textContent).toContain('Newer draft');
+    expect(attachmentChipEvidence('retained.pdf')).not.toBeNull();
+
+    act(() => expect(launches[0]?.parking?.retry?.()).toBe(true));
+    expect(screen.getByRole('alert').textContent).toContain(failure.says);
+    await act(async () => launches[0]?.onSettled?.(true));
+    expect(screen.getByRole('alert').textContent).toContain(failure.says);
+    expect(getInput().textContent).toContain('Newer draft');
+  },
+);
+
+test.each(['ask', 'create'] as const)(
+  '%s no longer says the message was not sent once an older chat delivers the same message',
+  async (surface) => {
+    activeSurface = surface;
+    const { sendUnprepared } = await openWithFailingAttachments(REFUSED);
+    await renderComposer();
+    await attach('retained.pdf');
+    await sendToOlderChat();
+    await failToStartOlderChat();
+    await sendUnprepared();
+
+    act(() => expect(launches[0]?.parking?.retry?.()).toBe(true));
+    await act(async () => launches[0]?.onSettled?.(true));
+
+    await waitFor(() => expect(getInput().textContent).not.toContain(INSTRUCTION));
+    expect(attachmentChipEvidence('retained.pdf')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+test.each(['ask', 'create'] as const)(
+  '%s lets a terminal restart with its prompt without losing a later attachment failure',
+  async (surface) => {
+    activeSurface = surface;
+    const { sendUnprepared } = await openWithFailingAttachments(REFUSED);
+    setComposerDraftAgent(terminalCliId('claude'));
+    await renderComposer();
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(launchInTerminal).toHaveBeenCalledTimes(1));
+    const [, , settle, resume] = launchInTerminal.mock.calls[0] ?? [];
+    act(() => settle?.(false));
+    expect(screen.getByRole('alert').textContent).toContain('Message not sent.');
+    act(() => expect(resume?.()).toBe(true));
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => settle?.(false));
+    expect(screen.getByRole('alert').textContent).toContain('Message not sent.');
+    act(() => setComposerDraftAgent(threadAgentId(QUICK_AGENT)));
+    await attach('removed.pdf');
+    await attach('retained.pdf');
+    await userEvent.click(page.getByRole('button', { name: 'Remove removed.pdf' }));
+    await waitFor(() => expect(attachmentChipEvidence('removed.pdf')).toBeNull());
+    await sendUnprepared();
+    expect(launches).toHaveLength(0);
+
+    act(() => expect(resume?.()).toBe(true));
+    expect(screen.getByRole('alert').textContent).toContain(REFUSED.says);
+    act(() => settle?.(false));
+    expect(screen.getByRole('alert').textContent).toContain(REFUSED.says);
+    expect(getInput().textContent).toContain(INSTRUCTION);
+    act(() => expect(resume?.()).toBe(true));
+    act(() => settle?.(true));
+    expect(attachmentChipEvidence('retained.pdf')).not.toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain(REFUSED.says);
   },
 );
 

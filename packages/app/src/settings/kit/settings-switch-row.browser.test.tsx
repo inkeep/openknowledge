@@ -17,7 +17,7 @@ import {
   statesOf,
 } from './settings-row.test-helper';
 import { settingRowWrite, useSavedCheck } from './settings-row-write';
-import { SettingsSectionForm } from './settings-section';
+import { SettingsRowsSection } from './settings-section';
 import { SettingsSwitchRowBody } from './settings-switch-row';
 
 function WordWrapSection() {
@@ -31,16 +31,15 @@ function WordWrapSection() {
   if (wordWrap.entry === undefined) return null;
   return (
     <>
-      <SettingsSectionForm
+      <SettingsRowsSection
         entry="appearance.editor"
-        values={{ wordWrap: wordWrap.value }}
         viewOnly={viewOnly}
         location="Preferences"
         open={() => {}}
       >
         <SettingsActionGroup>
           <SettingsSwitchRowBody
-            name="wordWrap"
+            value={wordWrap.value}
             entry="appearance.wordWrap"
             description="Wrap long lines in the markdown source editor"
             write={write}
@@ -48,7 +47,7 @@ function WordWrapSection() {
             intent={(value): SettingChange<'editor.wordWrap'> => ({ kind: 'set', value })}
           />
         </SettingsActionGroup>
-      </SettingsSectionForm>
+      </SettingsRowsSection>
       <Button onClick={() => setViewOnly(!viewOnly)}>
         {viewOnly ? 'Restore access' : 'Revoke access'}
       </Button>
@@ -82,6 +81,22 @@ function successToasts(): string[] {
 }
 
 describe('a settings switch row', () => {
+  test('a switch flipped back before its first save is known shows each flip at once and saves both, in order', async () => {
+    const harness = mountWordWrap();
+    const toggle = await screen.findByRole('switch', { name: 'Word wrap' });
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await harness.settled();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(
+      harness.fake.requests
+        .filter((request) => request.operation === 'me.settings.update')
+        .map((request) => request.body),
+    ).toEqual([{ set: { 'editor.wordWrap': false } }, { set: { 'editor.wordWrap': true } }]);
+  });
+
   test('a click on the row name flips the switch and saves once: it shows its check on the switch’s start side and one toast naming the change, and a refused one says Not saved under the switch, with the switch held in place', async () => {
     const harness = mountWordWrap();
     const toggle = await screen.findByRole('switch', { name: 'Word wrap' });

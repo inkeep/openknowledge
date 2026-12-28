@@ -379,6 +379,22 @@ test('two choices change together: a refused theme reverts while the queued word
   expect(saved.settings['editor.wordWrap'].value).toBe(false);
 });
 
+test('a theme picked back to the saved one before its first save is known saves both, in order', async () => {
+  const h = await mountAccountPreferences({ settings: { 'appearance.theme': 'light' } });
+  const group = await screen.findByRole('radiogroup', { name: 'Theme' });
+  const themeNamed = (name: string) => within(group).getByRole('radio', { name });
+
+  act(() => themeNamed('Dark').click());
+  act(() => themeNamed('Light').click());
+  await h.settled();
+
+  expect(updates(h.fake)).toEqual([
+    { set: { 'appearance.theme': 'dark' } },
+    { set: { 'appearance.theme': 'light' } },
+  ]);
+  expect(themeNamed('Light')).toBeChecked();
+});
+
 test('a read after another account signs in never displays that account’s values', async () => {
   const h = await mountAccountPreferences({ settings: { 'appearance.theme': 'light' } });
   await screen.findByRole('radio', { name: 'Light', checked: true });

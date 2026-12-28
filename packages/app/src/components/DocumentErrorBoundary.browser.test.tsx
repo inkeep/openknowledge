@@ -936,14 +936,13 @@ describe('DocumentErrorBoundary', () => {
 
     const restart = screen.getByRole('button', { name: /restart server/i });
     await userEvent.click(restart);
-    expect((restart as HTMLButtonElement).disabled).toBe(true);
+    expect(restart).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(restart);
     expect(restartServer).toHaveBeenCalledTimes(1);
 
     releaseRestart({ ok: true });
-    await screen.findByRole('button', { name: /restart server/i });
-    expect((restart as HTMLButtonElement).disabled).toBe(false);
+    await vi.waitFor(() => expect(restart).not.toHaveAttribute('aria-disabled', 'true'));
   });
 
   test('a sync timeout on a document named like a chunk failure keeps its own copy and Try again', () => {

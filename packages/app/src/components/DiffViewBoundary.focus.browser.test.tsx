@@ -239,7 +239,7 @@ describe('Chromium held conflict focus', () => {
       const apply = screen.getByRole('button', { name: 'Stage this choice' });
       await userEvent.click(apply);
       await waitFor(() => expect(stageCalls).toHaveLength(1));
-      expect(apply.hasAttribute('disabled')).toBe(true);
+      expect(apply).toHaveAttribute('aria-disabled', 'true');
       expect(document.activeElement).toBe(screen.getByTestId('conflict-held-notice'));
       await act(async () =>
         refusal.resolve({
@@ -249,7 +249,7 @@ describe('Chromium held conflict focus', () => {
           status: reason === 'not-held' ? safety([]) : safety([REVIEW_HOLD]),
         }),
       );
-      await waitFor(() => expect(apply.hasAttribute('disabled')).toBe(false));
+      await waitFor(() => expect(apply).not.toHaveAttribute('aria-disabled'));
       await waitFor(() =>
         expect(document.activeElement).toBe(
           reason === 'not-held'

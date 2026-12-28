@@ -6,7 +6,6 @@ import {
 } from '@inkeep/openknowledge-core/settings';
 import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, useState } from 'react';
-import type { FieldPathByValue, FieldValues } from 'react-hook-form';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import type { SettingsConfirmation } from '@/lib/data/settings-write';
 import type { SettingChange, SettingName, SettingValue } from '@/settings/root/setting-names';
@@ -18,6 +17,7 @@ import {
   useSettingsEntryText,
 } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
+import type { HeldPick } from './settings-choice-field';
 import { settingRowWrite, useSavedCheck } from './settings-row-write';
 import { useSettingsSection } from './settings-section';
 import { NO_PICK, type SettingsSelectOption, SettingsSelectRowBody } from './settings-select-row';
@@ -34,22 +34,16 @@ import {
 
 const UNUSABLE_PICK = 'stored-value-not-in-use';
 
-export function settingPick<Value>(
+function settingPick<Value>(
   entry: SettingReading<Value> | undefined,
-  defaultPick: string,
-  pick: (value: Value) => string,
+  defaultOption: SettingsSelectOption | undefined,
+  pickOf: (value: Value) => string,
 ): string {
-  if (entry === undefined) return defaultPick;
+  if (entry === undefined) return NO_PICK;
+  if (defaultOption === undefined) return pickOf(entry.value);
   const source = classifySettingSource(entry.source);
-  if (source === 'default') return defaultPick;
-  return source === 'chosen' ? pick(entry.value) : UNUSABLE_PICK;
-}
-
-export function settingFieldPick(
-  handle: { readonly unrecognized: unknown; readonly entry: unknown },
-  pick: string,
-): string {
-  return handle.unrecognized !== undefined && handle.entry === undefined ? NO_PICK : pick;
+  if (source === 'default') return defaultOption.value;
+  return source === 'chosen' ? pickOf(entry.value) : UNUSABLE_PICK;
 }
 
 export function useSettingNote(
@@ -75,9 +69,10 @@ export function useSettingNote(
   return undefined;
 }
 
-export interface SettingSelectRowProps<TValues extends FieldValues, N extends SettingName> {
+export interface SettingSelectRowProps<N extends SettingName> {
   readonly setting: N;
-  readonly name: FieldPathByValue<TValues, string>;
+  readonly pickOf: (value: SettingValue<N>) => string;
+  readonly held?: HeldPick;
   readonly entry: SettingsSearchEntryId;
   readonly description?: string;
   readonly options: readonly SettingsSelectOption[];
@@ -100,9 +95,7 @@ export function SettingUnanswered({
   );
 }
 
-export function SettingSelectRow<TValues extends FieldValues, N extends SettingName>(
-  props: SettingSelectRowProps<TValues, N>,
-) {
+export function SettingSelectRow<N extends SettingName>(props: SettingSelectRowProps<N>) {
   return (
     <SettingsSearchRow entry={props.entry}>
       <NamedSelectRow {...props} />
@@ -110,13 +103,14 @@ export function SettingSelectRow<TValues extends FieldValues, N extends SettingN
   );
 }
 
-function NamedSelectRow<TValues extends FieldValues, N extends SettingName>({
+function NamedSelectRow<N extends SettingName>({
   setting,
+  pickOf,
   defaultOption,
   options,
   unlisted,
   ...row
-}: SettingSelectRowProps<TValues, N>) {
+}: SettingSelectRowProps<N>) {
   const { t } = useLingui();
   const section = useSettingsSection();
   const label = useSettingsEntryText(row.entry).label;
@@ -143,6 +137,7 @@ function NamedSelectRow<TValues extends FieldValues, N extends SettingName>({
   return (
     <SettingsSelectRowBody
       {...row}
+      value={settingPick(handle.entry, defaultOption, pickOf)}
       options={defaultOption === undefined ? options : [defaultOption, ...options]}
       unlisted={defaultOption === undefined ? unlisted : { ...defaultOption, value: UNUSABLE_PICK }}
       placeholder={t`Choose a value`}
@@ -157,17 +152,14 @@ type BooleanSettingName = {
   [N in SettingName]: SettingValue<N> extends boolean ? N : never;
 }[SettingName];
 
-export interface SettingSwitchRowProps<TValues extends FieldValues> {
+export interface SettingSwitchRowProps {
   readonly setting: BooleanSettingName;
-  readonly name: FieldPathByValue<TValues, boolean>;
   readonly entry: SettingsSearchEntryId;
   readonly description?: ReactNode;
   readonly badge?: ReactNode;
 }
 
-export function SettingSwitchRow<TValues extends FieldValues>(
-  props: SettingSwitchRowProps<TValues>,
-) {
+export function SettingSwitchRow(props: SettingSwitchRowProps) {
   return (
     <SettingsSearchRow entry={props.entry}>
       <NamedSwitchRow {...props} />
@@ -175,10 +167,7 @@ export function SettingSwitchRow<TValues extends FieldValues>(
   );
 }
 
-function NamedSwitchRow<TValues extends FieldValues>({
-  setting,
-  ...row
-}: SettingSwitchRowProps<TValues>) {
+function NamedSwitchRow({ setting, ...row }: SettingSwitchRowProps) {
   const section = useSettingsSection();
   const label = useSettingsEntryText(row.entry).label;
   const handle = useSetting(setting, {
@@ -192,6 +181,7 @@ function NamedSwitchRow<TValues extends FieldValues>({
   return (
     <SettingsSwitchRowBody
       {...row}
+      value={handle.value}
       note={note}
       write={write}
       viewOnly={!handle.canChange}

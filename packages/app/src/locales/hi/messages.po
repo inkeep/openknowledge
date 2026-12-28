@@ -4019,6 +4019,9 @@ msgstr "URL जांचा जा रहा है"
 msgid "Checking this brain"
 msgstr "इस ब्रेन की जाँच हो रही है"
 
+msgid "Checking what deleting your account changes"
+msgstr "जाँचा जा रहा है कि आपका खाता हटाने से क्या बदलेगा"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "जाँचा जा रहा है कि {count, plural, one {# बदलाव लागू हुआ या नहीं} other {# बदलाव लागू हुए या नहीं}}"
 
@@ -9439,6 +9442,9 @@ msgstr "लोड करने का तरीका"
 msgid "Loading {fileName}"
 msgstr "{fileName} लोड हो रही है"
 
+msgid "Loading access"
+msgstr "पहुँच की जानकारी लोड हो रही है"
+
 msgid "Loading agents…"
 msgstr "एजेंट लोड हो रहे हैं…"
 
@@ -9496,6 +9502,9 @@ msgstr "सूचनाएँ लोड हो रही हैं"
 msgid "Loading OpenKnowledge skills"
 msgstr "OpenKnowledge स्किल लोड हो रही हैं"
 
+msgid "Loading page name"
+msgstr "पेज का नाम लोड हो रहा है"
+
 msgid "Loading pages"
 msgstr "पेज लोड हो रहे हैं"
 
@@ -9514,6 +9523,9 @@ msgstr "लोकप्रिय स्किल लोड हो रही ह�
 msgid "Loading preview"
 msgstr "पूर्वावलोकन लोड हो रहा है"
 
+msgid "Loading sign-in options"
+msgstr "साइन इन के विकल्प लोड हो रहे हैं"
+
 msgid "Loading skills"
 msgstr "स्किल लोड हो रही हैं"
 
@@ -9528,6 +9540,9 @@ msgstr "चैट लोड हो रही है"
 
 msgid "Loading timeline history"
 msgstr "समयरेखा का इतिहास लोड हो रहा है"
+
+msgid "Loading workspace setup"
+msgstr "कार्यक्षेत्र का सेटअप लोड हो रहा है"
 
 msgid "Loading your reports"
 msgstr "आपकी रिपोर्ट लोड हो रही हैं"

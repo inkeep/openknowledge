@@ -11,7 +11,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { subscribeToOutlineNav } from '@/components/OutlinePanel';
 import { buttonVariants } from '@/components/ui/base-button';
 import {
   Popover,
@@ -23,7 +22,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { TextLink } from '@/components/ui/text-link';
 import { currentDocumentIndex, subscribeDocumentIndex } from '@/editor/page-list-cache';
-import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { currentRoute, useCurrentRoute } from '@/lib/app-route';
 import {
   getBrowserBrainId,
   getControlPlane,
@@ -63,27 +62,12 @@ function showHintUntilHandedOff(onStillHere: () => void, onHandedOff: () => void
   return stop;
 }
 
-function subscribeLocation(listener: () => void): () => void {
-  window.addEventListener('popstate', listener);
-  const stopOutlineNav = subscribeToOutlineNav(listener);
-  const unsubscribeRoute = subscribeRoute(listener);
-  return () => {
-    window.removeEventListener('popstate', listener);
-    stopOutlineNav();
-    unsubscribeRoute();
-  };
-}
-
-function locationSnapshot(): string {
-  return currentRoute();
-}
-
 function leaveSpaceToTheLink(event: BaseUIEvent<KeyboardEvent<Element>>) {
   if (event.key === ' ') event.preventBaseUIHandler();
 }
 
 export function OpenInDesktopButton({ doc }: { doc: string | null }) {
-  const hash = useSyncExternalStore(subscribeLocation, locationSnapshot, () => '');
+  const hash = useCurrentRoute();
   const brainId = useSyncExternalStore(subscribeBrowserBrain, getBrowserBrainId, getBrowserBrainId);
   const documentIndex = useSyncExternalStore(
     subscribeDocumentIndex,

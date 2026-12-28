@@ -1,4 +1,3 @@
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import {
@@ -7,18 +6,14 @@ import {
   publicApiError,
 } from '@/test-utils/brain-api-fetch.test-helper';
 import { showBrainWindowInNode } from '@/test-utils/brain-window.test-helper';
-import { windowAt } from '@/test-utils/window-address.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
-import { getBrainScopeGeneration } from './brain-scope';
 import {
   createPageErrorMessage,
   createPageFromSeedAndUpdate,
   createPagePathFromSeed,
   nextFreePagePath,
   nextUntitledPagePath,
-  openCreatedPage,
 } from './create-page';
-import { forgetAwaitedListedAddress } from './followed-rename-address';
 
 beforeEach(installWebStorageInNode);
 
@@ -69,36 +64,6 @@ describe('nextFreePagePath', () => {
       'Meeting notes.md',
     );
     expect(nextFreePagePath('', new Set(['plan.mdx']), 'plan.mdx')).toBe('plan-2.mdx');
-  });
-});
-
-describe('openCreatedPage', () => {
-  afterEach(() => {
-    forgetAwaitedListedAddress();
-    vi.unstubAllGlobals();
-  });
-
-  it('navigates, adds the page, then publishes one change event', () => {
-    const effects: unknown[] = [];
-    const shown = windowAt('http://localhost/#/original');
-    vi.stubGlobal('window', {
-      ...shown,
-      dispatchEvent: (event: CustomEvent) => {
-        effects.push([event.type, event.detail]);
-        return true;
-      },
-    });
-    openCreatedPage(
-      storedDocumentPath('server/#2 Chosen Name?.mdx'),
-      (path) => {
-        effects.push(['add', path, shown.location.hash]);
-      },
-      getBrainScopeGeneration(),
-    );
-    expect(effects).toEqual([
-      ['add', 'server/#2 Chosen Name?.mdx', '#/server/%232%20Chosen%20Name%3F.mdx'],
-      ['openknowledge:documents-changed', { channels: ['files', 'backlinks', 'graph'] }],
-    ]);
   });
 });
 
@@ -179,10 +144,9 @@ describe('createPageFromSeedAndUpdate', () => {
   });
 
   it('says a Cloud brain is out of reach when a create gets no answer', () => {
-    vi.stubGlobal(
-      'window',
-      windowAt('http://localhost/projects/0195ca00-0000-7000-8000-000000000001/'),
-    );
+    vi.stubGlobal('window', {
+      location: new URL('http://localhost/projects/0195ca00-0000-7000-8000-000000000001/'),
+    });
 
     expect(createPageErrorMessage({ kind: 'network' })).toBe(
       "You're offline or can't reach the cloud. Reconnect to create files or folders.",

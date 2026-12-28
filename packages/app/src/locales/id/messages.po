@@ -4019,6 +4019,9 @@ msgstr "Memeriksa URL"
 msgid "Checking this brain"
 msgstr "Memeriksa otak ini"
 
+msgid "Checking what deleting your account changes"
+msgstr "Memeriksa apa yang berubah jika akun Anda dihapus"
+
 msgid "Checking whether {count, plural, one {# change was applied} other {# changes were applied}}"
 msgstr "Memeriksa apakah {count, plural, other {# perubahan sudah diterapkan}}"
 
@@ -9439,6 +9442,9 @@ msgstr "Pemuatan"
 msgid "Loading {fileName}"
 msgstr "Memuat {fileName}"
 
+msgid "Loading access"
+msgstr "Memuat hak akses"
+
 msgid "Loading agents…"
 msgstr "Memuat agen…"
 
@@ -9496,6 +9502,9 @@ msgstr "Memuat notifikasi"
 msgid "Loading OpenKnowledge skills"
 msgstr "Memuat keterampilan OpenKnowledge"
 
+msgid "Loading page name"
+msgstr "Memuat nama halaman"
+
 msgid "Loading pages"
 msgstr "Memuat halaman"
 
@@ -9514,6 +9523,9 @@ msgstr "Memuat keterampilan populer"
 msgid "Loading preview"
 msgstr "Memuat pratinjau"
 
+msgid "Loading sign-in options"
+msgstr "Memuat opsi masuk"
+
 msgid "Loading skills"
 msgstr "Memuat keterampilan"
 
@@ -9528,6 +9540,9 @@ msgstr "Memuat obrolan"
 
 msgid "Loading timeline history"
 msgstr "Memuat riwayat lini masa"
+
+msgid "Loading workspace setup"
+msgstr "Memuat penyiapan ruang kerja"
 
 msgid "Loading your reports"
 msgstr "Memuat laporan Anda"

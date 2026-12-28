@@ -51,6 +51,7 @@ import { Button } from '@/components/ui/base-button';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { applyAgentConnectionIntents } from '@/lib/agent-connections';
 import { useShownBrain } from '@/lib/brain-scope';
+import { useHandFocusOn } from '@/lib/focus-return';
 import {
   SettingsActionGroup,
   SettingsActionRow,
@@ -176,12 +177,7 @@ function ToolsContent({
   }
   const connections = snapshot === null ? [] : connectionsFromSnapshot(snapshot);
   const configured = connections.find((connection) => connection.id === dialogShown?.agentId);
-  const [restoreRetryFocus] = useState(() => (button: HTMLButtonElement | null) => {
-    if (button === null) return;
-    return () => {
-      if (button.ownerDocument.activeElement === button) title.current?.focus();
-    };
-  });
+  const retryRef = useHandFocusOn(() => title.current?.focus());
   const rows = CONNECTION_ROW_AGENT_IDS.filter((id) => id !== 'lm-studio').flatMap((agentId) => {
     const detected = detectedOnDevice(agentId);
     const status =
@@ -260,11 +256,10 @@ function ToolsContent({
                   : t`Couldn't check which tools are connected.`}
               </span>
               <Button
-                ref={restoreRetryFocus}
+                ref={retryRef}
                 variant="outline-mono"
                 size="sm"
-                disabled={notice === 'retrying'}
-                focusableWhenDisabled
+                pending={notice === 'retrying'}
                 onClick={() => sendRead({ kind: 'retry-requested' })}
               >{t`Try again`}</Button>
             </div>

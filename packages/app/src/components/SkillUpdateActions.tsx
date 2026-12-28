@@ -71,7 +71,7 @@ export function useSkillUpdateActions(
     reasonId: string,
     onClick: () => void,
   ): PageAction {
-    const icon = pending ? <Spinner icon={Icon} aria-hidden /> : <Icon aria-hidden />;
+    const icon = pending ? <Spinner icon={Icon} /> : <Icon aria-hidden />;
     const disabled = updating || reverting;
     const menuReasonId = `${reasonId}-menu`;
     return {
