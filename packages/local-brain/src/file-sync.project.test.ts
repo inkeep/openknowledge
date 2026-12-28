@@ -18,6 +18,7 @@ import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { LocalProjector } from './projector.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
+import { UNREADABLE_FILES } from './unreadable-files.test-helper.ts';
 
 const warnings = vi.hoisted((): unknown[] => []);
 
@@ -35,6 +36,11 @@ vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
       });
     },
   };
+});
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const { withFilesOffTheDisk } = await import('./unreadable-files.test-helper.ts');
+  return withFilesOffTheDisk(await importOriginal<typeof import('node:fs/promises')>());
 });
 
 vi.mock('../../server/src/native-watcher.ts', async () => {
@@ -620,27 +626,28 @@ test('edits waiting when a pass starts are written together, before the pass has
   expect(f.errors).toEqual([]);
 });
 
-test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
-  'an edited page whose file cannot be read waits while the pass goes on, and is written once it can',
-  async () => {
-    const f = await openFolder({ 'a-note.md': '# Note\n' });
-    const passesAtStart = f.passes.length;
+for (const { file, skip, close, reopen } of UNREADABLE_FILES)
+  test.skipIf(skip)(
+    `an edited page whose file ${file} waits while the pass goes on, and is written once it can`,
+    async () => {
+      const f = await openFolder({ 'a-note.md': '# Note\n' });
+      const passesAtStart = f.passes.length;
 
-    const seen = await noteWhileNewFilesComeIn(f, 'new-1.md', async () => {
-      await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
-      await chmod(join(f.folder, 'a-note.md'), 0o000);
-    });
+      const seen = await noteWhileNewFilesComeIn(f, 'new-1.md', async () => {
+        await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+        close(join(f.folder, 'a-note.md'));
+      });
 
-    expect(Object.keys(seen)).toEqual(['new-1.md', 'new-2.md', 'new-3.md']);
-    expect(f.passes[passesAtStart]?.projection.failedPublications).toEqual([
-      expect.objectContaining({ relPath: 'a-note.md' }),
-    ]);
-    await chmod(join(f.folder, 'a-note.md'), 0o644);
-    await f.runtime.files.reconcile();
-    expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
-    expect(f.errors).toEqual([]);
-  },
-);
+      expect(Object.keys(seen)).toEqual(['new-1.md', 'new-2.md', 'new-3.md']);
+      expect(f.passes[passesAtStart]?.projection.failedPublications).toEqual([
+        expect.objectContaining({ relPath: 'a-note.md' }),
+      ]);
+      reopen(join(f.folder, 'a-note.md'));
+      await f.runtime.files.reconcile();
+      expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+      expect(f.errors).toEqual([]);
+    },
+  );
 
 test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
   'an edited page in a folder that takes no writes is tried once while new files come in, not at every early write',

@@ -189,6 +189,7 @@ import {
   describePublicationFailure,
   type EntriesLeft,
   type FolderWait,
+  osErrorCode,
   type PublicationFailure,
 } from './publication-failure.ts';
 import { packScratchBytes, unpackScratchBytes } from './scratch-bytes.ts';
@@ -4423,7 +4424,7 @@ async function stillHoldsSynced(path: string, synced: SyncedFile): Promise<boole
   try {
     return (await syncedFileOnDisk(path, synced)) !== undefined;
   } catch (error) {
-    if (boundedErrnoCode(error) === undefined) throw error;
+    if (osErrorCode(error) === undefined) throw error;
     return false;
   }
 }

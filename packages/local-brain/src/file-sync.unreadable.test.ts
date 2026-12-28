@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,11 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
+import {
+  cannotDeny,
+  notFetchedByWindows,
+  UNREADABLE_FILES,
+} from './unreadable-files.test-helper.ts';
 
 vi.mock('../../server/src/native-watcher.ts', async () => {
   const { nativeWatcherModule } = await import(
@@ -18,7 +23,16 @@ vi.mock('../../server/src/native-watcher.ts', async () => {
   return nativeWatcherModule;
 });
 
-const cannotDeny = process.platform === 'win32' || process.getuid?.() === 0;
+vi.mock('node:fs', async (importOriginal) => {
+  const { withSyncReadsOffTheDisk } = await import('./unreadable-files.test-helper.ts');
+  return withSyncReadsOffTheDisk(await importOriginal<typeof import('node:fs')>());
+});
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const { withFilesOffTheDisk } = await import('./unreadable-files.test-helper.ts');
+  return withFilesOffTheDisk(await importOriginal<typeof import('node:fs/promises')>());
+});
+
 const page = storedDocumentPath;
 const attribution = { actor: 'user', session: 'editor', summary: undefined };
 
@@ -155,16 +169,16 @@ const CAUSES: readonly Cause[] = [
       await chmod(join(folder, 'Seen'), 0o444);
     },
   },
-  {
-    name: 'a note nobody may read',
+  ...UNREADABLE_FILES.map(({ file, code, skip, close }) => ({
+    name: `a note ${file}`,
     relPath: 'hers.md',
-    code: 'EACCES',
-    skip: cannotDeny,
-    place: async (folder) => {
+    code,
+    skip,
+    place: async (folder: string) => {
       await put(folder, { 'hers.md': '# Hers\n' });
-      await chmod(join(folder, 'hers.md'), 0o000);
+      close(join(folder, 'hers.md'));
     },
-  },
+  })),
   {
     name: 'two notes with names in an old encoding',
     relPath: 'caf\uFFFD.md',
@@ -236,6 +250,34 @@ for (const { name, relPath, code, place, skip } of CAUSES)
     },
   );
 
+test('a folder whose .gitignore Windows cannot fetch stays shut until it can, so that nothing the file leaves out is taken in', async () => {
+  const at = await emptyRoot();
+  await put(at.folder, {
+    '.gitignore': 'private/\n',
+    'a.md': '# A\n',
+    'private/diary.md': '# Diary\n',
+  });
+  notFetchedByWindows.close(join(at.folder, '.gitignore'));
+  await expect(open(at)).rejects.toMatchObject({ code: notFetchedByWindows.code });
+
+  notFetchedByWindows.reopen(join(at.folder, '.gitignore'));
+  const brain = await open(at);
+  await brain.pass();
+  expect(await brain.text(page('a.md'))).toBe('# A\n');
+  expect(brain.id(page('private/diary.md'))).toBeUndefined();
+});
+
+test('a folder with an ignore file spelled .GitIgnore further down stays shut too while Windows cannot fetch it', async () => {
+  const at = await emptyRoot();
+  await put(at.folder, { 'sub/.GitIgnore': 'private/\n', 'a.md': '# A\n' });
+  notFetchedByWindows.close(join(at.folder, 'sub/.GitIgnore'));
+  await expect(open(at)).rejects.toMatchObject({ code: notFetchedByWindows.code });
+
+  notFetchedByWindows.reopen(join(at.folder, 'sub/.GitIgnore'));
+  const brain = await open(at);
+  expect(await brain.text(page('a.md'))).toBe('# A\n');
+});
+
 test.skipIf(cannotDeny)(
   'pages in a folder that can no longer be listed stay with what is typed into them, across a restart, and reach their files once it can',
   async () => {
@@ -271,53 +313,62 @@ test.skipIf(cannotDeny)(
   },
 );
 
-test.skipIf(cannotDeny)(
-  'a page whose file cannot be read keeps what is typed into it, never writes over the file, and takes in what was written there meanwhile once it can be read',
-  async () => {
-    const at = await emptyRoot();
-    await put(at.folder, { 'note.md': '# Note\n\nTop.\n\nMiddle.\n\nEnd.\n', 'a.md': '# A\n' });
-    const brain = await open(at);
-    await brain.pass();
-    const note = brain.id(page('note.md'));
-    const outside = '# Note\n\nTop.\n\nMiddle.\n\nEnd, written outside.\n';
-    await put(at.folder, { 'note.md': outside });
-    await chmod(join(at.folder, 'note.md'), 0o000);
+for (const { file, code, skip, close, reopen } of UNREADABLE_FILES) {
+  test.skipIf(skip)(
+    `a page whose file ${file} keeps what is typed into it, across a restart, never writes over the file, and takes in what was written there meanwhile once it can be read`,
+    async () => {
+      const at = await emptyRoot();
+      await put(at.folder, { 'note.md': '# Note\n\nTop.\n\nMiddle.\n\nEnd.\n', 'a.md': '# A\n' });
+      let brain = await open(at);
+      await brain.pass();
+      const note = brain.id(page('note.md'));
+      const outside = '# Note\n\nTop.\n\nMiddle.\n\nEnd, written outside.\n';
+      await brain.betweenPasses(async () => {
+        await put(at.folder, { 'note.md': outside });
+        close(join(at.folder, 'note.md'));
+      });
 
-    await brain.type(page('note.md'), '# Note\n\nTop, typed.\n\nMiddle.\n\nEnd.\n');
-    expect(await brain.settle(page('note.md'))).toMatchObject({ saved: false });
-    await brain.project();
-    await brain.pass();
-    expect(await brain.text(page('note.md'))).toBe('# Note\n\nTop, typed.\n\nMiddle.\n\nEnd.\n');
+      await brain.type(page('note.md'), '# Note\n\nTop, typed.\n\nMiddle.\n\nEnd.\n');
+      expect(await brain.settle(page('note.md'))).toMatchObject({ saved: false });
+      await brain.project();
+      await brain.pass();
+      expect(brain.errors).toEqual([]);
+      await brain.close();
+      brain = await open(at);
+      await brain.pass();
+      expect(await brain.text(page('note.md'))).toBe('# Note\n\nTop, typed.\n\nMiddle.\n\nEnd.\n');
+      expect(await brain.text(page('a.md'))).toBe('# A\n');
 
-    await chmod(join(at.folder, 'note.md'), 0o644);
-    expect(await brain.disk('note.md')).toBe(outside);
-    await brain.pass();
-    await brain.pass();
-    expect(await brain.disk('note.md')).toBe(
-      '# Note\n\nTop, typed.\n\nMiddle.\n\nEnd, written outside.\n',
-    );
-    expect(brain.id(page('note.md'))).toBe(note);
-    expect(brain.errors).toEqual([]);
-  },
-);
+      reopen(join(at.folder, 'note.md'));
+      expect(readFileSync(join(at.folder, 'note.md'), 'utf8')).toBe(outside);
+      await brain.pass();
+      await brain.pass();
+      expect(await brain.disk('note.md')).toBe(
+        '# Note\n\nTop, typed.\n\nMiddle.\n\nEnd, written outside.\n',
+      );
+      expect(brain.id(page('note.md'))).toBe(note);
+      expect(brain.errors).toEqual([]);
+    },
+  );
 
-test.skipIf(cannotDeny)(
-  'an agent write to a page whose file cannot be read is answered with the file and the reason',
-  async () => {
-    const at = await emptyRoot();
-    await put(at.folder, { 'note.md': '# Note\n' });
-    const brain = await open(at);
-    await brain.pass();
-    await chmod(join(at.folder, 'note.md'), 0o000);
-    await brain.pass();
-    await brain.type(page('note.md'), '# Note\n\nTyped.\n');
-    expect(await brain.settle(page('note.md'))).toMatchObject({
-      saved: false,
-      heldPath: 'note.md',
-      cause: expect.stringContaining('EACCES'),
-    });
-  },
-);
+  test.skipIf(skip)(
+    `an agent write to a page whose file ${file} is answered with the file and the reason`,
+    async () => {
+      const at = await emptyRoot();
+      await put(at.folder, { 'note.md': '# Note\n' });
+      const brain = await open(at);
+      await brain.pass();
+      close(join(at.folder, 'note.md'));
+      await brain.pass();
+      await brain.type(page('note.md'), '# Note\n\nTyped.\n');
+      expect(await brain.settle(page('note.md'))).toMatchObject({
+        saved: false,
+        heldPath: 'note.md',
+        cause: expect.stringContaining(code),
+      });
+    },
+  );
+}
 
 test.skipIf(cannotDeny).each([
   { closed: 'neither listed nor entered', closedMode: 0o000 },

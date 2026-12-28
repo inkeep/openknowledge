@@ -86,7 +86,7 @@ function entriesLeft(holding: readonly string[]): EntriesLeft {
   return { names: holding.slice(0, ENTRIES_NAMED), count: holding.length };
 }
 
-const OS_ERROR_CODE = /^E[A-Z0-9]+$/;
+const OS_ERROR_CODE = /^(?:E[A-Z0-9]{1,31}|UNKNOWN)$/;
 const NATIVE_OS_ERROR = /\(os error (\d+)\)$/;
 const NATIVE_FAILURE_CODES = new Set(['GenericFailure', NO_REPLACE_PUBLICATION_UNSUPPORTED]);
 const WINDOWS_DISK_FULL = new Set([39, 112]);
@@ -96,6 +96,12 @@ const NEEDS_DISK_CHANGE: Readonly<Record<string, DiskChange>> = {
   ENOTDIR: { kind: 'file-in-path' },
   ELOOP: { kind: 'link-loop' },
 };
+
+export function osErrorCode(error: unknown): string | undefined {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  return typeof code === 'string' && OS_ERROR_CODE.test(code) ? code : undefined;
+}
 
 function systemErrorCode(error: Error, code: string, platform: NodeJS.Platform) {
   if (OS_ERROR_CODE.test(code)) return code;

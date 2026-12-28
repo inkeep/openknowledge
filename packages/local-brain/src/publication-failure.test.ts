@@ -31,6 +31,7 @@ test.each([
   { code: 'EPERM', message: 'operation not permitted' },
   { code: 'EACCES', message: 'permission denied' },
   { code: 'EIO', message: 'i/o error' },
+  { code: 'UNKNOWN', message: 'unknown error' },
 ])('a $code error from Node holds only its page, retried on later passes', ({ code, message }) => {
   const error = nodeFailure(code, message);
   expect(classifyFileFailure(error, 'linux')).toEqual({

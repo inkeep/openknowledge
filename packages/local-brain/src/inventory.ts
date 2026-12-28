@@ -25,6 +25,7 @@ import {
 } from './document-class.ts';
 import { brainFolderIdentity, type FolderIdentity } from './folder-identity.ts';
 import { lstatPages, type PageStatResult, pageStatOf } from './page-stat-worker.ts';
+import { osErrorCode } from './publication-failure.ts';
 
 const log = getLogger('local-brain');
 
@@ -394,11 +395,14 @@ const NOT_ABOUT_THE_ENTRY: ReadonlySet<string> = new Set([
   'ENOMEM',
 ]);
 const UNDECODED_NAME = '\uFFFD';
+const NOT_FETCHED_BY_WINDOWS = 'UNKNOWN';
 
 export function unreadableCode(error: unknown, relPath: string): string | undefined {
   if ((error as NodeJS.ErrnoException).code === 'ERR_FS_FILE_TOO_LARGE') return 'EFBIG';
-  const code = boundedErrnoCode(error);
+  const code = osErrorCode(error);
   if (code === 'ENOENT' && relPath.includes(UNDECODED_NAME)) return 'EILSEQ';
+  if (code === NOT_FETCHED_BY_WINDOWS && basename(relPath).toLowerCase() === '.gitignore')
+    return undefined;
   return code === undefined || NOT_ABOUT_THE_ENTRY.has(code) ? undefined : code;
 }
 
