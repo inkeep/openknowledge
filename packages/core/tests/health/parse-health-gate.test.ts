@@ -143,4 +143,15 @@ describe('harvestParseHealth (R19 end-to-end fixture harvest)', () => {
     expect(clean.parseFallback.blockLevel).toBe(0);
     expect(dirty.parseFallback.blockLevel).toBeGreaterThan(0);
   });
+
+  test('propagates unexpected parser exceptions instead of reporting a clean sample', () => {
+    const mm = {
+      parseWithFallback: () => {
+        throw new Error('unexpected parser crash');
+      },
+    } as unknown as MarkdownManager;
+    expect(() => harvestParseHealth({ manager: mm, corpus: ['# heading\n'] })).toThrow(
+      'unexpected parser crash',
+    );
+  });
 });

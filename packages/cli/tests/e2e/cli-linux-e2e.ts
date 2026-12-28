@@ -1,4 +1,5 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -50,6 +51,7 @@ interface Harness {
   contentDir: string;
   lockPath: string;
   server: ChildProcess | null;
+  serverLog: string;
 }
 
 const H: Harness = {
@@ -61,6 +63,7 @@ const H: Harness = {
   contentDir: '',
   lockPath: '',
   server: null,
+  serverLog: '',
 };
 
 function progressOf(acquisition: Acquisition, status: string) {
@@ -324,19 +327,19 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
       env: { ...process.env, ...HERMETIC_ENV },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let serverLog = '';
+    H.serverLog = '';
     H.server.stdout?.on('data', (d) => {
-      serverLog += d;
+      H.serverLog += d;
     });
     H.server.stderr?.on('data', (d) => {
-      serverLog += d;
+      H.serverLog += d;
     });
 
     const lockReady = await waitFor(() => (readLockPort() ?? 0) > 0, { timeoutMs: 45_000 });
     const lockState = !existsSync(H.lockPath)
       ? 'lock file never appeared'
       : `lock file exists but unreadable: ${readFileSync(H.lockPath, 'utf8').slice(0, 200)}`;
-    expect(lockReady, `${lockState}\nServer log:\n${serverLog}`).toBe(true);
+    expect(lockReady, `${lockState}\nServer log:\n${H.serverLog}`).toBe(true);
 
     const port = readLockPort();
     expect(port).toBe(START_PORT);
@@ -442,13 +445,21 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
   test('7. shutdown releases the server lock', async () => {
     expect(H.server).not.toBeNull();
     const server = H.server as ChildProcess;
-    const exited = new Promise<void>((res) => server.once('exit', () => res()));
+    const exited = once(server, 'exit', { signal: AbortSignal.timeout(10_000) }).then(
+      ([code, signal]) => ({
+        code: code as number | null,
+        signal: signal as NodeJS.Signals | null,
+      }),
+      () => 'timeout' as const,
+    );
     server.kill('SIGTERM');
-    const cleanExit = await Promise.race([
-      exited.then(() => true),
-      new Promise<boolean>((r) => setTimeout(() => r(false), 10_000)),
-    ]);
-    expect(cleanExit, 'server did not exit within 10s of SIGTERM').toBe(true);
+    expect(
+      await exited,
+      `server must exit cleanly within 10s of SIGTERM\nServer log:\n${H.serverLog}`,
+    ).toEqual({
+      code: 0,
+      signal: null,
+    });
 
     const lockGone = await waitFor(() => !existsSync(H.lockPath), { timeoutMs: 5_000 });
     expect(lockGone, 'server.lock was not released on shutdown').toBe(true);

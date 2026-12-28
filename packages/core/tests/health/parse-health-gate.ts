@@ -90,9 +90,7 @@ export function harvestParseHealth(options: HarvestOptions): ParseHealthSample {
   if (options.reset !== false) resetParseHealth();
   const mm = options.manager ?? new MarkdownManager({ extensions: sharedExtensions });
   for (const source of options.corpus) {
-    try {
-      mm.parseWithFallback(source);
-    } catch {}
+    mm.parseWithFallback(source);
   }
   const health: ParseHealthMetrics = getParseHealth();
   return {
