@@ -6,6 +6,7 @@ import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
 import './browser-setup.css';
 import '@/lib/i18n';
+import './browser-uncaught-errors';
 import './browser-storage-lifecycle';
 import './browser-network-check';
 import './browser-page-handover';

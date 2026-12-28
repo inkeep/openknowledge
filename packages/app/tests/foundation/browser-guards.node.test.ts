@@ -199,10 +199,23 @@ test('a file that switches the touch screen its page has from the start fails', 
   );
 });
 
-test('an uncaught error fails the run and is named even while a test replaces WebSocket', () => {
+test('every uncaught error fails the test it lands in, or the file after its last test, and is named even while a test replaces WebSocket', () => {
   expect(verdicts('10-error-while-websocket-replaced')).toEqual({
-    'an error nothing catches is thrown while the test replaces WebSocket': 'passed',
+    'an error nothing catches is thrown while the test replaces WebSocket': expect.stringContaining(
+      'thrown while WebSocket is replaced',
+    ),
+    'reports two uncaught errors while diagnostics listen':
+      expect.stringContaining('recorded but uncaught'),
+    'leaves a rejection unhandled while diagnostics listen':
+      expect.stringContaining('recorded but unhandled'),
+    'handles its own error after the uncaught ones': 'passed',
   });
+  const { assertionResults, message } = reported('10-error-while-websocket-replaced');
+  expect(assertionResults[1]?.failureMessages).toEqual([
+    expect.stringContaining('recorded but uncaught'),
+    expect.stringContaining('uncaught after it'),
+  ]);
+  expect(message).toBe('uncaught while the page is handed over');
   expect(output).toMatch(/Unhandled Errors?[\s\S]*^Error: thrown while WebSocket is replaced$/m);
 });
 
