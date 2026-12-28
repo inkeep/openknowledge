@@ -340,6 +340,7 @@ export {
   tracedCp,
   tracedCreateWriteStream,
   tracedExchange,
+  tracedFchmodSync,
   tracedFlush,
   tracedLink,
   tracedLinkSync,

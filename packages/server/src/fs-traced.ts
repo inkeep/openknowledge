@@ -6,6 +6,7 @@ import {
   constants,
   cpSync,
   createWriteStream,
+  fchmodSync,
   fstatSync,
   linkSync,
   mkdirSync,
@@ -54,6 +55,12 @@ export const tracedChmodSync: typeof chmodSync = (path, mode) =>
   withSpanSync('fs.chmodSync', { attributes: buildAttrs('chmodSync', String(path)) }, () =>
     chmodSync(path, mode),
   );
+
+export function tracedFchmodSync(path: string, fd: number, mode: number): void {
+  withSpanSync('fs.fchmodSync', { attributes: buildAttrs('fchmodSync', path) }, () => {
+    fchmodSync(fd, mode);
+  });
+}
 
 export const tracedUtimesSync: typeof utimesSync = (path, atime, mtime) =>
   withSpanSync('fs.utimesSync', { attributes: buildAttrs('utimesSync', String(path)) }, () =>

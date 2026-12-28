@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
+  chownSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -753,6 +754,83 @@ test('a file created at a new document path just before its first revision lands
   expect(await LocalProjectionJournal.pending(db, binding)).toEqual(tickets.slice(-1));
   expect(await conflictReasons()).toEqual(['external-edit']);
 });
+
+function underUmask(mask: number): void {
+  const original = process.umask(mask);
+  onTestFinished(() => {
+    process.umask(original);
+  });
+}
+
+const permissions = (path: string) => statSync(path).mode & 0o777;
+
+test.skipIf(process.platform === 'win32').for([
+  { mode: 0o751, mask: 0o077, label: 'executable' },
+  { mode: 0o644, mask: 0o077, label: 'shared' },
+  { mode: 0o444, mask: 0o022, label: 'read-only' },
+  { mode: 0o600, mask: 0o022, label: 'private' },
+])('a rename keeps the permissions of the $label file', async ({ mode, mask }) => {
+  underUmask(mask);
+  await append('retained');
+  await projector.drain();
+  chmodSync(join(folder, 'note.md'), mode);
+  const rename = await renameThePage();
+  expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+  await expectRenameSettled(rename);
+  expect(readdirSync(folder)).toEqual(['renamed.md']);
+  expect(permissions(join(folder, 'renamed.md'))).toBe(mode);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'only the owner can read a private page that is being renamed until it lands',
+  async () => {
+    underUmask(0o022);
+    await append('retained');
+    await projector.drain();
+    chmodSync(join(folder, 'note.md'), 0o600);
+    const waiting: number[] = [];
+    projector = new LocalProjector({
+      db,
+      bindingId: binding,
+      folder,
+      fsAdapter: {
+        ...daemonFsAdapter,
+        writeFile: async (path, content, options) => {
+          await daemonFsAdapter.writeFile(path, content, options);
+          waiting.push(permissions(path));
+        },
+        publish: async (from, to, acceptReadOnly) => {
+          if (to === join(folder, 'renamed.md')) waiting.push(permissions(from));
+          publishFile(from, to, false, acceptReadOnly);
+        },
+      },
+    });
+    const rename = await renameThePage();
+    expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+    await expectRenameSettled(rename);
+    expect(waiting).toEqual([0o600, 0o600]);
+    expect(permissions(join(folder, 'renamed.md'))).toBe(0o600);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a renamed file that belonged to another group gives the group of the new file what everybody else had',
+  async ({ skip }) => {
+    await append('retained');
+    await projector.drain();
+    const note = join(folder, 'note.md');
+    const { uid, gid } = statSync(note);
+    const otherGroup = process.getgroups?.().find((group) => group !== gid);
+    if (otherGroup !== undefined) chownSync(note, uid, otherGroup);
+    skip(statSync(note).gid === gid, 'no file here can be given to another group');
+    chmodSync(note, 0o754);
+    const rename = await renameThePage();
+    expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+    await expectRenameSettled(rename);
+    expect(statSync(join(folder, 'renamed.md')).gid).toBe(gid);
+    expect(permissions(join(folder, 'renamed.md'))).toBe(0o744);
+  },
+);
 
 test('a file edited at its old path while a rename is being written keeps the edit and the rename stays pending', async () => {
   await append('retained');
@@ -1957,12 +2035,28 @@ test.for(STOPS_WHILE_REMOVING_NOTE)(
 function landingUnrecorded(_note: string, stop: () => Promise<never>): PublicationFsAdapter {
   return {
     ...daemonFsAdapter,
-    publish: async (from, to) => {
-      publishFile(from, to, false);
+    publish: async (from, to, acceptReadOnly) => {
+      publishFile(from, to, false, acceptReadOnly);
       if (to === join(folder, 'renamed.md')) await stop();
     },
   };
 }
+
+test.skipIf(process.platform === 'win32')(
+  'a read-only rename finishes after a restart just after the new file lands',
+  async () => {
+    await append('retained');
+    await projector.drain();
+    chmodSync(join(folder, 'note.md'), 0o444);
+    const rename = await renameThePage();
+    await stopAtTheStep(landingUnrecorded);
+
+    projector = new LocalProjector({ db, bindingId: binding, folder });
+    await projector.drain();
+    await expectRenameSettled(rename);
+    expect(permissions(join(folder, 'renamed.md'))).toBe(0o444);
+  },
+);
 
 test('a page renamed in the app whose save stopped right after landing at its new name keeps its old file when an outside edit lands just before the restart removes it, and records the conflict', async () => {
   await append('retained');

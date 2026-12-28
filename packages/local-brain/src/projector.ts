@@ -1,12 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type BigIntStats, lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readlinkSync,
+  realpathSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   type HostNameRules,
   localDiskNameHold,
   localDiskSegmentHazard,
 } from '@inkeep/openknowledge-core/asset-naming';
-import { atomicTempPath } from '@inkeep/openknowledge-core/server';
+import {
+  atomicTempPath,
+  filesystemIdentity,
+  replacedFileMode,
+} from '@inkeep/openknowledge-core/server';
 import {
   CustodyStore,
   createLinkReplace,
@@ -43,6 +56,7 @@ import {
   serializeError,
   tracedCopyMetadataSync,
   tracedExchange,
+  tracedFchmodSync,
   tracedFlush,
   tracedLink,
   tracedMkdir,
@@ -397,6 +411,36 @@ function publishNatively(from: string, to: string, acceptReadOnly = false): Prom
   return tracedRename(from, to, async () => {
     publishFile(from, to, false, acceptReadOnly);
   });
+}
+
+function carryMoveMode(
+  stage: string,
+  stagedIdentity: string | null,
+  source: string,
+  expected: PublishedFile,
+): void {
+  const fd = openSync(stage, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const staged = fstatSync(fd, { bigint: true });
+    if (filesystemIdentity(staged) !== stagedIdentity || staged.nlink !== 1n)
+      throw new Error('Staged publication differs from its candidate');
+    const original = lstatSync(source, { bigint: true });
+    if (
+      filesystemIdentity(original) !== expected.fileIdentity ||
+      original.ctimeNs.toString() !== expected.ctimeNs
+    )
+      throw new PublicationTargetChanged(null);
+    tracedFchmodSync(
+      stage,
+      fd,
+      replacedFileMode(
+        { mode: Number(original.mode), gid: Number(original.gid) },
+        Number(staged.gid),
+      ),
+    );
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function replaceNatively(from: string, to: string): Promise<void> {
@@ -1113,6 +1157,12 @@ export class LocalProjector {
     const linkReplace = this.#fs.linkReplace;
     const publishedPath = () =>
       publication === null ? null : resolve(this.#folder, publication.relPath);
+    const movingFile = () => {
+      if (process.platform === 'win32' || publication?.accountedBytes !== null) return null;
+      const source = publication.sourceRemoval;
+      if (source === null || source.expected === null) return null;
+      return { publication, relPath: source.relPath, expected: source.expected };
+    };
     const assertOwner = (custody: CustodyStore): void => {
       if (custody.readPublication(key)?.id !== publication?.id)
         throw new Error('Projection publication ownership changed');
@@ -1184,7 +1234,11 @@ export class LocalProjector {
       fsAdapter: {
         writeFile: async (path, content, options) => {
           await assertMutation([path], true);
-          await this.#fs.writeFile(path, content, options);
+          await this.#fs.writeFile(
+            path,
+            content,
+            movingFile() ? { ...options, mode: 0o600 } : options,
+          );
         },
         rename: async (from, to) => {
           await assertMutation([from, to], true);
@@ -1193,8 +1247,19 @@ export class LocalProjector {
         },
         publish: async (from, to, acceptReadOnly) => {
           await assertMutation([from, to], true);
-          if (to === publishedPath()) this.#assertFence();
-          await (this.#fs.publish ?? publishNatively)(from, to, acceptReadOnly);
+          const landing = to === publishedPath();
+          if (landing) this.#assertFence();
+          const move = landing ? movingFile() : null;
+          const publishingMove =
+            move !== null && from === publicationArtifactPath(to, move.publication, 'stage');
+          if (publishingMove)
+            carryMoveMode(
+              from,
+              move.publication.stagedIdentity,
+              this.#target(move.relPath),
+              move.expected,
+            );
+          await (this.#fs.publish ?? publishNatively)(from, to, acceptReadOnly || publishingMove);
         },
         unlink: async (path, ownedPair) => {
           await assertMutation([path], false, ownedPair, true);
@@ -1203,7 +1268,12 @@ export class LocalProjector {
         },
         sync: async (path, acceptReadOnly) => {
           await assertMutation([path], false);
-          await (this.#fs.sync ?? syncNatively)(path, acceptReadOnly);
+          const move = !acceptReadOnly && path === publishedPath() ? movingFile() : null;
+          const landed =
+            move !== null &&
+            (await this.#holdingIncoming(move.publication.relPath, move.publication.incomingBytes))
+              ?.fileIdentity === move.publication.stagedIdentity;
+          await (this.#fs.sync ?? syncNatively)(path, acceptReadOnly || landed);
         },
         copyMetadata: (...copy) => {
           tracedCopyMetadataSync(copy[1], () =>
