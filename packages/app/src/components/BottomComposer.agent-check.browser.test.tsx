@@ -13,7 +13,7 @@ import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
@@ -23,6 +23,8 @@ import { SettingsPageOpenerContext } from '@/components/settings/settings-page-o
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
 
 composerArrivesAtRest();
@@ -92,11 +94,11 @@ function installDesktop(
   );
 }
 
-function renderComposer() {
+function renderComposer(settings: (() => Promise<void>) | null = async () => {}) {
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <SettingsPageOpenerContext value={async () => {}}>
+        <SettingsPageOpenerContext value={settings}>
           <BottomComposer documentPath="field-guide" surface="wysiwyg" />
         </SettingsPageOpenerContext>
       </QueryClientProvider>
@@ -377,4 +379,68 @@ describe('Ask AI agent chooser on desktop', () => {
     await expect.element(menu.getByText('No agents enabled')).toBeVisible();
     expect(menu.getByText('Checking for agents').query()).toBeNull();
   });
+});
+
+function localBrowserWithoutApps() {
+  const fetch = globalThis.fetch;
+  const requests = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    if (url.pathname === '/v1/local/agents/installed')
+      return Promise.resolve(Response.json({ claude: false, codex: false, cursor: false }));
+    return fetch(input, init);
+  });
+  onTestFinished(() => requests.mockRestore());
+}
+
+test('Ask below a page explains how to install a supported agent in the local browser', async () => {
+  localBrowserWithoutApps();
+  queryClient.setQueryData(agentCatalogReadOptions(pageBrainReadScope()).queryKey, {
+    agents: [
+      {
+        id: 'claude-acp',
+        name: 'Claude',
+        source: 'registry',
+        version: '1',
+        description: null,
+        license: null,
+        iconUrl: null,
+        website: null,
+        supported: true,
+        featured: true,
+        heldBackByNpm: null,
+        harness: { cli: 'claude', availability: 'not_found', credentials: 'unknown' },
+      },
+    ],
+    stale: false,
+    registryUnreachable: false,
+    maxThreads: 8,
+  });
+  renderComposer(null);
+  await page.getByRole('textbox', { name: 'Ask AI' }).click();
+  await userEvent.keyboard('Summarize this page');
+  await page.getByRole('button', { name: 'Choose agent' }).click();
+  const menu = page.getByRole('menu');
+  await expect.element(menu).toBeVisible();
+  await expect
+    .element(menu)
+    .toHaveTextContent(
+      'To use AI here, install Claude Code or another supported agent. Then wait a minute and reload this page.',
+    );
+});
+
+test('Ask distinguishes an unreadable agent catalog from having no agents enabled', async () => {
+  localBrowserWithoutApps();
+  const catalog = agentCatalogReadOptions(pageBrainReadScope());
+  const answer = Promise.withResolvers<never>();
+  const read = queryClient.query({ ...catalog, queryFn: () => answer.promise, retry: false });
+  renderComposer(null);
+  await page.getByRole('button', { name: 'Choose agent' }).click();
+  const menu = page.getByRole('menu');
+  await expect.element(menu).toBeVisible();
+  await expect.poll(() => menu.element().textContent).toBe('Checking for agents');
+  answer.reject(new Error('Catalog unavailable'));
+  await expect(read).rejects.toThrow('Catalog unavailable');
+  await expect
+    .poll(() => menu.element().textContent)
+    .toBe("Couldn't check which agents are available");
 });

@@ -254,3 +254,32 @@ describe('buildFolderOverviewData', () => {
     expect(children.map((child) => [child.kind, child.path])).toEqual([['link', '.tool/skills']]);
   });
 });
+
+test('folder entries with a shared title break ties using the numbers in their file names', () => {
+  const { children } = buildFolderOverviewData('', {
+    pages: new Set(['part 10.md', 'part 2.md', 'part 1.md']),
+    pageTitles: new Map([
+      ['part 10.md', 'Week 2'],
+      ['part 2.md', 'Week 2'],
+      ['part 1.md', 'Week 10'],
+    ]),
+    pageMeta: new Map(),
+    folderPaths: new Set(),
+    files: [],
+    showHiddenFiles: false,
+  });
+  expect(children.map((entry) => entry.name)).toEqual(['part 2.md', 'part 10.md', 'part 1.md']);
+});
+
+test('folders, which have no date, stay in the order of their names when sorted by date', () => {
+  const { children } = buildFolderOverviewData('', {
+    pages: new Set(),
+    pageTitles: new Map(),
+    pageMeta: new Map(),
+    folderPaths: new Set(['Week 10', 'Week 2']),
+    files: [],
+    showHiddenFiles: false,
+    sort: { key: 'modified', direction: 'desc', nameOrder: 'default' },
+  });
+  expect(children.map((entry) => entry.name)).toEqual(['Week 2', 'Week 10']);
+});

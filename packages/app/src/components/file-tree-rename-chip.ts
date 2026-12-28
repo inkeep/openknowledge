@@ -1,6 +1,8 @@
 import { getFileExtension } from '@/components/file-tree-rename-validation';
 import { FILE_TREE_PLAIN_ROW_COLORS } from '@/components/file-tree-shared';
+import { createdFileName } from '@/lib/create-page';
 import { isPagePath } from '@/lib/listed-entry';
+import { isNewFileRow } from './file-tree-pending-creates';
 
 export const OK_RENAMING_ATTR = 'data-ok-renaming';
 const RENAME_SELECTION_MARKER = 'data-ok-rename-selection-applied';
@@ -85,6 +87,10 @@ export const FILE_TREE_RENAME_INPUT_CSS = `
   }
 `;
 
+function namesOwnType(typed: string): boolean {
+  return createdFileName(typed) === typed;
+}
+
 export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => void): void {
   syncRenameOverlay(root);
 
@@ -103,6 +109,29 @@ export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => vo
 
   if (input.hasAttribute(RENAME_SELECTION_MARKER)) return;
   selectFilenameStem(input);
+  if (isPagePath(extension) && isNewFileRow(treePath)) {
+    input.addEventListener('beforeinput', (event) => {
+      const { selectionStart, selectionEnd, value } = input;
+      if (
+        event.isComposing ||
+        !event.data ||
+        selectionStart === null ||
+        selectionEnd === null ||
+        value.slice(selectionEnd) !== extension
+      )
+        return;
+      if (namesOwnType(value.slice(0, selectionStart) + event.data)) {
+        input.selectionEnd = value.length;
+      }
+    });
+    input.addEventListener('compositionend', () => {
+      const { selectionEnd, value } = input;
+      if (selectionEnd === null || value.slice(selectionEnd) !== extension) return;
+      if (!namesOwnType(value.slice(0, selectionEnd))) return;
+      input.setRangeText('', selectionEnd, value.length, 'end');
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+    });
+  }
   input.setAttribute(RENAME_SELECTION_MARKER, '');
 }
 

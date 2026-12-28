@@ -62,7 +62,7 @@ function comparePrimary(left: FileOrderItem, right: FileOrderItem, order: FilesO
   return 0;
 }
 
-function compareNames(left: string, right: string, nameOrder: FileNameOrder): number {
+export function compareFileNames(left: string, right: string, nameOrder: FileNameOrder): number {
   const unicode = () =>
     compareNamespaceBytes(namespaceUnicodeKey(left), namespaceUnicodeKey(right));
   if (nameOrder === 'unicode') return unicode();
@@ -90,7 +90,7 @@ export function compareFileOrder(
   return (
     direction *
     (comparePrimary(left, right, order) ||
-      compareNames(leafOf(left.path), leafOf(right.path), order.nameOrder) ||
+      compareFileNames(leafOf(left.path), leafOf(right.path), order.nameOrder) ||
       compareNamespaceBytes(UTF8.encode(left.path), UTF8.encode(right.path)) ||
       compareScalars(left.id, right.id))
   );

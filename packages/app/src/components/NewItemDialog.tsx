@@ -1,7 +1,7 @@
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { showFailureToast } from '@/components/failure-toast';
 import { DialogFailureMessage } from '@/components/notice-message';
 import { usePageList } from '@/components/PageListContext';
@@ -16,14 +16,22 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { Input } from '@/components/ui/input';
-import { getBrainScopeGeneration } from '@/lib/brain-scope';
+import {
+  beginCreatedFileFocus,
+  dropRenameFocus,
+  moveCreatedFileFocus,
+} from '@/editor/rename-focus-intent';
+import { requestArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope, getBrainScopeGeneration } from '@/lib/brain-scope';
 import {
   createdFileName,
   createPageErrorMessage,
   openCreatedPage,
+  registerCreatedPage,
   showCreatePageError,
 } from '@/lib/create-page';
-import { createPageRequest } from '@/lib/create-page-request';
+import { type CreatePageError, createPageRequest } from '@/lib/create-page-request';
+import { urlHasLeftScopedBrain } from '@/lib/doc-hash';
 import {
   isEditableShortcutTarget,
   matchesKeyboardShortcut,
@@ -67,6 +75,10 @@ export function isNewItemShortcut(e: ShortcutEventLike, platform?: ShortcutPlatf
   return matchesKeyboardShortcut(e, 'new-item', platform);
 }
 
+function endsTheAttempt(error: CreatePageError): boolean {
+  return error.kind === 'unconfirmed' || (error.kind === 'http' && error.outOfStorage === true);
+}
+
 function selectBasename(input: HTMLInputElement) {
   const value = input.value;
   const dotIndex = value.lastIndexOf('.');
@@ -99,15 +111,22 @@ export function NewItemDialog({
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const pending = useRef<{ focus: number | null } | null>(null);
+  const openingEditor = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
+      openingEditor.current = false;
       setError(null);
       setErrorField(null);
       setBusy(false);
       setFolderName('');
       setFileName(kind === 'file' ? (suggestedName ?? 'untitled') : 'index');
     }
+    return () => {
+      if (pending.current) dropRenameFocus(pending.current.focus);
+      pending.current = null;
+    };
   }, [open, kind, suggestedName]);
 
   function handleFileNameChange(next: string) {
@@ -126,6 +145,8 @@ export function NewItemDialog({
 
   async function handleCreate() {
     if (!destination.ok) {
+      const field = destination.field === 'folder' ? folderInputRef : fileInputRef;
+      field.current?.focus();
       setError(pathInputError(destination));
       setErrorField(destination.field);
       return;
@@ -136,25 +157,43 @@ export function NewItemDialog({
     setErrorField(null);
     const { path } = destination;
     const createStartedInScopeGeneration = getBrainScopeGeneration();
+    const unconfirmedPath = `/${path}`;
+    const attempt = { focus: beginCreatedFileFocus(unconfirmedPath) };
+    pending.current = attempt;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const result = await createPageRequest({ path });
-    setBusy(false);
-    if (
-      !result.ok &&
-      (result.error.kind === 'unconfirmed' ||
-        (result.error.kind === 'http' && result.error.outOfStorage === true))
-    ) {
-      onOpenChange(false);
-      showCreatePageError(result.error);
+    const stillOpen = pending.current === attempt;
+    if (stillOpen) {
+      pending.current = null;
+      setBusy(false);
+    }
+    if (getBrainScopeGeneration() !== createStartedInScopeGeneration || urlHasLeftScopedBrain()) {
+      dropRenameFocus(attempt.focus);
+      return;
+    }
+    if (!stillOpen) {
+      if (result.ok) registerCreatedPage(result.path, addPage);
+      else if (endsTheAttempt(result.error)) showCreatePageError(result.error);
       return;
     }
     if (!result.ok) {
+      dropRenameFocus(attempt.focus);
+      if (endsTheAttempt(result.error)) {
+        onOpenChange(false);
+        showCreatePageError(result.error);
+        return;
+      }
+      fileInputRef.current?.focus();
       const message = createPageErrorMessage(result.error);
       setError(message);
       setErrorField('form');
       showFailureToast(message);
       return;
     }
+    moveCreatedFileFocus(unconfirmedPath, result.path);
+    openingEditor.current = true;
     onOpenChange(false);
+    requestArrivalEditorFocus(getBrainScope().brainPath, result.path);
     openCreatedPage(result.path, addPage, createStartedInScopeGeneration);
     onCreated?.(result.path);
   }
@@ -163,7 +202,11 @@ export function NewItemDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md" data-ok-layer-spawned="">
+      <DialogContent
+        className="sm:max-w-md"
+        data-ok-layer-spawned=""
+        finalFocus={() => !openingEditor.current}
+      >
         <DialogHeader>
           <DialogTitle>
             {kind === 'file' ? <Trans>New file</Trans> : <Trans>New folder</Trans>}
@@ -186,6 +229,7 @@ export function NewItemDialog({
               <Input
                 ref={folderInputRef}
                 id={folderInputId}
+                readOnly={busy}
                 value={folderName}
                 onChange={(e) => {
                   setFolderName(e.target.value);
@@ -220,6 +264,7 @@ export function NewItemDialog({
             <Input
               ref={fileInputRef}
               id={fileInputId}
+              readOnly={busy}
               value={fileName}
               onChange={(e) => handleFileNameChange(e.target.value)}
               placeholder="my-note"
@@ -253,7 +298,7 @@ export function NewItemDialog({
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             <Trans>Cancel</Trans>
           </Button>
           <Button onClick={handleCreate} disabled={isSubmitDisabled}>

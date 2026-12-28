@@ -1,0 +1,104 @@
+import { expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { focusedEditorPage, held, openFilesWindow, row } from './file-tree-changes.test-helper';
+import { eventually, findInTree } from './file-tree-window.test-helper';
+import { runPaneCommand, textBeforeTheCaret } from './pane-window.test-helper';
+
+test('typing after Enter in New file goes into the new page, including while creation is pending', async () => {
+  const create = held();
+  const { sentPaths } = await openFilesWindow({ changes: { create: create.answer } });
+  await runPaneCommand('New file', 'new-file');
+  await page.getByRole('textbox', { name: 'File name' }).fill('Journal');
+  await userEvent.keyboard('{Enter}My first');
+  await expect.poll(() => sentPaths('create')).toEqual(['Journal.md']);
+  create.release();
+  await eventually(focusedEditorPage).toBe('Journal.md');
+  await userEvent.keyboard(' line.');
+  expect(textBeforeTheCaret()).toBe('My first line.');
+});
+
+test.each(['Escape', 'Cancel'])(
+  '%s dismisses a pending creation without putting its typing in the page',
+  async (action) => {
+    const create = held();
+    await openFilesWindow({ changes: { create: create.answer } });
+    await runPaneCommand('New file', 'new-file');
+    const dialog = page.getByRole('dialog', { name: 'New file' });
+    await dialog.getByRole('textbox').fill('Garden');
+    await userEvent.keyboard('{Enter}Unsent');
+    if (action === 'Escape') await userEvent.keyboard('{Escape}');
+    else await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await runPaneCommand('New file', 'new-file');
+    await dialog.getByRole('textbox').fill('Kitchen');
+    create.release();
+    await eventually(() => findInTree('[data-item-path="Garden.md"]')).not.toBeNull();
+    await expect.element(dialog.getByRole('textbox')).toHaveFocus();
+    await userEvent.keyboard('{Enter}Ready');
+    await eventually(focusedEditorPage).toBe('Kitchen.md');
+    expect(textBeforeTheCaret()).toBe('Ready');
+    await row('Garden.md').click();
+    await eventually(
+      () => document.querySelector('[data-ok-activity-host="Garden.md"] .ProseMirror')?.textContent,
+    ).toBe('');
+  },
+);
+
+test('Create in a folder gives the new page the keyboard', async () => {
+  await openFilesWindow();
+  await row('notes').click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('textbox', { name: 'File name' }).fill('Budget');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await userEvent.keyboard('Totals');
+  await eventually(focusedEditorPage).toBe('notes/Budget.md');
+  expect(textBeforeTheCaret()).toBe('Totals');
+});
+
+test.each(['todo.txt', 'data.csv'])(
+  'keys sent while creating %s enter its text editor',
+  async (name) => {
+    const create = held();
+    await openFilesWindow({ changes: { create: create.answer } });
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    await page.getByRole('combobox').fill('New file');
+    await page.getByTestId('command-palette-new-file').click();
+    await page.getByRole('textbox', { name: 'File name' }).fill(name);
+    await userEvent.keyboard('{Enter}Row');
+    create.release();
+    await expect
+      .element(page.getByRole('textbox', { name: `${name} — text editor` }))
+      .toHaveFocus();
+    await userEvent.keyboard(' two');
+    expect(document.activeElement?.textContent).toBe('Row two');
+  },
+);
+
+test('a new folder accepts typing in its first page', async () => {
+  await openFilesWindow();
+  await runPaneCommand('New folder', 'new-folder');
+  await page.getByRole('textbox', { name: 'Folder name' }).fill('Gardens');
+  await userEvent.keyboard('{Enter}{Enter}Roses');
+  await eventually(focusedEditorPage).toBe('Gardens/index.md');
+  expect(textBeforeTheCaret()).toBe('Roses');
+});
+
+test('dismissing a create with the name of an open text file leaves that file untouched', async () => {
+  const create = held();
+  await openFilesWindow({
+    documents: ['plan.txt'],
+    documentText: () => 'Original',
+    changes: { create: create.answer },
+  });
+  await row('plan.txt').click();
+  const line = page.getByText('Original', { exact: true });
+  await line.click();
+  await runPaneCommand('New file', 'new-file');
+  await page.getByRole('textbox', { name: 'File name' }).fill('plan.txt');
+  await userEvent.keyboard('{Enter}Other{Escape}');
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+  create.release();
+  expect(page.getByRole('textbox', { name: 'plan.txt — text editor' }).element().textContent).toBe(
+    'Original',
+  );
+});

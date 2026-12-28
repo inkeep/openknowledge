@@ -1,6 +1,7 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { routeHref } from '@/lib/app-route';
 import { holdDroppedUploadRow, resetArrivingAssetLinks } from '@/lib/arriving-asset-links';
@@ -131,4 +132,37 @@ test('a tool folder that holds only links lists them once hidden files are shown
   expect(screen.getByRole('cell', { name: `commands ${broken}` })).toBeVisible();
   expect(screen.getByTitle(broken)).toBeVisible();
   expect(screen.getAllByRole('link')).toEqual([folder, page]);
+});
+
+test('Name counts numbers like Files and respects its name order setting', async () => {
+  const names = ['Week 10', 'Week', '10', 'Week 2', '2', 'apple', 'Zebra', 'école', 'east'];
+  listing.current = { pages: new Set(names.map((name) => `${name}.md`)) };
+  const { brain, queries, reader, Wrapper } = filesSettingsFixture();
+  renderWithI18n(
+    <Wrapper>
+      <FolderOverview folderPath="" />
+    </Wrapper>,
+  );
+  const rows = () => screen.getAllByRole('link').map((link) => link.textContent);
+  await waitFor(() => expect(queries.getQueryData(deviceBrainSettingsKey(brain))).toBeDefined());
+  const natural = ['2', '10', 'apple', 'east', 'école', 'Week 2', 'Week 10', 'Week', 'Zebra'];
+  expect(rows()).toEqual(natural);
+  await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+  expect(rows()).toEqual(natural.toReversed());
+  await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+  await reader.change({ set: { 'files.nameOrder': 'unicode' } }, false);
+  await act(() => queries.invalidateQueries({ queryKey: deviceBrainSettingsKey(brain) }));
+  await waitFor(() =>
+    expect(rows()).toEqual([
+      '10',
+      '2',
+      'Week 10',
+      'Week 2',
+      'Week',
+      'Zebra',
+      'apple',
+      'east',
+      'école',
+    ]),
+  );
 });

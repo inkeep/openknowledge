@@ -23,6 +23,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { useAgentInstallHint } from '@/components/use-agent-install-hint';
+import { useAgentCatalogQuery } from '@/lib/acp/catalog';
 import { cn } from '@/lib/utils';
 
 export interface TerminalCliRow {
@@ -53,6 +55,24 @@ export interface AgentSplitButtonTestIds {
   settings?: string;
 }
 
+function EmptyAgentMenu({ checking, canConfigure }: { checking: boolean; canConfigure: boolean }) {
+  const catalog = useAgentCatalogQuery(false);
+  const installHint = useAgentInstallHint();
+  return (
+    <p className="px-2 py-1.5 text-sm text-muted-foreground" aria-live="polite">
+      {checking || catalog.isLoading ? (
+        <Trans>Checking for agents</Trans>
+      ) : catalog.isError ? (
+        <Trans>Couldn't check which agents are available</Trans>
+      ) : !canConfigure && installHint ? (
+        installHint
+      ) : (
+        <Trans>No agents enabled</Trans>
+      )}
+    </p>
+  );
+}
+
 export function AgentSplitButton({
   primary,
   onPrimary,
@@ -66,7 +86,7 @@ export function AgentSplitButton({
   onOpenSettings,
   terminals,
   unavailableTerminals,
-  menuEmptyState,
+  checkingForAgents = false,
   menuOpen,
   onMenuOpenChange,
   menuAttributes,
@@ -87,7 +107,7 @@ export function AgentSplitButton({
   unavailableTerminals?: UnavailableTerminals;
   threadAgents?: readonly ThreadAgentRow[];
   onOpenSettings?: () => void;
-  menuEmptyState?: ReactNode;
+  checkingForAgents?: boolean;
   menuOpen?: boolean;
   onMenuOpenChange?: (open: boolean) => void;
   menuAttributes?: Readonly<{ 'data-composer-portal'?: string }>;
@@ -256,7 +276,12 @@ export function AgentSplitButton({
               ) : null}
             </>
           ) : null}
-          {!showThreadAgents && !hasOptions ? menuEmptyState : null}
+          {!showThreadAgents && !hasOptions ? (
+            <EmptyAgentMenu
+              checking={checkingForAgents}
+              canConfigure={onOpenSettings !== undefined}
+            />
+          ) : null}
           {onOpenSettings === undefined ? null : (
             <>
               {showThreadAgents || hasOptions ? <DropdownMenuSeparator /> : null}

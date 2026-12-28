@@ -37,6 +37,10 @@ export function treePathsAwaitingCreate(rows: readonly PendingTreeCreate[]): str
   return rows.flatMap((row) => (row.awaitingCreate === true ? [row.treePath] : []));
 }
 
+export function isNewFileRow(path: string): boolean {
+  return creates.rows().some((row) => row.kind === 'file' && row.treePath === path);
+}
+
 export function usePendingTreeCreates(): readonly PendingTreeCreate[] {
   return creates.useRows();
 }

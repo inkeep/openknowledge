@@ -1,4 +1,5 @@
 import { resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
+import type { DirectoryLexicographicOrder } from '@inkeep/openknowledge-core/namespace/order';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
   asTargetNamespace,
@@ -6,7 +7,9 @@ import {
 } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { folderIndexPaths } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { pageLabelOf, pageTitleOf } from '@/lib/listed-entry';
+import { compareTimes } from '@/lib/time';
 import { fileEntryToTreePath } from './file-tree-adapter';
+import { compareFileNames } from './file-tree-order';
 import {
   type FileEntry,
   type FileTreeLink,
@@ -58,7 +61,7 @@ export function entryTarget(entry: FolderOverviewEntry): EntryTarget | null {
   return entry.kind === 'link' ? entry.opens : entry;
 }
 
-export function foldersFirst(a: FolderOverviewEntry, b: FolderOverviewEntry): number {
+function foldersFirst(a: FolderOverviewEntry, b: FolderOverviewEntry): number {
   return Number(entryTarget(b)?.kind === 'folder') - Number(entryTarget(a)?.kind === 'folder');
 }
 
@@ -181,6 +184,11 @@ export function buildFolderOverviewData(
     folderPaths: ReadonlySet<string>;
     files: readonly FileEntry[];
     showHiddenFiles: boolean;
+    sort?: {
+      key: 'name' | 'modified';
+      direction: 'asc' | 'desc';
+      nameOrder: DirectoryLexicographicOrder;
+    };
   },
 ): FolderOverviewData {
   const pages = asTargetNamespace('document', options.pages);
@@ -245,11 +253,24 @@ export function buildFolderOverviewData(
   );
   const unlinkedFolders = folders.filter(({ path }) => !linkPaths.has(path));
 
-  const children = [...unlinkedFolders, ...files, ...assetsAndLinks].sort((a, b) => {
-    const byKind = foldersFirst(a, b);
-    if (byKind !== 0) return byKind;
-    return a.title.localeCompare(b.title) || a.name.localeCompare(b.name);
-  });
+  const { key, direction, nameOrder } = options.sort ?? {
+    key: 'name',
+    direction: 'asc',
+    nameOrder: 'default',
+  };
+  const order = nameOrder === 'default' ? 'natural' : nameOrder;
+  const sign = direction === 'asc' ? 1 : -1;
+  const shownName = (entry: FolderOverviewEntry) => (entry.fileName ? entry.title : entry.name);
+  const byName = (a: FolderOverviewEntry, b: FolderOverviewEntry) =>
+    compareFileNames(shownName(a), shownName(b), order) || compareFileNames(a.name, b.name, order);
+  const modifiedOf = (entry: FolderOverviewEntry) => ('modified' in entry ? entry.modified : null);
+  const children = [...unlinkedFolders, ...files, ...assetsAndLinks].sort(
+    (a, b) =>
+      foldersFirst(a, b) ||
+      (key === 'modified'
+        ? sign * compareTimes(modifiedOf(a), modifiedOf(b)) || byName(a, b)
+        : sign * byName(a, b)),
+  );
 
   return {
     title: getFolderTitle(folderPath, pages, options.pageTitles),

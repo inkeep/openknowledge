@@ -1467,3 +1467,36 @@ test('Undo after renaming a folder and naming a page in it waits for the page, t
   await expect.poll(() => sentPaths('delete')).toEqual(['plans/Ideas.md']);
   expect(paths()).toEqual(['source.md', 'plans', 'plans/draft.md']);
 });
+
+test('a file extension typed over the selected part of Untitled.md replaces the suggested extension', async () => {
+  const { paths } = await openFilesWindow({ documents: ['source.md'] });
+  for (const name of ['README.md', 'data.csv', 'Node.js.md']) {
+    await toolbar('New file').click();
+    await nameFieldReady('Untitled.md');
+    await userEvent.keyboard(`${name}{Enter}`);
+    await expect.poll(paths).toContain(name);
+    await expect.poll(shownAddress).toBe(name);
+  }
+
+  const compose = async (text: string) => {
+    await cdp().send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+    await cdp().send('Input.insertText', { text });
+  };
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await compose('Notes');
+  await userEvent.keyboard('.');
+  await compose('md');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(paths).toContain('Notes.md');
+
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await userEvent.keyboard('source.md{Enter}');
+  await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+  await nameFieldReady('Untitled.md');
+});

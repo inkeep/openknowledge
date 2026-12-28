@@ -1085,15 +1085,7 @@ export function BottomComposer({
             onMenuOpenChange={showPicker}
             terminals={cliRows}
             unavailableTerminals={clisWithoutTerminal}
-            menuEmptyState={
-              <p className="px-2 py-1.5 text-sm text-muted-foreground" aria-live="polite">
-                {agentProbePending ? (
-                  <Trans>Checking for agents</Trans>
-                ) : (
-                  <Trans>No agents enabled</Trans>
-                )}
-              </p>
-            }
+            checkingForAgents={agentProbePending}
             menuAttributes={COMPOSER_PORTAL_ATTRIBUTES}
             triggerAriaLabel={t`Choose agent`}
             testIds={{

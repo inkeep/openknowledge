@@ -8,6 +8,7 @@ export interface HeldTreeRow<Row> {
 
 export interface HeldTreeRows<Row> {
   hold(row: Row): HeldTreeRow<Row>;
+  rows(): readonly Row[];
   useRows(): readonly Row[];
 }
 
@@ -35,6 +36,8 @@ export function heldTreeRows<Row>(): HeldTreeRows<Row> {
     };
   }
 
+  const rows = () => snapshot;
+
   return {
     hold(row) {
       const handle: HeldTreeRow<Row> = {
@@ -51,12 +54,9 @@ export function heldTreeRows<Row>(): HeldTreeRows<Row> {
       notify();
       return handle;
     },
+    rows,
     useRows() {
-      return useSyncExternalStore(
-        subscribe,
-        () => snapshot,
-        () => none,
-      );
+      return useSyncExternalStore(subscribe, rows, () => none);
     },
   };
 }

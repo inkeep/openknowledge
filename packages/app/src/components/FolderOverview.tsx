@@ -25,7 +25,6 @@ import {
   buildFolderOverviewData,
   entryTarget,
   type FolderOverviewEntry,
-  foldersFirst,
   listedFolderFiles,
 } from '@/components/folder-overview-data';
 import { NewItemDialog } from '@/components/NewItemDialog';
@@ -46,7 +45,6 @@ import { routeHref } from '@/lib/app-route';
 import { hashFromAssetPath, hashFromDocOrArtifactName, hashFromFolderPath } from '@/lib/doc-hash';
 import { showEditAccessRefusal } from '@/lib/edit-access-refusal';
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability';
-import { compareTimes } from '@/lib/time';
 import { useUploadLimits } from '@/lib/upload-limits-store';
 import { useSettingValue } from '@/settings/root/use-setting';
 
@@ -55,30 +53,6 @@ type SortDir = 'asc' | 'desc';
 
 function formatRelativeDate(iso: string, locale: string, now: number): string {
   return timeBefore(iso, locale, now, { within: 30 * 24 * 60 * 60 * 1000 }) ?? '—';
-}
-
-function sortEntries(
-  entries: FolderOverviewEntry[],
-  key: SortKey,
-  dir: SortDir,
-): FolderOverviewEntry[] {
-  return [...entries].sort((a, b) => {
-    const byKind = foldersFirst(a, b);
-    if (byKind !== 0) return byKind;
-    let cmp = 0;
-    switch (key) {
-      case 'name':
-        cmp = a.title.localeCompare(b.title) || a.name.localeCompare(b.name);
-        break;
-      case 'modified': {
-        const aM = 'modified' in a ? a.modified : null;
-        const bM = 'modified' in b ? b.modified : null;
-        cmp = compareTimes(aM, bM);
-        break;
-      }
-    }
-    return dir === 'asc' ? cmp : -cmp;
-  });
 }
 
 function entryHref(entry: FolderOverviewEntry): string | undefined {
@@ -186,6 +160,7 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
   const { folderPaths, loading, pages, pageTitles, pageMeta } = pageList;
   const uploads = usePendingUploadSources();
   const showHiddenFiles = useSettingValue('files.showHidden');
+  const nameOrder = useSettingValue('files.nameOrder');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const { canEdit } = useDocumentAccess();
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -248,8 +223,8 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
     folderPaths,
     files: fileRows.documents,
     showHiddenFiles,
+    sort: { key: sortKey, direction: sortDir, nameOrder },
   });
-  const sorted = sortEntries(data.children, sortKey, sortDir);
   const heading = data.title || (folderPath === '' ? t`All files` : data.title);
 
   function handleSort(key: SortKey) {
@@ -320,8 +295,8 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sorted.length ? (
-                  sorted.map((entry) => {
+                {data.children.length ? (
+                  data.children.map((entry) => {
                     const uploadStatus =
                       entry.kind === 'asset' ? uploadStatuses.get(entry.treePath) : undefined;
                     return (

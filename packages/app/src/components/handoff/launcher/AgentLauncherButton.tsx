@@ -52,11 +52,7 @@ export function AgentLauncherButton({
       {...agentSplitButtonMenu(launcher)}
       unavailableTerminals={unavailableTerminals}
       onOpenSettings={configureAgents}
-      menuEmptyState={
-        <p className="px-2 py-1.5 text-muted-foreground text-sm">
-          <Trans>No agents enabled</Trans>
-        </p>
-      }
+      checkingForAgents={!launcher.probeSettled}
       triggerAriaLabel={t`Choose agent`}
       testIds={testIds}
     />

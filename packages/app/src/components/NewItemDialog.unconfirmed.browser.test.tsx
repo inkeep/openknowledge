@@ -7,7 +7,10 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { cancelRenameFocusIntent } from '@/editor/rename-focus-intent';
+import { claimArrivalEditorFocus } from '@/lib/arrival-editor-focus';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -45,6 +48,7 @@ const HOSTS: readonly Host[] = [
 ];
 
 let createRequests = 0;
+let mayAnswer = Promise.resolve();
 const onCreated = vi.fn();
 const onOpenChange = vi.fn<(open: boolean) => void>();
 
@@ -67,6 +71,7 @@ function Dialog() {
 
 beforeEach(() => {
   createRequests = 0;
+  mayAnswer = Promise.resolve();
   onCreated.mockClear();
   onOpenChange.mockClear();
   addPage.mockClear();
@@ -93,6 +98,7 @@ describe.each(HOSTS)('$name', (host) => {
       vi.fn(async (input: RequestInfo | URL) => {
         if (!host.isCreate(input)) throw new Error(`Unexpected request: ${String(input)}`);
         createRequests++;
+        await mayAnswer;
         return host.answer();
       }),
     );
@@ -126,6 +132,26 @@ describe.each(HOSTS)('$name', (host) => {
       '[data-slot="toast-viewport"] [data-slot="notice-card"]',
     );
     expect(notice && within(notice).queryByRole('button', { name: 'Close toast' })).not.toBeNull();
+  });
+
+  test('still says so when Escape has closed the dialog before the answer', async () => {
+    const dismissed = Promise.withResolvers<void>();
+    mayAnswer = dismissed.promise;
+    renderWithI18n(
+      <>
+        <Dialog />
+        <BaseToaster />
+      </>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Create' }));
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('dialog', { name: /new file/i })).not.toBeInTheDocument();
+    dismissed.resolve();
+
+    await expect
+      .poll(() => shownNotices().map(({ title }) => title))
+      .toEqual(['Your page may already be created. Check Files before trying again.']);
   });
 });
 
@@ -204,12 +230,14 @@ test.each([
     await userEvent.fill(input, 'aux/plan');
     await userEvent.click(create);
     expect(await screen.findByText(/Windows reserves/)).toBeTruthy();
+    expect(document.activeElement).toBe(input);
     expect(calls).toHaveLength(0);
     await userEvent.fill(input, typed);
     expect(status.textContent).toMatch(preview);
     await userEvent.click(create);
     const alert = await within(screen.getByRole('dialog')).findByRole('alert');
     expect(alert.textContent).toBe('File already exists.');
+    expect(document.activeElement).toBe(input);
     expect(calls).toHaveLength(1);
     expect(await calls[0]?.json()).toMatchObject({ path });
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -231,6 +259,33 @@ test('a new file the server stores under another name closes the dialog and open
   await userEvent.click(await screen.findByRole('button', { name: 'Create' }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith('notes/plan 2.md'));
+  expect(claimArrivalEditorFocus(getBrainScope().brainPath, 'notes/plan 2.md')).not.toBeNull();
+  cancelRenameFocusIntent();
   expect(decodeURIComponent(window.location.hash)).toBe('#/notes/plan 2.md');
   expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+test('a create answered after switching brains does not open or focus the old page', async () => {
+  const original = getBrainScope();
+  onTestFinished(() => switchBrainScope(original));
+  const reply = Promise.withResolvers<Response>();
+  const posted = Promise.withResolvers<void>();
+  setBrainRuntime(true);
+  vi.stubGlobal('fetch', () => {
+    posted.resolve();
+    return reply.promise;
+  });
+  renderWithI18n(<Dialog />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Create' }));
+  await posted.promise;
+  expect(screen.getByRole('button', { name: 'Creating' })).toBeTruthy();
+  await act(async () => {
+    switchBrainScope({ brainPath: '/other' });
+    reply.resolve(Response.json({ document: documentItem('notes/plan.md') }, { status: 201 }));
+  });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Creating' })).toBeNull());
+  expect(onCreated).not.toHaveBeenCalled();
+  expect(addPage).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(claimArrivalEditorFocus('/other', 'notes/plan.md')).toBeNull();
 });
