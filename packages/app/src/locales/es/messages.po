@@ -3839,6 +3839,9 @@ msgstr "Los cambios se guardaron, pero OpenKnowledge no pudo confirmar la conexi
 msgid "Changing role"
 msgstr "Cambiando función"
 
+msgid "Chart"
+msgstr "Gráfico"
+
 msgid "Chat history"
 msgstr "Historial de chats"
 
@@ -6054,6 +6057,9 @@ msgstr "Espacio de trabajo actual"
 
 msgid "Custom display text"
 msgstr "Texto personalizado"
+
+msgid "Custom SVG"
+msgstr "SVG personalizado"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "Personaliza tu experiencia en OpenKnowledge."
@@ -15298,6 +15304,9 @@ msgstr "Empieza cuando termine la configuración."
 
 msgid "Startup and background"
 msgstr "Inicio y segundo plano"
+
+msgid "Stat cards"
+msgstr "Tarjetas de estadísticas"
 
 msgid "Status"
 msgstr "Estado"

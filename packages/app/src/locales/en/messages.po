@@ -3839,6 +3839,9 @@ msgstr "Changes were saved, but OpenKnowledge could not confirm a connection to 
 msgid "Changing role"
 msgstr "Changing role"
 
+msgid "Chart"
+msgstr "Chart"
+
 msgid "Chat history"
 msgstr "Chat history"
 
@@ -6054,6 +6057,9 @@ msgstr "Current workspace"
 
 msgid "Custom display text"
 msgstr "Custom display text"
+
+msgid "Custom SVG"
+msgstr "Custom SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "Customize your OpenKnowledge experience."
@@ -15298,6 +15304,9 @@ msgstr "Starts once setup finishes."
 
 msgid "Startup and background"
 msgstr "Startup and background"
+
+msgid "Stat cards"
+msgstr "Stat cards"
 
 msgid "Status"
 msgstr "Status"

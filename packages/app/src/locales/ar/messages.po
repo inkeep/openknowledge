@@ -3839,6 +3839,9 @@ msgstr "تم حفظ التغييرات، لكن تعذّر على OpenKnowledge 
 msgid "Changing role"
 msgstr "جارٍ تغيير الدور"
 
+msgid "Chart"
+msgstr "مخطط"
+
 msgid "Chat history"
 msgstr "سجل الدردشة"
 
@@ -6054,6 +6057,9 @@ msgstr "مساحة العمل الحالية"
 
 msgid "Custom display text"
 msgstr "نص عرض مخصص"
+
+msgid "Custom SVG"
+msgstr "SVG مخصص"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "خصّص تجربتك في OpenKnowledge."
@@ -15298,6 +15304,9 @@ msgstr "يبدأ عند انتهاء الإعداد."
 
 msgid "Startup and background"
 msgstr "بدء التشغيل والعمل في الخلفية"
+
+msgid "Stat cards"
+msgstr "بطاقات الإحصاءات"
 
 msgid "Status"
 msgstr "الحالة"

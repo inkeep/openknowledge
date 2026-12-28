@@ -4,7 +4,14 @@ import { type Editor, Extension } from '@tiptap/core';
 import { type EditorState, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { applySlashCommandItem } from '../slash-command/apply-item';
-import { filterItems, getSlashCommandItems, type SlashCommandItem } from '../slash-command/items';
+import {
+  filterItems,
+  getSlashCommandItems,
+  itemLabels,
+  itemNames,
+  nameKey,
+  type SlashCommandItem,
+} from '../slash-command/items';
 import { SlashCommandMenu } from '../slash-command/SlashCommandMenu';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { isSelectionInTableCell } from '../table-cell-context';
@@ -24,13 +31,14 @@ export interface SlashCommandOptions {
 }
 
 function leadWithNamedItem(items: SlashCommandItem[], query: string): SlashCommandItem[] {
-  const typed = query.toLowerCase();
-  const begins = (name: string) => name.toLowerCase().startsWith(typed);
+  const typed = nameKey(query);
+  const begins = (name: string) => nameKey(name).startsWith(typed);
   const named =
-    items.find(({ label }) => label.toLowerCase() === typed) ??
-    items.find(({ label, aliases = [] }) =>
-      [label, ...label.split(' '), ...aliases].some(begins),
+    items.find((item) => itemLabels(item).some((label) => nameKey(label) === typed)) ??
+    items.find((item) =>
+      itemLabels(item).some((label) => begins(label) || label.split(' ').some(begins)),
     ) ??
+    items.find(({ aliases }) => aliases?.some(begins)) ??
     items.find(({ name }) => begins(name));
   if (named === undefined) return items;
   const rank = (item: SlashCommandItem) => {
@@ -115,7 +123,9 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
       insideEditorPane: true,
       allowedPrefixes: [...SUGGESTION_TRIGGER_PREFIXES],
       match: createTriggerMatcher(SLASH_TRIGGER_CHARS, (typed) =>
-        offered(typed).some(({ label }) => label.toLowerCase().startsWith(typed.toLowerCase())),
+        offered(typed).some((item) =>
+          itemNames(item).some((name) => nameKey(name).startsWith(nameKey(typed))),
+        ),
       ),
       allow: suggestionAllow,
       menu: (props) => createElement(SlashCommandMenu, { ...props, categoryLabels }),

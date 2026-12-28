@@ -3839,6 +3839,9 @@ msgstr "Perubahan telah disimpan, tetapi OpenKnowledge tidak dapat memastikan ko
 msgid "Changing role"
 msgstr "Mengubah peran"
 
+msgid "Chart"
+msgstr "Bagan"
+
 msgid "Chat history"
 msgstr "Riwayat chat"
 
@@ -6054,6 +6057,9 @@ msgstr "Ruang kerja saat ini"
 
 msgid "Custom display text"
 msgstr "Teks tampilan khusus"
+
+msgid "Custom SVG"
+msgstr "SVG khusus"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "Sesuaikan pengalaman OpenKnowledge Anda."
@@ -15298,6 +15304,9 @@ msgstr "Dimulai setelah penyiapan selesai."
 
 msgid "Startup and background"
 msgstr "Mulai dan latar belakang"
+
+msgid "Stat cards"
+msgstr "Kartu statistik"
 
 msgid "Status"
 msgstr "Status"

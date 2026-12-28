@@ -3839,6 +3839,9 @@ msgstr "Zmiany zostały zapisane, ale OpenKnowledge nie potwierdził połączeni
 msgid "Changing role"
 msgstr "Zmienianie roli"
 
+msgid "Chart"
+msgstr "Wykres"
+
 msgid "Chat history"
 msgstr "Historia czatu"
 
@@ -6054,6 +6057,9 @@ msgstr "Bieżący obszar roboczy"
 
 msgid "Custom display text"
 msgstr "Niestandardowy tekst wyświetlany"
+
+msgid "Custom SVG"
+msgstr "Niestandardowy SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "Dostosuj działanie OpenKnowledge."
@@ -15298,6 +15304,9 @@ msgstr "Zacznie działać po zakończeniu konfiguracji."
 
 msgid "Startup and background"
 msgstr "Uruchamianie i praca w tle"
+
+msgid "Stat cards"
+msgstr "Karty statystyk"
 
 msgid "Status"
 msgstr "Status"

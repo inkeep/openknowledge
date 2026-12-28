@@ -2,7 +2,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 
-const components = new Map<string, MessageDescriptor>([
+export const componentNames: ReadonlyMap<string, MessageDescriptor> = new Map([
   ['Callout', msg`Callout`],
   ['Image', msg`Image`],
   ['Video', msg`Video`],
@@ -20,7 +20,7 @@ const components = new Map<string, MessageDescriptor>([
 
 export function usePropertyComponentName(name: string): string {
   const { t } = useLingui();
-  const message = components.get(name);
+  const message = componentNames.get(name);
   return message ? t(message) : name;
 }
 

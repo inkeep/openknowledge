@@ -46,6 +46,8 @@ export interface SlashCommandItem {
 
   label: string;
 
+  englishLabel?: string;
+
   icon: React.ComponentType<{ className?: string }>;
 
   category: string;
@@ -408,13 +410,24 @@ export function getSlashCommandItems(): SlashCommandItem[] {
   ];
 }
 
+export function itemLabels({ label, englishLabel }: SlashCommandItem): string[] {
+  return englishLabel === undefined ? [label] : [label, englishLabel];
+}
+
+export function itemNames(item: SlashCommandItem): string[] {
+  return [...itemLabels(item), item.name.replace(/([a-z])([A-Z\d])/g, '$1 $2')];
+}
+
+export function nameKey(text: string): string {
+  return text.toLowerCase().replaceAll('’', "'");
+}
+
 export function filterItems(items: SlashCommandItem[], query: string): SlashCommandItem[] {
   if (!query) return items;
-  const lower = query.toLowerCase();
-  return items.filter(
-    (item) =>
-      item.label.toLowerCase().includes(lower) ||
-      item.name.toLowerCase().includes(lower) ||
-      item.aliases?.some((a) => a.toLowerCase().includes(lower)),
+  const typed = nameKey(query);
+  return items.filter((item) =>
+    [...itemNames(item), item.name, ...(item.aliases ?? [])].some((name) =>
+      nameKey(name).includes(typed),
+    ),
   );
 }

@@ -3839,6 +3839,9 @@ msgstr "更改已保存，但 OpenKnowledge 无法确认与 {handoffLabel} 的�
 msgid "Changing role"
 msgstr "正在更改角色"
 
+msgid "Chart"
+msgstr "图表"
+
 msgid "Chat history"
 msgstr "聊天记录"
 
@@ -6054,6 +6057,9 @@ msgstr "当前工作区"
 
 msgid "Custom display text"
 msgstr "自定义显示文本"
+
+msgid "Custom SVG"
+msgstr "自定义 SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "自定义你的 OpenKnowledge 使用体验。"
@@ -15298,6 +15304,9 @@ msgstr "设置完成后开始。"
 
 msgid "Startup and background"
 msgstr "启动与后台运行"
+
+msgid "Stat cards"
+msgstr "统计卡片"
 
 msgid "Status"
 msgstr "状态"

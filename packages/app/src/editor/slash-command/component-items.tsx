@@ -7,6 +7,7 @@ import { CopyPlus, ExternalLink, FileUp, Hash, Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { openFilePicker } from '@/lib/file-picker';
+import { componentNames } from '../components/property-labels';
 import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
@@ -477,6 +478,8 @@ export function getComponentItems(): SlashCommandItem[] {
   );
 
   const descriptorItems = descriptors.map((desc) => {
+    const englishLabel = desc.displayName ?? desc.name;
+    const message = componentNames.get(englishLabel);
     const config = PREVIEW_CONFIG[desc.name];
     const Component = desc.Component;
     const preview: SlashCommandItem['preview'] = config
@@ -490,7 +493,8 @@ export function getComponentItems(): SlashCommandItem[] {
 
     return {
       name: `component-${desc.name}`,
-      label: desc.displayName ?? desc.name,
+      label: message ? t(message) : englishLabel,
+      englishLabel,
       icon: resolveIcon(desc.icon),
       category: desc.category ?? 'content',
       command: createInsertCommand(desc),

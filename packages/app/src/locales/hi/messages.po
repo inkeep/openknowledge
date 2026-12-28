@@ -3839,6 +3839,9 @@ msgstr "बदलाव सहेज दिए गए हैं, लेकिन
 msgid "Changing role"
 msgstr "भूमिका बदली जा रही है"
 
+msgid "Chart"
+msgstr "चार्ट"
+
 msgid "Chat history"
 msgstr "चैट का इतिहास"
 
@@ -6054,6 +6057,9 @@ msgstr "वर्तमान कार्यक्षेत्र"
 
 msgid "Custom display text"
 msgstr "कस्टम प्रदर्शित पाठ"
+
+msgid "Custom SVG"
+msgstr "कस्टम SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "अपने OpenKnowledge अनुभव को अनुकूलित करें।"
@@ -15298,6 +15304,9 @@ msgstr "सेटअप पूरा होने पर शुरू होग�
 
 msgid "Startup and background"
 msgstr "स्टार्टअप और बैकग्राउंड"
+
+msgid "Stat cards"
+msgstr "आँकड़ों के कार्ड"
 
 msgid "Status"
 msgstr "स्थिति"

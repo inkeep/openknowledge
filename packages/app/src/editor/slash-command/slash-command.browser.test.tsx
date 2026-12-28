@@ -139,6 +139,28 @@ test('the sections of the slash menu are named in the language of the app', asyn
     .toEqual(['Bloques básicos', 'Insertar', 'Componentes', 'Multimedia', 'Contenido insertado']);
 });
 
+test.each([
+  ['es', 'imagen', 'Imagen'],
+  ['es', 'im', 'Imagen'],
+  ['es', 'embed', 'Contenido incrustado'],
+  ['es', 'emb', 'Contenido incrustado'],
+  ['es', 'align block', 'Bloque de alineación'],
+  ['es', 'bloque de alineación', 'Bloque de alineación'],
+  ['es', 'gráfico', 'Gráfico'],
+  ['es', 'stat cards', 'Tarjetas de estadísticas'],
+  ['es', 'heading 2', 'Encabezado 2'],
+  ['es', 'code block', 'Bloque de código'],
+  ['fr', "bloc d'alignement", 'Bloc d’alignement'],
+] as const)('in %s, /%s selects %s', async (locale, query, label) => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate(locale);
+  await openPage();
+
+  await userEvent.keyboard(`/${query}`);
+
+  await expect.element(page.getByRole('option', { selected: true })).toHaveAccessibleName(label);
+});
+
 test('a command picked with Enter, Tab or the mouse replaces what was typed for it', async () => {
   const { editor } = await openPage('hello world');
 

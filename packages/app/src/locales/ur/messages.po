@@ -3839,6 +3839,9 @@ msgstr "تبدیلیاں محفوظ ہو گئیں، لیکن OpenKnowledge {hand
 msgid "Changing role"
 msgstr "کردار تبدیل کیا جا رہا ہے"
 
+msgid "Chart"
+msgstr "چارٹ"
+
 msgid "Chat history"
 msgstr "چیٹ کی سرگزشت"
 
@@ -6054,6 +6057,9 @@ msgstr "موجودہ ورک اسپیس"
 
 msgid "Custom display text"
 msgstr "حسبِ ضرورت ظاہری متن"
+
+msgid "Custom SVG"
+msgstr "حسبِ ضرورت SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "اپنے OpenKnowledge تجربے کو اپنی پسند کے مطابق بنائیں۔"
@@ -15298,6 +15304,9 @@ msgstr "ترتیب مکمل ہونے پر شروع ہوگا۔"
 
 msgid "Startup and background"
 msgstr "آغاز اور پس منظر"
+
+msgid "Stat cards"
+msgstr "اعداد و شمار کے کارڈ"
 
 msgid "Status"
 msgstr "حالت"

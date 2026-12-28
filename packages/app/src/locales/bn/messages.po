@@ -3839,6 +3839,9 @@ msgstr "পরিবর্তনগুলি সংরক্ষিত হয়�
 msgid "Changing role"
 msgstr "ভূমিকা বদলানো হচ্ছে"
 
+msgid "Chart"
+msgstr "চার্ট"
+
 msgid "Chat history"
 msgstr "চ্যাটের ইতিহাস"
 
@@ -6054,6 +6057,9 @@ msgstr "বর্তমান ওয়ার্কস্পেস"
 
 msgid "Custom display text"
 msgstr "কাস্টম প্রদর্শিত লেখা"
+
+msgid "Custom SVG"
+msgstr "কাস্টম SVG"
 
 msgid "Customize your OpenKnowledge experience."
 msgstr "আপনার OpenKnowledge অভিজ্ঞতা নিজের মতো সাজান।"
@@ -15298,6 +15304,9 @@ msgstr "সেটআপ শেষ হলে শুরু হবে।"
 
 msgid "Startup and background"
 msgstr "চালু হওয়া ও ব্যাকগ্রাউন্ড"
+
+msgid "Stat cards"
+msgstr "পরিসংখ্যান কার্ড"
 
 msgid "Status"
 msgstr "অবস্থা"
