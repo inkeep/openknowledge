@@ -12,6 +12,7 @@ import type {
   DocRestoreRefusal,
   DocRestoreState,
   DocTombstone,
+  ReadPage,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { foldCatalogName, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { hashCommentBody, PRESERVE_ORIGINAL_BODY_HASH } from '../../comment-body.ts';
@@ -214,6 +215,21 @@ export function sqlIdHolder(
   return deletedAs === undefined
     ? undefined
     : { docId, epoch: doc.current_epoch, deletedAs: storedDocumentPath(deletedAs) };
+}
+
+export function sqlDocGoneFrom(
+  conn: BrainTransaction,
+  brainId: string,
+  { path, epoch }: ReadPage,
+): DocId | undefined {
+  const [doc] = conn.query<{ doc_id: string }>(
+    `SELECT d.doc_id FROM catalog_events e JOIN docs d ON d.doc_id = e.doc_id
+      WHERE e.brain_id = $1 AND e.from_name = $2 AND e.doc_id IS NOT NULL
+        AND e.op IN ('rename', 'delete') AND d.current_epoch = $3
+      LIMIT 1`,
+    [brainId, path, epoch],
+  ).rows;
+  return doc && parseDocId(doc.doc_id);
 }
 
 export interface CarriedDocMove {

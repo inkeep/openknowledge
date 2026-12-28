@@ -353,6 +353,16 @@ export interface LinkTreeRefusal {
   readonly storedSymlinkId?: string;
 }
 
+export interface ReadPage {
+  readonly path: string;
+  readonly epoch: string;
+}
+
+export interface GonePage {
+  readonly from: string;
+  readonly now: DocumentPath | undefined;
+}
+
 export interface DocRegistry {
   readonly capabilities: DocRegistryCapabilities;
 
@@ -455,6 +465,9 @@ export interface DocRegistry {
   ): Promise<DocCreateResult>;
 
   currentEpochForPath?(path: DocumentPath): string | undefined;
+
+  pagesGoneFrom?(pages: readonly ReadPage[]): Promise<readonly GonePage[]>;
+
   createSeeded?(
     path: DocumentPath,
     attribution: DocMutationAttribution,

@@ -74,6 +74,7 @@ import {
   type FolderNode,
   foldAssetName,
   foldCatalogName,
+  type GonePage,
   getLogger,
   incrementCatalogMutationFenceRejected,
   isSystemDoc,
@@ -82,6 +83,7 @@ import {
   type LinkTreeRefusal,
   nextAvailableDuplicateAssetPath,
   parseDocId,
+  type ReadPage,
   type RecordedTimes,
   type ReleasedStoredObject,
   type ResolvePathResult,
@@ -185,6 +187,7 @@ import {
   sqlDeletedDoc,
   sqlDeleteSubtree,
   sqlDeleteSymlink,
+  sqlDocGoneFrom,
   sqlDocRestoreRefusedAsArchived,
   sqlIdHolder,
   sqlLiveAssetContent,
@@ -741,6 +744,21 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   currentEpochForPath(path: DocumentPath): string | undefined {
     return this.replica.resolveDoc(path)?.currentEpoch;
+  }
+
+  async pagesGoneFrom(pages: readonly ReadPage[]): Promise<readonly GonePage[]> {
+    const gone = pages.filter(
+      ({ path }) => this.currentEpochForPath(storedDocumentPath(path)) === undefined,
+    );
+    if (gone.length === 0) return [];
+    return this.db.transaction(
+      (conn) =>
+        gone.flatMap((page) => {
+          const docId = sqlDocGoneFrom(conn, this.brainId, page);
+          return docId === undefined ? [] : [{ from: page.path, now: this.pathForId(docId) }];
+        }),
+      { mode: 'deferred' },
+    );
   }
 
   list(): readonly DocumentPath[] {

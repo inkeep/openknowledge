@@ -32,8 +32,10 @@ import type {
   AssetStore,
   CollaborationPersistence,
   CommittedCommand,
+  DocRegistry,
   ExecCatalogPlan,
   ExecCatalogRequest,
+  GonePage,
   ResidentDocuments,
   StagedWriteFlash,
   StorageProviders,
@@ -195,6 +197,7 @@ export interface ExecCallDeps {
   readonly adviseOnRunner?: boolean;
   readonly commit: StagedCommitDeps;
   readonly findCommittedCommand: NonNullable<CollaborationPersistence['findCommittedCommand']>;
+  readonly pagesGoneFrom?: DocRegistry['pagesGoneFrom'];
   readonly views: ConnectionViews;
   readonly queue: ExecQueue;
   readonly advise: AdviseDocument;
@@ -275,6 +278,7 @@ export type ExecCallOutcome =
       readonly kind: 'ran';
       readonly run: StagedCommand;
       readonly report: ExecReport;
+      readonly gonePages?: readonly (GonePage & { readonly remade: boolean })[];
       readonly waiting?: ReadonlyMap<DocumentPath, AgentWriteSettle>;
     };
 
@@ -313,6 +317,29 @@ function commandInputDigest(request: ExecCallRequest): string | undefined {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   if (cwd === BRAIN_ROOT && base.length === 0) return stdin;
   return textDigest(JSON.stringify([stdin ?? null, cwd, base]));
+}
+
+async function pagesGoneSinceRead(
+  pagesGoneFrom: ExecCallDeps['pagesGoneFrom'],
+  base: ExecCallRequest['base'],
+  missed: readonly string[],
+  { wrote, movedDocs }: StagedCommand['changes'],
+) {
+  const used = new Set([...missed, ...wrote.map(({ path }) => path)]);
+  const read = [...used].flatMap((path) => {
+    const epoch = base?.get(path)?.epoch;
+    return epoch === undefined ? [] : [{ path, epoch }];
+  });
+  if (read.length === 0 || pagesGoneFrom === undefined) return [];
+  const gone = await pagesGoneFrom(read).catch((error: unknown): GonePage[] => {
+    log.warn({ err: error }, 'exec could not look up where pages read earlier are now');
+    return [];
+  });
+  const changed = new Set([...wrote.map(({ path }) => path), ...movedDocs.map(({ from }) => from)]);
+  const created = new Set(wrote.flatMap(({ op, path }) => (op === 'create' ? [path] : [])));
+  return gone
+    .filter(({ now }) => now === undefined || !changed.has(now))
+    .map((page) => ({ ...page, remade: created.has(page.from) }));
 }
 
 export async function runExecShellAndSave(
@@ -400,6 +427,12 @@ export async function runExecShellAndSave(
   if (literalShare !== undefined) traced.span?.set({ exec_search_literal: literalShare });
   const savedAndReported = async (): Promise<ExecCallOutcome> => {
     if (run.refusal) return { kind: 'refused', run };
+    const gonePages = await pagesGoneSinceRead(
+      deps.pagesGoneFrom,
+      request.base,
+      missed ?? [],
+      run.changes,
+    );
     const [written] = run.changes.documents;
     let writing = false;
     const writes = stagesWrites(run.changes);
@@ -510,6 +543,7 @@ export async function runExecShellAndSave(
     return {
       kind: 'ran',
       run: ran,
+      gonePages,
       ...(waiting === undefined ? {} : { waiting }),
       report:
         links === undefined
@@ -582,6 +616,7 @@ export function brainExecDeps(
   const registry = storage?.docRegistry;
   const persistence = storage?.collaborationPersistence;
   const catalogSnapshot = registry?.catalogSnapshot;
+  const pagesGoneFrom = registry?.pagesGoneFrom;
   const runExecCommit = registry?.runExecCommit;
   const releaseStoredObjects = registry?.releaseStoredObjects;
   const { replayStoredState, recentlyWrittenDocs, commitStagedWrites, findCommittedCommand } =
@@ -706,6 +741,9 @@ export function brainExecDeps(
             ...(releaseStoredFiles === undefined ? {} : { releaseStoredFiles }),
           }),
     },
+    ...(pagesGoneFrom === undefined
+      ? {}
+      : { pagesGoneFrom: (pages) => pagesGoneFrom.call(registry, pages) }),
     findCommittedCommand: (session, principal, command, since, stdinDigest) =>
       findCommittedCommand.call(persistence, session, principal, command, since, stdinDigest),
     views: new ConnectionViews(),

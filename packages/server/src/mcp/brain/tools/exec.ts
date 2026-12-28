@@ -510,6 +510,38 @@ function reportNotices(
   return notices;
 }
 
+function goneNotices(
+  gonePages: Extract<ExecCallOutcome, { readonly kind: 'ran' }>['gonePages'] = [],
+): Notice[] {
+  return [true, false].flatMap((remade) => {
+    const pages = gonePages.filter((page) => page.remade === remade);
+    const deleted = pages.flatMap(({ from, now }) => (now === undefined ? [from] : []));
+    const moves = pages.flatMap(({ from, now }) =>
+      now === undefined
+        ? []
+        : [
+            `${escapeNameForDisplay(brainPath(from))} is now ${escapeNameForDisplay(brainPath(now))}`,
+          ],
+    );
+    const notices: Notice[] = [];
+    if (moves.length > 0)
+      notices.push({
+        code: 'page_moved_since_read',
+        detail: `Renamed or moved since the version you passed in \`base\`: ${moves.join(', ')}. ${
+          remade
+            ? 'This command made a separate file at the old path. Make your change at the new path, then delete the file at the old path if it is not needed.'
+            : 'Read or change it at the new path.'
+        }`,
+      });
+    if (deleted.length > 0)
+      notices.push({
+        code: 'page_deleted_since_read',
+        detail: `Deleted since the version you passed in \`base\`: ${listPaths(deleted)}.${remade ? ' This command made a new file there.' : ''}`,
+      });
+    return notices;
+  });
+}
+
 function wroteEntries(entries: StagedChanges['wrote']): ExecToolResult['wrote'] {
   return entries.map((entry) => ({
     ...entry,
@@ -583,6 +615,7 @@ function resultOf(
             detail: `${listPaths(pages.map(([path]) => path))}: ${SAVE_HELD_TITLE} ${detail}`,
           }),
         ),
+        ...goneNotices(outcome.gonePages),
         ...readNotices(run.assetReads),
         ...reportNotices(report, enriched.omitted, advised.omitted, actionRefusal),
       ];

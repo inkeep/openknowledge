@@ -50,6 +50,8 @@ export const WARNING_CODES = [
   'file_read_failed',
   'file_not_copied',
   'page_save_held',
+  'page_moved_since_read',
+  'page_deleted_since_read',
   'file_not_delivered',
   'files_read_omitted',
   'site_asset_unavailable',
@@ -148,6 +150,9 @@ export const WARNING_CODE_MEANINGS = {
   file_read_failed: 'A file could not be read',
   file_not_copied: 'A file could not be copied',
   page_save_held: 'The page changed but its file save is unconfirmed. Do not repeat the write',
+  page_moved_since_read:
+    'A page you read was renamed or moved since. The detail names its new path',
+  page_deleted_since_read: 'A page you read was deleted since',
   file_not_delivered: 'A file could not be delivered',
   files_read_omitted: 'Files past the read limit were left out',
   site_asset_unavailable: 'A file the page links to could not be published',

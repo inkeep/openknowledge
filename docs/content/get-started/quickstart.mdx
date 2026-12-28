@@ -25,6 +25,8 @@ Download the installer for your platform. On a Mac, you need Apple Silicon and m
 <Callout type="info" title="Linux">
   Open the app from your desktop menu or run `openknowledge` in a desktop terminal. Over SSH or without a display, this starts a server in the current folder instead.
 
+  To reach that server from your own computer, forward the port in the address it prints, for example `ssh -L 42179:localhost:42179 <machine>`, and open the address in your own browser. See [Open a brain on another machine](/docs/reference/cli#open-over-ssh).
+
   On Arch Linux, the community maintains [`openknowledge-bin`](https://aur.archlinux.org/packages/openknowledge-bin). It updates through pacman. We don't test this package.
 </Callout>
 

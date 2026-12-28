@@ -330,7 +330,9 @@ describe('components whose content lives in their own module', () => {
 
   test('the verify block keeps the prompt and names the subject', () => {
     const md = serialize('<VerifyExec subject="Claude Code" />');
-    expect(md).toContain('> List the first 5 documents you come across in this brain.');
+    expect(md).toContain(
+      "> Use OpenKnowledge to list the first 5 documents in this brain. If you can't reach OpenKnowledge, say so and don't read the folder instead.",
+    );
     expect(md).toContain('Claude Code should call the OpenKnowledge `exec` tool');
   });
 
@@ -343,7 +345,7 @@ describe('components whose content lives in their own module', () => {
   test('a subject that spans lines still leaves the prompt as one blockquote', () => {
     const md = serialize('<VerifyExec subject="The\nagent" />');
     expect(md).toContain(
-      '> List the first 5 documents you come across in this brain.\n\nThe agent should call',
+      "> Use OpenKnowledge to list the first 5 documents in this brain. If you can't reach OpenKnowledge, say so and don't read the folder instead.\n\nThe agent should call",
     );
   });
 });
@@ -485,7 +487,7 @@ describe('the docs corpus through the real registry', () => {
     expect(embedding.length).toBeGreaterThan(5);
     for (const page of embedding) {
       expect(output.get(page.slug), page.slug).toContain(
-        '> List the first 5 documents you come across in this brain.',
+        "> Use OpenKnowledge to list the first 5 documents in this brain. If you can't reach OpenKnowledge, say so and don't read the folder instead.",
       );
     }
   });
