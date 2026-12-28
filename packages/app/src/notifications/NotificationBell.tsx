@@ -63,6 +63,7 @@ export function NotificationBell({ inbox }: { readonly inbox: HostedWorkspaceInb
   return (
     <Tooltip>
       <InboxPopover
+        inbox={inbox}
         open={open}
         onOpenChange={setOpen}
         label={t`Inbox`}

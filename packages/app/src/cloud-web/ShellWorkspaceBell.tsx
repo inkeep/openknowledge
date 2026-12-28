@@ -111,6 +111,11 @@ function WorkspaceBell({
   return (
     <Tooltip>
       <InboxPopover
+        inbox={{
+          source: shellNotificationsSource(accountId),
+          workspaceId: workspace.workspaceId,
+          unread: unreadNotifications,
+        }}
         open={open}
         onOpenChange={setOpen}
         label={t`Inbox for ${workspaceName}`}

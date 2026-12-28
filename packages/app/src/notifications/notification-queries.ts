@@ -23,6 +23,7 @@ import { useEffect } from 'react';
 import { tabSessionId } from '@/editor/tab-identity';
 import { accountQueryPrefix } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
+import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { pagePollingState, pollWhileActive, subscribeToPollingResume } from '@/lib/page-polling';
 import { type InboxEntry, inboxEntries } from './inbox-entries';
@@ -210,22 +211,31 @@ export function initialWorkspaceUnreadCount(
   return { initialData: 0, initialDataUpdatedAt: counts.dataUpdatedAt };
 }
 
+async function readInboxPage(
+  source: NotificationsSource,
+  filter: InboxFilter,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<InboxPage> {
+  const startedAt = ++inboxReadOrder;
+  const api = await source.connect();
+  signal.throwIfAborted();
+  const answer = await api.list(
+    {
+      workspaceId: filter.workspaceId,
+      unread: filter.unread,
+      ...(cursor === null ? {} : { cursor }),
+      limit: INBOX_PAGE_SIZE,
+    },
+    { signal },
+  );
+  return { ...answer, startedAt };
+}
+
 export function inboxListOptions(source: NotificationsSource, filter: InboxFilter) {
   return infiniteQueryOptions({
     queryKey: notificationKeys(source.accountId).list(filter),
-    queryFn: async ({ pageParam, signal }): Promise<InboxPage> => {
-      const startedAt = ++inboxReadOrder;
-      const answer = await (await source.connect()).list(
-        {
-          workspaceId: filter.workspaceId,
-          unread: filter.unread,
-          ...(pageParam === null ? {} : { cursor: pageParam }),
-          limit: INBOX_PAGE_SIZE,
-        },
-        { signal },
-      );
-      return { ...answer, startedAt };
-    },
+    queryFn: ({ pageParam, signal }) => readInboxPage(source, filter, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     meta: { diagnostic: 'notification list' },
@@ -239,6 +249,73 @@ export function inboxListOptions(source: NotificationsSource, filter: InboxFilte
       };
     },
   });
+}
+
+const INTENT_FRESH_MS = 2_000;
+
+export function prefetchInbox(
+  client: QueryClient,
+  source: NotificationsSource,
+  filter: InboxFilter,
+) {
+  const options = inboxListOptions(source, filter);
+  const { queryKey } = options;
+  if (client.getQueryState(queryKey) !== undefined) return;
+
+  const keys = notificationKeys(source.accountId);
+  const brainCount = () => client.getQueryData<number>(keys.unreadCount(filter.workspaceId));
+  const shellCount = () =>
+    client.getQueryData<UnreadCounts>(keys.unreadCounts(filter.workspaceId))?.workspace;
+  const initialBrainCount = brainCount();
+  const initialShellCount = shellCount();
+  const expires = Date.now() + INTENT_FRESH_MS;
+  let opened = false;
+  void client
+    .infiniteQuery({
+      ...options,
+      select: undefined,
+      gcTime: INTENT_FRESH_MS,
+      queryFn: async ({ signal, pageParam }) => {
+        const page = await readInboxPage(source, filter, pageParam, signal);
+        signal.throwIfAborted();
+        const mismatched = page.items.some(
+          (item) =>
+            item.workspaceId !== filter.workspaceId || (filter.unread && item.readAt !== null),
+        );
+        if (
+          mismatched ||
+          client.getQueryState(queryKey)?.isInvalidated ||
+          page.items.length === 0 ||
+          initialBrainCount !== brainCount() ||
+          initialShellCount !== shellCount()
+        ) {
+          if (opened) void client.resetQueries({ queryKey, exact: true });
+          else discard();
+          signal.throwIfAborted();
+        }
+        return page;
+      },
+      retry: (count, error) => opened && retryTransientOnceWhileOnline(count, error),
+    })
+    .catch(() => {});
+
+  const query = client.getQueryCache().find({ queryKey });
+  function discard() {
+    client.removeQueries({
+      queryKey,
+      exact: true,
+      type: 'inactive',
+      predicate: (candidate) => candidate === query,
+    });
+  }
+  return {
+    discard,
+    open() {
+      opened = true;
+      if (Date.now() >= expires || query?.state.isInvalidated || query?.state.status === 'error')
+        discard();
+    },
+  };
 }
 
 const BRAIN_WORKSPACE_WITHOUT_ACCOUNT = ['inbox-lookup', 'brain-workspace', 'no-account'] as const;
@@ -431,7 +508,10 @@ function cachedReadCandidates(
 ): Map<string, NotificationItem> {
   const covers = coveredBy(read);
   const pages = queryClient
-    .getQueriesData<InboxPages>({ queryKey: notificationKeys(accountId).lists })
+    .getQueriesData<InboxPages>({
+      queryKey: notificationKeys(accountId).lists,
+      predicate: (query) => !query.state.isInvalidated || query.isActive(),
+    })
     .flatMap(([, data]) => data?.pages.map((page) => burst.pages.get(page.startedAt) ?? page) ?? [])
     .sort((left, right) => left.startedAt - right.startedAt);
   const candidates = new Map<string, NotificationItem>();

@@ -7,7 +7,7 @@ import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { COMMENT_REVEAL_WAIT_MS } from '@/comments/reveal-timing';
 import {
@@ -603,6 +603,242 @@ describe('the brain window bell', () => {
     expect(screen.queryByTestId('notification-bell')).toBeNull();
     expect(api.countRequests.length).toBe(0);
   });
+});
+
+describe('reading the inbox before opening it', () => {
+  const key = () =>
+    notificationKeys('account-sam').list({ workspaceId: WORKSPACE_ID, unread: true });
+  const subject = { kind: 'comment_thread', id: threadIdFor('intent') } as const;
+
+  beforeEach(async () => {
+    await commands.parkPointerOutsideViewport();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    openAsBrainPage();
+    setInboxUnreadOnly(true);
+    api.items = inboxRow({ subject });
+  });
+
+  async function bell() {
+    renderBell();
+    return screen.findByRole('button', { name: 'Inbox (1 unread)' });
+  }
+
+  test('keyboard focus starts only the remembered list and Enter shares the pending read', async () => {
+    const gate = heldResponse();
+    api.holdList = gate.hold;
+    const trigger = await bell();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(api.listRequests).toHaveLength(1));
+    expect(api.listRequests[0]).toEqual({
+      workspaceId: WORKSPACE_ID,
+      unread: true,
+      cursor: null,
+      limit: PAGE,
+      includeTotalCount: false,
+    });
+    expect(screen.queryByTestId('inbox-popover')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByText('Loading notifications')).toBeTruthy();
+    gate.release();
+    await entryRows();
+    expect(api.listRequests).toHaveLength(1);
+    expect(api.markReadBodies).toEqual([]);
+  });
+
+  test('a zero badge does not start a list on focus', async () => {
+    api.items = [];
+    renderBell();
+    const trigger = await screen.findByRole('button', { name: 'Inbox' });
+    await userEvent.tab();
+    expect(document.activeElement).toBe(trigger);
+    await settleRequests();
+    expect(api.listRequests).toEqual([]);
+    await userEvent.keyboard('{Enter}');
+    await screen.findByText("You're all caught up!");
+    expect(api.listRequests).toHaveLength(1);
+  });
+
+  test('a mouse pass and touch do not read', async () => {
+    const trigger = await bell();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    for (const pointerType of ['mouse', 'touch']) {
+      trigger.dispatchEvent(new PointerEvent('pointerover', { pointerType, bubbles: true }));
+      if (pointerType === 'mouse') {
+        await vi.advanceTimersByTimeAsync(50);
+        expect(api.listRequests).toEqual([]);
+        trigger.dispatchEvent(new PointerEvent('pointerout', { pointerType, bubbles: true }));
+      }
+    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    vi.useRealTimers();
+    expect(api.listRequests).toEqual([]);
+  });
+
+  test('dwelling warms one page without opening', async () => {
+    const trigger = await bell();
+    await page.getByTestId('notification-bell').hover();
+    await waitFor(() => expect(queryClient.getQueryState(key())?.status).toBe('success'));
+    expect(screen.queryByTestId('inbox-popover')).toBeNull();
+    await userEvent.click(trigger);
+    await entryRows();
+    expect(api.listRequests).toHaveLength(1);
+    expect(api.markReadBodies).toEqual([]);
+  });
+
+  test.each(['empty', 'invalidated', 'count change'])(
+    'a late %s answer after activation needs a confirmed read',
+    async (change) => {
+      const gate = heldResponse();
+      await bell();
+      if (change === 'empty') api.items = [];
+      api.holdList = gate.hold;
+      await userEvent.tab();
+      await waitFor(() => expect(api.listRequests).toHaveLength(1));
+      await userEvent.keyboard('{Enter}');
+      await screen.findByText('Loading notifications');
+      if (change === 'invalidated')
+        await queryClient.invalidateQueries({ queryKey: key(), refetchType: 'none' });
+      if (change === 'count change') {
+        act(() => {
+          queryClient.setQueryData(notificationKeys('account-sam').unreadCount(WORKSPACE_ID), 2);
+        });
+        await screen.findByRole('button', { name: 'Inbox (2 unread)' });
+      }
+      api.holdList = async () => {
+        api.items = inboxRow({ subject, title: 'Confirmed' });
+      };
+      gate.release();
+      expect((await entryRows())[0]?.getAttribute('aria-label')).toContain('Confirmed');
+      expect(api.listRequests).toHaveLength(2);
+    },
+  );
+
+  test.each(['joined', 'confirmation'])(
+    'retries a transient failure on the %s read',
+    async (stage) => {
+      const gate = heldResponse();
+      await bell();
+      api.holdList = gate.hold;
+      await userEvent.tab();
+      await waitFor(() => expect(api.listRequests).toHaveLength(1));
+      await userEvent.keyboard('{Enter}');
+      await screen.findByText('Loading notifications');
+      const failedRequest = stage === 'joined' ? 1 : 2;
+      api.failList = stage === 'joined';
+      api.items = [];
+      api.holdList = async () => {
+        api.failList = api.listRequests.length === failedRequest;
+        api.items = inboxRow({ subject, title: 'Recovered' });
+      };
+      gate.release();
+      expect((await entryRows())[0]?.getAttribute('aria-label')).toContain('Recovered');
+      expect(api.listRequests).toHaveLength(failedRequest + 1);
+    },
+  );
+
+  test('an offline confirmation failure offers a manual retry instead of pausing', async () => {
+    const gate = heldResponse();
+    await bell();
+    api.holdList = gate.hold;
+    await userEvent.tab();
+    await waitFor(() => expect(api.listRequests).toHaveLength(1));
+    await userEvent.keyboard('{Enter}');
+    await screen.findByText('Loading notifications');
+    api.items = [];
+    api.holdList = async () => {
+      api.failList = true;
+    };
+    onlineManager.setOnline(false);
+    try {
+      gate.release();
+      await screen.findByRole('button', { name: 'Try again' });
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  test.each(['principal', 'workspace'])('a %s switch abandons a pending read', async (change) => {
+    const first = heldResponse();
+    api.holdList = first.hold;
+    const view = renderBell();
+    await screen.findByRole('button', { name: 'Inbox (1 unread)' });
+    await userEvent.tab();
+    await waitFor(() => expect(api.listRequests).toHaveLength(1));
+    const workspaceId = change === 'workspace' ? 'wsp_01jcx3r7m8e9fq2v5w6yz0tess' : WORKSPACE_ID;
+    api.items = inboxRow({
+      subject,
+      workspaceId,
+      brainId: change === 'workspace' ? SPECS : BRAIN_ID,
+      title: 'Current page',
+    });
+    api.holdList = null;
+    if (change === 'principal')
+      principal = {
+        id: 'account-priya',
+        display_name: 'Priya',
+        display_email: 'priya@example.com',
+      };
+    else {
+      api.brains.push({
+        brainId: SPECS,
+        workspaceId,
+        alias: 'specs',
+        name: 'Specs',
+        origin: SPECS_ORIGIN,
+      });
+      act(() => setBrowserBrainId(SPECS));
+    }
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <HostedBell />
+      </QueryClientProvider>,
+    );
+    const trigger = await screen.findByRole('button', { name: 'Inbox (1 unread)' });
+    await userEvent.click(trigger);
+    expect((await entryRows())[0]?.getAttribute('aria-label')).toContain('Current page');
+    first.release();
+    await settleRequests();
+    expect(queryClient.getQueryState(key())).toBeUndefined();
+    expect(api.listRequests).toHaveLength(2);
+    expect(api.listRequests[1]?.workspaceId).toBe(workspaceId);
+  });
+
+  test.each(['invalidated', 'empty', 'failed', 'count', 'filter', 'expired'] as const)(
+    'starts a fresh read after a speculative result cannot be used: %s',
+    async (change) => {
+      const trigger = await bell();
+      if (change === 'empty') api.items = [];
+      api.failList = change === 'failed';
+      await userEvent.tab();
+      await waitFor(() => expect(api.listRequests).toHaveLength(1));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      api.failList = false;
+      api.items = inboxRow({ subject, title: 'Current' });
+      if (change === 'invalidated')
+        await queryClient.invalidateQueries({ queryKey: key(), refetchType: 'none' });
+      if (change === 'filter') act(() => setInboxUnreadOnly(false));
+      if (change === 'count') {
+        act(() => {
+          queryClient.setQueryData(notificationKeys('account-sam').unreadCount(WORKSPACE_ID), 2);
+        });
+        await screen.findByRole('button', { name: 'Inbox (2 unread)' });
+      }
+      if (change === 'expired') vi.setSystemTime(Date.now() + 2100);
+      const gate = heldResponse();
+      api.holdList = gate.hold;
+      await userEvent.click(trigger);
+      await screen.findByText('Loading notifications');
+      expect(document.querySelector('[data-notification-entry]')).toBeNull();
+      gate.release();
+      expect((await entryRows())[0]?.getAttribute('aria-label')).toContain('Current');
+      expect(api.listRequests).toHaveLength(2);
+      expect(api.listRequests[1]?.unread).toBe(change !== 'filter');
+      expect(api.markReadBodies).toEqual([]);
+    },
+  );
 });
 
 describe('the inbox from a brain window', () => {

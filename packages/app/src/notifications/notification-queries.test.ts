@@ -11,6 +11,7 @@ import {
   markNotificationsRead,
   NOTIFICATIONS_READ_CHANNEL,
   notificationKeys,
+  prefetchInbox,
   unreadCountOptions,
   unreadCountsOptions,
 } from './notification-queries';
@@ -52,6 +53,25 @@ function switcher() {
   return { client, notifications, source, summary, count };
 }
 
+test.each(['workspace', 'filter'])(
+  'rejects a speculative answer for the wrong %s',
+  async (wrong) => {
+    const { client, source } = switcher();
+    const filter = { workspaceId: WORKSPACE_ID, unread: true };
+    const items = inboxRow({
+      subject: { kind: 'comment_thread', id: threadIdFor('wrong') },
+      workspaceId: wrong === 'workspace' ? 'ws_other' : WORKSPACE_ID,
+      unreadCount: wrong === 'filter' ? 0 : 1,
+    });
+    const list = vi.fn(async () => Response.json({ items, nextCursor: null }));
+    vi.stubGlobal('fetch', list);
+    prefetchInbox(client, source, filter);
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(notificationKeys(source.accountId).list(filter))).toBeUndefined();
+  },
+);
+
 test('the switcher needs no other workspace counts after a fresh empty inbox', async () => {
   const { client, notifications, summary, count } = switcher();
   await expect(client.query(summary)).resolves.toEqual({ total: 0, workspace: 0 });
@@ -71,6 +91,26 @@ test.each(['invalidated', 'stale'])(
     await expect(count('ws_docs')).resolves.toBe(2);
   },
 );
+
+test('an invalidated unopened page cannot lower the badge for a newer thread', async () => {
+  const { client, notifications, source, summary } = switcher();
+  const threadId = threadIdFor('earlier');
+  const filter = { workspaceId: WORKSPACE_ID, unread: false };
+  notifications.items = inboxRow({ subject: { kind: 'comment_thread', id: threadId } });
+  await client.query(summary);
+  prefetchInbox(client, source, filter);
+  const queryKey = notificationKeys(source.accountId).list(filter);
+  await vi.waitFor(() => expect(client.getQueryData(queryKey)).toBeDefined());
+  notifications.items = inboxRow({ subject: { kind: 'comment_thread', id: threadIdFor('later') } });
+  await client.invalidateQueries({ queryKey });
+  let duringRead: number | undefined;
+  notifications.holdMarkRead = async () => {
+    duringRead = client.getQueryData(summary.queryKey)?.workspace;
+  };
+  await markNotificationsRead(client, source, { threadId, brainId: BRAIN_ID });
+  expect(duringRead).toBe(1);
+  client.clear();
+});
 
 test('marking the last notification read cannot hide a new arrival in another workspace', async () => {
   const { client, notifications, source, summary, count } = switcher();

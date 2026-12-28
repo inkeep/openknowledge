@@ -181,6 +181,24 @@ async function entryLabels(): Promise<string[]> {
 }
 
 describe('the web shell bell', () => {
+  test('keyboard focus reads its workspace once without marking anything read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderBellAt('/acme', brainEntries());
+    const bell = await screen.findByRole('button', { name: 'Inbox (2 unread)' });
+    await userEvent.tab();
+    expect(document.activeElement).toBe(bell);
+    await waitFor(() => expect(api.listRequests).toHaveLength(1));
+    expect(api.listRequests[0]?.workspaceId).toBe(ACME.workspaceId);
+    expect(screen.queryByTestId('inbox-popover')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(await entryLabels()).toHaveLength(2);
+    expect(api.listRequests).toHaveLength(1);
+    expect(api.markReadBodies).toEqual([]);
+  });
+
   test("lists only its own workspace's notifications, paging to older ones with Load more", async () => {
     renderBellAt('/acme', [
       ...Array.from({ length: ACME_THREADS }, (_, index) =>
@@ -759,6 +777,10 @@ describe('invitations for you in the web shell inbox', () => {
       invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
     });
     await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByTestId('notification-bell'));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(api.listRequests).toEqual([]);
     await userEvent.click(await screen.findByTestId('notification-bell'));
     const popover = screen.getByTestId('inbox-popover');
     await within(popover).findByRole('button', { name: 'Decline the invitation to Northwind' });
