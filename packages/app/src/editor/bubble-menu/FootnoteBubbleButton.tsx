@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { commentQuoteText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import {
   collectFootnoteIdentifiers,
@@ -83,16 +84,15 @@ export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode 
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
+          <Toolbar.Button
+            render={<Button variant="ghost" size="icon-xs" />}
             data-testid="footnote-bubble-button"
             className="text-accent-foreground/80"
             aria-label={t`Convert selection to footnote`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={wrapSelection}
             disabled={disabled}
+            focusableWhenDisabled={false}
           />
         }
       >

@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import type { ReactNode } from 'react';
@@ -27,10 +28,8 @@ export function ViewInSourceBubbleButton({ editor }: { editor: Editor }): ReactN
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
+          <Toolbar.Button
+            render={<Button variant="ghost" size="icon-xs" />}
             data-testid="view-in-source-bubble-button"
             className="text-accent-foreground/80"
             aria-label={t`View in source markdown`}

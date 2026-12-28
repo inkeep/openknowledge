@@ -381,7 +381,7 @@ test('while the Brain is still being set up, a comment on a selection is accepte
   act(() => lifecycle.delete(LINEAGE_DOC_ID_KEY));
   await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
   const bubble = await screen.findByTestId('bubble-menu-bar', {}, { timeout: 4_000 });
-  await userEvent.click(within(bubble).getByRole('button', { name: 'Comment' }));
+  await userEvent.click(await within(bubble).findByRole('button', { name: 'Comment' }));
   const input = await screen.findByRole('textbox', { name: 'Add a comment' });
   await userEvent.click(input);
   await userEvent.keyboard('Worth a second look');
@@ -422,11 +422,12 @@ function toolbarShown(toolbar: HTMLElement): boolean {
   );
 }
 
-async function selectBody(editor: HTMLElement): Promise<HTMLElement> {
+async function selectBody(editor: HTMLElement, button = 'Comment'): Promise<HTMLElement> {
   await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
   await waitFor(() => expect(window.getSelection()?.toString()).toContain(BODY));
   const toolbar = await screen.findByTestId('bubble-menu-bar', {}, { timeout: 4_000 });
   await waitFor(() => expect(toolbarShown(toolbar)).toBe(true));
+  await within(toolbar).findByRole('button', { name: button });
   return toolbar;
 }
 
@@ -542,7 +543,7 @@ describe('composers opened from the formatting toolbar', () => {
     const requests: AskAiAboutSelectionRequest[] = [];
     onTestFinished(subscribeToAskAiAboutSelection((request) => requests.push(request)));
     const editor = await openPage('editor');
-    const toolbar = await selectBody(editor);
+    const toolbar = await selectBody(editor, 'Ask AI');
     const selection = selectionRect();
 
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Ask AI' }));

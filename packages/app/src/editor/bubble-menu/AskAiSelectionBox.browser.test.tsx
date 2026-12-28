@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import {
   loneFileDigest,
   parseCloudBrainId,
@@ -110,7 +111,9 @@ function editorWithSelection(): Editor {
 function askAi(editor: Editor, active = true, documentPath = DOC) {
   return (
     <>
-      <AskAiBubbleButton />
+      <Toolbar.Root>
+        <AskAiBubbleButton />
+      </Toolbar.Root>
       <AskAiSelectionBox editor={editor} documentPath={documentPath} active={active} />
       <Button className="fixed end-0 bottom-0">Elsewhere</Button>
     </>
@@ -381,7 +384,9 @@ describe('@ mentions in the Ask AI box', () => {
     const editor = editorWithSelection();
     renderWithI18n(
       <>
-        <AskAiBubbleButton />
+        <Toolbar.Root>
+          <AskAiBubbleButton />
+        </Toolbar.Root>
         <AskAiSelectionBox editor={editor} documentPath={DOC} active />
         <ReportBugMenuTrigger />
       </>,
@@ -822,7 +827,9 @@ describe('Ask AI on table cells', () => {
     editors.push(editor);
     renderWithI18n(
       <>
-        <FootnoteBubbleButton editor={editor} />
+        <Toolbar.Root>
+          <FootnoteBubbleButton editor={editor} />
+        </Toolbar.Root>
         {askAi(editor)}
       </>,
     );

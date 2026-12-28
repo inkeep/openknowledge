@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { act, screen } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import { useState } from 'react';
@@ -91,7 +92,11 @@ test('asking for source while the Brain is set up keeps the visual editor, also 
 
 test('the selection menu offers View in source only once setup finishes', () => {
   act(() => presentPendingBrain(brainId));
-  show(<ViewInSourceBubbleButton editor={{} as Editor} />);
+  show(
+    <Toolbar.Root>
+      <ViewInSourceBubbleButton editor={{} as Editor} />
+    </Toolbar.Root>,
+  );
 
   expect(screen.queryByRole('button', { name: 'View in source markdown' })).toBeNull();
 

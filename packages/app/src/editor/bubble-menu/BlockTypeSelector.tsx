@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
@@ -142,19 +143,23 @@ export function BlockTypeSelector({ editor }: { editor: Editor }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
+      <Toolbar.Button
         render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1 px-2 text-sm font-medium text-accent-foreground/80"
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1 px-2 text-sm font-medium text-accent-foreground/80"
+              />
+            }
           />
         }
       >
         <CurrentIcon className="size-3.5" />
         <span className="max-sm:pointer-coarse:sr-only">{t(current.label)}</span>
         <ChevronDown className="size-3 opacity-50" />
-      </DropdownMenuTrigger>
+      </Toolbar.Button>
       <DropdownMenuContent
         align="start"
         sideOffset={8}

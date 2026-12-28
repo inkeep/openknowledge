@@ -1,12 +1,13 @@
 import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core';
 import { isMacOS } from '@tiptap/core';
 import { Editor, EditorContent } from '@tiptap/react';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
+import { Button } from '@/components/ui/base-button';
 import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { joinQuickChangesIntoOneUndoStep } from '../editor-rig.test-helper';
+import { joinQuickChangesIntoOneUndoStep, readUndoManager } from '../editor-rig.test-helper';
 import { buildSeededPatternDProvider, fakeClipboard } from '../pattern-d-provider.test-helper';
 import { buildPatternDConstructorOptions } from '../TiptapEditor';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
@@ -339,6 +340,128 @@ test('a key that types a backslash only with AltGr, as on a German layout, types
 });
 
 describe('from the keyboard, the toolbar', () => {
+  test('keeps the text and its selection through Tab, the block menu, arrow keys and Escape', async () => {
+    const editor = openWithToolbar('One two three');
+    const undoSteps = () => readUndoManager(editor)?.undoStack.length;
+    const word = rangeOf(editor, 'two');
+    await select(editor, word);
+    const block = toolbar.getByRole('button', { name: 'Text', exact: true });
+    await expect.element(block).toBeVisible();
+    await userEvent.tab();
+    await expect.element(block).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(block).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(page.getByRole('menuitem', { name: 'Text', exact: true })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(block).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    await expect.element(toolbar.getByRole('button', { name: 'italic' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+    expect(editor.state.selection).toMatchObject(word);
+    expect(markdownOf(editor)).toBe('One two three');
+    expect(undoSteps()).toBe(0);
+    await userEvent.tab();
+    await expect.element(toolbar.getByRole('button', { name: 'italic' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(markdownOf(editor)).toBe('One *two* three');
+    expect(undoSteps()).toBe(1);
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+    expect(editor.state.selection).toMatchObject(word);
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.tab();
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+  });
+
+  test.each([
+    { where: 'the first item of a list', markdown: '- One\n- two', from: 'One', to: 'One' },
+    {
+      where: 'an item that is already indented',
+      markdown: '- One\n  - two',
+      from: 'two',
+      to: 'two',
+    },
+    {
+      where: 'a paragraph and the list after it',
+      markdown: 'One\n\n- two',
+      from: 'One',
+      to: 'two',
+    },
+    {
+      where: 'a table between two paragraphs',
+      markdown: 'One\n\n| two | three |\n| --- | --- |\n| four | five |\n\nsix',
+      from: 'One',
+      to: 'six',
+    },
+    {
+      where: 'a paragraph and the code after it',
+      markdown: 'One\n\n```\ntwo\n```',
+      from: 'One',
+      to: 'two',
+    },
+  ])('leaves Tab to the text when the selection holds $where', async ({ markdown, from, to }) => {
+    const editor = openWithToolbar(markdown);
+    const before = markdownOf(editor);
+    const selected = { from: rangeOf(editor, from).from, to: rangeOf(editor, to).to };
+    await select(editor, selected);
+    await expect.element(toolbar.getByRole('button', { name: 'bold', exact: true })).toBeVisible();
+
+    await userEvent.tab();
+
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+    expect(editor.state.selection).toMatchObject(selected);
+    expect(markdownOf(editor)).toBe(before);
+  });
+
+  test('keeps the arrow keys in the link field and reaches Apply with Tab', async () => {
+    const clipboard = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
+    onTestFinished(() => clipboard.mockRestore());
+    const editor = openWithToolbar('One two three');
+    await select(editor, rangeOf(editor, 'two'));
+    await pressFromKeyboard('Insert link');
+    const field = toolbar.getByRole('combobox', { name: 'Link URL' });
+    await expect.element(field).toHaveFocus();
+
+    await userEvent.keyboard('hps://example.om{ArrowRight}');
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}c{Home}{ArrowLeft}');
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}tt');
+    await userEvent.tab();
+    await expect.element(toolbar.getByRole('button', { name: 'Apply link' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+
+    expect(markdownOf(editor)).toBe('One [two](https://example.com) three');
+  });
+
+  test('closes the link form with Escape on Apply, and the shortcut opens it again', async () => {
+    const clipboard = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
+    onTestFinished(() => clipboard.mockRestore());
+    const editor = openWithToolbar('- One\n- two');
+    const word = rangeOf(editor, 'One');
+    await select(editor, word);
+    await expect.element(toolbar.getByRole('button', { name: 'Insert link' })).toBeVisible();
+    const field = toolbar.getByRole('combobox', { name: 'Link URL' });
+    await userEvent.keyboard(chord('k'));
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard('https://example.com');
+    await expect.element(field).toHaveValue('https://example.com');
+    await userEvent.tab();
+    await expect.element(toolbar.getByRole('button', { name: 'Apply link' })).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+    await expect.element(field).not.toBeInTheDocument();
+    expect(editor.state.selection).toMatchObject(word);
+    await userEvent.keyboard(chord('k'));
+    await expect.element(field).toHaveFocus();
+    expect(field.element()).toHaveValue('');
+  });
+
   test('gives each selected word the format of its button', async () => {
     const editor = openWithToolbar('One two three four five six and **seven** and eight');
 
@@ -451,5 +574,16 @@ describe('from the keyboard, the toolbar', () => {
     await expect
       .element(toolbar.getByRole('button', { name: 'Convert selection to footnote' }))
       .toBeDisabled();
+    renderWithI18n(<Button>After selection</Button>);
+    const link = toolbar.getByRole('button', { name: 'Insert link' });
+    link.element().focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect
+      .element(toolbar.getByRole('button', { name: 'View in source markdown' }))
+      .toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect.element(link).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(page.getByRole('button', { name: 'After selection' })).toHaveFocus();
   });
 });

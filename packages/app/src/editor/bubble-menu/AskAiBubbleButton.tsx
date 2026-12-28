@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Sparkles } from 'lucide-react';
 import { requestAskAiBox } from '@/components/handoff/ask-ai-selection-events';
@@ -15,10 +16,8 @@ export function AskAiBubbleButton() {
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+          <Toolbar.Button
+            render={<Button variant="ghost" size="sm" />}
             data-testid="ask-ai-bubble-button"
             className="gap-1 px-2 text-sm font-medium text-accent-foreground/80"
             onClick={() => requestAskAiBox()}

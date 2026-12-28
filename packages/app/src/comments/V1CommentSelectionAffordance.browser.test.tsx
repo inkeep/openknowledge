@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import {
   type CommentMention,
   serializeCommentDraft,
@@ -934,7 +935,11 @@ async function onlyOneComposer(): Promise<void> {
 
 test('Comment in the formatting bar of one of two split panes opens a composer in that pane only, and goes when comments do', async () => {
   setCommentsAvailable(true);
-  splitPanes(['left-doc', 'right-doc'], (right) => <CommentBubbleButton editor={right} />);
+  splitPanes(['left-doc', 'right-doc'], (right) => (
+    <Toolbar.Root>
+      <CommentBubbleButton editor={right} />
+    </Toolbar.Root>
+  ));
   const comment = page.getByRole('button', { name: 'Comment', exact: true });
 
   await userEvent.click(comment);

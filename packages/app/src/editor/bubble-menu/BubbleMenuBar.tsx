@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import type { MiddlewareState, Placement } from '@floating-ui/dom';
 import { autoUpdate, computePosition, flip, hide, offset, shift, size } from '@floating-ui/dom';
 import { useLingui } from '@lingui/react/macro';
@@ -10,6 +11,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { CommentBubbleButton } from '@/comments/CommentBubbleButton';
 import { useCommentsAvailable } from '@/comments/provider';
 import { Separator } from '@/components/ui/base-separator';
+import { isImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
 import { cn } from '@/lib/utils';
 import { attachBubbleMenu } from '../extensions/missing-wiki-link-bubble-menu';
@@ -59,7 +61,7 @@ export function BubbleMenuBar({
   const { t } = useLingui();
   const commentsAvailable = useCommentsAvailable();
   const menuRef = useRef<HTMLDivElement>(null);
-  const [tooltipKey, setTooltipKey] = useState(0);
+  const [toolbarKey, setToolbarKey] = useState(0);
   const [isAttached, setIsAttached] = useState(false);
   const cleanupVisibleMenuRef = useRef<(() => void) | null>(null);
   const mountedEditorRef = useRef<Editor | null>(null);
@@ -106,12 +108,6 @@ export function BubbleMenuBar({
   const formatsSelection = mode === 'text' || mode === 'mention';
   const placement: Placement = touchText ? 'bottom' : 'top';
   const gap = touchText ? TOUCH_SELECTION_GAP_PX : SELECTION_SURFACE_GAP_PX;
-
-  useLayoutEffect(() => {
-    const bar = menuRef.current;
-    if (commentOnly || !bar) return;
-    return attachBubbleMenu(editor, bar);
-  }, [editor, commentOnly]);
 
   useEffect(() => {
     const bar = menuRef.current;
@@ -162,7 +158,9 @@ export function BubbleMenuBar({
     setIsAttached(true);
     const popup = menuRef.current;
     if (!popup || mountedEditorRef.current !== editor) return;
+    popup.tabIndex = -1;
     cleanupVisibleMenuRef.current?.();
+    const detach = attachBubbleMenu(editor, popup);
     const stopAutoUpdate = autoUpdate(virtualEl, popup, () => {
       const side = sideRef.current;
       computePosition(virtualEl, popup, {
@@ -197,6 +195,7 @@ export function BubbleMenuBar({
     };
     ownerDocument.addEventListener('focusin', onFocusIn, true);
     cleanupVisibleMenuRef.current = () => {
+      detach();
       ownerDocument.removeEventListener('focusin', onFocusIn, true);
       stopAutoUpdate();
     };
@@ -206,7 +205,7 @@ export function BubbleMenuBar({
     setIsAttached(false);
     cleanupVisibleMenuRef.current?.();
     cleanupVisibleMenuRef.current = null;
-    setTooltipKey((k) => k + 1);
+    setToolbarKey((k) => k + 1);
   };
 
   if (commentOnly && !commentsAvailable) return null;
@@ -217,8 +216,6 @@ export function BubbleMenuBar({
       ref={menuRef}
       editor={editor}
       data-testid="bubble-menu-bar"
-      role="toolbar"
-      aria-label={t`Selection`}
       appendTo={() => document.body}
       shouldShow={shouldShow}
       updateDelay={100}
@@ -235,42 +232,66 @@ export function BubbleMenuBar({
         size: sizeOptions,
         hide: clipOptions,
       }}
-      className={cn(
-        'z-50 flex flex-wrap items-center gap-0.5 rounded-lg border bg-background p-1 shadow-md empty:hidden',
-        !commentOnly &&
-          formatsSelection &&
-          'max-sm:pointer-coarse:[&_button]:[--btn-size:--spacing(7)] max-sm:pointer-coarse:[&_button]:[--btn-h:--spacing(7)]',
-      )}
+      className="z-50"
     >
-      {isSourceMode ? null : commentOnly ? (
-        <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} separated={false} />
-      ) : mode === 'image' ? (
-        isAttached && <ImageAlignButtons editor={editor} />
-      ) : mode === 'file' ? (
-        <FileBubbleButtons key={`${tooltipKey}-file`} editor={editor} />
-      ) : (
-        <>
-          {formatsSelection && (
-            <>
-              <BlockTypeSelector editor={editor} />
-              <Separator orientation="vertical" className="mx-0.5 h-5 data-vertical:self-center" />
-              <InlineFormatButtons key={tooltipKey} editor={editor} />
-              <Separator orientation="vertical" className="mx-0.5 h-5 data-vertical:self-center" />
-            </>
-          )}
-          <LinkEditPopover
-            key={`${tooltipKey}-link`}
-            editor={editor}
-            shortcutEnabled={shortcutEnabled}
-          />
-          <FootnoteBubbleButton key={`${tooltipKey}-footnote`} editor={editor} />
-          <ViewInSourceBubbleButton key={`${tooltipKey}-view-source`} editor={editor} />
-          {mode !== 'mention' && (
-            <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} />
-          )}
-          <AskAiBubbleButton key={`${tooltipKey}-ask-ai`} />
-        </>
-      )}
+      <Toolbar.Root
+        key={toolbarKey}
+        aria-label={t`Selection`}
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === 'Escape' &&
+            !event.defaultPrevented &&
+            !isImeCompositionKey(event) &&
+            event.target instanceof HTMLButtonElement &&
+            event.target.getAttribute('aria-expanded') !== 'true' &&
+            event.currentTarget.contains(event.target)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            editor.view.focus();
+          }
+        }}
+        className={cn(
+          'flex flex-wrap items-center gap-0.5 rounded-lg border bg-background p-1 shadow-md empty:hidden',
+          !commentOnly &&
+            formatsSelection &&
+            'max-sm:pointer-coarse:[&_button]:[--btn-size:--spacing(7)] max-sm:pointer-coarse:[&_button]:[--btn-h:--spacing(7)]',
+        )}
+      >
+        {isSourceMode ? null : commentOnly ? (
+          isAttached && <CommentBubbleButton editor={editor} separated={false} />
+        ) : mode === 'image' ? (
+          isAttached && <ImageAlignButtons editor={editor} />
+        ) : mode === 'file' ? (
+          isAttached && <FileBubbleButtons editor={editor} />
+        ) : (
+          <>
+            {isAttached && formatsSelection && (
+              <>
+                <BlockTypeSelector editor={editor} />
+                <Separator
+                  orientation="vertical"
+                  className="mx-0.5 h-5 data-vertical:self-center"
+                />
+                <InlineFormatButtons editor={editor} />
+                <Separator
+                  orientation="vertical"
+                  className="mx-0.5 h-5 data-vertical:self-center"
+                />
+              </>
+            )}
+            <LinkEditPopover editor={editor} shortcutEnabled={shortcutEnabled} />
+            {isAttached && (
+              <>
+                <FootnoteBubbleButton editor={editor} />
+                <ViewInSourceBubbleButton editor={editor} />
+                {mode !== 'mention' && <CommentBubbleButton editor={editor} />}
+                <AskAiBubbleButton />
+              </>
+            )}
+          </>
+        )}
+      </Toolbar.Root>
     </BubbleMenu>
   );
 }

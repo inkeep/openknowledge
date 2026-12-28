@@ -1,6 +1,7 @@
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
@@ -77,19 +78,6 @@ test('a menu open in the page closes when search opens over it and when the page
     await userEvent.keyboard(`{Enter}${trigger}`);
     await expect.poll(menu).not.toBeNull();
   };
-  let frame = 0;
-  onTestFinished(() => cancelAnimationFrame(frame));
-  const menuOnFirstFrameWithoutPage = () => {
-    const shown = text.element();
-    return new Promise<Element | null>((resolve) => {
-      const look = () => {
-        if (shown.checkVisibility({ visibilityProperty: true }))
-          frame = requestAnimationFrame(look);
-        else resolve(menu());
-      };
-      look();
-    });
-  };
   await expect.element(text).toBeVisible();
 
   await openMenu('/');
@@ -103,10 +91,16 @@ test('a menu open in the page closes when search opens over it and when the page
 
   for (const trigger of ['/', '#menu', '@menu', '[[[[menu#an #item']) {
     await openMenu(trigger);
-    const leftOpen = menuOnFirstFrameWithoutPage();
+    const shown = text.element();
+    const frames = recordEveryFrame(() => ({
+      pageVisible: shown.checkVisibility({ visibilityProperty: true }),
+      menu: menu(),
+    }));
     await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
     await expect.element(source).toBeVisible();
-    expect(await leftOpen, `${trigger} left open`).toBeNull();
+    await frames.framesWhere((frame) => !frame.pageVisible, 1);
+    const firstHidden = frames.stop().find((frame) => !frame.pageVisible);
+    expect(firstHidden?.menu, `${trigger} left open`).toBeNull();
     await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
     await expect.element(source).not.toBeInTheDocument();
   }

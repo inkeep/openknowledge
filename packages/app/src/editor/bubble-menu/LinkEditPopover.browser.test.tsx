@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
 import { Editor } from '@tiptap/react';
@@ -67,7 +68,11 @@ function makeEditor({
 }
 
 function renderPopover(editor: Editor, opts: { shortcutEnabled?: boolean } = {}) {
-  return render(<LinkEditPopover editor={editor} shortcutEnabled={opts.shortcutEnabled} />);
+  return render(
+    <Toolbar.Root>
+      <LinkEditPopover editor={editor} shortcutEnabled={opts.shortcutEnabled} />
+    </Toolbar.Root>,
+  );
 }
 
 function linkInput() {

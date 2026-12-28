@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -11,7 +12,11 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { AskAiBubbleButton } from './AskAiBubbleButton';
 
 function renderButton() {
-  return renderWithI18n(<AskAiBubbleButton />);
+  return renderWithI18n(
+    <Toolbar.Root>
+      <AskAiBubbleButton />
+    </Toolbar.Root>,
+  );
 }
 
 function hostAgentsInTheCloudDesktopApp(): void {

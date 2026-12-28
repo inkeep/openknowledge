@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-targets';
 import { useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
@@ -159,12 +160,12 @@ export function FileBubbleButtons({ editor }: FileBubbleButtonsProps) {
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
-              variant="ghost"
-              size="icon-xs"
+            <Toolbar.Button
+              render={<Button variant="ghost" size="icon-xs" />}
               aria-label={label}
               className="text-accent-foreground"
               disabled={offer === 'disabled'}
+              focusableWhenDisabled={false}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => activateSelectedFile(editor, reveal)}
             />

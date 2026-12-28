@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Editor } from '@tiptap/core';
@@ -22,7 +23,11 @@ async function footnoteFromLastParagraph(source: string): Promise<string> {
   const from = to - (doc.lastChild?.content.size ?? 0);
   expect(editor.commands.setTextSelection({ from, to })).toBe(true);
 
-  renderWithI18n(<FootnoteBubbleButton editor={editor} />);
+  renderWithI18n(
+    <Toolbar.Root>
+      <FootnoteBubbleButton editor={editor} />
+    </Toolbar.Root>,
+  );
   await page.getByRole('button', { name: 'Convert selection to footnote' }).click();
   return markdown.serialize(editor.getJSON());
 }

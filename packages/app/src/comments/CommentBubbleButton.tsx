@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { MessageSquare } from 'lucide-react';
@@ -27,10 +28,8 @@ export function CommentBubbleButton({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
+            <Toolbar.Button
+              render={<Button variant="ghost" size="sm" />}
               data-testid="comment-bubble-button"
               className="gap-1 px-2 text-sm font-medium text-accent-foreground/80"
               onClick={() => emitStartComment(editor)}

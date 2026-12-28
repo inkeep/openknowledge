@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import type {
   OkAssetRevealResult,
   SaveFileRequest,
@@ -90,7 +91,9 @@ function selectFileCard(markdown = FILE, withListing = false) {
     <TooltipProvider>
       <EditorContent editor={editor} />
       <section aria-label="File actions">
-        <FileBubbleButtons editor={editor} />
+        <Toolbar.Root>
+          <FileBubbleButtons editor={editor} />
+        </Toolbar.Root>
       </section>
     </TooltipProvider>
   );

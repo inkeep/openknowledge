@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
 import { Editor, getSchema } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -51,7 +52,9 @@ function makeEditor(markdown: string, caretBlock: number): Editor {
 function renderButton(editor: Editor) {
   renderWithI18n(
     <TooltipProvider>
-      <ViewInSourceBubbleButton editor={editor} />
+      <Toolbar.Root>
+        <ViewInSourceBubbleButton editor={editor} />
+      </Toolbar.Root>
     </TooltipProvider>,
   );
   return page.getByRole('button', { name: 'View in source markdown' });

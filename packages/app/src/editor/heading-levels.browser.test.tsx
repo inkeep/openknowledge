@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useEffect, useState } from 'react';
@@ -61,7 +62,11 @@ function HeadingsEditor({ onEditor }: { onEditor: (editor: Editor) => void }) {
   }, [editor, onEditor]);
   return (
     <>
-      {editor === null ? null : <BlockTypeSelector editor={editor} />}
+      {editor === null ? null : (
+        <Toolbar.Root>
+          <BlockTypeSelector editor={editor} />
+        </Toolbar.Root>
+      )}
       {createPortal(<EditorContent editor={editor} />, portalTarget)}
     </>
   );

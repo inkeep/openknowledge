@@ -56,18 +56,10 @@ export function editorOrMenuHasFocus(view: EditorView, element: HTMLElement | un
   if (view.hasFocus()) return true;
   const { activeElement } = view.dom.ownerDocument;
   if (!element || !activeElement) return false;
-  return element.contains(activeElement) || menuPopupHolds(element, activeElement);
-}
-
-function menuPopupHolds(element: HTMLElement, activeElement: Element): boolean {
-  const triggers = element.querySelectorAll('[aria-expanded="true"][aria-controls]');
-  return Array.from(triggers).some((trigger) => {
-    const popupId = trigger.getAttribute('aria-controls');
-    return (
-      popupId !== null &&
-      element.ownerDocument.getElementById(popupId)?.contains(activeElement) === true
-    );
-  });
+  if (element.contains(activeElement)) return true;
+  const triggerId = activeElement.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+  if (!triggerId) return false;
+  return element.contains(element.ownerDocument.getElementById(triggerId));
 }
 
 export function shouldShowCommentOnlyBubble(props: BubbleMenuShowProps): boolean {

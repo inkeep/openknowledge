@@ -77,7 +77,7 @@ test('on a phone fields are large enough that iOS does not zoom, table words sta
   await text.click();
   await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
   const toolbar = page.getByTestId('bubble-menu-bar');
-  await expect.element(toolbar).toBeVisible();
+  await expect.element(toolbar.getByRole('button', { name: 'Text', exact: true })).toBeVisible();
   await settleAnimations();
   const buttons = toolbar.getByRole('button').elements();
   expect(buttons.length).toBeGreaterThan(5);

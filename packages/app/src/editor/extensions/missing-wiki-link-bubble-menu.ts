@@ -36,6 +36,13 @@ export function attachBubbleMenu(editor: Editor, menu: HTMLElement): () => void 
   };
 }
 
+export function focusBubbleMenu(editor: Editor): void {
+  bubbleMenus
+    .get(editor)
+    ?.querySelector<HTMLElement>('[tabindex="0"]')
+    ?.focus({ preventScroll: true });
+}
+
 export function showCreatePageControl(editor: Editor, control: CreatePageControl): () => void {
   createPageControls.set(editor, control);
   requestBubbleMenuPosition(editor);

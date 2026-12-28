@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
@@ -130,7 +131,11 @@ function CloudPageEditor({
   return (
     <PageListProvider>
       <EditorContent editor={editor} />
-      {editor ? <FileBubbleButtons editor={editor} /> : null}
+      {editor ? (
+        <Toolbar.Root>
+          <FileBubbleButtons editor={editor} />
+        </Toolbar.Root>
+      ) : null}
     </PageListProvider>
   );
 }

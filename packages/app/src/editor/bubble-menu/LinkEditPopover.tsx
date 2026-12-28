@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { ArrowUpRight, CornerDownLeft, Link, Trash2 } from 'lucide-react';
@@ -62,6 +63,10 @@ function openLinkInput(
   }
 }
 
+function keepArrowsInLinkForm(event: ReactKeyboardEvent): void {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') event.stopPropagation();
+}
+
 export function LinkEditPopover({
   editor,
   shortcutEnabled = false,
@@ -121,9 +126,12 @@ export function LinkEditPopover({
         setShowInput(false);
       }
     }
+    const onEditorFocus = () => setShowInput(false);
     editor.on('selectionUpdate', onSelectionUpdate);
+    editor.on('focus', onEditorFocus);
     return () => {
       editor.off('selectionUpdate', onSelectionUpdate);
+      editor.off('focus', onEditorFocus);
     };
   }, [editor]);
 
@@ -198,7 +206,10 @@ export function LinkEditPopover({
 
   if (showInput) {
     return (
-      <div className="flex items-center gap-0.5 max-sm:order-last max-sm:basis-full">
+      <Toolbar.Group
+        className="flex items-center gap-0.5 max-sm:order-last max-sm:basis-full"
+        onKeyDown={keepArrowsInLinkForm}
+      >
         <div className="flex items-center gap-1.5 rounded-md border max-sm:flex-1 max-sm:*:first:flex-1 bg-background px-2 py-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <LinkPathSuggestionInput
             ref={inputRef}
@@ -266,7 +277,7 @@ export function LinkEditPopover({
             </Tooltip>
           </>
         )}
-      </div>
+      </Toolbar.Group>
     );
   }
 
@@ -274,9 +285,8 @@ export function LinkEditPopover({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
+          <Toolbar.Button
+            render={<Button variant="ghost" size="icon-xs" />}
             aria-label={t`Insert link`}
             className={isLinkActive ? 'bg-accent text-primary' : 'text-accent-foreground'}
             onMouseDown={(e) => e.preventDefault()}

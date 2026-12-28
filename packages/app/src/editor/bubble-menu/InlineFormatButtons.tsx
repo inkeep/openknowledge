@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -78,9 +79,8 @@ function ClearFormattingButton({ editor }: { editor: Editor }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
+          <Toolbar.Button
+            render={<Button variant="ghost" size="icon-xs" />}
             className="text-accent-foreground max-sm:pointer-coarse:hidden"
             aria-label={label}
             onMouseDown={(e) => e.preventDefault()}
@@ -116,9 +116,8 @@ export function InlineFormatButtons({ editor }: { editor: Editor }) {
           <Tooltip key={action.name}>
             <TooltipTrigger
               render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
+                <Toolbar.Button
+                  render={<Button variant="ghost" size="icon-xs" />}
                   aria-label={action.name}
                   aria-pressed={active}
                   className={active ? 'bg-accent text-primary' : 'text-accent-foreground'}
