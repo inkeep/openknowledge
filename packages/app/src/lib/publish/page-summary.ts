@@ -254,7 +254,7 @@ function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
     const text = inlineText(node, nameOf);
     if (text === '' || MENTION_RESIDUE.test(text)) return;
     if (node.type === 'paragraph') paragraph ??= text;
-    else if (node.attrs?.level === 1) heading ??= text;
+    else if (node.attrs?.level === 1) heading ??= headingTitle(text);
   };
   visit(doc, true);
   return { heading, paragraph };
@@ -265,6 +265,10 @@ function cut(text: string, max: number): string {
   const slice = text.slice(0, max);
   const space = slice.lastIndexOf(' ');
   return (space > max / 2 ? slice.slice(0, space) : slice).trimEnd();
+}
+
+export function headingTitle(text: string): string {
+  return cut(collapse(text), PAGE_TITLE_MAX_LENGTH);
 }
 
 function leafOf(documentPath: string): string | undefined {

@@ -37,6 +37,7 @@ import {
 import { i18n } from '@/lib/i18n';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
+import { summaryOnDemand } from '@/lib/publish/page-summary-loader';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
 import { replaceEachFrameDocumentAfterItOpens } from '@/test-utils/replaced-frame-document.test-helper';
@@ -286,6 +287,51 @@ Download the disk image. [Guide](https://example.com/guide)
   frame.contentWindow?.dispatchEvent(new Event('afterprint'));
   expect(frame.isConnected).toBe(false);
   expect(screen.getByRole('button', { name: 'Copy page' })).toHaveFocus();
+});
+
+const LONG_TITLE = 'Harbor walk '.repeat(20).trim();
+
+test.each([
+  {
+    page: 'a logo above its title',
+    source: '[Harbor Walkers](https://example.com)\n\n# Deck\n',
+    titles: ['Deck'],
+  },
+  {
+    page: 'a logo and its title in a centered block',
+    source: `<div align="center">\n\n![Logo](${PIXEL_PNG})\n\n# Deck\n\n</div>\n`,
+    titles: ['Deck'],
+  },
+  {
+    page: 'two blanks in the title below a logo',
+    source: '[Harbor Walkers](https://example.com)\n\n# Harbor  Deck\n',
+    titles: ['Harbor  Deck'],
+  },
+  {
+    page: 'a title of more than 200 characters below a logo',
+    source: `[Harbor Walkers](https://example.com)\n\n# ${LONG_TITLE}\n`,
+    titles: [LONG_TITLE],
+  },
+  {
+    page: 'another heading below its first words',
+    frontmatter: '---\ntitle: Deck\n---\n\n',
+    source: 'Dear walkers,\n\n# Route\n',
+    titles: ['Deck', 'Route'],
+  },
+])('a page with $page is printed with its title once', async ({ frontmatter, source, titles }) => {
+  const printed = catchPrints();
+  const content = openEditor('deck', source);
+  await expect.element(page.getByRole('heading', { level: 1 })).toBeInTheDocument();
+  const { title } = await summaryOnDemand(
+    providerWith(`${frontmatter ?? ''}${source}`),
+    getEditorForDoc('deck'),
+    'deck',
+    'Untitled',
+    () => 'Jane Doe',
+  );
+  await printPageContent(content, title, () => null);
+  const headings = printed[0].contentDocument?.querySelectorAll('h1') ?? [];
+  expect([...headings].map(({ textContent }) => textContent)).toEqual(titles);
 });
 
 test('printing keeps ticks and highlights when background printing is off', async () => {
@@ -640,6 +686,8 @@ test('a printed picture ends at the edge of the image', async () => {
 test.each([
   ['on its own', (pdf: string) => pdf],
   ['inside a sentence', (pdf: string) => `See ${pdf} before the visit.`],
+  ['at the end of a callout', (pdf: string) => `<Callout>\n\n${pdf}\n\n</Callout>`],
+  ['in a centered block', (pdf: string) => `<div align="center">\n\n${pdf}\n\n</div>`],
 ])('an embedded PDF %s fits one sheet with its file name', async (_place, write) => {
   const survey = stubContentHost().link(
     onePagePdf().replace('72 72]', '72 99]'),
@@ -650,13 +698,25 @@ test.each([
   const printed = catchPrints();
   await printPageContent(editor, 'Survey', () => null);
   const [frame] = printed;
-  const picture = frame.contentDocument?.querySelector('canvas');
+  const picture = frame.contentDocument?.querySelector('img');
   const snapshot = picture?.parentElement;
-  if (!picture || !snapshot) throw new Error('Missing PDF');
+  if (!picture || !snapshot?.firstChild) throw new Error('Missing PDF');
+  const name = snapshot.ownerDocument.createRange();
+  name.selectNode(snapshot.firstChild);
   for (const height of [1000, 670]) {
     frame.style.height = `${height}px`;
-    expect.soft(snapshot.getBoundingClientRect().height).toBeLessThanOrEqual(height);
-    expect.soft(picture.getBoundingClientRect().height).toBeLessThanOrEqual((210 / 25.4) * 96);
+    const sheetEnd = snapshot.getBoundingClientRect().top + height;
+    expect
+      .soft(snapshot.ownerDocument.documentElement.scrollHeight)
+      .toBeLessThanOrEqual(Math.ceil(sheetEnd));
+    expect
+      .soft(picture.getBoundingClientRect().top)
+      .toBeGreaterThanOrEqual(Math.floor(name.getBoundingClientRect().bottom));
+    const longest = (210 / 25.4) * 96;
+    expect.soft(picture.getBoundingClientRect().height).toBeLessThanOrEqual(longest);
+    expect
+      .soft(snapshot.getBoundingClientRect().height)
+      .toBeGreaterThan(Math.min(height, longest) - 36);
   }
 });
 

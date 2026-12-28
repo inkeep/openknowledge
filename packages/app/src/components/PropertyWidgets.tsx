@@ -342,7 +342,7 @@ export function DateWidget({
           if (parsed) setMonth(parsed);
         }}
         onBlur={() => {
-          setMonth(date);
+          setMonth(date ?? priorDate.current);
           field.onBlur();
         }}
         onKeyDown={(e) => {
@@ -486,7 +486,11 @@ const INPUT_DATE_FORMS = [
 ] as const;
 
 export function parseFromInput(input: string): Date | undefined {
-  const trimmed = input.trim();
+  const trimmed = input
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/(?<=[a-z]{3})\.(?=[ ,])/i, '')
+    .replace(/\bsept\b/i, 'Sep');
   if (!trimmed) return undefined;
   const reference = new Date();
   for (const [shape, form] of INPUT_DATE_FORMS) {

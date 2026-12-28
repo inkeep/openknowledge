@@ -4,6 +4,7 @@ import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
 import { pdfPrintPictures } from '@/lib/pdf-print-picture';
+import { headingTitle } from '@/lib/publish/page-summary';
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
@@ -64,7 +65,7 @@ const PRINT_STYLE = [
   ':root .ProseMirror :is(.callout, .accordion, .tabs) { --pdf-inset: calc(0.75rem + 1px); }',
   ':root .ProseMirror :is(.callout-body, .accordion-body, .tabs-content, .tab-panel) > .component-children > * > .node-jsxComponent:last-child > .jsx-component-wrapper { margin-bottom: 0; }',
   '.pdf-snapshot { break-inside: avoid; overflow-wrap: anywhere; }',
-  '.pdf-snapshot canvas { display: block; max-width: 100%; max-height: min(210mm, var(--pdf-sheet) - var(--pdf-inset, 0px) - 1lh); margin-inline: auto; }',
+  ':root .ProseMirror .pdf-snapshot img { display: block; max-width: 100%; max-height: min(210mm, var(--pdf-sheet) - var(--pdf-inset, 0px) - 1lh); margin: 0 auto; border-radius: 0; }',
   ':root .katex-html { text-rendering: geometricPrecision; }',
   ':root .katex-display > .katex { white-space: normal; }',
   ':root .ProseMirror .ok-chunk-wrapper { content-visibility: visible; }',
@@ -190,7 +191,10 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
     node.classList.remove('is-empty');
     node.removeAttribute('data-placeholder');
   }
-  if (copy.firstElementChild?.tagName !== 'H1') {
+  const showsTitle =
+    copy.firstElementChild?.tagName === 'H1' ||
+    [...copy.querySelectorAll('h1')].some(({ textContent }) => headingTitle(textContent) === title);
+  if (!showsTitle) {
     const heading = into.createElement('h1');
     heading.textContent = title;
     copy.prepend(heading);
@@ -320,10 +324,15 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   page.head.append(style);
   const { wrapper, missing, pdfs } = printableCopy(content, page, title);
   page.body.append(wrapper);
-  const pictures = new Map<HTMLElement, HTMLCanvasElement>();
+  const pictures = new Map<HTMLElement, HTMLImageElement>();
   const drawings = pdfs.map(async ({ snapshot, viewer }) => {
     const picture = await pdfPrintPictures.get(viewer)?.();
-    if (picture) pictures.set(snapshot, picture);
+    if (!picture) return;
+    const image = page.createElement('img');
+    image.alt = picture.getAttribute('aria-label') ?? '';
+    image.src = picture.toDataURL();
+    await image.decode();
+    pictures.set(snapshot, image);
   });
   const fonts = Promise.all(styles).then(() => page.fonts.ready);
   const images: Promise<void>[] = [];

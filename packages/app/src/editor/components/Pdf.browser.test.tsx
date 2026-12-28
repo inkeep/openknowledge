@@ -165,25 +165,35 @@ async function exported(content: HTMLElement) {
   const host = installDesktopCloudHost({ bound: false });
   onTestFinished(() => host.uninstall());
   assert(window.okDesktop);
-  let paper: object = {};
+  let text = '';
+  let paper: HTMLElement | undefined;
   window.okDesktop.shell.savePagePdf = async () => {
     const copy = document.querySelector<HTMLIFrameElement>(
       'iframe[data-ok-print-frame]',
     )?.contentDocument;
     assert(copy);
-    paper = {
-      text: copy.body.innerText.trim().replace(/\s+/g, ' '),
-      pages: [...copy.querySelectorAll('canvas')].map((picture) => ({
-        name: picture.getAttribute('aria-label'),
-        red: picture.getContext('2d')?.getImageData(picture.width - 1, picture.height - 1, 1, 1)
-          .data[0],
-        longerSide: Math.max(picture.width, picture.height),
-      })),
-    };
+    text = copy.body.innerText.trim().replace(/\s+/g, ' ');
+    paper = document.importNode(copy.body, true);
     return { status: 'cancelled' };
   };
   const result = await printPageContent(content, 'Schedule', () => null);
-  return { ...paper, missing: result?.missingImages };
+  assert(paper);
+  const pages = [];
+  for (const picture of paper.querySelectorAll<HTMLImageElement | HTMLCanvasElement>(
+    'img, canvas',
+  )) {
+    if (picture instanceof HTMLImageElement) await picture.decode();
+    const ink = document.createElement('canvas').getContext('2d');
+    assert(ink);
+    const { width, height } = picture;
+    ink.drawImage(picture, 1 - width, 1 - height);
+    pages.push({
+      name: picture instanceof HTMLImageElement ? picture.alt : picture.getAttribute('aria-label'),
+      red: ink.getImageData(0, 0, 1, 1).data[0],
+      longerSide: Math.max(width, height),
+    });
+  }
+  return { text, pages, missing: result?.missingImages };
 }
 
 const printedPage = (pageNumber: number) => ({

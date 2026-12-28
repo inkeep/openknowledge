@@ -183,18 +183,31 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     await expect.element(addButton).toBeEnabled();
   });
 
-  test('after a mistake, the calendar still opens at the month of the date before it', async () => {
-    renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
-    const date = page.getByTestId('date-widget');
+  test.each([
+    ['Tab', () => userEvent.keyboard('{Tab}')],
+    ['Enter', () => userEvent.keyboard('{Enter}')],
+    [
+      'a click elsewhere and back',
+      async () => {
+        await nameInput.click();
+        await page.getByTestId('date-widget').getByRole('textbox').click();
+      },
+    ],
+  ])(
+    'after a mistake and %s, the calendar still opens at the month of the date before it',
+    async (_, leave) => {
+      renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+      const date = page.getByTestId('date-widget');
 
-    await date.getByRole('textbox').fill('1/32/26');
-    await nameInput.click();
-    await date.getByRole('button').click();
+      await date.getByRole('textbox').fill('1/32/26');
+      await leave();
+      await date.getByRole('button').click();
 
-    await expect
-      .element(page.getByRole('grid', { name: 'January 2026', exact: true }))
-      .toBeVisible();
-  });
+      await expect
+        .element(page.getByRole('grid', { name: 'January 2026', exact: true }))
+        .toBeVisible();
+    },
+  );
 
   test('a mistake that you empty stays empty after Escape', async () => {
     renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
