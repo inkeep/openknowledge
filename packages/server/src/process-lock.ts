@@ -220,6 +220,7 @@ export function removeLockIfUnchanged(lockPath: string, assessedText: string): L
 
 const WIN32_TRANSIENT_LOCK_FILE_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
 const WIN32_TRANSIENT_RETRY_PAUSE_MS = 100;
+const MAX_ATTEMPTS = 3;
 
 export function isTransientLockFileError(err: unknown): boolean {
   const code = errnoCode(err);
@@ -261,6 +262,7 @@ export function acquireProcessLock(opts: {
     tokenPath?: string;
     controlSocket?: string;
     discoveryVersion?: number;
+    draining?: boolean;
   };
 }): ProcessLockHandle {
   const { lockName, lockDir, metadata: init } = opts;
@@ -298,10 +300,10 @@ export function acquireProcessLock(opts: {
     ...(init.tokenPath !== undefined && { tokenPath: init.tokenPath }),
     ...(init.controlSocket !== undefined && { controlSocket: init.controlSocket }),
     ...(init.discoveryVersion !== undefined && { discoveryVersion: init.discoveryVersion }),
+    ...(init.draining !== undefined && { draining: init.draining }),
   };
   const payload = JSON.stringify(record, null, 2);
 
-  const MAX_ATTEMPTS = 3;
   const keepTransientFailure = (
     failure: LockFileFailure,
     err: unknown,
@@ -745,17 +747,25 @@ export function releaseProcessLock(opts: {
     return;
   }
   if (!existsSync(lockPath)) return;
-  try {
-    const parsed = JSON.parse(readFileSync(lockPath, 'utf-8'));
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.pid !== 'number') return;
-    if (parsed.pid !== process.pid) return;
-    if (!isSameMachine(parsed as ProcessLockMetadata)) return;
-    unlinkSync(lockPath);
-    exitUnlinkPaths.delete(lockPath);
-  } catch (err) {
-    log.warn(
-      { lockPath, err },
-      `${logPrefix} Failed to release ${lockPath}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const parsed = JSON.parse(readFileSync(lockPath, 'utf-8'));
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.pid !== 'number') return;
+      if (parsed.pid !== process.pid) return;
+      if (!isSameMachine(parsed as ProcessLockMetadata)) return;
+      unlinkSync(lockPath);
+      exitUnlinkPaths.delete(lockPath);
+      return;
+    } catch (err) {
+      if (attempt < MAX_ATTEMPTS && isTransientLockFileError(err)) {
+        sleepSyncMs(WIN32_TRANSIENT_RETRY_PAUSE_MS * attempt);
+        continue;
+      }
+      log.warn(
+        { lockPath, err },
+        `${logPrefix} Failed to release ${lockPath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
   }
 }

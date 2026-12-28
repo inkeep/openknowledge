@@ -21,6 +21,7 @@ import type { LaunchedHost } from './launch.ts';
 export const GATEWAY_START_WAIT_MS = 6_000;
 export const GATEWAY_LAUNCH_WAIT_MS = 30_000;
 export const ENDING_WAIT_MS = 10_000;
+const ENDING_RECHECK_MS = 500;
 const STILL_STARTING_AFTER_MS = 3_000;
 const WAIT_STEP_MS = 150;
 
@@ -140,6 +141,11 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
         ? `A newer ${options.productName} background process (pid ${pid}) is running and cannot be controlled from this build. Update ${options.productName}, then try again.`
         : `A newer background process (pid ${pid}) is running and writes discovery format ${version}; this agent session reads format ${GATEWAY_DISCOVERY_VERSION}. Restart the agent session to use it.`,
   });
+  const stillEnding = (): Extract<GatewayStart, { kind: 'failed' }> => ({
+    kind: 'failed',
+    code: 'still-ending',
+    cause: `${options.productName} was still ending after ${Math.round(endingWaitMs / 1000)} seconds, so the call was not sent to it. Try again in a moment.`,
+  });
   const settle = async (signal: AbortSignal | undefined): Promise<LiveGatewayState> => {
     const deadline = Date.now() + waitMs;
     let state = await inspect();
@@ -162,11 +168,15 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
     return gateway;
   };
 
-  const start = async (
-    signal: AbortSignal = new AbortController().signal,
-  ): Promise<GatewayClientStart> => {
-    if (launching !== undefined && !signal.aborted) return joinLaunch(signal);
-    const state = await settle(signal);
+  const startBy = async (endingBy: number, signal: AbortSignal): Promise<GatewayClientStart> => {
+    if (launching !== undefined && !signal.aborted) return joinLaunch(endingBy, signal);
+    let state = await settle(signal);
+    while (state.kind === 'stopping' && !signal.aborted) {
+      const left = endingBy - Date.now();
+      if (left <= 0) return stillEnding();
+      await waitForProcessExit(state.pid, Date.now() + Math.min(left, ENDING_RECHECK_MS));
+      state = await settle(signal);
+    }
     switch (state.kind) {
       case 'live': {
         const gateway = adopt(state);
@@ -197,20 +207,11 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
         code: 'too-new',
         cause: `A newer background process (pid ${listed.pid}) is running and writes discovery format ${listed.version}; this agent session reads format ${GATEWAY_DISCOVERY_VERSION}. Restart the agent session to use it.`,
       };
-    if (
-      state.kind === 'stopping' &&
-      !(await waitForProcessExit(state.pid, Date.now() + endingWaitMs))
-    )
-      return {
-        kind: 'failed',
-        code: 'still-ending',
-        cause: `${options.productName} was still ending after ${Math.round(endingWaitMs / 1000)} seconds, so the call was not sent to it. Try again in a moment.`,
-      };
     if (signal.aborted) return stoppedWaiting(signal);
-    return joinLaunch(signal);
+    return joinLaunch(endingBy, signal);
   };
 
-  const joinLaunch = async (signal: AbortSignal): Promise<GatewayClientStart> => {
+  const joinLaunch = async (endingBy: number, signal: AbortSignal): Promise<GatewayClientStart> => {
     const launchRequested = launching === undefined;
     launchWaiters += 1;
     launching ??= launchAndWait().finally(() => {
@@ -221,7 +222,8 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
     signal.addEventListener('abort', stop, { once: true });
     try {
       const result = await Promise.race([launching, stopped.promise]);
-      return result.kind === 'live' ? { ...result, launchRequested } : result;
+      if (result.kind === 'live') return { ...result, launchRequested };
+      return result.code === 'still-ending' ? startBy(endingBy, signal) : result;
     } finally {
       launchWaiters -= 1;
       signal.removeEventListener('abort', stop);
@@ -266,6 +268,7 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
       if (state.kind === 'blocked') return blocked();
       if (state.kind === 'older') return older(state);
       if (state.kind === 'too-new') return tooNew(state);
+      if (state.kind === 'stopping') return stillEnding();
       if (state.kind === 'live') {
         const gateway = adopt(state);
         return gateway === null
@@ -286,5 +289,8 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
     }
   };
 
-  return { live, start };
+  return {
+    live,
+    start: (signal = new AbortController().signal) => startBy(Date.now() + endingWaitMs, signal),
+  };
 }

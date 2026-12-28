@@ -16,6 +16,12 @@ process.on('message', (message) => {
     send('ready');
     return;
   }
+  if (message?.type === 'command' && message.command.kind === 'synced-location') {
+    const { id, command } = message;
+    const result = { kind: 'located', relPath: command.item.docName, entry: 'file' };
+    process.send({ type: 'command-result', channel, id, ok: true, result });
+    return;
+  }
   if (message?.type !== 'shutdown') return;
   appendFileSync(join(saveDir, 'stops-asked'), '.');
   if (stopping.has(channel)) return;

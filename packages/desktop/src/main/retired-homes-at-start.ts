@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
@@ -13,10 +12,8 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { assessLockHolder, verdictHoldsLock } from '@inkeep/openknowledge-server';
 import {
-  type FileLockConstructor,
   type IgnoredConfigFolderLine,
   moveRetiredHomesOnceFree,
-  ownerLockClaimer,
   type RetiredHomeHolder,
   type RetiredHomesReport,
   retiredHomesBlockStart,
@@ -24,6 +21,7 @@ import {
 } from '@inkeep/openknowledge-server/retired-home-move';
 import { app, dialog } from 'electron';
 import { resolveDesktopLocaleForPushed } from './boot-locale.ts';
+import { hostOwnerLockClaimer } from './host-owner-lock.ts';
 import { createMenuTranslator, resolveMenuCatalogDir } from './main-i18n.ts';
 import type { MenuTranslator } from './menu-translator.ts';
 
@@ -117,23 +115,11 @@ async function reportIgnoredConfigFolders(
   }
 }
 
-function loadFileLock(): FileLockConstructor | null {
-  try {
-    return (
-      createRequire(import.meta.url)(
-        '@inkeep/openknowledge-native-config',
-      ) as typeof import('@inkeep/openknowledge-native-config')
-    ).FileLock;
-  } catch {
-    return null;
-  }
-}
-
 export async function settleRetiredHomesBeforeStart(): Promise<boolean> {
   if (ISOLATED_PROFILE) return true;
   const home = homedir();
   const appName = currentDesktopProduct().productName;
-  const claimHostOwnerLock = ownerLockClaimer(loadFileLock());
+  const claimHostOwnerLock = hostOwnerLockClaimer();
   let report = await moveRetiredHomesOnceFree({ home, claimHostOwnerLock });
   const hosts = report.holders.flatMap((holder) =>
     holder.kind === 'background-host' ? [holder.home] : [],

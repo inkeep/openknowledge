@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS, type LanguagePreference } from '@inkeep/openknowledge-core';
@@ -31,6 +31,7 @@ import {
   type LocalEndpointValue,
   QUIT_WINDOWS_ASK,
   REGISTERED_RETIRE_WAIT_MS,
+  readGatewayDiscovery,
   START_BRAIN_SERVER_REQUEST,
   type StartBrainServerRequest,
   serveControlSocket,
@@ -52,6 +53,7 @@ import {
   startAnsweringEndpoint,
 } from '../../endpoint-client/endpoint-client.test-helper.ts';
 import { createMainSettingsClient } from '../../endpoint-client/main-endpoint-client.ts';
+import { hostOwnerLockClaimer } from '../../host-owner-lock.ts';
 import { moveItemToTrash } from '../../ipc-handlers.ts';
 import { createLocalEndpointValue } from '../../local-endpoint/endpoint-value.ts';
 import { applySpelling } from '../../spellcheck-languages.ts';
@@ -66,6 +68,13 @@ import {
   createBackgroundHostClient,
   createGatewayEventReader,
 } from './host-client.ts';
+import { PLACE_HELD_AT_MOST_MS } from './update-place.ts';
+
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, unlinkSync: vi.fn(original.unlinkSync) };
+});
+vi.mock(import('../../host-owner-lock.ts'), { spy: true });
 
 test('a host account event reaches the app, and an unreadable gateway event is logged once per kind', () => {
   const accounts: unknown[] = [];
@@ -177,7 +186,7 @@ async function serveBackgroundProcess(
 }
 
 function writeProcessRecord(
-  state: { readonly draining?: true; readonly host?: 'app' | 'cli' } = {},
+  state: { readonly draining?: true; readonly host?: 'app' | 'cli'; readonly port?: 0 } = {},
 ): void {
   writeFileSync(
     paths.discoveryPath,
@@ -714,6 +723,132 @@ describe('a start asked for while the background process drains', () => {
       expect(actions).toEqual(['command-line drain']);
     },
   );
+
+  test('an update that does not install in time gives up the place of the background process, though the app stays open', async () => {
+    const { host } = openingClient(() => undefined, {}, { platform: 'linux' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    await host.drainForUpdate();
+    await vi.advanceTimersByTimeAsync(PLACE_HELD_AT_MOST_MS - 1);
+    expect(readGatewayDiscovery(paths)).toMatchObject({ pid: process.pid, draining: true });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(readGatewayDiscovery(paths)).toBeNull();
+    const free = hostOwnerLockClaimer()(paths.ownerLockPath);
+    assert(typeof free === 'object');
+    free.release();
+    vi.useRealTimers();
+
+    const drain = vi.fn(() => void setImmediate(() => void endBackgroundProcess(startedByCommand)));
+    const startedByCommand = await serveBackgroundProcess({ drain });
+    host.resumeAfterUpdate();
+    expect(await host.attach()).toBe('running');
+    await host.drainForUpdate();
+    expect(drain).toHaveBeenCalledOnce();
+  });
+
+  test('an app that cannot delete its record keeps the place of the background process, and gives it back and starts one at its next look', async () => {
+    const launch = vi.fn();
+    const { host } = openingClient(launch, {}, { reconnectMs: 50 });
+    await host.drainForUpdate();
+    vi.mocked(unlinkSync).mockImplementation(() => {
+      throw Object.assign(new Error('the record is in use'), { code: 'EBUSY' });
+    });
+    onTestFinished(() => void vi.mocked(unlinkSync).mockReset());
+    host.resumeAfterUpdate();
+    expect(await host.attach()).toBe('connecting');
+    expect(readGatewayDiscovery(paths)).toMatchObject({ pid: process.pid, draining: true });
+    expect(hostOwnerLockClaimer()(paths.ownerLockPath)).toBe('held');
+    expect(launch).not.toHaveBeenCalled();
+
+    vi.mocked(unlinkSync).mockReset();
+    await vi.waitFor(() => expect(launch).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(readGatewayDiscovery(paths)).toBeNull();
+    const free = hostOwnerLockClaimer()(paths.ownerLockPath);
+    assert(typeof free === 'object');
+    free.release();
+  });
+
+  describe('while another one is just starting', () => {
+    function startingProcess() {
+      writeFileSync(paths.ownerLockPath, '', { flag: 'a', mode: 0o600 });
+      const lock = hostOwnerLockClaimer()(paths.ownerLockPath);
+      assert(typeof lock === 'object');
+      teardown.push(async () => lock.release());
+      return lock;
+    }
+
+    test('an update drain ends that one too, and then keeps its place until the app resumes', async () => {
+      const lock = startingProcess();
+      const { host } = openingClient(() => undefined, {}, { platform: 'linux' });
+      const drained = host.drainForUpdate();
+      const started = await serveBackgroundProcess({
+        drain: () => {
+          setImmediate(() => {
+            lock.release();
+            void endBackgroundProcess(started);
+          });
+          return null;
+        },
+      });
+      await drained;
+      expect(readGatewayDiscovery(paths)).toMatchObject({ pid: process.pid, draining: true });
+      expect(hostOwnerLockClaimer()(paths.ownerLockPath)).toBe('held');
+
+      host.resumeAfterUpdate();
+      expect(readGatewayDiscovery(paths)).toBeNull();
+      const free = hostOwnerLockClaimer()(paths.ownerLockPath);
+      assert(typeof free === 'object');
+      free.release();
+    });
+
+    test('an update drain that one refuses, because it holds unsaved edits, postpones the update and leaves the app connected to it', async () => {
+      startingProcess();
+      const { host } = openingClient(() => undefined, {}, { platform: 'linux', reconnectMs: 50 });
+      const refusal = expect(host.drainForUpdate()).rejects.toMatchObject({
+        name: 'BackgroundHostDrainError',
+        reason: 'recovery-held',
+      });
+      await serveBackgroundProcess({
+        [HOLD_REQUEST]: () => null,
+        drain: () => {
+          throw new ControlError('busy', 'Unsaved edit');
+        },
+      });
+      await refusal;
+      await vi.waitFor(() => expect(host.status()).toBe('running'), { timeout: 10_000 });
+    });
+
+    test('an update drain that can never ask that one to stop postpones the update, and the app starts its own process again', async ({
+      task,
+    }) => {
+      startingProcess();
+      const app = startingApp({
+        platform: 'linux',
+        startWaitMs: 300,
+        handlers: { drain: () => void setImmediate(() => void app.end()) },
+        observe: observingWithin(task),
+      });
+      expect(await app.host.attach()).toBe('running');
+      await expect(app.host.drainForUpdate()).rejects.toMatchObject({
+        name: 'BackgroundHostDrainError',
+        reason: 'incomplete',
+        category: 'timeout',
+      });
+      await app.restored(2);
+    });
+
+    test('an update drain that cannot read the lock still sees that one by its record, and postpones the update', async () => {
+      vi.mocked(hostOwnerLockClaimer).mockReturnValue(() => 'unknown');
+      onTestFinished(() => void vi.mocked(hostOwnerLockClaimer).mockReset());
+      writeProcessRecord({ port: 0 });
+      const { host } = openingClient(() => undefined, {}, { startWaitMs: 200 });
+      await expect(host.drainForUpdate()).rejects.toMatchObject({ category: 'timeout' });
+
+      rmSync(paths.discoveryPath);
+      await expect(host.drainForUpdate()).resolves.toBeUndefined();
+    });
+  });
 
   test('an open of a local brain that meets a background process another client is draining starts it once that process has gone, and opens', async ({
     task,

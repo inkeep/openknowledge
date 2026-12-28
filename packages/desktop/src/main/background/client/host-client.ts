@@ -107,6 +107,7 @@ import {
 } from '../start-tries.ts';
 import type { BrainServerConnection } from './brain-server.ts';
 import { BackgroundHostDrainError } from './update-drain.ts';
+import { type LeavePlace, takePlaceForUpdate } from './update-place.ts';
 
 export const BACKGROUND_RECONNECT_MS = 2_000;
 const STARTING_WITHOUT_ANSWER_MS = 60_000;
@@ -334,17 +335,18 @@ export function createGatewayEventReader(
 
 export function createBackgroundHostClient(deps: BackgroundHostClientDeps): BackgroundHostClient {
   const windowsInstall = (deps.platform ?? process.platform) === 'win32';
+  const startWaitMs = deps.startWaitMs ?? BACKGROUND_START_WAIT_MS;
   const trayHosts = new WeakMap<ControlClient, Pick<GatewayDiscovery, 'pid' | 'startedAt'>>();
   let expectation = deps.expectation;
   let control: ControlClient | null = null;
   let connecting: Promise<ControlClient | null> | null = null;
   let status: BackgroundHostStatus = 'connecting';
-  const startWaitMs = deps.startWaitMs ?? BACKGROUND_START_WAIT_MS;
   let answeredPid: number | null = null;
   let firstConnect = true;
   let replacement: 'idle' | 'pending' | 'cancelled' = 'idle';
   let replacementTriesSpent = false;
   let waitingToResumeUpdate = false;
+  let leaveUpdatePlace: LeavePlace | null = null;
   let unverifiedOwner: {
     readonly pid: number;
     readonly cause: string;
@@ -962,11 +964,16 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     client.close();
   };
 
+  const giveUpdatePlaceBack = () => {
+    if (leaveUpdatePlace?.() !== false) leaveUpdatePlace = null;
+  };
+
   const connect = async (launch: ConnectLaunch): Promise<ControlClient | null> => {
     if (closed || updateDrain !== null) {
       if (updateDrain !== null && launch === 'user') owedStart = 'user';
       return null;
     }
+    giveUpdatePlaceBack();
     const attached = control;
     if (attached && launch !== 'user') return attached;
     const asked = launch === 'retry' ? (owedStart ?? launch) : launch;
@@ -1410,8 +1417,13 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       if (control) sendPollingState(control);
     },
     drainForUpdate(timeoutMs = 20_000 + (windowsInstall ? REGISTERED_RETIRE_WAIT_MS : 0)) {
-      updateDrain ??= (async () => {
-        waitingToResumeUpdate = false;
+      if (leaveUpdatePlace !== null) {
+        closed = true;
+        return Promise.resolve();
+      }
+      if (updateDrain !== null) return updateDrain;
+      waitingToResumeUpdate = false;
+      const endHost = async (): Promise<boolean> => {
         if (reconnect) clearInterval(reconnect);
         reconnect = undefined;
         let client = control ?? (await connecting);
@@ -1423,15 +1435,12 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
             lock: gatewayLock,
             expectation,
           });
-          if (owner.kind === 'none' || (owner.kind === 'owner' && leaveNewerAppHost(owner))) {
-            closed = true;
-            return;
-          }
+          if (owner.kind === 'none') return true;
+          if (owner.kind === 'owner' && leaveNewerAppHost(owner)) return false;
           if (owner.kind === 'stopping') {
             if (!(await waitForProcessExit(owner.pid, Date.now() + timeoutMs)))
               throw new BackgroundHostDrainError('incomplete', 'timeout');
-            closed = true;
-            return;
+            return true;
           }
           if (owner.kind !== 'owner')
             throw new BackgroundHostDrainError('incomplete', `owner-${owner.kind}`);
@@ -1442,7 +1451,6 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         try {
           await drain(client, timeoutMs, windowsInstall ? { windowsInstall: true } : {});
           waitingToResumeUpdate = true;
-          closed = true;
         } catch (error) {
           if (control === null) {
             owedStart ??= 'retry';
@@ -1452,8 +1460,16 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         } finally {
           if (temporary) client.close();
         }
-      })()
+        return true;
+      };
+      updateDrain = endHost()
+        .then(async (ended) => {
+          if (ended) leaveUpdatePlace = await takePlaceForUpdate({ ...deps, startWaitMs, endHost });
+          closed = true;
+        })
         .catch((error: unknown) => {
+          if (waitingToResumeUpdate) owedStart ??= 'retry';
+          waitingToResumeUpdate = false;
           const failure =
             error instanceof BackgroundHostDrainError
               ? error
@@ -1481,6 +1497,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       quitting = true;
     },
     resumeAfterUpdate() {
+      giveUpdatePlaceBack();
       quitting = false;
       heldLaunch = null;
       if (waitingToResumeUpdate && replacement === 'pending') replacement = 'idle';

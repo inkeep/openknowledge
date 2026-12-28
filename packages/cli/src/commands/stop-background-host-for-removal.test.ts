@@ -243,13 +243,13 @@ test('on Windows uninstall reports a background process from before it could pro
   expect(received).toEqual(['hello']);
 });
 
-function acquireStartingGatewayLock() {
+function acquireGatewayLock(state: { port: number; url?: string; draining?: true }) {
   ensurePrivateRunDir(hostHome.paths);
   return acquireProcessLock({
     lockName: 'gateway',
     lockDir: hostHome.paths.runDir,
     metadata: {
-      port: 0,
+      ...state,
       worktreeRoot: hostHome.paths.stateRoot,
       host: 'app',
       tokenPath: hostHome.paths.tokenPath,
@@ -258,6 +258,28 @@ function acquireStartingGatewayLock() {
     },
   });
 }
+
+const acquireStartingGatewayLock = () => acquireGatewayLock({ port: 0 });
+
+const appHoldsThePlaceForAnUpdate = () =>
+  acquireGatewayLock({ port: 4100, url: 'http://127.0.0.1:4100', draining: true });
+
+test('an uninstall that waits for an app about to update stops the background process the app starts after it canceled the update', async () => {
+  const place = appHoldsThePlaceForAnUpdate();
+  const stop = stopBackgroundHostForRemoval(hostHome.home);
+  place.release();
+  const host = startHostProcess(hostHome, ['--port', '0']);
+  hosts.push(host);
+  expect(await stop).toEqual({ kind: 'stopped' });
+  expect(await host.exited).toBe(0);
+}, 60_000);
+
+test('an uninstall that waits for an app that canceled its update and starts no background process reports none running', async () => {
+  const place = appHoldsThePlaceForAnUpdate();
+  const stop = stopBackgroundHostForRemoval(hostHome.home, 1_000);
+  place.release();
+  expect(await stop).toEqual({ kind: 'not-running' });
+});
 
 test('a background process that is still starting is reported as not asked, with its pid', async () => {
   const lock = acquireStartingGatewayLock();

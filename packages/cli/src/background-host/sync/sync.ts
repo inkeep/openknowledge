@@ -117,6 +117,8 @@ import {
   stepSyncRun,
 } from './sync-run-state.ts';
 
+const SYNCED_LOCATION_RESUME_WAIT_MS = 1_750;
+
 const FolderLinkSchema = z.object({ folder: z.string(), projectUrl: z.string() });
 type FolderLink = z.infer<typeof FolderLinkSchema>;
 
@@ -1089,20 +1091,34 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     );
   };
 
+  const resuming = new Map<string, Promise<void>>();
+  const resume = async (brainUrl: string, needsCredential: boolean): Promise<void> => {
+    try {
+      if (needsCredential) await options.credentials.ensure(brainUrl);
+      if (runState.kind === 'running') await manager.resumeForBrain(brainUrl);
+    } catch (error) {
+      logger.error({ projectUrl: brainUrl, err: error }, 'folder resume failed');
+    }
+  };
+
   const resumeEach = async (
     brainUrls: readonly string[],
     needsCredential: (brainUrl: string) => boolean,
   ) => {
     await Promise.all(
       brainUrls.map(async (brainUrl) => {
-        try {
-          if (needsCredential(brainUrl)) await options.credentials.ensure(brainUrl);
-          if (runState.kind === 'running') await manager.resumeForBrain(brainUrl);
-        } catch (error) {
-          logger.error({ projectUrl: brainUrl, err: error }, 'folder resume failed');
-        }
+        const resumed = resume(brainUrl, needsCredential(brainUrl));
+        const allResumed = Promise.all([resuming.get(brainUrl), resumed]).then(() => {
+          if (resuming.get(brainUrl) === allResumed) resuming.delete(brainUrl);
+        });
+        resuming.set(brainUrl, allResumed);
+        await resumed;
       }),
     );
+  };
+
+  const noResumeUnderWay = async (brainUrl: string): Promise<void> => {
+    while (resuming.has(brainUrl)) await resuming.get(brainUrl);
   };
 
   const resumeAll = async () => {
@@ -1245,7 +1261,21 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     return { brainUrl, params: { ...params, args: [brainUrl, ...args.slice(1)] } };
   };
   const relayFolder = serveMethodRelay(manager, RELAYED_FOLDER_METHODS);
-  const queryFolder = serveMethodRelay(manager, RELAYED_FOLDER_QUERIES);
+  const syncedLocation: LocalFolderBindingManager['syncedLocation'] = async (brainUrl, item) => {
+    const location = await manager.syncedLocation(brainUrl, item);
+    if (
+      location.kind !== 'not-bound' ||
+      !resuming.has(brainUrl) ||
+      !bindingsForService().some((binding) => binding.projectUrl === brainUrl)
+    )
+      return location;
+    const waited = Promise.withResolvers<void>();
+    const timer = setTimeout(waited.resolve, SYNCED_LOCATION_RESUME_WAIT_MS);
+    await Promise.race([noResumeUnderWay(brainUrl), waited.promise]);
+    clearTimeout(timer);
+    return manager.syncedLocation(brainUrl, item);
+  };
+  const queryFolder = serveMethodRelay({ syncedLocation }, RELAYED_FOLDER_QUERIES);
   const assertNotClosing = () => {
     if (runState.kind === 'closing' || runState.kind === 'closed')
       throw new ControlError('busy', 'Cloud sync is stopping. Retry once it finishes.');

@@ -127,6 +127,16 @@ function lockOnDisk(): ProcessLockMetadata {
   return JSON.parse(actualFs.readFileSync(lockPath, 'utf-8'));
 }
 
+test('on Windows a lock that is briefly held by another program is still gone once it is released', () => {
+  const held = acquire();
+  lockUnlinkFails('EBUSY', { times: 2 });
+  runAsPlatform('win32');
+
+  held.release();
+
+  expect(actualFs.existsSync(lockPath)).toBe(false);
+});
+
 describe('a stale lock whose removal fails', () => {
   test.each(['EBUSY', 'EPERM', 'EACCES'])(
     'on Windows a transient %s is retried and the lock is replaced',

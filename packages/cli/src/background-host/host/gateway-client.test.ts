@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,11 +17,14 @@ import {
   HOST_EXIT_BUDGET_MS,
   LOCAL_HOST_SANDBOX_MARKER,
   QUIT_REQUEST,
+  readGatewayDiscovery,
   takeStartFailure,
   writeStartFailure,
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
+import { createBackgroundHostClient } from '../../../../desktop/src/main/background/client/host-client.ts';
+import { takePlaceForUpdate } from '../../../../desktop/src/main/background/client/update-place.ts';
 import { GatewayRefusedError } from '../../brain/connection-errors.ts';
 import {
   CLI_ENTRY,
@@ -322,6 +325,127 @@ test.skipIf(process.platform === 'win32')(
   },
   60_000 + STOP_HOST_AND_SERVERS_HOOK_MS,
 );
+
+function startsAProcess() {
+  const launch = vi.fn((): undefined => {
+    hosts.push(startHostProcess(hostHome, ['--port', '0']));
+  });
+  return launch;
+}
+
+test('from the end of the background process for an update until the app gives the update up, no command and no login start brings one back, and a command that waited then starts it', async () => {
+  const ended = startHostProcess(hostHome, ['--port', '0']);
+  hosts.push(ended);
+  (await ended.confirmed()).control.close();
+  const app = createBackgroundHostClient({
+    paths: hostHome.paths,
+    version: 'test',
+    launch() {},
+    answers: {
+      promptFolder: async () => null,
+      confirmSeedFolder: async () => false,
+      updateFromCli: async () => null,
+    },
+    appBindings: () => [],
+    mirrorBindings() {},
+    currentPrincipal: () => null,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  onTestFinished(() => app.close());
+  await app.drainForUpdate();
+  expect(await ended.exited).toBe(0);
+
+  const atLogin = startHostProcess(hostHome, ['--trigger', 'login']);
+  hosts.push(atLogin);
+  expect(await atLogin.exited).toBe(0);
+  const launch = startsAProcess();
+  const command = (endingWaitMs: number) =>
+    createGatewayClient({
+      paths: hostHome.paths,
+      productName: DESKTOP_PRODUCTS.cloud.productName,
+      version: 'test',
+      client: 'cli',
+      launch,
+      waitMs: 20_000,
+      endingWaitMs,
+    });
+  expect(await command(300).start()).toMatchObject({ kind: 'failed', code: 'still-ending' });
+
+  const probes = vi.spyOn(process, 'kill');
+  const waiting = command(120_000).start();
+  await vi.waitFor(() => expect(probes).toHaveBeenCalledWith(process.pid, 0), { timeout: 30_000 });
+  expect(launch).not.toHaveBeenCalled();
+  app.resumeAfterUpdate();
+  expect(await waiting).toMatchObject({ kind: 'live' });
+  expect(launch).toHaveBeenCalledOnce();
+}, 60_000);
+
+test('a command whose start loses the place to an app about to install an update waits for it instead of reporting a failed start', async () => {
+  const taken = Promise.withResolvers<Awaited<ReturnType<typeof takePlaceForUpdate>>>();
+  const starts = startsAProcess();
+  const launch = vi.fn((): undefined => {
+    if (launch.mock.calls.length > 1) return starts();
+    taken.resolve(
+      takePlaceForUpdate({
+        paths: hostHome.paths,
+        version: 'test',
+        startWaitMs: 20_000,
+        endHost: async () => true,
+        logger: { warn() {} },
+      }),
+    );
+  });
+  const started = client(launch).start();
+  const leave = await taken.promise;
+  const probes = vi.spyOn(process, 'kill');
+  await vi.waitFor(() => expect(probes).toHaveBeenCalledWith(process.pid, 0), { timeout: 30_000 });
+  leave?.();
+  expect(await started).toMatchObject({ kind: 'live' });
+  expect(starts).toHaveBeenCalledOnce();
+}, 60_000);
+
+test('an app that is killed between the end of the background process and the installer leaves the next command free to start one', async () => {
+  const updatePlace = new URL(
+    '../../../../desktop/src/main/background/client/update-place.ts',
+    import.meta.url,
+  );
+  const app = spawn(
+    process.execPath,
+    [
+      '--conditions=development',
+      '--input-type=module',
+      '--eval',
+      `
+        import { takePlaceForUpdate } from ${JSON.stringify(updatePlace.href)};
+        await takePlaceForUpdate({
+          paths: ${JSON.stringify(hostHome.paths)},
+          version: 'test',
+          startWaitMs: 20_000,
+          endHost: async () => true,
+          logger: { warn() {} },
+        });
+        process.on('disconnect', () => process.exit());
+        process.send('held');
+      `,
+    ],
+    { env: hostHome.env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true },
+  );
+  onTestFinished(() => void app.kill('SIGKILL'));
+  const exited = once(app, 'exit');
+  await Promise.race([
+    once(app, 'message'),
+    exited.then(([code]) => {
+      throw new Error(`the app ended before it held the place (exit ${code})`);
+    }),
+  ]);
+  expect(readGatewayDiscovery(hostHome.paths)).toMatchObject({ pid: app.pid, draining: true });
+
+  app.kill('SIGKILL');
+  await exited;
+  const launch = startsAProcess();
+  expect(await client(launch).start()).toMatchObject({ kind: 'live' });
+  expect(launch).toHaveBeenCalledOnce();
+}, 60_000);
 
 test('a launch refused before anything started is reported as is, without pointing at a host log', async () => {
   const refusal = 'OpenKnowledge Cloud was not started here.';

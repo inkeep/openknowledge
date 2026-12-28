@@ -405,6 +405,7 @@ test('Windows installation waits for a Git hold to clear and retires the supervi
     expect(readServerLock(lockDir)).toBeNull();
     expect(await running.host.stopped).toBe('update');
   } finally {
+    app.resumeAfterUpdate();
     app.close();
     rmSync(notesGitLock(), { force: true });
     await running.host.stop('stop');
@@ -449,6 +450,7 @@ test.for([
       expect(await running.host.stopped).toBe('quit');
     } finally {
       syncClosed.resolve();
+      app.resumeAfterUpdate();
       app.close();
       rmSync(notesGitLock(), { force: true });
       await running.host.stop('stop');

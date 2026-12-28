@@ -24,6 +24,8 @@ export type BackgroundHostStop =
     }
   | { readonly kind: 'still-stopping'; readonly pid: number; readonly waitedMs: number };
 
+const ENDING_RECHECK_MS = 500;
+
 const gatewayLock = { assess: assessLockHolder, holds: verdictHoldsLock };
 
 export async function stopBackgroundHostForRemoval(
@@ -70,8 +72,23 @@ export async function stopBackgroundHostForRemoval(
         ? starting(holder.pid)
         : { kind: 'not-running' };
     }
-    case 'stopping':
-      return exitBy(owner.pid, Date.now() + waitMs, stillStopping(owner.pid));
+    case 'stopping': {
+      const deadline = Date.now() + waitMs;
+      let { pid } = owner;
+      for (;;) {
+        const lookAgainAt = Math.min(deadline, Date.now() + ENDING_RECHECK_MS);
+        const exited = await waitForProcessExit(pid, lookAgainAt);
+        const holder = gatewayHolder();
+        if (holder !== undefined && holder.port !== 0 && holder.draining !== true)
+          return stopBackgroundHostForRemoval(home, waitMs, env);
+        if (holder === undefined && exited) return { kind: 'stopped' };
+        if (Date.now() >= deadline) {
+          if (holder === undefined) return { kind: 'not-running' };
+          return holder.port === 0 ? starting(holder.pid) : stillStopping(holder.pid);
+        }
+        pid = holder?.pid ?? pid;
+      }
+    }
     case 'too-new':
       return {
         kind: 'not-asked',
