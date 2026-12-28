@@ -611,6 +611,32 @@ test('plain pastes join the paragraph with every character and space they had, a
   expect(screen.queryByRole('option')).toBeNull();
 });
 
+test('a triple-clicked web paragraph joins the words of a comment', async () => {
+  const { field, drafts } = await renderCommentInput();
+
+  pasteHtml(field, '', 'We saw ');
+  pasteHtml(field, '<p>red roses</p><br class="Apple-interchange-newline">', 'red roses\n\n');
+  pasteHtml(field, '', ' today.');
+
+  expect(drafts.at(-1)?.body).toBe('We saw red roses today.');
+});
+
+test.each([
+  ['the first marked words', 'We saw today.', { from: 1, to: 7 }, 'red roses today.'],
+  ['a whole marked comment', 'We saw', { from: 1, to: 7 }, 'red roses'],
+  ['the start of a filled line', 'We saw', { from: 1, to: 1 }, 'red roses\n\n\nWe saw'],
+  ['a line marked up to the next one', 'We saw\n\nNext', { from: 1, to: 9 }, 'red roses\n\n\nNext'],
+])('a triple-clicked web paragraph at %s of a comment', async (_where, draft, marked, body) => {
+  const { field, drafts } = await renderCommentInput();
+  const { editor } = field as unknown as { editor: Editor };
+
+  pasteHtml(field, '', draft);
+  editor.commands.setTextSelection(marked);
+  pasteHtml(field, '<p>red roses</p><br class="Apple-interchange-newline">', 'red roses\n\n');
+
+  expect(drafts.at(-1)?.body).toBe(body);
+});
+
 test('an address pasted over a bare one is its destination in the saved comment', async () => {
   const { field, drafts } = await renderCommentInput();
   const { editor } = field as unknown as { editor: Editor };

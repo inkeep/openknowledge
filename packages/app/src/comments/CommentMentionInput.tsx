@@ -23,6 +23,7 @@ import { FrimousseEmojiPicker } from '@/components/emoji-picker';
 import { focusComposerInputOnCardPointer } from '@/components/focus-composer-on-card-pointer';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
+import { copiedWebLine, isBeforeFirstWord, withoutLineEnd } from '@/editor/clipboard/html-flavor';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { RedoKeys } from '@/editor/extensions/redo-keys';
 import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
@@ -315,21 +316,26 @@ export function CommentMentionInput({
         }
         return false;
       },
-      handlePaste: (_, event) => {
+      handlePaste: (view, event) => {
         const paste = (content: JSONContent | JSONContent[]) =>
           editorRef.current?.chain().setMeta(ARRIVED_WHOLE_META, true).insertContent(content).run();
         const names = allowMentions ? commentMentionNames() : null;
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const plain = event.clipboardData?.getData('text/plain');
+        if (plain === undefined) return false;
+        const pasted =
+          copiedWebLine(html, plain) && !isBeforeFirstWord(view.state.selection.$to)
+            ? withoutLineEnd(plain)
+            : plain;
         const rich =
-          commentContentFromClipboardHtml(event.clipboardData?.getData('text/html') ?? '', names) ??
-          commentContentFromPlainText(event.clipboardData?.getData('text/plain') ?? '', names);
+          commentContentFromClipboardHtml(html, names) ??
+          commentContentFromPlainText(pasted, names);
         if (rich) {
           event.preventDefault();
           if (editorRef.current) markMentionsPlaced(editorRef.current);
           paste(rich);
           return true;
         }
-        const pasted = event.clipboardData?.getData('text/plain');
-        if (pasted === undefined) return false;
         event.preventDefault();
         if (/^[ \t]+$/.test(pasted)) {
           paste({ type: 'text', text: pasted });

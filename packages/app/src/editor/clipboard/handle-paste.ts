@@ -37,7 +37,13 @@ import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
-import { htmlSayingMoreThanPlainText, isCopyOfMarkdownView } from './html-flavor.ts';
+import {
+  copiedWebLine,
+  htmlSayingMoreThanPlainText,
+  isBeforeFirstWord,
+  isCopyOfMarkdownView,
+  withoutLineEnd,
+} from './html-flavor.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
 import {
   type ClipboardBranch,
@@ -149,9 +155,12 @@ function handleDropOrPaste(
     isFromEditor && payload && (pastedBefore || isInTable(view.state))
       ? pastedCells(payload)
       : null;
+  const webLine = surface === 'paste' ? copiedWebLine(html, plain) : null;
+  const lineInText = webLine && !isBeforeFirstWord(view.state.selection.$to) ? webLine : null;
+  const pastedHtml = lineInText ?? html;
   const early =
     html && !isFromEditor && (pastedBefore || isInOneTable(view.state))
-      ? readClipboardHtml(view, html)
+      ? readClipboardHtml(view, pastedHtml)
       : null;
   const cells = early?.mdast ? copiedCells(early.mdast, html) : null;
   const goesToPastedCells = pastedBefore && (ownCells ?? cells);
@@ -191,7 +200,9 @@ function handleDropOrPaste(
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
-      : written;
+      : lineInText && !/^\s*(?:[-*+]|\d+[.)]) /.test(plain)
+        ? withoutLineEnd(plain)
+        : written;
 
   if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
@@ -264,7 +275,7 @@ function handleDropOrPaste(
     );
   }
 
-  const read = early ?? (html ? readClipboardHtml(view, html) : null);
+  const read = early ?? (html ? readClipboardHtml(view, pastedHtml) : null);
   if (read && !read.mdast) reportUnreadableHtml(read.error, html, source);
   const mdast = cells?.page ?? read?.mdast;
   if (mdast && startsInTable(view.state)) formulasInLines(mdast);

@@ -1122,6 +1122,125 @@ function typedInto(editor: Editor, text: string): string {
   return mdManager.serialize(editor.getJSON()).trim();
 }
 
+test.each([
+  'We saw @ today.',
+  '- We saw @ today.',
+  '- [ ] We saw @ today.',
+  '| H |\n| - |\n| We saw @ today. |',
+  '| H |\n| - |\n| @ |',
+  'We saw @',
+  '@',
+  '- One\n- @\n- Three',
+])('typing continues after a triple-clicked web paragraph in "%s"', (page) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+
+  paste(editor, {
+    'text/html': '<p><b>Red</b> roses</p><br class="Apple-interchange-newline">',
+    'text/plain': 'Red roses\n\n',
+  });
+
+  expect(typedInto(editor, '!')).toBe(page.replace('@', '**Red** roses!'));
+});
+
+test('a triple-clicked web paragraph leaves the callout sentence intact', () => {
+  const editor = editorWith('');
+  placeCaret(editor, '<Callout type="note">\n\nWe saw @ today.\n\n</Callout>');
+
+  paste(editor, {
+    'text/html': '<p>red roses</p><ul></li><br class="Apple-interchange-newline">',
+    'text/plain': 'red roses\n\n',
+  });
+  editor.view.dispatch(editor.state.tr.insertText('!'));
+
+  expect(editor.state.selection.$from.parent.textContent).toBe('We saw red roses! today.');
+});
+
+const tripleClicked = (line: string, plain: string): Clipboard => ({
+  'text/html': `${line}<br class="Apple-interchange-newline">`,
+  'text/plain': `${plain}\n\n`,
+});
+
+test.each([
+  ['a paragraph', '@We saw roses', 'red roses\n\n\nWe saw roses'],
+  [
+    'a cell',
+    '| H |\n| - |\n| @We saw roses |',
+    '| H |\n| - |\n| red roses<br /><br />We saw roses |',
+  ],
+  ['a line behind a break', 'Look\\\n@We saw roses', 'Look<br />\n\nred roses\n\n\nWe saw roses'],
+  ['a line below another', 'Look\n@We saw roses', 'Look\n\n\nred roses\n\n\nWe saw roses'],
+])('a triple-clicked line stays apart from the first word of %s', (_where, page, markdown) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+
+  paste(editor, tripleClicked('<p>red roses</p>', 'red roses'));
+
+  expect(mdManager.serialize(editor.getJSON()).trim()).toBe(markdown);
+});
+
+test.each([
+  ['the first words', 'We saw today.', 'We saw', 'Red roses! today.'],
+  ['a whole line', 'We saw', 'We saw', 'Red roses!'],
+  ['a whole point', '- We saw\n- Next', 'We saw', '- Red roses!\n- Next'],
+  ['a whole cell', '| H |\n| - |\n| We saw |', 'We saw', '| H |\n| - |\n| Red roses! |'],
+])('a triple-clicked line takes the place of %s', (_what, page, marked, after) => {
+  const editor = editorWith(page);
+  selectText(editor, marked);
+
+  paste(editor, tripleClicked('<p>Red roses</p>', 'Red roses'));
+
+  expect(typedInto(editor, '!')).toBe(after);
+});
+
+test('a triple-clicked line takes the place of several paragraphs', () => {
+  const editor = editorWith('One\n\nTwo\n\nThree');
+  editor.commands.setTextSelection({ from: 1, to: 9 });
+
+  paste(editor, tripleClicked('<p>red roses</p>', 'red roses'));
+
+  expect(typedInto(editor, '!')).toBe('red roses!\n\nThree');
+});
+
+test.each([
+  [
+    'as Safari hands over a line of another site',
+    {
+      'text/html':
+        '<p style="caret-color: rgb(0, 0, 0); font-family: &quot;Times&quot;;">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);">',
+      'text/plain': 'red roses\n\n',
+    },
+    'We saw red roses! today.',
+  ],
+  [
+    'with words that look like Markdown',
+    tripleClicked(
+      '<p>The <code>__init__</code> method runs first</p>',
+      'The __init__ method runs first',
+    ),
+    'We saw The __init__ method runs first! today.',
+  ],
+])('a triple-clicked line stays in the sentence, %s', (_how, clipboard, sentence) => {
+  const editor = editorWith('');
+  placeCaret(editor, 'We saw @ today.');
+
+  paste(editor, clipboard);
+
+  expect(typedInto(editor, '!')).toBe(sentence);
+});
+
+test.each([
+  ['a dash', 'We saw @ today.', '- red roses', 'We saw\n\n- red roses\n\n!\n\n&#x20;today.'],
+  ['a number', '- @\n- Two', '3. red roses', '3. red roses\n\n!\n\n- Two'],
+])('a triple-clicked line that begins with %s keeps it', (_what, page, line, markdown) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+
+  paste(editor, tripleClicked(`<p>${line}</p>`, line));
+
+  expect(typedInto(editor, '!')).toBe(markdown);
+});
+
 const fromVsCode: Clipboard = {
   'vscode-editor-data': '{"mode":"js"}',
   'text/plain': 'blue',

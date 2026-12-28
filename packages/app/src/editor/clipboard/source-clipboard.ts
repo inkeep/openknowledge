@@ -14,7 +14,12 @@ import {
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
-import { htmlSayingMoreThanPlainText, isCopyOfMarkdownView } from './html-flavor.ts';
+import {
+  copiedWebLine,
+  htmlSayingMoreThanPlainText,
+  isCopyOfMarkdownView,
+  withoutLineEnd,
+} from './html-flavor.ts';
 import {
   classifyError,
   logConversionFail,
@@ -205,8 +210,10 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return false;
   }
 
+  const line = keepsLineEnd(view.state) ? null : copiedWebLine(html, plain);
   if (plain && html && isMarkdown(plain, source) && !isPageText(plain, html, 'source', source)) {
-    const text = source === 'notion' ? asideToCallout(plain) : plain;
+    const words = line ? withoutLineEnd(plain) : plain;
+    const text = source === 'notion' ? asideToCallout(words) : words;
     if (text !== plain) {
       event.preventDefault();
       insertMarkdown(view, text);
@@ -227,7 +234,7 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   }
 
   if (html) {
-    const handled = tryBranchDHtml(view, html, source);
+    const handled = tryBranchDHtml(view, html, source, line);
     if (handled) {
       event.preventDefault();
       logSourceDetected({
@@ -262,10 +269,15 @@ function refusedForLocalRenderUrl(event: Event, transfer: DataTransfer): boolean
   return true;
 }
 
-function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource): boolean {
+function tryBranchDHtml(
+  view: EditorView,
+  html: string,
+  source: ClipboardSource,
+  line: string | null,
+): boolean {
   let mdast: Mdast;
   try {
-    mdast = htmlToMdast(html, { dropComments: true });
+    mdast = htmlToMdast(line ?? html, { dropComments: true });
   } catch (err) {
     logConversionFail({
       view: 'source',
@@ -282,6 +294,7 @@ function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource)
   let markdown: string;
   try {
     markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
+    if (line) markdown = markdown.trimEnd();
   } catch (err) {
     logConversionFail({
       view: 'source',
@@ -353,6 +366,20 @@ const ITEM_OR_HEADING_RE = /^(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{
 const FENCE_RE = /^\s*(?:`{3}|~{3}|\${2,}$)/m;
 const BLOCK_LINE_RE =
   /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%\s*$)/;
+
+const LINE_START_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
+
+function keepsLineEnd({ doc, selection }: EditorState): boolean {
+  if (selection.ranges.length > 1) return true;
+  const { to } = selection.main;
+  const line = doc.lineAt(to);
+  const before = line.text.slice(0, to - line.from);
+  if (/\S/.test(before.replace(LINE_START_RE, ''))) return false;
+  if (/\S/.test(line.text.slice(before.length))) return true;
+  const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
+  const nextWords = next.replace(/^(?:\s*>)*\s*/, '');
+  return nextWords !== '' && !(before.trim() && BLOCK_LINE_RE.test(nextWords));
+}
 
 function fittedToLine({ state }: EditorView, markdown: string): string {
   const { from, to } = state.selection.main;

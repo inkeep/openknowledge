@@ -106,6 +106,131 @@ const mathOf = (tex: string, display = '') =>
 const ofTex = (tex: string) => mathOf(tex, ' display="block"');
 const END_OF_LINE = '<br class="Apple-interchange-newline">';
 
+test.each(['', '## ', '  ## ', '>> ', '- [ ] ', '> - [x] ', '- > '])(
+  'a triple-clicked paragraph stands above the first word or joins a sentence after "%s"',
+  (prefix) => {
+    function pasted(offset: number, followingList: string) {
+      const { view, ytext } = openMarkdown(`${prefix}We saw  today.`, {
+        anchor: prefix.length + offset,
+      });
+      send(
+        view,
+        'paste',
+        clipboardWith({
+          'text/html': `<p>red <a href="https://example.org/">roses</a></p>${followingList}${END_OF_LINE}`,
+          'text/plain': 'red roses\n\n',
+        }),
+      );
+      return ytext.toString();
+    }
+
+    const words = 'red [roses](https://example.org/)';
+    expect(pasted(0, '')).toBe(`${prefix}${words}\n\nWe saw  today.`);
+    expect(pasted(7, '<ul></ul>')).toBe(`${prefix}We saw ${words} today.`);
+  },
+);
+
+const RED_ROSES = {
+  'text/html': `<p>red <b>roses</b></p>${END_OF_LINE}`,
+  'text/plain': 'red roses\n\n',
+};
+
+test.each([
+  ['an empty page', '‸‸', 'red **roses**|'],
+  ['an empty line at the end', 'One\n\n‸‸', 'One\n\nred **roses**|'],
+  ['an empty line between two paragraphs', 'One\n\n‸‸\n\nTwo', 'One\n\nred **roses**|\n\nTwo'],
+  ['an empty point', '- a\n- ‸‸\n- c', '- a\n- red **roses**|\n- c'],
+  ['an empty point in a quote', '> - ‸‸\n> - c', '> - red **roses**|\n> - c'],
+  ['front of a word behind a box outside a list', '[x] ‸‸Next', '[x] red **roses**|Next'],
+  ['the first marked words', '‸We saw‸ today.', 'red **roses**| today.'],
+  ['a marked line', 'One\n\n‸We saw‸\n\nTwo', 'One\n\nred **roses**|\n\nTwo'],
+  ['marked paragraphs', '‸One\n\nTwo‸\n\nThree', 'red **roses**|\n\nThree'],
+])('typing goes on behind a triple-clicked line in %s', (_where, page, markdown) => {
+  const [before = '', marked = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + marked + after, {
+    anchor: before.length,
+    head: before.length + marked.length,
+  });
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['a line marked together with its end', '‸We saw\n‸Next', 'red **roses**\n\nNext'],
+  ['a line marked in front of a blank one', '‸We saw\n‸\nNext', 'red **roses**\n\n\nNext'],
+  ['the only blank line in front of words', 'One\n‸‸\nNext', 'One\nred **roses**\n\n\nNext'],
+])('a triple-clicked line at %s leaves the next words apart', (_where, page, markdown) => {
+  const [before = '', marked = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + marked + after, {
+    anchor: before.length,
+    head: before.length + marked.length,
+  });
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test('a triple-clicked line pasted at several cursors ends its line at each', () => {
+  const { view, ytext } = openMarkdown('We saw \nNext', { anchor: 7 });
+  const cursors = [EditorSelection.cursor(7), EditorSelection.cursor(8)];
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  expect(ytext.toString()).toBe('We saw red **roses**\n\n\nred **roses**\n\nNext');
+});
+
+test.each([
+  [
+    'a line that looks like Markdown',
+    `<p>The <code>__init__</code> method</p>${END_OF_LINE}`,
+    'The __init__ method\n\n',
+    'We saw The __init__ method| today.',
+  ],
+  [
+    'a line that begins with a number',
+    `<p>1. Roses</p>${END_OF_LINE}`,
+    '1. Roses\n\n',
+    'We saw 1. Roses| today.',
+  ],
+  [
+    'a line as Safari hands it over from another site',
+    '<p style="caret-color: rgb(0, 0, 0);">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);">',
+    'red roses\n\n',
+    'We saw red roses| today.',
+  ],
+  [
+    'a displayed formula, which ends its own line,',
+    `${ofTex('x')}${END_OF_LINE}`,
+    'x\n\n',
+    'We saw \n\n$$\nx\n$$\n\n| today.',
+  ],
+])('%s goes in behind words', (_what, html, plain, markdown) => {
+  const { view, ytext } = openMarkdown('We saw  today.', { anchor: 7 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html, 'text/plain': plain }));
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test('the words typed behind a displayed formula at the end of a line stay out of it', () => {
+  const { view, ytext } = openMarkdown('We saw ', { anchor: 7 });
+
+  send(
+    view,
+    'paste',
+    clipboardWith({ 'text/html': `${ofTex('x')}${END_OF_LINE}`, 'text/plain': 'x\n\n' }),
+  );
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe('We saw \n\n$$\nx\n$$\n\n|');
+});
+
 test.each([
   [
     'a formula on a line of its own',
