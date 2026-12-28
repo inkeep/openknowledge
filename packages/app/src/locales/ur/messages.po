@@ -12780,6 +12780,9 @@ msgstr "شائع ہو رہا ہے۔"
 msgid "purpose"
 msgstr "مقصد"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "اس دماغ کو اس کے تبصروں اور سرگزشت سمیت دوبارہ کھولنے کے لیے اصل فولڈر کو واپس اسی جگہ رکھیں۔"
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "اپنی دستاویزات کسی دوسری جگہ کے فولڈر میں رکھیں، اس فولڈر کو OpenKnowledge میں کھولیں، پھر اس دماغ کو کلاؤڈ میں منتقل کریں۔"
 

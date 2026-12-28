@@ -22,7 +22,10 @@ export function useThisMacBrainMenu({
   const { t } = useLingui();
   return (brain: LocalListedBrain, restore: () => (removed: boolean) => void): BrainCardMenu => {
     const { id: brainId, name, folder, availability } = brain;
-    const cause = unavailableCause(availability);
+    const cause =
+      availability.kind === 'setup_incomplete'
+        ? 'setup-incomplete'
+        : unavailableCause(availability);
     const copyPath: BrainCardMenuItem[] =
       folder === null
         ? []
@@ -85,9 +88,8 @@ export function useThisMacBrainMenu({
               onSelect: () => deleteUnavailableBrain(brainId, cause, restore()),
             },
           ];
-    if (cause) return [copyPath, deleteItem];
-    if (availability.kind === 'unavailable') return [copyPath];
-    if (folder === null) return [[settingsItem, ...openInNewWindowItem]];
-    return [[settingsItem], [...revealItem, ...copyPath], openInNewWindowItem];
+    if (availability.kind === 'unavailable') return [copyPath, deleteItem];
+    if (folder === null) return [[settingsItem, ...openInNewWindowItem], deleteItem];
+    return [[settingsItem], [...revealItem, ...copyPath], openInNewWindowItem, deleteItem];
   };
 }

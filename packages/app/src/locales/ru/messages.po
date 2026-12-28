@@ -12782,6 +12782,9 @@ msgstr "Идёт публикация."
 msgid "purpose"
 msgstr "назначение"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "Верните исходную папку на прежнее место, чтобы снова открыть этот мозг с комментариями и историей."
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "Поместите документы в папку в другом месте, откройте её в OpenKnowledge, а затем перенесите этот мозг в облако."
 

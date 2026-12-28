@@ -12780,6 +12780,9 @@ msgstr "جارٍ النشر."
 msgid "purpose"
 msgstr "الغرض"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "أعِد المجلد الأصلي إلى مكانه السابق لفتح هذا الدماغ من جديد مع تعليقاته وسجلّه."
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "ضع مستنداتك في مجلد في مكان آخر، وافتح ذلك المجلد في OpenKnowledge، ثم انقل ذلك الدماغ إلى السحابة."
 

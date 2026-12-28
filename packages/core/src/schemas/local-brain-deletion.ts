@@ -143,7 +143,11 @@ export type BrainDeletion = z.output<typeof BrainDeletionSchema>;
 
 export const UNOPENABLE_CAUSES = ['damaged', 'newer-version'] as const;
 export type UnopenableCause = (typeof UNOPENABLE_CAUSES)[number];
-export const UnavailableBrainDeleteCauseSchema = z.enum(['folder-missing', ...UNOPENABLE_CAUSES]);
+export const UnavailableBrainDeleteCauseSchema = z.enum([
+  'folder-missing',
+  'setup-incomplete',
+  ...UNOPENABLE_CAUSES,
+]);
 export type UnavailableBrainDeleteCause = z.output<typeof UnavailableBrainDeleteCauseSchema>;
 
 export const CheckBrainDeletionRequestSchema = z.strictObject({

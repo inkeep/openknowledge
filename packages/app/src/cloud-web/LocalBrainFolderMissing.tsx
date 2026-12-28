@@ -51,6 +51,12 @@ export function LocalBrainFolderMissing({
               that isn't connected.
             </Trans>
           </p>
+          <p>
+            <Trans>
+              Put the original folder back in the same place to reopen this brain with its comments
+              and history.
+            </Trans>
+          </p>
         </>
       }
     >

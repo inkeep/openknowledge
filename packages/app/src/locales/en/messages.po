@@ -12780,6 +12780,9 @@ msgstr "Publishing."
 msgid "purpose"
 msgstr "purpose"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "Put the original folder back in the same place to reopen this brain with its comments and history."
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 

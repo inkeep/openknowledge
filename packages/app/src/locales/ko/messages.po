@@ -12780,6 +12780,9 @@ msgstr "게시하는 중."
 msgid "purpose"
 msgstr "용도"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "원래 폴더를 제자리에 돌려놓으면 댓글과 기록이 그대로 있는 이 브레인을 다시 열 수 있습니다."
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "문서를 다른 위치의 폴더에 넣고 OpenKnowledge에서 그 폴더를 연 다음, 그 브레인을 클라우드로 옮기세요."
 

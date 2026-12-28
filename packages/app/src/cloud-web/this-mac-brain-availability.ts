@@ -1,8 +1,8 @@
-import type {
-  LocalBrainAvailability,
-  LocalBrainUnavailableReason,
+import {
+  LOCAL_BRAIN_UNAVAILABLE_REASONS,
+  type LocalBrainAvailability,
+  type LocalBrainUnavailableReason,
 } from '@inkeep/openknowledge-core/local-api';
-import { UnavailableBrainDeleteCauseSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 
@@ -56,7 +56,7 @@ function assertNeverAvailability(availability: never): never {
 
 export function unavailableCause(availability: LocalBrainAvailability) {
   if (availability.kind !== 'unavailable') return undefined;
-  return UnavailableBrainDeleteCauseSchema.safeParse(availability.reason).data;
+  return LOCAL_BRAIN_UNAVAILABLE_REASONS.find((reason) => reason === availability.reason);
 }
 
 export function unavailableReason(availability: LocalBrainAvailability): MessageDescriptor | null {

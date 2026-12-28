@@ -12780,6 +12780,9 @@ msgstr "प्रकाशित हो रहा है।"
 msgid "purpose"
 msgstr "उद्देश्य"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "इस ब्रेन को उसकी टिप्पणियों और इतिहास के साथ फिर से खोलने के लिए मूल फ़ोल्डर को उसकी पुरानी जगह पर वापस रखें।"
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "अपने दस्तावेज़ किसी दूसरी जगह के फ़ोल्डर में रखें, उस फ़ोल्डर को OpenKnowledge में खोलें, फिर उस ब्रेन को क्लाउड में ले जाएँ।"
 

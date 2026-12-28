@@ -390,9 +390,24 @@ const previewMissing = ({ brainId }: { readonly brainId: typeof BRAIN_ID }) =>
     lastKnownFolder: MISSING_FOLDER,
   }) as const;
 
-test.each(SETTINGS_ENTRIES)(
-  "Delete brain on a missing-folder brain's menu in $entry deletes it without leaving the brain listed",
-  async ({ openMenu }) => {
+test.each(
+  SETTINGS_ENTRIES.flatMap((surface) => [
+    {
+      ...surface,
+      availability: { kind: 'unavailable', reason: 'folder-missing' } as const,
+      cause: 'folder-missing' as const,
+      notice: /connect the drive first/,
+    },
+    {
+      ...surface,
+      availability: { kind: 'setup_incomplete' } as const,
+      cause: 'setup-incomplete' as const,
+      notice: /The folder and its files stay where they are/,
+    },
+  ]),
+)(
+  "Delete brain on a $availability.kind brain's menu in $entry deletes it without leaving the brain listed",
+  async ({ openMenu, availability, cause, notice }) => {
     let listed = true;
     const window = await openDesktopWindow({
       windowKind: 'main',
@@ -401,7 +416,7 @@ test.each(SETTINGS_ENTRIES)(
           kind: 'failed',
           failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
         }),
-        checkBrainDeletion: previewMissing,
+        checkBrainDeletion: (request) => ({ ...previewMissing(request), cause }),
         deleteUnavailableBrain: () => {
           listed = false;
           return { kind: 'deleted' };
@@ -417,7 +432,7 @@ test.each(SETTINGS_ENTRIES)(
             ? [
                 localBrain(BRAIN_ID, 'Atlas', {
                   folder: MISSING_FOLDER,
-                  availability: { kind: 'unavailable', reason: 'folder-missing' },
+                  availability,
                 }),
               ]
             : [],
@@ -426,13 +441,17 @@ test.each(SETTINGS_ENTRIES)(
       },
     });
     await window.shownAt('/this-device/');
+    const card = page.getByRole('link', { name: 'Atlas', exact: true });
+    await expect.element(card).toBeVisible();
+    await expect.element(sidebarBrainRowLocator('Atlas')).toBeVisible();
     await openMenu();
     const menu = await screen.findByRole('menu');
 
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
 
     const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
-    await expect.element(dialog.getByText(/connect the drive first/)).toBeVisible();
+    await expect.element(dialog.getByText(notice)).toBeVisible();
+    await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
     await window.shownAt('/this-device/');
     expect(window.bridge.requests.open).toEqual([]);
     await expect.poll(() => window.router.state.location.hash).toBe('');
@@ -441,9 +460,13 @@ test.each(SETTINGS_ENTRIES)(
 
     await window.shownAt('/this-device/');
     await expect.element(page.getByText('Atlas deleted')).toBeVisible();
-    expect(window.bridge.requests.deleteUnavailableBrain).toEqual([
-      { brainId: BRAIN_ID, expectedCause: 'folder-missing' },
+    expect(window.bridge.requests.checkBrainDeletion).toEqual([
+      { brainId: BRAIN_ID, hintCause: cause },
     ]);
+    expect(window.bridge.requests.deleteUnavailableBrain).toEqual([
+      { brainId: BRAIN_ID, expectedCause: cause },
+    ]);
+    await expect.element(card).not.toBeInTheDocument();
     await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
   },
 );

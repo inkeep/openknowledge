@@ -346,12 +346,20 @@ function createDeletionCheck({
     const brain = classifyCheckedBrain(checked);
     if (!brain || brain.id !== brainId) return unavailable;
     if (brain.availability.kind === 'available') return { kind: 'recovered' };
-    if (brain.availability.kind !== 'unavailable') return unavailable;
+    const cause =
+      brain.availability.kind === 'unavailable'
+        ? brain.availability.reason
+        : brain.availability.kind === 'setup_incomplete' &&
+            hintCause === 'setup-incomplete' &&
+            checked.firstImport === 'not-running'
+          ? hintCause
+          : undefined;
+    if (cause === undefined) return unavailable;
     const name = brain.name.trim() ? brain.name : brainId;
     return {
       kind: 'eligible',
       brainId,
-      cause: brain.availability.reason,
+      cause,
       name,
       confirmationValue: name,
       lastKnownFolder: brain.folder,

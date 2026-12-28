@@ -12780,6 +12780,9 @@ msgstr "發布中。"
 msgid "purpose"
 msgstr "用途"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "將原本的資料夾放回原來的位置，就能重新開啟這個大腦，並保留原有的留言和歷史記錄。"
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "請將文件放到其他位置的資料夾中，在 OpenKnowledge 中開啟該資料夾，然後將該大腦移到雲端。"
 

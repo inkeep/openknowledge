@@ -12780,6 +12780,9 @@ msgstr "প্রকাশ হচ্ছে।"
 msgid "purpose"
 msgstr "উদ্দেশ্য"
 
+msgid "Put the original folder back in the same place to reopen this brain with its comments and history."
+msgstr "এই ব্রেইনটি এর মন্তব্য ও ইতিহাসসহ আবার খুলতে মূল ফোল্ডারটি আগের জায়গায় ফিরিয়ে রাখুন।"
+
 msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
 msgstr "আপনার নথিগুলো অন্য কোথাও একটি ফোল্ডারে রাখুন, সেই ফোল্ডারটি OpenKnowledge-এ খুলুন, তারপর সেই ব্রেইনটি ক্লাউডে সরান।"
 

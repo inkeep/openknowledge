@@ -70,6 +70,9 @@ describe('a brain whose folder cannot be found', () => {
     expect(alert.textContent).toContain("Couldn't find the folder for Team Wiki");
     expect(alert.textContent).toContain(`It was at ${FOLDER}.`);
     expect(alert.textContent).toContain(WHY);
+    expect(alert.textContent).toContain(
+      'Put the original folder back in the same place to reopen this brain with its comments and history.',
+    );
     expect(screen.getByText(FOLDER).getAttribute('dir')).toBe('ltr');
     expect(
       within(shownPage())

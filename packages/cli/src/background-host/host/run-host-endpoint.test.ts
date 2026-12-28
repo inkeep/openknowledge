@@ -8,6 +8,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -751,11 +752,17 @@ test('a brain moved to the Cloud is left out of this computer’s list, and anot
 }, 40_000);
 
 test.skipIf(process.platform === 'win32')(
-  'a first import another program runs is listed as setting up while it reads the folder, and as setup incomplete once that program is gone',
+  'an external first import goes from setting up to incomplete on exit and can then be deleted without changing the files',
   async () => {
-    const value = await readEndpoint(await connect(await startAppHost()));
+    const app = await connect(await startAppHost());
+    const value = await readEndpoint(app);
     const notes = IMPORT_BATCH + 1;
     const folder = initializedFolder('notes', notes);
+    const contents = () =>
+      readdirSync(folder)
+        .sort()
+        .map((name) => [name, readFileSync(join(folder, name))]);
+    const before = contents();
     using batch = holdImport(folder);
     const log = openSync(join(hostHome.home, 'server.log'), 'w');
     const server = spawn(process.execPath, [CLI_ENTRY, 'start', '--no-open-browser'], {
@@ -777,11 +784,35 @@ test.skipIf(process.platform === 'win32')(
       listedFolder({ brainId: brainIdOf(folder), folder }, { kind: 'setting_up' }),
     ]);
 
+    const brainId = brainIdOf(folder);
+    const cause = 'setup-incomplete';
+    const remove = () =>
+      app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+        brainId,
+        expectedCause: cause,
+        requestId: 'remove',
+      });
     await ended(server);
 
     expect(await thisComputersBrains(value)).toEqual([
       listedFolder({ brainId: brainIdOf(folder), folder }, { kind: 'setup_incomplete' }),
     ]);
+    const progress = importProgressPath(join(localBrainsRoot(hostHome.paths.stateRoot), brainId));
+    const stopped = readFileSync(progress);
+    writeFileSync(progress, '{');
+    expect(await remove()).toEqual({ kind: 'refused', reason: 'unanswered' });
+    writeFileSync(progress, stopped);
+    expect(
+      await app.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, { brainId, hintCause: cause }),
+    ).toMatchObject({
+      kind: 'eligible',
+      brainId,
+      cause,
+      lastKnownFolder: folder,
+    });
+    expect(await remove()).toEqual({ kind: 'deleted' });
+    expect(await thisComputersBrains(value)).toEqual([]);
+    expect(contents()).toEqual(before);
   },
   120_000,
 );
@@ -2901,6 +2932,12 @@ test('unavailable deletion on version four rechecks a returned folder and permit
     confirmationValue: 'Field notes',
     lastKnownFolder: folder,
   });
+  expect(
+    await app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+      ...request,
+      expectedCause: 'setup-incomplete',
+    }),
+  ).toEqual({ kind: 'refused', reason: 'stale-target' });
   renameSync(moved, folder);
   expect(await remove()).toEqual({ kind: 'refused', reason: 'stale-target' });
   expect(await preview()).toEqual({ kind: 'recovered' });

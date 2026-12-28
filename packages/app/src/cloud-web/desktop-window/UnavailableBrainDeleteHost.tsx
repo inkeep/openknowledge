@@ -395,7 +395,9 @@ function Review({ request }: { request: Request }) {
         finalFocus={finalFocus}
         onConfirm={() => deletion.mutate(review)}
         description={
-          review.cause === 'folder-missing' ? (
+          review.cause === 'setup-incomplete' ? (
+            <Trans>The folder and its files stay where they are.</Trans>
+          ) : review.cause === 'folder-missing' ? (
             <>
               <Trans>
                 This permanently deletes this brain's history, comments and trash. Existing backups
