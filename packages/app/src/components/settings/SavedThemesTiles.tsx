@@ -222,7 +222,7 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
       toTokens: () => base16ToTokens(scheme),
     };
     onAssign(activeSlot, result.id, selection, [...themes, createdTheme]);
-    await refresh();
+    void refresh();
     setCreateName('');
     pendingEditThemeIdRef.current = result.id;
     setCreateOpen(false);

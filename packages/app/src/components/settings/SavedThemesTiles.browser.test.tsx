@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { COLOR_THEMES, DEFAULT_CUSTOM_SCHEME } from '@/lib/color-themes';
@@ -70,16 +70,31 @@ function listed(id: string, scheme: typeof OCEAN) {
   };
 }
 
-test('a new theme starts from the palette in use, takes its slot and opens in its editor', async () => {
-  const h = await openGallery({
-    settings: { 'appearance.theme': 'dark', 'appearance.colorThemeDark': 'dracula' },
-  });
+async function submitLagoon() {
   await userEvent.click(page.getByRole('button', { name: 'Create new theme' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Name your theme' }));
   await userEvent.fill(dialog.getByLabelText('Theme name'), 'Lagoon');
   await userEvent.click(dialog.getByRole('button', { name: 'Create & edit' }));
+}
 
-  expect(await screen.findByRole('region', { name: 'Editing Lagoon' })).toBeVisible();
+test('a confirmed theme takes its slot and opens for editing before the gallery refresh finishes', async () => {
+  const h = await openGallery({
+    settings: { 'appearance.theme': 'dark', 'appearance.colorThemeDark': 'dracula' },
+  });
+  await h.settled();
+  const create = h.fake.hold('me.settings.themes.create');
+  const list = h.fake.hold('me.settings.themes.list');
+  onTestFinished(create.release);
+  onTestFinished(list.release);
+  await submitLagoon();
+  await create.reached;
+  expect(screen.queryByRole('region', { name: 'Editing Lagoon' })).toBeNull();
+  expect(bodies(h, 'me.settings.update')).toEqual([]);
+  create.release();
+  await list.reached;
+  const editor = await screen.findByRole('region', { name: 'Editing Lagoon' });
+  expect(editor).toBeVisible();
+  expect(within(editor).getByRole('heading', { name: 'Editing Lagoon' })).toHaveFocus();
   await h.settled();
   const dracula = COLOR_THEMES.find(({ id }) => id === 'dracula')?.scheme;
   expect(bodies(h, 'me.settings.themes.create')).toMatchObject([
@@ -91,6 +106,40 @@ test('a new theme starts from the palette in use, takes its slot and opens in it
   await waitFor(() =>
     expect(document.documentElement).toHaveAttribute('data-color-theme', 'saved-lagoon'),
   );
+  const hex = within(editor).getByRole('textbox', { name: 'base00 hex value' });
+  await userEvent.fill(hex, '#224466');
+  await userEvent.tab();
+  await within(editor).findByText('Changes saved automatically.');
+  h.fake.failNext('me.settings.themes.list', { status: 503 });
+  list.release();
+  await screen.findByText(/Saved themes couldn’t load/);
+  expect(editor).toBeVisible();
+  expect(hex).toBeVisible();
+  expect(hex).toHaveValue('#224466');
+  await waitFor(() =>
+    expect(document.getElementById('ok-saved-theme')?.textContent).toContain(
+      '--background: #224466;',
+    ),
+  );
+  expect(document.documentElement).toHaveAttribute('data-color-theme', 'saved-lagoon');
+});
+
+test('a lost create reply waits for the saved palette to be read back before assigning it', async () => {
+  const h = await openGallery();
+  await h.settled();
+  h.fake.failNext('me.settings.themes.create', { answer: 'none', applied: true });
+  const readback = h.fake.hold('me.settings.themes.list');
+  onTestFinished(readback.release);
+  await submitLagoon();
+  await readback.reached;
+  expect(screen.queryByRole('region', { name: 'Editing Lagoon' })).toBeNull();
+  expect(bodies(h, 'me.settings.update')).toEqual([]);
+  readback.release();
+  expect(await screen.findByRole('region', { name: 'Editing Lagoon' })).toBeVisible();
+  await h.settled();
+  expect(bodies(h, 'me.settings.update')).toEqual([
+    { set: { 'appearance.colorThemeLight': 'saved-lagoon' } },
+  ]);
 });
 
 test('a theme that cannot be created leaves its name in the dialog and says why', async () => {
