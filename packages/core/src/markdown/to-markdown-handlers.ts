@@ -1404,7 +1404,7 @@ function narrowTextSegmentUnsafe(
       ) {
         return false;
       }
-      if (u.character === '=' && u.atBreak === true) return false;
+      if ((u.character === '=' || u.character === '-') && u.atBreak) return false;
       if (u.character === ' ' && u.inConstruct === 'phrasing' && u.after === '[\\r\\n]') {
         return false;
       }
@@ -1481,12 +1481,25 @@ function isActiveDelimiterRun(
   return leftFlanking || rightFlanking;
 }
 
-function isSetextUnderlineShape(value: string, runEnd: number, info: Info): boolean {
+function isAtLineStart(value: string, position: number, info: Info): boolean {
+  let start = position;
+  while (start > 0 && /[ \t]/.test(value.charAt(start - 1))) start--;
+  if (start > 0) return /[\r\n]/.test(value.charAt(start - 1));
+  return info.before === '' || /[\r\n][ \t]*$/.test(info.before);
+}
+
+function isBlockMarker(value: string, start: number, runEnd: number, info: Info): boolean {
+  const dash = value[start] === '-';
+  if (dash && runEnd === start + 1) {
+    const next = value.charAt(runEnd) || info.after.charAt(0);
+    return next === '' || /[ \t\r\n:|-]/.test(next);
+  }
+  const allowed = dash ? /[ \t:|-]/ : /[ \t]/;
   let k = runEnd;
-  while (k < value.length && (value[k] === ' ' || value[k] === '\t')) k++;
+  while (k < value.length && allowed.test(value.charAt(k))) k++;
   if (k < value.length) return value[k] === '\n' || value[k] === '\r';
-  const next = info.after.charCodeAt(0);
-  return Number.isNaN(next) || next === 0x0a || next === 0x0d;
+  const next = info.after.charAt(0);
+  return next === '' || next === '\n' || next === '\r' || (dash && /[ \t:|-]/.test(next));
 }
 
 function escapeActiveDelimiterRuns(value: string, info: Info): string {
@@ -1499,15 +1512,14 @@ function escapeActiveDelimiterRuns(value: string, info: Info): string {
       i += 2;
       continue;
     }
-    if (ch === '*' || ch === '_' || ch === '~' || ch === '=') {
+    if (ch === '*' || ch === '_' || ch === '~' || ch === '=' || ch === '-') {
       let j = i + 1;
       while (j < value.length && value.charAt(j) === ch) j++;
       const beforeCode =
         i === 0 ? info.before.charCodeAt(info.before.length - 1) : value.charCodeAt(i - 1);
-      if (ch === '=') {
-        const atLineStart = Number.isNaN(beforeCode) || beforeCode === 0x0a || beforeCode === 0x0d;
+      if (ch === '=' || ch === '-') {
         result +=
-          atLineStart && isSetextUnderlineShape(value, j, info)
+          isAtLineStart(value, i, info) && isBlockMarker(value, i, j, info)
             ? `\\${value.slice(i, j)}`
             : value.slice(i, j);
       } else {
