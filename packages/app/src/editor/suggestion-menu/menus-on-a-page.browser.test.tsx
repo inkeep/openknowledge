@@ -304,14 +304,134 @@ test('End after an existing @name leaves Enter free to start the next task', asy
     .toBe('- [ ] Review @alpha\n- [ ] Follow up\n\nDraft @al\n');
 });
 
-test('deleting the space after /table leaves Enter free to split the line', async () => {
-  const { editor } = await openPage('New /table today\n', 'New /table ');
-  await userEvent.keyboard('{Backspace}');
-  await expect.poll(() => savedMarkdown(editor)).toBe('New /tabletoday\n');
-  await twoFrames();
-  await userEvent.keyboard('{Enter}');
+test.each([
+  { name: '/table', between: ' ' },
+  { name: '@alpha', between: ' ' },
+  { name: '[[alpha', between: ' ' },
+  { name: '@alpha', between: '\n\n' },
+])(
+  'deleting "$between" between $name and the next word leaves Enter free to split the line',
+  async ({ name, between }) => {
+    const { editor, putCaretAfter } = await openPage(`New ${name}${between}today\n`, 'New');
+    await putCaretAfter('today');
+    await userEvent.keyboard(`${'{ArrowLeft}'.repeat('today'.length)}{Backspace}`);
+    await expect.poll(() => savedMarkdown(editor)).toBe(`New ${name}today\n`);
+    await twoFrames();
+    await userEvent.keyboard('{Enter}');
 
-  await expect.poll(() => savedMarkdown(editor)).toBe('New /table\n\ntoday\n');
+    await expect.poll(() => savedMarkdown(editor)).toBe(`New ${name}\n\ntoday\n`);
+  },
+);
+
+test.each([
+  { name: '@alpha', behind: ' today' },
+  { name: '/table', behind: ' today' },
+  { name: '@alpha', behind: '\n\ntoday' },
+  { name: '@alpha', behind: '\n\nor @alto' },
+  { name: '@alpha', behind: '\\\ntoday' },
+  { name: '[[alpha', behind: '\\\ntoday' },
+  { name: '@alpha', behind: '.' },
+])(
+  'deleting "$behind", marked behind $name, leaves Enter free to start a line',
+  async ({ name, behind }) => {
+    const { editor, putCaretAfter } = await openPage(`New ${name}${behind}\n`, 'New');
+    await putCaretAfter(name);
+    const { doc, selection } = editor.state;
+    editor.commands.setTextSelection({ from: selection.from, to: doc.content.size - 1 });
+    await userEvent.keyboard('{Backspace}');
+    await expect.poll(() => savedMarkdown(editor)).toBe(`New ${name}\n`);
+    await twoFrames();
+    await userEvent.keyboard('{Enter}Next');
+
+    await expect.poll(() => savedMarkdown(editor)).toBe(`New ${name}\n\nNext\n`);
+  },
+);
+
+test.each([
+  { old: '@alpx', how: 'Backspace at its end', keys: '{Backspace}', offers: 'Alpha' },
+  { old: '[[alpx', how: 'Backspace at its end', keys: '{Backspace}', offers: 'Alpha' },
+  {
+    old: '@alpx',
+    how: 'Delete before it',
+    moves: '{ArrowLeft}',
+    keys: '{Delete}',
+    offers: 'Alpha',
+  },
+  {
+    old: '@alpxy',
+    how: 'Backspace over both marked letters',
+    marked: 'xy',
+    keys: '{Backspace}',
+    offers: 'Alpha',
+  },
+  {
+    old: '/code bloc',
+    how: 'Backspace over its marked second word',
+    marked: ' bloc',
+    keys: '{Backspace}',
+    offers: 'Code Block',
+  },
+  {
+    old: '\\#team/roadmap',
+    how: 'Backspace over its marked second part',
+    marked: '/roadmap',
+    keys: '{Backspace}',
+    offers: 'team',
+  },
+])(
+  'letters taken out of an old $old offer $offers again: $how',
+  async ({ old, moves = '', marked = '', keys, offers }) => {
+    const { editor, putCaretAfter } = await openPage(`Ask ${old}\n\nDraft\n`, 'Draft');
+    await putCaretAfter('Ask');
+    await userEvent.keyboard(`{End}${moves}`);
+    await twoFrames();
+    const { to } = editor.state.selection;
+    editor.commands.setTextSelection({ from: to - marked.length, to });
+    await twoFrames();
+    expect(popup()).toBeNull();
+
+    await userEvent.keyboard(keys);
+
+    await expect.element(page.getByRole('option', { selected: true })).toMatchTextContent(offers);
+  },
+);
+
+test.each(['First', 'Last'])(
+  'removing the block %s opens no menu at an old name that holds the cursor',
+  async (text) => {
+    const { editor, note } = await openPage('First\n\nAsk @alpha\n\nLast\n', '@alpha');
+    const from = textPosition(editor, text) - 1;
+
+    editor.commands.deleteRange({ from, to: from + text.length + 2 });
+
+    await expect.poll(() => note.textContent).not.toContain(text);
+    await twoFrames();
+    expect(popup()).toBeNull();
+  },
+);
+
+test.each(['@alpha', '[[alpha'])(
+  'moving the list item that ends in an old %s up leaves Enter free to start the next item',
+  async (name) => {
+    const { editor } = await openPage(`- A\n- B ${name}\n`, name);
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}');
+    await expect.poll(() => savedMarkdown(editor)).toBe(`- B ${name}\n- A\n`);
+    await twoFrames();
+    await userEvent.keyboard('{Enter}Next');
+
+    await expect.poll(() => savedMarkdown(editor)).toBe(`- B ${name}\n- Next\n- A\n`);
+  },
+);
+
+test('deleting the last block, selected as a whole, leaves Enter free behind the old [[name above', async () => {
+  const { editor } = await openPage('Ask [[alpha\n\nLast\n', 'Last');
+  editor.commands.setNodeSelection(textPosition(editor, 'Last') - 1);
+  await userEvent.keyboard('{Delete}');
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask [[alpha\n');
+  await twoFrames();
+  await userEvent.keyboard('{Enter}Next');
+
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask [[alpha\n\nNext\n');
 });
 
 test('a / typed over the whole selected page opens the commands', async () => {

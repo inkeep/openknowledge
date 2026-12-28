@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
 import { isHistoryTransaction } from '@tiptap/pm/history';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep, type Step } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
@@ -60,15 +61,26 @@ export function suggestionTrigger<Item>({
   const heldClosedKey = new PluginKey<HeldClosed | null>('suggestionHeldClosed');
 
   const isOpen = (state: EditorState): boolean => pluginKey.getState(state)?.active === true;
-  const triggerAt = ({ selection }: EditorState): number | null =>
+  const triggerAt = ($position: ResolvedPos): number | null =>
     match({
       char: '',
       allowSpaces: false,
       allowToIncludeChar: false,
       allowedPrefixes,
       startOfLine: false,
-      $position: selection.$from,
+      $position,
     })?.range.from ?? null;
+  const takesLettersOut = (step: Step, index: number, transaction: Transaction): boolean => {
+    if (!(step instanceof ReplaceStep)) return false;
+    const before = transaction.docs[index];
+    const nameAt = triggerAt(before.resolve(step.to));
+    return (
+      nameAt !== null &&
+      nameAt < step.from &&
+      /[\p{L}\p{M}\p{N}]/u.test(before.textBetween(step.from, step.to)) &&
+      transaction.mapping.slice(index).map(step.to) === transaction.selection.from
+    );
+  };
 
   return [
     new Plugin<HeldClosed | null>({
@@ -76,7 +88,7 @@ export function suggestionTrigger<Item>({
       state: {
         init: () => null,
         apply(transaction, held, before, state) {
-          const at = triggerAt(state);
+          const at = triggerAt(state.selection.$from);
           if (at === null) return null;
           const closesAll = transaction.getMeta(CLOSE_SUGGESTIONS_META) === true;
           if ((closesAll && held === null) || transaction.getMeta(pluginKey)?.exit) {
@@ -85,8 +97,11 @@ export function suggestionTrigger<Item>({
           if (!transaction.docChanged && !transaction.selectionSet) return held;
           const typedOn =
             !arrivedWhole(transaction) &&
-            transaction.steps.some((step) => insertsText(step, before));
-          const word = held?.triggerAt ?? triggerAt(before);
+            transaction.steps.some(
+              (step, index) =>
+                insertsText(step, before) || takesLettersOut(step, index, transaction),
+            );
+          const word = held?.triggerAt ?? triggerAt(before.selection.$from);
           const sameWord =
             word !== null &&
             (word === at ||
