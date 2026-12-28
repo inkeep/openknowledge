@@ -1,7 +1,7 @@
 import { type ChildProcess, fork, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -49,15 +49,16 @@ function holdAuthority(folder: string): void {
 }
 
 function startCli(cwd: string, home: string): StartRun {
-  const child = spawn(
-    process.execPath,
-    [CLI_ENTRY, 'start', '--mode', 'browser', '--no-open-browser'],
-    {
-      cwd,
-      env: { ...process.env, HOME: home, USERPROFILE: home, OK_CONSOLE_LEVEL: 'silent' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
+  return runNode([CLI_ENTRY, 'start', '--mode', 'browser', '--no-open-browser'], cwd, {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    OK_CONSOLE_LEVEL: 'silent',
+  });
+}
+
+function runNode(args: string[], cwd: string, env: NodeJS.ProcessEnv): StartRun {
+  const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -82,6 +83,75 @@ async function scratch(): Promise<{ root: string; home: string }> {
   return { root, home };
 }
 
+async function publishEditor(brain: string, home: string) {
+  const server: Server = createServer((_request, response) => response.end());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  const lockDir = resolveLockDir(brain);
+  acquireServerLock(lockDir, {
+    port,
+    url: `http://127.0.0.1:${port}`,
+    worktreeRoot: brain,
+    kind: 'interactive',
+    capabilities: ['http', 'ws', 'ui'],
+  });
+  cleanups.push(() => releaseServerLock(lockDir));
+  return { port, url: `http://127.0.0.1:${port}` };
+}
+
+test.runIf(process.platform === 'linux')(
+  'interactive start opens the running editor and reports a failed launch before exiting',
+  async () => {
+    const { root, home } = await scratch();
+    const brain = await makeBrain(root, 'project');
+    holdAuthority(brain);
+    const { port, url } = await publishEditor(brain, home);
+    const preload = join(home, 'terminal.mjs');
+    await writeFile(preload, 'Object.defineProperty(process.stdout, "isTTY", { value: true });');
+    await writeFile(join(home, 'xdg-open'), '#!/bin/sh\necho "$1" >> "$HOME/opened"\nexit 1\n', {
+      mode: 0o755,
+    });
+    const start = async (...args: string[]) => {
+      const run = runNode(['--import', preload, CLI_ENTRY, 'start', ...args], brain, {
+        ...process.env,
+        HOME: home,
+        PATH: `${home}:${process.env.PATH}`,
+        NO_COLOR: '1',
+      });
+      const code = await run.closed;
+      expect(code, run.output().stderr).toBe(0);
+      return run.output();
+    };
+
+    const { stdout, stderr } = await start();
+    expect(stdout.trim()).toBe(`Opening your brain in the browser at ${url}`);
+    expect(stderr).toContain(`visit ${url} manually`);
+    await start('--port', String(port));
+    const conflicts = [
+      ['--port', '0'],
+      ['--idle-shutdown', 'off'],
+      ['--react-shell-dist-dir', home],
+      ['--reimport'],
+    ];
+    const optOuts = [['--no-open-browser'], ['--only', 'server']];
+    const [answers, optedOut] = await Promise.all([
+      Promise.all(conflicts.map((args) => start(...args))),
+      Promise.all(optOuts.map((args) => start(...args))),
+    ]);
+    for (const [i, answer] of answers.entries()) {
+      expect(answer.stdout).toContain(conflicts[i][0]);
+      expect(answer.stdout).toContain('stop it first');
+    }
+    for (const answer of optedOut) expect(answer.stdout).toContain('already running on this brain');
+    expect(await readFile(join(home, 'opened'), 'utf8')).toBe(`${url}\n${url}\n`);
+  },
+  120_000,
+);
+
 test('a start of a folder whose owner is still opening waits and reuses that owner', async () => {
   const { root, home } = await scratch();
   const brain = await makeBrain(root, 'project');
@@ -100,22 +170,7 @@ test('a start of a folder whose owner is still opening waits and reuses that own
   await delay(5_000);
   expect(run.child.exitCode, run.output().stderr).toBeNull();
 
-  const server: Server = createServer((_request, response) => response.end());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  const { port } = server.address() as AddressInfo;
-  vi.stubEnv('HOME', home);
-  vi.stubEnv('USERPROFILE', home);
-  const lockDir = resolveLockDir(brain);
-  acquireServerLock(lockDir, {
-    port,
-    url: `http://127.0.0.1:${port}`,
-    worktreeRoot: brain,
-    kind: 'interactive',
-    capabilities: ['http', 'ws', 'ui'],
-  });
-  cleanups.push(() => releaseServerLock(lockDir));
+  await publishEditor(brain, home);
 
   await expect.poll(() => run.child.exitCode, { timeout: 30_000 }).not.toBeNull();
   const code = await run.closed;

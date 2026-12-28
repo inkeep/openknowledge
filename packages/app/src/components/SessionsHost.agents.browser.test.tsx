@@ -1843,7 +1843,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
     const empty = await screen.findByTestId('sessions-dock-no-agents');
     expect(empty.textContent).toContain('No agents enabled.');
-    expect(empty.textContent).toContain('installed and on the PATH used by OpenKnowledge');
+    expect(empty.textContent).toContain(
+      'install Claude Code or another supported agent. Then wait a minute and reload this page.',
+    );
+    expect(empty.textContent).toContain('on the PATH used by OpenKnowledge');
     expect(screen.queryByRole('button', { name: 'Configure agents' })).toBeNull();
     expect(screen.queryAllByTestId(/^terminal-new-chat/)).toEqual([]);
 

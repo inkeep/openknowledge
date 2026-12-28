@@ -74,10 +74,39 @@ function renderComposer(scenario: CreateScenario, prompts?: CreateScenario) {
 
 function answerNoAgentsInstalled() {
   const fetch = globalThis.fetch;
+  const listed = {
+    source: 'registry',
+    version: '1.0.0',
+    description: null,
+    license: null,
+    iconUrl: null,
+    website: null,
+    featured: false,
+    heldBackByNpm: null,
+    supported: true,
+  };
   const installedAgents = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
     if (url.origin === location.origin && url.pathname === '/v1/local/agents/installed') {
       return Promise.resolve(Response.json({ claude: false, codex: false, cursor: false }));
+    }
+    if (url.origin === location.origin && url.pathname === '/v1/local/agents/catalog') {
+      return Promise.resolve(
+        Response.json({
+          agents: [
+            { ...listed, id: 'undetectable', name: 'Undetectable agent', harness: null },
+            {
+              ...listed,
+              id: 'codex-acp',
+              name: 'Codex',
+              harness: { cli: 'codex', availability: 'not_found', credentials: 'unknown' },
+            },
+          ],
+          stale: false,
+          registryUnreachable: false,
+          maxThreads: 8,
+        }),
+      );
     }
     return fetch(input, init);
   });
@@ -125,7 +154,13 @@ describe('the create composer offers a new file beside it', () => {
     onTestFinished(subscribeToCreateTopLevelFile(started));
     renderComposer('new-project');
 
-    expect(await screen.findByTestId('create-no-agents')).toBeTruthy();
+    const notice = page.getByTestId('create-no-agents');
+    await expect.element(notice).toBeVisible();
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        'To use AI here, install Codex or another supported agent. Then wait a minute and reload this page.',
+      );
     await userEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
 
     expect(started).toHaveBeenCalledTimes(1);

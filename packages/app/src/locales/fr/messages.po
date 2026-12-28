@@ -2841,6 +2841,9 @@ msgstr "Déjà dans {workspaceName}"
 msgid "Already in this folder"
 msgstr "Déjà dans ce dossier"
 
+msgid "Already installed? Check that it's on the PATH used by OpenKnowledge."
+msgstr "Déjà installé ? Vérifiez qu’il se trouve dans le PATH utilisé par OpenKnowledge."
+
 msgid "Already invited to {brainName}."
 msgstr "Déjà invité à rejoindre {brainName}."
 
@@ -17886,9 +17889,6 @@ msgstr "Pour modifier ce réglage, corrigez le fichier {file}."
 msgid "To change this setting, fix line {line}, column {column} of {file}."
 msgstr "Pour modifier ce réglage, corrigez la ligne {line}, colonne {column}, du fichier {file}."
 
-msgid "To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge."
-msgstr "Pour discuter ici, vérifiez qu’un agent en ligne de commande pris en charge est installé et accessible dans le PATH utilisé par OpenKnowledge."
-
 msgid "To do"
 msgstr "À faire"
 
@@ -17964,6 +17964,9 @@ msgstr "Pour synchroniser ce dossier, vous devez avoir le droit de modifier ce c
 
 msgid "To upload one of these files later, make it smaller and rename it."
 msgstr "Pour envoyer l'un de ces fichiers plus tard, réduisez sa taille et renommez-le."
+
+msgid "To use AI here, install <0>{name}</0> or another supported agent. Then wait a minute and reload this page."
+msgstr "Pour utiliser l’IA ici, installez <0>{name}</0> ou un autre agent pris en charge. Attendez ensuite une minute, puis rechargez cette page."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "Pour utiliser d’autres paramètres, lancez un nouveau déplacement quand il y aura de la place dans l’espace de travail."

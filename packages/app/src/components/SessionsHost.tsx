@@ -45,6 +45,7 @@ import { Button } from '@/components/ui/base-button';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
 import { TabsContent } from '@/components/ui/base-tabs';
 import { Spinner } from '@/components/ui/spinner';
+import { useAgentInstallHint } from '@/components/use-agent-install-hint';
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import {
   HISTORY_PANEL_WIDTH_PX,
@@ -52,7 +53,6 @@ import {
 } from '@/hooks/use-history-presentation-mode';
 import { agentDisplayName } from '@/lib/acp/agent-display';
 import { useAgentHostUnavailable } from '@/lib/acp/agent-host';
-import { isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { detectedHarnessAgents, useAgentCatalogQuery } from '@/lib/acp/catalog';
 import {
   type ChatHistorySection,
@@ -112,7 +112,7 @@ import {
   threadChannelUnavailableCopy,
 } from '@/lib/acp/thread-refusal-copy';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
-import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
+import { isDesktopPage } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import type {
   OkAgentsSplit,
@@ -3020,24 +3020,9 @@ export function SessionsHost({
     hostThreads &&
     ((sessions.length === 0 && otherWindowTabs === 0) || emptyAgentStatePreview !== null);
 
-  const installAgentHint =
-    emptyAgentState === 'no-agents' &&
-    configureAgents === undefined &&
-    !isDesktopPage() &&
-    !isCloudHost() &&
-    registeredAgents.length === 0 &&
-    agentCatalog.data?.agents.some(
-      (agent) =>
-        agent.harness != null &&
-        isInAppAgentEnabled(enabledOverrides, agent.source, agent.id, true, agent.supported),
-    )
-      ? t`To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge.`
-      : undefined;
-
   const sessionContent = showEmptyAgentState ? (
     <EmptyAgentSessionsState
       state={emptyAgentState}
-      description={installAgentHint}
       onConfigureAgents={configureAgents}
       onRetry={
         emptyAgentState === 'agents-unavailable' ? refetchAgentCatalog : retryFailedAgentLaunch
@@ -3398,7 +3383,6 @@ function EmptySessionsState() {
 
 function EmptyAgentSessionsState({
   state,
-  description,
   onConfigureAgents,
   onRetry,
   actionButtonRef,
@@ -3406,7 +3390,6 @@ function EmptyAgentSessionsState({
   onLeaveHostRetry,
 }: {
   state: EmptyAgentState;
-  description?: string;
   onConfigureAgents?: () => void;
   onRetry: () => void;
   actionButtonRef: RefObject<HTMLButtonElement | null>;
@@ -3414,6 +3397,7 @@ function EmptyAgentSessionsState({
   onLeaveHostRetry: () => void;
 }) {
   const { t } = useLingui();
+  const installHint = useAgentInstallHint();
   let content: ReactNode;
   switch (state) {
     case 'idle':
@@ -3447,7 +3431,12 @@ function EmptyAgentSessionsState({
       content = (
         <div className="flex flex-col items-center gap-2" data-testid="sessions-dock-no-agents">
           <p>{t`No agents enabled.`}</p>
-          {description && <p>{description}</p>}
+          {onConfigureAgents === undefined && installHint && (
+            <>
+              <p>{installHint}</p>
+              <p>{t`Already installed? Check that it's on the PATH used by OpenKnowledge.`}</p>
+            </>
+          )}
           {onConfigureAgents === undefined ? null : (
             <Button ref={actionButtonRef} type="button" size="sm" onClick={onConfigureAgents}>
               {t`Configure agents`}

@@ -2841,6 +2841,9 @@ msgstr "Sudah ada di {workspaceName}"
 msgid "Already in this folder"
 msgstr "Sudah ada di folder ini"
 
+msgid "Already installed? Check that it's on the PATH used by OpenKnowledge."
+msgstr "Sudah terinstal? Pastikan agen itu tersedia di PATH yang digunakan OpenKnowledge."
+
 msgid "Already invited to {brainName}."
 msgstr "Sudah diundang ke {brainName}."
 
@@ -17886,9 +17889,6 @@ msgstr "Untuk mengubah pengaturan ini, perbaiki {file}."
 msgid "To change this setting, fix line {line}, column {column} of {file}."
 msgstr "Untuk mengubah pengaturan ini, perbaiki baris {line}, kolom {column} di {file}."
 
-msgid "To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge."
-msgstr "Untuk mengobrol di sini, pastikan agen baris perintah yang didukung sudah terpasang dan tersedia di PATH yang digunakan OpenKnowledge."
-
 msgid "To do"
 msgstr "Akan dikerjakan"
 
@@ -17964,6 +17964,9 @@ msgstr "Untuk menyinkronkan folder ini, Anda memerlukan izin untuk mengedit otak
 
 msgid "To upload one of these files later, make it smaller and rename it."
 msgstr "Untuk mengunggah salah satu file ini nanti, perkecil ukurannya dan ganti namanya."
+
+msgid "To use AI here, install <0>{name}</0> or another supported agent. Then wait a minute and reload this page."
+msgstr "Untuk menggunakan AI di sini, instal <0>{name}</0> atau agen lain yang didukung. Lalu tunggu satu menit dan muat ulang halaman ini."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "Untuk menggunakan pengaturan lain, mulai pemindahan baru saat ruang kerja memiliki kapasitas yang cukup."

@@ -2841,6 +2841,9 @@ msgstr "이미 {workspaceName}에 있음"
 msgid "Already in this folder"
 msgstr "이미 이 폴더에 있음"
 
+msgid "Already installed? Check that it's on the PATH used by OpenKnowledge."
+msgstr "이미 설치되어 있나요? OpenKnowledge가 사용하는 PATH에 있는지 확인하세요."
+
 msgid "Already invited to {brainName}."
 msgstr "이미 {brainName}에 초대됨."
 
@@ -17886,9 +17889,6 @@ msgstr "이 설정을 변경하려면 {file} 파일을 수정하세요."
 msgid "To change this setting, fix line {line}, column {column} of {file}."
 msgstr "이 설정을 변경하려면 {file}의 {line}행 {column}열을 수정하세요."
 
-msgid "To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge."
-msgstr "여기에서 채팅하려면 지원되는 명령줄 에이전트가 설치되어 있고 OpenKnowledge가 사용하는 PATH에 있는지 확인하세요."
-
 msgid "To do"
 msgstr "할 일"
 
@@ -17964,6 +17964,9 @@ msgstr "이 폴더를 동기화하려면 이 브레인을 편집할 권한이 �
 
 msgid "To upload one of these files later, make it smaller and rename it."
 msgstr "나중에 이 파일 중 하나를 업로드하려면 크기를 줄이고 이름을 바꾸세요."
+
+msgid "To use AI here, install <0>{name}</0> or another supported agent. Then wait a minute and reload this page."
+msgstr "여기에서 AI를 사용하려면 <0>{name}</0> 또는 지원되는 다른 에이전트를 설치하세요. 그런 다음 1분 후 이 페이지를 새로고침하세요."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "다른 설정을 사용하려면 워크스페이스에 여유가 생겼을 때 새로 이동을 시작하세요."

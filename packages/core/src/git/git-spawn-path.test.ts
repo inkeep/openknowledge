@@ -119,6 +119,7 @@ describe('agentToolDirs', () => {
       `${HOME}/.volta/bin`,
       `${HOME}/.yarn/bin`,
       `${HOME}/.npm-global/bin`,
+      `${HOME}/.opencode/bin`,
     ]);
   });
 
@@ -129,11 +130,12 @@ describe('agentToolDirs', () => {
       `${HOME}/.volta/bin`,
       `${HOME}/.yarn/bin`,
       `${HOME}/.npm-global/bin`,
+      `${HOME}/.opencode/bin`,
     ]);
     expect(agentToolDirs('linux', HOME)).not.toContain(`${HOME}/Library/pnpm`);
   });
 
-  test('win32 adds nothing (Explorer inherits the registry user PATH)', () => {
-    expect(agentToolDirs('win32', 'C:\\Users\\tester')).toEqual([]);
+  test('win32 adds the folder that the installer of Claude Code leaves out of PATH', () => {
+    expect(agentToolDirs('win32', 'C:\\Users\\tester')).toEqual(['C:\\Users\\tester\\.local\\bin']);
   });
 });

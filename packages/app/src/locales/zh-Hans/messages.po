@@ -2841,6 +2841,9 @@ msgstr "已在 {workspaceName} 中"
 msgid "Already in this folder"
 msgstr "已在此文件夹中"
 
+msgid "Already installed? Check that it's on the PATH used by OpenKnowledge."
+msgstr "已经安装？请检查它是否在 OpenKnowledge 使用的 PATH 中。"
+
 msgid "Already invited to {brainName}."
 msgstr "已邀请加入 {brainName}。"
 
@@ -17886,9 +17889,6 @@ msgstr "要更改此设置，请修复 {file}。"
 msgid "To change this setting, fix line {line}, column {column} of {file}."
 msgstr "要更改此设置，请修复 {file} 第 {line} 行第 {column} 列。"
 
-msgid "To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge."
-msgstr "要在这里聊天，请确认已安装受支持的命令行智能体，并且可以通过 OpenKnowledge 使用的 PATH 找到它。"
-
 msgid "To do"
 msgstr "待办"
 
@@ -17964,6 +17964,9 @@ msgstr "要同步此文件夹，你需要拥有此大脑的编辑权限。"
 
 msgid "To upload one of these files later, make it smaller and rename it."
 msgstr "如需之后上传其中某个文件，请先缩小文件，再重命名。"
+
+msgid "To use AI here, install <0>{name}</0> or another supported agent. Then wait a minute and reload this page."
+msgstr "要在此处使用 AI，请安装 <0>{name}</0> 或其他受支持的智能体，然后等待一分钟并重新加载此页面。"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "如需使用其他设置，请在工作区有空余名额时重新发起移动。"

@@ -36,6 +36,7 @@ describe('scanRootArgv', () => {
       operands: ['exec', 'printf', '--cwd', '/foo', '--help', '--x'],
       cwd: null,
       brain: null,
+      logLevel: null,
       sawTerminalFlag: false,
       sawUnknownOption: false,
     });
@@ -184,7 +185,7 @@ describe('brain root override matrix', () => {
         expect(dispatch).toBeNull();
         expect(scanned.operands).toEqual(['notes']);
       } else {
-        expect(dispatch).toEqual({ absPath: combo.fileTarget, brainRoot: ROOT });
+        expect(dispatch).toEqual({ absPath: combo.fileTarget, brainRoot: ROOT, logLevel: null });
       }
     });
   }
@@ -196,7 +197,7 @@ describe('brain root override matrix', () => {
       isFileish: (_abs, token) => hasMarkdownExtension(token),
       resolvePath: (base, token) => (token.startsWith('/') ? token : `${base}/${token}`),
     });
-    expect(dispatch).toEqual({ absPath: '/base/notes.md', brainRoot: null });
+    expect(dispatch).toEqual({ absPath: '/base/notes.md', brainRoot: null, logLevel: null });
   });
 
   test('an option the file launcher does not know leaves argv to the command parser', () => {
@@ -210,7 +211,8 @@ describe('brain root override matrix', () => {
       expect(dispatchOf(argv), argv.join(' ')).toBeNull();
     expect(
       dispatchOf(['--no-color', '--log-level', 'debug', 'notes.md', `--brain=${ROOT}`]),
-    ).toEqual({ absPath: '/base/notes.md', brainRoot: ROOT });
+    ).toEqual({ absPath: '/base/notes.md', brainRoot: ROOT, logLevel: 'debug' });
+    expect(dispatchOf(['notes.md', '--log-level=debug'])?.logLevel).toBe('debug');
   });
 
   test('--scope value is not mistaken for an operand', () => {

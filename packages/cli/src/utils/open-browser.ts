@@ -7,11 +7,13 @@ const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional rejection of control characters in URL launcher input
 const UNSAFE_URL_CHARS_RE = /[\u0000-\u0020\u007F-\u009F"'`\\&|<>^()$;{}[\]*?!~]/;
 
+const LAUNCH_WAIT_MS = 5_000;
+
 function rejectUrl(url: string, reason: string): void {
   console.warn(`Could not auto-open browser (${reason}); visit ${url} manually`);
 }
 
-export function openBrowser(url: string): void {
+export async function openBrowser(url: string): Promise<void> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -28,8 +30,13 @@ export function openBrowser(url: string): void {
     return;
   }
 
-  launchUrl(url, {}, (err) => {
-    if (err) console.warn(`Could not auto-open browser (${err.message}); visit ${url} manually`);
+  await new Promise<void>((resolve) => {
+    const limit = setTimeout(resolve, LAUNCH_WAIT_MS);
+    launchUrl(url, {}, (err) => {
+      clearTimeout(limit);
+      if (err) rejectUrl(url, err.message);
+      resolve();
+    });
   });
 }
 
@@ -64,7 +71,7 @@ export async function launchWithXdgOpen(url: string, env: NodeJS.ProcessEnv): Pr
   const { spawnDetachedScrubbedAndWait } = await import('./detached-spawn.ts');
   const outcome = await spawnDetachedScrubbedAndWait('xdg-open', [url], {
     env,
-    timeoutMs: 5_000,
+    timeoutMs: LAUNCH_WAIT_MS,
     observeExitWithinSpawnBudget: true,
   });
   return outcome.ok;

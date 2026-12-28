@@ -30,7 +30,7 @@ import {
   detectDesktop,
 } from './desktop-dispatch.ts';
 import { createRealOpenDeps, runOpen } from './open.ts';
-import { removeUnusedSessionDir } from './start.ts';
+import { applyStartConsoleLevel, removeUnusedSessionDir } from './start.ts';
 
 const EPHEMERAL_IDLE_SHUTDOWN_MS = 10 * 60 * 1000;
 
@@ -133,6 +133,7 @@ export async function runSingleFileOpen(
 async function runSingleFileBrowserOpen(
   plan: Extract<SingleFileOpenPlan, { mode: 'ephemeral' }>,
 ): Promise<void> {
+  applyStartConsoleLevel();
   const { createEphemeralBrainDir } = await import('@inkeep/openknowledge-server');
   const { bootStartServer, resolveBundledReactShellDir } = await import('./start.ts');
   const { openBrowser } = await import('../utils/open-browser.ts');

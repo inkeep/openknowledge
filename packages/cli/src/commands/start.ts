@@ -1,5 +1,6 @@
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
 import {
+  lockBaseUrl,
   resolveServerReuse,
   type ServerReuseInfo,
 } from '@inkeep/openknowledge-server/server-discovery';
@@ -766,6 +767,11 @@ export function resolveStartConsoleLevel(env: {
   return 'warn';
 }
 
+export function applyStartConsoleLevel(): void {
+  const startConsoleLevel = resolveStartConsoleLevel(process.env);
+  if (startConsoleLevel !== null) process.env.OK_CONSOLE_LEVEL = startConsoleLevel;
+}
+
 export function formatShutdownNotice(signal: NodeJS.Signals): string[] {
   const lines = [
     'Stopping OpenKnowledge…',
@@ -802,8 +808,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
     process.channel?.unref();
   }
   const attemptFile = opts.importAttemptFile;
-  const startConsoleLevel = resolveStartConsoleLevel(process.env);
-  if (startConsoleLevel !== null) process.env.OK_CONSOLE_LEVEL = startConsoleLevel;
+  applyStartConsoleLevel();
 
   const { renderBanner } = await import('../ui/banner.ts');
   const { accent, dim, error, warning } = await import('../ui/colors.ts');
@@ -818,6 +823,16 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
 
   const host = DEFAULT_SERVER_HOST;
   const port = opts.port !== undefined ? Number(opts.port) : undefined;
+
+  const interactive = process.stdout.isTTY === true;
+  const shouldOpenEditor = (servesUi: boolean) =>
+    shouldOpenBrowser({
+      openBrowser: opts.openBrowser !== false,
+      isTTY: interactive,
+      ephemeral: opts.singleFile !== undefined,
+      only: opts.only,
+      servesUi,
+    });
 
   const shell = resolveStartShellDir({
     explicitDir: opts.reactShellDistDir,
@@ -1057,7 +1072,9 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       if (openingPid !== undefined)
         console.log(
           dim(
-            `OpenKnowledge is already opening this folder (pid ${openingPid}); waiting for it to be ready.`,
+            interactive
+              ? 'Waiting for your brain to open…'
+              : `OpenKnowledge is already opening this folder (pid ${openingPid}); waiting for it to be ready.`,
           ),
         );
       let reuse: ServerReuseInfo | null = null;
@@ -1085,6 +1102,24 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
         );
       }
       if (reuse !== null) {
+        if (interactive) {
+          const ignored = [];
+          if (port !== undefined && port !== polled.lock?.port) ignored.push('--port');
+          if (opts.idleShutdown !== undefined) ignored.push('--idle-shutdown');
+          if (opts.reactShellDistDir !== undefined) ignored.push('--react-shell-dist-dir');
+          if (opts.reimport) ignored.push('--reimport');
+          if (ignored.length > 0) {
+            console.log(warning(`The running server can't apply ${ignored.join(', ')}.`));
+          } else if (shouldOpenEditor(reuse.servesUi)) {
+            const url = lockBaseUrl({ port: 0, url: reuse.url });
+            if (url !== null) {
+              const { openBrowser } = await import('../utils/open-browser.ts');
+              console.log(accent(`Opening your brain in the browser at ${url}`));
+              await openBrowser(url);
+              process.exit(0);
+            }
+          }
+        }
         const [headline, ...rest] = formatServerReuseNotice(reuse);
         console.log(accent(headline));
         for (const line of rest) {
@@ -1177,16 +1212,9 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
   booted.onImportAgain?.((event) => void reportImportAgain(event, importProgress, openReport));
   booted.ready
     .then(async () => {
-      const openDecision = shouldOpenBrowser({
-        openBrowser: opts.openBrowser !== false,
-        isTTY: process.stdout.isTTY === true,
-        ephemeral: opts.singleFile !== undefined,
-        only: opts.only,
-        servesUi,
-      });
-      if (openDecision) {
+      if (shouldOpenEditor(servesUi)) {
         const { openBrowser } = await import('../utils/open-browser.ts');
-        openBrowser(localUrl);
+        await openBrowser(localUrl);
       }
     })
     .catch((err) => {

@@ -63,9 +63,10 @@ export function agentToolDirs(platform: NodeJS.Platform, homeDir: string): reado
         `${homeDir}/.volta/bin`,
         `${homeDir}/.yarn/bin`,
         `${homeDir}/.npm-global/bin`,
+        `${homeDir}/.opencode/bin`,
       ];
     case 'win32':
-      return [];
+      return [`${homeDir}\\.local\\bin`];
     default:
       return [
         `${homeDir}/.local/share/pnpm`,
@@ -73,6 +74,7 @@ export function agentToolDirs(platform: NodeJS.Platform, homeDir: string): reado
         `${homeDir}/.volta/bin`,
         `${homeDir}/.yarn/bin`,
         `${homeDir}/.npm-global/bin`,
+        `${homeDir}/.opencode/bin`,
       ];
   }
 }

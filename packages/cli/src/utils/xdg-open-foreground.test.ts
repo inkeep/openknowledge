@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
@@ -7,13 +7,17 @@ import {
   onMovedClock,
 } from '../../../../test-support/moved-clock.test-helper.ts';
 import { openCloudAppSignIn } from '../brain/app-sign-in.ts';
-import { launchWithXdgOpen } from './open-browser.ts';
+import { launchWithXdgOpen, openBrowser } from './open-browser.ts';
 
-function standInXdgOpen(body: string, onTestFinished: (fn: () => void) => void): NodeJS.ProcessEnv {
+function standInXdgOpen(
+  body: string,
+  onTestFinished: (fn: () => void) => void,
+  launcher = 'xdg-open',
+): NodeJS.ProcessEnv {
   const bin = mkdtempSync(join(tmpdir(), 'ok-xdg-open-'));
   onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
-  writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\n${body}\n`);
-  chmodSync(join(bin, 'xdg-open'), 0o755);
+  writeFileSync(join(bin, launcher), `#!/bin/sh\n${body}\n`);
+  chmodSync(join(bin, launcher), 0o755);
   writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\necho appimage-openknowledge.desktop\n', {
     mode: 0o755,
   });
@@ -62,4 +66,43 @@ describe.skipIf(process.platform === 'win32')('launching a link through xdg-open
     await expect(answerOnMovedClock(() => openCloudAppSignIn(env))).resolves.toBe(true);
     expect(performance.now() - started).toBeLessThan(10_000);
   });
+
+  const untilRemoved =
+    'left=600; while [ -e "$0" ] && [ "$left" -gt 0 ]; do left=$((left - 1)); sleep 0.1; done';
+  test.for(
+    [
+      { platform: 'linux', launcher: 'xdg-open' },
+      { platform: 'darwin', launcher: 'open' },
+      { platform: 'win32', launcher: 'cmd' },
+    ].flatMap((system) => [
+      { ...system, held: 'never ends', body: untilRemoved },
+      { ...system, held: 'leaves its output open', body: `(${untilRemoved}) &` },
+    ]),
+  )(
+    'opening the browser on $platform does not wait for a launcher that $held',
+    async ({ platform, launcher, body }, { onTestFinished, signal }) => {
+      const original = Object.getOwnPropertyDescriptor(process, 'platform');
+      if (original === undefined) throw new Error('process.platform has no descriptor');
+      const env = standInXdgOpen(`: > "$0.started"\n${body}`, onTestFinished, launcher);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => {
+        Object.defineProperty(process, 'platform', original);
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      });
+      vi.stubEnv('PATH', env.PATH);
+      Object.defineProperty(process, 'platform', { ...original, value: platform });
+
+      const started = join((env.PATH ?? '').split(':')[0] ?? '', `${launcher}.started`);
+      await onMovedClock(async () => {
+        const opening = openBrowser('http://127.0.0.1:4321');
+        while (!existsSync(started)) {
+          signal.throwIfAborted();
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        await movingClockAtMost(10_000, opening);
+      });
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
 });

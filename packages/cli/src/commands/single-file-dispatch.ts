@@ -7,6 +7,7 @@ export interface ScannedRootArgv {
   readonly operands: string[];
   readonly cwd: string | null;
   readonly brain: string | null;
+  readonly logLevel: string | null;
   readonly sawTerminalFlag: boolean;
   readonly sawUnknownOption: boolean;
 }
@@ -19,6 +20,7 @@ export function scanRootArgv(argv: readonly string[]): ScannedRootArgv {
   const operands: string[] = [];
   let cwd: string | null = null;
   let brain: string | null = null;
+  let logLevel: string | null = null;
   let sawTerminalFlag = false;
   let sawUnknownOption = false;
 
@@ -36,6 +38,7 @@ export function scanRootArgv(argv: readonly string[]): ScannedRootArgv {
       const value = argv[i + 1] ?? null;
       if (tok === '--cwd') cwd = value;
       if (tok === '--brain') brain = value;
+      if (tok === '--log-level') logLevel = value;
       i++;
       continue;
     }
@@ -47,6 +50,10 @@ export function scanRootArgv(argv: readonly string[]): ScannedRootArgv {
       brain = tok.slice('--brain='.length);
       continue;
     }
+    if (tok.startsWith('--log-level=')) {
+      logLevel = tok.slice('--log-level='.length);
+      continue;
+    }
     if (tok.startsWith('-')) {
       if (!isKnownOption(tok)) sawUnknownOption = true;
       continue;
@@ -54,7 +61,7 @@ export function scanRootArgv(argv: readonly string[]): ScannedRootArgv {
     operands.push(tok);
   }
 
-  return { operands, cwd, brain, sawTerminalFlag, sawUnknownOption };
+  return { operands, cwd, brain, logLevel, sawTerminalFlag, sawUnknownOption };
 }
 
 export interface DecideSingleFileOptions {
@@ -97,6 +104,7 @@ export function isFileishTarget(absPath: string, token: string): boolean {
 export interface RootDispatch {
   readonly absPath: string;
   readonly brainRoot: string | null;
+  readonly logLevel: string | null;
 }
 
 export interface ResolveRootDispatchOptions {
@@ -119,5 +127,9 @@ export function resolveRootDispatch(
   });
   if (target === null) return null;
   const brain = scanned.brain === null ? null : opts.resolvePath(baseDir, scanned.brain);
-  return { absPath: opts.resolvePath(baseDir, target), brainRoot: brain };
+  return {
+    absPath: opts.resolvePath(baseDir, target),
+    brainRoot: brain,
+    logLevel: scanned.logLevel,
+  };
 }

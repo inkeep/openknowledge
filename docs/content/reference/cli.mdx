@@ -113,7 +113,9 @@ openknowledge start
 
 Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or share roots, system and credential folders, app bundles and the Trash. It also refuses `~/.claude` and `~/.codex` themselves, but not folders inside them.
 
-`openknowledge start` serves the nearest enclosing brain: the editor, API and MCP endpoint on one port, and it opens your browser. If a server is already running, it prints the URL and exits. Pages stay read-only until you see `Ready for editing.` If that check fails, follow [the import recovery steps](/docs/reference/local-host-upgrade#when-the-import-check-fails).
+In a terminal, `openknowledge start` opens the nearest enclosing brain in your browser. The editor, API and MCP endpoint share one port. If the editor is already running, the command prints its address, opens it in your browser and exits. If the running server can't apply your options, the command tells you how to stop it first.
+
+On a new import, pages stay read-only while the editor shows **Finishing opening. You can edit in a few seconds.** If the import check fails, follow [the import recovery steps](/docs/reference/local-host-upgrade#when-the-import-check-fails).
 
 | Option | What it changes |
 | --- | --- |

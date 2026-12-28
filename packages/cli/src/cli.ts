@@ -129,6 +129,7 @@ if (followsEnvironmentProxy(argv)) followEnvironmentProxy(import.meta.url);
 
 const dispatch = await parseCli(program, process.argv, process.cwd());
 if (dispatch !== null) {
+  if (dispatch.logLevel !== null) applyLogLevel(dispatch.logLevel);
   initCliLogger({ command: 'open-file', cwd: process.cwd() });
   getCliLogger()?.info(
     { file: dispatch.absPath, projectOverride: dispatch.brainRoot },

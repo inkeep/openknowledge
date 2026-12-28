@@ -2841,6 +2841,9 @@ msgstr "ইতিমধ্যে {workspaceName}-এ আছেন"
 msgid "Already in this folder"
 msgstr "ইতিমধ্যে এই ফোল্ডারে আছে"
 
+msgid "Already installed? Check that it's on the PATH used by OpenKnowledge."
+msgstr "আগে থেকেই ইনস্টল করা আছে? সেটি OpenKnowledge যে PATH ব্যবহার করে তাতে রয়েছে কি না দেখুন।"
+
 msgid "Already invited to {brainName}."
 msgstr "ইতিমধ্যে {brainName}-এ আমন্ত্রিত।"
 
@@ -17886,9 +17889,6 @@ msgstr "এই সেটিং বদলাতে {file} ঠিক করুন�
 msgid "To change this setting, fix line {line}, column {column} of {file}."
 msgstr "এই সেটিং বদলাতে {file}-এর লাইন {line}, কলাম {column} ঠিক করুন।"
 
-msgid "To chat here, check that a supported command-line agent is installed and on the PATH used by OpenKnowledge."
-msgstr "এখানে চ্যাট করতে, কোনো সমর্থিত কমান্ড-লাইন এজেন্ট ইনস্টল করা আছে এবং সেটি OpenKnowledge যে PATH ব্যবহার করে তাতে রয়েছে কি না দেখুন।"
-
 msgid "To do"
 msgstr "করণীয়"
 
@@ -17964,6 +17964,9 @@ msgstr "এই ফোল্ডারটি সিঙ্ক করতে আপ�
 
 msgid "To upload one of these files later, make it smaller and rename it."
 msgstr "পরে এই ফাইলগুলোর কোনোটি আপলোড করতে চাইলে সেটির আকার ছোট করুন এবং নাম বদলান।"
+
+msgid "To use AI here, install <0>{name}</0> or another supported agent. Then wait a minute and reload this page."
+msgstr "এখানে AI ব্যবহার করতে <0>{name}</0> বা অন্য কোনো সমর্থিত এজেন্ট ইনস্টল করুন। তারপর এক মিনিট অপেক্ষা করে এই পৃষ্ঠাটি আবার লোড করুন।"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "অন্য সেটিংস ব্যবহার করতে ওয়ার্কস্পেসে জায়গা হলে নতুন করে সরানো শুরু করুন।"
