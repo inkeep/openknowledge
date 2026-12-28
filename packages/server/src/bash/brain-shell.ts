@@ -1,7 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { posix } from 'node:path';
 import type { BrainReadClient } from '@inkeep/openknowledge-core/brain-reads';
-import { holdsStrayTagCharacter } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import {
+  escapeNameForDisplay,
+  holdsStrayTagCharacter,
+} from '@inkeep/openknowledge-core/unsafe-name-characters';
 import type {
   Bash,
   BashExecResult,
@@ -718,6 +721,31 @@ function withPreviousMountHint(output: { readonly stdout: string; readonly stder
   return { stdout: output.stdout, stderr: missed === -1 ? output.stderr : lines.join('\n') };
 }
 
+const ACCENT_HINT_LIMIT = 3;
+
+function respelledPaths(typed: readonly string[], stored: () => readonly string[]): string[] {
+  const wanted = new Set(
+    typed.filter((path) => /[^\p{ASCII}]/u.test(path)).map((path) => path.normalize()),
+  );
+  if (!wanted.size) return [];
+  const matches = stored().filter((path) => wanted.has(path.normalize()));
+  return Array.from(Map.groupBy(matches, (path) => path.normalize()).values()).flatMap((paths) =>
+    paths.length === 1 ? paths : [],
+  );
+}
+
+function withFoldersAbove(path: string): string[] {
+  return path.split('/').map((_, index, names) => names.slice(0, index + 1).join('/'));
+}
+
+export function accentHint(stored: string): string {
+  const quoted = `${BRAIN_ROOT}/${stored}`.replace(/[^\w ./-]/g, (char) => {
+    const code = char.charCodeAt(0).toString(16);
+    return char > '\x7f' ? `\\u${code.padStart(4, '0')}` : `\\x${code.padStart(2, '0')}`;
+  });
+  return `${escapeNameForDisplay(stored)} uses a different accent encoding, so try $'${quoted}'\n`;
+}
+
 function overOutputLimit(output: { readonly stdout: string; readonly stderr: string }): boolean {
   return (
     Buffer.byteLength(output.stdout) + Buffer.byteLength(output.stderr) > EXEC_OUTPUT_LIMIT_BYTES
@@ -725,6 +753,7 @@ function overOutputLimit(output: { readonly stdout: string; readonly stderr: str
 }
 
 export type BrainCommandResult = BrainCommandOutput & {
+  readonly respelled?: readonly string[];
   readonly missed?: readonly string[];
   readonly missedMore?: boolean;
   readonly listed?: readonly string[];
@@ -836,6 +865,10 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
       ...output,
       exitCode: output.exitCode || 1,
       refusal,
+      respelled:
+        refusal.code === 'case-clash'
+          ? respelledPaths(withFoldersAbove(refusal.path), () => project.originalPaths())
+          : [],
       changes: undefined,
       missed,
       missedMore,
@@ -845,11 +878,27 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     if (refusal) return refusedWith(refusal);
     const changes = project.stagedChanges();
     if (stopped()) return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
+    const found = respelledPaths(missed, () => project.paths().map((path) => path.slice(1))).filter(
+      (path) => !missed.includes(path),
+    );
+    const hints = found
+      .filter((path) => !found.some((other) => other.startsWith(`${path}/`)))
+      .slice(0, ACCENT_HINT_LIMIT)
+      .map(accentHint);
+    if (hints.length) {
+      const separator = output.stderr && !output.stderr.endsWith('\n') ? '\n' : '';
+      const stderr = output.stderr + separator + hints.join('');
+      if (!overOutputLimit({ stdout: output.stdout, stderr })) output.stderr = stderr;
+    }
+    const destinations = changes.wrote.flatMap(({ op, path }) =>
+      op === 'delete' || op === 'update' ? [] : withFoldersAbove(path),
+    );
     connection?.views.remember(connection.id, output.reads, since);
     return {
       ...output,
       refusal: undefined,
       changes,
+      respelled: respelledPaths(destinations, () => project.originalPaths()),
       missed,
       missedMore,
       listed,

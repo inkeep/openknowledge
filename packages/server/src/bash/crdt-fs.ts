@@ -2015,6 +2015,16 @@ export class CrdtFileSystem implements IFileSystem {
 
   getAllPaths(): string[] {
     this.noteListed('', this.root());
+    return this.paths();
+  }
+
+  originalPaths(): string[] {
+    const { originalDirs, originalFiles, originalAssets, originalLinks } = this;
+    const groups = [originalDirs, originalFiles, originalAssets, originalLinks];
+    return groups.flatMap((group) => [...group.keys()]);
+  }
+
+  paths(): string[] {
     const paths: string[] = ['/'];
     const walk = (dir: DirNode, prefix: string): void => {
       for (const name of dir.links.keys()) paths.push(`${prefix}/${name}`);

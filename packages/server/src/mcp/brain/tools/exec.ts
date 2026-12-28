@@ -31,6 +31,7 @@ import {
   assetReferenceNeedles,
 } from '../../../asset-reference-candidates.ts';
 import {
+  accentHint,
   BINARY_READ_REASON,
   BRAIN_ROOT,
   NOT_UTF8_READ_REASON,
@@ -536,11 +537,20 @@ function resultOf(
         duplicateOf: outcome.duplicateOf,
         advisories: [],
       };
-    case 'refused':
+    case 'refused': {
+      const { refusal, respelled } = outcome.run;
+      const existing = respelled?.find(
+        (path) =>
+          refusal.code === 'case-clash' &&
+          path === refusal.detail &&
+          `${refusal.path.normalize()}/`.startsWith(`${path.normalize()}/`),
+      );
       return {
-        ...failed(outcome.run.cwd, refusalError(outcome.run.refusal)),
+        ...failed(outcome.run.cwd, refusalError(refusal)),
+        ...(existing === undefined ? {} : { stderr: accentHint(existing) }),
         exitCode: outcome.run.exitCode,
       };
+    }
     case 'ran': {
       const { run, report } = outcome;
       const enriched = fitToByteBudget(
