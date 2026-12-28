@@ -279,7 +279,7 @@ test('Select all and Copy hand over the exact text of the page, marked as Markdo
   );
 
   expect(copied.getData('text/plain')).toBe(markdown);
-  expect(copied.getData('text/html')).toContain('<pre class="mdx-component">');
+  expect(copied.getData('text/html')).toMatch(/^<pre [^>]*class="mdx-component">/);
 });
 
 test('each control character is drawn as a named picture, and the text stays as it was', async () => {

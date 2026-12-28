@@ -1,3 +1,5 @@
+import { readFmRegionWithError } from '@inkeep/openknowledge-core/bridge';
+import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import {
   HTML_MAX_BYTES,
   type htmlToMdast,
@@ -32,6 +34,16 @@ const MARKDOWN_VIEW_COPY_RE =
 
 export function isCopyOfMarkdownView(html: string): boolean {
   return MARKDOWN_VIEW_COPY_RE.test(withoutWrapper(html));
+}
+
+export const WHOLE_PAGE_ATTR = 'data-ok-whole-page';
+const WHOLE_PAGE_RE = new RegExp(`^<pre\\b[^>]*\\s${WHOLE_PAGE_ATTR}(?=[\\s=>])`, 'i');
+
+export function markdownViewCopyForPage(plain: string, html: string): string {
+  if (!WHOLE_PAGE_RE.test(withoutWrapper(html))) return plain;
+  const { body } = stripFrontmatter(plain);
+  const holdsOtherWords = readFmRegionWithError(plain).parseError !== undefined;
+  return holdsOtherWords || body.trim() === '' ? plain : body;
 }
 
 const LINE_END_RE = /<br\b[^<>]*\bApple-interchange-newline\b[^<>]*>$/i;

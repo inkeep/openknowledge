@@ -43,6 +43,7 @@ import {
   htmlSayingMoreThanPlainText,
   isBeforeFirstWord,
   isCopyOfMarkdownView,
+  markdownViewCopyForPage,
   onlyCodeIn,
   singleCodeLine,
   withoutLineEnd,
@@ -206,7 +207,8 @@ function handleDropOrPaste(
     ? hasEnoughSigns(plain)
     : isFromMarkdownView ||
       isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
-  const written = isFromMarkdownView ? withoutOuterIndent(plain) : plain;
+  const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
+  const written = isFromMarkdownView ? withoutOuterIndent(copied) : plain;
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
@@ -249,7 +251,7 @@ function handleDropOrPaste(
       deps,
       'B',
       source,
-      isFromMarkdownView ? withoutIndent(plain) : plain,
+      isFromMarkdownView ? withoutIndent(copied) : plain,
       rebase,
       isFromMarkdownView,
     )

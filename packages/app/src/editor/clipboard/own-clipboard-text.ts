@@ -49,6 +49,18 @@ let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
 let copyChannel: BroadcastChannel | undefined;
 
+const cuts = new WeakMap<ClipboardEvent, { name: string; text: string; copiedAt: number }>();
+
+export function pastesCut(event: ClipboardEvent, data: DataTransfer): boolean {
+  const cut = cuts.get(event);
+  return (
+    cut !== undefined &&
+    cut.copiedAt === lastCopy?.copiedAt &&
+    COPY_NAME_RE.exec(data.getData('text/html'))?.[1] === cut.name &&
+    withUnixLineEndings(data.getData('text/plain')) === cut.text
+  );
+}
+
 export function withUnixLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n');
 }
@@ -107,6 +119,7 @@ function settleCopy(event: ClipboardEvent): void {
   const text = withUnixLineEndings(clipboard?.getData('text/plain') ?? '');
   const name = clipboard ? nameCopiedHtml(clipboard) : undefined;
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
+  if (event.type === 'cut' && name) cuts.set(event, { name, text, copiedAt });
   lastCopy =
     offered && (offered.markdown === null || offered.markdown === text)
       ? { ...offered, name, text, slice: offered.slice?.toJSON(), copiedAt }

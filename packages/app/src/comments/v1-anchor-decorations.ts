@@ -6,6 +6,7 @@ import { type Editor, Extension } from '@tiptap/react';
 import { useEffect } from 'react';
 import { buildAnchorSegments, type PlacedAnchor } from './anchor-layers';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from './anchored-range';
+import { cutComments } from './cut-comments';
 import {
   emitOpenThread,
   getActiveThread,
@@ -117,6 +118,7 @@ export const V1CommentAnchors = Extension.create({
 function createPlugin() {
   return new Plugin<AnchorPluginState | null>({
     key: v1AnchorKey,
+    ...cutComments(v1AnchorKey),
     state: {
       init: () => null,
       apply(tr, previous, oldState, newState) {

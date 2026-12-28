@@ -828,7 +828,7 @@ test.each([
 describe('text copied in the Markdown view', () => {
   const FENCE = '```py\n‸# Beds\n  - beans‸\n```\n';
 
-  function copyFrom(marked: string): DataTransfer {
+  function copyFrom(marked: string, kind: 'copy' | 'cut' = 'copy'): DataTransfer {
     const pieces = marked.split('‸');
     const selected = pieces.filter((_, index) => index % 2 === 1);
     const starts = pieces.map((_, index) => pieces.slice(0, index).join('').length);
@@ -842,7 +842,7 @@ describe('text copied in the Markdown view', () => {
       ),
     });
     const clipboard = new DataTransfer();
-    send(view, 'copy', clipboard);
+    send(view, kind, clipboard);
     expect(clipboard.getData('text/plain')).toBe(selected.join('\n'));
     return clipboard;
   }
@@ -931,8 +931,44 @@ describe('text copied in the Markdown view', () => {
       '    *args*\n\nCall it.',
     ],
     ['a code block with its fence', '‸```py\nx = 1\n```‸', '@', '```py\nx = 1\n```'],
+    [
+      'a whole page without its properties',
+      '‸---\ntitle: Garden\n---\n\n# Beds\n\nWater *all* beans.‸',
+      '@',
+      '# Beds\n\nWater *all* beans.',
+    ],
+    [
+      'a selection from the top through part of the body',
+      '‸---\ntitle: Garden\n---\n\nBeans.‸\n\nPeas.',
+      '@',
+      '---\n\ntitle: Garden\n---\n\nBeans.',
+    ],
+    ['the properties alone', '‸---\ntitle: Garden\n---‸', '@', '---\n\ntitle: Garden\n---'],
+    [
+      'a whole page that begins with words between two rules',
+      '‸---\nDear editors,\nkeep these words.\n---\n\nThanks.‸',
+      '@',
+      '---\n\nDear editors,\nkeep these words.\n---\n\nThanks.',
+    ],
+    [
+      'a whole page with an address below it, in a table cell, without its properties',
+      '‸---\ntitle: Garden\n---\n\nSee [map].\n\n[map]: /map.md‸',
+      '| a |\n| --- |\n| @ |',
+      '| a |\n| --- |\n| See [map].<br /><br />[map]: /map.md |',
+    ],
+    [
+      'a setting between two rules inside a page',
+      'Beans.\n\n‸---\n\ntitle: Garden\n\n---\n\nPeas.‸',
+      '@',
+      '---\n\ntitle: Garden\n\n---\n\nPeas.',
+    ],
   ])('%s arrives in a page as Markdown', async (_what, marked, page, pasted) => {
     expect(await pasteInto(page, copyFrom(marked))).toBe(`${pasted}\n`);
+  });
+
+  test('a whole page that was cut keeps its properties, which stand nowhere else', async () => {
+    const cut = copyFrom('‸---\ntitle: Garden\n---\n\nBeans.‸', 'cut');
+    expect(await pasteInto('@', cut)).toBe('---\n\ntitle: Garden\n---\n\nBeans.\n');
   });
 
   test.each([
@@ -1044,6 +1080,11 @@ describe('text copied in the Markdown view', () => {
   });
 
   test.each([
+    [
+      'a page with properties',
+      '‸---\ntitle: Garden\n---\n\nBeans.‸',
+      '---\ntitle: Garden\n---\n\nBeans.now',
+    ],
     ['a word', 'Water the ‸beans ‸early.', 'beans now'],
     ['a whole line of a code block', '```js\n‸return beans;\n‸```', 'return beans;\nnow'],
     ['lines of a list', '‸- beans\n- __peas__‸\n', '- beans\n- __peas__now'],

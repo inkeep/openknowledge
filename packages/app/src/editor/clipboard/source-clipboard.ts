@@ -20,6 +20,7 @@ import {
   htmlSayingMoreThanPlainText,
   isCopyOfMarkdownView,
   onlyCodeIn,
+  WHOLE_PAGE_ATTR,
   withoutLineEnd,
 } from './html-flavor.ts';
 import {
@@ -71,9 +72,10 @@ function isInsideCode(state: EditorState, { from, to }: SelectionRange): boolean
   return false;
 }
 
-function buildSourceModeHtml(markdown: string, isCode: boolean): string {
+function buildSourceModeHtml(markdown: string, isCode: boolean, wholePage: boolean): string {
   const pre = document.createElement('pre');
   if (isCode) pre.setAttribute('data-pm-slice', '1 1 []');
+  if (wholePage) pre.setAttribute(WHOLE_PAGE_ATTR, '');
   pre.className = 'mdx-component';
   const code = document.createElement('code');
   code.textContent = isCode ? markdown.replace(/\n$/, '') : markdown;
@@ -100,7 +102,12 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
     dt.setData('text/plain', markdown);
     try {
       const isCode = ranges.every((range) => isInsideCode(state, range));
-      dt.setData('text/html', buildSourceModeHtml(markdown, isCode));
+      const wholePage =
+        kind === 'copy' &&
+        ranges.length === 1 &&
+        ranges[0].from === 0 &&
+        ranges[0].to === state.doc.length;
+      dt.setData('text/html', buildSourceModeHtml(markdown, isCode, wholePage));
     } catch (err) {
       logSerializeFail({
         view: 'source',

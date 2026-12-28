@@ -1,4 +1,4 @@
-import { setCommentThreadMark } from '@inkeep/openknowledge-core';
+import { findCommentThreadRanges, setCommentThreadMark } from '@inkeep/openknowledge-core';
 import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
@@ -6,6 +6,12 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page as browserPage, commands, userEvent } from 'vitest/browser';
 import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
+import { listCommentThreads } from '@/comments/v1-client';
+import {
+  currentCommentsScope,
+  getCommentsSnapshot,
+  refreshCommentThreads,
+} from '@/comments/v1-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { textPosition } from '../editor-rig.test-helper';
 import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
@@ -19,10 +25,10 @@ import {
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
 import { COPY_NAME_ATTRIBUTE } from './own-clipboard-text';
 
-const listedThreads = vi.hoisted(() => ({ value: [] as unknown[] }));
+const listedThreads = vi.hoisted(() => ({ value: [] as ReturnType<typeof documentThread>[] }));
 vi.mock('@/comments/v1-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/comments/v1-client')>()),
-  listCommentThreads: async () => ({ ok: true, value: listedThreads.value }),
+  listCommentThreads: vi.fn(async () => ({ ok: true, value: listedThreads.value })),
 }));
 
 const PUBLIC_FORMATS = ['text/html', 'text/plain'];
@@ -943,6 +949,194 @@ describe('comment markers on copied words', () => {
   const THREAD_ID = 'thread-zigzag';
   const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et073';
 
+  async function markedPage(source: string, words: string[]) {
+    const editor = await mountClipboardEditor(source);
+    listedThreads.value = words.map((word, index) => {
+      const id = `${THREAD_ID}-${index}`;
+      selectSpan(editor, word, word);
+      setCommentThreadMark(id)(editor.state, editor.view.dispatch);
+      return {
+        ...documentThread(DOC_ID, id),
+        target: { kind: 'text' as const, quote: word, prefix: null, suffix: null },
+      };
+    });
+    renderWithI18n(<V1CommentAnchorLayer editor={editor} docId={DOC_ID} />);
+    await expect
+      .poll(() => editor.view.dom.querySelectorAll('[data-comment-thread]').length)
+      .toBe(words.length);
+    return editor;
+  }
+
+  function markedWords(editor: Editor) {
+    const { doc } = editor.state;
+    return findCommentThreadRanges(doc).map(({ threadId, from, to }) => [
+      threadId,
+      doc.textBetween(from, to),
+    ]);
+  }
+
+  test.each([
+    ['a paragraph', 'Pack spare socks.', 'Pack spare socks.'],
+    ['code', '```\nPack spare socks.\n```', 'socks'],
+    ['one word', 'Pack spare socks.', 'socks'],
+    ['a list item', '- Pack spare socks.', 'socks'],
+    ['formatted words', 'Pack **spare** socks.', 'socks'],
+  ])('moves a comment on %s, and a second paste adds none', async (_what, source, word) => {
+    const editor = await markedPage(`${source}\n\nLast.`, [word]);
+    const start = editor.state.doc.resolve(textPosition(editor, 'Pack'));
+    select(editor, new TextSelection(start, editor.state.doc.resolve(start.end())));
+    const cut = take(editor, 'cut');
+    editor.commands.setTextSelection(textPosition(editor, 'Last.') + 5);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    const first = findCommentThreadRanges(editor.state.doc);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(editor.state.doc.textContent.split(word)).toHaveLength(3);
+    expect(findCommentThreadRanges(editor.state.doc)).toEqual(first);
+    expect(markedWords(editor)).toEqual([[`${THREAD_ID}-0`, word]]);
+  });
+
+  test.each([
+    { word: 'spare', breaksBefore: 0, breaksAfter: 1 },
+    { word: 'socks', breaksBefore: 1, breaksAfter: 0 },
+  ])('moves a comment on $word and the line break beside it', async (marked) => {
+    const { word, breaksBefore, breaksAfter } = marked;
+    const editor = await markedPage('Pack spare\\\nsocks.\n\nLast.', [word]);
+    const at = textPosition(editor, word);
+    const from = at - breaksBefore;
+    const to = at + word.length + breaksAfter;
+    select(editor, TextSelection.create(editor.state.doc, from, to));
+    setCommentThreadMark(`${THREAD_ID}-0`)(editor.state, editor.view.dispatch);
+    selectSpan(editor, 'Pack', 'socks');
+    const cut = take(editor, 'cut');
+    editor.commands.setTextSelection(textPosition(editor, 'Last.') + 5);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(markedWords(editor)).toEqual([[`${THREAD_ID}-0`, word]]);
+  });
+
+  test('the comment goes along once more when the words are taken back and pasted elsewhere', async () => {
+    const editor = await markedPage('take coral here\n\nlast', ['coral']);
+    selectSpan(editor, 'coral', 'coral');
+    const cut = take(editor, 'cut');
+    editor.commands.setTextSelection(1);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    selectSpan(editor, 'coral', 'coral');
+    editor.commands.deleteSelection();
+    expect(markedWords(editor)).toEqual([]);
+    editor.commands.setTextSelection(textPosition(editor, 'last'));
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(markedWords(editor)).toEqual([[`${THREAD_ID}-0`, 'coral']]);
+    expect(editor.state.doc.lastChild?.textContent).toBe('corallast');
+  });
+
+  test('a copy of the same words with a different clipboard name is not the cut', async () => {
+    const editor = await markedPage('keep coral here', ['coral']);
+    selectSpan(editor, 'coral', 'coral');
+    const cut = take(editor, 'cut');
+    const html = cut.getData('text/html');
+    expect(html).toMatch(OWN_NAME);
+    cut.setData('text/html', html.replace(OWN_NAME, ' data-ok-copy="another"'));
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(editor.state.doc.textContent).toContain('coral');
+    expect(markedWords(editor)).toEqual([]);
+  });
+
+  test('a later copy of the same word replaces the cut', async () => {
+    const editor = await markedPage('ruby and ruby', ['ruby']);
+    selectSpan(editor, 'ruby', 'ruby');
+    const cut = take(editor, 'cut');
+    selectSpan(editor, 'ruby', 'ruby');
+    const copy = take(editor);
+    editor.commands.setTextSelection(1);
+    dispatchClipboardEvent(editor, 'paste', copy);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(editor.state.doc.textContent.split('ruby')).toHaveLength(4);
+    expect(markedWords(editor)).toEqual([]);
+  });
+
+  test('a failed refresh leaves the paste alone even with an older copy of the thread', async () => {
+    const editor = await markedPage('keep violet here', ['violet']);
+    selectSpan(editor, 'violet', 'violet');
+    const cut = take(editor, 'cut');
+    vi.mocked(listCommentThreads).mockResolvedValueOnce({
+      ok: false,
+      reason: 'unavailable',
+      status: 503,
+      source: 'api',
+    });
+    await refreshCommentThreads(currentCommentsScope(DOC_ID));
+    editor.commands.setTextSelection(1);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(editor.state.doc.textContent).toContain('violet');
+    expect(markedWords(editor)).toEqual([]);
+  });
+
+  test('only the still open, unplaced comment follows the cut', async () => {
+    const editor = await markedPage('oak elm ash fir\n\ncedar', ['oak', 'elm', 'ash', 'fir']);
+    selectSpan(editor, 'oak', 'fir');
+    const cut = take(editor, 'cut');
+    const [oak, elm, ash] = listedThreads.value;
+    listedThreads.value = [oak, { ...elm, status: 'resolved' }, ash];
+    await refreshCommentThreads(currentCommentsScope(DOC_ID));
+    selectSpan(editor, 'cedar', 'cedar');
+    setCommentThreadMark(`${THREAD_ID}-2`)(editor.state, editor.view.dispatch);
+    editor.commands.setTextSelection(textPosition(editor, 'cedar') + 5);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(markedWords(editor)).toEqual([
+      [`${THREAD_ID}-2`, 'cedar'],
+      [`${THREAD_ID}-0`, 'oak'],
+    ]);
+  });
+
+  test('a cut word can return to its page after being pasted on another page', async () => {
+    const editor = await markedPage('take coral here', ['coral']);
+    selectSpan(editor, 'coral', 'coral');
+    const cut = take(editor, 'cut');
+    const other = await mountClipboardEditor('elsewhere');
+    renderWithI18n(<V1CommentAnchorLayer editor={other} docId="another-page" />);
+    await expect
+      .poll(() => getCommentsSnapshot(currentCommentsScope('another-page')).status)
+      .toBe('ready');
+    dispatchClipboardEvent(other, 'paste', cut);
+    expect(other.state.doc.textContent).toContain('coral');
+    expect(markedWords(other)).toEqual([]);
+    editor.commands.setTextSelection(1);
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(markedWords(editor)).toEqual([[`${THREAD_ID}-0`, 'coral']]);
+  });
+
+  test('moves two comments in a table cell, and keeps them when the same cell is pasted again', async () => {
+    const editor = await markedPage('| a | b |\n| --- | --- |\n| red and blue | green |', [
+      'red',
+      'blue',
+    ]);
+    const cell = editor.state.doc.resolve(textPosition(editor, 'red')).before(-1);
+    select(editor, CellSelection.create(editor.state.doc, cell));
+    const cut = take(editor, 'cut');
+    editor.commands.setTextSelection(textPosition(editor, 'green'));
+    for (const paste of ['first', 'second']) {
+      dispatchClipboardEvent(editor, 'paste', cut);
+      expect(markedWords(editor), paste).toEqual([
+        [`${THREAD_ID}-0`, 'red'],
+        [`${THREAD_ID}-1`, 'blue'],
+      ]);
+    }
+    expect(editor.state.doc.textContent).toBe('abred and blue');
+  });
+
+  test('moves the comments of two rows that are pasted past the last one', async () => {
+    const editor = await markedPage('| a |\n| --- |\n| red |\n| blue |\n| last |', ['red', 'blue']);
+    const { doc } = editor.state;
+    const cellOf = (word: string) => doc.resolve(textPosition(editor, word)).before(-1);
+    select(editor, CellSelection.create(doc, cellOf('red'), cellOf('blue')));
+    const cut = take(editor, 'cut');
+    editor.commands.setTextSelection(textPosition(editor, 'last'));
+    dispatchClipboardEvent(editor, 'paste', cut);
+    expect(markedWords(editor)).toEqual([
+      [`${THREAD_ID}-0`, 'red'],
+      [`${THREAD_ID}-1`, 'blue'],
+    ]);
+  });
+
   test.each(
     EVERY_WAY.flatMap(([way, selectEverything]) =>
       (['copy', 'cut'] as const).map((kind) => ({ kind, way, selectEverything })),
@@ -954,7 +1148,10 @@ describe('comment markers on copied words', () => {
     selectSpan(editor, 'commented words', 'commented words');
     expect(setCommentThreadMark(THREAD_ID)(editor.state, editor.view.dispatch)).toBe(true);
     listedThreads.value = [
-      { ...documentThread(DOC_ID, THREAD_ID), target: { kind: 'text', quote: 'commented words' } },
+      {
+        ...documentThread(DOC_ID, THREAD_ID),
+        target: { kind: 'text', quote: 'commented words', prefix: null, suffix: null },
+      },
     ];
     renderWithI18n(<V1CommentAnchorLayer editor={editor} docId={DOC_ID} />);
     await expect
@@ -967,7 +1164,9 @@ describe('comment markers on copied words', () => {
     expect(formats(clipboard)).toEqual([PRIVATE_FORMAT, ...PUBLIC_FORMATS]);
     for (const format of formats(clipboard)) {
       expect(clipboard.getData(format), format).toContain('commented words');
-      expect(clipboard.getData(format), format).not.toMatch(/zigzag|thread|data-comment/i);
+      expect(clipboard.getData(format), format).not.toMatch(
+        /zigzag|thread|data-comment|ok-comment-hue|background-color: (?!transparent)/i,
+      );
     }
   });
 });
