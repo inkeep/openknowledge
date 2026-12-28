@@ -35,7 +35,7 @@ export function isUserIntentOrigin(tr: Transaction): boolean {
   return !tr.getMeta(ySyncPluginKey) && !isAutonomousFragmentEdit(tr);
 }
 
-function isOwnUndoRedo(tr: Transaction): boolean {
+export function isOwnUndoRedo(tr: Transaction): boolean {
   const syncMeta = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
   return syncMeta?.isUndoRedoOperation === true;
 }

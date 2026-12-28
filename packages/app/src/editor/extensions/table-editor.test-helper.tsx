@@ -107,6 +107,7 @@ export async function openTableEditor(
   const selected = () => Array.from(pane.querySelectorAll<HTMLTableCellElement>('.selectedCell'));
   return {
     editor,
+    ydoc: document,
     pane,
     get wrapper() {
       return wrapper();

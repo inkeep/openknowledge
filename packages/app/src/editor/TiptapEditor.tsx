@@ -47,6 +47,7 @@ const editorCtorStartTimes = new WeakMap<object, number>();
 
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { type Transaction as PMTransaction, TextSelection } from '@tiptap/pm/state';
+import { cellAround } from '@tiptap/pm/tables';
 import type { EditorView as PMEditorView } from '@tiptap/pm/view';
 import { CommentAnchorLayer } from '@/comments/anchor-decorations';
 import { CommentMarginRail } from '@/comments/CommentMarginRail';
@@ -107,6 +108,7 @@ import { EditorDocumentActivityProvider } from './document-activity-context';
 import { EditorContent } from './EditorContent';
 import {
   isLocalUserActivityOrigin,
+  isOwnUndoRedo,
   isUserIntentOrigin,
 } from './extensions/autonomous-fragment-edit.ts';
 import { createBareHtmlImageDecoration } from './extensions/bare-html-image-decoration';
@@ -121,6 +123,7 @@ import { SidebarDropInsert } from './extensions/sidebar-drop-insert';
 import { SkillPathLinks } from './extensions/skill-path-links';
 import { StepsEndAtRestore } from './extensions/steps-end-at-restore';
 import { cachedUserMentionName } from './extensions/user-mention';
+import { headerHeightOverBodyRow } from './frozen-header-geometry';
 import { startHeadingLanding } from './heading-landing';
 import {
   markHumanPresenceActivity,
@@ -527,11 +530,65 @@ function scrollCaretIntoView(view: PMEditorView): boolean {
   return true;
 }
 
+function boxOf(view: PMEditorView, from: number, to: number): DOMRect {
+  const start = view.domAtPos(from);
+  const end = view.domAtPos(to);
+  const range = new Range();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return range.getBoundingClientRect();
+}
+
+function changesTextAtCursor({ before, doc, selection: { $head } }: PMTransaction): boolean {
+  const start = before.content.findDiffStart(doc.content);
+  const end = before.content.findDiffEnd(doc.content);
+  if (start === null || !end) return false;
+  const first = Math.min(start, end.a, end.b);
+  return $head.end() >= first && $head.start() <= end.b + start - first;
+}
+
+function keepTableTextUncovered(editor: Editor, transaction: PMTransaction): void {
+  const { scrolledIntoView } = transaction;
+  const applies = isOwnUndoRedo(transaction)
+    ? changesTextAtCursor(transaction)
+    : scrolledIntoView && isUserIntentOrigin(transaction);
+  if (!applies) return;
+  const { selection } = editor.state;
+  const { $head, head, from, to } = selection;
+  if (!(selection instanceof TextSelection) || !cellAround($head)) return;
+  const view = getEditorView(editor);
+  const block = view?.nodeDOM($head.before());
+  if (!view || !(block instanceof HTMLElement) || transaction.getMeta('pointer')) return;
+  const pane = editorScrollContainerOf(block);
+  const wrapper = block.closest<HTMLElement>('.tableWrapper');
+  const first = block.closest('tr')?.cells[0];
+  if (!pane || !wrapper || !first || pane.style.scrollPaddingBottom === '0px') return;
+  const text = boxOf(view, $head.start(), $head.end());
+  const selected = boxOf(view, Math.max(from, $head.start()), Math.min(to, $head.end()));
+  const caret = view.coordsAtPos(head);
+  const line = caret.bottom > caret.top ? caret : text;
+  const bounds = pane.getBoundingClientRect();
+  const top = Math.ceil(bounds.top + headerHeightOverBodyRow(block) + 0.5);
+  const bottom =
+    bounds.bottom - (Number.parseFloat(getComputedStyle(pane).scrollPaddingBottom) || 0);
+  const { left, right } = wrapper.getBoundingClientRect();
+  const column = first.getBoundingClientRect();
+  const sticks = getComputedStyle(first).position === 'sticky' && Math.abs(column.left - left) <= 1;
+  const edge = sticks && !first.contains(block) ? column.right : left;
+  const fits = ({ width }: DOMRect) => width > 0 && width + 1 <= right - edge;
+  const target = [text, selected].find(fits) ?? line;
+  if (line.top < top) pane.scrollTop -= Math.ceil(top - line.top);
+  else if (line.bottom > bottom) pane.scrollTop += Math.ceil(line.bottom - bottom);
+  if (target.left < edge) wrapper.scrollLeft -= Math.ceil(edge - target.left);
+  else if (target.right > right) wrapper.scrollLeft += Math.ceil(target.right - right);
+}
+
 function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions> {
   const { provider, placeholder, clipboard, ctorStart } = args;
   let created: Editor | undefined;
   return {
     editable: canEditDocument(provider),
+    onTransaction: ({ editor, transaction }) => keepTableTextUncovered(editor, transaction),
     onBeforeCreate: ({ editor }) => {
       created = editor;
       editorCtorStartTimes.set(editor, ctorStart);

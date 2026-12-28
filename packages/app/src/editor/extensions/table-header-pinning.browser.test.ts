@@ -1,10 +1,13 @@
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
+import { textPosition } from '../editor-rig.test-helper';
 import { topmostVisiblePos, wysiwygTargetMetrics } from '../mode-switch-landing';
+import { appendToParagraph, applyRemoteChange } from '../pattern-d-provider.test-helper';
 import {
   centerOf,
   headerOffset,
   openTableEditor,
+  scrollRowBelowPaneTop,
   type TableEditor,
   twoFrames,
 } from './table-editor.test-helper';
@@ -123,6 +126,299 @@ test('the row right under a pinned header is the one being read, and landing on 
   expect(table.cell(20).contains(view.domAtPos(reading).node)).toBe(true);
   const landsAt = wysiwygTargetMetrics(view, table.pane, reading)?.top ?? 0;
   expect(Math.abs(landsAt - table.pane.scrollTop)).toBeLessThan(2);
+});
+
+const pointerReleased = (table: TableEditor) =>
+  expect.poll(() => table.pane.style.scrollPaddingBottom).toBe('');
+
+const caretOf = ({ editor: { view } }: TableEditor) => view.coordsAtPos(view.state.selection.head);
+
+function placeCaret({ editor }: TableEditor, before: string, offset = 0): void {
+  editor.commands.setTextSelection(textPosition(editor, before) + offset);
+  editor.view.focus();
+}
+
+function selectionBox(): DOMRect {
+  const range = document.getSelection()?.getRangeAt(0);
+  if (!range) throw new Error('Nothing is selected');
+  return range.getBoundingClientRect();
+}
+
+async function expectInView(
+  table: TableEditor,
+  box: () => Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
+) {
+  await expectPinned(table);
+  const { left, right, top, bottom } = box();
+  const corner = table.cell(0).getBoundingClientRect();
+  expect.soft(top).toBeGreaterThanOrEqual(corner.bottom);
+  expect.soft(bottom).toBeLessThanOrEqual(table.pane.getBoundingClientRect().bottom);
+  expect.soft(left).toBeGreaterThanOrEqual(corner.right);
+  expect(right).toBeLessThanOrEqual(table.wrapper.getBoundingClientRect().right);
+}
+
+test('Arrow Up and Shift+Tab reveal the text behind a pinned heading and first column', async () => {
+  const table = await openTableEditor(tableOf('Head', 40, 14), PANE);
+  await scrollRowBelowPaneTop(table, 20, table.cell(0).offsetHeight - table.cell(20).offsetHeight);
+  table.wrapper.scrollLeft = table.cell(20).offsetWidth;
+  await userEvent.click(table.cell(21, 2));
+  await pointerReleased(table);
+  await userEvent.keyboard('{ArrowUp}');
+  await expectInView(table, () => caretOf(table));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+
+  expect(table.editor.state.selection.$head.parent.textContent).toBe('R20 C2');
+  await expectInView(table, selectionBox);
+});
+
+test('clicking and typing in the pinned column holds the table still until Tab reveals the next cell', async () => {
+  const table = await openTableEditor(tableOf('Head', 5, 14), PANE);
+  table.wrapper.scrollLeft = 120;
+  await commands.mouse([{ to: centerOf(table.cell(2)) }, 'down', 'up']);
+  expect.soft(table.wrapper.scrollLeft).toBe(120);
+  await pointerReleased(table);
+  await userEvent.keyboard('abc');
+  expect(table.cell(2).textContent).toContain('abc');
+  expect(table.wrapper.scrollLeft).toBe(120);
+  await userEvent.keyboard('{Tab}');
+  expect(selectionBox().left).toBeGreaterThanOrEqual(table.cell(2).getBoundingClientRect().right);
+});
+
+test('in a right-to-left page a wide table moves only for a cell that is out of view', async () => {
+  document.documentElement.dir = 'rtl';
+  onTestFinished(() => document.documentElement.removeAttribute('dir'));
+  const table = await openTableEditor(tableOf('Head', 5, 14), PANE);
+  const { editor, wrapper } = table;
+  const { left, right } = wrapper.getBoundingClientRect();
+  const firstColumn = () => table.cell(2).getBoundingClientRect().right;
+  expect(Math.abs(firstColumn() - right), 'the first column is at the right end').toBeLessThan(2);
+  expect(table.cell(2, 13).getBoundingClientRect().right).toBeLessThan(left);
+
+  await userEvent.click(table.cell(2, 2));
+  await pointerReleased(table);
+  await userEvent.keyboard('x');
+  expect(table.cell(2, 2).textContent).toContain('x');
+  expect.soft(wrapper.scrollLeft, 'after typing').toBe(0);
+  const { head } = editor.state.selection;
+  await userEvent.keyboard('{ArrowLeft}');
+  await expect.poll(() => editor.state.selection.head).not.toBe(head);
+  expect.soft(wrapper.scrollLeft, 'after an arrow key').toBe(0);
+  expect.soft(Math.abs(firstColumn() - right)).toBeLessThan(2);
+
+  for (let column = 3; column < 14; column++) {
+    await userEvent.keyboard('{Tab}');
+    expect(editor.state.selection.$head.parent.textContent).toBe(`R2 C${column + 1}`);
+    expect.soft(selectionBox().left, `column ${column + 1}`).toBeGreaterThanOrEqual(left);
+    expect.soft(selectionBox().right, `column ${column + 1}`).toBeLessThanOrEqual(right);
+  }
+  const { scrollLeft } = wrapper;
+  expect(scrollLeft).toBeLessThan(0);
+  await userEvent.keyboard('y');
+  expect(table.cell(2, 13).textContent).toBe('y');
+  expect(wrapper.scrollLeft).toBe(scrollLeft);
+});
+
+test('Find reveals a match behind the first column while focus is outside the editor', async () => {
+  const table = await openTableEditor(tableOf('Head', 5, 14), PANE);
+  table.wrapper.scrollLeft = table.cell(1).offsetWidth;
+  table.editor.commands.setFindQuery('R2 C2');
+  table.editor.commands.selectNextFindMatch();
+  const match = table.pane.querySelector('.ok-find-match-active');
+  expect(match?.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    table.cell(2).getBoundingClientRect().right,
+  );
+});
+
+async function openWidenedColumn() {
+  const table = await openTableEditor(
+    '| Name | Notes | Owner |\n| - | - | - |\n| Ada | Ask them about the new invoice | Bo |',
+    { width: 370, height: 300 },
+  );
+  table.editor.commands.setTextSelection(textPosition(table.editor, 'Notes'));
+  table.editor.commands.setCellAttribute('colwidth', [420]);
+  await twoFrames();
+  const text = new Range();
+  text.selectNodeContents(table.editor.view.domAtPos(textPosition(table.editor, 'Ask')).node);
+  const { width } = text.getBoundingClientRect();
+  const { clientWidth } = table.wrapper;
+  expect(width, 'the text is wider than the space beside the first column').toBeGreaterThan(
+    clientWidth - table.cell(1).offsetWidth,
+  );
+  expect(width, 'and narrower than the table’s window').toBeLessThan(clientWidth);
+  return table;
+}
+
+test('typing at the start of a long text keeps the cursor in view beside the first column', async () => {
+  const table = await openWidenedColumn();
+  placeCaret(table, 'Ask them');
+  expect(table.wrapper.scrollLeft).toBe(0);
+  await userEvent.keyboard('x');
+  expect(table.cell(1, 1).textContent).toContain('xAsk them');
+  expect(caretOf(table).left).toBeGreaterThanOrEqual(table.cell(1).getBoundingClientRect().right);
+});
+
+test('typing beside a first column that is too wide to stay pinned shows the whole text', async () => {
+  const table = await openWidenedColumn();
+  const { editor, wrapper } = table;
+  editor.commands.setTextSelection(textPosition(editor, 'Name'));
+  editor.commands.setCellAttribute('colwidth', [160]);
+  await expect.poll(() => getComputedStyle(table.cell(1)).position).toBe('relative');
+  const text = new Range();
+  const visibleTo = wrapper.getBoundingClientRect().right;
+  placeCaret(table, 'Ask them');
+  await userEvent.keyboard('x');
+  text.selectNodeContents(editor.view.domAtPos(editor.state.selection.head).node);
+  expect(text.toString()).toBe('xAsk them about the new invoice');
+  expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(visibleTo);
+  expect(caretOf(table).left).toBeGreaterThanOrEqual(wrapper.getBoundingClientRect().left);
+});
+
+test.each([
+  { column: 'pinned', width: 90, position: 'sticky' },
+  { column: 'too wide to stay pinned', width: 160, position: 'relative' },
+])(
+  'Find shows the beginning of a match in a long text beside a first column that is $column',
+  async ({ width, position }) => {
+    const table = await openWidenedColumn();
+    const { editor, wrapper } = table;
+    editor.commands.setTextSelection(textPosition(editor, 'Name'));
+    editor.commands.setCellAttribute('colwidth', [width]);
+    const first = table.cell(1);
+    await expect.poll(() => getComputedStyle(first).position).toBe(position);
+    const start = editor.view.coordsAtPos(textPosition(editor, 'them about')).left;
+    const visibleFrom = () =>
+      position === 'sticky'
+        ? first.getBoundingClientRect().right
+        : wrapper.getBoundingClientRect().left;
+    wrapper.scrollLeft = start - visibleFrom() + 20;
+    editor.commands.setFindQuery('them about');
+    editor.commands.selectNextFindMatch();
+    const match = table.pane.querySelector('.ok-find-match-active')?.getBoundingClientRect();
+    expect(match?.left).toBeGreaterThanOrEqual(visibleFrom());
+    expect(match?.right).toBeLessThanOrEqual(wrapper.getBoundingClientRect().right);
+  },
+);
+
+test('an edit by somebody else leaves a table where its reader scrolled it', async () => {
+  const table = await openTableEditor(`${tableOf('Head', 40, 14)}\n\nBelow`, PANE);
+  await userEvent.click(table.cell(5, 1));
+  await pointerReleased(table);
+  await scrollRowBelowPaneTop(table, 5, table.cell(0).offsetHeight - table.cell(5).offsetHeight);
+  table.wrapper.scrollLeft = table.cell(5, 1).offsetWidth;
+  const { scrollTop } = table.pane;
+  const { scrollLeft } = table.wrapper;
+  applyRemoteChange(table.ydoc, (theirs) =>
+    appendToParagraph(theirs.getXmlFragment('default'), 1, ' the table'),
+  );
+  expect(table.editor.state.doc.textContent).toContain('Below the table');
+  expect(table.editor.view.hasFocus()).toBe(true);
+  expect.soft(table.pane.scrollTop).toBe(scrollTop);
+  expect(table.wrapper.scrollLeft).toBe(scrollLeft);
+});
+
+test('Tab shows the text it selects above the bar at the bottom', async () => {
+  const table = await openTableEditor(tableOf('Head', 40), PANE);
+  table.pane.style.setProperty('--ask-composer-height', '60px');
+  const bottom = table.pane.getBoundingClientRect().bottom;
+  table.pane.scrollTop += table.cell(21).getBoundingClientRect().top - (bottom - 45);
+  placeCaret(table, 'R20 C3');
+  await userEvent.keyboard('{Tab}');
+  expect(table.editor.state.selection.$head.parent.textContent).toBe('R21 C1');
+  expect(selectionBox().bottom).toBeLessThanOrEqual(bottom - 60);
+});
+
+test('moving in a cell taller than the window keeps the line with the cursor in view', async () => {
+  const text = `${'word '.repeat(800)}end`;
+  const table = await openTableEditor(`| Name | Notes |\n| - | - |\n| Ada | ${text} |`, PANE);
+  expect(table.cell(1, 1).offsetHeight).toBeGreaterThan(PANE.height);
+  placeCaret(table, 'end', 'end'.length);
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+  await expect
+    .poll(() => table.cell(1, 1).getBoundingClientRect().bottom - caretOf(table).bottom)
+    .toBeGreaterThan(40);
+  await expectInView(table, () => caretOf(table));
+});
+
+test.each([
+  { corner: 'top left', row: 2, column: 1, seen: 0, away: 1 },
+  { corner: 'bottom right', row: 39, column: 13, seen: 1, away: 0 },
+])(
+  'Undo brings the edited line back to view from the other end of the table, at the $corner',
+  async (at) => {
+    const table = await openTableEditor(tableOf('Head', 40, 14), PANE);
+    const scrollToEnd = async (end: number) => {
+      table.pane.scrollTop = end * table.pane.scrollHeight;
+      table.wrapper.scrollLeft = end * table.wrapper.scrollWidth;
+      await twoFrames();
+    };
+    const cell = table.cell(at.row, at.column);
+    const text = cell.textContent;
+    await scrollToEnd(at.seen);
+    await userEvent.click(cell);
+    await userEvent.keyboard('x');
+    expect(cell.textContent).toContain('x');
+    await scrollToEnd(at.away);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+    expect(table.cell(at.row, at.column).textContent).toBe(text);
+    await expectInView(table, () => caretOf(table));
+  },
+);
+
+test.each([
+  { which: 'first', row: 1, away: 1 },
+  { which: 'last', row: 40, away: 0 },
+])(
+  'Undo brings back into view the $which of many rows that look the same',
+  async ({ row, away }) => {
+    const table = await openTableEditor(
+      `| Name | Notes |\n| - | - |\n${'|  |  |\n'.repeat(40)}`,
+      PANE,
+    );
+    const { editor, pane } = table;
+    pane.scrollTop = (1 - away) * pane.scrollHeight;
+    await twoFrames();
+    await userEvent.click(table.cell(row, 1));
+    await pointerReleased(table);
+    editor.commands.deleteRow();
+    expect(table.rows()).toHaveLength(40);
+    pane.scrollTop = away * pane.scrollHeight;
+    await twoFrames();
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+    expect(table.rows()).toHaveLength(41);
+    expect(editor.view.domAtPos(editor.state.selection.head).node).toSatisfy((node: Node) =>
+      table.cell(row, 1).contains(node),
+    );
+    await expectInView(table, () => caretOf(table));
+  },
+);
+
+test('Redo stays at the cell it changes when it selects an old Find match in the first column again', async () => {
+  const table = await openTableEditor(
+    tableOf('Head', 40, 14).replace('| R35 C1 |', '| Box 41 |'),
+    PANE,
+  );
+  await userEvent.click(table.cell(5, 1));
+  await userEvent.keyboard('x');
+  const typed = table.cell(5, 1).textContent;
+  expect(typed).toContain('x');
+  table.editor.commands.setFindQuery('Box 41');
+  table.editor.commands.selectNextFindMatch();
+  table.editor.view.focus();
+  expect(table.pane.scrollTop).toBeGreaterThan(table.cell(5).offsetTop);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(table.cell(5, 1).textContent).toBe('R5 C2');
+  await expectInView(table, () => caretOf(table));
+  const { scrollTop } = table.pane;
+  const { scrollLeft } = table.wrapper;
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(table.cell(5, 1).textContent).toBe(typed);
+  expect(table.editor.state.selection.$head.parent.textContent).toBe('Box 41');
+  await twoFrames();
+  expect.soft(table.pane.scrollTop).toBe(scrollTop);
+  expect(table.wrapper.scrollLeft).toBe(scrollLeft);
 });
 
 test('a pinned header prints at the top of its table', async () => {

@@ -610,6 +610,7 @@ test('a drag that starts beside a line of callout text selects the text, and one
   expect(String(getSelection())).toMatch(/Who decides: Orchid/);
   expect(saved()).toBe(NOTE);
 
+  caretAfter('End');
   const icon = component('GFMCallout').querySelector('.callout-icon');
   assert(icon);
   await drag(middle(icon.getBoundingClientRect()), endOf('after'));
@@ -762,6 +763,7 @@ test('typing replaces highlighted text and part of a table, and keeps a whole ta
   ]) {
     await undo();
     expect(saved()).toBe(`First x word\n\n${TABLE}`);
+    caretAfter('First');
     await commands.mouse([
       { to: middle(boxOf(from)) },
       'down',
