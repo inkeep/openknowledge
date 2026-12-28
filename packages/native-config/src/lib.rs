@@ -281,3 +281,8 @@ pub fn resolve_symlink_write_path(path: String) -> napi::Result<SymlinkWritePath
 pub fn read_process_start(pid: u32) -> napi::Result<Option<i64>> {
     process_start::read(pid).map_err(napi::Error::from_reason)
 }
+
+#[napi]
+pub fn is_ended_process_held(pid: u32) -> bool {
+    process_start::is_ended_process_held(pid)
+}

@@ -2,6 +2,7 @@ import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { endpointErrorCode } from '../../cloud-token-endpoint.ts';
+import type { ProcessStartReading } from '../../process-identity.ts';
 import { readStoredBrainRecord, writeStoredBrainKeys } from '../../stored-brain-keys.ts';
 import type { BackgroundHostPaths } from '../paths.ts';
 import {
@@ -65,10 +66,8 @@ export interface RegisteredProcess {
 
 type RegistryPaths = Pick<BackgroundHostPaths, 'home' | 'runDir'>;
 
-export function registeredStartMs(
-  start: { readonly startedAtMs: number; readonly clock: 'creation' | 'boot-derived' } | null,
-): number | null {
-  if (start === null) return null;
+export function registeredStartMs(start: ProcessStartReading): number | null {
+  if (start === null || start === 'ended') return null;
   if (start.clock === 'boot-derived') return Math.floor(start.startedAtMs / 1000) * 1000;
   return start.startedAtMs;
 }

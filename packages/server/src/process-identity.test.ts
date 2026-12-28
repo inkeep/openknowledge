@@ -23,6 +23,7 @@ import {
   type LockHolderIdentity,
   type LockHolderVerdict,
   type ProcessStart,
+  type ProcessStartReading,
   parseProcessStartToken,
   processStartToken,
   readBootStartedAtMs,
@@ -693,7 +694,7 @@ describe('classifyLockHolder', () => {
 });
 
 describe('createRecentProcessStartReader', () => {
-  function recentReader(readings: Array<ProcessStart | null>, readTakesMs = 0) {
+  function recentReader(readings: ProcessStartReading[], readTakesMs = 0) {
     let nowMs = 0;
     const readPids: number[] = [];
     const read = createRecentProcessStartReader({
@@ -762,6 +763,13 @@ describe('createRecentProcessStartReader', () => {
     recent.read(HOLDER_PID);
     expect(recent.read(HOLDER_PID + 1)).toEqual(creationStart(1));
     expect(recent.readPids).toEqual([HOLDER_PID, HOLDER_PID + 1]);
+  });
+
+  test('asks again about a process that has ended, since another can get its number', () => {
+    const recent = recentReader(['ended', creationStart(THIRTY_SIX_HOURS_MS)]);
+    expect(recent.read(HOLDER_PID)).toBe('ended');
+    expect(recent.read(HOLDER_PID)).toEqual(creationStart(THIRTY_SIX_HOURS_MS));
+    expect(recent.readPids).toEqual([HOLDER_PID, HOLDER_PID]);
   });
 });
 
@@ -995,9 +1003,12 @@ describe('the registered native process-start reader', () => {
     for (const unregister of unregisters.splice(0)) unregister();
   });
 
-  function register(read: (pid: number) => number | null): void {
+  function register(read: Parameters<typeof registerNativeProcessStartReader>[0]): void {
     unregisters.push(registerNativeProcessStartReader(read));
   }
+
+  const readRegisteredStart = (pid: number) => readProcessStart(pid, { platform: 'win32' });
+  let nextPolledPid = 1_848_484;
 
   test('is the Windows reading for the pid it is asked about', () => {
     const askedPids: number[] = [];
@@ -1035,6 +1046,63 @@ describe('the registered native process-start reader', () => {
   test('a reader that cannot identify the process leaves Windows without a reading', () => {
     register(() => null);
     expect(readProcessStart(FIXTURE_PID, { platform: 'win32' })).toBeNull();
+  });
+
+  test.each<{
+    name: string;
+    answer: 'ended' | null;
+    lock: LockHolderIdentity;
+    expected: LockHolderAssessment;
+  }>([
+    {
+      name: 'is gone once its process has ended',
+      answer: 'ended',
+      lock: lockWrittenAt({ machineId: getMachineId() }),
+      expected: { verdict: 'gone' },
+    },
+    {
+      name: 'stays unverified while the reader cannot tell',
+      answer: null,
+      lock: lockWrittenAt({ machineId: getMachineId() }),
+      expected: { verdict: 'unverified', cause: 'process-start-unreadable' },
+    },
+    {
+      name: 'still names the other machine that wrote its lock',
+      answer: 'ended',
+      lock: lockWrittenAt({ machineId: 'another-machine-0000' }),
+      expected: { verdict: 'unverified', cause: 'foreign-host' },
+    },
+  ])('a holder that Windows refuses to open $name', ({ answer, lock, expected }) => {
+    register(() => answer);
+    expect(
+      assessLockHolder(lock, {
+        isAlive: () => true,
+        readProcessStart: readRegisteredStart,
+        platform: 'win32',
+        readBootInstant: bootedAt(60_000),
+      }),
+    ).toEqual(expected);
+  });
+
+  test('is asked once about a holder it cannot read, however often a poller checks', () => {
+    const askedPids: number[] = [];
+    register((pid) => {
+      askedPids.push(pid);
+      return null;
+    });
+    const lock = { ...lockWrittenAt({ machineId: getMachineId() }), pid: nextPolledPid++ };
+    const check = () =>
+      assessLockHolder(lock, {
+        isAlive: () => true,
+        readProcessStart: readRegisteredStart,
+        useRecentProcessStart: true,
+        platform: 'win32',
+        readBootInstant: bootedAt(60_000),
+      });
+    expect([check(), check(), check()]).toEqual(
+      Array(3).fill({ verdict: 'unverified', cause: 'process-start-unreadable' }),
+    );
+    expect(askedPids).toEqual([lock.pid]);
   });
 
   test('gives way to a reader passed for the read', () => {
@@ -1172,10 +1240,11 @@ describe.skipIf(process.platform === 'win32')('readProcessStart on this host', (
     const holder = await startHolder();
     const start = readProcessStart(holder.pid);
     expect(start).toEqual(readProcessStartFromOs(holder.pid));
-    expect(start?.startedAtMs).toBeGreaterThanOrEqual(
+    if (start === null || start === 'ended') throw new Error('The child had no readable start');
+    expect(start.startedAtMs).toBeGreaterThanOrEqual(
       holder.spawnRequestedAtMs - SECOND_TRUNCATION_PLUS_ONE_TICK_MS,
     );
-    expect(start?.startedAtMs).toBeLessThanOrEqual(holder.readyAtMs);
+    expect(start.startedAtMs).toBeLessThanOrEqual(holder.readyAtMs);
   });
 
   test('classifies a child holding a lock written before it started as replaced', async () => {

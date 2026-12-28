@@ -15,7 +15,7 @@ import {
   isProcessAlive,
   lockBaseUrl,
   type ProcessLockMetadata,
-  type ProcessStart,
+  type ProcessStartReading,
   type RetireOutcome,
   readServerLock,
   type UnverifiedLockHolderCause,
@@ -129,7 +129,7 @@ interface RunStopDeps {
   retire?: (lockDir: string) => Promise<RetireOutcome>;
   retireTimeoutMs?: number;
   isAlive?: (pid: number) => boolean;
-  readProcessStart?: (pid: number, options?: HolderProcessStartOptions) => ProcessStart | null;
+  readProcessStart?: (pid: number, options?: HolderProcessStartOptions) => ProcessStartReading;
   log?: (msg: string) => void;
   error?: (msg: string) => void;
   probeClients?: (lockDir: string, logger?: PinoLoggerInstance) => Promise<number | null>;

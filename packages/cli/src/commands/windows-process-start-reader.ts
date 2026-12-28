@@ -42,7 +42,7 @@ function describeBinding(binding: unknown): string {
 export function readWindowsNativeProcessStart(
   pid: number,
   options: WindowsNativeProcessStartOptions = {},
-): number | null {
+): number | 'ended' | null {
   if (!Number.isSafeInteger(pid) || pid <= 0 || pid > MAX_PROCESS_ID) return null;
   const arch = options.arch ?? process.arch;
   const reportNativeFailure = (kind: NativeFailureKind, context: string, detail: unknown): void => {
@@ -72,6 +72,12 @@ export function readWindowsNativeProcessStart(
       );
       return null;
     }
+    if (
+      'isEndedProcessHeld' in binding &&
+      typeof binding.isEndedProcessHeld === 'function' &&
+      binding.isEndedProcessHeld(pid) === true
+    )
+      return 'ended';
     const startedAt: unknown = binding.readProcessStart(pid);
     if (typeof startedAt === 'number' && Number.isSafeInteger(startedAt) && startedAt >= 0)
       return startedAt;

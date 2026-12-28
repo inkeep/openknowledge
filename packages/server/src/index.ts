@@ -615,6 +615,7 @@ export {
   type ProcessStart,
   type ProcessStartCause,
   type ProcessStartReader,
+  type ProcessStartReading,
   type ProcessStartToken,
   parseProcessStartToken,
   processStartToken,

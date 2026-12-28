@@ -7,8 +7,8 @@ import {
   type LockHolderIdentity,
   type LockHolderVerdict,
   type LockOwnerFields,
-  type ProcessStart,
   type ProcessStartReader,
+  type ProcessStartReading,
   type ReadProcessStartOptions,
   type RecentProcessStartReaderOptions,
   readSystemProcessStart,
@@ -26,6 +26,7 @@ export {
   type ProcessStart,
   type ProcessStartCause,
   type ProcessStartReader,
+  type ProcessStartReading,
   type ProcessStartToken,
   parseProcessStartToken,
   processStartToken,
@@ -50,7 +51,7 @@ function warnMissingReader(): void {
 export function readProcessStart(
   pid: number,
   options: ReadProcessStartOptions = {},
-): ProcessStart | null {
+): ProcessStartReading {
   return readSystemProcessStart(pid, options, warnMissingReader);
 }
 

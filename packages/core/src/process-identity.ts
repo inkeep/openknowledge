@@ -16,7 +16,9 @@ export interface ProcessStart {
 
 export type ProcessStartToken = { bootId: string; startTicks: number } | { startedAtMs: number };
 
-export type ProcessStartReader = (pid: number) => ProcessStart | null;
+export type ProcessStartReading = ProcessStart | 'ended' | null;
+
+export type ProcessStartReader = (pid: number) => ProcessStartReading;
 
 export type LockHolderVerdict = 'writer' | 'replaced' | 'gone' | 'unverified';
 
@@ -56,7 +58,7 @@ export interface LockHolderIdentity {
   hostname?: string;
 }
 
-export type NativeProcessStartReader = (pid: number) => number | null;
+export type NativeProcessStartReader = (pid: number) => number | 'ended' | null;
 
 type PsRunner = (
   command: string,
@@ -215,7 +217,7 @@ function readWindowsProcessStart(
   pid: number,
   readNative: NativeProcessStartReader | undefined,
   warnMissing?: () => void,
-): ProcessStart | null {
+): ProcessStartReading {
   const read = readNative ?? nativeReaderHost[NATIVE_PROCESS_START_READER];
   if (read === undefined) {
     if (warnMissing && !missingReaderWarned) {
@@ -225,6 +227,7 @@ function readWindowsProcessStart(
     return null;
   }
   const startedAtMs = read(pid);
+  if (startedAtMs === 'ended') return startedAtMs;
   return isNonNegativeSafeInteger(startedAtMs) ? { startedAtMs, clock: 'creation' } : null;
 }
 
@@ -234,7 +237,7 @@ function readUncachedProcessStart(
   readFile: (path: string) => string,
   readNative: NativeProcessStartReader | undefined,
   warnMissing?: () => void,
-): ProcessStart | null {
+): ProcessStartReading {
   try {
     if (platform === 'linux') return readLinuxProcessStart(pid, readFile);
     if (platform === 'darwin') {
@@ -252,7 +255,7 @@ export function readSystemProcessStart(
   pid: number,
   options: ReadProcessStartOptions = {},
   warnMissing?: () => void,
-): ProcessStart | null {
+): ProcessStartReading {
   if (!isReadableProcessId(pid)) return null;
   const usesHost =
     options.platform === undefined &&
@@ -266,14 +269,15 @@ export function readSystemProcessStart(
     options.readNative,
     warnMissing,
   );
-  if (usesHost && pid === process.pid && start !== null) ownProcessStart = start;
+  if (usesHost && pid === process.pid && start !== null && start !== 'ended')
+    ownProcessStart = start;
   return start;
 }
 
 export function processStartToken(
-  start: ProcessStart | null | undefined,
+  start: ProcessStartReading | undefined,
 ): ProcessStartToken | undefined {
-  if (!start) return undefined;
+  if (!start || start === 'ended') return undefined;
   if (start.bootId !== undefined && start.startTicks !== undefined) {
     return { bootId: start.bootId, startTicks: start.startTicks };
   }
@@ -393,7 +397,7 @@ export function createRecentProcessStartReader(options: RecentProcessStartReader
   const now = options.now ?? (() => performance.now());
   const failedReadHoldMs = Math.max(options.maxAgeMs, PS_PROCESS_START_QUERY_TIMEOUT_MS);
   const recent = new Map<number, { expiresAtMs: number; start: ProcessStart | null }>();
-  return (pid: number, read: ProcessStartReader | null = defaultRead) => {
+  return (pid: number, read: ProcessStartReader | null = defaultRead): ProcessStartReading => {
     const at = now();
     for (const [cachedPid, entry] of recent) {
       if (at >= entry.expiresAtMs) recent.delete(cachedPid);
@@ -402,6 +406,7 @@ export function createRecentProcessStartReader(options: RecentProcessStartReader
     if (cached !== undefined) return cached.start;
     if (read === null) return null;
     const start = read(pid);
+    if (start === 'ended') return start;
     const holdMs = start === null ? failedReadHoldMs : options.maxAgeMs;
     recent.set(pid, { expiresAtMs: now() + holdMs, start });
     return start;
@@ -410,7 +415,7 @@ export function createRecentProcessStartReader(options: RecentProcessStartReader
 
 const readRecentHolderStart = createRecentProcessStartReader({ maxAgeMs: 1_000 });
 
-export function cachedHolderStart(pid: number): ProcessStart | null {
+export function cachedHolderStart(pid: number): ProcessStartReading {
   return readRecentHolderStart(pid, null);
 }
 
@@ -429,6 +434,9 @@ export function assessProcessIdentity(
     ? readRecentHolderStart(lock.pid, read)
     : read(lock.pid);
   if (start === null && !isAlive(lock.pid)) return { verdict: 'gone' };
+  if (start === 'ended') {
+    return sameMachine ? { verdict: 'gone' } : { verdict: 'unverified', cause: 'foreign-host' };
+  }
   const comparison = compareLockHolderStart(
     lock,
     start,

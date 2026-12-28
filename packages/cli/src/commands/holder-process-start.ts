@@ -3,8 +3,8 @@ import {
   openKnowledgeUserHomeDisplayPath,
 } from '@inkeep/openknowledge-core';
 import {
-  type ProcessStart,
   type ProcessStartCause,
+  type ProcessStartReading,
   readProcessStart,
 } from '@inkeep/openknowledge-server/cli-support';
 import { confirmBeforeEnding } from './end-process-advice.ts';
@@ -21,7 +21,7 @@ export interface HolderProcessStartOptions {
 export function readHolderProcessStart(
   pid: number,
   options: HolderProcessStartOptions = {},
-): ProcessStart | null {
+): ProcessStartReading {
   return readProcessStart(pid, {
     platform: options.platform,
     readNative: (nativePid) =>

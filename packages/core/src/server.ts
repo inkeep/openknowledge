@@ -486,6 +486,7 @@ export {
   type ProcessStart,
   type ProcessStartCause,
   type ProcessStartReader,
+  type ProcessStartReading,
   type ProcessStartToken,
   PS_PROCESS_START_QUERY_TIMEOUT_MS,
   type PsProcessStartOptions,

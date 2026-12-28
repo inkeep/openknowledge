@@ -44,6 +44,13 @@ napi-build = "2"
 # throwaway directory; dev-only, never linked into the shipped addon.
 tempfile = "3"
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_SystemServices",
+] }
+
 [profile.release]
 lto = true
 strip = "symbols"

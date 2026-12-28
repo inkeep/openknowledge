@@ -740,7 +740,8 @@ describe('stopServerForRemoval', () => {
       setInterval(() => {}, 1000);
     `);
     const start = readHolderProcessStart(pid);
-    if (start === null) throw new Error('Could not read fixture process start time');
+    if (start === null || start === 'ended')
+      throw new Error('Could not read fixture process start time');
     const readProcessStart = vi
       .fn<(pid: number, options?: HolderProcessStartOptions) => ProcessStart | null>()
       .mockReturnValueOnce(start)
@@ -789,7 +790,8 @@ describe('stopServerForRemoval', () => {
       setInterval(() => {}, 1000);
     `);
     const start = readHolderProcessStart(pid);
-    if (start === null) throw new Error('Could not read fixture process start time');
+    if (start === null || start === 'ended')
+      throw new Error('Could not read fixture process start time');
     const startSecond = Math.floor(start.startedAtMs / 1000) * 1000;
     writeFileSync(
       lockFilePath(dir, 'server'),
@@ -944,7 +946,8 @@ describe('stopServerForRemoval', () => {
       setInterval(() => {}, 1000);
     `);
     const start = readHolderProcessStart(pid);
-    if (start === null) throw new Error('Could not read fixture process start time');
+    if (start === null || start === 'ended')
+      throw new Error('Could not read fixture process start time');
     const readProcessStart = vi
       .fn()
       .mockReturnValueOnce(start)

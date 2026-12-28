@@ -9,7 +9,7 @@ import {
   isProcessAlive,
   type LockProcessScan,
   type ProcessProbeOptions,
-  type ProcessStart,
+  type ProcessStartReading,
   scanLockProcesses,
 } from '@inkeep/openknowledge-server';
 import { getCliLogger } from '../cli-logger.ts';
@@ -24,7 +24,7 @@ interface StopForRemovalOptions {
   scanProcesses?: () => Promise<LockProcessScan>;
   timeoutMs?: number;
   pollIntervalMs?: number;
-  readProcessStart?: (pid: number, options?: HolderProcessStartOptions) => ProcessStart | null;
+  readProcessStart?: (pid: number, options?: HolderProcessStartOptions) => ProcessStartReading;
   isAlive?: (pid: number) => boolean;
   platform?: NodeJS.Platform;
   onVerifiedLock?: (text: string | null) => void;
@@ -42,7 +42,7 @@ export async function stopServerForRemoval(
   const readHolderStart = (
     pid: number,
     onNativeFailure?: HolderProcessStartOptions['onNativeFailure'],
-  ): ProcessStart | null =>
+  ): ProcessStartReading =>
     (options.readProcessStart ?? readHolderProcessStart)(pid, { platform, onNativeFailure });
   const file = readLockFile(lockDir, 'server');
   const state = inspectLockFile(file, { isAlive, readProcessStart: readHolderStart });

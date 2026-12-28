@@ -1,4 +1,8 @@
-import { readProcessStart as readServerProcessStart } from '@inkeep/openknowledge-server';
+import {
+  assessLockHolder,
+  getMachineId,
+  readProcessStart as readServerProcessStart,
+} from '@inkeep/openknowledge-server';
 import pino from 'pino';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -271,6 +275,54 @@ describe('registerWindowsProcessStartReader', () => {
       unregister();
     }
     expect(readServerProcessStart(4242, { platform: 'win32' })).toBeNull();
+  });
+
+  test.each([
+    {
+      name: 'frees the lock of a process the addon knows has ended',
+      isEndedProcessHeld: () => true,
+      expected: { verdict: 'gone' },
+      failures: 0,
+    },
+    {
+      name: 'keeps the lock when the addon cannot say that the process has ended',
+      isEndedProcessHeld: () => false,
+      expected: { verdict: 'unverified', cause: 'process-start-unreadable' },
+      failures: 1,
+    },
+    {
+      name: 'keeps the lock when the addon has no such answer',
+      isEndedProcessHeld: undefined,
+      expected: { verdict: 'unverified', cause: 'process-start-unreadable' },
+      failures: 1,
+    },
+  ])('$name', ({ isEndedProcessHeld, expected, failures }) => {
+    const records: unknown[] = [];
+    installedNativeBinding.current = {
+      readProcessStart() {
+        throw new Error('OpenProcess: Access is denied. (os error 5)');
+      },
+      isEndedProcessHeld,
+    };
+    const unregister = registerWindowsProcessStartReader(
+      pino({ level: 'warn' }, { write: (line) => records.push(JSON.parse(line)) }),
+    );
+    try {
+      expect(
+        assessLockHolder(
+          { pid: 4242, startedAt: '2026-10-01T12:00:00.000Z', machineId: getMachineId() },
+          {
+            isAlive: () => true,
+            readProcessStart: (pid) => readServerProcessStart(pid, { platform: 'win32' }),
+            platform: 'win32',
+            readBootInstant: () => null,
+          },
+        ),
+      ).toEqual(expected);
+      expect(records).toHaveLength(failures);
+    } finally {
+      unregister();
+    }
   });
 
   test('records each kind of native failure once, however often the reader is asked', () => {
