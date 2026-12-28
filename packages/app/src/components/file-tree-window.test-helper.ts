@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, onTestFinished } from 'vitest';
 import { page, server, userEvent } from 'vitest/browser';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
@@ -36,6 +36,22 @@ export async function toggleFolderByCaret(name: string): Promise<void> {
   const caret = treeRow(name).element().querySelector('[data-item-section="icon"]');
   if (caret === null) throw new Error(`${name} has no caret`);
   await userEvent.click(caret);
+}
+
+export const HIGHLIGHTED_NAME_COLOR = 'rgb(4, 5, 6)';
+
+export function markHighlightedNames(): void {
+  const { style } = document.documentElement;
+  style.setProperty('--accent-row-foreground', HIGHLIGHTED_NAME_COLOR);
+  onTestFinished(() => {
+    style.removeProperty('--accent-row-foreground');
+  });
+}
+
+export function nameColor(row: Element): string {
+  const name = row.querySelector('[data-item-section="content"]');
+  if (name === null) throw new Error('The row shows no name');
+  return getComputedStyle(name).color;
 }
 
 export function findInTree(selector: string): HTMLElement | null {

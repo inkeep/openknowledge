@@ -36,7 +36,12 @@ import {
   tab,
   treeRoot,
 } from './file-tree-changes.test-helper';
-import { eventually } from './file-tree-window.test-helper';
+import {
+  eventually,
+  HIGHLIGHTED_NAME_COLOR,
+  markHighlightedNames,
+  nameColor,
+} from './file-tree-window.test-helper';
 import { textBeforeTheCaret } from './pane-window.test-helper';
 
 const NO_NEW_PAGES = 'You cannot add pages to this brain.';
@@ -1029,6 +1034,21 @@ test('a reserved name keeps the field open, and a hidden one is allowed after it
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => sentPaths('create')).toEqual(['notes/.private.md']);
   await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
+});
+
+test('a new name that is refused under the pointer takes the text color of a plain row', async () => {
+  markHighlightedNames();
+  await openFilesWindow({ documents });
+  await chooseFromRowMenu('notes', 'New file');
+  const field = nameField('Untitled.md');
+  const fieldColor = () => getComputedStyle(field.element()).color;
+  await field.hover();
+  await eventually(fieldColor).toBe(HIGHLIGHTED_NAME_COLOR);
+
+  await field.fill('Untitled.');
+  await inTree('[data-rename-feedback="error"]');
+
+  expect(fieldColor()).toBe(nameColor(row('source.md').element()));
 });
 
 test('a rename types over the whole name after select all, and canceling it clears its hint and keeps the old name', async () => {

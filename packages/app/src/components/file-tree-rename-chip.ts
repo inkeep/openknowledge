@@ -1,4 +1,5 @@
 import { getFileExtension } from '@/components/file-tree-rename-validation';
+import { FILE_TREE_PLAIN_ROW_COLORS } from '@/components/file-tree-shared';
 import { isPagePath } from '@/lib/listed-entry';
 
 export const OK_RENAMING_ATTR = 'data-ok-renaming';
@@ -39,6 +40,7 @@ export const FILE_TREE_RENAME_INPUT_CSS = `
     --rename-color: color-mix(in oklab, var(--rename-tone) 75%, var(--sidebar-foreground));
     background-color: color-mix(in oklab, var(--rename-tone) 9%, var(--sidebar));
     color: var(--sidebar-foreground);
+    ${FILE_TREE_PLAIN_ROW_COLORS}
     [data-item-rename-input] {
       text-decoration: underline wavy var(--rename-color) 1px;
       text-underline-offset: 1px;

@@ -84,7 +84,7 @@ export function fileTreeCaretHitAreaCss(selector: string): string {
   }
   @media (hover: hover) {
     ${selector}:hover {
-      color: var(--sidebar-foreground);
+      color: var(--accent-row-foreground);
     }
   }
 `;
@@ -115,7 +115,40 @@ export function stampRowTitles(
   if (anchor.title !== title) anchor.title = title;
 }
 
+export const FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR = 'data-ok-external-file-drop-target';
+
+export const FILE_TREE_PLAIN_ROW_COLORS = `
+    --trees-fg: inherit;
+    --trees-fg-muted: inherit;
+    --trees-selected-fg: inherit;
+    --muted-foreground: inherit;
+`;
+
+const HIGHLIGHTED_FILE_ROW = `:where([data-type="item"]:not([${FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR}="true"]):is(
+  [data-item-selected="true"],
+  [data-item-drag-target="true"],
+  [data-ok-drop-scope="true"],
+  :is(:hover, [data-item-context-hover="true"]):not([data-is-scrolling] [data-file-tree-sticky-row="true"])
+))`;
+
+const FILE_TREE_HIGHLIGHT_CSS = `
+  ${HIGHLIGHTED_FILE_ROW}[data-item-selected="true"] {
+    --trees-selected-fg: var(--accent-row-primary);
+  }
+  ${HIGHLIGHTED_FILE_ROW}:not([data-item-selected="true"]) {
+    color: var(--trees-fg);
+  }
+  ${HIGHLIGHTED_FILE_ROW},
+  [data-file-tree-virtualized-root]:has(${HIGHLIGHTED_FILE_ROW}[data-item-has-context-menu-trigger]) [data-type="context-menu-trigger"] {
+    --trees-fg: var(--accent-row-foreground);
+    --trees-fg-muted: var(--file-tree-highlight-muted, var(--color-tree-muted));
+    --trees-file-icon-color-markdown: var(--trees-fg-muted);
+    --muted-foreground: var(--file-tree-highlight-muted, inherit);
+  }
+`;
+
 export const OK_FILE_TREE_READONLY_UNSAFE_CSS = [
+  FILE_TREE_HIGHLIGHT_CSS,
   FILE_TREE_EXT_BADGE_CSS,
   FILE_TREE_INDENT_GUIDE_CSS,
   FILE_TREE_STICKY_HEADER_CSS,

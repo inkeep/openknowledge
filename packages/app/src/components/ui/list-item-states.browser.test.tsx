@@ -3,6 +3,8 @@ import { Trash2Icon } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
+import { PersonAvatar } from '@/components/PersonAvatar';
+import { SuggestionList } from '@/editor/suggestion-menu/SuggestionList';
 import {
   emulateForcedColors,
   expectIconsVisible,
@@ -11,6 +13,7 @@ import {
   highlight,
   row,
 } from '../../../tests/foundation/forced-colors.test-helper';
+import { markContrast } from '../../../tests/foundation/painted-contrast.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   applyTheme,
@@ -22,6 +25,7 @@ import {
   rgba,
   textMeasurement,
 } from '../../../tests/foundation/theme-contrast.test-helper';
+import { FileEntryIcon } from '../file-entry-icon';
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -244,6 +248,75 @@ const baseMenu = (rows: ReactElement) =>
       <BaseMenuContent>{rows}</BaseMenuContent>
     </BaseMenu>,
   );
+
+describe('menu highlights', () => {
+  withAppStylesheet();
+
+  test('the highlighted menu name stays readable in Solarized', async () => {
+    showTheme({ id: 'solarized', kind: 'dark' });
+    await baseMenu(<BaseMenuItem>Duplicate</BaseMenuItem>)();
+    const item = await screen.findByRole('menuitem', { name: 'Duplicate' });
+    await highlight('Duplicate');
+    expect(await markContrast(item)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('the row of an open submenu stays readable in Solarized while focus is in the submenu', async () => {
+    showTheme({ id: 'solarized', kind: 'dark' });
+    await baseMenu(
+      <BaseMenuSub>
+        <BaseMenuSubTrigger>Move to</BaseMenuSubTrigger>
+        <BaseMenuSubContent>
+          <BaseMenuItem>Archive</BaseMenuItem>
+        </BaseMenuSubContent>
+      </BaseMenuSub>,
+    )();
+    const trigger = await screen.findByRole('menuitem', { name: 'Move to' });
+    await highlight('Move to');
+    await userEvent.keyboard('{ArrowRight}');
+    const nested = await screen.findByRole('menuitem', { name: 'Archive' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(nested));
+    expect(trigger.hasAttribute('data-highlighted')).toBe(false);
+    expect(await markContrast(trigger)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a person's initial keeps its color on a highlighted menu row", async () => {
+    showTheme({ id: 'solarized', kind: 'dark' });
+    await baseMenu(
+      <BaseMenuItem>
+        <PersonAvatar image={null} name="Jane" seed="jane@example.com" />
+        <span>Jane</span>
+      </BaseMenuItem>,
+    )();
+    const initial = await screen.findByText('J');
+    const resting = getComputedStyle(initial).color;
+
+    await highlight('Jane');
+
+    expect(getComputedStyle(initial).color).toBe(resting);
+  });
+
+  test('a file type badge looks the same on a highlighted suggestion as on the one below it', () => {
+    showTheme({ id: 'solarized', kind: 'dark' });
+    renderWithI18n(
+      <SuggestionList
+        activeKey="cat.png"
+        itemKey={(path) => path}
+        items={['cat.png', 'dog.png']}
+        label="Files"
+        listId="files"
+        onHighlight={() => {}}
+        onPick={() => {}}
+        renderItem={(path) => <FileEntryIcon bodyIndexed={false} kind="file" path={path} />}
+      />,
+    );
+
+    const [highlighted, resting] = screen
+      .getAllByText('PNG')
+      .map((badge) => getComputedStyle(badge).color);
+
+    expect(highlighted).toBe(resting);
+  });
+});
 
 function TwoRowCombobox() {
   const anchor = useComboboxAnchor();

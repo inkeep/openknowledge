@@ -22,7 +22,10 @@ export function PendingPersonAvatar({ email }: { email: string }) {
 
 export function EmailRowAvatar() {
   return (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+    <span
+      data-slot="avatar-fallback"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+    >
       <AtSign aria-hidden="true" className="size-3.5" />
     </span>
   );

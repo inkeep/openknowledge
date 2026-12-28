@@ -4,17 +4,24 @@ import { attachRelaunchStateSubscribers, resetRelaunchStoreForTest } from '@/lib
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import { assetItem } from '@/test-utils/file-items.test-helper';
+import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
+import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
+import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import {
   anotherPersonAdds,
   anotherPersonTrashes,
   changesHaveLanded,
   clickBelowTheRows,
   eventually,
+  findInTree,
   focusedInTree,
   focusRow,
   foldFromPinnedHeader,
+  HIGHLIGHTED_NAME_COLOR,
   inTree,
   isListingOf,
+  markHighlightedNames,
+  nameColor,
   pointBelowTheRows,
   scrollTreeBy,
   selectedRowNames,
@@ -559,6 +566,52 @@ function hidingUntilListed(path: string) {
   };
   return { state, answerRequest };
 }
+
+test('selected and hovered file names stay readable in Solarized and after switching back', async () => {
+  await openTreeWindow(['Packing.md', 'Hotel.md']);
+  await open('#/Packing.md', 'Packing.md');
+  await eventually(selectedRowNames).toEqual(['Packing.md']);
+  await eventually(() =>
+    document.documentElement.hasAttribute('data-theme-color-transitions'),
+  ).toBe(true);
+  onTestFinished(() => {
+    delete document.documentElement.dataset.colorTheme;
+    document.documentElement.classList.remove('dark');
+  });
+  const hotel = treeRow('Hotel.md');
+  await hotel.hover();
+  await document.fonts.ready;
+
+  for (const theme of [{ id: 'solarized', kind: 'dark' } as const, ...DEFAULT_THEME_CASES]) {
+    applyTheme(theme);
+    await settleAnimations();
+    expect(selectedRowNames()).toEqual(['Packing.md']);
+    expect(hotel.element().matches(':hover')).toBe(true);
+    for (const path of ['Packing.md', 'Hotel.md']) {
+      const name = await inTree(`[data-item-path="${path}"] [data-item-section="content"]`);
+      expect
+        .soft(await markContrast(name), `${theme.id} ${theme.kind} ${path}`)
+        .toBeGreaterThanOrEqual(theme.id === 'default' ? 4.5 : 3);
+    }
+  }
+});
+
+test('a pinned folder under the pointer goes back to its plain look while Files scrolls', async () => {
+  await openTreeWindow(['Overview.md', ...numbered('Atlas/Plan', 60)]);
+  await open('#/Atlas/Plan-00.md', 'Atlas/Plan-00.md');
+  await scrollTreeBy(600);
+  const pinned = await inTree('[data-file-tree-sticky-path="Atlas/"]');
+  const plain = nameColor(pinned);
+  markHighlightedNames();
+  await userEvent.hover(pinned);
+  await eventually(() => nameColor(pinned)).toBe(HIGHLIGHTED_NAME_COLOR);
+
+  (await treeScroller()).dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }));
+
+  expect(findInTree('[data-is-scrolling]')).not.toBeNull();
+  expect(pinned.matches(':hover')).toBe(true);
+  expect(nameColor(pinned)).toBe(plain);
+});
 
 test('a page opened from anywhere shows as the one selected row in its opened folders, and each row names its full path', async () => {
   await openTreeWindow(

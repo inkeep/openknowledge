@@ -148,6 +148,7 @@ export function FileEntryIcon({
       {badge && badge.length <= MAX_EXTENSION_BADGE_LENGTH ? (
         <span
           aria-hidden="true"
+          data-slot="file-type-badge"
           className="-right-1 -bottom-1 absolute rounded-sm bg-background px-0.5 font-medium text-[0.5rem] text-muted-foreground leading-none"
           data-testid="file-entry-extension-badge"
         >

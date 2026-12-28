@@ -2,11 +2,14 @@ import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { act, cleanup } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
-import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
+import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
+import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('./handoff/useInstalledAgents', () => ({ useInstalledAgents: () => ({ states: {} }) }));
@@ -26,14 +29,7 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
 const { SkillsTree } = await import('./SkillsTree');
 type SkillActions = import('./skill-actions').SkillActions;
 
-const stylesheet = document.createElement('style');
-
-beforeAll(async () => {
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  document.head.append(stylesheet);
-});
-
-afterAll(() => stylesheet.remove());
+withAppStylesheet();
 
 afterEach(() => cleanup());
 
@@ -98,6 +94,32 @@ function renderSkills(initial: string[]) {
       }),
   };
 }
+
+test('highlighted skill names and group headings stay readable in Solarized', async () => {
+  serveDeviceSkills();
+  applyTheme({ id: 'solarized', kind: 'dark' });
+  renderSkills(['publish', 'review']);
+  const selected = skillRow('publish');
+  await selected.click({ modifiers: ['ControlOrMeta'] });
+  await expect.element(selected).toHaveAttribute('aria-selected', 'true');
+  await document.fonts.ready;
+  const tree = document.querySelector<HTMLElement>('file-tree-container');
+  if (!tree) throw new Error('Missing skills tree');
+  const expectReadable = async (row: Element) => {
+    const name = row.querySelector<HTMLElement>('[data-item-section="content"]');
+    if (!name) throw new Error('Missing skill name');
+    const range = document.createRange();
+    range.selectNode(name);
+    expect.soft(await markContrast(tree, range), name.innerText).toBeGreaterThanOrEqual(3);
+  };
+
+  for (const hovered of [skillRow('review'), skillRow('PROJECT')]) {
+    await hovered.hover();
+    expect(hovered.element().matches(':hover')).toBe(true);
+    await expectReadable(hovered.element());
+  }
+  await expectReadable(selected.element());
+});
 
 function focusSkillRow(name: string) {
   const element = skillRow(name).element();

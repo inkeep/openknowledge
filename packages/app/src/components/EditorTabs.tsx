@@ -109,7 +109,7 @@ const TAB_BASE_CLASS =
 const TAB_ACTIVE_CLASS = `z-10 rounded-md ${TAB_SELECTED_SURFACE_CLASS}`;
 const TAB_ACTIVE_UNFOCUSED_CLASS = `z-10 rounded-md bg-sidebar-hover text-sidebar-hover-muted-foreground ${TAB_HOVER_MARKS_CLASS}`;
 const TAB_INACTIVE_CLASS =
-  'rounded-md text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-hover-foreground hover:[--foreground:var(--sidebar-hover-foreground)] hover:[--muted-foreground:var(--sidebar-hover-muted-foreground)] focus-visible:bg-sidebar-hover focus-visible:text-sidebar-hover-foreground focus-visible:[--foreground:var(--sidebar-hover-foreground)] focus-visible:[--muted-foreground:var(--sidebar-hover-muted-foreground)]';
+  'rounded-md text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-hover-foreground hover:[--foreground:var(--sidebar-hover-foreground)] hover:[--muted-foreground:var(--sidebar-hover-muted-foreground)] hover:[--color-primary:var(--accent-row-primary)] focus-visible:bg-sidebar-hover focus-visible:text-sidebar-hover-foreground focus-visible:[--foreground:var(--sidebar-hover-foreground)] focus-visible:[--muted-foreground:var(--sidebar-hover-muted-foreground)] focus-visible:[--color-primary:var(--accent-row-primary)]';
 const TAB_BUTTON_CLASS =
   'flex h-full min-w-0 flex-1 cursor-pointer items-center overflow-hidden pl-3 pr-1.5 text-left text-1sm outline-none @max-[5rem]/tab:pl-2';
 
@@ -543,7 +543,7 @@ function TabPinOrCloseButton({
         type="button"
         aria-label={t`Unpin ${accessibleLabel}`}
         data-testid="editor-tab-unpin-button"
-        className="mr-1.5 text-primary! hover:bg-primary/10!"
+        className="mr-1.5 text-(--color-primary)! hover:bg-primary/10!"
         onClick={(event) => {
           event.stopPropagation();
           unpinTab(tabId);

@@ -302,6 +302,38 @@ describe('base16ToTokens', () => {
     }
   });
 
+  test('highlighted names keep readable colors and use one blue for files and pinned tabs', () => {
+    const palette = paletteOf({
+      base00: '#002b36',
+      base02: '#586e75',
+      base05: '#93a1a1',
+      base07: '#fdf6e3',
+      base0D: '#2995e1',
+    });
+    const tokens = base16ToTokens({ name: 'Solarized', variant: 'dark', palette });
+    expect(tokens['accent-row-foreground']).toBe(palette.base07);
+    const blue = tokens['accent-row-primary'] ?? '';
+    expect(contrastRatio(blue, palette.base02)).toBeGreaterThanOrEqual(3);
+    const onTab = contrastRatio(blue, tokens['sidebar-selected'] ?? '');
+    expect(onTab).toBeGreaterThanOrEqual(3);
+    expect(onTab).toBeLessThan(3.1);
+
+    const readable = { ...palette, base02: '#073642' };
+    expect(base16ToTokens({ name: 'Deep', variant: 'dark', palette: readable })).toMatchObject({
+      'accent-row-foreground': palette.base05,
+      'accent-row-primary': palette.base0D,
+    });
+
+    const faintOnFileOnly = { ...palette, base02: '#777777', base0D: '#a6d4ec' };
+    const light = base16ToTokens({ name: 'Gray', variant: 'light', palette: faintOnFileOnly });
+    expect(
+      contrastRatio(faintOnFileOnly.base0D, light['sidebar-selected'] ?? ''),
+    ).toBeGreaterThanOrEqual(3);
+    expect(
+      contrastRatio(light['accent-row-primary'] ?? '', faintOnFileOnly.base02),
+    ).toBeGreaterThanOrEqual(3);
+  });
+
   test('quieter text on a highlighted row keeps its palette color where that reaches 3:1 on the row, and takes the color of the main text there where it does not', () => {
     const palette = paletteOf({
       base00: '#eff1f5',

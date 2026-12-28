@@ -839,6 +839,7 @@ describe('quiet marks on a highlighted tab, in a theme whose quiet text fades th
     newTabIds = [];
     activePath = 'Sales/Plan.md';
     activeTabId = 'Sales/Plan.md';
+    pinnedTabIds = [activeTabId];
     pageMeta = new Map(
       ['Legal/Plan.md', 'Sales/Plan.md'].map((name) => [name, pageMetaWithExt('.md')]),
     );
@@ -852,6 +853,8 @@ describe('quiet marks on a highlighted tab, in a theme whose quiet text fades th
       resting.background,
     );
     await expectMarksVisible(tab, path);
+    const pin = screen.getByRole('button', { name: 'Unpin Sales/Plan.md' });
+    expect(textMeasurement(pin).ratio, 'selected pin').toBeGreaterThanOrEqual(3);
 
     await userEvent.hover(closeButtonOf(tab));
     await expectMarksVisible(tab, path);

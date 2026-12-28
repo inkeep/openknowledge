@@ -4,7 +4,10 @@ import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test
 import {
   eventually,
   findInTree,
+  HIGHLIGHTED_NAME_COLOR,
   inTree,
+  markHighlightedNames,
+  nameColor,
   selectedRowNames,
   treeRow,
   treeScroller,
@@ -41,9 +44,7 @@ function caretOf(name: string): Element {
 }
 
 function look(row: Element) {
-  const name = row.querySelector('[data-item-section="content"]');
-  if (name === null) throw new Error('The row shows no name');
-  return { fill: getComputedStyle(row).backgroundColor, text: getComputedStyle(name).color };
+  return { fill: getComputedStyle(row).backgroundColor, text: nameColor(row) };
 }
 
 async function startForcingStyles(): Promise<void> {
@@ -105,10 +106,12 @@ test('holding a file and dragging it into a folder by finger moves it and opens 
   const address = window.location.hash;
   expect(openTabs()).toBe(0);
 
+  markHighlightedNames();
   await holdFinger(centerOf(treeRow('Packing.md').element()), async () => {
     await inTree('[data-item-path="Packing.md"][data-item-dragging="true"]');
     await touch('touchMove', centerOf(treeRow('Trip').element()));
-    await inTree('[data-item-path="Trip/"][data-item-drag-target="true"]');
+    const folder = await inTree('[data-item-path="Trip/"][data-item-drag-target="true"]');
+    await eventually(() => nameColor(folder)).toBe(HIGHLIGHTED_NAME_COLOR);
     expect(openTabs()).toBe(0);
   });
 
@@ -176,6 +179,7 @@ test('swiping through Files opens nothing and leaves no row looking picked', asy
   expect(window.location.hash).toBe('#/Chosen/');
   expect(openTabs()).toBe(1);
 
+  markHighlightedNames();
   document.documentElement.style.setProperty('--sidebar-hover-muted-foreground', 'rgb(1, 2, 3)');
   onTestFinished(() => {
     document.documentElement.style.removeProperty('--sidebar-hover-muted-foreground');
@@ -227,6 +231,7 @@ test('the row whose menu is open on a touch screen stands out until the menu clo
   const row = treeRow('Menu target.md').element();
   const resting = look(row).fill;
   if (!(row instanceof HTMLElement)) throw new Error('The row cannot take focus');
+  markHighlightedNames();
   row.focus();
 
   await userEvent.keyboard('{Shift>}{F10}{/Shift}');
@@ -235,6 +240,7 @@ test('the row whose menu is open on a touch screen stands out until the menu clo
   await expect.element(rename).toBeVisible();
   expect(selectedRowNames()).toEqual([]);
   await eventually(() => look(row).fill).not.toBe(resting);
+  await eventually(() => nameColor(row)).toBe(HIGHLIGHTED_NAME_COLOR);
   await userEvent.keyboard('{Escape}');
   await expect.element(rename).not.toBeInTheDocument();
   await eventually(() => look(row).fill).toBe(resting);

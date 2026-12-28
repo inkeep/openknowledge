@@ -193,6 +193,8 @@ export function base16ToTokens(scheme: Base16Scheme): Record<string, string> {
     'muted-foreground': p.base04,
     accent: p.base02,
     'accent-foreground': p.base05,
+    'accent-row-foreground': visibleOn(p.base02)(p.base05) ? p.base05 : mainTextOn(p.base02),
+    'accent-row-primary': visibleColor(p.base0D, p.base02, sidebarSelected),
     destructive: status(p.base08),
     success: status(p.base0B),
     warning: status(p.base0A),

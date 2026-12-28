@@ -199,6 +199,8 @@ import {
   treePathForDocument,
 } from '@/components/file-tree-selection';
 import {
+  FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR,
+  FILE_TREE_PLAIN_ROW_COLORS,
   fileTreeCaretHitAreaCss,
   OK_FILE_TREE_READONLY_UNSAFE_CSS,
   stampRowTitles,
@@ -626,7 +628,6 @@ const FILE_TREE_ROOT_DROP_CSS = `
   }
 `;
 
-const FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR = 'data-ok-external-file-drop-target';
 const FILE_TREE_EXTERNAL_FILE_DROP_ROOT_ATTR = 'data-ok-external-file-drop-root-target';
 
 const FILE_TREE_EXTERNAL_FILE_DROP_CSS = `
@@ -701,6 +702,7 @@ const FILE_TREE_TOUCH_RETAINED_HOVER_CSS = `
   @media (any-hover: none) {
     ${FILE_TREE_TOUCH_RETAINED_HOVER_ROW_SELECTOR} {
       --trees-bg-muted: var(--trees-bg);
+      ${FILE_TREE_PLAIN_ROW_COLORS}
     }
     ${FILE_TREE_TOUCH_RETAINED_HOVER_ROW_SELECTOR}[${OFFLINE_UNAVAILABLE_ROW_ATTR}] [data-item-section="content"] {
       color: var(--muted-foreground);
