@@ -1,3 +1,4 @@
+import { fileNameTitle } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import {
   isSearchBudgetReason,
@@ -86,6 +87,14 @@ function queryTerms(query: string): string[] {
   const normalized = query.trim();
   if (!normalized) return [];
   return [...new Set(normalized.split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length);
+}
+
+export function isFoundByName(
+  { path, title = '' }: { readonly path: string; readonly title?: string },
+  query: string,
+): boolean {
+  const names = searchKey(`${title} ${fileNameTitle(brainSearchBasename(path))}`);
+  return queryTerms(searchKey(fileNameTitle(query.trim()))).every((word) => names.includes(word));
 }
 
 export function buildWorkspaceEntries(

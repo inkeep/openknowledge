@@ -364,14 +364,43 @@ test('typing on keeps the found rows until the new answer replaces them, and a m
   expect(currentRoute()).toBe(route);
 });
 
+test('Enter right behind another name opens the page of that name, not the row found for the name before', async () => {
+  listing = pageListDouble({ pages: new Set(['Payroll.md', 'Bank fees.md']) });
+  const payroll = {
+    kind: 'document',
+    path: 'Payroll.md',
+    title: 'Payroll',
+    snippet: 'Due monthly',
+  };
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  stubBrainSearch((_call, query) =>
+    query === 'Payroll' ? Response.json({ items: [payroll] }) : later.promise,
+  );
+  const dialog = await typeInPalette('Payroll');
+  const row = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
+  await expect.element(row('Payroll.md')).toMatchTextContent('Due monthly');
+  await expect.element(row('Payroll.md')).toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.fill(dialog.getByRole('combobox'), 'Bank fees');
+  await userEvent.keyboard('{Enter}');
+
+  await expect.poll(currentRoute).toMatch(/Bank%20fees|Bank fees/);
+});
+
 test('the palette says that there are more matches only while it lists an answer that the server cut', async () => {
+  listing = pageListDouble({ pages: new Set(['Bank fees.md']) });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
   const row = (path: string) => ({ kind: 'document', path, title: path });
   const answers: Record<string, object> = {
     cut: { items: [row('cut.md')], truncated: true },
     whole: { items: [row('whole.md')], truncated: false },
     earlier: { items: [row('earlier.md')] },
   };
-  stubBrainSearch((_call, query) => Response.json(answers[query]));
+  stubBrainSearch((_call, query) =>
+    query in answers ? Response.json(answers[query]) : later.promise,
+  );
   const dialog = await typeInPalette('cut');
   const listed = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
   const notice = dialog.getByText(
@@ -388,6 +417,12 @@ test('the palette says that there are more matches only while it lists an answer
   await expect.element(notice).toBeVisible();
   await userEvent.fill(dialog.getByRole('combobox'), 'earlier');
   await expect.element(listed('earlier.md')).toBeVisible();
+  expect(notice.query()).toBeNull();
+  await userEvent.fill(dialog.getByRole('combobox'), 'cut');
+  await expect.element(notice).toBeVisible();
+  await userEvent.fill(dialog.getByRole('combobox'), 'Bank fees');
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(listed('Bank fees.md')).toBeVisible();
   expect(notice.query()).toBeNull();
 });
 
@@ -542,6 +577,21 @@ test.each([
     await vi.waitFor(() => expect(onToggle).toHaveBeenCalledOnce());
   },
 );
+
+test('Enter in the same moment as a name opens its page after a search that found nothing', async () => {
+  listing = pageListDouble({ pages: new Set(['Bank fees.md']) });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  stubBrainSearch((_call, query) =>
+    query === 'qzxv' ? Response.json({ items: [] }) : later.promise,
+  );
+  const dialog = await typeInPalette('qzxv');
+  await expect.element(dialog.getByText(EMPTY_FOOTER)).toBeVisible();
+
+  expect(typeThenPressBeforeTheRowsCatchUp('Bank fees', 'Enter')).toEqual([]);
+
+  await expect.poll(currentRoute).toMatch(/Bank%20fees|Bank fees/);
+});
 
 test('Down right behind the last letter reaches the second row for the whole text', async () => {
   setAdvertisedServerCapabilities({ linkGraph: true });

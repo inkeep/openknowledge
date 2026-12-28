@@ -4,10 +4,12 @@ import { type Doc, decodeStateVector, encodeStateVector, getState } from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import {
   DOCUMENT_SCROLL_HOST_SELECTOR,
+  FULL_PAGE_CM_SCROLLPORTS,
   type FullPageCmHost,
   focusPageForReading,
 } from '@/editor/document-scrollports';
 import {
+  type FullPageCmEntry,
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
 } from '@/editor/full-page-cm-views';
@@ -123,10 +125,12 @@ function focusedPageEditorKind(documentPath: string, focused: Element): PageEdit
     : null;
 }
 
+const READING_PLACES = ['[data-editor-region]', ...Object.values(FULL_PAGE_CM_SCROLLPORTS)].join();
+
 export function pageEditorHasFocus(documentPath: string | null): boolean {
   const focused = document.activeElement;
   if (!focused || coarsePointer() || lastInputWasTouch()) return false;
-  if (focused.matches(`[data-editor-region], ${DOCUMENT_SCROLL_HOST_SELECTOR}`)) return true;
+  if (focused.matches(READING_PLACES)) return true;
   return documentPath !== null && focusedPageEditorKind(documentPath, focused) !== null;
 }
 
@@ -143,7 +147,26 @@ const KEYS_THAT_MOVE_ON = [
   'End',
 ];
 
-export function returnToWriting(documentPath: string, paneId: string): () => void {
+function goToSource({ view, host, commands }: FullPageCmEntry, toWrite: boolean): void {
+  const { readOnly, selection } = view.state;
+  const keepsItsCaret = host === 'sourceEditor';
+  const hasWrittenHere = commands?.canUndo(view);
+  const hasOneCaret = selection.ranges.length === 1 && selection.main.empty;
+  if (!toWrite || !keepsItsCaret || !hasWrittenHere || readOnly || !hasOneCaret) {
+    focusPageForReading(view.contentDOM.closest<HTMLElement>(FULL_PAGE_CM_SCROLLPORTS[host]));
+    return;
+  }
+  view.focus();
+  view.dispatch({ scrollIntoView: true });
+  const { node, offset } = view.domAtPos(selection.main.head);
+  getSelection()?.collapse(node, offset);
+}
+
+export function goToOpenedPage(
+  documentPath: string,
+  paneId: string,
+  { toWrite = true }: { readonly toWrite?: boolean } = {},
+): () => void {
   const region = document.querySelector<HTMLElement>('[data-editor-region]');
   region?.focus({ preventScroll: true });
   let frame = 0;
@@ -154,8 +177,12 @@ export function returnToWriting(documentPath: string, paneId: string): () => voi
   };
   const stopWaiting = onDestinationFocusAbandoned(stop);
   const focusOnceShown = () => {
-    const markdown = getFullPageCmEntryForDoc(documentPath)?.view.contentDOM;
-    if (document.activeElement !== region || (markdown && canTakeFocus(markdown))) return stop();
+    if (document.activeElement !== region) return stop();
+    const source = getFullPageCmEntryForDoc(documentPath);
+    if (source && canTakeFocus(source.view.contentDOM)) {
+      stop();
+      return goToSource(source, toWrite);
+    }
     const editor = getEditorForDoc(documentPath);
     const view = editor ? getEditorView(editor) : undefined;
     const mount = view?.dom.closest<HTMLElement>('[data-editor-activity-mount]');
@@ -170,7 +197,8 @@ export function returnToWriting(documentPath: string, paneId: string): () => voi
     }
     stop();
     const hasWrittenHere = editor.can().undo();
-    if (hasWrittenHere && view.editable && view.state.selection.empty) view.focus();
+    if (toWrite && hasWrittenHere && view.editable && view.state.selection.empty) view.focus();
+    else focusPageForReading(view.dom.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR));
   };
   frame = requestAnimationFrame(focusOnceShown);
   return stop;

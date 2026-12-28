@@ -1,6 +1,7 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
@@ -270,4 +271,183 @@ test('a tab shortcut returns the keyboard to a page that appears late, also afte
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))),
   );
   expect(text.element()).not.toHaveFocus();
+});
+
+test('a page opened by its name from the search window takes the next letters where one left off, one that was only read is there to read on, and so is a page with the words one searched', async () => {
+  const found = [
+    { path: 'morning.md', title: 'Morning', snippet: 'Morning walk home' },
+    { path: 'evening.md', title: 'Evening', snippet: 'Evening' },
+  ];
+  await openPaneWindow({
+    documents: ['morning.md', 'evening.md'],
+    documentText: (path) => (path === 'morning.md' ? '# Morning' : '# Evening'),
+    answerRequest: (url, init) => {
+      if (!url.pathname.endsWith('/search')) return undefined;
+      const { query } = JSON.parse(String(init.body));
+      const items = found.filter(({ snippet }) => snippet.includes(query));
+      return Response.json({ items: items.map((item) => ({ kind: 'document', ...item })) });
+    },
+  });
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const openBySearch = async (query: string, path: string) => {
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    await expect.element(search.getByRole('combobox')).toHaveFocus();
+    await userEvent.keyboard(query);
+    const result = page.getByTestId(`command-palette-nav-file-${path}`);
+    await expect.element(result).toMatchTextContent(/^Morning.*home$|^Evening.*Evening$/);
+    await expect.element(result).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(search).not.toBeInTheDocument();
+  };
+  await row('morning.md').dblClick();
+  await heading('Morning').click();
+  await userEvent.keyboard('{End} walk');
+  await row('evening.md').dblClick();
+  await heading('Evening').click();
+
+  await openBySearch('Morning', 'morning.md');
+  await expect.element(heading('Morning walk')).toBeVisible();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' home');
+  await expect.element(heading('Morning walk home')).toBeVisible();
+
+  const pageForReading = () => document.activeElement?.closest('.editor-doc-scroll')?.textContent;
+  await openBySearch('Evening', 'evening.md');
+  await expect.poll(pageForReading).toContain('Evening');
+  expect(text.element()).not.toHaveFocus();
+  await userEvent.keyboard(' home');
+  await expect.element(heading('Evening')).toHaveTextContent('Evening');
+
+  await row('evening.md').click();
+
+  await openBySearch('home', 'morning.md');
+  await expect.element(heading('Morning walk home')).toBeVisible();
+  await expect
+    .poll(() => document.querySelector('.ok-find-match-active')?.textContent)
+    .toBe('home');
+  await expect.poll(pageForReading).toContain('Morning walk home');
+  expect(text.element()).not.toHaveFocus();
+
+  await row('evening.md').click();
+  await expect.element(heading('Evening')).toBeVisible();
+  (document.activeElement as HTMLElement).blur();
+  expect(document.activeElement).toBe(document.body);
+  await openBySearch('Morning', 'morning.md');
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' again');
+  await expect.element(heading('Morning walk home again')).toBeVisible();
+});
+
+test('a page last written in the Markdown view takes the next letters there, but not at words one searched or with several cursors, one only read there and a text file scroll, and a tab shortcut goes on from the text file, which takes no letters at its start', async () => {
+  const lines = (name: string) =>
+    Array.from({ length: 200 }, (_, index) => `${name} line ${index + 1}`).join('\n\n');
+  const files = ['morning.md', 'evening.md', 'numbers.txt'];
+  await import('./TextDocEditor');
+  await openPaneWindow({
+    documents: files,
+    documentText: (path) => lines(path.split('.')[0]),
+    answerRequest: (url, init) => {
+      if (!url.pathname.endsWith('/search')) return undefined;
+      const { query } = JSON.parse(String(init.body));
+      const found =
+        query === 'walk'
+          ? [{ path: 'morning.md', snippet: 'morning line 2 walk home' }]
+          : files.filter((path) => path.startsWith(query)).map((path) => ({ path }));
+      return Response.json({ items: found.map((item) => ({ kind: 'document', ...item })) });
+    },
+  });
+  const openBySearch = async (path: string, query = path.split('.')[0]) => {
+    const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    await expect.element(search.getByRole('combobox')).toHaveFocus();
+    await userEvent.keyboard(query);
+    await expect
+      .element(page.getByTestId(`command-palette-nav-file-${path}`))
+      .toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(search).not.toBeInTheDocument();
+    await expect.poll(activeTab).toContain(path.split('.')[0]);
+  };
+  const source = (path: string) => getFullPageCmEntryForDoc(path)?.view;
+  const keepBusy = () => {
+    const end = performance.now() + 500;
+    while (performance.now() < end) {}
+  };
+  const scrollsByKey = async (scroller: () => Element | null | undefined) => {
+    await expect.poll(() => scroller() === document.activeElement).toBe(true);
+    const before = document.activeElement?.scrollTop ?? 0;
+    await userEvent.keyboard('{PageDown}');
+    await expect.poll(() => document.activeElement?.scrollTop).toBeGreaterThan(before);
+  };
+
+  await row('morning.md').dblClick();
+  await page.getByRole('button', { name: 'Markdown editor' }).click();
+  const markdown = page.getByRole('textbox', { name: 'Markdown source' });
+  await markdown.getByText('morning line 2', { exact: true }).click();
+  await userEvent.keyboard('{End} walk');
+  await expect.poll(() => source('morning.md')?.state.doc.line(3).text).toBe('morning line 2 walk');
+  await row('evening.md').dblClick();
+  await expect.element(markdown.getByText('evening line 2', { exact: true })).toBeVisible();
+
+  await openBySearch('morning.md');
+  await expect.poll(() => source('morning.md')?.hasFocus).toBe(true);
+  await userEvent.keyboard(' home');
+  await expect
+    .poll(() => source('morning.md')?.state.doc.line(3).text)
+    .toBe('morning line 2 walk home');
+
+  source('morning.md')?.contentDOM.addEventListener('focus', () => queueMicrotask(keepBusy), {
+    once: true,
+  });
+  await openBySearch('evening.md');
+  await scrollsByKey(() => source('evening.md')?.dom.closest('.editor-doc-scroll'));
+
+  await openBySearch('numbers.txt');
+  await scrollsByKey(() => source('numbers.txt')?.scrollDOM);
+  await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+  await expect.poll(activeTab).toMatch(/morning/);
+  await expect.poll(() => source('morning.md')?.hasFocus).toBe(true);
+  await userEvent.keyboard(' again');
+  await expect
+    .poll(() => source('morning.md')?.state.doc.line(3).text)
+    .toBe('morning line 2 walk home again');
+  const morning = source('morning.md')?.state.doc.toString();
+
+  await openBySearch('numbers.txt');
+  await page.getByText('numbers line 2', { exact: true }).click();
+  await userEvent.keyboard('{End} and');
+  const written = lines('numbers').replace('numbers line 2\n', 'numbers line 2 and\n');
+  await expect.poll(() => source('numbers.txt')?.state.doc.toString()).toBe(written);
+  await openBySearch('morning.md');
+  await openBySearch('numbers.txt');
+  await scrollsByKey(() => source('numbers.txt')?.scrollDOM);
+  await userEvent.keyboard('more');
+  expect(source('numbers.txt')?.state.doc.toString()).toBe(written);
+
+  const isThereToRead = async () => {
+    await scrollsByKey(() => source('morning.md')?.dom.closest('.editor-doc-scroll'));
+    await userEvent.keyboard('more');
+    expect(source('morning.md')?.state.doc.toString()).toBe(morning);
+    await userEvent.keyboard('{Home}');
+    await expect.poll(() => document.activeElement?.scrollTop).toBe(0);
+  };
+  await openBySearch('morning.md', 'walk');
+  await expect
+    .poll(() => document.querySelector('.cm-searchMatch-selected')?.textContent)
+    .toBe('walk');
+  await isThereToRead();
+  for (const choose of ['click', 'dblClick'] as const) {
+    await markdown.getByText('morning line 2 walk home again', { exact: true })[choose]();
+    await markdown
+      .getByText('morning line 3', { exact: true })
+      .click({ modifiers: ['ControlOrMeta'] });
+    expect(source('morning.md')?.state.selection.ranges.map(({ empty }) => empty)).toEqual([
+      choose === 'click',
+      true,
+    ]);
+    await openBySearch('evening.md');
+    await openBySearch('morning.md');
+    await isThereToRead();
+  }
 });

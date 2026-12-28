@@ -3,6 +3,7 @@ import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { createContext, type ReactNode, Suspense, use, useState } from 'react';
 import { LazyOverlay, LoadingNote } from '@/components/LazySurface';
 import { CommandDialog, CommandInput, CommandList } from '@/components/ui/command';
+import { getFullPageCmViewAt } from '@/editor/full-page-cm-views';
 import { captureFocusReturn, deepActiveElement } from '@/lib/focus-return';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
@@ -13,7 +14,7 @@ export function beginPaletteOpening() {
     restoreFocus() {
       if (!restore?.()) return;
       const target: TiptapEditorHTMLElement | null = deepActiveElement();
-      target?.editor?.view.focus();
+      (target?.editor?.view ?? getFullPageCmViewAt(target))?.focus();
     },
   };
 }

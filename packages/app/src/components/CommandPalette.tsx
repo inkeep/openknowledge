@@ -151,11 +151,12 @@ import {
   mentionPeopleAvailable,
   subscribeMentionPeopleAvailability,
 } from '@/editor/mentions/mention-discovery';
-import { revealSearchHit } from '@/editor/reveal-search-hit';
+import { currentDocumentIndex } from '@/editor/page-list-cache';
+import { isPassage, revealSearchHit } from '@/editor/reveal-search-hit';
 import { useCreateBlankSkill } from '@/hooks/use-create-blank-skill';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
 import { useHostsAgentChats } from '@/lib/acp/agent-host';
-import { pushRoute } from '@/lib/app-route';
+import { currentRoute, pushRoute } from '@/lib/app-route';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { useHasLinkGraph, useHasLocalFs, useServerServesSearch } from '@/lib/brain-capabilities';
 import { useBrainOpenState } from '@/lib/brain-open-store';
@@ -175,6 +176,7 @@ import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { shownLocalBrainName } from '@/lib/data/this-computer-brains';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
 import {
+  documentPathFromHash,
   hashFromAssetPath,
   hashFromDocOrArtifactName,
   hashFromDocPath,
@@ -185,8 +187,14 @@ import {
 import { runWithToast as runWithToastBase } from '@/lib/error-state';
 import { openExternalUrl as openExternalUrlViaHost } from '@/lib/external-link';
 import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-capability-store';
+import { deepActiveElement } from '@/lib/focus-return';
 import { isTargetOfferedOnHost, VISIBLE_TARGETS } from '@/lib/handoff/targets';
-import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
+import { lastInputWasKeyboard } from '@/lib/input-modality';
+import {
+  formatShortcut,
+  formatShortcutLabel,
+  isEditableShortcutTarget,
+} from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { isPagePath } from '@/lib/listed-entry';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -203,6 +211,7 @@ import { useDocumentDirection } from '@/lib/use-document-direction';
 import { cn } from '@/lib/utils.ts';
 import { useViewMenuState } from '@/lib/view-menu-state-store';
 import { isSettingsSearchQuery } from '@/settings/search/settings-search-match';
+import { goToOpenedPage, pageEditorHasFocus } from './editor-destination-focus';
 import { buildHandoffInput, useHandoffDispatch } from './handoff/useHandoffDispatch';
 import { useInstalledAgents } from './handoff/useInstalledAgents';
 import { RecentItemContextMenu, RecentRemoveButton } from './recent-remove-controls';
@@ -431,7 +440,11 @@ function searchHintContent(
   }
 }
 
-const NO_SEARCH_ANSWER: PaletteBrainPages = { entries: [], truncated: false };
+const NO_SEARCH_ANSWER: PaletteBrainPages & { readonly query: string } = {
+  entries: [],
+  truncated: false,
+  query: '',
+};
 
 export function computeVisibleSearchResults({
   searchResults,
@@ -637,7 +650,8 @@ function CommandPaletteBody({
   );
   const tagsListFetchedRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { activePath, activeTarget } = useDocumentContext();
+  const { activePath, activeTarget, focusedPaneId } = useDocumentContext();
+  const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
   const {
     pages,
     pageTitles,
@@ -994,7 +1008,7 @@ function CommandPaletteBody({
           unanswered = false;
           setSearchOfflineError(null);
           setSearchServerOutdated(false);
-          setSearchAnswer({ entries, truncated });
+          setSearchAnswer({ entries, truncated, query: trimmedDeferredQuery });
           setSearchStatus('success');
           if (entries.length === 0 && isCloudBrain()) lookAgain(retryAfter);
         })
@@ -1105,6 +1119,30 @@ function CommandPaletteBody({
     setRecentNavigation(nextRecents);
   }
 
+  function openPage(
+    hash: string,
+    hit?: BrainSearchEntry | OmnibarRecentEntry,
+    searchedFor?: string,
+  ) {
+    const passage = hit && searchedFor && isPassage(hit, searchedFor) ? hit : undefined;
+    pageLeftRef.current = { path: activePath, toWrite: lastInputWasKeyboard() && !passage };
+    openFromPalette(hash, passage, searchedFor);
+  }
+
+  function giveKeyboardToOpenedPage() {
+    const left = pageLeftRef.current;
+    pageLeftRef.current = null;
+    if (left === null) return;
+    const opened = documentPathFromHash(currentRoute(), currentDocumentIndex());
+    if (opened === null || opened === left.path) return;
+    const focused = deepActiveElement();
+    const isWritingElsewhere =
+      focused !== inputRef.current &&
+      isEditableShortcutTarget(focused) &&
+      !pageEditorHasFocus(left.path);
+    if (!isWritingElsewhere) goToOpenedPage(opened, focusedPaneId, { toWrite: left.toWrite });
+  }
+
   function navigateToEntry(entry: BrainSearchEntry | OmnibarRecentEntry, query?: string) {
     onOpenChange(false);
     rememberNavigation(entry);
@@ -1113,7 +1151,7 @@ function CommandPaletteBody({
       return;
     }
     if ('documentPath' in entry && entry.documentPath !== undefined) {
-      openFromPalette(hashFromDocPath(entry.documentPath), entry, query);
+      openPage(hashFromDocPath(entry.documentPath), entry, query);
       return;
     }
 
@@ -1125,7 +1163,7 @@ function CommandPaletteBody({
       openFromPalette(hashFromAssetPath(entry.path));
       return;
     }
-    openFromPalette(hashFromDocOrArtifactName(entry.path), entry, query);
+    openPage(hashFromDocOrArtifactName(entry.path), entry, query);
   }
 
   const showRecentNavigation =
@@ -1148,11 +1186,12 @@ function CommandPaletteBody({
     trimmedDeferredQuery === '' || !searchesShownBrain
       ? []
       : searchWorkspaceEntries(fallbackEntries, trimmedDeferredQuery, 8);
+  const isAnswerOutdated = caughtUpQuery === query && searchAnswer.query !== trimmedDeferredQuery;
   const visibleSearchResults = searchAvailable
     ? computeVisibleSearchResults({
-        searchResults: searchAnswer.entries,
+        searchResults: isAnswerOutdated ? [] : searchAnswer.entries,
         fallbackSearchResults,
-        searchStatus,
+        searchStatus: isAnswerOutdated ? 'loading' : searchStatus,
       })
     : fallbackSearchResults;
   const showNavigation = !inExclusiveMode && visibleSearchResults.length > 0;
@@ -1358,7 +1397,7 @@ function CommandPaletteBody({
       if (entry.kind === 'file' && entry.bodyIndexed === true) {
         onOpenChange(false);
         rememberNavigation(entry);
-        openFromPalette(documentEntryHash(entry), entry, settledSearch.query);
+        openPage(documentEntryHash(entry), entry, settledSearch.query);
         return;
       }
       navigateToEntry(entry, settledSearch.query);
@@ -1541,7 +1580,9 @@ function CommandPaletteBody({
       open={open}
       onOpenChange={onOpenChange}
       onOpenChangeComplete={(next) => {
-        if (!next) onClosed();
+        if (next) return;
+        onClosed();
+        giveKeyboardToOpenedPage();
       }}
       title={t`Workspace Command Palette`}
       description={t`Search files, folders, and commands for the current workspace.`}
@@ -1556,7 +1597,7 @@ function CommandPaletteBody({
         autoFocus={openingQuery !== null}
         ref={inputRef}
         onKeyDown={(event) => {
-          if (KEYS_THAT_NEED_CURRENT_ROWS.has(event.key) && deferredQuery !== query) {
+          if (KEYS_THAT_NEED_CURRENT_ROWS.has(event.key) && caughtUpQuery !== query) {
             flushSync(() => setCaughtUpQuery(query));
           }
           badges.undoRemoval(event);
@@ -1729,7 +1770,7 @@ function CommandPaletteBody({
                   value={`tag-doc ${doc.documentPath}`}
                   onSelect={() => {
                     onOpenChange(false);
-                    openFromPalette(hashFromDocPath(doc.path));
+                    openPage(hashFromDocPath(doc.path));
                   }}
                   data-testid={`command-palette-tag-doc-${doc.documentPath}`}
                   className="items-start"
@@ -1839,7 +1880,7 @@ function CommandPaletteBody({
           </ChunkFailureFallback>
         )}
 
-        {showNavigation && searchAnswer.truncated && capNoticeSlot !== null
+        {showNavigation && !isAnswerOutdated && searchAnswer.truncated && capNoticeSlot !== null
           ? createPortal(
               <Trans>There are more matches than this list shows. Use more specific words.</Trans>,
               capNoticeSlot,

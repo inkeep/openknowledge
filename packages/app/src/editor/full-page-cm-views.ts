@@ -18,6 +18,7 @@ export interface FullPageCmCommands {
   showPosition(view: EditorView, position: number): void;
   formatJson(view: EditorView): 'formatted' | 'invalid';
   openFind(view: EditorView): void;
+  canUndo(view: EditorView): boolean;
 }
 
 export interface FullPageCmEntry {
@@ -57,6 +58,10 @@ export function getMarkdownSourceViewForDoc(documentPath: string): EditorView | 
 
 export function getFullPageCmEntryForDoc(documentPath: string): FullPageCmEntry | null {
   return cmViewsByDoc.get(documentPath) ?? null;
+}
+
+export function getFullPageCmViewAt(contentDOM: Element | null): EditorView | undefined {
+  return [...cmViewsByDoc.values()].find(({ view }) => view.contentDOM === contentDOM)?.view;
 }
 
 export function subscribeFullPageCmViewRegistry(listener: () => void): () => void {

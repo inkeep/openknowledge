@@ -6,7 +6,7 @@ import {
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { findScrollContainer } from '@/comments/scroll-to-anchor';
-import { splitTextByQueryMatches } from '@/components/command-palette-search';
+import { isFoundByName, splitTextByQueryMatches } from '@/components/command-palette-search';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { hashNamesDocument } from '@/lib/doc-hash';
@@ -37,6 +37,13 @@ function inlineText(node: ProseMirrorNode): string {
   return findRenderedNodeText(node)
     .map(({ target, text }) => (target === 'atom' ? text : ''))
     .join('');
+}
+
+export function isPassage(
+  hit: { readonly path: string; readonly title?: string; readonly snippet?: string },
+  query: string,
+): boolean {
+  return !isFoundByName(hit, query) && wordsShownIn(hit.snippet ?? '', query) !== undefined;
 }
 
 export function revealSearchHit(path: string, query: string, snippet: string): void {

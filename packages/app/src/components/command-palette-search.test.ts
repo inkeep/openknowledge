@@ -29,6 +29,7 @@ import {
   documentEntryHash,
   EMPTY_QUERY_NAV_LIMIT,
   fetchBrainSearchEntries,
+  isFoundByName,
   mentionPagesRequest,
   rankCommandQuery,
   rankRows,
@@ -152,6 +153,19 @@ describe('searchWorkspaceEntries with non-markdown files', () => {
     const results = searchWorkspaceEntries(tieEntries, 'alpha');
     expect(results[0]).toEqual({ kind: 'file', path: 'notes/alpha', name: 'alpha' });
   });
+});
+
+test.each([
+  { typed: 'payroll', path: 'finance/Payroll.md', byName: true },
+  { typed: 'Payroll.md', path: 'finance/Payroll.md', byName: true },
+  { typed: 'fees  bank', path: 'f.md', title: 'Bank fees', byName: true },
+  { typed: 'Chloe\u0301', path: 'Chlo\u00e9.md', byName: true },
+  { typed: 'planning', path: 'p.md', title: 'Plan', byName: false },
+  { typed: 'bank holiday', path: 'f.md', title: 'Bank fees', byName: false },
+  { typed: 'finance', path: 'finance/Payroll.md', byName: false },
+  { typed: 'md', path: 'finance/Payroll.md', byName: false },
+])('"$typed" names the page $path: $byName', ({ typed, byName, ...entry }) => {
+  expect(isFoundByName(entry, typed)).toBe(byName);
 });
 
 describe('searchWorkspaceEntries', () => {

@@ -86,7 +86,7 @@ import { sessionTabsHostHasFocus } from '@/lib/session-tabs-host';
 import { globalSkillCopy } from '@/lib/skill-scope';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import { cn } from '@/lib/utils';
-import { pageEditorHasFocus, returnToWriting } from './editor-destination-focus';
+import { goToOpenedPage, pageEditorHasFocus } from './editor-destination-focus';
 import {
   type EditorTabDragData,
   findEditorTabElement,
@@ -1081,7 +1081,7 @@ export function EditorTabs({
     returningToRef.current = null;
     if (documentPath === null || !isFocusedPane || selectedTabId !== documentPath) return;
     if (focusIsDropped() || document.activeElement?.closest('[inert]'))
-      return returnToWriting(documentPath, resolvedPaneId);
+      return goToOpenedPage(documentPath, resolvedPaneId);
   }, [isFocusedPane, selectedTabId, resolvedPaneId]);
 
   const previousSelectedTabIdRef = useRef(selectedTabId);

@@ -3,8 +3,9 @@ import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { brainThreadServer } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { currentRoute } from '@/lib/app-route';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
-import { openBrainWindow } from './brain-window.test-helper';
+import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import {
   observePaneFrames,
   openPaneDocument,
@@ -37,7 +38,9 @@ beforeEach(() => {
   });
 });
 
-async function openWindowWithHiddenChat() {
+async function openWindowWithHiddenChat(
+  options: Pick<Partial<BrainWindowOptions>, 'documents' | 'answerRequest'> = {},
+) {
   registerAgent(AGENT);
   let started = 0;
   const server = brainThreadServer({
@@ -53,7 +56,12 @@ async function openWindowWithHiddenChat() {
       };
     },
   });
-  await openBrainWindow({ viewport: WIDE, documents: ['note.md'], threadServer: server });
+  await openBrainWindow({
+    documents: ['note.md'],
+    ...options,
+    viewport: WIDE,
+    threadServer: server,
+  });
   await openPaneDocument();
   await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'false');
   await expect.element(paneUnit('agents')).not.toBeVisible();
@@ -138,4 +146,33 @@ test('a chat left for the editor in a narrow window streams on, reads as new act
   await expect.element(composer).toBeVisible();
   expect(composer.element().textContent).toBe('Draft survives the stream');
   await expect.element(stagedFile).toBeVisible();
+});
+
+test('a page opened from the search window leaves the keyboard in the message one was writing', async () => {
+  await openWindowWithHiddenChat({
+    documents: ['note.md', 'plan.md'],
+    answerRequest: ({ pathname }) =>
+      pathname.endsWith('/search')
+        ? Response.json({ items: [{ kind: 'document', path: 'plan.md', title: 'Plan' }] })
+        : undefined,
+  });
+  await paneButton('Agents').click();
+  const composer = page.getByRole('textbox', { name: 'Message Claude' });
+  await composer.click();
+  await userEvent.keyboard('Compare with ');
+
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await expect.element(search.getByRole('combobox')).toHaveFocus();
+  await userEvent.keyboard('plan');
+  await expect
+    .element(search.getByTestId('command-palette-nav-file-plan.md'))
+    .toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(search).not.toBeInTheDocument();
+  await expect.poll(currentRoute).toMatch(/plan\.md/);
+
+  await expect.element(composer).toHaveFocus();
+  await userEvent.keyboard('this plan');
+  expect(composer.element().textContent).toBe('Compare with this plan');
 });

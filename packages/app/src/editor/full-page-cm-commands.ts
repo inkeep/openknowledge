@@ -2,6 +2,7 @@ import { foldedRanges, indentUnit, unfoldEffect } from '@codemirror/language';
 import { openSearchPanel } from '@codemirror/search';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import {
+  sourceCanUndo,
   sourcePositionsAt,
   sourceSelectionPlace,
   sourceTextOf,
@@ -75,4 +76,5 @@ export const fullPageCmCommands: FullPageCmCommands = {
   showPosition,
   formatJson,
   openFind: openSearchPanel,
+  canUndo: sourceCanUndo,
 };
