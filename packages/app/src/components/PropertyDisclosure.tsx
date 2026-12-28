@@ -31,7 +31,7 @@ export function PropertyDisclosure({
   onOpenChange?: (open: boolean) => void;
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;
-} & Pick<ComponentProps<'div'>, 'onClick'>) {
+} & Pick<ComponentProps<'div'>, 'onClick' | 'onKeyDown'>) {
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const open = openProp ?? !internalCollapsed;
   const setOpen = (next: boolean) => {

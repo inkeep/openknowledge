@@ -92,6 +92,25 @@ test('undo and redo on the focused diagram take back only your own change and ke
   expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Amber] --> B[BetaPeer]\n');
 });
 
+test('undo that a page beside the diagram has taken leaves the diagram alone', async () => {
+  const diagram = await diagramDocument({ readOnly: false });
+  diagram.ownEdit('Alpha', 'Amber');
+  const beside = document.createElement('div');
+  beside.tabIndex = 0;
+  const take = (event: KeyboardEvent) => event.preventDefault();
+  beside.addEventListener('keydown', take);
+  document.body.append(beside);
+  onTestFinished(() => beside.remove());
+  beside.focus();
+
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Amber] --> B[Beta]\n');
+
+  beside.removeEventListener('keydown', take);
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe(SOURCE);
+});
+
 test('someone who can only view the document changes nothing by pressing undo or redo on the diagram', async () => {
   const diagram = await diagramDocument({ readOnly: true });
   expect(diagram.canvas.classList.contains('mw-readonly')).toBe(true);

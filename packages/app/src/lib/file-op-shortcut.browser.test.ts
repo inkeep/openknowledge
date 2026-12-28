@@ -111,9 +111,10 @@ describe('where Cmd/Ctrl+Z undoes the last file operation', () => {
     expect(press(control)).toBe(null);
   });
 
-  test('nothing to undo leaves the chord alone', () => {
+  test('an empty history takes the chord only in the file tree', () => {
     __resetContentTrashForTests();
     expect(press(document.body)).toBe(null);
+    expect(press(row)).toBe('undo');
   });
 
   test('the first operation counts while it is still saving, for undo only', () => {

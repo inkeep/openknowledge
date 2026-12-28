@@ -338,7 +338,7 @@ export function MermaidDocEditor({
     if (isSourceMode || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (!mod || e.key.toLowerCase() !== 'z') return;
+      if (e.defaultPrevented || !mod || e.key.toLowerCase() !== 'z') return;
       if (isOverlayLayerOpen() || isInProperties(e.target)) return;
       const target = e.target;
       if (target instanceof HTMLElement) {

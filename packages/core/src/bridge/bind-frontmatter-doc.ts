@@ -35,6 +35,7 @@ import {
   readFmKeys,
   readFmRegionWithError,
 } from './frontmatter-region.ts';
+import { markFrontmatterEdit } from './frontmatter-take-back.ts';
 
 export const FORM_WRITE_ORIGIN = Object.freeze({
   source: 'local' as const,
@@ -369,7 +370,7 @@ export function bindFrontmatterDoc(
   function commitFmEdit(
     op: (currentFenced: string) => FmEditResult,
   ): Result<Record<never, never>, FrontmatterValidationError> {
-    return ydoc.transact((): Result<Record<never, never>, FrontmatterValidationError> => {
+    return ydoc.transact((tr): Result<Record<never, never>, FrontmatterValidationError> => {
       const live = ytext.toString();
       const { source: currentFull } = splitDocumentHeadBom(live);
       const head = live.length - currentFull.length;
@@ -388,6 +389,7 @@ export function bindFrontmatterDoc(
             'The server has not saved the latest edits to this page yet, so its first property cannot be added',
         });
       }
+      markFrontmatterEdit(tr, { before: currentFenced, after: nextFenced });
       ytext.delete(head, currentFenced.length);
       if (nextFenced !== '') {
         ytext.insert(head, nextFenced);

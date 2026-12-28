@@ -17,12 +17,14 @@ import {
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { installEditHistoryMenuRoute, registerFileOpTreeHost } from '@/lib/file-op-shortcut';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let moves: (readonly TreeMove[])[] = [];
 let dispatch = vi.fn();
 let unregister: () => void = () => {};
 let unregisterTree: () => void = () => {};
+let removeTextHistoryGuard: () => void = () => {};
 
 function installBridge(): void {
   dispatch = vi.fn((request: { kind: string }) =>
@@ -103,9 +105,11 @@ beforeEach(() => {
   });
   recordFileOp({ kind: 'rename', label: 'b.md', moves: [{ from: 'a.md', to: 'b.md' }] });
   installBridge();
+  removeTextHistoryGuard = installTextHistoryGuard();
 });
 
 afterEach(() => {
+  removeTextHistoryGuard();
   unregister();
   unregisterTree();
   unregisterTree = () => {};
@@ -218,6 +222,18 @@ describe('Edit → Undo and Redo from the native menu', () => {
     act(() => emitLocalMenuAction('undo'));
 
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ kind: 'role', role: 'undo' }));
+    expect(moves).toEqual([]);
+    stop();
+  });
+
+  test('does nothing in the file tree when no file operation is left', () => {
+    const stop = installEditHistoryMenuRoute(nativeMenu());
+    __resetContentTrashForTests();
+    focusRowInTreeShadow();
+
+    act(() => emitLocalMenuAction('undo'));
+
+    expect(dispatch).not.toHaveBeenCalled();
     expect(moves).toEqual([]);
     stop();
   });

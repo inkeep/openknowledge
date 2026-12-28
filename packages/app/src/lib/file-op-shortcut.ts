@@ -31,19 +31,23 @@ function fileTreeTakesHistory(
   focus: readonly (EventTarget | null | undefined)[],
   treeHost: Element | null,
 ): boolean {
-  if (!hasFileOp(direction) || isEditableKeyboardTarget(origin ?? null)) return false;
+  if (isEditableKeyboardTarget(origin ?? null)) return false;
   if (focus.some(isInProperties)) return false;
   if (treeHost !== null && focus.some((node) => containsComposed(treeHost, node))) return true;
-  return document.querySelector(MERMAID_DOC_EDITOR_SELECTOR) === null;
+  return hasFileOp(direction) && document.querySelector(MERMAID_DOC_EDITOR_SELECTOR) === null;
+}
+
+export function historyShortcutDirection(event: KeyboardEvent): FileOpDirection | null {
+  const direction = event.defaultPrevented ? null : chordDirection(event);
+  return direction === null || isOverlayLayerOpen() ? null : direction;
 }
 
 export function fileOpShortcutDirection(
   event: KeyboardEvent,
   treeHost: Element | null,
 ): FileOpDirection | null {
-  if (event.defaultPrevented) return null;
-  const direction = chordDirection(event);
-  if (direction === null || isOverlayLayerOpen()) return null;
+  const direction = historyShortcutDirection(event);
+  if (direction === null) return null;
   const origin = event.composedPath()[0] ?? event.target;
   return fileTreeTakesHistory(
     direction,
@@ -60,11 +64,18 @@ export function performEditHistory(
   focused: Element | null,
   textHistory: (direction: FileOpDirection) => void,
 ): void {
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  const pageStep = new InputEvent('beforeinput', {
+    inputType: direction === 'undo' ? 'historyUndo' : 'historyRedo',
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  if (focused?.dispatchEvent(pageStep) === false) return;
   if (fileTreeTakesHistory(direction, focused, [focused], fileTreeHost)) {
     void undoOrRedoFileOp(direction);
     return;
   }
-  if (focused instanceof HTMLElement && isInProperties(focused)) focused.focus();
   textHistory(direction);
 }
 
