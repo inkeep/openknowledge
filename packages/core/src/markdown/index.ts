@@ -1318,6 +1318,16 @@ function buildMdastToPmHandlers(
   return handlers as RemarkProseMirrorOptions['handlers'];
 }
 
+function shownText(nodes: readonly MdastNodes[]): string {
+  return nodes
+    .map((node) => {
+      if (node.type === 'comment') return '';
+      if ('children' in node) return shownText(node.children);
+      return 'value' in node && typeof node.value === 'string' ? node.value : '';
+    })
+    .join('');
+}
+
 function buildPmToMdastHandlers(
   schema: Schema,
   freshness: FreshnessCheckerHolder,
@@ -1826,9 +1836,7 @@ function buildPmToMdastHandlers(
         const sourceAlias: string | null =
           typeof mark.attrs.sourceAlias === 'string' ? mark.attrs.sourceAlias : null;
         let label = alias ? alias : anchor ? `${target}#${anchor}` : target;
-        const visibleText = children
-          .map((child) => ('value' in child && typeof child.value === 'string' ? child.value : ''))
-          .join('');
+        const visibleText = shownText(children);
         if (visibleText !== label && visibleText.trim().length > 0 && !visibleText.includes(']]')) {
           alias = visibleText;
           label = visibleText;
