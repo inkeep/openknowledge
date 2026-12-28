@@ -98,6 +98,27 @@ test('keeps shortcut references ahead of checkboxes', () => {
   expect(page.getByRole('link').elements()).toHaveLength(1);
 });
 
+test('typing after Tab replaces the selected checkbox in a table', async () => {
+  const editor = mount('| Booking | Paid |\n| --- | --- |\n| Venue | [x] |');
+  await page.getByText('Venue').click();
+  await userEvent.keyboard('{Tab}Deposit');
+  expect(editor.view.dom.querySelector('td:last-child')?.textContent).toBe('Deposit');
+});
+
+test('typing over just the middle of a checkbox leaves its brackets', async () => {
+  const editor = mount('[X] Review');
+  editor.commands.setTextSelection({ from: 2, to: 3 });
+  editor.view.focus();
+  await userEvent.keyboard('o');
+  expect(editor.state.doc.textContent).toBe('[o] Review');
+});
+
+test('Find shows the active checkbox marker even before stepping to a match', async () => {
+  const editor = mount('| Booking | Paid |\n| --- | --- |\n| Venue | [X] |');
+  editor.commands.setFindQuery('[X]');
+  await expect.element(page.getByText('[X]', { exact: true })).toBeVisible();
+});
+
 test('updates markers as text changes and leaves an active marker editable', async () => {
   const editor = mount('Review');
   const boxes = page.getByRole('checkbox');

@@ -510,6 +510,91 @@ test('text dragged out of a callout moves to where it is dropped, is copied with
   expect(saved()).toBe(before);
 });
 
+test.each([
+  '<Accordion title="Venue and travel plans">',
+  '<Accordion title="Itinerary" description="Venue and travel plans">',
+  '<Callout type="note" title="Venue and travel plans" collapsible defaultOpen={false}>',
+])('dragging across words in %s edits only those words', async (opening) => {
+  const tag = opening.startsWith('<Accordion') ? 'Accordion' : 'Callout';
+  const markdown = `${opening}\n\nMeet at the east gate.\n\n</${tag}>\n\nLast\n`;
+  await open(markdown);
+  await expect.element(page.getByText('Venue and travel plans')).toBeVisible();
+  await document.fonts.ready;
+  const box = boxOf('and travel');
+  const y = middle(box).y;
+  await drag({ x: box.left + 1, y }, { x: box.right - 1, y });
+  expect(String(getSelection())).toBe('and travel');
+  await userEvent.keyboard('{Delete}{Enter}');
+  expect(saved()).toBe(markdown.replace(' and travel', ''));
+  await expect.element(page.getByText('Meet at the east gate.')).not.toBeVisible();
+});
+
+test.each([
+  { released: 'left of the title', words: 'Venue and', at: () => ({ x: boxOf('Venue').left - 6 }) },
+  { released: 'above the title', words: 'Venue and', at: () => ({ y: boxOf('Venue').top - 6 }) },
+  { released: 'below the section', words: 'and travel plans', at: () => middle(boxOf('Last')) },
+])(
+  'a drag across a folded title, released $released, edits the words up to there',
+  async ({ words, at }) => {
+    const markdown =
+      '<Accordion title="Venue and travel plans">\n\nMeet at the east gate.\n\n</Accordion>\n\nLast\n';
+    await open(markdown);
+    await expect.element(page.getByText('Venue and travel plans')).toBeVisible();
+    await document.fonts.ready;
+    const and = boxOf('and');
+    const y = middle(and).y;
+    const x = words.startsWith('and') ? and.left + 1 : and.right - 1;
+    await drag({ x, y }, { x: boxOf('Venue').left + 1, y, ...at() });
+    await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveFocus();
+    expect(String(getSelection())).toBe(words);
+    await expect.element(page.getByText('Meet at the east gate.')).not.toBeVisible();
+    await userEvent.keyboard('{Delete}{Enter}');
+    expect(saved()).toBe(markdown.replace(words, '').replace('" ', '"').replace(' "', '"'));
+  },
+);
+
+test('a section still moves by its header after someone else removes the description being pressed', async () => {
+  await open(
+    '<Accordion title="Itinerary" description="Venue and travel plans">\n\nMeet at the east gate.\n\n</Accordion>\n\nLast\n',
+  );
+  await expect.element(page.getByText('Venue and travel plans')).toBeVisible();
+  const { x, y } = middle(boxOf('Venue'));
+  await commands.mouse([{ to: { x, y } }, 'down', { to: { x: x + 1, y } }]);
+  try {
+    await expect
+      .element(page.getByText('Venue and travel plans'))
+      .toHaveStyle({ userSelect: 'text' });
+    someoneElse((theirs) => {
+      const section: unknown = theirs.get(0);
+      assert(section instanceof Y.XmlElement);
+      section.setAttribute('props', { title: 'Itinerary' });
+      section.setAttribute('sourceDirty', true);
+    });
+    await expect.element(page.getByText('Venue and travel plans')).not.toBeInTheDocument();
+  } finally {
+    await commands.mouse(['up']);
+  }
+
+  const icon = component('Accordion').querySelector('.accordion-chevron');
+  assert(icon);
+  await drag(middle(icon.getBoundingClientRect()), endOf('Last'));
+  await vi.waitFor(() => expect(saved()).toMatch(/^Last\n\n<Accordion /));
+});
+
+test('a folded title whose press the browser cancels goes back to being unselectable', async () => {
+  await open('<Accordion title="Itinerary">\n\nMeet at the east gate.\n\n</Accordion>\n');
+  const title = page.getByText('Itinerary');
+  await expect.element(title).toHaveStyle({ userSelect: 'none' });
+  await commands.mouse([{ to: middle(boxOf('Itinerary')) }, 'down']);
+  try {
+    await expect.element(title).toHaveStyle({ userSelect: 'text' });
+    title.element().dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    await expect.element(title).toHaveStyle({ userSelect: 'none' });
+  } finally {
+    await commands.mouse(['up']);
+  }
+});
+
 test('a drag that starts beside a line of callout text selects the text, and one that starts on the icon moves the callout', async () => {
   await open(NOTE);
   const line = boxOf('Orchid.');

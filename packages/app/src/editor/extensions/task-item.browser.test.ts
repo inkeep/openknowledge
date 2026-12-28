@@ -99,6 +99,7 @@ test('tasks made plain bullets lose their boxes', () => {
 
   const boxed = [...editor.view.dom.querySelectorAll('li:has(> label > input) > div > p')];
   expect(boxed.map((text) => text.textContent)).toEqual([
+    'Deep linking',
     ...WITHIN_THE_APP,
     'app already installed',
   ]);

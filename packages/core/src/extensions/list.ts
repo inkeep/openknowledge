@@ -12,7 +12,12 @@ import {
   sinkListItem as pmSinkListItem,
   wrapInList as pmWrapInList,
 } from '@tiptap/pm/schema-list';
-import type { EditorState, Selection, Transaction } from '@tiptap/pm/state';
+import {
+  type EditorState,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { findWrapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 
@@ -30,10 +35,6 @@ function isBulletList(node: PmNode): boolean {
   return node.type.name === 'list' && !node.attrs.ordered;
 }
 
-function isOrderedList(node: PmNode): boolean {
-  return node.type.name === 'list' && !!node.attrs.ordered;
-}
-
 function hasTaskItems(node: PmNode): boolean {
   let found = false;
   node.forEach((child) => {
@@ -44,68 +45,51 @@ function hasTaskItems(node: PmNode): boolean {
   return found;
 }
 
+function withSelection(state: EditorState, from: number, to: number): EditorState {
+  const { doc } = state;
+  const selection = TextSelection.between(doc.resolve(from), doc.resolve(to));
+  return Object.create(state, { selection: { value: selection } });
+}
+
+function withoutTouchedLines(state: EditorState): EditorState {
+  const { $from, $to, empty } = state.selection;
+  const startsAtLineEnd = $from.parent.content.size > 0 && $from.pos === $from.end();
+  const endsAtLineStart = $to.parent.content.size > 0 && $to.pos === $to.start();
+  if (empty || (!startsAtLineEnd && !endsAtLineStart)) return state;
+  const from = startsAtLineEnd ? $from.after() : $from.pos;
+  const to = endsAtLineStart ? $to.before() : $to.pos;
+  return from === to ? withSelection(state, $from.pos, $from.pos) : withSelection(state, from, to);
+}
+
 function toggleListKind(
   state: EditorState,
   dispatch: ((tr: Transaction) => void) | undefined,
   listType: NodeType,
   itemType: NodeType,
-  predicate: (node: PmNode) => boolean,
-  listAttrs: Record<string, unknown>,
-  itemAttrsOverride?: Record<string, unknown> | null,
+  ordered: boolean,
 ): boolean {
-  const parentList = findParentNode((node) => node.type.name === 'list')(state.selection);
+  const list = findParentNode((node) => node.type === listType)(state.selection);
+  if (!list) return pmWrapInList(listType, { ordered })(state, dispatch);
 
-  if (parentList && predicate(parentList.node)) {
-    const { $from, $to } = state.selection;
-    const range = $from.blockRange($to);
-    if (!range) return false;
-    return pmLiftListItem(itemType)(state, dispatch);
-  }
-
-  if (parentList) {
-    if (!dispatch) return true;
-    const { tr } = state;
-    tr.setNodeMarkup(parentList.pos, undefined, {
-      ...parentList.node.attrs,
-      ...listAttrs,
-    });
-    if (itemAttrsOverride !== undefined) {
-      parentList.node.forEach((child, offset) => {
-        if (child.type.name === 'listItem') {
-          const itemPos = parentList.pos + 1 + offset;
-          tr.setNodeMarkup(itemPos, undefined, {
-            ...child.attrs,
-            ...itemAttrsOverride,
-          });
-        }
-      });
-    }
-    dispatch(tr);
-    return true;
-  }
-
-  const canWrap = pmWrapInList(listType, listAttrs)(state, undefined);
-  if (!canWrap) return false;
-  if (!dispatch) return true;
-
-  const result = pmWrapInList(listType, listAttrs)(state, (tr) => {
-    if (itemAttrsOverride) {
-      const mappedPos = tr.mapping.map(state.selection.$from.pos);
-      const $pos = tr.doc.resolve(mappedPos);
-      for (let d = $pos.depth; d > 0; d--) {
-        const node = $pos.node(d);
-        if (node.type.name === 'listItem') {
-          tr.setNodeMarkup($pos.before(d), undefined, {
-            ...node.attrs,
-            ...itemAttrsOverride,
-          });
-          break;
-        }
-      }
-    }
-    dispatch(tr);
+  const { $from, $to } = state.selection;
+  const listEnd = list.pos + list.node.nodeSize - 1;
+  const lines = $to.pos > listEnd ? withSelection(state, $from.pos, listEnd) : state;
+  const chosen = $from.blockRange(lines.selection.$to, (node) => node === list.node);
+  if (!chosen) return false;
+  const boxes: number[] = [];
+  list.node.forEach((item, offset, index) => {
+    const isChosen = index >= chosen.startIndex && index < chosen.endIndex;
+    if (isChosen && item.attrs.checked !== null) boxes.push(list.pos + 1 + offset);
   });
-  return result;
+
+  const sameKind = list.node.attrs.ordered === ordered;
+  if (sameKind && boxes.length === 0) return pmLiftListItem(itemType)(lines, dispatch);
+  if (!dispatch) return true;
+  const { tr } = state;
+  if (!sameKind) tr.setNodeAttribute(list.pos, 'ordered', ordered);
+  for (const box of boxes) tr.setNodeAttribute(box, 'checked', null);
+  dispatch(tr);
+  return true;
 }
 
 function withCheckboxes(tr: Transaction, items: readonly PmNode[], start: number): Transaction {
@@ -123,10 +107,10 @@ function toggleToDoList(
   listType: NodeType,
   itemType: NodeType,
 ): boolean {
-  const { $from, $to } = state.selection;
   const list = findParentNode((node) => node.type === listType)(state.selection);
 
   if (!list) {
+    const { $from, $to } = state.selection;
     const lines = $from.blockRange($to);
     return pmWrapInList(listType, { ordered: false })(
       state,
@@ -139,15 +123,15 @@ function toggleToDoList(
   }
 
   if (isBulletList(list.node) && hasTaskItems(list.node)) {
+    const { $from, $to } = state.selection;
     const selected = $from.blockRange($to, (node) => node === list.node);
-    if (selected) {
-      const items = list.node.children.slice(selected.startIndex, selected.endIndex);
-      if (items.some((item) => item.attrs.checked === null)) {
-        dispatch?.(withCheckboxes(state.tr, items, selected.start));
-        return true;
-      }
+    if (!selected) return false;
+    const items = list.node.children.slice(selected.startIndex, selected.endIndex);
+    if (items.every((item) => item.attrs.checked !== null)) {
+      return pmLiftListItem(itemType)(state, dispatch);
     }
-    return pmLiftListItem(itemType)(state, dispatch);
+    dispatch?.(withCheckboxes(state.tr, items, selected.start));
+    return true;
   }
 
   if (!dispatch) return true;
@@ -333,15 +317,7 @@ export const ListNode = Node.create({
           const listType = state.schema.nodes.list;
           const itemType = state.schema.nodes.listItem;
           if (!listType || !itemType) return false;
-          return toggleListKind(
-            state,
-            dispatch,
-            listType,
-            itemType,
-            (n) => isBulletList(n) && !hasTaskItems(n),
-            { ordered: false },
-            { checked: null },
-          );
+          return toggleListKind(withoutTouchedLines(state), dispatch, listType, itemType, false);
         },
       toggleOrderedList:
         () =>
@@ -349,15 +325,7 @@ export const ListNode = Node.create({
           const listType = state.schema.nodes.list;
           const itemType = state.schema.nodes.listItem;
           if (!listType || !itemType) return false;
-          return toggleListKind(
-            state,
-            dispatch,
-            listType,
-            itemType,
-            (n) => isOrderedList(n),
-            { ordered: true },
-            { checked: null },
-          );
+          return toggleListKind(withoutTouchedLines(state), dispatch, listType, itemType, true);
         },
       toggleTaskList:
         () =>
@@ -365,7 +333,7 @@ export const ListNode = Node.create({
           const listType = state.schema.nodes.list;
           const itemType = state.schema.nodes.listItem;
           if (!listType || !itemType) return false;
-          return toggleToDoList(state, dispatch, listType, itemType);
+          return toggleToDoList(withoutTouchedLines(state), dispatch, listType, itemType);
         },
     };
   },

@@ -4957,7 +4957,7 @@ html:not([data-color-theme]):not(.dark) [data-slot="kbd"] {
   user-select: text;
 }
 
-summary [data-inline-text-edit]:not([role="textbox"]) {
+summary [data-inline-text-edit]:not([role="textbox"], [data-pressed]) {
   cursor: pointer;
   user-select: none;
 }

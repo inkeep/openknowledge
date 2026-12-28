@@ -55,6 +55,20 @@ function leaveField(el: HTMLElement, editor: Editor): void {
   view.focus();
 }
 
+type InitialSelection = 'all' | { anchor: number; focus: number };
+
+function draggedWords(title: HTMLElement): InitialSelection | undefined {
+  const text = title.firstChild;
+  const selection = title.ownerDocument.getSelection();
+  if (!text || !selection?.focusNode || selection.anchorNode !== text) return undefined;
+  const { anchorOffset: anchor, focusNode, focusOffset } = selection;
+  const range = title.ownerDocument.createRange();
+  range.selectNodeContents(text);
+  const side = range.comparePoint(focusNode, focusOffset);
+  const focus = side < 0 ? 0 : side > 0 ? range.endOffset : focusOffset;
+  return anchor === focus ? undefined : { anchor, focus };
+}
+
 interface InlineTextEditProps {
   editor: Editor;
   value: string;
@@ -62,7 +76,7 @@ interface InlineTextEditProps {
   ariaLabel: string;
   className?: string;
   placeholder?: string;
-  selectAll?: boolean;
+  initialSelection?: InitialSelection;
   restoreWhenEmpty?: boolean;
   onDone?: () => void;
   findProp?: string;
@@ -75,7 +89,7 @@ export function InlineTextEdit({
   ariaLabel,
   className,
   placeholder,
-  selectAll,
+  initialSelection,
   restoreWhenEmpty,
   onDone,
   findProp,
@@ -93,10 +107,20 @@ export function InlineTextEdit({
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!selectAll || !el) return;
+    if (!initialSelection || !el) return;
     el.focus();
-    selectContents(el);
-  }, [selectAll]);
+    if (initialSelection === 'all') selectContents(el);
+    else if (el.firstChild) {
+      el.ownerDocument
+        .getSelection()
+        ?.setBaseAndExtent(
+          el.firstChild,
+          initialSelection.anchor,
+          el.firstChild,
+          initialSelection.focus,
+        );
+    }
+  }, [initialSelection]);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <input> cannot wrap or size to its text inside a component header, so the field is a plaintext-only contenteditable span
@@ -176,10 +200,10 @@ export function InlinePropText({
   restoreWhenEmpty,
 }: InlinePropTextProps) {
   const host = useJsxComponentHost();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<InitialSelection>();
   const shown = value || fallback || '';
   const updateTextProp = host?.updateTextProp;
-  if (editing && !updateTextProp) setEditing(false);
+  if (editing && !updateTextProp) setEditing(undefined);
   if (!host || !updateTextProp) {
     return shown ? (
       <span className={className} data-find-prop={propName}>
@@ -189,14 +213,38 @@ export function InlinePropText({
   }
   if (insideSummary && !editing) {
     return (
-      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click on the title toggles the <summary> natively, and only a pointer double click makes it a field, because a focusable control inside <summary> is a nested interactive control; the Properties panel is the keyboard path
+      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click on the title toggles the <summary> natively, and a double click or drag makes it a field, because a focusable control inside <summary> is a nested interactive control; the Properties panel is the keyboard path
       <span
         className={className}
         data-inline-text-edit=""
         data-placeholder={summaryPlaceholder ?? placeholder}
         data-find-prop={propName}
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || e.pointerType === 'touch') return;
+          const title = e.currentTarget;
+          title.toggleAttribute('data-pressed', true);
+          title.setPointerCapture(e.pointerId);
+          const wrapper = title.closest<HTMLElement>('[data-drag-handle]');
+          if (!wrapper?.draggable) return;
+          wrapper.draggable = false;
+          title.ownerDocument.addEventListener(
+            'lostpointercapture',
+            () => {
+              wrapper.draggable = true;
+            },
+            { once: true },
+          );
+        }}
+        onPointerCancel={(e) => e.currentTarget.removeAttribute('data-pressed')}
         onClick={(e) => {
-          if (e.detail === 1) editOnSecondClick(e.currentTarget, () => setEditing(true));
+          const words = draggedWords(e.currentTarget);
+          e.currentTarget.removeAttribute('data-pressed');
+          if (e.detail !== 1) return;
+          if (words) {
+            e.preventDefault();
+            setEditing(words);
+          } else editOnSecondClick(e.currentTarget, () => setEditing('all'));
         }}
       >
         {shown}
@@ -210,9 +258,9 @@ export function InlinePropText({
       ariaLabel={ariaLabel}
       className={className}
       placeholder={placeholder}
-      selectAll={editing}
+      initialSelection={editing}
       restoreWhenEmpty={restoreWhenEmpty}
-      onDone={() => setEditing(false)}
+      onDone={() => setEditing(undefined)}
       findProp={propName}
       onCommit={(next) => updateTextProp(propName, next)}
     />

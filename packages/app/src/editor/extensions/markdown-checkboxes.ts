@@ -5,10 +5,11 @@ import { i18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
 import { Extension } from '@tiptap/core';
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
+import { getFindReplaceState } from '../find-replace/tiptap-find-replace-extension';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { editsParagraphText } from './edits-paragraph-text';
 
@@ -229,6 +230,14 @@ function markdownCheckboxes(doc: PmNode, checkboxes: CheckboxView): DecorationSe
   return checkedMarkerIsLink ? DecorationSet.empty : DecorationSet.create(doc, decorations);
 }
 
+function revealMarkers(decorations: DecorationSet, from: number, to: number) {
+  const width = '[ ]'.length;
+  const overlapping = decorations
+    .find(Math.max(0, from - width), to)
+    .filter(({ from: start }) => start < to && start + width > from);
+  return decorations.remove(overlapping);
+}
+
 export const MarkdownCheckboxes = Extension.create({
   name: 'markdownCheckboxes',
 
@@ -268,18 +277,21 @@ export const MarkdownCheckboxes = Extension.create({
             return checkboxes.recoveringFocus && event.key === ' ';
           },
           decorations(state) {
-            const decorations = checkboxKey.getState(state)?.decorations;
-            const { $from, empty } = state.selection;
-            if (!decorations || !empty || $from.parent.type.name !== 'paragraph')
-              return decorations;
-            if ($from.node(-1)?.type.name === 'tableCell')
+            let decorations = checkboxKey.getState(state)?.decorations;
+            if (!decorations || decorations === DecorationSet.empty) return decorations;
+            const { matches, activeIndex } = getFindReplaceState(state);
+            const match = matches[activeIndex];
+            if (match?.target === 'text')
+              decorations = revealMarkers(decorations, match.from, match.to);
+            if (!(state.selection instanceof TextSelection)) return decorations;
+            const { $from, from, to, empty } = state.selection;
+            if (
+              empty &&
+              $from.parent.type.name === 'paragraph' &&
+              $from.node(-1)?.type.name === 'tableCell'
+            )
               return decorations.remove(decorations.find($from.start(), $from.end()));
-            const marker = decorations
-              .find($from.pos, $from.pos)
-              .find(({ from, to }) => from < $from.pos && $from.pos < to);
-            return marker
-              ? decorations.remove(decorations.find(marker.from, marker.to))
-              : decorations;
+            return revealMarkers(decorations, from, to);
           },
         },
         view(view) {

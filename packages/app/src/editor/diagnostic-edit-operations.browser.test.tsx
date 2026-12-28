@@ -169,14 +169,13 @@ test('a list wrap and a bold input rule are recorded with the geometry of their 
 
   expect(editor.view.dom.querySelector('ul li strong')?.textContent).toBe('bold');
   const listAndItemTokens = 4;
-  const rewrappedItemTokens = 2;
   expect(wrapped).toEqual([
     expect.objectContaining({
-      op: 'other',
+      op: 'insert',
       pos: 0,
-      length: rewrappedItemTokens,
-      inserted: listAndItemTokens + rewrappedItemTokens,
-      steps: 2,
+      length: 0,
+      inserted: listAndItemTokens,
+      steps: 1,
     }),
   ]);
   const listTextStart = 3;

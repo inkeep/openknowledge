@@ -252,7 +252,7 @@ export function Tabs({ id, children }: TabsProps) {
                   value={s.label}
                   ariaLabel={t`Tab label`}
                   className="tabs-strip-pill"
-                  selectAll
+                  initialSelection="all"
                   onDone={() => setRenaming(null)}
                   onCommit={(next) => tab.setTextProp('label', next)}
                 />
