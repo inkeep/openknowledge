@@ -613,6 +613,7 @@ export function AddPropertyRow({
   notice = null,
 }: AddPropertyRowProps) {
   const { t } = useLingui();
+  const label = escapeNameForDisplay(draft.name.trim()) || t`New property`;
   const errorIdBase = useId();
   const errorId = draft.error ? `add-property-error-${errorIdBase}` : undefined;
   const valueInvalid = draft.error !== null && draft.errorField === 'value';
@@ -639,7 +640,7 @@ export function AddPropertyRow({
     >
       <div className={PROPERTY_ROW_LINE_CLASS}>
         <TypeIconButton
-          keyName="__add__"
+          keyName={label}
           type={draft.type}
           onChangeType={onChangeType}
           finalFocus={restoreNameFocus}
@@ -667,7 +668,7 @@ export function AddPropertyRow({
           onBlur={() => setHoldsTypedValue(false)}
         >
           <Widget
-            keyName="__add__"
+            keyName={label}
             value={draft.value}
             widgetType={draft.type}
             path={ADD_ROW_PATH}
@@ -676,7 +677,10 @@ export function AddPropertyRow({
               onChangeValue(next);
             }}
             onSubmit={onCommit}
-            onClear={() => onChangeValue(null)}
+            onClear={() => {
+              setHoldsTypedValue(false);
+              onChangeValue(null);
+            }}
             invalid={valueInvalid}
             describedBy={valueInvalid ? errorId : undefined}
           />
@@ -752,11 +756,11 @@ function Widget({
   invalid,
   describedBy,
 }: WidgetProps) {
-  if (keyName === 'icon') {
+  if (!onSubmit && keyName === 'icon') {
     const str = typeof value === 'string' ? value : '';
     return <PageIconWidget keyName={keyName} value={str} readOnly={readOnly} onCommit={onCommit} />;
   }
-  if (keyName === 'cover' || keyName === 'banner') {
+  if (!onSubmit && (keyName === 'cover' || keyName === 'banner')) {
     const str = typeof value === 'string' ? value : '';
     return (
       <PageCoverWidget

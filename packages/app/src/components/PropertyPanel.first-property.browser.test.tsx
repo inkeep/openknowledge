@@ -143,7 +143,7 @@ async function typeFirstProperty(name: string, value: string) {
     name: 'New property name',
   });
   await userEvent.type(page.getByRole('textbox', { name: 'New property name', exact: true }), name);
-  await userEvent.type(page.getByRole('textbox', { name: '__add__ value', exact: true }), value);
+  await userEvent.type(page.getByRole('textbox', { name: `${name} value`, exact: true }), value);
   await userEvent.keyboard('{Enter}');
   return nameInput;
 }
@@ -262,10 +262,7 @@ describe('adding the first property while the brain has not acknowledged the pag
     await typeFirstProperty('status', 'draft');
     await waitFor(() => expect(screen.getByText(WAIT_MESSAGE)).toBeInTheDocument());
 
-    const valueInput = document.querySelector<HTMLElement>(
-      '[data-testid="text-widget"][data-key="__add__"]',
-    );
-    if (valueInput === null) throw new Error('the new property value field did not render');
+    const valueInput = screen.getByRole('textbox', { name: 'status value' });
     await userEvent.type(valueInput, 's');
     await userEvent.tab();
     act(() => brain.acknowledge());

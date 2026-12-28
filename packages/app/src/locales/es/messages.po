@@ -10445,6 +10445,9 @@ msgstr "Las personas nuevas de <0>{domain}</0> necesitarán una invitación para
 msgid "New people join {workspaceName} as members."
 msgstr "Las personas nuevas se unen a {workspaceName} como miembros."
 
+msgid "New property"
+msgstr "Nueva propiedad"
+
 msgid "New property name"
 msgstr "Nombre de la propiedad nueva"
 
@@ -19644,6 +19647,9 @@ msgstr "Escribe una fecha como {example}."
 
 msgid "Write a handbook"
 msgstr "Escribir un manual"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "Escribe un número como 1234.56 o 1234,56."
 
 msgid "Write a reply"
 msgstr "Escribe una respuesta"

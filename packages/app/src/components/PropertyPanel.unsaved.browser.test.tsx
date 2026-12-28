@@ -54,7 +54,7 @@ describe('a property you have typed and not saved', () => {
     await expect.element(item(0).getByText('B', { exact: true })).toBeVisible();
     await expect.element(newName(item(0))).not.toBeInTheDocument();
     await expect.element(newName(item(1))).toHaveValue('draft');
-    await newValue(item(1)).fill('three');
+    await newValue(item(1), 'draft').fill('three');
     await userEvent.keyboard('{Enter}');
     await expect
       .poll(source)
@@ -107,7 +107,7 @@ describe('a property you have typed and not saved', () => {
     await expect.element(item(0).getByText('B', { exact: true })).toBeVisible();
     await expect.element(newName(item(0))).not.toBeInTheDocument();
     await expect.element(newName(item(1))).toHaveValue('draft');
-    await newValue(item(1)).fill('three');
+    await newValue(item(1), 'draft').fill('three');
     await userEvent.keyboard('{Enter}');
     await expect.poll(source).toBe(saved);
   });

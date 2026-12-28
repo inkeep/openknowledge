@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { parseFromInput } from './PropertyWidgets';
+import { coerceValue, parseFromInput, parseNumberInput } from './PropertyWidgets';
 
 describe('PropertyWidgets — parseFromInput', () => {
   test('ISO 8601 date round-trips losslessly via local-time format', () => {
@@ -86,5 +86,117 @@ describe('PropertyWidgets — parseFromInput', () => {
 
   test('returns undefined on browser-loose formats not in the explicit set (avoids drift)', () => {
     expect(parseFromInput('2026/04/24')).toBeUndefined();
+  });
+});
+
+describe('PropertyWidgets — parseNumberInput', () => {
+  test.each([
+    ['32,45', 32.45],
+    ['0,125', 0.125],
+    [',5', 0.5],
+    ['−42.75', -42.75],
+    ['–42,75', -42.75],
+    ['− 42,75', -42.75],
+    ['\u200e-42.75', -42.75],
+    ['12 (gross)', 12],
+    ['-€12', -12],
+    ['€ −12', -12],
+    ['€ 12', 12],
+    ['€.50', 0.5],
+    ['1.250,00 €', 1250],
+    ['12 %', 12],
+    ['12,345.67 USD', 12345.67],
+    ['42,50 zł', 42.5],
+    ['R$ 1.234,56', 1234.56],
+    ['Rs.500', 500],
+    ['US$ -1,234.50', -1234.5],
+    ['- EUR 5', -5],
+    ['Total: $1,234.56', 1234.56],
+    ['12 kg', 12],
+    ['50 m²', 50],
+    ['5 each', 5],
+    ['1,234.56', 1234.56],
+    ['1.234,56', 1234.56],
+    ['1\u202f234,56', 1234.56],
+    ['1 234,56', 1234.56],
+    ['1 234 567,8', 1234567.8],
+    ["1'234.50", 1234.5],
+    ['1,234,567', 1234567],
+    ['1.234.567,8', 1234567.8],
+    ['12,34,567.89', 1234567.89],
+    ['1.234', 1.234],
+    ['5.275', 5.275],
+    ['1e5', 100000],
+    ['1,25e3', 1250],
+    ['6.022e23', 6.022e23],
+    ['+4', 4],
+    ['.5', 0.5],
+    ['٣٢٫٤٥', 32.45],
+    ['٫٥', 0.5],
+    ['३२.४५', 32.45],
+    ['１２３．４５', 123.45],
+    ['  7  ', 7],
+    ['', null],
+  ])('reads %j as %j', (input, expected) => {
+    expect(parseNumberInput(input, false)).toBe(expected);
+  });
+
+  test('a lone comma before three digits follows the decimal sign of the computer', () => {
+    expect(parseNumberInput('1,234', false)).toBe(1234);
+    expect(parseNumberInput('1,234', true)).toBe(1.234);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const oneAndAHalf = vi.spyOn(Number.prototype, 'toLocaleString');
+    oneAndAHalf.mockReturnValue('1.5');
+    expect(parseNumberInput('1,234')).toBe(1234);
+    oneAndAHalf.mockReturnValue('1,5');
+    expect(parseNumberInput('1,234')).toBe(1.234);
+  });
+
+  test.each([
+    '-',
+    ',',
+    'twelve',
+    '(35.50)',
+    '€ (35.50)',
+    '(-) 42.75',
+    'Tax (12)',
+    '(12) pcs',
+    'A-12',
+    '1€50',
+    '10–20',
+    '42.75-',
+    '3/4',
+    '12\t34',
+    '3 4',
+    '2024 150',
+    '12.3 456',
+    '42¹',
+    '²42',
+    '10⁶',
+    '2.5e',
+    '2.5e+',
+    '1.2.3',
+    '1,23.456,7',
+    '1.23,456',
+    '12345678901234567890',
+    '9007199254740993.0',
+    '1e500',
+  ])('does not read %j', (input) => {
+    expect(parseNumberInput(input, false)).toBeUndefined();
+  });
+});
+
+describe('PropertyWidgets — a text whose type becomes Number', () => {
+  test.each([
+    ['32,45', 32.45],
+    ['−42.75', -42.75],
+    ['£35.50', 35.5],
+    ['12 of 34', 12],
+    ['Infinity', 0],
+    ['none', 0],
+  ])('%j becomes %d', (text, number) => {
+    expect(coerceValue(text, 'number')).toBe(number);
   });
 });

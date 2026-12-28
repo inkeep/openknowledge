@@ -20,10 +20,10 @@ async function startDraft(
   await openAddRow(form);
   const name = page.getByRole('textbox', { name: 'New property name', exact: true });
   await userEvent.type(name, 'due');
-  await userEvent.click(page.getByRole('button', { name: '__add__ type: Text. Click to change.' }));
+  await userEvent.click(page.getByRole('button', { name: 'due type: Text. Click to change.' }));
   await userEvent.click(page.getByRole('menuitemradio', { name: typeLabel }));
   await expect.element(name).toHaveFocus();
-  const value = page.getByRole(role, { name: '__add__ value', exact: true });
+  const value = page.getByRole(role, { name: 'due value', exact: true });
   await userEvent.clear(value);
   await expect.element(value).toHaveFocus();
   return { name, value };
@@ -55,7 +55,7 @@ describe('a new property whose value you clear', () => {
       await expect.element(name).not.toHaveAttribute('aria-invalid');
 
       await userEvent.click(name);
-      await expect.element(value).toHaveValue(role === 'spinbutton' ? null : '');
+      await expect.element(value).toHaveValue('');
       await expect.element(page.getByTestId('add-property-commit')).toBeDisabled();
       await userEvent.keyboard('{Enter}');
       await expect.element(page.getByText('Value is required')).toBeVisible();
@@ -97,9 +97,7 @@ test.each(['panel', 'nested'] as const)(
     await value.fill('tomorrow');
     await userEvent.click(name);
 
-    await userEvent.click(
-      page.getByRole('button', { name: '__add__ type: Date. Click to change.' }),
-    );
+    await userEvent.click(page.getByRole('button', { name: 'due type: Date. Click to change.' }));
     await userEvent.click(page.getByRole('menuitemradio', { name: 'Date' }));
     await expect.element(page.getByTestId('type-picker-menu')).not.toBeInTheDocument();
     await expect.element(name).toHaveFocus();
@@ -117,16 +115,14 @@ describe('the error of a new property', () => {
 
     await openAddRow('nested', 'meta');
     await userEvent.type(addRow(0).getByRole('textbox', { name: 'New property name' }), 'version');
-    await userEvent.type(addRow(0).getByRole('textbox', { name: '__add__ value' }), 'x');
+    await userEvent.type(addRow(0).getByRole('textbox', { name: 'version value' }), 'x');
     await userEvent.keyboard('{Enter}');
     await expect.element(addRow(0).getByText('Property "version" already exists')).toBeVisible();
 
     await openAddRow('nested', 'more');
     const second = addRow(1);
     await userEvent.type(second.getByRole('textbox', { name: 'New property name' }), 'due');
-    await userEvent.click(
-      second.getByRole('button', { name: '__add__ type: Text. Click to change.' }),
-    );
+    await userEvent.click(second.getByRole('button', { name: 'due type: Text. Click to change.' }));
     const typePicker = page.getByTestId('type-picker-menu');
     await expect.element(typePicker).toBeVisible();
     const popup = typePicker.element();
@@ -135,7 +131,7 @@ describe('the error of a new property', () => {
     await expect.element(typePicker).toHaveAttribute('data-closed');
     const closingAnimations = popup.getAnimations();
     expect(closingAnimations).not.toHaveLength(0);
-    const value = second.getByRole('spinbutton', { name: '__add__ value' });
+    const value = second.getByRole('spinbutton', { name: 'due value' });
     await expect.element(value).toBeVisible();
     value.element().addEventListener(
       'focus',
@@ -161,13 +157,13 @@ describe('the error of a new property', () => {
     const name = page.getByRole('textbox', { name: 'New property name', exact: true });
     await userEvent.type(name, 'labels');
     await userEvent.click(
-      page.getByRole('button', { name: '__add__ type: Text. Click to change.' }),
+      page.getByRole('button', { name: 'labels type: Text. Click to change.' }),
     );
     await userEvent.click(page.getByRole('menuitemradio', { name: 'List' }));
     await expect.element(name).toHaveFocus();
     await userEvent.keyboard('{Enter}');
 
-    const entry = page.getByRole('textbox', { name: '__add__ value', exact: true });
+    const entry = page.getByRole('textbox', { name: 'labels value', exact: true });
     await expect.element(page.getByText('Value is required')).toBeVisible();
     await expect.element(entry).toHaveAttribute('aria-invalid', 'true');
     expect(describedText(entry.element())).toBe('Value is required');

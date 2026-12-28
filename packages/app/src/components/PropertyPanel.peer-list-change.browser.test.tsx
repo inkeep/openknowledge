@@ -189,7 +189,7 @@ describe('PropertyPanel — a drag in a list that someone else changes meanwhile
 describe('PropertyPanel — text typed for a list item that someone else replaces', () => {
   test.for([
     { name: 'role', saved: 'writer', other: 'critic', typed: 'editor', now: 'editor' },
-    { name: 'count', saved: 1, other: 2, typed: 42, now: 42, role: 'spinbutton' as const },
+    { name: 'count', saved: 1, other: 2, typed: '42', now: 42, role: 'spinbutton' as const },
     {
       name: 'due',
       saved: '2026-01-05',
@@ -226,6 +226,24 @@ describe('PropertyPanel — text typed for a list item that someone else replace
     },
   );
 
+  test('correcting an invalid number still checks the item where typing began', async () => {
+    const { readItems, peerWrites } = renderList([{ ...A, count: 1 }, B]);
+    const input = field(1, 'count', 'spinbutton');
+    await input.fill('32 or 33');
+    const live = [{ ...C, count: 2 }, B];
+    peerWrites(live);
+    await expect.poll(shownNames).toEqual(['C', 'B']);
+    await userEvent.keyboard('{Enter}');
+    expect(input.element()).toBeInvalid();
+
+    await input.fill('32');
+    await field(2, 'name').click();
+
+    expect(readItems()).toEqual(live);
+    await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
+    expect(input.element()).toHaveValue('32');
+  });
+
   test('a new name for a property stays with the reason, and Enter saves it but leaving the field does not', async () => {
     const { readItems, peerWrites } = renderList([A, B]);
     await item(1).getByRole('button', { name: 'name', exact: true }).click();
@@ -251,7 +269,7 @@ describe('PropertyPanel — text typed for a list item that someone else replace
     const { readItems, peerWrites } = renderList([A, B]);
     await button('Add property to items[0]').click();
     await page.getByTestId('add-property-name-input').fill('role');
-    await page.getByRole('textbox', { name: '__add__ value', exact: true }).fill('editor');
+    await page.getByRole('textbox', { name: 'role value', exact: true }).fill('editor');
 
     peerWrites([C, B]);
     await expect.poll(shownNames).toEqual(['C', 'B']);

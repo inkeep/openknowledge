@@ -194,6 +194,64 @@ export function TextWidget({
   );
 }
 
+const NATIVE_DIGITS = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹०१२३४५६७८९০১২৩৪৫৬৭৮৯';
+const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const RAISED_DIGITS = '\u2070\u00b9\u00b2\u00b3\u2074-\u2079';
+const RAISED_IN_UNIT = new RegExp(`(?<=\\p{L})[${RAISED_DIGITS}]`, 'gu');
+const RAISED = new RegExp(`[${RAISED_DIGITS}]`, 'g');
+const BESIDE_THE_NUMBER = String.raw`(?:[^\d.,^(-]|(?<=\p{L})[.,])*`;
+const ONE_NUMBER = new RegExp(
+  String.raw`^${BESIDE_THE_NUMBER}(?:(?<!\p{L})(-)${BESIDE_THE_NUMBER})?([.,]?\d(?:.*?\d)??)(e[+-]?\d+)?(?!e(?!\p{L}))[^\d+-]*$`,
+  'isu',
+);
+const GROUPS_SET_APART = /^\d{1,3}(?:[ '’٬]\d{3})+(?!\d)/;
+const PLAIN_NUMBER = /^(?:\d+\.?\d*|\.\d+)$/;
+const GROUPED_DIGITS = /^(?:\d+|\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3})?$/;
+
+function decimalSignIn(text: string, isDecimalComma: boolean): string | undefined {
+  const signs = text.match(/[.,]/g) ?? [];
+  const last = signs.at(-1);
+  if (signs.length === 1)
+    return !isDecimalComma && /^[1-9]\d{0,2},\d{3}$/.test(text) ? undefined : last;
+  return signs.every((sign) => sign === last) ? undefined : last;
+}
+
+export function parseNumberInput(
+  input: string,
+  isDecimalComma = (1.5).toLocaleString().includes(','),
+): number | null | undefined {
+  const text = input
+    .replace(RAISED_IN_UNIT, '')
+    .replace(RAISED, '^$&')
+    .normalize('NFKC')
+    .replace(DIRECTION_MARKS, '')
+    .replace(/[٠-٩۰-۹०-९০-৯]/g, (digit) => String(NATIVE_DIGITS.indexOf(digit) % 10))
+    .replace(/٫/g, '.')
+    .replace(/[−–]/g, '-')
+    .trim();
+  if (text === '') return null;
+  const [, minus = '', entered, exponent = ''] = ONE_NUMBER.exec(text) ?? [];
+  if (entered === undefined) return undefined;
+  const digits = entered.replace(GROUPS_SET_APART, (groups) => groups.replace(/\D/g, ''));
+  let written = digits;
+  if (!PLAIN_NUMBER.test(digits)) {
+    const decimal = decimalSignIn(digits, isDecimalComma);
+    const [whole = '', fraction = '', ...rest] = decimal ? digits.split(decimal) : [digits];
+    const isRead = GROUPED_DIGITS.test(whole) && /^\d*$/.test(fraction);
+    if (!isRead || rest.length > 0) return undefined;
+    written = whole.replace(/[.,]/g, '') + (fraction && `.${fraction}`);
+  }
+  const number = Number(minus + written + exponent);
+  const losesDigits = /^\d+(?:\.0*)?$/.test(written + exponent) && !Number.isSafeInteger(number);
+  return Number.isFinite(number) && !losesDigits ? number : undefined;
+}
+
+function stepNumber(value: number, delta: number) {
+  const [mantissa = '', exponent = '0'] = String(value).split('e');
+  const places = (mantissa.split('.')[1]?.length ?? 0) - Number(exponent);
+  return String(Number((value + delta).toFixed(Math.min(Math.max(places, 0), 100))));
+}
+
 export function NumberWidget({
   keyName,
   value,
@@ -205,33 +263,94 @@ export function NumberWidget({
   describedBy,
 }: Omit<CommonWidgetProps<number>, 'value'> & ClearableWidgetProps & { value: number | null }) {
   const { t } = useLingui();
+  const hintId = useId();
+  const prior = useRef<number | null>(null);
+  const [rejected, setRejected] = useState(false);
   const shown = value === null ? '' : String(value);
   const { field } = usePropertyDraft(
     shown,
     (text, begunAt) => {
-      if (text.trim() === '') return onClear?.();
-      const next = Number.parseFloat(text);
-      return Number.isFinite(next) && next !== value ? onCommit(next, begunAt) : undefined;
+      const next = parseNumberInput(text);
+      if (next === null) return onClear?.();
+      if (next !== undefined && next !== value) return onCommit(next, begunAt);
     },
     onSubmit &&
       ((text) => {
-        const next = text.trim() === '' ? null : Number.parseFloat(text);
-        if (next !== null && next !== value) onCommit(next);
-        onSubmit(next);
+        const parsed = text === shown ? value : parseNumberInput(text);
+        if (parsed === undefined) return;
+        if (parsed !== null && parsed !== value) onCommit(parsed);
+        onSubmit(parsed);
       }),
   );
+  const parsed = field.value === shown ? value : parseNumberInput(field.value);
+  function reject() {
+    if (onClear && value !== null) prior.current = value;
+    onClear?.();
+    setRejected(true);
+  }
   return (
-    <Input
-      data-testid="number-widget"
-      data-key={keyName}
-      type="number"
-      {...field}
-      readOnly={readOnly}
-      aria-label={t`${keyName} value`}
-      aria-invalid={invalid ? true : undefined}
-      aria-describedby={describedBy}
-      className={PLAIN_FIELD_CLASS}
-    />
+    <>
+      <Input
+        data-testid="number-widget"
+        data-key={keyName}
+        type="text"
+        role="spinbutton"
+        {...field}
+        readOnly={readOnly}
+        aria-label={t`${keyName} value`}
+        aria-valuenow={parsed ?? undefined}
+        aria-invalid={rejected || invalid ? true : undefined}
+        aria-describedby={`${rejected ? hintId : ''} ${describedBy ?? ''}`.trim() || undefined}
+        onBlur={parsed === undefined ? reject : field.onBlur}
+        onChange={(e) => {
+          setRejected(false);
+          if (!e.target.value.trim()) prior.current = null;
+          field.onChange(e);
+        }}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData('text/plain');
+          if (readOnly || !/[\r\n]/.test(pasted)) return;
+          e.preventDefault();
+          const input = e.currentTarget;
+          const { selectionStart, selectionEnd } = input;
+          input.setRangeText(
+            pasted.trim().replace(/[\r\n]+/g, '\t'),
+            selectionStart ?? 0,
+            selectionEnd ?? input.value.length,
+            'end',
+          );
+          input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        }}
+        onKeyDown={(e) => {
+          if (readOnly) return;
+          if (e.key === 'Escape') {
+            setRejected(false);
+            if (value === null && prior.current !== null) onCommit(prior.current);
+          }
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (parsed === undefined) return;
+            const input = e.currentTarget;
+            input.setRangeText(
+              stepNumber(parsed ?? 0, e.key === 'ArrowUp' ? 1 : -1),
+              0,
+              input.value.length,
+              'end',
+            );
+            input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          } else if (e.key === 'Enter' && parsed === undefined) {
+            e.preventDefault();
+            reject();
+          } else field.onKeyDown(e);
+        }}
+        className={cn(PLAIN_FIELD_CLASS, 'aria-invalid:text-destructive')}
+      />
+      {rejected && (
+        <div id={hintId} role="alert" className="px-2 pt-0.5 text-xs text-destructive">
+          {t`Write a number like 1234.56 or 1234,56.`}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -513,7 +632,7 @@ export function ListWidget({
   describedBy,
 }: CommonWidgetProps<string[]> & { readonly unsaved?: boolean }) {
   const { t } = useLingui();
-  const isTagsField = keyName === 'tags';
+  const isTagsField = !unsaved && keyName === 'tags';
   const isInvalidTag = (text: string) => isTagsField && !isValidFrontmatterTagValue(text.trim());
   const { field, isDrafting, isRefused, save, renew } = usePropertyDraft('', (text, begunAt) => {
     const trimmed = text.trim();
@@ -785,8 +904,8 @@ export function coerceValue(value: FrontmatterValue, target: FrontmatterType): F
       if (typeof value === 'object' && value !== null) return 0;
       const head = Array.isArray(value) ? value[0] : value;
       const candidate = typeof head === 'string' ? head : head == null ? '' : String(head);
-      const parsed = Number.parseFloat(candidate);
-      return Number.isFinite(parsed) ? parsed : 0;
+      const leading = Number.parseFloat(candidate);
+      return parseNumberInput(candidate) ?? (Number.isFinite(leading) ? leading : 0);
     }
     case 'boolean': {
       if (typeof value === 'boolean') return value;

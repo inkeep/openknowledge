@@ -61,6 +61,10 @@ function renderRow(overrides: Partial<AddDraft> = {}) {
 describe('AddPropertyRow — typing target stays focused after type change (PropertyPanel consumer)', () => {
   test('after picking each type, the next keystrokes reach the name input', async () => {
     renderRow();
+    expect(typePicker.element()).toHaveAccessibleName(/^New property type:/);
+    await expect
+      .element(page.getByTestId('text-widget'))
+      .toHaveAccessibleName('New property value');
     for (const [picked, [type, label]] of typeChoices.entries()) {
       await expect.element(nameInput).toHaveFocus();
       await typePicker.click();
@@ -70,7 +74,13 @@ describe('AddPropertyRow — typing target stays focused after type change (Prop
       await expect.element(page.getByTestId('type-picker-menu')).not.toBeInTheDocument();
       await expect.element(nameInput).toHaveFocus();
       await userEvent.keyboard('n');
-      await expect.element(nameInput).toHaveValue('n'.repeat(picked + 1));
+      const name = 'n'.repeat(picked + 1);
+      await expect.element(nameInput).toHaveValue(name);
+      const role = type === 'number' ? 'spinbutton' : type === 'boolean' ? 'checkbox' : 'textbox';
+      await expect
+        .element(page.getByRole(role, { name: `${name} value`, exact: true }))
+        .toBeVisible();
+      expect(typePicker.element()).toHaveAccessibleName(`${name} type: ${label}. Click to change.`);
     }
   });
 });
@@ -130,6 +140,35 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     expect(onCommit.mock.calls).toEqual([[42]]);
   });
 
+  test('stepping up from an empty number enables Add', async () => {
+    renderRow({ name: 'cost', type: 'number', value: 0 });
+    const input = page.getByRole('spinbutton');
+    await userEvent.clear(input);
+    await nameInput.click();
+    expect(addButton.element()).toBeDisabled();
+
+    await input.click();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(input.element()).toHaveValue('1');
+    expect(addButton.element()).toBeEnabled();
+  });
+
+  test('a rejected number blocks Add until the value is corrected', async () => {
+    const { onCommit } = renderRow({ name: 'cost', type: 'number', value: 0 });
+    const input = page.getByRole('spinbutton');
+    await userEvent.clear(input);
+    await userEvent.keyboard('3 or 4');
+    await userEvent.keyboard('{Enter}');
+    expect(input.element()).toHaveValue('3 or 4');
+    expect(input.element()).toBeInvalid();
+    expect(addButton.element()).toBeDisabled();
+    expect(onCommit).not.toHaveBeenCalled();
+
+    await input.fill('−3,25');
+    await userEvent.keyboard('{Enter}');
+    expect(onCommit.mock.calls).toEqual([[-3.25]]);
+  });
+
   test('Enter in the VALUE field commits the property (date) with a valid parsed date', async () => {
     const { onCommit } = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
     const input = page.getByTestId('date-widget').getByRole('textbox');
@@ -181,6 +220,15 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     await userEvent.keyboard('{Escape}');
     await expect.element(input).toHaveValue('Jan 15, 2026');
     await expect.element(addButton).toBeEnabled();
+  });
+
+  test('the button and calendar use the latest name of the new date', async () => {
+    renderRow({ name: 'Start', type: 'date', value: '2026-01-15' });
+    await nameInput.fill('End');
+    const picker = page.getByTestId('date-widget').getByRole('button');
+    expect(picker.element()).toHaveAccessibleName('Open date picker for End');
+    await picker.click();
+    await expect.element(page.getByRole('dialog')).toHaveAccessibleName('End');
   });
 
   test.each([

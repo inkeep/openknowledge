@@ -31,7 +31,7 @@ test('a new property whose name the page already uses is refused, and the value 
   const { source } = openProperties(before);
   await button(page, 'Add property').click();
   await newName(page).fill('title');
-  await newValue(page).fill('B');
+  await newValue(page, 'title').fill('B');
   await userEvent.keyboard('{Enter}');
 
   await expect.element(page.getByText('Property "title" already exists')).toBeVisible();
@@ -53,13 +53,13 @@ describe('a property inside another', () => {
     await button(page, 'Add property to metadata').click();
     await newName(page).fill('license');
     await userEvent.tab();
-    await expect.element(newValue(page)).toHaveFocus();
+    await expect.element(newValue(page, 'license')).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await expect.element(page.getByText('Value is required')).toBeVisible();
     expect(shownProperties()).toEqual(['metadata', 'version', 'author']);
     expect(source()).toBe(METADATA);
 
-    await newValue(page).fill('MIT');
+    await newValue(page, 'license').fill('MIT');
     await userEvent.keyboard('{Enter}');
 
     await expect
@@ -71,8 +71,8 @@ describe('a property inside another', () => {
     const { source } = openProperties(METADATA);
     await button(page, 'Add property to metadata').click();
     await newName(page).fill('license');
-    await newValue(page).fill('MIT');
-    await expect.element(newValue(page)).toHaveFocus();
+    await newValue(page, 'license').fill('MIT');
+    await expect.element(newValue(page, 'license')).toHaveFocus();
     await button(page, 'Add').click();
 
     await expect
@@ -84,7 +84,7 @@ describe('a property inside another', () => {
     const { source } = openProperties(METADATA);
     await button(page, 'Add property to metadata').click();
     await newName(page).fill('version');
-    await newValue(page).fill('whatever');
+    await newValue(page, 'version').fill('whatever');
     await userEvent.tab();
     await button(page, 'Add').click();
 
@@ -231,10 +231,10 @@ describe('PropertyPanel — where the keyboard goes', () => {
   test('after the only entry of a new list that is not saved yet, it moves to Cancel', async () => {
     openProperties('---\nowner: Ana\n---\n');
     await button(page, 'Add property').click();
-    await page.getByRole('button', { name: /^__add__ type/ }).click();
+    await page.getByRole('button', { name: /^New property type/ }).click();
     await page.getByRole('menuitemradio', { name: 'List' }).click();
     await newName(page).fill('labels');
-    await newValue(page).fill('a');
+    await newValue(page, 'labels').fill('a');
     await userEvent.keyboard('{Enter}');
     await expect.element(button(page, 'Add')).toBeEnabled();
 
@@ -287,7 +287,7 @@ describe('PropertyPanel — where the keyboard goes', () => {
         make: async () => {
           await button(page, 'Add property').click();
           await newName(page).fill('due');
-          await newValue(page).fill('soon');
+          await newValue(page, 'due').fill('soon');
           await userEvent.keyboard('{Enter}');
         },
         saved: { owner: 'Ana', due: 'soon' },

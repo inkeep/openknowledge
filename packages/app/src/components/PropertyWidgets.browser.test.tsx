@@ -358,7 +358,7 @@ describe('a property field that you leave without a change', () => {
     view.rerender(field(2));
     await leaveField();
 
-    await expect.element(input).toHaveValue(2);
+    await expect.element(input).toHaveValue('2');
     expect(commits).toEqual([]);
   });
 
@@ -381,6 +381,83 @@ describe('a property field that you leave without a change', () => {
 });
 
 describe('a property field that you change', () => {
+  test('a decimal comma and a printed minus survive a number edit', async () => {
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="balance" value={7} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'balance value' });
+    await input.click();
+    await userEvent.clear(input);
+    await userEvent.keyboard('18,25');
+    await leaveField();
+    expect(commits).toEqual([18.25]);
+
+    await input.fill('−9.5');
+    await userEvent.keyboard('{ArrowUp}');
+    expect(input.element()).toHaveAttribute('aria-valuenow', '-8.5');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(commits).toEqual([18.25, -9.5]);
+  });
+
+  test('a pasted line break ends the number, and what one types next stands behind it', async () => {
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="cost" value={5} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'cost value' });
+    const paste = (text: string) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      act(() => {
+        input
+          .element()
+          .dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+          );
+      });
+    };
+
+    await userEvent.clear(input);
+    paste('12\n345');
+    await leaveField();
+    expect(input.element()).toBeInvalid();
+    expect(commits).toEqual([]);
+
+    await userEvent.clear(input);
+    await userEvent.keyboard('3');
+    paste('2\r\n');
+    await userEvent.keyboard(',45');
+    await leaveField();
+    expect(commits).toEqual([32.45]);
+  });
+
+  test('an entry that is no number stays for correction and leaves the saved one alone', async () => {
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="cost" value={5} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'cost value' });
+    for (const text of ['8 or 9', '12345678901234567891']) {
+      await userEvent.clear(input);
+      await userEvent.keyboard(text);
+      await leaveField();
+      expect(input.element()).toHaveValue(text);
+      expect(input.element()).toBeInvalid();
+      expect(input.element()).toHaveAccessibleDescription(/number/i);
+      expect(commits).toEqual([]);
+    }
+    await input.fill('8.25 kg');
+    await leaveField();
+    expect(commits).toEqual([8.25]);
+  });
+
   test('a number changed back to its value at focus time is saved', async () => {
     const commits: number[] = [];
     const field = (value: number) => (
@@ -409,7 +486,7 @@ describe('a property field that you change', () => {
     await userEvent.clear(input);
     await leaveField();
 
-    await expect.element(input).toHaveValue(7);
+    await expect.element(input).toHaveValue('7');
     expect(commits).toEqual([]);
   });
 

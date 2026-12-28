@@ -10447,6 +10447,9 @@ msgstr "Новым пользователям из домена <0>{domain}</0> 
 msgid "New people join {workspaceName} as members."
 msgstr "Новые пользователи присоединятся к {workspaceName} как участники."
 
+msgid "New property"
+msgstr "Новое свойство"
+
 msgid "New property name"
 msgstr "Название нового свойства"
 
@@ -19646,6 +19649,9 @@ msgstr "Введите дату в таком виде: {example}."
 
 msgid "Write a handbook"
 msgstr "Написать справочник"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "Введите число, например 1234,56 или 1234.56."
 
 msgid "Write a reply"
 msgstr "Написать ответ"

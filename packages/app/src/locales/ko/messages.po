@@ -10445,6 +10445,9 @@ msgstr "<0>{domain}</0>의 새 사용자는 참여하려면 초대가 필요합�
 msgid "New people join {workspaceName} as members."
 msgstr "새로 참여하는 사람은 {workspaceName}의 멤버가 됩니다."
 
+msgid "New property"
+msgstr "새 속성"
+
 msgid "New property name"
 msgstr "새 속성 이름"
 
@@ -19644,6 +19647,9 @@ msgstr "{example}처럼 날짜를 입력하세요."
 
 msgid "Write a handbook"
 msgstr "핸드북 작성"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "1234.56 또는 1234,56과 같이 숫자를 입력하세요."
 
 msgid "Write a reply"
 msgstr "답글을 작성하세요"

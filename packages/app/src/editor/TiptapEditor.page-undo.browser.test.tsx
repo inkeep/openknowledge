@@ -358,9 +358,9 @@ test('Undo in a new list that is not saved yet leaves the saved page alone, also
   await only.control('Remove status').click();
   const saved = only.source();
   await only.control('Add property').click();
-  await only.on.getByRole('button', { name: /^__add__ type/ }).click();
+  await only.on.getByRole('button', { name: /^New property type/ }).click();
   await page.getByRole('menuitemradio', { name: 'List' }).click();
-  const field = only.on.getByRole('textbox', { name: '__add__ value' });
+  const field = only.on.getByRole('textbox', { name: 'New property value' });
   await field.click();
 
   await userEvent.keyboard('a{Enter}b{Enter}');
@@ -388,5 +388,5 @@ test('Undo shows the property as its old type again', async () => {
   await userEvent.keyboard(UNDO);
 
   await expect.element(page.getByRole('button', { name: /^count type: Number/ })).toBeVisible();
-  await expect.element(page.getByRole('spinbutton', { name: 'count value' })).toHaveValue(5);
+  await expect.element(page.getByRole('spinbutton', { name: 'count value' })).toHaveValue('5');
 });

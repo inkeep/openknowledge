@@ -10445,6 +10445,9 @@ msgstr "Orang baru di <0>{domain}</0> akan memerlukan undangan untuk bergabung. 
 msgid "New people join {workspaceName} as members."
 msgstr "Orang baru bergabung dengan {workspaceName} sebagai anggota."
 
+msgid "New property"
+msgstr "Properti baru"
+
 msgid "New property name"
 msgstr "Nama properti baru"
 
@@ -19644,6 +19647,9 @@ msgstr "Masukkan tanggal seperti {example}."
 
 msgid "Write a handbook"
 msgstr "Tulis buku panduan"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "Masukkan angka seperti 1234,56 atau 1234.56."
 
 msgid "Write a reply"
 msgstr "Tulis balasan"

@@ -145,8 +145,10 @@ export type Queries = Pick<Locator, 'getByRole'>;
 export const newName = (within: Queries) =>
   within.getByRole('textbox', { name: 'New property name', exact: true });
 
-export const newValue = (within: Queries) =>
-  within.getByRole('textbox', { name: '__add__ value', exact: true });
+export const newValue = (within: Pick<Locator, 'getByTestId'>, name: string) =>
+  within
+    .getByTestId('add-property-row')
+    .getByRole('textbox', { name: `${name} value`, exact: true });
 
 export const button = (within: Queries, name: string) =>
   within.getByRole('button', { name, exact: true });

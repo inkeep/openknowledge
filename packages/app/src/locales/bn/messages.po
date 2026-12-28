@@ -10445,6 +10445,9 @@ msgstr "<0>{domain}</0>-এর নতুন লোকদের যোগ দি�
 msgid "New people join {workspaceName} as members."
 msgstr "নতুনরা {workspaceName}-এ সদস্য হিসেবে যোগ দেবেন।"
 
+msgid "New property"
+msgstr "নতুন প্রপার্টি"
+
 msgid "New property name"
 msgstr "নতুন প্রপার্টির নাম"
 
@@ -19644,6 +19647,9 @@ msgstr "{example}-এর মতো একটি তারিখ লিখুন�
 
 msgid "Write a handbook"
 msgstr "হ্যান্ডবুক লিখুন"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "1234.56 বা 1234,56-এর মতো একটি সংখ্যা লিখুন।"
 
 msgid "Write a reply"
 msgstr "একটি উত্তর লিখুন"

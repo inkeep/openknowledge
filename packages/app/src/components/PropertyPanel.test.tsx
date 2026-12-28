@@ -75,7 +75,7 @@ describe('PropertyPanel widget routing', () => {
     const html = renderPanel(provider);
     expect(html).toContain('data-widget-type="number"');
     expect(html).toContain('data-testid="number-widget"');
-    expect(html).toContain('type="number"');
+    expect(html).toContain('role="spinbutton"');
   });
 
   test('boolean-shape value renders BooleanWidget (Switch)', () => {

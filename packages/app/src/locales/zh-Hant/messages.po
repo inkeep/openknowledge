@@ -10445,6 +10445,9 @@ msgstr "<0>{domain}</0> 的新使用者需要邀請才能加入。不會移除�
 msgid "New people join {workspaceName} as members."
 msgstr "新加入{workspaceName}的人會成為成員。"
 
+msgid "New property"
+msgstr "新屬性"
+
 msgid "New property name"
 msgstr "新屬性名稱"
 
@@ -19644,6 +19647,9 @@ msgstr "請依此格式輸入日期：{example}。"
 
 msgid "Write a handbook"
 msgstr "撰寫手冊"
+
+msgid "Write a number like 1234.56 or 1234,56."
+msgstr "請輸入數字，例如 1234.56 或 1234,56。"
 
 msgid "Write a reply"
 msgstr "撰寫回覆"
