@@ -2,6 +2,7 @@ import { highlightWithinLimits } from '@inkeep/openknowledge-core/utils/code-hig
 import { findChildren } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Mapping, ReplaceStep, StepMap } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { editsParagraphText } from './edits-paragraph-text';
 
@@ -46,18 +47,17 @@ function parseNodes(
 }
 
 function getDecorations(opts: {
-  doc: PmNode;
-  name: string;
+  blocks: { node: PmNode; pos: number }[];
   lowlight: LowlightLike;
   defaultLanguage: string | null;
   resolveLanguage: (language: string) => string;
   onUnsupported: (language: string) => void;
-}): DecorationSet {
-  const { doc, name, lowlight, defaultLanguage, resolveLanguage, onUnsupported } = opts;
+}): Decoration[] {
+  const { blocks, lowlight, defaultLanguage, resolveLanguage, onUnsupported } = opts;
   const decorations: Decoration[] = [];
   const registeredLanguages = lowlight.listLanguages();
 
-  findChildren(doc, (node) => node.type.name === name).forEach((block) => {
+  blocks.forEach((block) => {
     let from = block.pos + 1;
     const attr = (block.node.attrs.language || defaultLanguage) as string | null;
     if (!attr) return;
@@ -90,7 +90,7 @@ function getDecorations(opts: {
     }
   });
 
-  return DecorationSet.create(doc, decorations);
+  return decorations;
 }
 
 export function LowlightPlugin(opts: {
@@ -103,6 +103,7 @@ export function LowlightPlugin(opts: {
   const { name, lowlight, defaultLanguage, resolveLanguage, loadGrammar } = opts;
   const key = new PluginKey<DecorationSet>('codeBlockLowlight');
   const loading = new Set<string>();
+  let retryGrammar = false;
   let liveView: EditorView | null = null;
 
   const rehighlight = () => {
@@ -117,18 +118,26 @@ export function LowlightPlugin(opts: {
     void load.then((registered) => {
       loading.delete(language);
       if (registered) rehighlight();
+      else retryGrammar = true;
     });
   };
 
-  const decorate = (doc: PmNode) =>
+  const highlight = (blocks: { node: PmNode; pos: number }[]) =>
     getDecorations({
-      doc,
-      name,
+      blocks,
       lowlight,
       defaultLanguage,
       resolveLanguage,
       onUnsupported: requestGrammar,
     });
+
+  const decorate = (doc: PmNode) => {
+    retryGrammar = false;
+    return DecorationSet.create(
+      doc,
+      highlight(findChildren(doc, (node) => node.type.name === name)),
+    );
+  };
 
   const lowlightPlugin: Plugin = new Plugin({
     key: key,
@@ -140,6 +149,25 @@ export function LowlightPlugin(opts: {
         }
         if (!transaction.docChanged || editsParagraphText(transaction)) {
           return decorationSet.map(transaction.mapping, transaction.doc);
+        }
+        const step = transaction.steps[0];
+        if (
+          transaction.steps.length === 1 &&
+          step instanceof ReplaceStep &&
+          step.slice.openStart === 0 &&
+          step.slice.openEnd === 0 &&
+          step.slice.content.content.every((node) => node.isText)
+        ) {
+          const start = oldState.doc.resolve(step.from);
+          if (start.parent.type.name === name && step.to <= start.end()) {
+            if (retryGrammar) return decorate(transaction.doc);
+            const block = transaction.doc.resolve(step.from);
+            const pos = block.before();
+            const replaceBlock = new StepMap([pos, start.parent.nodeSize, block.parent.nodeSize]);
+            return decorationSet
+              .map(new Mapping([replaceBlock]), transaction.doc)
+              .add(transaction.doc, highlight([{ node: block.parent, pos }]));
+          }
         }
         const oldNodeName = oldState.selection.$head.parent.type.name;
         const newNodeName = newState.selection.$head.parent.type.name;
