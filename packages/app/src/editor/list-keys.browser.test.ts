@@ -1,7 +1,13 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { Editor } from '@tiptap/core';
-import { expect, onTestFinished, test } from 'vitest';
+import { Editor, getSchema } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
+import { Fragment } from '@tiptap/pm/model';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import { assert, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { mountClipboardEditor } from './clipboard/clipboard-editor.test-helper';
+import { dispatchPaste } from './clipboard/paste-event.test-helper';
 import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
 
@@ -23,6 +29,15 @@ function openPage(source: string): Editor {
   return editor;
 }
 
+function restoreStoredNumbers(editor: Editor) {
+  const { tr } = editor.state;
+  tr.doc.descendants((item, pos, parent, index) => {
+    if (item.type.name === 'listItem' && parent?.attrs.ordered)
+      tr.setNodeAttribute(pos, 'sourceOrdinal', Number(parent.attrs.start) + index);
+  });
+  editor.view.dispatch(tr);
+}
+
 test.each<{ name: string; page: string; caretBefore?: string; keys: string; becomes: string }>([
   {
     name: 'a list typed with Enter, Tab and Shift+Tab',
@@ -35,6 +50,24 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     page: '',
     keys: '4. north{Enter}5. east{Enter}7. west{Enter}{Enter}- sun{Enter}* sky{Enter}+ sea{Enter}- sand',
     becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sea\n- sand\n',
+  },
+  {
+    name: 'a number typed below a list stays in the next paragraph when it skips ahead',
+    page: '',
+    keys: '12. May{Enter}{Enter}13. June{Enter}{Enter}28. May{Enter}Notes',
+    becomes: '12. May\n13. June\n\n28\\. May\n\nNotes\n',
+  },
+  {
+    name: 'a new month below a list starting at 5 stays in a paragraph',
+    page: '',
+    keys: '5. April{Enter}{Enter}1. May',
+    becomes: '5. April\n\n1\\. May\n',
+  },
+  {
+    name: 'a number typed after a list with a closing bracket can start a paragraph',
+    page: '',
+    keys: '5) Start{Enter}{Enter}9) Finish',
+    becomes: '5) Start\n\n9\\) Finish\n',
   },
   {
     name: 'Backspace and Delete at the ends of an item',
@@ -87,6 +120,83 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
   expect(markdown.serialize(editor.getJSON())).toBe(becomes);
 });
 
+test.each([
+  ['{End}{Enter}new', '5) one\n6) two\n7) new\n8) three\n'],
+  ['{Backspace}', '5) onetwo\n6) three\n'],
+  ['{Tab}', '5) one\n   1) two\n6) three\n'],
+  ['{Shift>}{Tab}{/Shift}', '5) one\n\ntwo\n\n6) three\n'],
+])('a saved page with a number on every step counts again after %s', async (keys, expected) => {
+  const editor = openPage('5) one\n6) two\n7) three\n');
+  restoreStoredNumbers(editor);
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  await userEvent.keyboard(keys);
+  expect(markdown.serialize(editor.getJSON())).toBe(expected);
+});
+
+test('a note between steps continues the count on the page and in Markdown', async () => {
+  const editor = openPage('1. one\n2. two\n3. three\n4. four\n5. five\n');
+  editor.commands.setTextSelection(textPosition(editor, 'two') + 3);
+  await userEvent.keyboard('{Enter}{Enter}note');
+  expect
+    .soft([...editor.view.dom.querySelectorAll('ol')].map((list) => list.start))
+    .toEqual([1, 3]);
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    '1. one\n2. two\n\nnote\n\n3. three\n4. four\n5. five\n',
+  );
+  await userEvent.keyboard('{Backspace>5/}');
+  expect(markdown.serialize(editor.getJSON())).toBe('1. one\n2. two\n3. three\n4. four\n5. five\n');
+});
+
+test('putting a step back between the two parts rejoins the list', () => {
+  const source = '5) one\n6) two\n7) three\n';
+  const editor = openPage(source);
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  editor.commands.setParagraph();
+  expect(markdown.serialize(editor.getJSON())).toBe('5) one\n\ntwo\n\n6) three\n');
+  editor.commands.toggleOrderedList();
+  expect(markdown.serialize(editor.getJSON())).toBe(source);
+});
+
+test('a step put into a gap and taken out leaves the original numbers', async () => {
+  const editor = openPage('1. one\n3. three\n');
+  editor.commands.setTextSelection(textPosition(editor, 'one') + 3);
+  await userEvent.keyboard('{Enter}two{Backspace>4/}');
+  expect(markdown.serialize(editor.getJSON())).toBe('1. one\n3. three\n');
+});
+
+test('Tab moves between checkboxes even when the caret is on a different line', async () => {
+  const editor = openPage('- [ ] Open gate\n- [ ] Feed birds');
+  editor.commands.setTextSelection(textPosition(editor, 'Feed'));
+  const boxes = page.getByRole('checkbox');
+  const first = boxes.first().element();
+  assert(first instanceof HTMLInputElement);
+  await expect.element(boxes.first()).toHaveAccessibleName('Open gate');
+  first.focus();
+  await userEvent.keyboard('{Tab} ');
+  expect.soft(markdown.serialize(editor.getJSON())).toBe('- [ ] Open gate\n- [x] Feed birds\n');
+  editor.commands.insertContentAt(textPosition(editor, 'birds'), 'the ');
+  await expect.element(boxes.last()).toHaveAccessibleName('Feed the birds');
+});
+
+test.each(['\\\n  ', '\n  '])(
+  'a checkbox is named by the first line of its task alone, ended by %j',
+  async (lineEnd) => {
+    openPage(`- [ ] Open the gate${lineEnd}by hand\n  - [ ] Check it\n`);
+    const boxes = page.getByRole('checkbox');
+    await expect.element(boxes.first()).toHaveAccessibleName('Open the gate');
+    await expect.element(boxes.last()).toHaveAccessibleName('Check it');
+  },
+);
+
+test('a link names the checkbox when the page opens and an empty task has a fallback', async () => {
+  const editor = openPage('- [ ] [[Open gate]]\n- [ ] task');
+  const boxes = page.getByRole('checkbox');
+  await expect.element(boxes.first()).toHaveAccessibleName('Open gate');
+  const from = textPosition(editor, 'task');
+  editor.commands.deleteRange({ from, to: from + 4 });
+  await expect.element(boxes.last()).toHaveAccessibleName('Checkbox');
+});
+
 test('each list marker and indent follow the words on that line', async () => {
   const editor = openPage('- שלום\n  1. فارسی\n- English\n- [ ] 12: زراعة النعناع');
   const items = [...editor.view.dom.querySelectorAll('li')];
@@ -133,4 +243,183 @@ test('a quote keeps its bar and gap beside its first words', () => {
     '0px',
   ]);
   expect(getComputedStyle(quotes[0]).paddingRight).toBe(getComputedStyle(quotes[0]).fontSize);
+});
+
+test('lifting the first stored nested step renumbers the remaining steps', async () => {
+  const editor = openPage('- parent\n  1. one\n  2. two\n  3. three\n');
+  restoreStoredNumbers(editor);
+  editor.commands.setTextSelection(textPosition(editor, 'one'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(markdown.serialize(editor.getJSON())).toBe('- parent\n- one\n  1. two\n  2. three\n');
+});
+
+test('steps below a lifted middle step count from 1', async () => {
+  const editor = openPage('- parent\n  1. one\n  2. two\n  3. three\n');
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(markdown.serialize(editor.getJSON())).toBe('- parent\n  1. one\n- two\n  1. three\n');
+});
+
+function moveStep(editor: Editor, words: string, before: string) {
+  const { tr } = editor.state;
+  const from = tr.doc.resolve(textPosition(editor, words)).before(-1);
+  const step = tr.doc.nodeAt(from);
+  assert(step);
+  tr.delete(from, from + step.nodeSize);
+  tr.insert(tr.doc.resolve(tr.mapping.map(textPosition(editor, before))).before(-1), step);
+  editor.view.dispatch(tr.setMeta('uiEvent', 'drop'));
+}
+
+test.each([
+  ['c', 'x', '4. a\n5. b\n\nNote\n\n12. c\n13. x\n14. y\n'],
+  ['x', 'a', '4. x\n5. a\n6. b\n7. c\n\nNote\n\n12. y\n'],
+])(
+  'a step moved to the front of another list takes its first number: %s',
+  (step, before, expected) => {
+    const editor = openPage('4. a\n5. b\n6. c\n\nNote\n\n12. x\n13. y\n');
+    moveStep(editor, step, before);
+    expect(markdown.serialize(editor.getJSON())).toBe(expected);
+  },
+);
+
+test('a step lifted into a list with a gap leaves the gap', async () => {
+  const editor = openPage('1. a\n   1. x\n5. b\n');
+  editor.commands.setTextSelection(textPosition(editor, 'x'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(markdown.serialize(editor.getJSON())).toBe('1. a\n2. x\n5. b\n');
+});
+
+test('bold text leaves the numbers of two lists as they are', async () => {
+  const editor = openPage('1. one\n1. two\n1. three\n');
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  editor.chain().selectAll().toggleBold().run();
+  expect(markdown.serialize(editor.getJSON())).toBe('1. **one**\n\n**two**\n\n1. **three**\n');
+});
+
+test('a step moved above its list leaves the first number where it was', () => {
+  const editor = openPage('Intro\n\n4. one\n5. two\n6. three\n');
+  const { tr } = editor.state;
+  const list = tr.doc.child(1);
+  const from = tr.doc.resolve(textPosition(editor, 'two')).before(-1);
+  tr.delete(from, from + list.child(1).nodeSize).insert(0, list.copy(Fragment.from(list.child(1))));
+  editor.view.dispatch(tr.setMeta('uiEvent', 'drop'));
+  expect(markdown.serialize(editor.getJSON())).toBe('4. two\n\nIntro\n\n4. one\n5. three\n');
+});
+
+test.each([
+  ['a start of its own', '8. next'],
+  ['another sign', '2) next'],
+])('a list with %s stays one when the note above it goes', (_what, below) => {
+  const editor = openPage(`1. one\n\nnote\n\n${below}\n`);
+  const note = editor.state.doc.resolve(textPosition(editor, 'note'));
+  editor.commands.deleteRange({ from: note.before(), to: note.after() });
+  expect(editor.state.doc.childCount).toBe(2);
+  expect(editor.state.doc.child(1).attrs.start).toBe(Number.parseInt(below, 10));
+});
+
+test('pasting a paragraph and steps before a stored step continues the list', async () => {
+  const editor = await mountClipboardEditor('1. one\n2. two\n3. three\n');
+  restoreStoredNumbers(editor);
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  dispatchPaste(editor, { 'text/plain': 'Note\n\n1. red\n2. blue\n' }, []);
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    '1. one\n\nNote\n\n2. red\n3. blue\n4. two\n5. three\n',
+  );
+});
+
+function writers() {
+  const docs = [new Y.Doc(), new Y.Doc()];
+  const source = markdown.parse('1. one\n2. two\n3. three\n4. four\n');
+  const steps = source.content?.[0].content;
+  assert(steps);
+  steps.forEach((item, i) => {
+    item.attrs = { ...item.attrs, sourceOrdinal: i + 1 };
+  });
+  prosemirrorJSONToYXmlFragment(
+    getSchema(sharedExtensions),
+    source,
+    docs[0].getXmlFragment('default'),
+  );
+  const sync = () => {
+    Y.applyUpdate(docs[1], Y.encodeStateAsUpdate(docs[0]), 'peer');
+    Y.applyUpdate(docs[0], Y.encodeStateAsUpdate(docs[1]), 'peer');
+  };
+  sync();
+  const editors = docs.map((doc) => {
+    const stored = Y.encodeStateAsUpdate(doc);
+    const host = document.body.appendChild(document.createElement('div'));
+    const editor = new Editor({
+      element: host,
+      extensions: [...sharedExtensions, Collaboration.configure({ document: doc })],
+    });
+    onTestFinished(() => {
+      editor.destroy();
+      host.remove();
+      doc.destroy();
+    });
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(stored);
+    editor.commands.setTextSelection(textPosition(editor, 'four'));
+    return editor;
+  });
+  const expectBoth = async (expected: string) => {
+    sync();
+    await expect.poll(() => markdown.serialize(editors[0].getJSON())).toBe(expected);
+    sync();
+    for (const editor of editors) expect.soft(markdown.serialize(editor.getJSON())).toBe(expected);
+  };
+  return { first: editors[0], second: editors[1], expectBoth };
+}
+
+test('undoing a deletion on a stored list keeps the other writer’s words', async () => {
+  const { first, second, expectBoth } = writers();
+  const step = first.state.doc.resolve(textPosition(first, 'two'));
+  first.view.dispatch(first.state.tr.delete(step.before(-1), step.after(-1)));
+  second.commands.insertContentAt(textPosition(second, 'four'), 'last ');
+  await expectBoth('1. one\n2. three\n3. last four\n');
+  first.commands.undo();
+  await expectBoth('1. one\n2. two\n3. three\n4. last four\n');
+  first.commands.redo();
+  await expectBoth('1. one\n2. three\n3. last four\n');
+});
+
+test('lifting a checked task on a stored page closes the gap', () => {
+  const editor = openPage('5. [x] one\n6. [x] two\n7. [x] three\n');
+  restoreStoredNumbers(editor);
+  const from = textPosition(editor, 'two');
+  editor
+    .chain()
+    .setTextSelection({ from, to: from + 3 })
+    .toggleTaskList()
+    .run();
+  expect(markdown.serialize(editor.getJSON())).toBe('5. [x] one\n\ntwo\n\n6. [x] three\n');
+});
+
+test('dropping a paragraph between two steps carries the count into the new list', () => {
+  const editor = openPage('5) one\n6) two\n7) three\n\nNote\n');
+  const { tr } = editor.state;
+  const note = tr.doc.child(1);
+  const between = tr.doc.resolve(textPosition(editor, 'two')).before(-1);
+  tr.delete(tr.doc.child(0).nodeSize, tr.doc.content.size).insert(between, note);
+  editor.view.dispatch(tr.setMeta('uiEvent', 'drop'));
+  expect(markdown.serialize(editor.getJSON())).toBe('5) one\n\nNote\n\n6) two\n7) three\n');
+});
+
+test('typing the next number adds a lifted step back to the list', async () => {
+  const source = '1. one\n2. two\n3. three\n';
+  const editor = openPage(source);
+  editor.commands.setTextSelection(textPosition(editor, 'two'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}2. ');
+  expect(markdown.serialize(editor.getJSON())).toBe(source);
+});
+
+test('splitting the first part again keeps both continuations in order', async () => {
+  const editor = openPage('1. one\n2. two\n3. three\n4. four\n');
+  editor.commands.setTextSelection(textPosition(editor, 'three'));
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  editor.commands.setTextSelection(textPosition(editor, 'one') + 3);
+  await userEvent.keyboard('{Enter}{Enter}note');
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    '1. one\n\nnote\n\n2. two\n\nthree\n\n3. four\n',
+  );
 });

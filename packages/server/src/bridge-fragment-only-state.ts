@@ -124,7 +124,10 @@ function carryMiddle(
   }
   if (own.length === 0 || derived.length === 0) return derived;
   const parts = diffArrays(stripped, derived, {
-    comparator: (left, right) => left.eq(right),
+    comparator: (left, right) =>
+      left.type.name === 'listItem' && left.type === right.type
+        ? left.attrs.checked === right.attrs.checked && left.content.eq(right.content)
+        : left.eq(right),
     maxEditLength: MAX_MIDDLE_EDITS,
   });
   if (parts === undefined) {
@@ -136,15 +139,12 @@ function carryMiddle(
   let d = 0;
   for (let k = 0; k < parts.length; k += 1) {
     const part = parts[k];
-    if (!part.added && !part.removed) {
-      for (let j = 0; j < part.count; j += 1, o += 1, d += 1) {
-        out.push(adopt(own[o], stripped[o], derived[d], insideRaw));
-      }
-    } else if (pairsAcross(part, parts[k + 1])) {
+    const matched = !part.added && !part.removed;
+    if (matched || pairsAcross(part, parts[k + 1])) {
       for (let j = 0; j < part.count; j += 1, o += 1, d += 1) {
         out.push(carry(own[o], stripped[o], derived[d], insideRaw));
       }
-      k += 1;
+      if (!matched) k += 1;
     } else if (part.removed) {
       o += part.count;
     } else {

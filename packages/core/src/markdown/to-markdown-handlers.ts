@@ -497,6 +497,7 @@ export const toMarkdownHandlers = {
     const capturedOrdinals = children
       .map((child) => child.data?.sourceOrdinal)
       .filter((ordinal): ordinal is number => typeof ordinal === 'number' && ordinal >= 0);
+    const countByPosition = capturedOrdinals.every((ordinal, i) => ordinal === counter + i);
     const repeatedOrdinal =
       capturedOrdinals.length >= 2 && capturedOrdinals.every((o) => o === capturedOrdinals[0])
         ? capturedOrdinals[0]
@@ -507,7 +508,7 @@ export const toMarkdownHandlers = {
       const child = children[i];
       const capturedOrdinal = child.data?.sourceOrdinal;
       const ordinal =
-        typeof capturedOrdinal === 'number' && capturedOrdinal >= 0
+        !countByPosition && typeof capturedOrdinal === 'number' && capturedOrdinal >= 0
           ? capturedOrdinal
           : (repeatedOrdinal ??
             (previousOrdinal === undefined ? counter + i : previousOrdinal + 1));

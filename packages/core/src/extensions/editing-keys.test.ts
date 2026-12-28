@@ -352,10 +352,10 @@ describe('Enter, Tab and Shift+Tab in a list', () => {
       becomes: '- one\n  - two^\n',
     },
     {
-      name: 'Tab nests a numbered item in a numbered list',
+      name: 'Tab nests a numbered item and closes the gap in the outer list',
       page: '1. one\n2. two^\n3. three',
       keys: '{Tab}',
-      becomes: '1. one\n   1. two^\n3. three\n',
+      becomes: '1. one\n   1. two^\n2. three\n',
     },
     {
       name: 'Tab numbers an item on from the ones already nested there',
@@ -546,7 +546,7 @@ describe('a kind of block chosen for several lines', () => {
       name: 'choosing Task List again takes the selected numbered item out of the list',
       page: '- one\n- ^two^\n- three',
       keys: '{Mod-Shift-7}{Mod-Shift-9}{Mod-Shift-9}',
-      becomes: '1. one\n\n^two^\n\n3. three\n',
+      becomes: '1. one\n\n^two^\n\n2. three\n',
     },
     {
       name: 'choosing Task List again lifts the child when the selection ends in the parent list',
@@ -754,11 +754,11 @@ describe('a kind of block chosen for several lines', () => {
     expect(editor.state.doc.child(0).textContent).toBe(code);
   });
 
-  test('a numbered list that starts at 5 goes on from 7 after its second item leaves it', () => {
+  test('a numbered list that starts at 5 goes on from 6 after its second item leaves it', () => {
     const editor = openPage('5) one\n6) ^two^\n7) three');
     type(editor, '{Mod-Shift-9}{Mod-Shift-9}');
-    expect(shown(editor)).toBe('5) one\n\n^two^\n\n7) three\n');
-    expect(editor.state.doc.lastChild?.attrs.start).toBe(7);
+    expect(shown(editor)).toBe('5) one\n\n^two^\n\n6) three\n');
+    expect(editor.state.doc.lastChild?.attrs.start).toBe(6);
   });
 
   test.each([

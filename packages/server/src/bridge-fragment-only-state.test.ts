@@ -163,6 +163,40 @@ describe('withPreservedFragmentOnlyState returns the derived node untouched', ()
 });
 
 describe('a re-derive keeps a typist trailing space the Y.Text change did not touch', () => {
+  test('on an older page with stored numbers on all 33 steps', () => {
+    const steps = Array.from(
+      { length: 33 },
+      (_, i) => `${i + 1}. ${i === 12 ? 'Bob: started' : `step ${i}`}`,
+    );
+    const stored = new Transform(parse(`${steps.join('\n')}\n\nAfter.\n`));
+    stored.doc.child(0).forEach((_item, offset, i) => {
+      stored.setNodeAttribute(1 + offset, 'sourceOrdinal', i + 1);
+    });
+    const session = seeded(stored.doc);
+    const typist = typeAtEnd(session, BOB, ' ');
+    const result = rederive(session, session.drained().replace('After.', 'Changed.'), [typist]);
+    expectCarried(session, result, typist, BOB, 'Bob: started ');
+  });
+
+  test('on a ticked task between new ones, one of them with the same words', () => {
+    const session = seeded('- [x] Bob: started\n- [ ] Carol: started\n');
+    const typist = typeAtEnd(session, BOB, ' ');
+    const { target } = rederive(
+      session,
+      `- [ ] Bob: started\n${session.drained()}- [ ] Dana: started\n`,
+      [typist],
+    );
+    const tasks = target
+      .child(0)
+      .children.map(({ attrs, textContent }) => [attrs.checked, textContent]);
+    expect(tasks).toEqual([
+      [false, 'Bob: started'],
+      [true, 'Bob: started '],
+      [false, 'Carol: started'],
+      [false, 'Dana: started'],
+    ]);
+  });
+
   test('on a list-item paragraph when another item changes', () => {
     const session = seeded('- Bob: started\n- Carol: started\n');
     const typist = typeAtEnd(session, BOB, ' shipped ');

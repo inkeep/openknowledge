@@ -142,7 +142,7 @@ function toggleToDoList(
       return lift(lines, (tr) => {
         const next = tr.doc.resolve(tr.mapping.slice(before).map(selected.end));
         if (next.index() === 0)
-          tr.setNodeAttribute(next.before(), 'start', list.node.attrs.start + selected.endIndex);
+          tr.setNodeAttribute(next.before(), 'start', list.node.attrs.start + selected.startIndex);
         dispatch(tr);
       });
     }
@@ -311,6 +311,14 @@ export function setTaskBranchChecked(
   return tr;
 }
 
+function isOutOfTurnBelowNumberedList(state: EditorState, line: number, typed: number): boolean {
+  const above = state.doc.resolve(state.doc.resolve(line).before()).nodeBefore;
+  if (above?.type.name !== 'list' || !above.attrs.ordered) return false;
+  const { start } = above.attrs;
+  const startsEachItemWithOne = typed === 1 && start === 1;
+  return !startsEachItemWithOne && typed !== start + above.childCount;
+}
+
 export const BULLET_INPUT_RE = /^\s*([-+*])\s$/;
 export const ORDERED_INPUT_RE = /^\s*(\d+)([.)])\s$/;
 export const TASK_MARKER_INPUT_RE = /^\s*[-*+]\s\[([ xX]?)\]\s$/;
@@ -368,6 +376,16 @@ export const ListNode = Node.create({
   },
 
   addInputRules() {
+    const numbered = wrappingInputRule({
+      find: ORDERED_INPUT_RE,
+      type: this.type,
+      getAttributes: (match) => ({
+        ordered: true,
+        start: Number(match[1]),
+        listMarkerDelimiter: match[2],
+      }),
+      joinPredicate: (_match, node) => node.attrs.ordered === true,
+    });
     return [
       wrappingInputRule({
         find: BULLET_INPUT_RE,
@@ -378,15 +396,12 @@ export const ListNode = Node.create({
         }),
         joinPredicate: (_match, node) => node.attrs.ordered === false,
       }),
-      wrappingInputRule({
+      new InputRule({
         find: ORDERED_INPUT_RE,
-        type: this.type,
-        getAttributes: (match) => ({
-          ordered: true,
-          start: Number(match[1]),
-          listMarkerDelimiter: match[2],
-        }),
-        joinPredicate: (_match, node) => node.attrs.ordered === true,
+        handler: (typed) =>
+          isOutOfTurnBelowNumberedList(typed.state, typed.range.from, Number(typed.match[1]))
+            ? null
+            : numbered.handler(typed),
       }),
       new InputRule({
         find: TASK_MARKER_INPUT_RE,
@@ -414,7 +429,32 @@ export const ListNode = Node.create({
   },
 });
 
+const UNREAD_SELECTOR = '[aria-hidden="true"], semantics > :not(annotation)';
+
+function shownWords(node: globalThis.Node): string {
+  if (node instanceof HTMLImageElement) return node.alt;
+  if (node instanceof HTMLBRElement) return '\n';
+  return node instanceof Text ? node.data : '';
+}
+
+function firstLineOf(block: Element): string {
+  const { FILTER_ACCEPT, FILTER_REJECT, SHOW_ELEMENT, SHOW_TEXT } = NodeFilter;
+  const walker = document.createTreeWalker(block, SHOW_ELEMENT | SHOW_TEXT, (node) =>
+    node instanceof Element && node.matches(UNREAD_SELECTOR) ? FILTER_REJECT : FILTER_ACCEPT,
+  );
+  let line = '';
+  while (walker.nextNode()) {
+    const words = shownWords(walker.currentNode);
+    const rest = line ? words : words.trimStart();
+    const end = rest.indexOf('\n');
+    if (end !== -1) return (line + rest.slice(0, end)).trim();
+    line += rest;
+  }
+  return line.trim();
+}
+
 export interface ListItemOptions {
+  emptyTaskLabel?: () => string;
   dispatchToggle: (view: EditorView, tr: Transaction) => void;
 }
 
@@ -508,7 +548,7 @@ export const ListItemNode = Node.create<ListItemOptions>({
   },
 
   addNodeView() {
-    const { dispatchToggle } = this.options;
+    const { dispatchToggle, emptyTaskLabel = () => 'Checkbox' } = this.options;
     return ({ node, getPos, editor, HTMLAttributes }) => {
       const li = document.createElement('li');
       li.dir = 'auto';
@@ -530,6 +570,7 @@ export const ListItemNode = Node.create<ListItemOptions>({
       const syncDisabled = () => {
         if (checkbox) checkbox.disabled = !editor.isEditable;
       };
+      let nameObserver: MutationObserver | undefined;
 
       if (node.attrs.checked !== null) {
         checkboxLabel = document.createElement('label');
@@ -539,6 +580,19 @@ export const ListItemNode = Node.create<ListItemOptions>({
         checkbox.type = 'checkbox';
         checkbox.checked = !!node.attrs.checked;
         syncDisabled();
+        const syncName = () => {
+          const title = contentDiv.firstElementChild;
+          const name = title ? firstLineOf(title) : node.child(0).textContent.trim();
+          checkbox?.setAttribute('aria-label', name || emptyTaskLabel());
+        };
+        syncName();
+        nameObserver = new MutationObserver(syncName);
+        nameObserver.observe(contentDiv, {
+          childList: true,
+          characterData: true,
+          attributeFilter: ['alt'],
+          subtree: true,
+        });
         editor.on('update', syncDisabled);
 
         checkbox.addEventListener('change', () => {
@@ -572,7 +626,15 @@ export const ListItemNode = Node.create<ListItemOptions>({
           node = updatedNode;
           return true;
         },
+        stopEvent: (event: Event) =>
+          event instanceof KeyboardEvent &&
+          event.target === checkbox &&
+          !(
+            (event.ctrlKey || event.metaKey) &&
+            (/^[yz]$/i.test(event.key) || event.code === 'KeyZ' || event.code === 'KeyY')
+          ),
         destroy() {
+          nameObserver?.disconnect();
           editor.off('update', syncDisabled);
         },
       };

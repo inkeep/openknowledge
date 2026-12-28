@@ -802,21 +802,34 @@ function buildMdastToPmHandlers(
       });
   }
 
+  const countedItems = new WeakSet<ListItem>();
   if (n.list) {
-    handlers.list = toPmNode(n.list, (node: List) => ({
-      ordered: !!node.ordered,
-      start: node.start ?? 1,
-      spread: !!node.spread,
-      bulletMarker: node.data?.bulletMarker ?? null,
-      listMarkerDelimiter: node.data?.listMarkerDelimiter ?? null,
-    }));
+    handlers.list = (node: List, _: MdastParent, state: MdastToPmState) => {
+      const start = node.start ?? 1;
+      if (
+        node.ordered &&
+        node.children.every((item, i) => item.data?.sourceOrdinal === start + i)
+      ) {
+        for (const item of node.children) countedItems.add(item);
+      }
+      return n.list.createAndFill(
+        {
+          ordered: !!node.ordered,
+          start,
+          spread: !!node.spread,
+          bulletMarker: node.data?.bulletMarker ?? null,
+          listMarkerDelimiter: node.data?.listMarkerDelimiter ?? null,
+        },
+        state.all(node),
+      );
+    };
   }
   if (n.listItem) {
     handlers.listItem = toPmNode(n.listItem, (node: ListItem) => ({
       checked: node.checked ?? null,
       spread: !!node.spread,
       sourceMarkerSpacing: node.data?.sourceMarkerSpacing ?? null,
-      sourceOrdinal: node.data?.sourceOrdinal ?? null,
+      sourceOrdinal: countedItems.has(node) ? null : (node.data?.sourceOrdinal ?? null),
       sourceCheckboxChar: node.data?.sourceCheckboxChar ?? null,
       sourceContinuationIndent: node.data?.sourceContinuationIndent ?? null,
     }));

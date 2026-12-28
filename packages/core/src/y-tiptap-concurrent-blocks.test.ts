@@ -326,6 +326,18 @@ function expectSavedAndShown(
   }
 }
 
+test('Undo leaves the other writer’s steps in order after two offline deletions', () => {
+  const [first, second] = writersOn('1. a\n2. b\n3. c\n4. d\n', { withUndo: true });
+  beforeEitherHearsTheOther(() => {
+    rearrangeListItems(first, [1, 2, 3]);
+    rearrangeListItems(second, [0, 1, 3]);
+  });
+
+  expect.soft(mdManager.serialize(freshReaderDoc(first).toJSON())).toBe('1. b\n2. d\n');
+  undo(first.editor.state);
+  expect(mdManager.serialize(freshReaderDoc(second).toJSON())).toBe('1. a\n2. b\n3. d\n');
+});
+
 describe('two writers adding blocks next to each other', () => {
   test('a paragraph made directly above another writer’s empty paragraph keeps each writer’s text in its own paragraph', () => {
     const [above, below] = writersOn('# Title\n\nStart.\n');

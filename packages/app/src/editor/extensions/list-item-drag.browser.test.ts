@@ -641,7 +641,6 @@ describe('list item dragging', () => {
       expect(items(view.state.doc.child(0))).toEqual(['Alpha', 'Beta']);
       expect(view.state.doc.child(1).textContent).toBe('Gap');
       expect(items(view.state.doc.child(2))).toEqual(['Gamma']);
-      expect(view.state.doc.child(2).child(0).attrs.sourceOrdinal).toBe(1);
       expect(view.state.doc.child(3).textContent).toBe('Included');
     },
   );
@@ -654,7 +653,6 @@ describe('list item dragging', () => {
     start('Beta');
     drop(position('End', 'paragraph'));
     expect(items(view.state.doc.child(0))).toEqual(['Gamma']);
-    expect(view.state.doc.child(0).child(0).attrs.sourceOrdinal).toBe(1);
     expect(view.state.doc.child(1).textContent).toBe('Gap');
     expect(view.state.doc.child(2).textContent).toBe('Included');
     expect(items(view.state.doc.child(3))).toEqual(['Alpha', 'Beta']);

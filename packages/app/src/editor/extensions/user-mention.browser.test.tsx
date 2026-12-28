@@ -138,6 +138,34 @@ function mentioned(editor: Editor): string[] {
 const search = page.getByRole('combobox', { name: 'Search people' });
 const unknown = page.getByRole('button', { name: /^Unknown user/ });
 
+test('a to-do checkbox reads a mention by its name and a formula once', async () => {
+  offerPeople(ALEX);
+  await openPage(`- [ ] Ask ${mention(ALEX)} for $\\frac{1}{2}$`);
+  await expect.poll(names).toEqual(['Alex Rivera']);
+  await expect.element(page.getByRole('math')).toHaveLength(1);
+  await expect
+    .element(page.getByRole('checkbox'))
+    .toHaveAccessibleName('Ask Alex Rivera for \\frac{1}{2}');
+});
+
+test('a to-do checkbox follows the description of its picture', async () => {
+  const editor = await openPage('- [ ] Paint');
+  const resolvedSrc =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  editor.commands.insertContentAt(editor.state.doc.content.size - 3, {
+    type: 'wikiLinkEmbed',
+    attrs: { target: 'gate.png', alias: ' Red gate', anchor: null, resolvedSrc },
+  });
+  const box = page.getByRole('checkbox');
+  await expect.element(box).toHaveAccessibleName('Paint Red gate');
+  await expect.element(page.getByRole('img', { name: 'Red gate' })).toHaveStyle({ opacity: '1' });
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'wikiLinkEmbed') return;
+    editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'alias', ' Blue gate'));
+  });
+  await expect.element(box).toHaveAccessibleName('Paint Blue gate');
+});
+
 test('a mention is loading until the brain can be asked and has answered', async () => {
   __resetCommentsAvailabilityForTests();
   const { asked, release } = holdPeople();

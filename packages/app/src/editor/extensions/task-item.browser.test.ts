@@ -1,8 +1,8 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { Editor } from '@tiptap/core';
+import { Editor, isiOS, isMacOS } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { assert, expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { readUndoManager, textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from './shared';
@@ -103,4 +103,24 @@ test('tasks made plain bullets lose their boxes', () => {
     ...WITHIN_THE_APP,
     'app already installed',
   ]);
+});
+
+test('Undo and Redo reach a focused to-do on a Cyrillic keyboard', async () => {
+  const { expectTicked } = openTasks([]);
+  await click('Offline');
+  expectTicked(['Offline']);
+  const shortcut = async (key: string, code: string, windowsVirtualKeyCode: number) => {
+    const box = page.getByRole('checkbox', { name: 'Offline' }).element();
+    assert(box instanceof HTMLInputElement);
+    box.focus();
+    expect(box).toHaveFocus();
+    const modifiers = isMacOS() || isiOS() ? 4 : 2;
+    const press = { key, code, windowsVirtualKeyCode, modifiers };
+    await cdp().send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...press });
+    await cdp().send('Input.dispatchKeyEvent', { type: 'keyUp', ...press });
+  };
+  await shortcut('я', 'KeyZ', 90);
+  expectTicked([]);
+  await shortcut('н', 'KeyY', 89);
+  expectTicked(['Offline']);
 });

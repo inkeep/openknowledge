@@ -786,6 +786,20 @@ function recordObserverWrite(doc: Y.Doc, ytext: Y.Text, act: () => void): Observ
 describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
   test.each<{ edit: string; list: string; at: string; command: Command; becomes: string }>([
     {
+      edit: 'Enter between consecutive steps',
+      list: '5) a\n6) b\n',
+      at: 'a',
+      command: enterAndType('new', { sourceOrdinal: null }),
+      becomes: '5) a\n6) new\n7) b\n',
+    },
+    {
+      edit: 'removing a step between consecutive steps',
+      list: '1. a\n2. b\n3. c\n',
+      at: 'c',
+      command: removeItemAbove,
+      becomes: '1. a\n2. c\n',
+    },
+    {
       edit: 'Enter and a word in a list numbered 1, 1',
       list: '1. a\n1. b\n',
       at: 'b',

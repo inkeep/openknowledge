@@ -2,7 +2,7 @@ import {
   sharedExtensions as coreExtensions,
   type ListItemOptions,
 } from '@inkeep/openknowledge-core/extensions/shared';
-import { msg } from '@lingui/core/macro';
+import { msg, t } from '@lingui/core/macro';
 import { type AnyExtension, Extension, type Node as TiptapNode } from '@tiptap/core';
 import FileHandler from '@tiptap/extension-file-handler';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
@@ -40,6 +40,7 @@ import { InternalLink } from './internal-link';
 import { JsxComponent } from './jsx-component';
 import { JsxInline } from './jsx-inline';
 import { LinkEnd } from './link-end';
+import { ListNumbering } from './list-numbering';
 import { LocalRenderDrag } from './local-render-drag';
 import { MarkdownCheckboxes } from './markdown-checkboxes';
 import { MathInline } from './math-inline';
@@ -96,6 +97,7 @@ export const sharedExtensions = [
     if (ext.name === 'listItem') {
       return (ext as TiptapNode<ListItemOptions>).configure({
         dispatchToggle: dispatchAsOwnUndoStep,
+        emptyTaskLabel: () => t`Checkbox`,
       });
     }
     return ext;
@@ -141,6 +143,7 @@ export const sharedExtensions = [
   CodeExitCaret,
   CrossBlockNativeEdit,
   BlockMover,
+  ListNumbering,
   TrailingAffordance,
   MarkdownCheckboxes,
   TableInsertControls,

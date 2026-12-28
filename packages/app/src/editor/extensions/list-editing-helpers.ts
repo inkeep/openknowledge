@@ -12,28 +12,21 @@ export function listItemIntersectsSelection(
 export function normalizeList(tr: Transaction, pos: number): void {
   const list = tr.doc.nodeAt(pos);
   if (list?.type.name !== 'list' || !list.attrs.ordered) return;
-  list.forEach((item, offset, index) => {
-    const ordinal = Number(list.attrs.start) + index;
-    if (item.attrs.sourceOrdinal !== ordinal) {
-      tr.setNodeMarkup(pos + 1 + offset, undefined, { ...item.attrs, sourceOrdinal: ordinal });
-    }
+  list.forEach((item, offset) => {
+    if (item.attrs.sourceOrdinal !== null)
+      tr.setNodeAttribute(pos + 1 + offset, 'sourceOrdinal', null);
   });
 }
 
 export function normalizeListNode(list: PmNode): PmNode {
   if (!list.attrs.ordered) return list;
-  const items: PmNode[] = [];
-  list.forEach((item, _offset, index) => {
-    items.push(
-      item.type.create(
-        {
-          ...item.attrs,
-          sourceOrdinal: Number(list.attrs.start) + index,
-        },
-        item.content,
-        item.marks,
+  return list.copy(
+    Fragment.from(
+      list.children.map((item) =>
+        item.attrs.sourceOrdinal === null
+          ? item
+          : item.type.create({ ...item.attrs, sourceOrdinal: null }, item.content, item.marks),
       ),
-    );
-  });
-  return list.copy(Fragment.from(items));
+    ),
+  );
 }
