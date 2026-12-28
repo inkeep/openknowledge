@@ -1,3 +1,4 @@
+import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
   type ChangeSet,
@@ -29,6 +30,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { bindCaretName } from '@/editor/cursor-label-visibility';
 import { readRelativePosition } from '@/editor/peer-relative-position';
+import { runAsOwnUndoStep } from '@/editor/undo-isolation';
 import type { SelectionPlace } from '@/editor/ysync-positions';
 import { presenceFallbackRole } from '@/presence/use-presence-name';
 
@@ -548,7 +550,10 @@ class TextSourceSync implements PluginValue {
           transaction.startState.selection.main,
         );
       }
-      writeEditorChanges(this.#binding, changes);
+      const write = () => writeEditorChanges(this.#binding, changes);
+      if (transaction.annotation(isolateHistory) === 'full')
+        runAsOwnUndoStep(this.#binding.undoManager, write);
+      else write();
     }
   }
 

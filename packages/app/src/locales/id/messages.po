@@ -2446,6 +2446,9 @@ msgstr "Tambahkan kartu terlebih dahulu."
 msgid "Add a comment"
 msgstr "Tambahkan komentar"
 
+msgid "Add a cursor on the line above or below."
+msgstr "Menambahkan kursor di baris atas atau bawah."
+
 msgid "Add a different file"
 msgstr "Tambahkan berkas lain"
 
@@ -2502,9 +2505,6 @@ msgstr "Tambah Komentar"
 
 msgid "Add Comment (Enter)"
 msgstr "Tambah Komentar (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "Menambahkan kursor atau memilih kemunculan yang cocok lewat CodeMirror."
 
 msgid "Add it back"
 msgstr "Tambahkan lagi"
@@ -15199,8 +15199,8 @@ msgstr "Hasil pencarian sumber"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "Mode sumber memerlukan koneksi langsung — suntingan Anda tersimpan dan akan muncul saat Anda tersambung kembali."
 
-msgid "Source multi-cursor and multi-select"
-msgstr "Multikursor dan multipilihan di sumber"
+msgid "Source multi-cursor"
+msgstr "Multikursor di sumber"
 
 msgid "Source navigation and selection"
 msgstr "Navigasi dan pemilihan di sumber"

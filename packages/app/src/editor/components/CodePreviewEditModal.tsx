@@ -51,6 +51,7 @@ import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
 } from '@/editor/code-mirror-content-attributes';
+import { leaveMarkdownList } from '../extensions/leave-markdown-list';
 import { propEditorHighlight } from './CodeMirrorPropInput';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
 
@@ -78,7 +79,7 @@ function resolveLanguageExtension(lang: SupportedLanguage): Extension | null {
     case 'yaml':
       return yaml();
     case 'markdown':
-      return markdown();
+      return [markdown(), leaveMarkdownList];
     case 'mermaid':
       return mermaid();
     case 'latex':

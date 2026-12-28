@@ -3,8 +3,9 @@
  * precedent #mdast-canonical-clipboard(source-dom-event-handlers).
  */
 
+import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Prec } from '@codemirror/state';
+import { type EditorState, type Extension, Prec, type SelectionRange } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import {
@@ -53,8 +54,7 @@ export function createSourceClipboardExtension(): Extension {
 
 const CODE_NODES: ReadonlySet<string> = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
 
-function isInsideCode(state: EditorState): boolean {
-  const { from, to } = state.selection.main;
+function isInsideCode(state: EditorState, { from, to }: SelectionRange): boolean {
   const selected = state.sliceDoc(from, to);
   const words = selected.trim() || selected;
   const start = from + selected.indexOf(words);
@@ -81,8 +81,9 @@ function buildSourceModeHtml(markdown: string, isCode: boolean): string {
 }
 
 function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' | 'cut'): boolean {
-  const { from, to } = view.state.selection.main;
-  if (from === to) {
+  const { state } = view;
+  const ranges = state.selection.ranges.filter((range) => !range.empty);
+  if (!ranges.length) {
     event.preventDefault();
     return true;
   }
@@ -92,10 +93,13 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
 
   const start = performance.now();
   try {
-    const markdown = view.state.sliceDoc(from, to);
+    const markdown = ranges
+      .map(({ from, to }) => state.sliceDoc(from, to))
+      .reduce((text, piece) => text + (text.endsWith('\n') ? '' : state.lineBreak) + piece);
     dt.setData('text/plain', markdown);
     try {
-      dt.setData('text/html', buildSourceModeHtml(markdown, isInsideCode(view.state)));
+      const isCode = ranges.every((range) => isInsideCode(state, range));
+      dt.setData('text/html', buildSourceModeHtml(markdown, isCode));
     } catch (err) {
       logSerializeFail({
         view: 'source',
@@ -105,7 +109,11 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
     }
     event.preventDefault();
     if (kind === 'cut') {
-      view.dispatch({ changes: { from, to, insert: '' }, userEvent: 'delete.cut' });
+      view.dispatch({
+        changes: ranges,
+        userEvent: 'delete.cut',
+        annotations: isolateHistory.of('full'),
+      });
     }
     logIfSlow(start, { op: kind, view: 'source', branch: 'serialize', source: 'local' });
     return true;

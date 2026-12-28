@@ -92,6 +92,11 @@ test.each(['signed-in desktop', 'signed-out desktop'] as const)(
     expect(
       screen.getByRole('listitem', { name: 'Delete selected files or folders' }),
     ).toHaveAccessibleDescription('Open delete confirmation for the selected file-tree items.');
+    const cursors = screen.getByRole('listitem', { name: 'Source multi-cursor' });
+    expect(cursors.querySelector('kbd')).toBeVisible();
+    expect(
+      within(cursors).queryByText(formatShortcut('open-ask-ai'), { selector: 'kbd' }),
+    ).toBeNull();
     const general = within(screen.getByRole('region', { name: 'General' }));
     const report = general.getByRole('listitem', { name: 'Report a bug' });
     expect(

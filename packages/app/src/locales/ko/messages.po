@@ -2446,6 +2446,9 @@ msgstr "먼저 카드를 추가하세요."
 msgid "Add a comment"
 msgstr "댓글 추가"
 
+msgid "Add a cursor on the line above or below."
+msgstr "위 또는 아래 줄에 커서를 추가합니다."
+
 msgid "Add a different file"
 msgstr "다른 파일 추가"
 
@@ -2502,9 +2505,6 @@ msgstr "댓글 추가"
 
 msgid "Add Comment (Enter)"
 msgstr "댓글 추가 (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "CodeMirror에서 커서를 추가하거나 일치하는 항목을 선택합니다."
 
 msgid "Add it back"
 msgstr "다시 추가"
@@ -15199,8 +15199,8 @@ msgstr "소스 찾기 결과"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "소스 모드에는 실시간 연결이 필요합니다. 편집 내용은 저장되며 다시 연결하면 표시됩니다."
 
-msgid "Source multi-cursor and multi-select"
-msgstr "소스 다중 커서 및 다중 선택"
+msgid "Source multi-cursor"
+msgstr "소스 다중 커서"
 
 msgid "Source navigation and selection"
 msgstr "소스 탐색 및 선택"

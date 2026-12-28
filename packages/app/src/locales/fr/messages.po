@@ -2446,6 +2446,9 @@ msgstr "Ajoutez d’abord une carte."
 msgid "Add a comment"
 msgstr "Ajouter un commentaire"
 
+msgid "Add a cursor on the line above or below."
+msgstr "Ajoute un curseur sur la ligne du dessus ou du dessous."
+
 msgid "Add a different file"
 msgstr "Ajouter un autre fichier"
 
@@ -2502,9 +2505,6 @@ msgstr "Ajouter un commentaire"
 
 msgid "Add Comment (Enter)"
 msgstr "Ajouter un commentaire (Entrée)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "Ajouter des curseurs ou sélectionner les occurrences correspondantes via CodeMirror."
 
 msgid "Add it back"
 msgstr "La rajouter"
@@ -15199,8 +15199,8 @@ msgstr "Résultats de recherche dans la source"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "Le mode source nécessite une connexion active — vos modifications sont enregistrées et apparaîtront à la reconnexion."
 
-msgid "Source multi-cursor and multi-select"
-msgstr "Multi-curseur et sélection multiple dans la source"
+msgid "Source multi-cursor"
+msgstr "Multi-curseur dans la source"
 
 msgid "Source navigation and selection"
 msgstr "Navigation et sélection dans la source"

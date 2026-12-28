@@ -19,6 +19,7 @@ import type { PropDefString } from '@inkeep/openknowledge-core/registry/types';
 import { tags } from '@lezer/highlight';
 import { mermaid } from 'codemirror-lang-mermaid';
 import { useEffect, useRef } from 'react';
+import { leaveMarkdownList } from '../extensions/leave-markdown-list';
 import { computeChange } from '../extensions/RawMdxFallbackCMView';
 
 type LanguageName = NonNullable<PropDefString['language']>;
@@ -34,7 +35,7 @@ function resolveLanguageExtension(language: LanguageName): Extension {
     case 'javascript':
       return javascript({ jsx: true, typescript: true });
     case 'markdown':
-      return markdown();
+      return [markdown(), leaveMarkdownList];
     case 'latex':
       return StreamLanguage.define(stex);
     case 'mermaid':

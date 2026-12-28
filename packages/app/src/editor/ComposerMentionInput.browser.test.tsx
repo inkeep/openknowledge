@@ -497,6 +497,36 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
   });
 });
 
+test.each([
+  ['text with Windows line ends', '', { 'text/plain': 'one\r\n\r\n\r\n  two' }],
+  [
+    'formatted text with Shift held',
+    '{Shift>}',
+    { 'text/plain': 'one\n\n\n  two', 'text/html': '<p>one</p><p>two</p>' },
+  ],
+])('a paste of %s keeps its blank lines', async (_what, held, flavors) => {
+  render(
+    <ComposerMentionInput
+      ariaLabel="Ask"
+      attachmentDrop={{ kind: 'host' }}
+      onEmptyChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  );
+  const box = screen.getByRole('textbox', { name: 'Ask' });
+  await userEvent.click(box);
+  if (held) await userEvent.keyboard(held);
+  const clipboardData = new DataTransfer();
+  for (const [type, value] of Object.entries(flavors)) clipboardData.setData(type, value);
+
+  box.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  if (held) await userEvent.keyboard('{/Shift}');
+
+  expect(serializeComposerContent(getComposerEditor(box)).instruction).toBe('one\n\n\n  two');
+});
+
 test('Escape leaves the field when its host has no use for the key', async () => {
   render(
     <ComposerMentionInput

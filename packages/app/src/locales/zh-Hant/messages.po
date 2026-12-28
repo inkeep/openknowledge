@@ -2446,6 +2446,9 @@ msgstr "請先新增信用卡。"
 msgid "Add a comment"
 msgstr "新增註解"
 
+msgid "Add a cursor on the line above or below."
+msgstr "在上一行或下一行新增游標。"
+
 msgid "Add a different file"
 msgstr "新增其他檔案"
 
@@ -2502,9 +2505,6 @@ msgstr "新增註解"
 
 msgid "Add Comment (Enter)"
 msgstr "新增註解（Enter）"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "透過 CodeMirror 新增游標或選取相符的項目。"
 
 msgid "Add it back"
 msgstr "重新加入"
@@ -15199,8 +15199,8 @@ msgstr "原始碼尋找結果"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "原始碼模式需要保持連線——你的編輯已經存好，重新連上後就會出現。"
 
-msgid "Source multi-cursor and multi-select"
-msgstr "原始碼多游標與多重選取"
+msgid "Source multi-cursor"
+msgstr "原始碼多游標"
 
 msgid "Source navigation and selection"
 msgstr "原始碼導覽與選取"

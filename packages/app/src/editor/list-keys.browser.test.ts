@@ -31,6 +31,12 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '1. one\n   1. two\n2. three\n',
   },
   {
+    name: 'matching bullets and numbers repeat only as list markers',
+    page: '',
+    keys: '4. north{Enter}5. east{Enter}7. west{Enter}{Enter}- sun{Enter}* sky{Enter}+ sea{Enter}- sand',
+    becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sea\n- sand\n',
+  },
+  {
     name: 'Backspace and Delete at the ends of an item',
     page: '- top\n  - child\n- next\n- last',
     caretBefore: 'next',

@@ -913,13 +913,10 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
   {
     id: 'source-multi-cursor',
     category: 'source',
-    title: msg`Source multi-cursor and multi-select`,
-    description: msg`Add cursors or select matching occurrences through CodeMirror.`,
+    title: msg`Source multi-cursor`,
+    description: msg`Add a cursor on the line above or below.`,
     scope: msg`Source editor`,
-    bindings: [
-      { mac: '⌥⌘ ↑ / ⌥⌘ ↓', windowsLinux: 'Ctrl Alt ↑ / Ctrl Alt ↓' },
-      { mac: '⇧⌘ L', windowsLinux: 'Ctrl Shift L' },
-    ],
+    bindings: [{ mac: '⌥⌘ ↑ / ⌥⌘ ↓', windowsLinux: 'Ctrl Alt ↑ / Ctrl Alt ↓' }],
   },
   {
     id: 'source-search',

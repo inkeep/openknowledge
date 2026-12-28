@@ -2446,6 +2446,9 @@ msgstr "پہلے کارڈ شامل کریں۔"
 msgid "Add a comment"
 msgstr "تبصرہ شامل کریں"
 
+msgid "Add a cursor on the line above or below."
+msgstr "اوپر یا نیچے والی سطر پر ایک کرسر شامل کریں۔"
+
 msgid "Add a different file"
 msgstr "کوئی دوسری فائل شامل کریں"
 
@@ -2502,9 +2505,6 @@ msgstr "تبصرہ شامل کریں"
 
 msgid "Add Comment (Enter)"
 msgstr "تبصرہ شامل کریں (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "CodeMirror کے ذریعے کرسر شامل کریں یا مماثل مواقع منتخب کریں۔"
 
 msgid "Add it back"
 msgstr "دوبارہ شامل کریں"
@@ -15199,8 +15199,8 @@ msgstr "سورس کے تلاش نتائج"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "سورس موڈ کے لیے براہِ راست کنکشن درکار ہے — آپ کی ترامیم محفوظ ہیں اور دوبارہ منسلک ہونے پر ظاہر ہو جائیں گی۔"
 
-msgid "Source multi-cursor and multi-select"
-msgstr "سورس میں کثیر کرسر اور کثیر انتخاب"
+msgid "Source multi-cursor"
+msgstr "سورس میں کثیر کرسر"
 
 msgid "Source navigation and selection"
 msgstr "سورس میں نیویگیشن اور انتخاب"

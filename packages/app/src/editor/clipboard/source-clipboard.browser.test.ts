@@ -2,10 +2,15 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markdownSourceCollab } from '@/components/text-source-collab';
+import {
+  composerMentionExtensions,
+  serializeComposerContent,
+} from '../composer-mention/composer-mention';
 import { textPosition } from '../editor-rig.test-helper';
 import { sourceModeSetup } from '../source-mode-setup';
 import {
@@ -29,7 +34,10 @@ function openMarkdown(source: string, selection: { anchor: number; head?: number
         base: markdownLanguage,
         codeLanguages: (name) => (name === 'md' ? markdownLanguage : null),
       }),
-      markdownSourceCollab(ytext, new Y.UndoManager(ytext)),
+      markdownSourceCollab(
+        ytext,
+        new Y.UndoManager(ytext, { captureTimeout: Number.POSITIVE_INFINITY }),
+      ),
       createSourceClipboardExtension(),
     ],
     parent: document.body.appendChild(document.createElement('div')),
@@ -88,6 +96,41 @@ test.each([
   send(view, 'paste', clipboard);
 
   expect(ytext.toString()).toBe(pasted);
+});
+
+test('copy and cut take every marked piece in page order, even with an empty main cursor', async () => {
+  const { view, ytext } = openMarkdown('red / green / ', { anchor: 14 });
+  view.dispatch(view.state.replaceSelection('blue'));
+  view.dispatch({
+    selection: EditorSelection.create(
+      [EditorSelection.range(3, 0), EditorSelection.cursor(6), EditorSelection.range(14, 18)],
+      1,
+    ),
+  });
+
+  for (const kind of ['copy', 'cut'] as const) {
+    const clipboard = new DataTransfer();
+    send(view, kind, clipboard);
+    expect.soft(clipboard.getData('text/plain')).toBe('red\nblue');
+    const html = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+    expect.soft(html.querySelector('pre > code')?.textContent).toBe('red\nblue');
+    expect.soft(ytext.toString()).toBe(kind === 'copy' ? 'red / green / blue' : ' / green / ');
+  }
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(ytext.toString()).toBe('red / green / blue');
+});
+
+test('whole lines marked apart are copied without an empty line between them', () => {
+  const { view } = openMarkdown('- one\n- two\n- three\n', { anchor: 0 });
+  view.dispatch({
+    selection: EditorSelection.create([EditorSelection.range(0, 6), EditorSelection.range(12, 20)]),
+  });
+  const clipboard = new DataTransfer();
+
+  send(view, 'copy', clipboard);
+
+  expect(clipboard.getData('text/plain')).toBe('- one\n- three\n');
 });
 
 test('a cut with nothing selected leaves the line, and the next words follow a paste', () => {
@@ -742,17 +785,27 @@ describe('text copied in the Markdown view', () => {
   const FENCE = '```py\n‸# Beds\n  - beans‸\n```\n';
 
   function copyFrom(marked: string): DataTransfer {
-    const [before = '', selected = '', after = ''] = marked.split('‸');
-    const [anchor, head] = [before.length, before.length + selected.length];
-    const { view } = openMarkdown(before + selected + after, { anchor, head });
+    const pieces = marked.split('‸');
+    const selected = pieces.filter((_, index) => index % 2 === 1);
+    const starts = pieces.map((_, index) => pieces.slice(0, index).join('').length);
+    const { view } = openMarkdown(pieces.join(''), { anchor: 0 });
+    view.dispatch({
+      selection: EditorSelection.create(
+        selected.map((piece, index) => {
+          const from = starts[index * 2 + 1] ?? 0;
+          return EditorSelection.range(from, from + piece.length);
+        }),
+      ),
+    });
     const clipboard = new DataTransfer();
     send(view, 'copy', clipboard);
-    expect(clipboard.getData('text/plain')).toBe(selected);
+    expect(clipboard.getData('text/plain')).toBe(selected.join('\n'));
     return clipboard;
   }
 
   test.each([
     ['a word', 'Water the ‸beans‸ early.', 'Pick @ now.', 'Pick beans now.'],
+    ['code and formatted words', 'Call `‸run‸`, **then** ‸*rest*‸.', '@', 'run\n*rest*'],
     ['a word with its space', 'Water the‸ beans‸ early.', 'Pick@ now.', 'Pick beans now.'],
     ['a line', '‸Water the beans.\n‸\nRest.', '@', 'Water the beans.'],
     ['three words', 'Water ‸the beans early‸.', '- one\n- @', '- one\n- the beans early'],
@@ -814,6 +867,7 @@ describe('text copied in the Markdown view', () => {
     ['a sentence with the two spaces before it', 'Dig.‸  Rest now.‸', 'Pick.@', 'Pick.  Rest now.'],
     ['a point of an inner list', '- Beds\n‸    - beans‸', 'Pick @ now.', 'Pick beans now.'],
     ['a point two spaces in', '- Beds\n‸  - beans‸', 'Pick @ now.', 'Pick beans now.'],
+    ['a point set in by a tab', '- Beds\n‸\t- beans‸', 'Pick @ now.', 'Pick beans now.'],
     [
       'an indented paragraph of a point',
       '1.  Beds\n\n‸    Water *all* beans.\n‸',
@@ -943,6 +997,21 @@ describe('text copied in the Markdown view', () => {
     });
 
     expect(await pasteInto('@', page)).toBe('Water **early**.\n\n```\n<Timer />\n```\n');
+  });
+
+  test.each([
+    ['a word', 'Water the ‸beans ‸early.', 'beans now'],
+    ['a whole line of a code block', '```js\n‸return beans;\n‸```', 'return beans;\nnow'],
+    ['lines of a list', '‸- beans\n- __peas__‸\n', '- beans\n- __peas__now'],
+    ['a list and the paragraph behind it', '‸- beans\n\nRest ‸\n', '- beans\n\nRest now'],
+    ['code with blank lines', '```js\n‸a;\n\n\n  b;\n‸```', 'a;\n\n\n  b;\nnow'],
+  ])('%s keeps its lines and signs in the Ask box', (_what, marked, draft) => {
+    const ask = new Editor({ extensions: composerMentionExtensions(), content: 'now' });
+    onTestFinished(() => ask.destroy());
+
+    dispatchClipboardEvent(ask, 'paste', copyFrom(marked));
+
+    expect(serializeComposerContent(ask).instruction).toBe(draft);
   });
 
   test.each([

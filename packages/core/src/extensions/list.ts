@@ -15,6 +15,7 @@ import {
 } from '@tiptap/pm/schema-list';
 import {
   EditorState,
+  Plugin,
   type Command as PmCommand,
   type Selection,
   TextSelection,
@@ -475,6 +476,35 @@ export const ListItemNode = Node.create<ListItemOptions>({
       ];
     }
     return ['li', mergeAttributes(HTMLAttributes, { dir: 'auto' }), 0];
+  },
+
+  addProseMirrorPlugins() {
+    type Undo = { transform: Transaction; from: number; to: number } | null;
+    const rule: Plugin<Undo> = new Plugin<Undo>({
+      isInputRules: true,
+      state: {
+        init: () => null,
+        apply: (tr, last) => tr.getMeta(rule) ?? (tr.docChanged || tr.selectionSet ? null : last),
+      },
+      props: {
+        handleTextInput: (view, from, to, text, insert) => {
+          if (text !== ' ' || from !== to || view.composing) return false;
+          const pos = view.state.doc.resolve(from);
+          if (pos.node(-1)?.type !== this.type || pos.node(-1).childCount !== 1) return false;
+          if (pos.end() !== from || pos.parent.childCount !== 1) return false;
+          const number = Number(pos.node(-2).attrs.start) + pos.index(-2);
+          const signs = pos.node(-2).attrs.ordered ? [`${number}.`, `${number})`] : ['-', '+', '*'];
+          if (pos.nodeBefore?.marks.length || !signs.includes(pos.parent.textContent)) return false;
+          const typed = insert();
+          view.dispatch(typed);
+          if (!view.state.doc.eq(typed.doc)) return true;
+          const tr = view.state.tr.delete(pos.start(), to + 1);
+          this.options.dispatchToggle(view, tr.setMeta(rule, { transform: tr, from, to }));
+          return true;
+        },
+      },
+    });
+    return [rule];
   },
 
   addNodeView() {

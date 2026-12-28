@@ -5,7 +5,11 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { pressEditorKey, textPosition } from '../editor-rig.test-helper';
+import {
+  joinQuickChangesIntoOneUndoStep,
+  pressEditorKey,
+  textPosition,
+} from '../editor-rig.test-helper';
 import { insertParagraphAt } from '../y-fragment-seed.test-helper';
 import { sharedExtensions } from './shared';
 
@@ -87,6 +91,21 @@ describe('keys and shortcuts in the shared editor', () => {
     await flushRaf();
     expect(document.activeElement).toBe(editor.view.dom);
   });
+
+  test.each(['{ControlOrMeta>}z{/ControlOrMeta}', '{Backspace}'])(
+    '%s restores the marker and space typed in an empty numbered item',
+    async (key) => {
+      const document = new Y.Doc();
+      onTestFinished(() => document.destroy());
+      const editor = mountEditor('', [...sharedExtensions, Collaboration.configure({ document })]);
+      joinQuickChangesIntoOneUndoStep(editor);
+      editor.view.focus();
+      await userEvent.keyboard('1. start{Enter}2) ');
+      expect.soft(editor.state.selection.$from.parent.textContent).toBe('');
+      await userEvent.keyboard(key);
+      expect(editor.state.selection.$from.parent.textContent).toBe('2) ');
+    },
+  );
 
   test('your own undo between two Escapes starts the count over', async () => {
     const collaboration = Collaboration.configure({ document: new Y.Doc() });

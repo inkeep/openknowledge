@@ -9,6 +9,7 @@ import { createMdLinkSourceExtension } from '../plugins/md-link-source';
 import { createWikiLinkSourceExtension } from '../plugins/wiki-link-source';
 import { okCmTheme } from './cm-theme';
 import { htmlInMarkdown } from './html-as-typed';
+import { leaveMarkdownList } from './leave-markdown-list';
 
 export const darkTheme: Extension = okCmTheme({ dark: true });
 export const lightTheme: Extension = okCmTheme({ dark: false });
@@ -29,6 +30,7 @@ export function createNestedCMExtensions(options: NestedCMOptions): Extension[] 
   const theme = resolvedTheme === 'dark' ? darkTheme : lightTheme;
 
   return [
+    leaveMarkdownList,
     markdown({
       base: markdownLanguage,
       extensions: [GFM],

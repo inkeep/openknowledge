@@ -2446,6 +2446,9 @@ msgstr "请先添加银行卡。"
 msgid "Add a comment"
 msgstr "添加评论"
 
+msgid "Add a cursor on the line above or below."
+msgstr "在上一行或下一行添加光标。"
+
 msgid "Add a different file"
 msgstr "添加其他文件"
 
@@ -2502,9 +2505,6 @@ msgstr "添加评论"
 
 msgid "Add Comment (Enter)"
 msgstr "添加评论（Enter）"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "通过 CodeMirror 添加光标或选中匹配项。"
 
 msgid "Add it back"
 msgstr "重新加入"
@@ -15199,8 +15199,8 @@ msgstr "源码查找结果"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "源码模式需要保持连接——你的编辑已保存，重新连接后就会出现。"
 
-msgid "Source multi-cursor and multi-select"
-msgstr "源码多光标与多选"
+msgid "Source multi-cursor"
+msgstr "源码多光标"
 
 msgid "Source navigation and selection"
 msgstr "源码导航与选择"

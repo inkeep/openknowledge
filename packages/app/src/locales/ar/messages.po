@@ -2446,6 +2446,9 @@ msgstr "أضف بطاقة أولًا."
 msgid "Add a comment"
 msgstr "إضافة تعليق"
 
+msgid "Add a cursor on the line above or below."
+msgstr "أضف مؤشرًا في السطر أعلاه أو أدناه."
+
 msgid "Add a different file"
 msgstr "أضف ملفًا آخر"
 
@@ -2502,9 +2505,6 @@ msgstr "إضافة تعليق"
 
 msgid "Add Comment (Enter)"
 msgstr "إضافة تعليق (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "أضف مؤشرات أو حدد التكرارات المطابقة عبر CodeMirror."
 
 msgid "Add it back"
 msgstr "إعادة إضافتها"
@@ -15199,8 +15199,8 @@ msgstr "نتائج بحث المصدر"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "يتطلب وضع المصدر اتصالًا حيًّا — تعديلاتك محفوظة وستظهر عند إعادة الاتصال."
 
-msgid "Source multi-cursor and multi-select"
-msgstr "المؤشرات المتعددة والتحديد المتعدد في المصدر"
+msgid "Source multi-cursor"
+msgstr "المؤشرات المتعددة في المصدر"
 
 msgid "Source navigation and selection"
 msgstr "التنقل والتحديد في المصدر"

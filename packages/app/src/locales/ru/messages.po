@@ -2448,6 +2448,9 @@ msgstr "Сначала добавьте карту."
 msgid "Add a comment"
 msgstr "Добавить комментарий"
 
+msgid "Add a cursor on the line above or below."
+msgstr "Добавить курсор на строку выше или ниже."
+
 msgid "Add a different file"
 msgstr "Добавить другой файл"
 
@@ -2504,9 +2507,6 @@ msgstr "Добавить комментарий"
 
 msgid "Add Comment (Enter)"
 msgstr "Добавить комментарий (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "Добавить курсоры или выделить совпадения с помощью CodeMirror."
 
 msgid "Add it back"
 msgstr "Вернуть его"
@@ -15201,8 +15201,8 @@ msgstr "Результаты поиска в исходном коде"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "Для режима исходного кода нужно подключение. Ваши правки сохранены и появятся после восстановления соединения."
 
-msgid "Source multi-cursor and multi-select"
-msgstr "Несколько курсоров и множественное выделение в исходном коде"
+msgid "Source multi-cursor"
+msgstr "Несколько курсоров в исходном коде"
 
 msgid "Source navigation and selection"
 msgstr "Навигация и выделение в исходном коде"

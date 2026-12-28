@@ -2446,6 +2446,9 @@ msgstr "पहले कार्ड जोड़ें।"
 msgid "Add a comment"
 msgstr "एक टिप्पणी जोड़ें"
 
+msgid "Add a cursor on the line above or below."
+msgstr "ऊपर या नीचे की पंक्ति में एक कर्सर जोड़ें।"
+
 msgid "Add a different file"
 msgstr "दूसरी फ़ाइल जोड़ें"
 
@@ -2502,9 +2505,6 @@ msgstr "टिप्पणी जोड़ें"
 
 msgid "Add Comment (Enter)"
 msgstr "टिप्पणी जोड़ें (Enter)"
-
-msgid "Add cursors or select matching occurrences through CodeMirror."
-msgstr "CodeMirror के ज़रिए कर्सर जोड़ें या मेल खाती घटनाएँ चुनें।"
 
 msgid "Add it back"
 msgstr "वापस जोड़ें"
@@ -15199,8 +15199,8 @@ msgstr "स्रोत खोज के परिणाम"
 msgid "Source mode requires a live connection — your edits are saved and will appear when you reconnect."
 msgstr "स्रोत मोड के लिए एक जीवंत कनेक्शन चाहिए — आपके संपादन सहेजे गए हैं और फिर से जुड़ने पर दिखेंगे।"
 
-msgid "Source multi-cursor and multi-select"
-msgstr "स्रोत में बहु-कर्सर और बहु-चयन"
+msgid "Source multi-cursor"
+msgstr "स्रोत में बहु-कर्सर"
 
 msgid "Source navigation and selection"
 msgstr "स्रोत नेविगेशन और चयन"

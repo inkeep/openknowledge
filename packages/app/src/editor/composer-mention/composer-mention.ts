@@ -3,13 +3,14 @@ import { type Editor, Extension, mergeAttributes, Node } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
 import { history, redo, undo } from '@tiptap/pm/history';
 import { keymap } from '@tiptap/pm/keymap';
-import type { Node as PmNode } from '@tiptap/pm/model';
-import { type Command, type EditorState, type Plugin, PluginKey } from '@tiptap/pm/state';
+import { type Node as PmNode, Slice } from '@tiptap/pm/model';
+import { type Command, type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { exitSuggestion } from '@tiptap/suggestion';
 import { X } from 'lucide-react';
 import { fileEntryPathIconToSvgString } from '@/components/file-entry-icon';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import { isCopyOfMarkdownView } from '../clipboard/html-flavor';
 import {
   allowOutsideComposition,
   createTriggerMatcher,
@@ -22,7 +23,7 @@ import { lucideIconToSvgString } from '../registry/lucide-svg';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { ComposerMentionMenu } from './ComposerMentionMenu';
-import { readComposerDoc } from './composer-doc';
+import { composerDocOf, readComposerDoc } from './composer-doc';
 import {
   ComposerCommand,
   ComposerSlashCommand,
@@ -240,6 +241,26 @@ const ComposerHistory = Extension.create({
   },
 });
 
+const ComposerTextPaste = Extension.create({
+  name: 'composerTextPaste',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          clipboardTextParser: (text, _context, _plain, { state }) =>
+            Slice.maxOpen(
+              state.schema.nodeFromJSON(composerDocOf(text.replace(/\r\n?/g, '\n'))).content,
+            ),
+          handlePaste: (view, { clipboardData }) =>
+            clipboardData !== null &&
+            isCopyOfMarkdownView(clipboardData.getData('text/html')) &&
+            view.pasteText(clipboardData.getData('text/plain')),
+        },
+      }),
+    ];
+  },
+});
+
 const ComposerMention = Node.create({
   name: EXTENSION_NAME,
   group: 'inline',
@@ -346,6 +367,7 @@ export function composerMentionExtensions(options?: {
     ComposerText,
     ComposerHardBreak,
     ComposerHistory,
+    ComposerTextPaste,
     ComposerMention,
     ComposerCommand,
     SuggestionCompositionEnd,
