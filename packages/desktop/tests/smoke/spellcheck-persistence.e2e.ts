@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { openNewMainWindow } from './_helpers/brain-window';
+import { openNewMainWindow, waitForLocalBrainRoute } from './_helpers/brain-window';
 import { resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
@@ -217,6 +217,7 @@ test.describe('spelling in the desktop app', () => {
       const checker = await checkerOf(second.app, second.main);
       expect(checker.languages.toSorted()).toEqual(chosen.toSorted());
       expect(checker.words).toContain(word);
+      await waitForLocalBrainRoute(second.main);
       await openSpellingPage(second.main);
       await expect(switchOn(second.main)).not.toBeChecked();
     });

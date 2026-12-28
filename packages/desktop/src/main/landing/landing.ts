@@ -228,6 +228,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   const dormant: SavedWindow[] = [];
   const headedFor = new Map<Id, Heading>();
   const knownAddresses = new Map<Id, BrainPlacement>();
+  const beforeSettings = new Map<Id, WindowPlacement>();
   const displacedRestores = new Map<
     Id,
     {
@@ -362,7 +363,12 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   const savedPlacementOf = (id: Id): WindowPlacement => headingOf(id)?.saved ?? placementOf(id);
 
   const savedTargetsOf = (id: Id): readonly (SavedWindowTarget | null)[] => {
-    const target = savedTargetOfPlacement(savedPlacementOf(id));
+    const placement = savedPlacementOf(id);
+    const target = savedTargetOfPlacement(
+      placement.kind === 'elsewhere' && placement.settings
+        ? withKnownAddress(id, beforeSettings.get(id) ?? placement)
+        : placement,
+    );
     const displaced = displacedRestores.get(id);
     if (displaced === undefined) return [target];
     const owed = savedTargetOfPlacement(displaced.saved);
@@ -374,6 +380,11 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
       : [owed];
   };
 
+  const rememberBeforeSettings = (id: Id, shown: WindowPlacement): void => {
+    if (shown.kind !== 'elsewhere') beforeSettings.set(id, shown);
+    else if (!shown.settings && !headedFor.has(id)) beforeSettings.delete(id);
+  };
+
   const open = (
     target: WindowTarget | null,
     request: WindowPlacementRequest = { bounds: null },
@@ -382,6 +393,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   ): Id => {
     const id = deps.windows.openMain(target, request);
     headTo(id, target, saved === undefined ? { placement } : { placement, saved });
+    rememberBeforeSettings(id, saved ?? placementOfTarget(target));
     return id;
   };
 
@@ -408,7 +420,11 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   };
 
   const stopWatchingReports = deps.views.onChange(() => {
-    for (const id of deps.windows.mainWindows()) placementOf(id);
+    for (const id of deps.windows.mainWindows()) {
+      placementOf(id);
+      const reported = reportedPlacement(id);
+      if (reported !== undefined) rememberBeforeSettings(id, reported);
+    }
     restoreDisplaced();
   });
 
@@ -467,6 +483,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
     const handed = deps.windows.handTarget(id, target, delivery);
     if (handed === 'gone') return handed;
     const linkAddress = target.kind === 'cloud-page' ? cloudBrainAddressOf(target) : undefined;
+    if (linkAddress !== undefined && reported === undefined) beforeSettings.delete(id);
     const armed = displacedRestores.get(id);
     const pageNow = deps.views.window(id)?.page;
     const oweRestore = (saved: BrainPlacement, address: CloudBrainAddress) =>
@@ -640,11 +657,14 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
 
     forgetBrain(brain) {
       deps.state.write(forgetBrainRecords(deps.state.read(), brain));
+      for (const [id, shown] of beforeSettings)
+        if (shown.kind === 'brain' && sameBrain(shown.brain, brain)) beforeSettings.delete(id);
     },
 
     windowClosed(id) {
       headedFor.delete(id);
       knownAddresses.delete(id);
+      beforeSettings.delete(id);
       displacedRestores.delete(id);
       pageStarts.delete(id);
       pagesBeforeStart.delete(id);

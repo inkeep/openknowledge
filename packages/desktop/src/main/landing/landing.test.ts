@@ -1,7 +1,12 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { WindowTarget, WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { describe, expect, test } from 'vitest';
-import { emptyState, type SavedWindow, setSavedWindows } from '../state-store.ts';
+import {
+  emptyState,
+  type SavedWindow,
+  type SavedWindowTarget,
+  setSavedWindows,
+} from '../state-store.ts';
 import { FRAME, landingRig as rig } from './landing.test-helper.ts';
 import {
   ACCOUNT,
@@ -1362,6 +1367,220 @@ describe('restoring the saved windows', () => {
 });
 
 describe('saving the windows at quit', () => {
+  test('quitting as the menu opens Settings keeps the brain even before the window reports back', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+    r.core.handOver(1, { kind: 'settings', section: 'about' });
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(1) }, bounds: FRAME },
+    ]);
+  });
+
+  test('account and workspace Settings keep each window on its own brain', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.core.openNewWindow();
+    r.identities.set(1, { id: brainId(10) });
+    r.identities.set(2, { id: brainId(20) });
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+    r.report(2, { kind: 'brain', brain: cloudBrainRef(2), name: 'Wiki', path: '/acme/wiki' });
+    r.report(1, { kind: 'other', place: null, settings: true });
+    r.report(2, { kind: 'other', place: workspace('ws_one'), settings: true });
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      {
+        kind: 'main',
+        id: brainId(20),
+        target: { kind: 'brain', brain: cloudBrain(2), path: '/acme/wiki' },
+        bounds: null,
+      },
+      {
+        kind: 'main',
+        id: brainId(10),
+        target: { kind: 'brain', brain: localBrain(1) },
+        bounds: FRAME,
+      },
+    ]);
+  });
+
+  test.each([{ host: 'device' } as const, workspace('ws_one')])(
+    'Settings keeps the most recent Home on $host even after switching Settings pages',
+    (place) => {
+      const r = rig();
+      r.core.openNewWindow();
+      r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+      r.report(1, { kind: 'other', place: null, settings: true });
+      r.report(1, { kind: 'home', place });
+      r.report(1, { kind: 'other', place: workspace('ws_two'), settings: true });
+      r.report(1, { kind: 'other', place: null, settings: true });
+
+      r.core.saveWindows();
+
+      expect(r.state().savedWindows).toEqual([
+        { kind: 'main', target: { kind: 'home', place }, bounds: FRAME },
+      ]);
+    },
+  );
+
+  const settingsView: WindowView = { kind: 'other', place: null, settings: true };
+
+  test.each(['menu', 'page'] as const)(
+    'Settings opened from the %s before a restored window has shown its place keeps that place',
+    (from) => {
+      const targets: SavedWindowTarget[] = [
+        {
+          kind: 'brain',
+          brain: cloudBrain(1),
+          path: '/acme/wiki',
+          currentPath: '/acme/team-wiki',
+        },
+        { kind: 'home', place: workspace('ws_one') },
+      ];
+      const r = rig(
+        setSavedWindows(
+          emptyState(),
+          targets.map((target) => ({ kind: 'main', target, bounds: FRAME })),
+        ),
+      );
+      r.core.restoreSavedWindows(RESTORE);
+      for (const { id } of r.opened) {
+        r.load(id);
+        if (from === 'menu') r.core.handOver(id, { kind: 'settings' });
+        r.report(id, settingsView, from === 'menu' ? r.lastDelivery(id) : undefined);
+      }
+
+      r.core.saveWindows();
+
+      expect(r.state().savedWindows).toMatchObject(targets.map((target) => ({ target })));
+    },
+  );
+
+  test('a Home reached while a link is still being looked up is the place Settings keeps once the link is dropped', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' }, 0);
+    r.core.landIn(1, { kind: 'cloud-page', server: ACCOUNT.server, path: '/acme/wiki' });
+    const link = r.lastDelivery(1);
+    r.report(1, { kind: 'home', place: { host: 'device' } }, link - 1);
+    r.report(1, settingsView, link - 1);
+    r.core.targetNotFollowed(1, link);
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'home', place: { host: 'device' } }, bounds: FRAME },
+    ]);
+  });
+
+  test('a brain whose report arrives just after the menu opened Settings is the one Settings keeps', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' }, 0);
+    r.core.handOver(1, { kind: 'settings' });
+    const settings = r.lastDelivery(1);
+    r.report(1, { kind: 'brain', brain: localBrainRef(2), name: 'Plans' }, settings - 1);
+    r.report(1, settingsView, settings);
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: FRAME },
+    ]);
+  });
+
+  test('a brain forgotten while a window shows Settings is not saved again for that window', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+    r.report(2, { kind: 'brain', brain: localBrainRef(2), name: 'Plans' });
+    r.report(1, settingsView);
+    r.report(2, settingsView);
+    r.core.forgetBrain(localBrain(1));
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: null },
+      { kind: 'main', target: null, bounds: FRAME },
+    ]);
+  });
+
+  test('Settings opened from a file shown to a guest saves no earlier brain', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+    r.report(1, {
+      kind: 'other',
+      place: null,
+      showsBrainAt: { server: ACCOUNT.server, path: '/acme/roadmap' },
+    });
+    r.report(1, settingsView);
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([{ kind: 'main', target: null, bounds: FRAME }]);
+  });
+
+  test('Settings opened while a link waits for sign-in keeps the brain the window showed before the link', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' });
+    r.core.landIn(1, { kind: 'cloud-page', server: ACCOUNT.server, path: '/acme/wiki' });
+    r.report(
+      1,
+      {
+        kind: 'other',
+        place: null,
+        waitsForBrain: { server: ACCOUNT.server, path: '/acme/wiki' },
+      },
+      r.lastDelivery(1),
+    );
+    r.report(1, settingsView, r.lastDelivery(1));
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(1) }, bounds: FRAME },
+    ]);
+  });
+
+  test('Settings opened from Home while a brain is still opening there keeps Home', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'home', place: { host: 'device' } });
+    r.core.landIn(1, brainTarget(localBrain(1)));
+    r.report(2, settingsView);
+    r.core.handOver(1, { kind: 'settings' });
+    r.report(1, settingsView, r.lastDelivery(1));
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'home', place: { host: 'device' } }, bounds: FRAME },
+      { kind: 'main', target: null, bounds: null },
+    ]);
+  });
+
+  test("a window that has shown only a workspace's settings is saved at that workspace's Home", () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'other', place: workspace('ws_one'), settings: true });
+
+    r.core.saveWindows();
+
+    expect(r.state().savedWindows).toEqual([
+      { kind: 'main', target: { kind: 'home', place: workspace('ws_one') }, bounds: FRAME },
+    ]);
+  });
+
   test('each window is saved by what it shows, in the order last used, with its own frame, and a later save replaces an earlier one', () => {
     const r = rig();
     for (let n = 0; n < 6; n += 1) r.core.openNewWindow();

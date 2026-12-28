@@ -83,7 +83,7 @@ export function placementOfTarget(target: WindowTarget | null): WindowPlacement 
     case 'home':
       return { kind: 'home', place: target.place };
     case 'settings':
-      return { kind: 'elsewhere', place: null };
+      return { kind: 'elsewhere', place: null, settings: true };
     case 'cloud-page': {
       const brainAddress = cloudBrainAddressOf(target);
       return {
