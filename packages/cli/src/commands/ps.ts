@@ -173,6 +173,40 @@ interface CloudPsServer {
   readonly port: string | null;
 }
 
+export interface IndependentServer {
+  readonly id: string | null;
+  readonly name: string;
+  readonly folder: string;
+  readonly serving: 'starting' | 'running' | 'stopping';
+  readonly pid: number;
+  readonly port: string | null;
+}
+
+export function independentServerText(servers: readonly IndependentServer[]): string {
+  if (!servers.length) return '';
+  const rows = columns(
+    servers.map(({ name, folder, serving, pid, port }) => [
+      name,
+      folder,
+      serving === 'stopping' ? 'shutting down' : SERVING_TEXT[serving],
+      `pid ${pid}`,
+      port === null ? '' : `port ${port}`,
+    ]),
+  );
+  return `\n\nLocal brains running outside the background process\n${rows.join('\n')}\nIf you ran \`${brainCliProduct().cliCommandName} start\`, press Ctrl+C in that terminal to stop the server.`;
+}
+
+export function independentServersJson(servers: readonly IndependentServer[]) {
+  return servers.map(({ id, name, serving, pid, port }) => ({
+    id,
+    name,
+    serving,
+    pid,
+    port,
+    managed: false,
+  }));
+}
+
 export interface CloudPsRunning {
   readonly version: string;
   readonly pid: number;
@@ -181,6 +215,7 @@ export interface CloudPsRunning {
   readonly startedAt: string | null;
   readonly view: PsView;
   readonly servers: readonly CloudPsServer[];
+  readonly independent?: readonly IndependentServer[];
   readonly holds: ReportedHolds;
   readonly icon: ReportedIcon;
   readonly startAtLogin: ReportedStartAtLogin | null;
@@ -221,10 +256,11 @@ function folders(view: PsView): readonly PsRow[] {
   return view.cloud.filter(isBound);
 }
 
-function runningLocal({ view, servers }: CloudPsRunning) {
+function runningLocal({ view, servers, independent }: CloudPsRunning) {
   const live = servers.filter((server) => server.pid !== null || server.port !== null);
   const byId = Map.groupBy(live, (server) => server.id);
   return view.local
+    .filter((row) => !independent?.some((server) => server.id === row.id))
     .filter((row) => row.serving !== undefined && SERVING_TEXT[row.serving] !== null)
     .map((row) => {
       const matches = byId.get(row.id);
@@ -263,13 +299,16 @@ export function cloudPsJson(running: CloudPsRunning): Record<string, unknown> {
       attention: row.tone === 'warning',
       sync: row.sync ?? null,
     })),
-    localBrains: runningLocal(running).map(({ row: { id, name, serving }, pid, port }) => ({
-      id,
-      name,
-      serving,
-      pid,
-      port,
-    })),
+    localBrains: [
+      ...runningLocal(running).map(({ row: { id, name, serving }, pid, port }) => ({
+        id,
+        name,
+        serving,
+        pid,
+        port,
+      })),
+      ...independentServersJson(running.independent ?? []),
+    ],
     localAttention: localAttention(view).map((row) => ({
       id: row.id,
       name: row.name,
@@ -385,7 +424,9 @@ export function renderCloudPs(
   lines.push(
     '',
     `More detail: ${command} ps --verbose`,
-    `Stop every local brain's server ${brainCliProduct().productName} runs: ${command} stop all. ${AGENT_ASKS_USER}`,
+    running.independent?.length
+      ? `Stop servers managed by the background process: ${command} stop all. ${AGENT_ASKS_USER}`
+      : `Stop every local brain's server ${brainCliProduct().productName} runs: ${command} stop all. ${AGENT_ASKS_USER}`,
   );
   return lines.join('\n');
 }

@@ -15,11 +15,12 @@ import {
 } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { brainLockDirIn, brainStateFoldersDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   backgroundHostPaths,
   CONTROL_PROTOCOL_VERSION,
@@ -1654,6 +1655,124 @@ test('stop BRAIN and stop all signal nothing to a brain server a live background
     }
   }
 }, 60_000);
+
+const createBrainInHome = (name: string) =>
+  createLocalFolderBrain(name, {
+    stateRoot: hostHome.paths.stateRoot,
+    folder: join(hostHome.home, name),
+  });
+
+test('ps lists a terminal server from its start until it has ended, without starting the background process', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const brain = await createBrainInHome('notes');
+  const lockPath = acquireServerLock(brain.lockDir, {
+    brainId: brain.projectId,
+    port: 0,
+    worktreeRoot: brain.projectRoot,
+    kind: 'interactive',
+  });
+  onTestFinished(() => releaseServerLock(brain.lockDir));
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  const ps = async (now: object) => {
+    writeFileSync(lockPath, JSON.stringify({ ...lock, ...now }));
+    const { out } = await cli(['ps', '--json']);
+    return JSON.parse(out);
+  };
+  const row = { id: brain.projectId, name: 'notes', pid: process.pid, managed: false };
+  const rest = { running: false, leftovers: [], leftoversScan: 'complete' };
+  expect
+    .soft(await ps({}))
+    .toEqual({ ...rest, localBrains: [{ ...row, serving: 'starting', port: null }] });
+  expect
+    .soft(await ps({ port: 4000 }))
+    .toEqual({ ...rest, localBrains: [{ ...row, serving: 'running', port: '4000' }] });
+  expect
+    .soft(await ps({ port: 4000, draining: true }))
+    .toEqual({ ...rest, localBrains: [{ ...row, serving: 'stopping', port: '4000' }] });
+  const text = await cli(['ps']);
+  expect.soft(text.out).toMatch(/notes +~\/notes +shutting down +pid \d+ +port 4000\n.*Ctrl\+C/);
+  expect(await ps({ pid: 2147483647 })).toEqual(rest);
+});
+
+test('ps lists a live server whose stored brain cannot be read, and names a lock that cannot', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const { stateRoot } = hostHome.paths;
+  const brain = await createBrainInHome('notes');
+  acquireServerLock(brain.lockDir, {
+    brainId: brain.projectId,
+    port: 4000,
+    worktreeRoot: brain.projectRoot,
+  });
+  onTestFinished(() => releaseServerLock(brain.lockDir));
+  rmSync(join(stateRoot, 'brains'), { recursive: true });
+  writeFileSync(join(stateRoot, 'brains'), '');
+  const folders = brainStateFoldersDir(hostHome.home);
+  writeFileSync(join(folders, '.DS_Store'), '');
+  const ps = async () => JSON.parse((await cli(['ps', '--json'])).out);
+  const listed = await ps();
+  expect(listed.localBrains).toEqual([
+    expect.objectContaining({ id: brain.projectId, name: basename(brain.projectRoot) }),
+  ]);
+  expect(listed.notice).toBeUndefined();
+  const unread = brainLockDirIn(join(folders, 'unread'));
+  mkdirSync(unread, { recursive: true });
+  writeFileSync(join(unread, 'server.lock'), '{');
+  const { localBrains, notice } = await ps();
+  expect(localBrains).toHaveLength(1);
+  expect(notice).toContain(join(unread, 'server.lock'));
+});
+
+test('ps says so when it cannot list the folders that hold the server locks', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const folders = brainStateFoldersDir(hostHome.home);
+  mkdirSync(dirname(folders), { recursive: true });
+  writeFileSync(folders, '');
+  const { notice } = JSON.parse((await cli(['ps', '--json'])).out);
+  expect(notice).toContain(folders);
+});
+
+test('ps lists a terminal server beside the running background process, and one that an earlier run left behind once', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const notes = await createBrainInHome('notes');
+  const old = await createBrainInHome('old');
+  const leftover = await startLeftover();
+  try {
+    const locks = [notes, old].map(({ lockDir, projectId: brainId, projectRoot: worktreeRoot }) => {
+      onTestFinished(() => rmSync(join(lockDir, 'server.lock'), { force: true }));
+      return acquireServerLock(lockDir, { brainId, port: 4000, worktreeRoot });
+    });
+    const oldLock = JSON.parse(readFileSync(locks[1] ?? '', 'utf8'));
+    writeFileSync(
+      locks[1] ?? '',
+      JSON.stringify({ ...oldLock, pid: leftover.pid, processStart: undefined }),
+    );
+    registerLeftover(leftover.pid, {
+      kind: 'project-server',
+      project: 'old',
+      projectRoot: old.projectRoot,
+      lockDir: old.lockDir,
+    });
+    const host = startHostProcess(hostHome, ['--port', String(await freePort())]);
+    hosts.push(host);
+    (await host.confirmed(60_000)).control.close();
+    const shown = JSON.parse((await cli(['ps', '--json'])).out);
+    expect(shown.running).toBe(true);
+    expect(shown.localBrains).toEqual([
+      {
+        id: notes.projectId,
+        name: 'notes',
+        serving: 'running',
+        pid: process.pid,
+        port: '4000',
+        managed: false,
+      },
+    ]);
+    expect(shown.leftovers).toEqual([expect.objectContaining({ pid: leftover.pid })]);
+    expect(shown.notice).toBeUndefined();
+  } finally {
+    await endLeftover(leftover);
+  }
+}, 120_000);
 
 test('a named stop says a brain server it did not start is still running, and leaves it running', async () => {
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);

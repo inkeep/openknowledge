@@ -10,7 +10,7 @@ import {
   outputFormat,
 } from '../output-format.ts';
 import type { LeftoverEntry, LeftoversJson } from './host-ps.ts';
-import type { CloudPsRunning } from './ps.ts';
+import type { CloudPsRunning, IndependentServer } from './ps.ts';
 
 const CLOUD_CLI_EXIT = 'openknowledge.open.failed';
 const notRunning = () => `The ${brainCliProduct().productName} background process is not running.`;
@@ -141,6 +141,9 @@ export interface HostControl {
   stopAll(): Promise<
     BrainsStopped | { readonly failed: string } | 'too-new' | HostUnverified | HostStopping
   >;
+  independentServers(
+    host: CloudPsRunning | undefined,
+  ): Promise<{ servers: IndependentServer[]; readIssues: string[] }>;
   inventory(): Promise<
     | CloudPsRunning
     | { readonly discoveryProblem: string }
@@ -352,6 +355,21 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
           );
           throw new CommanderError(69, CLOUD_CLI_EXIT, inventory.unverified);
         }
+        const {
+          cloudPsJson,
+          independentServersJson,
+          independentServerText,
+          renderCloudPs,
+          startAtLoginPsLine,
+        } = await import('./ps.ts');
+        const { servers, readIssues } = await control.independentServers(
+          typeof inventory === 'object' && 'view' in inventory ? inventory : undefined,
+        );
+        const localBrains = servers.length ? independentServersJson(servers) : undefined;
+        const unverified = readIssues.length
+          ? `Some local brain servers could not be verified: ${unreadRegistryCause(readIssues)}.`
+          : undefined;
+        const otherText = independentServerText(servers) + (unverified ? `\n\n${unverified}` : '');
         if (typeof inventory === 'object' && 'unreadable' in inventory) {
           const notice = unreadableText(inventory.unreadable);
           const shown = await control
@@ -360,9 +378,9 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
             .catch(() => null);
           if (json)
             deps.out(
-              `${JSON.stringify({ running: true, notice, ...(shown ? { ...shown.leftovers, processes: shown.json } : {}) }, null, 2)}\n`,
+              `${JSON.stringify({ running: true, localBrains, notice: [notice, unverified].filter(Boolean).join(' '), ...(shown ? { ...shown.leftovers, processes: shown.json } : {}) }, null, 2)}\n`,
             );
-          else deps.out(`${notice}${shown ? `\n\n${shown.text}` : ''}\n`);
+          else deps.out(`${notice}${otherText}${shown ? `\n\n${shown.text}` : ''}\n`);
           return;
         }
         const listed = options.verbose ? await control.ps() : null;
@@ -389,7 +407,6 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
             : `${scanned.leftoversScan === 'complete' ? '' : `\n\n${undeterminedLeftoversText(scanned.leftoversScan.undetermined)}`}${leftovers !== null && 'found' in leftovers ? leftovers.text : ''}`;
         const leftoverJson: LeftoversJson | Record<string, never> =
           scanned ?? processes?.leftovers ?? {};
-        const { cloudPsJson, renderCloudPs, startAtLoginPsLine } = await import('./ps.ts');
         if (inventory === 'not-running' || 'stopping' in inventory) {
           const message = inventory === 'not-running' ? notRunning() : inventory.stopping;
           const asked = deps.startAtLoginAsked && {
@@ -404,6 +421,8 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
               `${JSON.stringify(
                 {
                   running: false,
+                  localBrains,
+                  notice: unverified,
                   ...(typeof inventory === 'object' && 'stopping' in inventory
                     ? { stopping: { pid: inventory.pid } }
                     : {}),
@@ -417,15 +436,17 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
             );
           else
             deps.out(
-              `${message}${askedText}${leftoverText}${processes ? `\n\n${processes.text}` : ''}\n`,
+              `${message}${askedText}${otherText}${leftoverText}${processes ? `\n\n${processes.text}` : ''}\n`,
             );
           return;
         }
+        const running = { ...inventory, independent: servers };
         if (json)
           deps.out(
             `${JSON.stringify(
               {
-                ...cloudPsJson(inventory),
+                ...cloudPsJson(running),
+                notice: unverified,
                 ...leftoverJson,
                 ...(processes ? { processes: processes.json } : {}),
               },
@@ -435,7 +456,7 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
           );
         else
           deps.out(
-            `${renderCloudPs(inventory, brainCliProduct().cliCommandName, Date.now())}${leftoverText}${processes ? `\n\nProcesses\n${processes.text}` : ''}\n`,
+            `${renderCloudPs(running, brainCliProduct().cliCommandName, Date.now())}${otherText}${leftoverText}${processes ? `\n\nProcesses\n${processes.text}` : ''}\n`,
           );
       },
     );

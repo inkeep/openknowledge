@@ -1,5 +1,11 @@
+import { readdirSync } from 'node:fs';
 import { release } from 'node:os';
-import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
+import { basename, join } from 'node:path';
+import {
+  AGENT_ASKS_USER,
+  brainLockDirIn,
+  brainStateFoldersDir,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   DESKTOP_PRODUCTS,
@@ -29,11 +35,13 @@ import {
   REPORTED_HOST_PROCESS_KINDS,
   type RegisteredProcess,
   type ReportedHostProcess,
+  readRegisteredProcesses,
   writeHostSafetyDiagnostic,
 } from '@inkeep/openknowledge-core/server';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import {
   assessLockHolder,
+  isLockProcessRunning,
   stopProcessCommand,
   verdictHoldsLock,
 } from '@inkeep/openknowledge-server';
@@ -83,6 +91,7 @@ import { describeUnconfirmedHolder, inspectLock, unconfirmedLockHolder } from '.
 import { OPEN_IN_APP_PATH } from './open-in-app.ts';
 import {
   type CloudPsRunning,
+  type IndependentServer,
   menuViewSchema,
   reportedHoldsSchema,
   reportedIconSchema,
@@ -754,30 +763,12 @@ function stopHold(
   }
 }
 
-function unlistedServer(
-  brain: string,
-  lockDir: string,
-): BrainLeft | { readonly readIssue: string } | undefined {
-  const state = inspectLock(lockDir, 'server');
+function unlistedLock(state: ReturnType<typeof inspectLock>) {
   switch (state.status) {
     case 'alive': {
       const unconfirmed = unconfirmedLockHolder(state);
       if (unconfirmed !== undefined) return { readIssue: describeUnconfirmedHolder(unconfirmed) };
-      if (state.lock.draining === true)
-        return {
-          brain,
-          pid: state.lock.pid,
-          reason: 'it is still shutting down',
-          endManually: false,
-          wait: 'retire',
-        };
-      const { productName, cliCommandName } = brainCliProduct();
-      return {
-        brain,
-        pid: state.lock.pid,
-        reason: `${productName} did not find it among the servers it started, so it was not stopped; if you started it with \`${cliCommandName} start\`, press Ctrl+C in its terminal`,
-        endManually: true,
-      };
+      return state.lock;
     }
     case 'corrupt':
     case 'foreign-owner':
@@ -790,6 +781,29 @@ function unlistedServer(
     case 'reused-pid':
       return undefined;
   }
+}
+
+function unlistedServer(
+  brain: string,
+  lockDir: string,
+): BrainLeft | { readonly readIssue: string } | undefined {
+  const lock = unlistedLock(inspectLock(lockDir, 'server'));
+  if (!lock || 'readIssue' in lock) return lock;
+  if (lock.draining === true)
+    return {
+      brain,
+      pid: lock.pid,
+      reason: 'it is still shutting down',
+      endManually: false,
+      wait: 'retire',
+    };
+  const { productName, cliCommandName } = brainCliProduct();
+  return {
+    brain,
+    pid: lock.pid,
+    reason: `${productName} did not find it among the servers it started, so it was not stopped; if you started it with \`${cliCommandName} start\`, press Ctrl+C in its terminal`,
+    endManually: true,
+  };
 }
 
 export async function loadHostControl(
@@ -1191,6 +1205,48 @@ export async function loadHostControl(
       left.push(...swept.left);
       readIssues.push(...(swept.readIssues ?? []));
       return { stopped, left, killCommand: killCommandFor(left), readIssues };
+    },
+    async independentServers(host) {
+      const listed = new Set(
+        [...(host?.servers ?? []), ...readRegisteredProcesses(paths)].map(({ pid }) => pid),
+      );
+      const catalog = await import('@inkeep/openknowledge-local-brain');
+      const { displayPath } = await import('../integrations/registry-probes.ts');
+      const stateRoot = catalogStateRoot();
+      const servers: IndependentServer[] = [];
+      const readIssues: string[] = [];
+      const foldersDir = brainStateFoldersDir(home);
+      let folders: string[] = [];
+      try {
+        folders = readdirSync(foldersDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map(({ name }) => name);
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
+          readIssues.push(errorText(error));
+      }
+      for (const folder of folders) {
+        const lockDir = brainLockDirIn(join(foldersDir, folder));
+        const state = inspectLock(lockDir, 'server', { isAlive: isLockProcessRunning });
+        if ('lock' in state && listed.has(state.lock.pid)) continue;
+        const lock = unlistedLock(state);
+        if (!lock) continue;
+        if ('readIssue' in lock) {
+          readIssues.push(lock.readIssue);
+          continue;
+        }
+        const { brainId: id = null, draining, pid, port, worktreeRoot } = lock;
+        const brain = id === null ? undefined : catalog.localBrainEntry(id, { stateRoot });
+        servers.push({
+          id,
+          name: brain?.name ?? brain?.alias ?? basename(worktreeRoot),
+          folder: displayPath(worktreeRoot, home),
+          serving: draining ? 'stopping' : port === 0 ? 'starting' : 'running',
+          pid,
+          port: port === 0 ? null : String(port),
+        });
+      }
+      return { servers, readIssues };
     },
     async inventory() {
       const replies = await requests(

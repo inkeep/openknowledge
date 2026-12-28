@@ -110,6 +110,32 @@ test('ps json carries the same rows with raw sync state', () => {
   });
 });
 
+test('ps shows a terminal restart once beside a managed brain with the same name', async () => {
+  const local = view.local.map((row) =>
+    row.id === 'l2' ? { ...row, id: 'l3', name: 'harbor', serving: 'crashed' as const } : row,
+  );
+  const row = { id: 'l3', name: 'harbor', serving: 'running', pid: 902, port: '4012' } as const;
+  const control: Partial<HostControl> = {
+    inventory: async () => ({ ...running, view: { ...view, local } }),
+    independentServers: async () => ({
+      servers: [{ ...row, folder: '~/south/harbor' }],
+      readIssues: [],
+    }),
+  };
+  const json = await runPs(['--json'], control);
+  expect.soft(JSON.parse(json.out).localBrains).toEqual([
+    { id: 'l1', name: 'harbor', serving: 'running', pid: 27036, port: '56802' },
+    { ...row, managed: false },
+  ]);
+  const text = await runPs([], control);
+  expect
+    .soft(text.out.match(/^ +harbor +.*$/gm))
+    .toEqual([
+      expect.stringContaining('pid 27036'),
+      expect.stringMatching(/~\/south\/harbor.*pid 902/),
+    ]);
+});
+
 test('ps shows the server identified by each brain ID and leaves uncertain matches blank', async () => {
   const local = [
     ['log', '~/north/log'],
@@ -533,6 +559,7 @@ async function run(
     },
     control: async () =>
       ({
+        independentServers: async () => ({ servers: [], readIssues: [] }),
         leftovers: async () => ({ found: [], text: '' }),
         ...control,
       }) as HostControl,
@@ -554,20 +581,32 @@ const processList = {
   text: 'Background process: pid 22642',
 };
 
-test('ps on a background process whose answer this CLI cannot read says so and still lists its processes', async () => {
+test('ps on a background process whose answer this CLI cannot read says so and still lists its processes and terminal servers', async () => {
   const state = { unreadable: 'menu-view at local.0.serving: bad' };
-  const text = await runPs([], { inventory: async () => state, ps: async () => processList });
+  const row = { id: 'l3', name: 'harbor', serving: 'running', pid: 902, port: '4012' } as const;
+  const control: Partial<HostControl> = {
+    inventory: async () => state,
+    ps: async () => processList,
+    independentServers: async () => ({
+      servers: [{ ...row, folder: '~/south/harbor' }],
+      readIssues: ['The lock of orchard could not be read.'],
+    }),
+  };
+  const text = await runPs([], control);
   expect(text.code).toBe(0);
   expect(text.out).toContain(
     'Quit OpenKnowledge from the menu bar or tray and open it again. Without the app, the background process ends by itself once nothing has used it for ten minutes, which `openknowledge ps` shows without counting as a use.',
   );
   expect(text.out).toContain('Background process: pid 22642');
-  const json = await runPs(['--format', 'json'], {
-    inventory: async () => state,
-    ps: async () => processList,
-  });
+  expect(text.out).toMatch(/~\/south\/harbor.*pid 902/);
+  expect(text.out).toContain('The lock of orchard could not be read.');
+  const json = await runPs(['--format', 'json'], control);
   expect(JSON.parse(json.out)).toMatchObject({
     running: true,
+    localBrains: [{ ...row, managed: false }],
+    notice: expect.stringMatching(
+      /used it for ten minutes.*The lock of orchard could not be read\./,
+    ),
     leftovers: [],
     leftoversScan: 'complete',
     processes: { host: { pid: 22642 } },
