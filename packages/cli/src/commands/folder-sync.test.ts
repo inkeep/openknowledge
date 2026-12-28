@@ -1814,6 +1814,30 @@ test('status keeps the reason the background process gives for an oversized clou
   ]);
 });
 
+test('status keeps a permission error alongside its next step', async () => {
+  const detail = "EACCES: permission denied, open 'draft.md'";
+  const advice = 'Fix the permissions on it and its folder';
+  const { text, rows } = await stuckStatus(FOLDER_A, [
+    { relPath: 'draft.md', reason: 'permission', detail, owner: 'user' },
+  ]);
+  expect.soft(rows).toMatchObject([{ detail, next: expect.stringContaining(advice) }]);
+  expect(text).toContain(`draft.md: ${detail} (needs you to resolve it)\n    Next: ${advice}`);
+});
+
+test.each([
+  ['name-refused', 'Rename the file or its folder to sync it.'],
+  [
+    'reserved-path',
+    'The cloud reserves this path. Move it to another folder or rename it to sync it',
+  ],
+] as const)('status leaves a %s instruction in the detail alone', async (reason, detail) => {
+  const { text, rows } = await stuckStatus(FOLDER_A, [
+    { relPath: 'draft.md', reason, detail, owner: 'user' },
+  ]);
+  expect(rows).toEqual([{ path: 'draft.md', reason, detail, retry: 'needs-you' }]);
+  expect(text).not.toContain('Next:');
+});
+
 test.each([
   ...CLOUD_FOLDER_ASSET_HOLD_REASONS,
   ...CLOUD_FOLDER_NOT_SYNCED_REASONS,
@@ -1942,21 +1966,25 @@ test('status says in words that a file has been on hold since its brain moved to
   expect(text).toContain(
     '  - notes/later.md: On hold since this brain moved to the cloud (needs you to resolve it)',
   );
-  expect(text).toContain(
-    'Resolve files marked "needs you" in the folder sync settings of the OpenKnowledge app.',
-  );
+  expect(text.split('\n').filter((line) => line.startsWith('    Next: '))).toEqual([
+    `    Next: ${PICK_VERSION}`,
+    `    Next: ${PICK_VERSION}`,
+  ]);
+  expect(text).not.toContain('Resolve files marked "needs you"');
   expect(text).not.toContain('waiting-before-move:');
   expect(output).toHaveProperty('syncState.stuck', [
     {
       path: 'notes/plan.md',
       reason: 'conflict',
       detail: 'On hold since this brain moved to the cloud',
+      next: PICK_VERSION,
       retry: 'needs-you',
     },
     {
       path: 'notes/later.md',
       reason: 'conflict',
       detail: 'On hold since this brain moved to the cloud',
+      next: PICK_VERSION,
       retry: 'needs-you',
     },
   ]);

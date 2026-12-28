@@ -623,6 +623,12 @@ interface StuckRow {
   readonly sizeBytes?: number;
 }
 
+const ADVICE_IN_THE_DETAIL: ReadonlySet<CloudFolderStuckReason> = new Set([
+  'name-refused',
+  'reserved-path',
+  'too-large',
+]);
+
 function stuckRow(file: FolderSyncStuckFile, folder: string): StuckRow {
   const { limitBytes } = file;
   const row = {
@@ -633,10 +639,12 @@ function stuckRow(file: FolderSyncStuckFile, folder: string): StuckRow {
     ...(cloudFolderStuckRecheckable(file) && { action: 'recheck' as const }),
     ...(limitBytes !== undefined && { limitBytes }),
   };
-  const coded = stuckCodeCopy(file);
-  if (coded !== null) return { ...row, next: coded.next };
-  if (file.detail !== null || file.reason === null) return row;
-  if (file.reason !== 'too-large') return { ...row, ...stuckReasonCopy(file.reason) };
+  if (file.reason === null) return row;
+  if (file.detail !== null && ADVICE_IN_THE_DETAIL.has(file.reason)) return row;
+  if (file.reason !== 'too-large') {
+    const copy = stuckReasonCopy(file.reason);
+    return copy === null ? row : { ...row, detail: row.detail ?? copy.detail, next: copy.next };
+  }
   const sizeBytes = fileSizeAt(join(folder, file.relPath));
   return {
     ...row,

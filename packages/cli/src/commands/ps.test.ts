@@ -71,7 +71,7 @@ const running = {
   directUrls: 'enabled' as const,
   startedAt: '2026-10-14T16:50:00Z',
   view,
-  servers: [{ name: 'harbor', pid: 27036, port: '56802' }],
+  servers: [{ id: 'l1', pid: 27036, port: '56802' }],
   holds: [],
   icon: null,
   startAtLogin: null,
@@ -86,7 +86,9 @@ test('ps lists the background process, flags a paused folder, and shows only the
   expect(text).toMatch(
     /mcp-design {3}Folder ~\/Documents\/OpenKnowledge\/mcp-design {3}Sign in to continue/,
   );
-  expect(text).toMatch(/harbor {3}running {3}pid 27036 {3}port 56802/);
+  expect(text).toMatch(
+    /harbor {3}~\/\.openknowledge\/projects\/harbor {3}running {3}pid 27036 {3}port 56802/,
+  );
   expect(text).not.toContain('cobalt');
   expect(text).not.toContain('In use');
   expect(text).toMatch(/Claude Code {3}~\/acme\/demo-repo {3}pid 28503 {3}active now/);
@@ -106,6 +108,84 @@ test('ps json carries the same rows with raw sync state', () => {
     agents: [{ name: 'Claude Code', pid: 28503 }],
     cloudOnly: 1,
   });
+});
+
+test('ps shows the server identified by each brain ID and leaves uncertain matches blank', async () => {
+  const local = [
+    ['log', '~/north/log'],
+    ['log', '~/south/log'],
+    ['Field Notes', '~/field-notes'],
+    ['legacy', '~/legacy'],
+    ['ambiguous', '~/ambiguous'],
+  ].map(([name, detail], i) => ({
+    ...view.local[0],
+    id: `b${i}`,
+    name,
+    detail,
+    serving: 'running',
+  }));
+  const status = {
+    ...running,
+    host: 'app',
+    agents: 1,
+    children: [
+      { projectId: 'b1', alias: 'log', pid: 102, url: 'http://localhost:4012' },
+      { projectId: 'b0', alias: 'log', pid: 101, url: 'http://localhost:4011' },
+      { projectId: 'b2', alias: 'notes-before-move' },
+      { projectId: 'b2', alias: 'notes', pid: 103, url: 'http://localhost:4013' },
+      { alias: 'legacy', pid: 104, url: 'http://localhost:4014' },
+      { projectId: 'b4', alias: 'ambiguous', pid: 105, url: 'http://localhost:4015' },
+      { projectId: 'b4', alias: 'other', pid: 106, url: 'http://localhost:4016' },
+    ],
+  };
+  const control = {
+    inventory: async () => brainInventory(status, { ...view, local }, []),
+  };
+  const json = await runPs(['--json'], control);
+  expect.soft(JSON.parse(json.out).localBrains).toEqual([
+    { id: 'b0', name: 'log', serving: 'running', pid: 101, port: '4011' },
+    { id: 'b1', name: 'log', serving: 'running', pid: 102, port: '4012' },
+    { id: 'b2', name: 'Field Notes', serving: 'running', pid: 103, port: '4013' },
+    { id: 'b3', name: 'legacy', serving: 'running', pid: null, port: null },
+    { id: 'b4', name: 'ambiguous', serving: 'running', pid: null, port: null },
+  ]);
+  const text = await runPs([], control);
+  expect(text.out).toMatch(/log +~\/north\/log +running +pid 101 +port 4011\n/);
+  expect(text.out).toMatch(/log +~\/south\/log +running +pid 102 +port 4012\n/);
+  expect(text.out).toMatch(/\n +legacy +~\/legacy +running\n +ambiguous +~\/ambiguous +running\n/);
+});
+
+test('ps takes the process of a server from the process list of an app that sends none with its brain ID, unless two servers share the name', async () => {
+  const local = ['harbor', 'log', 'log'].map((name, i) => ({
+    ...view.local[0],
+    id: `b${i}`,
+    name,
+    serving: 'running',
+  }));
+  const status = {
+    ...running,
+    host: 'app',
+    agents: 1,
+    children: [
+      { projectId: 'b0', alias: 'harbor', url: 'http://localhost:4010' },
+      { projectId: 'b1', alias: 'log', url: 'http://localhost:4011' },
+      { projectId: 'b2', alias: 'log', url: 'http://localhost:4012' },
+    ],
+  };
+  const startedAt = running.startedAt;
+  const processes = [
+    { kind: 'gateway-host', pid: running.pid, startedAt },
+    { kind: 'project-server', project: 'harbor', pid: 100, startedAt },
+    { kind: 'project-server', project: 'log', pid: 101, startedAt },
+  ];
+  const json = await runPs(['--json'], {
+    inventory: async () => brainInventory(status, { ...view, local }, processes),
+  });
+  expect(JSON.parse(json.out).localBrains).toEqual([
+    { id: 'b0', name: 'harbor', serving: 'running', pid: 100, port: '4010' },
+    { id: 'b1', name: 'log', serving: 'running', pid: null, port: '4011' },
+    { id: 'b2', name: 'log', serving: 'running', pid: null, port: '4012' },
+  ]);
 });
 
 function keptRunningBy(text: string): string[] {

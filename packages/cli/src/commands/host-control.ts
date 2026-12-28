@@ -102,7 +102,16 @@ const statusReplySchema = z.object({
 });
 
 const inventoryStatusSchema = statusReplySchema.extend({
-  children: z.array(z.object({ alias: z.string(), url: z.string().optional() })).default([]),
+  children: z
+    .array(
+      z.object({
+        alias: z.string(),
+        projectId: z.string().optional(),
+        pid: z.number().int().optional(),
+        url: z.string().optional(),
+      }),
+    )
+    .default([]),
   holds: reportedHoldsSchema,
   icon: reportedIconSchema.default(null),
   startAtLogin: reportedStartAtLoginSchema.default(null),
@@ -145,11 +154,13 @@ export function brainInventory(
   const status = parsedStatus.data;
   const view = parsedView.data;
   const processes = parsedProcesses.data;
-  const pids = new Map(
-    processes
-      .filter((entry) => entry.kind === 'project-server' && entry.project !== undefined)
-      .map((entry) => [entry.project, entry.pid]),
-  );
+  const listedPid = (alias: string): number | null => {
+    const [server, ...others] = processes.filter(
+      (entry) => entry.kind === 'project-server' && entry.project === alias,
+    );
+    const sharedAlias = status.children.filter((child) => child.alias === alias).length > 1;
+    return server === undefined || others.length > 0 || sharedAlias ? null : server.pid;
+  };
   return {
     version: status.version,
     pid: status.pid,
@@ -158,8 +169,8 @@ export function brainInventory(
     startedAt: processes.find((entry) => entry.kind === 'gateway-host')?.startedAt ?? null,
     view,
     servers: status.children.map((child) => ({
-      name: child.alias,
-      pid: pids.get(child.alias) ?? null,
+      id: child.projectId,
+      pid: child.pid ?? listedPid(child.alias),
       port: portOf(child.url),
     })),
     holds: status.holds,

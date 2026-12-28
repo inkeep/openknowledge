@@ -168,7 +168,7 @@ export type PsView = z.infer<typeof menuViewSchema>;
 type PsRow = PsView['local'][number];
 
 interface CloudPsServer {
-  readonly name: string;
+  readonly id: string | undefined;
   readonly pid: number | null;
   readonly port: string | null;
 }
@@ -221,10 +221,16 @@ function folders(view: PsView): readonly PsRow[] {
   return view.cloud.filter(isBound);
 }
 
-function runningLocal(view: PsView): readonly PsRow[] {
-  return view.local.filter(
-    (row) => row.serving !== undefined && SERVING_TEXT[row.serving] !== null,
-  );
+function runningLocal({ view, servers }: CloudPsRunning) {
+  const live = servers.filter((server) => server.pid !== null || server.port !== null);
+  const byId = Map.groupBy(live, (server) => server.id);
+  return view.local
+    .filter((row) => row.serving !== undefined && SERVING_TEXT[row.serving] !== null)
+    .map((row) => {
+      const matches = byId.get(row.id);
+      const server = matches?.length === 1 ? matches[0] : undefined;
+      return { row, pid: server?.pid ?? null, port: server?.port ?? null };
+    });
 }
 
 function localAttention(view: PsView): readonly (PsRow & { readonly startProblem: string })[] {
@@ -235,7 +241,6 @@ function localAttention(view: PsView): readonly (PsRow & { readonly startProblem
 
 export function cloudPsJson(running: CloudPsRunning): Record<string, unknown> {
   const { view } = running;
-  const servers = new Map(running.servers.map((server) => [server.name, server]));
   return {
     running: true,
     version: running.version,
@@ -258,12 +263,12 @@ export function cloudPsJson(running: CloudPsRunning): Record<string, unknown> {
       attention: row.tone === 'warning',
       sync: row.sync ?? null,
     })),
-    localBrains: runningLocal(view).map((row) => ({
-      id: row.id,
-      name: row.name,
-      serving: row.serving,
-      pid: servers.get(row.name)?.pid ?? null,
-      port: servers.get(row.name)?.port ?? null,
+    localBrains: runningLocal(running).map(({ row: { id, name, serving }, pid, port }) => ({
+      id,
+      name,
+      serving,
+      pid,
+      port,
     })),
     localAttention: localAttention(view).map((row) => ({
       id: row.id,
@@ -338,22 +343,19 @@ export function renderCloudPs(
       ...columns(failed.map((row) => [row.name, row.startProblem])),
     );
 
-  const local = runningLocal(view);
+  const local = runningLocal(running);
   if (local.length > 0) {
-    const servers = new Map(running.servers.map((server) => [server.name, server]));
     lines.push(
       '',
       'Local brains running here',
       ...columns(
-        local.map((row) => {
-          const server = servers.get(row.name);
-          return [
-            row.name,
-            row.serving === undefined ? '' : (SERVING_TEXT[row.serving] ?? ''),
-            server?.pid == null ? '' : `pid ${server.pid}`,
-            server?.port == null ? '' : `port ${server.port}`,
-          ];
-        }),
+        local.map(({ row, pid, port }) => [
+          row.name,
+          row.detail,
+          row.serving === undefined ? '' : (SERVING_TEXT[row.serving] ?? ''),
+          pid === null ? '' : `pid ${pid}`,
+          port === null ? '' : `port ${port}`,
+        ]),
       ),
     );
   }
