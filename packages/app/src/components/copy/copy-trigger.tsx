@@ -121,12 +121,7 @@ export function CopyTrigger({
           look.kind === 'content' ? (
             <Button {...trigger} variant="outline" className={className} />
           ) : (
-            <Button
-              {...trigger}
-              variant="ghost"
-              size={look.size}
-              className={cn(explained && 'data-disabled:pointer-events-auto', className)}
-            />
+            <Button {...trigger} variant="ghost" size={look.size} className={className} />
           )
         }
       >

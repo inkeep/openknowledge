@@ -7,7 +7,6 @@ import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import {
   type InvitationForYou,
   inviterLabel,
@@ -177,11 +176,9 @@ export function JoinWorkspaces({
                       type="button"
                       size="sm"
                       variant="outline-mono"
-                      aria-disabled={locked}
-                      className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                      onClick={() => {
-                        if (!locked) void decline(row.invitation);
-                      }}
+                      disabled={locked}
+                      focusableWhenDisabled
+                      onClick={() => void decline(row.invitation)}
                       aria-label={t`Decline the invitation to ${name}`}
                       data-testid="decline-invitation-button"
                     >
@@ -191,30 +188,16 @@ export function JoinWorkspaces({
                   <Button
                     type="button"
                     size="sm"
-                    aria-disabled={locked}
-                    aria-busy={busyThis}
-                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                    onClick={() => {
-                      if (!locked) onJoin(row);
-                    }}
+                    disabled={locked}
+                    focusableWhenDisabled
+                    pending={busyThis}
+                    onClick={() => onJoin(row)}
                     aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
                     data-testid="join-workspace-button"
                   >
-                    {joiningThis ? (
-                      <>
-                        <Spinner data-icon="inline-start" />
-                        <span>
-                          <Trans>Joining</Trans>
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {busyThis ? <Spinner className="size-4" /> : null}
-                        <span>
-                          <Trans>Join</Trans>
-                        </span>
-                      </>
-                    )}
+                    <span key={joiningThis ? 'joining' : 'join'}>
+                      {joiningThis ? <Trans>Joining</Trans> : <Trans>Join</Trans>}
+                    </span>
                   </Button>
                 </div>
               </li>

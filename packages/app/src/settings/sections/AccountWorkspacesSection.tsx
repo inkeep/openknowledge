@@ -317,8 +317,7 @@ function WorkspaceRow({
                       size="sm"
                       disabled={reason !== null}
                       focusableWhenDisabled
-                      // oxlint-disable-next-line shadcn/no-restyle -- Focusable disabled Leave keeps outline-mono idle colors while its tooltip receives pointer events.
-                      className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed data-disabled:hover:bg-background! data-disabled:hover:text-current! data-disabled:active:translate-y-0! dark:data-disabled:hover:bg-input/30!"
+                      className="data-disabled:cursor-not-allowed"
                       onClick={(event) => leave(event.currentTarget)}
                     />
                   }

@@ -1627,7 +1627,7 @@ describe('a pending invitation after the browser translates the page', () => {
 
     await screen.findByTestId('invitation-action-unavailable');
     expect(accept.isConnected).toBe(true);
-    expect(accept.getAttribute('aria-busy')).toBe('false');
+    expect(accept).not.toHaveAttribute('aria-busy');
     expect(accept.textContent).toBe('Join Acme');
   });
 });

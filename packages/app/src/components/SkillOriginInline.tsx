@@ -56,7 +56,7 @@ export function SkillOriginInline({
           focusableWhenDisabled
           aria-describedby={sourceDescribedBy}
           title={importedTitle ?? undefined}
-          className="h-6 min-w-0 max-w-48 grow basis-0 justify-start px-0 text-[length:inherit] text-muted-foreground data-disabled:pointer-events-auto data-disabled:opacity-100"
+          className="h-6 min-w-0 max-w-48 grow basis-0 justify-start px-0 text-[length:inherit] text-muted-foreground data-disabled:opacity-100"
         >
           <span dir="auto" className="truncate">
             {displaySource}

@@ -843,8 +843,8 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
             <Button
               variant="outline"
               data-testid="file-version-restore-cancel"
-              aria-disabled={restoring || undefined}
-              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              disabled={restoring}
+              focusableWhenDisabled
               onClick={() => sendRestore({ kind: 'cancelled' })}
             >
               {t`Cancel`}

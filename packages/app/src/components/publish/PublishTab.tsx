@@ -434,7 +434,7 @@ export function PublishTab({
                   focusableWhenDisabled
                   aria-describedby={forbidden ? unpublishDescriptionId : undefined}
                   onClick={onUnpublish}
-                  className="data-disabled:pointer-events-auto data-disabled:hover:bg-destructive/10! data-disabled:active:translate-y-0! dark:data-disabled:hover:bg-destructive/20! sm:me-auto"
+                  className="sm:me-auto"
                   data-testid="publish-unpublish"
                 />
               }
@@ -458,7 +458,6 @@ export function PublishTab({
                     if (primary.kind === 'reload') window.location.reload();
                     else if (primary.kind !== 'publishing') publish.publish(primary.mode, nameOf);
                   }}
-                  className="data-disabled:pointer-events-auto data-disabled:hover:bg-primary! data-disabled:active:translate-y-0!"
                   data-testid={primary.mode === 'changes' ? 'publish-changes' : 'publish-confirm'}
                 />
               }
@@ -552,11 +551,9 @@ export function UnpublishConfirm({
           type="button"
           variant="outline"
           aria-describedby={descriptionId}
-          aria-disabled={submitting || undefined}
-          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-          onClick={() => {
-            if (!submitting) onDone(false);
-          }}
+          disabled={submitting}
+          focusableWhenDisabled
+          onClick={() => onDone(false)}
         >
           <Trans>Keep published</Trans>
         </Button>

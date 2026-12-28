@@ -205,7 +205,7 @@ export function NoticeActionRow({ children }: { children: ReactNode }) {
   return (
     <div
       data-slot="notice-actions"
-      className="col-span-full flex flex-wrap justify-end gap-2 empty:hidden [&_[data-variant=outline]:not(:hover)]:bg-popover"
+      className="col-span-full flex flex-wrap justify-end gap-2 empty:hidden [&_[data-variant=outline]:is(:not(:hover),[data-disabled])]:bg-popover"
     >
       {children}
     </div>

@@ -120,6 +120,24 @@ test('a translated button can start and finish its work', () => {
 describe('with the app stylesheet', () => {
   withAppStylesheet();
 
+  test('double-clicking Save submits once and keeps focus on the busy button', async () => {
+    const onSave = vi.fn();
+    const onRowPress = vi.fn();
+    render(
+      <section onPointerDown={onRowPress}>
+        <SaveForm onSave={onSave} />
+      </section>,
+    );
+    const save = screen.getByRole('button', { name: 'Save' });
+
+    await userEvent.dblClick(save);
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onRowPress).toHaveBeenCalledTimes(1);
+    expect(save).toHaveAttribute('aria-busy', 'true');
+    expect(save).toHaveFocus();
+  });
+
   test.each([
     ['drawn', <Trash2Icon key="icon" data-testid="icon" />],
     ['picture', <img key="icon" data-testid="icon" alt="" src={PICTURE} className="size-4" />],

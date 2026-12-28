@@ -34,6 +34,7 @@ import {
 import { toast as noticeToast } from '@/lib/toast';
 import { BrainSettingsOpenerContext } from '@/settings/open-brain-settings';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
+import { clickWithPointer } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { AppUpdateRequiredBanner } from './AppUpdateRequiredBanner';
@@ -1086,15 +1087,12 @@ test('Try again on unsent edits a closed page could not keep shows it is trying,
 
   await userEvent.click(within(popover).getByRole('button', { name: 'Try again' }));
 
-  expect(within(popover).getByRole('button', { name: 'Trying again' })).toBeTruthy();
-  expect(within(notice).getByRole('button', { name: 'Trying again' })).toBeTruthy();
   const busy = within(popover).getByRole('button', { name: 'Trying again' });
+  expect(within(notice).getByRole('button', { name: 'Trying again' })).toBeTruthy();
   expect(busy.ariaDisabled).toBe('true');
-  await waitFor(() =>
-    expect(getComputedStyle(busy)).toMatchObject({ opacity: '0.5', pointerEvents: 'none' }),
-  );
-  busy.focus();
-  expect(document.activeElement).toBe(busy);
+  await waitFor(() => expect(getComputedStyle(busy).opacity).toBe('0.5'));
+  await clickWithPointer(busy);
+  expect(busy).toHaveFocus();
   expect(keepAgain).toHaveBeenCalledOnce();
 
   await act(async () => settle());

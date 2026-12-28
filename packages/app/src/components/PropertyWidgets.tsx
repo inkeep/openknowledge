@@ -703,7 +703,7 @@ export function TypeIconButton({
               data-key={keyName}
               data-type={type}
               aria-label={t`${keyName} type: ${typeLabel} (inherited from folder properties; not editable here)`}
-              className="cursor-default data-disabled:pointer-events-auto pointer-coarse:[--btn-size:--spacing(7)]"
+              className="cursor-default pointer-coarse:[--btn-size:--spacing(7)]"
             />
           }
         >

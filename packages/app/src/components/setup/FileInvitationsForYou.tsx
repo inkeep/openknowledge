@@ -10,7 +10,6 @@ import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/base-badge';
 import { Button, buttonVariants } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { type FileInvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
@@ -152,27 +151,17 @@ export function FileInvitationsForYou({
                 <Button
                   type="button"
                   size="sm"
-                  aria-disabled={locked}
-                  aria-busy={openingThis}
-                  className="shrink-0 aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                  onClick={() => {
-                    if (!locked) void open(invitation);
-                  }}
+                  disabled={locked}
+                  focusableWhenDisabled
+                  pending={openingThis}
+                  className="shrink-0"
+                  onClick={() => void open(invitation)}
                   aria-label={openingThis ? t`Opening ${file}` : t`Open ${file}`}
                   data-testid="open-file-invitation-button"
                 >
-                  {openingThis ? (
-                    <>
-                      <Spinner data-icon="inline-start" />
-                      <span>
-                        <Trans>Opening</Trans>
-                      </span>
-                    </>
-                  ) : (
-                    <span>
-                      <Trans>Open</Trans>
-                    </span>
-                  )}
+                  <span key={openingThis ? 'opening' : 'open'}>
+                    {openingThis ? <Trans>Opening</Trans> : <Trans>Open</Trans>}
+                  </span>
                 </Button>
               )}
             </li>

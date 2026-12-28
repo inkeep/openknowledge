@@ -115,11 +115,7 @@ export function useSkillEditorActions({
       ref={moveRef}
       variant="ghost"
       size="sm"
-      className={
-        failure !== null
-          ? 'shrink-0 text-destructive data-disabled:pointer-events-auto data-disabled:hover:bg-transparent! data-disabled:hover:text-destructive! data-disabled:active:translate-y-0!'
-          : 'shrink-0'
-      }
+      className={failure !== null ? 'shrink-0 text-destructive' : 'shrink-0'}
       disabled={moving || (failure !== null && !failure.retryable)}
       focusableWhenDisabled
       aria-describedby={failure !== null ? failureId : undefined}

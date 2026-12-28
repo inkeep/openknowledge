@@ -357,8 +357,7 @@ export function ConnectToolDialog({
                   <Button
                     disabled
                     focusableWhenDisabled
-                    // oxlint-disable-next-line shadcn/no-restyle -- Focusable disabled Save keeps its idle colors while its tooltip receives pointer events.
-                    className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed data-disabled:hover:bg-primary! data-disabled:active:translate-y-0!"
+                    className="data-disabled:cursor-not-allowed"
                   />
                 }
               >

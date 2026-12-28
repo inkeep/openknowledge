@@ -90,7 +90,7 @@ export function FindAction({
               variant="ghost"
               size="icon-sm"
               aria-label={label}
-              className="shrink-0 text-muted-foreground data-disabled:pointer-events-auto"
+              className="shrink-0 text-muted-foreground"
               disabled={!canOpen}
               focusableWhenDisabled
               onClick={onFind}

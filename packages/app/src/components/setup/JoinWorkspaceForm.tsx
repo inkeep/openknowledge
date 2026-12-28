@@ -3,7 +3,6 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
-import { Spinner } from '@/components/ui/spinner';
 import { absoluteTime } from '@/lib/time-display';
 
 export function InvitationDetails({
@@ -73,21 +72,15 @@ export function JoinWorkspaceForm({
         {secondaryAction}
         <Button
           type="submit"
-          aria-disabled={disabled}
-          aria-busy={joining}
-          className="min-w-0 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          disabled={disabled}
+          focusableWhenDisabled
+          pending={joining}
+          className="min-w-0"
           data-testid={submitTestId}
         >
-          {joining ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              <span>
-                <Trans>Joining</Trans>
-              </span>
-            </>
-          ) : (
-            <span className="min-w-0 truncate">{t`Join ${{ workspace }}`}</span>
-          )}
+          <span key={joining ? 'joining' : 'join'} className="min-w-0 truncate">
+            {joining ? t`Joining` : t`Join ${{ workspace }}`}
+          </span>
         </Button>
       </div>
     </form>

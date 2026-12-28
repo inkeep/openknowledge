@@ -11,7 +11,7 @@ import { dispatchExternalLinkClick, handOverExternalLinkClick } from '@/lib/exte
 import { cn } from '@/lib/utils';
 
 const textLinkVariants = cva(
-  'inline cursor-pointer rounded-sm border-0 bg-transparent p-0 text-start underline underline-offset-4 outline-none transition-colors hover:text-foreground hover:decoration-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50',
+  'inline cursor-pointer rounded-sm border-0 bg-transparent p-0 text-start underline underline-offset-4 outline-none transition-colors hover:not-aria-disabled:text-foreground hover:not-aria-disabled:decoration-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 data-disabled:opacity-50',
   {
     variants: {
       underline: {
@@ -90,7 +90,11 @@ export function TextLink({
     state: { slot: 'text-link' },
     props: mergeProps<'a'>(
       {
-        className: cn(textLinkVariants({ underline, focusRing }), className),
+        className: cn(
+          textLinkVariants({ underline, focusRing }),
+          'aria-disabled:pointer-events-none data-disabled:pointer-events-none',
+          className,
+        ),
         ...(href === undefined ? {} : { href }),
         ...(opensInNewTab ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
         ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),

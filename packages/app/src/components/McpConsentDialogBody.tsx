@@ -885,9 +885,8 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
           {firstRun ? (
             <AlertDialogCancel
               ref={skipAction}
-              variant="ghost-mono"
-              aria-disabled={busy}
-              className="-ms-2.5 tracking-wide aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              render={<Button variant="ghost-mono" disabled={busy} focusableWhenDisabled />}
+              className="-ms-2.5 tracking-wide"
               data-testid="mcp-consent-skip"
             >
               {busyAction === 'skip' ? (

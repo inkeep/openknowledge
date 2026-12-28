@@ -625,7 +625,7 @@ function PageButton({
       onClick={onClick}
       data-image-viewer-page={side}
       className={cn(
-        'absolute rounded-full bg-card/80 shadow-sm backdrop-blur-sm data-disabled:pointer-events-auto data-disabled:cursor-default data-disabled:hover:bg-card/80! data-disabled:active:translate-y-0! dark:data-disabled:hover:bg-input/30! max-sm:bottom-(--page-row-inset) sm:inset-y-0 sm:my-auto',
+        'absolute rounded-full bg-card/80 shadow-sm backdrop-blur-sm max-sm:bottom-(--page-row-inset) sm:inset-y-0 sm:my-auto',
         side === 'left' ? 'left-3' : 'right-3',
       )}
     >
