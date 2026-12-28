@@ -1,4 +1,3 @@
-import Highlight from '@tiptap/extension-highlight';
 import { TableRow } from '@tiptap/extension-table';
 import StarterKit from '@tiptap/starter-kit';
 import { BlockquoteFidelity } from './blockquote-fidelity.ts';
@@ -14,6 +13,7 @@ import { FootnoteDefinition } from './footnote-definition.ts';
 import { FootnoteReference } from './footnote-reference.ts';
 import { HardBreakFidelity } from './hard-break-fidelity.ts';
 import { HeadingFidelity } from './heading-fidelity.ts';
+import { HighlightFidelity } from './highlight-fidelity.ts';
 import { HtmlBlockFidelity } from './html-block-fidelity.ts';
 import { ImageReferenceFidelity } from './image-reference-fidelity.ts';
 import { ImageSrcFidelity } from './image-src-fidelity.ts';
@@ -100,7 +100,7 @@ export const sharedExtensions = [
   TableCellFidelity,
   ImageSrcFidelity.configure({ inline: true }),
   ImageReferenceFidelity,
-  Highlight,
+  HighlightFidelity,
   CommentMark,
   CommentBlock,
   FootnoteReference,

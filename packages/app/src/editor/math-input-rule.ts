@@ -1,5 +1,6 @@
 import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { Extension, InputRule } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
@@ -80,6 +81,15 @@ function makeInputRule(editor: { view: EditorView }, re: RegExp, delimiter: Matc
   });
 }
 
+function turnBackIntoTwoAmounts(view: EditorView, from: number, to: number, typed: string) {
+  const math = view.state.doc.resolve(from).nodeBefore;
+  if (from !== to || !/^\d/.test(typed) || math?.type.name !== MATH_INLINE) return false;
+  const { formula, sourceDelimiter } = math.attrs;
+  if (sourceDelimiter !== '$' || !/^\d/.test(formula)) return false;
+  view.dispatch(view.state.tr.insertText(`$${formula}$${typed}`, from - math.nodeSize, to));
+  return true;
+}
+
 export const MathInputRule = Extension.create({
   name: 'mathInputRule',
 
@@ -88,5 +98,9 @@ export const MathInputRule = Extension.create({
       makeInputRule(this.editor, DOUBLE_DOLLAR_RE, '$$'),
       makeInputRule(this.editor, SINGLE_DOLLAR_RE, '$'),
     ];
+  },
+
+  addProseMirrorPlugins() {
+    return [new Plugin({ props: { handleTextInput: turnBackIntoTwoAmounts } })];
   },
 });

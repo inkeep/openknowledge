@@ -8,6 +8,7 @@ import Italic, {
   underscoreInputRegex as italicUnderRe,
 } from '@tiptap/extension-italic';
 import type { MarkType } from '@tiptap/pm/model';
+import { keepingSignsAroundBlanks } from './typed-marks.ts';
 
 export const EMPHASIS_STAR_INPUT_RE = italicStarRe;
 export const EMPHASIS_UNDERSCORE_INPUT_RE = italicUnderRe;
@@ -26,11 +27,13 @@ function delimiterInputRule(
   type: MarkType,
   sourceDelimiter: keyof typeof DELIMITER_INPUT_RE,
 ) {
-  const rule = markInputRule({
-    find: DELIMITER_INPUT_RE[sourceDelimiter],
-    type,
-    getAttributes: { sourceDelimiter },
-  });
+  const rule = keepingSignsAroundBlanks(
+    markInputRule({
+      find: DELIMITER_INPUT_RE[sourceDelimiter],
+      type,
+      getAttributes: { sourceDelimiter },
+    }),
+  );
   const width = sourceDelimiter.length;
 
   return new InputRule({

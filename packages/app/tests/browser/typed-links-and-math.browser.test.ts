@@ -40,6 +40,21 @@ function shown(editor: Editor): Shown[] {
   return pieces;
 }
 
+type Formatted = [text: string, formats: string[]];
+
+function formatted(editor: Editor): Formatted[] {
+  const pieces: Formatted[] = [];
+  editor.state.doc.descendants((node) => {
+    if (!node.isInline) return;
+    const text = node.text ?? `<${node.type.name}>`;
+    const formats = node.marks.map(({ type }) => type.name).filter((name) => name !== 'escapeMark');
+    const last = pieces.at(-1);
+    if (last && last[1].join() === formats.join()) last[0] += text;
+    else pieces.push([text, formats]);
+  });
+  return pieces;
+}
+
 function putCaretAtEnd(editor: Editor): void {
   editor.view.focus();
   expect(editor.view.hasFocus()).toBe(true);
@@ -110,6 +125,7 @@ describe('typing into a page', () => {
       'Paper costs $12. Each extra roll costs 18$ today',
       ['Paper costs $12. Each extra roll costs 18$ today'],
     ],
+    ['an ion', '$2Na^+$', [formula('2Na^+', '$')]],
     ['words between double dollars', '$$12 each roll 18$$', [formula('12 each roll 18', '$$')]],
     ['a dollar right after a word', 'foo$x$', ['foo$x$']],
     ['dollars around spaced text', '$ x $', ['$ x $']],
@@ -119,6 +135,46 @@ describe('typing into a page', () => {
     await type(typed);
 
     expect(shown(editor)).toEqual(shows);
+  });
+
+  test.each<[string, string, Formatted[]]>([
+    ['a sum', 'It is 5 * 3 * 2 now', [['It is 5 * 3 * 2 now', []]]],
+    ['a sum with a blank behind one star', 'It is 5 * 3*2 now', [['It is 5 * 3*2 now', []]]],
+    ['a sum without blanks', 'It is 5*3*2 now', [['It is 5*3*2 now', []]]],
+    ['names of files', '*.md and *.txt', [['*.md and *.txt', []]]],
+    ['powers in Python', 'so 2 ** 3 ** 4', [['so 2 ** 3 ** 4', []]]],
+    ['two names with an underscore', '_id and _rev', [['_id and _rev', []]]],
+    ['two comparisons', 'x == 1 or y == 2', [['x == 1 or y == 2', []]]],
+    ['two pairs of tildes', 'a ~~ b ~~ c', [['a ~~ b ~~ c', []]]],
+    ['a range of prices', 'Tickets cost $5-$10', [['Tickets cost $5-$10', []]]],
+    ['a range of prices with a dash', '$20–$30 per kit', [['$20–$30 per kit', []]]],
+    ['prices with a stroke', '$15/$20 or $1.2M/$1.5M', [['$15/$20 or $1.2M/$1.5M', []]]],
+    ['a price and its sum', '$5 x 3=$15', [['$5 x 3=$15', []]]],
+    ['two prices and a comma', '$5/mo,$1,000/mo', [['$5/mo,$1,000/mo', []]]],
+    ['amounts with a unit', '$30/100g,$50/200g', [['$30/100g,$50/200g', []]]],
+    ['three prices', '$5-$10-$15', [['$5-$10-$15', []]]],
+    ['prices for each month', '$5/mo–$1,000/mo', [['$5/mo–$1,000/mo', []]]],
+    [
+      'every sign around words',
+      '*a* **b** ~~c~~ ==d e== f',
+      [
+        ['a', ['emphasis']],
+        [' ', []],
+        ['b', ['strong']],
+        [' ', []],
+        ['c', ['strike']],
+        [' ', []],
+        ['d e', ['highlight']],
+        [' f', []],
+      ],
+    ],
+  ])('%s: %s', async (_what, typed, shows) => {
+    const { editor } = openPage();
+
+    await type(typed);
+
+    expect(formatted(editor)).toEqual(shows);
+    expect(formatted(openPage(saved(editor)).editor)).toEqual(shows);
   });
 
   test('a web address and Enter: the address becomes a link', async () => {
