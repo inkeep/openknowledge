@@ -1,5 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BrainFolderGone } from '@inkeep/openknowledge-local-brain';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -121,17 +120,20 @@ test('on Linux, a folder made again at the served path that reports its predeces
   const pages = await livePageNames(host);
   expect(pages).toEqual(expect.arrayContaining(['edited.md', 'other.md']));
 
-  const predecessor = await lstat(sandbox.folder, { bigint: true });
+  const predecessor = lstatSync(sandbox.folder, { bigint: true });
   const movedTo = `${sandbox.folder}-moved`;
-  renameSync(sandbox.folder, movedTo);
-  mkdirSync(sandbox.folder);
-  const remadeFolder = await lstat(sandbox.folder, { bigint: true });
-  expect(remadeFolder.birthtimeNs).not.toBe(predecessor.birthtimeNs);
-  remade.path = sandbox.folder;
-  remade.predecessorFileId = predecessor.ino;
-  holdSaves.clear();
-
-  await expect(host.localBrain.files.reconcile()).rejects.toMatchObject({
+  await expect(
+    host.localBrain.files.reconcileUnlessRefused(() => {
+      renameSync(sandbox.folder, movedTo);
+      mkdirSync(sandbox.folder);
+      const remadeFolder = lstatSync(sandbox.folder, { bigint: true });
+      expect(remadeFolder.birthtimeNs).not.toBe(predecessor.birthtimeNs);
+      remade.path = sandbox.folder;
+      remade.predecessorFileId = predecessor.ino;
+      holdSaves.clear();
+      return undefined;
+    }),
+  ).rejects.toMatchObject({
     name: 'BrainFolderGoneError',
     reason: 'replaced',
   });

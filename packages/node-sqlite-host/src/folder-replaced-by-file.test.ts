@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -448,26 +448,52 @@ test('a renamed folder whose old directory is deleted and then replaced by an em
   expect(readFileSync(join(folder, 'sub2', 'other.md'), 'utf8')).toBe('# Other\n');
 });
 
-async function projectedFolders(host: LocalFolderHost) {
-  return (
-    await host.localBrain.project.db.query<{ rel_path: string; birth: string | null }>(
-      'SELECT rel_path, birth FROM local_projected_folders ORDER BY rel_path',
-      [],
-    )
-  ).rows;
+function folderBirthStat(path: string) {
+  try {
+    const { birthtimeNs, ctimeNs, dev } = lstatSync(path, { bigint: true });
+    return { path, birthtimeNs: String(birthtimeNs), ctimeNs: String(ctimeNs), dev: String(dev) };
+  } catch (error) {
+    return { path, error: String(error) };
+  }
+}
+
+async function expectProjectedFolder(
+  host: LocalFolderHost,
+  folder: string,
+  relPath: string,
+  birth: string | null,
+): Promise<void> {
+  const { rows } = await host.localBrain.project.db.query<{
+    rel_path: string;
+    birth: string | null;
+  }>('SELECT rel_path, birth FROM local_projected_folders ORDER BY rel_path', []);
+  const expected = [{ rel_path: relPath, birth }];
+  try {
+    expect(rows).toEqual(expected);
+  } catch {
+    const root = folderBirthStat(folder);
+    const stats = [folderBirthStat(join(folder, relPath)), root];
+    for (let path = dirname(folder); 'dev' in root && path !== folder; path = dirname(path)) {
+      const ancestor = folderBirthStat(path);
+      if ('dev' in ancestor && ancestor.dev !== root.dev) break;
+      stats.push(ancestor);
+      if ('error' in ancestor || path === dirname(path)) break;
+    }
+    expect(rows, JSON.stringify({ rows, stats }, null, 2)).toEqual(expected);
+  }
 }
 
 test('a renamed folder moved on disk to its new path before the rename reached disk is still that folder by its birth time, and its pages keep their documents there', async () => {
   const { host, folder, pages, releaseRename } = await bootWithWaitingFolderRename();
   const { birthtimeNs } = lstatSync(join(folder, 'sub'), { bigint: true });
   const birth = process.platform === 'linux' && birthtimeNs > 0n ? String(birthtimeNs) : null;
-  expect(await projectedFolders(host)).toEqual([{ rel_path: 'sub', birth }]);
+  await expectProjectedFolder(host, folder, 'sub', birth);
 
   renameSync(join(folder, 'sub'), join(folder, 'sub2'));
   releaseRename();
 
   await expectFolderAtNewPath(host, folder, pages);
-  expect(await projectedFolders(host)).toEqual([{ rel_path: 'sub2', birth }]);
+  await expectProjectedFolder(host, folder, 'sub2', birth);
 });
 
 test('removing a file that took the old path of a renamed folder publishes the folder at its new path', async () => {
