@@ -9,7 +9,7 @@ export type PreviewBlock =
   | { readonly kind: 'h1' | 'h2' | 'p' | 'li'; readonly text: string }
   | { readonly kind: 'task'; readonly text: string; readonly done: boolean };
 
-const TASK = /^\s*[-*+]\s+\[([ xX])\]\s+/;
+const TASK = /^\s*(?:[-*+]|\d{1,9}[.)])\s+\[([ xX])\](?: &#x20;[ \t]*$|\s+|$)/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const MAX_SCAN_LINES = 200;
 
@@ -45,7 +45,7 @@ export function previewBlocks(
       : (task ? line.slice(task[0].length) : line).trimStart();
     const text = stripLineMarkup(content, markup, { mentionName });
     if (title) at = title.lastLine;
-    if (!text) {
+    if (!text && (!task || content)) {
       endParagraph();
       continue;
     }

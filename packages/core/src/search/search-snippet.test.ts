@@ -22,6 +22,8 @@ describe('search snippets read as the page text', () => {
       '',
       '## Tasting notes',
       '',
+      '- [ ]',
+      '- [X]  ',
       '- [x] Decant the **Riesling** before the [cellar tour](https://example.com/tour)',
     ].join('\n');
 

@@ -8,6 +8,7 @@ import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-re
 import {
   type ChangedLines,
   changedLines,
+  EMPTY_TASK_LINE,
   type LineRange,
   linesOf,
   type NewForm,
@@ -189,7 +190,9 @@ function rangesOf(before: readonly string[], now: readonly string[]): ChangedLin
     [before[row.from]],
     [now[row.nowFrom]],
   ];
-  const differs = (row: ChangedLines): boolean => before[row.from] !== now[row.nowFrom];
+  const differs = ({ from, nowFrom }: ChangedLines): boolean =>
+    before[from] !== now[nowFrom] &&
+    !(EMPTY_TASK_LINE.test(before[from]) && before[from].replace(' &#x20;', ' ') === now[nowFrom]);
   let [from, nowFrom] = [0, 0];
   const end = { from: before.length, to: before.length, nowFrom: now.length, nowTo: now.length };
   return [...hunks, end].flatMap((hunk) => {

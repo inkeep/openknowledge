@@ -160,7 +160,7 @@ describe('what a slash command writes', () => {
       'Heading 6': '######\n',
       'Bullet List': '- \n',
       'Ordered List': '1. \n',
-      'Task List': '- [ ] &#x20;\n',
+      'Task List': '- [ ] \n',
       Quote: '>\n',
       'Code Block': '```\n\n```\n',
       Table: '|  |  |  |\n| - | - | - |\n|  |  |  |\n|  |  |  |\n',

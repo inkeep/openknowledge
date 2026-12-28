@@ -2,7 +2,11 @@ import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 import { trimTrailingSpacesAndTabs } from '../markdown/strip-trailing-edge.ts';
 import { spellLineEndings } from './line-endings.ts';
-import type { BridgeToleranceClass } from './normalize.ts';
+import {
+  type BridgeToleranceClass,
+  comparableTaskSpelling,
+  OLD_EMPTY_TASK_SPACE_RE,
+} from './normalize.ts';
 import { isSubsequence } from './subsequence.ts';
 
 export const PARSE_EQUIVALENCE_TOLERANCE = 'parse-equivalence' as const;
@@ -10,7 +14,11 @@ export const PARSE_EQUIVALENCE_TOLERANCE = 'parse-equivalence' as const;
 export type BridgeToleranceSignal = BridgeToleranceClass | typeof PARSE_EQUIVALENCE_TOLERANCE;
 
 function comparableBody(body: string): string {
-  return stripDocBoundary(stripTrailingLineWhitespace(spellLineEndings(body, '\n')));
+  const text = spellLineEndings(body, '\n');
+  const comparable = text.includes('[!')
+    ? comparableTaskSpelling(text, { onlyInCallouts: true })
+    : text;
+  return stripDocBoundary(stripTrailingLineWhitespace(comparable));
 }
 
 function leadingFeffRun(text: string): string {
@@ -156,9 +164,8 @@ export function isParseEquivalentBridge(
       return false;
     }
   }
-  if (
-    isSubsequence(nonWhitespaceSkeleton(leftSplit.body), nonWhitespaceSkeleton(canonicalLeftBody))
-  ) {
+  const taskText = leftSplit.body.replace(OLD_EMPTY_TASK_SPACE_RE, '$1');
+  if (isSubsequence(nonWhitespaceSkeleton(taskText), nonWhitespaceSkeleton(canonicalLeftBody))) {
     return true;
   }
   try {

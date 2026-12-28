@@ -48,7 +48,8 @@ const LINK_TAIL = /^\]\([^)]*\)/;
 
 const LINK_TAIL_WINDOW = 512;
 
-const BLOCK_MARKER = /^(?:#{1,6}[ \t]+|>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)/;
+const BLOCK_MARKER =
+  /^(?:#{1,6}[ \t]+|>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\](?:[ \t]+|(?=[\r\n])))?)/;
 
 const BLOCK_MARKER_WINDOW = 32;
 

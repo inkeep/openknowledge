@@ -18,7 +18,10 @@ describe('previewBlocks', () => {
       '* Meet [[people/ada|Ada]]',
       '- [ ] Set up your laptop',
       '- [x] Get a badge',
+      '- [ ]',
+      '- [x] &#x20;',
       '1. First week',
+      '2. [X]  ',
     ].join('\n');
     expect(previewBlocks(markdown)).toEqual([
       { kind: 'h1', text: 'Team handbook' },
@@ -28,7 +31,10 @@ describe('previewBlocks', () => {
       { kind: 'li', text: 'Meet Ada' },
       { kind: 'task', text: 'Set up your laptop', done: false },
       { kind: 'task', text: 'Get a badge', done: true },
+      { kind: 'task', text: '', done: false },
+      { kind: 'task', text: '', done: true },
       { kind: 'li', text: 'First week' },
+      { kind: 'task', text: '', done: true },
     ]);
   });
 

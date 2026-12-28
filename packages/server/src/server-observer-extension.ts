@@ -218,7 +218,26 @@ function holdsStructuralUnknownComponent(fragment: Node, { mdManager }: Fragment
   return found;
 }
 
+function oldTaskMarker(item: Node): string | undefined {
+  if (item.type.name !== 'listItem' || item.attrs.checked !== null) return;
+  const first = item.firstChild;
+  if (first?.type.name !== 'paragraph' || first.childCount !== 1) return;
+  const text = first.firstChild;
+  if (text?.text && !text.marks.length && /^\[[ xX]\]$/.test(text.text)) return text.text;
+}
+
 function sourceBlockAt(stored: Node, parsed: Node): Node {
+  if (
+    parsed.type.name === 'listItem' &&
+    typeof parsed.attrs.checked === 'boolean' &&
+    parsed.firstChild &&
+    isEmptyParagraph(parsed.firstChild)
+  ) {
+    const marker = parsed.attrs.checked ? (parsed.attrs.sourceCheckboxChar ?? 'x') : ' ';
+    if (oldTaskMarker(stored) === `[${marker}]`) {
+      stored = parsed.copy(stored.content.replaceChild(0, parsed.firstChild));
+    }
+  }
   if (!isStructuralUnknownComponent(stored)) {
     return stored.type === parsed.type ? withParsedSourceBlocks(stored, parsed) : stored;
   }
@@ -283,12 +302,14 @@ function readPictureAnew(
 
 const MAX_STORED_PICTURES = 1_000;
 
-function holdsReadableAmountOfPictures(stored: Node): boolean {
+function storedReading(stored: Node) {
   let pictures = 0;
+  let hasOldTask = false;
   stored.descendants((node) => {
     if (storedPictureLink(node) !== undefined) pictures++;
+    hasOldTask ||= oldTaskMarker(node) !== undefined;
   });
-  return pictures <= MAX_STORED_PICTURES;
+  return { pictures, hasOldTask };
 }
 
 function withStoredPictures(stored: Node, documentName: string, check: FragmentSourceCheck): Node {
@@ -314,12 +335,13 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
   const xmlFragment = doc.getXmlFragment('default');
   const { doc: stored, meta } = initProseMirrorDoc(xmlFragment, schema);
   const source = doc.getText('source').toString();
-  let upgraded = holdsReadableAmountOfPictures(stored)
-    ? withStoredPictures(stored, documentName, check)
-    : stored;
+  const { pictures, hasOldTask } = storedReading(stored);
+  let upgraded =
+    pictures <= MAX_STORED_PICTURES ? withStoredPictures(stored, documentName, check) : stored;
   if (
     holdsStructuralUnknownComponent(stored, check) ||
-    lacksWindowsBlankLines(stored, source, check)
+    lacksWindowsBlankLines(stored, source, check) ||
+    hasOldTask
   ) {
     const parsed = schema.nodeFromJSON(
       mdManager.parseWithFallback(
@@ -437,6 +459,7 @@ function waitWithStoredPage(
       mdManager,
       authorship,
       stored.toJSON(),
+      printedPage,
       blocksInLog(
         authorship,
         doc.getXmlFragment('default'),

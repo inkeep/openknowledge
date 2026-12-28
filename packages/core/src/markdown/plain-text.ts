@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remend from 'remend';
 import { unified } from 'unified';
+import { restoreEmptyTaskItems } from './empty-task-item.ts';
 import { remarkUserMention } from './user-mention-micromark.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
 
@@ -42,7 +43,9 @@ export function markdownToPlainText(
   resolveMentionName?: (userId: string) => string,
 ): string {
   try {
-    return plainText(parser.parse(remend(markdown, { katex: false })), resolveMentionName)
+    const tree = parser.parse(remend(markdown, { katex: false }));
+    restoreEmptyTaskItems(tree);
+    return plainText(tree, resolveMentionName)
       .split('\n')
       .map((line) => line.replace(/\s+/g, ' ').trim())
       .join('\n');

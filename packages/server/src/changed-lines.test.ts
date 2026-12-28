@@ -16,6 +16,15 @@ function mended(text: string, before: string, now: string, accepts: AcceptsLines
   return { text: inNewForm(text, forms), holdsAll };
 }
 
+test('an older empty task keeps its space when another line needs a repair', () => {
+  const source = '> [!NOTE]\n>\n> - [X] &#x20;\nword\n';
+  const now = '> [!NOTE]\n>\n> - [X] \n**word**\n';
+  expect(mended(source, source, now, all)).toEqual({
+    text: source.replace('word', '**word**'),
+    holdsAll: true,
+  });
+});
+
 test('lines carried into a text take its line ends', () => {
   const { text } = mended('one\r\ntwo\r\n', 'one\ntwo\n', '**one**\n\ntwo\n', all);
 

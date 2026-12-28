@@ -252,7 +252,7 @@ Acceptance: the leaf validates.`;
 
   test('crosses task-list checkboxes', () => {
     expect(
-      findPassage('- [ ] todo one\n- [x] todo two', rendered('todo one', 'todo two'), {
+      findPassage('- [ ] todo one\n- [X]\n- [x] todo two', rendered('todo one', 'todo two'), {
         syntaxIn: 'haystack',
       }),
     ).not.toBeNull();

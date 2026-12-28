@@ -115,7 +115,7 @@ test('Undo of a paragraph in a to-do whose own words somebody else deleted keeps
 
   adding.undoManager.undo();
 
-  expect(await savedFile(adding)).toBe('- [ ] one\n- [ ] &#x20;\n- [ ] three\n');
+  expect(await savedFile(adding)).toBe('- [ ] one\n- [ ] \n- [ ] three\n');
 });
 
 test('Once an earlier version is restored, no Undo of older steps changes the page, neither the person’s nor an agent’s', async () => {

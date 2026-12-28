@@ -174,12 +174,20 @@ function rangeThatDiffers(lines: string, now: string): [from: number, to: number
   return [from, lines.length - same];
 }
 
+const TASK_BEFORE_FENCE =
+  /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\] )&#x20;\r?\n[\s>]*(?=`{3,}|~{3,})/gm;
+
 export function takesFromPage(
   mdManager: MarkdownManager,
   { textInStep, hands, holdsWholePast }: TextAuthorship,
   page: JSONContent,
+  printedPage: string,
   { withMisreadCells, wereMisread, wereChangedOnPage }: BlocksInLog,
 ): AcceptsLines {
+  const onlyMovedTaskFences =
+    !holdsWholePast &&
+    printedPage !== textInStep &&
+    printedPage.replace(TASK_BEFORE_FENCE, '$1') === textInStep;
   const isInComponent = placesOfComponents(textInStep, componentsAsWritten(page));
   const changesComponent = (at: number, lines: string, now: string): boolean => {
     const [from, to] = rangeThatDiffers(lines, now);
@@ -188,6 +196,7 @@ export function takesFromPage(
   const isFromPage = (at: number, lines: string, now: string, places: LinePlaces): boolean =>
     !changesComponent(at, lines, now) &&
     (serverWroteWhatDiffers(hands.slice(at, at + lines.length + 1), lines, now) ||
+      onlyMovedTaskFences ||
       ((!holdsWholePast || wereChangedOnPage(places, lines, now)) &&
         showsAllOf(mdManager, lines, now))) &&
     !(holdSameWords(lines, now) && wereMisread(places, lines, now));

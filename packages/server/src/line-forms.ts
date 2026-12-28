@@ -1,5 +1,7 @@
 import { diffArrays } from 'diff';
 
+export const EMPTY_TASK_LINE = /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[)([ xX])\]([ \t]*| &#x20;)$/m;
+
 const MOST_CHANGED_LINES = 3_000;
 
 export interface ChangedLines {

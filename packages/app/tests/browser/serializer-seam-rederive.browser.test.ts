@@ -81,7 +81,7 @@ describe('an empty task item', () => {
     expect(editor.commands.toggleTaskList()).toBe(true);
 
     const typed = editor.getJSON();
-    expect(bytes(typed)).toContain('- [ ] &#x20;');
+    expect(bytes(typed)).toContain('- [ ] \n');
     const back = rederive(typed);
     const items = back.content?.[0]?.content ?? [];
     expect(items.map((i) => i.attrs?.checked)).toEqual([false]);
@@ -99,7 +99,7 @@ describe('an empty task item', () => {
     const typed = editor.getJSON();
     const typedChecked = checkedAttrs(typed);
     expect(typedChecked).toEqual([false, false, false]);
-    expect(bytes(typed)).toContain('- [ ] &#x20;');
+    expect(bytes(typed)).toContain('- [ ] \n');
     expect(checkedAttrs(rederive(typed))).toEqual(typedChecked);
   });
 

@@ -58,6 +58,11 @@ function isCalloutMarker(node: MaybeTyped): boolean {
   return node.type === 'html' && node.value?.startsWith('[!') === true;
 }
 
+function isBoxAlone({ checked, children = [] }: MaybeTyped): boolean {
+  const [label] = children as MaybeTyped[];
+  return typeof checked === 'boolean' && children.length === 1 && label?.type === 'paragraph';
+}
+
 const LINE_OF_TEXT_IN_QUOTE = /^\s*(?:>(?!\s*(?:#{1,6}\s|\|)).*[^\s>*_$`~=-]|[^\s>])/;
 
 function endsInOpenParagraph(node: MaybeTyped): boolean {
@@ -68,7 +73,9 @@ function endsInOpenParagraph(node: MaybeTyped): boolean {
     isWrittenAsQuote(node);
   if (!isContainer) return isWrittenAsParagraphText(node);
   const last = node.children?.at(-1) as MaybeTyped | undefined;
-  if (last !== undefined) return isCalloutMarker(last) || endsInOpenParagraph(last);
+  if (last !== undefined) {
+    return isBoxAlone(node) || isCalloutMarker(last) || endsInOpenParagraph(last);
+  }
   const lastLine = sourceRawOf(node).split('\n').at(-1) ?? '';
   return LINE_OF_TEXT_IN_QUOTE.test(lastLine);
 }

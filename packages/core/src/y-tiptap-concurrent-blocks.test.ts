@@ -670,7 +670,7 @@ describe('a block two writers empty between them', () => {
   const markdownOf = (doc: PmNode) => mdManager.serialize(doc.toJSON());
 
   test.each([
-    ['a to-do', '- [ ] one\n- [ ] words\n- [ ] three\n', '- [ ] one\n- [ ] &#x20;\n- [ ] three\n'],
+    ['a to-do', '- [ ] one\n- [ ] words\n- [ ] three\n', '- [ ] one\n- [ ] \n- [ ] three\n'],
     ['a sub-item', '- one\n  - words\n  - deep\n', '- one\n\n  - \n  - deep\n'],
     ['a quote', 'Above.\n\n> words\n', 'Above.\n\n>\n'],
     ['a table cell', '| a | b |\n| - | - |\n| words | d |\n', '| a | b |\n| - | - |\n|  | d |\n'],

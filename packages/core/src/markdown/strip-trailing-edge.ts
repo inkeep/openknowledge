@@ -1,4 +1,5 @@
 import type { Break, Nodes, Parent, RootContent, Text } from 'mdast';
+import { SPACE_CHAR_REF } from './empty-task-item.ts';
 
 const MARK_WRAPPERS = new Set(['strong', 'emphasis', 'delete', 'link', 'mark', 'comment']);
 
@@ -84,6 +85,15 @@ const BLOCK_CONTAINERS = new Set(['paragraph', 'heading', 'tableCell']);
 
 export function stripTrailingEdge(tree: Nodes): void {
   const visit = (node: Nodes): void => {
+    if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+      const [label, next] = node.children;
+      if (label?.type === 'paragraph' && !hasNonWhitespaceContent(label.children)) {
+        label.children =
+          next && next.type !== 'list'
+            ? [{ type: 'text', value: ' ', data: { sourceRaw: SPACE_CHAR_REF } }]
+            : [];
+      }
+    }
     if (BLOCK_CONTAINERS.has(node.type) && 'children' in node) {
       stripTrailing((node as Parent).children as RootContent[]);
     }

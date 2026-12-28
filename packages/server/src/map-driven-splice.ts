@@ -6,6 +6,7 @@ import {
   type LfProjection,
   type LineEnding,
   type MarkdownManager,
+  normalizeBridge,
   type ParserContextLayers,
   parsedBodyOf,
   projectToLf,
@@ -18,6 +19,7 @@ import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
 import type { Nodes, RootContent } from 'mdast';
 import { copyDetachedFromSource } from './detached-string.ts';
+import { EMPTY_TASK_LINE } from './line-forms.ts';
 import type { MapDrivenSpliceMemoSkipReason } from './metrics.ts';
 
 export interface MapDrivenSplice {
@@ -415,9 +417,16 @@ function computeLfBodySplice(
     return null;
   }
 
-  let walked: ChildrenSplice;
-  try {
-    walked = computeChildrenSplice(
+  const readsAsPage = (splice: MapDrivenSplice, sameBlock = structurallyEqual): boolean => {
+    try {
+      return readsAs(mdManager, spliced(oldBody, splice), newChildren, memo, tally, sameBlock);
+    } catch (err) {
+      onFallback?.('parse-error', err);
+      return false;
+    }
+  };
+  const walk = (keepsTaskLines: boolean) =>
+    computeChildrenSplice(
       oldChildren,
       newChildren,
       {
@@ -430,7 +439,14 @@ function computeLfBodySplice(
       },
       oldBody,
       newBody,
+      keepsTaskLines,
     );
+  let walked: ChildrenSplice;
+  try {
+    walked = walk(true);
+    if (walked.narrowed && walked.keepsTaskLines && !readsAsPage(walked.splice, looksEqual)) {
+      walked = walk(false);
+    }
   } catch (err) {
     onFallback?.('missing-position', err);
     return null;
@@ -438,15 +454,9 @@ function computeLfBodySplice(
 
   if (walked.narrowed && walked.printedSlice !== undefined) {
     const { splice, printedSlice } = walked;
-    let readsAsPage = false;
-    try {
-      readsAsPage = readsAs(mdManager, spliced(oldBody, splice), newChildren, memo, tally);
-    } catch (err) {
-      onFallback?.('parse-error', err);
-    }
     walked = {
       narrowed: true,
-      splice: readsAsPage ? splice : { ...splice, newSlice: printedSlice },
+      splice: readsAsPage(splice) ? splice : { ...splice, newSlice: printedSlice },
     };
   }
 
@@ -488,11 +498,12 @@ function readsAs(
   expected: readonly RootContent[],
   memo: EditorMdastMemo | undefined,
   tally: ReparseTally | undefined,
+  sameBlock: (read: RootContent, wanted: RootContent) => boolean,
 ): boolean {
   const children = editorMdastChildren(mdManager, body, memo, undefined, tally);
   return (
     children.length === expected.length &&
-    children.every((block, index) => structurallyEqual(block, expected[index]))
+    children.every((block, index) => sameBlock(block, expected[index]))
   );
 }
 
@@ -578,7 +589,12 @@ interface ByteRegion {
 }
 
 type ChildrenSplice =
-  | { readonly narrowed: true; readonly splice: MapDrivenSplice; readonly printedSlice?: string }
+  | {
+      readonly narrowed: true;
+      readonly splice: MapDrivenSplice;
+      readonly printedSlice?: string;
+      readonly keepsTaskLines?: true;
+    }
   | {
       readonly narrowed: false;
       readonly splice: MapDrivenSplice;
@@ -596,6 +612,7 @@ function computeChildrenSplice(
   newRegion: ByteRegion,
   oldBody: string,
   newBody: string,
+  keepsTaskLines: boolean,
   isAtLeftEdge?: boolean,
 ): ChildrenSplice {
   let prefixLen = 0;
@@ -630,6 +647,7 @@ function computeChildrenSplice(
       newChanged,
       oldBody,
       newBody,
+      keepsTaskLines,
       isAtLeftEdge ?? standsAtLeftEdge(oldChanged, oldBody),
     );
     if (narrowed) return narrowed;
@@ -662,25 +680,96 @@ function standsAtLeftEdge(block: RootContent, body: string): boolean {
   return !/[ \t]/.test(body.slice(lineStartBefore(body, start), start));
 }
 
+const TICKED_LINE = /^([ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)+\[)([ xX])(\].*)$/s;
+
+function isTaskCallout(node: RootContent): boolean {
+  return (
+    node.type === 'mdxJsxFlowElement' &&
+    node.name === 'GFMCallout' &&
+    node.position?.start.column === 1 &&
+    node.children.some(
+      (child) =>
+        child.type === 'list' && child.children.some((item) => typeof item.checked === 'boolean'),
+    )
+  );
+}
+
 function tryNarrowIntoContainer(
   oldNode: RootContent,
   newNode: RootContent,
   oldBody: string,
   newBody: string,
+  keepsTaskLines: boolean,
   isAtLeftEdge: boolean,
 ): Extract<ChildrenSplice, { narrowed: true }> | null {
-  if (oldNode.type !== newNode.type || !NARROWABLE_CONTAINER_TYPES.has(oldNode.type)) return null;
+  const callout = keepsTaskLines && isTaskCallout(oldNode);
+  if (oldNode.type !== newNode.type || !(callout || NARROWABLE_CONTAINER_TYPES.has(oldNode.type)))
+    return null;
   if (!('children' in oldNode) || !('children' in newNode)) return null;
   const oldKids = oldNode.children as readonly RootContent[];
   const newKids = newNode.children as readonly RootContent[];
   if (oldKids.length === 0 || newKids.length === 0) return null;
   if (!allBlocksCarryPositions(oldKids) || !allBlocksCarryPositions(newKids)) return null;
   if (
-    stringifyIgnorePosition({ ...oldNode, children: [] }) !==
-    stringifyIgnorePosition({ ...newNode, children: [] })
+    keepsTaskLines &&
+    oldNode.type === 'listItem' &&
+    newNode.type === 'listItem' &&
+    typeof oldNode.checked === 'boolean' &&
+    typeof newNode.checked === 'boolean' &&
+    oldKids[0].type === 'paragraph' &&
+    newKids[0].type === 'paragraph' &&
+    oldKids.length === newKids.length
   ) {
-    return null;
+    const spliceStart = blockStartOffset(oldNode);
+    const before = sliceOf(oldBody, oldNode);
+    const after = sliceOf(newBody, newNode);
+    if (oldNode.checked !== newNode.checked && EMPTY_TASK_LINE.test(before)) {
+      const lines = before.split('\n');
+      const printed = after.split('\n');
+      if (lines.length === printed.length) {
+        const hasNewWords = !structurallyEqual(oldKids[0], newKids[0]);
+        for (const [i, line] of lines.entries()) {
+          const was = TICKED_LINE.exec(line);
+          const now = TICKED_LINE.exec(printed[i]);
+          if (!was || !now || was[2] === now[2]) continue;
+          let words = was[3];
+          if (i === 0 && hasNewWords) words = now[3];
+          else if (words === '] &#x20;' && now[3] !== words) words = '] ';
+          lines[i] = was[1] + now[2] + words;
+        }
+        const splice = {
+          spliceStart,
+          spliceEnd: blockEndOffset(oldNode),
+          newSlice: copyDetachedFromSource(lines.join('\n')),
+        };
+        return { narrowed: true, splice, keepsTaskLines };
+      }
+    }
+    if (
+      oldKids[1]?.type === 'list' &&
+      (EMPTY_TASK_LINE.test(before) || (!newNode.spread && newKids[0].children.length === 0)) &&
+      oldKids.slice(1).every((child, i) => structurallyEqual(child, newKids[i + 1]))
+    ) {
+      const head = newBody.slice(blockStartOffset(newNode), blockEndOffset(newKids[0]));
+      const newSlice = newKids[0].children.length === 0 ? `${head.trimEnd()} ` : head;
+      return {
+        narrowed: true,
+        splice: {
+          spliceStart,
+          spliceEnd: blockEndOffset(oldKids[0]),
+          newSlice: copyDetachedFromSource(newSlice),
+        },
+        keepsTaskLines,
+      };
+    }
   }
+  const shell = (node: RootContent) =>
+    stringifyIgnorePosition({
+      ...node,
+      ...(callout && { data: { ...node.data, sourceRaw: undefined } }),
+      children: [],
+    });
+  if (shell(oldNode) !== shell(newNode)) return null;
   if (isAtLeftEdge && hasOnlySublists(newNode) && !hasOnlySublists(oldNode)) return null;
   const result = computeChildrenSplice(
     oldKids,
@@ -689,9 +778,11 @@ function tryNarrowIntoContainer(
     { start: blockStartOffset(newNode), end: blockEndOffset(newNode) },
     oldBody,
     newBody,
+    keepsTaskLines,
     isAtLeftEdge,
   );
-  if (result.narrowed) return result;
+  if (result.narrowed) return callout ? { ...result, keepsTaskLines: true } : result;
+  if (callout) return null;
   const { splice } = result;
   if (oldNode.type === 'blockquote' || !isAtLeftEdge) return { narrowed: true, splice };
   const keptBelow = oldKids[oldKids.length - result.suffixLen];
@@ -736,16 +827,11 @@ function indentOfKeptBlock(body: string, block: RootContent): string | undefined
     : undefined;
 }
 
-const TASK_BOX = /^\[[ xX]\]$/;
-
 function hasOnlySublists(node: RootContent): boolean {
   if (node.type !== 'listItem') return false;
   const [first, second] = node.children;
   if (first?.type !== 'paragraph') return first?.type === 'list';
-  const isEmpty = first.children.every(
-    (words) => words.type === 'text' && TASK_BOX.test(words.value),
-  );
-  return isEmpty && second?.type === 'list';
+  return first.children.length === 0 && second?.type === 'list';
 }
 
 function listIndents(
@@ -1347,7 +1433,19 @@ function structurallyEqual(a: RootContent, b: RootContent): boolean {
   if (a === b) return true;
   const origin = shiftedOrigins.get(a);
   if (origin !== undefined && origin === shiftedOrigins.get(b)) return true;
-  return stringifyIgnorePosition(a) === stringifyIgnorePosition(b);
+  if (stringifyIgnorePosition(a) === stringifyIgnorePosition(b)) return true;
+  return isTaskCallout(a) && isTaskCallout(b) && looksEqual(a, b);
+}
+
+const LAYOUT_KEYS = new Set(['position', 'spread', 'sourceContinuationIndent']);
+
+function looksEqual(a: RootContent, b: RootContent): boolean {
+  const look = (node: RootContent) =>
+    JSON.stringify(node, (key, value) => {
+      if (LAYOUT_KEYS.has(key)) return undefined;
+      return key === 'sourceRaw' && typeof value === 'string' ? normalizeBridge(value) : value;
+    });
+  return look(a) === look(b);
 }
 
 function stringifyIgnorePosition(node: unknown): string {

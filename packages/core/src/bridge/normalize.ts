@@ -2,6 +2,7 @@ import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { readableTagsOf } from '../markdown/autolink-void-html-guard.ts';
 import { CONTAINER_PREFIX_RE, PARAGRAPH_INTERRUPTER_RE } from '../markdown/fence-regions.ts';
 import { TAG_IN_TEXT_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
+import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
 import { bodyEdgeEmpties } from './doc-boundary-space.ts';
 
 const COMMONMARK_ESCAPE_RE = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;
@@ -17,7 +18,7 @@ const WHITESPACE_RE = /\s/g;
 const TAG_AT_START_RE = new RegExp(`^${TAG_IN_TEXT_PATTERN_SOURCE}`, 'u');
 
 const LINE_START_ESCAPE_RE =
-  /(?<![^\n])((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*)[ \t]*(\d{1,9}\\[.)]|\\[-+*#>_=`~])/g;
+  /(?<![^\n])((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*)[ \t]*(\d{1,9}\\[.)]|(?:\\\[[ xX]\\?|\[[ xX]\\)\](?=[ \t]*(?:\n|$))|\\[-+*#>_=`~])/g;
 
 const BLOCK_START_OPENER_RE =
   /^(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
@@ -61,7 +62,9 @@ function structuralEscapeOffsets(s: string): Set<number> {
     const followsBlockBoundary = lineStart === 0 || isBlockBoundaryLine(previousLine(s, lineStart));
     const opener =
       opensListItem || followsBlockBoundary ? BLOCK_START_OPENER_RE : PARAGRAPH_INTERRUPTER_RE;
-    if (opener.test(unescapedContent)) offsets.add(markerStart + marker.indexOf('\\'));
+    if (opener.test(unescapedContent) || (opensListItem && marker.endsWith(']'))) {
+      offsets.add(markerStart + marker.indexOf('\\'));
+    }
   }
   const isAttribute = attributeReader(s);
   for (const m of s.matchAll(ESCAPED_HASH_AT_WORD_START_RE)) {
@@ -650,8 +653,76 @@ function foldJsxContainerBoundaryBlanks(
   return out;
 }
 
+export const OLD_EMPTY_TASK_SPACE_RE =
+  /^([ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:\t| {1,4}))+\[[ xX]\]) &#x20;[ \t]*$/gm;
+
+const TASK_LINE_PARTS_RE =
+  /^((?:[ \t>]*>)?)([ \t]*)((?:(?:[-+*]|\d{1,9}[.)])(?:\t| {1,4}))*)(.*)$/s;
+const LINE_LEAD_RE = /^[ \t>]*/;
+const LIST_MARKER_LINE_RE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const CALLOUT_OPENER_RE = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*>[ \t]*\[!\w+\]/;
+const VERBATIM_OPENER_RE = /^(?:<|\$\$|%%)/;
+
+function createListItemTracker(): (line: string) => boolean {
+  let quoteDepth = 0;
+  let textColumn = 0;
+  let maybeVerbatim = false;
+  return (line) => {
+    const [, quote = '', indent = '', markers = '', words = ''] =
+      TASK_LINE_PARTS_RE.exec(line) ?? [];
+    if (markers === '' && words === '') return false;
+    const depth = quote.split('>').length - 1;
+    if (depth !== quoteDepth) textColumn = 0;
+    quoteDepth = depth;
+    const start = quote.length + Math.sign(depth);
+    const column = advanceColumn(quote.length, indent) - start;
+    const isItem = markers !== '' && column < textColumn + 4;
+    if (isItem) textColumn = advanceColumn(quote.length, indent + markers) - start;
+    else if (column < textColumn) textColumn = 0;
+    maybeVerbatim ||= VERBATIM_OPENER_RE.test(words);
+    return isItem && !maybeVerbatim;
+  };
+}
+
+function holdsNoWordsBelow(lines: readonly string[], task: number): boolean {
+  let next = task + 1;
+  while (next < lines.length && LINE_LEAD_RE.exec(lines[next])?.[0] === lines[next]) next++;
+  if (next === lines.length || LIST_MARKER_LINE_RE.test(lines[next])) return true;
+  const leadOf = (line: string) => LINE_LEAD_RE.exec(line)?.[0].length ?? 0;
+  return next > task + 1 && leadOf(lines[next]) <= leadOf(lines[task]);
+}
+
+export function comparableTaskSpelling(text: string, { onlyInCallouts = false } = {}): string {
+  if (!text.includes('] &#x20;') && !text.includes('[!')) return text;
+  const { frontmatter, body } = stripFrontmatter(text);
+  const fenced = createCodeFenceTracker();
+  const opensItem = createListItemTracker();
+  let isInCallout = false;
+  const comparable = body
+    .split('\n')
+    .flatMap((line, i, lines) => {
+      isInCallout &&= line.trim() !== '';
+      if (fenced(line)) return line;
+      const isItem = opensItem(line);
+      isInCallout ||= CALLOUT_OPENER_RE.test(line);
+      if (onlyInCallouts && !isInCallout) return line;
+      if (
+        line.trimEnd() === '>' &&
+        /^>[ \t]*\[!\w+\][+-]?(?:[ \t]|$)/.test(lines[i - 1] ?? '') &&
+        /^>[ \t]*(?:[-+*]|1[.)])[ \t]+\[[ xX]\](?:[ \t]|$)/.test(lines[i + 1] ?? '')
+      )
+        return [];
+      return isItem && line.includes('] &#x20;') && holdsNoWordsBelow(lines, i)
+        ? line.replace(OLD_EMPTY_TASK_SPACE_RE, '$1')
+        : line;
+    })
+    .join('\n');
+  return frontmatter + comparable;
+}
+
 export function normalizeBridge(s: string): string {
-  const prepared = collapseCommonMarkEscapes(s.replace(/^﻿/, '').replace(/\r/g, ''))
+  const source = comparableTaskSpelling(s.replace(/^﻿/, '').replace(/\r/g, ''));
+  const prepared = collapseCommonMarkEscapes(source)
     .replace(EMPHASIS_AROUND_CODE_RE, '$1')
     .replace(/^\n+/, '')
     .replace(/^[*-]{3,}(?=\n|$)/, '---');
@@ -727,6 +798,7 @@ export const BRIDGE_TOLERANCE_CLASSES = [
   'ordered-list-marker-number',
   'paragraph-continuation-indent',
   'jsx-container-boundary-blank',
+  'task-list-spelling',
   'trailing-whitespace',
   'blank-line-collapse',
   'trailing-newline',
@@ -841,6 +913,10 @@ export function detectAppliedToleranceClasses(left: string, right: string): Brid
   };
   if (hasJsxBoundaryBlank(leftLines) || hasJsxBoundaryBlank(rightLines)) {
     classes.push('jsx-container-boundary-blank');
+  }
+
+  if (comparableTaskSpelling(leftLf) !== leftLf || comparableTaskSpelling(rightLf) !== rightLf) {
+    classes.push('task-list-spelling');
   }
 
   const canonMarkerLine = (line: string): string =>

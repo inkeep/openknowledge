@@ -918,6 +918,103 @@ function loadEarlierPage(
   });
 }
 
+test.each([
+  ['imported', (text: string) => savedWith(text)],
+  ['written by the editor', (text: string) => savedWith(text, text)],
+  ['saved before the log', savedBeforeTheLog],
+] as const)('an empty task %s stays as written after typing elsewhere', async (_, saved) => {
+  const source = `- [ ]  \n${BELOW}`;
+  const { document } = await load(
+    source,
+    source,
+    'notes',
+    mdManager,
+    {
+      readTextAuthorship: async () => saved(source),
+    },
+    (stored) => {
+      const page = schema.nodeFromJSON(mdManager.parse(`- box\n${BELOW}`));
+      writeFragment(stored, new Transform(page).replaceWith(3, 6, schema.text('[ ]')).doc);
+    },
+  );
+  expect(document.getText('source').toString()).toBe(source);
+  expect(firstElementNamed(document, 'listItem').getAttribute('checked')).toBe(false);
+  expect(rendered(document)).toBe(shownFor(source));
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    source.replace('Last words', 'Last words, typed'),
+  );
+});
+
+test.each([
+  ['all', (text: string) => savedWith(text, text)],
+  ['unknown', savedBeforeTheLog],
+] as const)('a code block inside an empty task survives with %s authorship', async (_, log) => {
+  const words = '- [ ] seed\n\n  ```js\n  build()\n  ```\n\nLast words\n';
+  const page = schema.nodeFromJSON(mdManager.parse(words));
+  const stored = new Transform(page).delete(3, 7).doc;
+  const source = '- [ ] ```js\n  build()\n  ```\n\nLast words\n';
+  const { document } = await load(
+    source,
+    source,
+    'notes',
+    mdManager,
+    { readTextAuthorship: async () => log(source) },
+    (doc) => writeFragment(doc, stored),
+  );
+  expect(
+    yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema).toJSON(),
+  ).toEqual(stored.toJSON());
+  expect(document.getText('source').toString()).toBe(source);
+  typeBelow(document);
+  const repaired = '- [ ] &#x20;\n\n  ```js\n  build()\n  ```\n\nLast words, typed\n';
+  expect(document.getText('source').toString()).toBe(repaired);
+  expect(rendered(document)).toBe(shownFor(repaired));
+});
+
+test('an older task with different code in the file follows the file without a log', async () => {
+  const source = '- [ ] ```js\n  build()++\n  ```\n\nLast words\n';
+  const stored = '- [ ] &#x20;\n\n  ```js\n  build()\n  ```\n\nLast words\n';
+  const { document } = await load(source, stored, 'notes', mdManager, {
+    readTextAuthorship: async () => savedBeforeTheLog(source),
+  });
+  expect(rendered(document)).toBe(shownFor(source));
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    source.replace('Last words', 'Last words, typed'),
+  );
+});
+
+test.each([
+  ['an empty box', '', ' &#x20;'],
+  ['a code block', '\n>\n>   ```js\n>   build()\n>   ```', ' ```js\n>   build()\n>   ```'],
+])('an edited callout keeps %s from an earlier version', async (_, body, saved) => {
+  const original = `> [!NOTE]\n> - [ ] Sow${body}\n${BELOW}`;
+  const source = `> [!NOTE]\n>\n> - [ ]${saved}\n${BELOW}`;
+  const page = schema.nodeFromJSON(mdManager.parse(original));
+  const { from, to } = rangeOf(page, 'Sow');
+  const stored = new Transform(page).delete(from, to).setNodeAttribute(0, 'sourceDirty', true).doc;
+  const { document } = await load(
+    source,
+    source,
+    'notes',
+    mdManager,
+    { readTextAuthorship: async () => savedWith(source, source) },
+    (doc) => writeFragment(doc, stored),
+  );
+  expect(
+    yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema).toJSON(),
+  ).toEqual(stored.toJSON());
+  expect(document.getText('source').toString()).toBe(source);
+  typeBelow(document);
+  const repaired = `> [!NOTE]\n>\n> - [ ] &#x20;${body}\n${BELOW}`.replace(
+    'Last words',
+    'Last words, typed',
+  );
+  expect(document.getText('source').toString()).toBe(repaired);
+  expect(rendered(document)).toBe(shownFor(body ? repaired : repaired.replace('&#x20;', '')));
+});
+
 function typeBelow(document: Y.Doc): void {
   const words = xmlTextContaining(document.getXmlFragment('default'), 'Last words');
   document.transact(() => words.insert('Last words'.length, ', typed'), 'a person');

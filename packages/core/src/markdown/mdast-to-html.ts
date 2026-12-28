@@ -12,6 +12,7 @@ import { type Plugin, unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { protectFromMdx, restoreFromMdx } from './autolink-void-html-guard.ts';
 import { encodeBackslashEscapes, restoreBackslashEscapesPlugin } from './backslash-escape-guard.ts';
+import { emptyTaskItemUnmintPlugin } from './empty-task-item.ts';
 import { decodeEntityRefs } from './entity-ref-guard.ts';
 import { customNodeHandlers } from './mdast-to-hast-handlers.ts';
 import { visitMdast } from './mdast-visit.ts';
@@ -311,6 +312,7 @@ export function markdownToHtml(md: string, options: MarkdownToHtmlOptions = {}):
     .use(restoreFromMdx)
     .use(voidBrPromoterPlugin)
     .use(restoreBackslashEscapesPlugin)
+    .use(emptyTaskItemUnmintPlugin)
     .use(() => singleDollarMathPlugin(mathSpans, md))
     .use(() => componentSourcePlugin(md))
     .use(remarkRehype, {

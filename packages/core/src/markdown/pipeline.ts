@@ -35,7 +35,7 @@ import {
   materializeDocEdgeBlankRuns,
   splitDocumentHeadBom,
 } from './doc-edge-blank-runs.ts';
-import { emptyTaskItemUnmintPlugin, mintEmptyTaskItemContent } from './empty-task-item.ts';
+import { emptyTaskItemUnmintPlugin } from './empty-task-item.ts';
 import { restoreEntityRefsPlugin } from './entity-ref-guard.ts';
 import { escapeProvenancePlugin } from './escape-provenance.ts';
 import { coalesceEscapedTextRuns } from './escaped-text-runs.ts';
@@ -330,8 +330,6 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: Saved
   });
 
   coalesceEscapedTextRuns(mdast);
-
-  mintEmptyTaskItemContent(mdast);
 
   stripTrailingEdge(mdast);
 

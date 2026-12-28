@@ -219,14 +219,14 @@ export function applyPositionSliceToNode(
       if (m[2]) {
         node.data.sourceOrdinal = Number.parseInt(m[2], 10);
       }
-      if (node.checked != null) {
-        const checkbox = /^\[([xX])\] /.exec(slice.slice(markerLen + Math.max(spacing, 1)));
-        if (checkbox?.[1] === 'X') {
-          node.data.sourceCheckboxChar = 'X';
-        }
-      }
       const effectiveSpacing = spacing >= 2 && spacing <= 4 ? spacing : 1;
       const contentCol = markerLen + effectiveSpacing;
+      if (
+        node.children[1]?.type === 'list' &&
+        /^\[[ xX]\](?: &#x20;)?[ \t]*\r?\n/.test(slice.slice(contentCol))
+      ) {
+        node.data.sourceContinuationIndent = contentCol;
+      }
       let itemLineStart = startOff;
       while (itemLineStart > 0 && source[itemLineStart - 1] !== '\n') itemLineStart--;
       const itemCol = pos.start.column;
@@ -248,6 +248,12 @@ export function applyPositionSliceToNode(
           node.data.sourceContinuationIndent = indent;
         }
         break;
+      }
+      if (node.checked != null) {
+        const checkbox = /^\[([xX])\]\s/.exec(slice.slice(markerLen + Math.max(spacing, 1)));
+        if (checkbox?.[1] === 'X') {
+          node.data.sourceCheckboxChar = 'X';
+        }
       }
       break;
     }

@@ -57,6 +57,14 @@ function caretAtEndOf(page: PMNode, text: string): TextSelection {
   return TextSelection.create(page, end);
 }
 
+function endOfText(page: PMNode, start: string): TextSelection {
+  let end = -1;
+  page.descendants((node, pos) => {
+    if (node.text?.startsWith(start)) end = pos + node.nodeSize;
+  });
+  return TextSelection.create(page, end);
+}
+
 function parsedOutline(node: JSONContent, depth = 0): string[] {
   const words = (node.content ?? []).flatMap((child) => child.text ?? []).join('');
   const inner = node.type === 'listItem' ? depth + 1 : depth;
@@ -75,6 +83,11 @@ const tickItsTask: Command = ({ selection: { $from }, tr }, dispatch) => {
   dispatch?.(tr.setNodeAttribute($from.before(-1), 'checked', true));
   return true;
 };
+
+const typingWith =
+  (command: Command, text: string): Command =>
+  (state, dispatch) =>
+    command(state, (tr) => dispatch?.(tr.insertText(text)));
 
 const boldItsLine: Command = ({ selection: { $from }, tr }, dispatch) => {
   dispatch?.(tr.addMark($from.start(), $from.end(), schema.marks.strong.create()));
@@ -122,6 +135,13 @@ const tickEveryTask: Command = (state, dispatch) => {
   dispatch?.(tr);
   return tr.docChanged;
 };
+
+const inItsCallout =
+  (command: Command): Command =>
+  (state, dispatch) =>
+    command(state, (tr) => {
+      dispatch?.(tr.setNodeAttribute(state.doc.child(0).nodeSize, 'sourceDirty', true));
+    });
 
 interface CapturedDelta {
   readonly origin: unknown;
@@ -840,14 +860,14 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
       list: '- [ ] a\n\t- [ ] b\n\t- [ ] c\n',
       at: 'a',
       command: splitListItem(schema.nodes.listItem),
-      becomes: '- [ ] a\n- [ ]\n\n  - [ ] b\n  - [ ] c\n',
+      becomes: '- [ ] a\n- [ ] \n\n  - [ ] b\n  - [ ] c\n',
     },
     {
       edit: 'deleting the words of a tab-indented task above its subtasks',
       list: '- [ ] a\n\t- [ ] b\n\t\t- [ ] c\n\t\t- [ ] d\n- [ ] e\n',
       at: 'b',
       command: deleteItsWords,
-      becomes: '- [ ] a\n\t- [ ]\n\n\t  - [ ] c\n\t  - [ ] d\n- [ ] e\n',
+      becomes: '- [ ] a\n\t- [ ] \n\n\t  - [ ] c\n\t  - [ ] d\n- [ ] e\n',
     },
     {
       edit: 'a paragraph added above one with a list below it, both indented by four spaces',
@@ -1062,7 +1082,242 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
       return true;
     });
 
+  test.each(['', '  '])(
+    'a tick on a sibling or child leaves the empty task alone: %j',
+    (indent) => {
+      const pageWith = (box: string, first = '[ ]  ') =>
+        `x\n\n- ${first}\n${indent}- ${box} Sow\n- [X] \n`;
+      const { doc, xmlFragment, ytext, cleanup } = observed(pageWith('[ ]'));
+      const page = () => yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+      const tick = (at: string) => {
+        const current = page();
+        tickItsTask(
+          EditorState.create({ doc: current, selection: caretAtEndOf(current, at) }),
+          ({ doc: edited }) =>
+            doc.transact(() => {
+              updateYFragment(doc, xmlFragment, edited, { mapping: new Map(), isOMark: new Map() });
+            }, 'alice'),
+        );
+      };
+      expect(page().child(1).child(0).attrs.checked).toBe(false);
+      tick('Sow');
+      expect(ytext.toString()).toBe(pageWith('[x]'));
+      tick('');
+      expect(ytext.toString()).toBe(pageWith('[x]', '[x]  '));
+      cleanup();
+    },
+  );
+
   test.each<{ steps: string; list: string; at: string; commands: Command[]; becomes: string }>([
+    {
+      steps: 'typing in an empty task between other empty tasks',
+      list: '- [ ]\n- [X]  \n- [ ] \n',
+      at: '',
+      commands: typing('Dig'),
+      becomes: '- [ ] Dig\n- [X]  \n- [ ] \n',
+    },
+    {
+      steps: 'typing above an empty child task',
+      list: '- [ ]\n  - [X]  \n',
+      at: '',
+      commands: typing('Dig'),
+      becomes: '- [ ] Dig\n  - [X]  \n',
+    },
+    {
+      steps: 'ticking above an empty child task',
+      list: '- [ ] Sow\n  - [ ] \n',
+      at: 'Sow',
+      commands: [tickItsTask],
+      becomes: '- [x] Sow\n  - [ ] \n',
+    },
+    {
+      steps: 'ticking an empty first line above code beside an empty task',
+      list: '- [ ] &#x20;\n  ```js\n  x = 1\n  ```\n- [ ]  \n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '- [x] &#x20;\n  ```js\n  x = 1\n  ```\n- [ ]  \n',
+    },
+    {
+      steps: 'ticking empty tasks together above a list and above code',
+      list: '- [ ] &#x20;\n  - [ ] &#x20;\n    ```js\n    x = 1\n    ```\n  - [X] &#x20;\n',
+      at: '',
+      commands: [tickEveryTask],
+      becomes: '- [x] \n  - [x] &#x20;\n    ```js\n    x = 1\n    ```\n  - [X] &#x20;\n',
+    },
+    {
+      steps: 'ticking an older task and a child together',
+      list: '- [ ] &#x20;\n  - [ ] Sow\n',
+      at: 'Sow',
+      commands: [tickEveryTask],
+      becomes: '- [x] \n  - [x] Sow\n',
+    },
+    {
+      steps: 'ticking a parent with a checked task from an older editor',
+      list: '- [ ] Sow\n  - [X] &#x20;\n',
+      at: 'Sow',
+      commands: [tickEveryTask],
+      becomes: '- [x] Sow\n  - [X] &#x20;\n',
+    },
+    {
+      steps: 'ticking an empty task with a child indented by a tab',
+      list: '- [ ]  \n\t- [ ]   \n',
+      at: '',
+      commands: [tickEveryTask],
+      becomes: '- [x]  \n\t- [x]   \n',
+    },
+    {
+      steps: 'filling and emptying a task with a list below',
+      list: '- [ ]\n  - [ ] Sow\n',
+      at: '',
+      commands: [...typing('Plant'), deleteItsWords],
+      becomes: '- [ ] \n  - [ ] Sow\n',
+    },
+    {
+      steps: 'ticking a task and its children together',
+      list: '- [ ]  \n  - [ ] Sow\n  - [ ]   \n',
+      at: 'Sow',
+      commands: [tickEveryTask],
+      becomes: '- [x]  \n  - [x] Sow\n  - [x]   \n',
+    },
+    {
+      steps: 'typing the next letter in a task directly below a callout title',
+      list: '> [!NOTE]\n> - [ ] S\n',
+      at: 'S',
+      commands: typing('ow').map(inItsCallout),
+      becomes: '> [!NOTE]\n> - [ ] Sow\n',
+    },
+    ...['', '>\n'].map((gap) => ({
+      steps: `ticking a task below a callout title with gap ${JSON.stringify(gap)}`,
+      list: `> [!NOTE]\n${gap}> - [ ]   \n`,
+      at: '',
+      commands: [inItsCallout(tickEveryTask)],
+      becomes: `> [!NOTE]\n${gap}> - [x]   \n`,
+    })),
+    {
+      steps: 'typing in a callout above two subtasks indented by four spaces',
+      list: '> [!NOTE]\n> - [ ] Beds\n>     - [ ] Sow\n>     - [ ] Dig\n',
+      at: 'Beds',
+      commands: typing('QR').map(inItsCallout),
+      becomes: '> [!NOTE]\n>\n> - [ ] BedsQR\n>   - [ ] Sow\n>   - [ ] Dig\n',
+    },
+    {
+      steps: 'typing in a callout in a subtask whose own subtask is indented by four spaces',
+      list: '> [!NOTE]\n> - [ ] Garden\n>     - [ ] Beds\n>         - [ ] Sow\n',
+      at: 'Beds',
+      commands: typing('QR').map(inItsCallout),
+      becomes: '> [!NOTE]\n>\n> - [ ] Garden\n>   - [ ] BedsQR\n>     - [ ] Sow\n',
+    },
+    {
+      steps: 'ticking an empty task above a filled one indented by a tab',
+      list: '- [ ]  \n\t- [ ] Sow\n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '- [x]  \n\t- [ ] Sow\n',
+    },
+    {
+      steps: 'ticking an empty task above filled ones with spaces and tabs of their own',
+      list: '- [ ] \n  - [ ] Sow \n  -\t[ ] Dig\n  -\tWater  \n    often\n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '- [x] \n  - [ ] Sow \n  -\t[ ] Dig\n  -\tWater  \n    often\n',
+    },
+    ...['\t', '\n    '].map((gap) => ({
+      steps: `ticking an empty task above one whose capital X stands before ${JSON.stringify(gap)}`,
+      list: `- [ ] \n  - [X]${gap}Dig\n`,
+      at: '',
+      commands: [tickItsTask],
+      becomes: `- [x] \n  - [X]${gap}Dig\n`,
+    })),
+    {
+      steps: 'ticking and filling a task at once above a checked one from an older editor',
+      list: '- [ ]\n  - [X] &#x20;\n',
+      at: '',
+      commands: [typingWith(tickItsTask, 'Dig')],
+      becomes: '- [x] Dig\n  - [X] &#x20;\n',
+    },
+    {
+      steps: 'ticking a task with its children and typing in it at once',
+      list: '- [ ] Beds\n  -\t[ ] Sow \n  - [X] &#x20;\n',
+      at: 'Beds',
+      commands: [typingWith(tickEveryTask, 'QR')],
+      becomes: '- [x] BedsQR\n  -\t[x] Sow \n  - [X] &#x20;\n',
+    },
+    {
+      steps: 'ticking a tab-indented task above an empty and a filled one',
+      list: '- [ ] Garden\n\t- [ ] Beds\n\t\t- [ ] \n\t\t- [ ] Sow\n',
+      at: 'Beds',
+      commands: [tickItsTask],
+      becomes: '- [ ] Garden\n\t- [x] Beds\n\t\t- [ ] \n\t\t- [ ] Sow\n',
+    },
+    {
+      steps: 'ticking a tab-indented task and indenting its last subtask at once',
+      list: '- [ ] Garden\n\t- [ ] Beds\n\t\t- [ ] \n\t\t- [ ] Sow\n',
+      at: 'Sow',
+      commands: [
+        (state, dispatch) =>
+          tab(state, (tr) => {
+            const { $from } = tr.selection;
+            dispatch?.(tr.setNodeAttribute($from.before(-5), 'checked', true));
+          }),
+      ],
+      becomes: '- [ ] Garden\n\t- [x] Beds\n\t\t- [ ] \n\n\t\t  - [ ] Sow\n',
+    },
+    ...['-', '2)'].map((marker) => ({
+      steps: `ticking above an older checked task with subtasks behind ${marker}`,
+      list: `${marker.replace('2', '1')} [ ] Beds\n${marker} [X] &#x20;\n\t- [ ] Sow\n`,
+      at: 'Beds',
+      commands: [tickItsTask],
+      becomes: `${marker.replace('2', '1')} [x] Beds\n${marker} [X] &#x20;\n\t- [ ] Sow\n`,
+    })),
+    {
+      steps: 'ticking an empty task',
+      list: '- [ ]  \n- [ ] \n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '- [x]  \n- [ ] \n',
+    },
+    {
+      steps: 'ticking an empty numbered task with no trailing space',
+      list: '2) [ ]\n3) [ ]   \n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '2) [x]\n3) [ ]   \n',
+    },
+    {
+      steps: 'ticking beside a task from an older editor',
+      list: '- [ ] &#x20;\n- [ ] Sow\n',
+      at: 'Sow',
+      commands: [tickItsTask],
+      becomes: '- [ ] &#x20;\n- [x] Sow\n',
+    },
+    {
+      steps: 'ticking a task from an older editor',
+      list: '- [ ] &#x20;\n- [ ] &#x20;\n',
+      at: '',
+      commands: [tickItsTask],
+      becomes: '- [x] \n- [ ] &#x20;\n',
+    },
+    {
+      steps: 'typing above a task from an older editor',
+      list: '- [ ]\n  - [X] &#x20;\n',
+      at: '',
+      commands: typing('Dig'),
+      becomes: '- [ ] Dig\n  - [X] &#x20;\n',
+    },
+    {
+      steps: 'emptying a task above another task',
+      list: '- [ ] Sow\n  - [X]   \n',
+      at: 'Sow',
+      commands: [deleteItsWords],
+      becomes: '- [ ] \n  - [X]   \n',
+    },
+    {
+      steps: 'deleting the text on a task',
+      list: '- [ ] Sow\n- [ ]  \n',
+      at: 'Sow',
+      commands: [deleteItsWords],
+      becomes: '- [ ] \n- [ ]  \n',
+    },
     {
       steps: 'Enter above children, words',
       list: '- a\n  - b\n  - c\n',
@@ -1118,12 +1373,69 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
           updateYFragment(doc, xmlFragment, state.doc, { mapping: new Map(), isOMark: new Map() });
         }, 'alice');
       });
+      expect(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).textContent).toBe(
+        state.doc.textContent,
+      );
       expect(outline(ytext.toString())).toEqual(parsedOutline(state.doc.toJSON()));
     }
 
     expect(ytext.toString()).toBe(`x\n\n${becomes}`);
     cleanup();
   });
+
+  test.each([
+    ['above a subtask indented by four spaces', '> [!NOTE]\n> - [ ] Beds\n>     - [ ] Sow\n'],
+    ['above an older empty subtask', '> [!NOTE]\n> - [ ] Beds\n>\t- [x] &#x20;\n'],
+    ['inside a list item', '- a\n  > [!NOTE]\n  > - [ ] Beds\n'],
+  ])('a space typed in a callout task %s stays on the page', (_place, list) => {
+    const { doc, xmlFragment, ytext, cleanup } = observed(`x\n\n${list}`);
+    const page = () => yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    let callout = -1;
+    page().descendants((node, pos) => {
+      if (node.type.name === 'jsxComponent') callout = pos;
+    });
+    expect(callout).toBeGreaterThan(-1);
+
+    for (const typed of [' ', 'now']) {
+      const before = page();
+      const state = EditorState.create({ doc: before, selection: endOfText(before, 'Beds') });
+      const { doc: edited } = state.tr
+        .setNodeAttribute(callout, 'sourceDirty', true)
+        .insertText(typed);
+      doc.transact(() => {
+        updateYFragment(doc, xmlFragment, edited, { mapping: new Map(), isOMark: new Map() });
+      }, 'alice');
+      expect(page().textContent).toBe(edited.textContent);
+    }
+
+    expect(ytext.toString()).toContain('- [ ] Beds now\n');
+    cleanup();
+  });
+
+  test.each([
+    ['in a component', '<Planner>\n- [ ] &#x20;\n</Planner>\n', '<Planner>\n- [ ] \n</Planner>\n'],
+    [
+      'in code below a spaced divider',
+      '- - -\n\n    sample\n    2) [ ] &#x20;\n',
+      '- - -\n\n    sample\n    2) [ ] \n',
+    ],
+    ['in the words of a paragraph', 'Notes\n2. [ ] &#x20;\n', 'Notes\n2\\. [ ]\n'],
+    ...['[![CI](ci.svg)](ci)', '> [!NOTE]\n> Words'].map((above) => [
+      `in code below ${JSON.stringify(above)} and a spaced divider`,
+      `${above}\n\n- - -\n\n    sample\n    2) [ ] &#x20;\n`,
+      `${above}\n\n- - -\n\n    sample\n    2) [ ] \n`,
+    ]),
+  ])(
+    'removing an encoded space from a task example %s reaches the file',
+    (_place, was, becomes) => {
+      const { doc, xmlFragment, ytext, cleanup } = observed(`x\n\n${was}`);
+
+      populateFragment(doc, xmlFragment, `x\n\n${was.replace('&#x20;', '')}`);
+
+      expect(ytext.toString()).toBe(`x\n\n${becomes}`);
+      cleanup();
+    },
+  );
 
   test('a one-character insertion in a long paragraph writes only that character', () => {
     const seed = `# Title\n\n${words}\n\nTail paragraph.\n`;

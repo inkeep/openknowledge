@@ -552,10 +552,10 @@ export const toMarkdownHandlers = {
         );
         const parts: string[] = [];
         if (isTask) {
-          parts.push(marker, '', nestedIndented);
-        } else {
-          parts.push(nestedIndented);
+          if (child.spread || capturedIndent === undefined) parts.push(marker + firstGap, '');
+          else parts.push(marker);
         }
+        parts.push(nestedIndented);
         if (trailingMd) {
           const trailingIndented = state.indentLines(trailingMd, (l, _idx, blank) =>
             indentLine(l, blank),
@@ -851,7 +851,7 @@ export const toMarkdownHandlers = {
   },
 } satisfies Partial<MdastToMarkdownHandlers>;
 
-const TASK_MARKER = /^\[[ \txX]\](?=[ \t\r\n])/;
+const TASK_MARKER = /^\[[ \txX]\](?=[ \t\r\n]|$)/;
 
 function escapeUnmeantTaskMarker(
   item: ListItem,
@@ -859,11 +859,12 @@ function escapeUnmeantTaskMarker(
   state: State,
   info: Info,
 ): string {
-  const [opening] = item.children;
+  const [opening, next] = item.children;
   const marker = TASK_MARKER.exec(content)?.[0];
   if (!marker || typeof item.checked === 'boolean' || opening?.type !== 'paragraph') return content;
   const afterMarker = state.handle(opening, item, state, info).slice(marker.length);
-  return /[^ \t\r\n]/.test(afterMarker) ? `\\${content}` : content;
+  const bare = marker !== '[\t]' && (!next || next.type === 'list');
+  return bare || /[^ \t\r\n]/.test(afterMarker) ? `\\${content}` : content;
 }
 
 function serializeMdxJsxAttrs(attrs: Array<MdxJsxAttribute | MdxJsxExpressionAttribute>): string {

@@ -37,6 +37,7 @@ test.each<[string, (count: number) => string[]]>([
           wasChangedOnPage: () => false,
         },
         { type: 'doc', content },
+        text,
         {
           withMisreadCells: () => undefined,
           wereMisread: () => false,
