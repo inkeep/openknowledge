@@ -33,6 +33,8 @@ import {
   withFences,
 } from '../frontmatter/yaml-codec.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
+import { alignTokens } from './align-tokens.ts';
+import { dominantLineEnding, spellLineEndings } from './line-endings.ts';
 
 export const MAX_FM_REGION_BYTES = 65536;
 
@@ -213,12 +215,89 @@ function ensureContents(doc: Document): YAMLMap {
   return doc.contents as YAMLMap;
 }
 
-function stringify(doc: Document): string {
+export function propertySources(yaml: string) {
+  const { doc, map } = parseFmRegion(yaml);
+  if (map === null || !isMap(doc.contents) || doc.contents.flow) return null;
+  const starts: number[] = [];
+  for (const pair of doc.contents.items) {
+    const token = pair.srcToken;
+    const offset = token?.start[0]?.offset ?? token?.key?.offset;
+    if (offset === undefined) return null;
+    starts.push(starts.length === 0 ? 0 : offset);
+  }
+  return starts.map((start, i) => yaml.slice(start, starts[i + 1]));
+}
+
+export function withOriginalFences(fenced: string, yaml: string): string {
+  if (yaml === '' || fenced === '') return withFences(yaml);
+  return fenced.slice(0, fenced.indexOf('\n') + 1) + yaml + fenced.slice(fenced.lastIndexOf('---'));
+}
+
+function editSourceLines(raw: string[], base: string[], next: string[]): string[] {
+  if (raw.length !== base.length) return next;
+  const indentation = (line: string) => line.slice(0, line.length - line.trimStart().length);
+  const result: string[] = [];
+  let cursor = 0;
+  for (const { baseStart, baseEnd, sideStart, sideEnd } of alignTokens(base, next)) {
+    result.push(...raw.slice(cursor, baseStart));
+    for (const line of next.slice(sideStart, sideEnd)) {
+      const neighbour = [baseStart, baseStart - 1].find(
+        (i) => base[i] && indentation(base[i]) === indentation(line),
+      );
+      result.push(neighbour === undefined ? line : indentation(raw[neighbour]) + line.trimStart());
+    }
+    cursor = baseEnd;
+  }
+  return result.concat(raw.slice(cursor));
+}
+
+function keepSourceLines(fenced: string, printed: string): string {
+  const source = fenced.slice(fenced.indexOf('\n') + 1, fenced.lastIndexOf('---'));
+  const before = stringifyFrontmatterDocument(parseFencedFmRegion(fenced).doc);
+  if (source === before) return printed;
+  const raw = propertySources(source);
+  const base = propertySources(before);
+  const next = propertySources(printed);
+  const ending = dominantLineEnding(fenced);
+  if (!raw || !base || !next || raw.length !== base.length)
+    return spellLineEndings(printed, ending);
+  const originals = new Map(base.map((part, i) => [part, raw[i]]));
+  const result: string[] = [];
+  let cursor = 0;
+  for (const { baseStart, baseEnd, sideStart, sideEnd } of alignTokens(base, next)) {
+    result.push(...raw.slice(cursor, baseStart));
+    for (let i = sideStart; i < sideEnd; i++) {
+      const original = originals.get(next[i]);
+      const j = baseStart + i - sideStart;
+      if (original) result.push(original);
+      else if (j >= baseEnd) result.push(spellLineEndings(next[i], ending));
+      else {
+        const lines = editSourceLines(
+          raw[j].split(/\r?\n/),
+          base[j].split('\n'),
+          next[i].split('\n'),
+        );
+        result.push(lines.join(raw[j].endsWith('\r\n') ? '\r\n' : '\n'));
+      }
+    }
+    cursor = baseEnd;
+  }
+  const merged = result.concat(raw.slice(cursor)).join('');
+  const read = parseFmRegion(merged);
+  return read.map !== null && stringifyFrontmatterDocument(read.doc) === printed
+    ? merged
+    : spellLineEndings(printed, ending);
+}
+
+function stringify(doc: Document, fenced: string): string {
   const contents = doc.contents as YAMLMap | null | undefined;
   if (!contents || !('items' in contents) || (contents.items?.length ?? 0) === 0) {
     return '';
   }
-  return withFences(stringifyFrontmatterDocument(doc));
+  const printed = stringifyFrontmatterDocument(doc);
+  return fenced === ''
+    ? withFences(printed)
+    : withOriginalFences(fenced, keepSourceLines(fenced, printed));
 }
 
 export function fmRegionSizeError(fenced: string): FmEditError | null {
@@ -254,7 +333,8 @@ function finalizeFenced(
     if ((readBefore.get(alias) ?? reading) !== reading) return NOT_VERIFIED;
   }
   const { source: afterMark } = splitDocumentHeadBom(currentFenced);
-  const next = currentFenced.slice(0, currentFenced.length - afterMark.length) + stringify(doc);
+  const next =
+    currentFenced.slice(0, currentFenced.length - afterMark.length) + stringify(doc, afterMark);
   const sizeErr = fmRegionSizeError(next);
   if (sizeErr) return { ok: false, error: sizeErr };
   return { ok: true, nextFenced: next };

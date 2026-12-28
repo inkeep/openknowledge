@@ -11,6 +11,7 @@ import {
 } from '../frontmatter/schema.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 import type { Err, Ok, Result } from '../types/result.ts';
+import { applyFrontmatterDiff, textAtOffset } from './apply-diff.ts';
 import { composeWithDerivedFrontmatter } from './compose.ts';
 import {
   type FrontmatterPath,
@@ -374,14 +375,11 @@ export function bindFrontmatterDoc(
       const live = ytext.toString();
       const { source: currentFull } = splitDocumentHeadBom(live);
       const head = live.length - currentFull.length;
-      const { fenced: currentFenced } = detectFmRegion(currentFull);
+      const { fenced: currentFenced, body } = detectFmRegion(currentFull);
       const outcome = op(currentFenced);
       if (!outcome.ok) return err(fmEditErrorToValidation(outcome.error));
       if (outcome.nextFenced === currentFenced) return { ok: true };
-      const nextFenced = composeWithDerivedFrontmatter(
-        outcome.nextFenced,
-        currentFull.slice(currentFenced.length),
-      ).frontmatter;
+      const nextFenced = composeWithDerivedFrontmatter(outcome.nextFenced, body).frontmatter;
       if (currentFenced === '' && nextFenced !== '' && options?.localEditsAwaitServer() === true) {
         return err({
           code: 'NOT_SYNCED',
@@ -390,10 +388,7 @@ export function bindFrontmatterDoc(
         });
       }
       markFrontmatterEdit(tr, { before: currentFenced, after: nextFenced });
-      ytext.delete(head, currentFenced.length);
-      if (nextFenced !== '') {
-        ytext.insert(head, nextFenced);
-      }
+      applyFrontmatterDiff(textAtOffset(ytext, head), currentFenced, nextFenced);
       return { ok: true };
     }, FORM_WRITE_ORIGIN);
   }

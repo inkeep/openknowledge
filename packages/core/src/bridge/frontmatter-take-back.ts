@@ -1,12 +1,15 @@
 import type * as Y from 'yjs';
-import { unwrapFrontmatterFences } from '../extensions/frontmatter.ts';
+import { FRONTMATTER_RE } from '../extensions/frontmatter.ts';
 import { frontmatterValuesEqual } from '../frontmatter/schema.ts';
-import { parseFrontmatterYaml, withFences } from '../frontmatter/yaml-codec.ts';
+import { parseFrontmatterYaml } from '../frontmatter/yaml-codec.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
-import { applyFastDiff } from './apply-diff.ts';
+import { alignTokens } from './align-tokens.ts';
+import { applyFrontmatterDiff, textAtOffset } from './apply-diff.ts';
 import { composeWithDerivedFrontmatter } from './compose.ts';
 import { type Diff3MergeRegion, diff3Merge } from './diff3-merge.ts';
-import { detectFmRegion, fmRegionSizeError } from './frontmatter-region.ts';
+import { detectFmRegion, fmRegionSizeError, withOriginalFences } from './frontmatter-region.ts';
+import { dominantLineEnding, type LineEnding, spellLineEndings } from './line-endings.ts';
+import { stableStringify } from './pm-structural-equivalence.ts';
 
 export interface FrontmatterEdit {
   readonly before: string;
@@ -24,8 +27,27 @@ export function frontmatterEditOf(transaction: Y.Transaction): FrontmatterEdit |
 }
 
 function propertyLines(fenced: string): string[] {
-  const yaml = unwrapFrontmatterFences(fenced);
-  return yaml === '' ? [] : yaml.split(/\r?\n/);
+  const yaml = fenced.match(FRONTMATTER_RE)?.[1] ?? '';
+  return yaml === '' ? [] : yaml.split(/(?<=\n)/);
+}
+
+function withLineEndingsOf(current: string[], lines: string[], added: LineEnding): string[] {
+  const places = new Map<string, number[]>();
+  for (let at = current.length - 1; at >= 0; at--) {
+    const line = spellLineEndings(current[at], '\n');
+    const found = places.get(line);
+    if (found) found.push(at);
+    else places.set(line, [at]);
+  }
+  let next = 0;
+  return lines.map((line) => {
+    const ahead = places.get(line);
+    let at = ahead?.pop();
+    while (at !== undefined && at < next) at = ahead?.pop();
+    if (at === undefined) return spellLineEndings(line, added);
+    next = at + 1;
+    return current[at];
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,14 +75,19 @@ function takesBackOnlyTheEdit(
     !Array.isArray(merged)
   )
     return false;
-  const count = (list: unknown[], entry: unknown) =>
-    list.filter((held) => frontmatterValuesEqual(held, entry)).length;
-  return [...before, ...after, ...current, ...merged].every((entry) => {
-    const was = count(before, entry);
-    const now = count(current, entry);
-    const next = count(merged, entry);
-    return next === was + now - count(after, entry) && next <= Math.max(was, now);
-  });
+  const counts = new Map<string, number[]>();
+  for (const [index, list] of [before, after, current, merged].entries()) {
+    for (const value of list) {
+      const key = stableStringify(value);
+      const row = counts.get(key) ?? [0, 0, 0, 0];
+      row[index]++;
+      counts.set(key, row);
+    }
+  }
+  for (const [was, became, now, next] of counts.values()) {
+    if (next !== was + now - became || next > Math.max(was, now)) return false;
+  }
+  return true;
 }
 
 function joinRegions(
@@ -77,20 +104,47 @@ function joinRegions(
   return lines;
 }
 
+function undoSingleLine(was: string[], became: string[], now: string[]): string[] | null {
+  const changes = alignTokens(was, became);
+  if (changes.length !== 1) return null;
+  const { baseStart, baseEnd, sideStart, sideEnd } = changes[0];
+  if (baseEnd - baseStart > 1 || sideEnd - sideStart > 1) return null;
+  if (sideStart === sideEnd) return now.toSpliced(baseStart, 0, was[baseStart]);
+  const line = became[sideStart];
+  const at = now.indexOf(line);
+  if (at < 0 || at !== now.lastIndexOf(line)) return null;
+  return now.toSpliced(at, 1, ...was.slice(baseStart, baseEnd));
+}
+
 export function withoutFrontmatterEdit(
   current: string,
   { before, after }: FrontmatterEdit,
 ): string | null {
   if (current === after) return before;
-  const read = (lines: string[]) => parseFrontmatterYaml(lines.join('\n')).map;
-  const [was, became, now] = [before, after, current].map(propertyLines);
+  const read = (lines: string[]) => parseFrontmatterYaml(lines.join('')).map;
+  const [was, became, now] = [before, after, current].map((block) =>
+    propertyLines(spellLineEndings(block, '\n')),
+  );
   const [wasMap, becameMap, nowMap] = [was, became, now].map(read);
   if (wasMap === null || becameMap === null || nowMap === null) return null;
   const regions = diff3Merge(was, became, now);
-  for (const lines of [joinRegions(regions, 'a', 'b'), joinRegions(regions, 'b', 'a')]) {
+  for (const lines of [
+    joinRegions(regions, 'a', 'b'),
+    joinRegions(regions, 'b', 'a'),
+    undoSingleLine(was, became, now),
+  ]) {
     const merged = lines && read(lines);
     if (merged && takesBackOnlyTheEdit(wasMap, becameMap, nowMap, merged))
-      return withFences(lines.map((line) => `${line}\n`).join(''));
+      return lines.length === 0
+        ? ''
+        : withOriginalFences(
+            current || before,
+            withLineEndingsOf(
+              propertyLines(current),
+              lines,
+              dominantLineEnding(current || before),
+            ).join(''),
+          );
   }
   return null;
 }
@@ -111,7 +165,7 @@ export function takeBackFrontmatterEdit(
     fits = fmRegionSizeError(next) === null;
     if (!fits) return;
     markFrontmatterEdit(transaction, { before: fenced, after: next });
-    applyFastDiff(ytext, live, live.slice(0, live.length - source.length) + next + body);
+    applyFrontmatterDiff(textAtOffset(ytext, live.length - source.length), fenced, next);
   }, origin);
   return fits;
 }

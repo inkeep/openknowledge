@@ -3,8 +3,14 @@
  * `composeAndWriteRawBody`, `replaceRawBody` and `deriveFragmentFromYtext`, each owning one
  * paired-write semantics. No primitive calls `doc.transact()`; the caller wraps.
  */
-import { applyFastDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
+import {
+  applyFastDiff,
+  applyFrontmatterDiff,
+  type TextEdits,
+  textAtOffset,
+} from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
+import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { parseWithFallback } from '@inkeep/openknowledge-core/markdown';
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -165,6 +171,33 @@ export type ComposeWriteSurface =
   | 'undo'
   | 'frontmatter';
 
+function writeSource(
+  ytext: Y.Text,
+  before: string,
+  after: string,
+  writeBody: typeof applyFastDiff,
+): void {
+  if (before === after) return;
+  const head = Number(before.startsWith('\uFEFF'));
+  const nextHead = Number(after.startsWith('\uFEFF'));
+  const text = textAtOffset(ytext, head);
+  const old = stripFrontmatter(before.slice(head));
+  const next = stripFrontmatter(after.slice(nextHead));
+  if (next.frontmatter) applyFrontmatterDiff(text, old.frontmatter, next.frontmatter);
+  if (old.body !== next.body) {
+    const offset = (next.frontmatter || old.frontmatter).length;
+    writeBody(textAtOffset(text, offset), old.body, next.body);
+  }
+  if (!next.frontmatter) text.delete(0, old.frontmatter.length);
+  if (head > nextHead) ytext.delete(0, head);
+  if (nextHead > head) ytext.insert(0, '\uFEFF');
+}
+
+function replaceBody(text: TextEdits, before: string, after: string): void {
+  text.delete(0, before.length);
+  text.insert(0, after);
+}
+
 export function composeAndWriteRawBody(
   document: Y.Doc,
   rawContent: string,
@@ -227,9 +260,7 @@ export function composeAndWriteRawBody(
 
       const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
 
-      if (currentYText !== rawContent) {
-        applyFastDiff(ytext, currentYText, rawContent);
-      }
+      writeSource(ytext, currentYText, rawContent, applyFastDiff);
 
       const meta = { mapping: new Map(), isOMark: new Map() };
       updateYFragment(document, xmlFragment, derivedNode, meta);
@@ -284,11 +315,7 @@ export function replaceRawBody(
 
       const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
 
-      const currentText = ytext.toString();
-      if (currentText !== rawContent) {
-        ytext.delete(0, currentText.length);
-        ytext.insert(0, rawContent);
-      }
+      writeSource(ytext, ytext.toString(), rawContent, replaceBody);
 
       const meta = { mapping: new Map(), isOMark: new Map() };
       updateYFragment(document, xmlFragment, derivedNode, meta);

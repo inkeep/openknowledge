@@ -7,6 +7,7 @@ import {
   pageGrowthLimitDetail,
   parseFrontmatterYaml,
   prependFrontmatter,
+  splitDocumentHeadBom,
   stripFrontmatter,
   unwrapFrontmatterFences,
 } from '@inkeep/openknowledge-core';
@@ -14,7 +15,14 @@ import { splitPayloadFrontmatter } from './payload-frontmatter.ts';
 
 export { colorFromSeed } from '@inkeep/openknowledge-core';
 
-import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
+import {
+  composeWithDerivedFrontmatter,
+  endStepsAtRestore,
+  type FrontmatterEdit,
+  fmRegionSizeError,
+  withoutFrontmatterEdit,
+} from '@inkeep/openknowledge-core/bridge';
+import { applyFrontmatterDiff, textAtOffset } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import * as Y from 'yjs';
 import type { YjsStackItemShape } from './agent-activity.ts';
@@ -39,6 +47,7 @@ import {
   type AgentWriteContentDivergence,
   evaluateContentDivergence,
 } from './content-divergence-gate.ts';
+import { copyDetachedFromSource } from './detached-string.ts';
 import { FrontmatterMalformedError } from './frontmatter-malformed-error.ts';
 import { recordFrontmatterEditSurface } from './frontmatter-telemetry.ts';
 import type { MarkdownParseEmbedResolver, PrepareMarkdownParse } from './markdown-parse.ts';
@@ -610,7 +619,7 @@ function previewUndoSource(session: SessionRecord, frames: number): string {
     undoManager = previewing;
     previewing.undoStack = session.um.undoStack.slice(-frames);
     preview.transact(() => {
-      for (let i = 0; i < frames && previewing.undoStack.length > 0; i++) previewing.undo();
+      popUndoFrames(previewing, frames);
     }, UNDO_PREVIEW_ORIGIN);
     return preview.getText('source').toString();
   } finally {
@@ -630,16 +639,193 @@ function refuseUndoPastLine(session: SessionRecord, frames: number, line: number
   });
 }
 
+type UndoFrame = Y.UndoManager['undoStack'][number];
+
+interface PropertyStep {
+  edits: FrontmatterEdit[];
+  blocks: BlockRange[];
+  closing?: Y.RelativePosition;
+  bodyChanged?: boolean;
+  separator?: boolean;
+}
+
+const propertySteps = new WeakMap<UndoFrame, PropertyStep>();
+
+interface BlockRange {
+  first: Y.RelativePosition;
+  end: Y.RelativePosition;
+}
+
+function blockRange(text: Y.Text, head: number, boundary: number): BlockRange {
+  return {
+    first: Y.createRelativePositionFromTypeIndex(text, head),
+    end: Y.createRelativePositionFromTypeIndex(text, boundary, -1),
+  };
+}
+
+function positionOf(end: Y.RelativePosition, doc: Y.Doc): number {
+  return Y.createAbsolutePositionFromRelativePosition(end, doc)?.index ?? 0;
+}
+
+function propertyRegion(raw: string) {
+  const { source } = splitDocumentHeadBom(raw);
+  const { frontmatter, body } = stripFrontmatter(source);
+  return {
+    frontmatter,
+    body,
+    head: raw.length - source.length,
+    boundary: raw.length - body.length,
+  };
+}
+
+function recordPropertySteps(um: Y.UndoManager, origin: unknown): () => void {
+  const text = um.doc.getText('source');
+  function snapshot() {
+    const page = propertyRegion(text.toString());
+    return { ...page, block: blockRange(text, page.head, page.boundary) };
+  }
+  const pending = new WeakMap<Y.Transaction, ReturnType<typeof snapshot>>();
+  function beforeWrite(tr: Y.Transaction) {
+    if (tr.origin !== origin) return;
+    const before = snapshot();
+    const frame = um.undoStack.at(-1);
+    const closing = frame && propertySteps.get(frame)?.closing;
+    if (closing && !Y.compareRelativePositions(closing, before.block.end)) um.stopCapturing();
+    pending.set(tr, before);
+  }
+  function afterWrite(tr: Y.Transaction) {
+    const before = pending.get(tr);
+    if (!before) return;
+    pending.delete(tr);
+    const frame = um.undoStack.at(-1);
+    const changed: ReadonlyMap<unknown, unknown> = tr.changed;
+    if (!frame || !changed.has(text)) return;
+    const { frontmatter, body, head, boundary } = propertyRegion(text.toString());
+    const step: PropertyStep = propertySteps.get(frame) ?? { edits: [], blocks: [] };
+    const separator = !before.frontmatter && !!frontmatter && body === `\n${before.body}`;
+    step.bodyChanged ||= before.body !== body && !separator;
+    step.separator ||= separator;
+    const block = blockRange(text, head, boundary);
+    if (frontmatter) step.closing ??= block.end;
+    if (before.frontmatter !== frontmatter) {
+      if (before.frontmatter) step.blocks.push(before.block);
+      if (frontmatter) step.blocks.push(block);
+      step.edits.push({
+        before: copyDetachedFromSource(before.frontmatter),
+        after: copyDetachedFromSource(frontmatter),
+      });
+    }
+    propertySteps.set(frame, step);
+  }
+  um.doc.on('beforeTransaction', beforeWrite);
+  um.doc.on('afterTransaction', afterWrite);
+  return () => {
+    um.doc.off('beforeTransaction', beforeWrite);
+    um.doc.off('afterTransaction', afterWrite);
+  };
+}
+
+function undoSource(
+  um: Y.UndoManager,
+  live: string,
+  page: ReturnType<typeof propertyRegion>,
+  step: PropertyStep,
+  restored: string,
+): boolean {
+  const text = um.doc.getText('source');
+  const { frontmatter, body } = page;
+  const index = (point: Y.RelativePosition) => positionOf(point, um.doc);
+  const current = blockRange(text, page.head, page.boundary);
+  const blocks = step.blocks.filter(({ end }) => index(end) <= page.boundary);
+  const sameFence = step.closing && Y.compareRelativePositions(step.closing, current.end);
+  if (frontmatter && sameFence) blocks.push(current);
+  if (frontmatter && !sameFence) text.delete(page.head, frontmatter.length);
+  const undone = um.undo();
+  const { head } = propertyRegion(text.toString());
+  if (!step.edits.length && (!frontmatter || (sameFence && index(current.first) === head)))
+    return undone !== null;
+  const prefix: BlockRange[] = [];
+  for (const block of blocks) {
+    const start = index(block.first);
+    if (start === head) prefix.push(block);
+    else if (start > head && index(block.end) > start) text.delete(start, index(block.end) - start);
+  }
+  const raw = text.toString();
+  let end = Math.max(head, ...prefix.map((block) => index(block.end)));
+  const rest = raw.slice(end);
+  let next = composeWithDerivedFrontmatter(restored, rest).frontmatter;
+  if (step.separator && body.startsWith('\n')) {
+    if (next && !rest.startsWith('\n')) next += '\n';
+    if (!next && rest === body) end++;
+  }
+  const block = raw.slice(head, end);
+  if (stripFrontmatter(block).frontmatter === block)
+    applyFrontmatterDiff(textAtOffset(text, head), block, next);
+  else {
+    text.insert(head, next);
+    text.delete(head + next.length, block.length);
+  }
+  return text.toString() !== live;
+}
+
 function popUndoFrames(um: Y.UndoManager, frames: number): number {
   const history = um.undoStack;
-  const selected = history.splice(history.length - frames);
-  um.undoStack = selected;
+  const held: UndoFrame[] = [];
+  const text = um.doc.getText('source');
   let applied = 0;
+  let blocked = false;
   try {
-    while (selected.length > 0 && um.undo() !== null) applied += 1;
+    for (let i = 0; i < frames; i++) {
+      const frame = history.pop();
+      if (!frame) break;
+      um.undoStack = [frame];
+      const step = propertySteps.get(frame);
+      if (!step) {
+        if (um.undo() !== null) applied++;
+        continue;
+      }
+      held.push(frame);
+      const live = text.toString();
+      const page = propertyRegion(live);
+      const unreadable =
+        !page.frontmatter && step.blocks.some(({ end }) => positionOf(end, um.doc) > page.head);
+      blocked ||= unreadable;
+      let restored = page.frontmatter;
+      let remaining = step.edits.length;
+      while (!blocked && remaining) {
+        const previous = withoutFrontmatterEdit(restored, step.edits[remaining - 1]);
+        if (
+          previous === null ||
+          fmRegionSizeError(composeWithDerivedFrontmatter(previous, page.body).frontmatter)
+        )
+          blocked = true;
+        else {
+          restored = previous;
+          remaining--;
+        }
+      }
+      if (remaining === step.edits.length && remaining && !step.bodyChanged) continue;
+      if (remaining && unreadable) break;
+      held.pop();
+      if (remaining) {
+        const retry = {
+          meta: frame.meta,
+          insertions: Y.createDeleteSet(),
+          deletions: Y.createDeleteSet(),
+        };
+        propertySteps.set(retry, {
+          edits: step.edits.slice(0, remaining),
+          blocks: [],
+          closing: step.closing,
+          separator: step.separator,
+        });
+        held.push(retry);
+      }
+      if (undoSource(um, live, page, step, restored)) applied++;
+    }
   } finally {
-    for (const item of selected) history.push(item);
     um.undoStack = history;
+    for (const frame of held.reverse()) history.push(frame);
   }
   return applied;
 }
@@ -656,6 +842,7 @@ function applyAgentUndoInner(
   const { dc, um, undoOrigin } = session;
   const document = dc.document;
 
+  const latest = um.undoStack.at(-1);
   const framesToPop = undoFrameCount(um, steps);
   if (framesToPop === 0) return { undone: false, undoneSteps: 0 };
 
@@ -667,6 +854,7 @@ function applyAgentUndoInner(
   }
   if (growthLine !== undefined) refuseUndoPastLine(session, framesToPop, growthLine);
 
+  const before = document.getText('source').toString();
   let undone = false;
   let undoneSteps = 0;
   const reporter = session.bridgeLossReporter;
@@ -674,7 +862,7 @@ function applyAgentUndoInner(
     reporter && shouldRunPairedIntakeDetection(undoOrigin.context.origin)
       ? {
           report: (obs) => reporter(session.documentPath, obs, session.agentId),
-          baselineFullMd: document.getText('source').toString(),
+          baselineFullMd: before,
         }
       : undefined;
   document.transact((transaction) => {
@@ -683,12 +871,14 @@ function applyAgentUndoInner(
     const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
     const activity = document.getMap('agent-flash');
     if (changed.has(activity)) evictStaleEntries(activity);
-    undone = changed.has(document.getText('source'));
-    if (undone && !isTextOnlyDoc(session.documentPath))
+    const touched = changed.has(document.getText('source'));
+    undone = touched && document.getText('source').toString() !== before;
+    if (touched && !isTextOnlyDoc(session.documentPath))
       deriveFragmentFromYtext(document, embedResolver, detect);
   }, undoOrigin);
 
-  if (!undone && steps === 1) um.undoStack.at(-1)?.meta.set(UNCAPTURED_WRITE_AFTER_FRAME, true);
+  if (!undone && steps === 1 && um.undoStack.at(-1) !== latest)
+    um.undoStack.at(-1)?.meta.set(UNCAPTURED_WRITE_AFTER_FRAME, true);
   log.debug(
     {
       documentPath: session.documentPath,
@@ -1494,12 +1684,17 @@ export class AgentSessionManager {
       `[agent-session] Created session for: ${documentPath} / ${agentId}`,
     );
 
+    const stopRestore = endStepsAtRestore(um);
+    const stopRecording = isTextOnlyDoc(documentPath) ? undefined : recordPropertySteps(um, origin);
     return {
       dc,
       origin,
       undoOrigin,
       um,
-      stopEndingSteps: endStepsAtRestore(um),
+      stopEndingSteps() {
+        stopRecording?.();
+        stopRestore();
+      },
       agentId,
       documentPath,
       lastUsedAt: Date.now(),

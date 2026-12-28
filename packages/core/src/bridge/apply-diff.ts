@@ -1,6 +1,8 @@
 import { diffWordsWithSpace } from 'diff';
 import type * as Y from 'yjs';
+import { alignTokens } from './align-tokens.ts';
 import { type DiffChange, diffLinesFast } from './diff-lines.ts';
+import { propertySources } from './frontmatter-region.ts';
 
 export type TextEdits = Pick<Y.Text, 'insert' | 'delete'>;
 
@@ -11,6 +13,52 @@ const NEWLINE = 10;
 export function applyIncrementalDiff(ytext: TextEdits, currentText: string, newText: string): void {
   if (currentText === newText) return;
   applyLineHunks(ytext, diffLinesFast(currentText, newText));
+}
+
+export function textAtOffset(text: TextEdits, offset: number): TextEdits {
+  return {
+    insert: (at, value) => text.insert(offset + at, value),
+    delete: (at, count) => text.delete(offset + at, count),
+  };
+}
+
+function splitAtFences(block: string): { open: string; yaml: string; close: string } {
+  const start = block.indexOf('\n') + 1;
+  const end = block.lastIndexOf('---');
+  return { open: block.slice(0, start), yaml: block.slice(start, end), close: block.slice(end) };
+}
+
+export function applyFrontmatterDiff(ytext: TextEdits, before: string, after: string): void {
+  if (before === '' || after === '') {
+    applyFastDiff(ytext, before, after);
+    return;
+  }
+  const old = splitAtFences(before);
+  const next = splitAtFences(after);
+  const start = old.open.length;
+  applyFastDiff(textAtOffset(ytext, start + old.yaml.length), old.close, next.close);
+  applyPropertyDiff(textAtOffset(ytext, start), old.yaml, next.yaml);
+  applyFastDiff(ytext, old.open, next.open);
+}
+
+function applyPropertyDiff(ytext: TextEdits, before: string, after: string): void {
+  if (before === after) return;
+  const base = propertySources(before);
+  const parts = propertySources(after);
+  if (!base?.length || !parts?.length) {
+    applyFastDiff(ytext, before, after);
+    return;
+  }
+  let offset = 0;
+  let cursor = 0;
+  for (const { baseStart, baseEnd, sideStart, sideEnd } of alignTokens(parts, base)) {
+    offset += base.slice(cursor, sideStart).join('').length;
+    const added = parts.slice(baseStart, baseEnd).join('');
+    ytext.insert(offset, added);
+    offset += added.length;
+    ytext.delete(offset, base.slice(sideStart, sideEnd).join('').length);
+    cursor = sideEnd;
+  }
 }
 
 export function applyFastDiff(ytext: TextEdits, currentText: string, newText: string): void {
