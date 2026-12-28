@@ -855,7 +855,10 @@ export class SearchProjection extends HeadMirrorProjection implements SearchServ
     );
     const unindexed = rows.filter((row) => admitted.has(row.doc_id));
     for (const row of unindexed)
-      HeadMirrorProjection.enqueue(tx, row.doc_id, row.epoch, Number(row.head_seq), now);
+      HeadMirrorProjection.enqueue(tx, row.doc_id, row.epoch, Number(row.head_seq), now, {
+        trailingMs: 0,
+        maxWaitMs: 0,
+      });
     return {
       queued: unindexed.length,
       next: rows.length === pageSize ? rows.at(-1)?.doc_id : undefined,

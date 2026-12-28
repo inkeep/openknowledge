@@ -30,7 +30,6 @@ import { linkTablesReadiness } from '@inkeep/openknowledge-sqlite-storage/link-t
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
-import { DEFAULT_SEARCH_DEBOUNCE } from '@inkeep/openknowledge-sqlite-storage/search-projection';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { ImportCheckError, LocalBrainImport, type LocalImportOptions } from './import.ts';
@@ -120,7 +119,7 @@ test('each captured document queues its search job on the database clock', async
   ).toEqual(
     docs.rows.map(({ doc_id }) => ({
       doc_id,
-      available_at: clock + DEFAULT_SEARCH_DEBOUNCE.trailingMs,
+      available_at: clock,
     })),
   );
 });

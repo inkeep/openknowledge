@@ -546,7 +546,7 @@ test('queueing unindexed documents queues each live page search admits that has 
   const queueUnindexed = async () => (await queueAllUnindexed(100)).reduce((a, b) => a + b, 0);
 
   expect(await queueUnindexed()).toBe(1);
-  expect(await job(headless)).toBeDefined();
+  expect(await job(headless)).toMatchObject({ available_at: clock });
   for (const doc of [indexed, removed, skillMd]) expect(await job(doc)).toBeUndefined();
   expect(await queueUnindexed()).toBe(0);
 

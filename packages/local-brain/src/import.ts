@@ -1074,7 +1074,10 @@ export class LocalBrainImport {
           actorTimestamp: Date.now(),
         });
         setDocumentFileTime(tx, docId, file.modifiedNs);
-        HeadMirrorProjection.enqueue(tx, docId, epoch, seq, this.#options.db.now());
+        HeadMirrorProjection.enqueue(tx, docId, epoch, seq, this.#options.db.now(), {
+          trailingMs: 0,
+          maxWaitMs: 0,
+        });
         const minted = mintImportObligation(
           tx,
           { bindingId, generation, epoch: bindingEpoch },

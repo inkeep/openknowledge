@@ -36,6 +36,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   try {
     await brain?.close();
@@ -116,6 +117,24 @@ test('a first boot brains search and stored heads only once the host is serving'
   await running.close();
   brain = undefined;
   expect(await mirroredPages()).toBe(2);
+});
+
+test('a first search finds the pages of a new folder without the pause that edits get', async () => {
+  vi.setSystemTime(Date.now());
+  host = await startLocalFolderHost({
+    diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+    contentDir: folder,
+    stateRoot: join(root, 'state'),
+    authorityRegistryPath: testAuthorityRegistryPath,
+    skillsHome: join(root, 'home'),
+    port: 0,
+    backgroundWorkGraceMs: 0,
+  });
+  const { url } = host;
+
+  await expect
+    .poll(() => search(fetch, url, 'shallows'), POLL)
+    .toEqual({ ready: true, paths: ['heron.md'] });
 });
 
 test('a serving host lists its pages and leaves background indexing for its grace period', async () => {
