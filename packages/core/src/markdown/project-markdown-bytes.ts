@@ -1,4 +1,5 @@
 import type { Nodes, Root } from 'mdast';
+import { visit } from 'unist-util-visit';
 
 const encoder = new TextEncoder();
 
@@ -20,25 +21,25 @@ function escapedBytes(value: string, indent: number) {
   return bytes;
 }
 
-function project(node: Nodes, indent: number): number {
+function project(node: Nodes, indent: number, fillsColumns: boolean): number {
   let bytes = 32 + 3 * indent;
   if (node.type === 'table') {
     const widths: number[] = [];
     for (const row of node.children) {
       for (const [index, cell] of row.children.entries()) {
-        const size = project(cell, 0);
+        const size = project(cell, 0, fillsColumns);
         widths[index] = Math.max(widths[index] ?? 0, size);
         bytes += size;
       }
     }
-    const line = widths.reduce((sum, width) => sum + width + 3, indent + 2);
+    const line = widths.reduce((sum, width) => sum + (fillsColumns ? width : 0) + 3, indent + 2);
     return bytes + (node.children.length + 1) * line;
   }
 
   if (node.type === 'blockquote') indent += 2;
   if (node.type === 'list') indent += node.ordered ? 28 : 4;
   if ('children' in node) {
-    for (const child of node.children) bytes += project(child, indent);
+    for (const child of node.children) bytes += project(child, indent, fillsColumns);
   }
   if (node.type === 'heading' && node.depth <= 2) return 2 * bytes;
   if (node.type === 'html') return bytes + literalBytes(node.value, indent);
@@ -63,6 +64,35 @@ function project(node: Nodes, indent: number): number {
   return bytes;
 }
 
-export function projectMarkdownBytes(tree: Root): number {
-  return project(tree, 0);
+export function projectMarkdownBytes(tree: Root, { fillsColumns = true } = {}): number {
+  return project(tree, 0, fillsColumns);
+}
+
+function textLength(node: Nodes): number {
+  let length = 'value' in node ? node.value.length : 0;
+  if (node.type === 'link' || node.type === 'image') {
+    length += node.url.length + (node.title?.length ?? 0);
+  }
+  if (node.type === 'image') length += node.alt?.length ?? 0;
+  if ('children' in node) {
+    for (const child of node.children) length += textLength(child);
+  }
+  return length;
+}
+
+export function countColumnBlanks(tree: Root): number {
+  let blanks = 0;
+  visit(tree, 'table', (table) => {
+    const lines = table.children.length + 1;
+    const widths: number[] = [];
+    for (const row of table.children) {
+      for (const [index, cell] of row.children.entries()) {
+        const length = textLength(cell);
+        widths[index] = Math.max(widths[index] ?? 0, length);
+        blanks -= length;
+      }
+    }
+    for (const width of widths) blanks += lines * width;
+  });
+  return blanks;
 }

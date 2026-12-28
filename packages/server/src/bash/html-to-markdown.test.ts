@@ -91,11 +91,11 @@ test('help and usage do not convert input or refuse the call', async () => {
   }
 });
 
-test('a large aligned table refuses a pipeline before it can save a prefix', async () => {
+test('Markdown past the limit refuses a pipeline before it can save a prefix', async () => {
   const result = await runBrainCommand({
     store: memoryStore({}),
     command: 'html-to-markdown | head -c 10 > captured.md',
-    stdin: `<table><tr><th>${'x'.repeat(20_000)}</th></tr>${'<tr><td>y</td></tr>'.repeat(1000)}</table>`,
+    stdin: `<p>${'*'.repeat(4_500_000)}</p>`,
   });
   expect(result.refusal).toMatchObject({
     code: 'exec-budget-exceeded',

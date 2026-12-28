@@ -19,7 +19,7 @@ import { visit } from 'unist-util-visit';
 import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fragment.ts';
 import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-from-html.ts';
 import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
-import { projectMarkdownBytes } from './project-markdown-bytes.ts';
+import { countColumnBlanks, projectMarkdownBytes } from './project-markdown-bytes.ts';
 import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
 import { rehypeDropPicturesWithoutAddress } from './rehype-plugins/drop-pictures-without-address.ts';
 import { rehypeEndCodeLinesOnce } from './rehype-plugins/end-code-lines-once.ts';
@@ -456,17 +456,19 @@ function onOneLineBeforeHtml(write: Handle): Handle {
 const calloutTextUnderItsMarkerJoin: Join = (left, right) =>
   left.type === 'html' && left.value === '[!note]' && right.type === 'paragraph' ? 0 : undefined;
 
+const MOST_COLUMN_BLANKS = 32_000;
 const MOST_OUTPUT_BYTES = 1024 ** 3;
 
 export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BYTES): string {
   flattenTableCellsInTree(tree);
-  if (projectMarkdownBytes(tree) > maxOutputBytes) {
+  const fillsColumns = countColumnBlanks(tree) <= MOST_COLUMN_BLANKS;
+  if (projectMarkdownBytes(tree, { fillsColumns }) > maxOutputBytes) {
     throw new HtmlConversionLimitError(`${maxOutputBytes} projected Markdown bytes`);
   }
   const { text, ...formulas } = formulaHandlers(tree);
   return String(
     unified()
-      .use(remarkGfm)
+      .use(remarkGfm, { tablePipeAlign: fillsColumns })
       .use(remarkStringify, {
         bullet: '-',
         rule: '-',
