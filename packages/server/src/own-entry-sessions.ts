@@ -8,6 +8,16 @@ export function gitFenceSession(bindingId: string): string {
   return `${GIT_FENCE_SESSION_PREFIX}${bindingId}`;
 }
 
+const FOLDER_IMPORT_SESSION_PREFIX = 'import:';
+
+export function folderImportSession(bindingId: string): string {
+  return `${FOLDER_IMPORT_SESSION_PREFIX}${bindingId}`;
+}
+
+export function isFolderImportSession(session: string): boolean {
+  return session.startsWith(FOLDER_IMPORT_SESSION_PREFIX);
+}
+
 const FOLDER_CHANGE_SESSION_PREFIX = 'filesync:';
 
 export function folderChangeSession(bindingId: string): string {

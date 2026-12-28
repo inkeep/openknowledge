@@ -35,6 +35,7 @@ import {
   extractPageIcon,
   extractPageTitle,
   foldCatalogName,
+  folderImportSession,
   parseDocId,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -1065,7 +1066,7 @@ export class LocalBrainImport {
               ? stageFileContentInto(staged, content, precomputed, embeds)
               : stageTextOnlyContentInto(staged, content),
           principal: 'file-system',
-          session: `import:${bindingId}`,
+          session: folderImportSession(bindingId),
           ...(this.#options.writer === undefined ? {} : { writer: this.#options.writer }),
           brainId,
           actorTimestamp: Date.now(),

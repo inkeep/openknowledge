@@ -238,13 +238,19 @@ interface PeriodAnchors {
   readonly renames: readonly DocumentRenameRow[];
 }
 
-function periodBoundaries(idleMs: number, anchors: PeriodAnchors): PeriodBoundaries {
-  return {
-    idleMs,
-    closesAt: new Set(
-      anchors.renames.flatMap((rename) => (rename.atSeq > EMPTY_LOG_HEAD ? [rename.atSeq] : [])),
-    ),
-  };
+function periodBoundaries(
+  idleMs: number,
+  anchors: PeriodAnchors,
+  scanned: readonly LogEntryMeta[],
+  { cameFromFile }: HistoryLineagePolicy,
+): PeriodBoundaries {
+  const closesAt = new Set(
+    anchors.renames.flatMap((rename) => (rename.atSeq > EMPTY_LOG_HEAD ? [rename.atSeq] : [])),
+  );
+  const firstEdit = scanned.findLastIndex((row) => !cameFromFile(row.session));
+  const beforeFirstEdit = scanned.at(-1)?.seq === 1 ? scanned.at(firstEdit + 1) : undefined;
+  if (beforeFirstEdit !== undefined) closesAt.add(beforeFirstEdit.seq);
+  return { idleMs, closesAt };
 }
 
 function knownPeriods({ periods, horizon }: GroupedWindow): readonly EditingPeriod[] {
@@ -510,7 +516,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     const reachedTruncation =
       !capped && state !== undefined && state.truncatedThrough > EMPTY_LOG_HEAD;
     const rowsBelow = capped || reachedTruncation;
-    const boundaries = periodBoundaries(this.idleThresholdMs, anchors);
+    const boundaries = periodBoundaries(this.idleThresholdMs, anchors, scanned, this.lineage);
     const listed = capped
       ? finishedPeriodsOfFullWindow(scanned, capFloor, boundaries, this.scanCeiling)
       : knownPeriods(
@@ -755,6 +761,8 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     const boundaries = periodBoundaries(
       this.idleThresholdMs,
       await this.loadPeriodAnchors(docId, epoch),
+      scanned,
+      this.lineage,
     );
     const closedWithin = (rows: readonly LogEntryMeta[]) =>
       groupEditingPeriods(rows, { kind: 'unseen' }, boundaries).periods.length > 0;

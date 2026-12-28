@@ -82,8 +82,10 @@ export {
 export * from './metrics.ts';
 export {
   folderChangeSession,
+  folderImportSession,
   gitFenceSession,
   isFolderChangeSession,
+  isFolderImportSession,
   isOwnEntrySession,
 } from './own-entry-sessions.ts';
 export {

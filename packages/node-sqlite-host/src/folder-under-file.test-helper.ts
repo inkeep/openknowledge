@@ -148,7 +148,7 @@ export function registerFolderUnderFileTests(): void {
       refused: unsettledBrainRefusal,
       page,
       content: '# Page\n\nAgent line.\n',
-      versionsBefore: 1,
+      versionsBefore: 2,
       history,
       sub: FILE_IN_THE_WAY,
       trash: [],
