@@ -75,6 +75,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
+import { changeFolderOnDisk } from '../../../../node-sqlite-host/src/folder-host-rig.test-helper.ts';
 import { expectBrainDiagnostics } from '../../../tests/support/brain-diagnostics.test-helper.ts';
 import { heldBrainChecks } from '../../brain-checks/brain-checks.test-helper.ts';
 import { initFolderInChild } from '../../commands/init-folder.test-helper.ts';
@@ -130,11 +131,12 @@ type FolderBrain = ImportedLocalBrain & {
   readonly lockDir: string;
 };
 
-async function folderBrain(alias: string): Promise<FolderBrain> {
+async function folderBrain(alias: string, folder?: string): Promise<FolderBrain> {
   const brain = await createLocalFolderBrain(alias, {
     stateRoot: join(home, '.openknowledge'),
     channel: 'stable',
     home,
+    folder,
   });
   if (!brain.projectRoot || !brain.lockDir) {
     throw new Error(`Expected folder brain ${alias} to have projectRoot and lockDir`);
@@ -255,7 +257,7 @@ function lingerAfterLockRelease(lockDir: string, lockAtExit: string): string[] {
 
 describe('brain child supervisor', () => {
   test('a folder brain starts once as a child that serves its API, even when asked twice at once', async () => {
-    const brain = await folderBrain('notes');
+    const brain = await folderBrain('notes', join(home, 'notes'));
     writeFileSync(
       join(brain.projectRoot, '.openknowledge/config.yml'),
       'validation:\n  links: 42\n',
@@ -285,7 +287,7 @@ describe('brain child supervisor', () => {
     await expectBrainDiagnostics(brain.projectRoot, home);
     const serverExits = children.map((child) => once(child, 'exit'));
     const renamed = join(home, 'renamed-notes');
-    renameSync(brain.projectRoot, renamed);
+    await changeFolderOnDisk(() => renameSync(brain.projectRoot, renamed));
     await Promise.all(serverExits);
     expect(
       events,
@@ -460,7 +462,9 @@ describe('brain child supervisor', () => {
     ]);
     expect(outcome).toEqual({ kind: 'not-running', signalled: true });
     expect(asked).toEqual([]);
-    expect(child?.exitCode).toBe(0);
+    expect([child?.exitCode, child?.signalCode]).toEqual(
+      process.platform === 'win32' ? [null, 'SIGTERM'] : [0, null],
+    );
     expect(readServerLock(brain.lockDir)?.pid).toBe(replacement.pid);
   }, 60_000);
 
