@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core';
 import { NodeSelection, Plugin, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
-import { lastShownCaret } from '../block-ux/keyboard-nav';
+import { shownTextCaretFrom } from '../block-ux/keyboard-nav';
 import { type HeldInput, replayIntoProseMirror } from '../rename-focus-held-input';
 import { insertParagraphAt } from '../selection/place-caret';
 import { undoManagerOf } from '../undo-isolation';
@@ -44,7 +44,7 @@ function placeCaretForTyping(view: EditorView): false {
   } else if (selection instanceof NodeSelection && selection.node.isBlock) {
     const { node, from, to } = selection;
     const end = node.type.name === 'listItem' ? from + node.child(0).nodeSize : to - 1;
-    if (!node.isLeaf) caret = lastShownCaret(view, doc.resolve(end));
+    if (!node.isLeaf) caret = shownTextCaretFrom(view, doc.resolve(end), -1);
   } else if (selection.toJSON().type !== 'nodeRange') return false;
   undoManagerOf(state)?.stopCapturing();
   if (caret && caret.from > selection.from) view.dispatch(state.tr.setSelection(caret));

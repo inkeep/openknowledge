@@ -13,9 +13,9 @@ export function computeArrowIntoTargetAtBoundary(
   state: EditorState,
   dir: 'up' | 'down' | 'left' | 'right',
 ): Selection | null {
-  if (!state.selection.empty) return null;
+  const { $head, empty } = state.selection;
+  if (!empty || !$head.parent.isTextblock) return null;
   const side: -1 | 1 = dir === 'up' || dir === 'left' ? -1 : 1;
-  const $head = state.selection.$head;
   const boundary = side > 0 ? $head.after() : $head.before();
   if (typeof boundary !== 'number') return null;
   const nextSel = Selection.near(state.doc.resolve(boundary), side);

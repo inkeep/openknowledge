@@ -5,6 +5,8 @@ import { EditorState, NodeSelection, type Selection, TextSelection } from '@tipt
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { KeyboardNav } from '../../src/editor/block-ux/keyboard-nav.ts';
 
+vi.mock('../../src/editor/selection/place-caret.ts', () => ({ isShownSelection: () => true }));
+
 type Shortcut = (props: { editor: Editor }) => boolean;
 
 const schema = getSchema(sharedExtensions);

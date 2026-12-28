@@ -1,4 +1,12 @@
-import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { cleanup } from '@testing-library/react';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { type Editor, EditorContent, isMacOS, useEditor } from '@tiptap/react';
 import { useState } from 'react';
@@ -444,15 +452,18 @@ const component = (componentName: string, props: object, ...content: object[]) =
 });
 const callout = (...content: object[]) => component('Callout', { type: 'note' }, ...content);
 const closedAccordion = component('Accordion', { title: 'Closed' }, paragraph('hidden'));
-const table = (...cells: string[]) => ({
+const tableOf = (...rows: string[][]) => ({
   type: 'table',
-  content: [
-    {
-      type: 'tableRow',
-      content: cells.map((cell) => ({ type: 'tableCell', content: [paragraph(cell)] })),
-    },
-  ],
+  content: rows.map((cells, row) => ({
+    type: 'tableRow',
+    content: cells.map((cell) => ({
+      type: row === 0 ? 'tableHeader' : 'tableCell',
+      content: [paragraph(cell)],
+    })),
+  })),
 });
+const table = (...cells: string[]) => tableOf(cells);
+const quote = (...content: object[]) => ({ type: 'blockquote', content });
 const divider = { type: 'thematicBreak' };
 const htmlPreview = {
   type: 'codeBlock',
@@ -463,7 +474,7 @@ const htmlPreview = {
 const BLOCKS_WITH_TEXT: Array<[string, object]> = [
   ['paragraph', paragraph('beta')],
   ['list', { type: 'list', content: [{ type: 'listItem', content: [paragraph('beta')] }] }],
-  ['quote', { type: 'blockquote', content: [paragraph('beta')] }],
+  ['quote', quote(paragraph('beta'))],
   ['code block', { type: 'codeBlock', content: [{ type: 'text', text: 'beta' }] }],
 ];
 
@@ -474,6 +485,443 @@ function textAndBlocks(editor: Editor): { text: string; blocks: string[] } {
   });
   return { text: editor.state.doc.textContent, blocks };
 }
+
+const arrowKeys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'];
+
+test.each(arrowKeys)('%s skips a closed accordion from the adjacent line', async (key) => {
+  const forward = key === 'ArrowDown' || key === 'ArrowRight';
+  const editor = await openBlocks(paragraph('above'), closedAccordion, paragraph('below'));
+  await putCaretIn(editor, forward ? 'above' : 'below', forward ? 'end' : 'start');
+  await userEvent.keyboard(`{${key}}`);
+  expect(editor.state.selection.head).toBe(
+    forward ? textPosition(editor, 'below') : textPosition(editor, 'above') + 'above'.length,
+  );
+});
+
+test.each(arrowKeys)('%s from a selected divider skips a closed accordion', async (key) => {
+  const forward = key === 'ArrowDown' || key === 'ArrowRight';
+  const line = paragraph('Visible');
+  const editor = forward
+    ? await openBlocks(divider, closedAccordion, line)
+    : await openBlocks(line, closedAccordion, divider);
+  editor.view.focus();
+  editor.commands.setNodeSelection(forward ? 0 : editor.state.doc.content.size - 1);
+  await userEvent.keyboard(`{${key}}X`);
+  expect(editor.state.doc.child(forward ? 2 : 0).textContent).toBe(
+    forward ? 'XVisible' : 'VisibleX',
+  );
+});
+
+test('Up out of a callout skips the closed accordion above it', async () => {
+  const editor = await openBlocks(paragraph('Top'), closedAccordion, callout(paragraph('Inside')));
+  await putCaretIn(editor, 'Inside', 'start');
+  await userEvent.keyboard('{ArrowUp}');
+  expect(editor.state.selection.head).toBe(textPosition(editor, 'Top') + 'Top'.length);
+});
+
+test.each(arrowKeys)('%s from a gap skips a closed accordion before paste', async (key) => {
+  const forward = key === 'ArrowDown' || key === 'ArrowRight';
+  const line = paragraph('Last');
+  const editor = forward
+    ? await openBlocks(closedAccordion, line)
+    : await openBlocks(line, closedAccordion);
+  const { doc, tr } = editor.state;
+  const gap = new GapCursor(doc.resolve(forward ? 0 : doc.content.size));
+  editor.view.dispatch(tr.setSelection(gap));
+
+  await userEvent.keyboard(`{${key}}`);
+  editor.view.pasteText('X');
+
+  expect(editor.state.doc.children.map((block) => block.textContent)).toEqual(
+    forward ? ['hidden', 'XLast'] : ['LastX', 'hidden'],
+  );
+});
+
+test('Up at the gap before a divider leaves the editor usable', async () => {
+  const editor = await openBlocks(divider, paragraph('Last'));
+  const { doc, tr } = editor.state;
+  editor.view.dispatch(tr.setSelection(new GapCursor(doc.resolve(0))));
+  await userEvent.keyboard('{ArrowUp}X');
+  expect(uncaughtErrors).toEqual([]);
+  expect(editor.state.doc.textContent).toBe('XLast');
+});
+
+test.each(['ArrowUp', 'ArrowDown'])(
+  '%s places the caret on the selected paragraph edge beside a closed accordion at the page edge',
+  async (key) => {
+    const down = key === 'ArrowDown';
+    const line = paragraph('Keep me');
+    const editor = down
+      ? await openBlocks(line, closedAccordion)
+      : await openBlocks(closedAccordion, line);
+    editor.commands.setNodeSelection(textPosition(editor, 'Keep me') - 1);
+
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(
+      textPosition(editor, 'Keep me') + (down ? 'Keep me'.length : 0),
+    );
+  },
+);
+
+test('an arrow stays in place when only a closed accordion follows', async () => {
+  const editor = await openBlocks(paragraph('above'), closedAccordion);
+  await putCaretIn(editor, 'above', 'end');
+  const { head } = editor.state.selection;
+  await userEvent.keyboard('{ArrowDown}');
+  expect(editor.state.selection.head).toBe(head);
+});
+
+const closedTable = component('Accordion', { title: 'Closed' }, table('hidden'));
+const picture = component('img', { src: '/dot.png', alt: 'A dot' });
+
+test.each([
+  ['table inside a closed accordion', closedTable],
+  ['picture inside a closed accordion', component('Accordion', { title: 'Closed' }, picture)],
+  ['table inside a closed accordion in a quote', quote(closedTable)],
+] as const)('Down skips the gap before a %s', async (_, folded) => {
+  const editor = await openBlocks(paragraph('above'), folded, paragraph('below'));
+  await putCaretIn(editor, 'above', 'end');
+  await userEvent.keyboard('{ArrowDown}');
+  editor.view.pasteText('X');
+  expect(editor.state.doc.child(2).textContent).toBe('Xbelow');
+});
+
+const cellsInHeader = table('left', 'right');
+const cellsBelowHeader = tableOf(['one', 'two'], ['left', 'right']);
+
+test.each([
+  { key: 'ArrowDown', from: 'left', place: 'in a header row', cells: cellsInHeader },
+  { key: 'ArrowDown', from: 'right', place: 'in a header row', cells: cellsInHeader },
+  { key: 'ArrowDown', from: 'left', place: 'below a header row', cells: cellsBelowHeader },
+  { key: 'ArrowDown', from: 'right', place: 'below a header row', cells: cellsBelowHeader },
+  { key: 'ArrowUp', from: 'left', place: 'in a header row', cells: cellsInHeader },
+  { key: 'ArrowUp', from: 'right', place: 'in a header row', cells: cellsInHeader },
+])(
+  '$key out of the $from cell $place of a table skips a closed accordion',
+  async ({ key, from, cells }) => {
+    const down = key === 'ArrowDown';
+    const editor = down
+      ? await openBlocks(cells, closedAccordion, paragraph('Visible'))
+      : await openBlocks(paragraph('Visible'), closedAccordion, cells);
+    await putCaretIn(editor, from, down ? 'end' : 'start');
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(
+      textPosition(editor, 'Visible') + (down ? 0 : 'Visible'.length),
+    );
+  },
+);
+
+test('Down in a table above a closed accordion goes to the cell below', async () => {
+  const cells = tableOf(['one', 'two'], ['three', 'four']);
+  const editor = await openBlocks(cells, closedAccordion, paragraph('Visible'));
+  await putCaretIn(editor, 'two', 'end');
+  await userEvent.keyboard('{ArrowDown}');
+  expect(editor.state.selection.head).toBe(textPosition(editor, 'four'));
+});
+
+test.each(['ArrowUp', 'ArrowLeft'])(
+  '%s from a selected first cell skips a closed accordion above the table',
+  async (key) => {
+    const editor = await openBlocks(paragraph('Top'), closedAccordion, table('left', 'right'));
+    const cell = textPosition(editor, 'left') - 2;
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cell)),
+    );
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'Top') + 'Top'.length);
+  },
+);
+
+test('typing after Up from a selected first cell keeps its text when only a closed accordion is above', async () => {
+  const editor = await openBlocks(closedAccordion, table('left', 'right'));
+  const cell = textPosition(editor, 'left') - 2;
+  editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cell)));
+  await userEvent.keyboard('{ArrowUp}X');
+  expect(editor.state.doc.textContent).toBe('hiddenXleftright');
+});
+
+test.each(arrowKeys)('%s from a text selection between two blocks throws nothing', async (key) => {
+  const editor = await openBlocks(divider, divider, paragraph('Last'));
+  editor.commands.setTextSelection(1);
+  await userEvent.keyboard(`{${key}}`);
+  expect(uncaughtErrors).toEqual([]);
+});
+
+function readRightToLeft(): void {
+  const { dir } = document.documentElement;
+  onTestFinished(() => {
+    document.documentElement.dir = dir;
+  });
+  document.documentElement.dir = 'rtl';
+}
+
+test.each([
+  {
+    key: 'ArrowRight',
+    text: 'Before',
+    offset: 'Before'.length,
+    holds: 'text',
+    fold: closedAccordion,
+  },
+  {
+    key: 'ArrowRight',
+    text: 'Before',
+    offset: 'Before'.length,
+    holds: 'a table',
+    fold: closedTable,
+  },
+  { key: 'ArrowLeft', text: 'After', offset: 0, holds: 'text', fold: closedAccordion },
+  { key: 'ArrowLeft', text: 'After', offset: 0, holds: 'a table', fold: closedTable },
+])(
+  'in a right-to-left interface $key from a selected block above a closed accordion with $holds goes to "$text"',
+  async ({ key, text, offset, fold }) => {
+    readRightToLeft();
+    const editor = await openBlocks(
+      paragraph('Before'),
+      paragraph('Chosen'),
+      fold,
+      paragraph('After'),
+    );
+    editor.commands.setNodeSelection(textPosition(editor, 'Chosen') - 1);
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(textPosition(editor, text) + offset);
+  },
+);
+
+test.each([
+  { key: 'ArrowRight', after: [paragraph('below')], text: ['aboveX', 'hidden', 'below'] },
+  { key: 'ArrowDown', after: [paragraph('below')], text: ['above', 'hidden', 'Xbelow'] },
+  { key: 'ArrowDown', after: [], text: ['aboveX', 'hidden'] },
+])(
+  'typing after $key from marked text above a closed accordion reads $text',
+  async ({ key, after, text }) => {
+    const editor = await openBlocks(paragraph('above'), closedTable, ...after);
+    const start = textPosition(editor, 'above');
+    editor.commands.setTextSelection({ from: start, to: start + 'above'.length });
+    await userEvent.keyboard(`{${key}}X`);
+    expect(editor.state.doc.children.map((block) => block.textContent)).toEqual(text);
+  },
+);
+
+const textsOf = (editor: Editor) => editor.state.doc.children.map((block) => block.textContent);
+
+test.each(arrowKeys)('%s from a gap beside a picture skips a closed accordion', async (key) => {
+  const forward = key === 'ArrowDown' || key === 'ArrowRight';
+  const editor = await openBlocks(
+    paragraph('Before'),
+    closedAccordion,
+    picture,
+    picture,
+    closedAccordion,
+    paragraph('After'),
+  );
+  const { doc, tr } = editor.state;
+  const [before, fold, first] = doc.children;
+  const between = before.nodeSize + fold.nodeSize + first.nodeSize;
+  editor.view.dispatch(tr.setSelection(new GapCursor(doc.resolve(between))));
+
+  await userEvent.keyboard(`{${key}}`);
+  editor.view.pasteText('X');
+
+  expect(textsOf(editor)).toEqual(
+    forward
+      ? ['Before', 'hidden', '', '', 'hidden', 'XAfter']
+      : ['BeforeX', 'hidden', '', '', 'hidden', 'After'],
+  );
+});
+
+test.each(['ArrowRight', 'ArrowLeft'])(
+  '%s from a selected paragraph beside a picture skips a closed accordion',
+  async (key) => {
+    const forward = key === 'ArrowRight';
+    const blocks = [paragraph('Chosen'), picture, closedAccordion, paragraph('Visible')];
+    const editor = await openBlocks(...(forward ? blocks : blocks.toReversed()));
+    editor.commands.setNodeSelection(textPosition(editor, 'Chosen') - 1);
+
+    await userEvent.keyboard(`{${key}}`);
+    editor.view.pasteText('X');
+
+    const texts = ['Chosen', '', 'hidden', forward ? 'XVisible' : 'VisibleX'];
+    expect(textsOf(editor)).toEqual(forward ? texts : texts.toReversed());
+  },
+);
+
+test('Down from a selected paragraph above a picture and a closed accordion selects the picture', async () => {
+  const editor = await openBlocks(paragraph('Chosen'), picture, closedAccordion);
+  editor.commands.setNodeSelection(0);
+  await userEvent.keyboard('{ArrowDown}');
+  expect(describeSelection(editor.state.selection).nodeType).toBe('jsxComponent');
+  expect(editor.state.selection.from).toBe(editor.state.doc.child(0).nodeSize);
+});
+
+test('Right between two pictures above a closed accordion stops at the gap before going on', async () => {
+  const editor = await openBlocks(picture, picture, closedAccordion, paragraph('After'));
+  editor.commands.setNodeSelection(0);
+  await userEvent.keyboard('{ArrowRight}X');
+  expect(textsOf(editor)).toEqual(['', 'X', '', 'hidden', 'After']);
+});
+
+test.each(['ArrowRight', 'ArrowDown', 'ArrowLeft'])(
+  '%s from a selected picture stops before a callout with a picture beside a closed accordion',
+  async (key) => {
+    const forward = key !== 'ArrowLeft';
+    const blocks = [picture, callout(picture), closedAccordion, paragraph('Visible')];
+    const editor = await openBlocks(...(forward ? blocks : blocks.toReversed()));
+    const { doc } = editor.state;
+    editor.commands.setNodeSelection(
+      forward ? 0 : doc.content.size - doc.child(doc.childCount - 1).nodeSize,
+    );
+    await userEvent.keyboard(`{${key}}X`);
+    const texts = ['', 'X', '', 'hidden', 'Visible'];
+    expect(textsOf(editor)).toEqual(forward ? texts : texts.toReversed());
+  },
+);
+
+test('in a right-to-left interface Left from a selected divider below a closed accordion goes between it and a picture', async () => {
+  readRightToLeft();
+  const editor = await openBlocks(closedAccordion, divider, picture);
+  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+  await userEvent.keyboard('{ArrowLeft}');
+  editor.view.pasteText('X');
+  expect(textsOf(editor)).toEqual(['hidden', '', 'X', '']);
+});
+
+test('in a right-to-left interface a second Left goes on from the gap between two pictures below a closed accordion', async () => {
+  readRightToLeft();
+  const editor = await openBlocks(closedAccordion, picture, picture, paragraph('After'));
+  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+  await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+  editor.view.pasteText('X');
+  expect(textsOf(editor)).toEqual(['hidden', '', '', 'XAfter']);
+});
+
+test.each([
+  { interfaceReads: 'left to right', words: 'לפני', key: 'ArrowLeft' },
+  { interfaceReads: 'right to left', words: 'Before', key: 'ArrowRight' },
+])(
+  '$key goes on past a closed accordion in a quote that reads "$words" while the interface reads $interfaceReads',
+  async ({ interfaceReads, words, key }) => {
+    if (interfaceReads === 'right to left') readRightToLeft();
+    const editor = await openBlocks(
+      quote(paragraph(words), picture, closedAccordion, paragraph('Visible')),
+    );
+    editor.commands.setNodeSelection(textPosition(editor, words) + words.length + 1);
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'Visible'));
+  },
+);
+
+test('in a right-to-left interface Left from a selected divider goes between it and a closed accordion that ends the page', async () => {
+  readRightToLeft();
+  const editor = await openBlocks(paragraph('Keep me'), divider, closedAccordion);
+  editor.commands.setNodeSelection(textPosition(editor, 'Keep me') + 'Keep me'.length + 1);
+  await userEvent.keyboard('{ArrowLeft}');
+  editor.view.pasteText('X');
+  expect(textsOf(editor)).toEqual(['Keep me', '', 'X', 'hidden']);
+});
+
+test('in a right-to-left interface Right leads from the gap before a closed accordion back to the divider', async () => {
+  readRightToLeft();
+  const editor = await openBlocks(paragraph('Keep me'), divider, closedAccordion);
+  const { doc } = editor.state;
+  const beforeDivider = doc.child(0).nodeSize;
+  editor.commands.setNodeSelection(beforeDivider);
+  await userEvent.keyboard('{ArrowLeft}{ArrowRight}');
+  expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+  expect(editor.state.selection.from).toBe(beforeDivider);
+});
+
+test.each([
+  { key: 'ArrowRight', text: 'left', offset: 0 },
+  { key: 'ArrowLeft', text: 'Top', offset: 'Top'.length },
+])(
+  'in a right-to-left interface $key from a selected cell below a closed accordion goes to "$text"',
+  async ({ key, text, offset }) => {
+    readRightToLeft();
+    const editor = await openBlocks(paragraph('Top'), closedAccordion, table('left', 'right'));
+    const cell = textPosition(editor, 'left') - 2;
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cell)),
+    );
+    await userEvent.keyboard(`{${key}}`);
+    expect(editor.state.selection.head).toBe(textPosition(editor, text) + offset);
+  },
+);
+
+const hebrew = 'שלום';
+const hebrewBelow = 'עולם';
+const latinThenHebrew = `abcdef ${hebrew}`;
+const at = (line: number, offset: number) => ({ line, offset });
+
+async function markThenPress(
+  key: string,
+  lines: string[],
+  [anchor, head]: ReturnType<typeof at>[],
+  { above = [], below = [] }: { above?: object[]; below?: object[] } = {},
+) {
+  const middle = lines.map(paragraph);
+  const editor = await openBlocks(
+    paragraph('Top'),
+    ...above,
+    ...middle,
+    ...below,
+    paragraph('Bottom'),
+  );
+  const { doc, tr } = editor.state;
+  const starts: number[] = [];
+  doc.forEach((block, offset) => {
+    if (block.isTextblock) starts.push(offset + 1);
+  });
+  const place = ({ line, offset }: typeof head) => starts[line + 1] + offset;
+  editor.view.dispatch(tr.setSelection(TextSelection.create(doc, place(anchor), place(head))));
+  await userEvent.keyboard(`{${key}}`);
+  await expect.poll(() => editor.state.selection.empty).toBe(true);
+  const { $head } = editor.state.selection;
+  const landed = at(starts.indexOf($head.start()) - 1, $head.parentOffset);
+  cleanup();
+  return landed;
+}
+
+test.each([
+  { key: 'ArrowLeft', lines: ['Alpha', 'Beta'], marked: [at(0, 0), at(1, 0)] },
+  { key: 'ArrowRight', lines: ['Alpha', 'Beta'], marked: [at(1, 4), at(0, 5)] },
+  { key: 'ArrowRight', lines: ['Alpha', ''], marked: [at(0, 0), at(1, 0)] },
+  { key: 'ArrowLeft', lines: ['', 'Alpha'], marked: [at(1, 5), at(0, 0)] },
+  { key: 'ArrowRight', lines: [hebrew], marked: [at(0, 4), at(0, 0)] },
+  { key: 'ArrowLeft', lines: [hebrew], marked: [at(0, 0), at(0, 4)] },
+  { key: 'ArrowRight', lines: [hebrew], marked: [at(0, 3), at(0, 1)] },
+  { key: 'ArrowLeft', lines: [latinThenHebrew], marked: [at(0, 4), at(0, 1)] },
+  { key: 'ArrowRight', lines: [latinThenHebrew], marked: [at(0, 1), at(0, 9)] },
+  { key: 'ArrowLeft', lines: [hebrew, hebrewBelow], marked: [at(0, 0), at(1, 0)] },
+  { key: 'ArrowRight', lines: [hebrew, hebrewBelow], marked: [at(0, 1), at(1, 2)] },
+  { key: 'ArrowRight', lines: ['Alpha', hebrew], marked: [at(0, 1), at(1, 2)] },
+])(
+  '$key from text marked in $lines lands beside a closed accordion where it lands without one',
+  async ({ key, lines, marked }) => {
+    const landed = await markThenPress(key, lines, marked);
+    expect(await markThenPress(key, lines, marked, { above: [closedTable] })).toEqual(landed);
+    expect(await markThenPress(key, lines, marked, { below: [closedTable] })).toEqual(landed);
+  },
+);
+
+test('Up out of a callout skips the hidden code of the HTML preview above it', async () => {
+  const editor = await openBlocks(paragraph('Top'), htmlPreview, callout(paragraph('Inside')));
+  await putCaretIn(editor, 'Inside', 'start');
+  await userEvent.keyboard('{ArrowUp}');
+  expect(editor.state.selection.head).toBe(textPosition(editor, 'Top') + 'Top'.length);
+});
+
+test('typing after Down from a selected divider goes between it and a closed accordion that ends the page', async () => {
+  const editor = await openBlocks(paragraph('Keep me'), divider, closedAccordion);
+  editor.commands.setNodeSelection(textPosition(editor, 'Keep me') + 'Keep me'.length + 1);
+  await userEvent.keyboard('{ArrowDown}X');
+  expect(editor.state.doc.children.map((block) => block.textContent)).toEqual([
+    'Keep me',
+    '',
+    'X',
+    'hidden',
+  ]);
+});
 
 test.each([...BLOCKS_WITH_TEXT, ['table', table('beta')], ['callout', callout(paragraph('beta'))]])(
   'a letter after Escape in a %s goes in at the caret',

@@ -2,7 +2,8 @@ import { incrementJsxArrowNodeSelectFailed } from '@inkeep/openknowledge-core/me
 import type { Editor } from '@tiptap/core';
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
-import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
+import { CellSelection, nextCell } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { DOCUMENT_SCROLL_HOST_SELECTOR } from '../document-scrollports.ts';
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
@@ -21,10 +22,10 @@ function isBlockWithoutContentAt(doc: PMNode, pos: number): boolean {
 
 function tryL0NodeSelect(editor: Editor, dir: ArrowDirection): boolean {
   const { state, view } = editor;
-  if (!state.selection.empty) return false;
+  const { $head, empty } = state.selection;
+  if (!empty || !$head.parent.isTextblock) return false;
   if (!view.endOfTextblock(dir)) return false;
 
-  const $head = state.selection.$head;
   const isForward = dir === 'down' || dir === 'right';
 
   let adj: ReturnType<typeof state.doc.nodeAt> | null = null;
@@ -92,8 +93,8 @@ function tryExitCompoundJsxUp(editor: Editor): boolean {
 
   try {
     const $exitPos = state.doc.resolve(exitPos);
-    const found = Selection.findFrom($exitPos, -1, true);
-    if (!found || !(found instanceof TextSelection)) return false;
+    const found = shownTextCaretFrom(view, $exitPos, -1);
+    if (!found) return false;
     editor.view.dispatch(state.tr.setSelection(found).scrollIntoView());
     return true;
   } catch (err) {
@@ -111,42 +112,110 @@ function tryExitCompoundJsxUp(editor: Editor): boolean {
   }
 }
 
-function tryEnterCompoundJsx(editor: Editor, dir: ArrowDirection): boolean {
-  const { state, view } = editor;
-  if (!(state.selection instanceof TextSelection)) return false;
-  if (!state.selection.empty) return false;
-  if (!view.endOfTextblock(dir)) return false;
+function blockBeside($edge: ResolvedPos, forward: boolean): PMNode | null {
+  return forward ? $edge.nodeAfter : $edge.nodeBefore;
+}
 
-  const $head = state.selection.$head;
-  const isForward = dir === 'down' || dir === 'right';
+interface PlaceBesideFold {
+  readonly $at: ResolvedPos;
+  readonly isBehindBlock: boolean;
+}
 
-  let adj: ReturnType<typeof state.doc.nodeAt> | null = null;
-  let adjPos = -1;
-  if (isForward) {
-    const afterPos = $head.after();
-    if (afterPos >= state.doc.content.size) return false;
-    adj = state.doc.nodeAt(afterPos);
-    adjPos = afterPos;
-  } else {
-    const beforePos = $head.before();
-    if (beforePos <= 0) return false;
-    const $beforePos = state.doc.resolve(beforePos);
-    adj = $beforePos.nodeBefore;
-    if (!adj) return false;
-    adjPos = beforePos - adj.nodeSize;
+function placeBesideFold(
+  view: EditorView,
+  $from: ResolvedPos,
+  forward: boolean,
+  isByColumn: boolean,
+): PlaceBesideFold | null {
+  const { doc } = $from;
+  let $at = $from;
+  let isBehindBlock = false;
+  for (;;) {
+    const block = blockBeside($at, forward);
+    if (block) {
+      const start = forward ? $at.pos : $at.pos - block.nodeSize;
+      if (!isShownSelection(view, NodeSelection.create(doc, start))) return { $at, isBehindBlock };
+      if (block.isAtom || block.isTextblock) return null;
+      const steps = block.childCount === 0 ? block.nodeSize : 1;
+      isBehindBlock ||= block.childCount === 0;
+      $at = doc.resolve(forward ? $at.pos + steps : $at.pos - steps);
+      continue;
+    }
+    let { depth } = $at;
+    if (depth === 0) return null;
+    if (isByColumn && $at.parent.type.spec.tableRole?.endsWith('cell')) {
+      if (nextCell(doc.resolve($at.before()), 'vert', forward ? 1 : -1)) return null;
+      depth -= 2;
+    }
+    $at = doc.resolve(forward ? $at.after(depth) : $at.before(depth));
   }
+}
 
-  if (!adj) return false;
-  if (adj.type.name !== 'jsxComponent') return false;
-  if (adj.childCount === 0) return false;
+function dropsMarkingBesideFold(view: EditorView, event: KeyboardEvent): boolean {
+  const forward = event.key === 'ArrowRight';
+  if (!forward && event.key !== 'ArrowLeft') return false;
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+  const { selection, doc } = view.state;
+  if (!(selection instanceof TextSelection) || selection.empty) return false;
+  const $side = forward ? selection.$to : selection.$from;
+  if (!$side.parent.isTextblock) return false;
+  const $edge = doc.resolve(forward ? $side.after() : $side.before());
+  return placeBesideFold(view, $edge, forward, false) !== null;
+}
 
-  const adjEnd = adjPos + adj.nodeSize;
+function isInRightToLeftBlock(view: EditorView, $pos: ResolvedPos): boolean {
+  const block = $pos.depth > 0 ? view.nodeDOM($pos.before()) : view.dom;
+  return block instanceof Element && getComputedStyle(block).direction === 'rtl';
+}
+
+function tryEnterCompoundJsx(
+  editor: Editor,
+  dir: ArrowDirection,
+  phase: 'folded' | 'normal' = 'normal',
+): boolean {
+  const { state, view } = editor;
+  const { selection, doc } = state;
+  const isSideways = dir === 'left' || dir === 'right';
+  const isTextSelection = selection instanceof TextSelection;
+  const isCells = selection instanceof CellSelection;
+  const isReversed =
+    isSideways && !isTextSelection && !isCells && isInRightToLeftBlock(view, selection.$from);
+  const forward = (dir === 'down' || dir === 'right') !== isReversed;
+  const step = forward ? 1 : -1;
+  const $side = forward ? selection.$to : selection.$from;
+  const isText = isTextSelection && $side.parent.isTextblock;
+  if (phase === 'normal' && !(isText && selection.empty)) return false;
+  if (isText && isSideways && !selection.empty) return false;
+  if (isText ? !view.endOfTextblock(dir) : $side.parent.inlineContent) return false;
+  if (forward && isCells) return false;
 
   try {
-    const fromPos = isForward ? adjPos + 1 : adjEnd - 1;
-    const found = Selection.findFrom(state.doc.resolve(fromPos), isForward ? 1 : -1, true);
-    if (!found || !(found instanceof TextSelection)) return false;
-    if (found.$head.pos <= adjPos || found.$head.pos >= adjEnd) return false;
+    let $edge = $side;
+    if (isText) $edge = doc.resolve(forward ? $side.after() : $side.before());
+    const beside = blockBeside($edge, forward);
+    const isEmptyBeside = beside?.isAtom === false && beside.childCount === 0;
+    const gap = selection.empty || isText || isCells ? null : gapCursorAt($side);
+    let isBehindBlock = false;
+    if (phase === 'normal') {
+      if (beside?.type.name !== 'jsxComponent' || isEmptyBeside) return false;
+    } else {
+      const isTakenByL0OrL2 = isText || (!isSideways && selection instanceof NodeSelection);
+      if (isEmptyBeside && isTakenByL0OrL2) return false;
+      const fold = placeBesideFold(view, $edge, forward, isText && !isSideways);
+      if (!fold) {
+        const $behind = forward ? selection.$from : selection.$to;
+        if (!isReversed || !placeBesideFold(view, $behind, !forward, false)) return false;
+        const next = gap ?? Selection.findFrom($side, step);
+        if (next) view.dispatch(state.tr.setSelection(next).scrollIntoView());
+        return true;
+      }
+      ({ $at: $edge, isBehindBlock } = fold);
+    }
+    const collapsed = isText && !selection.empty ? TextSelection.create(doc, $side.pos) : null;
+    let found: Selection | null = isBehindBlock ? gap : null;
+    found ??= shownTextCaretFrom(view, $edge, step) ?? collapsed ?? gap;
+    if (!found && !selection.empty) found = shownTextCaretFrom(view, $edge, forward ? -1 : 1);
+    if (!found) return true;
     editor.view.dispatch(state.tr.setSelection(found).scrollIntoView());
     return true;
   } catch (err) {
@@ -191,13 +260,18 @@ function takeOutEmptyCallout({ state, view }: Editor): boolean {
   return true;
 }
 
-export function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
-  const { doc } = $end;
-  let caret = Selection.findFrom($end, -1, true);
+export function shownTextCaretFrom(
+  view: EditorView,
+  $start: ResolvedPos,
+  direction: 1 | -1,
+): Selection | null {
+  const { doc } = $start;
+  let caret = Selection.findFrom($start, direction, true);
   while (caret) {
     const isInText = positionOutsideSelfClosingComponent(doc, caret.from) === caret.from;
     if (isInText && isShownSelection(view, caret)) return caret;
-    caret = Selection.findFrom(doc.resolve(caret.$from.before()), -1, true);
+    const next = direction === 1 ? caret.$from.after() : caret.$from.before();
+    caret = Selection.findFrom(doc.resolve(next), direction, true);
   }
   return null;
 }
@@ -216,7 +290,7 @@ function isBlockShownFrom(view: EditorView, start: number): boolean {
 
 function caretEndingPage(view: EditorView): Selection | null {
   const { doc } = view.state;
-  const caret = lastShownCaret(view, doc.resolve(doc.content.size));
+  const caret = shownTextCaretFrom(view, doc.resolve(doc.content.size), -1);
   return caret && !isBlockShownFrom(view, caret.$head.after()) ? caret : null;
 }
 
@@ -237,7 +311,7 @@ function goToPageEnd({ view }: Editor): boolean {
   const isBehindLastBlock = selection.empty && selection.head === $end.pos;
   const place = isBehindLastBlock
     ? selection
-    : (caretEndingPage(view) ?? gapCursorAt($end) ?? lastShownCaret(view, $end));
+    : (caretEndingPage(view) ?? gapCursorAt($end) ?? shownTextCaretFrom(view, $end, -1));
   if (!place) return false;
   scrollToLastBlock(view);
   view.dispatch(tr.setSelection(place).scrollIntoView());
@@ -260,6 +334,27 @@ function extendToPageEnd({ view }: Editor): boolean {
 export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>({
   name: 'keyboardNav',
   priority: 50,
+
+  addExtensions() {
+    return [
+      Extension.create({
+        name: 'componentArrowsBeforeGapCursor',
+        addKeyboardShortcuts() {
+          const move = (dir: ArrowDirection) => tryEnterCompoundJsx(this.editor, dir, 'folded');
+          return {
+            ArrowUp: () => move('up'),
+            ArrowDown: () => move('down'),
+            ArrowLeft: () => move('left'),
+            ArrowRight: () => move('right'),
+          };
+        },
+        addProseMirrorPlugins() {
+          const leaveToBrowser = dropsMarkingBesideFold;
+          return [new Plugin({ props: { handleDOMEvents: { keydown: leaveToBrowser } } })];
+        },
+      }),
+    ];
+  },
 
   addStorage() {
     return { escapedInText: false };
@@ -301,7 +396,9 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
         }
 
         const { selection } = state;
-        const caret = selection.empty ? selection : lastShownCaret(editor.view, selection.$head);
+        const caret = selection.empty
+          ? selection
+          : shownTextCaretFrom(editor.view, selection.$head, -1);
         if (this.storage.escapedInText || !caret) return editor.commands.blur();
         if (caret !== selection) editor.view.dispatch(state.tr.setSelection(caret));
         this.storage.escapedInText = true;

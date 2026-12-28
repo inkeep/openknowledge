@@ -296,7 +296,7 @@ function CellHandle({
         ref={ref}
         data-testid="table-cell-handle"
         data-has-menu={menuHasLeft ? undefined : ''}
-        className="absolute left-0 top-0 z-10 opacity-0"
+        className="pointer-events-none absolute left-0 top-0 z-10 opacity-0"
       >
         <DropdownMenu
           open={open}
@@ -315,7 +315,7 @@ function CellHandle({
                 }}
                 onKeyDown={(event) => handCopyOrCutToPage(editor, event, () => setOpen(false))}
                 className={cn(
-                  'relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',
+                  'pointer-events-auto relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:bottom-0 before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',
                   axis === 'column'
                     ? 'h-3 w-7'
                     : 'h-7 w-3 before:right-0 pointer-coarse:before:-left-[12px]',

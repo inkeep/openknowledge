@@ -151,6 +151,29 @@ function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+test.each(['Row', 'Column'])(
+  'clicking just below %s options puts the cursor in the header cell',
+  async (axis) => {
+    await resizeForThisTest(1000, 800);
+    renderWithI18n(<TableEditor source={'| | Date |\n| --- | --- |\n| Draft | Monday |\n'} />);
+    const cells = page.getByRole('table').element().querySelectorAll('th, td');
+    await clickWithPointer(cells[axis === 'Row' ? 1 : 2]);
+    const options = page.getByRole('button', { name: `${axis} options` });
+    await expect.poll(() => shown(options.element())).toBe(true);
+    const header = cells[0];
+    const { left, top } = header.getBoundingClientRect();
+    const button = options.element().getBoundingClientRect();
+
+    await clickWithPointer(header, {
+      x: button.left + button.width / 2 - left,
+      y: button.bottom - top + 3,
+    });
+    await userEvent.keyboard('X');
+
+    expect(header.textContent).toBe('X');
+  },
+);
+
 test('a dragged column keeps its values under its heading when the last two rows are missing cells', async () => {
   let mounted: Editor | undefined;
   const source = [
@@ -624,6 +647,21 @@ test('with a mouse the handle of the header row takes no clicks 8 px to its left
   const { left, top, height } = handle.element().getBoundingClientRect();
   const besideHandle = document.elementFromPoint(left - 8, top + height / 2);
   expect(handle.element().contains(besideHandle)).toBe(false);
+});
+
+test('with a mouse the column button of the header leaves the line above the table to the text', async () => {
+  await resizeForThisTest(1000, 800);
+  renderWithI18n(
+    <TableEditor source={'Line above\n\n| Task | Date |\n| --- | --- |\n| Draft | Monday |\n'} />,
+  );
+  await placeCaretAfter('Task');
+  const handle = page.getByRole('button', { name: 'Column options' });
+  await expect.poll(() => shown(handle.element())).toBe(true);
+
+  const { left, top, width } = handle.element().getBoundingClientRect();
+  expect(document.elementFromPoint(left + width / 2, top - 8)).toBe(
+    page.getByText('Line above').element(),
+  );
 });
 
 async function resizeForThisTest(width: number, height: number): Promise<void> {
