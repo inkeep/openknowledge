@@ -725,7 +725,7 @@ export function V1ThreadCard({
 
   const storedQuote =
     thread.target.kind === 'text' && thread.target.quote ? thread.target.quote : null;
-  const lostQuote = anchorState === 'context-lost' ? storedQuote : null;
+  const contextLost = anchorState === 'context-lost' || anchorState === 'text-missing';
   const reattachButton =
     onReattach === undefined ? null : (
       <div className="flex flex-col items-start">
@@ -941,13 +941,13 @@ export function V1ThreadCard({
                 {propertyAddress(thread.target.key, thread.target.path)}
               </span>
             </Button>
-          ) : anchorState === 'context-lost' || anchorState === 'ambiguous' ? (
+          ) : contextLost || anchorState === 'ambiguous' ? (
             storedQuote !== null && (
               <blockquote
                 className={cn(
                   'w-full whitespace-pre-wrap break-words px-2.5 py-0.5 text-1sm text-muted-foreground',
                   COMMENT_ANCHOR_RULE_CLASS,
-                  lostQuote !== null && 'line-through decoration-muted-foreground/50',
+                  anchorState === 'text-missing' && 'line-through decoration-muted-foreground/50',
                 )}
               >
                 “{storedQuote}”
@@ -1068,11 +1068,13 @@ export function V1ThreadCard({
         })}
         {pending.replies}
       </ol>
-      {anchorState === 'context-lost' && (
+      {contextLost && (
         <div className="flex flex-col items-start gap-0.5">
           <p className="text-xs text-muted-foreground">
-            {lostQuote !== null ? (
+            {anchorState === 'text-missing' ? (
               <Trans>This text is no longer in the page.</Trans>
+            ) : storedQuote !== null ? (
+              <Trans>Could not tell where this comment belongs.</Trans>
             ) : (
               <Trans>The original text is no longer available.</Trans>
             )}

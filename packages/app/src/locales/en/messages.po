@@ -4939,6 +4939,9 @@ msgstr "Could not start creating a new item"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Could not sync, and automatic retries stopped"
 
+msgid "Could not tell where this comment belongs."
+msgstr "Could not tell where this comment belongs."
+
 msgid "Couldn't add {skillName}."
 msgstr "Couldn't add {skillName}."
 

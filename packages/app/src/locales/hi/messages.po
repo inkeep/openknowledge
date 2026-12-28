@@ -4939,6 +4939,9 @@ msgstr "नया आइटम बनाना शुरू नहीं कि�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "सिंक नहीं हो सका, और अपने आप दोबारा कोशिश बंद हो गई"
 
+msgid "Could not tell where this comment belongs."
+msgstr "यह पता नहीं चल सका कि यह टिप्पणी किस हिस्से से जुड़ी है।"
+
 msgid "Couldn't add {skillName}."
 msgstr "{skillName} नहीं जोड़ी जा सकी।"
 

@@ -4939,6 +4939,9 @@ msgstr "تعذّر بدء إنشاء عنصر جديد"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "تعذّرت المزامنة، وتوقفت إعادة المحاولة التلقائية"
 
+msgid "Could not tell where this comment belongs."
+msgstr "تعذّر تحديد موضع هذا التعليق."
+
 msgid "Couldn't add {skillName}."
 msgstr "تعذّرت إضافة {skillName}."
 

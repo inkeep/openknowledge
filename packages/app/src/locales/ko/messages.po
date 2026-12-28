@@ -4939,6 +4939,9 @@ msgstr "새 항목 만들기를 시작하지 못했습니다"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "동기화할 수 없어 자동 재시도를 중단했습니다"
 
+msgid "Could not tell where this comment belongs."
+msgstr "이 댓글이 어느 부분에 달렸는지 알 수 없습니다."
+
 msgid "Couldn't add {skillName}."
 msgstr "{skillName}을(를) 추가하지 못했습니다."
 

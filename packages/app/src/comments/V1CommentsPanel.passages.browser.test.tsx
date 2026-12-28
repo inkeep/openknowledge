@@ -182,7 +182,7 @@ test('a listed passage shows at once, only the passages the list left out are re
 
   expect(within(card('kept')).getByText('“kept listed passage”')).toBeTruthy();
   expect(within(card('kept')).queryByText('Loading')).toBeNull();
-  expect(within(card('gone')).getByText('This text is no longer in the page.')).toBeTruthy();
+  expect(within(card('gone')).getByText('Could not tell where this comment belongs.')).toBeTruthy();
   const future = within(card('future'));
   expect(future.getByText("This version of OpenKnowledge can't locate this comment.")).toBeTruthy();
   expect(future.getByText('future body')).toBeTruthy();
@@ -195,7 +195,7 @@ test('a listed passage shows at once, only the passages the list left out are re
   });
 
   await findInCard('left-out', '“left-out read passage”');
-  await findInCard('left-out-gone', 'This text is no longer in the page.');
+  await findInCard('left-out-gone', 'Could not tell where this comment belongs.');
   expect(fixture.read).toHaveBeenCalledTimes(2);
 });
 

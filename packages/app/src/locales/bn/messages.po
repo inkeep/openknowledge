@@ -4939,6 +4939,9 @@ msgstr "নতুন আইটেম তৈরি শুরু করা যা�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "সিঙ্ক করা যায়নি, এবং স্বয়ংক্রিয় পুনঃচেষ্টা বন্ধ হয়েছে"
 
+msgid "Could not tell where this comment belongs."
+msgstr "এই মন্তব্যটি কোথায় প্রযোজ্য তা নির্ধারণ করা যায়নি।"
+
 msgid "Couldn't add {skillName}."
 msgstr "{skillName} যোগ করা যায়নি।"
 

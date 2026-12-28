@@ -4939,6 +4939,9 @@ msgstr "نیا آئٹم بنانا شروع نہیں ہو سکا"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "مطابقت پذیری نہیں ہو سکی، اور خودکار دوبارہ کوشش رک گئی"
 
+msgid "Could not tell where this comment belongs."
+msgstr "یہ معلوم نہیں ہو سکا کہ یہ تبصرہ کس حصے سے متعلق ہے۔"
+
 msgid "Couldn't add {skillName}."
 msgstr "{skillName} شامل نہیں ہو سکی۔"
 

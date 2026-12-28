@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import type { SavedPassageState } from './saved-passage-machine';
 import { type CommentsTransitionTracker, trackCommentsTransitions } from './transition-telemetry';
 
-export type CommentLiveAnchorStatus = 'attached' | 'ambiguous' | 'context-lost' | 'unsupported';
+export type CommentLiveAnchorStatus =
+  | 'attached'
+  | 'ambiguous'
+  | 'context-lost'
+  | 'text-missing'
+  | 'unsupported';
 
 export type CommentAnchorStatus = CommentLiveAnchorStatus | 'loading' | 'unavailable';
 
@@ -21,6 +26,7 @@ export const COMMENT_ANCHOR_PRESENTATION: Readonly<
   attached: { section: 'placed', selectable: true, replaceable: false, retryable: false },
   ambiguous: { section: 'placed', selectable: true, replaceable: true, retryable: false },
   'context-lost': { section: 'lost', selectable: true, replaceable: true, retryable: false },
+  'text-missing': { section: 'lost', selectable: true, replaceable: true, retryable: false },
   unsupported: { section: 'pending', selectable: false, replaceable: false, retryable: false },
   loading: { section: 'pending', selectable: false, replaceable: false, retryable: false },
   unavailable: { section: 'pending', selectable: false, replaceable: false, retryable: true },

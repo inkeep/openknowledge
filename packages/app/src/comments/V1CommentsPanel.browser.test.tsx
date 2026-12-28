@@ -192,7 +192,36 @@ test('open comments are listed newest thread first whatever was replied to since
 
   const lost = await screen.findByRole('region', { name: 'Context lost' });
   expect(cardsIn(lost)).toEqual(['gone']);
+  expect(within(card('gone')).getByText('This text is no longer in the page.')).toBeTruthy();
   expect(cardsIn(document.body)).toEqual(['page', 'placed', 'gone']);
+});
+
+test.each([
+  'Water the seedlings.',
+  'Water <strong>the</strong><br>seedlings.',
+  'Water the seedlings. Water the seedlings.',
+])('an unplaced quote still on the page stays readable under Context lost: %s', async (text) => {
+  fixture.listThreads.mockResolvedValue(
+    listed([
+      thread('plants', {
+        target: {
+          kind: 'text',
+          quote: 'Water the seedlings.',
+          prefix: 'Fill 6 trays. ',
+          suffix: null,
+        },
+      }),
+    ]),
+  );
+
+  renderPanel({ editor: openEditor(`Fill 8 trays. ${text}`) });
+
+  const lost = within(await screen.findByRole('region', { name: 'Context lost' }));
+  expect(lost.getByText('Could not tell where this comment belongs.')).toBeTruthy();
+  expect(getComputedStyle(lost.getByText('“Water the seedlings.”')).textDecorationLine).toBe(
+    'none',
+  );
+  expect(lost.getByRole('button', { name: 'Re-place on selected text' })).toBeTruthy();
 });
 
 const LIST_FAILURES: ReadonlyArray<readonly [CommentsFailure, string]> = [

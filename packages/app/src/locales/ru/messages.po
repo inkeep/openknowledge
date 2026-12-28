@@ -4941,6 +4941,9 @@ msgstr "Не удалось начать создание нового элем�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Не удалось синхронизировать, автоматические повторные попытки остановлены"
 
+msgid "Could not tell where this comment belongs."
+msgstr "Не удалось определить, к какому фрагменту относится этот комментарий."
+
 msgid "Couldn't add {skillName}."
 msgstr "Не удалось добавить {skillName}."
 

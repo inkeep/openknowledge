@@ -1,5 +1,6 @@
 import {
   captureSelectionContext,
+  createAnchorReporter,
   createAnchorResolver,
 } from '@inkeep/openknowledge-core/comments/anchor-search';
 import {
@@ -308,38 +309,35 @@ export function deriveCommentThreadAnchorStates(
   const ranges = editor.isDestroyed
     ? new Map<string, readonly CommentThreadRange[]>()
     : findCommentThreadRangesByThread(editor.state.doc);
-  const resolveQuote = editor.isDestroyed
+  const report = editor.isDestroyed
     ? null
-    : createAnchorResolver(editor.state.doc, { onAmbiguous: 'reject', evidence: 'full' });
-  let resolveBestQuote: ReturnType<typeof createAnchorResolver> | undefined;
-  const locatedPieces = (thread: CommentThread) => {
-    const located =
-      resolveQuote === null
-        ? null
-        : locateQuotedCommentRange(editor.state.doc, thread, resolveQuote);
-    return located === null ? [] : [located];
-  };
-  const quoteRepeats = (thread: CommentThread): boolean => {
-    if (resolveQuote === null) return false;
-    resolveBestQuote ??= createAnchorResolver(editor.state.doc, { evidence: 'full' });
-    return locateQuotedCommentRange(editor.state.doc, thread, resolveBestQuote) !== null;
-  };
+    : createAnchorReporter(editor.state.doc, { evidence: 'full' });
   return threads.map((thread): CommentThreadWithAnchorState => {
     if (thread.target.kind === 'unknown')
       return { thread, anchorState: 'unsupported', anchorText: null };
     if (thread.target.kind === 'property' || thread.target.kind === 'document') {
       return { thread, anchorState: 'attached', anchorText: null };
     }
-    const pieces = ranges.get(thread.id) ?? locatedPieces(thread);
-    if (pieces.length > 0)
+    const pieces = ranges.get(thread.id);
+    if (pieces !== undefined)
       return {
         thread,
         anchorState: 'attached',
         anchorText: commentRangesQuoteText(editor.state.doc, pieces),
       };
+    const { quote } = thread.target;
+    if (!quote || report === null) return { thread, anchorState: 'context-lost', anchorText: null };
+    const match = report(quote, thread.target);
+    if (match.kind === 'found')
+      return {
+        thread,
+        anchorState: 'attached',
+        anchorText: commentRangesQuoteText(editor.state.doc, [match.range]),
+      };
+    if (match.kind === 'ambiguous') return { thread, anchorState: 'ambiguous', anchorText: null };
     return {
       thread,
-      anchorState: quoteRepeats(thread) ? 'ambiguous' : 'context-lost',
+      anchorState: report(quote).kind === 'missing' ? 'text-missing' : 'context-lost',
       anchorText: null,
     };
   });

@@ -75,6 +75,7 @@ describe('anchor presentation', () => {
     attached: { section: 'placed', selectable: true, replaceable: false, retryable: false },
     ambiguous: { section: 'placed', selectable: true, replaceable: true, retryable: false },
     'context-lost': { section: 'lost', selectable: true, replaceable: true, retryable: false },
+    'text-missing': { section: 'lost', selectable: true, replaceable: true, retryable: false },
     unsupported: { section: 'pending', selectable: false, replaceable: false, retryable: false },
     loading: { section: 'pending', selectable: false, replaceable: false, retryable: false },
     unavailable: { section: 'pending', selectable: false, replaceable: false, retryable: true },

@@ -6,7 +6,12 @@ import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, use, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
-import { BrainInvitation, SharedBrainSummary } from '@/components/invitation/BrainInvitation';
+import {
+  BrainInvitation,
+  brainReloadMessage,
+  SharedBrainSummary,
+  showAnswerFailureNotice,
+} from '@/components/invitation/BrainInvitation';
 import type { InvitationReload } from '@/components/invitation/InvitationApp';
 import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Button } from '@/components/ui/base-button';
@@ -124,9 +129,22 @@ export function ShellInboxInvitations({
     reload: InvitationReload | null,
     refused?: 'accept' | 'decline',
   ) => {
+    const closed = !mounted.current;
     setChanged({ id: offer.id, reload });
     const { data } = await offers.refetch();
-    if (data === undefined || data.some((row) => row.id === offer.id)) return;
+    if (data === undefined) return;
+    const current = data.find((row) => row.id === offer.id);
+    if (current) {
+      const besideTheRow = brainReloadMessage(current, reload);
+      if (closed || (refused !== undefined && besideTheRow === null))
+        showAnswerFailureNotice(
+          accountId,
+          current,
+          (refused === 'decline' ? null : besideTheRow) ??
+            t`Couldn't answer the invitation. Try again.`,
+        );
+      return;
+    }
     inboxHeading.current?.focus();
     if (refused !== 'accept') return;
     toast.show({

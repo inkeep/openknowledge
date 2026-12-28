@@ -4939,6 +4939,9 @@ msgstr "Pembuatan item baru tidak dapat dimulai"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Tidak dapat menyinkronkan, dan percobaan ulang otomatis berhenti"
 
+msgid "Could not tell where this comment belongs."
+msgstr "Tidak dapat menentukan bagian teks yang dimaksud oleh komentar ini."
+
 msgid "Couldn't add {skillName}."
 msgstr "Tidak bisa menambahkan {skillName}."
 

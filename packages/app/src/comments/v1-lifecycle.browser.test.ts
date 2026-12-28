@@ -270,7 +270,7 @@ test('a quoted passage that now appears twice is ambiguous, not lost', () => {
 
   expect(deriveCommentThreadAnchorStates(editor, [quotedThread, rewrittenThread])).toEqual([
     { thread: quotedThread, anchorState: 'ambiguous', anchorText: null },
-    { thread: rewrittenThread, anchorState: 'context-lost', anchorText: null },
+    { thread: rewrittenThread, anchorState: 'text-missing', anchorText: null },
   ]);
 });
 

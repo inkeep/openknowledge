@@ -4939,6 +4939,9 @@ msgstr "无法开始创建新项目"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "无法同步，已停止自动重试"
 
+msgid "Could not tell where this comment belongs."
+msgstr "无法确定这条评论对应哪段文字。"
+
 msgid "Couldn't add {skillName}."
 msgstr "无法添加{skillName}。"
 

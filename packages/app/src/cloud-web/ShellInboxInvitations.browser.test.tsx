@@ -1,14 +1,26 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
-import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
+import {
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiFailure,
+  type SettingsApiFake,
+} from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
+import { notePageAccountChanged, resetPageAccountForTests } from '@/lib/page-account';
+import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { sidebarBrainNames } from './shell-brain-tree.test-helper';
+import { watchShellAccountSignOut } from './shell-data';
 import { BRAIN_INVITATION } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
@@ -398,5 +410,203 @@ test.each([{ status: 500 }, { answer: 'none', applied: true }] as const)(
     expect(
       within(popover).getByRole('button', { name: 'Decline the invitation to Northwind' }),
     ).toBeTruthy();
+  },
+);
+
+async function openBrainInvitation(
+  latest: () => Promise<Response> = () => Promise.reject(new TypeError('Offline')),
+) {
+  const { fake, shownAt } = renderCloudWebAt(
+    '/acme',
+    {
+      workspaces: [ACME],
+      brains: [DOCS],
+      brainInvitationsForYou: [BRAIN_INVITATION],
+    },
+    (url) => (url.pathname.endsWith('/me/invitations/inv-handbook') ? latest() : undefined),
+  );
+  renderWithI18n(<BaseToaster />);
+  await shownAt('/acme');
+  await userEvent.click(await screen.findByTestId('notification-bell'));
+  const popover = await screen.findByTestId('inbox-popover');
+  await within(popover).findByRole('button', { name: 'Accept' });
+  return { fake, popover };
+}
+
+async function answerAndCloseTheInbox(
+  { fake, popover }: Awaited<ReturnType<typeof openBrainInvitation>>,
+  label: 'Accept' | 'Decline',
+  failure: SettingsApiFailure,
+  beforeTheReply?: () => void,
+) {
+  const request = label === 'Accept' ? 'me.invitations.accept' : 'me.invitations.decline';
+  const held = fake.hold(request);
+  try {
+    fake.failNext(request, failure);
+    await userEvent.click(within(popover).getByRole('button', { name: label }));
+    await held.reached;
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(popover.isConnected).toBe(false));
+    beforeTheReply?.();
+    expect(queryClient.isMutating()).toBe(1);
+  } finally {
+    held.release();
+    await expect.poll(() => queryClient.isMutating()).toBe(0);
+  }
+}
+
+test.each([
+  [
+    'Accept',
+    { status: 409, code: 'GUEST_WORKSPACE_LIMIT' },
+    'Leave another guest workspace to accept.',
+  ],
+  [
+    'Decline',
+    { answer: 'none', applied: false },
+    'We could not confirm your answer. It may have been saved. Reload the page to check before trying again.',
+  ],
+  [
+    'Accept',
+    { status: 409, code: 'INVITATION_UNUSABLE' },
+    'This invitation cannot be accepted right now. Ask Ada Park (inviter@example.test) for a new invitation.',
+  ],
+  [
+    'Accept',
+    { status: 412, code: 'PRECONDITION_FAILED', data: { etag: '"offer-2"' } },
+    'The invitation changed. Review it and try again.',
+  ],
+] as const)(
+  '%s shows the same failure once, and names the brain, if the inbox closes before the reply (%o)',
+  async (label, failure, message) => {
+    const opened = await openBrainInvitation();
+    const { fake, popover } = opened;
+    const button = within(popover).getByRole('button', { name: label });
+    fake.failNext(label === 'Accept' ? 'me.invitations.accept' : 'me.invitations.decline', failure);
+    await userEvent.click(button);
+    await waitFor(() => expect(within(popover).getByRole('alert').textContent).toBe(message));
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'false'));
+    expect(await noticeTitlesUntilNow()).toEqual([]);
+
+    await answerAndCloseTheInbox(opened, label, failure);
+
+    await expect
+      .poll(shownNotices)
+      .toEqual([{ type: 'error', title: message, description: 'Handbook' }]);
+  },
+);
+
+test.each([
+  [
+    'Accept',
+    { status: 409, code: 'INVITATION_UNUSABLE' },
+    'This invitation cannot be accepted right now. Ask Ada Park (inviter@example.test) for a new invitation.',
+  ],
+  ['Accept', { status: 404 }, "Couldn't answer the invitation. Try again."],
+  [
+    'Decline',
+    { status: 409, code: 'INVITATION_UNUSABLE' },
+    "Couldn't answer the invitation. Try again.",
+  ],
+] as const)(
+  '%s refused after the inbox closed is told when the invitations cannot be read again (%o)',
+  async (label, refusal, message) => {
+    const opened = await openBrainInvitation();
+
+    await answerAndCloseTheInbox(opened, label, refusal, () => {
+      opened.fake.failEvery('me.invitations.list', { status: 500 });
+    });
+
+    await expect
+      .poll(shownNotices)
+      .toEqual([{ type: 'error', title: message, description: 'Handbook' }]);
+  },
+);
+
+test.each(['stays open', 'closes while the invitations are read again'] as const)(
+  'a refusal without a reason is told once if the invitation is still listed and the inbox %s',
+  async (inbox) => {
+    const { fake, popover } = await openBrainInvitation();
+    const reread = fake.hold('me.invitations.list');
+    try {
+      fake.failNext('me.invitations.accept', { status: 404 });
+      await userEvent.click(within(popover).getByRole('button', { name: 'Accept' }));
+      await reread.reached;
+      if (inbox !== 'stays open') {
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(popover.isConnected).toBe(false));
+      }
+    } finally {
+      reread.release();
+      await expect.poll(() => queryClient.isMutating()).toBe(0);
+    }
+
+    await expect.poll(shownNotices).toEqual([
+      {
+        type: 'error',
+        title: "Couldn't answer the invitation. Try again.",
+        description: 'Handbook',
+      },
+    ]);
+  },
+);
+
+test('a failed answer stays on screen when an ordinary notice has gone', async () => {
+  const opened = await openBrainInvitation();
+  await answerAndCloseTheInbox(
+    opened,
+    'Accept',
+    { status: 409, code: 'GUEST_WORKSPACE_LIMIT' },
+    () => {
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    },
+  );
+  await act(() => commands.parkPointerOutsideViewport());
+  act(() => {
+    toast.show({ title: 'Ordinary' });
+  });
+  const titles = () => shownNotices().map(({ title }) => title);
+  const failure = 'Leave another guest workspace to accept.';
+  await expect.poll(() => titles().toSorted()).toEqual([failure, 'Ordinary']);
+
+  await act(() => vi.advanceTimersByTimeAsync(4000));
+
+  await expect.poll(titles).toEqual([failure]);
+});
+
+test('a failed answer goes away when its account signs out in another tab', async () => {
+  onTestFinished(startPageSessionAfresh);
+  onTestFinished(watchShellAccountSignOut());
+  const opened = await openBrainInvitation();
+  await answerAndCloseTheInbox(opened, 'Accept', { status: 409, code: 'INVITATION_UNUSABLE' });
+  await expect
+    .poll(() => shownNotices().map(({ description }) => description))
+    .toEqual(['Handbook']);
+  opened.fake.account = null;
+
+  act(() => {
+    broadcastAccountSignOut();
+    broadcastAccountSignOutSettled(true);
+  });
+
+  expect(await screen.findAllByText("You're signed out")).not.toHaveLength(0);
+  await expect.poll(shownNotices).toEqual([]);
+});
+
+test.each([
+  { status: 409, code: 'GUEST_WORKSPACE_LIMIT' },
+  { status: 409, code: 'INVITATION_UNUSABLE' },
+] as const)(
+  'a failed brain invitation answer shows nothing to the next account (%o)',
+  async (failure) => {
+    onTestFinished(resetPageAccountForTests);
+    const opened = await openBrainInvitation();
+
+    await answerAndCloseTheInbox(opened, 'Accept', failure, notePageAccountChanged);
+
+    expect(await noticeTitlesUntilNow()).toEqual([]);
   },
 );

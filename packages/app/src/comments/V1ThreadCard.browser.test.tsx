@@ -448,7 +448,7 @@ test('a click on the reply box around its text puts the caret in the reply and l
 
 function renderLostCard(
   quote: string | undefined,
-  anchorState: 'context-lost' | 'ambiguous' = 'context-lost',
+  anchorState: 'context-lost' | 'text-missing' | 'ambiguous' = 'context-lost',
 ) {
   renderWithI18n(
     <CommentOutboxProvider>
@@ -472,14 +472,15 @@ function renderLostCard(
   );
 }
 
-test('a context-lost thread shows its whole stored quote as text no longer in the page', () => {
+test('a missing passage shows its whole stored quote struck through', () => {
   const quote = Array.from(
     { length: 12 },
     (_, index) => `Sentence ${index + 1} of the passage that was rewritten away.`,
   ).join(' ');
-  renderLostCard(quote);
+  renderLostCard(quote, 'text-missing');
 
   const shown = screen.getByText(`“${quote}”`);
+  expect(getComputedStyle(shown).textDecorationLine).toBe('line-through');
   expect(shown.scrollHeight).toBeLessThanOrEqual(shown.clientHeight);
   expect(screen.getByText('This text is no longer in the page.')).toBeTruthy();
   expect(screen.queryByText('The original text is no longer available.')).toBeNull();

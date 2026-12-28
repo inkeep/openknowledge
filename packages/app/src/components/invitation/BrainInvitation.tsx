@@ -27,6 +27,7 @@ import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { brainOffersReadOptions, discoveredBrainsReadOptions } from '@/lib/data/settings-reads';
 import { inviterLabel } from '@/lib/invitations-for-you';
 import { messageContent, namedMessage } from '@/lib/named-message';
+import { activePageAccountId, pageAccountGone, subscribeAccountSession } from '@/lib/page-account';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
@@ -37,7 +38,6 @@ import {
   type BrainPreview,
   type InvitationAccount,
   type InvitationPerson,
-  type InvitationRefusalAdvice,
 } from './invitation-data';
 import { FailureAlert, MessageScreen, SignedInAs } from './invitation-screen';
 
@@ -258,18 +258,26 @@ function BrainAnswerFailure({ error }: { error: unknown }) {
   }
 }
 
-function useBrainRefusalCopy(
-  advice: InvitationRefusalAdvice | null,
-  inviterName: string,
-): ReactNode | null {
-  const { t } = useLingui();
-  if (advice === null) return null;
-  if (advice === 'contact-support')
-    return t`This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.`;
+export function brainReloadMessage(offer: BrainOffer, reload: InvitationReload | null): ReactNode {
+  if (reload?.previousRole !== undefined)
+    return reload.previousRole !== offer.role ? (
+      <Trans>The invitation changed. Review the new role.</Trans>
+    ) : (
+      <Trans>The invitation changed. Review it and try again.</Trans>
+    );
+  if (!reload?.advice) return null;
+  if (reload.advice === 'contact-support')
+    return (
+      <Trans>
+        This invitation cannot be accepted right now. If this keeps happening, contact support at
+        support@openknowledge.com.
+      </Trans>
+    );
+  const inviterName = inviterLabel(offer.invitedBy);
   if (!inviterName)
     return (
       <>
-        {t`This invitation is no longer valid`}{' '}
+        <Trans>This invitation is no longer valid</Trans>{' '}
         <Trans>Ask the person who sent this invitation for a new one.</Trans>
       </>
     );
@@ -284,20 +292,30 @@ function useBrainRefusalCopy(
   );
 }
 
-function ChangedNotice({ roleChanged }: { roleChanged: boolean }) {
+export function showAnswerFailureNotice(accountId: string, offer: BrainOffer, title: ReactNode) {
+  if (activePageAccountId() !== accountId) return;
+  const stopWatching = subscribeAccountSession(() => {
+    if (!pageAccountGone()) return;
+    stopWatching();
+    toast.clear(notice);
+  });
+  const notice = toast.show({
+    title,
+    description: renderEntityName(offer.brainName ?? offer.workspaceName),
+    tone: 'error',
+    lifetime: { kind: 'until-closed' },
+    onDismiss: stopWatching,
+  });
+}
+
+function ChangedNotice({ children }: { children: ReactNode }) {
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => {
     notice.current?.focus();
   }, []);
   return (
     <Alert ref={notice} tabIndex={-1} data-testid="brain-invitation-changed">
-      <AlertDescription>
-        {roleChanged ? (
-          <Trans>The invitation changed. Review the new role.</Trans>
-        ) : (
-          <Trans>The invitation changed. Review it and try again.</Trans>
-        )}
-      </AlertDescription>
+      <AlertDescription>{children}</AlertDescription>
     </Alert>
   );
 }
@@ -334,6 +352,8 @@ export function BrainInvitation({
   const nameInput = useRef<HTMLInputElement>(null);
   const saveName = useSavePersonName(api, account.name);
   const formId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const unconfirmed = t`We could not confirm your answer. It may have been saved. Reload the page to check before trying again.`;
   const termsId = useId();
   const describedBy = surface.inbox ? termsId : undefined;
   const pending = useRef(false);
@@ -372,6 +392,23 @@ export function BrainInvitation({
         if (action === 'decline' && !surface.inbox && outcome.kind === 'navigate')
           return { kind: 'navigate', href: await afterDeclineHref(api) };
         return outcome;
+      },
+      onSettled: (outcome, error) => {
+        if (outcome?.kind === 'navigate') return;
+        pending.current = false;
+        if (outcome?.kind === 'reload') return;
+        const failure = outcome ?? { kind: 'error' as const, error };
+        if (form.current) setProblem(failure);
+        else if (surface.inbox)
+          showAnswerFailureNotice(
+            surface.accountId,
+            offer,
+            failure.kind === 'unconfirmed' ? (
+              unconfirmed
+            ) : (
+              <BrainAnswerFailure error={failure.error} />
+            ),
+          );
       },
       onSuccess: (outcome, action, _result, { client }) => {
         if (outcome.kind === 'reload') {
@@ -414,35 +451,15 @@ export function BrainInvitation({
     setProblem(null);
     answer.mutate(action, {
       onSuccess: (outcome) => {
-        switch (outcome.kind) {
-          case 'navigate':
-            answered.current = true;
-            navigation.assign(outcome.href);
-            return;
-          case 'reload':
-            pending.current = false;
-            return;
-          case 'unconfirmed':
-            pending.current = false;
-            setProblem({ kind: 'unconfirmed' });
-            return;
-          case 'error':
-            pending.current = false;
-            setProblem({ kind: 'error', error: outcome.error });
-            return;
-        }
-      },
-      onError: (error) => {
-        pending.current = false;
-        setProblem({ kind: 'error', error });
+        if (outcome.kind !== 'navigate') return;
+        answered.current = true;
+        navigation.assign(outcome.href);
       },
     });
   };
 
-  const refusalCopy = useBrainRefusalCopy(reload?.advice ?? null, inviterLabel(offer.invitedBy));
   const changed = reload?.previousRole !== undefined;
-  const roleChanged = changed && reload.previousRole !== offer.role;
-  const alertTakesFocus = changed || refusalCopy !== null;
+  const reloadMessage = brainReloadMessage(offer, reload);
 
   const actionSize = surface.inbox ? 'xs' : 'default';
   const actions = (
@@ -477,6 +494,7 @@ export function BrainInvitation({
   );
   const feedback = (
     <form
+      ref={form}
       id={formId}
       noValidate
       className="flex flex-col gap-2 empty:hidden"
@@ -497,14 +515,12 @@ export function BrainInvitation({
           }}
         />
       )}
-      {changed && <ChangedNotice roleChanged={roleChanged} />}
-      {refusalCopy !== null && problem === null && (
-        <FailureAlert testId="brain-invitation-refused">{refusalCopy}</FailureAlert>
+      {changed && <ChangedNotice>{reloadMessage}</ChangedNotice>}
+      {!changed && reloadMessage !== null && problem === null && (
+        <FailureAlert testId="brain-invitation-refused">{reloadMessage}</FailureAlert>
       )}
       {problem?.kind === 'unconfirmed' && (
-        <FailureAlert testId="brain-invitation-unconfirmed">
-          {t`We could not confirm your answer. It may have been saved. Reload the page to check before trying again.`}
-        </FailureAlert>
+        <FailureAlert testId="brain-invitation-unconfirmed">{unconfirmed}</FailureAlert>
       )}
       {problem?.kind === 'error' && (
         <FailureAlert testId="brain-invitation-problem">
@@ -529,7 +545,7 @@ export function BrainInvitation({
       title={title}
       description={<BrainTerms offer={offer} />}
       accountMenu={<SignedInAs email={account.email} />}
-      focus={surface.focus && !alertTakesFocus}
+      focus={surface.focus && reloadMessage === null}
       actions={actions}
     >
       {feedback}

@@ -4939,6 +4939,9 @@ msgstr "無法開始建立新項目"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "無法同步，已停止自動重試"
 
+msgid "Could not tell where this comment belongs."
+msgstr "無法判斷這則留言是針對哪一段文字。"
+
 msgid "Couldn't add {skillName}."
 msgstr "無法新增{skillName}。"
 

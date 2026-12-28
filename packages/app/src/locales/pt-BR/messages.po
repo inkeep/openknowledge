@@ -4939,6 +4939,9 @@ msgstr "Não foi possível começar a criar um novo item"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Não foi possível sincronizar, e as novas tentativas automáticas pararam"
 
+msgid "Could not tell where this comment belongs."
+msgstr "Não foi possível identificar a qual trecho este comentário se refere."
+
 msgid "Couldn't add {skillName}."
 msgstr "Não deu para adicionar {skillName}."
 
