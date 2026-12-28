@@ -7097,6 +7097,24 @@ describe('folder commands', () => {
     await expect(missing).resolves.toBeNull();
   });
 
+  test('a conflict that could not be read rejects, and the log has the kind of failure and nothing of the page', async () => {
+    const warn = vi.fn();
+    const h = makeHarness({ logger: { info: () => {}, warn, error: () => {} } });
+    const host = await bindAndSettle(h);
+    warn.mockClear();
+
+    const failed = h.manager.conflictContent(URL_A, 'plan');
+    const error = "EACCES: permission denied, open '/Users/ada/Notes/plan.md'";
+    host.send({ type: 'command-result', id: lastCommand(host).id, ok: false, error });
+    await expect(failed).rejects.toThrow(error);
+    expect(warn.mock.calls).toEqual([
+      [{ projectUrl: URL_A, reason: 'error' }, expect.not.stringContaining('plan')],
+    ]);
+    await expect(h.manager.conflictContent(`${URL_A}-unbound`, 'plan')).rejects.toThrow(
+      'This brain does not keep a local folder.',
+    );
+  });
+
   test('history returns the rows it is given and an empty list when the host refuses', async () => {
     const h = makeHarness();
     const host = await bindAndSettle(h);

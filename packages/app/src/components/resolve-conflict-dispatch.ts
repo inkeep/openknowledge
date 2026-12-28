@@ -1,10 +1,14 @@
-import type {
-  CloudFolderConflictShape,
-  CloudFolderResolution,
-  CloudFolderSafety,
-  CloudFolderStagedChoice,
+import { synthesiseConflictMarkersWithRegions } from '@inkeep/openknowledge-core/bridge';
+import {
+  type CloudFolderConflictContent,
+  type CloudFolderConflictShape,
+  type CloudFolderResolution,
+  type CloudFolderSafety,
+  type CloudFolderStagedChoice,
+  EMPTIED_CONFLICT_DETAIL,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { ConflictEntry } from '@/hooks/use-conflicts';
+import { t } from '@lingui/core/macro';
+import { type ConflictEntry, stuckConflict } from '@/hooks/use-conflicts';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import { stageRefusalCopy } from '@/lib/cloud-folder-review';
 import {
@@ -18,15 +22,17 @@ import {
 
 export type ConflictResolveStrategy = 'mine' | 'theirs' | 'content' | 'delete' | 'both';
 
-export interface ConflictSides {
+export type ConflictSides = {
   file: string;
-  base: string;
-  ours: string;
-  theirs: string;
   kind: CloudFolderConflictShape;
-  revision?: string;
   stagedChoice?: CloudFolderStagedChoice | null;
-}
+} & (
+  | {
+      texts: Pick<CloudFolderConflictContent, 'base' | 'ours' | 'theirs'>;
+      revision: string;
+    }
+  | { texts: null; revision?: never }
+);
 
 interface ConflictResolveInput {
   conflict: ConflictEntry;
@@ -54,9 +60,13 @@ export type StageConflictResult =
     };
 
 const REFUSED_MERGE_REASONS: ReadonlySet<string> = new Set([
-  'suspect-emptying',
+  EMPTIED_CONFLICT_DETAIL,
   'dropped-local-line',
 ]);
+
+function mergeAsksNothing({ base, ours, theirs }: CloudFolderConflictContent): boolean {
+  return synthesiseConflictMarkersWithRegions(ours, base, theirs).regions.length === 0;
+}
 
 function cloudResolution(
   strategy: ConflictResolveStrategy,
@@ -102,13 +112,19 @@ export const conflictSource: ConflictSource = {
     const brainUrl = getCloudBrain()?.projectUrl ?? null;
     if (brainUrl === null) return null;
     const content = await fetchCloudFolderConflict(brainUrl, conflict.documentPath);
-    if (content === null) return null;
-    const mergeAsksNothing = content.base === content.ours || content.base === content.theirs;
+    if (content === null) {
+      const stuck = stuckConflict(getCloudFolderState(brainUrl), conflict.documentPath);
+      if (stuck === undefined) return null;
+      return { file: stuck.relPath, texts: null, kind: stuck.shape ?? 'both-modified' };
+    }
+    const compareDirectly = REFUSED_MERGE_REASONS.has(content.reason) || mergeAsksNothing(content);
     return {
       file: content.relPath,
-      base: mergeAsksNothing || REFUSED_MERGE_REASONS.has(content.reason) ? '' : content.base,
-      ours: content.ours,
-      theirs: content.theirs,
+      texts: {
+        base: compareDirectly ? '' : content.base,
+        ours: content.ours,
+        theirs: content.theirs,
+      },
       kind: content.shape,
       revision: content.revision,
       stagedChoice: content.stagedChoice ?? null,
@@ -124,14 +140,22 @@ export const conflictSource: ConflictSource = {
     const result = await resolveCloudFolderDoc(
       brainUrl,
       conflict.documentPath,
-      resolution,
+      { ...resolution, ...(sides.texts === null ? { offeredFor: sides.kind } : {}) },
       sides.revision,
     );
     if (result.ok) return { ok: true };
     logCloudResolveRefusal(sides.file, strategy, result.reason, result.message);
     const detail = cloudFolderCommandFailureCopy(result.reason, result.limitBytes);
     if (result.reason === 'not-stuck') return { ok: false, reason: 'no-conflict-tracked', detail };
-    if (result.reason === 'stale') return { ok: false, reason: 'stale', detail };
+    if (result.reason === 'stale')
+      return {
+        ok: false,
+        reason: 'stale',
+        detail:
+          sides.texts === null
+            ? t`This page changed, so your choice wasn't applied. Choose again.`
+            : detail,
+      };
     if (result.reason === 'held-stage-instead') return { ok: false, reason: 'held', detail };
     return { ok: false, reason: 'failed', detail };
   },
@@ -164,8 +188,7 @@ export async function stageCloudConflict({
 }: ConflictResolveInput): Promise<StageConflictResult> {
   const target = cloudChoiceTarget(conflict);
   const resolution = cloudResolution(strategy, sides.kind, content);
-  if (target === null || resolution === null || sides.revision === undefined)
-    return STAGE_UNAVAILABLE;
+  if (target === null || resolution === null || sides.texts === null) return STAGE_UNAVAILABLE;
   const result = await stageCloudFolderConflictChoice(target.projectUrl, {
     bindingId: target.bindingId,
     generation: target.generation,

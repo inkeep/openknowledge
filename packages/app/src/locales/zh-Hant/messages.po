@@ -3391,6 +3391,9 @@ msgstr "粗體"
 msgid "Both"
 msgstr "兩者"
 
+msgid "Both versions of {path} are the same."
+msgstr "{path} 的兩個版本相同。"
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName} 的兩個版本都已保留。它在 OpenKnowledge 之外被修改的位置與這裡相同，因此外部版本緊接在此版本下方。"
 
@@ -5209,8 +5212,8 @@ msgstr "無法載入存取權限。"
 msgid "Couldn't load account details."
 msgstr "無法載入帳戶詳細資料。"
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "無法載入 {path} 的衝突內容。請試著重新載入頁面。"
+msgid "Couldn't load conflict content for {path}."
+msgstr "無法載入 {path} 的衝突內容。"
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "無法載入文件——再輸入一次 @ 重試"
@@ -17418,6 +17421,9 @@ msgstr "這個頁面已無法再開啟。請聯絡支援團隊，或讓智慧代
 msgid "This page cannot be published as written."
 msgstr "此頁面依目前內容無法發布。"
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "此頁面已變更，因此你的選擇未套用。請重新選擇。"
+
 msgid "This page doesn't link to anything yet."
 msgstr "這個頁面還沒有連到任何地方。"
 
@@ -19435,6 +19441,9 @@ msgstr "你之後可以在「設定 › 成員」中移除此項。"
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "設定完成後，你可以重新命名這個大腦並變更它的網址。"
+
+msgid "You can still choose what to keep."
+msgstr "你仍然可以選擇要保留的內容。"
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "你仍然可以瀏覽它，但在根據目前的變更完成更新之前無法套用。"

@@ -2964,7 +2964,8 @@ export class SyncCoordinator {
               this.#retainedLocal(key, local.kind === 'found' ? local : null),
               cloud,
             );
-      await this.#persistConflictSnapshot(admitted, key, snapshot);
+      const reshaped = await this.#persistConflictSnapshot(admitted, key, snapshot);
+      if (reshaped) this.#stuck.reannounce(entry.docId);
     }
     return {
       documentPath: entry.documentPath,
@@ -15934,6 +15935,15 @@ export class SyncCoordinator {
         );
       const checked = await this.#checkConflictFreshness(entry, revision);
       if (checked.kind === 'refused') return checked.result;
+      if (
+        resolution.strategy !== 'content' &&
+        resolution.offeredFor !== undefined &&
+        resolution.offeredFor !== checked.shape
+      )
+        return this.#refuseWithCurrentSides(
+          entry,
+          `'${entry.relPath}' was deleted or restored since that choice was offered; choose again.`,
+        );
       const moved = await this.#refuseWhenDiskMoved(entry, checked.snapshot);
       if (moved !== null) return moved;
       const key = { workspaceId: this.#workspaceId, docId: entry.docId };
@@ -16223,14 +16233,14 @@ export class SyncCoordinator {
     entry: AdmittedStuckEntry,
     key: DocKey,
     snapshot: ConflictSnapshot,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const oursMoved = snapshot.ours !== snapshot.row.ours;
     const moved = oursMoved || snapshot.theirs !== snapshot.row.theirs;
     if (moved) await this.#preserveHeldVersion(key, entry.relPath, snapshot.ours);
     if (oursMoved) {
       await this.#trash.preserveText(entry.relPath, `resolve/${trashStamp()}`, snapshot.ours);
     }
-    if (this.#custody.readConflicts(key).length === 0) return;
+    if (this.#custody.readConflicts(key).length === 0) return false;
     if (moved) {
       this.#custody.recordConflict(
         key,
@@ -16243,7 +16253,7 @@ export class SyncCoordinator {
         oursMoved ? this.#nextSeq(key) : (snapshot.row.createdSeq ?? undefined),
       );
     }
-    this.#stuck.reshape(entry.docId, snapshot.shape);
+    return this.#stuck.reshape(entry.docId, snapshot.shape);
   }
 
   #readReviewedCloud(entry: StuckEntry): Promise<CloudRead> {
@@ -16493,6 +16503,7 @@ export class SyncCoordinator {
         ? null
         : await this.#reader.fetchServerDoc(entry.documentPath, entry.relPath);
     const onDisk = accountedDisk;
+    if (cloud === null && onDisk !== null && shape !== 'modify-delete') return 'stale';
     if (cloud === null) {
       const landing = this.#gate.require('local-landing', entry);
       this.#dropBinding(key.docId);

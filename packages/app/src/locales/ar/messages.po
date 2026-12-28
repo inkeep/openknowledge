@@ -3391,6 +3391,9 @@ msgstr "عريض"
 msgid "Both"
 msgstr "كلاهما"
 
+msgid "Both versions of {path} are the same."
+msgstr "نسختا {path} متطابقتان."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "تم الاحتفاظ بالنسختين في {fileName}. تغيّر الملف خارج OpenKnowledge في المكان نفسه الذي تغيّر فيه هنا، لذا تظهر النسخة الخارجية أسفل هذه النسخة مباشرة."
 
@@ -5209,8 +5212,8 @@ msgstr "تعذّر تحميل صلاحيات الوصول."
 msgid "Couldn't load account details."
 msgstr "تعذّر تحميل تفاصيل الحساب."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "تعذّر تحميل محتوى التعارض لـ {path}. حاول إعادة تحميل الصفحة."
+msgid "Couldn't load conflict content for {path}."
+msgstr "تعذّر تحميل محتوى التعارض لـ {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "تعذّر تحميل المستندات — اكتب @ مرة أخرى لإعادة المحاولة"
@@ -17418,6 +17421,9 @@ msgstr "لم يعد من الممكن فتح هذه الصفحة. تواصل م�
 msgid "This page cannot be published as written."
 msgstr "لا يمكن نشر هذه الصفحة كما هي مكتوبة."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "تغيّرت هذه الصفحة، لذلك لم يُطبَّق اختيارك. اختر مجددًا."
+
 msgid "This page doesn't link to anything yet."
 msgstr "هذه الصفحة لا ترتبط بشيء بعد."
 
@@ -19435,6 +19441,9 @@ msgstr "يمكنك إزالة هذا لاحقًا من الإعدادات › ا
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "يمكنك إعادة تسمية هذا الدماغ وتغيير عنوان URL الخاص به عند انتهاء الإعداد."
+
+msgid "You can still choose what to keep."
+msgstr "لا يزال بإمكانك اختيار ما تريد الاحتفاظ به."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "لا يزال بإمكانك تصفّحها، لكن لا يمكن تطبيقها حتى تُحدَّث بالتغييرات الحالية."

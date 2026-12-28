@@ -64,7 +64,20 @@ function folderState(holds: CloudFolderSafety['holds']): CloudFolderState {
     safety: safety(holds),
     progress: null,
     pending: 0,
-    stuck: [],
+    stuck: [
+      {
+        incidentId: 'incident-1',
+        documentPath: DOC,
+        relPath: FILE,
+        reason: 'conflict',
+        owner: 'user',
+        shape: 'both-modified',
+        detail: null,
+        attempts: 0,
+        since: 1,
+        nextRetryAt: null,
+      },
+    ],
     reachable: true,
     unseen: 0,
     activity: [],
@@ -286,6 +299,25 @@ describe('Chromium held conflict focus', () => {
     expect(document.activeElement).toBe(container.firstElementChild);
     expect(screen.getByRole('region', { name: `Conflict diff for ${FILE}` })).toBe(diff);
   });
+
+  test.each([
+    ['a choice', 'Use the cloud version'],
+    ['Retry', 'Retry'],
+  ])(
+    'a pause that takes %s away from under the focus leaves it on the unread view',
+    async (_what, name) => {
+      const fetchContent = installCloudWindow('both-modified', []);
+      fetchContent.mockRejectedValue(new Error('Reply too large.'));
+      const { container } = render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+      const control = await screen.findByRole('button', { name });
+      control.focus();
+      expect(document.activeElement).toBe(control);
+
+      act(() => stateListener?.({ projectUrl: BRAIN_URL, state: folderState([REVIEW_HOLD]) }));
+      await waitFor(() => expect(control.isConnected).toBe(false));
+      expect(document.activeElement).toBe(container.firstElementChild);
+    },
+  );
 
   const strategies: readonly [CloudFolderConflictShape, string][] = [
     ['both-modified', 'conflict-keep-mine'],

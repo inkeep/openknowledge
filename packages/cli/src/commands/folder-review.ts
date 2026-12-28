@@ -1180,7 +1180,7 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
       case 'local-unavailable':
         return 'Restore read access and a regular page file inside this folder and within its size limit, then choose again.';
       case 'not-held':
-        return 'Folder sync is not paused, so nothing needs staging; resolve the conflict in the app.';
+        return 'Open the page in the app and choose there which version to keep. This command only saves a choice for later, while folder sync is paused.';
       case 'conflict-changed':
         return `The conflict changed since its revision was read. Run \`${kit.command} conflicts stage ${conflictId} ${brainFlag(brainUrl)}\` again without --revision to stage against the current one.`;
       case 'not-found':

@@ -3391,6 +3391,9 @@ msgstr "Pogrubienie"
 msgid "Both"
 msgstr "Obie"
 
+msgid "Both versions of {path} are the same."
+msgstr "Obie wersje pliku {path} są takie same."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Zachowano obie wersje w {fileName}. Plik zmienił się poza OpenKnowledge w tym samym miejscu co tutaj, więc wersja zewnętrzna znajduje się tuż pod tą."
 
@@ -5209,8 +5212,8 @@ msgstr "Nie udało się wczytać uprawnień."
 msgid "Couldn't load account details."
 msgstr "Nie udało się wczytać danych konta."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Nie udało się wczytać treści konfliktu dla {path}. Spróbuj odświeżyć stronę."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Nie udało się wczytać treści konfliktu dla {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Nie udało się wczytać dokumentów — wpisz @ jeszcze raz, aby spróbować ponownie"
@@ -17418,6 +17421,9 @@ msgstr "Tej strony nie można już otworzyć. Skontaktuj się z pomocą technicz
 msgid "This page cannot be published as written."
 msgstr "Tej strony nie można opublikować w obecnej formie."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "Ta strona się zmieniła, więc Twój wybór nie został zastosowany. Wybierz ponownie."
+
 msgid "This page doesn't link to anything yet."
 msgstr "Ta strona jeszcze nie linkuje do niczego."
 
@@ -19435,6 +19441,9 @@ msgstr "Możesz to później usunąć w Ustawienia › Członkowie."
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "Po zakończeniu konfiguracji możesz zmienić nazwę i adres URL tego mózgu."
+
+msgid "You can still choose what to keep."
+msgstr "Nadal możesz wybrać, co zachować."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "Nadal możesz go przeglądać, ale zawartych w nim zmian nie można wprowadzić, dopóki nie zaktualizuje się o bieżące zmiany."

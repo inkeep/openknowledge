@@ -3391,6 +3391,9 @@ msgstr "Gras"
 msgid "Both"
 msgstr "Les deux"
 
+msgid "Both versions of {path} are the same."
+msgstr "Les deux versions de {path} sont identiques."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Les deux versions ont été conservées dans {fileName}. Le fichier a été modifié en dehors d'OpenKnowledge au même endroit qu'ici, donc la version externe se trouve juste en dessous de celle-ci."
 
@@ -5209,8 +5212,8 @@ msgstr "Impossible de charger les droits d’accès."
 msgid "Couldn't load account details."
 msgstr "Impossible de charger les détails du compte."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Impossible de charger le contenu du conflit pour {path}. Essayez de recharger la page."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Impossible de charger le contenu du conflit pour {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Impossible de charger les documents — saisissez @ à nouveau pour réessayer"
@@ -17418,6 +17421,9 @@ msgstr "Cette page ne peut plus être ouverte. Contactez l’assistance ou deman
 msgid "This page cannot be published as written."
 msgstr "Cette page ne peut pas être publiée telle quelle."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "Cette page a changé, votre choix n’a donc pas été appliqué. Choisissez à nouveau."
+
 msgid "This page doesn't link to anything yet."
 msgstr "Cette page ne renvoie encore vers rien."
 
@@ -19435,6 +19441,9 @@ msgstr "Vous pourrez retirer cette option plus tard dans Paramètres › Membres
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "Vous pourrez renommer ce cerveau et changer son URL une fois la configuration terminée."
+
+msgid "You can still choose what to keep."
+msgstr "Vous pouvez tout de même choisir ce que vous voulez conserver."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "Vous pouvez toujours le consulter, mais il ne peut pas être appliqué avant d’être mis à jour avec les modifications actuelles."

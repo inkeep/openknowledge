@@ -3391,6 +3391,9 @@ msgstr "Tebal"
 msgid "Both"
 msgstr "Keduanya"
 
+msgid "Both versions of {path} are the same."
+msgstr "Kedua versi {path} sama."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Kedua versi disimpan di {fileName}. File ini diubah di luar OpenKnowledge di tempat yang sama dengan di sini, jadi versi dari luar ada tepat di bawah versi ini."
 
@@ -5209,8 +5212,8 @@ msgstr "Tidak dapat memuat hak akses."
 msgid "Couldn't load account details."
 msgstr "Tidak dapat memuat detail akun."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Isi konflik untuk {path} tidak bisa dimuat. Coba muat ulang halamannya."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Isi konflik untuk {path} tidak bisa dimuat."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Dokumen tidak bisa dimuat — ketik @ lagi untuk mencoba ulang"
@@ -17418,6 +17421,9 @@ msgstr "Halaman ini tidak dapat dibuka lagi. Hubungi tim dukungan, atau minta ag
 msgid "This page cannot be published as written."
 msgstr "Halaman ini tidak dapat diterbitkan sebagaimana tertulis."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "Halaman ini berubah, jadi pilihan Anda tidak diterapkan. Pilih lagi."
+
 msgid "This page doesn't link to anything yet."
 msgstr "Halaman ini belum menaut ke apa pun."
 
@@ -19435,6 +19441,9 @@ msgstr "Anda dapat menghapusnya nanti di Pengaturan › Anggota."
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "Anda bisa mengganti nama otak ini dan mengubah URL-nya setelah penyiapan selesai."
+
+msgid "You can still choose what to keep."
+msgstr "Anda tetap bisa memilih apa yang ingin disimpan."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "Anda masih bisa melihatnya, tetapi tinjauan ini tidak bisa diterapkan sampai diperbarui dengan perubahan saat ini."

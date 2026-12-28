@@ -3391,6 +3391,9 @@ msgstr "गाढ़ा"
 msgid "Both"
 msgstr "दोनों"
 
+msgid "Both versions of {path} are the same."
+msgstr "{path} के दोनों संस्करण एक जैसे हैं।"
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName} में दोनों संस्करण रखे गए। यह फ़ाइल OpenKnowledge के बाहर उसी जगह बदली गई जहाँ यहाँ बदलाव हुआ था, इसलिए बाहरी संस्करण ठीक इसके नीचे है।"
 
@@ -5209,8 +5212,8 @@ msgstr "पहुँच की जानकारी लोड नहीं ह�
 msgid "Couldn't load account details."
 msgstr "खाते की जानकारी लोड नहीं हो सकी।"
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "{path} की टकराव सामग्री लोड नहीं हो सकी। पेज फिर से लोड करने की कोशिश करें।"
+msgid "Couldn't load conflict content for {path}."
+msgstr "{path} की टकराव सामग्री लोड नहीं हो सकी।"
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "दस्तावेज़ लोड नहीं हो सके — फिर कोशिश करने के लिए @ दोबारा टाइप करें"
@@ -17418,6 +17421,9 @@ msgstr "यह पेज अब नहीं खोला जा सकता।
 msgid "This page cannot be published as written."
 msgstr "यह पेज जैसा लिखा है वैसा प्रकाशित नहीं किया जा सकता।"
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "यह पेज बदल गया है, इसलिए आपका चुनाव लागू नहीं हुआ। फिर से चुनें।"
+
 msgid "This page doesn't link to anything yet."
 msgstr "यह पेज अभी किसी से लिंक नहीं करता।"
 
@@ -19435,6 +19441,9 @@ msgstr "आप इसे बाद में सेटिंग › सदस्
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "सेटअप पूरा होने पर आप इस ब्रेन का नाम और URL बदल सकेंगे।"
+
+msgid "You can still choose what to keep."
+msgstr "आप अब भी चुन सकते हैं कि क्या रखना है।"
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "आप इसे अब भी देख सकते हैं, लेकिन मौजूदा बदलावों के साथ अपडेट होने तक इसे लागू नहीं किया जा सकता।"

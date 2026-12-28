@@ -3393,6 +3393,9 @@ msgstr "Полужирный"
 msgid "Both"
 msgstr "Без всех связей"
 
+msgid "Both versions of {path} are the same."
+msgstr "Обе версии файла {path} одинаковы."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "В файле {fileName} сохранены обе версии. Он был изменён вне OpenKnowledge в том же месте, что и здесь, поэтому внешняя версия находится прямо под этой."
 
@@ -5211,8 +5214,8 @@ msgstr "Не удалось загрузить права доступа."
 msgid "Couldn't load account details."
 msgstr "Не удалось загрузить данные аккаунта."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Не удалось загрузить содержимое конфликта для файла {path}. Попробуйте перезагрузить страницу."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Не удалось загрузить содержимое конфликта для файла {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Не удалось загрузить документы — введите @ ещё раз, чтобы повторить попытку"
@@ -17420,6 +17423,9 @@ msgstr "Эту страницу больше нельзя открыть. Обр
 msgid "This page cannot be published as written."
 msgstr "Эту страницу нельзя опубликовать в текущем виде."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "Эта страница изменилась, поэтому ваш выбор не применён. Выберите ещё раз."
+
 msgid "This page doesn't link to anything yet."
 msgstr "На этой странице пока нет ссылок."
 
@@ -19437,6 +19443,9 @@ msgstr "Позже это можно удалить в разделе «Наст
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "Вы сможете переименовать этот мозг и изменить его URL после завершения настройки."
+
+msgid "You can still choose what to keep."
+msgstr "Вы всё равно можете выбрать, что сохранить."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "Вы по-прежнему можете её просмотреть, но применить её нельзя, пока она не обновится с учётом текущих изменений."

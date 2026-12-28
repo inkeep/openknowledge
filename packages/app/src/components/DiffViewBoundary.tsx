@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { useConflictFooterHeightVar } from '@/hooks/use-conflict-footer-height';
-import type { ConflictEntry } from '@/hooks/use-conflicts';
+import { type ConflictEntry, stuckConflict } from '@/hooks/use-conflicts';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import { fetchCloudFolderSafety, useCloudFolderState } from '@/lib/cloud-folder-state';
 import { toast } from '@/lib/toast';
@@ -187,6 +187,34 @@ function HeldConflictNotice({
   );
 }
 
+function ConflictPane({
+  viewRef,
+  children,
+}: {
+  viewRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) {
+  const ownsFocus = useRef(false);
+  useEffect(() => {
+    if (ownsFocus.current && document.activeElement === document.body) viewRef.current?.focus();
+  });
+  return (
+    <div
+      ref={viewRef}
+      tabIndex={-1}
+      className="flex h-full flex-col bg-background"
+      onFocusCapture={() => {
+        ownsFocus.current = true;
+      }}
+      onBlurCapture={() => {
+        ownsFocus.current = false;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 interface DiffViewBoundaryProps {
   documentPath: string;
   conflict: ConflictEntry;
@@ -215,12 +243,19 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
   const [loadedSides, setLoadedSides] = useState<
     (ConflictSides & { identity: string; choiceSignal: string }) | null
   >(null);
-  const sides = loadedSides?.identity === identity ? loadedSides : null;
+  const loaded = loadedSides?.identity === identity ? loadedSides : null;
+  const sides =
+    loaded?.texts === null
+      ? {
+          ...loaded,
+          kind: stuckConflict(folderState, conflict.documentPath)?.shape ?? loaded.kind,
+        }
+      : loaded;
   const noticeRef = useRef<HTMLDivElement>(null);
   const focusAfterChoice = useRef<'unstage' | 'opener' | 'notice' | null>(null);
   const pendingOpener = useRef<HTMLElement | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
-  const [fetchFailed, setFetchFailed] = useState(false);
+  const [unavailable, setUnavailable] = useState<'failed' | 'no-conflict' | null>(null);
   const [isResolving, setIsResolving] = useState(false);
   const staged = sides?.stagedChoice ?? null;
   const [heldByResult, setHeldByResult] = useState(false);
@@ -241,7 +276,8 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
     return ownsFocus;
   }
 
-  const hasStrategyFooter = sides !== null && sides.kind !== 'both-modified';
+  const hasStrategyFooter =
+    sides !== null && (sides.texts === null ? !held : sides.kind !== 'both-modified');
   const strategyFooterRef = useConflictFooterHeightVar(hasStrategyFooter);
 
   useEffect(() => {
@@ -258,18 +294,15 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
   // biome-ignore lint/correctness/useExhaustiveDependencies: loadKey covers conflict identity and only daemon signals that can invalidate the staged choice
   useEffect(() => {
     let cancelled = false;
-    setFetchFailed(false);
+    setUnavailable(null);
     void conflictSource.fetchSides(conflict).then((result) => {
       if (cancelled) return;
-      if (result === null || result.file !== conflict.file) {
-        setFetchFailed(true);
-      } else {
-        setLoadedSides({
-          ...result,
-          identity,
-          choiceSignal,
-        });
-      }
+      const next = result?.file === conflict.file ? { ...result, identity, choiceSignal } : null;
+      const unread = next === null || next.texts === null;
+      if (unread) setUnavailable(result === null ? 'no-conflict' : 'failed');
+      setLoadedSides((current) =>
+        unread && current?.identity === identity && current.texts !== null ? current : next,
+      );
     });
     return () => {
       cancelled = true;
@@ -334,7 +367,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
           ? { ...current, stagedChoice: result.staged, choiceSignal: signalFor(result.status) }
           : current,
       );
-      setFetchFailed(false);
+      setUnavailable(null);
       setSidesEpoch((epoch) => epoch + 1);
       toast.show({
         title: (
@@ -382,7 +415,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       setLoadedSides((current) =>
         current?.identity === identity ? { ...current, stagedChoice: null, choiceSignal } : current,
       );
-      setFetchFailed(false);
+      setUnavailable(null);
       setSidesEpoch((epoch) => epoch + 1);
       toast.show({ title: <Trans>Unstaged your choice for {path}.</Trans>, tone: 'info' });
       return;
@@ -438,22 +471,50 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
     handleResolveResult(result, <Trans>Couldn't resolve the conflict for {path}.</Trans>);
   }
 
-  if (sides === null) {
-    return (
-      <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-        <p className="min-w-0">
-          {fetchFailed ? (
-            <Trans>Couldn't load conflict content for {path}. Try reloading the page.</Trans>
-          ) : (
-            <Trans>Loading conflict for {path}</Trans>
-          )}
+  function retryFetch() {
+    viewRef.current?.focus();
+    setSidesEpoch((epoch) => epoch + 1);
+  }
+
+  const unreadNotice = (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+      {unavailable === null ? (
+        <p className="min-w-0 max-w-full text-muted-foreground">
+          <Trans>Loading conflict for {path}</Trans>
         </p>
-      </div>
-    );
+      ) : (
+        <>
+          <div role="alert" className="min-w-0 max-w-full">
+            <p>
+              {unavailable === 'failed' ? (
+                <Trans>Couldn't load conflict content for {path}.</Trans>
+              ) : (
+                <Trans>No conflict is tracked for this path.</Trans>
+              )}
+            </p>
+            {sides === null ? null : (
+              <p>
+                {held ? (
+                  <Trans>Folder sync is paused.</Trans>
+                ) : (
+                  <Trans>You can still choose what to keep.</Trans>
+                )}
+              </p>
+            )}
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={retryFetch}>
+            <Trans>Retry</Trans>
+          </Button>
+        </>
+      )}
+    </div>
+  );
+  if (sides === null || (held && sides.texts === null)) {
+    return <ConflictPane viewRef={viewRef}>{unreadNotice}</ConflictPane>;
   }
 
   const refreshError =
-    !held && fetchFailed ? (
+    !held && unavailable !== null && sides.texts !== null ? (
       <div
         role="alert"
         className="flex shrink-0 items-center gap-3 border-b px-6 py-3 text-sm"
@@ -462,15 +523,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
         <p>
           <Trans>Couldn't refresh this conflict. Your merge is still open.</Trans>
         </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            viewRef.current?.focus();
-            setSidesEpoch((epoch) => epoch + 1);
-          }}
-        >
+        <Button type="button" size="sm" variant="outline" onClick={retryFetch}>
           <Trans>Retry</Trans>
         </Button>
       </div>
@@ -481,7 +534,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       openerRef={pendingOpener}
       viewRef={viewRef}
       stagedCurrent={sides.choiceSignal === choiceSignal}
-      refreshFailed={fetchFailed}
+      refreshFailed={unavailable !== null}
       onRefresh={() => {
         noticeRef.current?.focus();
         setSidesEpoch((epoch) => epoch + 1);
@@ -506,20 +559,25 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
 
   if (sides.kind === 'delete-modify') {
     return (
-      <div ref={viewRef} tabIndex={-1} className="flex h-full flex-col bg-background">
+      <ConflictPane viewRef={viewRef}>
         {heldNotice}
         {refreshError}
-        <div className="min-h-0 flex-1">
-          <ConflictFilePreview filename={filePath} content={sides.theirs} />
+        <div key="versions" className="min-h-0 flex-1">
+          {sides.texts === null ? (
+            unreadNotice
+          ) : (
+            <ConflictFilePreview filename={filePath} content={sides.texts.theirs} />
+          )}
         </div>
         <div
+          key="choices"
           ref={strategyFooterRef}
           className="flex flex-shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t px-6 py-4"
         >
           <p className="text-sm text-muted-foreground">
             <Trans>You deleted {path} locally, but it was modified upstream.</Trans>
           </p>
-          <div className="flex shrink-0 gap-3">
+          <div key={sides.kind} className="flex shrink-0 gap-3">
             <Button
               type="button"
               variant="destructive"
@@ -540,26 +598,31 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
             </Button>
           </div>
         </div>
-      </div>
+      </ConflictPane>
     );
   }
 
   if (sides.kind === 'modify-delete') {
     return (
-      <div ref={viewRef} tabIndex={-1} className="flex h-full flex-col bg-background">
+      <ConflictPane viewRef={viewRef}>
         {heldNotice}
         {refreshError}
-        <div className="min-h-0 flex-1">
-          <ConflictFilePreview filename={filePath} content={sides.ours} />
+        <div key="versions" className="min-h-0 flex-1">
+          {sides.texts === null ? (
+            unreadNotice
+          ) : (
+            <ConflictFilePreview filename={filePath} content={sides.texts.ours} />
+          )}
         </div>
         <div
+          key="choices"
           ref={strategyFooterRef}
           className="flex flex-shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t px-6 py-4"
         >
           <p className="text-sm text-muted-foreground">
             <Trans>You modified {path} locally, but it was deleted upstream.</Trans>
           </p>
-          <div className="flex shrink-0 gap-3">
+          <div key={sides.kind} className="flex shrink-0 gap-3">
             <Button
               type="button"
               variant="default"
@@ -580,64 +643,84 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
             </Button>
           </div>
         </div>
-      </div>
+      </ConflictPane>
     );
   }
 
-  const mergeView = (
-    <ConflictView
-      fileName={filePath}
-      ours={sides.ours}
-      base={sides.base}
-      theirs={sides.theirs}
-      footerActions={
-        <fieldset className="min-w-0">
-          <legend className="mb-2 text-sm text-muted-foreground">
-            <Trans>Use a whole-file version instead</Trans>
-          </legend>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isResolving}
-              data-testid="conflict-keep-mine"
-              onClick={() => void handleResolveStrategy('mine')}
-            >
-              <Trans>Keep this computer's version</Trans>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isResolving}
-              data-testid="conflict-use-theirs"
-              onClick={() => void handleResolveStrategy('theirs')}
-            >
-              <Trans>Use the cloud version</Trans>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isResolving}
-              data-testid="conflict-keep-both"
-              onClick={() => void handleResolveStrategy('both')}
-            >
-              <Trans>Keep both as separate files</Trans>
-            </Button>
-          </div>
-        </fieldset>
-      }
-      onResolve={handleResolve}
-      {...(held ? { applyLabel: t`Stage this choice` } : {})}
-    />
+  const wholeFileChoices = (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 text-sm text-muted-foreground">
+        <Trans>Use a whole-file version instead</Trans>
+      </legend>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isResolving}
+          data-testid="conflict-keep-mine"
+          onClick={() => void handleResolveStrategy('mine')}
+        >
+          <Trans>Keep this computer's version</Trans>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isResolving}
+          data-testid="conflict-use-theirs"
+          onClick={() => void handleResolveStrategy('theirs')}
+        >
+          <Trans>Use the cloud version</Trans>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isResolving}
+          data-testid="conflict-keep-both"
+          onClick={() => void handleResolveStrategy('both')}
+        >
+          <Trans>Keep both as separate files</Trans>
+        </Button>
+      </div>
+    </fieldset>
   );
+  const mergeView =
+    sides.texts === null ? (
+      unreadNotice
+    ) : (
+      <ConflictView
+        fileName={filePath}
+        ours={sides.texts.ours}
+        base={sides.texts.base}
+        theirs={sides.texts.theirs}
+        footerActions={wholeFileChoices}
+        onResolve={handleResolve}
+        {...(held ? { applyLabel: t`Stage this choice` } : {})}
+      />
+    );
   return (
-    <div ref={viewRef} tabIndex={-1} className="flex h-full flex-col bg-background">
+    <ConflictPane viewRef={viewRef}>
       {heldNotice}
       {refreshError}
-      <div className="min-h-0 flex-1">{mergeView}</div>
-    </div>
+      {sides.texts !== null && sides.texts.ours === sides.texts.theirs ? (
+        <p role="status" className="shrink-0 border-b px-6 py-3 text-sm">
+          <Trans>Both versions of {path} are the same.</Trans>
+        </p>
+      ) : null}
+      <div key="versions" className="min-h-0 flex-1">
+        {mergeView}
+      </div>
+      {sides.texts === null ? (
+        <div
+          key="choices"
+          ref={strategyFooterRef}
+          className="flex flex-shrink-0 justify-end border-t px-6 py-4"
+        >
+          {wholeFileChoices}
+        </div>
+      ) : null}
+    </ConflictPane>
   );
 }

@@ -3391,6 +3391,9 @@ msgstr "Bold"
 msgid "Both"
 msgstr "Both"
 
+msgid "Both versions of {path} are the same."
+msgstr "Both versions of {path} are the same."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 
@@ -5209,8 +5212,8 @@ msgstr "Couldn't load access."
 msgid "Couldn't load account details."
 msgstr "Couldn't load account details."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Couldn't load conflict content for {path}. Try reloading the page."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Couldn't load conflict content for {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Couldn't load docs — type @ again to retry"
@@ -17418,6 +17421,9 @@ msgstr "This page can no longer be opened. Contact support, or ask an agent to r
 msgid "This page cannot be published as written."
 msgstr "This page cannot be published as written."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "This page changed, so your choice wasn't applied. Choose again."
+
 msgid "This page doesn't link to anything yet."
 msgstr "This page doesn't link to anything yet."
 
@@ -19435,6 +19441,9 @@ msgstr "You can remove this later in Settings › Members."
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "You can rename this brain and change its URL when setup finishes."
+
+msgid "You can still choose what to keep."
+msgstr "You can still choose what to keep."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "You can still look through it, but it can't be applied until it updates with the current changes."

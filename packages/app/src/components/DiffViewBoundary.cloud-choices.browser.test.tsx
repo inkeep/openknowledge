@@ -1,12 +1,15 @@
+import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import type {
   CloudFolderCommandResult,
   CloudFolderConflictContent,
   CloudFolderConflictShape,
   CloudFolderResolution,
+  CloudFolderState,
+  CloudFolderStateEvent,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { getFiletypeFromFileName, getHighlighterOptions, preloadHighlighter } from '@pierre/diffs';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Notice } from '@/lib/toast';
@@ -80,6 +83,7 @@ let revisions: string[] = ['rev-1'];
 let resolveResults: CloudFolderCommandResult[] = [];
 let sides: Sides = MERGEABLE_SIDES;
 let reason = 'block-conflict';
+let stateListener: ((event: CloudFolderStateEvent) => void) | null = null;
 
 function conflictContent(shape: CloudFolderConflictShape): CloudFolderConflictContent {
   const revision = revisions[Math.min(conflictFetches, revisions.length - 1)] ?? 'rev-1';
@@ -94,7 +98,11 @@ function conflictContent(shape: CloudFolderConflictShape): CloudFolderConflictCo
   };
 }
 
-function installCloudWindow(shape: CloudFolderConflictShape): void {
+function installCloudWindow(
+  shape: CloudFolderConflictShape,
+  read: () => CloudFolderConflictContent = () => conflictContent(shape),
+  stuck: readonly CloudFolderConflictShape[] = [],
+): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     writable: true,
@@ -102,9 +110,14 @@ function installCloudWindow(shape: CloudFolderConflictShape): void {
       platform: 'darwin',
       config: {},
       cloud: {
-        getFolderState: async () => null,
-        onFolderState: () => () => {},
-        folderConflictContent: async () => conflictContent(shape),
+        getFolderState: async () => (stuck.length === 0 ? null : folderState(stuck)),
+        onFolderState: (listener: (event: CloudFolderStateEvent) => void) => {
+          stateListener = listener;
+          return () => {
+            stateListener = null;
+          };
+        },
+        folderConflictContent: async () => read(),
         resolveFolderDoc: async (input: {
           projectUrl: string;
           documentPath: string;
@@ -114,7 +127,7 @@ function installCloudWindow(shape: CloudFolderConflictShape): void {
           resolveCalls.push({
             documentPath: input.documentPath,
             resolution: input.resolution,
-            revision: input.revision,
+            ...(input.revision === undefined ? {} : { revision: input.revision }),
           });
           return resolveResults.shift() ?? { ok: true };
         },
@@ -130,6 +143,35 @@ function installCloudWindow(shape: CloudFolderConflictShape): void {
     },
     name: 'Cloud notes',
   });
+}
+
+function folderState(shapes: readonly CloudFolderConflictShape[]): CloudFolderState {
+  return {
+    projectUrl: cloudBrainBaseUrl(CLOUD_SERVER, BRAIN_ID),
+    folder: '/Users/ada/Notes',
+    phase: 'needs-attention',
+    pauseReason: null,
+    progress: null,
+    pending: 0,
+    stuck: shapes.map((shape) => ({
+      incidentId: 'incident-1',
+      documentPath: DOC,
+      relPath: FILE,
+      reason: 'conflict',
+      owner: 'user',
+      shape,
+      detail: null,
+      attempts: 0,
+      since: 1,
+      nextRetryAt: null,
+    })),
+    reachable: true,
+    unseen: 0,
+    activity: [],
+    lastError: null,
+    lastSyncedAt: null,
+    updatedAt: 1,
+  };
 }
 
 const ENTRY = {
@@ -212,9 +254,21 @@ describe('DiffViewBoundary — the cloud conflict source', () => {
       theirs: FULL_PAGE,
     },
     {
+      what: 'cut short on this computer, edited elsewhere in the cloud, and then repaired',
+      recorded: 'repair-divergence',
+      ours: '# Plan\n\n- ship in October\n',
+      theirs: FULL_PAGE.replace('# Plan', '# Plan for everybody'),
+    },
+    {
+      what: 'set aside here before the cloud had taken it',
+      recorded: 'block-conflict',
+      ours: FULL_PAGE,
+      theirs: EDITED_PAGE,
+    },
+    {
       what: 'given a line that a merge would have dropped',
       recorded: 'dropped-local-line',
-      ours: `${FULL_PAGE}- and me\n`,
+      ours: `${FULL_PAGE.replace('tell the team', 'tell everyone')}- and me\n`,
       theirs: EDITED_PAGE,
     },
   ])(
@@ -236,6 +290,7 @@ describe('DiffViewBoundary — the cloud conflict source', () => {
         'conflict-use-theirs',
       ]);
       expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Show original' })).toBeNull();
     },
   );
 
@@ -298,6 +353,127 @@ describe('DiffViewBoundary — the cloud conflict source', () => {
       resolution: { strategy: 'both' },
       revision: 'rev-1',
     });
+  });
+
+  test.each([
+    [
+      'both-modified',
+      {
+        'conflict-keep-mine': 'mine',
+        'conflict-use-theirs': 'cloud',
+        'conflict-keep-both': 'both',
+      },
+    ],
+    ['delete-modify', { 'conflict-keep-deleted': 'mine', 'conflict-use-theirs': 'cloud' }],
+    ['modify-delete', { 'conflict-keep-mine': 'mine', 'conflict-accept-deletion': 'cloud' }],
+  ] as const)(
+    'a %s conflict whose versions cannot be read says so, still takes each choice, and can be read again',
+    async (shape, choices) => {
+      let readable = false;
+      installCloudWindow(shape, () => {
+        if (!readable) throw new Error('Reply too large.');
+        return conflictContent(shape);
+      }, [shape]);
+      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        `Couldn't load conflict content for ${FILE}.You can still choose what to keep.`,
+      );
+      expect(offeredButtons()).toEqual(Object.keys(choices).sort());
+      for (const [choice, strategy] of Object.entries(choices)) {
+        const button = screen.getByTestId(choice);
+        await waitFor(() => expect(button).toBeEnabled());
+        await userEvent.click(button);
+        await waitFor(() =>
+          expect(resolveCalls.at(-1)).toEqual({
+            documentPath: DOC,
+            resolution: { strategy, offeredFor: shape },
+          }),
+        );
+      }
+
+      readable = true;
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() =>
+        expect(screen.queryByText(/Couldn't load conflict|Loading conflict/)).toBeNull(),
+      );
+      expect(offeredButtons()).toEqual(Object.keys(choices).sort());
+      await userEvent.click(screen.getByTestId(Object.keys(choices)[0] ?? ''));
+      await waitFor(() => expect(resolveCalls.at(-1)?.revision).toBe('rev-1'));
+    },
+  );
+
+  function showUnread(shape: CloudFolderConflictShape) {
+    installCloudWindow(shape, () => {
+      throw new Error('Reply too large.');
+    }, [shape]);
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+    return screen.findByRole('alert');
+  }
+
+  function becomes(shape: CloudFolderConflictShape) {
+    act(() =>
+      stateListener?.({
+        projectUrl: cloudBrainBaseUrl(CLOUD_SERVER, BRAIN_ID),
+        state: folderState([shape]),
+      }),
+    );
+  }
+
+  test('unread versions whose page is deleted in the cloud meanwhile offer the choices for a deleted page and keep the focus on Retry', async () => {
+    await showUnread('both-modified');
+    expect(offeredButtons()).toContain('conflict-use-theirs');
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+
+    becomes('modify-delete');
+    expect(offeredButtons()).toEqual(['conflict-accept-deletion', 'conflict-keep-mine']);
+    expect(document.activeElement).toBe(retry);
+    await userEvent.click(screen.getByTestId('conflict-accept-deletion'));
+    expect(resolveCalls.at(-1)?.resolution).toEqual({
+      strategy: 'cloud',
+      offeredFor: 'modify-delete',
+    });
+  });
+
+  test('a press on a focused choice does nothing once the kind of deletion has changed under it', async () => {
+    await showUnread('delete-modify');
+    screen.getByRole('button', { name: 'Restore with remote changes' }).focus();
+
+    becomes('modify-delete');
+    expect(screen.getByRole('button', { name: 'Accept their deletion' })).toBeEnabled();
+    await userEvent.keyboard('{Enter}');
+    expect(resolveCalls).toEqual([]);
+  });
+
+  test('a refused choice between unread versions says to choose again and claims no refresh', async () => {
+    await showUnread('both-modified');
+    resolveResults = [{ ok: false, reason: 'stale', message: 'the conflict changed' }];
+    await userEvent.click(screen.getByTestId('conflict-use-theirs'));
+
+    await waitFor(() =>
+      expect(toasts.map(({ kind, text }) => ({ kind, text }))).toEqual([
+        {
+          kind: 'info',
+          text: "This page changed, so your choice wasn't applied. Choose again.",
+        },
+      ]),
+    );
+  });
+
+  test('two versions that have become the same say so, and applying them ends the conflict', async () => {
+    const page = '# Plan\n\n- ship in Q4\n';
+    sides = { ...MERGEABLE_SIDES, ours: page, theirs: page };
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    expect((await screen.findByText(/are the same/)).textContent).toBe(
+      `Both versions of ${FILE} are the same.`,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+    expect(resolveCalls).toEqual([
+      { documentPath: DOC, resolution: { strategy: 'content', content: page }, revision: 'rev-1' },
+    ]);
   });
 
   test('two differing versions with no common base leave every choice open: each whole-file version and no Apply', async () => {

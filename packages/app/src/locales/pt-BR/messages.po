@@ -3391,6 +3391,9 @@ msgstr "Negrito"
 msgid "Both"
 msgstr "Ambos"
 
+msgid "Both versions of {path} are the same."
+msgstr "As duas versões de {path} são iguais."
+
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "As duas versões foram mantidas em {fileName}. O arquivo mudou fora do OpenKnowledge no mesmo lugar que aqui, então a versão externa está logo abaixo desta."
 
@@ -5209,8 +5212,8 @@ msgstr "Não foi possível carregar as permissões de acesso."
 msgid "Couldn't load account details."
 msgstr "Não foi possível carregar os dados da conta."
 
-msgid "Couldn't load conflict content for {path}. Try reloading the page."
-msgstr "Não deu para carregar o conteúdo do conflito de {path}. Tente recarregar a página."
+msgid "Couldn't load conflict content for {path}."
+msgstr "Não deu para carregar o conteúdo do conflito de {path}."
 
 msgid "Couldn't load docs — type @ again to retry"
 msgstr "Não deu para carregar os documentos — digite @ de novo para tentar outra vez"
@@ -17418,6 +17421,9 @@ msgstr "Esta página não pode mais ser aberta. Entre em contato com o suporte o
 msgid "This page cannot be published as written."
 msgstr "Esta página não pode ser publicada como está escrita."
 
+msgid "This page changed, so your choice wasn't applied. Choose again."
+msgstr "Esta página mudou, então sua escolha não foi aplicada. Escolha de novo."
+
 msgid "This page doesn't link to anything yet."
 msgstr "Esta página ainda não aponta para nada."
 
@@ -19435,6 +19441,9 @@ msgstr "Você pode remover isso depois em Configurações › Membros."
 
 msgid "You can rename this brain and change its URL when setup finishes."
 msgstr "Você poderá renomear este cérebro e mudar a URL dele quando a configuração terminar."
+
+msgid "You can still choose what to keep."
+msgstr "Você ainda pode escolher o que manter."
 
 msgid "You can still look through it, but it can't be applied until it updates with the current changes."
 msgstr "Você ainda pode consultá-la, mas ela só pode ser aplicada depois de ser atualizada com as alterações atuais."

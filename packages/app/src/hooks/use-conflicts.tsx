@@ -92,8 +92,8 @@ function cloudConflictBrainUrl(): string | null {
   return getCloudBrain()?.projectUrl ?? null;
 }
 
-function stuckConflict(state: CloudFolderState, documentPath: string) {
-  return state.stuck.find((doc) => doc.documentPath === documentPath && doc.reason === 'conflict');
+export function stuckConflict(state: CloudFolderState | null | undefined, documentPath: string) {
+  return state?.stuck.find((doc) => doc.documentPath === documentPath && doc.reason === 'conflict');
 }
 
 const STUCK_LIST_IS_AUTHORITATIVE: Record<CloudFolderPhase, boolean> = {

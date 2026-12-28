@@ -85,7 +85,20 @@ function folderState(holds: CloudFolderSafety['holds']): CloudFolderState {
     safety: safety(holds),
     progress: null,
     pending: 0,
-    stuck: [],
+    stuck: [
+      {
+        incidentId: 'incident-1',
+        documentPath: DOC,
+        relPath: FILE,
+        reason: 'conflict',
+        owner: 'user',
+        shape: 'both-modified',
+        detail: null,
+        attempts: 0,
+        since: 1,
+        nextRetryAt: null,
+      },
+    ],
     reachable: true,
     unseen: 0,
     activity: [],
@@ -286,7 +299,7 @@ describe('resolving a conflict while folder sync is held', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: 'Use the cloud change for conflict 1' }),
     );
-    fetchContent.mockResolvedValueOnce(null);
+    fetchContent.mockRejectedValueOnce(new Error('Cloud sync did not answer in time.'));
     await userEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByRole('alert').textContent).toContain("Couldn't refresh this conflict");
@@ -498,6 +511,24 @@ describe('resolving a conflict while folder sync is held', () => {
     });
     await waitFor(() => expect(screen.queryByTestId('conflict-staged')).toBeNull());
     expect(resolveCalls).toEqual([]);
+  });
+
+  test('under a hold versions that cannot be read say that sync is paused and offer only another try', async () => {
+    const fetchContent = installCloudWindow('both-modified', [REVIEW_HOLD]);
+    fetchContent.mockRejectedValue(new Error('Reply too large.'));
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        `Couldn't load conflict content for ${FILE}.Folder sync is paused.`,
+      ),
+    );
+    expect(screen.queryByTestId('conflict-keep-both')).toBeNull();
+
+    fetchContent.mockResolvedValue(conflictContent('both-modified'));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('conflict-held-notice')).toBeTruthy();
+    expect(await screen.findByTestId('conflict-keep-both')).toBeTruthy();
   });
 
   test('a resolve the folder host holds offers to stage the same choice instead', async () => {

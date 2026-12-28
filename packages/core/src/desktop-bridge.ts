@@ -1527,7 +1527,10 @@ export interface CloudFolderConflictContent {
 }
 
 export type CloudFolderResolution =
-  | { readonly strategy: 'mine' | 'cloud' | 'both' }
+  | {
+      readonly strategy: 'mine' | 'cloud' | 'both';
+      readonly offeredFor?: CloudFolderConflictShape;
+    }
   | { readonly strategy: 'content'; readonly content: string }
   | { readonly strategy: 'file' };
 

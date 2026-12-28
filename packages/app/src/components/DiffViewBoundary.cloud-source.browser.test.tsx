@@ -4,6 +4,8 @@ import type {
   CloudFolderConflictContent,
   CloudFolderConflictShape,
   CloudFolderResolution,
+  CloudFolderState,
+  CloudFolderStateEvent,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
@@ -37,6 +39,8 @@ interface ContentRead {
 const contentReads: ContentRead[] = [];
 const resolveCalls: { documentPath: string; resolution: CloudFolderResolution }[] = [];
 let contentFor: (read: ContentRead) => CloudFolderConflictContent | null = () => null;
+let stuck: CloudFolderState['stuck'] = [];
+let stateListener: ((event: CloudFolderStateEvent) => void) | null = null;
 let resolveWith: () => Promise<CloudFolderCommandResult> = async () => ({ ok: true });
 
 function sidesOf(
@@ -57,6 +61,44 @@ function sidesOf(
   };
 }
 
+function refuseEveryRead(documentPath: string): void {
+  contentFor = () => {
+    throw new Error('Cloud sync did not answer in time.');
+  };
+  stuck = [
+    {
+      incidentId: 'incident-1',
+      documentPath,
+      relPath: documentPath,
+      reason: 'conflict',
+      owner: 'user',
+      shape: 'both-modified',
+      detail: null,
+      attempts: 0,
+      since: 1,
+      nextRetryAt: null,
+    },
+  ];
+}
+
+function folderState(): CloudFolderState {
+  return {
+    projectUrl: BRAIN_URL,
+    folder: '/Users/ada/Notes',
+    phase: 'needs-attention',
+    pauseReason: null,
+    progress: null,
+    pending: 0,
+    stuck,
+    reachable: true,
+    unseen: 0,
+    activity: [],
+    lastError: null,
+    lastSyncedAt: null,
+    updatedAt: 1,
+  };
+}
+
 function serveShape(shape: CloudFolderConflictShape): void {
   contentFor = ({ documentPath }) => sidesOf(shape, documentPath, documentPath);
 }
@@ -69,8 +111,13 @@ function installCloudWindow(): void {
       platform: 'darwin',
       config: {},
       cloud: {
-        getFolderState: async () => null,
-        onFolderState: () => () => {},
+        getFolderState: async () => folderState(),
+        onFolderState: (listener: (event: CloudFolderStateEvent) => void) => {
+          stateListener = listener;
+          return () => {
+            stateListener = null;
+          };
+        },
         folderConflictContent: async (read: ContentRead) => {
           contentReads.push(read);
           return contentFor(read);
@@ -129,6 +176,7 @@ beforeEach(() => {
   contentReads.length = 0;
   resolveCalls.length = 0;
   contentFor = () => null;
+  stuck = [];
   resolveWith = async () => ({ ok: true });
   installCloudWindow();
 });
@@ -214,9 +262,9 @@ describe('DiffViewBoundary through the cloud conflict source', () => {
     expect(screen.queryByText(/Couldn't load conflict content/)).toBeNull();
   });
 
-  test('sides that cannot be read leave a readable fallback that offers no resolution', async () => {
-    contentFor = () => null;
+  test('sides that cannot be read say so inside a narrow pane, above the choices they leave', async () => {
     const documentPath = `notes/${'longname'.repeat(16)}plan.md`;
+    refuseEveryRead(documentPath);
     const file = documentPath;
     const view = render(
       <div style={{ width: 320 }}>
@@ -228,14 +276,42 @@ describe('DiffViewBoundary through the cloud conflict source', () => {
     const fallback = await screen.findByText(
       (_, element) =>
         element?.querySelector(':scope > code')?.textContent === file &&
-        element.textContent ===
-          `Couldn't load conflict content for ${file}. Try reloading the page.`,
+        element.textContent === `Couldn't load conflict content for ${file}.`,
     );
     expect(fallback).toBeVisible();
     expect(pane.clientWidth).toBe(320);
     expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+    expect(offeredButtons()).toHaveLength(3);
+    await waitFor(() => expect(footerHeightVar()).toMatch(/^[1-9]\d*px$/));
+    view.unmount();
+    expect(footerHeightVar()).toBe('');
+  });
+
+  test('an empty answer keeps the choices while the folder still has the conflict, and takes them away once it is gone', async () => {
+    refuseEveryRead(DOC);
+    contentFor = () => null;
+    render(<DiffViewBoundary documentPath={DOC} conflict={entry()} />);
+    await screen.findByTestId('conflict-keep-both');
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load conflict content");
+
+    stuck = [];
+    act(() => stateListener?.({ projectUrl: BRAIN_URL, state: folderState() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No conflict is tracked for this path.')).toBeVisible();
+    expect(screen.queryByText(/Couldn't load conflict content/)).toBeNull();
     expect(offeredButtons()).toEqual([]);
-    expect(resolveCalls).toEqual([]);
+  });
+
+  test('the published footer height follows the choices when a retry finds the page deleted', async () => {
+    refuseEveryRead(DOC);
+    render(<DiffViewBoundary documentPath={DOC} conflict={entry()} />);
+    await screen.findByTestId('conflict-keep-both');
+
+    serveShape('modify-delete');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const footer = footerOf(await screen.findByTestId('conflict-accept-deletion'));
+    expect(footer.offsetHeight).toBeGreaterThan(0);
+    await waitFor(() => expect(footerHeightVar()).toBe(`${footer.offsetHeight}px`));
   });
 
   test.each([

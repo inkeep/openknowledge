@@ -5938,7 +5938,13 @@ export function createFolderBindingManager(
       documentPath: string,
     ): Promise<CloudFolderConflictContent | null> {
       const outcome = await runCommand(brainUrl, { kind: 'conflict-content', documentPath });
-      if (!outcome.ok) return null;
+      if (!outcome.ok) {
+        deps.logger.warn(
+          { projectUrl: brainUrl, reason: outcome.reason },
+          'the versions of a page in conflict could not be read',
+        );
+        throw new Error(outcome.message);
+      }
       return normalizeConflictContent(outcome.result);
     },
     async history(brainUrl: string): Promise<readonly CloudFolderHistoryRow[]> {

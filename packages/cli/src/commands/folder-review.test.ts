@@ -781,13 +781,15 @@ describe('folder-sync conflicts', () => {
       stageConflictChoice: () => ({
         ok: false,
         reason: 'not-held',
-        message: 'no safety hold is active',
+        message: 'folder sync is not paused, so the conflict can be resolved directly',
         status: safety([]),
       }),
     });
     const result = await run(['conflicts', 'stage', 'notes/plan', '--strategy', 'mine'], host);
     expect(result.code).toBe(65);
-    expect(result.err).toContain('resolve the conflict in the app');
+    expect(result.err).toContain(
+      'Open the page in the app and choose there which version to keep. This command only saves a choice for later, while folder sync is paused.',
+    );
   });
 
   test('an unavailable local conflict file requires restoration rather than a retry', async () => {
