@@ -53,6 +53,7 @@ For a predictable result, use the full path with the exact spelling and extensio
 
 - `[[plan]]` prefers an exact match named `plan` before trying a Markdown extension.
 - `[[plan.md]]` won't open `plan.mdx`. Include the folder if several files have the same name.
+- If several pages are named `plan`, `![[plan]]` opens the one beside the open page first, while `[[plan]]` opens the first one in the brain.
 - `[[Reports]]` can open `reports/index.md` before `archive/reports.md`. OpenKnowledge checks a folder's index and same-named page before trying a filename elsewhere.
 - In `![Cat](./Images/cat.png)`, the folder's case must match. A wiki embed such as `![[Images/cat.png]]` ignores case across the whole path.
 

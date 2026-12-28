@@ -236,7 +236,8 @@ export function rewriteWikiLinkSitesInLine(
       keepUntil(walk, opaqueEnd);
       continue;
     }
-    const wikiLink = line[idx] === '[' && line[idx + 1] === '[' ? readWikiLinkAt(line, idx) : null;
+    const opening = line[idx] === '!' ? idx + 1 : idx;
+    const wikiLink = line.startsWith('[[', opening) ? readWikiLinkAt(line, idx) : null;
     if (wikiLink) {
       applyConstruct(walk, wikiLink.end, rewrite(wikiLink));
       continue;

@@ -66,6 +66,7 @@ function cmdClickInside(
     }),
   });
   views.push(view);
+  if (!forceParsing(view, source.length, 1000)) throw new Error('setup: the text was not parsed');
   const coords = view.coordsAtPos(offset);
   if (coords === null) throw new Error(`setup: no coordinates for offset ${offset}`);
   view.contentDOM.dispatchEvent(
@@ -409,6 +410,22 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
     expect(open).toHaveBeenCalledTimes(2);
     expect(window.location.hash).toBe(NOTE_HASH);
     expect(desktop.requests.openLink).toEqual([]);
+  });
+
+  test.each([
+    ['an embed', 'See ![[Gate.md]]', '#/West/Gate.md'],
+    ['a link behind an embed', '![[Road.md]] and [[Gate.md]]', '#/East/Gate.md'],
+    ['an embed in a property', '---\nplace: "![[Gate.md]]"\n---\n', '#/East/Gate.md'],
+    ['a link behind an escaped mark', 'See \\![[Gate.md]]', '#/East/Gate.md'],
+  ])('%s opens its own page', (_case, source, href) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    publishListedDocuments(['East/Gate.md', 'West/Gate.md', 'West/Road.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+    window.location.hash = '#/West/Road.md';
+
+    cmdClickInside(source, source.indexOf('Gate') + 2);
+
+    expect(open).toHaveBeenLastCalledWith(href, '_blank', 'noopener,noreferrer');
   });
 
   test.each(['Type `[[page#` or see [[guide]]', '[[packing-list|see [[guide]]'])(

@@ -47,6 +47,43 @@ describe('source-mode wiki-link destination', () => {
     });
   });
 
+  test('an embed opens the page beside it, a link the first page of that name', () => {
+    const pages = ['East/Gate.md', 'West/Gate.md'];
+    const lookup = buildSourceWikiLinkLookup(
+      pages.map((documentPath) => ({ documentPath, title: 'Gate' })),
+    );
+    const index = documentIndexOf(new Set(pages.map(storedDocumentPath)), true);
+    const opened = (embeddedIn?: string) =>
+      resolveSourceWikiLinkDestination('Gate', 'Toll', lookup, index, embeddedIn);
+
+    expect(opened('West/Road.md')).toEqual({ kind: 'hash', href: '#/West/Gate.md#Toll' });
+    expect(opened()).toEqual({ kind: 'hash', href: '#/East/Gate.md#Toll' });
+  });
+
+  test.each([
+    ['./2026.12.28', '#/West/2026.12.28.md'],
+    ['map.png', '#/__asset__/West/map.png'],
+    ['./meeting.pdf', '#/__asset__/West/meeting.pdf'],
+    ['meeting.pdf.md', '#/West/meeting.pdf.md'],
+  ])('the embed %s opens what the visual editor shows', (target, href) => {
+    const pages = ['West/2026.12.28.md', 'West/meeting.pdf.md'];
+    const files = ['East/map.png', 'West/map.png', 'West/meeting.pdf'];
+    const lookup = buildSourceWikiLinkLookup([
+      ...pages.map((documentPath) => ({ documentPath, title: documentPath })),
+      ...files.map((path) => ({
+        kind: 'asset' as const,
+        documentPath: `/${path}`,
+        title: path,
+      })),
+    ]);
+    const index = documentIndexOf(new Set(pages.map(storedDocumentPath)), true);
+
+    expect(resolveSourceWikiLinkDestination(target, null, lookup, index, 'West/Road.md')).toEqual({
+      kind: 'hash',
+      href,
+    });
+  });
+
   test('a target naming a page that does not exist yet opens the .md file creating it would make', () => {
     expect(resolveSourceWikiLinkDestination('Brand New', 'setup', LOOKUP, INDEX)).toEqual({
       kind: 'hash',

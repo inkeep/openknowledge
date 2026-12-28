@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { applyRenameMap } from './apply-managed-rename.ts';
 import { matchWikiLinks } from './link-syntax.ts';
 import { createWikiRenameContext, rewriteWikiLinksForRenameMap } from './managed-rename-rewrite.ts';
+import { referenceRewriter } from './services/store-rename-references.ts';
 
 function rewrite(
   content: string,
@@ -213,6 +214,144 @@ describe('managed rename preserves resolved wiki identity', () => {
     for (const source of pages.slice(0, 2)) {
       expect(rewrite(body, pages, renames, source)).toEqual({ markdown: body, rewrites: 0 });
     }
+  });
+
+  describe('an embed keeps the page the editor opens, the one beside it first', () => {
+    const pages = [
+      'East/Gate.md',
+      'East/meeting.pdf.md',
+      'East/plan.pdf.md',
+      'North/Door.md',
+      'North/Road.md',
+      'Toll.md',
+      'West/Blue Toll.md',
+      'West/Gate.md',
+      'West/Road.md',
+      'West/meeting.pdf.md',
+      'West/report.pdf.md',
+    ];
+    const files = ['East/plan.pdf', 'West/report.pdf', 'media/meeting.pdf'];
+    const rename = (content: string, source: string, renames: [string, string][]) => {
+      const context = createWikiRenameContext(pages, new Map(renames));
+      const rewrite = referenceRewriter(context, [], [], files);
+      return rewrite(content, source, context.renames.get(source) ?? source).markdown;
+    };
+
+    test.each<[string, string, string, [string, string][], string]>([
+      [
+        'a page of the same name elsewhere is renamed',
+        '![[Gate]] ![[Gate#Toll]] ![[Gate#^b1|block]] [[Gate|link]]',
+        'West/Road.md',
+        [['East/Gate.md', 'East/Blue Gate.md']],
+        '![[Gate]] ![[Gate#Toll]] ![[Gate#^b1|block]] [[East/Blue Gate|link]]',
+      ],
+      [
+        'the page beside it is renamed',
+        '![[Gate]] ![[./Gate#Toll]] ![[Gate#^b1|block]] [[Gate]]',
+        'West/Road.md',
+        [['West/Gate.md', 'West/Red Gate.md']],
+        '![[West/Red Gate|Gate]] ![[West/Red Gate#Toll|./Gate#Toll]] ![[West/Red Gate#^b1|block]] [[Gate]]',
+      ],
+      [
+        'a page beside it takes the name',
+        '![[Gate]] [[Gate]]',
+        'North/Road.md',
+        [['North/Door.md', 'North/Gate.md']],
+        '![[East/Gate|Gate]] [[Gate]]',
+      ],
+      [
+        'the page that holds it moves away',
+        '![[Gate]] [[Gate]]',
+        'West/Road.md',
+        [['West/Road.md', 'South/Road.md']],
+        '![[West/Gate|Gate]] [[Gate]]',
+      ],
+      [
+        'its folder is renamed',
+        '![[Gate]] ![[West/Gate]] [[Gate]]',
+        'West/Road.md',
+        [
+          ['West/Gate.md', 'Old/Gate.md'],
+          ['West/Road.md', 'Old/Road.md'],
+        ],
+        '![[Gate]] ![[Old/Gate|West/Gate]] [[Gate]]',
+      ],
+      [
+        'its page moves to the top folder, where the page beside it has that name',
+        '![[../East/Gate|east]]',
+        'West/Road.md',
+        [['East/Gate.md', 'Gate.md']],
+        '![[/Gate|east]]',
+      ],
+      [
+        'its folder was moved by another program, so the page beside it is unknown',
+        '![[Gate]] ![[./Gate]] ![[West/Gate]] [[Gate]]',
+        'Old/Road.md',
+        [
+          ['West/Gate.md', 'Old/Gate.md'],
+          ['West/Road.md', 'Old/Road.md'],
+        ],
+        '![[Gate]] ![[./Gate]] ![[Old/Gate|West/Gate]] [[Gate]]',
+      ],
+      [
+        'its folder was moved by another program, and it spells the way to a file or a page elsewhere',
+        '![[East/plan.pdf]] ![[/Toll]]',
+        'Old/Road.md',
+        [
+          ['East/plan.pdf.md', 'East/Summary.md'],
+          ['Toll.md', 'Blue Toll.md'],
+          ['West/Blue Toll.md', 'Old/Blue Toll.md'],
+          ['West/Road.md', 'Old/Road.md'],
+        ],
+        '![[East/plan.pdf]] ![[/Blue Toll|/Toll]]',
+      ],
+      [
+        'it opens a file, and a page of that name is renamed',
+        '![[meeting.pdf]] ![[./report.pdf]] ![[West/report.pdf]]',
+        'West/Road.md',
+        [
+          ['West/meeting.pdf.md', 'West/Agenda.md'],
+          ['West/report.pdf.md', 'West/Summary.md'],
+        ],
+        '![[meeting.pdf]] ![[./report.pdf]] ![[West/report.pdf]]',
+      ],
+      [
+        'its page takes the name of a file',
+        '![[Gate]]',
+        'West/Road.md',
+        [['West/Gate.md', 'media/meeting.pdf.md']],
+        '![[media/meeting.pdf.md|Gate]]',
+      ],
+    ])('%s', (_case, content, source, renames, renamed) => {
+      expect(rename(content, source, renames)).toBe(renamed);
+    });
+
+    test('a page named like a text file with a page ending is not taken for that file', () => {
+      const textFile = 'A/Notes/Runbook.txt';
+      const context = createWikiRenameContext(
+        ['Guide.md', textFile, 'A/Pages/Runbook.txt.md', 'M/Pages/Runbook.txt.md'],
+        new Map([
+          [textFile, 'Z/Notes/Runbook.txt'],
+          ['A/Pages/Runbook.txt.md', 'Z/Pages/Runbook.txt.md'],
+        ]),
+      );
+      const rewrite = referenceRewriter(context, [], [], [], new Set([textFile]));
+      expect(rewrite('![[Runbook.txt.md]]', 'Guide.md', 'Guide.md').markdown).toBe(
+        '![[Z/Pages/Runbook.txt.md|Runbook.txt.md]]',
+      );
+    });
+
+    test('a page of a skill that names one from the skill folder', () => {
+      const bundle = '.agents/skills/demo/references';
+      const source = `${bundle}/nested/guide.md`;
+      const context = createWikiRenameContext(
+        [source, `${bundle}/beta.md`],
+        new Map([[`${bundle}/beta.md`, `${bundle}/new.md`]]),
+      );
+      expect(applyRenameMap('![[references/beta|Beta]]', source, context).markdown).toBe(
+        `![[${bundle}/new|Beta]]`,
+      );
+    });
   });
 
   test('fenced code, inline code and escaped links stay byte identical', () => {

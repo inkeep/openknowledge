@@ -12,7 +12,10 @@ import type {
   SkippedLinkPage,
   SkippedLinkPageReason,
 } from '@inkeep/openknowledge-core/schemas/api';
-import { resolveWikiLinkTargetPath } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
+import {
+  createWikiEmbedResolver,
+  resolveWikiLinkTargetPath,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import * as Y from 'yjs';
 import {
   type BrainActionAuthority,
@@ -293,16 +296,20 @@ export function referenceRewriter(
       }
     }
   }
-  const context = createAssetMoveRewriteContext(moves, [
-    ...new Set([...filePaths, ...textDocuments, ...moves.keys()]),
-  ]);
-  const pageContext =
+  const files = [...filePaths, ...textDocuments, ...renamedAssets.map(({ fromPath }) => fromPath)];
+  const context = createAssetMoveRewriteContext(moves, [...new Set([...files, ...moves.keys()])]);
+  const { before, after, renames } =
     textDocuments.size === 0
       ? wikiContext
       : createWikiRenameContext(
           [...wikiContext.before.pages].filter((name) => !textDocuments.has(name)),
           pageRenames,
         );
+  const pageContext: WikiRenameContext = {
+    before: { ...before, fileNamed: createWikiEmbedResolver(files) },
+    after: { ...after, fileNamed: createWikiEmbedResolver(context.wikiFilesAfter) },
+    renames,
+  };
   let filesBefore: ReadonlySet<string> | undefined;
   function targetPathNow(path: string): string | undefined {
     const page = resolveName(pageContext.before.pages, path);

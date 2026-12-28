@@ -33,6 +33,10 @@ import {
   stripFrontmatter,
 } from '@inkeep/openknowledge-core/rename-links';
 import { identityKey } from '@inkeep/openknowledge-core/utils/target-identity';
+import {
+  resolveWikiEmbed,
+  type WikiEmbedFileResolver,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
 import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
 import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
@@ -568,8 +572,12 @@ function rewriteMarkdownLinks(
   );
 }
 
-function renderWikiLinkOrEmbed(link: WikiLinkMatch, target: string): string | null {
-  const rendered = renderWikiLinkSegments(link, target);
+function renderWikiLinkOrEmbed(
+  link: WikiLinkMatch,
+  target: string,
+  escapeAliasSeparator = false,
+): string | null {
+  const rendered = renderWikiLinkSegments(link, target, escapeAliasSeparator);
   return rendered !== null && link.embed ? `!${rendered}` : rendered;
 }
 
@@ -771,9 +779,13 @@ export function rewriteJsxSrcRefsForRenameMap(
   );
 }
 
+interface WikiRenameLookup extends WikiLinkLookupIndex {
+  readonly fileNamed?: WikiEmbedFileResolver;
+}
+
 export interface WikiRenameContext {
-  readonly before: WikiLinkLookupIndex;
-  readonly after: WikiLinkLookupIndex;
+  readonly before: WikiRenameLookup;
+  readonly after: WikiRenameLookup;
   readonly renames: ReadonlyMap<string, string>;
 }
 
@@ -796,25 +808,40 @@ export function canonicalPathBeforeRename(context: WikiRenameContext): Canonical
 function resolveRenameWikiTarget(
   target: string,
   sourceDocumentPath: string,
-  lookup: WikiLinkLookupIndex,
+  lookup: WikiRenameLookup,
+  embed: boolean,
 ): string | undefined {
+  if (embed) {
+    const namesPage = resolveWikiEmbed(target, sourceDocumentPath, lookup, undefined) !== undefined;
+    if (!namesPage) return undefined;
+    const embedded = resolveWikiEmbed(target, sourceDocumentPath, lookup, lookup.fileNamed);
+    return embedded?.kind === 'page' ? embedded.path : undefined;
+  }
   return resolveWikiLinkTargetPath(
     resolveSkillBundleWikiTarget(target, sourceDocumentPath) ?? target,
     lookup,
   );
 }
 
-function wikiLinkRenameDestination(
+function renamedWikiTarget(
   target: string,
-  sourceDocumentPath: string,
+  source: string,
   nextSource: string,
   context: WikiRenameContext,
-): string | null {
-  const originalTarget = resolveRenameWikiTarget(target, sourceDocumentPath, context.before);
-  if (originalTarget === undefined) return null;
-  const desired = context.renames.get(originalTarget) ?? originalTarget;
-  return resolveRenameWikiTarget(target, nextSource, context.after) === desired ? null : desired;
+  embed: boolean,
+) {
+  const original = resolveRenameWikiTarget(target, source, context.before, embed);
+  if (original === undefined) return null;
+  const desired = context.renames.get(original) ?? original;
+  const reaches = (name: string) =>
+    resolveRenameWikiTarget(name, nextSource, context.after, embed) === desired;
+  if (reaches(target)) return null;
+  const names = [linkTextFor(target, desired), desired];
+  const nextTarget = [...names, ...names.map((name) => `/${name}`)].find(reaches) ?? desired;
+  return { desired, nextTarget };
 }
+
+const LOOKED_UP_BESIDE_PAGE = /^\.{1,2}\/|^[^/]*$/;
 
 export function rewriteWikiLinksForRenameMap(
   markdown: string,
@@ -823,19 +850,25 @@ export function rewriteWikiLinksForRenameMap(
   nextSource = context.renames.get(sourceDocumentPath) ?? sourceDocumentPath,
 ): RenameRewriteResult {
   const { inTable, asMarkdownLink } = wikiLinkSyntax(markdown);
+  const formerPlaceKnown = resolveName(context.before.pages, sourceDocumentPath) !== undefined;
   const rewriteLink = (link: WikiLinkMatch, row: number): string | null => {
-    const desired = wikiLinkRenameDestination(link.target, sourceDocumentPath, nextSource, context);
-    if (desired === null) return null;
-    const authored = linkTextFor(link.target, desired);
-    const nextTarget =
-      resolveRenameWikiTarget(authored, nextSource, context.after) === desired ? authored : desired;
+    if (link.embed && !formerPlaceKnown && LOOKED_UP_BESIDE_PAGE.test(link.target)) return null;
+    const renamed = renamedWikiTarget(
+      link.target,
+      sourceDocumentPath,
+      nextSource,
+      context,
+      link.embed,
+    );
+    if (!renamed) return null;
+    const { desired, nextTarget } = renamed;
     if (!wikiLinkHoldsTarget(nextTarget)) {
       const heading = link.anchor && toWikiLinkSlug(link.anchor);
       return asMarkdownLink(link, row, buildRelativeMarkdownHref(nextSource, desired, heading));
     }
-    if (link.alias) return renderWikiLinkSegments(link, nextTarget);
+    if (link.alias) return renderWikiLinkOrEmbed(link, nextTarget);
     const display = getWikiLinkText(link);
-    return renderWikiLinkSegments(
+    return renderWikiLinkOrEmbed(
       { ...link, alias: display, aliasRaw: display },
       nextTarget,
       inTable(row),

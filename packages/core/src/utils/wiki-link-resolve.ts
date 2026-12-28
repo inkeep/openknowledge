@@ -1,3 +1,4 @@
+import { resolveSkillBundleWikiTarget } from '../constants/cc1.ts';
 import { type DocExtension, docExtensionOf, wikiLinkStem } from '../constants/doc-extensions.ts';
 import {
   type AssetLinkTarget,
@@ -7,10 +8,11 @@ import {
   resolveAssetBrainPath,
   wikiAssetTargetPath,
 } from './link-targets.ts';
-import { createBasenameIndex } from './path-resolve.ts';
+import { type BasenameIndex, createBasenameIndex } from './path-resolve.ts';
+import { encodeHrefPath } from './resolve-internal-href.ts';
 import { toWikiLinkSlug } from './slug.ts';
 import { compareSpellings, identityKey, leafKey, wikiAssetPathKey } from './target-identity.ts';
-import { asTargetNamespace } from './target-namespace.ts';
+import { asTargetNamespace, resolveName } from './target-namespace.ts';
 
 export interface WikiLinkLookupIndex {
   readonly pages: ReadonlySet<string>;
@@ -140,6 +142,42 @@ export function resolveWikiLinkTargetPath(
   input: WikiLinkPagesInput,
 ): string | undefined {
   return resolveWikiLinkTargetIn(target, wikiLinkTargetLookup(input));
+}
+
+export type WikiEmbedFileResolver = (target: string, sourcePath: string) => string | null;
+
+export interface ResolvedWikiEmbed {
+  readonly kind: 'file' | 'page';
+  readonly path: string;
+}
+
+export function resolveWikiEmbed(
+  target: string,
+  sourceDocumentPath: string,
+  lookup: WikiLinkLookupIndex,
+  fileNamed: WikiEmbedFileResolver | undefined,
+): ResolvedWikiEmbed | undefined {
+  const file = fileNamed?.(target, sourceDocumentPath) ?? null;
+  if (file !== null) return { kind: 'file', path: file };
+  const page = resolveEmbeddedPage(target, sourceDocumentPath, lookup);
+  return page === undefined ? undefined : { kind: 'page', path: page };
+}
+
+function resolveEmbeddedPage(
+  target: string,
+  sourceDocumentPath: string,
+  lookup: WikiLinkLookupIndex,
+): string | undefined {
+  const besidePage = resolveAssetBrainPath(encodeHrefPath(target), sourceDocumentPath, {
+    literal: false,
+  });
+  const inSkill = resolveSkillBundleWikiTarget(target, sourceDocumentPath);
+  return (
+    (besidePage === null ? undefined : resolveName(lookup.pages, besidePage)) ??
+    resolveWikiLinkTargetPath(target.replace(/^\/+/, ''), lookup) ??
+    (besidePage === null ? undefined : resolveWikiLinkTargetPath(besidePage, lookup)) ??
+    (inSkill === null ? undefined : resolveWikiLinkTargetPath(inSkill, lookup))
+  );
 }
 
 export function wikiLinkTargetForPage(path: string, pages: Iterable<string>): string {
@@ -283,18 +321,22 @@ export function wikiEmbedNamesPlace(target: string): boolean {
 export function createWikiEmbedResolver(
   paths: Iterable<string>,
   { exactNamesOnly = false } = {},
-): (target: string, sourcePath: string) => string | null {
+): WikiEmbedFileResolver {
   const files = [...paths];
-  const basenames = createBasenameIndex();
-  for (const path of files) basenames.add(path);
+  let basenames: BasenameIndex | undefined;
+  const resolveByName = (name: string, sourcePath: string) => {
+    if (basenames === undefined) {
+      basenames = createBasenameIndex();
+      for (const path of files) basenames.add(path);
+    }
+    return basenames.resolveEmbed(name, sourcePath);
+  };
   const resolvePath = createWikiAssetResolver(files);
   return (target, sourcePath) => {
     const exact = resolveAssetBrainPath(target, '', { literal: true });
     const decoded = resolveAssetBrainPath(target, '', { literal: false });
     const namesPlace = wikiEmbedNamesPlace(target);
-    const fileNamed = namesPlace
-      ? resolvePath
-      : (name: string) => basenames.resolveEmbed(name, sourcePath);
+    const fileNamed = namesPlace ? resolvePath : (name: string) => resolveByName(name, sourcePath);
     const written = namesPlace && exact !== null ? exact : target;
     const exactFile = fileNamed(written) ?? null;
     if (exactFile !== null || exactNamesOnly) return exactFile;

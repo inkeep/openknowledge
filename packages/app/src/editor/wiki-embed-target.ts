@@ -13,13 +13,13 @@ import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-interna
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import {
   createWikiEmbedResolver,
-  resolveWikiLinkTargetPath,
+  type ResolvedWikiEmbed,
+  resolveWikiEmbed,
+  type WikiEmbedFileResolver,
   type WikiLinkLookupIndex,
   wikiLinkTargetForPage,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { type ListedFileTargetSource, listedFileTargets } from './listed-file-targets.ts';
-
-type WikiEmbedResolver = ReturnType<typeof createWikiEmbedResolver>;
 
 export interface TrackedFileListing extends ListedFileTargetSource {
   readonly assetPaths?: ReadonlySet<string>;
@@ -48,7 +48,7 @@ const NO_FILES: ReadonlySet<string> = new Set();
 
 const resolvers = new WeakMap<
   ReadonlySet<string>,
-  WeakMap<ReadonlySet<string>, WikiEmbedResolver>
+  WeakMap<ReadonlySet<string>, WikiEmbedFileResolver>
 >();
 
 function resolverFor(assetPaths: ReadonlySet<string>, filePaths: ReadonlySet<string>) {
@@ -86,6 +86,18 @@ export function resolveUnresolvedWikiEmbedSrc(
   return resolved === null ? undefined : `/${resolved}`;
 }
 
+export function resolveListedWikiEmbed(
+  target: string,
+  sourceDocumentPath: string,
+  listing: TrackedFileListing & WikiLinkLookupIndex,
+): ResolvedWikiEmbed | undefined {
+  const fileNamed = resolverFor(
+    listing.assetPaths ?? NO_FILES,
+    listedFileTargets(listing) ?? NO_FILES,
+  );
+  return resolveWikiEmbed(target, sourceDocumentPath, listing, fileNamed);
+}
+
 export function wikiEmbedHrefAnchor(attrs: Record<string, unknown>): string | null {
   return typeof attrs.anchor === 'string' ? encodeURIComponent(attrs.anchor) : null;
 }
@@ -97,18 +109,13 @@ export function resolveUnresolvedWikiEmbedHref(
 ): string | undefined {
   if (attrs?.sourceForm !== 'wikiembed' || !listing) return undefined;
   const { href, target } = attrs;
-  const file = resolveUnresolvedWikiEmbedSrc(href, target, sourceDocumentPath, listing);
-  if (file || href !== target || typeof target !== 'string' || isExternalWikiTarget(target))
-    return file;
-  const fromOpenPage = resolveAssetBrainPath(encodeHrefPath(target), sourceDocumentPath, {
-    literal: false,
-  });
-  const page =
-    (fromOpenPage === null ? undefined : resolveName(listing.pages, fromOpenPage)) ??
-    resolveWikiLinkTargetPath(target.replace(/^\/+/, ''), listing) ??
-    (fromOpenPage === null ? undefined : resolveWikiLinkTargetPath(fromOpenPage, listing));
+  if (href !== target || typeof target !== 'string')
+    return resolveUnresolvedWikiEmbedSrc(href, target, sourceDocumentPath, listing);
+  const found = resolveListedWikiEmbed(target, sourceDocumentPath, listing);
+  if (found?.kind === 'file') return `/${found.path}`;
+  if (isExternalWikiTarget(target)) return undefined;
   const anchor = wikiEmbedHrefAnchor(attrs);
-  if (page) return buildRelativeMarkdownHref(sourceDocumentPath, page, anchor);
+  if (found) return buildRelativeMarkdownHref(sourceDocumentPath, found.path, anchor);
   const fromTopFolder = /^(?!\.{0,2}\/).+\//.test(target);
   const missing = encodeHrefPath(fromTopFolder ? `/${target}` : target);
   if (classifyMarkdownHref(missing, sourceDocumentPath)?.kind !== 'doc') return undefined;

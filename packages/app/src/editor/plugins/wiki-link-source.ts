@@ -47,6 +47,7 @@ import type { PageListCacheSnapshot } from '../page-list-cache';
 import { currentDocumentIndex, getPageListCache } from '../page-list-cache';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
+import { resolveListedWikiEmbed, type TrackedFileListing } from '../wiki-embed-target';
 import {
   markdownLinkUnlessWikiLinkHolds,
   type Picked,
@@ -148,22 +149,25 @@ export type SourceWikiLinkDestination =
 export function resolveSourceWikiLinkDestination(
   target: string,
   anchor: string | null,
-  lookup: WikiLinkLookupIndex,
+  lookup: WikiLinkLookupIndex & TrackedFileListing,
   index: DocumentIndex,
+  embeddedIn?: string,
 ): SourceWikiLinkDestination | null {
   const classified = resolveWikiLinkTarget(target, anchor, lookup);
   if (!classified) return null;
   if (classified.kind === 'external') return { kind: 'external', url: classified.url };
-  if (classified.kind === 'asset') {
+  const embedded =
+    embeddedIn === undefined ? undefined : resolveListedWikiEmbed(target, embeddedIn, lookup);
+  if (embedded?.kind === 'file') return { kind: 'hash', href: hashFromAssetPath(embedded.path) };
+  if (embedded === undefined && classified.kind === 'asset') {
     const { assetPaths = new Set<string>(), filePaths } = lookup;
     const assetPath =
       resolveWikiLinkAssetTarget(classified.url, assetPaths, filePaths) ??
       classified.url.replace(/^\//, '');
     return { kind: 'hash', href: hashFromAssetPath(assetPath) };
   }
-  const documentPath =
-    resolveWikiLinkTargetPath(classified.documentPath, lookup) ?? classified.documentPath;
-  const href = hashFromListedDocOrNewPage(index, lookup.pages, documentPath, classified.anchor);
+  const documentPath = embedded?.path ?? resolveWikiLinkTargetPath(target, lookup) ?? target;
+  const href = hashFromListedDocOrNewPage(index, lookup.pages, documentPath, anchor);
   return href === null ? null : { kind: 'hash', href };
 }
 
@@ -242,6 +246,12 @@ const wikiLinkDecorations = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+function isEmbed(state: EditorState, linkStart: number): boolean {
+  if (linkStart === 0 || state.sliceDoc(linkStart - 1, linkStart) !== '!') return false;
+  const inProperties = linkStart <= (frontmatterFenceLines(state.doc)?.close.to ?? 0);
+  return !inProperties && wikiLinkAllowed(state)(linkStart - 1);
+}
+
 const WIKI_LINK_FULL_RE = /\[\[([^[\]|#]+?)(?:#([^[\]|]+?))?(?:\|([^[\]]+?))?\]\]/g;
 
 const wikiLinkClickHandler = EditorView.domEventHandlers({
@@ -261,11 +271,10 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
         const target = m[1]?.trim();
         const anchor = m[2]?.trim() || null;
         if (target) {
-          const claimed = claimSingleFileLinkClick(
-            { text: target, kind: 'wiki' },
-            currentLinkSourcePath(),
-            { repeat: event.detail > 1 },
-          );
+          const sourcePath = currentLinkSourcePath();
+          const claimed = claimSingleFileLinkClick({ text: target, kind: 'wiki' }, sourcePath, {
+            repeat: event.detail > 1,
+          });
           if (claimed !== null) {
             if (claimed) event.preventDefault();
             return claimed;
@@ -275,6 +284,7 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
             anchor,
             getPageListCache() ?? EMPTY_WIKI_LINK_LOOKUP,
             currentDocumentIndex(),
+            isEmbed(view.state, start) ? sourcePath : undefined,
           );
           if (!destination) return false;
           event.preventDefault();
