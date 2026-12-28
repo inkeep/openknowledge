@@ -295,9 +295,12 @@ test('a click and Space change only their own marker in the saved page, each one
   expect(saved()).toBe(source);
 });
 
-test('in forced colors the browser draws the checkbox, tick included', async () => {
-  mount('[x] Ship');
-  const box = page.getByRole('checkbox', { name: 'Ship' }).element();
+test.each([
+  ['in a line of its own', '[x] Ship'],
+  ['of a to-do list', '- [x] Ship'],
+])('in forced colors the browser draws the checkbox %s, tick included', async (_, markdown) => {
+  mount(markdown);
+  const box = page.getByRole('checkbox').element();
   expect(getComputedStyle(box).appearance).toBe('none');
 
   await emulateForcedColors('light');

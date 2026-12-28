@@ -1820,6 +1820,32 @@ section[data-editor-pane-id] {
   background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
 }
 
+@media (forced-colors: active) {
+  .ProseMirror .ok-find-match {
+    outline: 1px solid;
+  }
+
+  .ProseMirror .ok-find-match-active {
+    forced-color-adjust: none;
+    outline: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  ::highlight(ok-find-node-match),
+  ::highlight(ok-find-comment-match),
+  ::highlight(ok-find) {
+    text-decoration: underline 2px;
+  }
+
+  ::highlight(ok-find-node-match-active),
+  ::highlight(ok-find-comment-match-active),
+  ::highlight(ok-find-active) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
 .ProseMirror p:has(> .ok-markdown-checkbox) .ok-markdown-checkbox-marker {
   display: none;
 }
@@ -1897,11 +1923,13 @@ section[data-editor-pane-id] {
 }
 
 @media (forced-colors: active) {
-  .ProseMirror input.ok-markdown-checkbox {
+  .ProseMirror input.ok-markdown-checkbox,
+  .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"] {
     appearance: auto;
   }
 
-  .ProseMirror input.ok-markdown-checkbox:checked::after {
+  .ProseMirror input.ok-markdown-checkbox:checked::after,
+  .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"]:checked::after {
     content: none;
   }
 }
@@ -2213,6 +2241,14 @@ section[data-editor-pane-id] {
   opacity: 0.4;
   pointer-events: none;
   z-index: 0;
+}
+
+@media (forced-colors: active) {
+  .ProseMirror .selectedCell::after {
+    border: 2px solid Highlight;
+    background: none;
+    opacity: 1;
+  }
 }
 
 .ProseMirror .column-resize-handle {

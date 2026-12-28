@@ -1,6 +1,8 @@
 import { CellSelection } from '@tiptap/pm/tables';
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
+import { fillContrast, rgba } from '../../../tests/foundation/theme-contrast.test-helper';
 import {
   centerOf,
   dragUntilSelected,
@@ -81,6 +83,34 @@ test('a drag below the page selects down to the last row and stops it above the 
   expect(texts(table.selected())).toEqual(Array.from({ length: 25 }, (_, i) => `Row ${i + 1}`));
   expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(bottom - 120);
   expect(last.getBoundingClientRect().top).toBeGreaterThan(table.pane.getBoundingClientRect().top);
+});
+
+test('in a contrast theme every selected cell has a frame and its words stay uncovered', async () => {
+  const table = await openTableEditor(LONG_TABLE, PANE);
+  const [first, second] = [table.cell(1), table.cell(2)];
+  table.editor.view.dispatch(
+    table.editor.state.tr.setSelection(
+      CellSelection.create(
+        table.editor.state.doc,
+        table.editor.view.posAtDOM(first, 0) - 1,
+        table.editor.view.posAtDOM(second, 0) - 1,
+      ),
+    ),
+  );
+  await emulateForcedColors('light');
+
+  for (const cell of [first, second]) {
+    const mark = getComputedStyle(cell, '::after');
+    expect(mark.borderTopStyle).toBe('solid');
+    expect(mark.opacity).toBe('1');
+    expect(rgba(mark.backgroundColor)[3]).toBe(0);
+    expect(
+      fillContrast(
+        rgba(mark.borderTopColor),
+        rgba(getComputedStyle(document.body).backgroundColor),
+      ),
+    ).toBeGreaterThanOrEqual(3);
+  }
 });
 
 test('a drag above the page selects up to the pinned header and shows each row it reaches', async () => {

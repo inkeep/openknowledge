@@ -8,7 +8,10 @@ function normalizeProbedColor(resolved: string | undefined): string | null {
   return cssColorToHex(resolved, { alpha: true });
 }
 
-export function readTokenColors(tokens: readonly string[]): Map<string, string | null> {
+export function readTokenColors(
+  tokens: readonly string[],
+  systemColors?: Readonly<Partial<Record<string, string>>>,
+): Map<string, string | null> {
   const resolved = new Map<string, string | null>();
   if (typeof document === 'undefined' || !document.body) return resolved;
 
@@ -16,7 +19,8 @@ export function readTokenColors(tokens: readonly string[]): Map<string, string |
   const probes = tokens.map((token) => {
     const probe = document.createElement('span');
     probe.style.display = 'none';
-    probe.style.backgroundColor = `var(${token})`;
+    if (systemColors) probe.style.forcedColorAdjust = 'none';
+    probe.style.backgroundColor = systemColors?.[token] ?? `var(${token})`;
     fragment.appendChild(probe);
     return { token, probe };
   });

@@ -69,8 +69,10 @@ export const FILE_TREE_DECORATION_LANE_CSS = `
   }
 `;
 
+const SEARCH_BEING_TYPED = `[data-file-tree-search-input]:focus:not(:placeholder-shown)`;
+
 export const FILE_TREE_FOCUS_RING_CSS = `
-  [role='tree']:not(:has([data-file-tree-search-input]:focus:not(:placeholder-shown)))
+  [role='tree']:not(:has(${SEARCH_BEING_TYPED}))
     [data-type='item'][data-item-focused='true']:not(:focus-within)::before {
     outline-color: transparent;
   }
@@ -155,6 +157,23 @@ const FILE_TREE_HIGHLIGHT_CSS = `
   @media (any-hover: none) {
     ${LEFTOVER_HOVER_ROW_SELECTOR} {
       ${FILE_TREE_PLAIN_ROW_COLORS}
+    }
+  }
+  @media (forced-colors: active) {
+    [data-type="item"][data-item-selected="true"]::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      border-radius: var(--trees-border-radius);
+      outline: 2px solid;
+      outline-color: Highlight !important;
+      outline-offset: -2px;
+      pointer-events: none;
+    }
+    [data-type="item"][data-item-selected="true"][data-item-focused="true"]:is(:focus-within, [role="tree"]:has(${SEARCH_BEING_TYPED}) *)::before {
+      outline: 5px double;
+      outline-offset: -5px;
     }
   }
 `;

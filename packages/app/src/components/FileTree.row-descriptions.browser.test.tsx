@@ -2,7 +2,7 @@ import { DocumentListEntrySchema } from '@inkeep/openknowledge-core';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { readIn } from '@/cloud-web/local-brain-page.test-helper';
 import {
@@ -29,7 +29,11 @@ import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-h
 import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { fillContrast } from '../../tests/foundation/theme-contrast.test-helper';
+import {
+  fillContrast,
+  rgba,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import {
   BRAIN,
   brain,
@@ -870,6 +874,56 @@ test.each([
   for (const path of ['wait.png', 'unfinished.pdf'])
     expect(await markContrast(slot(path)), `${path} in forced colors`).toBeGreaterThanOrEqual(3);
 });
+
+test.each(['light', 'dark'] as const)(
+  'in a %s contrast theme every selected Files row has a frame, the focused one another, and all of it can be read',
+  async (scheme) => {
+    const client = createQueryClient();
+    onTestFinished(() => client.clear());
+    savePageInClosedFolder();
+    renderWithI18n(fixture(client));
+    const paths = ['remote.pdf', 'welcome.md'];
+    await waitFor(() =>
+      expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION),
+    );
+    await goOffline();
+    await waitFor(() => {
+      for (const path of paths)
+        expect(row(path).getAttribute('aria-description')).toBe(OFFLINE_DESCRIPTION);
+    });
+    for (const path of paths) await userEvent.click(row(path), { modifiers: ['ControlOrMeta'] });
+    await expect
+      .poll(() => paths.every((path) => row(path).getAttribute('aria-selected') === 'true'))
+      .toBe(true);
+    expect(row('.env').getAttribute('aria-selected')).toBe('false');
+    await commands.parkPointerOutsideViewport();
+
+    await emulateForcedColors(scheme);
+
+    const canvas = rgba(getComputedStyle(document.body).backgroundColor);
+    const frame = (path: string) => getComputedStyle(row(path), '::before').outline;
+    const [selected, focused] = paths.map((path) => {
+      const { outlineColor } = getComputedStyle(row(path), '::before');
+      expect(fillContrast(rgba(outlineColor), canvas), path).toBeGreaterThanOrEqual(3);
+      return frame(path);
+    });
+    expect(selected).toContain('solid');
+    expect(focused).toContain('double');
+    expect(frame('.env')).toContain('none');
+    for (const path of paths) {
+      const name = row(path).querySelector('[data-item-section="content"]');
+      const icon = row(path).querySelector<HTMLElement>('[data-ok-status-mark] > *');
+      assert(name && icon);
+      expect(textMeasurement(name).ratio, path).toBeGreaterThanOrEqual(4.5);
+      expect(await markContrast(icon), path).toBeGreaterThanOrEqual(3);
+    }
+
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    await expect.element(page.getByRole('menu')).toHaveFocus();
+    expect(row('welcome.md').getAttribute('data-item-focused')).toBe('true');
+    expect(frame('welcome.md')).toBe(selected);
+  },
+);
 
 test('only the Files row showing the menu button gives up space for it', async () => {
   const longName = 'Welcome and planning notes for the next release of this project';

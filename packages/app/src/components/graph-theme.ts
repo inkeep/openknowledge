@@ -46,6 +46,15 @@ const GRAPH_TOKENS = [
 
 type GraphToken = (typeof GRAPH_TOKENS)[number];
 
+const CONTRAST_THEME_COLORS: Readonly<Partial<Record<GraphToken, string>>> = {
+  '--background': 'Canvas',
+  '--foreground': 'CanvasText',
+  '--muted-foreground': 'CanvasText',
+  '--primary': 'Highlight',
+};
+
+const contrastTheme = () => matchMedia('(forced-colors: active)');
+
 export type GraphTokenReader = (token: GraphToken) => string | null;
 
 export type GraphColorSource = 'default-theme' | 'color-theme';
@@ -117,13 +126,16 @@ export function graphPaletteFrom(
 let reportedUnresolved = '';
 
 function documentColorSource(): GraphColorSource {
-  return document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)
+  return document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE) && !contrastTheme().matches
     ? 'color-theme'
     : 'default-theme';
 }
 
 function readDocumentTokens(): GraphTokenReader {
-  const colors = readTokenColors(GRAPH_TOKENS);
+  const colors = readTokenColors(
+    GRAPH_TOKENS,
+    contrastTheme().matches ? CONTRAST_THEME_COLORS : undefined,
+  );
   const readToken: GraphTokenReader = (token) => colors.get(token) ?? null;
   const unresolved = GRAPH_TOKENS.filter((token) => readToken(token) === null).join(' ');
   if (unresolved !== reportedUnresolved) {
@@ -166,7 +178,13 @@ export function useGraphPalette(): GraphPalette {
       });
     };
     refresh();
-    return subscribeColorThemeEpoch(refresh);
+    const contrast = contrastTheme();
+    contrast.addEventListener('change', refresh);
+    const unsubscribe = subscribeColorThemeEpoch(refresh);
+    return () => {
+      contrast.removeEventListener('change', refresh);
+      unsubscribe();
+    };
   }, []);
 
   return palette;

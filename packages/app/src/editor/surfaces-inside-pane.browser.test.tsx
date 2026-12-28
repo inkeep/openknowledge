@@ -1,10 +1,11 @@
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useRef, useState } from 'react';
-import { afterEach, expect, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { SelectionPopover } from '@/comments/SelectionPopover';
 import { PageListProvider } from '@/components/PageListContext';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
+import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { withEmptyFileList } from '../../tests/browser/editor-files.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { publishAskComposerHeight } from './ask-composer-inset';
@@ -210,6 +211,27 @@ test.each(PLACES)(
     expect(Math.abs(again.left - placed.left)).toBeLessThanOrEqual(1);
   },
 );
+
+test('the formatting toolbar does not pass under a pointer that rests on the selected words while its rows of buttons come in', async () => {
+  const editor = await openPage(NARROW);
+  await painted();
+  const { left, top } = editor.view.coordsAtPos(positionOf(editor, 14));
+  const pointer = browserPoint(left + 12, top + 8);
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pointer });
+  const passed: EventTarget[] = [];
+  const onMouseOver = ({ target }: MouseEvent) => {
+    if (target instanceof Element && toolbar.query()?.contains(target)) passed.push(target);
+  };
+  document.addEventListener('mouseover', onMouseOver, true);
+  onTestFinished(() => document.removeEventListener('mouseover', onMouseOver, true));
+
+  await selectLines(editor, 14, 14);
+  await toolbarShows();
+
+  await expect.element(toolbar.getByRole('button', { name: 'Ask AI' })).toBeVisible();
+  expect(toolbar.element().getBoundingClientRect().height).toBeGreaterThan(60);
+  expect(passed).toEqual([]);
+});
 
 test('the formatting toolbar hides once its selection has scrolled out of the pane', async () => {
   const editor = await openPage(ROOMY);

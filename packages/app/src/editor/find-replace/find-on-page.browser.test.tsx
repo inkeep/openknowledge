@@ -27,7 +27,9 @@ import { TableCellHandles } from '@/editor/table-controls/TableCellHandles';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
+import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
 import { FindReplaceController } from './FindReplaceController';
 
 const DOC_NAME = 'notes/find-on-page';
@@ -207,6 +209,23 @@ test('Match case and Whole word narrow what Find counts', async () => {
   await expect.element(bar).toMatchTextContent(/1 \/ 2/);
   await bar.getByRole('button', { name: 'Whole word' }).click();
   await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+});
+
+test('in a contrast theme the match Find stands on is filled and the others have a frame', async () => {
+  const { query } = await openPage('One mint, two mints, three mints.');
+  await userEvent.keyboard(FIND);
+  await userEvent.fill(query, 'mint');
+  await expect.poll(() => document.querySelectorAll('.ok-find-match')).toHaveLength(3);
+
+  await emulateForcedColors('light');
+
+  const [current, ...others] = document.querySelectorAll('.ok-find-match');
+  assert(current);
+  expect(current).toHaveClass('ok-find-match-active');
+  const [filled, plain] = [current, others[0]].map((match) => textMeasurement(match));
+  expect(filled.background).not.toEqual(plain.background);
+  expect(filled.ratio).toBeGreaterThanOrEqual(4.5);
+  for (const match of others) expect(getComputedStyle(match).outlineStyle).toBe('solid');
 });
 
 test('Find that is open keeps its words, its count and its marks while a search result shows its place on the page', async () => {

@@ -63,18 +63,7 @@ export function BubbleMenuBar({
   const menuRef = useRef<HTMLDivElement>(null);
   const [toolbarKey, setToolbarKey] = useState(0);
   const [isAttached, setIsAttached] = useState(false);
-  const cleanupVisibleMenuRef = useRef<(() => void) | null>(null);
-  const mountedEditorRef = useRef<Editor | null>(null);
   const [isTextSelectedByTouch, setIsTextSelectedByTouch] = useState(false);
-
-  useLayoutEffect(() => {
-    mountedEditorRef.current = editor;
-    return () => {
-      mountedEditorRef.current = null;
-      cleanupVisibleMenuRef.current?.();
-      cleanupVisibleMenuRef.current = null;
-    };
-  }, [editor]);
 
   useEffect(trackInputModality, []);
   useEffect(() => {
@@ -154,12 +143,8 @@ export function BubbleMenuBar({
     sideRef.current = { placement, selectionOffset };
   });
 
-  const onShow = () => {
-    setIsAttached(true);
-    const popup = menuRef.current;
-    if (!popup || mountedEditorRef.current !== editor) return;
+  const followSelection = useEffectEvent((popup: HTMLElement) => {
     popup.tabIndex = -1;
-    cleanupVisibleMenuRef.current?.();
     const detach = attachBubbleMenu(editor, popup);
     const stopAutoUpdate = autoUpdate(virtualEl, popup, () => {
       const side = sideRef.current;
@@ -194,17 +179,20 @@ export function BubbleMenuBar({
       if (editor.isEditable) closeWhenFocusIsElsewhere(editor, popup);
     };
     ownerDocument.addEventListener('focusin', onFocusIn, true);
-    cleanupVisibleMenuRef.current = () => {
+    return () => {
       detach();
       ownerDocument.removeEventListener('focusin', onFocusIn, true);
       stopAutoUpdate();
     };
-  };
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a bar hidden and shown again in one step, or in another editor, is placed anew
+  useLayoutEffect(() => {
+    if (isAttached && menuRef.current) return followSelection(menuRef.current);
+  }, [editor, isAttached, toolbarKey]);
 
+  const onShow = () => setIsAttached(true);
   const onHide = () => {
     setIsAttached(false);
-    cleanupVisibleMenuRef.current?.();
-    cleanupVisibleMenuRef.current = null;
     setToolbarKey((k) => k + 1);
   };
 

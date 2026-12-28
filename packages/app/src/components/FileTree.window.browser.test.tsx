@@ -4,6 +4,7 @@ import { attachRelaunchStateSubscribers, resetRelaunchStoreForTest } from '@/lib
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import { assetItem } from '@/test-utils/file-items.test-helper';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
 import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
@@ -272,6 +273,25 @@ test('the Menu key opens the highlighted file menu from Search files', async () 
   await expect.element(treeRow('Overview.md')).toBeVisible();
   await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
   expect(await inTree('[data-item-rename-input]')).toHaveValue('Plan B.md');
+});
+
+test('in a contrast theme the open page has a double frame while a search stands on it, and a single one once its words are gone', async () => {
+  await openTreeWindow(['Overview.md', 'Plan.md']);
+  await treeRow('Plan.md').click();
+  await pageIsOpen('Plan.md');
+  await focusRow('Plan.md');
+  await emulateForcedColors('light');
+  const frame = () => getComputedStyle(treeRow('Plan.md').element(), '::before').outlineStyle;
+
+  await userEvent.keyboard('plan');
+  await expect.element(treeRow('Overview.md')).not.toBeInTheDocument();
+  expect(selectedRowNames()).toEqual(['Plan.md']);
+  expect(frame()).toBe('double');
+
+  await userEvent.clear(page.getByRole('textbox', { name: 'Search files', exact: true }));
+  await expect.element(treeRow('Overview.md')).toBeVisible();
+  expect(selectedRowNames()).toEqual(['Plan.md']);
+  expect(frame()).toBe('solid');
 });
 
 test('right-click in a rename field leaves the draft and the browser menu alone', async () => {
