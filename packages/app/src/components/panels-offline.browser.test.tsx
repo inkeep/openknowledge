@@ -122,7 +122,7 @@ test('a read no panel shows as offline is left alone while the connection is gon
 
   await advanceTime(2 * LOST_CONNECTION_POLL_MS);
 
-  expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked.links);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked.links));
   expect(settings).toHaveBeenCalledTimes(asked.settings);
 });
 

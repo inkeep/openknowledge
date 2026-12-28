@@ -70,7 +70,10 @@ describe('provider pool suspension', () => {
     pool.setExpectedServerInstanceId('lifecycle-persistence');
     const entry = pool.open('persisted');
     if (!entry) throw new Error('expected entry');
-    await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
+    await vi.waitFor(() => {
+      expect(entry.persistence).not.toBeNull();
+      expect(entry.syncState).toBe('disconnected');
+    });
     entry.provider.document.getText('source').insert(0, 'durable edit');
     lifecycle.setHidden(true);
     await vi.waitFor(() => expect(entry.syncState).toBe('suspended'));
