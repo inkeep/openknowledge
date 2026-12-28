@@ -11,6 +11,20 @@ import { mdManager, structureMdManager } from './md-manager.ts';
 import { extractRenameReferences } from './rename-reference-sites.ts';
 
 test.each([
+  [
+    'a named link after inline markup in a table',
+    '| **Name** | [Manual](https://example.org/manual) |',
+    'Manual',
+    'https://example.org/manual',
+    '| **Name** | Manual |',
+  ],
+  [
+    'a named www link with a port, an escape, a query and a fragment in a table',
+    '| **Name** | [Manual](https://www.example.org:8443/a%20b/~me?x=1&y=2#top) |',
+    'Manual',
+    'https://www.example.org:8443/a%20b/~me?x=1&y=2#top',
+    '| **Name** | Manual |',
+  ],
   ['a named link', '[Manual](https://example.org/manual)', 'Manual', 'https://example.org/manual'],
   [
     'a code label',
@@ -23,7 +37,7 @@ test.each([
   ['a tilde fence', '~~~\nhttps://example.org\n~~~', null, null],
   ['inline code', '`https://example.org`', null, null],
   ['a link example in code', 'See `[source](https://example.org)` here.', null, null],
-])('skips rendered link parsing for %s', (_, source, label, url) => {
+])('skips rendered link parsing for %s', (_, source, label, url, snippet?: string) => {
   const parse = vi.spyOn(structureMdManager, 'parseWithFallback');
   try {
     expect(extractRawLinks('https://example.org')).toEqual([
@@ -37,7 +51,7 @@ test.each([
     );
     expect(parse.mock.calls.length).toBe(0);
     expect(extractMarkdownLinkOccurrences(source, 'p.md', 0, 'context').externals).toEqual(
-      url ? [{ url, label, snippet: label }] : [],
+      url ? [{ url, label, snippet: snippet ?? label }] : [],
     );
     expect(parse.mock.calls.length).toBe(0);
   } finally {
@@ -154,6 +168,18 @@ test.each([
   '[foo][bar](mailto:example@example.org)\n\n[bar]: dest.md',
 ])('excludes non-rendered destinations in %s', (source) => {
   expect(extractMarkdownLinkOccurrences(source, 'p.md', 0, 'context').externals).toEqual([]);
+});
+
+test.each([
+  ['a link after a wiki link', '[[wiki]](https://b.test)'],
+  ['an address with an escaped slash', '<https:/\\/b.test>'],
+  ['an address with an escaped colon', '<https\\://b.test>'],
+])('keeps %s beside a named link in a table', (_, address) => {
+  const source = `| [a](https://a.test) |\n\n${address}`;
+  expect(extractMarkdownLinkOccurrences(source, 'p.md', 0, 'none').externals).toMatchObject([
+    { url: 'https://a.test' },
+    { url: 'https://b.test' },
+  ]);
 });
 
 test.each(['\\\n', '  \n'])('keeps a hard break %j in an external label', (breakText) => {

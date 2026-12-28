@@ -469,7 +469,7 @@ export function extractJsxSrcOccurrencesFromMarkdown(
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex] ?? '';
-    if (isFenced(line)) continue;
+    if (isFenced(line) || !line.includes('<')) continue;
     let idx = 0;
     const jsxSrcRefTagAt = jsxSrcRefTagScanner(line);
     const inlineCodeAt = inlineCodeReader(line);
@@ -580,7 +580,8 @@ function extractMarkdownHrefOccurrences(
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex] ?? '';
 
-    if (isFenced(line) || references?.definitionLines.has(lineIndex)) continue;
+    if (isFenced(line) || !line.includes('[') || references?.definitionLines.has(lineIndex))
+      continue;
     const extracted = extractMarkdownHrefsFromLine(line, references?.uses.get(lineIndex));
     const snippetAround = snippetWindows(extracted.text, snippets);
     for (const { href, start, end } of extracted.occurrences) {
@@ -658,7 +659,7 @@ function* wikiLinkLines(
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex] ?? '';
 
-    if (isFenced(line)) continue;
+    if (isFenced(line) || !line.includes('[[')) continue;
     yield { lineIndex, extracted: extractWikiLinksFromLine(line, sourceDocumentPath) };
   }
 }
@@ -708,7 +709,7 @@ export function extractExternalWikiLinksFromMarkdown(
   const isFenced = createCodeFenceTracker();
 
   for (const line of lines) {
-    if (isFenced(line)) continue;
+    if (isFenced(line) || !line.includes('[[')) continue;
     const extracted = extractExternalWikiLinksFromLine(line);
     const snippetAround = snippetWindows(extracted.text, snippets);
     for (const { url, label, start, end } of extracted.occurrences) {
@@ -805,15 +806,32 @@ function hasWebReference(references: ReturnType<typeof markdownReferences>): boo
   return false;
 }
 
+function allWebLinksExplicit(source: string, urls: ReadonlySet<string>): boolean {
+  if (urls.size === 0 || /\\[:/.]/.test(source)) return false;
+  for (const { index } of source.matchAll(/https?:\/\/(?:www\.)?|www\./gi)) {
+    if (source.slice(index - 2, index) !== '](') return false;
+    const url = /^https?:\/\/[a-z0-9./_?#%=&~:-]*[a-z0-9/](?=\)[.!?,]?(?:\s|$))/i.exec(
+      source.slice(index),
+    )?.[0];
+    if (url === undefined || !urls.has(url)) return false;
+  }
+  return true;
+}
+
 function webLinkParseInput(
   source: string,
+  explicitUrls: ReadonlySet<string>,
   lines: readonly string[],
   references: ReturnType<typeof markdownReferences>,
 ): string | null {
   const candidate = source.search(WEB_CANDIDATE);
   const webReference = hasWebReference(references);
   if (candidate === -1) return webReference ? source : null;
-  if (!webReference && !mayRenderWebLink(lines, references)) return null;
+  if (
+    !webReference &&
+    (!mayRenderWebLink(lines, references) || allWebLinksExplicit(source, explicitUrls))
+  )
+    return null;
 
   const prefix = source.slice(0, candidate);
   if (/[^A-Za-z0-9 #.,!?\n]/.test(prefix) || /^(?:import|export)\b/m.test(prefix)) return source;
@@ -895,7 +913,7 @@ function extractExternalMarkdownLinks(
   const isFenced = createCodeFenceTracker();
 
   for (const [row, line] of lines.entries()) {
-    if (isFenced(line) || references?.definitionLines.has(row)) continue;
+    if (isFenced(line) || !line.includes('[') || references?.definitionLines.has(row)) continue;
     const referenceUses = references?.uses.get(row);
     const extracted = extractExternalMarkdownLinksFromLine(line, sourceDocumentPath, referenceUses);
     const snippetAround = snippetWindows(extracted.text, snippets);
@@ -908,7 +926,8 @@ function extractExternalMarkdownLinks(
     }
   }
 
-  const input = webLinkParseInput(source, lines, references);
+  const explicitUrls = new Set(links.map((link) => link.url));
+  const input = webLinkParseInput(source, explicitUrls, lines, references);
   if (input !== null) {
     const rendered = new Map<string, ExtractedExternalLink>();
     collectRenderedWebLinks(
@@ -916,7 +935,6 @@ function extractExternalMarkdownLinks(
       rendered,
       snippets,
     );
-    const explicitUrls = new Set(links.map((link) => link.url));
     for (const link of rendered.values()) {
       if (!explicitUrls.has(link.url)) links.push(link);
     }

@@ -2,6 +2,7 @@ import { Session } from 'node:inspector/promises';
 import { maskNonRenderingContexts } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { expect, test } from 'vitest';
 import { startWorkProfiler } from '../../../test-support/work-growth.vitest.test-helper.ts';
+import { extractRawLinks } from './link-resolution.ts';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import {
   extractMarkdownHrefOccurrencesFromMarkdown,
@@ -142,5 +143,22 @@ test('restarts after many tags over unmatched backtick runs keep the server link
     expect
       .soft(largeRead.work / smallRead.work, extractor.label)
       .toBeLessThanOrEqual((large.length / small.length) ** 1.5);
+  }
+});
+
+test('prose between links adds no per-character work to the line scanners', async () => {
+  const measureWork = await startWorkProfiler(
+    Session,
+    (url) => url.startsWith(serverSource) && url !== import.meta.url,
+  );
+  const page = (length: number) => `[[start]]\n${'words '.repeat(length)}\n[end](./end.md)`;
+  for (const extractor of [
+    ...extractors,
+    { label: 'all links of a page', read: (markdown: string) => extractRawLinks(markdown) },
+  ]) {
+    const short = await measureWork(() => extractor.read(page(1)));
+    const long = await measureWork(() => extractor.read(page(1_000)));
+    expect(long.result).toEqual(short.result);
+    expect(long.work, extractor.label).toBeLessThan(short.work * 2);
   }
 });

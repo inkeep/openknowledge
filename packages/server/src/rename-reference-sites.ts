@@ -635,7 +635,7 @@ function forEachLineOutsideFences(
   visit: (line: string, row: number) => void,
 ): void {
   for (const { line, row, fenced } of markdownLines(markdown)) {
-    if (!fenced) visit(line, row);
+    if (!fenced && (line.includes('[') || line.includes('<'))) visit(line, row);
   }
 }
 

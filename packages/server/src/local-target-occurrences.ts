@@ -98,16 +98,9 @@ const INDENTED_LINK = /^(?: {4}|\t).*(?:\]\(|\[\[|<img)/i;
 function splitLinesWithOffsets(body: string): BodyLine[] {
   const lines: BodyLine[] = [];
   let start = 0;
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (ch === '\n') {
-      lines.push({ text: body.slice(start, i), start });
-      start = i + 1;
-    } else if (ch === '\r') {
-      lines.push({ text: body.slice(start, i), start });
-      if (body[i + 1] === '\n') i += 1;
-      start = i + 1;
-    }
+  for (const match of body.matchAll(/\r\n?|\n/g)) {
+    lines.push({ text: body.slice(start, match.index), start });
+    start = match.index + match[0].length;
   }
   lines.push({ text: body.slice(start), start });
   return lines;
@@ -390,6 +383,7 @@ export function extractLocalTargetOccurrences(
   const out: LocalTargetOccurrence[] = [];
   for (let i = 0; i < lines.length; i++) {
     const { text, start } = lines[i] as BodyLine;
+    if (!text.includes('[') && !text.includes('<')) continue;
     if (references?.definitionLines.has(lineNumberOffset + i)) continue;
     if (INDENTED_LINK.test(text)) {
       codeRows ??= codeBlockRows(body);
