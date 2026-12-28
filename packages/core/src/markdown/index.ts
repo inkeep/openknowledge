@@ -79,13 +79,14 @@ import {
   createAuthoredJsxSourceReader,
   plainJsxFlowElement,
 } from './jsx-authored-body.ts';
-import type {
-  CommentBlockMdast,
-  CommentMdast,
-  UnderlineMdast,
-  UserMentionMdast,
-  WikiLinkEmbedMdast,
-  WikiLinkMdast,
+import {
+  type CommentBlockMdast,
+  type CommentMdast,
+  noteLayoutOf,
+  type UnderlineMdast,
+  type UserMentionMdast,
+  type WikiLinkEmbedMdast,
+  type WikiLinkMdast,
 } from './mdast-augmentation.ts';
 import { parseWithFallback } from './parse-with-fallback.ts';
 import { restoreParserSource } from './parser-reservations.ts';
@@ -1769,7 +1770,7 @@ function buildPmToMdastHandlers(
     nodeHandlers.commentBlock = fromPmNode('commentBlock', (pmNode: PmNode) => ({
       data: {
         sourceForm: pmNode.attrs.sourceForm === 'html' ? 'html' : 'percent',
-        sourceLayout: pmNode.attrs.sourceLayout === 'inline' ? 'inline' : 'block',
+        sourceLayout: noteLayoutOf(pmNode.attrs.sourceLayout),
       },
     }));
   }

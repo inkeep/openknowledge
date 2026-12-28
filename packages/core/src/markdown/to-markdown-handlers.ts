@@ -18,8 +18,14 @@ import {
   scanBraceSpans,
 } from './autolink-void-html-guard.ts';
 import { widenFenceLength } from './code-fence.ts';
+import { containsLineBreak } from './comment-promoter.ts';
+import { findCode, isInsideFence } from './fence-regions.ts';
 import {
+  type CommentBlockMdast,
+  type CommentMdast,
   type EscapeProvenanceEntry,
+  type NoteForm,
+  noteLayoutOf,
   type RawMdxFallbackMdast,
   type UserMentionMdast,
   validateEscapeProvenance,
@@ -39,10 +45,10 @@ declare module 'mdast-util-to-markdown' {
   interface ConstructNameMap {
     mark: 'mark';
     underline: 'underline';
-    commentBlock: 'commentBlock';
     htmlComment: 'htmlComment';
     strikethrough: 'strikethrough';
     okAtxHeading: 'okAtxHeading';
+    okPercentNote: 'okPercentNote';
     okOneLineNote: 'okOneLineNote';
     okSetextHeading: 'okSetextHeading';
   }
@@ -101,8 +107,61 @@ function escapeUnclosedFence(paragraph: string): string {
     .join('\n');
 }
 
+const NOTE_MARKS = { percent: ['%%', '%%'], html: ['<!--', '-->'] } as const;
+
+function writeNote(
+  state: State,
+  { data }: CommentMdast | CommentBlockMdast,
+  info: Pick<Info, 'before' | 'after'>,
+  padOf: (form: NoteForm) => string,
+  writeInside: (form: NoteForm, before: string, after: string) => string,
+): string {
+  const ownForm: NoteForm = data?.sourceForm ?? 'percent';
+  const { stack, bulletLastUsed } = state;
+  if (ownForm === 'html' && stack.includes('htmlComment')) {
+    return writeInside(ownForm, info.before, info.after);
+  }
+  const writeAs = (form: NoteForm): string => {
+    const [open, close] = NOTE_MARKS[form];
+    const pad = padOf(form);
+    state.bulletLastUsed = bulletLastUsed;
+    const exitForm = state.enter(form === 'html' ? 'htmlComment' : 'okPercentNote');
+    const inside = pad + writeInside(form, open + pad, pad + close) + pad;
+    exitForm();
+    return open + inside + close;
+  };
+  const isInNote = stack.includes('htmlComment') || stack.includes('okPercentNote');
+  const own = writeAs(ownForm);
+  if (isInNote || ownForm === 'html') return own;
+  const isBesidePercent = /%/.test(info.before + info.after);
+  return isBesidePercent || /%%|^%|%$/.test(own.slice(2, -2)) ? writeAs('html') : own;
+}
+
+function escapeHtmlNoteMarks(state: State, text: string): string {
+  const { stack } = state;
+  if (stack.includes('htmlComment')) {
+    return text.replace(/<!--+|(?<!-)--+!?>/g, (mark) => mark.replace(/-(?=-)/g, '-\\'));
+  }
+  return stack.includes('okPercentNote') ? text.replaceAll('<!--', '<!-\\-') : text;
+}
+
+function writingSource<N>(
+  write: (node: N, parent: Parents | undefined, state: State, info: Info) => string,
+): typeof write {
+  return (node, parent, state, info) => {
+    const source = write(node, parent, state, info);
+    if (!state.stack.includes('htmlComment') || source.startsWith('$$')) return source;
+    const code = findCode(source);
+    return source.replace(/-(?=-!?>)/g, (dash, at: number) =>
+      code.some((regions) => isInsideFence(at, regions)) ? dash : '-\\',
+    );
+  };
+}
+
 function escapeTypedTags(state: State, text: string): string {
-  return state.stack.includes('htmlComment') ? text : escapeReadableTags(text);
+  const written = escapeHtmlNoteMarks(state, text);
+  if (!state.stack.includes('htmlComment')) return escapeReadableTags(written);
+  return written.replace(/^\\>/gm, '>');
 }
 
 type JsxFlowChild = MdxJsxFlowElement['children'][number];
@@ -236,16 +295,23 @@ export const toMarkdownHandlers = {
     if (node.data?.sourceStyle === 'gfm-autolink') {
       const onlyChild = node.children?.length === 1 ? node.children[0] : null;
       if (onlyChild?.type === 'text' && typeof onlyChild.value === 'string') {
-        const literal = onlyChild.value;
-        const form = gfmLiteralForm(literal, node.url);
+        const form = gfmLiteralForm(onlyChild.value, node.url);
         const before = codeBefore(node, parent, info);
-        const behind = textBehind(literal, node, parent, state, info);
         if (form !== undefined) {
+          const literal = addressWithin(state, onlyChild.value);
+          const behind = textBehind(literal, node, parent, state, info);
           if (bareGfmLiteralReadsBack(form, before, behind)) return literal;
           if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
         } else {
+          const literal = escapeHtmlNoteMarks(state, onlyChild.value);
+          const behind = textBehind(literal, node, parent, state, info);
           const read = info.after.startsWith('<') ? info.after : behind;
-          if (readsBackAsAddress(literal, node.url, info.before, read)) return literal;
+          if (
+            state.stack.includes('htmlComment') ||
+            readsBackAsAddress(literal, node.url, info.before, read)
+          ) {
+            return literal;
+          }
         }
       }
     }
@@ -280,11 +346,14 @@ export const toMarkdownHandlers = {
     const subexit = state.enter('label');
     let value = tracker.move('![');
     value += tracker.move(
-      state.safe(node.alt ?? '', {
-        before: value,
-        after: '](',
-        ...tracker.current(),
-      }),
+      escapeHtmlNoteMarks(
+        state,
+        state.safe(node.alt ?? '', {
+          before: value,
+          after: '](',
+          ...tracker.current(),
+        }),
+      ),
     );
     value += tracker.move('](');
     subexit();
@@ -295,7 +364,10 @@ export const toMarkdownHandlers = {
       const titleExit = state.enter('titleQuote');
       value += tracker.move(' "');
       value += tracker.move(
-        state.safe(node.title, { before: value, after: '"', ...tracker.current() }),
+        escapeHtmlNoteMarks(
+          state,
+          state.safe(node.title, { before: value, after: '"', ...tracker.current() }),
+        ),
       );
       value += tracker.move('"');
       titleExit();
@@ -352,9 +424,10 @@ export const toMarkdownHandlers = {
     return '  \n';
   },
 
-  code(node, parent) {
+  code(node, parent, { stack }) {
     const value = node.value ?? '';
-    if (node.data?.sourceStyle === 'indented') {
+    const endsHtmlNote = stack.includes('htmlComment') && value.includes('-->');
+    if (node.data?.sourceStyle === 'indented' && !endsHtmlNote) {
       const lines = value.split('\n');
       const indents = node.data.sourceIndents;
       if (Array.isArray(indents) && indents.length === lines.length) {
@@ -701,7 +774,7 @@ export const toMarkdownHandlers = {
     return lines.join('\n');
   },
 
-  mdxJsxFlowElement(node, parent, state, info) {
+  mdxJsxFlowElement: writingSource((node: Nodes, parent, state, info) => {
     const mdxNode = node as unknown as MdxJsxFlowElement;
     const raw = mdxNode.data?.sourceRaw;
     if (typeof raw === 'string') return raw;
@@ -735,7 +808,7 @@ export const toMarkdownHandlers = {
       children: (mdxNode.children ?? []).map(keepVerbatimChildUnindented),
     };
     return upstreamMdxJsxFlowHandler(delegated, parent, state, info);
-  },
+  }),
 
   mark(node, parent, state, info) {
     return serializeFormat('mark', '==', node as Parents, parent, state, info);
@@ -758,66 +831,48 @@ export const toMarkdownHandlers = {
   },
 
   comment(node, parent, state, info) {
-    const isHtml = node.data?.sourceForm === 'html';
-    const isReadAcrossLines =
-      isHtml && node.children.every(({ type }) => type === 'text' || type === 'tag');
-    const open = isHtml ? '<!-- ' : '%%';
-    const close = isHtml ? ' -->' : '%%';
-    const tracker = state.createTracker(info);
-    const exitHtml = isHtml ? state.enter('htmlComment') : undefined;
-    const exitLine = isReadAcrossLines ? undefined : state.enter('okOneLineNote');
-    let value = tracker.move(open);
-    value += state.containerPhrasing(node as Parents, {
-      before: value,
-      after: closeContent(close, node, parent, state, info),
-      ...tracker.current(),
-    });
-    value += tracker.move(close);
-    exitLine?.();
-    exitHtml?.();
-    return value;
+    return writeNote(
+      state,
+      node,
+      info,
+      (form) => (form === 'html' ? ' ' : ''),
+      (form, before, close) => {
+        const exit = form === 'html' ? undefined : state.enter('okOneLineNote');
+        const after = closeContent(close, node, parent, state, info);
+        const inside = state.containerPhrasing(node as Parents, { ...info, before, after });
+        exit?.();
+        return form === 'html' ? inside.trim() : inside;
+      },
+    );
   },
 
   commentBlock(node, _parent, state, info) {
-    const tracker = state.createTracker(info);
-    const exit = state.enter('commentBlock');
-
-    const children = node.children ?? [];
-    const sourceForm = node.data?.sourceForm;
-    const sourceLayout = node.data?.sourceLayout;
-    const isSingleParagraph = children.length === 1 && children[0]?.type === 'paragraph';
-
-    if (sourceForm === 'html' && isSingleParagraph) {
-      const para = children[0] as Parents;
-      const htmlExit = state.enter('htmlComment');
-      const inner = state.containerPhrasing(para, {
-        before: '<!-- ',
-        after: ' -->',
-        ...tracker.current(),
-      });
-      htmlExit();
-      exit();
-      return `<!-- ${inner} -->`;
-    }
-
-    if (sourceLayout === 'inline' && isSingleParagraph) {
-      const para = children[0] as Parents;
-      const inner = state.containerPhrasing(para, {
-        before: '%% ',
-        after: ' %%',
-        ...tracker.current(),
-      });
-      exit();
-      return `%% ${inner} %%`;
-    }
-
-    // biome-ignore lint/suspicious/noExplicitAny: containerFlow's FlowParents type narrows to a closed set; commentBlock is a custom block-level promoted type that holds flow children, but its augmented mdast type isn't in the FlowParents union. The runtime call is correct.
-    const inner = state.containerFlow(node as any, tracker.current());
-    exit();
-    return `%%\n\n${inner.trim() ? inner : '&#x20;'}\n\n%%`;
+    const layout = noteLayoutOf(node.data?.sourceLayout);
+    const [paragraph] = node.children;
+    const isOnOneLine =
+      layout === 'inline' && node.children.length === 1 && paragraph.type === 'paragraph';
+    const goesOnBelow = isOnOneLine && paragraph.children.some(containsLineBreak);
+    return writeNote(
+      state,
+      node,
+      info,
+      (form) => {
+        const isConverted = form !== (node.data?.sourceForm ?? 'percent');
+        if (!isOnOneLine) return layout === 'block' || isConverted ? '\n\n' : '\n';
+        return goesOnBelow && form === 'percent' ? '\n' : ' ';
+      },
+      (_form, before, after) => {
+        if (isOnOneLine) {
+          return state.containerPhrasing(paragraph as Parents, { ...info, before, after });
+        }
+        // biome-ignore lint/suspicious/noExplicitAny: containerFlow's FlowParents type narrows to a closed set; commentBlock is a custom block-level promoted type that holds flow children, but its augmented mdast type isn't in the FlowParents union. The runtime call is correct.
+        const inside = state.containerFlow(node as any, info);
+        return inside.trim() ? inside : '&#x20;';
+      },
+    );
   },
 
-  mdxJsxTextElement(node) {
+  mdxJsxTextElement: writingSource((node: Extract<Nodes, { type: 'mdxJsxTextElement' }>) => {
     const raw = node.data?.sourceRaw;
     if (typeof raw === 'string') return raw;
     const name = node.name ?? '';
@@ -829,11 +884,9 @@ export const toMarkdownHandlers = {
       return attrs ? `<${name} ${attrs}>${body}</${name}>` : `<${name}>${body}</${name}>`;
     }
     return attrs ? `<${name} ${attrs} />` : `<${name}/>`;
-  },
+  }),
 
-  rawMdxFallback(node) {
-    return (node.value ?? '') as string;
-  },
+  rawMdxFallback: writingSource((node: RawMdxFallbackMdast) => node.value ?? ''),
 
   blockquote(node, _parent, state, info) {
     const isInsideQuote = state.stack.includes('blockquote');
@@ -1104,7 +1157,8 @@ function emitLinkTitle(
   marker: keyof typeof TITLE_ESCAPES,
   separator: string = ' ',
 ): string {
-  const escaped = escapeCellPipes(state, title.replace(TITLE_ESCAPES[marker], '\\$&'));
+  const marked = escapeHtmlNoteMarks(state, title.replace(TITLE_ESCAPES[marker], '\\$&'));
+  const escaped = escapeCellPipes(state, marked);
   if (marker === 'single') return `${separator}'${escaped}'`;
   if (marker === 'paren') return `${separator}(${escaped})`;
   return `${separator}"${escaped}"`;
@@ -1117,20 +1171,25 @@ function isRawDestinationSafe(url: string): boolean {
   return !RAW_DESTINATION_BREAK.test(url);
 }
 
+function addressWithin({ stack }: State, address: string): string {
+  return stack.includes('htmlComment') ? address.replaceAll('-->', '--%3E') : address;
+}
+
 function emitDestination(
   state: State,
   tracker: ReturnType<State['createTracker']>,
   node: Link | Image | Definition,
   forceAngles = false,
 ): string {
-  const urlRaw = String(node.url ?? '');
+  const urlRaw = addressWithin(state, String(node.url ?? ''));
   const alreadyAngled = urlRaw.startsWith('<') && urlRaw.endsWith('>');
   const wantAngles =
     !alreadyAngled &&
     (node.data?.sourceUrlForm === 'angle-bracketed' || !isRawDestinationSafe(urlRaw));
   if (wantAngles || forceAngles) {
     const destExit = state.enter('destinationLiteral');
-    const out = tracker.move(formatAngleDestination(urlRaw, state.stack.includes('tableCell')));
+    const inAngles = state.stack.includes('htmlComment') ? urlRaw.replace(/-$/, '%2D') : urlRaw;
+    const out = tracker.move(formatAngleDestination(inAngles, state.stack.includes('tableCell')));
     destExit();
     return out;
   }
@@ -1385,7 +1444,7 @@ function safeTextSegment(
   } finally {
     state.unsafe = originalUnsafe;
   }
-  result = result.replaceAll(TYPED_WS_REF_PUA, '\\&');
+  result = result.replaceAll(TYPED_WS_REF_PUA, '\\&').replace(/^\\-->/gm, '-->');
   return escapeEntityAmpersands(escapeActiveDelimiterRuns(result, info));
 }
 

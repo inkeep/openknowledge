@@ -951,6 +951,11 @@
       "hasOptions": false
     },
     {
+      "name": "remark-note-line",
+      "version": null,
+      "hasOptions": false
+    },
+    {
       "name": "callout-transformer",
       "version": null,
       "hasOptions": false

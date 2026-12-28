@@ -100,6 +100,11 @@ const FIXTURES = [
     raw: '---\ntitle: Blockquote continuation fixture\n---\n\n# Hello\n\n> > Nested quote\nlazy tail.\n\nBody text stays.\n',
     preservedSlice: '> > Nested quote\nlazy tail.',
   },
+  {
+    label: 'hidden note around a list',
+    raw: '---\ntitle: Hidden note fixture\n---\n\nLead.\n\n%%\n- First remark\n- Second remark\n%%\nText right below.\n\nBody text stays.\n',
+    preservedSlice: '%%\n- First remark\n- Second remark\n%%\nText right below.',
+  },
 ] as const;
 
 beforeEach(() => {

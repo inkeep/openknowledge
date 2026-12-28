@@ -6,6 +6,7 @@ import {
 } from './angle-destination-escapes.ts';
 import { BACKSLASH_ESCAPE_PUA_MARK, encodeBackslashEscapes } from './backslash-escape-guard.ts';
 import {
+  findCode,
   findFencedRegions,
   findInlineCodeRegions,
   isInsideFence,
@@ -450,9 +451,12 @@ function replaceLowercaseHtmlTags(
 }
 
 function guardHtmlComments(source: string): string {
+  if (!source.includes('<!--')) return source;
+  const code = findCode(source);
+  const isInCode = (at: number) => code.some((regions) => isInsideFence(at, regions));
   let result = '';
   let copied = 0;
-  for (const { start, end } of closedHtmlComments(source)) {
+  for (const { start, end } of closedHtmlComments(source, isInCode)) {
     result +=
       source.slice(copied, start) +
       source.slice(start, end).replaceAll('<', GUARD_OPEN).replaceAll('>', GUARD_CLOSE);

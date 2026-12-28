@@ -1,6 +1,9 @@
 import { bindFrontmatterDoc, type FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
 import { isUserMentionId } from '@inkeep/openknowledge-core/comments-api';
-import { maskMarkdownCode } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
+import {
+  isPercentInWords,
+  maskMarkdownCode,
+} from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { restoreParserDocument } from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import {
   holdsWikiLabel,
@@ -19,7 +22,7 @@ const PERCENT_COMMENT = /%%[\s\S]*?%%/g;
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|--!>)/g;
 const MENTION_TOKEN = /<@(usr_[a-z0-9]{12})>/g;
 const MENTION_RESIDUE = /@usr_[a-z0-9]{12}/;
-const COMMENT_OPENER = /<!--|%%/;
+const PERCENT_SIGNS = /%%/g;
 const PERCENT_MARKER = /(?<!%)%%(?!%)/;
 const PERCENT_PAIR = new RegExp(`${PERCENT_MARKER.source}[\\s\\S]*?${PERCENT_MARKER.source}`, 'g');
 const LITERAL = '\uFFFC';
@@ -204,8 +207,32 @@ function detectionPiece(child: JSONContent): string {
   return holdsWikiLabel(child) ? wikiLabelPiece(text) : text;
 }
 
-function opensComment(node: JSONContent): boolean {
-  return COMMENT_OPENER.test((node.content ?? []).map(detectionPiece).join(''));
+function isPercentComment({ marks }: JSONContent): boolean {
+  return (
+    marks?.some(({ type, attrs }) => type === 'comment' && attrs?.sourceForm === 'percent') === true
+  );
+}
+
+function holdsPercentMark(text: string): boolean {
+  return Array.from(text.matchAll(PERCENT_SIGNS)).some(
+    ({ index }) => !isPercentInWords(text, index),
+  );
+}
+
+function opensComment({ content = [] }: JSONContent): boolean {
+  if (content.map(detectionPiece).join('').includes('<!--')) return true;
+  const pieces = content.map((child) =>
+    hasMark(child, 'comment') ? LITERAL : detectionPiece(child),
+  );
+  const text = pieces.join('');
+  const mayPairUp =
+    Array.from(text.matchAll(PERCENT_SIGNS)).length > 1 && !content.some(isPercentComment);
+  return mayPairUp || [text, ...pieces].some(holdsPercentMark);
+}
+
+function holdsMark(node: JSONContent): boolean {
+  const content = node.content ?? [];
+  return content.some(holdsMark) || content.map(detectionPiece).join('').includes('%%');
 }
 
 function holdsOpener(text: string): boolean {
@@ -223,6 +250,27 @@ function leavesCommentOpen(source: string): boolean {
   );
 }
 
+function mayGoOnBehindAmount({ content = [] }: JSONContent): boolean {
+  let isBlankLine = true;
+  let startsLine = false;
+  for (const [at, child] of content.entries()) {
+    const isNote = isPercentComment(child);
+    if (isNote && !isPercentComment(content[at - 1] ?? {})) startsLine = isBlankLine;
+    const text = child.text ?? '';
+    if (isNote && startsLine && isPercentInWords(`${text}%%`, text.length)) return true;
+    const piece = detectionPiece(child);
+    const lineStart = piece.lastIndexOf('\n') + 1;
+    isBlankLine = (isBlankLine || lineStart > 0) && piece.slice(lineStart).trim() === '';
+  }
+  return false;
+}
+
+function leavesMark(node: JSONContent): boolean {
+  if (node.type === 'rawMdxFallback') return leavesCommentOpen(rawText(node));
+  if (node.type === 'heading' || node.type === 'paragraph') return opensComment(node);
+  return node.type !== 'commentBlock' && (node.content ?? []).some(leavesMark);
+}
+
 function hidesBody(node: JSONContent): boolean {
   return (
     attrText(node, 'kind') === 'expression' ||
@@ -234,9 +282,18 @@ function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
   let heading: string | undefined;
   let paragraph: string | undefined;
   let hidden = false;
+  let isMarkLeft: boolean | undefined;
+  const mayGoOnBelow = (node: JSONContent): boolean => {
+    if (!mayGoOnBehindAmount(node)) return false;
+    isMarkLeft ??= leavesMark(doc);
+    return isMarkLeft;
+  };
   const visit = (node: JSONContent, shown: boolean): void => {
     if (hidden || (heading !== undefined && paragraph !== undefined)) return;
-    if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) return;
+    if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) {
+      hidden = attrText(node, 'sourceForm') === 'percent' && holdsMark(node);
+      return;
+    }
     if (node.type === 'rawMdxFallback') {
       hidden = leavesCommentOpen(rawText(node));
       return;
@@ -246,7 +303,7 @@ function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
       for (const child of node.content ?? []) visit(child, showsBody);
       return;
     }
-    if (opensComment(node)) {
+    if (opensComment(node) || mayGoOnBelow(node)) {
       hidden = true;
       return;
     }

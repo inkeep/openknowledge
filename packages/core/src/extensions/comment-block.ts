@@ -1,4 +1,5 @@
 import { Node } from '@tiptap/core';
+import { noteLayoutOf } from '../markdown/mdast-augmentation.ts';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -29,9 +30,11 @@ export const CommentBlock = Node.create({
       sourceLayout: {
         default: 'block',
         parseHTML: (element: HTMLElement) =>
-          element.getAttribute('data-source-layout') === 'inline' ? 'inline' : 'block',
-        renderHTML: (attrs: { sourceLayout?: string }) =>
-          attrs.sourceLayout === 'inline' ? { 'data-source-layout': 'inline' } : {},
+          noteLayoutOf(element.getAttribute('data-source-layout')),
+        renderHTML: (attrs: { sourceLayout?: string }) => {
+          const layout = noteLayoutOf(attrs.sourceLayout);
+          return layout === 'block' ? {} : { 'data-source-layout': layout };
+        },
       },
     };
   },

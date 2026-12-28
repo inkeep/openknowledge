@@ -2,6 +2,7 @@ import type { Nodes, Paragraph, Parent, Root, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import type { VFile } from 'vfile';
 import { visitMdastNodes } from './mdast-visit.ts';
+import type { NoteMarks } from './note-line-micromark.ts';
 import { makePosition, sliceTextWithProvenance } from './promoter-position.ts';
 
 type FlowChildren = MdxJsxFlowElement['children'];
@@ -177,41 +178,62 @@ function openerMatch(
   return { closerIdx, finalParagraph, title, defaultOpen, name, id };
 }
 
+function offsetOfTag({ position }: Nodes, source: string): number | undefined {
+  const start = position?.start.offset;
+  const end = position?.end.offset;
+  const endsWithCloser = source.slice(start, end).trimEnd().endsWith(DETAILS_CLOSE);
+  return endsWithCloser && end !== undefined ? end - 1 : start;
+}
+
+interface PendingOpeners {
+  readonly compact: PendingOpener[];
+  readonly plain: PendingOpener[];
+}
+
 function findOpenerMatches(
   children: Nodes[],
   startIdx: number,
   source: string,
+  noteAt: NoteMarks['noteAt'] | undefined,
 ): Map<number, OpenerMatch> {
   const matches = new Map<number, OpenerMatch>();
-  const compactOpeners: PendingOpener[] = [];
-  let plainOpeners: PendingOpener[] = [];
+  const outsideNotes: PendingOpeners = { compact: [], plain: [] };
+  let openers = outsideNotes;
+  let note: ReturnType<NoteMarks['noteAt']>;
   for (let j = startIdx; j < children.length; j++) {
     const candidate = children[j];
-    const innermost = compactOpeners.at(-1);
+    const noteHere = noteAt?.(offsetOfTag(candidate, source));
+    if (noteHere !== note) openers = noteHere ? { compact: [], plain: [] } : outsideNotes;
+    note = noteHere;
+    const innermost = openers.compact.at(-1);
     const finalParagraph =
       innermost && candidate.type === 'paragraph' ? bodyBeforeClosingLine(candidate, source) : null;
     if (innermost && finalParagraph) {
-      compactOpeners.pop();
+      openers.compact.pop();
       matches.set(innermost.idx, openerMatch(innermost, j, finalParagraph));
     }
     if (isTextOnlyParagraph(candidate) && textValue(candidate).includes('</details>')) {
-      const stopped = finalParagraph
-        ? plainOpeners
-        : [...compactOpeners.splice(0), ...plainOpeners];
+      const stopped = [
+        ...(finalParagraph ? [] : openers.compact.splice(0)),
+        ...openers.plain.splice(0),
+      ];
       if (CLOSER_RE.test(textValue(candidate))) {
         for (const opener of stopped) matches.set(opener.idx, openerMatch(opener, j, null));
       }
-      plainOpeners = [];
       continue;
     }
     const opener = readOpener(candidate, source);
-    if (opener?.compactEligible) compactOpeners.push({ idx: j, match: opener.match });
-    else if (opener) plainOpeners.push({ idx: j, match: opener.match });
+    if (opener?.compactEligible) openers.compact.push({ idx: j, match: opener.match });
+    else if (opener) openers.plain.push({ idx: j, match: opener.match });
   }
   return matches;
 }
 
-function promoteInParent(parent: Parent, source: string): void {
+function promoteInParent(
+  parent: Parent,
+  source: string,
+  noteAt: NoteMarks['noteAt'] | undefined,
+): void {
   const children = parent.children as Nodes[];
   let openerMatches: Map<number, OpenerMatch> | undefined;
   let removedSinceMatching = 0;
@@ -228,7 +250,7 @@ function promoteInParent(parent: Parent, source: string): void {
       }
 
       if (!openerMatches && readOpener(child, source)) {
-        openerMatches = findOpenerMatches(children, i, source);
+        openerMatches = findOpenerMatches(children, i, source, noteAt);
       }
       const match = openerMatches?.get(i + removedSinceMatching);
       if (match) {
@@ -273,7 +295,7 @@ export function detailsAccordionPromoterPlugin() {
     const source = file.toString();
     visitMdastNodes(tree, (node) => {
       if ('children' in node && Array.isArray((node as Parent).children)) {
-        promoteInParent(node as Parent, source);
+        promoteInParent(node as Parent, source, file.data.noteMarks?.noteAt);
       }
     });
   };

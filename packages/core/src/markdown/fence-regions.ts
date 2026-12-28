@@ -1,3 +1,5 @@
+import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
+
 const FENCE_RE = /^(`{3,}|~{3,})/gm;
 
 export type SortedRegions = Array<[number, number]> & { readonly __brand: 'SortedRegions' };
@@ -23,15 +25,22 @@ export function findFencedRegions(src: string): SortedRegions {
   return regions as SortedRegions;
 }
 
-export function isInsideFence(offset: number, fences: SortedRegions): boolean {
+export function regionAt(
+  offset: number,
+  regions: SortedRegions,
+): SortedRegions[number] | undefined {
   let lo = 0;
-  let hi = fences.length;
+  let hi = regions.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (fences[mid][1] <= offset) lo = mid + 1;
+    if (regions[mid][1] <= offset) lo = mid + 1;
     else hi = mid;
   }
-  return lo < fences.length && fences[lo][0] <= offset;
+  return lo < regions.length && regions[lo][0] <= offset ? regions[lo] : undefined;
+}
+
+export function isInsideFence(offset: number, fences: SortedRegions): boolean {
+  return regionAt(offset, fences) !== undefined;
 }
 
 export const PARAGRAPH_INTERRUPTER_RE =
@@ -104,6 +113,31 @@ export function findInlineCodeRegions(src: string): SortedRegions {
   return pairEqualRuns(src.includes('`') ? findRunsByBlock(src, '`') : []);
 }
 
+function findFencedLines(src: string): SortedRegions {
+  const regions: Array<[number, number]> = [];
+  const isFenced = createCodeFenceTracker();
+  let at = 0;
+  for (const line of src.split('\n')) {
+    const end = at + line.length + 1;
+    const last = regions.at(-1);
+    if (isFenced(line)) {
+      if (last?.[1] === at) last[1] = end;
+      else regions.push([at, end]);
+    }
+    at = end;
+  }
+  return regions as SortedRegions;
+}
+
+export function findCode(src: string): readonly SortedRegions[] {
+  if (!/`|~~~/.test(src)) return [];
+  const fences = findFencedLines(src);
+  const runs = findRunsByBlock(src, '`').filter(
+    ({ end, closes }) => closes === 0 || !isInsideFence(end - 1, fences),
+  );
+  return [fences, pairEqualRuns(runs, { withinBlocks: true })];
+}
+
 export function findDoubleDollarRegions(src: string, code: SortedRegions): SortedRegions {
   const runs = src.includes('$$') ? findRunsByBlock(src, '$') : [];
   return pairEqualRuns(
@@ -111,12 +145,16 @@ export function findDoubleDollarRegions(src: string, code: SortedRegions): Sorte
   );
 }
 
-function pairEqualRuns(runs: ReadonlyArray<typeof BLOCK_START>): SortedRegions {
+function pairEqualRuns(
+  runs: ReadonlyArray<typeof BLOCK_START>,
+  { withinBlocks = false } = {},
+): SortedRegions {
   const closerOf: number[] = new Array(runs.length);
   const laterRunByLength = new Map<number, number>();
   for (let i = runs.length - 1; i >= 0; i--) {
     const { opens, closes } = runs[i];
     if (closes === 0) {
+      if (withinBlocks) laterRunByLength.clear();
       for (let length = 1; length < MIN_FENCE_LENGTH; length++) laterRunByLength.delete(length);
       continue;
     }

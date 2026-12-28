@@ -250,6 +250,11 @@ describe('extractHeadings', () => {
       '',
       '   #### Indented #### ',
       '',
+      '%%',
+      'Noted',
+      '---',
+      '%%',
+      '',
       '## Rollout',
     ].join('\n');
 
@@ -259,6 +264,7 @@ describe('extractHeadings', () => {
       { level: 2, text: 'Quoted', slug: 'quoted' },
       { level: 3, text: 'Listed', slug: 'listed' },
       { level: 4, text: 'Indented', slug: 'indented' },
+      { level: 2, text: 'Noted', slug: 'noted' },
       { level: 2, text: 'Rollout', slug: 'rollout-1' },
     ]);
   });
