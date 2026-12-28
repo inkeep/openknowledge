@@ -1,6 +1,7 @@
 import type { StoredAssetScanVerdict } from '@inkeep/openknowledge-core';
 import type { BrainTransaction } from '../db/contract.ts';
 import type { AssetDigestKind, BrainFeedKind, SymlinkTargetKind } from '../db/schema.ts';
+import { MARKDOWN_OVERLAP_BYTES } from '../db/storage-limits.ts';
 import { EMPTY_LOG_HEAD } from '../doclog/log-state.ts';
 import { readBrainFeedState } from './brain-feed.ts';
 
@@ -280,6 +281,7 @@ interface PageRow {
   m_epoch: string | null;
   m_seq: number | null;
   m_total_bytes: number | null;
+  m_chunk_count: number | null;
   f_name: string | null;
   f_parent: string | null;
   f_deleted_at: number | null;
@@ -311,7 +313,7 @@ const PAGE_SQL = `SELECT f.kind, f.entity_id, f.feed_pos, f.stamped_at, f.delete
     d.deleted_at AS d_deleted_at, d.updated_at AS d_updated_at,
     d.current_epoch AS d_epoch, s.head_seq AS d_head_seq,
     d.content_modified_at AS d_content_modified_at,
-    m.epoch AS m_epoch, m.seq AS m_seq, m.total_bytes AS m_total_bytes,
+    m.epoch AS m_epoch, m.seq AS m_seq, m.total_bytes AS m_total_bytes, m.chunk_count AS m_chunk_count,
     fo.name AS f_name, fo.parent_folder_id AS f_parent, fo.deleted_at AS f_deleted_at,
     fo.updated_at AS f_updated_at,
     a.name AS a_name, a.parent_folder_id AS a_parent, a.ext AS a_ext, a.deleted_at AS a_deleted_at,
@@ -344,20 +346,82 @@ function nullableNumber(value: number | null): number | null {
   return value == null ? null : Number(value);
 }
 
+interface ChunkRow {
+  chunk_index: number;
+  md_text: string;
+  overlap: string;
+}
+
+function mirrorChunk(row: ChunkRow): BrainFeedMirrorChunk {
+  return { index: Number(row.chunk_index), mdText: row.md_text, overlap: row.overlap };
+}
+
 function mirrorChunks(tx: BrainTransaction, docId: string): BrainFeedMirrorChunk[] {
   return tx
-    .query<{ chunk_index: number; md_text: string; overlap: string }>(
+    .query<ChunkRow>(
       'SELECT chunk_index, md_text, overlap FROM doc_md_chunks WHERE doc_id = ? ORDER BY chunk_index',
       [docId],
     )
-    .rows.map((row) => ({
-      index: Number(row.chunk_index),
-      mdText: row.md_text,
-      overlap: row.overlap,
-    }));
+    .rows.map(mirrorChunk);
 }
 
-function liveEntry(tx: BrainTransaction, row: PageRow): BrainFeedEntry {
+const CHUNK_BATCH_IDS = 64;
+const CHUNK_BATCH_BYTES = 64 * 1024;
+
+function pageChunks(tx: BrainTransaction) {
+  const pending = new Map<string, BrainFeedMirrorChunk[]>();
+  let bytes = 0;
+
+  function flush() {
+    if (pending.size === 0) return;
+    if (pending.size <= 4) {
+      for (const [id, chunks] of pending) {
+        for (const chunk of mirrorChunks(tx, id)) chunks.push(chunk);
+      }
+    } else {
+      const ids = [...pending.keys()];
+      const { rows } = tx.query<ChunkRow & { doc_id: string }>(
+        `SELECT c.doc_id, c.chunk_index, c.md_text, c.overlap
+         FROM (VALUES ${ids.map(() => '(?)').join(', ')}) requested
+         CROSS JOIN doc_md_chunks c ON c.doc_id = requested.column1`,
+        ids,
+      );
+      for (const row of rows) {
+        const chunks = pending.get(row.doc_id);
+        if (!chunks) throw new Error('Unexpected document in feed chunk batch');
+        chunks.push(mirrorChunk(row));
+      }
+      for (const chunks of pending.values()) {
+        if (chunks.length > 1) chunks.sort((a, b) => a.index - b.index);
+      }
+    }
+    pending.clear();
+    bytes = 0;
+  }
+
+  function read(row: PageRow) {
+    const id = row.entity_id;
+    const queued = pending.get(id);
+    if (queued) return queued;
+    const size =
+      row.m_total_bytes === null || row.m_chunk_count === null
+        ? CHUNK_BATCH_BYTES
+        : Number(row.m_total_bytes) + (Number(row.m_chunk_count) - 1) * MARKDOWN_OVERLAP_BYTES;
+    if (size >= CHUNK_BATCH_BYTES) {
+      flush();
+      return mirrorChunks(tx, id);
+    }
+    if (pending.size === CHUNK_BATCH_IDS || bytes + size > CHUNK_BATCH_BYTES) flush();
+    const chunks: BrainFeedMirrorChunk[] = [];
+    pending.set(id, chunks);
+    bytes += size;
+    return chunks;
+  }
+
+  return { read, flush };
+}
+
+function liveEntry(chunks: ReturnType<typeof pageChunks>, row: PageRow): BrainFeedEntry {
   const position = {
     id: row.entity_id,
     pos: Number(row.feed_pos),
@@ -387,7 +451,7 @@ function liveEntry(tx: BrainTransaction, row: PageRow): BrainFeedEntry {
                 epoch: row.m_epoch,
                 seq: Number(row.m_seq),
                 totalBytes: Number(row.m_total_bytes ?? 0),
-                chunks: mirrorChunks(tx, row.entity_id),
+                chunks: chunks.read(row),
               },
         stored: {
           contentModifiedAt: Number(present(row, 'content_modified_at', row.d_content_modified_at)),
@@ -530,6 +594,7 @@ export function pullBrainFeed(
   pruneTombstones(tx, state);
   const rows = tx.query<PageRow>(PAGE_SQL, [request.after, limit + 1]).rows;
   const entries: BrainFeedEntry[] = [];
+  const chunks = pageChunks(tx);
   let bytes = 0;
   let stoppedByBudget = false;
   for (const row of rows.slice(0, limit)) {
@@ -539,8 +604,9 @@ export function pullBrainFeed(
       break;
     }
     bytes += size;
-    entries.push(liveEntry(tx, row));
+    entries.push(liveEntry(chunks, row));
   }
+  chunks.flush();
   return {
     verdict: 'ok',
     feedId: state.feedId,

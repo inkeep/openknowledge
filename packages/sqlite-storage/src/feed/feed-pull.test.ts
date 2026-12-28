@@ -356,6 +356,77 @@ describe('verdicts', () => {
 });
 
 describe('page limits', () => {
+  async function measuredPull(overrides: Partial<BrainFeedPullRequest> = {}) {
+    const reads: (readonly unknown[])[] = [];
+    const page = await db.transaction((tx) =>
+      pullBrainFeed(
+        {
+          ...tx,
+          query<R>(text: string, params: readonly unknown[] = []) {
+            const result = tx.query<R>(text, params);
+            if (text.includes('doc_md_chunks')) {
+              reads.push(params);
+              if (params.length > 1) result.rows.reverse();
+            }
+            return result;
+          },
+        },
+        parseBrainFeedPullRequest(request(overrides)),
+        clock,
+      ),
+    );
+    return { page: ok(page), reads };
+  }
+
+  test('limits the number of bound IDs even for tiny mirrors', async () => {
+    for (let i = 0; i < 66; i++) await createSeeded(storedDocumentPath(`tiny-${i}.md`), 'a');
+    clock += 30_000;
+    await new SearchProjection(db, brainId, { jobsPerAlarm: 66 }).alarm();
+    await enableAndBackfill();
+    const { page, reads } = await measuredPull({ limit: 65 });
+    expect(reads.map((ids) => ids.length)).toEqual([64, 1]);
+    expect(reads.flat()).toEqual(page.entries.map((entry) => entry.id));
+    expect(new Set(reads.flat()).size).toBe(65);
+    expect(page.more).toBe(true);
+  });
+
+  test('reads only admitted mirrors, in bounded groups, and restores feed and chunk order', async () => {
+    const bodies = new Map<string, string>();
+    for (let i = 0; i < 11; i++) {
+      const text = String(i).padStart(8192, 'x');
+      bodies.set(await createSeeded(storedDocumentPath(`doc-${i}.md`), text), text);
+    }
+    clock += 30_000;
+    await new SearchProjection(db, brainId, { jobsPerAlarm: bodies.size }).alarm();
+    const ids = [...bodies.keys()].sort();
+    const split = ids[0];
+    await db.transaction((tx) => {
+      tx.query('UPDATE doc_md_heads SET chunk_count = 2 WHERE doc_id = ?', [split]);
+      tx.query(
+        `INSERT INTO doc_md_chunks(doc_id, chunk_index, md_text, overlap)
+         SELECT doc_id, 1, substr(md_text, 4097), 'boundary' FROM doc_md_chunks WHERE doc_id = ?`,
+        [split],
+      );
+      tx.query(
+        'UPDATE doc_md_chunks SET md_text = substr(md_text, 1, 4096) WHERE doc_id = ? AND chunk_index = 0',
+        [split],
+      );
+    });
+    await enableAndBackfill();
+    const { page, reads } = await measuredPull({ maxBytes: 9 * 8192 });
+    expect(page.bodyBytes).toBe(9 * 8192);
+    expect(page.more).toBe(true);
+    expect(page.entries.map((entry) => entry.id)).toEqual(ids.slice(0, 9));
+    expect(reads).toEqual([ids.slice(0, 7), [ids[7]], [ids[8]]]);
+    for (const entry of page.entries) {
+      if (entry.kind !== 'doc' || entry.removed || !entry.mirror)
+        throw new Error('expected a body');
+      expect(entry.mirror.chunks.map((chunk) => chunk.mdText).join('')).toBe(bodies.get(entry.id));
+      if (entry.id === split)
+        expect(entry.mirror.chunks[1]).toMatchObject({ index: 1, overlap: 'boundary' });
+    }
+  });
+
   test('the entry limit ends a page and the next pull continues after it', async () => {
     for (const path of ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'])
       await storage.docRegistry.create(storedDocumentPath(path));
