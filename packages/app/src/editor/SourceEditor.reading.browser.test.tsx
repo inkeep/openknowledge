@@ -140,7 +140,9 @@ test('table rows start where prose starts and go on further in, and wrapped code
   expect(two).toBeGreaterThan(prose + 5);
   expect(six).toBeCloseTo(prose + 3 * ((two ?? 0) - prose), 0);
   expect(wrappedRowLeft(lineOf(view, '| Halibut'))).toBeCloseTo(two ?? 0, 0);
-  expect(view.contentDOM.querySelector('.cm-wiki-link')?.textContent).toBe('[[Page]]');
+  await expect
+    .poll(() => view.contentDOM.querySelector('.cm-wiki-link')?.textContent)
+    .toBe('[[Page]]');
 });
 
 test('a line of right-to-left text reads from the right between left-to-right lines', async () => {

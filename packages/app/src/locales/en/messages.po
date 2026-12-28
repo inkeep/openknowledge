@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "A .zip or .skill archive."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "A bar chart whose series colors track the OpenKnowledge chart palette."
+
 msgid "A block of code in a monospace font."
 msgstr "A block of code in a monospace font."
 
@@ -2258,6 +2261,9 @@ msgstr "A reviewed file couldn't be read on this device. Restore access. Folder 
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "A row of metric cards on themed card surfaces."
 
 msgid "A saved theme already uses this name."
 msgstr "A saved theme already uses this name."
@@ -2925,6 +2931,9 @@ msgstr "An earlier access change to a brain in it needs a fix first, so it can't
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "An inline SVG progress ring drawn with theme tokens."
 
 msgid "an invitation"
 msgstr "an invitation"

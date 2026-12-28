@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "ایک .zip یا .skill آرکائیو۔"
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "بار چارٹ جس کے رنگ OpenKnowledge کے چارٹ پیلیٹ کے مطابق بدلتے ہیں۔"
+
 msgid "A block of code in a monospace font."
 msgstr "مونو اسپیس فونٹ میں کوڈ کا ایک بلاک۔"
 
@@ -2258,6 +2261,9 @@ msgstr "اس ڈیوائس پر نظرثانی شدہ فائل پڑھی نہیں 
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "جائزے کی کوئی فائل خارج ہے یا اسے محفوظ طریقے سے جانچا نہیں جا سکتا۔ نظر انداز کرنے کے قواعد اور فائل تک رسائی جانچیں، پھر دوبارہ کوشش کریں۔ اس بیچ کی کوئی تبدیلی لاگو نہیں ہوئی۔"
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "تھیم کے پس منظر کے ساتھ اعداد و شمار کے کارڈز کی ایک قطار۔"
 
 msgid "A saved theme already uses this name."
 msgstr "اس نام کی ایک محفوظ شدہ تھیم پہلے سے موجود ہے۔"
@@ -2925,6 +2931,9 @@ msgstr "اس کے کسی دماغ تک رسائی کی ایک پچھلی تبد�
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "{appName} کا پچھلا ورژن ابھی بھی چل رہا ہے، اس لیے اس کمپیوٹر کے دماغ، تبصرے اور تاریخ ابھی اس ورژن میں منتقل نہیں ہو سکتے۔ کچھ بھی منتقل نہیں کیا گیا۔ {appName} استعمال کرنے والے AI ٹولز بند کریں، {appName} کی ہر دوسری کاپی بند کریں، پھر {appName} دوبارہ کھولیں۔ ابھی بھی چل رہا ہے:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "تھیم کے متغیرات سے بنایا گیا ان لائن SVG دائرہ جو پیش رفت دکھاتا ہے۔"
 
 msgid "an invitation"
 msgstr "ایک دعوت"

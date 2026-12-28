@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "一個 .zip 或 .skill 封存檔。"
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "長條圖，各數列的顏色會隨 OpenKnowledge 的圖表色盤變化。"
+
 msgid "A block of code in a monospace font."
 msgstr "使用等寬字型的程式碼區塊。"
 
@@ -2258,6 +2261,9 @@ msgstr "無法在這部裝置上讀取已檢閱的檔案。請還原存取權限
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "待審閱的檔案已被排除，或無法安全檢查。請檢查忽略規則和檔案存取權限，然後重試。此批次中的變更均未套用。"
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "一列套用主題背景色的統計卡片。"
 
 msgid "A saved theme already uses this name."
 msgstr "已有已儲存的主題使用這個名稱。"
@@ -2925,6 +2931,9 @@ msgstr "其中一個大腦先前的存取權變更需要先修正，因此無法
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "舊版本的 {appName} 仍在執行，因此這部電腦上的大腦、註解和紀錄暫時無法移至此版本。未移動任何內容。請關閉使用 {appName} 的 AI 工具，結束其他所有 {appName} 副本，然後重新開啟 {appName}。仍在執行："
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "以主題變數繪製的行內 SVG 進度環。"
 
 msgid "an invitation"
 msgstr "一項邀請"

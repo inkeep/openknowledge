@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr ".zip 또는 .skill 아카이브입니다."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "OpenKnowledge 차트 팔레트에 따라 색상이 바뀌는 막대 차트입니다."
+
 msgid "A block of code in a monospace font."
 msgstr "고정폭 글꼴로 표시되는 코드 블록입니다."
 
@@ -2258,6 +2261,9 @@ msgstr "이 기기에서 검토한 파일을 읽을 수 없습니다. 접근 권
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "검토한 파일이 제외되었거나 안전하게 확인할 수 없습니다. 제외 규칙과 파일 접근 권한을 확인한 후 다시 시도하세요. 이 일괄 작업의 변경 사항은 적용되지 않았습니다."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "테마의 배경색을 적용한 통계 카드 한 줄입니다."
 
 msgid "A saved theme already uses this name."
 msgstr "이미 이 이름을 사용하는 저장된 테마가 있습니다."
@@ -2925,6 +2931,9 @@ msgstr "이 워크스페이스의 브레인에 대한 이전 액세스 변경을
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "이전 버전의 {appName}이(가) 아직 실행 중이어서 이 컴퓨터의 브레인, 댓글, 기록을 아직 이 버전으로 옮길 수 없습니다. 아무것도 옮기지 않았습니다. {appName}을(를) 사용하는 AI 도구를 닫고, 다른 {appName}을(를) 모두 종료한 다음, {appName}을(를) 다시 여세요. 아직 실행 중:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "테마 변수로 그린 인라인 SVG 진행률 링입니다."
 
 msgid "an invitation"
 msgstr "초대"

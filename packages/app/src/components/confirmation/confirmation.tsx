@@ -310,6 +310,7 @@ export function ConfirmationDialogContent({
         </ConfirmationCancel>
         <ConfirmationAction
           available={available}
+          focusableWhenUnavailable
           pending={pending}
           label={action}
           pendingLabel={pendingLabel}

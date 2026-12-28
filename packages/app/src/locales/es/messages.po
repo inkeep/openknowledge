@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "Un archivo .zip o .skill."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "Gráfico de barras con la paleta de colores de OpenKnowledge."
+
 msgid "A block of code in a monospace font."
 msgstr "Un bloque de código con fuente monoespaciada."
 
@@ -2258,6 +2261,9 @@ msgstr "No se ha podido leer un archivo revisado en este dispositivo. Restablece
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "Un archivo de la revisión está excluido o no se puede comprobar de forma segura. Comprueba las reglas de exclusión y el acceso a los archivos e inténtalo de nuevo. No se aplicó ningún cambio de este lote."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "Una fila de tarjetas de métricas con el fondo del tema."
 
 msgid "A saved theme already uses this name."
 msgstr "Ya existe un tema guardado con este nombre."
@@ -2925,6 +2931,9 @@ msgstr "Un cambio de acceso anterior en uno de sus cerebros necesita una correcc
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Todavía se está ejecutando una versión anterior de {appName}, así que los cerebros, comentarios e historial de este equipo aún no pueden pasar a esta versión. No se movió nada. Cierra las herramientas de IA que usan {appName}, sal de cualquier otra copia de {appName} y vuelve a abrir {appName}. Todavía en ejecución:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "Anillo de progreso en SVG integrado que usa las variables del tema."
 
 msgid "an invitation"
 msgstr "una invitación"

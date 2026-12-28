@@ -19,18 +19,26 @@ vi.mock(import('@/lib/document-versions-client'), async (load) => ({
 
 beforeEach(() => resetLinkValidationPolicyForTest());
 
-async function headingsSuggestedFor(doc: string): Promise<string[]> {
+async function headingsSuggestedFor(doc: string, pos = doc.length): Promise<string[]> {
   const state = EditorState.create({
     doc,
     extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
   });
-  const context = new CompletionContext(state, doc.length, false);
-  const sources = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
+  const context = new CompletionContext(state, pos, false);
+  const sources = state.languageDataAt<CompletionSource>('autocomplete', pos);
   const results = await Promise.all(sources.map((source) => source(context)));
   return results.flatMap((result) => result?.options.map(({ label }) => label) ?? []);
 }
 
 describe('heading suggestions in the source editor', () => {
+  test.each(['~~~\n[[guide#\n~~~', 'See `[[guide#` here'])(
+    'does not offer a heading inside code in %s',
+    async (doc) => {
+      headingsRead.mockResolvedValue([{ text: 'Intro', slug: 'intro', level: 2 }]);
+      expect(await headingsSuggestedFor(doc, doc.indexOf('#') + 1)).toEqual([]);
+    },
+  );
+
   test('come back with the next letter after a read that failed', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     headingsRead.mockRejectedValueOnce(new Error('offline'));
@@ -119,6 +127,8 @@ describe('source decoration target extraction', () => {
   const known = lookup.folderPaths;
 
   test.each([
+    'https://example.org/',
+    'https://example.org/docs#intro|Read more',
     'SomePage',
     'SOMEPAGE',
     'SomePage#heading',

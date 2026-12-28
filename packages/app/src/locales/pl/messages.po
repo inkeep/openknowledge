@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "Archiwum .zip lub .skill."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "Wykres słupkowy w kolorach z palety wykresów OpenKnowledge."
+
 msgid "A block of code in a monospace font."
 msgstr "Blok kodu zapisany czcionką o stałej szerokości."
 
@@ -2258,6 +2261,9 @@ msgstr "Nie udało się odczytać sprawdzonego pliku na tym urządzeniu. Przywr�
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "Plik objęty przeglądem jest wykluczony lub nie można go bezpiecznie sprawdzić. Sprawdź reguły ignorowania i dostęp do plików, a następnie spróbuj ponownie. Nie zastosowano żadnych zmian z tej partii."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "Rząd kart statystyk z tłem dopasowanym do motywu."
 
 msgid "A saved theme already uses this name."
 msgstr "Zapisany motyw już używa tej nazwy."
@@ -2925,6 +2931,9 @@ msgstr "Wcześniejsza zmiana dostępu do jednego z jego mózgów wymaga najpierw
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Wcześniejsza wersja {appName} nadal działa, więc mózgi, komentarze i historia na tym komputerze nie mogą jeszcze przejść do tej wersji. Nic nie zostało przeniesione. Zamknij narzędzia AI, które używają {appName}, zakończ każdą inną kopię {appName}, a potem ponownie otwórz {appName}. Nadal działa:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "Osadzony pierścień postępu SVG narysowany przy użyciu zmiennych motywu."
 
 msgid "an invitation"
 msgstr "zaproszenie"

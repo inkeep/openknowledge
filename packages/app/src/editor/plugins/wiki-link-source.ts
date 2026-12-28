@@ -1,6 +1,7 @@
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { markdownLanguage } from '@codemirror/lang-markdown';
-import { type Extension, RangeSetBuilder } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { type EditorState, type Extension, RangeSetBuilder } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -9,6 +10,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import {
@@ -34,6 +36,7 @@ import {
   pageItemsOf,
   type WikiLinkContext,
 } from '../extensions/wiki-link-suggestion';
+import { frontmatterFenceLines } from '../frontmatter-fence-lines';
 import {
   currentLinkSourcePath,
   openHashHrefInNewTab,
@@ -101,7 +104,22 @@ async function getHeadings(target: string): Promise<HeadingEntry[]> {
   }
 }
 
-const WIKI_LINK_RE = /\[\[[^\]]*?\]\]/g;
+const WIKI_LINK_RE = /\[\[[^[\]\n]*\]\]/g;
+const literalNodes = new Set(['InlineCode', 'FencedCode', 'Escape']);
+
+function wikiLinkAllowed(state: EditorState) {
+  const tree = syntaxTree(state);
+  const bodyStart = frontmatterFenceLines(state.doc)?.close.to ?? 0;
+  return (pos: number) => {
+    if (pos >= tree.length) return false;
+    const cursor = tree.resolve(pos, 1).cursor();
+    do {
+      if (literalNodes.has(cursor.name) && cursor.from >= bodyStart) return false;
+    } while (cursor.parent());
+    return true;
+  };
+}
+
 const wikiLinkMark = Decoration.mark({ class: 'cm-wiki-link' });
 const wikiLinkBrokenMark = Decoration.mark({
   class: 'cm-wiki-link cm-wiki-link-broken',
@@ -163,7 +181,7 @@ export function wikiLinkSourceClass(
   }
   let targetResolved = resolved.get(target);
   if (target && targetResolved === undefined) {
-    targetResolved = isResolvedWikiLinkTarget(target, lookup);
+    targetResolved = isExternalWikiTarget(target) || isResolvedWikiLinkTarget(target, lookup);
     resolved.set(target, targetResolved);
   }
   return target &&
@@ -178,15 +196,14 @@ function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null
   const builder = new RangeSetBuilder<Decoration>();
   const list = lookup?.confirmed === false ? null : lookup;
 
+  const allowed = wikiLinkAllowed(view.state);
   for (const { from, to } of view.visibleRanges) {
     const text = view.state.doc.sliceString(from, to);
-    WIKI_LINK_RE.lastIndex = 0;
-    let m = WIKI_LINK_RE.exec(text);
-    while (m !== null) {
+    for (const m of text.matchAll(WIKI_LINK_RE)) {
+      if (!allowed(from + m.index)) continue;
       const className = wikiLinkSourceClass(m[0].slice(2, -2), list, list?.folderPaths);
       const mark = className.includes('cm-wiki-link-broken') ? wikiLinkBrokenMark : wikiLinkMark;
       builder.add(from + m.index, from + m.index + m[0].length, mark);
-      m = WIKI_LINK_RE.exec(text);
     }
   }
   return builder.finish();
@@ -209,6 +226,7 @@ const wikiLinkDecorations = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
+        syntaxTree(update.startState) !== syntaxTree(update.state) ||
         this.cacheAtBuild !== cache ||
         this.validationVisibleAtBuild !== validationVisible
       ) {
@@ -224,7 +242,7 @@ const wikiLinkDecorations = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
-const WIKI_LINK_FULL_RE = /\[\[([^[\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g;
+const WIKI_LINK_FULL_RE = /\[\[([^[\]|#]+?)(?:#([^[\]|]+?))?(?:\|([^[\]]+?))?\]\]/g;
 
 const wikiLinkClickHandler = EditorView.domEventHandlers({
   mousedown(event: MouseEvent, view: EditorView) {
@@ -239,6 +257,7 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
       const start = line.from + m.index;
       const end = start + m[0].length;
       if (pos >= start && pos <= end) {
+        if (!wikiLinkAllowed(view.state)(start)) return false;
         const target = m[1]?.trim();
         const anchor = m[2]?.trim() || null;
         if (target) {
@@ -296,16 +315,17 @@ function replaceTypedLink(
   });
 }
 
+function wikiLinkQuery(state: EditorState, pos: number) {
+  const match = state.sliceDoc(state.doc.lineAt(pos).from, pos).match(/\[\[([^[\]]*)$/);
+  return match && wikiLinkAllowed(state)(pos - match[0].length) ? match[1] : null;
+}
+
 async function wikiLinkCompletionSource(
   context: CompletionContext,
   currentPath: string | null,
 ): Promise<CompletionResult | null> {
-  const textBefore = context.state.doc.sliceString(0, context.pos);
-
-  const match = textBefore.match(/\[\[([^\]]*)$/);
-  if (!match) return null;
-
-  const query = match[1];
+  const query = wikiLinkQuery(context.state, context.pos);
+  if (query === null) return null;
   const triggerPos = context.pos - query.length;
   const hashIdx = query.indexOf('#');
 

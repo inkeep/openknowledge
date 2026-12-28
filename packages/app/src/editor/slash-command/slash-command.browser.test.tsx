@@ -146,19 +146,33 @@ test.each([
   ['es', 'emb', 'Contenido incrustado'],
   ['es', 'align block', 'Bloque de alineación'],
   ['es', 'bloque de alineación', 'Bloque de alineación'],
-  ['es', 'gráfico', 'Gráfico'],
-  ['es', 'stat cards', 'Tarjetas de estadísticas'],
+  ['es', 'gráfico', 'Gráfico', 'Gráfico de barras con la paleta de colores de OpenKnowledge.'],
+  [
+    'es',
+    'stat cards',
+    'Tarjetas de estadísticas',
+    'Una fila de tarjetas de métricas con el fondo del tema.',
+  ],
+  [
+    'es',
+    'svg',
+    'SVG personalizado',
+    'Anillo de progreso en SVG integrado que usa las variables del tema.',
+  ],
   ['es', 'heading 2', 'Encabezado 2'],
   ['es', 'code block', 'Bloque de código'],
   ['fr', "bloc d'alignement", 'Bloc d’alignement'],
-] as const)('in %s, /%s selects %s', async (locale, query, label) => {
+] as const)('in %s, /%s selects %s', async (locale, query, label, description?: string) => {
   onTestFinished(() => dynamicActivate('en'));
   await dynamicActivate(locale);
   await openPage();
 
   await userEvent.keyboard(`/${query}`);
 
-  await expect.element(page.getByRole('option', { selected: true })).toHaveAccessibleName(label);
+  const selected = page.getByRole('option', { selected: true });
+  await expect.element(selected).toHaveAccessibleName(label);
+  if (description !== undefined)
+    expect(selected.element()).toHaveAccessibleDescription(description);
 });
 
 test('a command picked with Enter, Tab or the mouse replaces what was typed for it', async () => {

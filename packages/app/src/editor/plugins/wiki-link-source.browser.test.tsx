@@ -1,5 +1,6 @@
 import { CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { forceParsing } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type {
@@ -59,7 +60,10 @@ function cmdClickInside(
   document.body.appendChild(parent);
   const view = new EditorView({
     parent,
-    state: EditorState.create({ doc: source, extensions: [createWikiLinkSourceExtension(NOTE)] }),
+    state: EditorState.create({
+      doc: source,
+      extensions: [markdown(), createWikiLinkSourceExtension(NOTE)],
+    }),
   });
   views.push(view);
   const coords = view.coordsAtPos(offset);
@@ -80,7 +84,10 @@ async function cmdDoubleClickInside(source: string, offset: number): Promise<voi
   document.body.appendChild(parent);
   const view = new EditorView({
     parent,
-    state: EditorState.create({ doc: source, extensions: [createWikiLinkSourceExtension(NOTE)] }),
+    state: EditorState.create({
+      doc: source,
+      extensions: [markdown(), createWikiLinkSourceExtension(NOTE)],
+    }),
   });
   views.push(view);
   const line = view.contentDOM.querySelector<HTMLElement>('.cm-line');
@@ -238,6 +245,93 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a browser single-file ses
   });
 });
 
+function markedLinks(view: EditorView) {
+  return [...view.contentDOM.querySelectorAll('.cm-wiki-link')].map((n) => n.textContent);
+}
+
+test('links in code get no marks, including after adding and removing a fence', async () => {
+  const doc = `---
+related: "[[property]]"
+---
+
+See \`[[example]]\` and [[guide]].
+
+\`\`\`bash
+if [[ -s log ]]; then
+\`\`\`
+
+<Tabs>
+  <Tab label="Route">
+
+    See [[tab]]
+
+  </Tab>
+</Tabs>
+
+%% [[note]] %%
+
+<span>[[html]]</span>
+
+\\[[escaped]] and \`[[\` before [[last]]`;
+  const view = new EditorView({
+    parent: document.body,
+    doc,
+    extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
+  });
+  views.push(view);
+  const links = '[[property]] [[guide]] [[tab]] [[note]] [[html]] [[last]]'.split(' ');
+  await expect.poll(() => markedLinks(view)).toEqual(links);
+  const from = doc.indexOf('See');
+  view.dispatch({ changes: { from, insert: '~~~\n' } });
+  await expect.poll(() => markedLinks(view)).toEqual(['[[property]]']);
+  view.dispatch({ changes: { from, to: from + 4 } });
+  await expect.poll(() => markedLinks(view)).toEqual(links);
+});
+
+test('a fence left open in a property leaves the links of the page alone', async () => {
+  const view = new EditorView({
+    parent: document.body,
+    doc: '---\nexample: |\n  ~~~\n---\n\nSee [[guide]]',
+    extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
+  });
+  views.push(view);
+  await expect.poll(() => markedLinks(view)).toEqual(['[[guide]]']);
+});
+
+test('a partial parse leaves code plain and fills in the link when parsing catches up', async () => {
+  const view = new EditorView({
+    parent: document.body,
+    doc: `${'x'.repeat(3200)}\n\n~~~\n[[example]]\n~~~\n[[guide]]`,
+    extensions: [markdown(), createWikiLinkSourceExtension()],
+  });
+  views.push(view);
+  expect(markedLinks(view)).toEqual([]);
+  const marksOnceParsed = () => {
+    forceParsing(view);
+    return markedLinks(view);
+  };
+  await expect.poll(marksOnceParsed).toEqual(['[[guide]]']);
+});
+
+test.each([
+  ['`[[https://example.org/]]`', 'metaKey'],
+  ['~~~\n[[guide]]\n~~~', 'ctrlKey'],
+  ['[[https://example.org/|see `[[guide]]`', 'metaKey'],
+] as const)('%s stays in the editor on a modifier click', (source, modifier) => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  publishListedDocuments([]);
+  onTestFinished(() => __resetPageListCacheForTests());
+  cmdClickInside(source, source.lastIndexOf('[[') + 4, modifier);
+  expect(open).not.toHaveBeenCalled();
+});
+
+async function pagesSuggestedAt(state: EditorState, pos: number): Promise<string[]> {
+  const context = new CompletionContext(state, pos, false);
+  const sources = state.languageDataAt<CompletionSource>('autocomplete', pos);
+  const results = await Promise.all(sources.map((source) => source(context)));
+  return results.flatMap((result) => result?.options.map((item) => item.label) ?? []);
+}
+
 test('wiki link marks and suggestions follow the file list, and the marks go when link checks are turned off', async () => {
   switchBrainScope({ brainPath: null });
   onTestFinished(() => {
@@ -274,14 +368,13 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   const previous = latestDocumentListRequest();
   requestPageListRefresh();
   await expect.poll(latestDocumentListRequest).toBeGreaterThan(previous);
-  const { state } = view;
-  const context = new CompletionContext(state, state.doc.length, false);
-  const sources = state.languageDataAt<CompletionSource>('autocomplete', context.pos);
-  const suggestions = Promise.all(sources.map((source) => source(context)));
+  const suggestions = pagesSuggestedAt(view.state, view.state.doc.length);
   listing.resolve(filePageAnswer([documentItem('ghost.md'), track]));
-  expect(
-    (await suggestions).flatMap((result) => result?.options.map((item) => item.label) ?? []),
-  ).toEqual(['ghost']);
+  expect(await suggestions).toEqual(['ghost']);
+  const script = view.state.update({
+    changes: { from: 0, to: view.state.doc.length, insert: '~~~\nif [[gh\n~~~' },
+  }).state;
+  expect(await pagesSuggestedAt(script, script.doc.toString().indexOf('gh') + 2)).toEqual([]);
   await expect.poll(() => linksWith('.cm-wiki-link-broken')).toEqual(['[[packing-list]]']);
 
   setLinkValidationVisible(false);
@@ -317,4 +410,17 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
     expect(window.location.hash).toBe(NOTE_HASH);
     expect(desktop.requests.openLink).toEqual([]);
   });
+
+  test.each(['Type `[[page#` or see [[guide]]', '[[packing-list|see [[guide]]'])(
+    'the link behind an unfinished one opens its own page in %s',
+    (source) => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      publishListedDocuments([]);
+      onTestFinished(() => __resetPageListCacheForTests());
+
+      cmdClickInside(source, source.indexOf('guide') + 1);
+
+      expect(open).toHaveBeenLastCalledWith('#/guide.md', '_blank', 'noopener,noreferrer');
+    },
+  );
 });

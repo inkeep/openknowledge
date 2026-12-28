@@ -2127,11 +2127,17 @@ describe('Brain People and access', () => {
     if (state === undefined) throw new Error('Expected the Docs brain');
     state.roleRevisions.set(ALEX.userId, 2);
     state.people = [{ ...ALEX, role: 'viewer' }];
-    await h.user.click(within(dialog).getByRole('button', { name: 'Make Owner' }));
+    const confirm = within(dialog).getByRole('button', { name: 'Make Owner' });
+    await expect
+      .element(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }))
+      .toHaveFocus();
+    await h.user.keyboard('{Tab}{Enter}');
     expect((await within(dialog).findByRole('alert')).textContent).toBe(
       'Who has access changed. Check the list and try again.',
     );
-    expect(within(dialog).getByRole('button', { name: 'Make Owner' })).toBeDisabled();
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveFocus();
+    await h.user.keyboard('{Enter}');
     expect(sent(h.fake, 'brains.members.update').map(({ body }) => body)).toEqual([
       { role: 'owner', ifMatch: '"role-1"' },
     ]);

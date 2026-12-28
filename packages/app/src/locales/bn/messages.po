@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "একটি .zip বা .skill আর্কাইভ।"
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "OpenKnowledge-এর চার্ট প্যালেটের রং ব্যবহার করে এমন একটি বার চার্ট।"
+
 msgid "A block of code in a monospace font."
 msgstr "মনোস্পেস ফন্টে লেখা কোডের একটি ব্লক।"
 
@@ -2258,6 +2261,9 @@ msgstr "এই ডিভাইসে পর্যালোচিত একটি
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "পর্যালোচনার কোনো ফাইল বাদ দেওয়া হয়েছে বা নিরাপদে পরীক্ষা করা যাচ্ছে না। উপেক্ষার নিয়ম ও ফাইলে প্রবেশের অনুমতি পরীক্ষা করুন, তারপর আবার চেষ্টা করুন। এই ব্যাচের কোনো পরিবর্তন প্রয়োগ করা হয়নি।"
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "থিমের পটভূমি সহ এক সারি পরিসংখ্যান কার্ড।"
 
 msgid "A saved theme already uses this name."
 msgstr "এই নামে ইতিমধ্যেই একটি সংরক্ষিত থিম আছে।"
@@ -2925,6 +2931,9 @@ msgstr "এর কোনো ব্রেইনে আগের একটি অ�
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "{appName}-এর একটি আগের সংস্করণ এখনও চলছে, তাই এই কম্পিউটারের ব্রেইন, মন্তব্য ও ইতিহাস এখনও এই সংস্করণে সরানো যাচ্ছে না। কিছুই সরানো হয়নি। যেসব AI টুল {appName} ব্যবহার করে সেগুলো বন্ধ করুন, {appName}-এর অন্য সব কপি বন্ধ করুন, তারপর {appName} আবার খুলুন। এখনও চলছে:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "থিমের ভেরিয়েবল দিয়ে আঁকা ইনলাইন SVG অগ্রগতি বলয়।"
 
 msgid "an invitation"
 msgstr "একটি আমন্ত্রণ"

@@ -1,7 +1,6 @@
 export interface PreviewEmbedStarter {
   readonly id: 'chart' | 'stat-cards' | 'custom-svg';
   readonly title: string;
-  readonly description: string;
   readonly html: string;
 }
 
@@ -64,19 +63,16 @@ export const PREVIEW_EMBED_STARTERS: readonly PreviewEmbedStarter[] = [
   {
     id: 'chart',
     title: 'Chart',
-    description: 'A bar chart whose series colors track the OpenKnowledge chart palette.',
     html: CHART_HTML,
   },
   {
     id: 'stat-cards',
     title: 'Stat cards',
-    description: 'A row of metric cards on themed card surfaces.',
     html: STAT_CARDS_HTML,
   },
   {
     id: 'custom-svg',
     title: 'Custom SVG',
-    description: 'An inline SVG progress ring drawn with theme tokens.',
     html: CUSTOM_SVG_HTML,
   },
 ];

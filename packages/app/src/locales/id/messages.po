@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "Arsip .zip atau .skill."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "Bagan batang yang mengikuti palet warna bagan OpenKnowledge."
+
 msgid "A block of code in a monospace font."
 msgstr "Blok kode dengan fon monospace."
 
@@ -2258,6 +2261,9 @@ msgstr "File yang ditinjau tidak dapat dibaca di perangkat ini. Pulihkan akses. 
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "File yang ditinjau dikecualikan atau tidak dapat diperiksa dengan aman. Periksa aturan pengecualian dan akses file, lalu coba lagi. Tidak ada perubahan dalam kumpulan ini yang diterapkan."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "Deretan kartu statistik dengan latar sesuai tema."
 
 msgid "A saved theme already uses this name."
 msgstr "Tema tersimpan lain sudah menggunakan nama ini."
@@ -2925,6 +2931,9 @@ msgstr "Perubahan akses sebelumnya pada salah satu otaknya perlu diperbaiki dulu
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Versi {appName} yang lebih lama masih berjalan, jadi otak, komentar, dan riwayat di komputer ini belum dapat dipindahkan ke versi ini. Tidak ada yang dipindahkan. Tutup alat AI yang menggunakan {appName}, keluar dari salinan {appName} lainnya, lalu buka {appName} lagi. Masih berjalan:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "Cincin progres SVG sebaris yang digambar dengan variabel tema."
 
 msgid "an invitation"
 msgstr "undangan"

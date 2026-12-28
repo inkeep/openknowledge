@@ -2022,6 +2022,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "أرشيف بصيغة .zip أو .skill."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "مخطط شريطي تتبع ألوانه لوحة ألوان المخططات في OpenKnowledge."
+
 msgid "A block of code in a monospace font."
 msgstr "كتلة من الشيفرة بخط ثابت العرض."
 
@@ -2258,6 +2261,9 @@ msgstr "تعذرت قراءة ملف تمت مراجعته على هذا الج�
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "أحد الملفات قيد المراجعة مستبعد أو لا يمكن التحقق منه بأمان. تحقق من قواعد التجاهل وصلاحية الوصول إلى الملفات، ثم حاول مجددًا. لم يُطبَّق أي تغيير من هذه الدفعة."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "صف من بطاقات المقاييس بخلفية تتوافق مع السمة."
 
 msgid "A saved theme already uses this name."
 msgstr "توجد سمة محفوظة بهذا الاسم بالفعل."
@@ -2925,6 +2931,9 @@ msgstr "يحتاج تغيير سابق في الوصول إلى أحد أدمغ�
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "لا يزال إصدار سابق من {appName} قيد التشغيل، لذا لا يمكن نقل الأدمغة والتعليقات والسجل على هذا الكمبيوتر إلى هذا الإصدار بعد. لم يُنقل أي شيء. أغلق أدوات الذكاء الاصطناعي التي تستخدم {appName}، وأنهِ أي نسخة أخرى من {appName}، ثم افتح {appName} مرة أخرى. ما زال قيد التشغيل:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "حلقة تقدم بتنسيق SVG مضمّن تستخدم متغيرات السمة."
 
 msgid "an invitation"
 msgstr "دعوة"

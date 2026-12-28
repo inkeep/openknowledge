@@ -26,6 +26,7 @@ const BLANK_HTML_BODY = `<div style="padding:20px;font-family:system-ui,sans-ser
 
 interface StarterUi {
   label: MessageDescriptor;
+  description: MessageDescriptor;
   icon: SlashCommandItem['icon'];
   aliases: string[];
   render: () => ReactNode;
@@ -34,6 +35,7 @@ interface StarterUi {
 const STARTER_UI: Record<PreviewEmbedStarter['id'], StarterUi> = {
   chart: {
     label: msg`Chart`,
+    description: msg`A bar chart whose series colors track the OpenKnowledge chart palette.`,
     icon: BarChart3,
     aliases: ['chart', 'bar', 'graph', 'plot', 'viz', 'data', 'embed', 'preview'],
     render: () => (
@@ -48,6 +50,7 @@ const STARTER_UI: Record<PreviewEmbedStarter['id'], StarterUi> = {
   },
   'stat-cards': {
     label: msg`Stat cards`,
+    description: msg`A row of metric cards on themed card surfaces.`,
     icon: LayoutGrid,
     aliases: ['stat', 'stats', 'metric', 'metrics', 'cards', 'kpi', 'embed', 'preview'],
     render: () => (
@@ -67,6 +70,7 @@ const STARTER_UI: Record<PreviewEmbedStarter['id'], StarterUi> = {
   },
   'custom-svg': {
     label: msg`Custom SVG`,
+    description: msg`An inline SVG progress ring drawn with theme tokens.`,
     icon: Shapes,
     aliases: ['svg', 'vector', 'graphic', 'illustration', 'ring', 'embed', 'preview'],
     render: () => (
@@ -137,6 +141,7 @@ function getBlankHtmlEmbedItem(): SlashCommandItem {
 export function getEmbedStarterItems(): SlashCommandItem[] {
   const starters = PREVIEW_EMBED_STARTERS.map((starter): SlashCommandItem => {
     const ui = STARTER_UI[starter.id];
+    const description = t(ui.description);
     return {
       name: `embed-starter-${starter.id}`,
       label: t(ui.label),
@@ -145,9 +150,9 @@ export function getEmbedStarterItems(): SlashCommandItem[] {
       category: 'embed',
       command: ({ chain }) => insertHtmlPreview(chain, starter.html),
       aliases: ui.aliases,
-      description: starter.description,
+      description,
       preview: {
-        description: starter.description,
+        description,
         render: ui.render,
       },
     };

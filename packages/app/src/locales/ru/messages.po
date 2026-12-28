@@ -2024,6 +2024,9 @@ msgstr "0/0"
 msgid "A .zip or .skill archive."
 msgstr "Архив .zip или .skill."
 
+msgid "A bar chart whose series colors track the OpenKnowledge chart palette."
+msgstr "Столбчатая диаграмма в цветах палитры диаграмм OpenKnowledge."
+
 msgid "A block of code in a monospace font."
 msgstr "Блок кода моноширинным шрифтом."
 
@@ -2260,6 +2263,9 @@ msgstr "Не удалось прочитать проверенный файл �
 
 msgid "A reviewed file is excluded or can't be checked safely. Check the ignore rules and file access, then try again. Nothing in this batch was applied."
 msgstr "Проверенный файл исключён или его не удаётся безопасно проверить. Проверьте правила игнорирования и доступ к файлам и повторите попытку. Изменения из этого пакета не применены."
+
+msgid "A row of metric cards on themed card surfaces."
+msgstr "Ряд карточек с показателями на фоне, заданном темой."
 
 msgid "A saved theme already uses this name."
 msgstr "Сохранённая тема с таким названием уже существует."
@@ -2927,6 +2933,9 @@ msgstr "Сначала нужно устранить проблему с пре�
 
 msgid "An earlier version of {appName} is still running, so the brains, comments and history on this computer can’t move to this version yet. Nothing was moved. Close the AI tools that use {appName}, quit every other copy of {appName}, then open {appName} again. Still running:"
 msgstr "Предыдущая версия {appName} всё ещё работает, поэтому мозги, комментарии и история на этом компьютере пока не могут перейти на эту версию. Ничего не перемещено. Закройте инструменты ИИ, которые используют {appName}, завершите все другие копии {appName} и снова откройте {appName}. Всё ещё работает:"
+
+msgid "An inline SVG progress ring drawn with theme tokens."
+msgstr "Встроенное кольцо прогресса в формате SVG с переменными темы."
 
 msgid "an invitation"
 msgstr "приглашение"
