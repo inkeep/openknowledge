@@ -1,3 +1,4 @@
+import { useOpeningQuery } from '@/components/PaletteOpening';
 import { useOpenSettings } from '@/lib/use-settings-route';
 
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
@@ -578,7 +579,8 @@ function CommandPaletteBody({
   const fileOps = useFileOpsCapabilities();
   const fileOpsWaitForSetup = useFileOpsWaitForSetup();
   const { canEdit } = useDocumentAccess();
-  const [query, setQuery] = useState('');
+  const openingQuery = useOpeningQuery();
+  const [query, setQuery] = useState(openingQuery ?? '');
   const [settingsCount, setSettingsCount] = useState(0);
   const [settingsEngaged, setSettingsEngaged] = useState(false);
   const [searchOfflineError, setSearchOfflineError] = useState<unknown>(null);
@@ -1501,6 +1503,7 @@ function CommandPaletteBody({
       contentAttributes={{ 'data-bug-report-launcher': '' }}
     >
       <CommandInput
+        autoFocus={openingQuery !== null}
         ref={inputRef}
         onKeyDown={(event) => {
           if (KEYS_THAT_NEED_CURRENT_ROWS.has(event.key) && deferredQuery !== query) {

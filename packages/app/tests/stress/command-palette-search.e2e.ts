@@ -99,3 +99,83 @@ test('search opens the exact page whose text matches, reopens it from recents af
   await palette.getByTestId(`command-palette-mention-doc-${alexPages[3]}`).click();
   await expect(page).toHaveURL((url) => url.hash === `#/${alexPages[3]}`);
 });
+
+async function holdSearchModule(page: Page) {
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route('**/CommandPalette.tsx*', async (route) => {
+    loading.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  return { loading: loading.promise, release: release.resolve };
+}
+
+test('typing while search loads leaves the page alone and keeps the whole query', async ({
+  page,
+  api,
+}) => {
+  const name = `schedule-${randomUUID()}.md`;
+  const sentence = 'Depart at noon.';
+  const target = `City café-${randomUUID()}.md`;
+  await api.seedDocs([
+    { name, markdown: sentence },
+    { name: target, markdown: '# Menu' },
+  ]);
+  const { loading, release } = await holdSearchModule(page);
+  await page.goto(`/#/${name}`);
+  const editor = page.getByRole('textbox', { name: 'Page content' });
+  await editor.getByText(sentence).click();
+  await expect(editor).toBeFocused();
+  const focusReturns = await editor.evaluateHandle((element) => {
+    let count = 0;
+    element.addEventListener('focus', () => count++);
+    return () => count;
+  });
+  await page.keyboard.press('ControlOrMeta+k');
+  await loading;
+  await page.keyboard.type('City cafx');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('é');
+  release();
+
+  const input = page
+    .getByRole('dialog', { name: 'Workspace Command Palette' })
+    .getByRole('combobox');
+  await expect(page.getByTestId(`command-palette-nav-file-${target}`)).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('City café');
+  expect(await focusReturns.evaluate((count) => count())).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  expect(await focusReturns.evaluate((count) => count())).toBe(1);
+  expect(await editor.textContent()).toBe(sentence);
+});
+
+test('cancelling while search loads drops the draft, and the next search opens its page', async ({
+  page,
+  api,
+}) => {
+  const home = `outline-${randomUUID()}.md`;
+  const target = `harbor-${randomUUID().slice(0, 8)}.md`;
+  await api.seedDocs([
+    { name: home, markdown: 'Itinerary' },
+    { name: target, markdown: 'Pier' },
+  ]);
+  const { loading, release } = await holdSearchModule(page);
+  await page.goto(`/#/${home}`);
+  const editor = page.getByRole('textbox', { name: 'Page content' });
+  await editor.getByText('Itinerary').click();
+  await page.keyboard.press('ControlOrMeta+p');
+  await loading;
+  await page.keyboard.type('discard');
+  await page.keyboard.press('ControlOrMeta+p');
+  await expect(editor).toBeFocused();
+  expect(await editor.textContent()).toBe('Itinerary');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type(target);
+  release();
+  await expect(page.getByTestId(`command-palette-nav-file-${target}`)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL((url) => url.hash === `#/${target}`);
+});

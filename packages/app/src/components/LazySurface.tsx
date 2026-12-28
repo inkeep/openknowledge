@@ -40,7 +40,7 @@ function LazySurfaceBoundary({
   );
 }
 
-function LoadingNote({ className }: { className: string }) {
+export function LoadingNote({ className }: { className: string }) {
   const { t } = useLingui();
   const shown = useDeferredAnnouncement(LOADING_NOTE_DELAY_MS);
   return (

@@ -43,7 +43,6 @@ import {
 import { useInsideHeaderBannerArea } from '@/components/HeaderBanner';
 import { DesktopTerminalLaunchProvider } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
-import { LazyOverlay } from '@/components/LazySurface';
 import { LegacyConflictNotice } from '@/components/LegacyConflictNotice';
 import { LinkValidationVisibility } from '@/components/LinkValidationVisibility';
 import {
@@ -65,6 +64,7 @@ import {
   withLargeFileOpenGuard,
 } from '@/components/navigation-targets';
 import { PageListProvider, type PageMeta, usePageList } from '@/components/PageListContext';
+import { beginPaletteOpening, PaletteOpening } from '@/components/PaletteOpening';
 import { type PageAddress, resolvePageAddress } from '@/components/page-address';
 import { PublishSiteProvider } from '@/components/publish/PublishSite';
 import { ServerRestartOfferBanner } from '@/components/ServerRestartOfferBanner';
@@ -1218,7 +1218,8 @@ export function AppBody() {
   const workspacePaletteMode = useWorkspacePaletteMode();
   const desktopBridge = typeof window !== 'undefined' ? (window.okDesktop ?? null) : null;
   const isElectronHost = typeof window !== 'undefined' && window.okDesktop != null;
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [opening, setOpening] = useState<ReturnType<typeof beginPaletteOpening> | null>(null);
+  const commandPaletteOpen = opening !== null;
   const singleFile = useSingleFileMode();
   const noteWindow = isNoteWindow();
 
@@ -1239,9 +1240,11 @@ export function AppBody() {
   function changeCommandPaletteOpen(next: boolean): void {
     if (next && paletteMode === 'unavailable') return;
     if (next && canActivateFilesPalette) setFilesPaletteActivated(true);
-    if (next && !commandPaletteOpenRef.current) announceSearchOpen('command-palette');
+    if (next === commandPaletteOpenRef.current) return;
+    if (next) announceSearchOpen('command-palette');
+    else opening?.restoreFocus();
     commandPaletteOpenRef.current = next;
-    setCommandPaletteOpen(next);
+    setOpening(next ? beginPaletteOpening() : null);
   }
   const openCommandPaletteFromShortcut = useEffectEvent(() => changeCommandPaletteOpen(true));
 
@@ -1249,7 +1252,7 @@ export function AppBody() {
     if (!canActivateFilesPalette) setFilesPaletteActivated(false);
     if (mountCommandPalette) return;
     commandPaletteOpenRef.current = false;
-    setCommandPaletteOpen(false);
+    setOpening(null);
   }, [mountCommandPalette, canActivateFilesPalette]);
 
   useEffect(() => {
@@ -1279,13 +1282,13 @@ export function AppBody() {
         {(brainAccess || singleFile || noteWindow) && <SettingsShortcutHandler />}
         {brainEdit && brainCapabilities().cloudAssetUploads ? <UploadRequestTrigger /> : null}
         {mountCommandPalette && (
-          <LazyOverlay open={commandPaletteOpen} onDismiss={() => changeCommandPaletteOpen(false)}>
+          <PaletteOpening opening={opening} dismiss={() => changeCommandPaletteOpen(false)}>
             <CommandPalette
               bridge={desktopBridge}
               open={commandPaletteOpen}
               onOpenChange={changeCommandPaletteOpen}
             />
-          </LazyOverlay>
+          </PaletteOpening>
         )}
         {isElectronHost && !showAppHeader && (
           <div

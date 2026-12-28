@@ -242,7 +242,7 @@ test('a palette shortcut that reaches both the app and the loaded palette at onc
   const steps = recordPaletteSearchOpens();
   await renderApp();
   await pressPaletteShortcut();
-  await screen.findByRole('dialog', PALETTE);
+  await screen.findAllByRole('option');
   await pressPaletteShortcut();
   await waitFor(() => expect(screen.queryByRole('dialog', PALETTE)).toBeNull());
 
