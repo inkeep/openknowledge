@@ -184,3 +184,53 @@ test('an empty page returned to after several others holds only its own words, i
   await userEvent.keyboard('First words');
   await expect.poll(editorsOnScreen).toEqual(['First words']);
 });
+
+test('a tab shortcut returns the keyboard to a page that appears late, also after letters, but not after a key that scrolls, and to the one chosen last', async () => {
+  await openPaneWindow({
+    documents: ['morning.md', 'evening.md'],
+    documentText: (path) => (path === 'morning.md' ? '# Morning' : '# Evening'),
+  });
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  await row('morning.md').dblClick();
+  await heading('Morning').click();
+  await userEvent.keyboard('{End} walk');
+  await row('evening.md').dblClick();
+  await heading('Evening').click();
+  await userEvent.keyboard('{End} swim');
+
+  const toMorning = holdRendering();
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await expect.poll(activeTab).toMatch(/morning/);
+  expect(toMorning.isHolding()).toBe(true);
+  expect(heading('Morning walk').query()).toBeNull();
+  await userEvent.keyboard('early{Alt>}n{/Alt}{ControlOrMeta>}1{/ControlOrMeta}');
+  toMorning.release();
+  await expect.element(heading('Morning walk')).toBeVisible();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' home');
+  await expect.element(heading('Morning walk home')).toBeVisible();
+
+  const toEveningAndBack = holdRendering();
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await expect.poll(activeTab).toMatch(/evening/);
+  expect(toEveningAndBack.isHolding()).toBe(true);
+  expect(heading('Evening swim').query()).toBeNull();
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await expect.poll(activeTab).toMatch(/morning/);
+  toEveningAndBack.release();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' again');
+  await expect.element(heading('Morning walk home again')).toBeVisible();
+
+  const toEvening = holdRendering();
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await expect.poll(activeTab).toMatch(/evening/);
+  expect(toEvening.isHolding()).toBe(true);
+  await userEvent.keyboard('{PageDown}');
+  toEvening.release();
+  await expect.element(heading('Evening swim')).toBeVisible();
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))),
+  );
+  expect(text.element()).not.toHaveFocus();
+});

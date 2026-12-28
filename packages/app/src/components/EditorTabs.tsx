@@ -61,6 +61,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { isBlobRunnerNewTabId, useDocumentContext } from '@/editor/DocumentContext';
 import {
   brainSkillTabParts,
+  documentPathForTabId,
   filterClosableTabIds,
   getDocumentTabExtensionDisambiguations,
   getDocumentTabFolderHints,
@@ -74,6 +75,7 @@ import { skillFileForPath } from '@/hooks/use-reconcile-skill-tabs';
 import { useSkills } from '@/hooks/use-skills';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
+import { focusIsDropped } from '@/lib/focus-return';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { pageExtensionOf } from '@/lib/listed-entry';
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
@@ -84,6 +86,7 @@ import { sessionTabsHostHasFocus } from '@/lib/session-tabs-host';
 import { globalSkillCopy } from '@/lib/skill-scope';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import { cn } from '@/lib/utils';
+import { pageEditorHasFocus, returnToWriting } from './editor-destination-focus';
 import {
   type EditorTabDragData,
   findEditorTabElement,
@@ -897,6 +900,7 @@ export function EditorTabs({
     context.panes,
     studioPaths,
   );
+  const returningToRef = useRef<string | null>(null);
   const [showTabShortcutHints, setShowTabShortcutHints] = useState(false);
   const tabScrollRef = useRef<HTMLDivElement>(null);
   const tabShortcutHintTimerRef = useRef<number | null>(null);
@@ -981,6 +985,8 @@ export function EditorTabs({
       if (currentNewTabIds.has(tabId)) {
         context.activateNewTabInPane(resolvedPaneId, tabId);
       } else {
+        if (tabId !== activeTabId && pageEditorHasFocus(activeTabId))
+          returningToRef.current = documentPathForTabId(tabId);
         context.activateTabInPane(resolvedPaneId, tabId);
       }
     }
@@ -1066,6 +1072,14 @@ export function EditorTabs({
   ]);
   const forceTabCloseVisible = showTabShortcutHints;
   const selectedTabId = isNewTabActive ? activeNewTabId : activeTabId;
+  useLayoutEffect(() => {
+    const documentPath = returningToRef.current;
+    returningToRef.current = null;
+    if (documentPath === null || !isFocusedPane || selectedTabId !== documentPath) return;
+    if (focusIsDropped() || document.activeElement?.closest('[inert]'))
+      return returnToWriting(documentPath, resolvedPaneId);
+  }, [isFocusedPane, selectedTabId, resolvedPaneId]);
+
   const previousSelectedTabIdRef = useRef(selectedTabId);
   const shownTabsKey = visibleTabIds.join('\n');
 

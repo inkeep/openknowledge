@@ -67,6 +67,7 @@ import {
   createConnectivityRetry,
   newConnectivityBackoff,
 } from '@/lib/connectivity-retry';
+import { focusIsDropped } from '@/lib/focus-return';
 import { pageTitleOf } from '@/lib/listed-entry';
 
 interface ErrorCopy {
@@ -241,11 +242,6 @@ export function errorCopy(error: unknown, listedSize = 0): ErrorCopy {
   };
 }
 
-function focusIsUnheld(): boolean {
-  const held = document.activeElement;
-  return held === null || held === document.body;
-}
-
 interface DocumentErrorFallbackProps extends FallbackProps {
   activePath: string;
   listedSize: number;
@@ -307,7 +303,7 @@ function DocumentErrorCard({
 
   useEffect(() => {
     const openingRowStillFocused = finishOpening();
-    if (canClaimFocus && (focusIsUnheld() || (!appUpdate && openingRowStillFocused))) {
+    if (canClaimFocus && (focusIsDropped() || (!appUpdate && openingRowStillFocused))) {
       (appUpdate ? panelRef.current : retryRef.current)?.focus();
     }
   }, [appUpdate, canClaimFocus]);
@@ -452,7 +448,7 @@ function CapacityWait({ error, canClaimFocus, onRecovered, announce, onLeave }: 
     return stop;
   }, [error]);
   useEffect(() => {
-    if (canClaimFocus && focusIsUnheld()) retryRef.current?.focus();
+    if (canClaimFocus && focusIsDropped()) retryRef.current?.focus();
   }, [canClaimFocus]);
   useLayoutEffect(() => {
     const panel = panelRef.current;

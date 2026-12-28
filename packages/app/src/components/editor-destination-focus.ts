@@ -11,6 +11,8 @@ import type { ProviderPool } from '@/editor/provider-pool';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { positionsAt, type SelectionPlace, selectionPlace } from '@/editor/ysync-positions';
 import { getBrainScope } from '@/lib/brain-scope';
+import { coarsePointer } from '@/lib/coarse-pointer';
+import { lastInputWasTouch } from '@/lib/input-modality';
 
 const DESTINATION_FOCUS_DEADLINE_MS = 10_000;
 export const UNREAD_LETTERS_DEADLINE_MS = 2_000;
@@ -38,7 +40,7 @@ export function focusDestinationEditor(
   return false;
 }
 
-export function onDestinationFocusAbandoned(abandon: () => void): () => void {
+export function onDestinationFocusAbandoned(abandon: (event?: Event) => void): () => void {
   const deadline = window.setTimeout(abandon, DESTINATION_FOCUS_DEADLINE_MS);
   window.addEventListener('pointerdown', abandon, true);
   window.addEventListener('keydown', abandon, true);
@@ -115,6 +117,59 @@ function focusedPageEditorKind(documentPath: string, focused: Element): PageEdit
   return codeMirror?.view.contentDOM === focused && codeMirror.host !== 'mermaidDocEditor'
     ? codeMirror.host
     : null;
+}
+
+export function pageEditorHasFocus(documentPath: string | null): boolean {
+  const focused = document.activeElement;
+  if (!focused || coarsePointer() || lastInputWasTouch()) return false;
+  if (focused.hasAttribute('data-editor-region')) return true;
+  return documentPath !== null && focusedPageEditorKind(documentPath, focused) !== null;
+}
+
+const KEYS_THAT_MOVE_ON = [
+  'Tab',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+];
+
+export function returnToWriting(documentPath: string, paneId: string): () => void {
+  const region = document.querySelector<HTMLElement>('[data-editor-region]');
+  region?.focus({ preventScroll: true });
+  let frame = 0;
+  const stop = (event?: Event) => {
+    if (event instanceof KeyboardEvent && !KEYS_THAT_MOVE_ON.includes(event.key)) return;
+    cancelAnimationFrame(frame);
+    stopWaiting();
+  };
+  const stopWaiting = onDestinationFocusAbandoned(stop);
+  const focusOnceShown = () => {
+    const markdown = getFullPageCmEntryForDoc(documentPath)?.view.contentDOM;
+    if (document.activeElement !== region || (markdown && canTakeFocus(markdown))) return stop();
+    const editor = getEditorForDoc(documentPath);
+    const view = editor ? getEditorView(editor) : undefined;
+    const mount = view?.dom.closest<HTMLElement>('[data-editor-activity-mount]');
+    if (
+      !editor ||
+      !view ||
+      mount?.dataset.editorActivityMount !== paneId ||
+      !canTakeFocus(view.dom)
+    ) {
+      frame = requestAnimationFrame(focusOnceShown);
+      return;
+    }
+    stop();
+    const hasWrittenHere = editor.can().undo();
+    if (hasWrittenHere && view.editable && view.state.selection.empty) view.focus();
+  };
+  frame = requestAnimationFrame(focusOnceShown);
+  return stop;
 }
 
 interface InterruptedTyping {

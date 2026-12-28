@@ -550,6 +550,33 @@ describe('DocumentErrorBoundary', () => {
     expect(document.activeElement).toBe(filesRow);
   });
 
+  test.each(['Try again', 'Retry now'])(
+    '%s takes the keyboard that a tab shortcut has left on the page area',
+    async (name) => {
+      const provider = new HocuspocusProvider({
+        ...UNCONNECTED_SOCKET,
+        name: 'busy-project.md',
+      });
+      onTestFinished(() => provider.destroy());
+      const { page } = capacityRefusedPage('busy-project.md', provider);
+      shouldThrow = true;
+      const pageArea = (children: ReactNode) => (
+        <div data-editor-region="" data-testid="page-area" tabIndex={-1}>
+          <DocumentErrorBoundary activePath="busy-project.md" onRecycle={vi.fn()} canClaimFocus>
+            {children}
+          </DocumentErrorBoundary>
+        </div>
+      );
+      const view = await act(async () => renderWithI18n(pageArea(null)));
+      screen.getByTestId('page-area').focus();
+
+      const refused = name === 'Try again' ? <MaybeThrow label="busy-project" /> : page;
+      await act(async () => view.rerender(pageArea(refused)));
+
+      expect(document.activeElement).toBe(screen.getByRole('button', { name }));
+    },
+  );
+
   test('selecting a pane already showing an error leaves focus on the control the person is on', async () => {
     shouldThrow = true;
     const view = await act(async () =>

@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import {
   assetItem,
   documentItem,
   filesListedAt,
   withAncestorFolders,
 } from '@/test-utils/file-items.test-helper';
+import { openBrainWindow } from './brain-window.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 const VIEWPORT = { width: 1440, height: 900 };
@@ -151,4 +152,48 @@ test('a tab menu opened before the file list arrives stays open when it does, an
 
   await button('Unpin kept.md').click();
   await expect.element(button('Close kept.md')).toBeInTheDocument();
+});
+
+test('a tab shortcut returns the keyboard to a page one has written in, and leaves one alone that was only read or has words marked', async () => {
+  await openBrainWindow({
+    viewport: VIEWPORT,
+    documents: ['read.md', 'written.md', 'marked.md'],
+    documentText: (path) =>
+      path === 'read.md' ? 'Noon' : path === 'written.md' ? 'Morning' : 'Evening',
+  });
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  await row('read.md').dblClick();
+  await text.getByText('Noon').click();
+  await row('written.md').dblClick();
+  await text.getByText('Morning').click();
+  await userEvent.keyboard('{End} walk');
+  await row('marked.md').dblClick();
+  await text.getByText('Evening').click();
+  await userEvent.keyboard('{End} swim{Shift>}{Home}{/Shift}');
+
+  const typesNothing = async (words: string) => {
+    await expect.element(text.getByText(words)).toBeVisible();
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))),
+    );
+    expect(text.element()).not.toHaveFocus();
+    await userEvent.keyboard('x');
+  };
+
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await typesNothing('Noon');
+
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await expect.element(text.getByText('Morning walk')).toBeVisible();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard('!');
+  expect(text.element()).toMatchTextContent(/^Morning walk!$/);
+
+  await userEvent.keyboard('{Control>}{Tab}{/Control}');
+  await typesNothing('Evening swim');
+
+  await button('read.md').click();
+  await expect.element(text).toMatchTextContent(/^Noon$/);
+  await button('marked.md').click();
+  await expect.element(text).toMatchTextContent(/^Evening swim$/);
 });
