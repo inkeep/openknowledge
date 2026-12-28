@@ -3,7 +3,11 @@ import { setImmediate } from 'node:timers/promises';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import type { SignedInAccount } from '@inkeep/openknowledge-core/cloud-auth';
 import { mintChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
-import { backgroundHostPaths, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
+import {
+  backgroundHostPaths,
+  SPAWN_STARTUP_DEADLINE_MS,
+  writeFederatedMcpPointer,
+} from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { catalogAccount, tokenSubject } from '../../brain/token-subject.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
@@ -312,17 +316,21 @@ test('an account announced while the host starts replaces the list saved for ano
   await brainsBecome(['acme/bob-notes']);
 }, 40_000);
 
-const chatRequest = async (
+const gatewayRequest = async (
   started: Awaited<ReturnType<typeof startHost>>,
-  accountId: string,
   body: Record<string, unknown>,
+  accountId?: string,
 ) => {
   const bearer = readFileSync(started.paths.tokenPath, 'utf8').trim();
+  const token =
+    accountId === undefined
+      ? bearer
+      : mintChatGatewayToken(bearer, { threadId: 'thread-1', accountId });
   const response = await fetch(`${started.url}/mcp`, {
     method: 'POST',
     headers: {
       'openknowledge-connection-type': 'cli',
-      authorization: `Bearer ${mintChatGatewayToken(bearer, { threadId: 'thread-1', accountId })}`,
+      authorization: `Bearer ${token}`,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
@@ -333,14 +341,15 @@ const chatRequest = async (
 };
 
 const toolList = (started: Awaited<ReturnType<typeof startHost>>, accountId: string) =>
-  chatRequest(started, accountId, { method: 'tools/list' });
+  gatewayRequest(started, { method: 'tools/list' }, accountId);
 
 const toolCall = (
   started: Awaited<ReturnType<typeof startHost>>,
-  accountId: string,
+  accountId: string | undefined,
   name: string,
   args: Record<string, unknown>,
-) => chatRequest(started, accountId, { method: 'tools/call', params: { name, arguments: args } });
+) =>
+  gatewayRequest(started, { method: 'tools/call', params: { name, arguments: args } }, accountId);
 
 const switchedToBob = async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
@@ -390,6 +399,30 @@ test('a refused Cloud listing is not reported again on later calls that ran', as
   });
   expect(recovered).toContain('alice-notes');
   expect(recovered).not.toContain(refused);
+}, 40_000);
+
+test('a signed-out host leaves sign-in advice out of an answer from a local brain', async () => {
+  vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+  await createLocalFolderBrain('field-notes', {
+    stateRoot: backgroundHostPaths(product, hostHome.home).stateRoot,
+    home: hostHome.home,
+  });
+  const started = await startHost();
+  const advice = 'Cloud brains are not listed:';
+  await vi.waitFor(
+    async () => {
+      const listed = await toolCall(started, undefined, 'brains', {});
+      expect(listed).toContain('this-device/field-notes');
+      expect(listed).toContain(advice);
+    },
+    { timeout: SPAWN_STARTUP_DEADLINE_MS },
+  );
+  const local = await toolCall(started, undefined, 'exec', { brain: 'field-notes', command: 'ls' });
+  expect(local).toContain('this-device/field-notes');
+  expect(local).not.toContain(advice);
+  expect(await toolCall(started, undefined, 'exec', { brain: 'absent', command: 'ls' })).toContain(
+    advice,
+  );
 }, 40_000);
 
 test('an unscoped request to a host a chat started is not treated as that chat', async () => {

@@ -199,6 +199,7 @@ export async function dispatchFederatedTool(
     return withNotices(
       nothingRan(call.tool, toolResult({ error: { ...error, message } })),
       projects,
+      undefined,
       message,
     );
   }
@@ -218,11 +219,16 @@ export async function dispatchFederatedTool(
           }),
     )
     .catch((error: unknown) => projectCallFailed(call.tool, error, readOnly, call.signal));
-  return withNotices(fillRelayedBrainAnswer(call.tool, result, call.arguments), projects);
+  return withNotices(fillRelayedBrainAnswer(call.tool, result, call.arguments), projects, project);
 }
 
-function withNotices(result: CallToolResult, projects: FederatedBrains, said = ''): CallToolResult {
-  const notices = (projects.takeNotices?.() ?? []).filter((notice) => !said.includes(notice));
+function withNotices(
+  result: CallToolResult,
+  projects: FederatedBrains,
+  target: FederatedBrain | undefined,
+  said = '',
+): CallToolResult {
+  const notices = (projects.takeNotices?.(target) ?? []).filter((notice) => !said.includes(notice));
   return notices.length > 0
     ? { ...result, content: [...result.content, { type: 'text', text: notices.join(' ') }] }
     : result;

@@ -1484,8 +1484,8 @@ export async function runBackgroundHost(
           refusalNotices = target === undefined ? [] : folderSyncNotices(target.backendId);
           return notices;
         },
-        takeNotices: () => {
-          const notices = [...(view.takeNotices?.() ?? []), ...refusalNotices];
+        takeNotices: (target) => {
+          const notices = [...(view.takeNotices?.(target) ?? []), ...refusalNotices];
           refusalNotices = [];
           return notices;
         },

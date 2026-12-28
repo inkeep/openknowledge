@@ -59,7 +59,9 @@ export const federatedBrainsOutputSchema = z.object({
     .string()
     .nullable()
     .optional()
-    .describe('Pass as cursor to list the next page. Null at the end.'),
+    .describe(
+      'Pass as `op.cursor` with `op.kind` set to `list` for the next page. Null at the end.',
+    ),
   notices: z
     .array(z.string())
     .optional()

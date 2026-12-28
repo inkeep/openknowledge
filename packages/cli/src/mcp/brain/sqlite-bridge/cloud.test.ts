@@ -1244,7 +1244,7 @@ test('without a sign-in, the first tool call that cannot pick a brain says why a
   expect(signInOpens()).toBe(0);
 }, 60_000);
 
-test('without a sign-in, a local brain named by its short name runs, says once that nothing is signed in, and opens nothing', async () => {
+test('a short local name runs without sign-in advice and leaves it for the next brain list', async () => {
   const { projects: brains, signInOpens } = await unsignedBridge({}, true);
   const serve = await loadFederatedMcpFetch('0.0.0');
   const client = await connectFetchMcpClient(
@@ -1260,12 +1260,17 @@ test('without a sign-in, a local brain named by its short name runs, says once t
     client.callTool({ name: 'exec', arguments: { command: 'ls', brain } });
   const first = await call('notes');
   expect(first.isError, JSON.stringify(first)).not.toBe(true);
-  expect(JSON.stringify(first.content)).toContain(
-    'this computer is not signed in to OpenKnowledge Cloud',
-  );
+  expect(JSON.stringify(first.content)).not.toContain('OpenKnowledge Cloud');
   const second = JSON.stringify((await call('projects/notes')).content);
   expect(second).not.toContain('OpenKnowledge Cloud');
   expect(signInOpens()).toBe(0);
+  const list = await client.callTool({ name: 'brains', arguments: {} });
+  expect(signInOpens()).toBe(1);
+  expect(list.structuredContent).toMatchObject({
+    notices: expect.arrayContaining([
+      expect.stringContaining('this computer is not signed in to OpenKnowledge Cloud'),
+    ]),
+  });
 }, 60_000);
 
 test('without a sign-in, naming a brain that is neither local nor saved opens nothing and says nothing is signed in', async () => {
@@ -1920,6 +1925,18 @@ test('an unreachable Cloud answers cloud-offline with the synced folder while lo
   const listed = JSON.stringify(await client.callTool({ name: 'brains', arguments: {} }));
   expect(listed).toContain('this-device/notes');
   expect(listed).toContain('cloud-offline');
+
+  const offlineNotice = [
+    { type: 'text', text: expect.stringContaining('Local brains still work') },
+  ];
+  expect((await run('acme/wine')).content.slice(1)).toEqual(offlineNotice);
+  expect((await run('acme/wine')).content.slice(1)).toEqual([]);
+  cut = false;
+  await client.callTool({ name: 'brains', arguments: {} });
+  await run('this-device/notes');
+  cut = true;
+  await client.callTool({ name: 'brains', arguments: {} });
+  expect((await run('acme/wine')).content.slice(1)).toEqual(offlineNotice);
 }, 60_000);
 
 async function pointedHome(prefix: string, pointed = true) {

@@ -400,6 +400,32 @@ test('the first signed-out gateway list offers v0 guidance while Cloud is loadin
   expect(view.notices?.('acme/wiki')).toEqual(view.takeNotices?.());
 });
 
+test('the brains example fetches the Cloud page after the local page', async () => {
+  const { agent, settle } = await upgradingGateway(
+    true,
+    [{ id: 'cloud-wine', scope: 'acme', name: 'wine' }],
+    () => [localNotes],
+  );
+  const { tools } = await agent.listTools();
+  const description = tools.find((tool) => tool.name === 'brains')?.description;
+  const example = description?.match(/`(\{[^`]+\})`/)?.[1];
+  assert(example);
+  const first = await agent.callTool({ name: 'brains', arguments: {} });
+  expect(first.structuredContent).toMatchObject({
+    brains: [{ qualifiedName: 'this-device/notes' }],
+    nextCursor: 'cloud',
+  });
+  await settle();
+  const next = await agent.callTool({
+    name: 'brains',
+    arguments: JSON.parse(example),
+  });
+  expect(next.structuredContent).toMatchObject({
+    brains: [{ qualifiedName: 'acme/wine' }],
+    nextCursor: null,
+  });
+});
+
 test.each([0, 1])(
   'signed-in v0 guidance waits for an online catalog with %i brains',
   async (count) => {
@@ -478,6 +504,32 @@ const localNotes: LocalBrainEntry = {
   databasePath: '/state/brains/id-notes/project.sqlite',
   contentRoot: '/work/notes',
 };
+
+test('local answers carry folder notices once and leave sign-in advice for missing brains and lists', async () => {
+  const moved = 'The folder at /work/archive is no longer the imported brain.';
+  const { agent, settle } = await upgradingGateway(false, [], () => [
+    localNotes,
+    { kind: 'unavailable', reason: 'folder-changed', directory: '/work/archive', message: moved },
+  ]);
+  await settle();
+  const search = (brain: string) =>
+    agent.callTool({ name: 'search', arguments: { brain, query: 'orchard' } });
+  const local = await search('notes');
+  expect(local.structuredContent).toMatchObject({ error: { code: 'brain-root-unknown' } });
+  expect(local.content.slice(1)).toEqual([{ type: 'text', text: moved }]);
+  const unknown = await search('absent');
+  expect(unknown.structuredContent).toMatchObject({
+    error: { code: 'unknown-brain', message: expect.stringContaining('Not signed in') },
+  });
+  expect(unknown.content.slice(1)).toEqual([
+    { type: 'text', text: expect.stringContaining('is not signed in') },
+  ]);
+  expect((await search('this-device/notes')).content.slice(1)).toEqual([]);
+  expect((await search('absent')).content.slice(1)).toEqual([]);
+  expect((await agent.callTool(listBrains)).structuredContent).toMatchObject({
+    notices: expect.arrayContaining([expect.stringContaining('is not signed in')]),
+  });
+});
 
 test('a list that starts before a local brain has answered does not end complete without it', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });

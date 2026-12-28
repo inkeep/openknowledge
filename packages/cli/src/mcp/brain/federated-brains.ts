@@ -749,7 +749,15 @@ export function createFederatedLocalBrains(
     return signal === undefined ? undefined : earlierVersionMigrationNotice(signal);
   };
 
-  const notices = (selector?: string) => {
+  const notices = (selector?: string, target?: FederatedBrain) => {
+    const standing = [
+      pinUnresolved,
+      lastPlace?.unimported &&
+        `${lastPlace.unimported} is not one of your brains yet. To make it one when the user asks, call \`brains\` with \`op.kind\` \`create_local\`, \`op.source\` \`existing\` and this folder as \`op.folder\`.`,
+      discoveryUnavailable,
+      earlierVersionNotice(),
+    ].filter((notice) => notice !== undefined);
+    if (target && !options.cloud?.owns(target)) return [...standing, ...local.notices()];
     const namesCloudBrain = selector?.includes('/') && !namesLocalBrain(selector);
     const remoteFailure =
       options.cloud?.complete() !== true &&
@@ -758,11 +766,7 @@ export function createFederatedLocalBrains(
         ? remoteCatalogFailure.notice
         : undefined;
     return [
-      pinUnresolved,
-      lastPlace?.unimported &&
-        `${lastPlace.unimported} is not one of your brains yet. To make it one when the user asks, call \`brains\` with \`op.kind\` \`create_local\`, \`op.source\` \`existing\` and this folder as \`op.folder\`.`,
-      discoveryUnavailable,
-      earlierVersionNotice(),
+      ...standing,
       remoteCatalogRefresh !== undefined &&
       remoteCatalogShowPendingNotice &&
       remoteFailure === undefined
@@ -776,7 +780,7 @@ export function createFederatedLocalBrains(
           : options.cloud?.notice()),
     ].filter((notice): notice is string => notice !== undefined);
   };
-  let delivered = '';
+  let delivered = new Set<string>();
   const createLocalBrain = options.createLocalBrain;
   const folderSync = options.folderSync;
   const callerCwd =
@@ -787,12 +791,11 @@ export function createFederatedLocalBrains(
   return {
     unknownProjectHint: BRAIN_NAMES_HINT,
     notices,
-    takeNotices() {
-      const now = notices();
-      const key = now.join('\n');
-      if (key === delivered) return [];
-      delivered = key;
-      return now;
+    takeNotices(target) {
+      const standing = notices();
+      const fresh = notices(undefined, target).filter((notice) => !delivered.has(notice));
+      delivered = new Set([...standing.filter((notice) => delivered.has(notice)), ...fresh]);
+      return fresh;
     },
     async page(fresh, cursor) {
       const { cloud } = options;

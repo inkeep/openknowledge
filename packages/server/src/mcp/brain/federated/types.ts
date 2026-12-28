@@ -137,7 +137,7 @@ export interface FederatedBrains {
   ): Promise<BrainResolution<FederatedBrain> | undefined>;
   formerAlias?(selector: string): Promise<FederatedBrain | undefined>;
   notices?(selector?: string): readonly string[];
-  takeNotices?(): readonly string[];
+  takeNotices?(target?: FederatedBrain): readonly string[];
   readonly unknownProjectHint?: string;
   callApi?(call: FederatedApiCall): Promise<unknown>;
   callAccount?(call: ForwardedToolCall): Promise<CallToolResult>;

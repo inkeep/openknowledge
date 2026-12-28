@@ -36,7 +36,7 @@ Use the listing even if the tool description names a brain. The description can 
 | [Create, sync or delete a brain](#manage-a-brain) | `brains` |
 | [Manage a workspace, share a page or publish it](#cloud-api-tools-beta) | Hosted tools |
 
-For tools with several operations, put the operation name in `op.kind`. For paginated results, pass `nextCursor` back as `cursor` with the same filters and sort order until it returns `null`. If `brains` ends with `complete: false`, it couldn't read every brain. `notices` says why. Many lists default to 50 items and accept a `limit` up to 100.
+For tools with several operations, put the operation name in `op.kind`. For paginated results, pass `nextCursor` back as `cursor` with the same filters and sort order until it returns `null`. In a tool with several operations, `cursor` goes inside `op`, beside `kind`: for `brains`, `{"op":{"kind":"list","cursor":"<nextCursor>"}}`. If `brains` ends with `complete: false`, it couldn't read every brain. `notices` says why. Many lists default to 50 items and accept a `limit` up to 100.
 
 ## Where `openknowledge mcp` runs a tool call [#where-openknowledge-mcp-runs-a-tool-call]
 
