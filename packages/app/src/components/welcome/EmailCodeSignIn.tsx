@@ -333,7 +333,7 @@ export function EmailCodeSignIn({
               inputMode="numeric"
               autoComplete={position === 0 ? 'one-time-code' : 'off'}
               aria-label={t`Digit ${digitNumber} of ${digitCount}`}
-              className="h-12 w-11 text-center text-lg md:text-lg"
+              className="h-12 w-11 scroll-mb-20 text-center text-lg md:text-lg"
               value={digits[position]}
               disabled={verifying}
               aria-invalid={problem?.kind === 'wrong-code'}

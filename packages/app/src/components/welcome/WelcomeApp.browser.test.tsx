@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -1735,7 +1735,9 @@ describe('WelcomeApp email code', () => {
     expect(screen.getByTestId('welcome-verify').hasAttribute('disabled')).toBe(true);
     await pasteCode('Code: 123 456');
     await userEvent.click(screen.getByTestId('welcome-verify'));
-    await waitFor(() => expect(navigatedTo(`${origin}/invitations/inv-1`)).toBe(true));
+    await waitFor(() =>
+      expect(navigations.all).toEqual([{ type: 'replace', url: `${origin}/invitations/inv-1` }]),
+    );
     expect(readPendingEmailCode()).toBeNull();
     expect(calls.at(-1)).toEqual({
       path: '/auth/sign-in/email-otp',
@@ -2049,6 +2051,21 @@ describe('WelcomeApp email code', () => {
       false,
     );
     expect(navigations.urls()).toEqual([]);
+  });
+
+  test('keeps Verify in view after typing the code in a short viewport', async () => {
+    const size = [innerWidth, innerHeight] as const;
+    onTestFinished(() => page.viewport(...size));
+    emailCodeServer();
+    visit('?method=email');
+    renderWelcome();
+    await sendCodeTo('alexandra.reader@example.test');
+    await page.viewport(360, 314);
+    await expect.element(page.getByTestId('welcome-code-0')).toHaveFocus();
+    await userEvent.keyboard('123456');
+    const verify = page.getByTestId('welcome-verify');
+    await expect.element(verify).toBeEnabled();
+    await expect.element(verify).toBeInViewport({ ratio: 1 });
   });
 
   test('moves between the code boxes with Backspace and the arrow keys', async () => {

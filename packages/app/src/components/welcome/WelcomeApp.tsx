@@ -520,7 +520,7 @@ export function WelcomeApp() {
               if (query.emailCode) navigate(welcomeMethodHref(window.location, null));
               else selectMethod(null);
             }}
-            onSignedIn={navigate}
+            onSignedIn={(href) => window.location.replace(href)}
           />
         ) : state.status === 'loading' ? (
           <Spinner
