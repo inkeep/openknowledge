@@ -493,3 +493,37 @@ test('an earlier list and quote keep their direction when shown as deletions', a
     'rtl',
   ]);
 });
+
+test.each([
+  {
+    what: 'numbered points further down their list keep their numbers',
+    before: '7. Delivery\n8. Inspection\n9. Payment',
+    after: '7. Delivery',
+    lists: [
+      { tag: 'OL', start: 8, points: ['Inspection'] },
+      { tag: 'OL', start: 9, points: ['Payment'] },
+    ],
+  },
+  {
+    what: 'bullets stay bullets',
+    before: '- Red\n- Blue',
+    after: '- Red',
+    lists: [{ tag: 'UL', start: undefined, points: ['Blue'] }],
+  },
+])('$what when struck out', async ({ before, after, lists }) => {
+  const pane = await mountDiff(before, after);
+  const struck = [...pane.querySelectorAll('[data-diff-deleted] > :is(ol, ul)')];
+  expect(
+    struck.map((list) => ({
+      tag: list.tagName,
+      start: list instanceof HTMLOListElement ? list.start : undefined,
+      points: [...list.children].map((point) => point.textContent),
+    })),
+  ).toEqual(lists);
+});
+
+test('a struck out to-do keeps its box as it was', async () => {
+  const pane = await mountDiff('- [ ] Send\n- [x] Sign', '- [ ] Send');
+  const box = pane.querySelector<HTMLInputElement>('[data-diff-deleted] li input[type="checkbox"]');
+  expect(box?.checked).toBe(true);
+});

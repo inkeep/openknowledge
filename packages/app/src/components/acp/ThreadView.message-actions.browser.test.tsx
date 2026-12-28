@@ -263,6 +263,59 @@ test.for(['queued', 'failed'])(
   },
 );
 
+test('a passage question that waits shows its words, and offers no edit that would ask it twice', async () => {
+  const events: ThreadEvent[] = [{ kind: 'turn_started', ts: 1 }];
+  const info = echoThread({ status: 'running', lastSeq: 0 });
+  mountThread(info, events);
+  const waiting = { content: '', attachments: [schedule, supplies], ts: 2 };
+  const words = { content: 'Compare the dates.', attachments: [schedule], ts: 3 };
+  await receive({
+    op: 'info',
+    info: {
+      ...info,
+      steer: waiting,
+      queue: [
+        { ...waiting, id: 'q1' },
+        { ...words, id: 'q2' },
+      ],
+    },
+  });
+  const steer = page.getByTestId('agent-thread-steer-pending');
+  await expect.element(steer).toBeVisible();
+  expect(steer.element().textContent).toContain('Which bulbs?\n\nWhich size?');
+  const [question, message] = page.getByTestId('agent-thread-queued').elements();
+  expect(question?.textContent).toContain('Which bulbs?');
+  expect(message?.textContent).toBe('Compare the dates.');
+  const edits = page.getByRole('button', { name: 'Edit queued message' }).elements();
+  expect(edits.map((edit) => message?.contains(edit))).toEqual([true]);
+});
+
+test.for([
+  { content: '', box: 'Which bulbs?', attachments: [garden, supplies] },
+  { content: 'Compare them.', box: 'Compare them.', attachments: [schedule, supplies] },
+])(
+  'Edit and resend after a failure brings back "$box" with its passages, once each',
+  async ({ content, box, attachments }) => {
+    const events: ThreadEvent[] = [
+      { kind: 'user_message', content, attachments: [schedule, supplies], ts: 1 },
+      {
+        kind: 'status',
+        status: 'error',
+        failure: { reason: 'prompt', agentMessage: 'The agent stopped' },
+        ts: 2,
+      },
+    ];
+    mountThread(echoThread({ status: 'ready', lastSeq: 1 }), events);
+    await page.getByTestId('agent-thread-restore').click();
+    await expect.element(page.getByTestId('agent-thread-composer')).toHaveTextContent(box);
+    await page.getByTestId('agent-thread-send').click();
+    const reqId = await nextFrame('prompt', 1);
+    expect(framesOf('prompt')[0]?.content).toBe(box);
+    expect(framesOf('prompt')[0]?.attachments).toEqual(attachments);
+    await receive({ op: 'message_accepted', reqId });
+  },
+);
+
 test('editing separate text leaves each passage question with its passage', async () => {
   const attachments = [schedule, supplies];
   mountAnswered({ attachments });

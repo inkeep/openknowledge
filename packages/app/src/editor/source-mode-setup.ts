@@ -6,7 +6,7 @@ import {
 } from '@codemirror/autocomplete';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search';
 import { EditorState, type Extension, Prec } from '@codemirror/state';
 import {
   crosshairCursor,
@@ -103,6 +103,13 @@ export const sourceModeSetup: Extension = [
     ...closeBracketsKeymap,
     ...defaultKeymap,
     ...searchKeymap,
+    {
+      win: 'Ctrl-h',
+      linux: 'Ctrl-h',
+      mac: 'Cmd-Alt-f',
+      run: openSearchPanel,
+      scope: 'editor search-panel',
+    },
     ...foldKeymap,
     ...completionKeymap,
     indentWithTab,

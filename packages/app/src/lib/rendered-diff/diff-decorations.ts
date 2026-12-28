@@ -1,4 +1,4 @@
-import { DOMSerializer, type Fragment, type Node as PMNode } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkChange, SpanChange } from './build-rendered-diff';
 import type { RenderedJsxBlock } from './diff-jsx-block';
@@ -16,13 +16,13 @@ function fragmentHasBlock(frag: Fragment): boolean {
   return hasBlock;
 }
 
-function isAllListItems(frag: Fragment): boolean {
-  if (frag.childCount === 0) return false;
-  let all = true;
-  frag.forEach((child) => {
-    if (child.type.name !== 'listItem' && child.type.name !== 'taskItem') all = false;
-  });
-  return all;
+function deletedContent(beforeDoc: PMNode, from: number, to: number): Fragment {
+  const { content } = beforeDoc.slice(from, to);
+  const $from = beforeDoc.resolve(from);
+  const list = $from.parent;
+  if (list.type.name !== 'list' || to > $from.end()) return content;
+  const start = Number(list.attrs.start) + $from.index();
+  return Fragment.from(list.type.create({ ...list.attrs, start }, content));
 }
 
 function buildDeletedWidget(
@@ -33,14 +33,7 @@ function buildDeletedWidget(
   const host = document.createElement(isBlock ? 'div' : 'span');
   host.className = isBlock ? 'ok-diff-del ok-diff-del-block' : 'ok-diff-del';
   host.setAttribute('data-diff-deleted', '');
-  const rendered = serializer.serializeFragment(content);
-  if (isBlock && isAllListItems(content)) {
-    const ul = document.createElement('ul');
-    ul.appendChild(rendered);
-    host.appendChild(ul);
-  } else {
-    host.appendChild(rendered);
-  }
+  host.appendChild(serializer.serializeFragment(content));
   return host;
 }
 
@@ -118,8 +111,8 @@ export function buildDiffDecorations(
       decorations.push(Decoration.node(change.fromB, change.toB, { class: 'ok-diff-ins-block' }));
     }
     if (change.toA > change.fromA) {
-      const slice = beforeDoc.slice(change.fromA, change.toA);
-      decorations.push(deletedWidget(change.fromB, slice.content, serializer, renderJsxBlock));
+      const content = deletedContent(beforeDoc, change.fromA, change.toA);
+      decorations.push(deletedWidget(change.fromB, content, serializer, renderJsxBlock));
     }
   }
 

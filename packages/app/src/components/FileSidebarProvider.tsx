@@ -324,8 +324,10 @@ export function FileSidebarRail({
           if (!event.defaultPrevented) handleMouseDown(event);
         }}
         className={cn(
-          'ease-out after:transition-colors after:duration-150 after:ease-out hover:after:bg-primary group-data-[dragging=true]/file-sidebar:after:bg-primary motion-reduce:after:transition-none',
+          'ease-out after:pointer-events-none after:transition-colors after:duration-150 after:ease-out hover:after:bg-primary group-data-[dragging=true]/file-sidebar:after:bg-primary motion-reduce:after:transition-none',
           'active:transform-none',
+          'group-data-[state=expanded]:ltr:group-data-[side=left]:-end-2 group-data-[state=expanded]:ltr:group-data-[side=left]:w-2 group-data-[state=expanded]:ltr:group-data-[side=left]:translate-x-0 group-data-[state=expanded]:ltr:group-data-[side=left]:after:start-0',
+          'group-data-[state=expanded]:rtl:group-data-[side=right]:-end-2 group-data-[state=expanded]:rtl:group-data-[side=right]:w-2 group-data-[state=expanded]:rtl:group-data-[side=right]:translate-x-0 group-data-[state=expanded]:rtl:group-data-[side=right]:after:start-0',
           'ltr:group-data-[side=left]:after:-translate-x-1/2 rtl:group-data-[side=left]:after:translate-x-1/2 rtl:group-data-[side=right]:after:translate-x-full',
           cover && 'hidden',
           className,

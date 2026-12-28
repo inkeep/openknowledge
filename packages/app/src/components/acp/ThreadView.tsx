@@ -3,7 +3,6 @@ import { deriveAgentPosture } from '@inkeep/openknowledge-core/acp/agent-posture
 import {
   type AttachmentPart,
   exitStderrWindow,
-  passageNoteText,
   type QueuedMessage,
   type SessionConfigOption,
   type SteerMode,
@@ -383,10 +382,11 @@ import { transcriptItemId, turnEndItemId } from './transcript-item-id';
 import { UnsentFirstMessageBar } from './UnsentFirstMessageBar';
 import {
   type EditDraft,
-  passageQuestion,
+  editableMessage,
   type ResendTarget,
   UserMessageActions,
   UserMessageEditor,
+  waitingQuestion,
 } from './UserMessageActions';
 import { useDelayedInstallStatus } from './use-delayed-install-status';
 import { useThreadMachine } from './use-thread-machine';
@@ -2092,8 +2092,10 @@ export function ThreadView({
     for (let index = noticeModelIndex - 1; index >= 0; index -= 1) {
       const item = model.items[index];
       if (item?.kind === 'message' && item.role === 'user') {
-        if (item.text !== '') {
-          composerRef.current?.appendText(item.text);
+        const restored = editableMessage(item.text, item.attachments);
+        attachments.appendParts(restored.attachments.filter(isPassageAttachment));
+        if (restored.text !== '') {
+          composerRef.current?.appendText(restored.text);
           scrollApiRef.current?.scrollToEnd();
         }
         setRevertedModelIndices((prev) => {
@@ -2670,7 +2672,7 @@ export function ThreadView({
                   <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="shrink-0">{t`Steering — waiting for the current run to stop…`}</span>
                   <span className="min-w-0 flex-1 truncate text-foreground/80">
-                    {info.steer.shownAs ?? info.steer.content}
+                    {waitingQuestion(info.steer) ?? info.steer.shownAs ?? info.steer.content}
                   </span>
                 </div>
               ) : null}
@@ -4168,10 +4170,7 @@ function MessageBubble({
   }
   const attachments = item.attachments;
   const passages = attachments?.filter(isPassageAttachment) ?? [];
-  const question =
-    editing && item.text.trim() === ''
-      ? passages.find((part) => passageNoteText(part.note) !== undefined)
-      : undefined;
+  const editable = editableMessage(item.text, attachments);
   return (
     <div
       className={cn(
@@ -4188,19 +4187,14 @@ function MessageBubble({
       >
         {editing ? (
           <UserMessageEditor
-            initialText={question === undefined ? item.text : passageQuestion(question, 'edit')}
+            initialText={editable.text}
             draft={editDraft}
             currentAgent={agent}
             canSendHere={canSendHere}
             onCancel={() => closeEditor(true)}
             onSend={async (text, target, chips) => {
               const session = editSession.current;
-              const parts = (attachments ?? []).map((part) => {
-                if (part !== question) return part;
-                const { note: _note, noteMentions: _mentions, ...passage } = question;
-                return passage;
-              });
-              const message = outgoingMessage(text, [...parts, ...chips]);
+              const message = outgoingMessage(text, [...editable.attachments, ...chips]);
               if (!(await onResend(message.text, target, message.attachments))) return;
               if (editSession.current !== session) return;
               closeEditor(target.kind === 'this-thread');
@@ -6461,7 +6455,8 @@ function QueuedMessageRow({
   const [value, setValue] = useState('');
 
   const held = message.held === true;
-  const shown = message.shownAs ?? message.content;
+  const question = waitingQuestion(message);
+  const shown = question ?? message.shownAs ?? message.content;
 
   const release = (): void => client.holdQueued(threadId, message.id, false);
   const endEdit = (): void => client.holdQueued(threadId, message.id, false, 'edit');
@@ -6607,17 +6602,19 @@ function QueuedMessageRow({
           <TooltipContent side="top">{steerCopy.tooltip}</TooltipContent>
         </Tooltip>
       ) : null}
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        className="size-6 shrink-0 text-muted-foreground"
-        onClick={startEdit}
-        aria-label={t`Edit queued message`}
-        data-testid="agent-thread-queued-edit"
-      >
-        <SquarePen className="size-3.5" aria-hidden="true" />
-      </Button>
+      {question === undefined ? (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="size-6 shrink-0 text-muted-foreground"
+          onClick={startEdit}
+          aria-label={t`Edit queued message`}
+          data-testid="agent-thread-queued-edit"
+        >
+          <SquarePen className="size-3.5" aria-hidden="true" />
+        </Button>
+      ) : null}
       <Button
         type="button"
         size="icon-sm"

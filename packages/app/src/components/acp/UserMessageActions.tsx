@@ -31,7 +31,7 @@ import {
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import { enabledThreadAgents } from '@/lib/acp/launcher-selection';
-import type { PassageAttachment } from '@/lib/acp/passage-attachment';
+import { isPassageAttachment, type PassageAttachment } from '@/lib/acp/passage-attachment';
 import { type RegisteredAgent, useRegisteredAgents } from '@/lib/acp/registered-agents';
 import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { cn } from '@/lib/utils';
@@ -41,7 +41,7 @@ export type ResendTarget =
   | { kind: 'this-thread' }
   | { kind: 'new-thread'; agent: Pick<RegisteredAgent, 'source' | 'id' | 'name'> };
 
-export function passageQuestion(passage: PassageAttachment, action: 'edit' | 'copy'): string {
+function passageQuestion(passage: PassageAttachment, action: 'edit' | 'copy'): string {
   const note = passageNoteText(passage.note);
   if (note === undefined) return '';
   return passageNoteParts(note, passage.noteMentions)
@@ -51,6 +51,38 @@ export function passageQuestion(passage: PassageAttachment, action: 'edit' | 'co
       return part.displayName ?? t(unnamedMentionMessage());
     })
     .join('');
+}
+
+function asksAboutPassage(part: AttachmentPart): part is PassageAttachment {
+  return isPassageAttachment(part) && passageNoteText(part.note) !== undefined;
+}
+
+export function waitingQuestion({
+  content,
+  shownAs = content,
+  attachments = [],
+}: {
+  content: string;
+  shownAs?: string;
+  attachments?: readonly AttachmentPart[];
+}): string | undefined {
+  if (shownAs.trim() !== '') return undefined;
+  const questions = attachments.filter(asksAboutPassage);
+  if (questions.length === 0) return undefined;
+  return questions.map((passage) => passageQuestion(passage, 'copy')).join('\n\n');
+}
+
+export function editableMessage(
+  text: string,
+  attachments: readonly AttachmentPart[] = [],
+): { text: string; attachments: readonly AttachmentPart[] } {
+  const question = text.trim() === '' ? attachments.find(asksAboutPassage) : undefined;
+  if (question === undefined) return { text, attachments };
+  const { note: _note, noteMentions: _mentions, ...passage } = question;
+  return {
+    text: passageQuestion(question, 'edit'),
+    attachments: attachments.map((part) => (part === question ? passage : part)),
+  };
 }
 
 export function UserMessageActions({
@@ -69,7 +101,7 @@ export function UserMessageActions({
   onEdit: () => void;
 }): ReactNode {
   const { t } = useLingui();
-  const questions = passages.filter((passage) => passageNoteText(passage.note) !== undefined);
+  const questions = passages.filter(asksAboutPassage);
   const copyText = () =>
     [text, ...questions.map((passage) => passageQuestion(passage, 'copy'))]
       .filter((block) => block.trim() !== '')

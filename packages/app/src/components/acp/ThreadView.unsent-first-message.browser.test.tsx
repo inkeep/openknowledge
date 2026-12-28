@@ -18,6 +18,7 @@ import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-li
 import { AGENT_CHAT_OPEN_BREADCRUMB } from '@/lib/acp/chat-open-timing';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
+import { commentPassageAttachment } from '@/lib/acp/passage-attachment';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import {
   readThreadDraft,
@@ -647,6 +648,20 @@ test('a chat the app closes on its own keeps the first message for when the pers
   act(() => getAgentThreadClient().closeThread(info.threadId));
 
   expect(isFirstMessageHeld(info.threadId)).toBe(true);
+});
+
+test('a question about a passage that waits as the first message shows its words', async () => {
+  connectToCurrentHost();
+  const garden = commentPassageAttachment('Garden.md', 'Plant the bulbs.');
+  const info = await launchChat({
+    prompt: '',
+    attachments: [{ ...garden, note: 'Which bulbs?' }],
+  });
+  renderThread(info.threadId);
+  await deliver(info, exitStop);
+
+  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
+  expect(within(bar).getByText('Which bulbs?')).toBeVisible();
 });
 
 test('each attached file is listed on its own line, with characters that hide or reorder its name shown', async () => {

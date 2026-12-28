@@ -924,7 +924,10 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     title: msg`Source search`,
     description: msg`Open CodeMirror search in source editor mode.`,
     scope: msg`Source editor`,
-    bindings: [{ mac: '⌘ F', windowsLinux: 'Ctrl F' }],
+    bindings: [
+      { mac: '⌘ F', windowsLinux: 'Ctrl F' },
+      { mac: '⌥⌘ F', windowsLinux: 'Ctrl H' },
+    ],
   },
   {
     id: 'source-toggle-comment',

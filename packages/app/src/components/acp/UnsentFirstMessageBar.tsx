@@ -10,6 +10,7 @@ import {
   type UnsentFirstMessageOffer,
 } from '@/lib/acp/unsent-first-message';
 import { cn } from '@/lib/utils';
+import { waitingQuestion } from './UserMessageActions';
 
 const PREVIEW_BOX =
   'subtle-scrollbar max-h-12 overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
@@ -52,7 +53,8 @@ export function UnsentFirstMessageBar({
     if (focused === null || focused === document.body)
       (wordingRef.current ?? filesRef.current)?.focus();
   }, [offersSend]);
-  const wording = firstMessageWording(message);
+  const typed = firstMessageWording(message);
+  const wording = waitingQuestion({ content: typed, attachments: message.attachments }) ?? typed;
   const seen = new Map<string, number>();
   const files = (message.attachments ?? []).map((part) => {
     const base = attachmentKey(part);

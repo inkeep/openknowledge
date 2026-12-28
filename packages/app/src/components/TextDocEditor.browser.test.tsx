@@ -1,6 +1,7 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
@@ -55,6 +56,32 @@ describe('TextDocEditor host contract', () => {
     ).toBe(container.querySelector('.cm-content'));
 
     unmount();
+  });
+
+  test('the replace keys open Find with its Replace field, and are kept from the browser in that field too', async () => {
+    const { container } = mountTextDocEditor();
+    const keptFromBrowser: boolean[] = [];
+    const listening = new AbortController();
+    onTestFinished(() => listening.abort());
+    window.addEventListener(
+      'keydown',
+      ({ key, defaultPrevented }) => {
+        if (key !== 'Control' && key !== 'Meta' && key !== 'Alt')
+          keptFromBrowser.push(defaultPrevented);
+      },
+      { signal: listening.signal },
+    );
+    const replaceKeys = /Mac/.test(navigator.platform)
+      ? '{Meta>}{Alt>}f{/Alt}{/Meta}'
+      : '{Control>}h{/Control}';
+
+    await userEvent.click(within(container).getByRole('textbox'));
+    await userEvent.keyboard(replaceKeys);
+    const replace = await within(container).findByRole('textbox', { name: 'Replace' });
+    expect(within(container).getByRole('textbox', { name: 'Find' })).toBe(document.activeElement);
+    await userEvent.click(replace);
+    await userEvent.keyboard(replaceKeys);
+    expect(keptFromBrowser).toEqual([true, true]);
   });
 
   test('the last line of a long file scrolls clear of the Ask AI box', () => {

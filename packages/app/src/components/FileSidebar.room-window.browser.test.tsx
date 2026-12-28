@@ -2,6 +2,7 @@ import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { z } from 'zod';
 import { applyToggleAtEveryWidth, readPins } from '@/lib/sidebar-pin-store';
+import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
 import { folderItem } from '@/test-utils/file-items.test-helper';
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import { openPaneDocument, openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
@@ -401,3 +402,28 @@ test('inside another app the sides you opened are open again the next time', asy
   await openPaneDocument();
   await expectOpen({ files: true, panel: true });
 });
+
+test.each(['ltr', 'rtl'])(
+  'the control at the edge of Files lies beside the list and its scrollbar in a %s window',
+  async (dir) => {
+    const root = document.documentElement;
+    const initialDirection = root.dir;
+    onTestFinished(() => {
+      root.dir = initialDirection;
+    });
+    await openPaneWindow({ viewport: { width: WIDE, height: HEIGHT } });
+    await openPaneDocument();
+    await expect.poll(() => localStorage.getItem(LANGUAGE_CACHE_STORAGE_KEY)).not.toBeNull();
+    root.dir = dir;
+    await expect.element(filesToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => boxOf(FILES).left < WIDE / 2).toBe(dir === 'ltr');
+    const list = elementAt('file-tree-container').getBoundingClientRect();
+    const [listEdge, outwards] = dir === 'ltr' ? [list.right, 1] : [list.left, -1];
+    const controlIsAt = (offset: number) =>
+      document
+        .elementFromPoint(listEdge + offset * outwards, HEIGHT / 2)
+        ?.closest(FILES_EDGE) instanceof HTMLElement;
+    expect([-5, -3, -1].map(controlIsAt)).toEqual([false, false, false]);
+    expect([1, 4, 7].map(controlIsAt)).toEqual([true, true, true]);
+  },
+);
