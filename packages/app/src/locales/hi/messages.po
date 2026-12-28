@@ -4313,6 +4313,9 @@ msgstr "विंडो बंद करें"
 msgid "Close without recovery"
 msgstr "पुनर्प्राप्ति के बिना बंद करें"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} को बंद कर दिया गया क्योंकि इसे कहीं और हटा दिया गया।"
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "इसका टैब बंद करने पर इसका टेक्स्ट एक पुनर्प्राप्ति कॉपी में रखा जाता है, जिसे आप नए दस्तावेज़ के रूप में सहेज सकते हैं।"
 

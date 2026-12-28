@@ -1,8 +1,14 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
 import { parseDocRoute } from '@inkeep/openknowledge-core/doc-route';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import {
+  classifyPublicApiError,
+  publicApiChangeMayHaveApplied,
+} from '@inkeep/openknowledge-core/public-api';
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
+import { isProjectSkillBundlePath } from '@inkeep/openknowledge-core/util/doc-name';
 import {
   createContext,
   type ReactNode,
@@ -21,7 +27,11 @@ import {
   installCommentDraftUnloadHandler,
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
-import { type PendingTreeRemoval, trashesTouching } from '@/components/file-tree-pending-removals';
+import {
+  type PendingTreeRemoval,
+  removalCovers,
+  trashesTouching,
+} from '@/components/file-tree-pending-removals';
 import type {
   DocNavigationTarget,
   DocumentView,
@@ -50,6 +60,7 @@ import {
   getCloudBrain,
   useCollaborationBrainId,
 } from '@/lib/brain-capabilities';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import type { StoredItem } from '@/lib/browser-storage/web-storage';
 import { bindCollaborationIdentity } from '@/lib/collaboration-identity';
 import { getCollaborationLifecycle } from '@/lib/collaboration-lifecycle';
@@ -76,12 +87,14 @@ import {
   threadIdFromHash,
 } from '@/lib/doc-hash';
 import { emitDocumentsChanged, isSkillRelocating } from '@/lib/documents-events';
+import { subscribeToLocalDeletes } from '@/lib/file-deletion';
 import { deepActiveElement, focusIsDropped, focusShownPage } from '@/lib/focus-return';
 import {
   beginFollowingRename,
   endFollowingRename,
   FOLLOWED_RENAME_TOAST_ID,
   followedRenameNotice,
+  removedElsewhereNotice,
 } from '@/lib/followed-rename-address';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
@@ -827,6 +840,7 @@ export function DocumentProvider({
   const retainedAssetTabsRef = useRef(new Set<RetainedAssetTab>());
   const retiredListingKeysRef = useRef(new Map<string, string>());
   const carryingTabKeysRef = useRef(new Set<string>());
+  const explainDeletionRef = useRef(new Map<string, () => void>());
   const workspaceRef = useRef(workspace);
   const fileTreeOpenFocusRef = useRef<FileTreeOpenFocus | null>(null);
   useEffect(() => () => fileTreeOpenFocusRef.current?.cancel(), []);
@@ -1928,6 +1942,22 @@ export function DocumentProvider({
         );
       })();
     });
+    const deletedHere = new WeakSet<HocuspocusProvider>();
+    const stopTrackingDeletes = subscribeToLocalDeletes((target, request) => {
+      for (const [path, entry] of p.entries) {
+        const { provider } = entry;
+        if (target.kind === 'file') {
+          const id = listedDocumentId(keyedRef.current.items, path);
+          if (id === undefined ? path !== target.path : id !== target.id) continue;
+        } else if (!removalCovers(target, { kind: 'file', path })) continue;
+        if (deletedHere.has(provider)) continue;
+        deletedHere.add(provider);
+        void request.catch((error: unknown) => {
+          if (!publicApiChangeMayHaveApplied(classifyPublicApiError(error)))
+            deletedHere.delete(provider);
+        });
+      }
+    });
     const conflictHeldRemoval = createConflictHeldRemoval({
       read: readCloudConflict,
       subscribe: subscribeCloudConflicts,
@@ -1939,8 +1969,28 @@ export function DocumentProvider({
         void (async () => {
           let cleanupError: unknown;
           try {
+            const entry = p.peek(documentPath);
+            const brain = getBrainScopeSignal();
+            const announce =
+              entry !== null &&
+              !deletedHere.has(entry.provider) &&
+              !isProjectSkillBundlePath(documentPath) &&
+              !isManagedArtifactRoom(documentPath) &&
+              !isNoteWindow() &&
+              readLocalSingleFileHost() === null;
+            const explain = () => {
+              explainDeletionRef.current.delete(documentPath);
+              if (p.isDisposed || brain.aborted) return;
+              toast.show({
+                title: removedElsewhereNotice(documentPath),
+                tone: 'info',
+                scope: 'brain',
+              });
+            };
+            if (announce) explainDeletionRef.current.set(documentPath, explain);
             await requireRemovalReconciler(removalReconcilerRef.current).reconcileAuthRemoval({
               documentPath,
+              onActiveTabClosed: announce ? explain : undefined,
             });
           } catch (err) {
             cleanupError = err;
@@ -1953,6 +2003,7 @@ export function DocumentProvider({
               }),
             );
           }
+          explainDeletionRef.current.delete(documentPath);
           console.info(
             JSON.stringify({
               event: 'removal.cleanup',
@@ -1977,6 +2028,7 @@ export function DocumentProvider({
         p.setOnRenameRedirect(null);
         p.setOnDraftChangedElsewhere(null);
         p.setOnDocDeleted(null);
+        stopTrackingDeletes();
         conflictHeldRemoval.dispose();
       };
 
@@ -2013,6 +2065,7 @@ export function DocumentProvider({
       p.setOnRenameRedirect(null);
       p.setOnDraftChangedElsewhere(null);
       p.setOnDocDeleted(null);
+      stopTrackingDeletes();
       conflictHeldRemoval.dispose();
     };
   }, [providerPool]);
@@ -2727,6 +2780,14 @@ export function DocumentProvider({
       pageExtensions,
     }) => {
       const { tabItems } = index;
+      const pageInFront = providerPathForPane(focusedPane(workspaceRef.current));
+      const explainIfClosed = () => {
+        if (
+          pageInFront !== null &&
+          !flattenWorkspaceTabs(workspaceRef.current).includes(docTabId(pageInFront))
+        )
+          explainDeletionRef.current.get(pageInFront)?.();
+      };
       const awaitingRedirect = new Set<string>();
       if (tabItems !== undefined) {
         const newListing = listingRef.current !== tabItems;
@@ -2824,6 +2885,7 @@ export function DocumentProvider({
                 : undefined,
           });
           closeProvidersWithoutOpenTabs(changes.keys(), workspaceRef.current);
+          explainIfClosed();
         }
         const promoted = keyWorkspace(
           workspaceRef.current,
@@ -2921,6 +2983,7 @@ export function DocumentProvider({
       recordAutomaticDocumentSelection(() =>
         commitWorkspace(nextWorkspace, addressFollowsReplacedTab, 'push', 'automatic'),
       );
+      explainIfClosed();
     },
     reconcileLocalRename: (input) => createRemovalReconciler().reconcileLocalRename(input),
     reconcileLocalRemoval: (input) => createRemovalReconciler().reconcileLocalRemoval(input),

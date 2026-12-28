@@ -4313,6 +4313,9 @@ msgstr "Zamknij okno"
 msgid "Close without recovery"
 msgstr "Zamknij bez odzyskiwania"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "Zamknięto {0}, ponieważ usunięto ją w innym miejscu."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "Zamknięcie jej karty zachowuje jej tekst w kopii odzyskiwania, którą możesz zapisać jako nowy dokument."
 

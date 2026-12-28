@@ -104,6 +104,12 @@ export function followedRenameNotice(fromDocumentPath: string, toDocumentPath: s
   });
 }
 
+export function removedElsewhereNotice(documentPath: string) {
+  return renderLocalizedMessage(msg({ message: 'Closed {0} because it was deleted elsewhere.' }), {
+    0: renderEntityName(assetFileName(documentPath)),
+  });
+}
+
 function forgetOnNavigation(): void {
   forgetWhenAddressChanged();
   forgetAwaitedListedAddress();

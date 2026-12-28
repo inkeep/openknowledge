@@ -11,6 +11,7 @@ import * as z from 'zod';
 import { connectBrainApi } from '@/lib/brain-api-support';
 import { lookupNotSent, orReconnect, PageRefusal, refusalOf } from '@/lib/brain-call-failure';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
+import { deleteDocumentById, trackLocalDelete } from '@/lib/file-deletion';
 import { linkOnlyDeletableMessage } from '@/lib/file-op-gating';
 import { readListPages } from '@/lib/list-pages';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
@@ -384,8 +385,13 @@ export async function deleteItem(
   const query = permanent ? { permanent } : {};
   switch (item.kind) {
     case 'file': {
-      const params = { brainId, documentId: id };
-      const deleted = await api.documents.delete({ params, query }, options);
+      const deleted = await deleteDocumentById(
+        api,
+        brainId,
+        { id, path: item.path },
+        query,
+        options,
+      );
       const answer = readAnswer(Deleted.file, 'brains.documents.delete', deleted);
       return deletedItem(answer.document, answer.trashEntry);
     }
@@ -397,7 +403,10 @@ export async function deleteItem(
     }
     case 'folder': {
       const params = { brainId, folderId: id };
-      const deleted = await api.folders.delete({ params, query }, options);
+      const deleted = await trackLocalDelete(
+        { kind: 'folder', path: item.path },
+        api.folders.delete({ params, query }, options),
+      );
       const answer = readAnswer(Deleted.folder, 'brains.folders.delete', deleted);
       return deletedItem(
         answer.folder,

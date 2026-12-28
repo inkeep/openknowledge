@@ -4313,6 +4313,9 @@ msgstr "ونڈو بند کریں"
 msgid "Close without recovery"
 msgstr "بحالی کے بغیر بند کریں"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} کو بند کر دیا گیا کیونکہ اسے کہیں اور حذف کر دیا گیا تھا۔"
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "اس کا ٹیب بند کرنے سے اس کا متن بحالی کی کاپی میں رکھا جاتا ہے، جسے آپ نئی دستاویز کے طور پر محفوظ کر سکتے ہیں۔"
 

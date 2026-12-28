@@ -4313,6 +4313,9 @@ msgstr "창 닫기"
 msgid "Close without recovery"
 msgstr "복구 없이 닫기"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0}이(가) 다른 곳에서 삭제되어 닫혔습니다."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "탭을 닫으면 텍스트가 복구 사본으로 보관되며, 이를 새 문서로 저장할 수 있습니다."
 

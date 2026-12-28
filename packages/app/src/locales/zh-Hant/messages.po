@@ -4313,6 +4313,9 @@ msgstr "關閉視窗"
 msgid "Close without recovery"
 msgstr "關閉且不復原"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0}已關閉，因為它已在其他地方刪除。"
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "關閉它的分頁會把文字保留為復原副本，你可以將其儲存為新文件。"
 

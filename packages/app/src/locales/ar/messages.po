@@ -4313,6 +4313,9 @@ msgstr "إغلاق النافذة"
 msgid "Close without recovery"
 msgstr "إغلاق دون استعادة"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "أُغلقت {0} لأنه تم حذفها في مكان آخر."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "يؤدي إغلاق علامة التبويب الخاصة بها إلى الاحتفاظ بنصها في نسخة استرداد يمكنك حفظها كمستند جديد."
 

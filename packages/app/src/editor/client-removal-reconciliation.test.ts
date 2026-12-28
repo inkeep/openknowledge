@@ -134,6 +134,9 @@ function createPorts(
     clearDeferred,
     clearReasons,
     focusOperations,
+    focusPath: (documentPath: string) => {
+      focusedPath = documentPath;
+    },
     log,
     reconciler: createClientRemovalReconciler(ports),
   };
@@ -613,6 +616,29 @@ describe('ClientRemovalReconciler', () => {
     expect(log).not.toContain('deleted-state:deleted');
     expect(log).not.toContain('navigate:home');
   });
+
+  test.each([
+    { shown: 'the deleted page', switchTo: undefined, announced: 1 },
+    { shown: 'a page chosen while the copy was being cleared', switchTo: 'other', announced: 0 },
+  ])(
+    'with $shown in front, a removal is announced $announced times',
+    async ({ switchTo, announced }) => {
+      const { clearDeferred, focusPath, reconciler } = createPorts({
+        activePoolPath: 'deleted',
+        deferredClears: true,
+      });
+      const onActiveTabClosed = vi.fn();
+      const removal = reconciler.reconcileAuthRemoval({
+        documentPath: 'deleted',
+        onActiveTabClosed,
+      });
+      if (switchTo !== undefined) focusPath(switchTo);
+      clearDeferred.get('deleted')?.resolve();
+      await removal;
+
+      expect(onActiveTabClosed).toHaveBeenCalledTimes(announced);
+    },
+  );
 
   test('auth removal of an inactive document leaves unrelated navigation intact', async () => {
     const { log, reconciler } = createPorts({ activePoolPath: 'other' });

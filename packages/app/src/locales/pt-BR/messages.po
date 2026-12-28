@@ -4313,6 +4313,9 @@ msgstr "Fechar janela"
 msgid "Close without recovery"
 msgstr "Fechar sem recuperação"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} foi fechado porque foi excluído em outro lugar."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "Fechar a aba dela guarda o texto em uma cópia de recuperação que você pode salvar como um documento novo."
 

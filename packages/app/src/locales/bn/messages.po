@@ -4313,6 +4313,9 @@ msgstr "জানালা বন্ধ করুন"
 msgid "Close without recovery"
 msgstr "পুনরুদ্ধার ছাড়াই বন্ধ করুন"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} বন্ধ করা হয়েছে কারণ এটি অন্যত্র মুছে ফেলা হয়েছে।"
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "এর ট্যাব বন্ধ করলে এর লেখা একটি পুনরুদ্ধার কপিতে রাখা হয়, যা আপনি নতুন নথি হিসেবে সংরক্ষণ করতে পারেন।"
 

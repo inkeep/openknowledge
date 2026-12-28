@@ -1,7 +1,7 @@
 import { i18n } from '@lingui/core';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
-import { followedRenameNotice } from './followed-rename-address';
+import { followedRenameNotice, removedElsewhereNotice } from './followed-rename-address';
 
 const previous = i18n.locale;
 
@@ -33,5 +33,11 @@ test('a page moved into another folder is announced with its new path', () => {
 test('a page moved out of its folder is announced as moved to the top level', () => {
   expect(renderedMessageText(followedRenameNotice('notes/plan', 'plan'))).toBe(
     'Moved to the top level',
+  );
+});
+
+test('a page deleted by somebody else is named without its folder', () => {
+  expect(renderedMessageText(removedElsewhereNotice('notes/plan'))).toBe(
+    'Closed plan because it was deleted elsewhere.',
   );
 });

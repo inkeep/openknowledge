@@ -21,6 +21,7 @@ import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { pushRoute } from '@/lib/app-route';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { hashFromAssetPath, hashFromFolderPath, hashFromThreadId } from '@/lib/doc-hash';
@@ -37,6 +38,7 @@ import {
   recordAppShellCrashTrip,
   resetTabSessionRestoreSuppression,
 } from '@/lib/tab-session-restore-suppression';
+import { toast } from '@/lib/toast';
 import { useWithholdEditorMenu } from '@/lib/view-menu-state-store';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -117,6 +119,7 @@ const THIRD_TAB_ID = docTabId('Third.md');
 const LICENSE_TAB_ID = assetTabId('LICENSE');
 let originalFetch = globalThis.fetch;
 beforeEach(() => {
+  toast.clearAll();
   serveLocalBrainBootstrap();
   originalFetch = globalThis.fetch;
 });
@@ -2127,6 +2130,20 @@ describe('DocumentContext when a change moves the tab in front', () => {
     },
   );
 
+  test.each(['guide.md', 'examples/start.md', 'references/guide.md'])(
+    'a skill file removed elsewhere closes without a page notice for %s',
+    async (file) => {
+      renderWithI18n(<BaseToaster />);
+      const result = await openPageThenFolder('page');
+      const path = `.agents/skills/travel/${file}`;
+      act(() => result.current.openTarget(docNavigationTarget(path, 'studio')));
+      expect(result.current.activePath).toBe(path);
+      act(() => result.current.activeProvider?.permissionDeniedHandler('doc-deleted'));
+      await waitFor(() => expect(result.current.openTabs).not.toContain(path));
+      expect(await noticeTitlesUntilNow()).toEqual([]);
+    },
+  );
+
   test('with keyboard focus on its own row in Files, a page renamed by someone else takes that focus along', async () => {
     const row = document.body.appendChild(document.createElement('button'));
     row.dataset.itemPath = 'plan.md';
@@ -2201,12 +2218,14 @@ describe('DocumentContext in a window with one file', () => {
     window.location.hash = '#/todo.md';
     act(() => result.current.openTarget(docNavigationTarget('todo.md', 'plain')));
 
+    renderWithI18n(<BaseToaster />);
     const readBeforeRemoval = beginPageListRefresh();
     act(() => result.current.activeProvider?.permissionDeniedHandler('doc-deleted'));
     await waitFor(() => expect(getNoteWindowDeletedDoc()).toBe('todo.md'));
     expect(window.location.hash).toBe(windowKind === 'note' ? '#/todo.md' : '');
     expect(result.current.openTabs).toEqual([]);
 
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     list(['todo.md'], readBeforeRemoval);
     list([], beginPageListRefresh());
     expect(getNoteWindowDeletedDoc()).toBe('todo.md');

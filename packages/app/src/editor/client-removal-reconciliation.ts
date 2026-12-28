@@ -32,6 +32,7 @@ interface AuthRenameReconciliation {
 
 interface AuthRemovalReconciliation {
   documentPath: string;
+  onActiveTabClosed?(): void;
 }
 
 interface DraftChangedElsewhere {
@@ -218,7 +219,7 @@ export function createClientRemovalReconciler(
         ports.navigateToDocument(toDocumentPath);
     },
 
-    async reconcileAuthRemoval({ documentPath }) {
+    async reconcileAuthRemoval({ documentPath, onActiveTabClosed }) {
       const sidebarActivation = ports.arrivedChangeActivation();
       ports.cancelRenameFocus();
       const wasActive = ports.getActivePoolPath() === documentPath;
@@ -227,10 +228,13 @@ export function createClientRemovalReconciler(
         skillBundle !== null && ports.isSkillRelocating('project', skillBundle.name);
       await ports.closeAndClear(documentPath, 'document-deleted');
       if (wasSkillRelocating || ports.hasPooledDocument(documentPath)) return;
+      const stillInFront = wasActive && ports.focusedPaneShows([documentPath]);
       ports.removeDocumentTab(documentPath, sidebarActivation);
       ports.clearActiveTargetForRemoval(documentPath);
-      if (wasActive && ports.showDocumentDeletedState?.(documentPath) !== true)
+      if (wasActive && ports.showDocumentDeletedState?.(documentPath) !== true) {
         ports.navigateHome();
+        if (stillInFront) onActiveTabClosed?.();
+      }
     },
   };
 }

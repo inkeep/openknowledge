@@ -43,6 +43,7 @@ import {
   readLargestFiles,
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteClients } from '@/lib/data/settings-write';
+import { deleteDocumentById } from '@/lib/file-deletion';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
 import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { unpublishOutcomeOf } from '@/lib/publish/unpublish-outcome';
@@ -581,14 +582,14 @@ export type PathTrashAnswer =
 function deleteById(
   host: SettingsWriteClients,
   scope: BrainScope,
-  { kind, id }: PathDeleteAction,
+  target: PathDeleteAction,
   permanent: boolean,
 ): Promise<PathTrashAnswer> {
   const { brains } = host.brainApi(scope);
   const query = permanent ? { permanent: true } : {};
-  return kind === 'file'
-    ? brains.documents.delete({ params: { brainId: scope.brainId, documentId: id }, query })
-    : brains.assets.delete({ params: { brainId: scope.brainId, assetId: id }, query });
+  return target.kind === 'file'
+    ? deleteDocumentById(brains, scope.brainId, target, query)
+    : brains.assets.delete({ params: { brainId: scope.brainId, assetId: target.id }, query });
 }
 
 export const pathTrash: BrainActionDefinition<PathDeleteAction, PathTrashAnswer> = {

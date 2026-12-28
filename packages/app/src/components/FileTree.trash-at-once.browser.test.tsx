@@ -3,8 +3,10 @@ import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { offlineWithoutServer } from '@/lib/server-reachability';
 import { documentItem } from '@/test-utils/file-items.test-helper';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { sentFileDelete } from './file-tree-delete-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
+import { recordNoticeAttachments } from './ui/base-toast.test-helper';
 
 const FILE_ERROR =
   'The trash could not keep this item, so nothing was deleted. OpenKnowledge could not move the file to the trash (EBUSY: resource busy or locked). Delete it again once that error clears.';
@@ -143,6 +145,31 @@ test('Move to Trash takes the row away before the server answers, and offers Und
   await expect.element(row('other.md')).toBeVisible();
 });
 
+test.each([
+  { trashedItem: 'source.md', open: 'source.md', notice: 'Moved source.md to the Trash' },
+  { trashedItem: 'notes', open: 'notes/Ideas.md', notice: 'Moved notes/ to the Trash' },
+])(
+  'the server closing the open page before Trash of $trashedItem answers leaves only the Undo notice',
+  async ({ trashedItem, open, notice }) => {
+    const pending = held();
+    const server = await openTrashWindow(pending.answer);
+    window.location.hash = `#/${open}`;
+    await expect.poll(() => window.__providerPool?.getActivePath()).toBe(open);
+    const tab = page.getByRole('button', { name: open, exact: true });
+    await expect.element(tab).toBeVisible();
+    const provider = window.__activeProvider;
+    if (!provider) throw new Error('The open page has no connection');
+    const notices = recordNoticeAttachments();
+    await moveToTrash(trashedItem);
+    await expect.poll(() => server.deletes).toEqual([trashedItem]);
+    emitProviderEvent(provider, 'authenticationFailed', { reason: 'doc-deleted' });
+    await expect.element(tab).not.toBeInTheDocument();
+    pending.release(trashed);
+    await expect.element(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+    expect(notices()).toEqual([notice]);
+  },
+);
+
 test('Move to Trash takes the page a person saw, not the one another person has put under its name since', async () => {
   const { files, deletes } = await openTrashWindow(trashed);
   const seen = files.listed().find((item) => item.path === 'source.md');
@@ -162,6 +189,21 @@ test('Move to Trash takes the page a person saw, not the one another person has 
     .toBeVisible();
   expect(files.listed().map((item) => item.path)).toContain('source.md');
   expect(files.listed().map((item) => item.id)).not.toContain(seen?.id);
+});
+
+test('a refused Trash request does not hide a later deletion elsewhere', async () => {
+  await openTrashWindow(async () => refusedByTrash());
+  await row('source.md').dblClick();
+  const tab = page.getByRole('button', { name: 'source.md', exact: true });
+  await expect.element(tab).toBeVisible();
+  const provider = window.__activeProvider;
+  if (!provider) throw new Error('The open page has no connection');
+  await moveToTrash('source.md');
+  await expect.element(page.getByText(FILE_ERROR, { exact: true })).toBeVisible();
+  emitProviderEvent(provider, 'authenticationFailed', { reason: 'doc-deleted' });
+  await expect
+    .element(page.getByText('Closed source.md because it was deleted elsewhere.', { exact: true }))
+    .toBeVisible();
 });
 
 test('a Move to Trash the server refuses brings the row back and says why', async () => {

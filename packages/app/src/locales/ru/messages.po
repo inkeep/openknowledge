@@ -4315,6 +4315,9 @@ msgstr "Закрыть окно"
 msgid "Close without recovery"
 msgstr "Закрыть без возможности восстановления"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} закрыт, потому что он был удалён в другом месте."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "Если закрыть её вкладку, текст сохранится в копии для восстановления, которую можно сохранить как новый документ."
 

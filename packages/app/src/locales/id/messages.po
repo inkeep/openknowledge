@@ -4313,6 +4313,9 @@ msgstr "Tutup Jendela"
 msgid "Close without recovery"
 msgstr "Tutup tanpa pemulihan"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} ditutup karena dihapus di tempat lain."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "Menutup tabnya menyimpan teksnya sebagai salinan pemulihan yang dapat Anda simpan sebagai dokumen baru."
 

@@ -4313,6 +4313,9 @@ msgstr "Fermer la fenêtre"
 msgid "Close without recovery"
 msgstr "Fermer sans récupération"
 
+msgid "Closed {0} because it was deleted elsewhere."
+msgstr "{0} a été fermé, car il a été supprimé ailleurs."
+
 msgid "Closing its tab keeps its text as a recovery copy you can save as a new document."
 msgstr "Fermer son onglet conserve son texte dans une copie de récupération que vous pouvez enregistrer comme nouveau document."
 
