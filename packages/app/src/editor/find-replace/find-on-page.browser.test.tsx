@@ -9,6 +9,7 @@ import { PageListProvider } from '@/components/PageListContext';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { BubbleMenuBar } from '@/editor/bubble-menu/BubbleMenuBar';
 import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
 import { InteractionLayerView } from '@/editor/interaction-layer';
 import { getInteractionLayer } from '@/editor/interaction-layer-host';
@@ -55,7 +56,7 @@ function Page({ markdown, onEditor }: { markdown: string; onEditor: (editor: Edi
           <FindReplaceController activePath={DOC_NAME} isSourceMode={false} />
           <div
             data-testid="editor-scroll-container"
-            className="tiptap-editor"
+            className={`tiptap-editor ${DOCUMENT_SCROLL_HOST_CLASS}`}
             style={{ position: 'relative', height: 400, overflow: 'auto', padding: 48 }}
           >
             <EditorContent editor={editor} />
@@ -316,11 +317,12 @@ test('Find steps back up to the title of a component and shows it, and once clos
   await userEvent.keyboard(FIND);
   await query.fill('Release');
   await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const title = () => document.querySelector('[data-find-prop="title"]');
+  await expect.poll(title).toBeInViewport({ ratio: 1 });
+  scroller.element().scrollTop = scroller.element().scrollHeight;
+  await expect.poll(title).not.toBeInViewport();
   await userEvent.keyboard('{Enter}');
-  const top = (element: Element | null) => element?.getBoundingClientRect().top;
-  await expect
-    .poll(() => top(document.querySelector('[data-find-prop="title"]')))
-    .toBeGreaterThanOrEqual(top(scroller.element()) ?? 0);
+  await expect.poll(title).toBeInViewport({ ratio: 1 });
   await userEvent.keyboard('{Escape}');
   await expect.element(bar).not.toBeInTheDocument();
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
@@ -355,24 +357,169 @@ test.each([
   },
 );
 
-test('Escape closes Find and leaves the page where the person was reading, although the caret is elsewhere', async () => {
+test('Find shows the first match as one types, however far down it is, and Enter goes on to the next', async () => {
+  const words = { 40: 'invoice', 60: 'receipt', 90: 'invoice', 110: 'receipt' } as const;
+  const days = Array.from({ length: 120 }, (_, index) =>
+    ['Day', index + 1, words[(index + 1) as keyof typeof words]].join(' '),
+  );
+  const { editor, bar, query, paragraph } = await openPage(
+    days.map((day) => `- ${day}`).join('\n'),
+  );
+  await userEvent.keyboard(FIND);
+  await query.fill('invoice');
+  await expect.element(paragraph('Day 40 invoice')).toBeInViewport({ ratio: 1 });
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.element(query).toHaveFocus();
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(paragraph('Day 90 invoice')).toBeInViewport({ ratio: 1 });
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(paragraph('Day 40 invoice')).toBeInViewport({ ratio: 1 });
+
+  fireEvent.change(query.element(), { target: { value: 'receipt' } });
+  fireEvent.keyDown(query.element(), { key: 'Enter' });
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.element(paragraph('Day 60 receipt')).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('{Enter}');
+  await expect.element(paragraph('Day 110 receipt')).toBeInViewport({ ratio: 1 });
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+
+  paragraph('Day 75').element().scrollIntoView({ block: 'start' });
+  await query.fill('invoice');
+  await expect.element(paragraph('Day 90 invoice')).toBeInViewport({ ratio: 1 });
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await query.fill('lunch');
+  await expect.element(bar).toMatchTextContent(/No results/);
+  await userEvent.keyboard('{Enter}');
+  editor.commands.insertContentAt(editor.state.doc.content.size, '<p>lunch</p><p>lunch</p>');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByText('lunch', { exact: true }).first()).toBeInViewport();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+});
+
+test('Find starts at the first match in sight, or at the selected one, and leaves the page where the person was reading, also once Escape closes it', async () => {
   layOutEveryBlock();
   const lines = Array.from({ length: 80 }, (_, index) => `Paragraph ${index} needle`);
   const { editor, bar, query, paragraph, scroller } = await openPage(lines.join('\n\n'));
   await userEvent.click(paragraph('Paragraph 0 needle'));
   const port = scroller.element();
   port.scrollTop = port.scrollHeight / 2;
-  await userEvent.keyboard(FIND);
-  await query.fill('needle');
-  await expect.element(bar).toMatchTextContent(/1 \/ 80/);
   const reading = port.scrollTop;
   expect(reading).toBeGreaterThan(400);
+  const { top } = port.getBoundingClientRect();
+  const first = [...editor.view.dom.querySelectorAll('p')].findIndex(
+    (line) => line.getBoundingClientRect().top >= top,
+  );
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(new RegExp(`${first + 1} / 80`));
+  expect(port.scrollTop).toBe(reading);
 
   await userEvent.keyboard('{Escape}');
 
   await expect.element(bar).not.toBeInTheDocument();
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
   expect(port.scrollTop).toBe(reading);
+
+  const line = paragraph(`Paragraph ${first + 3} needle`).element();
+  const from = editor.view.posAtDOM(line, 0) + `Paragraph ${first + 3} `.length;
+  editor.commands.setTextSelection({ from, to: from + 'needle'.length });
+  await userEvent.keyboard(FIND);
+  await expect.element(bar).toMatchTextContent(new RegExp(`${first + 4} / 80`));
+  port.scrollTop = 0;
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(new RegExp(`${first + 5} / 80`));
+});
+
+test('Replace changes the match in front of the reader, not one further up', async () => {
+  layOutEveryBlock();
+  const lines = Array.from({ length: 80 }, (_, index) => `Paragraph ${index} needle`);
+  const { query, bar, replacement, scroller, markdown } = await openPage(lines.join('\n\n'));
+  const port = scroller.element();
+  port.scrollTop = port.scrollHeight / 2;
+  await userEvent.keyboard(REPLACE);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/\d+ \/ 80/);
+  const active = document.querySelector('.ok-find-match-active')?.closest('p')?.textContent ?? '';
+  expect(active).not.toBe('Paragraph 0 needle');
+
+  await replacement.fill('pin');
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(bar).toMatchTextContent(/\d+ \/ 79/);
+  expect(markdown()).toBe(
+    `${lines.join('\n\n')}\n`.replace(active, active.replace('needle', 'pin')),
+  );
+});
+
+const cells = (count: number, text: string) => ` ${text} |`.repeat(count);
+const TABLE_WIDER_THAN_THE_PAGE = [
+  `|${cells(14, 'Month')}`,
+  `|${cells(14, '---')}`,
+  `|${cells(13, '100')} needle |`,
+  `| South needle |${cells(13, '100')}`,
+].join('\n');
+const LONG_ACCORDION = `<Accordion title="Needle index" defaultOpen={true}>
+
+${Array.from({ length: 40 }, (_, index) => `Line ${index}`).join('\n\n')}
+
+> [!tip] Watering
+>
+> Every second day.
+
+South needle
+
+</Accordion>`;
+
+test.each([
+  ['one in a column that is scrolled out of its table', TABLE_WIDER_THAN_THE_PAGE],
+  ['a title far above, although another title is in sight', LONG_ACCORDION],
+])('Find passes over %s and starts at the match one can see', async (_what, markdown) => {
+  layOutEveryBlock();
+  const { bar, query, scroller } = await openPage(markdown);
+  const seen = page.getByText('South needle').element();
+  seen.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const port = scroller.element();
+  const reading = port.scrollTop;
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(seen.querySelector('.ok-find-match-active')).toHaveTextContent('needle');
+  await expect.element(page.getByText('needle').last()).toBeInViewport({ ratio: 1 });
+  expect(port.scrollTop).toBe(reading);
+});
+
+test('Find goes on below in the open tab before it looks into a hidden one', async () => {
+  layOutEveryBlock();
+  const lines = Array.from({ length: 60 }, (_, index) => `Line ${index}`);
+  const { bar, query } = await openPage(`<Tabs>
+<Tab label="Outdoors">
+
+North needle
+
+</Tab>
+<Tab label="Indoors">
+
+${lines.join('\n\n')}
+
+South needle
+
+</Tab>
+</Tabs>`);
+  const indoors = page.getByRole('tab', { name: 'Indoors' });
+  await indoors.click();
+  await expect.element(page.getByText('South needle')).toBeVisible();
+  page.getByText('Line 20', { exact: true }).element().scrollIntoView({ block: 'start' });
+  await expect.element(page.getByText('South needle')).not.toBeInViewport();
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+
+  await expect.element(page.getByText('South needle')).toBeInViewport({ ratio: 1 });
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await expect.element(indoors).toHaveAttribute('aria-selected', 'true');
 });
 
 test('Escape closes Find while the tooltip of the button just pressed is still leaving', async () => {
@@ -502,7 +649,7 @@ test('Replace keeps the new words in their hidden note, link or comment, and lea
   comment('Print the draft now.', 'Print the draft now');
   await userEvent.keyboard(REPLACE);
   await query.fill('the draft now');
-  await expect.element(bar).toMatchTextContent(/1 \/ 7/);
+  await expect.element(bar).toMatchTextContent(/7 \/ 7/);
   await replacement.fill('it today');
   await bar.getByRole('button', { name: 'Replace all matches' }).click();
   expect(markdown().split('\n\n')).toEqual([
@@ -591,6 +738,8 @@ test('Find reveals a match inside a closed section and a tab without changing th
   </Tab>
   <Tab label="Indoors">
     Keep basil near a bright window.
+
+    A bright window helps.
   </Tab>
 </Tabs>
 
@@ -602,15 +751,12 @@ Plant basil in spring.
   await userEvent.keyboard(FIND);
   await expect.element(query).toHaveFocus();
   await query.fill('basil');
-  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
   const section = page.getByText('Growing herbs').element().closest('details');
   expect(section?.open).toBe(false);
 
   await userEvent.keyboard('{Enter}');
-  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
-  expect(section?.open).toBe(false);
-
-  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
   await expect
     .poll(() => document.querySelector('.tab-panel .ok-find-match-active'))
     .toBeInViewport();
@@ -620,10 +766,21 @@ Plant basil in spring.
   await userEvent.keyboard('{Enter}');
   await expect.element(bar).toMatchTextContent(/2 \/ 2/);
   expect(section?.open).toBe(true);
+
+  await userEvent.click(page.getByText('Growing herbs'));
+  await expect.poll(() => section?.open).toBe(false);
+  await query.fill('bright window. Water');
+  await expect.element(bar).toMatchTextContent(/No results/);
+  await query.fill('bright window');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(section?.open).toBe(false);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => section?.open).toBe(true);
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
   expect(markdown()).toBe(before);
 });
 
-test('Replace reveals the next match and Replace all leaves a matching link folded', async () => {
+test('Replace reveals the next match, Replace all leaves matching links folded and Next opens the first', async () => {
   const { bar, query, replacement } = await openPage(`Plant basil.
 
 > [!tip]- Watering
@@ -635,11 +792,17 @@ test('Replace reveals the next match and Replace all leaves a matching link fold
 Pick [[basil]].
 
 </Accordion>
+
+<Accordion title="Winter">
+
+Dry [[basil]].
+
+</Accordion>
 `);
   await userEvent.keyboard(REPLACE);
   await expect.element(query).toHaveFocus();
   await query.fill('basil');
-  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await expect.element(bar).toMatchTextContent(/1 \/ 4/);
   await replacement.fill('sage');
   await userEvent.keyboard('{Enter}');
   await expect
@@ -647,11 +810,14 @@ Pick [[basil]].
     .toBeInViewport();
 
   await bar.getByRole('button', { name: 'Replace all matches' }).click();
-  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
-  expect(page.getByText('Harvest').element().closest('details')?.open).toBe(false);
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  const harvest = page.getByText('Harvest').element().closest('details');
+  expect(harvest?.open).toBe(false);
 
-  await bar.getByRole('button', { name: 'Previous match' }).click();
+  await bar.getByRole('button', { name: 'Next match' }).click();
+  await expect.poll(() => harvest?.open).toBe(true);
   await expect.poll(() => document.querySelector('.ok-find-atom-match-active')).toBeInViewport();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
 });
 
 test('Find shortcuts use the latest letters when deciding which section to open', async () => {
@@ -673,9 +839,13 @@ Cats.
   await expect.element(query).toHaveFocus();
   await query.fill('cat');
   await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  const openSections = () =>
+    [...document.querySelectorAll('details[open] summary')].map((el) => el.textContent);
   fireEvent.change(query.element(), { target: { value: 'cats' } });
   fireEvent.keyDown(query.element(), { key: 'F3' });
-  expect(
-    [...document.querySelectorAll('details[open] summary')].map((el) => el.textContent),
-  ).toEqual(['Second']);
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(openSections()).toEqual([]);
+
+  fireEvent.keyDown(query.element(), { key: 'F3' });
+  expect(openSections()).toEqual(['Second']);
 });

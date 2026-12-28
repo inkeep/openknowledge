@@ -81,14 +81,19 @@ test('in a narrow window Find covers the page only for a comment match, and focu
   await openFind();
   await userEvent.fill(findInput, 'pricing');
   await expect.element(status).toHaveTextContent('1 / 3');
+  await expect.element(cover, { message: 'typing leaves the cover open' }).toBeVisible();
   await userEvent.keyboard('{Enter}');
-  await expect.element(status).toHaveTextContent('2 / 3');
   await expect
     .element(cover, { message: 'a page match closes the cover the panel button opened' })
     .not.toBeInTheDocument();
+  await expect
+    .element(status, { message: 'the first match, which the cover hid, is not passed over' })
+    .toHaveTextContent('1 / 3');
   await focusReturnHasRun();
   await expect.element(findInput).toHaveFocus();
 
+  await userEvent.keyboard('{Enter}');
+  await expect.element(status).toHaveTextContent('2 / 3');
   await userEvent.keyboard('{Enter}');
   await expect.element(status).toHaveTextContent('3 / 3 in a comment');
   await expect.element(cover.getByTestId('comment-thread-tiers')).toBeVisible();
@@ -232,6 +237,38 @@ test('Next opens the closed panel on a phrase among lost comments and keeps it i
     await userEvent.click(toggle);
     await panelIs(false);
   }
+
+  await userEvent.click(toggle);
+  await panelIs(false);
+  await userEvent.fill(findInput, 'folded sheet');
+  const first = /^1 \/ \d+ in a comment$/;
+  for (const search of ['first', 'again']) {
+    await expect.element(status, { message: search }).toMatchTextContent(first);
+    await panelIs(false);
+    await next.click();
+    await panelIs(true);
+    await expectMatchAtRest('note-8', 'The sample records a ', 'folded sheet');
+    await expect.element(status, { message: search }).toMatchTextContent(first);
+    if (search === 'again') break;
+    await userEvent.click(toggle);
+    await panelIs(false);
+    await userEvent.fill(findInput, phrase);
+    await expect.element(status).toHaveTextContent('1 / 4');
+    await userEvent.fill(findInput, 'folded sheet');
+  }
+
+  await userEvent.click(toggle);
+  await panelIs(false);
+  await userEvent.fill(findInput, phrase);
+  await expect.element(status).toHaveTextContent('1 / 4');
+  await bar.getByRole('button', { name: 'Show replace', exact: true }).click();
+  await bar.getByRole('button', { name: 'Replace all matches', exact: true }).click();
+  await expect.element(status).toHaveTextContent('1 / 3 in a comment');
+  await panelIs(false);
+  await next.click();
+  await panelIs(true);
+  await expectMatchAtRest('target', 'Review ', phrase);
+  await expect.element(status).toHaveTextContent('1 / 3 in a comment');
 });
 
 test('in a window that was always narrow Next shows another comment match each time the cover opens again', async () => {
@@ -263,4 +300,13 @@ test('in a window that was always narrow Next shows another comment match each t
   await expect.element(cover).not.toBeInTheDocument();
 
   await nextInCover('2 / 3 in a comment', 'newest', 'The newest ');
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.element(status).toHaveTextContent('1 / 3');
+  await expect.element(cover).not.toBeInTheDocument();
+  await bar.getByRole('button', { name: 'Show replace', exact: true }).click();
+  await bar.getByRole('button', { name: 'Replace current match', exact: true }).click();
+  await expect.element(status).toHaveTextContent('1 / 2 in a comment');
+  await expect.element(cover).not.toBeInTheDocument();
+  await findInput.click();
+  await nextInCover('1 / 2 in a comment', 'newest', 'The newest ');
 });

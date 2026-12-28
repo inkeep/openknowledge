@@ -304,6 +304,26 @@ test.each(['wheel', 'click', 'key press'])(
   },
 );
 
+test('the page stays where the reader scrolled it when a reply arrives after Find has shown a match, and Enter goes on to the next', async () => {
+  const lines = Array.from(
+    { length: 160 },
+    (_, index) => `<p>Line ${index}${index === 40 || index === 60 ? ' needle' : ''}</p>`,
+  );
+  const { status, listThreads } = await findInCommentedPage(lines.join(''), TWO_COMMENTS, 'needle');
+  await expect.element(status).toHaveTextContent('1 / 3');
+  await expect.element(page.getByText('Line 40 needle')).toBeInViewport({ ratio: 1 });
+  window.scrollTo(0, 0);
+
+  const [target, filler] = TWO_COMMENTS;
+  listThreads([commentThread('target', 1, [target.messages[0].body, 'A late needle.']), filler]);
+  await expect.element(status).toHaveTextContent('1 / 4');
+  expect(window.scrollY).toBe(0);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(status).toHaveTextContent('2 / 4');
+  await expect.element(page.getByText('Line 60 needle')).toBeInViewport({ ratio: 1 });
+});
+
 test('the comment a link asks for stays in view when a reply arrives while Find shows another match', async () => {
   const { listThreads } = await findInCommentedPage('<p>Body</p>', TWO_COMMENTS, 'needle');
   await expect.poll(matchIsInView).toBe(true);

@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import type { EditorView } from '@tiptap/pm/view';
 import {
   type Dispatch,
   type Ref,
@@ -16,6 +17,7 @@ import {
   commentFindTexts,
   requestCommentFindScroll,
   showCommentFindMatches,
+  wasCommentFindMatchRevealed,
 } from '@/comments/comment-find';
 import { useCommentsAvailable } from '@/comments/provider';
 import { revealComments } from '@/comments/reveal-queue';
@@ -28,9 +30,17 @@ import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { DIAGNOSTIC_PAGE, noteFindForDiagnostics } from '@/lib/local-diagnostics/page-lifecycle';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { mark } from '@/lib/perf/mark';
+import { changedRangeIsOnScreen } from '../agent-follow-scroll';
+import { runScrollNavigation } from '../scroll-restore-coordination';
+import { editorVisibleBand } from '../utils/editor-visible-region';
 import { getEditorView } from '../utils/get-editor-view';
 import { FindReplaceBar } from './FindReplaceBar';
-import { EMPTY_FIND_STATE, type FindCommentText } from './find-types';
+import {
+  EMPTY_FIND_STATE,
+  type FindCommentText,
+  type FindMatch,
+  findMatchParts,
+} from './find-types';
 import { getFindReplaceState } from './tiptap-find-replace-extension';
 
 export interface FindReplaceHandle {
@@ -59,6 +69,8 @@ interface FindReplaceUiState {
   wholeWord: boolean;
   activeIndex: number;
 }
+
+type MatchVisit = 'newWords' | 'unseen' | 'seen';
 
 interface MatchSummary {
   current: number;
@@ -207,6 +219,84 @@ function controlsOf(bar: HTMLElement | null): HTMLElement[] {
   return bar === null ? [] : [...bar.querySelectorAll<HTMLElement>('input, button')];
 }
 
+function matchElement(view: EditorView, match: FindMatch | undefined): Element | null {
+  const part = match && findMatchParts(match)[0];
+  if (part === undefined) return null;
+  if (part.target === 'text') return view.domAtPos(part.from, 1).node.parentElement;
+  const dom = view.nodeDOM(part.from);
+  if (!(dom instanceof Element)) return null;
+  return part.target === 'prop' ? dom.querySelector(`[data-find-prop="${part.prop}"]`) : dom;
+}
+
+function isInSight(element: Element | null, band: { top: number; bottom: number }): boolean {
+  const line = element?.getClientRects()[0];
+  if (!element || !line || line.top < band.top || line.bottom > band.bottom) return false;
+  return element.contains(
+    document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2),
+  );
+}
+
+function startsAbove(element: Element | null, band: { top: number }): boolean {
+  let drawn = element;
+  while (drawn && drawn.getClientRects().length === 0) drawn = drawn.parentElement;
+  return drawn !== null && drawn.getClientRects()[0].top < band.top;
+}
+
+function standOnMatchInSight(editor: Editor): boolean {
+  const view = getEditorView(editor);
+  if (!view) return false;
+  const { from, to } = view.state.selection;
+  const band = editorVisibleBand(editor, from);
+  const blocks = [...view.dom.children].filter((block) =>
+    changedRangeIsOnScreen(block.getBoundingClientRect(), band),
+  );
+  if (blocks[0] === undefined) return false;
+  const blockBelow = blocks.at(-1)?.nextElementSibling;
+  const start = view.posAtDOM(blocks[0], 0) - 1;
+  const end = blockBelow ? view.posAtDOM(blockBelow, 0) : view.state.doc.content.size;
+  const { matches, activeIndex } = getFindReplaceState(editor.state);
+  const places = matches.map((match) => (match.target === 'comment' ? Number.NaN : match.from));
+  const inSight = places.flatMap((place, index) =>
+    place >= start && place < end && isInSight(matchElement(view, matches[index]), band)
+      ? [index]
+      : [],
+  );
+  const index =
+    inSight.find((index) => places[index] >= from && places[index] < to) ??
+    inSight[0] ??
+    places.findIndex(
+      (place, index) => place >= start && !startsAbove(matchElement(view, matches[index]), band),
+    );
+  if (index !== -1 && index !== activeIndex) editor.commands.setActiveFindIndex(index);
+  return inSight.length > 0;
+}
+
+function standOnShownMatch(editor: Editor, cover: FindReplaceCover | null): boolean {
+  const { matches, activeIndex } = getFindReplaceState(editor.state);
+  if (matches[activeIndex]?.target === 'comment') return wasCommentFindMatchRevealed();
+  return cover === null && standOnMatchInSight(editor);
+}
+
+function showMatchOfNewWords(
+  editor: Editor,
+  documentPath: string,
+  cover: FindReplaceCover | null,
+): boolean {
+  const isShown = standOnShownMatch(editor, cover);
+  const view = getEditorView(editor);
+  const { matches, activeIndex } = getFindReplaceState(editor.state);
+  const element = view && cover === null ? matchElement(view, matches[activeIndex]) : null;
+  if (!element?.checkVisibility()) return isShown;
+  const didScroll = runScrollNavigation(documentPath, 'find-match', () =>
+    element.scrollIntoView({
+      block: isShown ? 'nearest' : 'center',
+      inline: 'nearest',
+      behavior: 'auto',
+    }),
+  );
+  return isShown || didScroll;
+}
+
 function revealMatch(editor: Editor, position: number): void {
   const view = getEditorView(editor);
   if (!view) return;
@@ -221,20 +311,20 @@ function showActiveFindMatch(
   editor: Editor,
   cover: FindReplaceCover | null,
   action: 'step' | 'replace' | 'replaceAll',
-): void {
-  if (editor.isDestroyed) return;
+): MatchVisit {
+  if (editor.isDestroyed) return 'unseen';
   const { matches, activeIndex } = getFindReplaceState(editor.state);
   const match = matches[activeIndex];
   if (match?.target === 'comment') {
-    if (action === 'step') {
-      revealComments('doc');
-      requestCommentFindScroll();
-    }
-    return;
+    if (action !== 'step') return 'unseen';
+    revealComments('doc');
+    requestCommentFindScroll();
+    return 'seen';
   }
   if (match && action !== 'replaceAll') revealMatch(editor, match.from);
   cover?.onPageMatch();
   scrollActiveFindMatchIntoView(editor);
+  return match && action !== 'replaceAll' ? 'seen' : 'unseen';
 }
 
 function scrollActiveFindMatchIntoView(editor: Editor | null): void {
@@ -269,6 +359,7 @@ export function FindReplaceController({
   const previousEditorRef = useRef<Editor | null>(null);
   const previousPathRef = useRef<string | null>(activePath);
   const activeIndexRef = useRef(0);
+  const visitRef = useRef<MatchVisit>('unseen');
   const [findState, setFindState] = useState<FindReplaceUiState>({
     open: false,
     replaceOpen: false,
@@ -284,6 +375,7 @@ export function FindReplaceController({
   useEffect(() => {
     if (previousPathRef.current === activePath) return;
     previousPathRef.current = activePath;
+    visitRef.current = 'unseen';
     setFindState((prev) => ({ ...prev, activeIndex: 0 }));
   }, [activePath]);
 
@@ -328,6 +420,15 @@ export function FindReplaceController({
     setFindState((prev) => ({ ...prev, open: false, activeIndex: 0 }));
   }, [findState.open, isSourceMode]);
 
+  const lookAtMatches = useEffectEvent((editor: Editor) => {
+    if (visitRef.current === 'seen' || activePath === null) return;
+    const isShown =
+      visitRef.current === 'newWords'
+        ? showMatchOfNewWords(editor, activePath, cover)
+        : standOnShownMatch(editor, cover);
+    visitRef.current = isShown ? 'seen' : 'unseen';
+  });
+
   useEffect(() => {
     if (!editor || editor.isDestroyed) {
       setMatchSummary(EMPTY_MATCH_SUMMARY);
@@ -335,6 +436,7 @@ export function FindReplaceController({
     }
 
     if (!findState.open || isSourceMode) {
+      visitRef.current = 'unseen';
       editor.commands.clearFindMatches();
       setMatchSummary(EMPTY_MATCH_SUMMARY);
       return;
@@ -352,6 +454,7 @@ export function FindReplaceController({
         },
         activeIndexRef.current,
       );
+      lookAtMatches(editor);
 
       const nextSummary = matchSummaryFromEditor(editor);
       setMatchSummary((prev) => (isSameMatchSummary(prev, nextSummary) ? prev : nextSummary));
@@ -407,13 +510,22 @@ export function FindReplaceController({
     );
   }
 
+  function searchFor(words: Partial<FindReplaceUiState>) {
+    visitRef.current = 'newWords';
+    setFindState((prev) => ({ ...prev, ...words }));
+  }
+
   function step(previous: boolean) {
     if (!editor || editor.isDestroyed) return;
     applyFindQueryToEditor();
+    const isNew = visitRef.current === 'newWords';
+    const isShown = visitRef.current === 'seen' || standOnShownMatch(editor, cover);
     const didSelect = previous
       ? editor.commands.selectPreviousFindMatch()
-      : editor.commands.selectNextFindMatch();
-    if (didSelect) showActiveFindMatch(editor, cover, 'step');
+      : isShown && !isNew
+        ? editor.commands.selectNextFindMatch()
+        : editor.commands.selectCurrentFindMatch();
+    if (didSelect) visitRef.current = showActiveFindMatch(editor, cover, 'step');
     syncSummaryFromEditor();
   }
 
@@ -495,7 +607,7 @@ export function FindReplaceController({
     if (!editor || editor.isDestroyed) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceCurrentFindMatch(findState.replacement);
-    if (didReplace) showActiveFindMatch(editor, cover, 'replace');
+    if (didReplace) visitRef.current = showActiveFindMatch(editor, cover, 'replace');
     syncSummaryFromEditor();
   }
 
@@ -503,7 +615,7 @@ export function FindReplaceController({
     if (!editor || editor.isDestroyed) return;
     applyFindQueryToEditor();
     const didReplace = editor.commands.replaceAllFindMatches(findState.replacement);
-    if (didReplace) showActiveFindMatch(editor, cover, 'replaceAll');
+    if (didReplace) visitRef.current = showActiveFindMatch(editor, cover, 'replaceAll');
     syncSummaryFromEditor();
   }
 
@@ -536,13 +648,11 @@ export function FindReplaceController({
           total={matchSummary.total}
           canReplace={matchSummary.replaceable}
           inComment={matchSummary.inComment}
-          onQueryChange={(query) => setFindState((prev) => ({ ...prev, query, activeIndex: 0 }))}
+          onQueryChange={(query) => searchFor({ query, activeIndex: 0 })}
           onReplacementChange={(replacement) => setFindState((prev) => ({ ...prev, replacement }))}
           onReplaceOpenChange={(replaceOpen) => setFindState((prev) => ({ ...prev, replaceOpen }))}
-          onCaseSensitiveChange={(caseSensitive) =>
-            setFindState((prev) => ({ ...prev, caseSensitive }))
-          }
-          onWholeWordChange={(wholeWord) => setFindState((prev) => ({ ...prev, wholeWord }))}
+          onCaseSensitiveChange={(caseSensitive) => searchFor({ caseSensitive })}
+          onWholeWordChange={(wholeWord) => searchFor({ wholeWord })}
           onNext={() => step(false)}
           onPrevious={() => step(true)}
           onReplaceCurrent={replaceCurrent}

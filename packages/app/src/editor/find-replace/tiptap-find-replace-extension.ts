@@ -1,4 +1,4 @@
-import { Extension, getMarkRange } from '@tiptap/core';
+import { type Command, Extension, getMarkRange } from '@tiptap/core';
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
@@ -68,6 +68,7 @@ declare module '@tiptap/core' {
       ) => ReturnType;
       setFindOptions: (options: Partial<FindOptions>, activeIndex?: number) => ReturnType;
       setActiveFindIndex: (activeIndex: number) => ReturnType;
+      selectCurrentFindMatch: () => ReturnType;
       selectNextFindMatch: () => ReturnType;
       selectPreviousFindMatch: () => ReturnType;
       replaceCurrentFindMatch: (replacement: string) => ReturnType;
@@ -148,7 +149,7 @@ function recomputeState(
   };
 }
 
-function nextIndex(current: number, total: number, direction: 1 | -1): number {
+function nextIndex(current: number, total: number, direction: 1 | 0 | -1): number {
   if (total <= 0) return 0;
   return (normalizeActiveIndex(current, total) + direction + total) % total;
 }
@@ -236,6 +237,16 @@ function selectMatchTransaction(state: EditorState, activeIndex: number): Transa
 
 export function getFindReplaceState(state: EditorState) {
   return findReplacePluginKey.getState(state) ?? EMPTY_FIND_STATE;
+}
+
+function selectMatchBy(direction: 1 | 0 | -1): Command {
+  return ({ state, dispatch }) => {
+    const { activeIndex, matches } = getFindReplaceState(state);
+    const tr = selectMatchTransaction(state, nextIndex(activeIndex, matches.length, direction));
+    if (!tr) return false;
+    dispatch?.(tr);
+    return true;
+  };
 }
 
 export function findOwnsSelection(state: EditorState): boolean {
@@ -395,27 +406,9 @@ export const TiptapFindReplace = Extension.create({
           return true;
         },
 
-      selectNextFindMatch:
-        () =>
-        ({ state, dispatch }) => {
-          const pluginState = getFindReplaceState(state);
-          const activeIndex = nextIndex(pluginState.activeIndex, pluginState.matches.length, 1);
-          const tr = selectMatchTransaction(state, activeIndex);
-          if (!tr) return false;
-          dispatch?.(tr);
-          return true;
-        },
-
-      selectPreviousFindMatch:
-        () =>
-        ({ state, dispatch }) => {
-          const pluginState = getFindReplaceState(state);
-          const activeIndex = nextIndex(pluginState.activeIndex, pluginState.matches.length, -1);
-          const tr = selectMatchTransaction(state, activeIndex);
-          if (!tr) return false;
-          dispatch?.(tr);
-          return true;
-        },
+      selectCurrentFindMatch: () => selectMatchBy(0),
+      selectNextFindMatch: () => selectMatchBy(1),
+      selectPreviousFindMatch: () => selectMatchBy(-1),
 
       replaceCurrentFindMatch:
         (replacement) =>

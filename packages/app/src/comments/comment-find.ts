@@ -58,6 +58,7 @@ export function commentFindTexts(threads: readonly CommentThread[]): readonly Fi
 
 let shownFind: FindReplacePluginState = EMPTY_FIND_STATE;
 let scrollRequests = 0;
+let revealedMatchKey: string | null = null;
 const findListeners = new Set<() => void>();
 
 function notifyFindListeners(): void {
@@ -70,6 +71,11 @@ export function showCommentFindMatches(state: FindReplacePluginState): void {
   notifyFindListeners();
 }
 
+export function wasCommentFindMatchRevealed(): boolean {
+  const key = activeCommentMatchKey(shownFind, scrollRequests);
+  return key !== null && key === revealedMatchKey;
+}
+
 export function requestCommentFindScroll(): void {
   scrollRequests += 1;
   notifyFindListeners();
@@ -79,6 +85,7 @@ registerBrainScopeReset(() => {
   plainTextByMessage = new WeakMap();
   findTextsByThreads = new WeakMap();
   scrollRequests = 0;
+  revealedMatchKey = null;
   showCommentFindMatches(EMPTY_FIND_STATE);
 });
 
@@ -246,6 +253,7 @@ export function useCommentFindHighlights(
       });
       revealMatch(root, active);
       revealedKey.current = activeKey;
+      revealedMatchKey = activeKey;
       heldInView.current = true;
     };
     const resizes = new ResizeObserver(reveal);
@@ -259,6 +267,7 @@ export function useCommentFindHighlights(
       heldInView.current = false;
     };
     paint();
+    if (onScreen) revealedMatchKey = revealedKey.current;
     const mutations = new MutationObserver(paint);
     mutations.observe(root, { childList: true, characterData: true, subtree: true });
     for (const input of READER_INPUTS) {
@@ -270,6 +279,7 @@ export function useCommentFindHighlights(
       for (const input of READER_INPUTS) {
         window.removeEventListener(input, release, { capture: true });
       }
+      revealedMatchKey = null;
       clear();
     };
   }, [rootRef, state, scrollRequest, onScreen]);
