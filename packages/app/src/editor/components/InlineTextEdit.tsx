@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { caretAfterBlock, isInHiddenPart } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -152,7 +153,7 @@ export function InlineTextEdit({
       onKeyDown={(e) => {
         e.stopPropagation();
         if (isImeCompositionKey(e)) return;
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && shortcutKey(e) === 'a') {
           e.preventDefault();
           selectContents(e.currentTarget);
         } else if (e.key === 'Enter') {

@@ -2,7 +2,7 @@ import { elementFacts, keystrokeKind } from '@inkeep/openknowledge-core/recordin
 import { isMacOS } from '@tiptap/core';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { scrollSuppressionHolder } from '@/editor/scroll-restore-coordination';
-import { matchingShortcutId } from '../keyboard-shortcuts';
+import { matchingShortcutId, shortcutKey } from '../keyboard-shortcuts';
 import {
   type ClipboardCommand,
   describeStack,
@@ -86,7 +86,7 @@ export function describeKey(event: KeyboardEvent, mac: boolean = isMacOS()): Key
   if (
     PAGE_KEYS.has(event.key) ||
     (ARROW_KEYS.has(event.key) && (event.metaKey || event.ctrlKey || event.altKey)) ||
-    (FIND_KEYS.has(event.key.toLowerCase()) && (event.metaKey || event.ctrlKey))
+    (FIND_KEYS.has(shortcutKey(event) ?? '') && (event.metaKey || event.ctrlKey))
   )
     return { combination: combinationOf(event) };
   return null;

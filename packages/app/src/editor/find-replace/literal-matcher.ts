@@ -15,15 +15,25 @@ interface TextMatchRange {
   text: string;
 }
 
-const ASCII_WORD_RE = /[A-Za-z0-9_]/;
+const UNSEGMENTED_SCRIPT = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]`;
+const WORD_LETTER = String.raw`(?!${UNSEGMENTED_SCRIPT})[\p{L}\p{N}_]`;
+const LETTER_MARK = String.raw`(?![\ufe0f\u20e3])\p{M}`;
+const JOINER = String.raw`[\u200c\u200d]`;
+const AFTER_WORD_LETTER = `(?<=${WORD_LETTER}(?:${LETTER_MARK}|${JOINER})*)`;
+const WORD_BEFORE = new RegExp(AFTER_WORD_LETTER, 'uy');
+const WORD_AFTER = new RegExp(
+  `(?=${JOINER}*${WORD_LETTER})|${AFTER_WORD_LETTER}(?=${JOINER}*${LETTER_MARK})`,
+  'uy',
+);
 const CASE_CLUSTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
 
-function isAsciiWordChar(char: string | undefined): boolean {
-  return char !== undefined && ASCII_WORD_RE.test(char);
+function holdsAt(boundary: RegExp, text: string, index: number): boolean {
+  boundary.lastIndex = index;
+  return boundary.test(text);
 }
 
 function isWholeWordMatch(text: string, start: number, end: number): boolean {
-  return !isAsciiWordChar(text[start - 1]) && !isAsciiWordChar(text[end]);
+  return !holdsAt(WORD_BEFORE, text, start) && !holdsAt(WORD_AFTER, text, end);
 }
 
 interface SearchableText {

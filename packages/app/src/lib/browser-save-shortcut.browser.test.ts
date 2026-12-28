@@ -45,6 +45,7 @@ describe('browser save shortcut guard', () => {
     expect(press(window, { key: 'ы', code: 'KeyS', ctrlKey: true })).toBe(true);
     expect(press(window, { key: 's', code: 'Semicolon', ctrlKey: true })).toBe(true);
     expect(press(window, { key: 's', code: 'KeyS', metaKey: true })).toBe(false);
+    expect(press(window, { key: 'ş', code: 'KeyS', ctrlKey: true })).toBe(false);
     expect(press(window, { key: 'o', code: 'KeyS', ctrlKey: true })).toBe(false);
   });
 

@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/base-button';
 import { pushRoute } from '@/lib/app-route';
 import { brainScopeLeaving, getBrainScope, getBrainScopeSignal } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkPtyExit, OkPtyNotice } from '@/lib/desktop-bridge-types';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { asksForNewWindow, openInDesktop } from '@/lib/link-hand-off';
 import { revealEditor } from '@/lib/reveal-editor';
 import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
@@ -598,7 +599,7 @@ function TerminalSession({
       if (event.type !== 'keydown') return true;
       keyHeld = true;
 
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       const platformClipboardKey =
         (bridge.platform === 'linux' || bridge.platform === 'win32') &&
         event.ctrlKey &&

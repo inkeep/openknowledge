@@ -618,6 +618,18 @@ function pressCtrlKey(key: string): Promise<KeyboardEvent> {
   return pressKey(`{Control>}${key}{/Control}`);
 }
 
+async function pressCtrlDOnARussianKeyboard(): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', {
+    key: 'в',
+    code: 'KeyD',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  screen.getByTestId('tree-focus-target').dispatchEvent(event);
+  return event;
+}
+
 function focusTreeRow(treePath: string): void {
   model.focusedPath = treePath;
   model.selectedPaths = [treePath];
@@ -829,7 +841,10 @@ describe('FileTree duplicate action runtime behavior', () => {
     );
   });
 
-  test('Cmd/Ctrl+D duplicates a listed text document as a file', async () => {
+  test.each([
+    ['Cmd/Ctrl+D', () => pressCtrlKey('d')],
+    ['Ctrl+D on a Russian keyboard', pressCtrlDOnARussianKeyboard],
+  ])('%s duplicates a listed text document as a file', async (_chord, pressDuplicate) => {
     extraDocuments = [
       {
         kind: 'document',
@@ -852,7 +867,7 @@ describe('FileTree duplicate action runtime behavior', () => {
     fetchCalls = [];
 
     focusTreeRow('notes/diagram.mmd');
-    const duplicateEvent = await pressCtrlKey('d');
+    const duplicateEvent = await pressDuplicate();
 
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
     expect(duplicateEvent.defaultPrevented).toBe(true);

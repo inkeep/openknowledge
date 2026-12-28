@@ -92,6 +92,36 @@ test('undo and redo on the focused diagram take back only your own change and ke
   expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Amber] --> B[BetaPeer]\n');
 });
 
+test('undo on a Russian keyboard works on the focused diagram, which keeps the key, and beside it', async () => {
+  const diagram = await diagramDocument({ readOnly: false });
+  const reachedPage: string[] = [];
+  const note = ({ key }: KeyboardEvent) => reachedPage.push(key);
+  window.addEventListener('keydown', note);
+  onTestFinished(() => window.removeEventListener('keydown', note));
+  const pressUndoOn = (target: HTMLElement) =>
+    act(() =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'я',
+          code: 'KeyZ',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+
+  diagram.ownEdit('Alpha', 'Amber');
+  pressUndoOn(diagram.canvas);
+  expect(diagram.ytext.toString()).toBe(SOURCE);
+  expect(reachedPage).toEqual([]);
+
+  diagram.ownEdit('Alpha', 'Azure');
+  pressUndoOn(document.body);
+  expect(diagram.ytext.toString()).toBe(SOURCE);
+  expect(reachedPage).toEqual(['я']);
+});
+
 test('undo that a page beside the diagram has taken leaves the diagram alone', async () => {
   const diagram = await diagramDocument({ readOnly: false });
   diagram.ownEdit('Alpha', 'Amber');

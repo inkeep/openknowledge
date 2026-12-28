@@ -21,6 +21,7 @@ import { createActivityParks, useActivityPark } from '@/lib/activity-park.tsx';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy.ts';
 import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error.ts';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { loadMermaid, MermaidResourceLoadError } from '@/lib/mermaid-renderer';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
@@ -584,7 +585,7 @@ export function MermaidView({
       if (
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
-        e.key.toLowerCase() === 'a' &&
+        shortcutKey(e) === 'a' &&
         !isNativeImeCompositionKey(e)
       ) {
         e.preventDefault();
@@ -604,7 +605,7 @@ export function MermaidView({
     const canvasHost = canvasRef.current?.parentElement;
     if (!canvasHost || !claimsHistoryShortcuts || !hasChart) return;
     const claim = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+      if (!(e.metaKey || e.ctrlKey) || shortcutKey(e) !== 'z') return;
       const target = e.target;
       if (!(target instanceof HTMLElement) || !canvasRef.current?.contains(target)) return;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)

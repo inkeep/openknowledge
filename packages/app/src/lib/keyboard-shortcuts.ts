@@ -1151,12 +1151,25 @@ function isShortcutMatch(
   return 'key' in match || 'code' in match;
 }
 
+export function shortcutKey({
+  key,
+  code,
+  ctrlKey,
+  metaKey,
+}: ShortcutEventLike): string | undefined {
+  const isOtherAlphabet =
+    key !== undefined && /^[\p{L}\p{M}]+$/u.test(key) && !/\p{Script=Latin}/u.test(key);
+  return (ctrlKey || metaKey) && isOtherAlphabet && code !== undefined && /^Key[A-Z]$/.test(code)
+    ? code.slice(3).toLowerCase()
+    : key?.toLowerCase();
+}
+
 function matchesBinding(
   event: ShortcutEventLike,
   match: ShortcutMatch,
   platform: ShortcutPlatform,
 ): boolean {
-  if (match.key && event.key?.toLowerCase() !== match.key.toLowerCase()) return false;
+  if (match.key && shortcutKey(event) !== match.key.toLowerCase()) return false;
   if (match.code && event.code !== match.code) return false;
 
   const expectedMeta = match.metaKey ?? (match.mod ? platform === 'mac' : false);

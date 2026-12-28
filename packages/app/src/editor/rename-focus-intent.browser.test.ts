@@ -556,8 +556,9 @@ describe('typing on after Enter in the name field, before the page takes the cur
     expect(reached).toEqual([]);
   });
 
-  test.each([
+  test.each<string | KeyboardEventInit>([
     '{Control>}z{/Control}',
+    { key: 'я', code: 'KeyZ', ctrlKey: true },
     '{Control>}{Shift>}Z{/Shift}{/Control}',
     '{Control>}y{/Control}',
     '{Control>}a{/Control}',
@@ -575,18 +576,30 @@ describe('typing on after Enter in the name field, before the page takes the cur
     onTestFinished(() => document.removeEventListener('keydown', note, true));
     const modifiers = ['Control', 'Meta', 'Shift'];
     const commandsAmong = (keys: string[]) => keys.filter((key) => !modifiers.includes(key));
+    const press = async () => {
+      if (typeof command === 'string') await userEvent.keyboard(command);
+      else
+        row.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            ...command,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        );
+    };
 
     beginCreatedFileFocus('New.md');
     await userEvent.keyboard('ab');
     reachedDocument.length = 0;
-    await userEvent.keyboard(command);
+    await press();
     expect(commandsAmong(reachedDocument)).toEqual([]);
     const created = takeTheCursor('New.md');
     expect(created.getText()).toBe('ab');
 
     row.focus();
     beginCreatedFileFocus('Next.md');
-    await userEvent.keyboard(command);
+    await press();
     expect(commandsAmong(reachedDocument)).toHaveLength(1);
     expect(commandsAmong(reached)).toHaveLength(1);
   });

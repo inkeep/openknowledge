@@ -40,7 +40,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
+import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 import { putCursorInNewCells } from '../extensions/table-insert-commands';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
@@ -198,7 +198,7 @@ function computeActiveCell(editor: Editor): ActiveCell | null {
 
 function handCopyOrCutToPage(editor: Editor, event: ReactKeyboardEvent<HTMLButtonElement>): void {
   if (!matchesPrimaryModifier(event) || event.altKey || event.shiftKey) return;
-  const key = event.key.toLowerCase();
+  const key = shortcutKey(event);
   if (key !== 'c' && key !== 'x') return;
   if (!(editor.state.selection instanceof CellSelection)) return;
   const handle = event.currentTarget;

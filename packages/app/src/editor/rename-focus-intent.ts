@@ -4,6 +4,7 @@ import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashNamesDocument } from '@/lib/doc-hash';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
@@ -180,10 +181,12 @@ function heldKey(event: KeyboardEvent): HeldInput | null {
   return input;
 }
 
-function commandsFiles({ target, key, ctrlKey, metaKey, altKey }: KeyboardEvent): boolean {
-  if (isEditorTarget(target)) return false;
-  const chord = (ctrlKey || metaKey) && !altKey;
-  return key === 'Delete' || (chord && CHORD_KEYS_FILES_ACTS_ON.has(key.toLowerCase()));
+function commandsFiles(event: KeyboardEvent): boolean {
+  if (isEditorTarget(event.target)) return false;
+  const chord = (event.ctrlKey || event.metaKey) && !event.altKey;
+  return (
+    event.key === 'Delete' || (chord && CHORD_KEYS_FILES_ACTS_ON.has(shortcutKey(event) ?? ''))
+  );
 }
 
 function isDestinationTarget(target: EventTarget | null): boolean {

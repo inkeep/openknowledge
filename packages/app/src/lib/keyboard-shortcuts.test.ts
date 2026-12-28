@@ -117,6 +117,36 @@ describe('the chords the app shows', () => {
     },
   );
 
+  test.each([
+    ['Ctrl F', 'а'],
+    ['Ctrl F', 'ि'],
+    ['Ctrl K', 'ن'],
+    ['Ctrl K', 'لا'],
+    ['Ctrl Shift Z', 'Я'],
+    ['⌘ K', 'ל'],
+    ['⌥⌘ F', 'φ'],
+  ])('%s works when the key produces %s', (chord, key) => {
+    const platform = chord.includes('⌘') ? 'mac' : 'windowsLinux';
+    const event = press(chord);
+    expect(answering({ ...event, key }, platform)).toEqual(answering(event, platform));
+  });
+
+  test.each(['u', 'ı', 'ł', 'Dead', '.'])('Ctrl + %s at KeyF leaves Find closed', (key) => {
+    expect(matchesKeyboardShortcut({ ...press('Ctrl F'), key }, 'find', 'windowsLinux')).toBe(
+      false,
+    );
+  });
+
+  test('the native menu alone handles Ctrl J on a Russian keyboard', () => {
+    const event = { ...press('Ctrl J'), key: 'о' };
+    expect(matchesRendererShortcut(event, 'toggle-terminal-panel', false, 'windowsLinux')).toBe(
+      true,
+    );
+    expect(matchesRendererShortcut(event, 'toggle-terminal-panel', true, 'windowsLinux')).toBe(
+      false,
+    );
+  });
+
   test.each<[string, KeyboardShortcutId, Partial<ShortcutEventLike>, boolean]>([
     ['⌘ P opens the palette too', 'command-palette', press('⌘ P'), true],
     ['⇧⌘ P is left to the browser', 'command-palette', press('⇧⌘ P'), false],

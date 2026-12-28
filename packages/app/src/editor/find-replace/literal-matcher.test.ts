@@ -111,7 +111,39 @@ describe('findLiteralMatchesInText', () => {
     ).toEqual(['alpha']);
   });
 
-  test('whole-word matching uses ASCII word boundaries', () => {
+  test.each([
+    ['Voy a casa. Los años, la mañana.', 'a', [4]],
+    ['A ação, manhã.', 'a', [0]],
+    ['Die Tür ist zu.', 'T', []],
+    ['Kot i kotłownia.', 'kot', [0]],
+    ['درس في المدرسة.', 'درس', [0]],
+    ['e\u0301 e', 'e', [3]],
+    ['man\u0303ana man', 'man', [8]],
+    ['کتاب\u200cها کتاب', 'کتاب', [8]],
+    ['کتاب\u200cها ها', 'ها', [8]],
+    ['র\u200d\u09cdযাম র', 'র', [7]],
+    ['❤\ufe0ftodo 1\ufe0f\u20e3todo', 'todo', [2, 10]],
+    ['𐐀x x𐐀 ٢x x٢ 한x x글 x', 'x', [20]],
+    ["don't", 'don', [0]],
+    ['3.14', '14', [2]],
+    ['使用API接口', 'API', [2]],
+    ['カレーライス', 'レ', [1]],
+    ['ひらがな', 'ら', [1]],
+    ['กขค', 'ข', [1]],
+    ['ที่ดี', 'ที', [0]],
+    ['ກຂຄ', 'ຂ', [1]],
+    ['កខគ', 'ខ', [1]],
+    ['ကခဂ', 'ခ', [1]],
+    ['བོདAPI', 'API', [3]],
+  ] as const)('Whole word in %s checks both sides of %s', (text, query, starts) => {
+    expect(
+      findLiteralMatchesInText(text, query, { ...insensitive, wholeWord: true }).map(
+        (match) => match.start,
+      ),
+    ).toEqual(starts);
+  });
+
+  test('whole-word matching keeps underscores inside words', () => {
     expect(
       findLiteralMatchesInText('cat catalog cat_cat cat.', 'cat', {
         caseSensitive: false,
@@ -125,7 +157,7 @@ test('Whole word counts only standalone occurrences in the original comment', ()
   const comment = {
     threadId: 'thread',
     messageId: 'message',
-    text: 'İstanbul Needle! needles _needle',
+    text: 'İstanbul Needle! needles _needle éneedle',
   };
   expect(
     findLiteralMatchesInComments([comment], 'needle', { ...insensitive, wholeWord: true }),

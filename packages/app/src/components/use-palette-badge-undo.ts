@@ -1,10 +1,10 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
-import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
+import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
 
 function isUndoKey(event: KeyboardEvent<HTMLInputElement>): boolean {
   return (
-    event.key.toLowerCase() === 'z' &&
+    shortcutKey(event) === 'z' &&
     matchesPrimaryModifier(event) &&
     !event.shiftKey &&
     !event.altKey &&

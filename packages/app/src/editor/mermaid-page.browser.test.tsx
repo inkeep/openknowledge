@@ -615,6 +615,24 @@ describe('a label edited in the diagram', () => {
     expect(saved(editor)).toBe(`${source.replace(name, 'Harbor')}\n`);
   });
 
+  test('Select All on a Russian keyboard replaces just the label', async () => {
+    const source = ['Field notes', fence('flowchart LR\nA[Dock] --> B[Beach]')].join('\n\n');
+    const { editor } = await renderDiagramPage(source);
+    await label('Dock').dblClick();
+    await userEvent.keyboard('{ArrowRight}');
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ф',
+        code: 'KeyA',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await userEvent.keyboard('Harbor{Enter}');
+    expect(saved(editor)).toBe(`${source.replace('Dock', 'Harbor')}\n`);
+  });
+
   test('writes the text into the fence as it is typed, and Escape puts label and fence back', async () => {
     const source = `${fence('flowchart LR\n  A[Start] --> B["`**Bold** finish`"]')}\n`;
     const { editor } = await renderDiagramPage(source);

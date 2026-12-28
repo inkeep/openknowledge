@@ -21,7 +21,10 @@ function FindHarness() {
 }
 
 describe('useFindInViewer', () => {
-  test('opens find when focus remains outside the active viewer', () => {
+  test.each([
+    { key: 'f', code: 'KeyF' },
+    { key: 'а', code: 'KeyF' },
+  ])('opens find with $key when focus remains outside the active viewer', (pressed) => {
     render(<FindHarness />);
     const sidebarTarget = screen.getByRole('link', { name: 'Sidebar target' });
     sidebarTarget.focus();
@@ -29,7 +32,7 @@ describe('useFindInViewer', () => {
     expect(screen.getByText('find-closed')).toBeDefined();
 
     const event = createEvent.keyDown(sidebarTarget, {
-      key: 'f',
+      ...pressed,
       metaKey: true,
       bubbles: true,
       cancelable: true,

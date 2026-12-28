@@ -1,12 +1,10 @@
-import { matchesPrimaryModifier, type ShortcutPlatform } from '@/lib/keyboard-shortcuts';
+import {
+  matchesPrimaryModifier,
+  type ShortcutPlatform,
+  shortcutKey,
+} from '@/lib/keyboard-shortcuts';
 
 let installed: (() => void) | null = null;
-
-function isSaveKey(event: KeyboardEvent): boolean {
-  const key = event.key.toLowerCase();
-  if (key === 's') return true;
-  return event.code === 'KeyS' && !/^[a-z]$/.test(key);
-}
 
 export function installBrowserSaveShortcutGuard(platform?: ShortcutPlatform): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -16,7 +14,7 @@ export function installBrowserSaveShortcutGuard(platform?: ShortcutPlatform): ()
     'keydown',
     (event: KeyboardEvent) => {
       if (!matchesPrimaryModifier(event, platform) || event.altKey || event.shiftKey) return;
-      if (!isSaveKey(event)) return;
+      if (shortcutKey(event) !== 's') return;
       event.preventDefault();
     },
     { capture: true, signal: controller.signal },

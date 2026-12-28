@@ -110,6 +110,21 @@ describe('keys', () => {
     expect(left()).toEqual([]);
   });
 
+  test('on Windows Ctrl+V pastes on a Russian keyboard too', async () => {
+    clipboard();
+    const terminal = await typeInto('win32');
+    terminal.input.element().dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'м',
+        code: 'KeyV',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.poll(terminal.typed).toEqual(['from the clipboard']);
+  });
+
   test('on a Mac the Ctrl chords keep their terminal meaning', async () => {
     const { read, write } = clipboard();
     const terminal = await typeInto('darwin');

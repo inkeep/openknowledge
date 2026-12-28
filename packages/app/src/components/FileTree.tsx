@@ -365,6 +365,7 @@ import type { FolderArrival } from '@/lib/first-folder-sync';
 import { captureReturnOrShownPage, deepActiveElement } from '@/lib/focus-return';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { sendFileDelete, sendKeyedFileChange } from '@/lib/keyed-file-change';
 import { isPagePath, pageExtensionOf } from '@/lib/listed-entry';
 import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
@@ -4250,7 +4251,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const handleKeyDown = (event: Event) => {
       if (!(event instanceof KeyboardEvent) || isNativeImeCompositionKey(event)) return;
       const isPlatformShortcut = (event.metaKey || event.ctrlKey) && !event.altKey;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       const isSelectAll = isPlatformShortcut && key === 'a';
       const isDuplicate = isPlatformShortcut && !event.shiftKey && key === 'd';
       const isCut = isPlatformShortcut && !event.shiftKey && key === 'x';

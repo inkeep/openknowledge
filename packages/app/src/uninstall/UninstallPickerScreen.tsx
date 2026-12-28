@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
 import { Label } from '@/components/ui/base-label';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 
 type BrainStatus = 'active' | 'recent';
 
@@ -96,7 +97,7 @@ export function UninstallPickerScreen({ brains, onConfirm, onCancel }: Uninstall
         onCancel();
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+      if ((event.metaKey || event.ctrlKey) && shortcutKey(event) === 'a') {
         event.preventDefault();
         setSelected(new Set(brains.map((_, index) => index)));
       }

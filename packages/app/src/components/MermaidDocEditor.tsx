@@ -27,6 +27,7 @@ import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
 import { sourceModeSetup } from '@/editor/source-mode-setup';
 import { applySourceReadOnly, sourceReadOnly } from '@/editor/source-read-only';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { acquireDocUndoManager } from './doc-undo-manager';
 import {
@@ -338,7 +339,7 @@ export function MermaidDocEditor({
     if (isSourceMode || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (e.defaultPrevented || !mod || e.key.toLowerCase() !== 'z') return;
+      if (e.defaultPrevented || !mod || shortcutKey(e) !== 'z') return;
       if (isOverlayLayerOpen() || isInProperties(e.target)) return;
       const target = e.target;
       if (target instanceof HTMLElement) {

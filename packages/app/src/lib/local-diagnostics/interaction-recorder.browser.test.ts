@@ -180,6 +180,12 @@ test.for<[string, KeyboardEventInit, 'mac' | 'windowsLinux', ReturnType<typeof d
     'mac',
     { combination: 'Control+g' },
   ],
+  [
+    'Control+F on macOS is recorded on a Russian keyboard',
+    { key: 'а', code: 'KeyF', ctrlKey: true },
+    'mac',
+    { combination: 'Control+а' },
+  ],
 ])('%s', ([, init, platform, facts]) => {
   expect(describeKey(keydown(init), platform === 'mac')).toEqual(facts);
 });
