@@ -205,7 +205,7 @@
       "file": "patches/0034-grep-options.patch",
       "source": "adapted from #620 for grouped short options and separate glob arguments, with local handling of recursive searches without paths, links under -R and binary reads that fail with EILSEQ",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/620",
-      "dropWhen": "upstream grep honors -H, -I and -s and their long forms, counts a file it can't decode as one without a match under -I, takes values after grouped flags and separate glob options and refuses a count that isn't a number, reads files behind symbolic links under -R and reports a link that leads nowhere, searches the working directory with -r when it has neither a path nor input (the rule rg follows), reports a missing path under -r, and names standard input under -l and -L"
+      "dropWhen": "upstream grep honors -H, -I and -s and their long forms, counts a file it can't decode as one without a match under -I, takes values after grouped flags and separate glob options and reads a count like 1x as the number at its front and -m without a number as no limit, saying so on stderr, refuses other counts that aren't numbers, reads files behind symbolic links under -R and reports a link that leads nowhere, searches the working directory with -r when it has neither a path nor input (the rule rg follows), reports a missing path under -r, and names standard input under -l and -L"
     },
     {
       "file": "patches/0035-ls-current-folder-date.patch",
@@ -253,7 +253,7 @@
       "file": "patches/0042-find-exec-as-test.patch",
       "source": "this queue; find evaluates its expression page by page while the actions run, so the result of -exec with ; and of -delete decides what follows. -delete no longer switches -prune off",
       "upstreamPr": null,
-      "dropWhen": "upstream find uses the result of -exec with ; and of -delete as the value of that part of the expression, also in front of -prune, and runs the actions in the order in which they stand. It must also do nothing more with a page when the command ends with another status than 0 or 1, or with 1 and an error message, keep the status of a failing -exec as its own, and skip the folder of -prune also beside -delete unless -depth is written"
+      "dropWhen": "upstream find uses the result of -exec with ; and of -delete as the value of that part of the expression, also in front of -prune, and runs the actions in the order in which they stand. It must also do nothing more with a page when the command ends with another status than 0 or 1, or with 1 and an error message, keep the status of a failing -exec as its own, and skip the folder of -prune also beside -delete unless -depth stands there as an option, not as the word that -name or another test takes"
     },
     {
       "file": "patches/0043-byte-output-beside-errors-pr807.patch",
@@ -263,9 +263,9 @@
     },
     {
       "file": "patches/0044-grep-null-sort-zero.patch",
-      "source": "this queue; grep -Z and --null with -l, -L or -c, sort -z and --zero-terminated. sort, cut and uniq keep the last line of a file without a line break apart from the next file",
+      "source": "this queue; grep -Z and --null with -l, -L or -c and a message that names these three without them, sort -z and --zero-terminated. sort, cut and uniq keep the last line of a file without a line break apart from the next file",
       "upstreamPr": null,
-      "dropWhen": "upstream grep and sort take these options, and sort keeps the last line of a file without a line break apart from the next file"
+      "dropWhen": "upstream grep and sort take these options, and sort, cut and uniq each keep the last line of a file without a line break apart from the next file"
     },
     {
       "file": "patches/0045-tr-second-set-with-dash.patch",
@@ -277,7 +277,13 @@
       "file": "patches/0046-grep-operand-names-a-file.patch",
       "source": "this queue; grep reads an operand that names an existing file or folder as that file, and expands it as a pattern only when nothing has that name",
       "upstreamPr": null,
-      "dropWhen": "upstream grep reads Plan [draft].md when that file exists"
+      "dropWhen": "upstream grep reads Plan [draft].md, what?.md and a*.md as the file or folder of that very name when there is one, and still expands a name that nothing has as a pattern"
+    },
+    {
+      "file": "patches/0047-sed-text-and-ranges.patch",
+      "source": "adapted from #615 for the text introducer and replacement case. This queue also handles single-character case, keeps text in script files as written, tracks each range separately, reads -E in addresses, and refuses a line before any write only where it emptied a page, broke it or did nothing",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/615",
+      "dropWhen": "upstream sed reads the text of a, i and c without the backslash that introduces it, emits c text once per range, at the last line where the page ends inside the range, applies \\U, \\L, \\u, \\l and \\E, reads -E in addresses, keeps a range open when both patterns match its first line, leaves the whole script on a b, t or T without a label inside braces, reuses the previous expression with its flags, replaces from the Nth match with Ng, takes flags after a blank, writes with the w flag of s only the replaced lines, puts the w lines of later pages behind those of the first, names a folder or a path below a page given to w, goes on with the next page after q and Q under -i, flushes queued text before n and N read, and bounds l output. It must also name an unreadable pattern, a missing group, a letter behind s, or behind // without an earlier pattern, that would clear the page, r or R directly behind s with the rest of a path, a directly behind s without text, line 0 outside s, y and q, and a replacement that goes on in a next line no command explains, before it writes anything, name the comment that ends such a replacement, save each in-place page before it reads the next, say that -i.bak wrote no backup, and still take what the README entry lists as accepted unlike GNU sed"
     }
   ]
 }

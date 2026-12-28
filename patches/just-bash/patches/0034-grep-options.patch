@@ -1,5 +1,5 @@
 diff --git a/packages/just-bash/src/commands/grep/grep.ts b/packages/just-bash/src/commands/grep/grep.ts
-index 24f506f6..da2e61ea 100644
+index 24f506f6..9a0d85b4 100644
 --- a/packages/just-bash/src/commands/grep/grep.ts
 +++ b/packages/just-bash/src/commands/grep/grep.ts
 @@ -2,6 +2,7 @@ import {
@@ -47,7 +47,7 @@ index 24f506f6..da2e61ea 100644
      "-A NUM                   print NUM lines of trailing context",
      "-B NUM                   print NUM lines of leading context",
      "-C NUM                   print NUM lines of context",
-@@ -240,13 +247,16 @@ export const grepCommand: RuntimeCommand = {
+@@ -240,15 +247,19 @@ export const grepCommand: RuntimeCommand = {
      let filesWithMatches = false;
      let filesWithoutMatch = false;
      let recursive = false;
@@ -64,19 +64,19 @@ index 24f506f6..da2e61ea 100644
 +    let noMessages = false;
      let quietMode = false;
      let maxCount = 0; // 0 means unlimited
++    let stderr = "";
      let beforeContext = 0;
-@@ -274,102 +284,55 @@ export const grepCommand: RuntimeCommand = {
+     let afterContext = 0;
+     const includePatterns: string[] = [];
+@@ -274,102 +285,53 @@ export const grepCommand: RuntimeCommand = {
        }
  
        if (parseOptions && arg.startsWith("-") && arg !== "-") {
 -        if (arg === "-e" && i + 1 < args.length) {
 -          patterns.push(args[++i]);
-+        if (arg === "--binary-files" && args[i + 1] === "without-match") {
-+          skipBinary = true;
-+          i++;
-           continue;
-         }
- 
+-          continue;
+-        }
+-
 -        // Handle --file=FILE (can be specified multiple times)
 -        if (arg.startsWith("--file=")) {
 -          patternFiles.push(arg.slice("--file=".length));
@@ -115,9 +115,12 @@ index 24f506f6..da2e61ea 100644
 -        }
 -        if (arg === "-m" && i + 1 < args.length) {
 -          maxCount = parseInt(args[++i], 10);
--          continue;
--        }
--
++        if (arg === "--binary-files" && args[i + 1] === "without-match") {
++          skipBinary = true;
++          i++;
+           continue;
+         }
+ 
 -        // Handle -A, -B, -C with numbers
 -        const contextMatch = arg.match(/^-([ABC])(\d+)$/);
 -        if (contextMatch) {
@@ -191,16 +194,14 @@ index 24f506f6..da2e61ea 100644
 +            else if (flag === "--exclude-dir") excludeDirPatterns.push(value);
 +            else {
 +              const isMax = flag === "m" || flag === "--max-count";
-+              if (!(isMax ? /^[+-]?\d+$/ : /^\+?\d+$/).test(value)) {
-+                return {
-+                  stdout: "",
-+                  stderr: isMax
-+                    ? "grep: invalid max count\n"
-+                    : `grep: ${value}: invalid context length argument\n`,
-+                  exitCode: 1,
-+                };
-+              }
-+              const number = parseInt(value, 10);
++              const number = parseInt(value, 10) || 0;
++              const invalid = isMax
++                ? "grep: invalid max count"
++                : `grep: ${value}: invalid context length argument`;
++              if (!isMax && !/^\s*\+?\d/.test(value))
++                return { stdout: "", stderr: `${invalid}\n`, exitCode: 1 };
++              if (!/^\s*[+-]?\d+$/.test(value))
++                stderr += `${invalid} (read as ${isMax && number === 0 ? "no limit" : number})\n`;
 +              if (isMax) maxCount = number;
 +              if (flag === "A" || flag === "C") afterContext = number;
 +              if (flag === "B" || flag === "C") beforeContext = number;
@@ -208,7 +209,7 @@ index 24f506f6..da2e61ea 100644
              break;
            }
            if (flag === "i" || flag === "--ignore-case") ignoreCase = true;
-@@ -382,9 +345,10 @@ export const grepCommand: RuntimeCommand = {
+@@ -382,9 +344,10 @@ export const grepCommand: RuntimeCommand = {
              filesWithMatches = true;
            else if (flag === "L" || flag === "--files-without-match")
              filesWithoutMatch = true;
@@ -221,7 +222,7 @@ index 24f506f6..da2e61ea 100644
            else if (flag === "x" || flag === "--line-regexp") lineRegexp = true;
            else if (flag === "E" || flag === "--extended-regexp")
              extendedRegex = true;
-@@ -393,7 +357,13 @@ export const grepCommand: RuntimeCommand = {
+@@ -393,7 +356,13 @@ export const grepCommand: RuntimeCommand = {
              fixedStrings = true;
            else if (flag === "o" || flag === "--only-matching")
              onlyMatching = true;
@@ -236,7 +237,7 @@ index 24f506f6..da2e61ea 100644
            else if (flag === "q" || flag === "--quiet" || flag === "--silent")
              quietMode = true;
            else if (flag.startsWith("--")) {
-@@ -493,7 +463,12 @@ export const grepCommand: RuntimeCommand = {
+@@ -493,7 +462,12 @@ export const grepCommand: RuntimeCommand = {
      if (patterns.length === 0 && !invertMatch && !filesWithoutMatch) {
        return { stdout: "", stderr: "", exitCode: 1 };
      }
@@ -250,7 +251,7 @@ index 24f506f6..da2e61ea 100644
  
      // Build regex using shared search-engine
      const regexMode: RegexMode = fixedStrings
-@@ -534,14 +509,15 @@ export const grepCommand: RuntimeCommand = {
+@@ -534,14 +508,15 @@ export const grepCommand: RuntimeCommand = {
      // stdin. grep runs regex over text — decode bytes to UTF-8 so multibyte
      // codepoints match `.` / character classes correctly.
      if (files.length === 0) {
@@ -268,7 +269,7 @@ index 24f506f6..da2e61ea 100644
          onlyMatching,
          skipEmptyOnlyMatching: true,
          beforeContext,
-@@ -558,9 +534,13 @@ export const grepCommand: RuntimeCommand = {
+@@ -558,10 +533,14 @@ export const grepCommand: RuntimeCommand = {
        if (quietMode) {
          return { stdout: "", stderr: "", exitCode: result.matched ? 0 : 1 };
        }
@@ -279,11 +280,21 @@ index 24f506f6..da2e61ea 100644
        // grep emits text; the pipeline handles encoding.
        return {
 -        stdout: result.output,
+-        stderr: "",
 +        stdout: output,
-         stderr: "",
++        stderr,
          exitCode: result.matched ? 0 : 1,
        };
-@@ -590,7 +570,9 @@ export const grepCommand: RuntimeCommand = {
+     }
+@@ -575,7 +554,6 @@ export const grepCommand: RuntimeCommand = {
+     }
+ 
+     let stdout = "";
+-    let stderr = "";
+     let anyMatch = false;
+     let anyError = false;
+ 
+@@ -590,7 +568,9 @@ export const grepCommand: RuntimeCommand = {
      async function* entries(): AsyncGenerator<FileEntry> {
        let stdinConsumed = false;
        for (const file of files) {
@@ -294,7 +305,7 @@ index 24f506f6..da2e61ea 100644
            yield {
              path: STDIN_FILENAME,
              isFile: true,
-@@ -618,6 +600,8 @@ export const grepCommand: RuntimeCommand = {
+@@ -618,6 +598,8 @@ export const grepCommand: RuntimeCommand = {
                  excludeDirPatterns,
                  entry.isFile,
                  traversalBudget,
@@ -303,7 +314,7 @@ index 24f506f6..da2e61ea 100644
                );
              } else {
                yield entry;
-@@ -632,6 +616,8 @@ export const grepCommand: RuntimeCommand = {
+@@ -632,6 +614,8 @@ export const grepCommand: RuntimeCommand = {
              excludeDirPatterns,
              undefined,
              traversalBudget,
@@ -312,7 +323,7 @@ index 24f506f6..da2e61ea 100644
            );
          } else {
            yield { path: file };
-@@ -641,12 +627,14 @@ export const grepCommand: RuntimeCommand = {
+@@ -641,12 +625,14 @@ export const grepCommand: RuntimeCommand = {
      const iterator = entries();
      const first: FileEntry[] = [];
      const recursiveFilename = recursive && files.some((file) => file !== "-");
@@ -329,7 +340,7 @@ index 24f506f6..da2e61ea 100644
  
      // Keep parallel reads bounded to one batch. Emit each result before
      // discovering the next batch, so downstream closure stops further work.
-@@ -661,6 +649,7 @@ export const grepCommand: RuntimeCommand = {
+@@ -661,6 +647,7 @@ export const grepCommand: RuntimeCommand = {
        // Process batch in parallel
        const results = await Promise.all(
          batch.map(async (fileEntry) => {
@@ -337,7 +348,7 @@ index 24f506f6..da2e61ea 100644
            const file = fileEntry.path;
            const basename = file.split("/").pop() || file;
  
-@@ -709,14 +698,27 @@ export const grepCommand: RuntimeCommand = {
+@@ -709,14 +696,27 @@ export const grepCommand: RuntimeCommand = {
  
                if (isDirectory) {
                  if (!recursive) {
@@ -367,7 +378,7 @@ index 24f506f6..da2e61ea 100644
              const result = searchContent(content, regex, {
                invertMatch,
                showLineNumbers,
-@@ -750,10 +752,8 @@ export const grepCommand: RuntimeCommand = {
+@@ -750,10 +750,8 @@ export const grepCommand: RuntimeCommand = {
          if (res === null) continue;
  
          if ("error" in res && res.error) {
@@ -380,7 +391,7 @@ index 24f506f6..da2e61ea 100644
            continue;
          }
  
-@@ -971,7 +971,7 @@ async function expandGlobPatternWithTypes(
+@@ -971,7 +969,7 @@ async function expandGlobPatternWithTypes(
            addTraversalResult(budget);
            result.push({
              path: fullPath,
@@ -389,7 +400,7 @@ index 24f506f6..da2e61ea 100644
            });
          }
        }
-@@ -1014,9 +1014,16 @@ async function* expandRecursiveWithTypes(
+@@ -1014,9 +1012,16 @@ async function* expandRecursiveWithTypes(
      maxResults: ctx.limits.maxArrayElements,
    },
    depth = 0,
@@ -406,7 +417,7 @@ index 24f506f6..da2e61ea 100644
  
    try {
      // Determine if it's a file or directory
-@@ -1034,29 +1041,7 @@ async function* expandRecursiveWithTypes(
+@@ -1034,29 +1039,7 @@ async function* expandRecursiveWithTypes(
      }
  
      if (isFile) {
@@ -437,7 +448,7 @@ index 24f506f6..da2e61ea 100644
        addTraversalResult(budget);
        yield { path, isFile: true };
        return;
-@@ -1067,34 +1052,26 @@ async function* expandRecursiveWithTypes(
+@@ -1067,34 +1050,26 @@ async function* expandRecursiveWithTypes(
      }
  
      // Check if directory should be excluded
@@ -477,7 +488,7 @@ index 24f506f6..da2e61ea 100644
          );
        }
      } else {
-@@ -1103,7 +1080,7 @@ async function* expandRecursiveWithTypes(
+@@ -1103,7 +1078,7 @@ async function* expandRecursiveWithTypes(
        for (const entry of entries) {
          useTraversalOperation(budget);
  
@@ -486,7 +497,7 @@ index 24f506f6..da2e61ea 100644
          yield* expandRecursiveWithTypes(
            entryPath,
            ctx,
-@@ -1113,12 +1090,18 @@ async function* expandRecursiveWithTypes(
+@@ -1113,12 +1088,18 @@ async function* expandRecursiveWithTypes(
            undefined,
            budget,
            depth + 1,

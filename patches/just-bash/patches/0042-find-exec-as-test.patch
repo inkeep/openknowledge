@@ -1,8 +1,8 @@
 diff --git a/packages/just-bash/src/commands/find/find.exec.test.ts b/packages/just-bash/src/commands/find/find.exec.test.ts
-index 67e08968..fae2ece1 100644
+index 67e08968..000bda59 100644
 --- a/packages/just-bash/src/commands/find/find.exec.test.ts
 +++ b/packages/just-bash/src/commands/find/find.exec.test.ts
-@@ -177,4 +177,188 @@ describe("find -exec", () => {
+@@ -177,4 +177,201 @@ describe("find -exec", () => {
        expect(result.stdout).toBe("top");
      });
    });
@@ -115,6 +115,10 @@ index 67e08968..fae2ece1 100644
 +        [...inKeep, "/d/x/c.md", txt],
 +      ],
 +      ["-depth -name keep -prune -o -name '*.md' -delete", [txt]],
++      [
++        "-path /d/keep -prune -o -name -depth -o -name '*.md' -delete",
++        [...inTopKeep, txt],
++      ],
 +      ["-name keep -prune -o -name '*.md' -delete -depth", [txt]],
 +      [
 +        "-type d -exec test -e {}/k.md \\; -prune -o -name '*.md' -delete",
@@ -156,6 +160,15 @@ index 67e08968..fae2ece1 100644
 +      );
 +    });
 +
++    it("runs the command of a folder once, though the folder is visited before and after its pages", async () => {
++      const env = new Bash({ files });
++      const result = await env.exec(
++        'find /d/keep /d/x -type d -exec sh -c \'echo "$1" >> /log.md; test -e "$1/k.md"\' _ {} \\; -prune -o -print -delete',
++      );
++      expect(result.stdout).toBe("/d/x/c.md\n/d/x/c.txt\n/d/x\n");
++      expect((await env.exec("cat /log.md")).stdout).toBe("/d/keep\n/d/x\n");
++    });
++
 +    it("ends with 0 and says nothing when all it was to delete is gone", async () => {
 +      const env = new Bash({ files });
 +      expect(
@@ -192,7 +205,7 @@ index 67e08968..fae2ece1 100644
 +  });
  });
 diff --git a/packages/just-bash/src/commands/find/find.ts b/packages/just-bash/src/commands/find/find.ts
-index e5c4dbd6..d100bab3 100644
+index e5c4dbd6..ab22af32 100644
 --- a/packages/just-bash/src/commands/find/find.ts
 +++ b/packages/just-bash/src/commands/find/find.ts
 @@ -87,21 +87,22 @@ import {
@@ -225,25 +238,53 @@ index e5c4dbd6..d100bab3 100644
  
  const findHelp = {
    name: "find",
-@@ -220,9 +221,15 @@ export const findCommand: RuntimeCommand = {
+@@ -152,7 +153,6 @@ export const findCommand: RuntimeCommand = {
+     const searchPaths: string[] = [];
+     let maxDepth: number | null = null;
+     let minDepth: number | null = null;
+-    let depthFirst = false;
+ 
+     // Starting points must precede the expression. Separating them first keeps
+     // predicate operands and -exec command arguments from being mistaken for paths.
+@@ -207,22 +207,31 @@ export const findCommand: RuntimeCommand = {
+         if (arg === "-maxdepth") maxDepth = depth;
+         else minDepth = depth;
+         i++;
+-      } else if (arg === "-depth") {
+-        depthFirst = true;
+       }
+     }
+ 
+     // Parse the complete expression before any filesystem access or action.
+-    const { expr, error } = parseExpressions(args, expressionStart);
++    const {
++      expr,
++      error,
++      depthFirst: depthIsWritten = false,
++    } = parseExpressions(args, expressionStart);
+ 
+     // Return error for unknown predicates
+     if (error) {
        return { stdout: "", stderr: error, exitCode: 1 };
      }
  
 -    const expressionActions = collectActions(expr);
 -    const hasAnyAction = expressionActions.length > 0;
+-    if (expressionActions.some((a) => a.type === "delete")) depthFirst = true;
 +    const steps = stepsAsWritten(expr);
 +    const expressionActions = steps.filter((step) => step.type !== "prune");
 +    const actingExpr: Expression =
 +      expr && expressionActions.length === 0
 +        ? { type: "and", left: expr, right: PRINT }
 +        : (expr ?? PRINT);
-+    const heedsPrune = !depthFirst;
-     if (expressionActions.some((a) => a.type === "delete")) depthFirst = true;
++    const heedsPrune = !depthIsWritten;
++    const depthFirst =
++      depthIsWritten || expressionActions.some((a) => a.type === "delete");
 +    const askedBeforeChildren = stepsUpToPruneAfterExec(steps);
  
      // Result type for find entries
      interface FindResult {
-@@ -244,10 +251,22 @@ export const findCommand: RuntimeCommand = {
+@@ -244,10 +253,22 @@ export const findCommand: RuntimeCommand = {
        message: string;
      }
  
@@ -268,7 +309,7 @@ index e5c4dbd6..d100bab3 100644
      }
      const effects: EvaluatedEffect[] = [];
      let exitCode = 0;
-@@ -339,6 +358,13 @@ export const findCommand: RuntimeCommand = {
+@@ -339,6 +360,13 @@ export const findCommand: RuntimeCommand = {
      const hasReaddirWithFileTypes =
        typeof ctx.fs.readdirWithFileTypes === "function";
  
@@ -282,7 +323,7 @@ index e5c4dbd6..d100bab3 100644
      // Process each search path
      for (let searchPath of searchPaths) {
        // Normalize trailing slashes (except for root "/")
-@@ -446,7 +472,11 @@ export const findCommand: RuntimeCommand = {
+@@ -446,7 +474,11 @@ export const findCommand: RuntimeCommand = {
          // Early prune optimization: check if we can skip this directory before readdir
          // This avoids reading directory contents for directories that will be pruned
          let earlyPruned = false;
@@ -295,7 +336,7 @@ index e5c4dbd6..d100bab3 100644
            const earlyResult = evaluateForEarlyPrune(expr, {
              name,
              relativePath,
-@@ -541,11 +571,11 @@ export const findCommand: RuntimeCommand = {
+@@ -541,11 +573,11 @@ export const findCommand: RuntimeCommand = {
            ? (stat?.size ?? 0) === 0
            : entries !== null && entries.length === 0;
  
@@ -309,7 +350,7 @@ index e5c4dbd6..d100bab3 100644
            const evalStart = Date.now();
            const evalCtx: EvalContext = {
              name,
-@@ -558,8 +588,7 @@ export const findCommand: RuntimeCommand = {
+@@ -558,8 +590,7 @@ export const findCommand: RuntimeCommand = {
              mode: stat?.mode ?? 0o644,
              newerRefTimes,
            };
@@ -319,7 +360,7 @@ index e5c4dbd6..d100bab3 100644
            traceCounters.evalCalls++;
            traceCounters.evalTime += Date.now() - evalStart;
          }
-@@ -578,8 +607,8 @@ export const findCommand: RuntimeCommand = {
+@@ -578,8 +609,8 @@ export const findCommand: RuntimeCommand = {
          };
        }
  
@@ -330,7 +371,7 @@ index e5c4dbd6..d100bab3 100644
        function evaluateNode(node: ProcessedNode): EvaluatedEffect[] {
          const printfData: FindResult = {
            path: node.relativePath,
-@@ -616,58 +645,42 @@ export const findCommand: RuntimeCommand = {
+@@ -616,58 +647,42 @@ export const findCommand: RuntimeCommand = {
          const atOrBeyondMinDepth = minDepth === null || node.depth >= minDepth;
          if (!atOrBeyondMinDepth) return diagnostics;
  
@@ -422,7 +463,7 @@ index e5c4dbd6..d100bab3 100644
        }
  
        // Result collection for ordered results
-@@ -772,9 +785,11 @@ export const findCommand: RuntimeCommand = {
+@@ -772,9 +787,11 @@ export const findCommand: RuntimeCommand = {
            // overflow the host stack at traversal depths that are deliberately
            // valid under a liberal normal profile.
            if (discovered.length > 0) {
@@ -437,7 +478,7 @@ index e5c4dbd6..d100bab3 100644
              while (stack.length > 0) {
                traversalBudget.checkpoint();
                const current = stack.pop();
-@@ -782,12 +797,33 @@ export const findCommand: RuntimeCommand = {
+@@ -782,12 +799,33 @@ export const findCommand: RuntimeCommand = {
                const entry = discovered[current.index];
                if (!entry) continue;
                if (current.visited) {
@@ -473,7 +514,7 @@ index e5c4dbd6..d100bab3 100644
                for (let i = entry.childIndices.length - 1; i >= 0; i--) {
                  stack.push({ index: entry.childIndices[i], visited: false });
                }
-@@ -904,8 +940,46 @@ export const findCommand: RuntimeCommand = {
+@@ -904,8 +942,46 @@ export const findCommand: RuntimeCommand = {
      // Batch -exec nodes collect only paths for which that exact expression node
      // was reached. All other effects retain entry and expression order.
      const batchExecPaths = new Map<FindAction, string[]>();
@@ -491,7 +532,6 @@ index e5c4dbd6..d100bab3 100644
 +          continue;
 +        }
 +        const started = action.started ?? startExpression(action.context);
-+        action.started = beforeChildren ? started : undefined;
 +        while (!started.next.done) {
 +          const step = started.next.value;
 +          if (beforeChildren && !pruned && !askedBeforeChildren.has(step)) {
@@ -513,6 +553,7 @@ index e5c4dbd6..d100bab3 100644
 +          }
 +          started.next = started.steps.next(outcome);
 +        }
++        action.started = beforeChildren && !pruned ? started : undefined;
 +      }
 +    }
 +    for (const effect of actionsInOrder()) {
@@ -521,7 +562,7 @@ index e5c4dbd6..d100bab3 100644
        switch (action.type) {
          case "diagnostic":
            appendStderr(action.message);
-@@ -929,6 +1003,7 @@ export const findCommand: RuntimeCommand = {
+@@ -929,6 +1005,7 @@ export const findCommand: RuntimeCommand = {
              const msg = e instanceof Error ? e.message : String(e);
              appendStderr(`find: cannot delete '${file}': ${msg}\n`);
              exitCode = 1;
@@ -529,7 +570,7 @@ index e5c4dbd6..d100bab3 100644
            }
            break;
          }
-@@ -957,7 +1032,11 @@ export const findCommand: RuntimeCommand = {
+@@ -957,7 +1034,11 @@ export const findCommand: RuntimeCommand = {
              appendStdout(result.stdout);
              appendStderr(result.stderr);
            }
@@ -542,7 +583,7 @@ index e5c4dbd6..d100bab3 100644
            break;
          }
        }
-@@ -993,6 +1072,17 @@ export const findCommand: RuntimeCommand = {
+@@ -993,6 +1074,17 @@ export const findCommand: RuntimeCommand = {
    },
  };
  
@@ -560,7 +601,7 @@ index e5c4dbd6..d100bab3 100644
  function wordsWithPath(
    command: string[],
    path: string,
-@@ -1005,16 +1095,6 @@ function wordsWithPath(
+@@ -1005,16 +1097,6 @@ function wordsWithPath(
    });
  }
  
@@ -755,11 +796,50 @@ index 155bc28e..6327d49e 100644
        };
      }
      default:
+diff --git a/packages/just-bash/src/commands/find/parser.ts b/packages/just-bash/src/commands/find/parser.ts
+index b1aa5ade..a7c46be5 100644
+--- a/packages/just-bash/src/commands/find/parser.ts
++++ b/packages/just-bash/src/commands/find/parser.ts
+@@ -16,6 +16,7 @@ export function parseExpressions(
+ ): ParseResult {
+   // Parse into tokens: expressions, operators, negations, and parentheses
+   const tokens: Token[] = [];
++  let depthFirst = false;
+   let i = startIndex;
+ 
+   const missingArgument = (predicate: string): ParseResult => ({
+@@ -180,7 +181,7 @@ export function parseExpressions(
+       if (i + 1 >= args.length) return missingArgument(arg);
+       i++;
+     } else if (arg === "-depth") {
+-      // Handled separately in find.ts, skip it
++      depthFirst = true;
+     } else if (arg === "-exec") {
+       // Parse -exec command {} ; or -exec command {} +
+       const commandParts: string[] = [];
+@@ -254,7 +255,7 @@ export function parseExpressions(
+   }
+ 
+   if (tokens.length === 0) {
+-    return { expr: null, pathIndex: i };
++    return { expr: null, pathIndex: i, depthFirst };
+   }
+ 
+   // Build expression tree using recursive descent parsing
+@@ -264,7 +265,7 @@ export function parseExpressions(
+     return { expr: null, pathIndex: i, error: result.error };
+   }
+ 
+-  return { expr: result.expr, pathIndex: i };
++  return { expr: result.expr, pathIndex: i, depthFirst };
+ }
+ 
+ /**
 diff --git a/packages/just-bash/src/commands/find/types.ts b/packages/just-bash/src/commands/find/types.ts
-index 2feb0abd..734eb39f 100644
+index 2feb0abd..b4d11c07 100644
 --- a/packages/just-bash/src/commands/find/types.ts
 +++ b/packages/just-bash/src/commands/find/types.ts
-@@ -56,7 +56,6 @@ export interface EvalResult {
+@@ -56,12 +56,12 @@ export interface EvalResult {
    matches: boolean;
    pruned: boolean; // Set to true if -prune was evaluated and matched
    printed: boolean; // Kept for the prune-only fast path
@@ -767,3 +847,9 @@ index 2feb0abd..734eb39f 100644
  }
  
  // Parse result from expression parser
+ export interface ParseResult {
+   expr: Expression | null;
+   pathIndex: number;
++  depthFirst?: boolean;
+   error?: string;
+ }

@@ -31,10 +31,10 @@ index 4b5a6903..224ef533 100644
 +  });
  });
 diff --git a/packages/just-bash/src/commands/grep/grep.ts b/packages/just-bash/src/commands/grep/grep.ts
-index 88ac848e..ffa812ae 100644
+index 7d602458..4be97390 100644
 --- a/packages/just-bash/src/commands/grep/grep.ts
 +++ b/packages/just-bash/src/commands/grep/grep.ts
-@@ -603,9 +603,8 @@ export const grepCommand: RuntimeCommand = {
+@@ -605,9 +605,8 @@ export const grepCommand: RuntimeCommand = {
            };
            stdinConsumed = true;
          } else if (

@@ -1,8 +1,8 @@
 diff --git a/packages/just-bash/src/commands/grep/grep.options.test.ts b/packages/just-bash/src/commands/grep/grep.options.test.ts
-index 6256a198..05dd6e1a 100644
+index 6256a198..5036e71d 100644
 --- a/packages/just-bash/src/commands/grep/grep.options.test.ts
 +++ b/packages/just-bash/src/commands/grep/grep.options.test.ts
-@@ -71,4 +71,39 @@ describe("grep option parsing", () => {
+@@ -71,4 +71,41 @@ describe("grep option parsing", () => {
        exitCode: 1,
      });
    });
@@ -31,19 +31,21 @@ index 6256a198..05dd6e1a 100644
 +  });
 +
 +  it.each([
-+    "grep -Z item /a.md",
-+    "grep -rnZ item /",
-+    "grep -HZ item /a.md",
-+  ])("%s is refused, because only names and counts can end with a zero byte", async (command) => {
++    ["grep -Z item /a.md", "-Z"],
++    ["grep -rnZ item /", "-Z"],
++    ["grep -HZ item /a.md", "-Z"],
++    ["grep --null item /a.md", "--null"],
++  ])("%s is refused, because only names and counts can end with a zero byte", async (command, option) => {
 +    const env = new Bash({ files: { "/a.md": "- item\n" } });
 +    expect(await env.exec(command)).toMatchObject({
 +      stdout: "",
-+      stderr: expect.stringContaining("grep: invalid option -- 'Z'"),
++      stderr: `grep: ${option} needs -l, -L or -c\n`,
++      exitCode: 1,
 +    });
 +  });
  });
 diff --git a/packages/just-bash/src/commands/grep/grep.ts b/packages/just-bash/src/commands/grep/grep.ts
-index da2e61ea..88ac848e 100644
+index 9a0d85b4..7d602458 100644
 --- a/packages/just-bash/src/commands/grep/grep.ts
 +++ b/packages/just-bash/src/commands/grep/grep.ts
 @@ -216,6 +216,7 @@ const grepHelp = {
@@ -61,8 +63,8 @@ index da2e61ea..88ac848e 100644
 +    let nullAfterName = "";
      let quietMode = false;
      let maxCount = 0; // 0 means unlimited
-     let beforeContext = 0;
-@@ -364,6 +366,8 @@ export const grepCommand: RuntimeCommand = {
+     let stderr = "";
+@@ -363,6 +365,8 @@ export const grepCommand: RuntimeCommand = {
            else if (flag === "I" || flag === "--binary-files=without-match")
              skipBinary = true;
            else if (flag === "s" || flag === "--no-messages") noMessages = true;
@@ -71,7 +73,7 @@ index da2e61ea..88ac848e 100644
            else if (flag === "q" || flag === "--quiet" || flag === "--silent")
              quietMode = true;
            else if (flag.startsWith("--")) {
-@@ -377,6 +381,15 @@ export const grepCommand: RuntimeCommand = {
+@@ -376,6 +380,19 @@ export const grepCommand: RuntimeCommand = {
        }
      }
  
@@ -81,13 +83,17 @@ index da2e61ea..88ac848e 100644
 +      !filesWithoutMatch &&
 +      !countOnly
 +    ) {
-+      return unknownOption("grep", nullAfterName);
++      return {
++        stdout: "",
++        stderr: `grep: ${nullAfterName} needs -l, -L or -c\n`,
++        exitCode: 1,
++      };
 +    }
 +
      // The first operand is the pattern only when no -e/-f pattern was given.
      if (patterns.length === 0 && patternFiles.length === 0) {
        const positionalPattern = operands.shift();
-@@ -452,6 +465,10 @@ export const grepCommand: RuntimeCommand = {
+@@ -451,6 +468,10 @@ export const grepCommand: RuntimeCommand = {
        patterns.push(...filePatterns);
      }
  
@@ -98,7 +104,7 @@ index da2e61ea..88ac848e 100644
      // An empty pattern list (e.g. `grep -f /dev/null`) selects no lines at all.
      // GNU grep short-circuits: no output, no per-file counts, no "no such file"
      // diagnostics, exit 1. With -v every line is selected instead, and -L still
-@@ -517,7 +534,7 @@ export const grepCommand: RuntimeCommand = {
+@@ -516,7 +537,7 @@ export const grepCommand: RuntimeCommand = {
          invertMatch,
          showLineNumbers,
          countOnly,
@@ -107,7 +113,7 @@ index da2e61ea..88ac848e 100644
          onlyMatching,
          skipEmptyOnlyMatching: true,
          beforeContext,
-@@ -534,10 +551,15 @@ export const grepCommand: RuntimeCommand = {
+@@ -533,10 +554,15 @@ export const grepCommand: RuntimeCommand = {
        if (quietMode) {
          return { stdout: "", stderr: "", exitCode: result.matched ? 0 : 1 };
        }
@@ -125,7 +131,7 @@ index da2e61ea..88ac848e 100644
        // grep emits text; the pipeline handles encoding.
        return {
          stdout: output,
-@@ -723,7 +745,7 @@ export const grepCommand: RuntimeCommand = {
+@@ -721,7 +747,7 @@ export const grepCommand: RuntimeCommand = {
                invertMatch,
                showLineNumbers,
                countOnly,
@@ -134,7 +140,7 @@ index da2e61ea..88ac848e 100644
                onlyMatching,
                skipEmptyOnlyMatching: true,
                beforeContext,
-@@ -767,16 +789,16 @@ export const grepCommand: RuntimeCommand = {
+@@ -765,16 +791,16 @@ export const grepCommand: RuntimeCommand = {
              return { stdout: "", stderr: "", exitCode: 0 };
            }
            if (filesWithMatches) {
@@ -155,7 +161,7 @@ index da2e61ea..88ac848e 100644
            }
          }
          if (ctx.stdio && stdout) {
-@@ -1150,6 +1172,7 @@ export const flagsForFuzzing: CommandFuzzInfo = {
+@@ -1148,6 +1174,7 @@ export const flagsForFuzzing: CommandFuzzInfo = {
      { flag: "-c", type: "boolean" },
      { flag: "-l", type: "boolean" },
      { flag: "-L", type: "boolean" },

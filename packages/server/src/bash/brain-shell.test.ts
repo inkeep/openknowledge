@@ -185,6 +185,13 @@ describe('shell commands behave as bash does', () => {
       '',
     ],
     [
+      `-name archive -exec missing-command {} \\; -prune -o -name '*.md' -delete`,
+      ['a.md', 'notes/b.md'],
+      127,
+      'bash: missing-command: command not found\n'.repeat(2),
+    ],
+    [`-name archive -prune -o -name -depth -o -name '*.md' -delete`, ['a.md', 'notes/b.md'], 0, ''],
+    [
       `-path './notes*' -name archive -prune -o -path './notes*' -delete`,
       ['notes/b.md'],
       1,
@@ -210,6 +217,25 @@ describe('shell commands behave as bash does', () => {
       );
     },
   );
+
+  test('find -exec runs the command of a folder once beside -delete', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'log.md': 'start\n', 'notes/a.md': 'a', 'notes/keep/k.md': 'k' }),
+      command: `find notes -type d -exec sh -c 'echo "$1" >> log.md; test -e "$1/k.md"' _ {} \\; -prune -o -name '*.md' -delete; cat log.md`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 0,
+      stdout: 'start\nnotes\nnotes/keep\n',
+      stderr: '',
+    });
+    expect(result.changes?.wrote).toHaveLength(2);
+    expect(result.changes?.wrote).toEqual(
+      expect.arrayContaining([
+        { path: 'notes/a.md', op: 'delete' },
+        expect.objectContaining({ path: 'log.md' }),
+      ]),
+    );
+  });
 
   test.each(['grep -q', 'rg -q'])(
     'find ! -exec %s reads the page whose name holds a pattern sign',
@@ -420,6 +446,414 @@ describe('shell commands behave as bash does', () => {
     });
 
   test.each([
+    ["sed -E 's/^|$/x/g'", 'é\n山\n🌍\n', 'xéx\nx山x\nx🌍x\n'],
+    ["sed -E 's/^|a/X/g'", 'éa\n', 'XéX\n'],
+    ["sed -E 's/^|[^a-z]/_/g'", 'éaé\n', '_éa_\n'],
+    ["sed 's/foo/bar/iI'", 'Foo\n', 'bar\n'],
+    ["sed 's/a/A/i;s//X/'", 'a\n', 'X\n'],
+    ["sed -n 's/a/A/i;//p'", 'a\n', 'A\n'],
+    ["sed 's/a{2}/b/'", 'a aa\n', 'a b\n'],
+    ["sed 's/\\{\\{a\\}\\}/b/;s/{2}/c/'", '{{a}} {2}\n', 'b c\n'],
+    ["sed 's/two$\\|x/2/'", 'two\n', '2\n'],
+    ["sed ':a s/x/y/;ta'", 'xx\n', 'yy\n'],
+    ["sed 's/ */-/2g'", 'éa\n', 'é-a-\n'],
+    ["sed -n 's/a/b/ p'", 'a\nc\n', 'b\n'],
+    ["sed 's/a/b/ 2g'", 'aa\naa\n', 'ab\nab\n'],
+    ["sed -e 'R plain.md' -e 'N'", 'a\nb\nc', 'needle\na\nb\nc'],
+  ])('%s on %s', async (command, stdin, stdout) => {
+    expect(await run(command, stdin)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+  });
+
+  test.each([
+    ['r', 'final\nrest\n'.repeat(3)],
+    ['R', 'final\nrest\n'],
+  ])('sed -i reads an earlier page with %s', async (op, appended) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'draft\nrest\n', 'b.md': 'add\nadd\nadd\n' }),
+      command: `sed -ni -e 's/draft/final/' -e '/add/!p' -e '/add/${op} a.md' a.md b.md && cat b.md`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: appended });
+  });
+
+  test.each(['r', 'R'])('sed %s names the unreadable file and the reason', async (op) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'one\n' }, ['notes']),
+      command: `sed -i -e 's/one/1/' -e '1${op} notes' a.md`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: notes: Is a directory\n',
+      changes: { wrote: [] },
+    });
+  });
+
+  test('sed -i reads the edited target before replacing a file link', async () => {
+    const result = await run("ln -s a.md link.md && sed -i '1d' a.md link.md && cat a.md link.md");
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'two\nthree\nfour\nthree\nfour\n' });
+  });
+
+  test('sed w replaces a symbolic link and leaves its target alone', async () => {
+    const result = await run(
+      "ln -s b.md link.md && sed -n '1w link.md' a.md && test ! -L link.md && cat link.md b.md",
+    );
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'one\nabcdef' });
+  });
+
+  test('sed w leaves an existing page alone when no line matches', async () => {
+    const result = await run("sed -n '/missing/w b.md' a.md && cat b.md");
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'abcdef' });
+  });
+
+  test('a refused sed -i write discards earlier writes in the same call', async () => {
+    const result = await run("echo staged > copy.md && sed -i 'w .openknowledge/config.yml' a.md");
+    expect.soft(result.refusal).toMatchObject({ code: 'reserved-path' });
+    expect(result.changes).toBeUndefined();
+  });
+
+  test('sed W writes only the first joined line and w writes both with line endings', async () => {
+    const result = await run(
+      "sed -n -e N -e 'W first.md' -e 'w both.md' && cat first.md both.md",
+      'one\ntwo',
+    );
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'one\none\ntwo\n' });
+  });
+
+  test.each(['\\<one', 'one\\>'])('sed explains both word boundaries for %s', async (pattern) => {
+    expect(await run(`sed -i 's/${pattern}/1/' a.md`)).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('\\b matches at both ends of a word'),
+      changes: { wrote: [] },
+    });
+  });
+
+  test.each(['//d', '//c new'])('sed refuses %s without a previous pattern', async (script) => {
+    expect(await run(`sed -i '${script}' a.md b.md`)).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('no previous regular expression'),
+      changes: { wrote: [] },
+    });
+  });
+
+  test.each([
+    ['2q', 'one\ntwo\nabcdef'],
+    ['2Q', 'one\nabcdef'],
+    ['1q', 'one\nabcdef\n'],
+  ])('sed -i %s cuts each page', async (script, stdout) => {
+    const result = await run(`sed -i '${script}' a.md b.md && cat a.md b.md`);
+    expect(result).toMatchObject({ exitCode: 0, stdout });
+  });
+
+  test('sed l reaches the text limit before a branch loop reaches its step limit', async () => {
+    const result = await run("sed -n ':again;l;b again'", '\t'.repeat(1300));
+    expect(result.refusal).toMatchObject({
+      code: 'exec-budget-exceeded',
+      detail: expect.stringContaining('text or working memory'),
+    });
+  });
+
+  test.each([
+    ["sed -i -e '1i\\# List' -e '/two/a\\- task' a.md", '# List\none\ntwo\n- task\nthree\nfour\n'],
+    ["sed -i '#normalize titles\ns/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -i 's/./X/2g' b.md", 'aXXXXX'],
+    ["sed '-i*' 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -i.bak 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -Ein '/^(one|two)$/p' a.md", 'one\ntwo\n'],
+    ["sed -i '/t/{b};d' a.md", 'two\nthree\n'],
+    ["sed -i '2,3c\\' a.md", 'one\nfour\n'],
+    ["sed -i '2,3c middle' a.md", 'one\nmiddle\nfour\n'],
+    ["sed -i '/two/,/missing/c unfinished' a.md", 'one\nunfinished\n'],
+    ["sed -i '2,9c text' a.md", 'one\ntext\n'],
+    ["sed -i '1,2!c\\next' a.md", 'one\ntwo\nnext\nnext\n'],
+    ["sed -i '$c last' b.md", 'last\n'],
+    ["sed -i -E '/^(one|two)$/c first' a.md", 'first\nfirst\nthree\nfour\n'],
+    ["sed -i -e '1i\\then' -e '1i\\  next' b.md", 'then\n  next\nabcdef'],
+    ["sed -i 's/abc/\\U&\\E-\\lDEF/' b.md", 'ABC-dEFdef'],
+  ])('%s edits the page', async (command, expected) => {
+    const store = memoryStore({ 'a.md': 'one\ntwo\nthree\nfour\n', 'b.md': 'abcdef' });
+    const result = await runBrainCommand({ store, command, refuseUnreadOverwrites: true });
+    expect(result.exitCode).toBe(0);
+    const documents = result.changes?.documents ?? [];
+    expect(documents).toHaveLength(1);
+    const [document] = documents;
+    expect(store.applyToHead(document.path, await store.stagedUpdateOf(document))).toBe(expected);
+  });
+
+  test.each([
+    ['s/(abc)/\\1/', 'needs a \\(group\\)'],
+    ['s/abc/docs/readme.md/', "unknown option to 's': 'r'"],
+    ['s/abc/docs/README.md/', "unknown option to 's': 'R'"],
+    ['s/abc/x/a', "unknown option to 's': 'a'"],
+    ['s/abc/x\n- item/', 'write a line break in the replacement as \\n'],
+    ['s/abc/x\n\nSecond docs\\/api/g', 'write a line break in the replacement as \\n'],
+    ['s|abc|x\nline two|', 'write a line break in the replacement as \\n'],
+    ['s/abc/x\nnext heading/', 'write a line break in the replacement as \\n'],
+    ['s/\\(a\\)\\10/x/', 'back-references in a pattern are not supported'],
+    ['s/a**/x/', 'Invalid regular expression'],
+    ['0i top', 'the first line is 1'],
+  ])('sed refuses %s before writing the first page', async (script, reason) => {
+    const result = await run(`sed -i -e '1w hits.md' -e '${script}' a.md b.md`);
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining(reason),
+      changes: { wrote: [] },
+    });
+  });
+
+  test.each([
+    ['s/abc/x/ d', 'd'],
+    ['s/abc/x/ z', 'z'],
+    ['s/abc/x/ Q', 'Q'],
+    ['s/abc/x/ x', 'x'],
+    ['s/abc/x/ x;', 'x'],
+    ['s/abc/x/ x\n', 'x'],
+    ['s/abc/x/ c text', 'c'],
+    ['s/abc/x/gd', 'd'],
+    ['s/abc/x/z', 'z'],
+    ['s/abc/x/D', 'D'],
+    ['r;s/abc/x/d', 'd'],
+    ['s/abc/x/c', 'c'],
+    ['s/abc/docs/changelog.md/', 'c'],
+    ['s/abc/docs/design.md/', 'd'],
+  ])('sed refuses %j, which would clear or replace every line', async (script, letter) => {
+    expect(await run(`sed -i '${script}' b.md a.md`)).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining(
+        `unknown option to 's': '${letter}' (write ';${letter}' to run it as a command, or use another delimiter when the text holds a '/')`,
+      ),
+      changes: { wrote: [] },
+    });
+  });
+
+  test('sed refuses a missing group behind an empty pattern', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': '(one)\n' }),
+      command: "sed -i '/(one)/s//[\\1]/' a.md",
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('needs a \\(group\\)'),
+      changes: { wrote: [] },
+    });
+  });
+
+  test.each([
+    ["-i 's/one/1/gg'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/two/2/pp'", 'one\n2\n2\nthree\nfour\n'],
+    ["-i 's/one/1/0'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/one/1'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/two/'", 'one\n\nthree\nfour\n'],
+    ["-i -e 's/one/1' -e 's/two/2'", '1\n2\nthree\nfour\n'],
+    ["-i '1p 2p'", 'one\none\ntwo\ntwo\nthree\nfour\n'],
+    ["-i 's/one/1/ 3,4d'", '1\ntwo\n'],
+    ["-i ':a s/e/E/ta'", 'onE\ntwo\nthrEE\nfour\n'],
+    ["-i '0,2d'", 'three\nfour\n'],
+    ["-i '3a'", 'one\ntwo\nthree\n\nfour\n'],
+    ["-i '/two/s//2/I'", 'one\n2\nthree\nfour\n'],
+    ["-Ei 's/one/(1/;/(/d'", 'two\nthree\nfour\n'],
+    ["-i -e 's/one/1' -e '$a See docs/'", '1\ntwo\nthree\nfour\nSee docs/\n'],
+    ["-i 's/one/1\n$a See docs/'", '1\ntwo\nthree\nfour\nSee docs/\n'],
+    ["-i 's/one/1\ns/two/2'", '1\n2\nthree\nfour\n'],
+    ["-i 's/one/1\n/two/d'", '1\nthree\nfour\n'],
+    ["-i 's/one/1\nn;s/two/2/'", '1\n2\nthree\nfour\n'],
+    ["-i 's/one/1\n3a See {docs/}'", '1\ntwo\nthree\nSee {docs/}\nfour\n'],
+    ["-i '3,$d;s|one|1\na\\| a | b |'", '1\n| a | b |\ntwo\n| a | b |\n'],
+    ["-i 's/one/1\n# all of docs/ below'", '1\ntwo\nthree\nfour\n'],
+    ["-i '#r\ns/(one|two)/x/'", 'x\nx\nthree\nfour\n'],
+    ["-i 's/one/1/ :x'", '1\ntwo\nthree\nfour\n'],
+    ["-i '3,$d;s/one/1/a Read docs/'", '1\nRead docs/\ntwo\nRead docs/\n'],
+    ["-i '3,$d;s/one/1/r plain.md'", '1\nneedle\ntwo\nneedle\n'],
+    ["-i 's/one/1/p d'", '1\n'],
+    ["-i '/one/{s/one/1/ d}'", 'two\nthree\nfour\n'],
+    ["-i 's/four/4/ i want'", 'want\none\nwant\ntwo\nwant\nthree\nwant\n4\n'],
+    ["-i '3,$d;s/one/1/aSee docs/'", '1\nSee docs/\ntwo\nSee docs/\n'],
+    ["-i '3,$d;s/two/docs/api.md/'", 'one\npi.md/\ndocs\npi.md/\n'],
+    ["-i '3,$d;s/one/1/rplain.md'", '1\nneedle\ntwo\nneedle\n'],
+    ["-i '3,$d;s/one/1/rplain.md/'", '1\nneedle\ntwo\nneedle\n'],
+    ["-i 's/one/1/rnone.md'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/one/1/r'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/one/1/w'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/one/1/;w'", '1\ntwo\nthree\nfour\n'],
+    ["-i '3,$d;s/one/1\na See docs/'", '1\nSee docs/\ntwo\nSee docs/\n'],
+    ["-i '3,$d;s/one/1\nand more/'", '1\nnd more/\ntwo\nnd more/\n'],
+    ["-i '3,$d;s/one/1\nr plain.md/'", '1\nneedle\ntwo\nneedle\n'],
+    ["-i 's/one/1/q'", '1\n'],
+    ["-i '3,$d;s/one/1/G'", '1\n\ntwo\n\n'],
+    ["-i 's/one/1/pd'", '1\n'],
+    ["-i '/one/{s/one/1/d}'", 'two\nthree\nfour\n'],
+    ["-i '1s//# /'", '# one\ntwo\nthree\nfour\n'],
+    ["-i '//s/one/1/'", '1\ntwo\nthree\nfour\n'],
+    ["-i '0s/one/1/'", '1\ntwo\nthree\nfour\n'],
+    ["-i 's/one/\\1x/'", 'x\ntwo\nthree\nfour\n'],
+    ["-i '3,$d;s/one/1\np # print docs/'", '1\n1\ntwo\ntwo\n'],
+    ["-i '3,$d;s;one;1\np;'", '1\n1\ntwo\ntwo\n'],
+    ["-i '3,$d;s=one=1\n='", '1\n1\n2\ntwo\n'],
+    ["-i '/one/r;s//1/'", '1\ntwo\nthree\nfour\n'],
+  ])('sed %s does its job although GNU sed refuses it', async (args, text) => {
+    expect(await run(`sed ${args} a.md`)).toMatchObject({
+      exitCode: 0,
+      stderr: '',
+      changes: { documents: [{ path: 'a.md', text }] },
+    });
+  });
+
+  test.each([
+    ['s/abc/# New\n## Section/', '## Section/'],
+    ['s/abc/# New\n\n## See docs\\/api/g', '## See docs\\/api/g'],
+    ['s#abc#New\n## Section#', '## Section#'],
+    ['s/abc/# New\n# all of docs/ below', undefined],
+    ['s/abc/# New\n# next\ns/x/y/', undefined],
+  ])('sed runs %j and names a comment that ends the replacement', async (script, comment) => {
+    expect(await run(`sed -i '${script}' b.md`)).toMatchObject({
+      exitCode: 0,
+      stderr: comment
+        ? `sed: read '${comment}' as a comment; write a line break in the replacement as \\n\n`
+        : '',
+      changes: { documents: [{ path: 'b.md', text: expect.stringContaining('Newdef') }] },
+    });
+  });
+
+  test("an empty pattern starts afresh on each page, as in sed -i '//s/e/E/;s/x/y/'", async () => {
+    const result = await run("sed -i '//s/e/E/;s/x/y/' a.md plain.md; cat a.md plain.md");
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'onE\ntwo\nthree\nfour\nnEedle\n' });
+  });
+
+  test.each([
+    ['1i\\title: x', 'title: x'],
+    ['1i\\name: y', 'name: y'],
+    ['1i\\nfoo', 'nfoo'],
+    ['1i\\n## Notes', '\n## Notes'],
+    ['1i\\nThis is new.', '\nThis is new.'],
+    ['1i\\n- item', '\n- item'],
+    ['1i\\n\\nText', '\n\nText'],
+    ['1i\\t- item', '\t- item'],
+    ['1i C:\\Users $\\alpha$', 'C:\\Users $\\alpha$'],
+    ['1i | a \\| b |', '| a \\| b |'],
+    ['1i \\\\alpha a\\/b R\\&D', '\\alpha a/b R&D'],
+    ['1i don\\x27t', "don't"],
+  ])('sed inserts the text of %s', async (script, text) => {
+    expect(await run(`sed '${script}' b.md`)).toMatchObject({
+      exitCode: 0,
+      stdout: `${text}\nabcdef`,
+    });
+  });
+
+  test.each([
+    ['/o/w hits.md', 'one\ntwo\n'],
+    ['s/o/0/w hits.md', '0ne\ntw0\n'],
+    ['s/o/0/g w hits.md', '0ne\ntw0\n'],
+    ['s/o/0/ g w hits.md', '0ne\ntw0\n'],
+  ])('sed -i %s keeps the matching lines of every page', async (script, stdout) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'one\nskip\n', 'b.md': 'skip\ntwo\n' }),
+      command: `sed -i '${script}' a.md b.md && cat hits.md`,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout });
+  });
+
+  test.each([
+    ["'/TODO/w todo.md' a.md todo.md z.md", 'todo.md', 'TODO one\nTODO two\n'],
+    ["-e 's/x/y/' -e '/one/w a.md' a.md z.md", 'a.md', 'TODO one\ny\n'],
+    ["-e 's/x/y/' -e '/TODO/w a.md' a.md z.md", 'a.md', 'TODO two\n'],
+  ])(
+    'sed -i %s writes the w lines of a page before the page itself',
+    async (args, page, stdout) => {
+      const result = await runBrainCommand({
+        store: memoryStore({
+          'a.md': 'TODO one\nx\n',
+          'todo.md': 'TODO old\n',
+          'z.md': 'TODO two\n',
+        }),
+        command: `sed -i ${args} && cat ${page}`,
+      });
+      expect(result).toMatchObject({ exitCode: 0, stdout });
+    },
+  );
+
+  test('sed -i edits a page twice when a folder link names it again', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'docs/a.md': 'one\ntwo\nthree\n' }),
+      command: "ln -s docs notes && sed -i '1d' notes/a.md docs/a.md && cat docs/a.md",
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'three\n' });
+  });
+
+  test('sed reads a script page with Windows line ends', async () => {
+    const result = await run(
+      "printf '1i\\\\\\r\\n# Top\\r\\ns/abc/x/\\r\\n' > edit.txt; sed -f edit.txt b.md",
+    );
+    expect(result).toMatchObject({ exitCode: 0, stdout: '# Top\nxdef' });
+  });
+
+  test.each([
+    ['sed -i.bak s/one/1/ a.md b.md', /^sed: no backup file was made.*Timeline\n$/],
+    ['sed -i s/one/1/ a.md b.md', /^$/],
+  ])('%s edits both pages and names a missing backup once', async (command, stderr) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'one\n', 'b.md': 'one\n' }),
+      command: `${command}; cat a.md b.md; ls`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 0,
+      stdout: '1\n1\na.md\nb.md\n',
+      stderr: expect.stringMatching(stderr),
+    });
+  });
+
+  test('sed refuses a backup suffix on its long option before editing', async () => {
+    const result = await run("sed --in-place=.old 's/one/first/' a.md");
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: in-place backup suffixes are not supported\n',
+      changes: { wrote: [] },
+    });
+  });
+
+  test.each([
+    ['-i', /^sed: missing\.md: No such file or directory\n$/],
+    ['-i.bak', /^sed: no backup file was made.*\nsed: missing\.md: No such file or directory\n$/],
+  ])('sed %s edits only the pages in front of a missing one', async (flag, stderr) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'one\n', 'b.md': 'one\n' }),
+      command: `sed ${flag} 's/one/first/' a.md missing.md b.md`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringMatching(stderr),
+      changes: { documents: [{ path: 'a.md', text: 'first\n' }] },
+    });
+  });
+
+  test('sed -i edits pages that together exceed the output limit of one call', async () => {
+    const names = Array.from({ length: 9 }, (_, i) => `p${i}.md`);
+    const page = `one\n${'x'.repeat(1024 * 1024)}\n`;
+    const result = await runBrainCommand({
+      store: memoryStore(Object.fromEntries(names.map((name) => [name, page]))),
+      command: "sed -i 's/one/1/' *.md && grep -hx 1 *.md",
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: '1\n'.repeat(names.length) });
+  });
+
+  test.each([
+    ['notes', 'Is a directory'],
+    ['b.md/hits.md', 'Not a directory'],
+  ])('sed -i names %s, which w cannot write, and edits every page', async (target, reason) => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'one\n', 'b.md': 'one\n' }, ['notes']),
+      command: `sed -i -e 's/one/1/' -e 'w ${target}' a.md b.md`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: `sed: ${target}: ${reason}\n`,
+      changes: {
+        documents: [
+          { path: 'a.md', text: '1\n' },
+          { path: 'b.md', text: '1\n' },
+        ],
+      },
+    });
+  });
+
+  test.each([
     ['grep -r two', 'a.md:two\n'],
     ['grep -r two < /dev/null', 'a.md:two\n'],
     ['cd .agents && grep -rl needle', 'skills/x/SKILL.md\n'],
@@ -436,6 +870,7 @@ describe('shell commands behave as bash does', () => {
     ['grep -rl --exclude-dir ".ag*" needle .', 'plain.md\n'],
     ['grep -nA1 two a.md', '2:two\n3-three\n'],
     ['grep -nA 1 two a.md', '2:two\n3-three\n'],
+    ["grep -nA ' 1' two a.md", '2:two\n3-three\n'],
     ['grep -nB1 two a.md', '1-one\n2:two\n'],
     ['grep -rnC3 two', 'a.md-1-one\na.md:2:two\na.md-3-three\na.md-4-four\n'],
     ['grep -inm1 O a.md', '1:one\n'],
@@ -465,11 +900,18 @@ describe('shell commands behave as bash does', () => {
     ['grep --nope two a.md', 1, "grep: unrecognized option '--nope'\n"],
     ['grep -r two --include', 1, "grep: option '--include' requires an argument\n"],
     ['grep -ie', 1, "grep: option requires an argument -- 'e'\n"],
-    ['grep -nA1x two a.md', 1, 'grep: 1x: invalid context length argument\n'],
+    ['grep -A x two a.md', 1, 'grep: x: invalid context length argument\n'],
     ['grep -nA-1 two a.md', 1, 'grep: -1: invalid context length argument\n'],
-    ['grep -inm many two a.md', 1, 'grep: invalid max count\n'],
   ])('%s says why it did not search', async (command, exitCode, stderr) => {
     expect(await run(command)).toMatchObject({ exitCode, stdout: '', stderr });
+  });
+
+  test.each([
+    ['grep -A 1x two a.md', 'two\nthree\n', '1x: invalid context length argument (read as 1)'],
+    ['grep -m x o a.md', 'one\ntwo\nfour\n', 'invalid max count (read as no limit)'],
+    ['cat a.md | grep -m 1x o', 'one\n', 'invalid max count (read as 1)'],
+  ])('%s searches and says how it read the number', async (command, stdout, note) => {
+    expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: `grep: ${note}\n` });
   });
 
   test.each([
@@ -479,6 +921,17 @@ describe('shell commands behave as bash does', () => {
   ])('%s beside a link that leads nowhere', async (command, exitCode, stderr) => {
     const result = await run(`ln -s nowhere broken && ${command}`);
     expect(result).toMatchObject({ exitCode, stdout: 'a.md:2:two\n', stderr });
+  });
+
+  test.each([
+    ['grep -rZ two .', '-Z'],
+    ['grep --null two a.md', '--null'],
+  ])('%s says what is missing', async (command, option) => {
+    expect(await run(command)).toMatchObject({
+      exitCode: 1,
+      stdout: '',
+      stderr: `grep: ${option} needs -l, -L or -c\n`,
+    });
   });
 
   test.each([
@@ -493,6 +946,36 @@ describe('shell commands behave as bash does', () => {
     ['cat a.md | tail -n +3', 'three\nfour\n'],
     ['cat b.md | tail -c 3', 'def'],
     ['grep -rl needle . | sort', '.agents/skills/x/SKILL.md\nplain.md\n'],
+    ["printf '* TODO\\n' | sed 's/* TODO/- [ ]/g'", '- [ ]\n'],
+    ["printf '+ task\\n' | sed 's/^\\+ /- /'", '- task\n'],
+    ["printf '? task\\n' | sed 's/\\(\\?\\) task/ask/'", 'ask\n'],
+    ["printf '* task\\n' | sed -n '/skip\\|* /p'", '* task\n'],
+    ["sed -n 's/e/X/2gp' a.md", 'threX\n'],
+    ["sed '2,3c\\' b.md && echo ok", 'abcdefok\n'],
+    ["sed '1i\\' b.md", 'abcdef'],
+    ["sed '1a\\' b.md", 'abcdef'],
+    ["sed '2d;1,2c section' a.md", 'three\nfour\n'],
+    ["sed '!c section' a.md", 'one\ntwo\nthree\nfour\n'],
+    ["printf '#N\\n1i title\\n' > edit.txt; sed -f edit.txt b.md", 'title\nabcdef'],
+    ["printf 's/(bc|x)/<&>/' > edit.txt; sed -Eif edit.txt b.md; cat b.md", 'a<bc>def'],
+    ["sed ':a N;$!ba;s/\\n/ /g' a.md", 'one two three four\n'],
+    ["sed -e '1R plain.md' -e '1n' a.md", 'one\nneedle\ntwo\nthree\nfour\n'],
+    ["sed -e '1r plain.md' -e '1a tail' a.md", 'one\nneedle\ntail\ntwo\nthree\nfour\n'],
+    ["touch empty.md && sed '1r empty.md' a.md", 'one\ntwo\nthree\nfour\n'],
+    ["sed -e '1a tail' -e '1n' a.md", 'one\ntail\ntwo\nthree\nfour\n'],
+    ["sed -e '1a tail' -e '1N' a.md", 'tail\none\ntwo\nthree\nfour\n'],
+    ["sed -e '1r plain.md' -e '1n' a.md", 'one\nneedle\ntwo\nthree\nfour\n'],
+    ["sed -e '1R plain.md' -e '1a tail' -e '1N' a.md", 'needle\ntail\none\ntwo\nthree\nfour\n'],
+    ["sed '1i first\n1n' b.md", 'first\nabcdef'],
+    ["sed 's/abc/\\Lİ\\E/' b.md", 'idef'],
+    ["sed -n '1i title\n1p' a.md", 'title\none\n'],
+    ["sed -n '/o/,/o/p; /o/,/o/c section' a.md", 'one\ntwo\nsection\nfour\nsection\n'],
+    ["sed -n '1a\\\n  # note\\\n\\\\next' a.md", '  # note\n\\next\n'],
+    [
+      "printf '1i\\\\\\n  # heading\\n' > edit.txt; sed -n -f edit.txt -e '1p' a.md",
+      '  # heading\none\n',
+    ],
+    ["sed -E 's/(a)(b)/\\L\\u\\1\\2\\E\\U\\x63\\E/g' b.md", 'AbCcdef'],
     ["sed 's/one/can\\x27t/' a.md | head -n 1", "can't\n"],
     ['cat <(echo a)', 'a\n'],
     ['diff <(echo a) <(echo a) && echo same', 'same\n'],
@@ -914,18 +1397,22 @@ describe('searching uploads skips the fetch only for files whose stored type rul
     expect(cat.stdout).toBe(csv);
   });
 
-  test('a binary upload skipped without a fetch keeps the same binary note', async () => {
+  test.each([
+    [
+      'cat media/shot.png',
+      'cat: media/shot.png: binary file, not readable as text (see filesRead)',
+    ],
+    ["echo a | sed '1r media/shot.png'", 'sed: media/shot.png: binary file, not readable as text'],
+  ])('a binary upload skipped without a fetch keeps its note in %s', async (command, note) => {
     const store = memoryStore({}, [], { assets });
 
-    const result = await runBrainCommand({ store, command: 'cat media/shot.png' });
+    const result = await runBrainCommand({ store, command });
 
     expect(store.assetHeadReads).toEqual([]);
     expect(result.assetReads).toEqual([
       { path: 'media/shot.png', outcome: 'binary', type: 'image/png', size: pngBytes.byteLength },
     ]);
-    expect(result.stderr).toContain(
-      'cat: media/shot.png: binary file, not readable as text (see filesRead)',
-    );
+    expect(result.stderr).toContain(note);
   });
 
   test('an empty upload of a binary type reads as empty text', async () => {
