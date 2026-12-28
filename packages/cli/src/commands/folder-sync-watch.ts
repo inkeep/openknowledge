@@ -86,6 +86,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function stateFolderOf(state: unknown): string | undefined {
+  if (typeof state !== 'object' || state === null || !('folder' in state)) return undefined;
+  return typeof state.folder === 'string' ? state.folder : undefined;
+}
+
 export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number> {
   const clock = deps.clock ?? (() => new Date());
   let stopping = false;
@@ -101,6 +106,14 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
     if (line === last) return;
     last = line;
     say(line);
+  };
+  const printOwnState = (state: unknown, url: string) => {
+    if (state === undefined) return;
+    if (state === null) {
+      print(null, url);
+      return;
+    }
+    print(stateFolderOf(state) === deps.folder ? (state as CloudFolderState) : null, url);
   };
   const pause = (ms: number) =>
     new Promise<void>((done) => {
@@ -121,6 +134,82 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
         message: connected.message,
       };
     try {
+      let subscribedBrainUrl: string | null = null;
+      const bufferedEvents: unknown[] = [];
+      let verifying = false;
+      let recheck = false;
+      const stopUnbound = () => {
+        if (stopping) return;
+        stopping = true;
+        deps.err(`${deps.folder} is not synced on this computer.\n`);
+        end({ kind: 'exit', code: EXIT.refused });
+      };
+      const verifyStillSynced = async (brainUrl: string) => {
+        if (stopping || control !== connected) return;
+        if (verifying) {
+          recheck = true;
+          return;
+        }
+        verifying = true;
+        try {
+          do {
+            recheck = false;
+            let currentListed: z.infer<typeof folderListingSchema>;
+            try {
+              currentListed = folderListingSchema.parse(
+                await connected.request('folder-states', {}, { timeoutMs: FOLDER_CALL_TIMEOUT_MS }),
+              );
+            } catch (error) {
+              if (stopping || control !== connected) return;
+              control = null;
+              connected.close();
+              say(`could not check folder sync (${messageOf(error)}); reconnecting`);
+              void reconnect();
+              return;
+            }
+            if (stopping || control !== connected) return;
+            const current = currentListed?.find((entry) => entry.folder === deps.folder);
+            if (current === undefined) {
+              stopUnbound();
+              return;
+            }
+            printOwnState(current.state, brainUrl);
+          } while (recheck && !stopping && control === connected);
+        } finally {
+          verifying = false;
+        }
+      };
+      const handleEvent = (event: unknown, brainUrl: string) => {
+        if (stopping || control !== connected) return;
+        const parsed = StateEventSchema.safeParse(event);
+        if (!parsed.success || parsed.data.projectUrl !== brainUrl) return;
+        if (parsed.data.state !== null) {
+          const eventFolder = stateFolderOf(parsed.data.state) ?? parsed.data.folder;
+          if (eventFolder === deps.folder) {
+            print(parsed.data.state as CloudFolderState, brainUrl);
+          } else {
+            void verifyStillSynced(brainUrl);
+          }
+          return;
+        }
+        if (parsed.data.folder !== undefined && parsed.data.folder !== deps.folder) return;
+        if (parsed.data.bindingRetained) {
+          print(null, brainUrl);
+          return;
+        }
+        if (parsed.data.folder === deps.folder) {
+          stopUnbound();
+          return;
+        }
+        void verifyStillSynced(brainUrl);
+      };
+      await connected.subscribe(['folders'], (_topic, event) => {
+        if (subscribedBrainUrl === null) {
+          bufferedEvents.push(event);
+          return;
+        }
+        handleEvent(event, subscribedBrainUrl);
+      });
       const listed = folderListingSchema.parse(
         await connected.request('folder-states', {}, { timeoutMs: FOLDER_CALL_TIMEOUT_MS }),
       );
@@ -137,21 +226,15 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
       await connected.request(FOLDER_SYNC_HOLD_REQUEST, {}, { timeoutMs: FOLDER_CALL_TIMEOUT_MS });
       control = connected;
       const { projectUrl: brainUrl } = binding;
-      if (binding.state !== undefined && binding.state !== null)
-        print(binding.state as CloudFolderState, brainUrl);
-      await connected.subscribe(['folders'], (_topic, event) => {
-        const parsed = StateEventSchema.safeParse(event);
-        if (!parsed.success || parsed.data.projectUrl !== brainUrl) return;
-        if (parsed.data.state !== null) print(parsed.data.state as CloudFolderState, brainUrl);
-        else if (parsed.data.bindingRetained && parsed.data.folder === deps.folder)
-          print(null, brainUrl);
-      });
+      subscribedBrainUrl = brainUrl;
       connected.onClose(() => {
         if (control !== connected || stopping) return;
         control = null;
         say('the background process went away; reconnecting');
         void reconnect();
       });
+      printOwnState(binding.state, brainUrl);
+      for (const buffered of bufferedEvents.splice(0)) handleEvent(buffered, brainUrl);
       return { kind: 'attached' };
     } catch (error) {
       if (control === connected) control = null;
@@ -242,9 +325,10 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
       deps.err(`${first.message}\n`);
       return first.code;
     }
-    deps.out(
-      `Syncing ${deps.folder}. Press Ctrl-C to stop; the background process keeps folders in sync until then.\n`,
-    );
+    if (!stopping)
+      deps.out(
+        `Syncing ${deps.folder}. Press Ctrl-C to stop; the background process keeps folders in sync until then.\n`,
+      );
     const outcome = await ended;
     if (outcome.kind === 'exit') {
       (control as ControlClient | null)?.close();

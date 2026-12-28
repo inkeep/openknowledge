@@ -38,6 +38,7 @@ interface FakeHost {
   release: () => Promise<unknown>;
   listed: unknown;
   emit(state: CloudFolderState | null): void;
+  emitEvent(event: Record<string, unknown>): void;
   drop(): void;
 }
 
@@ -76,6 +77,7 @@ function fakeHost(first: CloudFolderState): FakeHost {
         state,
         ...(state === null && { folder: FOLDER, bindingRetained: true }),
       }),
+    emitEvent: (event) => emit?.(event),
     drop: () => onClose?.(),
   };
   return host;
@@ -338,3 +340,154 @@ test.each([
     expect(host.closed).toBe(1);
   },
 );
+
+test('a plain unbind event naming the watched folder ends the watch without sending a shared release', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+
+  host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: null, folder: FOLDER });
+
+  expect(await watching.done).toBe(EXIT.refused);
+  expect(watching.err()).toContain(`${FOLDER} is not synced on this computer.`);
+  expect(host.requests).toEqual(['folder-states', FOLDER_SYNC_HOLD_REQUEST]);
+  expect(host.closed).toBe(1);
+});
+
+test('a replacement folder for the same brain is never printed as status for the unbound folder', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const replacement = '/synthetic/replacement';
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+
+  host.listed = [
+    { projectUrl: BRAIN_URL, folder: replacement, state: folderState({ folder: replacement }) },
+  ];
+  host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: null, folder: FOLDER });
+  host.emitEvent({
+    kind: 'state',
+    projectUrl: BRAIN_URL,
+    state: folderState({ folder: replacement, phase: 'up-to-date' }),
+  });
+
+  expect(await watching.done).toBe(EXIT.refused);
+  expect(watching.out()).not.toContain('up to date');
+  expect(watching.out()).not.toContain('still keeps this folder in sync');
+  expect(watching.err()).toContain(`${FOLDER} is not synced on this computer.`);
+  expect(host.requests).not.toContain(FOLDER_SYNC_RELEASE_REQUEST);
+  expect(host.closed).toBe(1);
+});
+
+test('a state snapshot for another folder on the same brain triggers a recheck without printing it', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const replacement = '/synthetic/replacement';
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+
+  host.listed = [
+    { projectUrl: BRAIN_URL, folder: replacement, state: folderState({ folder: replacement }) },
+  ];
+  host.emitEvent({
+    kind: 'state',
+    projectUrl: BRAIN_URL,
+    state: folderState({ folder: replacement, phase: 'up-to-date' }),
+  });
+
+  expect(await watching.done).toBe(EXIT.refused);
+  expect(watching.out()).not.toContain('up to date');
+  expect(watching.err()).toContain(`${FOLDER} is not synced on this computer.`);
+  expect(host.requests).toEqual(['folder-states', FOLDER_SYNC_HOLD_REQUEST, 'folder-states']);
+  expect(host.closed).toBe(1);
+});
+
+test('two accounts syncing the same brain never print the other folder state on attach or recheck', async () => {
+  const other = '/synthetic/other-account';
+  const otherState = folderState({ folder: other, phase: 'up-to-date' });
+  const host = fakeHost(otherState);
+  host.listed = [
+    { projectUrl: BRAIN_URL, folder: FOLDER, state: otherState },
+    { projectUrl: BRAIN_URL, folder: other, state: otherState },
+  ];
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+  expect(watching.out()).toMatch(/paused$/m);
+  expect(watching.out()).not.toContain('up to date');
+
+  host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: otherState });
+  await expect.poll(() => host.requests.filter((kind) => kind === 'folder-states').length).toBe(2);
+  expect(watching.out()).not.toContain('up to date');
+  expect(watching.out().match(/paused$/gm)).toHaveLength(1);
+
+  watching.signal('SIGINT');
+  expect(await watching.done).toBe(EXIT.ok);
+});
+
+test('a failed recheck reconnects instead of silently ignoring a removal', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const first = fakeHost(folderState({ phase: 'starting' }));
+  const second = fakeHost(folderState({}));
+  second.listed = [];
+  const hosts = [first.client, second.client];
+  const watching = watch(async () => hosts.shift() ?? second.client);
+  await vi.waitFor(() => expect(watching.out()).toContain('Press Ctrl-C to stop'));
+
+  first.listed = 'invalid-listing';
+  first.emitEvent({
+    kind: 'state',
+    projectUrl: BRAIN_URL,
+    state: folderState({ folder: '/synthetic/replacement', phase: 'up-to-date' }),
+  });
+  await vi.waitFor(() => expect(watching.out()).toContain('could not check folder sync'));
+  expect(first.closed).toBe(1);
+
+  await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[0]);
+  expect(await watching.done).toBe(EXIT.refused);
+  expect(watching.err()).toContain(`${FOLDER} is not synced on this computer.`);
+  expect(second.closed).toBe(1);
+});
+
+test('an unbind emitted while attaching is not missed between folder-states and hold', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const origRequest = host.client.request;
+  host.client.request = async (kind, params, opts) => {
+    const reply = await origRequest(kind, params, opts);
+    if (kind === 'folder-states') {
+      host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: null, folder: FOLDER });
+    }
+    return reply;
+  };
+  const watching = watch(async () => host.client);
+  expect(await watching.done).toBe(EXIT.refused);
+  expect(watching.out()).not.toContain('Press Ctrl-C to stop');
+  expect(watching.err()).toContain(`${FOLDER} is not synced on this computer.`);
+  expect(host.closed).toBe(1);
+});
+
+test('an ambiguous null state without bindingRetained rechecks and stays watching when the folder is still bound', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+
+  host.listed = [{ projectUrl: BRAIN_URL, folder: FOLDER, state: null }];
+  host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: null });
+  await expect.poll(watching.out).toMatch(/paused$/m);
+
+  host.emit(folderState({ phase: 'up-to-date' }));
+  expect(watching.out()).toContain('up to date');
+  watching.signal('SIGINT');
+  expect(await watching.done).toBe(EXIT.ok);
+});
+
+test('a null state naming a different folder on the same brain is ignored', async () => {
+  const host = fakeHost(folderState({ phase: 'starting' }));
+  const watching = watch(async () => host.client);
+  await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+
+  host.emitEvent({ kind: 'state', projectUrl: BRAIN_URL, state: null, folder: '/synthetic/other' });
+  host.emit(folderState({ phase: 'up-to-date' }));
+  expect(watching.out()).toContain('up to date');
+  expect(host.requests).toEqual(['folder-states', FOLDER_SYNC_HOLD_REQUEST]);
+
+  watching.signal('SIGINT');
+  expect(await watching.done).toBe(EXIT.ok);
+});
