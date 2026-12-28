@@ -43,6 +43,15 @@ index 92c83e9..b69d7ea 100644
      }
    }]);
  }();
+@@ -5171,7 +5180,7 @@ var DOMObserver = function () {
+       for (var scan = mut.target; scan; scan = scan.parentNode) {
+         if (desc = this.view.docView.getDesc(scan)) break;
+       }
+-      if (mut.type == "attributes" && (desc == this.view.docView || mut.attributeName == "contenteditable" || mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))) return null;
++      if (mut.type == "attributes" && (desc == this.view.docView || mut.attributeName == "contenteditable" || /^(aria-|data-|inert$)/.test(mut.attributeName) || mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))) return null;
+       if (!desc || desc.ignoreMutation(mut)) return null;
+       if (mut.type == "childList") {
+         for (var i = 0; i < mut.addedNodes.length; i++) {
 @@ -5376,9 +5385,11 @@ var EditorView = function () {
          outerDeco = computeDocDeco(this);
        var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
@@ -112,7 +121,15 @@ index c6d4a18..8b5d83c 100644
          let start = offset + 1, end = start + node.content.size;
          for (let i = 0; i < this.local.length; i++) {
              let dec = this.local[i];
-@@ -5762,7 +5772,7 @@ class EditorView {
+@@ -5495,6 +5505,7 @@ class DOMObserver {
+         }
+         if (mut.type == "attributes" &&
+             (desc == this.view.docView || mut.attributeName == "contenteditable" ||
++                /^(aria-|data-|inert$)/.test(mut.attributeName) ||
+                 // Firefox sometimes fires spurious events for null/empty styles
+                 (mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))))
+             return null;
+@@ -5762,7 +5773,7 @@ class EditorView {
          let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
              : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
          let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -121,7 +138,7 @@ index c6d4a18..8b5d83c 100644
              updateSel = true;
          let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
          if (updateSel)
-@@ -5771,6 +5781,8 @@ class EditorView {
+@@ -5771,6 +5782,8 @@ class EditorView {
                  // an active selection puts it into a broken state where the
                  // thing the user sees differs from the selection reported by
                  // the Selection object (#710, #973, #1011, #1013, #1035).
@@ -130,7 +147,7 @@ index c6d4a18..8b5d83c 100644
                  let forceSelUpdate = updateDoc && chrome && !this.composing &&
                      !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
                  if (updateDoc) {
-@@ -5789,7 +5801,8 @@ class EditorView {
+@@ -5789,7 +5802,8 @@ class EditorView {
                      if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
                          forceSelUpdate = true;
                  }
@@ -183,6 +200,17 @@ index 9c9dec7..e8dc37f 100644
      let start = offset + 1, end = start + node.content.size
      for (let i = 0; i < this.local.length; i++) {
        let dec = this.local[i]
+diff --git a/src/domobserver.ts b/src/domobserver.ts
+--- a/src/domobserver.ts
++++ b/src/domobserver.ts
+@@ -187,6 +187,7 @@ export class DOMObserver {
+     }
+     if (mut.type == "attributes" &&
+         (desc == this.view.docView || mut.attributeName == "contenteditable" ||
++         /^(aria-|data-|inert$)/.test(mut.attributeName!) ||
+          // Firefox sometimes fires spurious events for null/empty styles
+          (mut.attributeName == "style" && !mut.oldValue && !(mut.target as HTMLElement).getAttribute("style"))))
+       return null
 diff --git a/src/index.ts b/src/index.ts
 index 2ee3a86..0c3daeb 100644
 --- a/src/index.ts

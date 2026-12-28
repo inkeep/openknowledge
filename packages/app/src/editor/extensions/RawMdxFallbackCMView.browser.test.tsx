@@ -10,6 +10,7 @@ import { createElement, use } from 'react';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import { EditorContent } from '@/editor/EditorContent';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { ParkingActivity } from '@/lib/activity-park';
@@ -544,6 +545,33 @@ async function openSharedPage(source: string) {
   );
   return { editor, document };
 }
+
+test('a window over the page and marks on its lines from a browser extension change nothing in it', async () => {
+  const source =
+    'Wrapped\nby hand.\n\n<UnknownWidget>\n\nInside\n\n</UnknownWidget>\n\nSee [the plan](plan.md) here.\n';
+  const { editor } = await openSharedPage(source);
+  const written = () => markdown.serialize(editor.getJSON());
+  const lines = () => [...editor.view.dom.querySelectorAll('p')];
+  await screen.findByText('Inside');
+
+  const search = renderWithI18n(
+    <Dialog open>
+      <DialogContent>
+        <DialogTitle>Search</DialogTitle>
+      </DialogContent>
+    </Dialog>,
+  );
+  await expect.element(page.getByRole('dialog')).toBeVisible();
+  expect(written()).toBe(source);
+  expect(lines().map((line) => line.ariaHidden)).toEqual(['true', 'true']);
+  search.unmount();
+  await expect.poll(() => lines().map((line) => line.ariaHidden)).toEqual([null, null]);
+
+  for (const line of lines()) line.dataset.proofread = '';
+  await userEvent.click(page.getByText('See the plan here.'));
+  await userEvent.keyboard('{End}Z');
+  await expect.poll(written).toBe(source.replace('here.', 'here.Z'));
+});
 
 function blocksOf(editor: Editor): string[] {
   return editor.state.doc.children.map((block) =>
