@@ -27,6 +27,7 @@ import {
   type BrainStorageBundle,
   createBrainStorageProviders,
 } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
+import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { LOCAL_HISTORY_LINEAGE } from '@inkeep/openknowledge-sqlite-storage/history/lineage-policy';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import * as Y from 'yjs';
@@ -44,6 +45,7 @@ import {
   embedResolverFor,
 } from './file-intake.ts';
 import {
+  failedToWrite,
   LocalFileSync,
   type LocalFileSyncPass,
   type LocalNamespaceChange,
@@ -66,6 +68,7 @@ import { movedReferenceRewriter } from './moved-references.ts';
 import { type OpenLocalBrain, type OpenLocalBrainOptions, openLocalBrain } from './open.ts';
 import type { OsTrash } from './os-trash.ts';
 import { OutsideWrites, type OutsideWriteWaits } from './outside-writes.ts';
+import { pendingProjectionDocs } from './projection-namespace.ts';
 import { LocalProjector, type LocalProjectorOptions } from './projector.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
@@ -81,11 +84,16 @@ export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   ) => Promise<void>;
   readonly onNamespaceChange?: (change: LocalNamespaceChange) => void;
   readonly onFolderGone?: (gone: BrainFolderGone) => void;
+  readonly onFailedWrites?: (pages: ReadonlyMap<string, DocumentPath>) => Promise<void>;
   readonly onFileSyncPass?: (pass: LocalFileSyncPass) => Promise<void> | void;
   readonly onDocumentNotice?: () => void;
   readonly onError: (error: unknown) => void;
   readonly onDiskEdit?: (path: DocumentPath) => void;
-  readonly onDiskAck?: (path: DocumentPath, stateVector: Uint8Array) => void;
+  readonly onDiskAck?: (
+    path: DocumentPath,
+    stateVector: Uint8Array,
+    docId: string,
+  ) => Promise<void> | void;
   readonly recordWatcherDecision?: WatcherDecisionRecorder;
   readonly onUntrackedFileChange?: (relPaths: readonly string[]) => void;
   readonly holdPublication?: LocalProjectorOptions['holdPublication'];
@@ -314,6 +322,20 @@ export async function openLocalBrainRuntime(
     );
     const rendersAsBaseline = markdownBaseline(sourceRendersAsBaseline);
     const outsideWrites = new OutsideWrites(options.outsideWriteWaits);
+    const reportFailedWrites = async (failed?: (docId: string, path: DocumentPath) => boolean) => {
+      try {
+        const pages = new Map<string, DocumentPath>();
+        const pending = (tx: BrainTransaction) => pendingProjectionDocs(tx, brain.bindingId);
+        const waiting = failed && (await brain.db.transaction(pending, { mode: 'deferred' }));
+        for (const docId of waiting ?? []) {
+          const path = activeStorage.docRegistry.pathForId(parseDocId(docId));
+          if (path !== undefined && failed?.(docId, path)) pages.set(docId, path);
+        }
+        await options.onFailedWrites?.(pages);
+      } catch (error) {
+        log.warn({ err: error }, 'The pages that could not be written were not reported');
+      }
+    };
     files = new LocalFileSync({
       outsideWrites,
       ...(options.singleDocRelPath === undefined
@@ -334,12 +356,20 @@ export async function openLocalBrainRuntime(
         ? {}
         : { onNamespaceChange: options.onNamespaceChange }),
       ...(options.onFolderGone === undefined ? {} : { onFolderGone: options.onFolderGone }),
+      onFailedPass: () => reportFailedWrites(() => true),
       onPass: async (pass) => {
         eraser?.wake();
         if (pass.fenced === undefined) refreshBrainSettings();
         else if (gitFence.pauseReasons().every(({ kind }) => kind === 'submodule'))
           copyBrainSettings(() => brainSettings.seedIfMissing());
         await options.onFileSyncPass?.(pass);
+        const { stopped, fenced, failedPublications, heldFolders } = pass.projection;
+        if (pass.fenced !== undefined || stopped || fenced) return;
+        await reportFailedWrites(
+          failedPublications || heldFolders || pass.heldNames
+            ? (docId, path) => failedToWrite(pass, docId, path)
+            : undefined,
+        );
       },
       onWatchedPaths: (paths) => {
         if (paths.some(isBrainSettingsFile)) refreshBrainSettingsWhileSyncing();
@@ -407,7 +437,11 @@ export async function openLocalBrainRuntime(
           const edit = unsavedEdits.get(ticket.docId);
           if (edit && holdsUpdate(replicaUpdate, edit)) unsavedEdits.delete(ticket.docId);
           if (path !== undefined)
-            options.onDiskAck?.(path, Y.encodeStateVectorFromUpdate(replicaUpdate));
+            await options.onDiskAck?.(
+              path,
+              Y.encodeStateVectorFromUpdate(replicaUpdate),
+              ticket.docId,
+            );
         },
       }),
       publishResident: async (docId, decision) => {

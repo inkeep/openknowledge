@@ -800,6 +800,9 @@ msgstr "स्विच करते ही {fallbackName} शुरू हो �
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "स्विच करते ही {fallbackName} शुरू हो जाएगा। आप {trialEnd} तक बिना कार्ड के {offeredName} ट्रायल पर वापस जा सकते हैं।"
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "{file} को सेव नहीं किया जा सका। जाने से पहले पेज कॉपी करें, वरना आपके आखिरी बदलाव खो सकते हैं।"
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} सहेजी नहीं गई, क्योंकि इसे OpenKnowledge के बाहर ऐसी सामग्री में बदला गया जो UTF-8 टेक्स्ट नहीं है, इसलिए फ़ाइल को ओवरराइट नहीं किया गया। आपके संपादन यहीं बने रहेंगे, और फ़ाइल बदलने पर सहेजने की फिर से कोशिश की जाएगी।"
 
@@ -4803,6 +4806,9 @@ msgstr "कोड {code} कॉपी करें"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "फ़ाइल-ट्री के फ़ोकस किए गए आइटम को कॉपी करें ताकि Paste उसकी नकल बना सके।"
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "यह विंडो बंद करने से पहले पेज कॉपी करें, वरना आपके बदलाव खो सकते हैं।"
 
 msgid "Copy to keep"
 msgstr "रखने वाली कॉपी"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge को इस डिवाइस पर यह एजे�
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge ये सेटिंग नहीं पढ़ सका। थोड़ी देर बाद फिर कोशिश करें।"
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge, {file} में नहीं लिख सका। जाँचें कि आपको फ़ाइल और उसके फ़ोल्डर में लिखने की अनुमति है और ड्राइव में खाली जगह है।"
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को बदल नहीं सका।"

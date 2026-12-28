@@ -800,6 +800,9 @@ msgstr "切換後 {fallbackName} 會立即啟用。現有大腦仍可存取，�
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "切換後，{fallbackName} 會立即生效。在 {trialEnd} 前，你可以回到 {offeredName} 試用，無需信用卡。"
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "無法儲存 {file}。請在離開前複製頁面，否則你可能會遺失最近的修改。"
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} 未儲存，因為它在 OpenKnowledge 之外被改成了非 UTF-8 文字的內容，所以沒有覆寫該檔案。你的編輯仍保留在這裡，檔案再次變更時會重新嘗試儲存。"
 
@@ -4803,6 +4806,9 @@ msgstr "複製代碼 {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "複製檔案樹中目前聚焦的項目，這樣「貼上」就能做出一份副本。"
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "關閉這個視窗前，請先複製頁面，以免遺失你編輯的內容。"
 
 msgid "Copy to keep"
 msgstr "要保留的副本"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge 在這部裝置上找不到這個智慧代理。"
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge 無法讀取這些設定。請稍後再試。"
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge 無法寫入 {file}。請確認你有權限寫入這個檔案和所在的資料夾，且磁碟還有剩餘空間。"
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge 無法變更 {name} 的這個檔案。"

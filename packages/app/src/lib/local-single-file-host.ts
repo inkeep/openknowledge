@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { subscribeToDocPersisted } from '@/lib/documents-events';
 import { desktopWindowKind } from '@/lib/note-window-mode';
 
 export type LocalSingleFileHost = 'desktop' | 'browser';
@@ -48,7 +49,32 @@ export function useServedSingleFile(): boolean {
   return useSyncExternalStore(subscribe, readServedSingleFile, readServedSingleFile);
 }
 
+let stopWatching: (() => void) | undefined;
+
+function preventClose(event: BeforeUnloadEvent) {
+  event.preventDefault();
+}
+
+function clearWriteFailure() {
+  stopWatching?.();
+  stopWatching = undefined;
+  window.removeEventListener('beforeunload', preventClose);
+}
+
+export function holdUnwrittenFile(path: string) {
+  if (stopWatching) return;
+  window.addEventListener('beforeunload', preventClose);
+  stopWatching = subscribeToDocPersisted((saved) => {
+    if (saved === path) clearWriteFailure();
+  });
+}
+
+export function holdsUnwrittenFile(): boolean {
+  return stopWatching !== undefined;
+}
+
 registerBrainScopeReset(() => {
+  if (stopWatching) clearWriteFailure();
   setServedSingleFile(false);
   setBrowserSingleFileSession(false);
 });

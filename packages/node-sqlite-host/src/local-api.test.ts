@@ -22,6 +22,7 @@ import { GIT_INDEX_LOCK } from '@inkeep/openknowledge-core/git-repository';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { skillBundleContentHash } from '@inkeep/openknowledge-core/skills-catalog/bundle-hash';
+import { LocalProjector } from '@inkeep/openknowledge-local-brain';
 import {
   AcpRegistry,
   createMutationGate,
@@ -2369,7 +2370,7 @@ describe('a page whose edits cannot be written', () => {
   };
   const noticesOf = async ({ url }: LocalFolderHost) => {
     const listing = await json(await fetch(`${url}/v1/local/doc-notices`, { headers }));
-    return (listing as { items: { id: string; path: string }[] }).items;
+    return (listing as { items: { id: string; path: string; createdAt: string }[] }).items;
   };
   const polledNotices = (host: LocalFolderHost) =>
     expect.poll(() => noticesOf(host), { timeout: 15_000 });
@@ -2397,6 +2398,109 @@ describe('a page whose edits cannot be written', () => {
     const edit = (change: (words: Y.XmlText) => void) => document.transact(() => change(words));
     return { edit, close };
   };
+
+  test('a full drive names the pending page even when the whole pass fails', async () => {
+    const { host } = await boot();
+    await host.opening;
+    const { edit } = await openHeading(host);
+    const full = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+    const drain = vi.spyOn(LocalProjector.prototype, 'drain').mockRejectedValue(full);
+    try {
+      edit((words) => words.insert(0, 'New '));
+      await polledNotices(host).toMatchObject([{ ...notWritten, cause: 'write_failed' }]);
+    } finally {
+      drain.mockRestore();
+    }
+    await host.localBrain.files.reconcile();
+    await polledNotices(host).toEqual([]);
+  });
+
+  test.skipIf(OS_IGNORES_DIRECTORY_MODES)(
+    'the page names its unwritable file until the edits reach disk',
+    async () => {
+      const { host, folder } = await boot();
+      await host.opening;
+      const { edit } = await openHeading(host);
+      const file = join(folder, 'welcome.md');
+      await chmod(file, 0o444);
+      try {
+        const editedAt = Date.now();
+        edit((words) => words.insert(0, 'New '));
+        await polledNotices(host).toMatchObject([{ ...notWritten, cause: 'write_failed' }]);
+        const [{ createdAt }] = await noticesOf(host);
+        expect(Date.parse(createdAt) - editedAt).toBeGreaterThanOrEqual(1_000);
+        await dismissFirst(host);
+        edit((words) => words.insert(0, 'More '));
+        await host.localBrain.files.reconcile();
+        expect(await noticesOf(host)).toEqual([]);
+      } finally {
+        await chmod(file, 0o644);
+      }
+      await host.localBrain.files.reconcile();
+      await expect
+        .poll(() => readFile(file, 'utf8'), { timeout: 15_000 })
+        .toBe('# More New Welcome\n');
+      await chmod(file, 0o444);
+      try {
+        edit((words) => words.insert(0, 'Another '));
+        await polledNotices(host).toMatchObject([{ ...notWritten, cause: 'write_failed' }]);
+      } finally {
+        await chmod(file, 0o644);
+      }
+      await host.localBrain.files.reconcile();
+      await polledNotices(host).toEqual([]);
+    },
+  );
+
+  test.skipIf(OS_IGNORES_DIRECTORY_MODES).each([
+    { what: 'its file cannot be read', path: 'welcome.md', refused: 0o000, allowed: 0o644 },
+    { what: 'its folder cannot be listed', path: '.', refused: 0o300, allowed: 0o755 },
+  ])('the page names its file while $what', async ({ path, refused, allowed }) => {
+    const { host, folder } = await boot();
+    await host.opening;
+    const { edit } = await openHeading(host);
+    await chmod(join(folder, path), refused);
+    try {
+      edit((words) => words.insert(0, 'New '));
+      const noticesAfterAPass = async () => {
+        await Promise.allSettled([host.localBrain.files.reconcile()]);
+        return noticesOf(host);
+      };
+      await expect
+        .poll(noticesAfterAPass, { timeout: 15_000 })
+        .toMatchObject([{ ...notWritten, cause: 'write_failed' }]);
+    } finally {
+      await chmod(join(folder, path), allowed);
+    }
+    await host.localBrain.files.reconcile();
+    await polledNotices(host).toEqual([]);
+    expect(await readFile(join(folder, 'welcome.md'), 'utf8')).toBe('# New Welcome\n');
+  });
+
+  test.skipIf(OS_IGNORES_DIRECTORY_MODES)(
+    'a new page is named while its folder cannot be created',
+    async () => {
+      const { host, folder } = await boot();
+      await host.opening;
+      await chmod(folder, 0o555);
+      try {
+        const created = await fetch(`${host.url}/v1/brains/local/documents`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ path: 'sub/new.md', content: '# New\n' }),
+        });
+        expect(created.status, await created.clone().text()).toBe(201);
+        await polledNotices(host).toMatchObject([
+          { ...notWritten, path: 'sub/new.md', file: 'sub/new.md', cause: 'write_failed' },
+        ]);
+      } finally {
+        await chmod(folder, 0o755);
+      }
+      await host.localBrain.files.reconcile();
+      await polledNotices(host).toEqual([]);
+      expect(await readFile(join(folder, 'sub/new.md'), 'utf8')).toBe('# New\n');
+    },
+  );
 
   test('raises a dismissible notice until they are written, and a restart asks anew', async () => {
     const { host, folder } = await boot();

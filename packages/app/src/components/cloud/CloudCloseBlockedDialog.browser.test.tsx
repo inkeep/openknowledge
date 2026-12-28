@@ -3,10 +3,13 @@ import type {
   CloudCloseDecision,
   CloudCloseDecisionResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { loneFileDigest } from '@inkeep/openknowledge-core/names';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
+import { holdUnwrittenFile } from '@/lib/local-single-file-host';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { LeaveRequestDialog } from '../LeaveRequestDialog';
 import { SyncStatusIndicator } from '../SyncStatusDot';
@@ -109,6 +112,28 @@ test('a blocked window close asks before closing, and leaving anyway tells main 
 
   await waitFor(() => expect(held.log).toEqual(['decide leave']));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+});
+
+test('a single-file window names its file only when that file could not be saved', async () => {
+  const path = '/notes/Draft.md';
+  enterLoneFile(
+    { origin: 'http://127.0.0.1:52012', documentName: 'Draft', fileName: 'Draft.md', path },
+    await loneFileDigest(path),
+  );
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  const held = heldWindow();
+
+  held.mainAsks({ trigger: 'close' });
+  const other = screen.getByRole('alertdialog');
+  expect(other.textContent).toContain("a bug report in this window aren't finished");
+  await userEvent.click(within(other).getByRole('button', { name: 'Stay' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+  holdUnwrittenFile('Draft.md');
+  held.mainAsks({ trigger: 'quit' });
+  expect(screen.getByRole('alertdialog').textContent).toContain(
+    "Draft.md couldn't be saved. Copy the page before you leave, or you may lose your last edits.",
+  );
 });
 
 test('a blocked quit names the quit, and staying tells main to stay', async () => {

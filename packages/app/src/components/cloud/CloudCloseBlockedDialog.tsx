@@ -3,8 +3,10 @@ import type {
   CloudCloseDecision,
   OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { renderEntityName } from '@/components/entity-name';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +17,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
+import { useShownBrain } from '@/lib/brain-scope';
 import { askToLeave } from '@/lib/leave-requests';
+import { holdsUnwrittenFile } from '@/lib/local-single-file-host';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type HeldNavigation, watchHeldNavigation } from './held-navigation';
 
 type CloseBridge = Pick<OkDesktopBridge['cloud'], 'decideClose' | 'onCloseBlocked'>;
@@ -23,6 +28,7 @@ type CloseBridge = Pick<OkDesktopBridge['cloud'], 'decideClose' | 'onCloseBlocke
 interface Asked {
   readonly question: CloudCloseBlocked;
   readonly open: boolean;
+  readonly fileUnwritten: boolean;
 }
 
 export function CloudCloseBlockedDialog({ cloud }: { cloud: CloseBridge }) {
@@ -30,7 +36,13 @@ export function CloudCloseBlockedDialog({ cloud }: { cloud: CloseBridge }) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const heldNavigation = useRef<HeldNavigation | null>(null);
 
-  useEffect(() => cloud.onCloseBlocked((question) => setAsked({ question, open: true })), [cloud]);
+  useEffect(
+    () =>
+      cloud.onCloseBlocked((question) =>
+        setAsked({ question, open: true, fileUnwritten: holdsUnwrittenFile() }),
+      ),
+    [cloud],
+  );
 
   useEffect(() => {
     const watch = watchHeldNavigation(window);
@@ -42,7 +54,11 @@ export function CloudCloseBlockedDialog({ cloud }: { cloud: CloseBridge }) {
     const pageReplays = question.trigger === 'navigate' && question.replayedBy === 'page';
     const replay = pageReplays ? (heldNavigation.current?.heldReplay() ?? null) : null;
     const decision: CloudCloseDecision = pageReplays && replay === null ? 'stay' : choice;
-    setAsked({ question, open: false });
+    setAsked((current) => ({
+      question,
+      open: false,
+      fileUnwritten: current?.fileUnwritten === true,
+    }));
     void cloud.decideClose({ decision }).then(
       (result) => {
         if (!result.ok) {
@@ -57,7 +73,17 @@ export function CloudCloseBlockedDialog({ cloud }: { cloud: CloseBridge }) {
     );
   };
 
-  const unfinished = t`Uploads, comments, new pages or a bug report in this window aren't finished. Leaving now may interrupt them.`;
+  const shown = useShownBrain();
+  const unfinished =
+    asked?.fileUnwritten === true && shown?.kind === 'lone-file'
+      ? renderLocalizedMessage(
+          msg({
+            message:
+              "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits.",
+          }),
+          { file: renderEntityName(shown.fileName) },
+        )
+      : t`Uploads, comments, new pages or a bug report in this window aren't finished. Leaving now may interrupt them.`;
   const leaving = asked?.open === true && asked.question.trigger === 'navigate';
   const askToLeavePage = useEffectEvent((question: CloudCloseBlocked) =>
     askToLeave({
@@ -87,7 +113,7 @@ export function CloudCloseBlockedDialog({ cloud }: { cloud: CloseBridge }) {
           <AlertDialogTitle>
             {question.trigger === 'quit' ? t`Quit OpenKnowledge?` : t`Close this window?`}
           </AlertDialogTitle>
-          <AlertDialogDescription>{unfinished}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-break-word">{unfinished}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t`Stay`}</AlertDialogCancel>

@@ -800,6 +800,9 @@ msgstr "{fallbackName} starts as soon as you switch. Existing brains stay access
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 
@@ -4803,6 +4806,9 @@ msgstr "Copy the code {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "Copy the focused file-tree item so Paste can duplicate it."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "Copy the page before closing this window or you may lose your edits."
 
 msgid "Copy to keep"
 msgstr "Copy to keep"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge could not find this agent on this device."
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge could not read these settings. Try again in a moment."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge couldn't change this file for {name}."

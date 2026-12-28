@@ -418,6 +418,26 @@ async function openLocalFolderBrain(
   let localBrain: LocalBrainRuntime;
   let documentNotices: StoreDocumentNotices | undefined;
   let unreadableFiles: readonly string[] | undefined;
+  const failedSince = new Map<string, number>();
+  let failedWrites: string[] | undefined;
+  const observeFailedWrites = async (pages: ReadonlyMap<string, string>) => {
+    const now = performance.now();
+    for (const docId of failedSince.keys()) if (!pages.has(docId)) failedSince.delete(docId);
+    for (const docId of pages.keys()) if (!failedSince.has(docId)) failedSince.set(docId, now);
+    failedWrites = [...pages]
+      .filter(([docId]) => now - (failedSince.get(docId) ?? now) >= 1_000)
+      .map(([, path]) => path);
+    await documentNotices?.observe('write_failed', failedWrites);
+  };
+  const withdrawFailedWrite = async (docId: string, path: string) => {
+    if (!failedSince.delete(docId)) return;
+    failedWrites = failedWrites?.filter((failed) => failed !== path);
+    try {
+      await documentNotices?.observe('write_failed', failedWrites ?? []);
+    } catch (error) {
+      log.warn({ err: error }, 'The notice for a page that was saved could not be withdrawn');
+    }
+  };
   const pagesNotWritten = new Set<string>();
   const outsideCallerContext = AsyncLocalStorage.snapshot();
   const updateNotWrittenNotices = async (): Promise<void> => {
@@ -498,13 +518,17 @@ async function openLocalFolderBrain(
       },
       onDiskEdit: (path) =>
         runtime?.cc1Broadcaster.signal('files', undefined, directoryScopeOf([path])),
-      onDiskAck: (path, stateVector) => runtime?.cc1Broadcaster.emitDiskAck(path, stateVector),
+      onDiskAck: async (path, stateVector, docId) => {
+        await withdrawFailedWrite(docId, path);
+        runtime?.cc1Broadcaster.emitDiskAck(path, stateVector);
+      },
       onUntrackedFileChange: (relPaths) => localFileChanges.deliver(relPaths),
       onNamespaceChange: (change) => {
         removedDocs.noteChange(change);
         if (change.kind === 'renamed') runtime?.cc1Broadcaster.signal('comments');
       },
       onDocumentNotice: () => runtime?.cc1Broadcaster.signal('sync-status'),
+      onFailedWrites: observeFailedWrites,
       onFileSyncPass: async (pass) => {
         removedDocs.saveNotedChanges();
         if (pass.fenced !== undefined) return;
@@ -648,6 +672,7 @@ async function openLocalFolderBrain(
   const stopWatcherDecisionSummary = startWatcherDecisionSummary();
   let checkEndsImportRecord = false;
   try {
+    if (failedWrites !== undefined) await documentNotices.observe('write_failed', failedWrites);
     if (unreadableFiles !== undefined) await documentNotices.observe('not_utf8', unreadableFiles);
     await updateNotWrittenNotices();
     principal = local.principal ?? (await loadPrincipal(brainDir));

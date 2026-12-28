@@ -800,6 +800,9 @@ msgstr "يبدأ {fallbackName} فور التبديل. تبقى الأدمغة �
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "يبدأ {fallbackName} فور التبديل. يمكنك العودة إلى الفترة التجريبية من {offeredName} حتى {trialEnd}، دون بطاقة."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "تعذّر حفظ {file}. انسخ الصفحة قبل المغادرة وإلا فقد تفقد تعديلاتك الأخيرة."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "لم يُحفظ {file} لأنه تغيّر خارج OpenKnowledge إلى محتوى ليس نصًا بترميز UTF-8، لذا لم يُكتب فوق الملف. تبقى تعديلاتك هنا، وستُعاد محاولة الحفظ عندما يتغيّر الملف."
 
@@ -4803,6 +4806,9 @@ msgstr "نسخ الرمز {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "انسخ عنصر شجرة الملفات المركَّز عليه ليتمكن «لصق» من تكراره."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "انسخ الصفحة قبل إغلاق هذه النافذة حتى لا تفقد تعديلاتك."
 
 msgid "Copy to keep"
 msgstr "النسخة التي سيُحتفظ بها"
@@ -11819,6 +11825,9 @@ msgstr "تعذر على OpenKnowledge العثور على هذا الوكيل ع
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "تعذّر على OpenKnowledge قراءة هذه الإعدادات. حاول مرة أخرى بعد قليل."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "تعذّر على OpenKnowledge الكتابة في {file}. تأكد من أن لديك إذن الكتابة في الملف ومجلده وأن هناك مساحة خالية على القرص."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "تعذّر على OpenKnowledge تغيير هذا الملف لـ {name}."

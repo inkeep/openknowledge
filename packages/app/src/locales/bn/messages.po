@@ -800,6 +800,9 @@ msgstr "স্যুইচ করার সাথে সাথেই {fallbackNa
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "পরিবর্তন করার সঙ্গে সঙ্গে {fallbackName} শুরু হবে। আপনি {trialEnd} পর্যন্ত কার্ড ছাড়াই {offeredName} ট্রায়ালে ফিরে যেতে পারবেন।"
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "{file} সেভ করা যায়নি। বের হওয়ার আগে পৃষ্ঠাটি কপি করুন, নইলে আপনার শেষ পরিবর্তনগুলো হারিয়ে যেতে পারে।"
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} সংরক্ষিত হয়নি, কারণ OpenKnowledge-এর বাইরে এটি এমন বিষয়বস্তুতে বদলানো হয়েছে যা UTF-8 টেক্সট নয়, তাই ফাইলটি ওভাররাইট করা হয়নি। আপনার সম্পাদনাগুলো এখানেই রয়েছে, এবং ফাইলটি বদলালে আবার সংরক্ষণের চেষ্টা করা হবে।"
 
@@ -4803,6 +4806,9 @@ msgstr "{code} কোডটি কপি করুন"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "ফোকাস করা ফাইল-ট্রি আইটেমটি কপি করুন যাতে Paste সেটির প্রতিলিপি বানাতে পারে।"
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "এই উইন্ডো বন্ধ করার আগে পৃষ্ঠাটি কপি করুন, নইলে আপনার পরিবর্তনগুলো হারিয়ে যেতে পারে।"
 
 msgid "Copy to keep"
 msgstr "যে কপিটি রাখা হবে"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge এই ডিভাইসে এজেন্টটি খ�
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge এই সেটিংগুলো পড়তে পারেনি। একটু পরে আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge {file} ফাইলে লিখতে পারেনি। ফাইল ও তার ফোল্ডারে লেখার অনুমতি আছে কি না এবং ড্রাইভে খালি জায়গা আছে কি না দেখুন।"
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge {name}-এর জন্য এই ফাইলটি পরিবর্তন করতে পারেনি।"

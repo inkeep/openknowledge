@@ -1,12 +1,21 @@
 import type { DocNoticeWire } from '@inkeep/openknowledge-core/schemas/api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { History, X } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { SkillModeBanner } from '@/components/SkillModeBanner';
 import { Button } from '@/components/ui/base-button';
+import { docSavesRefused, subscribeDocSavesRefused } from '@/editor/document-save-notices';
 import { focusEditorWithin } from '@/editor/utils/focus-editor-within';
 import { type KnownDocNotice, useDocNotices } from '@/hooks/use-doc-notices';
+import { holdUnwrittenFile, useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { desktopUpdateGuidance } from '@/lib/public-api-guidance';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { saveHeldMessage } from '@/lib/save-held-message';
@@ -31,10 +40,19 @@ function isKnownBackupReason(reason: BackupReason): reason is KnownBackupReason 
 }
 
 function NoticeMessage({ notice }: { notice: KnownDocNotice }) {
+  const singleFile = useLocalSingleFileHost();
   const file = notice.file.split('/').pop() ?? notice.file;
   const fileName = renderEntityName(file);
   if (notice.kind === 'save_held') {
-    return renderLocalizedMessage(saveHeldMessage(notice.cause), { file: fileName });
+    const message = renderLocalizedMessage(saveHeldMessage(notice.cause), { file: fileName });
+    if (singleFile !== null && notice.cause === 'write_failed')
+      return (
+        <>
+          {message}{' '}
+          <Trans>Copy the page before closing this window or you may lose your edits.</Trans>
+        </>
+      );
+    return message;
   }
   if (notice.kind === 'moved_to_backup') {
     const backupPath = (
@@ -145,7 +163,18 @@ function NoticeSection({ notice, messageRef, dismiss }: NoticeSectionProps) {
 
 export function DocChangeNotice({ documentPath }: { documentPath: string }) {
   const { t } = useLingui();
-  const { notices, hasUnknownNotice, dismiss } = useDocNotices(documentPath);
+  const { notices: listed, hasUnknownNotice, dismiss } = useDocNotices(documentPath);
+  const host = useLocalSingleFileHost();
+  const failureId = listed.find(
+    (notice) => notice.kind === 'save_held' && notice.cause === 'write_failed',
+  )?.id;
+  useLayoutEffect(() => {
+    if (host && failureId !== undefined) holdUnwrittenFile(documentPath);
+  }, [host, documentPath, failureId]);
+  const storageFull = useSyncExternalStore(subscribeDocSavesRefused, docSavesRefused) !== null;
+  const notices = storageFull
+    ? listed.filter((notice) => notice.kind !== 'save_held' || notice.cause !== 'write_failed')
+    : listed;
   const warning = hasUnknownNotice
     ? desktopUpdateGuidance(t`Update OpenKnowledge to read a file change notice.`)
     : '';

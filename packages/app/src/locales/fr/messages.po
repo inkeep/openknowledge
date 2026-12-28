@@ -800,6 +800,9 @@ msgstr "{fallbackName} démarre dès que vous basculez. Les cerveaux existants r
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "{fallbackName} commence dès que vous changez. Vous pouvez revenir à l’essai {offeredName} jusqu’au {trialEnd}, sans carte."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "Impossible d’enregistrer {file}. Copiez la page avant de quitter, sinon vous risquez de perdre vos dernières modifications."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} n'a pas été enregistré, car il a été modifié en dehors d'OpenKnowledge avec un contenu qui n'est pas du texte UTF-8, donc le fichier n'a pas été écrasé. Vos modifications restent ici, et l'enregistrement sera retenté quand le fichier changera."
 
@@ -4803,6 +4806,9 @@ msgstr "Copier le code {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "Copie l'élément de l'arborescence ayant le focus pour que Coller puisse le dupliquer."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "Copiez la page avant de fermer cette fenêtre pour éviter de perdre vos modifications."
 
 msgid "Copy to keep"
 msgstr "Copie à conserver"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge n’a pas trouvé cet agent sur cet appareil."
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge n’a pas pu lire ces paramètres. Réessayez dans un instant."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge n’a pas pu écrire dans {file}. Vérifiez que vous pouvez écrire dans le fichier et son dossier et qu’il reste de la place sur le disque."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge n’a pas pu modifier ce fichier pour {name}."

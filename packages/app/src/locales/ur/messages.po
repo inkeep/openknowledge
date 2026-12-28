@@ -800,6 +800,9 @@ msgstr "سوئچ کرتے ہی {fallbackName} شروع ہو جائے گا۔ مو
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "سوئچ کرتے ہی {fallbackName} شروع ہو جائے گا۔ آپ {trialEnd} تک کارڈ کے بغیر {offeredName} ٹرائل پر واپس جا سکتے ہیں۔"
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "{file} محفوظ نہیں ہو سکی۔ جانے سے پہلے صفحہ کاپی کریں، ورنہ آپ کی آخری تبدیلیاں ضائع ہو سکتی ہیں۔"
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} محفوظ نہیں ہوئی، کیونکہ اسے OpenKnowledge کے باہر ایسے مواد میں بدلا گیا جو UTF-8 متن نہیں ہے، اس لیے فائل کو اوور رائٹ نہیں کیا گیا۔ آپ کی ترامیم یہیں موجود ہیں، اور فائل بدلنے پر محفوظ کرنے کی دوبارہ کوشش کی جائے گی۔"
 
@@ -4803,6 +4806,9 @@ msgstr "کوڈ {code} کاپی کریں"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "فوکس شدہ فائل ٹری آئٹم نقل کریں تاکہ «چسپاں» اس کی نقل بنا سکے۔"
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "یہ ونڈو بند کرنے سے پہلے صفحہ کاپی کریں، ورنہ آپ کی تبدیلیاں ضائع ہو سکتی ہیں۔"
 
 msgid "Copy to keep"
 msgstr "رکھی جانے والی کاپی"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge کو اس ڈیوائس پر یہ ایجنٹ نہیں مل�
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge یہ ترتیبات نہیں پڑھ سکا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge، {file} میں نہیں لکھ سکا۔ دیکھیں کہ آپ کو فائل اور اس کے فولڈر میں لکھنے کی اجازت ہے اور ڈرائیو میں خالی جگہ ہے۔"
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge {name} کے لیے اس فائل کو تبدیل نہیں کر سکا۔"

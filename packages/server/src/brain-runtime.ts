@@ -917,6 +917,17 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       }
     };
     const broadcaster = new CC1Broadcaster(hocuspocus);
+    const settledDiskAck = async (path: DocumentPath) => {
+      try {
+        return await options.restoreDiskAck?.(path);
+      } catch (error) {
+        getLogger('brain').warn(
+          { err: error, documentName: path },
+          'A loaded document kept no disk acknowledgement because restoring it failed',
+        );
+        return undefined;
+      }
+    };
     const emitServerInfo = (): void =>
       broadcaster.emitServerInfo(serverInstanceId, {
         currentBranch: options.currentBranch?.(),
@@ -1401,16 +1412,9 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         },
         async afterLoadDocument({ documentName }) {
           const path = documentPathOfRoom(documentName);
-          if (path === undefined || options.restoreDiskAck === undefined) return;
-          try {
-            const stateVector = await options.restoreDiskAck(path);
-            if (stateVector !== undefined) broadcaster.restoreDiskAck(path, stateVector);
-          } catch (error) {
-            getLogger('brain').warn(
-              { err: error, documentName },
-              'A loaded document kept no disk acknowledgement because restoring it failed',
-            );
-          }
+          if (path === undefined) return;
+          const stateVector = await settledDiskAck(path);
+          if (stateVector !== undefined) broadcaster.restoreDiskAck(path, stateVector);
         },
         async beforeUnloadDocument({ documentName, document }) {
           if (documentName === SYSTEM_DOC_NAME) return;
@@ -1497,6 +1501,11 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           if (documentName !== SYSTEM_DOC_NAME) return;
           agentPresence.reviewExpiry();
           emitServerInfo();
+          if (!options.singleFilePreview) return;
+          const [path] = registry.list();
+          if (path === undefined) return;
+          const stateVector = await settledDiskAck(path);
+          if (stateVector !== undefined) broadcaster.emitDiskAck(path, stateVector);
         },
         async onDisconnect({ documentName }) {
           if (documentName === SYSTEM_DOC_NAME) agentPresence.reviewExpiry();

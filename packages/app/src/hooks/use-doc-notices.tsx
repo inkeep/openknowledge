@@ -7,7 +7,7 @@ import {
 import type { DocNoticeListed } from '@inkeep/openknowledge-core/schemas/api';
 import { createContext, type ReactNode, use, useEffect, useState } from 'react';
 import { isTransientFailure } from '@/lib/data/resource-error';
-import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { subscribeToDocPersisted, subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { connectLocalApi } from '@/lib/local-api-client';
 import { abortableDelay } from '@/lib/publish/abortable-delay';
 import { compareTimes } from '@/lib/time';
@@ -131,6 +131,10 @@ function withNoticesRead(shown: NoticesByPath, read: readonly KnownDocNotice[]):
   return [...[...shown.known.values()].flat().filter((notice) => !readIds.has(notice.id)), ...read];
 }
 
+function isFailedWrite(notice: KnownDocNotice): boolean {
+  return notice.kind === 'save_held' && notice.cause === 'write_failed';
+}
+
 function indexByPath(
   notices: readonly KnownDocNotice[],
   unknownPaths: ReadonlySet<string | null>,
@@ -165,14 +169,19 @@ function noticeReader(publish: (update: (shown: NoticesByPath) => NoticesByPath)
   let reading: AbortController | null = null;
   let stopped = false;
   const dismissing = new Set<string>();
+  const savedSinceRead = new Set<string>();
   const refresh = (): void => {
     if (stopped) return;
     reading?.abort();
+    savedSinceRead.clear();
     const current = new AbortController();
     reading = current;
     void readDocNotices(current.signal).then((read) => {
       if (read === null || current.signal.aborted) return;
-      const notices = knownRows(read.notices).filter((notice) => !dismissing.has(notice.id));
+      const notices = knownRows(read.notices).filter(
+        (notice) =>
+          !dismissing.has(notice.id) && !(isFailedWrite(notice) && savedSinceRead.has(notice.path)),
+      );
       const paths = new Set<string | null>();
       for (const notice of read.notices) {
         if (notice.kind !== 'unknown') continue;
@@ -196,6 +205,15 @@ function noticeReader(publish: (update: (shown: NoticesByPath) => NoticesByPath)
       refresh();
     });
   };
+  const saved = (path: string) => {
+    savedSinceRead.add(path);
+    publish((shown) => {
+      const known = shown.known.get(path);
+      if (!known?.some(isFailedWrite)) return shown;
+      const kept = known.filter((notice) => !isFailedWrite(notice));
+      return { ...shown, known: new Map(shown.known).set(path, kept) };
+    });
+  };
   const start = () => {
     stopped = false;
     refresh();
@@ -204,7 +222,7 @@ function noticeReader(publish: (update: (shown: NoticesByPath) => NoticesByPath)
     stopped = true;
     reading?.abort();
   };
-  return { start, refresh, stop, dismissed };
+  return { start, refresh, stop, dismissed, saved };
 }
 
 function BrainDocNoticesProvider({ children }: { children: ReactNode }) {
@@ -229,8 +247,10 @@ function BrainDocNoticesProvider({ children }: { children: ReactNode }) {
     const unsubscribe = subscribeToDocumentsChanged((channels) => {
       if (channels.includes('sync-status')) reader.refresh();
     });
+    const unsubscribeSaved = subscribeToDocPersisted(reader.saved);
     return () => {
       unsubscribe();
+      unsubscribeSaved();
       reader.stop();
     };
   }, [reader]);

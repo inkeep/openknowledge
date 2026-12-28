@@ -802,6 +802,9 @@ msgstr "План {fallbackName} начнёт действовать сразу �
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "Тариф {fallbackName} начнёт действовать сразу после перехода. До {trialEnd} вы можете вернуться к пробному периоду тарифа {offeredName} без банковской карты."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "Не удалось сохранить {file}. Скопируйте страницу перед выходом, иначе вы можете потерять последние изменения."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "Файл {file} не сохранён: вне OpenKnowledge его содержимое заменили данными, которые не являются текстом UTF-8, поэтому файл не был перезаписан. Ваши правки остаются здесь, а сохранение повторится, когда файл изменится."
 
@@ -4805,6 +4808,9 @@ msgstr "Копировать код {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "Скопировать элемент дерева файлов в фокусе, чтобы создать его дубликат командой «Вставить»."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "Прежде чем закрыть это окно, скопируйте страницу, иначе вы можете потерять изменения."
 
 msgid "Copy to keep"
 msgstr "Копия, которую нужно оставить"
@@ -11821,6 +11827,9 @@ msgstr "OpenKnowledge не удалось найти этого агента н�
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "Приложению OpenKnowledge не удалось прочитать эти настройки. Повторите попытку чуть позже."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge не удалось записать изменения в {file}. Проверьте, есть ли у вас права на запись в файл и его папку и свободное место на диске."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge не удалось изменить этот файл для {name}."

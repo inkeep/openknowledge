@@ -800,6 +800,9 @@ msgstr "Plan {fallbackName} uruchamia się od razu po zmianie. Istniejące mózg
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "Plan {fallbackName} zacznie działać od razu po zmianie. Do {trialEnd} możesz wrócić do wersji próbnej {offeredName} bez karty."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "Nie udało się zapisać pliku {file}. Skopiuj stronę przed wyjściem, inaczej możesz utracić ostatnie zmiany."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "Nie zapisano {file}, ponieważ plik zmieniono poza OpenKnowledge na treść, która nie jest tekstem UTF-8, więc nie został nadpisany. Twoje edycje pozostają tutaj, a zapis zostanie ponowiony, gdy plik się zmieni."
 
@@ -4803,6 +4806,9 @@ msgstr "Skopiuj kod {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "Skopiuj zaznaczony element drzewa plików, aby dało się go potem wkleić."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "Skopiuj stronę przed zamknięciem tego okna, aby nie stracić zmian."
 
 msgid "Copy to keep"
 msgstr "Kopia do zachowania"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge nie znalazł tego agenta na tym urządzeniu."
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "Nie udało się odczytać tych ustawień. Spróbuj ponownie za chwilę."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge nie może zapisać zmian w pliku {file}. Sprawdź, czy masz uprawnienia do zapisu w pliku i jego folderze oraz czy na dysku jest wolne miejsce."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge nie mogło zmienić tego pliku dla {name}."

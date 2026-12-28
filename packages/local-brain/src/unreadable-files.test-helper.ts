@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 type Fs = typeof import('node:fs');
 type FsPromises = typeof import('node:fs/promises');
 
-const { chmodSync } = await vi.importActual<Fs>('node:fs');
+const { chmodSync, utimesSync } = await vi.importActual<Fs>('node:fs');
 
 const offTheDisk = new Set<unknown>();
 
@@ -46,7 +46,10 @@ export const notFetchedByWindows = {
   file: 'Windows has taken off the disk and cannot fetch',
   code: 'UNKNOWN',
   skip: false,
-  close: (path: string) => void offTheDisk.add(path),
+  close: (path: string) => {
+    offTheDisk.add(path);
+    utimesSync(path, new Date(), new Date());
+  },
   reopen: (path: string) => void offTheDisk.delete(path),
 } as const;
 

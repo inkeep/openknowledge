@@ -15,6 +15,10 @@ describe('saveHeldMessage', () => {
 
   test.each([
     [
+      'write_failed',
+      'OpenKnowledge could not write to notes.md. Check that you can write to the file and its folder and that the drive has free space.',
+    ],
+    [
       'keeps_changing',
       'notes.md was not saved because it kept changing outside OpenKnowledge. Your edits stay here, and saving is tried again.',
     ],

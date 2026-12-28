@@ -800,6 +800,9 @@ msgstr "{fallbackName} empieza en cuanto cambies. Los cerebros existentes siguen
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "{fallbackName} empieza en cuanto cambies. Puedes volver a la prueba de {offeredName} hasta el {trialEnd}, sin tarjeta."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "No se pudo guardar {file}. Copia la página antes de salir o podrías perder los últimos cambios."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file} no se guardó porque cambió fuera de OpenKnowledge a un contenido que no es texto UTF-8, así que no se sobrescribió el archivo. Tus ediciones se mantienen aquí y se volverá a intentar guardar cuando el archivo cambie."
 
@@ -4803,6 +4806,9 @@ msgstr "Copiar el código {code}"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "Copia el elemento enfocado del árbol de archivos para que Pegar pueda duplicarlo."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "Copia la página antes de cerrar esta ventana para no perder los cambios."
 
 msgid "Copy to keep"
 msgstr "Copia que se conserva"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge no pudo encontrar este agente en el dispositivo."
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge no pudo leer estos ajustes. Inténtalo de nuevo en un momento."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge no pudo escribir en {file}. Comprueba que tienes permiso de escritura en el archivo y su carpeta y que queda espacio en la unidad."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge no pudo cambiar este archivo para {name}."

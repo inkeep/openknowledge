@@ -800,6 +800,9 @@ msgstr "전환하면 {fallbackName}이(가) 바로 시작됩니다. 기존 브�
 msgid "{fallbackName} starts as soon as you switch. You can go back to the {offeredName} trial until {trialEnd}, without a card."
 msgstr "전환하면 {fallbackName}이(가) 바로 시작됩니다. {trialEnd}까지 카드 없이 {offeredName} 체험판으로 돌아갈 수 있습니다."
 
+msgid "{file} couldn't be saved. Copy the page before you leave, or you may lose your last edits."
+msgstr "{file} 파일을 저장하지 못했습니다. 나가기 전에 페이지를 복사하지 않으면 마지막으로 수정한 내용이 사라질 수 있습니다."
+
 msgid "{file} was not saved because it changed outside OpenKnowledge to content that is not UTF-8 text, so the file was not written over. Your edits stay here, and saving is tried again when the file changes."
 msgstr "{file}이(가) OpenKnowledge 밖에서 UTF-8 텍스트가 아닌 내용으로 변경되어 저장되지 않았고, 파일을 덮어쓰지 않았습니다. 편집 내용은 여기에 그대로 있으며, 파일이 변경되면 다시 저장을 시도합니다."
 
@@ -4803,6 +4806,9 @@ msgstr "코드 {code} 복사"
 
 msgid "Copy the focused file-tree item so Paste can duplicate it."
 msgstr "붙여넣기로 복제할 수 있도록 파일 트리에서 포커스된 항목을 복사합니다."
+
+msgid "Copy the page before closing this window or you may lose your edits."
+msgstr "수정한 내용이 사라질 수 있으니 이 창을 닫기 전에 페이지를 복사하세요."
 
 msgid "Copy to keep"
 msgstr "유지할 사본"
@@ -11819,6 +11825,9 @@ msgstr "OpenKnowledge가 이 기기에서 이 에이전트를 찾지 못했습�
 
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge가 이 설정을 읽지 못했습니다. 잠시 후 다시 시도하세요."
+
+msgid "OpenKnowledge could not write to {file}. Check that you can write to the file and its folder and that the drive has free space."
+msgstr "OpenKnowledge에서 {file}에 쓰지 못했습니다. 파일과 해당 폴더에 쓰기 권한이 있는지, 드라이브에 여유 공간이 있는지 확인하세요."
 
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge가 {name}의 이 파일을 변경하지 못했습니다."

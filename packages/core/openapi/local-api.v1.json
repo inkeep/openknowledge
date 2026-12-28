@@ -465,16 +465,18 @@
               "keeps_changing",
               "not_utf8",
               "unreadable",
-              "not_written"
+              "not_written",
+              "write_failed"
             ],
             "examples": [
               "no_history_or_backup",
               "keeps_changing",
               "not_utf8",
               "unreadable",
-              "not_written"
+              "not_written",
+              "write_failed"
             ],
-            "description": "What prevents OpenKnowledge from saving the document safely. For `not_written`, an edit in OpenKnowledge added something that can't be written as Markdown. Closing the document removes this notice even if its edits were never written."
+            "description": "What keeps OpenKnowledge from saving the document. `write_failed`: the file could not be written. `not_written`: an edit in OpenKnowledge can't be written as Markdown, and closing the document removes this notice even if its edits were never written."
           }
         },
         "required": ["id", "path", "file", "createdAt", "lastAt", "events", "kind", "cause"],

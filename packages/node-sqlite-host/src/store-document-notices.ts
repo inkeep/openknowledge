@@ -23,6 +23,7 @@ import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-sto
 const HELD_SAVE_REASONS = {
   not_utf8: 'document-not-utf8',
   not_written: 'document-not-written',
+  write_failed: 'document-write-failed',
 } as const satisfies Partial<Record<DocNoticeHoldCause, string>>;
 type HeldSaveCause = keyof typeof HELD_SAVE_REASONS;
 const log = getLogger('store-document-notices');
@@ -117,6 +118,7 @@ function detailOf(row: NoticeRow): NoticeDetail {
 }
 
 function heldSaveCause({ reason }: ListedNoticeRow): HeldSaveCause {
+  if (reason === HELD_SAVE_REASONS.write_failed) return 'write_failed';
   return reason === HELD_SAVE_REASONS.not_written ? 'not_written' : 'not_utf8';
 }
 

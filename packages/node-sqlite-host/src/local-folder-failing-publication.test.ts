@@ -112,6 +112,15 @@ async function documentContent(host: LocalFolderHost, path: string): Promise<str
   return ((await response.json()) as { content: string }).content;
 }
 
+async function failedWrites(host: LocalFolderHost): Promise<unknown[]> {
+  const response = await fetch(`${host.url}/v1/local/doc-notices`, {
+    headers: { 'openknowledge-connection-type': 'cli' },
+  });
+  expect(response.status).toBe(200);
+  const { items } = (await response.json()) as { items: { cause?: string; path: string }[] };
+  return items.filter(({ cause }) => cause === 'write_failed').map(({ path }) => path);
+}
+
 async function moveFolder(host: LocalFolderHost, fromPath: string, toPath: string) {
   const moved = await fileActions(host).move({ kind: 'folder', fromPath, toPath });
   expect(moved.status, JSON.stringify(moved.body)).toBe(200);
@@ -343,6 +352,8 @@ test('a folder renamed while a page in it cannot be written waits with its other
     a: '# A\n',
     b: '# B\n',
   });
+  await expect.poll(() => failedWrites(host), { timeout: 15_000 }).toContain('moved/a.md');
+  expect(await failedWrites(host)).not.toContain('sub/a.md');
 
   releaseBusy();
   const landed = await files.reconcile();
@@ -560,6 +571,9 @@ test.each(['EBUSY', 'EPERM'] as const)(
       expect(await livePageNames(host)).toEqual(['b.md']);
     }
     expect(await files.withFilesSettled(async () => 'ran')).toBe('ran');
+    holdBusy([join(sandbox.folder, 'b.md')], code);
+    await writeAsAgent(host, 'b.md', '# B\n\nAgent edit.\n');
+    await expect.poll(() => failedWrites(host), { timeout: 15_000 }).toEqual(['b.md']);
 
     releaseBusy();
     const removed = await files.reconcile();

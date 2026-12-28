@@ -56,6 +56,7 @@ async function put(folder: string, files: Readonly<Record<string, string>>): Pro
 
 async function open({ root, folder }: { readonly root: string; readonly folder: string }) {
   const errors: unknown[] = [];
+  let failedWrites: readonly DocumentPath[] | undefined;
   const runtime = await openLocalBrainRuntime({
     folder,
     projectDir: folder,
@@ -64,6 +65,9 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
     resident: async () => undefined,
     invalidateResident: async () => undefined,
     onError: (error) => errors.push(error),
+    onFailedWrites: async (pages) => {
+      failedWrites = [...pages.values()];
+    },
   });
   let closed = false;
   const close = async (): Promise<void> => {
@@ -77,6 +81,7 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
     folder,
     errors,
     close,
+    failedWrites: () => failedWrites,
     pass: (): Promise<LocalFileSyncPass> => runtime.files.reconcile(),
     project: (): Promise<LocalFileSyncPass> => runtime.files.project(),
     unsettled: () => runtime.files.unsettledReason(),
@@ -139,6 +144,30 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
     },
   };
 }
+
+test.each(
+  [
+    { ...UNREADABLE_FILES[0], failed: ['hers.md'] },
+    { ...notFetchedByWindows, failed: [] },
+  ].filter(({ skip }) => !skip),
+)('an edit to a page whose file $file counts as a failed write: $failed', async (row) => {
+  const box = await emptyRoot();
+  await put(box.folder, { 'hers.md': '# Hers\n' });
+  const brain = await open(box);
+  await brain.pass();
+  row.close(join(box.folder, 'hers.md'));
+  await brain.type(page('hers.md'), '# Hers\n\nTyped.\n');
+  const pass = await brain.pass();
+
+  expect(pass.heldNames).toContainEqual(
+    expect.objectContaining({ relPath: 'hers.md', hazard: 'unreadable', code: row.code }),
+  );
+  expect(brain.failedWrites()).toEqual(row.failed);
+  row.reopen(join(box.folder, 'hers.md'));
+  await brain.pass();
+  expect(brain.failedWrites()).toEqual([]);
+  expect(await brain.disk('hers.md')).toBe('# Hers\n\nTyped.\n');
+});
 
 interface Cause {
   readonly name: string;

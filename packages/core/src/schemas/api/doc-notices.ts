@@ -21,6 +21,7 @@ export const DOC_NOTICE_HOLD_CAUSES = [
   'not_utf8',
   'unreadable',
   'not_written',
+  'write_failed',
 ] as const;
 
 type DocNoticeBackupReason = (typeof DOC_NOTICE_BACKUP_REASONS)[number];
@@ -50,6 +51,7 @@ const STORED_DOC_NOTICE_HOLD_CAUSES = {
   not_utf8: 'not-utf8',
   unreadable: 'unreadable',
   not_written: 'not-written',
+  write_failed: 'write-failed',
 } as const satisfies Record<DocNoticeHoldCause, string>;
 
 export type StoredDocNoticeSpelling =
@@ -275,7 +277,7 @@ function docNoticeSchema<
           .meta({ description: 'Changes have not been written to the file.' }),
         cause: cause.meta({
           description:
-            "What prevents OpenKnowledge from saving the document safely. For `not_written`, an edit in OpenKnowledge added something that can't be written as Markdown. Closing the document removes this notice even if its edits were never written.",
+            "What keeps OpenKnowledge from saving the document. `write_failed`: the file could not be written. `not_written`: an edit in OpenKnowledge can't be written as Markdown, and closing the document removes this notice even if its edits were never written.",
         }),
       })
       .loose(),

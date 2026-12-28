@@ -186,6 +186,7 @@ import {
   type RecoveryHold,
 } from './projector.ts';
 import {
+  changedDuringRead,
   classifyFileFailure,
   type DiskChange,
   describePublicationFailure,
@@ -230,6 +231,7 @@ export interface LocalFileSyncOptions {
   readonly embeds?: LocalEmbeds;
   readonly rendersAsBaseline?: BaselinePredicate;
   readonly recordWatcherDecision?: WatcherDecisionRecorder;
+  readonly onFailedPass?: () => Promise<void>;
   readonly onPass?: (pass: LocalFileSyncPass) => Promise<void> | void;
   readonly onUntrackedFileChange?: (relPaths: readonly string[]) => void;
   readonly gitFence?: LocalGitFence;
@@ -2730,8 +2732,10 @@ export class LocalFileSync {
       (tx) => LocalProjectionJournal.settledDiskAck(tx, bindingId, id),
       { mode: 'deferred' },
     );
+    const projection = { ...pass.projection, failedPublications: [] };
+    const held = heldDocuments({ ...pass, projection });
     return ack?.path === documentPath &&
-      this.#acknowledgeable(heldDocuments(pass), passHolds(pass).folders, id, documentPath)
+      this.#acknowledgeable(held, passHolds(pass).folders, id, documentPath)
       ? ack.stateVector
       : undefined;
   }
@@ -3030,6 +3034,8 @@ export class LocalFileSync {
       if (!(error instanceof GitTransitionDuringPass)) {
         this.#passFailed = true;
         this.#armAfterFailedPass(this.#clock.monotonicNow() - startedAt);
+        if (classifyFileFailure(error) !== undefined && !changedDuringRead(error))
+          await this.#options.onFailedPass?.();
         throw error;
       }
       pass = fencedPass([GIT_TRANSITION_FENCE], this.#pendingRetirements());
@@ -4780,6 +4786,26 @@ function failedPublicationHold(
         failure: folder.failure,
       }
     : undefined;
+}
+
+const FILE_ONLY_ONLINE = new Set(['UNKNOWN', 'SF_DATALESS']);
+
+export function failedToWrite(pass: LocalFileSyncPass, docId: string, relPath: string): boolean {
+  const failure = failedPublicationHold(pass.projection, docId, relPath)?.failure;
+  if (failure !== undefined)
+    return (
+      failure.code !== undefined &&
+      failure.code !== 'changed-during-read' &&
+      !failure.needs &&
+      !failure.waitsOn
+    );
+  return (pass.heldNames ?? []).some(
+    (held) =>
+      held.hazard === 'unreadable' &&
+      held.code !== 'changed-during-read' &&
+      !FILE_ONLY_ONLINE.has(held.code) &&
+      pathCovers(held.relPath, relPath),
+  );
 }
 
 function retriesFailedWrites(projection: ProjectionPass): boolean {

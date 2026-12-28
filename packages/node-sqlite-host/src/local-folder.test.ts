@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import {
   access,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -907,9 +908,7 @@ test('closing the host during a projection pass abandons the queued pass and log
   }
 });
 
-test('an open system peer sees the disk acknowledgement of a write through /v1', async () => {
-  const box = await sandbox();
-  const host = await boot(box);
+function watchDiskWrites(host: LocalFolderHost) {
   const acknowledged: string[] = [];
   const system = new HocuspocusProvider({
     token: JSON.stringify({ clientConnectionType: 'browser' }),
@@ -921,19 +920,85 @@ test('an open system peer sees the disk acknowledgement of a write through /v1',
       if (message.ch === CC1_CHANNEL_DISK_ACK) acknowledged.push(message.docName);
     },
   });
-  try {
-    await vi.waitFor(() => expect(system.isSynced).toBe(true), { timeout: 10_000 });
-    const created = await fetch(`${host.url}/v1/brains/local/documents`, {
-      method: 'POST',
-      headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
-      body: JSON.stringify({ path: 'fresh.md', content: '' }),
-    });
-    expect(created.status, await created.clone().text()).toBe(201);
-    await vi.waitFor(() => expect(acknowledged).toContain('fresh.md'), { timeout: 10_000 });
-  } finally {
-    system.destroy();
-  }
+  onTestFinished(() => system.destroy());
+  return { system, acknowledged };
+}
+
+test('an open system peer sees the disk acknowledgement of a write through /v1', async () => {
+  const box = await sandbox();
+  const host = await boot(box);
+  const { system, acknowledged } = watchDiskWrites(host);
+  await vi.waitFor(() => expect(system.isSynced).toBe(true), { timeout: 10_000 });
+  const created = await fetch(`${host.url}/v1/brains/local/documents`, {
+    method: 'POST',
+    headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'fresh.md', content: '' }),
+  });
+  expect(created.status, await created.clone().text()).toBe(201);
+  await vi.waitFor(() => expect(acknowledged).toContain('fresh.md'), { timeout: 10_000 });
 });
+
+test('a single-file window receives confirmation of a save it missed while disconnected', async () => {
+  const box = await singleFileBox();
+  const host = await bootSingleFile(box);
+  await typeInDraft(host);
+  expect(await host.settleProjection(10_000)).toBe(true);
+  expect(await readFile(join(box.folder, 'draft.md'), 'utf8')).toContain('Typed.');
+
+  const { acknowledged } = watchDiskWrites(host);
+  await expect.poll(() => acknowledged, { timeout: 10_000 }).toContain('draft.md');
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a single-file window that reconnects hears of a save only once the newest edit is in the file',
+  async () => {
+    const box = await singleFileBox();
+    const host = await bootSingleFile(box);
+    await typeInDraft(host);
+    expect(await host.settleProjection(10_000)).toBe(true);
+    const file = join(box.folder, 'draft.md');
+    const { files } = host.localBrain;
+    const listNotices = async () => {
+      const listed = await fetch(`${host.url}/v1/local/doc-notices`, {
+        headers: { 'openknowledge-connection-type': 'cli' },
+      });
+      return ((await listed.json()) as { items: { cause: string }[] }).items;
+    };
+    await chmod(file, 0o444);
+    await typeInDraft(host);
+    await expect.poll(listNotices, { timeout: 15_000 }).toMatchObject([{ cause: 'write_failed' }]);
+
+    const answered = vi.spyOn(files, 'restoreDiskAck');
+    const { acknowledged } = watchDiskWrites(host);
+    await vi.waitFor(() => expect(answered).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(await answered.mock.results[0]?.value).toBeUndefined();
+    expect(await listNotices()).toMatchObject([{ cause: 'write_failed' }]);
+    const { cc1Broadcaster } = host.runtime;
+    cc1Broadcaster.emitDiskAck('sent-last.md', Uint8Array.of(0));
+    await expect.poll(() => acknowledged, { timeout: 10_000 }).toEqual(['sent-last.md']);
+
+    const told: string[] = [];
+    const reconnected: Promise<Uint8Array | undefined>[] = [];
+    const signal = cc1Broadcaster.signal.bind(cc1Broadcaster);
+    vi.spyOn(cc1Broadcaster, 'signal').mockImplementation((...args) => {
+      if (args[0] === 'sync-status') told.push('notice withdrawn');
+      signal(...args);
+    });
+    const emitDiskAck = cc1Broadcaster.emitDiskAck.bind(cc1Broadcaster);
+    vi.spyOn(cc1Broadcaster, 'emitDiskAck').mockImplementation((...args) => {
+      told.push('saved');
+      reconnected.push(files.restoreDiskAck(storedDocumentPath('draft.md')));
+      emitDiskAck(...args);
+    });
+    await chmod(file, 0o644);
+    await files.reconcile();
+
+    await expect.poll(() => acknowledged, { timeout: 10_000 }).toContain('draft.md');
+    expect(told.slice(0, 2)).toEqual(['notice withdrawn', 'saved']);
+    expect(await reconnected[0]).toBeInstanceOf(Uint8Array);
+    expect(await listNotices()).toEqual([]);
+  },
+);
 
 test('a secured retire request settles the projection, closes the host and leaves a receipt', async () => {
   const box = await sandbox();

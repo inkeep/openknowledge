@@ -1,3 +1,4 @@
+import { documentSavesRefusedNotice } from '@inkeep/openknowledge-core/document-save-notices';
 import {
   DismissDocNoticeRequestSchema,
   type DocNoticeListed,
@@ -5,9 +6,14 @@ import {
 } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  dismissAllDocumentSaveNotices,
+  showDocumentSaveNotice,
+} from '@/editor/document-save-notices';
 import { DocNoticesProvider } from '@/hooks/use-doc-notices';
 import { switchBrainScope } from '@/lib/brain-scope';
-import { emitDocumentsChanged } from '@/lib/documents-events';
+import { emitDocPersisted, emitDocumentsChanged } from '@/lib/documents-events';
+import { setServedSingleFile } from '@/lib/local-single-file-host';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DocChangeNotice } from './DocChangeNotice';
@@ -52,10 +58,14 @@ let serverNotices: (
   | { kind: 'pending'; path: string; id: string }
 )[] = [];
 let dismissBodies: unknown[] = [];
+let listings = 0;
+let listingHeld: Promise<void> | undefined;
 
 beforeEach(() => {
   serverNotices = [];
   dismissBodies = [];
+  listings = 0;
+  listingHeld = undefined;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -69,8 +79,12 @@ beforeEach(() => {
         );
         return Response.json({ dismissed: before !== serverNotices.length });
       }
-      if (pathname === '/v1/local/doc-notices')
-        return Response.json({ items: serverNotices, nextCursor: null });
+      if (pathname === '/v1/local/doc-notices') {
+        const items = serverNotices;
+        listings += 1;
+        await listingHeld;
+        return Response.json({ items, nextCursor: null });
+      }
       return new Response(null, { status: 404 });
     }),
   );
@@ -78,6 +92,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  dismissAllDocumentSaveNotices();
   vi.unstubAllGlobals();
   switchBrainScope({ brainPath: null });
 });
@@ -99,6 +114,80 @@ async function findNotice(): Promise<HTMLElement> {
 }
 
 describe('DocChangeNotice', () => {
+  const writeFailure = {
+    id: 'single',
+    path: 'plan.md',
+    file: 'plan.md',
+    kind: 'save_held',
+    cause: 'write_failed',
+    createdAt: AT,
+    lastAt: AT,
+    events: 1,
+  } satisfies DocNoticeWire;
+  const canLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+  test('a single file asks after a failed write, even after dismissal, until that file saves', async () => {
+    setServedSingleFile(true);
+    serverNotices = [{ ...writeFailure, cause: 'not_written' }];
+    renderNotice('plan.md');
+    await findNotice();
+    expect(canLeave()).toBe(true);
+
+    serverNotices = [writeFailure];
+    act(() => emitDocumentsChanged(['sync-status']));
+    await waitFor(() =>
+      expect(screen.getByTestId('doc-change-notice').textContent).toContain(
+        'Copy the page before closing this window',
+      ),
+    );
+    expect(canLeave()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    expect(screen.queryByTestId('doc-change-notice')).toBeNull();
+    expect(canLeave()).toBe(false);
+    act(() => emitDocPersisted('another.md'));
+    expect(canLeave()).toBe(false);
+    act(() => emitDocPersisted('plan.md'));
+    expect(canLeave()).toBe(true);
+
+    serverNotices = [{ ...writeFailure, id: 'again' }];
+    act(() => emitDocumentsChanged(['sync-status']));
+    await findNotice();
+    expect(canLeave()).toBe(false);
+    act(() => emitDocPersisted('plan.md'));
+    expect(canLeave()).toBe(true);
+  });
+
+  test('a list of notices that was on its way while the file saved does not ask again, and a later failure does', async () => {
+    setServedSingleFile(true);
+    const held = Promise.withResolvers<void>();
+    listingHeld = held.promise;
+    serverNotices = [writeFailure, bothKept('kept', 'plan.md')];
+    renderNotice('plan.md');
+    await expect.poll(() => listings).toBe(1);
+    act(() => emitDocPersisted('plan.md'));
+    held.resolve();
+    expect((await findNotice()).textContent).not.toContain('could not write');
+    expect(canLeave()).toBe(true);
+
+    serverNotices = [{ ...writeFailure, id: 'again' }];
+    act(() => emitDocumentsChanged(['sync-status']));
+    await waitFor(() => expect(canLeave()).toBe(false));
+    act(() => emitDocPersisted('plan.md'));
+    expect(canLeave()).toBe(true);
+    expect(screen.queryByTestId('doc-change-notice')).toBeNull();
+  });
+
+  test('a full store takes priority over a file write warning until the store accepts edits', async () => {
+    serverNotices = [writeFailure];
+    renderNotice('plan.md');
+    await findNotice();
+    expect(canLeave()).toBe(true);
+    act(() => showDocumentSaveNotice('plan.md', documentSavesRefusedNotice('storage-full')));
+    expect(screen.queryByTestId('doc-change-notice')).toBeNull();
+    act(dismissAllDocumentSaveNotices);
+    expect((await findNotice()).textContent).toContain('could not write to plan.md');
+  });
+
   test('opens a cached unfamiliar notice with an empty status region before announcing it', async () => {
     serverNotices = [
       bothKept('n-loaded', 'notes.md'),
