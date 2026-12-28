@@ -20,6 +20,11 @@ import {
   makePiManagedFileEntry,
 } from './pi-extension.ts';
 
+const piChain = CHAIN_V7.replace(
+  /^CLI_ON_PATH=.*$/m,
+  '$&\nif [ -n "$1" ]; then export PATH="$1"; $&; fi',
+);
+
 describe('buildPiExtensionSource', () => {
   it('published source starts with the version sentinel as its whole first line', () => {
     const source = buildPiExtensionSource();
@@ -32,7 +37,7 @@ describe('buildPiExtensionSource', () => {
 
   it('embeds BOTH platform launcher chains so one committed file serves every teammate', () => {
     const source = buildPiExtensionSource();
-    expect(source).toContain(JSON.stringify(CHAIN_V7));
+    expect(source).toContain(JSON.stringify(piChain));
     expect(source).toContain(JSON.stringify(CHAIN_WIN_V7));
     expect(source).toContain('process.platform === "win32"');
   });
@@ -43,7 +48,7 @@ describe('buildPiExtensionSource', () => {
       const source = buildPiExtensionSource();
       const launchers = /^const LAUNCHERS = ([\s\S]*?) as const;$/m.exec(source)?.[1];
       expect(JSON.parse(launchers ?? 'null')).toEqual({
-        unix: { command: '/bin/sh', args: ['-l', '-c', CHAIN_V7] },
+        unix: { command: '/bin/sh', args: ['-l', '-c', piChain] },
         win32: { args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7] },
       });
       expect(source).not.toContain('WINNT');
@@ -231,6 +236,43 @@ rl.on("line", (line) => {
       await handlers.get('session_shutdown')?.({}, {});
     }
   }, 20000);
+
+  it.runIf(process.platform !== 'win32')(
+    'finds the CLI on Pi’s PATH when the login profile replaces it',
+    async ({ onTestFinished }) => {
+      const extensionPath = join(dir, 'bridge.ts');
+      const source = buildPiExtensionSource()
+        .replaceAll('"/Applications/', '"$HOME/Applications/')
+        .replaceAll('/opt/', '$HOME/opt/');
+      writeFileSync(extensionPath, source);
+      writeFileSync(join(dir, '.profile'), 'export PATH="$HOME/login"\n');
+      writeFileSync(
+        join(dir, 'openknowledge'),
+        '#!/bin/sh\nexec "$NODE" "$HOME/stub-server.mjs"\n',
+        { mode: 0o755 },
+      );
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      vi.stubEnv('HOME', dir);
+      vi.stubEnv('NODE', process.execPath);
+      vi.stubEnv('PATH', dir);
+
+      const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+      const tools: string[] = [];
+      const bridge = await import(extensionPath);
+      bridge.default({
+        on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
+          handlers.set(event, handler),
+        registerTool: (tool: RegisteredTool) => tools.push(tool.name),
+      });
+      onTestFinished(async () => {
+        await handlers.get('session_shutdown')?.({}, {});
+      });
+      await handlers.get('session_start')?.({}, { cwd: dir });
+      expect(tools).toContain('ok_exec');
+    },
+  );
 
   it('on Windows starts Windows PowerShell 5.1 under the SystemRoot of the machine it runs on, read at session start', async ({
     onTestFinished,

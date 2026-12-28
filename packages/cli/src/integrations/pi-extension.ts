@@ -7,6 +7,7 @@ import {
   piExtensionDevHeader,
   piExtensionOwnershipMarker,
   piExtensionVersionSentinel,
+  piUnixLauncher,
 } from '../commands/editors.ts';
 
 export function isOwnPiExtensionSource(text: string): boolean {
@@ -38,7 +39,7 @@ export function buildPiExtensionSource(options: McpInstallOptions = {}): string 
   const header = piExtensionVersionSentinel(product);
   const toolPrefix = `${piToolNamespace(product)}_`;
   const launchers = {
-    unix: buildManagedServerEntry({ ...options, platformName: 'darwin' }),
+    unix: piUnixLauncher(),
     win32: { args: buildManagedServerEntry({ ...options, platformName: 'win32' }).args },
   };
   return `${header}
@@ -101,7 +102,9 @@ class OkMcpClient {
     const env: Record<string, string | undefined> = { ...process.env };
     const launcherEnv = (launcher as { env?: Record<string, string> }).env;
     if (launcherEnv) Object.assign(env, launcherEnv);
-    this.child = spawn(launcher.command, [...launcher.args], {
+    const args: string[] = [...launcher.args];
+    if (launcher.command === "/bin/sh" && env.PATH) args.push("/bin/sh", env.PATH);
+    this.child = spawn(launcher.command, args, {
       cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],

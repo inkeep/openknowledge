@@ -1373,7 +1373,12 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
         case 'not-present':
           return { op, status: 'not-present' };
         case 'left-foreign':
-          return { op, status: 'skipped', detail: 'left a non-OpenKnowledge server in place' };
+          return {
+            op,
+            status: 'skipped',
+            detail:
+              'could not verify this entry. Check the listed file before removing it by hand.',
+          };
         case 'declined':
           if (
             op.scope === 'project' &&

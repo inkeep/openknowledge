@@ -413,7 +413,7 @@ See [Remove OpenKnowledge](./cli.mdx#remove-openknowledge) for details.
 
 Go to **Agent connections** in Settings and choose **Manage** under **Connect outside apps**. Uncheck **Global MCP server**, then confirm the removal. If the dialog says that the tool is also connected through the `openknowledge` command and the Skill, uncheck **Skill** too. That second route stays while other tools share the Skill.
 
-The removal takes out the entry OpenKnowledge added, including any environment variables you added to it, and an entry that runs `openknowledge mcp` exactly as the tool's guide shows. It does so in the folder you set for the tool and in the tool's default folder. OpenKnowledge-OSS removes only an entry that it added and you haven't changed. Removal keeps entries OpenKnowledge doesn't recognize, including a guide entry you changed and a connection to `https://app.openknowledge.com/mcp`.
+The removal takes out the entry OpenKnowledge added, including any environment variables you added to it. It also takes out an entry that you made as our guides show and that starts this installation: with the command's name, with its full path, or with Node.js and the path of `cli.mjs`. It does so in the folder you set for the tool and in the tool's default folder. OpenKnowledge-OSS removes only an entry that it added and you haven't changed. Removal keeps entries OpenKnowledge doesn't recognize, including one with other arguments or settings, one whose path leads to another installation, and a connection to `https://app.openknowledge.com/mcp`.
 
 If a tool already has an entry named `openknowledge`, the app can offer to replace it. Check the file first. Approving replaces that entire entry.
 

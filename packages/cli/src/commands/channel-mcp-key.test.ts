@@ -202,7 +202,7 @@ describe('per-channel MCP registration', () => {
 
     expect(stablePath).toBe(join('/p', '.pi', 'extensions', 'openknowledge.ts'));
     expect(betaPath).toBe(join('/p', '.pi', 'extensions', 'openknowledge-beta.ts'));
-    expect(betaSource.split('\n')[0]).toBe('// ok-pi-bridge-beta-v5');
+    expect(betaSource.split('\n')[0]).toBe('// ok-pi-bridge-beta-v6');
     expect(betaSource).toContain('# ok-mcp-beta-v7');
     expect(betaSource).toContain('const TOOL_PREFIX = "ok-beta_"');
     expect(stableSource).toContain('const TOOL_PREFIX = "ok_"');
@@ -212,7 +212,7 @@ describe('per-channel MCP registration', () => {
     expect(isPiExtensionSourceUpToDate(stableSource)).toBe(false);
 
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
-    expect(stableSource.split('\n')[0]).toBe('// ok-pi-bridge-v5');
+    expect(stableSource.split('\n')[0]).toBe('// ok-pi-bridge-v6');
     expect(isOwnPiExtensionSource(stableSource)).toBe(true);
     expect(isOwnPiExtensionSource(betaSource)).toBe(false);
     expect(isPiExtensionSourceUpToDate(betaSource)).toBe(false);

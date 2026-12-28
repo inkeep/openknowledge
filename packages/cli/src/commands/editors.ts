@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, posix, resolve, sep, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, resolve, sep, win32 } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   ALL_EDITOR_IDS as CORE_ALL_EDITOR_IDS,
@@ -35,7 +35,7 @@ import {
 } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { parse as parseJsonc } from 'jsonc-parser';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
-import { NPM_PACKAGES, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
+import { NPM_PACKAGE, NPM_PACKAGES, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
 import { toolFolderEnv } from '../utils/tool-folder-env.ts';
 
 export type EditorId = CoreEditorId;
@@ -51,7 +51,7 @@ const DEV_MCP_ENV = {
 
 const UNIX_CHAIN_REVISION = 7;
 const WIN_CHAIN_REVISION = 7;
-const PI_EXTENSION_REVISION = 5;
+const PI_EXTENSION_REVISION = 6;
 
 const OK_MCP_CHAIN_MARKER = '# ok-mcp';
 
@@ -71,15 +71,20 @@ export function unixLauncherPaths(product: DesktopProduct, home: string) {
   };
 }
 
-function buildUnixChain(name: PackagedDesktopProductName): string {
+function buildUnixChain(
+  name: PackagedDesktopProductName,
+  host: 'editor' | 'pi' = 'editor',
+): string {
   const product = DESKTOP_PRODUCTS[name];
   const app = product.productName;
   const paths = unixLauncherPaths(product, '$HOME');
   const channelLine = name === 'stable' ? '' : `\nexport ${OK_CHANNEL_ENV}=${name}`;
+  const lookup = `CLI_ON_PATH="$(command -v ${product.cliCommandName} 2>/dev/null)" && ok_try "$CLI_ON_PATH"`;
+  const piLookup = host === 'pi' ? `\nif [ -n "$1" ]; then export PATH="$1"; ${lookup}; fi` : '';
   return `${unixChainSentinel(product)}${channelLine}
 ok_try() { [ -f "$1" ] && [ -x "$1" ] && exec "$1" mcp; }
 ${[paths.user, ...paths.system].map((path) => `ok_try "${path}"`).join('\n')}
-CLI_ON_PATH="$(command -v ${product.cliCommandName} 2>/dev/null)" && ok_try "$CLI_ON_PATH"
+${lookup}${piLookup}
 echo "OpenKnowledge: no installed ${app} can serve your brains. Install or update ${app}, then restart your editor" >&2
 exit 127`;
 }
@@ -280,22 +285,30 @@ function scriptBodyOpensWithRevision(value: unknown, sentinel: string): boolean 
   );
 }
 
-function ossWrapper(platform: NodeJS.Platform = process.platform): string | null {
-  const exe = process.execPath;
+function bundleBinDir(platform: NodeJS.Platform, product: DesktopProduct): string {
   const path = pathApiForPlatform(platform);
-  if (!path.isAbsolute(exe) || packagedDesktopProductForExecutable(exe) !== 'oss') return null;
-  const parent = path.dirname(exe);
+  const parent = path.dirname(process.execPath);
   const resources =
     platform === 'darwin'
       ? posix.join(
           parent,
-          path.basename(exe) === `${DESKTOP_PRODUCTS.oss.productName} Helper`
+          path.basename(process.execPath) === `${product.productName} Helper`
             ? '../../../..'
             : '..',
           'Resources',
         )
       : path.join(parent, 'resources');
-  const wrapper = path.join(resources, 'cli', 'bin', ossWrapperFileName(platform));
+  return path.join(resources, 'cli', 'bin');
+}
+
+function ossWrapper(platform: NodeJS.Platform = process.platform): string | null {
+  const exe = process.execPath;
+  const path = pathApiForPlatform(platform);
+  if (!path.isAbsolute(exe) || packagedDesktopProductForExecutable(exe) !== 'oss') return null;
+  const wrapper = path.join(
+    bundleBinDir(platform, DESKTOP_PRODUCTS.oss),
+    ossWrapperFileName(platform),
+  );
   return existsSync(wrapper) ? wrapper : null;
 }
 
@@ -459,7 +472,7 @@ function recordedOssWrapper(
   return typeof literal === 'string' ? literal.replace(/(['‘’‚‛])\1/g, '$1') : null;
 }
 
-function managedLauncher(options: McpInstallOptions) {
+function managedLauncher(options: McpInstallOptions, host: 'editor' | 'pi' = 'editor') {
   const platform = options.platformName ?? process.platform;
   const oss = ossLauncher(platform);
   if (oss !== null) return oss;
@@ -469,7 +482,11 @@ function managedLauncher(options: McpInstallOptions) {
         command: windowsPowerShellPath(),
         args: ['-NoProfile', '-NonInteractive', '-Command', buildWinChain(channel)],
       }
-    : { command: '/bin/sh', args: ['-l', '-c', buildUnixChain(channel)] };
+    : { command: '/bin/sh', args: ['-l', '-c', buildUnixChain(channel, host)] };
+}
+
+export function piUnixLauncher() {
+  return managedLauncher({ platformName: 'darwin' }, 'pi');
 }
 
 export function buildManagedServerEntry(options: McpInstallOptions = {}): Record<string, unknown> {
@@ -662,14 +679,16 @@ export function isOwnDevEntry(entry: unknown): boolean {
   }
 }
 
-const plainGuideEntry = (command: string) => ({ command, args: ['mcp'] });
+type Launch = { readonly command: string; readonly args: readonly string[] };
 
-const GUIDE_ENTRIES: Partial<Record<EditorId, (command: string) => Record<string, unknown>>> = {
-  claude: (command) => ({ type: 'stdio', ...plainGuideEntry(command), env: {} }),
+const plainGuideEntry = (launch: Launch) => ({ ...launch });
+
+const GUIDE_ENTRIES: Partial<Record<EditorId, (launch: Launch) => Record<string, unknown>>> = {
+  claude: (launch) => ({ type: 'stdio', ...launch, env: {} }),
   cursor: plainGuideEntry,
   codex: plainGuideEntry,
-  copilot: (command) => ({ type: 'local', ...plainGuideEntry(command), tools: ['*'] }),
-  opencode: (command) => ({ type: 'local', enabled: true, command: [command, 'mcp'] }),
+  copilot: (launch) => ({ type: 'local', ...launch, tools: ['*'] }),
+  opencode: ({ command, args }) => ({ type: 'local', enabled: true, command: [command, ...args] }),
   openclaw: plainGuideEntry,
   pi: plainGuideEntry,
   antigravity: plainGuideEntry,
@@ -677,11 +696,59 @@ const GUIDE_ENTRIES: Partial<Record<EditorId, (command: string) => Record<string
   hermes: plainGuideEntry,
 };
 
+function isSameFile(a: string, b: string): boolean {
+  try {
+    return realpathSync.native(a) === realpathSync.native(b);
+  } catch {
+    return false;
+  }
+}
+
+function runningNpmCli(): string | null {
+  return packagedDesktopProductForExecutable(process.execPath) === null
+    ? join(import.meta.dirname, 'cli.mjs')
+    : null;
+}
+
+function isRunningCommand(command: string): boolean {
+  const product = currentDesktopProduct();
+  const name = product.cliCommandName;
+  const file = process.platform === 'win32' ? `${name}.cmd` : name;
+  if (command === name) return true;
+  if (!isAbsolute(command) || basename(command) !== file) return false;
+  const npmCli = runningNpmCli();
+  if (npmCli !== null) {
+    const besideLauncher = join(dirname(command), 'node_modules', NPM_PACKAGE, 'dist', 'cli.mjs');
+    return isSameFile(command, npmCli) || isSameFile(besideLauncher, npmCli);
+  }
+  const bin = bundleBinDir(process.platform, product);
+  const wrappers =
+    process.platform === 'darwin'
+      ? ['ok.sh', `${name}.sh`]
+      : [process.platform === 'win32' ? file : 'ok.sh'];
+  return wrappers.some((wrapper) => isSameFile(command, join(bin, wrapper)));
+}
+
+function isRunningCliScript(program: string, script: string): boolean {
+  const npmCli = runningNpmCli();
+  return npmCli !== null && isAbsolute(program) && isAbsolute(script) && isSameFile(script, npmCli);
+}
+
 export function isGuideEntry(editorId: EditorId, entry: object): boolean {
   if (isDevChannel() || resolveDesktopProductName() === 'oss') return false;
-  const guideEntry = GUIDE_ENTRIES[editorId]?.(currentDesktopProduct().cliCommandName);
-  const written = editorId === 'opencode' ? { enabled: true, ...entry } : entry;
-  return guideEntry !== undefined && isDeepStrictEqual(structuredClone(written), guideEntry);
+  const guide = GUIDE_ENTRIES[editorId];
+  const argv = launchArgv({ ...entry });
+  if (!guide || !argv.every((token) => typeof token === 'string')) return false;
+  const [command = '', ...args] = argv;
+  const written = structuredClone(editorId === 'opencode' ? { enabled: true, ...entry } : entry);
+  const expected = guide({ command, args });
+  const matchesGuide =
+    isDeepStrictEqual(written, expected) ||
+    (editorId === 'antigravity' && isDeepStrictEqual(written, { ...expected, disabled: false }));
+  if (!matchesGuide || args.at(-1) !== 'mcp') return false;
+  return args.length === 1
+    ? isRunningCommand(command)
+    : args.length === 2 && isRunningCliScript(command, args[0]);
 }
 
 const STANDARD_MANAGED_ENTRY_KEYS = ['command', 'args', 'env'] as const;
