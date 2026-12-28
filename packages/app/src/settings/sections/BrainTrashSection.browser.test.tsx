@@ -901,6 +901,29 @@ describe('restoring an entry', () => {
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
   });
 
+  test('a restore refused by a folder permission keeps the entry and says what to check', async () => {
+    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
+    await rowNames();
+    h.fake.failNext('brains.trash.restore', {
+      status: 503,
+      code: 'STORAGE_ERROR',
+      data: { committed: false, deniedFolder: 'features' },
+    });
+
+    await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
+
+    await vi.waitFor(() =>
+      expect(shownToasts()).toEqual([
+        {
+          type: 'error',
+          title: "Couldn't restore limit-warnings",
+          description: "The folder can't be read. Check its permissions, then try again.",
+        },
+      ]),
+    );
+    expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
+  });
+
   test('a restore refused because the reader may no longer change the trash says so and keeps the entry listed', async () => {
     const h = mountTrash({ entries: [EXPLAINERS] });
     await rowNames();

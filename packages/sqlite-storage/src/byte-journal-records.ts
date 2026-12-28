@@ -152,6 +152,20 @@ export class SqliteByteJournalRecords {
     );
   }
 
+  async awaitingRemovalUnder(folderId: string, deletedAt: number): Promise<number> {
+    const { rows } = await this.#db.query<{ pending: number }>(
+      `${TOMBSTONED_SUBTREE}
+       SELECT COUNT(*) AS pending FROM assets a JOIN asset_custody c ON c.asset_id = a.asset_id
+       JOIN local_projection_bindings b
+         ON c.workspace_id = b.binding_id || ':' || b.generation || ':' || b.binding_epoch
+       WHERE b.brain_id = $2 AND b.state = 'active'
+         AND a.brain_id = $2 AND a.deleted_at = $3
+         AND a.parent_folder_id IN (SELECT folder_id FROM subtree)`,
+      [folderId, this.#brainId, deletedAt],
+    );
+    return rows[0].pending;
+  }
+
   async deletedUnder(folderId: string, deletedAt: number): Promise<readonly BoundJournalRecord[]> {
     const { rows } = await this.#db.query<ByteJournalRow>(
       `${TOMBSTONED_SUBTREE}

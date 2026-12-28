@@ -592,7 +592,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       }
     | undefined;
   private gen = 0;
-  private readonly changeListeners = new Set<() => void>();
+  private readonly changeListeners = new Set<(discardedAssetIds?: readonly string[]) => void>();
   private mutationChain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -1054,7 +1054,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return this.gen;
   }
 
-  onChange(listener: () => void): () => void {
+  onChange(listener: (discardedAssetIds?: readonly string[]) => void): () => void {
     this.changeListeners.add(listener);
     return () => {
       this.changeListeners.delete(listener);
@@ -1069,11 +1069,11 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return recordedTimesOf(this.replica);
   }
 
-  private bump(): void {
+  private bump(discardedAssetIds?: readonly string[]): void {
     this.gen++;
     for (const listener of this.changeListeners) {
       try {
-        listener();
+        listener(discardedAssetIds);
       } catch (err) {
         log.warn(
           { error_kind: classifyOperationError(err) },
@@ -1491,6 +1491,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       scope: publicationScopeOf([]),
       body: (conn) => {
         assertBrainMutationAuthority(request.authority);
+        request.assertAssetTarget?.(restoredPath);
         if (placement.parentFolderId !== state.parentFolderId)
           sqlMoveTombstone(this.catalog, conn, {
             table: 'assets',
@@ -4908,7 +4909,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       {
         ctx: this.catalog,
         replica: this.replica,
-        bump: () => this.bump(),
+        bump: (discarded) => this.bump(discarded),
         storedPath: (path) => this.storedPath(path),
         recordsAssetVersions: this.recordsAssetVersions,
         onAssetVersionRecorded: this.onAssetVersionRecorded,

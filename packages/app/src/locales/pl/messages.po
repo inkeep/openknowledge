@@ -14753,6 +14753,9 @@ msgstr "Nie udało się wyświetlić niektórych stron, których dotyczy problem
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "Niektóre czaty z agentem nadal trwają. Odpowiedz w OpenKnowledge na te, które na Ciebie czekają, albo wybierz tam Uruchom ponownie teraz, aby je zatrzymać i zainstalować."
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "Niektóre załączniki nadal są w swoim folderze na tym komputerze. OpenKnowledge wciąż próbuje je przenieść."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Nie udało się przeszukać niektórych mózgów. Spróbuj ponownie później."
 

@@ -14753,6 +14753,9 @@ msgstr "কিছু প্রভাবিত পৃষ্ঠা তালিক
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "কিছু এজেন্ট চ্যাট এখনও চলছে। OpenKnowledge-এ যেগুলোর আপনাকে দরকার সেগুলোর উত্তর দিন, অথবা সেগুলো থামিয়ে ইনস্টল করতে সেখানে \"এখনই আবার চালু করুন\" বেছে নিন।"
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "কিছু সংযুক্তি এখনও এই কম্পিউটারে তাদের ফোল্ডারেই আছে। OpenKnowledge সেগুলো সরানোর চেষ্টা চালিয়ে যাচ্ছে।"
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "কিছু ব্রেইনে খোঁজা যায়নি। পরে আবার চেষ্টা করুন।"
 

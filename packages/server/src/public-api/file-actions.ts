@@ -1,12 +1,13 @@
 import { publicTrashEntry, type RenamePathSuccess } from '@inkeep/openknowledge-core';
 import { BRAIN_FULL_AGENT_MESSAGE } from '@inkeep/openknowledge-core/cloud-constants';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { causeError, purgeTrash } from '@inkeep/openknowledge-core/public-api';
+import { causeError, purgeTrash, replyWarnings } from '@inkeep/openknowledge-core/public-api';
 import type {
   KnownFileEntry,
   KnownFileReference,
   KnownLinkReport,
 } from '@inkeep/openknowledge-core/schemas/api';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { implement, ORPCError } from '@orpc/server';
 import { ifMatchSatisfied } from '../asset-conditional.ts';
 import type { BrainApplication } from '../brain-application.ts';
@@ -552,8 +553,24 @@ export function createBrainFileActionsPublicApi(options: BrainFileActionsPublicA
           );
           return answered('brains_folders_delete', errors, async () => {
             const trashEntry = await trashEntryOf(deleted.trashEntryId);
-            if (held === null) return { folder, trashEntry };
-            return { folder, trashEntry, deleted: held.flatMap(referenceOf) };
+            const left =
+              trashEntry !== null &&
+              (await options.localTrash?.byteJournal?.attachmentsLeftInFolder(trashEntry.id));
+            return {
+              folder,
+              trashEntry,
+              ...(held === null ? {} : { deleted: held.flatMap(referenceOf) }),
+              ...replyWarnings(
+                left
+                  ? [
+                      {
+                        code: 'attachments_left_in_folder',
+                        detail: `${left} ${left === 1 ? 'attachment is' : 'attachments are'} still in “${escapeNameForDisplay(found.path)}” on this computer.`,
+                      },
+                    ]
+                  : [],
+              ),
+            };
           });
         }),
       },

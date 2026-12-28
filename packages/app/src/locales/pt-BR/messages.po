@@ -14753,6 +14753,9 @@ msgstr "Não foi possível listar algumas páginas afetadas. Procure links para 
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "Alguns chats de agentes ainda estão em andamento. Responda no OpenKnowledge os que precisam de você ou escolha Reiniciar agora lá para interrompê-los e instalar."
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "Alguns anexos ainda estão na pasta original neste computador. O OpenKnowledge continua tentando movê-los."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Não foi possível buscar em alguns cérebros. Tente novamente mais tarde."
 

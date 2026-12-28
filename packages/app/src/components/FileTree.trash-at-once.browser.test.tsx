@@ -99,6 +99,28 @@ async function moveToTrash(path: string): Promise<void> {
   await confirmTrash();
 }
 
+test('a folder delete that leaves attachments in place says where they stayed and offers Undo', async () => {
+  const detail = '2 attachments are still in “notes” on this computer.';
+  await openTrashWindow(async (trash) =>
+    Response.json({
+      ...(await trash().json()),
+      warnings: [{ code: 'attachments_left_in_folder', detail }],
+    }),
+  );
+
+  await moveToTrash('notes');
+
+  await expect.element(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        'Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them.',
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+});
+
 test('Move to Trash takes the row away before the server answers, and offers Undo once it does', async () => {
   const pending = held();
   const server = await openTrashWindow(pending.answer);

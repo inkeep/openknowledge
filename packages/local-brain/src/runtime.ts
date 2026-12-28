@@ -122,7 +122,10 @@ export interface LocalBrainRuntime {
   readonly storage: BrainStorageBundle;
   readonly files: LocalFileSync;
   readonly eraser: Pick<LocalEraseRunner, 'wake' | 'idle'>;
-  readonly byteJournal: Pick<LocalByteJournal, 'decorate' | 'deleteAsset' | 'reconcile'>;
+  readonly byteJournal: Pick<
+    LocalByteJournal,
+    'decorate' | 'deleteAsset' | 'reconcile' | 'attachmentsPending'
+  >;
   readonly holdFolderDelete: (path: string) => Promise<() => void>;
   readonly assets: LocalAssetLane;
   readonly assetInventory: BrainAssetInventory;

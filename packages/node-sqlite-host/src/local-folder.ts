@@ -169,6 +169,7 @@ export interface LocalFolderBrainOptions {
   readonly holdPublication?: LocalBrainRuntimeOptions['holdPublication'];
   readonly verifyNameClashes?: LocalBrainRuntimeOptions['verifyNameClashes'];
   readonly holdIntake?: LocalBrainRuntimeOptions['holdIntake'];
+  readonly trashProjectionDeadlineMs?: number;
   readonly trashLifetimeMs?: LocalBrainRuntimeOptions['trashLifetimeMs'];
   readonly eraseHooks?: LocalBrainRuntimeOptions['eraseHooks'];
   readonly osTrash?: LocalBrainRuntimeOptions['osTrash'];
@@ -856,6 +857,13 @@ async function openLocalFolderBrain(
           deleteAsset: (path, assetId, run, assertAtMove) =>
             local.byteJournal.deleteAsset(path, assetId, run, assertAtMove),
           holdFolderDelete: (path) => local.holdFolderDelete(path),
+          async attachmentsLeftInFolder(entryId) {
+            if ((await local.byteJournal.attachmentsPending(entryId)) === 0) return 0;
+            const pass = await projection.attempt(
+              options.trashProjectionDeadlineMs ?? PROJECTION_DEADLINE_MS,
+            );
+            return pass.outcome === 'late' ? 0 : local.byteJournal.attachmentsPending(entryId);
+          },
         },
         folderBranch: local.folderBranch,
       },

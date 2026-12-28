@@ -294,11 +294,11 @@ async function deleteById(api: Api, brainId: string, body: Body, options: CallOp
     );
     return { deletedPaths: [], ...trashEntryFields(trashEntry) };
   }
-  const { trashEntry } = await api.folders.delete(
+  const { trashEntry, warnings } = await api.folders.delete(
     { params: { brainId, folderId: id }, query },
     options,
   );
-  return { deletedPaths: [], ...trashEntryFields(trashEntry) };
+  return { deletedPaths: [], ...trashEntryFields(trashEntry), warnings };
 }
 
 async function createFolderById(api: Api, brainId: string, body: Body, options: CallOptions) {

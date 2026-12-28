@@ -14753,6 +14753,9 @@ msgstr "تعذر إدراج بعض الصفحات المتأثرة. ابحث ع�
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "لا تزال بعض محادثات الوكيل قيد التشغيل. أجب عن أي منها يحتاج إليك في OpenKnowledge، أو اختر «إعادة التشغيل الآن» هناك لإيقافها والتثبيت."
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "لا تزال بعض المرفقات في مجلدها على هذا الكمبيوتر. يواصل OpenKnowledge محاولة نقلها."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "تعذّر البحث في بعض الأدمغة. حاول مرة أخرى لاحقًا."
 

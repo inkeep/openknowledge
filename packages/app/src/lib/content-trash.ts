@@ -58,6 +58,7 @@ export interface TrashedItem {
   readonly item: TreeItem;
   readonly label: string;
   readonly expiresAt?: string;
+  readonly attachmentsLeftInFolder?: boolean;
 }
 
 type ItemPlace =
@@ -143,12 +144,13 @@ function restoreRefusal(error: unknown): TrashRestoreRefusal {
 }
 
 const REFUSAL_SENTENCES = {
+  folder_access_denied: () => t`The folder can't be read. Check its permissions, then try again.`,
   git_operation: () => t`Git is working in this brain's folder. Try again once Git finishes.`,
   in_conflict: () =>
     t`A file in this brain has a conflict waiting to be resolved. Try again once it's resolved.`,
   busy: () => t`This brain is busy with other work. Try again shortly.`,
   reserved_name: () => t`This path is reserved for the brain's own files or for credentials files.`,
-} satisfies Partial<Record<OperationRefusalReason, () => string>>;
+} satisfies Partial<Record<OperationRefusalReason | 'folder_access_denied', () => string>>;
 
 export type ExplainedRefusalReason = keyof typeof REFUSAL_SENTENCES;
 
@@ -166,6 +168,8 @@ export function restoreRefusalReason(error: unknown): ExplainedRefusalReason | u
   const failure = classifyPublicApiError(error);
   if (!failure.defined || typeof failure.data !== 'object' || failure.data === null)
     return undefined;
+  if (failure.cause === 'STORAGE_ERROR' && failure.data.deniedFolder !== undefined)
+    return 'folder_access_denied';
   return explainedReason(Reflect.get(failure.data, 'reason'));
 }
 
@@ -310,6 +314,8 @@ export function trashedItem(
   if (answer.trashEntryId == null) return null;
   return {
     id: answer.trashEntryId,
+    attachmentsLeftInFolder:
+      answer.warnings?.some(({ code }) => code === 'attachments_left_in_folder') ?? false,
     item,
     label,
     ...(answer.trashEntryExpiresAt === undefined ? {} : { expiresAt: answer.trashEntryExpiresAt }),
@@ -523,6 +529,19 @@ function stepLabel(step: FileOpStep) {
       : renderEntityName(step.label);
   }
   return stepSize(step) === 1 ? renderEntityName(step.label) : step.label;
+}
+
+function attachmentWarning(step: FileOpStep) {
+  if (
+    'place' in step &&
+    step.place.in === 'trash' &&
+    step.place.entries.some((entry) => entry.attachmentsLeftInFolder)
+  )
+    return {
+      tone: 'warning' as const,
+      description: t`Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them.`,
+    };
+  return {};
 }
 
 function doneMessage(step: FileOpStep, direction: FileOpDirection) {
@@ -954,7 +973,11 @@ async function travel(
   if (flipped.filesMissing)
     toast.show({ title: filesMissingMessage(stepLabel(flipped.step)), tone: 'warning' });
   else
-    toast.show({ title: flipped.message ?? doneMessage(flipped.step, direction), tone: 'success' });
+    toast.show({
+      title: flipped.message ?? doneMessage(flipped.step, direction),
+      tone: 'success',
+      ...attachmentWarning(flipped.step),
+    });
   return true;
 }
 
@@ -981,6 +1004,7 @@ export function offerFileOpUndo(message: ReactNode, step: FileOpStep): void {
   };
   const id = toast.show({
     title: message,
+    ...attachmentWarning(step),
     actions: {
       main: {
         kind: 'act',

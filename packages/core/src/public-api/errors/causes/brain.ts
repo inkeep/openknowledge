@@ -135,17 +135,23 @@ export const BRAIN_CAUSES = {
     retryable: 'varies',
     summary:
       'A save or a later step failed. If `committed` is true, some or all changes took effect.',
-    data: writeProgressFields(
-      'committed',
-      'renamedPaths',
-      'kept',
-      'assetPath',
-      'strandedDocs',
-      'trashEntries',
-      'moveState',
-      'droppedLocations',
-      'sourceState',
-    ),
+    data: {
+      deniedFolder: z.string().optional().meta({
+        description:
+          'Path of the inaccessible folder relative to the brain. An empty string means the root.',
+      }),
+      ...writeProgressFields(
+        'committed',
+        'renamedPaths',
+        'kept',
+        'assetPath',
+        'strandedDocs',
+        'trashEntries',
+        'moveState',
+        'droppedLocations',
+        'sourceState',
+      ),
+    },
     legacyReason: 'storage_error',
   }),
   RESERVED_DOCUMENT_NAME: defineCause('RESERVED_DOCUMENT_NAME', {

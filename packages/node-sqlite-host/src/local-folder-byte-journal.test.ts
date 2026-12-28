@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { renameSync } from 'node:fs';
 import { access, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
-import { PinoLogger } from '@inkeep/openknowledge-server';
+import { encodeSkillCompanion } from '@inkeep/openknowledge-core/skills-catalog';
+import { LocalAssetStore, PinoLogger } from '@inkeep/openknowledge-server';
 import { connectFetchMcpClient, waitWithinTestBudget } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
@@ -458,6 +459,60 @@ test('an agent rm -r of a folder leaves an entry that restores its page and atta
   expect(await readFile(join(brain.folder, 'trip/photos/beach.jpg'))).toEqual(beach);
   expect(await brain.journal()).toEqual([]);
 }, 60_000);
+
+test('a folder delete gives no warning when the attachment pass misses its deadline', async () => {
+  const deadline = 10;
+  const { host } = await boot({ trashProjectionDeadlineMs: deadline });
+  const pass = vi
+    .spyOn(host.localBrain.files, 'reconcileSettled')
+    .mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(deadline);
+      throw new Error('Folder unavailable');
+    });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const deleted = await deletePath(host, { kind: 'folder', path: 'trip' });
+    expect(pass).toHaveBeenCalled();
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.warnings).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a failed skill import removes staged pictures without sending them to either trash', async () => {
+  const stub = recordingOsTrash();
+  const brain = await boot({ osTrash: stub.osTrash });
+  const put = LocalAssetStore.prototype.put;
+  const stored: string[] = [];
+  vi.spyOn(LocalAssetStore.prototype, 'put').mockImplementation(async function (
+    this: LocalAssetStore,
+    path,
+    source,
+  ) {
+    if (stored.length) return { ok: false, reason: 'storage-full' };
+    const result = await put.call(this, path, source);
+    if (result.ok) stored.push(path);
+    return result;
+  });
+  const imported = await call(brain.host, 'POST', 'skills/import', {
+    source: 'global:tidy',
+    skill: 'tidy',
+    files: [
+      { path: 'SKILL.md', text: '---\nname: tidy\ndescription: Tidies notes.\n---\n# Tidy\n' },
+    ],
+    companions: [
+      await encodeSkillCompanion('map.png', map),
+      await encodeSkillCompanion('beach.jpg', beach),
+    ],
+  });
+  expect(imported).toMatchObject({ status: 503, body: { code: 'STORAGE_ERROR' } });
+  expect(stored).toHaveLength(1);
+  await settled(brain);
+  await absent(join(brain.folder, stored[0] ?? ''));
+  expect(await trashed(brain.host)).toEqual([]);
+  expect(stub.leaves()).toEqual([]);
+});
 
 test('a permanent folder delete hands each of the folder’s attachments to the system trash and keeps no entry', async () => {
   const stub = recordingOsTrash();

@@ -38,15 +38,15 @@ export function deniedContentRefusal(
   roots: readonly string[],
 ): BrainOperationError | undefined {
   if (!isDenied(error)) return undefined;
-  const closed = closedPathOf(error, roots) || contentRelativePath;
+  const closed = closedPathOf(error, roots);
   return new BrainOperationError(
     {
       status: 503,
       type: 'urn:openknowledge:error:storage-error',
-      title: `OpenKnowledge could not check ${escapeNameForDisplay(closed)} (${fileErrorOf(error)}), so nothing was changed.`,
+      title: `OpenKnowledge could not check ${escapeNameForDisplay(closed || contentRelativePath)} (${fileErrorOf(error)}), so nothing was changed.`,
       options: {
         detail: 'Try again once that error clears.',
-        extensions: { committed: false },
+        extensions: { committed: false, deniedFolder: closed ?? contentRelativePath },
       },
     },
     { cause: error },

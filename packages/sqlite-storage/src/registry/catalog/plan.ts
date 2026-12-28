@@ -99,7 +99,7 @@ type AssetSlotOccupant =
 export interface CatalogPlannerDeps {
   readonly ctx: CatalogContext;
   readonly replica: NamespaceReplica;
-  readonly bump: () => void;
+  readonly bump: (discardedAssetIds: readonly string[]) => void;
   readonly storedPath: (path: DocumentPath) => DocumentPath;
   readonly discardUploadsUnder: (conn: BrainTransaction, folderId: string) => UploadMove[];
   readonly discardUploadEntry: (conn: BrainTransaction, uploadId: string) => UploadMove;
@@ -155,6 +155,7 @@ export function planExecCatalog(
   const deletedDocs: DocDeleteEntry[] = [];
   const discards: UploadMove[] = [];
   const deletedAssets: string[] = [];
+  const discardedAssetIds: string[] = [];
   const discardedUploads: string[] = [];
   const renamedAssetIds = new Set<string>();
   const refusedAsset = (
@@ -814,6 +815,7 @@ export function planExecCatalog(
     });
     settlers.push(() => replica.removeAsset(assetId));
     deletedAssets.push(path);
+    if (request.deletes === 'none') discardedAssetIds.push(assetId);
     trashedAssets.push({ assetId, path });
   }
 
@@ -885,6 +887,7 @@ export function planExecCatalog(
           attribution,
         });
         deletedAssets.push(path);
+        if (request.deletes === 'none') discardedAssetIds.push(asset.assetId);
       }
       for (const discard of deps.discardUploadsUnder(conn, folderId)) {
         discards.push(discard);
@@ -1281,7 +1284,7 @@ export function planExecCatalog(
       } catch (error) {
         deps.replicaDiverged(error);
       }
-      bump();
+      bump(discardedAssetIds);
       deps.notifyDiscards(discards);
       if (recordedVersions.length > 0) deps.onAssetVersionRecorded?.(recordedVersions);
       const { origin, assetLinkRewrites, createdAssets, importedAssets = [] } = request;

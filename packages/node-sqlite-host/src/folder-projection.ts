@@ -42,6 +42,7 @@ export type ProjectionVerdict =
 export interface FolderProjection {
   readonly noteCommit: () => void;
   commits(): number;
+  attempt(budgetMs: number, since?: number): Promise<BrainAttempt>;
   project(budgetMs: number, since: number | undefined): Promise<boolean>;
   projectVerdict(budgetMs: number, since: number | undefined): Promise<ProjectionVerdict>;
   close(budgetMs: number): Promise<void>;
@@ -349,6 +350,7 @@ export function createFolderProjection(options: {
       commits += 1;
     },
     commits: () => commits,
+    attempt,
     projectVerdict,
     async project(budgetMs, since) {
       return (await projectVerdict(budgetMs, since)).settled;

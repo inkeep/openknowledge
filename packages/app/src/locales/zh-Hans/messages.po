@@ -14753,6 +14753,9 @@ msgstr "部分受影响的页面无法列出。请搜索指向上方所示旧路
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "仍有智能体对话在运行。请在 OpenKnowledge 中回复需要你处理的对话，或在那里选择“立即重新启动”来停止它们并安装。"
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "部分附件仍在这台电脑上的原文件夹中。OpenKnowledge 会继续尝试移动这些附件。"
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "部分大脑无法搜索。请稍后再试。"
 

@@ -275,6 +275,7 @@ export const DeletePathSuccessSchema = z
     }),
     trashEntryId: z.string().min(1).nullable(),
     trashEntryExpiresAt: z.iso.datetime().optional(),
+    warnings: warningsField,
   })
   .loose();
 export type DeletePathSuccess = z.infer<typeof DeletePathSuccessSchema>;

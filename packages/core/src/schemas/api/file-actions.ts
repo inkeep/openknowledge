@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { responseEnum } from '../../public-api/response-enum.ts';
 import { PublicTrashEntrySchema } from '../../public-api/trash-entries.ts';
+import { warningsField } from '../../public-api/warnings.ts';
 import { DocumentSchema } from './document-read.ts';
 import { filePathSchema } from './file-item-fields.ts';
 import { AssetSchema, FileEntrySchema, FileReferenceSchema, FolderSchema } from './file-items.ts';
@@ -188,6 +189,7 @@ export const FolderDeletedSchema = fileDeletedSchema(
       description:
         'Sent only with `includeDeleted=true`: the items the folder held just before the delete, by ID, in no particular order. Items moved in or out meanwhile can be missing or listed. Not paged.',
     }),
+    warnings: warningsField,
   },
 );
 

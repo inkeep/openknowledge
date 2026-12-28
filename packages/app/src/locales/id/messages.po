@@ -14753,6 +14753,9 @@ msgstr "Beberapa halaman yang terdampak tidak dapat dicantumkan. Cari tautan ke 
 msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
 msgstr "Beberapa obrolan agen masih berjalan. Jawab yang membutuhkan Anda di OpenKnowledge, atau pilih Mulai ulang sekarang di sana untuk menghentikannya dan memasang."
 
+msgid "Some attachments are still in their folder on this computer. OpenKnowledge keeps trying to move them."
+msgstr "Beberapa lampiran masih berada di foldernya di komputer ini. OpenKnowledge terus mencoba memindahkannya."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Beberapa otak tidak dapat dicari. Coba lagi nanti."
 

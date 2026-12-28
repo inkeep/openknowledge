@@ -1248,6 +1248,7 @@
               "site_comment_marker_kept",
               "site_html_hidden",
               "site_callout_color_dropped",
+              "attachments_left_in_folder",
               "folder_not_moved",
               "component_prop_invalid"
             ],
@@ -1315,6 +1316,7 @@
               "site_comment_marker_kept",
               "site_html_hidden",
               "site_callout_color_dropped",
+              "attachments_left_in_folder",
               "folder_not_moved",
               "component_prop_invalid"
             ]
@@ -1415,6 +1417,10 @@
           "data": {
             "type": "object",
             "properties": {
+              "deniedFolder": {
+                "description": "Path of the inaccessible folder relative to the brain. An empty string means the root.",
+                "type": "string"
+              },
               "committed": {
                 "type": "boolean",
                 "description": "If `true`, the server applied some or all of the changes before the error. Check which steps succeeded. Do not repeat the request. If `false`, no changes were applied."

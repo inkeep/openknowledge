@@ -139,6 +139,7 @@ export function createCatalogTrashOperations(
       const outcome = await trash
         .restore({
           entryId: input.entryId,
+          assertAssetTarget: (path) => application.admitContentPath?.(path, 'target'),
           ...(await editing(caller, input.summary)),
         })
         .catch((error: unknown) => {

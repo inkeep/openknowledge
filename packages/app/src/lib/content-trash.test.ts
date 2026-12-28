@@ -57,6 +57,7 @@ type Refusal = {
   reason?: string;
   type?: string;
   resource?: string;
+  deniedFolder?: string;
   message?: string;
   minAppVersion?: string;
   appVersion?: string;
@@ -95,6 +96,7 @@ function refusalResponse(refusal: Refusal, fallbackMessage: string): Response {
   const data = {
     ...(refusal.reason === undefined ? {} : { reason: refusal.reason }),
     ...(refusal.type === undefined ? {} : { type: refusal.type }),
+    ...(refusal.deniedFolder === undefined ? {} : { deniedFolder: refusal.deniedFolder }),
     ...(refusal.resource === undefined ? {} : { resource: refusal.resource }),
     ...(refusal.minAppVersion === undefined
       ? {}
@@ -304,6 +306,28 @@ test('a restore refused while Git works in the folder says why in the app’s ow
     expect.objectContaining({
       title:
         "Couldn't restore notes.md. Git is working in this brain's folder. Try again once Git finishes.",
+    }),
+  );
+});
+
+test('a restore refused by a folder permission tells the person what to check', async () => {
+  setContentTrashRetentionDays(30);
+  trashRefusals.held = {
+    status: 503,
+    code: 'STORAGE_ERROR',
+    deniedFolder: '',
+    message: SERVER_SENTENCE,
+  };
+  recordFileOp({
+    kind: 'delete',
+    label: 'notes.md',
+    place: { in: 'trash', entries: [trashed('held', 'notes.md')] },
+  });
+  await undoOrRedoFileOp('undo');
+  expect(errorNotices).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title:
+        "Couldn't restore notes.md. The folder can't be read. Check its permissions, then try again.",
     }),
   );
 });

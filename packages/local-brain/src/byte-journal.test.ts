@@ -190,13 +190,30 @@ describe('LocalByteJournal', () => {
       await place(from, to);
     };
   const twoVolumes = { rename: withinOneVolume(rename), link: withinOneVolume(link) };
-  const copyRoundingTimesWhere =
-    (rounds: (file: string) => boolean) => async (from: string, to: string) => {
-      await copyAsJournalDoes(from, to);
-      if (!rounds(to)) return;
-      const copied = await lstat(to);
-      await utimes(to, Math.floor(copied.atimeMs / 1_000), Math.floor(copied.mtimeMs / 1_000));
-    };
+  const writeDraft = async (
+    to: string,
+    opened: (identity: string) => Promise<void>,
+    bytes: string | Buffer,
+  ) => {
+    await using draft = await open(to, 'wx');
+    const stat = await draft.stat({ bigint: true });
+    await opened(`${stat.dev}:${stat.ino}`);
+    await draft.writeFile(bytes);
+  };
+  const roundTimes = async (to: string) => {
+    const copied = await lstat(to);
+    await utimes(to, Math.floor(copied.atimeMs / 1_000), Math.floor(copied.mtimeMs / 1_000));
+  };
+  const copyRoundingTimes = async (
+    from: string,
+    to: string,
+    opened: (identity: string) => Promise<void>,
+  ) => {
+    await writeDraft(to, opened, await readFile(from));
+    const source = await lstat(from);
+    await utimes(to, source.atime, source.mtime);
+    await roundTimes(to);
+  };
   const refusing = async (statement: string, operation: () => Promise<unknown>) => {
     await db.query(`CREATE TEMP TRIGGER refused ${statement}
       BEGIN SELECT RAISE(ABORT, 'refused'); END`);
@@ -421,27 +438,32 @@ describe('LocalByteJournal', () => {
       await deleteAttachment(journal, 'media/clip.png');
       const stored = await storedFile();
       const { atime, mtime } = await lstat(stored);
-      await writeFile(join(content, 'media/clip.png'), 'other');
-      await utimes(join(content, 'media/clip.png'), atime, mtime);
+      await chmod(stored, 0o444);
+      const replacement = join(content, 'media/clip.png');
+      await writeFile(replacement, 'other');
+      const { mode } = await lstat(replacement);
+      await utimes(replacement, atime, mtime);
 
       expect(await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1))).toMatchObject({
         ok: true,
         bytesMissing: true,
       });
       expect(await read('media/clip.png')).toBe('other');
+      expect((await lstat(replacement)).mode).toBe(mode);
       expect(await readFile(stored, 'utf8')).toBe('movie');
     });
 
-    test('a folder that had replaced the attachment on disk when it was deleted comes back whole', async () => {
+    test('a folder that replaced an attachment stays in place through delete and restore', async () => {
       const journal = journalWith();
       await rm(join(content, 'media/clip.png'));
       await mkdir(join(content, 'media/clip.png'));
       await writeFile(join(content, 'media/clip.png/theirs.txt'), 'theirs');
       await deleteAttachment(journal, 'media/clip.png');
-      await absent('media/clip.png');
+      expect(await read('media/clip.png/theirs.txt')).toBe('theirs');
+      expect(await records().list()).toEqual([]);
 
       const restored = await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
-      expect(restored).not.toHaveProperty('bytesMissing');
+      expect(restored).toMatchObject({ ok: true, bytesMissing: true });
       expect(await read('media/clip.png/theirs.txt')).toBe('theirs');
       expect(await records().list()).toEqual([]);
     });
@@ -762,44 +784,58 @@ describe('LocalByteJournal', () => {
   });
 
   describe('folders', () => {
-    test('a deleted folder’s attachments are taken one by one and its restore puts them all back byte for byte', async () => {
-      const journal = journalWith();
-      const tombstone = await deleteMedia();
-      await takeAll(journal);
-      await absent('media/clip.png');
-      await absent('media/stills/one.png');
-      expect(await records().list()).toHaveLength(3);
+    test.each([false, true])(
+      'a folder restore returns every attachment byte for byte (concurrent pass: %s)',
+      async (concurrent) => {
+        const journal = journalWith({
+          pauseAfterCatalogRestore: async () => {
+            if (concurrent) await journal.reconcile();
+          },
+        });
+        const tombstone = await deleteMedia();
+        await takeAll(journal);
+        await absent('media/clip.png');
+        await absent('media/stills/one.png');
+        expect(await records().list()).toHaveLength(3);
 
-      const restored = await restore(
-        journal.decorate(catalogTrash()),
-        entryIdOf('folder', tombstone.folderId, tombstone.deletedAt),
-      );
-      expect(restored).toMatchObject({ ok: true, state: 'restored' });
-      expect(restored).not.toHaveProperty('bytesMissing');
-      expect(await mediaFiles()).toEqual(original);
-      expect(await records().list()).toEqual([]);
-      expect(await journalContents()).toEqual([]);
-    });
+        const restored = await restore(
+          journal.decorate(catalogTrash()),
+          entryIdOf('folder', tombstone.folderId, tombstone.deletedAt),
+        );
+        expect(restored).toMatchObject({ ok: true, state: 'restored' });
+        expect(restored).not.toHaveProperty('bytesMissing');
+        expect(await mediaFiles()).toEqual(original);
+        expect(await records().list()).toEqual([]);
+        expect(await journalContents()).toEqual([]);
+      },
+    );
 
-    test('a folder restored while one of its attachments is missing from the journal reports missing bytes and returns the rest', async () => {
-      const journal = journalWith();
-      const tombstone = await deleteMedia();
-      await takeAll(journal);
-      const lost = (await records().list()).find(
-        (row) => row.assetId === assetIds['media/stills/two.png'],
-      );
-      await rm(join(journalDirectory(), lost?.journalId ?? 'none'), { recursive: true });
+    test.each([false, true])(
+      'a folder restore reports a lost attachment and returns the rest (concurrent pass: %s)',
+      async (concurrent) => {
+        const journal = journalWith({
+          pauseAfterCatalogRestore: async () => {
+            if (concurrent) await journal.reconcile();
+          },
+        });
+        const tombstone = await deleteMedia();
+        await takeAll(journal);
+        const lost = (await records().list()).find(
+          (row) => row.assetId === assetIds['media/stills/two.png'],
+        );
+        await rm(join(journalDirectory(), lost?.journalId ?? 'none'), { recursive: true });
 
-      const restored = await restore(
-        journal.decorate(catalogTrash()),
-        entryIdOf('folder', tombstone.folderId, tombstone.deletedAt),
-      );
-      expect(restored).toMatchObject({ ok: true, bytesMissing: true });
-      expect(await read('media/clip.png')).toBe('movie');
-      expect(await read('media/stills/one.png')).toBe('one');
-      await absent('media/stills/two.png');
-      expect(await records().list()).toEqual([]);
-    });
+        const restored = await restore(
+          journal.decorate(catalogTrash()),
+          entryIdOf('folder', tombstone.folderId, tombstone.deletedAt),
+        );
+        expect(restored).toMatchObject({ ok: true, bytesMissing: true });
+        expect(await read('media/clip.png')).toBe('movie');
+        expect(await read('media/stills/one.png')).toBe('one');
+        await absent('media/stills/two.png');
+        expect(await records().list()).toEqual([]);
+      },
+    );
 
     test('a folder restored while another entry deleted at the same moment stays in the trash reports nothing missing', async () => {
       const journal = journalWith();
@@ -865,6 +901,9 @@ describe('LocalByteJournal', () => {
     });
 
     test('a cross-device move copies, clears the original, and restores byte for byte', async () => {
+      const file = join(content, 'media/clip.png');
+      await chmod(file, 0o644);
+      const { mode } = await lstat(file);
       const journal = journalWith({ fileOps: twoVolumes });
       await deleteAttachment(journal, 'media/clip.png');
       await absent('media/clip.png');
@@ -875,6 +914,7 @@ describe('LocalByteJournal', () => {
           entryIdOf('asset', assetIds['media/clip.png'] ?? '', T0 + 1),
         ),
       ).toMatchObject({ ok: true });
+      expect((await lstat(file)).mode).toBe(mode);
       expect(await mediaFiles()).toEqual(original);
     });
 
@@ -955,6 +995,75 @@ describe('LocalByteJournal', () => {
       });
     });
 
+    test.skipIf(process.platform === 'win32')(
+      'a cross-device restore never copies through a link in place of its stored file',
+      async () => {
+        const path = 'media/clip.png';
+        await deleteAttachment(journalWith(), path);
+        const stored = await storedFile();
+        const target = join(directory, 'other');
+        await writeFile(target, 'other');
+        await rm(stored);
+        await symlink(target, stored);
+        const journal = journalWith({ fileOps: twoVolumes });
+        await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
+        await journal.close();
+        await absent(path);
+        expect((await lstat(stored)).isSymbolicLink()).toBe(true);
+        expect(await readFile(target, 'utf8')).toBe('other');
+      },
+    );
+
+    test('a restore leaves a replacement at the draft name alone before publication', async () => {
+      const path = 'media/clip.png';
+      await deleteAttachment(journalWith(), path);
+      const stored = await storedFile();
+      let replaced = '';
+      const journal = journalWith({
+        fileOps: {
+          ...twoVolumes,
+          flush: async (draft) => {
+            if (replaced) return;
+            replaced = draft;
+            await writeFile(join(content, 'replacement'), 'other');
+            await rename(join(content, 'replacement'), draft);
+          },
+        },
+      });
+      await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
+      await journal.close();
+      expect(await readFile(replaced, 'utf8')).toBe('other');
+      expect(await readFile(stored, 'utf8')).toBe('movie');
+      await journalWith({ fileOps: twoVolumes }).reconcile();
+      expect(await readFile(replaced, 'utf8')).toBe('other');
+      expect(await read(path)).toBe('movie');
+    });
+
+    test('a failed exclusive copy leaves the file that took the draft name alone', async () => {
+      const path = 'media/clip.png';
+      await deleteAttachment(journalWith(), path);
+      const stored = await storedFile();
+      let occupied = '';
+      const journal = journalWith({
+        fileOps: {
+          ...twoVolumes,
+          copy: async (_from, to, opened) => {
+            if (occupied) throw failsWith('ENOSPC');
+            occupied = to;
+            await writeFile(to, 'theirs', { flag: 'wx' });
+            await writeDraft(to, opened, 'movie');
+          },
+        },
+      });
+      await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
+      await journal.close();
+      await absent(path);
+      expect(await readFile(stored, 'utf8')).toBe('movie');
+      await journalWith({ fileOps: twoVolumes }).reconcile();
+      expect(await readFile(occupied, 'utf8')).toBe('theirs');
+      expect(await read(path)).toBe('movie');
+    });
+
     test('a cross-device restore succeeds when the destination stores only whole-second timestamps', async () => {
       const path = 'media/clip.png';
       const fineTimestamp = 1_731_000_001.456;
@@ -963,7 +1072,7 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({
         fileOps: {
           ...twoVolumes,
-          copy: copyRoundingTimesWhere(onContentVolume),
+          copy: copyRoundingTimes,
         },
       });
       const trash = journal.decorate(catalogTrash());
@@ -1000,7 +1109,10 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({
         fileOps: {
           ...twoVolumes,
-          copy: copyRoundingTimesWhere((file) => !onContentVolume(file)),
+          stage: async (from, to) => {
+            await copyAsJournalDoes(from, to);
+            await roundTimes(to);
+          },
         },
       });
 
@@ -1012,12 +1124,12 @@ describe('LocalByteJournal', () => {
     test('a restore retried after its receipt was refused accepts the copy whose timestamp the drive rounded', async () => {
       const path = 'media/clip.png';
       await utimes(join(content, path), 1_731_000_001.456, 1_731_000_001.456);
-      const fileOps = { ...twoVolumes, copy: copyRoundingTimesWhere(onContentVolume) };
+      const fileOps = { ...twoVolumes, copy: copyRoundingTimes };
       const first = journalWith({ fileOps });
       await deleteAttachment(first, path);
       const stored = await storedFile();
       await refusing(
-        'BEFORE UPDATE OF restore_identity ON main.local_byte_journal WHEN OLD.restore_identity IS NOT NULL',
+        'BEFORE UPDATE OF restore_identity ON main.local_byte_journal WHEN OLD.restore_identity IS NEW.restore_identity',
         async () => {
           await restore(first.decorate(catalogTrash()), clipEntry(T0 + 1));
           await first.close();
@@ -1072,7 +1184,10 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({ fileOps: twoVolumes });
       await deleteAttachment(journal, path);
       const stored = await storedFile();
-      onceReceiptsAreSaved(2, () => writeFile(join(content, path), 'edited'));
+      onceReceiptsAreSaved(3, async () => {
+        expect(await read(path)).toBe(original[path]);
+        await writeFile(join(content, path), 'edited');
+      });
 
       expect(await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1))).toMatchObject({
         ok: true,
@@ -1112,7 +1227,7 @@ describe('LocalByteJournal', () => {
         const journal = journalWith({
           fileOps: {
             ...twoVolumes,
-            copy: async (from, to) => {
+            stage: async (from, to) => {
               await copyAsJournalDoes(from, to);
               if (onContentVolume(from)) await afterCopy(from);
             },
@@ -1161,6 +1276,131 @@ describe('LocalByteJournal', () => {
       },
     );
 
+    test('a restore records its empty draft before copying a read-only attachment', async () => {
+      const path = 'media/clip.png';
+      await chmod(join(content, path), 0o444);
+      await deleteAttachment(journalWith(), path);
+      let emptyDraft: { identity: string; size: bigint } | undefined;
+      onceReceiptsAreSaved(2, async () => {
+        const folder = join(content, 'media');
+        const name = (await readdir(folder)).find((file) => file !== 'stills');
+        assert(name);
+        const stat = await lstat(join(folder, name), { bigint: true });
+        emptyDraft = { identity: `${stat.dev}:${stat.ino}`, size: stat.size };
+      });
+      let writable = false;
+      const journal = journalWith({
+        fileOps: {
+          ...twoVolumes,
+          flush: async (file) => {
+            if (file !== join(content, path)) writable = Boolean((await lstat(file)).mode & 0o200);
+          },
+        },
+      });
+      await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
+      const placed = await lstat(join(content, path), { bigint: true });
+      expect(emptyDraft).toEqual({ identity: `${placed.dev}:${placed.ino}`, size: 0n });
+      expect(writable).toBe(true);
+      expect(placed.mode & 0o222n).toBe(0n);
+      expect(await read(path)).toBe(original[path]);
+    });
+
+    test.each(['writable', 'read-only'])('a restart finishes a %s copy', async (state) => {
+      const mode = state === 'writable' ? 0o600 : 0o555;
+      const path = 'media/clip.png';
+      const destination = join(content, path);
+      await chmod(destination, 0o444);
+      await deleteAttachment(journalWith(), path);
+      const reached = Promise.withResolvers<void>();
+      const interrupted = crashingJournal({
+        fileOps: {
+          ...twoVolumes,
+          flush: async (draft) => {
+            await chmod(draft, mode);
+            await rename(draft, destination);
+            reached.resolve();
+            await never();
+          },
+        },
+      });
+      void restore(interrupted.decorate(catalogTrash()), clipEntry(T0 + 1));
+      await reached.promise;
+      expect((await lstat(destination)).mode & 0o200).toBe(mode & 0o200);
+      expect(await readFile(await storedFile(), 'utf8')).toBe(original[path]);
+      await journalWith().start();
+      expect((await lstat(destination)).mode & 0o222).toBe(0);
+      expect(await read(path)).toBe(original[path]);
+      expect(await records().list()).toEqual([]);
+    });
+
+    test.each(['copy', 'flush', 'occupied'])(
+      'a failed restore removes its own draft immediately (%s)',
+      async (failure) => {
+        const path = 'media/clip.png';
+        const destination = join(content, path);
+        await chmod(destination, 0o444);
+        await deleteAttachment(journalWith(), path);
+        const stored = await storedFile();
+        const warnings = messages('warn');
+        let draft = '';
+        const journal = journalWith({
+          fileOps: {
+            ...twoVolumes,
+            ...(failure === 'copy' && {
+              copy: async (_from, to, opened) => {
+                draft = to;
+                await writeDraft(to, opened, 'mo');
+                throw failsWith('ENOSPC');
+              },
+            }),
+            flush: async (file) => {
+              draft = file;
+              if (failure === 'flush') throw failsWith('EIO');
+              await writeFile(destination, 'their file', { flag: 'wx' });
+            },
+          },
+        });
+        expect(await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1))).toMatchObject({
+          ok: true,
+          bytesMissing: true,
+        });
+        await journal.close();
+        expect(draft).not.toBe('');
+        await expect(access(draft)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readFile(stored, 'utf8')).toBe(original[path]);
+        if (failure === 'occupied') {
+          expect(warnings()).toContainEqual(expect.stringContaining('does not know'));
+          expect(await read(path)).toBe('their file');
+          expect((await lstat(destination)).mode & 0o200).toBeTruthy();
+        } else await absent(path);
+      },
+    );
+
+    test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'a cleanup failure leaves the occupied restore path on hold and logs the cleanup error',
+      async () => {
+        const path = 'media/clip.png';
+        await deleteAttachment(journalWith(), path);
+        const stored = await storedFile();
+        const warnings = logged('warn');
+        const hold = vi.fn(async () => () => undefined);
+        const journal = journalWith({
+          assets: { hold },
+          fileOps: {
+            ...twoVolumes,
+            flush: async () => {
+              await writeFile(join(content, path), 'other', { flag: 'wx' });
+              await chmod(stored, 0o000);
+            },
+          },
+        });
+        await restore(journal.decorate(catalogTrash()), clipEntry(T0 + 1));
+        expect(hold).toHaveBeenCalledWith(path);
+        expect(warnings()).toContainEqual(expect.objectContaining({ errorCode: 'EACCES' }));
+        expect(await read(path)).toBe('other');
+      },
+    );
+
     test('a read-only attachment crosses devices into the journal and back', async () => {
       const path = 'media/clip.png';
       await chmod(join(content, path), 0o444);
@@ -1187,12 +1427,9 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({
         fileOps: {
           ...twoVolumes,
-          copy: async (from, to) => {
-            await copyAsJournalDoes(from, to);
-            if (onContentVolume(to)) {
-              await writeFile(to, landedBytes);
-              await utimes(to, Math.floor(fineTimestamp), Math.floor(fineTimestamp));
-            }
+          copy: async (_from, to, opened) => {
+            await writeDraft(to, opened, landedBytes);
+            await utimes(to, Math.floor(fineTimestamp), Math.floor(fineTimestamp));
           },
         },
       });
@@ -1259,7 +1496,7 @@ describe('LocalByteJournal', () => {
           rename: async () => {
             throw failsWith('EXDEV');
           },
-          copy: async (_from, to) => {
+          stage: async (_from, to) => {
             await writeFile(to, 'mov');
             throw failsWith('ENOSPC');
           },
@@ -1298,9 +1535,8 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({
         fileOps: {
           ...twoVolumes,
-          copy: async (from, to) => {
-            if (to.startsWith(content)) throw failsWith('ENOSPC');
-            await copyAsJournalDoes(from, to);
+          copy: async () => {
+            throw failsWith('ENOSPC');
           },
           unlink: async (path) => {
             await rm(path, { force: true });
@@ -1327,7 +1563,7 @@ describe('LocalByteJournal', () => {
       const journal = journalWith({
         fileOps: {
           ...twoVolumes,
-          copy: async (from, to) => {
+          stage: async (from, to) => {
             await copyAsJournalDoes(from, to);
             await writeFile(join(content, 'media/clip.png'), 'edited since');
           },
@@ -1373,7 +1609,7 @@ describe('LocalByteJournal', () => {
             rename: async () => {
               throw failsWith('EXDEV');
             },
-            copy: async (from, to) => {
+            stage: async (from, to) => {
               await cp(from, to);
               reached.resolve();
               await never();
@@ -1398,7 +1634,7 @@ describe('LocalByteJournal', () => {
         crashingJournal({
           fileOps: {
             ...twoVolumes,
-            copy: async (from, to) => {
+            stage: async (from, to) => {
               await copyAsJournalDoes(from, to);
               inMemoryOnly.add((await lstat(to)).ino);
             },
@@ -1550,6 +1786,54 @@ describe('LocalByteJournal', () => {
       expect(await read('media/clip.png')).toBe('movie');
       expect(await records().list()).toEqual([]);
     });
+
+    test.each(['free', 'occupied', 'draft replaced', 'draft edited'])(
+      'a stopped cross-device restore restarts with its destination %s',
+      async (destination) => {
+        const path = 'media/clip.png';
+        await deleteAttachment(journalWith(), path);
+        const stored = await storedFile();
+        const reached = Promise.withResolvers<void>();
+        let draft = '';
+        const interrupted = crashingJournal({
+          fileOps: {
+            ...twoVolumes,
+            copy: async (_from, to, opened) => {
+              draft = to;
+              await writeDraft(to, opened, 'mo');
+              reached.resolve();
+              await never();
+            },
+          },
+        });
+        void restore(interrupted.decorate(catalogTrash()), clipEntry(T0 + 1));
+        await reached.promise;
+        await absent(path);
+        expect(await readFile(stored, 'utf8')).toBe('movie');
+        if (destination === 'occupied')
+          await writeFile(join(content, path), 'theirs', { flag: 'wx' });
+
+        if (destination === 'draft replaced') {
+          await writeFile(join(content, 'replacement'), 'mo');
+          await rename(join(content, 'replacement'), draft);
+        }
+        if (destination === 'draft edited') await writeFile(draft, 'my');
+
+        const restarted = journalWith({ fileOps: twoVolumes });
+        await restarted.start();
+        await restarted.close();
+        if (destination === 'draft replaced') expect(await readFile(draft, 'utf8')).toBe('mo');
+        else if (destination === 'draft edited') expect(await readFile(draft, 'utf8')).toBe('my');
+        else expect((await readdir(join(content, 'media'))).sort()).toEqual(['clip.png', 'stills']);
+        if (destination === 'occupied') {
+          expect(await read(path)).toBe('theirs');
+          expect(await readFile(stored, 'utf8')).toBe('movie');
+        } else {
+          expect(await read(path)).toBe('movie');
+          expect(await records().list()).toEqual([]);
+        }
+      },
+    );
 
     test('a crash during the return after the bytes arrived drops the row at start', async () => {
       await deleteAttachment(journalWith(), 'media/clip.png');

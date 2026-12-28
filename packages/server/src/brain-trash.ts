@@ -53,6 +53,7 @@ export interface BrainByteJournal {
     assertAtMove?: () => void,
   ): Promise<AssetRecordDeleteResult>;
   holdFolderDelete(path: string): Promise<() => void>;
+  attachmentsLeftInFolder(entryId: string): Promise<number>;
 }
 
 export interface BrainLocalTrash extends BrainDeleteGuard {

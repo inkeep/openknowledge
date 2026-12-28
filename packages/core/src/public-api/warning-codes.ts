@@ -66,6 +66,7 @@ export const WARNING_CODES = [
   'site_comment_marker_kept',
   'site_html_hidden',
   'site_callout_color_dropped',
+  'attachments_left_in_folder',
   'folder_not_moved',
   'component_prop_invalid',
 ] as const;
@@ -73,6 +74,8 @@ export const WARNING_CODES = [
 export type WarningCode = (typeof WARNING_CODES)[number];
 
 export const WARNING_CODE_MEANINGS = {
+  attachments_left_in_folder:
+    'The folder moved to the Trash, but some attachments stayed in their original folder on this computer',
   folder_not_moved:
     'The Cloud brain was deleted, but the move to the system Trash could not be confirmed',
   skill_name_vendor_word: 'The skill name contains a vendor term',

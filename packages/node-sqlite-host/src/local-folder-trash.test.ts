@@ -18,7 +18,7 @@ import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-co
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { connectFetchMcpClient, waitWithinTestBudget } from '@inkeep/openknowledge-server/testing';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   fileActionsByPath,
   type PathKind,
@@ -77,6 +77,7 @@ describe('the OK trash in a local brain', () => {
     await writeFile(join(folder, 'kept/scan.pdf'), scan);
     server = await startLocalFolderHost({
       diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+      trashProjectionDeadlineMs: 60_000,
       contentDir: folder,
       brainDir: folder,
       stateRoot,
@@ -229,6 +230,7 @@ describe('the OK trash in a local brain', () => {
     const deleted = await deletePath({ kind: 'folder', path: 'trip', includeDeleted: true });
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
     expect(deletedDocumentIds(deleted.body)).toEqual([notesId]);
+    expect(deleted.body.warnings).toBeUndefined();
     const entryId = deleted.body.trashEntry.id as string;
     expect(entryId).toEqual(expect.any(String));
     expect(await storedAttachments(2)).toEqual(['beach.jpg', 'map.png']);
@@ -681,6 +683,61 @@ describe('the OK trash in a local brain', () => {
   const trashRoot = () =>
     join(stateRoot, 'brains', server?.localBrain.project.projectId ?? '', 'trash');
 
+  test('emptying Trash erases an attachment whose name a folder took without touching the folder', async () => {
+    const path = 'trip/map.png';
+    const file = join(folder, path);
+    await server?.opening;
+    const asset = await fileActions.locate('asset', path);
+    if (!asset || !server) throw new Error('Expected the attachment');
+    const { project, eraser, files, byteJournal } = server.localBrain;
+    const deleteAsset = byteJournal.deleteAsset.bind(byteJournal);
+    using _deletion = vi.spyOn(byteJournal, 'deleteAsset').mockImplementationOnce((...args) =>
+      files.withFilesSettled(async () => {
+        await rm(file);
+        await mkdir(file);
+        await writeFile(join(file, 'mine.txt'), 'mine');
+        return deleteAsset(...args);
+      }),
+    );
+    expect(await deletePath({ kind: 'asset', path })).toMatchObject({ status: 200 });
+    await files.reconcile();
+    expect(await emptyTrash()).toMatchObject({ status: 200, body: { removed: 1 } });
+    await files.reconcile();
+    eraser.wake();
+    await eraser.idle();
+    expect(await readFile(join(file, 'mine.txt'), 'utf8')).toBe('mine');
+    expect(
+      (await project.db.query('SELECT 1 FROM assets WHERE asset_id = ?', [asset.id])).rows,
+    ).toEqual([]);
+  }, 60000);
+
+  test.each(['blocked', 'failed'])(
+    'a %s folder pass reports the attachments still waiting',
+    async (outcome) => {
+      if (!server) throw new Error('Expected a running host');
+      await server.opening;
+      using pass = vi.spyOn(server.localBrain.files, 'reconcileSettled');
+      if (outcome === 'blocked')
+        pass.mockResolvedValue({
+          accepted: 0,
+          conflicts: [],
+          namespaceChanges: ['trip'],
+          projection: { settled: 0, conflicts: [] },
+        });
+      else pass.mockRejectedValue(new Error('Folder unavailable'));
+      const deleted = await deletePath({ kind: 'folder', path: 'trip' });
+      expect(deleted.status).toBe(200);
+      expect(pass).toHaveBeenCalled();
+      expect(deleted.body.warnings).toEqual([
+        {
+          code: 'attachments_left_in_folder',
+          detail: '2 attachments are still in “trip” on this computer.',
+        },
+      ]);
+    },
+    60000,
+  );
+
   test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'a folder delete whose attachments the trash cannot take yet leaves them where they are, and its restore returns every file',
     async () => {
@@ -701,6 +758,12 @@ describe('the OK trash in a local brain', () => {
       }
       expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
       expect(deletedDocumentIds(deleted.body)).toEqual([notesId]);
+      expect(deleted.body.warnings).toEqual([
+        {
+          code: 'attachments_left_in_folder',
+          detail: '2 attachments are still in “trip” on this computer.',
+        },
+      ]);
 
       expect(await restore(deleted.body.trashEntry.id)).toMatchObject({
         status: 200,
@@ -820,9 +883,12 @@ describe('the OK trash in a local brain', () => {
         return v1(`${found.segment}/${encodeURIComponent(found.id)}`);
       };
       await writeFile(join(folder, 'kept/old.md'), '# Old\n');
+      await writeFile(join(folder, 'kept/old.png'), map);
       await server?.localBrain.files.reconcile();
       const old = await deletePath({ kind: 'file', path: 'kept/old.md' });
       const oldEntry = old.body.trashEntry.id as string;
+      const picture = await deletePath({ kind: 'asset', path: 'kept/old.png' });
+      const pictureEntry: string = picture.body.trashEntry.id;
       const kept = await located('folder', 'kept');
       const scanned = await located('asset', 'kept/scan.pdf');
       const page = await located('file', 'kept/page.md');
@@ -841,6 +907,7 @@ describe('the OK trash in a local brain', () => {
         ])
           answers.push(await post(`${route}/move`, { path }));
         answers.push(await restore(oldEntry));
+        answers.push(await restore(pictureEntry));
       } finally {
         for (const path of closed) await chmod(path, 0o755);
       }
@@ -849,7 +916,7 @@ describe('the OK trash in a local brain', () => {
         body: {
           code: 'STORAGE_ERROR',
           message: `OpenKnowledge could not check ${path} (EACCES: permission denied), so nothing was changed. Try again once that error clears.`,
-          data: { committed: false },
+          data: { committed: false, deniedFolder: path },
         },
       });
       expect(answers).toEqual(
@@ -864,11 +931,20 @@ describe('the OK trash in a local brain', () => {
           'kept',
           'trip/photos',
           'kept',
+          'kept',
         ].map(refused),
       );
       expect((await readdir(join(folder, 'kept'))).sort()).toEqual(['page.md', 'scan.pdf']);
       expect(await readdir(join(folder, 'trip/photos'))).toEqual(['beach.jpg']);
-      expect(await listTrash()).toMatchObject({ items: [{ id: oldEntry }] });
+      expect((await listTrash()).items.map(({ id }) => id).sort()).toEqual(
+        [oldEntry, pictureEntry].sort(),
+      );
+      expect(await readFile(await storedAttachment('old.png'))).toEqual(map);
+      expect(await restore(pictureEntry)).toMatchObject({
+        status: 200,
+        body: { restoredPath: 'kept/old.png', filesMissing: false },
+      });
+      expect(await readFile(join(folder, 'kept/old.png'))).toEqual(map);
       expect(await restore(oldEntry)).toMatchObject({
         status: 200,
         body: { restoredPath: 'kept/old.md' },

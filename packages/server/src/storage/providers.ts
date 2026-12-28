@@ -541,6 +541,7 @@ export type AssetRecordDeleteResult =
   | { readonly ok: false; readonly reason: 'not-found' | 'uploading' };
 
 export interface TrashEntryRestoreRequest {
+  readonly assertAssetTarget?: (path: string) => void;
   readonly authority?: BrainActionAuthority;
   readonly entryId: string;
   readonly attribution: DocMutationAttribution;

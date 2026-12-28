@@ -196,6 +196,7 @@ export interface FingerprintPaths {
 async function probe(path: string, relPath: string): Promise<Probed> {
   try {
     const stat = await lstat(path, { bigint: true });
+    if (stat.isDirectory()) return 'absent';
     if (!stat.isFile()) return { unknown: 'not-a-file' };
     return diskAssetOf(relPath, stat);
   } catch (error) {
@@ -431,6 +432,8 @@ export class LocalAssetLane {
   readonly #reported = new Map<string, string>();
   readonly #recurring = new Set<string>();
   readonly #held = new Map<string, number>();
+  readonly #discarded = new Set<string>();
+  readonly #stopWatching: () => void;
   readonly #passes = new Map<Promise<void>, Set<string>>();
   readonly #closing = new AbortController();
   #firstPass = true;
@@ -440,6 +443,11 @@ export class LocalAssetLane {
 
   constructor(options: LocalAssetLaneOptions) {
     this.#options = options;
+    this.#stopWatching = options.storage.docRegistry.onChange(
+      (discarded: readonly string[] = []) => {
+        for (const id of discarded) this.#discarded.add(id);
+      },
+    );
   }
 
   async hold(relPath: string): Promise<() => void> {
@@ -458,6 +466,7 @@ export class LocalAssetLane {
   }
 
   close(): void {
+    this.#stopWatching();
     this.#closing.abort();
   }
 
@@ -500,6 +509,10 @@ export class LocalAssetLane {
       this.#report(relPath === '' ? 'asset-root-unread' : 'asset-folder-unread', relPath, code);
     const disk = inventory.found;
     const custody = await this.#custody(binding.workspaceId);
+    if (this.#discarded.size > 0) {
+      const tracked = new Set(custody.map((entry) => entry.asset_id));
+      for (const id of this.#discarded) if (!tracked.has(id)) this.#discarded.delete(id);
+    }
     const live = this.#liveAssets();
     const projected = await this.#projectCatalog(binding, inventory, custody, live, skip);
     await this.#handOver(binding, disk, live, projected);
@@ -1025,10 +1038,11 @@ export class LocalAssetLane {
         if (
           current !== 'absent' &&
           sameFile(current, entry) &&
-          (await this.#options.takeRemoved?.({
-            assetId: entry.asset_id,
-            relPath: entry.rel_path,
-          })) !== 'taken'
+          (this.#discarded.has(entry.asset_id) ||
+            (await this.#options.takeRemoved?.({
+              assetId: entry.asset_id,
+              relPath: entry.rel_path,
+            })) !== 'taken')
         )
           await tracedRm(absolute);
         await storage.transactCanonical((tx) => {

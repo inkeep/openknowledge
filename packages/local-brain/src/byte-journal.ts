@@ -1,9 +1,17 @@
 import { type BigIntStats, constants } from 'node:fs';
-import { chmod, type FileHandle, lstat, open } from 'node:fs/promises';
+import { chmod, type FileHandle, lstat, open, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
-import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
-import { type PlacedFileVersion, verifyPlacedCopy } from '@inkeep/openknowledge-native-config';
+import {
+  atomicTempPath,
+  filesystemIdentity,
+  isAtomicTempOf,
+} from '@inkeep/openknowledge-core/server';
+import {
+  createNewFile,
+  type PlacedFileVersion,
+  verifyPlacedCopy,
+} from '@inkeep/openknowledge-native-config';
 import {
   AttachmentPutBackError,
   ContentTrashPutError,
@@ -51,7 +59,12 @@ const log = getLogger('byte-journal');
 export interface ByteJournalFileOps {
   readonly rename: (from: string, to: string) => Promise<void>;
   readonly link: (from: string, to: string) => Promise<void>;
-  readonly copy: (from: string, to: string) => Promise<void>;
+  readonly stage: (from: string, to: string) => Promise<void>;
+  readonly copy: (
+    from: string,
+    to: string,
+    opened: (identity: string) => Promise<void>,
+  ) => Promise<void>;
   readonly flush: (path: string, root: string) => Promise<void>;
   readonly unlink: (path: string) => Promise<void>;
 }
@@ -59,13 +72,22 @@ export interface ByteJournalFileOps {
 const SYSTEM_FILE_OPS: ByteJournalFileOps = {
   rename: tracedRename,
   link: tracedLink,
-  copy: (from, to) =>
-    tracedCp(from, to, {
+  copy: async (from, to, opened) => {
+    await using input = await open(from, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const source = await input.stat();
+    await using draft = await open(to, 'wx', 0o600);
+    await opened(filesystemIdentity(await draft.stat({ bigint: true })));
+    await draft.writeFile(input.createReadStream({ autoClose: false }));
+    await draft.utimes(source.atime, source.mtime);
+  },
+  stage: async (from, to) => {
+    await tracedCp(from, to, {
       errorOnExist: true,
       force: false,
       mode: constants.COPYFILE_EXCL,
       preserveTimestamps: true,
-    }),
+    });
+  },
   flush: (path, root) => tracedFlush(path, () => flushToDrive(path, root)),
   unlink: tracedRm,
 };
@@ -178,11 +200,6 @@ async function flushWindowsFile(path: string): Promise<void> {
   }
 }
 
-function targetTaken(error: unknown): boolean {
-  const code = errnoOf(error);
-  return code === 'EEXIST' || code === 'ERR_FS_CP_EEXIST' || code === 'ERR_FS_CP_NON_DIR_TO_DIR';
-}
-
 function sameFileVersion(expected: PlacedFileVersion, actual: BigIntStats | undefined): boolean {
   return (
     actual?.isFile() === true &&
@@ -233,8 +250,18 @@ async function holdSameBytes(
       (await verifyPlacedCopy({ path: from, version: source }, { path: to, version: copy })) !==
       null
     );
-  if (!constants.O_NOFOLLOW) throw new Error('Non-following file reads are unavailable');
-  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0);
+  return matchesStoredPrefix(from, to, source, copy);
+}
+
+async function matchesStoredPrefix(
+  from: string,
+  to: string,
+  source: BigIntStats,
+  copy: BigIntStats,
+): Promise<boolean> {
+  if (process.platform !== 'win32' && !constants.O_NOFOLLOW)
+    throw new Error('Non-following file reads are unavailable');
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
   await using original = await open(from, flags);
   await using placed = await open(to, flags);
   const unchanged = async () =>
@@ -244,7 +271,7 @@ async function holdSameBytes(
 
   const left = Buffer.allocUnsafe(64 * 1024);
   const right = Buffer.allocUnsafe(left.length);
-  for (let remaining = source.size; remaining > 0n; ) {
+  for (let remaining = copy.size; remaining > 0n; ) {
     const length = remaining < BigInt(left.length) ? Number(remaining) : left.length;
     if (
       !(await readBlock(original, left, length)) ||
@@ -255,10 +282,21 @@ async function holdSameBytes(
     remaining -= BigInt(length);
   }
   return (
-    (await original.read(left, 0, 1, null)).bytesRead === 0 &&
+    (copy.size < source.size || (await original.read(left, 0, 1, null)).bytesRead === 0) &&
     (await placed.read(right, 0, 1, null)).bytesRead === 0 &&
     (await unchanged())
   );
+}
+
+async function removeDraft(from: string, source: BigIntStats, path: string, identity: string) {
+  const copy = await lstatOf(path);
+  if (
+    copy?.isFile() &&
+    filesystemIdentity(copy) === identity &&
+    (await matchesStoredPrefix(from, path, source, copy)) &&
+    (await pathsStillLeadTo({ source, copy }, from, path))
+  )
+    await tracedRm(path);
 }
 
 async function measure(
@@ -266,6 +304,7 @@ async function measure(
 ): Promise<{ readonly identity: string; readonly bytes: number } | undefined> {
   try {
     const stat = await lstat(path, { bigint: true });
+    if (stat.isDirectory()) return undefined;
     return { identity: filesystemIdentity(stat), bytes: Number(stat.size) };
   } catch (error) {
     if (isMissingPathError(error)) return undefined;
@@ -419,6 +458,11 @@ export class LocalByteJournal {
     } finally {
       release();
     }
+  }
+
+  async attachmentsPending(entryId: string): Promise<number> {
+    const ref = parseTrashEntryId(entryId);
+    return ref?.kind === 'folder' ? this.#records.awaitingRemovalUnder(ref.id, ref.deletedAt) : 0;
   }
 
   takeRemoved(entry: {
@@ -663,7 +707,7 @@ export class LocalByteJournal {
     }
     await tracedRm(staging, REMOVE_TREE);
     try {
-      await this.#fileOps.copy(from, staging);
+      await this.#fileOps.stage(from, staging);
       await this.#fileOps.flush(staging, this.#stateDirectory);
       await this.#fileOps.rename(staging, to);
     } finally {
@@ -672,8 +716,14 @@ export class LocalByteJournal {
     return 'copied';
   }
 
-  async #safelyHeldAt(from: string, to: string, root: string) {
-    if ((await filesOfOneSize(from, to)) === undefined) return undefined;
+  async #safelyHeldAt(from: string, to: string, root: string, identity: string | null = null) {
+    const pair = await filesOfOneSize(from, to);
+    if (pair === undefined) return undefined;
+    if (identity === filesystemIdentity(pair.copy) && pair.source.mode !== pair.copy.mode) {
+      await using copy = await open(to, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      if (!sameFileVersion(pair.copy, await copy.stat({ bigint: true }))) return undefined;
+      await copy.chmod(Number(pair.source.mode & 0o777n));
+    }
     await this.#fileOps.flush(to, root);
     const files = await filesOfOneSize(from, to);
     return files !== undefined && (await holdSameBytes(from, to, files.source, files.copy))
@@ -744,15 +794,25 @@ export class LocalByteJournal {
 
   async #mergeInto(from: string, to: string, record: HeldJournalRecord): Promise<void> {
     const source = await lstat(from, { bigint: true });
+    const stem = `.ok-restore-${record.journalId}`;
+    if (record.restoreIdentity !== null && record.restoreIdentity !== filesystemIdentity(source)) {
+      for (const name of await readdir(dirname(to))) {
+        if (!isAtomicTempOf(name, stem)) continue;
+        await removeDraft(from, source, join(dirname(to), name), record.restoreIdentity);
+      }
+    }
+    let identity = record.restoreIdentity;
     const found = await lstatOf(to);
     if (found === undefined) {
       await this.#records.expectRestoreIdentity(record.journalId, filesystemIdentity(source));
-      if ((await this.#create(from, to, source)) === 'placed') {
+      const created = await this.#create(from, to, source, record.journalId, stem);
+      if (created === 'placed') {
         if (source.isFile()) await this.#fileOps.flush(to, this.#folder);
         return;
       }
+      identity = created.identity;
     }
-    const arrived = await this.#safelyHeldAt(from, to, this.#folder);
+    const arrived = await this.#safelyHeldAt(from, to, this.#folder, identity);
     if (arrived !== undefined) {
       await this.#records.expectRestoreIdentity(record.journalId, filesystemIdentity(arrived.copy));
       if (await pathsStillLeadTo(arrived, from, to)) return;
@@ -764,18 +824,40 @@ export class LocalByteJournal {
     throw new RestoreConflict(ours ? 'unverified' : 'occupied');
   }
 
-  async #create(from: string, to: string, source: BigIntStats): Promise<'placed' | 'copied'> {
+  async #create(
+    from: string,
+    to: string,
+    source: BigIntStats,
+    journalId: string,
+    stem: string,
+  ): Promise<'placed' | { identity: string }> {
     try {
       await (source.isFile() ? this.#fileOps.link : this.#fileOps.rename)(from, to);
       return 'placed';
     } catch (error) {
-      if (targetTaken(error)) throw new RestoreConflict('occupied');
+      if (errnoOf(error) === 'EEXIST') throw new RestoreConflict('occupied');
+      if (!source.isFile()) throw error;
     }
+    const draft = atomicTempPath(join(dirname(to), stem));
+    let identity: string | undefined;
     try {
-      await this.#fileOps.copy(from, to);
-      return 'copied';
+      await this.#fileOps.copy(from, draft, async (created) => {
+        identity = created;
+        await this.#records.expectRestoreIdentity(journalId, created);
+      });
+      await this.#fileOps.flush(draft, this.#folder);
+      if (identity === undefined || (await identityOf(draft)) !== identity)
+        throw new RestoreConflict('unverified');
+      await tracedRename(draft, to, async () => {
+        if (!createNewFile(draft, to)) throw new RestoreConflict('occupied');
+      });
+      return { identity };
     } catch (error) {
-      throw targetTaken(error) ? new RestoreConflict('occupied') : error;
+      if (identity !== undefined)
+        await removeDraft(from, source, draft, identity).catch((cleanupError: unknown) => {
+          log.warn(failureOf(cleanupError), 'Could not remove a failed attachment restore draft');
+        });
+      throw error;
     }
   }
 
@@ -861,14 +943,24 @@ export class LocalByteJournal {
           if (!result.ok) return result;
           await this.#options.pauseAfterCatalogRestore?.();
           const outcomes = await this.#reconcile('defer');
-          const unreturned = rows.filter((row) => outcomes.get(row.journalId) !== 'returned');
-          const left = await Promise.all(unreturned.map((row) => this.#records.get(row.journalId)));
-          const bytesMissing =
-            unreturned.some((row) => outcomes.get(row.journalId) === 'missing') ||
-            left.some((row) => row !== undefined);
+          for (const row of rows) {
+            const outcome = outcomes.get(row.journalId);
+            if (outcome === 'returned') continue;
+            if (outcome === 'missing' || (await this.#records.get(row.journalId)) !== undefined)
+              return { ...result, bytesMissing: true };
+            if (ref?.kind === 'folder') {
+              const state = await this.#records.catalogState(row, this.#now());
+              if (
+                state.kind === 'live' &&
+                (await measure(this.#contentPath(state.path))) === undefined
+              )
+                return { ...result, bytesMissing: true };
+            }
+          }
           const fileMissing =
-            ref?.kind === 'asset' && !(await exists(this.#contentPath(result.restoredPath)));
-          return bytesMissing || fileMissing ? { ...result, bytesMissing: true } : result;
+            ref?.kind === 'asset' &&
+            (await measure(this.#contentPath(result.restoredPath))) === undefined;
+          return fileMissing ? { ...result, bytesMissing: true } : result;
         },
         {
           action: 'Restoring from the trash',

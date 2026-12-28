@@ -52,7 +52,7 @@ async function page(name: DocumentPath): Promise<void> {
   if (!created.ok) throw new Error(`create ${name} failed`);
 }
 
-async function upload(folder: string, filename: string): Promise<void> {
+async function upload(folder: string, filename: string): Promise<string> {
   const created = await registry.createAsset({
     folder,
     filename,
@@ -65,6 +65,7 @@ async function upload(folder: string, filename: string): Promise<void> {
     now: new Date(now),
   });
   if (!created.ok) throw new Error(`upload ${filename} failed: ${created.reason}`);
+  return created.record.assetId;
 }
 
 function commit(
@@ -198,14 +199,20 @@ test('a batch that asks for no trash deletes outside it', async () => {
   await page(storedDocumentPath('trip/notes.md'));
   await page(storedDocumentPath('loose.md'));
 
+  const map = await upload('trip', 'map.png');
+  const loose = await upload('', 'loose.png');
+  const discarded: string[] = [];
+  registry.onChange((ids = []) => discarded.push(...ids));
   expect(
     await commit({
       deletes: 'none',
+      deletedAssets: ['loose.png'],
       deletedDocs: [storedDocumentPath('trip/notes.md'), storedDocumentPath('loose.md')],
       deletedFolders: ['trip'],
     }),
   ).toBe('committed');
 
+  expect(discarded.sort()).toEqual([map, loose].sort());
   expect(await registry.listTrash()).toEqual([]);
 });
 
