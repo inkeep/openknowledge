@@ -553,6 +553,78 @@ test.each(['\\\\', '\\newline'])(
   },
 );
 
+test('a tall diagram fits one printable sheet in either orientation', async () => {
+  const steps = Array.from({ length: 30 }, (_, i) => `S${i}[Station ${i}]`);
+  const editor = openEditor(
+    'route',
+    ['```mermaid', 'flowchart TD', steps.join(' --> '), '```'].join('\n'),
+  );
+  const station = page.getByText('Station 29', { exact: true });
+  await expect.element(station).toBeInTheDocument();
+  const original = station.element().closest('svg');
+  if (!original) throw new Error('Missing route');
+  original.style.transform = 'scale(1.5)';
+  const printed = catchPrints();
+  await printPageContent(editor, 'Route', () => null);
+  const [frame] = printed;
+  const chart = frame.contentDocument?.querySelector('[data-component-type="mermaid"]');
+  const drawing = chart?.querySelector('svg');
+  if (!chart || !drawing) throw new Error('Missing diagram');
+  for (const height of [1000, 670]) {
+    frame.style.height = `${height}px`;
+    expect.soft(chart.getBoundingClientRect().height).toBeLessThanOrEqual(height);
+    const drawnHeight = drawing.getBoundingClientRect().height;
+    expect.soft(drawnHeight).toBeLessThanOrEqual(height);
+    expect.soft(drawnHeight).toBeGreaterThan(height * 0.95);
+  }
+  frame.style.height = '0';
+  expect.soft(drawing.getBoundingClientRect().height).toBeGreaterThan(600);
+});
+
+test('a PDF fits task names and keeps dates apart in a tab that has not been opened', async () => {
+  const name = 'Coordinate field inspections and arrange transport for all regional survey crews';
+  const editor = openEditor(
+    'visits',
+    `<Tabs>
+
+<Tab label="Summary">
+
+Upcoming visits
+
+</Tab>
+
+<Tab label="Plan">
+
+\`\`\`mermaid
+gantt
+  ${name} :2027-01-01, 1d
+  Visits :2027-01-02, 30d
+\`\`\`
+
+</Tab>
+
+</Tabs>`,
+  );
+  await expect.element(page.getByText(name, { exact: true })).toBeInTheDocument();
+  const printed = catchPrints();
+  await printPageContent(editor, 'Visits', () => null);
+  const frame = printed[0];
+  frame.style.height = '800px';
+  const chart = frame.contentDocument?.querySelector('[data-component-type="mermaid"]');
+  const label = chart?.querySelector('text[class*="taskText"]');
+  if (!chart || !label) throw new Error('Missing printed task');
+  expect(label.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    chart.getBoundingClientRect().left,
+  );
+  const dates = [...chart.querySelectorAll('.tick text')]
+    .filter((date) => date.checkVisibility({ visibilityProperty: true }))
+    .map((date) => date.getBoundingClientRect());
+  expect(dates.length).toBeGreaterThan(2);
+  for (const [i, date] of dates.slice(1).entries()) {
+    expect(date.left).toBeGreaterThan(dates[i].right);
+  }
+});
+
 test('a twenty-column table fits including its outside border', async () => {
   const row = (value: string) => `|${` ${value} |`.repeat(20)}`;
   const editor = openEditor('counts', [row('Qty'), row('---'), row('1,456')].join('\n'));

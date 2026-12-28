@@ -2,6 +2,7 @@ import type { SavePagePdfResult } from '@inkeep/openknowledge-core/desktop-bridg
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
+import { fitGantt } from '@/editor/components/inline-gantt';
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
@@ -57,7 +58,8 @@ const PRINT_STYLE = [
   ':root .katex-display > .katex { white-space: normal; }',
   ':root .ProseMirror .ok-chunk-wrapper { content-visibility: visible; }',
   ':root .ProseMirror [data-component-type="mermaid"], :root .ProseMirror .mw-svg-host { height: auto; min-height: 0; }',
-  ':root .ProseMirror .mw-svg-host > svg { height: auto; }',
+  ':root .ProseMirror [data-component-type="mermaid"] { break-inside: avoid; }',
+  ':root .ProseMirror .mw-svg-host > svg { height: auto; max-height: max(100vh - 2px, 172mm); transform: none !important; }',
 ].join('\n');
 
 function settled(target: EventTarget): Promise<void> {
@@ -233,6 +235,11 @@ function fitToPaper(page: Document) {
   });
   measure.remove();
   page.head.append(style);
+  for (const chart of page.querySelectorAll<SVGSVGElement>(
+    '.mw-svg-host > svg[aria-roledescription="gantt"]',
+  )) {
+    fitGantt(chart);
+  }
   const formulas = page.querySelectorAll<HTMLElement>('.katex-html:not(table *)');
   const sizes = Array.from(formulas, (formula) => {
     const em = Number.parseFloat(getComputedStyle(formula).fontSize);

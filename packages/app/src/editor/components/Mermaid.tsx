@@ -20,12 +20,14 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { createActivityParks, useActivityPark } from '@/lib/activity-park.tsx';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy.ts';
 import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error.ts';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { loadMermaid, MermaidResourceLoadError } from '@/lib/mermaid-renderer';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
+import { ganttLayout } from './inline-gantt';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -189,6 +191,7 @@ interface MermaidPanzoom {
 interface MermaidCanvas {
   editor: MermaidWysiwygEditor;
   view: MermaidCanvasView;
+  gantt: ReturnType<typeof ganttLayout> | undefined;
   colorMode: 'light' | 'dark';
   resolveInstalledRender: (id: string) => MermaidRenderInputs | undefined;
   panzoom: MermaidPanzoom | null;
@@ -420,6 +423,7 @@ export function MermaidView({
     function bind(target: MermaidCanvas): void {
       canvas = target;
       activeCanvasRef.current = target;
+      if (target.gantt) offs.push(target.gantt.watch(target.view));
       panzoomRef.current = target.panzoom?.controls ?? null;
       offs.push(
         target.editor.on('change', ({ code, edits, origin }) => {
@@ -471,8 +475,9 @@ export function MermaidView({
             if (disposed) return;
             const editor = new core.MermaidWysiwygEditor({ code: chartRef.current });
             const canvasColorMode = colorModeRef.current;
+            const gantt = shell ? ganttLayout(shell, editor) : undefined;
             const { renderer, resolveInstalledRender } = trackMermaidRenderInputs(
-              layout ? layout.renderer(mermaid) : mermaid,
+              layout ? layout.renderer(mermaid, inline ? gantt?.measure : undefined) : mermaid,
               container,
             );
             const view = new dom.MermaidCanvasView({
@@ -486,6 +491,7 @@ export function MermaidView({
             bind({
               editor,
               view,
+              gantt,
               colorMode: canvasColorMode,
               resolveInstalledRender,
               panzoom: null,
@@ -528,6 +534,10 @@ export function MermaidView({
   }, [hasChart, loadAttempt, canvasPark, fullScreen, inline, standalone]);
 
   useLayoutEffect(() => {
+    if (state.status === 'ready') activeCanvasRef.current?.gantt?.fitLabels();
+  }, [state.status]);
+
+  useLayoutEffect(() => {
     const canvas = activeCanvasRef.current;
     if (!canvas || !coldLayout.current?.cold) return;
     const changed = chart !== canvas.editor.code;
@@ -567,14 +577,24 @@ export function MermaidView({
         return;
       e.stopPropagation();
     };
-    const cancelLabelCloseRequest = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.isContentEditable)
+    const handleLabelKey = (e: KeyboardEvent) => {
+      const label = e.target;
+      if (!(label instanceof HTMLElement) || !label.isContentEditable) return;
+      if (e.key === 'Escape') e.preventDefault();
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'a' &&
+        !isNativeImeCompositionKey(e)
+      ) {
         e.preventDefault();
+        label.ownerDocument.getSelection()?.selectAllChildren(label);
+      }
     };
-    container.addEventListener('keydown', cancelLabelCloseRequest, true);
+    container.addEventListener('keydown', handleLabelKey, true);
     for (const type of CANVAS_CONTAINED_EVENTS) container.addEventListener(type, stop);
     return () => {
-      container.removeEventListener('keydown', cancelLabelCloseRequest, true);
+      container.removeEventListener('keydown', handleLabelKey, true);
       for (const type of CANVAS_CONTAINED_EVENTS) container.removeEventListener(type, stop);
     };
   }, [canEdit, hasChart, fullScreen]);

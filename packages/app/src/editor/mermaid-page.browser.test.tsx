@@ -302,6 +302,106 @@ test('a cold inline sequence diagram keeps the dimensions of the ordinary viewer
   expect(inline.element().closest('svg')?.getAttribute('viewBox')).toBe(expected);
 });
 
+const schedule = `gantt
+  section Planning
+  Survey readers :2027-01-01, 45d
+  Review proposals :2027-03-22, 10d`;
+
+test('a Gantt chart keeps task names readable and dates apart in the page column', async () => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(fence(schedule), '.mermaid { width: 525px }');
+  const task = page.getByText('Survey readers', { exact: true });
+  await expect.element(task).toBeVisible();
+  const label = task.element();
+  if (!(label instanceof SVGTextElement)) throw new Error('Missing task label');
+  expect(
+    Number.parseFloat(getComputedStyle(label).fontSize) * (label.getScreenCTM()?.a ?? 0),
+  ).toBeGreaterThanOrEqual(10);
+
+  const dates = [...editor.view.dom.querySelectorAll('.tick text')]
+    .filter((date) => date.checkVisibility({ visibilityProperty: true }))
+    .map((date) => date.getBoundingClientRect());
+  expect(dates.length).toBeGreaterThan(2);
+  for (const [i, date] of dates.slice(1).entries()) {
+    expect(date.left).toBeGreaterThan(dates[i].right);
+  }
+});
+
+test('a Gantt task name stays inside the page even when it is wider than the column', async () => {
+  const name = 'Prepare the complete illustrated field guide for the regional conservation teams';
+  await page.viewport(390, 844);
+  await renderDiagramPage(
+    fence(`gantt
+  ${name} :2027-01-01, 2d
+  Survey :2027-01-03, 60d`),
+    '.mermaid { width: 275px }',
+  );
+  const task = page.getByText(name, { exact: true });
+  await expect.element(task).toBeVisible();
+  const label = task.element();
+  const chart = label.closest('.mermaid');
+  if (!chart) throw new Error('Missing chart');
+  const bounds = chart.getBoundingClientRect();
+  const text = label.getBoundingClientRect();
+  expect(text.left).toBeGreaterThanOrEqual(bounds.left);
+  expect(text.right).toBeLessThanOrEqual(bounds.right);
+});
+
+const drawnWidth = (element: Element) => element.closest('svg')?.viewBox.baseVal.width ?? 0;
+
+function diagramShells(editor: Editor) {
+  return editor.view.dom.querySelectorAll<HTMLElement>('.mermaid');
+}
+
+test.each([
+  ['a changed', 'Count visitors', 'Count visitors'],
+  ['an untouched', '', 'Survey readers'],
+])('a Gantt chart follows the column once %s task name is closed', async (_, typed, name) => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(
+    [fence(schedule), fence('gantt\n  Paint signs :2027-01-01, 45d')].join('\n\n'),
+    '.mermaid { width: 525px }',
+  );
+  const task = page.getByText('Survey readers', { exact: true });
+  const neighbour = page.getByText('Paint signs', { exact: true });
+  await expect.element(task).toBeVisible();
+  await expect.element(neighbour).toBeInTheDocument();
+  const label = task.element();
+  const original = drawnWidth(label);
+  await task.dblClick();
+  for (const shell of diagramShells(editor)) shell.style.width = '845px';
+  await expect.element(neighbour).toSatisfy((chart) => drawnWidth(chart) > original);
+  expect(label.isConnected).toBe(true);
+  await userEvent.keyboard(`${typed}{Enter}`);
+  await expect
+    .element(page.getByText(name, { exact: true }))
+    .toSatisfy((chart) => drawnWidth(chart) > original);
+  expect(markdown.serialize(editor.getJSON())).toContain(`${name} :2027-01-01`);
+});
+
+test('a Gantt chart still follows the column after a mistake in its source is undone', async () => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(fence(schedule), '.mermaid { width: 525px }');
+  const task = page.getByText('Survey readers', { exact: true });
+  await expect.element(task).toBeVisible();
+  const original = drawnWidth(task.element());
+  const write = (chart: string) =>
+    act(() => {
+      const block = editor.state.doc.firstChild;
+      if (block?.type.name !== 'jsxComponent') throw new Error('Missing fence');
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart } }),
+      );
+    });
+  const mistake = page.getByText('render error', { exact: false });
+  write(schedule.replace('gantt', 'gant'));
+  await expect.element(mistake).toBeInTheDocument();
+  write(schedule);
+  await expect.element(mistake).not.toBeVisible();
+  diagramShells(editor)[0].style.width = '845px';
+  await expect.element(task).toSatisfy((chart) => drawnWidth(chart) > original);
+});
+
 test('renders the latest source of a pending distant diagram without scrolling to it', async () => {
   const { editor, viewport } = await renderDiagramPage(
     ['Survey notes', fence('flowchart LR\nA[Old route] --> B[Camp]')].join('\n\n'),
@@ -503,6 +603,18 @@ describe('a label edited in the diagram', () => {
   const openLabels = (editor: Editor) =>
     editor.view.dom.querySelectorAll('.mw-svg-host [contenteditable="true"]').length;
 
+  test.each([
+    ['Gantt', schedule, 'Survey readers', 'Control'],
+    ['flowchart', 'flowchart LR\nA[Dock] --> B[Beach]', 'Dock', 'Meta'],
+    ['sequence', 'sequenceDiagram\nGuide->>Reader: Tide signal', 'Tide signal', 'Control'],
+  ])('Select All replaces just the %s label', async (_, chart, name, modifier) => {
+    const source = ['Field notes', fence(chart), 'End of survey'].join('\n\n');
+    const { editor } = await renderDiagramPage(source);
+    await label(name).dblClick();
+    await userEvent.keyboard(`{ArrowRight}{${modifier}>}a{/${modifier}}Harbor{Enter}`);
+    expect(saved(editor)).toBe(`${source.replace(name, 'Harbor')}\n`);
+  });
+
   test('writes the text into the fence as it is typed, and Escape puts label and fence back', async () => {
     const source = `${fence('flowchart LR\n  A[Start] --> B["`**Bold** finish`"]')}\n`;
     const { editor } = await renderDiagramPage(source);
@@ -671,4 +783,95 @@ describe('a diagram renderer that fails to load once', () => {
     expect(measuredInPage).toEqual(new Set(['First harbor']));
     expect(reload.query()).toBeNull();
   });
+});
+
+async function renameTask(target: Locator, to: string) {
+  const drawing = target.element().closest('svg');
+  await target.dblClick({ position: { x: 4, y: 4 } });
+  await userEvent.keyboard(`${to}{Enter}`);
+  await expect
+    .element(page.getByText(to, { exact: true }))
+    .toSatisfy((label) => label.closest('svg') !== drawing);
+}
+
+test('a double click on a name in a Gantt chart renames its own task, inside a bar and beside one', async () => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(
+    fence(`gantt
+  section Planning
+  Approve the budget :2027-01-01, 3d
+  Build :2027-01-05, 60d`),
+    '.mermaid { width: 525px }',
+  );
+  await expect
+    .element(page.getByText('Build', { exact: true }))
+    .toHaveAttribute('class', expect.stringMatching(/\btaskText\b/));
+  await expect
+    .element(page.getByText('Approve the budget', { exact: true }))
+    .toHaveAttribute('class', expect.stringContaining('taskTextOutside'));
+  await renameTask(page.getByText('Build', { exact: true }), 'Paint');
+  await renameTask(page.getByText('Approve the budget', { exact: true }), 'Ask the council');
+  expect(markdown.serialize(editor.getJSON())).toContain(
+    'Ask the council :2027-01-01, 3d\n  Paint :2027-01-05, 60d',
+  );
+});
+
+test('a double click in a Gantt chart renames the task under it, whatever the order of the source', async () => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(
+    fence(`gantt
+  section Planning
+  Approve the budget :crit, 2027-03-01, 3d
+  Write brief :draft, 2027-02-10, 30d
+  Review :draft-text, 2027-01-20, 30d
+  section Building
+  Order parts :done, 2027-01-05, 40d
+  Review :active, site, 2027-01-01, 60d
+  Pack :box, 2027-02-20, 30d
+  Ship :box, 2027-01-10, 30d`),
+    '.mermaid { width: 845px }',
+  );
+  const name = (text: string) => page.getByText(text, { exact: true });
+  await expect.element(name('Order parts')).toBeVisible();
+  await renameTask(name('Order parts'), 'Order tiles');
+  await renameTask(name('Write brief'), 'Write report');
+  await renameTask(name('Approve the budget'), 'Ask the council');
+  await renameTask(name('Pack'), 'Wrap');
+  await renameTask(name('Ship'), 'Send');
+  await renameTask(name('Review').nth(1), 'Check draft');
+  const bar = editor.view.dom.querySelector('rect[id$="-draft-text"]');
+  if (!bar) throw new Error('Missing bar');
+  await renameTask(page.elementLocator(bar), 'Read draft');
+  expect(editor.view.dom.querySelector('rect.mw-selected')?.id).toMatch(/-draft-text$/);
+  expect(markdown.serialize(editor.getJSON())).toContain(`gantt
+  section Planning
+  Ask the council :crit, 2027-03-01, 3d
+  Write report :draft, 2027-02-10, 30d
+  Read draft :draft-text, 2027-01-20, 30d
+  section Building
+  Order tiles :done, 2027-01-05, 40d
+  Review :active, site, 2027-01-01, 60d
+  Wrap :box, 2027-02-20, 30d
+  Send :box, 2027-01-10, 30d`);
+});
+
+test('a double click opens no field on Gantt tasks that share both ID and name', async () => {
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(
+    fence(`gantt
+  Inspect :site, 2027-02-01, 30d
+  Inspect :site, 2027-01-01, 30d
+  Order parts :2027-01-10, 40d`),
+    '.mermaid { width: 845px }',
+  );
+  const field = () => editor.view.dom.querySelector('.mw-inplace-editor');
+  const twins = page.getByText('Inspect', { exact: true });
+  const other = page.getByText('Order parts', { exact: true });
+  await expect.element(other).toBeVisible();
+  for (const twin of [twins.first(), twins.nth(1)]) {
+    await twin.dblClick({ position: { x: 4, y: 4 } });
+    expect(field()).toBeNull();
+  }
+  await other.dblClick({ position: { x: 4, y: 4 } });
+  expect(field()?.textContent).toBe('Order parts');
 });
