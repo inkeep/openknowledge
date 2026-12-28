@@ -40,3 +40,31 @@ index c6e948a79d1bb85122b21d8ddd61a5a842ca2e8d..6957e1446e4cdaeffcf2ee6258b011e2
          });
      }
      async readRemoteBytes(start, endInclusive) {
+diff --git a/out/windowsExecutableCodeSignatureVerifier.js b/out/windowsExecutableCodeSignatureVerifier.js
+index c9a579eb3a7a21504ad89e663afc0f97399ac169..b367436fefe8e0fbe7513623b838881e114814cf 100644
+--- a/out/windowsExecutableCodeSignatureVerifier.js
++++ b/out/windowsExecutableCodeSignatureVerifier.js
+@@ -44,9 +44,12 @@ function verifySignature(publisherNames, unescapedTempUpdateFile, logger) {
+         // https://docs.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+         const tempUpdateFile = unescapedTempUpdateFile.replace(/'/g, "''");
+         logger.info(`Verifying signature ${tempUpdateFile}`);
+-        (0, child_process_1.execFile)(...preparePowerShellExec(`"Get-AuthenticodeSignature -LiteralPath '${tempUpdateFile}' | ConvertTo-Json -Compress"`, 20 * 1000), (error, stdout, stderr) => {
++        (0, child_process_1.execFile)(...preparePowerShellExec(`"Get-AuthenticodeSignature -LiteralPath '${tempUpdateFile}' | ConvertTo-Json -Compress"`, 3 * 60 * 1000), (error, stdout, stderr) => {
+             var _a;
+             try {
++                if (error != null && error.killed) {
++                    return reject(error);
++                }
+                 if (error != null || stderr) {
+                     handleError(logger, error, stderr, reject);
+                     resolve(null);
+@@ -125,6 +128,9 @@ function handleError(logger, error, stderr, reject) {
+         (0, child_process_1.execFileSync)(...preparePowerShellExec("ConvertTo-Json test", 10 * 1000));
+     }
+     catch (testError) {
++        if (testError.code === "ETIMEDOUT") {
++            return reject(testError);
++        }
+         logger.warn(`Cannot execute ConvertTo-Json: ${testError.message}. Ignoring signature validation due to unsupported powershell version. Please upgrade to powershell 3 or higher.`);
+         return;
+     }
