@@ -74,4 +74,5 @@ These show no row on purpose, so look in the log.
 2. For a new reason, extend `CLOUD_FOLDER_STUCK_REASONS` (`packages/core/src/desktop-bridge.ts`), `DEFAULT_OWNER` and `FAILURE_FIXTURES`.
    The type check and `failure-classes.test.ts` refuse a reason that lacks one of them.
 3. Say in the app and in the CLI what the person can do, in the two files named at the top. Never promise a local file for a download that didn't arrive.
+   Where the row has a detail, `folder-sync status` shows it as it is and skips `stuckReasonCopy`: add the reason to `stuckCodeCopy` too, and test `status` with the detail that `classifyFailure` gives.
 4. Add a line here only for what those words can't say.

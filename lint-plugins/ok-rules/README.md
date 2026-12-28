@@ -112,7 +112,7 @@ Retired names are only for recognizing or moving old data and reserving those na
 After pruning, the highest remaining `seq` can give the wrong document head.
 DocLog alone owns `doc_log_state`, head reads and inserts of updates and keyframes, including their chunks.
 Seed tests through DocLog unless the test needs a state it would refuse or one that predates it.
-Review any new helper exemption against the [log seeding allowlist](tests/no-doclog-bypass.uncached.test.mjs).
+A new log-seeding helper needs two entries, in the same order: its path excluded in [`scope.mjs`](scope.mjs) and listed in [`LOG_SEEDING_HELPERS`](tests/no-doclog-bypass.uncached.test.mjs).
 
 ### `path-conditional-map-driven-origin`
 
@@ -325,12 +325,11 @@ For a row with body text, signal status with a border and an icon or title becau
 Keep `left-1/2` paired with `-translate-x-1/2` for centering because the translation keeps pulling the same way in right-to-left layouts.
 `inset-x-*` already uses the inline axis.
 
-1. To clear a backlog file, replace directional margins `ml/mr` with `ms/me`, padding `pl/pr` with `ps/pe` and insets `left/right` with `start/end`.
-2. Then remove the file header and check the layout in a right-to-left locale.
+To clear a backlog file, do what its header says and check the layout in a right-to-left locale.
+Look at borders too: the rule doesn't report `border-l` or `border-r`, and they stay on their side.
 
 ### `no-raw-html-interactive-element`
 
-Before using a missing kit control, run `pnpm dlx shadcn@latest add <name>` from `packages/app`.
 For a field that should look like text until focus, use `PLAIN_FIELD_CLASS` with `Input` or `Textarea`.
 A hidden file picker or a control drawn by another library can require a raw tag.
 Explain that one tag with a [line directive](#suppression), never a file header.
@@ -395,10 +394,7 @@ Keep production loads deferred until render or an explicit preload.
 
 ### Playwright fixed waits
 
-Outside `packages/app/tests/stress`, a test that requires a particular duration may keep `waitForTimeout`.
-Put `// oxlint-disable-next-line eslint-js/no-restricted-syntax -- <why this duration>` immediately above that wait.
-The exception never applies to app stress tests.
-A delay to give the UI time to catch up can still expire under load.
+A delay that gives the UI time to catch up can still expire under load.
 See [the config rule's cases](../oxlint-config-bans.uncached.test.mjs).
 
 ### `playwright-prefer-to-have-count`
