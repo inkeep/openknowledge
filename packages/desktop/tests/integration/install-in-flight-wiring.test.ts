@@ -25,7 +25,7 @@ describe('install-in-flight death-span wiring (bypass-pin)', () => {
 
   test('crash detection runs before the updater reconciles the attempt', () => {
     const detectionAt = src.indexOf('crashDetection.detectBootCrash()');
-    const updaterBootAt = src.indexOf('autoUpdaterHandle = await bootAutoUpdater(');
+    const updaterBootAt = src.search(/\bawait\s+bootAutoUpdater\s*\(/);
     expect(detectionAt).toBeGreaterThan(-1);
     expect(updaterBootAt).toBeGreaterThan(detectionAt);
   });

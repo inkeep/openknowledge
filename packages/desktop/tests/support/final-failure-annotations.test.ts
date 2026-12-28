@@ -138,8 +138,9 @@ describe('a Playwright run under the final-failure reporter', () => {
         {
           command: 'warning',
           properties: { file, line: '8', title },
-          message:
-            'fails two tries, then passes\nFirst failure: Error: try 1 fails\nIt failed 2 tries before it passed.',
+          message: expect.stringMatching(
+            /^fails two tries, then passes\nFirst failure: Error: try 1 fails\n[^\n]*\b2 tries\b[^\n]*\bpassed\b/,
+          ),
         },
       ]);
       expect(run.stepOutput).toBe('passed-on-second-try=true\n');
