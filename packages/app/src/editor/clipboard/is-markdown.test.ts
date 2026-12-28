@@ -120,6 +120,16 @@ test.each([
     'two lists in a text, the second one going on',
     '1. Open the pump\n2. Wait\n\nThen look at the beds.\n\n4. Close the pump\n5. Go home',
   ],
+  [
+    'steps with steps set in below them',
+    '1. Open the pump\n   1. Turn the key\n   2. Wait\n2. Water the beds\n   1. Beans\n   2. Peas\n3. Close it',
+  ],
+  [
+    'a title and points, each with steps set in below it',
+    `## Beds\n\n${numbered(6, (n) => `- Bed ${n}\n   1. Open the pump.\n   2. Water it.`)}`,
+  ],
+  ['points with less room before some of them', '1. Open the pump\n  2. Wait\n3. Close it'],
+  ['two lists below a title each', '## Beds\n1. Beans\n2. Peas\n## Water\n1. Pump\n2. Hose'],
   ['a list whose numbers are all the same', '1. Open the pump\n1. Wait\n1. Close the pump'],
   [
     'a list and years in a fence',
@@ -189,6 +199,13 @@ test.each([
   ],
   ['three dates', '3. oktober: Kari\n25. desember: Ola\n26. desember: Nils'],
   ['the turn of a year', '30. Dezember: Ola\n31. Dezember: Nils\n1. Januar: Kari'],
+  [
+    'the turn of a year with a blank line in it',
+    '30. Dezember: Ola\n31. Dezember: Nils\n\n1. Januar: Kari',
+  ],
+  ['years marked behind the margin of the first', '1990. Beans\n  1993. Pump\n  1996. Well'],
+  ['dates set in below a point', '1. Holidays\n   1. Januar\n   6. Januar\n   25. Dezember'],
+  ['one year on each line', numbered(10, (n) => `2024. We planted bed ${n} with beans.`)],
   [
     'years that come up more than once, set in below a title',
     `## Garden\n\n${numbered(16, (n) => `  ${2000 + Math.floor(n / 2)}. We planted another bed of beans.`)}`,

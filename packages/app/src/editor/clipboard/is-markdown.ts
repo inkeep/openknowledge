@@ -41,7 +41,8 @@ const SIGNS_IN_TEXT = [
 ];
 const SECTION_TITLE_RE = /^#{2,6} .*\n[ \t]*$/m;
 const LIST_OR_TABLE_LINE_RE = /^[ \t]*(?:[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
-const NUMBERED_LINE_RE = /^ {0,3}(\d+)[.)] /;
+const LIST_ITEM_RE = /^([-*+]|(\d{1,9})[.)])(?:( {1,4})(?=\S)|\s|$)/;
+const TITLE_QUOTE_OR_RULE_RE = /^(?:#{1,6}(?:\s|$)|>|(?:[-*_]\s*){3,}$)/;
 const MARKER_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 const OPENS_TEXT_RE = /: [|>][-+]?$/;
 const SETTING_RE = /^[ \t]*[\w.-]+:(?:\s|$)/;
@@ -111,13 +112,28 @@ function wouldLoseIndentation(text: string): boolean {
 }
 
 function numberedLists(text: string): number[][] {
-  const lists: number[][] = [[]];
-  let above = '';
+  const lists: number[][] = [];
+  const open: { column: number; sign?: string; numbers: number[] }[] = [{ column: 0, numbers: [] }];
+  let isInParagraph = false;
   for (const line of text.split('\n')) {
-    const number = line.match(NUMBERED_LINE_RE)?.[1];
-    if (number !== undefined) lists.at(-1)?.push(Number(number));
-    else if (/^#{1,6} /.test(line) || (above === '' && /^\S/.test(line))) lists.push([]);
-    above = line;
+    const words = line.trimStart();
+    const depth = indentation(line);
+    const parent = open.findLast(({ column }) => column <= depth);
+    if (words === '' || !parent) {
+      isInParagraph = false;
+      continue;
+    }
+    const isBlock = TITLE_QUOTE_OR_RULE_RE.test(words);
+    const [, marker = '', number, space = ' '] = (!isBlock && words.match(LIST_ITEM_RE)) || [];
+    const endsParagraph =
+      isBlock || (marker !== '' && (parent !== open.at(-1) || !number || number === '1'));
+    if (isInParagraph && !endsParagraph) continue;
+    isInParagraph = !isBlock;
+    open.length = open.indexOf(parent) + 1;
+    const sign = marker.at(-1);
+    if (sign !== parent.sign) Object.assign(parent, { sign, numbers: [] });
+    if (number && parent.numbers.push(Number(number)) === 1) lists.push(parent.numbers);
+    if (marker) open.push({ column: depth + marker.length + space.length, numbers: [] });
   }
   return lists;
 }
@@ -126,7 +142,7 @@ function hasNumbersThatJump(text: string): boolean {
   return numberedLists(withoutFencedCode(text)).some(
     ([first = 0, ...rest]) =>
       rest.some((number, index) => number !== first + index + 1) &&
-      rest.some((number) => number !== first),
+      (first > 1 || rest.some((number) => number !== first)),
   );
 }
 
