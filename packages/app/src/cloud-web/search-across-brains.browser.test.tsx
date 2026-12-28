@@ -8,6 +8,7 @@ import {
 } from '@/components/command-palette-filters';
 import { MENTION_PAGES_SEARCH } from '@/components/command-palette-search';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { queryClient } from '@/lib/data/query-client';
 import type {
   SettingsApiBrainSeed,
   SettingsApiFilesSeed,
@@ -489,4 +490,88 @@ test('By tag over every brain counts a tag once, says when the list can be incom
   await input.fill('Roadmap');
   await row('Docs tagged #plan', 'Roadmap.md').click();
   await shownAt('/acme/archive/~/Roadmap.md');
+});
+
+async function openEmptySearch() {
+  const { fake } = await openAt('/acme');
+  const { input, row, note } = await openSearch('Search');
+  const searches = () => fake.requests.filter((r) => r.operation === 'brains.search').length;
+  const looksSettled = (looks: number) =>
+    expect
+      .poll(() =>
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .filter(({ queryKey }) => JSON.stringify(queryKey).includes('Glaciology'))
+          .map(({ state }) => state.dataUpdateCount + state.errorUpdateCount),
+      )
+      .toEqual([looks, looks]);
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
+  });
+  await input.fill('Glaciology');
+  await vi.advanceTimersByTimeAsync(500);
+  await expect.element(note('No matches.')).toBeVisible();
+  await looksSettled(1);
+  expect(searches()).toBe(2);
+  return { fake, row, note, searches, looksSettled };
+}
+
+test('an empty search across brains finds a new page after a look told to wait and a lost one, each one request for a brain', async () => {
+  const { fake, row, note, searches, looksSettled } = await openEmptySearch();
+  for (const failure of [
+    {
+      status: 503,
+      code: 'DERIVED_INDEX_UNAVAILABLE',
+      data: { retryAfterSeconds: 2 },
+      retryAfterSeconds: 2,
+    },
+    { answer: 'none', applied: false },
+  ] as const) {
+    fake.failNext('brains.search', failure);
+    fake.failNext('brains.search', failure);
+  }
+
+  await vi.advanceTimersByTimeAsync(6_000);
+  await looksSettled(2);
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(searches()).toBe(4);
+  expect(note('No matches.').query()).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(2_000);
+  await looksSettled(3);
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(searches()).toBe(6);
+  expect(note('No matches.').query()).not.toBeNull();
+
+  fake.files.get(WIKI.seed.brainId)?.documents.push({
+    id: crypto.randomUUID(),
+    path: 'Glaciology.md',
+    size: 0,
+    historyBytes: 0,
+  });
+  await vi.advanceTimersByTimeAsync(6_000);
+  await expect.element(row('Wiki', 'Glaciology.md')).toBeVisible();
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(searches()).toBe(8);
+});
+
+test('a search across brains that stays empty stops asking after its fourth look', async () => {
+  const { note, searches, looksSettled } = await openEmptySearch();
+  for (const [index, wait] of [6_000, 6_000, 18_000, 30_000].entries()) {
+    await vi.advanceTimersByTimeAsync(wait);
+    await looksSettled(index + 2);
+  }
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(searches()).toBe(10);
+  expect(note('No matches.').query()).not.toBeNull();
+});
+
+test('a later look across brains that finds search paused is the last one and leaves the empty answer', async () => {
+  const { fake, note, searches, looksSettled } = await openEmptySearch();
+  onTestFinished(fake.failEvery('brains.search', { status: 503, code: 'DERIVED_INDEX_PAUSED' }));
+  await vi.advanceTimersByTimeAsync(6_000);
+  await looksSettled(2);
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(searches()).toBe(4);
+  expect(note('No matches.').query()).not.toBeNull();
 });

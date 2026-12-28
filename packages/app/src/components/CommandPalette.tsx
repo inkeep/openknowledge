@@ -4,6 +4,7 @@ import { useOpenSettings } from '@/lib/use-settings-route';
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import type { CommentMentionCandidate } from '@inkeep/openknowledge-core/comments-api';
+import { parseBrainSkillBundleDoc } from '@inkeep/openknowledge-core/constants/cc1';
 import { isTextDocumentName } from '@inkeep/openknowledge-core/constants/upload';
 import type { HandoffTarget, InstallState } from '@inkeep/openknowledge-core/handoff';
 import { type BrainIdentity, brainKey } from '@inkeep/openknowledge-core/names';
@@ -94,6 +95,7 @@ import {
   COMMAND_PALETTE_SEARCH_WARMING_POLL_MS,
   classifyOmnibarSearchHint,
   documentEntryHash,
+  EMPTY_SEARCH_REFRESH_MS,
   fetchBrainSearchEntries,
   type OmnibarSearchHintMode,
   type PaletteSearchStatus,
@@ -167,6 +169,7 @@ import {
 import {
   BRAIN_SETUP_UNAVAILABLE_MESSAGE,
   cloudUnavailableOfflineCopy,
+  isCloudBrain,
 } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { shownLocalBrainName } from '@/lib/data/this-computer-brains';
@@ -188,6 +191,7 @@ import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { isPagePath } from '@/lib/listed-entry';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useNativeMenuSnapshot } from '@/lib/native-menu-snapshot';
+import { schedulePagePoll } from '@/lib/page-polling';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { revealEditor } from '@/lib/reveal-editor';
 import { physicalSide, useChatHistorySide } from '@/lib/sidebar-side-store';
@@ -662,11 +666,6 @@ function CommandPaletteBody({
       ...entry,
       name: shownLocalBrainName({ brainId: entry.brain.brainId, name: entry.name }),
     }));
-  const fallbackSearchResults =
-    trimmedDeferredQuery === '' || !searchesShownBrain
-      ? []
-      : searchWorkspaceEntries(workspaceEntries, trimmedDeferredQuery, 8);
-
   useLayoutEffect(() => {
     if (open) {
       inputRef.current?.focus({ preventScroll: true });
@@ -880,9 +879,11 @@ function CommandPaletteBody({
     let warmingSince: number | null = null;
     let unnamedWaits = 0;
     let brainIdPolls = 0;
+    let emptyLooks = 0;
     let activeController: AbortController | null = null;
     let timeoutTimer: number | undefined;
     let retryTimer: number | undefined;
+    let cancelLook: (() => void) | undefined;
     setSearchStatus((previous) => (previous === 'warming' ? 'warming' : 'loading'));
 
     const settle = (status: SearchStopStatus | 'error') => {
@@ -950,11 +951,28 @@ function CommandPaletteBody({
     };
     const stopWatchingConnection = subscribeCloudConnection(explainLostConnection);
 
+    const lookAgain = (serverWaitMs = 0) => {
+      const delayMs = EMPTY_SEARCH_REFRESH_MS[emptyLooks++];
+      if (delayMs === undefined) return;
+      const dueAt = Date.now() + Math.max(delayMs, serverWaitMs);
+      const lookWhenDue = () => {
+        const leftMs = dueAt - Date.now();
+        if (leftMs > 0) cancelLook = schedulePagePoll(lookWhenDue, leftMs);
+        else run();
+      };
+      lookWhenDue();
+    };
+
     function run() {
+      const foundNothingYet = emptyLooks > 0;
       const controller = new AbortController();
       activeController = controller;
       timeoutTimer = window.setTimeout(() => {
         controller.abort();
+        if (foundNothingYet) {
+          lookAgain();
+          return;
+        }
         unanswered = true;
         explainLostConnection();
         settleErrorOrRetry();
@@ -968,27 +986,30 @@ function CommandPaletteBody({
         },
       })
         .then(({ entries, truncated }) => {
+          if (controller.signal.aborted) return;
           window.clearTimeout(timeoutTimer);
-          if (cancelled) return;
           unanswered = false;
           setSearchOfflineError(null);
           setSearchServerOutdated(false);
           setSearchAnswer({ entries, truncated });
           setSearchStatus('success');
+          if (entries.length === 0 && isCloudBrain()) lookAgain(retryAfter);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           window.clearTimeout(timeoutTimer);
-          unanswered = false;
-          setSearchOfflineError(isCloudNetworkError(error) ? error : null);
-          if (error instanceof BrainApiUnavailableError) {
-            settleUnavailable(error);
-            return;
+          if (!foundNothingYet) {
+            unanswered = false;
+            setSearchOfflineError(isCloudNetworkError(error) ? error : null);
+            if (error instanceof BrainApiUnavailableError) {
+              settleUnavailable(error);
+              return;
+            }
           }
           const failure = classifyPublicApiError(error);
           const refused =
             failure.defined && failure.status === 400 ? readSearchRefused(failure.data) : undefined;
-          if (refused !== undefined) {
+          if (refused !== undefined && !foundNothingYet) {
             settle(searchRefusalHint(refused.reason));
             return;
           }
@@ -1004,6 +1025,11 @@ function CommandPaletteBody({
             reason: refusal?.reason ?? failure.kind,
             error,
           });
+          if (foundNothingYet) {
+            if (failure.source === 'transport' || serverWaitMs !== undefined)
+              lookAgain(serverWaitMs);
+            return;
+          }
           switch (refusal?.reason) {
             case 'index_building':
               keepWarming(serverWaitMs);
@@ -1032,6 +1058,7 @@ function CommandPaletteBody({
       stopWatchingConnection();
       window.clearTimeout(timeoutTimer);
       window.clearTimeout(retryTimer);
+      cancelLook?.();
       activeController?.abort();
     };
   }, [
@@ -1104,6 +1131,20 @@ function CommandPaletteBody({
     trimmedDeferredQuery === '' &&
     visibleRecents.length > 0;
   const wantsBrainResults = !inExclusiveMode && searchedBrains !== null && brainsQueryText !== '';
+  const searchStopped =
+    searchStopStatus(searchStatus) ??
+    (searchStatus === 'error' && !readsUnavailable ? 'failed' : undefined);
+  const fallbackEntries =
+    searchAvailable && !readsUnavailable && searchStopped === undefined
+      ? workspaceEntries.filter(
+          (entry) =>
+            entry.kind !== 'file' || parseBrainSkillBundleDoc(entry.path)?.kind !== 'skill',
+        )
+      : workspaceEntries;
+  const fallbackSearchResults =
+    trimmedDeferredQuery === '' || !searchesShownBrain
+      ? []
+      : searchWorkspaceEntries(fallbackEntries, trimmedDeferredQuery, 8);
   const visibleSearchResults = searchAvailable
     ? computeVisibleSearchResults({
         searchResults: searchAnswer.entries,
@@ -1126,9 +1167,6 @@ function CommandPaletteBody({
     searchStatus === 'loading' &&
     !showNavigation &&
     !showSearchPreparing;
-  const searchStopped =
-    searchStopStatus(searchStatus) ??
-    (searchStatus === 'error' && !readsUnavailable ? 'failed' : undefined);
   const hintSearchResults = searchStatus === 'warming' ? [] : visibleSearchResults;
   const searchHintMode =
     !searchAvailable || readsUnavailable || !searchesShownBrain

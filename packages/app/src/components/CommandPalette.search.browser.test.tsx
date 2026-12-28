@@ -16,6 +16,7 @@ import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { queryClient } from '@/lib/data/query-client';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { schedulePagePoll } from '@/lib/page-polling';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -33,6 +34,8 @@ const SEARCH_FAILURE =
   /^(Try again later\.|Search is unavailable|Search is still being prepared|Not available offline|This brain's server is older|Available when setup finishes)/;
 const originalUrl = window.location.href;
 let listing = pageListDouble();
+
+vi.mock(import('@/lib/page-polling'), { spy: true });
 
 vi.doMock('@/components/PageListContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PageListContext')>();
@@ -892,3 +895,186 @@ test('a search answer without an items list shows "Try again later.", not an emp
   expect(dialog.getByText(EMPTY_FOOTER).query()).toBeNull();
   expect(dialog.getByText(/^No matching commands\./).query()).toBeNull();
 });
+
+const EMPTY_SEARCH_WAITS = [6_000, 6_000, 18_000, 30_000];
+
+async function expectLooksArmed(count: number) {
+  await expect.poll(() => vi.mocked(schedulePagePoll).mock.calls.length).toBe(count);
+}
+
+test('an open search finds newly indexed text after a lost look and one told to wait, and stops at the match with a look left', async () => {
+  const match = { kind: 'document', path: 'Fieldwork.md', title: 'Fieldwork' };
+  const calls = stubBrainSearch((call) => {
+    if (call === 1) return Response.json({ items: [] });
+    if (call === 2) throw new TypeError('Failed to fetch');
+    if (call === 3) return indexBuilding({ reason: 'transient', retryAfterSeconds: 40 });
+    return Response.json({ items: [match] });
+  });
+  const dialog = await typeInPalette('glaciology');
+  await expect.element(dialog.getByText(EMPTY_FOOTER)).toBeVisible();
+
+  for (const look of [1, 2]) {
+    await expectLooksArmed(look);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await expect.poll(calls).toBe(look + 1);
+  }
+  await expectLooksArmed(3);
+  expect(dialog.getByText(EMPTY_FOOTER).query()).not.toBeNull();
+  expect(dialog.getByText(SEARCH_FAILURE).query()).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(18_000));
+  await vi.dynamicImportSettled();
+  expect(calls()).toBe(3);
+  await act(() => vi.advanceTimersByTimeAsync(22_000));
+  await expect.element(dialog.getByTestId('command-palette-nav-file-Fieldwork.md')).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await vi.dynamicImportSettled();
+  expect(dialog.getByTestId('command-palette-nav-file-Fieldwork.md').query()).not.toBeNull();
+  expect(calls()).toBe(4);
+});
+
+test('a search that finds nothing this app can show stops asking after about a minute', async () => {
+  const unknown = { kind: 'whiteboard', id: crypto.randomUUID(), path: 'Glaciology' };
+  const calls = stubBrainSearch((call) => Response.json({ items: call === 1 ? [unknown] : [] }));
+  const dialog = await typeInPalette('glaciology');
+  await expect.element(dialog.getByText(EMPTY_FOOTER)).toBeVisible();
+
+  for (const [index, wait] of EMPTY_SEARCH_WAITS.entries()) {
+    await expectLooksArmed(index + 1);
+    await act(() => vi.advanceTimersByTimeAsync(wait));
+    await expect.poll(calls).toBe(index + 2);
+  }
+  await act(() => vi.advanceTimersByTimeAsync(600_000));
+  expect(calls()).toBe(5);
+  expect(dialog.getByText(EMPTY_FOOTER).query()).not.toBeNull();
+});
+
+test.each([
+  { refusal: 'paused', answer: () => indexBuilding({ reason: 'index_paused' }) },
+  { refusal: 'switched off', answer: () => indexBuilding({ reason: 'disabled' }) },
+  {
+    refusal: 'refused',
+    answer: () =>
+      Response.json(
+        {
+          code: 'BAD_REQUEST',
+          message: 'The query is too broad',
+          data: { reason: 'work_cap', retryable: false },
+        },
+        { status: 400 },
+      ),
+  },
+])(
+  'a later look that finds search $refusal is the last one and leaves the empty answer',
+  async ({ answer }) => {
+    const log = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    const calls = stubBrainSearch((call) => (call === 1 ? Response.json({ items: [] }) : answer()));
+    const dialog = await typeInPalette('glaciology');
+    await expectLooksArmed(1);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await expect
+      .poll(() => log.mock.calls.map(([line]) => line))
+      .toContain('[command-palette-search] search failed');
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(calls()).toBe(2);
+    expect(dialog.getByText(EMPTY_FOOTER).query()).not.toBeNull();
+    expect(dialog.getByText(SEARCH_FAILURE).query()).toBeNull();
+  },
+);
+
+test('an empty search looks again on return to a hidden page once the look is due, and not before a wait the server named is over', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  onTestFinished(() => visibility.mockRestore());
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  };
+  const leaveAndReturn = async () => {
+    show('hidden');
+    show('visible');
+    await vi.dynamicImportSettled();
+  };
+  const log = vi.spyOn(console, 'debug').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const calls = stubBrainSearch((call) =>
+    call === 2
+      ? indexBuilding({ reason: 'transient', retryAfterSeconds: 60 })
+      : Response.json({ items: [] }),
+  );
+  await typeInPalette('glaciology');
+  await expectLooksArmed(1);
+  for (let visit = 0; visit < 4; visit += 1) await leaveAndReturn();
+  expect(calls()).toBe(1);
+  show('hidden');
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(calls()).toBe(1);
+  show('visible');
+  await expect.poll(calls).toBe(2);
+
+  await expect
+    .poll(() => log.mock.calls.map(([line]) => line))
+    .toContain('[command-palette-search] search failed');
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await leaveAndReturn();
+  expect(calls()).toBe(2);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await expect.poll(calls).toBe(3);
+});
+
+test('a new query replaces the pending refresh and closing cancels the next one', async () => {
+  const calls = stubBrainSearch(() =>
+    Response.json({ items: [] }, { headers: { 'Retry-After': '20' } }),
+  );
+  const dialog = await typeInPalette('tundra');
+  await expectLooksArmed(1);
+  await dialog.getByRole('combobox').fill('boreal');
+  await expectLooksArmed(2);
+  expect(calls()).toBe(2);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(dialog.getByText(EMPTY_FOOTER).query()).not.toBeNull();
+  expect(calls()).toBe(2);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await expectLooksArmed(3);
+  expect(calls()).toBe(3);
+  cleanup();
+  await vi.advanceTimersByTimeAsync(20_000);
+  await vi.dynamicImportSettled();
+  expect(calls()).toBe(3);
+});
+
+test('a skill main file stays out of pending search while its reference remains available', async () => {
+  const skill = '.openknowledge/skills/estuary/SKILL.md';
+  const reference = '.openknowledge/skills/estuary/references/tides.md';
+  listing = pageListDouble({ pages: new Set([skill, reference]) });
+  const reply = Promise.withResolvers<Response>();
+  onTestFinished(() => reply.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch(() => reply.promise);
+  const dialog = await typeInPalette('estuary');
+  await expect.poll(calls).toBe(1);
+  const main = dialog.getByTestId(`command-palette-nav-file-${skill}`);
+  await expect.element(dialog.getByTestId(`command-palette-nav-file-${reference}`)).toBeVisible();
+  expect.soft(main.query()).toBeNull();
+
+  reply.resolve(
+    Response.json({ items: [{ kind: 'document', path: reference, snippet: 'Tidal range' }] }),
+  );
+  await expect.element(dialog.getByText('Tidal range')).toBeVisible();
+  expect(main.query()).toBeNull();
+});
+
+test.each(['offline', 'disabled'])(
+  'a skill main file stays available when search is %s',
+  async (mode) => {
+    const skill = '.claude/skills/estuary/SKILL.md';
+    listing = pageListDouble({ pages: new Set([skill]) });
+    if (mode === 'disabled') setAdvertisedServerCapabilities({ search: { query: false } });
+    stubBrainSearch(() => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    const dialog = await typeInPalette('estuary');
+    if (mode === 'offline')
+      await expect.element(dialog.getByText(/^Not available offline/)).toBeVisible();
+    expect(dialog.getByTestId(`command-palette-nav-file-${skill}`).query()).not.toBeNull();
+  },
+);

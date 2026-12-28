@@ -61,6 +61,7 @@ interface BrainEntrySearchCorpus {
 export const EMPTY_QUERY_NAV_LIMIT = 20;
 const MATCH_QUERY_NAV_LIMIT = 50;
 export const API_SEARCH_LIMIT = 50;
+export const EMPTY_SEARCH_REFRESH_MS = [6_000, 6_000, 18_000, 30_000] as const;
 export const COMMAND_PALETTE_SEARCH_TIMEOUT_MS = 3000;
 export const COMMAND_PALETTE_SEARCH_WARMING_POLL_MS = 600;
 export const COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS = 20;

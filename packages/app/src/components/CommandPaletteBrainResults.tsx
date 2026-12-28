@@ -1,7 +1,8 @@
+import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQueries } from '@tanstack/react-query';
+import { type Query, useQueries } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HighlightedText } from '@/components/CommandPaletteHighlightedText';
@@ -25,6 +26,7 @@ import {
 import {
   API_SEARCH_LIMIT,
   type BrainSearchEntry,
+  EMPTY_SEARCH_REFRESH_MS,
   SEARCH_REFUSAL_MESSAGE,
   type SearchRefusalHint,
 } from '@/components/command-palette-search';
@@ -39,7 +41,22 @@ import { UserText } from '@/components/UserText';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { useCancelIdleReads } from '@/components/use-cancel-idle-reads';
 import { queryClient } from '@/lib/data/query-client';
+import { pollWhileActive } from '@/lib/page-polling';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+
+function canLookAgain(error: unknown): boolean {
+  return (
+    error === null ||
+    (error instanceof BrainSearchWaitError && error.serverWaitMs !== undefined) ||
+    classifyPublicApiError(error).source === 'transport'
+  );
+}
+
+const refreshEmptySearch = pollWhileActive(({ state }: Query<PaletteBrainPages>) =>
+  state.fetchStatus === 'idle' && state.data?.entries.length === 0 && canLookAgain(state.error)
+    ? (EMPTY_SEARCH_REFRESH_MS[state.dataUpdateCount + state.errorUpdateCount - 1] ?? false)
+    : false,
+);
 
 interface BrainAnswer {
   readonly data: PaletteBrainPages | undefined;
@@ -59,7 +76,7 @@ function summarizeAnswers(brains: readonly PaletteSearchBrain[], answers: readon
   for (const [index, brain] of brains.entries()) {
     const answer = answers[index];
     if (answer === undefined) continue;
-    if (answer.isError) {
+    if (answer.isError && answer.data === undefined) {
       if (answer.error instanceof BrainSearchRefusedError) refusal ??= answer.error.hint;
       else if (answer.error instanceof BrainSearchDisabledError) disabled += 1;
       else if (
@@ -129,9 +146,27 @@ export function CommandPaletteBrainResults({
   const filters = brainSearch.filters;
   const everyBrain = scopeName === null;
   const searchLimit = everyBrain ? PALETTE_BRAINS_SEARCH_PER_BRAIN : API_SEARCH_LIMIT;
+  const subject =
+    filter === undefined
+      ? `search\n${query}`
+      : `${filter.kind}\n${filter.kind === 'tag' ? filter.name : filter.userId}`;
+  const searchId = `${everyBrain ? 'all' : (brains[0]?.key ?? '')}\n${subject}`;
+  const [shown, setShown] = useState<{ searchId: string; keys: readonly string[] }>({
+    searchId,
+    keys: [],
+  });
+  const searchQuery = (brainKey: string, enabled: boolean) => {
+    const search = paletteBrainSearchQuery(brainSearch, brainKey, query, searchLimit, enabled);
+    return {
+      ...search,
+      refetchInterval: shown.keys.length === 0 ? refreshEmptySearch : (false as const),
+      retry: (failures: number, error: unknown) =>
+        queryClient.getQueryData(search.queryKey) === undefined && search.retry(failures, error),
+    };
+  };
   const pagesQuery = (brainKey: string, enabled: boolean) =>
     filter === undefined || filters === undefined
-      ? paletteBrainSearchQuery(brainSearch, brainKey, query, searchLimit, enabled)
+      ? searchQuery(brainKey, enabled)
       : paletteBrainFilterPagesQuery(filters, brainKey, filter, enabled);
   const searched = filter === undefined && query === '' ? [] : brains;
   const superseded = stale || closing;
@@ -155,15 +190,6 @@ export function CommandPaletteBrainResults({
     superseded,
   );
 
-  const subject =
-    filter === undefined
-      ? `search\n${query}`
-      : `${filter.kind}\n${filter.kind === 'tag' ? filter.name : filter.userId}`;
-  const searchId = `${everyBrain ? 'all' : (brains[0]?.key ?? '')}\n${subject}`;
-  const [shown, setShown] = useState<{ searchId: string; keys: readonly string[] }>({
-    searchId,
-    keys: [],
-  });
   const rows = mergeBrainResults(
     brains,
     found,
