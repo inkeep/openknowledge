@@ -1128,13 +1128,27 @@ export class CustodyStore {
   }
 
   captureFile(key: DocKey, relPath: string, bytes: Uint8Array, reason: string): void {
+    const hash = sha256Bytes(bytes);
+    if (this.#borrowed && reason === 'before-publication') {
+      const retained = this.#prep(`SELECT 1 FROM recovery_version
+        WHERE workspace_id = ? AND doc_id = ? AND rel_path = ? AND content_hash = ?
+          AND reason = ? AND bytes = ?`).get(
+        key.workspaceId,
+        key.docId,
+        relPath,
+        hash,
+        reason,
+        bytes,
+      );
+      if (retained !== undefined) return;
+    }
     this.#prep(`INSERT OR IGNORE INTO recovery_version
       (workspace_id, doc_id, rel_path, content_hash, bytes, reason, observed_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
       key.workspaceId,
       key.docId,
       relPath,
-      sha256Bytes(bytes),
+      hash,
       bytes,
       reason,
       Date.now(),

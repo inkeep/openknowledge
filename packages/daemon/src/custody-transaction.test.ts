@@ -76,6 +76,57 @@ test('canonical registry and custody commit on one connection and survive reopen
   });
 });
 
+test('only an exact retained pre-publication copy skips allocating a recovery ID', async () => {
+  const reason = 'before-publication';
+  const bytes = Uint8Array.of(0, 255);
+  const versions = async () => (await db.query('SELECT * FROM recovery_version ORDER BY id')).rows;
+  await db.transaction((tx) => {
+    const store = CustodyStore.fromTransaction(tx);
+    store.captureFile({ ...key, workspaceId: 'import:project' }, 'doc.md', bytes, reason);
+    store.captureFile({ ...key, docId: 'other' }, 'doc.md', bytes, reason);
+    store.captureFile(key, 'Doc.md', bytes, reason);
+    store.captureFile(key, 'doc.md', bytes, 'file-rename');
+    store.captureFile(key, 'doc.md', bytes, reason);
+    store.captureFile(key, 'doc.md', Uint8Array.of(1, 255), reason);
+  });
+  const retained = await versions();
+  expect(retained).toHaveLength(6);
+  db.close();
+  db = openNodeSqliteDb(join(directory, 'project.sqlite'));
+  await db.transaction((tx) => {
+    CustodyStore.fromTransaction(tx).captureFile(key, 'doc.md', bytes, reason);
+  });
+  expect(await versions()).toEqual(retained);
+  await db.transaction((tx) => {
+    const store = CustodyStore.fromTransaction(tx);
+    store.captureFile(key, 'next.md', bytes, reason);
+    tx.query('DELETE FROM recovery_version WHERE doc_id = ? AND rel_path = ?', [
+      key.docId,
+      'doc.md',
+    ]);
+    store.captureFile(key, 'doc.md', bytes, reason);
+  });
+  expect((await versions()).slice(-2)).toMatchObject([
+    { id: 7, rel_path: 'next.md' },
+    { id: 8, rel_path: 'doc.md', bytes: Buffer.from(bytes) },
+  ]);
+});
+
+test('a matching hash alone does not skip a recovery insert attempt', async () => {
+  const capture = (tx: BrainTransaction) =>
+    CustodyStore.fromTransaction(tx).captureFile(
+      key,
+      'doc.md',
+      Uint8Array.of(1),
+      'before-publication',
+    );
+  await db.transaction(capture);
+  await db.query('UPDATE recovery_version SET bytes = ?', [Uint8Array.of(2)]);
+  await db.query(`CREATE TRIGGER reject_capture BEFORE INSERT ON recovery_version
+    BEGIN SELECT RAISE(ABORT, 'capture refused'); END`);
+  await expect(db.transaction(capture)).rejects.toThrow('capture refused');
+});
+
 test.each(['replica', 'pending_op', 'doc_mapping', 'base_content'])(
   'failure writing %s rolls back the canonical mutation and every custody phase',
   async (table) => {
