@@ -842,6 +842,15 @@ describe('CommandPalette DOM behavior', () => {
     expect(waiting).toContain(message.closest('[role="status"]'));
   });
 
+  test('a missing symbol gives no advice about hidden files', async () => {
+    stubBrainSearch(() => jsonResponse(JSON.stringify({ items: [] }), { status: 200 }));
+    await renderPalette({ bridge: null });
+    await setQuery('🔴');
+    expect((await screen.findByTestId('command-palette-search-hint-empty')).textContent).toBe(
+      'No matches.',
+    );
+  });
+
   test('a search index still building after the warming budget says search is still being prepared', async () => {
     const advance = useFakeWarmingClock();
     const searchCalls = stubBrainSearch(() =>

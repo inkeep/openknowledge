@@ -32,6 +32,39 @@ describe('extractDocExcerpt', () => {
     expect(extractDocExcerpt(`> ${line}`)).toBe(line);
   });
 
+  test('shows what holds now where the page crosses out what held before', () => {
+    expect(extractDocExcerpt('Entry is ~~£10~~ £5 per family (~~cash~~ card).')).toBe(
+      'Entry is £5 per family (card).',
+    );
+    expect(extractDocExcerpt('~~Closed on Monday~~\n\nOpen every day.')).toBe('Open every day.');
+    expect(
+      extractDocExcerpt('## Entry ~~£10~~ £5\n\nPay ~~cash~~ by card.', { anchor: 'entry-10-5' }),
+    ).toBe('Entry £5 Pay by card.');
+  });
+
+  test('shows crossed-out words where the page has no others', () => {
+    expect(extractDocExcerpt('# Rota\n\n~~Closed on Monday~~\n\n~~Ask Ana~~')).toBe(
+      'Closed on Monday Ask Ana',
+    );
+  });
+
+  test.each([
+    'About ~5 minutes, or ~10 with a pram.',
+    'Between ~5 | 10~ and 20.',
+    'Entry is ~~£5 per family.',
+    'For ~20~25 people.',
+    'Type ~~ before and ~~ after the words.',
+    'Type ~~before ~~ or ~~ after~~ the words.',
+  ])('keeps the tildes that cross nothing out in %s', (line) => {
+    expect(extractDocExcerpt(line)).toBe(line);
+  });
+
+  test('says who speaks in a transcript', () => {
+    expect(extractDocExcerpt('<v Liv Reed>Keep the group cap at 18.</v>')).toBe(
+      '<v Liv Reed>Keep the group cap at 18.',
+    );
+  });
+
   test('takes a tag for words when its end stands only in code', () => {
     const md = [
       'Replace <name> and <id>, as `<id></id>` shows.',
@@ -52,6 +85,7 @@ describe('extractDocExcerpt', () => {
     expect(extractDocExcerpt('<u>Under</u>line and\n<b>bold\nwords</b><br>End')).toBe(
       'Underline and bold words End',
     );
+    expect(extractDocExcerpt('<sPan hidden>word</sPan>')).toBe('word');
     expect(
       extractDocExcerpt('<Note type="tip">Read <img src="a.png" width="9"> <Badge/> first.</Note>'),
     ).toBe('Read first.');

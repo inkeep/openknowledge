@@ -355,11 +355,13 @@ function SearchHintRow({
 }
 
 function SearchHint({
+  query,
   mode,
   inExclusiveMode,
   paletteModeKind,
   bridge,
 }: {
+  query: string;
   mode: PaletteHintMode;
   inExclusiveMode: boolean;
   paletteModeKind: 'normal' | 'tag-list' | 'tag-docs';
@@ -369,6 +371,8 @@ function SearchHint({
   const openFailed = useBrainOpenState().phase === 'failed';
   if (inExclusiveMode) return null;
   if (paletteModeKind !== 'normal') return null;
+  if (mode === 'empty' && !/[\p{L}\p{N}_]/u.test(query))
+    return <SearchHintRow mode={mode} hint={{ text: <Trans>No matches.</Trans> }} />;
   return <SearchHintRow mode={mode} hint={searchHintContent(mode, bridge, t, openFailed)} />;
 }
 
@@ -1929,6 +1933,7 @@ function CommandPaletteBody({
       ) : null}
 
       <SearchHint
+        query={trimmedDeferredQuery}
         mode={searchAvailable ? footerHintMode : 'files-and-commands'}
         inExclusiveMode={inExclusiveMode}
         paletteModeKind={paletteMode.kind}

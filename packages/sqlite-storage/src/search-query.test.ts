@@ -101,6 +101,47 @@ async function addFolders(folders: readonly (readonly [id: string, name: string]
     await db.query("INSERT INTO folders(folder_id,brain_id,name) VALUES(?,'p',?)", [id, name]);
 }
 
+test.each(['✅', '🔴', '→', '€', '🏳️‍🌈', '❤️'])(
+  'finds %s in names and page text with or without emoji presentation',
+  async (sign) => {
+    const plain = sign.replaceAll('\ufe0f', '');
+    const find = await brainWith({
+      pages: [
+        ['named', `Route ${plain}.md`],
+        ['named-as-typed', `Walk ${sign}.md`],
+        ['body', 'Log.md', `Arrival ${sign}`],
+        ['other', 'Notes.md', 'Arrival'],
+        ['deleted', 'Old.md', sign],
+        ['stale', 'Previous.md', sign],
+      ],
+    });
+    await db.query("UPDATE docs SET deleted_at=1 WHERE doc_id='deleted'");
+    await db.query("UPDATE docs SET current_epoch='next' WHERE doc_id='stale'");
+    for (const query of new Set([plain, sign])) {
+      expect((await find(query)).map((hit) => hit.id)).toEqual(['named', 'named-as-typed', 'body']);
+    }
+  },
+);
+
+test('a sign shows the words around it, however the page stores it', async () => {
+  const opening = 'Pack the tent and the stove. '.repeat(30);
+  await brainWith({
+    pages: [
+      ['typed', 'Typed.md', `${opening}March \u{1f3f3}\ufe0f\u200d\u{1f308} at noon`],
+      ['plain', 'Plain.md', `${opening}March \u{1f3f3}\u200d\u{1f308} at noon`],
+    ],
+  });
+  const { items } = await new SearchProjection(db, 'p').buildSearchResponse({
+    query: '\u{1f3f3}\ufe0f\u200d\u{1f308}',
+    intent: 'full_text',
+    ranking: 'navigation',
+    scopes: ['document', 'content'],
+    limit: 10,
+  });
+  expect(items).toHaveLength(2);
+  for (const { snippet } of items) expect(snippet).toMatch(/March .+ at noon$/);
+});
+
 test.each([
   ['เดินทาง', 'เขาเดินทางกลับบ้าน', 'เด นทาง', ['sentence', 'fragments']],
   ['ไป', 'เขาไปโรงเรียน', 'ไ ป', ['sentence']],
@@ -233,6 +274,10 @@ test('a word on more pages than one search may check is found, and excluded, ins
   await db.query(
     `${pages} INSERT INTO doc_md_chunks(doc_id,chunk_index,md_text,overlap) SELECT 'trip-'||i,0,'เขาเดินทางกลับบ้าน','' FROM pages`,
   );
+  await expect(find('✅')).rejects.toMatchObject({
+    reason: 'work_cap',
+    cost: { bodies: 'planned', chunkChecks: 8193 },
+  });
   expect
     .soft((await find('เดินทาง')).map((item) => item.id))
     .toEqual(['driven', ...Array.from({ length: 5 }, (_, page) => `trip-${10000 + page}`)]);

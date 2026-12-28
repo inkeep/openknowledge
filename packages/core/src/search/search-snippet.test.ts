@@ -89,6 +89,19 @@ describe('search snippets read as the page text', () => {
     expect(searchSnippetFromExcerpt('  \n ', 'riesling')).toBeUndefined();
   });
 
+  test('a field to fill in stays in the preview', () => {
+    expect(
+      searchSnippet('At the kiosk enter RTN-<order number>-UK and choose Print label.', 'kiosk'),
+    ).toBe('At the kiosk enter RTN-<order number>-UK and choose Print label.');
+  });
+
+  test('a transcript shows who said it', () => {
+    const transcript = '00:42 --> 00:45\n<v Liv Reed>Keep the cap at 18.</v>\n';
+    expect(searchSnippet(transcript, 'liv')).toBe(
+      '00:42 --> 00:45 <v Liv Reed>Keep the cap at 18.',
+    );
+  });
+
   test('the term is the first word of the query, without a page extension', () => {
     expect(searchSnippetTerm('  Riesling Notes.md ')).toBe('riesling');
     expect(searchSnippetTerm('c++')).toBe('c');

@@ -454,8 +454,9 @@ export function buildSearchQuery(
 } {
   // oxlint-disable-next-line ok/no-document-name-guess -- search ranks a query against the path without its extension; results carry the full path
   const input = params.query.trim().replace(/\.(?:md|mdx)$/i, '');
-  const query = input.toLowerCase();
-  if (Array.from(composeLetters(query)).length > SEARCH_QUERY_CHAR_LIMIT)
+  const symbols = !/[\p{L}\p{N}_]/u.test(input) && /[\p{S}\p{P}]/u.test(input);
+  const query = symbols ? input.replaceAll('\ufe0f', '') : input.toLowerCase();
+  if (Array.from(composeLetters(input.toLowerCase())).length > SEARCH_QUERY_CHAR_LIMIT)
     throw new SearchQueryBudgetError('length');
   const bindings: unknown[] = [];
   const bind = (value: unknown) => `json_extract($1,'$[${bindings.push(value) - 1}]')`;
@@ -497,6 +498,7 @@ export function buildSearchQuery(
     }
   )`;
   const replacements = nameReplacements(query);
+  if (symbols) replacements.push(['\ufe0f', '']);
   const searchedName: NameField = (row, column) =>
     replacements.length === 0 ? storedName(row, column) : `${row}.searched_${column}`;
   const catalog = `${catalogPaths}, ${nameCatalogSql(entries, replacements, rows)}`;
@@ -557,6 +559,7 @@ export function buildSearchQuery(
       }
       planned.push({ spellings, alternatives, index: termCount });
     }
+    if (symbols) planned.push({ spellings: [query], alternatives: [], index: ++termCount });
     plannedGroups.push({
       position: group,
       operator,
@@ -585,6 +588,7 @@ export function buildSearchQuery(
     return `coalesce(${places.join(',')},0)`;
   };
   const phraseChunksSql = () => {
+    if (symbols) return { whole: 'NULL', begun: 'NULL' };
     const first = (table: 'search_fts' | 'search_trigram', match: string) =>
       `min(chunk_id) FILTER (WHERE chunk_id IN (SELECT rowid FROM ${table} WHERE ${table} MATCH ${bind(match)}))`;
     const phrase = composeLetters(input).replaceAll('\0', ' ');
@@ -627,6 +631,17 @@ export function buildSearchQuery(
     `coalesce((SELECT sum(json_extract(t.value,'$[0]')) FROM ${lexicalTerms} t WHERE ${lexicalMatch(row)}),0)`;
   let cost: SearchCost = { ...shape, bodies: 'none' };
   if (body) {
+    if (symbols) {
+      const scan = lookInsideRuns(tx, brainId, [query]);
+      if (!scan)
+        throw new SearchQueryBudgetError('work_cap', {
+          ...shape,
+          bodies: 'planned',
+          broadTerms: 0,
+          chunkChecks: SEARCH_QUERY_CHUNK_CHECK_CAP + 1,
+        });
+      work = scan;
+    }
     const insideRuns = plannedTerms.flatMap((planned) =>
       (work.insideRuns ?? [])
         .filter((hit) => planned.spellings.includes(hit.term))
@@ -638,6 +653,7 @@ export function buildSearchQuery(
         : `json_each(${stage(insideRuns)}) t CROSS JOIN json_each(json_extract(t.value,'$[1]')) i JOIN doc_md_chunks k ON k.chunk_id=i.value`;
     const verified: VerifiedTerm[] = plannedGroups.flatMap((group) =>
       group.terms.flatMap((planned) => {
+        if (symbols) return [];
         if (
           work.insideRuns !== undefined &&
           (isShortDenseTerm(planned.spellings[0]) || DENSE_MARK.test(planned.spellings[0]))
@@ -763,6 +779,7 @@ export function buildSearchQuery(
     };
     charge(wide === undefined ? total : total - count(wide));
     const exactTerms = plannedTerms.flatMap((planned) => {
+      if (symbols) return [];
       const trigrams = wordTrigrams(planned.spellings);
       return trigrams?.exact ? [[termBit(planned), trigrams.match]] : [];
     });
@@ -940,7 +957,7 @@ export function buildSearchQuery(
           LIMIT 1)
         LIMIT 1)
       LIMIT 1)`;
-  const firstWord = searchSnippetTerm(params.query);
+  const firstWord = symbols ? query : searchSnippetTerm(params.query);
   const term =
     work.splitMarks && firstWord
       ? searchedWords(firstWord, true)
@@ -948,7 +965,8 @@ export function buildSearchQuery(
           .sort((a, b) => b.length - a.length)[0]
       : firstWord;
   const phrase = query.replace(/\s+/g, ' ');
-  const phrases = query === term ? [] : [...new Set([phrase, composeLetters(phrase)])];
+  const typedSign = symbols && input !== query ? [input] : [];
+  const phrases = query === term ? typedSign : [...new Set([phrase, composeLetters(phrase)])];
   if (term && /\p{Script=Myanmar}/u.test(term)) phrases.push(...myanmarSpellings(term));
   const sql = `${catalog},${ctes.join(',')} SELECT id,kind,
       path||path_suffix AS result_path,title,matched,
@@ -995,9 +1013,11 @@ function lookInsideRuns(
       .rows[0]?.n,
   );
   if (chunkChecks > SEARCH_QUERY_CHUNK_CHECK_CAP) return undefined;
-  const fields = terms.every((term) => UNCASED_DENSE_WORD.test(term))
-    ? 'c.md_text,c.overlap'
-    : 'lower(c.md_text) AS md_text,lower(c.overlap) AS overlap';
+  const fields = terms.every((term) => !/[\p{L}\p{N}_]/u.test(term))
+    ? "replace(c.md_text,char(65039),'') AS md_text,replace(c.overlap,char(65039),'') AS overlap"
+    : terms.every((term) => UNCASED_DENSE_WORD.test(term))
+      ? 'c.md_text,c.overlap'
+      : 'lower(c.md_text) AS md_text,lower(c.overlap) AS overlap';
   return {
     chunkChecks,
     insideRuns: tx.query<TermChunks>(

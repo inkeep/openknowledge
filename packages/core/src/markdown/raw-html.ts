@@ -177,6 +177,18 @@ export function isRawHtmlBlock(content: readonly RawHtmlInline[] = []): boolean 
   return name !== undefined && HTML_TAG_NAMES.has(name) && text.endsWith('>');
 }
 
+export function isHtmlTagName(name: string): boolean {
+  return HTML_TAG_NAMES.has(name.toLowerCase());
+}
+
+export function isTag(
+  [slash, name, rest]: readonly [slash: string, name: string, rest: string],
+  closedTags: ReadonlySet<string>,
+): boolean {
+  const saysWho = /^[a-z]/.test(name) && !isHtmlTagName(name) && rest.trim() !== '';
+  return slash !== '' || (closedTags.has(name) && !saysWho) || /=\s*["'{]|\/$/.test(rest);
+}
+
 export function replaceHtmlTags(text: string, replace: (tag: string) => string): string {
   return text.replace(HTML_TAG, (tag, name: string) =>
     HTML_TAG_NAMES.has(name) ? replace(tag) : tag,

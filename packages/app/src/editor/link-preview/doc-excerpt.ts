@@ -2,6 +2,8 @@ import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmat
 import { getWikiLinkText, parseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
+import { isTag } from '@inkeep/openknowledge-core/markdown/raw-html';
+import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import {
   findMarkdownHeading,
@@ -63,10 +65,15 @@ export function extractDocExcerpt(content: string, options: DocExcerptOptions = 
     (hasComments
       ? findShownHeading(markdown, page, anchor)
       : findHeadingForAnchor(page.headings, anchor, body));
-  const sectionLines = heading ? collectSection(lines, page, markup, heading, maxLines) : null;
-  const collected = sectionLines ?? collectDocHead(lines, page, markup, maxLines);
+  const excerpt = (reading: PageMarkup) =>
+    joinExcerpt(
+      heading
+        ? collectSection(lines, page, reading, heading, maxLines)
+        : collectDocHead(lines, page, reading, maxLines),
+      maxChars,
+    );
 
-  return joinExcerpt(collected, maxChars);
+  return excerpt({ ...markup, skipsStruckText: true }) || excerpt(markup);
 }
 
 export function bodyWithoutComments(markdown: string): string {
@@ -92,6 +99,7 @@ function stripCarriageReturn(line: string): string {
 interface PageMarkup {
   readonly tableRows: ReadonlySet<number>;
   readonly closedTags: ReadonlySet<string>;
+  readonly skipsStruckText?: boolean;
 }
 
 function cellCount(row: string): number {
@@ -212,10 +220,9 @@ function findHeadingForAnchor(
 function withoutTags(line: string, closedTags: ReadonlySet<string>): string {
   return line
     .replace(/<br\b[^>]*>/gi, ' ')
-    .replace(TAG_RE, (tag, slash: string, name: string, rest: string) => {
-      const isTag = slash || closedTags.has(name) || /=\s*["'{]|\/$/.test(rest);
-      return isTag ? '' : tag;
-    });
+    .replace(TAG_RE, (tag, slash: string, name: string, rest: string) =>
+      isTag([slash, name, rest], closedTags) ? '' : tag,
+    );
 }
 
 export function stripLineMarkup(
@@ -251,7 +258,11 @@ export function stripLineMarkup(
   line = line.replace(/___([^_]+)___/g, '$1');
   line = line.replace(/__([^_]+)__/g, '$1');
   line = line.replace(/(^|[^A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])/g, '$1$2');
-  line = line.replace(/~~([^~]+)~~/g, '$1');
+  line = cardText(
+    line
+      .split(/~~(?!\s)([^~]+)(?<!\s)~~/)
+      .map((part, nth) => (page.skipsStruckText && nth % 2 === 1 ? null : part)),
+  );
   line = line.replace(/<((?:https?|mailto):[^>]+|[^\s<>@]+@[^\s<>]+)>/g, '$1');
   line = withoutTags(line, page.closedTags);
   line = line.replace(/\\\|/g, '|');
