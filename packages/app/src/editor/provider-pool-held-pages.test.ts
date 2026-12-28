@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
@@ -15,12 +15,18 @@ import {
 import type { ClientPersistenceProvider, FullStateFlush } from './client-persistence';
 import { receiveNamedPageDraft } from './named-page-draft';
 import { ProviderPool, type ResumedHeldPage } from './provider-pool.test-helper';
-import { type RecoveredEdit, readRecoveredEdits, saveRecoveredEdit } from './recovered-edits';
-import { currentRecoveryFailure } from './recovery-failure';
-import { localBrainScope } from './stored-names.test-helper';
+import {
+  type RecoveredEdit,
+  type RecoveryScope,
+  readRecoveredEdits,
+  removeRecoveredEdit,
+  saveRecoveredEdit,
+} from './recovered-edits';
+import { currentRecoveryFailure, editsBeingKeptSettled } from './recovery-failure';
+import { cloudBrainScope, localBrainScope } from './stored-names.test-helper';
 
 const copyWrites = vi.hoisted(() => ({
-  held: false,
+  held: false as boolean | string,
   waiting: [] as Array<() => void>,
   failingSaves: 0,
   failingRemovals: 0,
@@ -35,7 +41,8 @@ vi.mock('./recovered-edits', async (importOriginal) => {
   return {
     ...actual,
     saveRecoveredEdit: async (...args: Parameters<typeof actual.saveRecoveredEdit>) => {
-      if (copyWrites.held && args[1].heldBy !== undefined)
+      const { held } = copyWrites;
+      if ((held === true || held === args[1].documentPath) && args[1].heldBy !== undefined)
         await new Promise<void>((resume) => copyWrites.waiting.push(resume));
       if (copyWrites.failingSaves > 0 && args[1].heldBy !== undefined) {
         copyWrites.failingSaves -= 1;
@@ -88,6 +95,16 @@ const HEALTHY: SyncFacts = {
 };
 
 const pools = new Set<ProviderPool>();
+
+beforeEach(async () => {
+  await editsBeingKeptSettled();
+  await waitUntil(
+    async () => (await heldPageCopyLocks()).length === 0,
+    'the pools of the test before to let go of their copies',
+  );
+  for (const { id } of await readRecoveredEdits(RECOVERY_SCOPE))
+    await removeRecoveredEdit(RECOVERY_SCOPE, id);
+});
 
 afterEach(() => {
   copyWrites.held = false;
@@ -144,8 +161,9 @@ function openHeldPage(pool: ProviderPool, documentPath: string, text: string): v
 
 async function recoveryCopiesOf(
   documentPath: string,
+  scope: RecoveryScope = RECOVERY_SCOPE,
 ): Promise<Array<Pick<RecoveredEdit, 'markdown' | 'reason'>>> {
-  return (await readRecoveredEdits(RECOVERY_SCOPE))
+  return (await readRecoveredEdits(scope))
     .filter((edit) => edit.documentPath === documentPath)
     .map(({ markdown, reason }) => ({ markdown, reason }));
 }
@@ -514,6 +532,49 @@ describe('the recovery copy of a new page a pool holds until it is created', () 
     expect(await heldPageCopyLocks()).toHaveLength(1);
   });
 
+  test.each([
+    { action: 'move', create: 'sending', keepsKey: false },
+    { action: 'new retry', create: 'sending', keepsKey: false },
+    { action: 'resumed retry', create: 'sending', keepsKey: true },
+    { action: 'answered retry', create: 'answered', keepsKey: true },
+  ] as const)(
+    'the copy on the device tells before a request after a $action whether it was answered and which key it repeats',
+    async ({ action, create, keepsKey }) => {
+      const pool = openPool();
+      const original = `untitled-${randomUUID()}`;
+      const path = action === 'move' ? `${original}-2` : original;
+      openHeldPage(pool, original, 'Still here');
+      const key = randomUUID();
+      const sentAt = Date.now() - 60_000;
+      vi.setSystemTime(sentAt);
+      const noted = pool.noteCreateKey(original, key);
+      vi.useRealTimers();
+      await noted;
+      if (action === 'move') {
+        pool.moveAwaitingCreate(original, path, () => pool.setActive(path));
+      } else {
+        pool.noteCreateRefused(original);
+        pool.beginCreateRetry(
+          original,
+          action === 'new retry' ? 'new' : action === 'resumed retry' ? 'resumed' : 'answered',
+        );
+      }
+      await pool.prepareForNavigation();
+
+      expect(await readRecoveredEdits(RECOVERY_SCOPE)).toContainEqual(
+        expect.objectContaining({
+          documentPath: path,
+          markdown: 'Still here\n',
+          resume: {
+            create,
+            idempotencyKey: keepsKey ? key : null,
+            keyFirstSentAt: keepsKey ? sentAt : null,
+          },
+        }),
+      );
+    },
+  );
+
   test('a create key whose copy fails to be written is reported and not counted as kept, and the next send writes it again', async () => {
     const pool = openPool();
     const documentPath = `untitled-${randomUUID()}`;
@@ -623,6 +684,220 @@ describe('the recovery copy of a new page a pool holds until it is created', () 
       'the copy to keep taking the text typed after the failed store',
     );
     expect(await heldCopyIds(documentPath)).toHaveLength(1);
+  });
+
+  test('undoing the last paragraph while the earlier copy is being removed keeps the final text on disposal', async () => {
+    const pool = openPool();
+    const documentPath = `untitled-${randomUUID()}`;
+    openHeldPage(pool, documentPath, 'Kept');
+    await pool.noteCreateKey(documentPath, randomUUID());
+    pool.releaseCreated(documentPath);
+    const fragment = heldDocument(pool, documentPath).getXmlFragment('default');
+    copyWrites.removalsHeld = true;
+    typeKeystrokes(fragment, 'Removed');
+    await waitUntil(() => copyWrites.removalsWaiting.length === 1, 'removal of the first copy');
+    fragment.delete(1, 1);
+    disposePool(pool);
+
+    await readRecoveredEdits(RECOVERY_SCOPE);
+    copyWrites.removalsHeld = false;
+    copyWrites.removalsWaiting.pop()?.();
+    await waitUntil(async () => (await heldPageCopyLocks()).length === 0, 'the final save');
+    expect(await recoveryCopiesOf(documentPath)).toEqual([
+      { markdown: 'Kept\n', reason: 'created-page-not-saved' },
+    ]);
+  });
+
+  test.each([
+    { closes: 'before the page is created' },
+    { closes: 'while the save is running' },
+    { closes: 'after the save failed on screen, with nothing typed since' },
+  ])(
+    'closing the tab $closes reports that the unsent new page is not saved on this device, until the page is opened again',
+    async ({ closes }) => {
+      const pool = openPool();
+      const documentPath = `untitled-${randomUUID()}`;
+      openHeldPage(pool, documentPath, 'Unsent');
+      pool.setActivityPaths(new Set([documentPath]));
+      await pool.noteCreateKey(documentPath, randomUUID());
+      const warnings = vi.spyOn(console, 'warn');
+      const saveFailed = () => reported(warnings, 'ok-pool-held-page-copy-failed', documentPath);
+      const type = (text: string) =>
+        typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), text);
+      copyWrites.failingSaves = Number.POSITIVE_INFINITY;
+      if (closes === 'before the page is created') pool.closeTab(documentPath);
+      copyWrites.held = closes === 'while the save is running';
+      pool.releaseCreated(documentPath);
+      type('More');
+      if (copyWrites.held)
+        await waitUntil(() => copyWrites.waiting.length === 1, 'the save to be on its way');
+      if (closes.startsWith('after')) {
+        await waitUntil(saveFailed, 'the save to fail on screen');
+        expect(currentRecoveryFailure()).toBeNull();
+      }
+      if (closes !== 'before the page is created') pool.closeTab(documentPath);
+      copyWrites.waiting.shift()?.();
+      await waitUntil(() => currentRecoveryFailure() !== null, 'the failed save to be reported');
+
+      copyWrites.failingSaves = 0;
+      copyWrites.held = false;
+      for (const resume of copyWrites.waiting.splice(0)) resume();
+      currentRecoveryFailure()?.keepAgain?.();
+      await waitUntil(() => currentRecoveryFailure() === null, 'the device save to succeed');
+      expect(await recoveryCopiesOf(documentPath)).toEqual([
+        { markdown: 'Unsent\n\nMore\n', reason: 'created-page-not-saved' },
+      ]);
+
+      pool.open(documentPath);
+      warnings.mockClear();
+      copyWrites.failingSaves = Number.POSITIVE_INFINITY;
+      type('Seen');
+      await waitUntil(saveFailed, 'the save to fail on screen again');
+      expect(currentRecoveryFailure()).toBeNull();
+    },
+  );
+
+  test('switching Cloud brains waits until the answered page is stored, before persistence attaches', async () => {
+    const pool = new ProviderPool(3, DUMMY_WS, {
+      accountId: 'writer',
+      storageNamespace: 'https://cloud.example.com/projects/notes',
+    });
+    pools.add(pool);
+    const documentPath = `untitled-${randomUUID()}`;
+    openHeldPage(pool, documentPath, 'Packing list');
+    await pool.noteCreateKey(documentPath, randomUUID());
+    pool.releaseCreated(documentPath);
+    typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), 'Tent');
+
+    copyWrites.failingSaves = Number.POSITIVE_INFINITY;
+    await expect(pool.prepareForNavigation()).rejects.toThrow('copy write failed');
+
+    copyWrites.failingSaves = 0;
+    await expect(pool.prepareForNavigation()).resolves.toBeUndefined();
+    expect(
+      await recoveryCopiesOf(documentPath, {
+        namespace: null,
+        storageScope: cloudBrainScope('writer'),
+      }),
+    ).toEqual([{ markdown: 'Packing list\n\nTent\n', reason: 'created-page-not-saved' }]);
+  });
+
+  test.each([
+    { first: 'is still being written', failingSaves: 0 },
+    { first: 'could not be written', failingSaves: 1 },
+  ])(
+    'an answered page whose first copy $first when its pool goes is offered as a recovery copy',
+    async ({ failingSaves }) => {
+      const pool = openPool();
+      const documentPath = `untitled-${randomUUID()}`;
+      pool.holdUntilCreated(documentPath);
+      pool.open(documentPath);
+      pool.setActive(documentPath);
+      await pool.noteCreateKey(documentPath, randomUUID());
+      const warnings = vi.spyOn(console, 'warn');
+      copyWrites.held = failingSaves === 0;
+      copyWrites.failingSaves = failingSaves;
+      typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), 'Only here');
+      await waitUntil(
+        () =>
+          copyWrites.waiting.length === 1 ||
+          reported(warnings, 'ok-pool-held-page-copy-failed', documentPath),
+        'the first copy to be on its way or to fail',
+      );
+      pool.releaseCreated(documentPath);
+      disposePool(pool);
+
+      await waitUntil(
+        () => offered.copies.some((copy) => copy.documentPath === documentPath),
+        'the closed pool to offer the text',
+      );
+      copyWrites.held = false;
+      copyWrites.waiting.pop()?.();
+      await waitUntil(
+        async () => (await heldPageCopyLocks()).length === 0,
+        'the closed pool to let go of the first copy',
+      );
+      expect(await heldCopyIds(documentPath)).toEqual([]);
+      expect(await recoveryCopiesOf(documentPath)).toEqual([
+        { markdown: 'Only here\n', reason: 'created-page-not-saved' },
+      ]);
+    },
+  );
+
+  test('the next pool resumes a page answered just before disposal with its key and last words', async () => {
+    const pool = openPool();
+    const documentPath = `untitled-${randomUUID()}`;
+    const key = randomUUID();
+    openHeldPage(pool, documentPath, 'First');
+    await pool.noteCreateKey(documentPath, key);
+    pool.releaseCreated(documentPath, randomUUID());
+    typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), 'Last');
+    disposePool(pool);
+
+    const next = openPool();
+    next.open(documentPath);
+    next.setActive(documentPath);
+    const resumed: ResumedHeldPage[] = [];
+    onTestFinished(
+      next.resumeHeldPages({
+        freeName: (name) => storedDocumentPath(`${name}-2`),
+        keyStillRemembered: () => true,
+        resumed: (page) => resumed.push(page),
+      }),
+    );
+    await waitUntil(
+      () => resumed.length > 0 || offered.copies.some((copy) => copy.documentPath === documentPath),
+      'the next pool to resume or offer recovery',
+    );
+    expect(resumed).toMatchObject([
+      { documentPath, createKey: { kind: 'answered', idempotencyKey: key } },
+    ]);
+    expect(heldDocument(next, documentPath).getXmlFragment('default').toString()).toBe(
+      '<paragraph>First</paragraph><paragraph>Last</paragraph>',
+    );
+    expect(next.getActivePath()).toBe(documentPath);
+  });
+
+  test('the next pool resumes a page whose copy is still being written when its pool closes', async () => {
+    const pool = openPool();
+    const documentPath = `untitled-${randomUUID()}`;
+    const key = randomUUID();
+    openHeldPage(pool, documentPath, 'First');
+    await waitUntil(async () => (await heldCopyIds(documentPath)).length === 1, 'the first copy');
+    const [lock] = await heldPageCopyLocks();
+    const writeWaits = (what: string) => waitUntil(() => copyWrites.waiting.length === 1, what);
+    copyWrites.held = documentPath;
+    typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), 'Last');
+    await writeWaits('the copy with the last words');
+    void pool.noteCreateKey(documentPath, key);
+    disposePool(pool);
+    copyWrites.waiting.shift()?.();
+    await writeWaits('the copy with the create key');
+    copyWrites.waiting.shift()?.();
+    await writeWaits('the closing copy');
+
+    const next = openPool();
+    const resumed: ResumedHeldPage[] = [];
+    onTestFinished(
+      next.resumeHeldPages({
+        freeName: (name) => storedDocumentPath(`${name}-2`),
+        keyStillRemembered: () => true,
+        resumed: (page) => resumed.push(page),
+      }),
+    );
+    await waitUntil(
+      async () =>
+        (await navigator.locks.query()).pending?.some(({ name }) => name === lock) === true,
+      'the next pool to wait for the page',
+    );
+    copyWrites.held = false;
+    copyWrites.waiting.shift()?.();
+    const thisPage = () => resumed.filter((page) => page.documentPath === documentPath);
+    await waitUntil(() => thisPage().length === 1, 'the next pool to resume the page');
+    expect(thisPage()).toMatchObject([{ createKey: { kind: 'resumed', idempotencyKey: key } }]);
+    expect(heldDocument(next, documentPath).getXmlFragment('default').toString()).toBe(
+      '<paragraph>First</paragraph><paragraph>Last</paragraph>',
+    );
   });
 
   test('a created page whose text has not reached the server, closed with its pool, leaves one recovery copy and none that would create it again', async () => {
@@ -772,10 +1047,11 @@ describe('a copy of a new page that a crashed window had already created', () =>
   });
 
   test.each(['sending', 'answered'] as const)(
-    'is offered as a recovery copy once its %s create key is forgotten',
+    'resumes only unanswered pages once the %s create key is forgotten',
     async (state) => {
       const documentPath = `untitled-${randomUUID()}`;
-      await keepCopyOfCreatedPage(documentPath, randomUUID(), state);
+      const key = randomUUID();
+      const firstSentAt = await keepCopyOfCreatedPage(documentPath, key, state);
       offered.copies.length = 0;
       const pool = openPool();
       const resumed: ResumedHeldPage[] = [];
@@ -794,6 +1070,16 @@ describe('a copy of a new page that a crashed window had already created', () =>
         'the next window to create the page again or offer its copy',
       );
 
+      if (state === 'sending') {
+        expect(resumed).toEqual([
+          { documentPath, createKey: { kind: 'resumed', idempotencyKey: key, firstSentAt } },
+        ]);
+        expect(heldDocument(pool, documentPath).getXmlFragment('default').toString()).toBe(
+          '<paragraph>Typed after it was created</paragraph>',
+        );
+        expect(offered.copies).toEqual([]);
+        return;
+      }
       expect(resumed).toEqual([]);
       expect(pool.documentPathsAwaitingCreate()).toEqual([]);
       expect(await recoveryCopiesOf(documentPath)).toEqual([

@@ -381,6 +381,7 @@ interface HeldPageCopies {
   writing: Promise<void>;
   queued: boolean;
   answered: boolean;
+  tabClosed: boolean;
   released: HeldPageResume | null;
   stale: readonly UnremovedCopy[];
   readonly lock: string;
@@ -409,6 +410,7 @@ function newHeldPageCopies(lock: string): HeldPageCopies {
     writing: Promise.resolve(),
     queued: false,
     answered: false,
+    tabClosed: false,
     released: null,
     stale: [],
     lock,
@@ -435,8 +437,7 @@ async function heldPageCopyLocks(): Promise<ReadonlySet<string>> {
 
 interface AwaitingCreate {
   readonly holdId: string;
-  create: 'sending' | 'refused';
-  tabClosed: boolean;
+  create: 'sending' | 'answered' | 'refused';
   createKey: { readonly key: string; readonly firstSentAt: number; durable: boolean } | null;
   readonly copies: HeldPageCopies;
 }
@@ -448,11 +449,17 @@ interface MovedPage {
 }
 
 function heldPageResume(held: AwaitingCreate): HeldPageResume | undefined {
-  if (held.create !== 'sending') return undefined;
-  const create = held.copies.answered ? 'answered' : 'sending';
+  if (held.create === 'refused') return undefined;
+  const create = held.copies.answered ? 'answered' : held.create;
   return held.createKey === null
     ? { create, idempotencyKey: null, keyFirstSentAt: null }
     : { create, idempotencyKey: held.createKey.key, keyFirstSentAt: held.createKey.firstSentAt };
+}
+
+function resumeAfterCreate(entry: PoolEntry, copies: HeldPageCopies): HeldPageResume | undefined {
+  return entry.persistence === null && copies.released?.idempotencyKey
+    ? copies.released
+    : undefined;
 }
 
 export type DraftChangedElsewhereHandler = (args: {
@@ -1852,8 +1859,10 @@ export class ProviderPool {
     const existing = this.entries.get(documentPath);
     if (existing) {
       if (!backgroundOnly) existing.backgroundOnly = false;
-      const held = this.pagesAwaitingCreate.get(documentPath);
-      if (held !== undefined && !backgroundOnly) held.tabClosed = false;
+      const copies =
+        this.pagesAwaitingCreate.get(documentPath)?.copies ??
+        this.copiesOfPagesBeingSaved.get(documentPath);
+      if (copies !== undefined && !backgroundOnly) copies.tabClosed = false;
       const previousAccessedAt = existing.lastAccessedAt;
       existing.lastAccessedAt = Date.now();
       this.touch(documentPath);
@@ -3616,8 +3625,15 @@ export class ProviderPool {
       this.abandonAwaitingCreate(documentPath, 'refused-tab-closed');
       return;
     }
-    if (held !== undefined) {
-      held.tabClosed = true;
+    const beingSaved = this.copiesOfPagesBeingSaved.get(documentPath);
+    const unsent =
+      held?.copies ??
+      (preserve && entry.persistence === null && this.hasPendingEdits(entry)
+        ? beingSaved
+        : undefined);
+    if (unsent !== undefined) {
+      unsent.tabClosed = true;
+      if (held === undefined) this.scheduleHeldPageCopy(unsent);
       if (this.activePath === documentPath) this.activePath = null;
       this.notify();
       return;
@@ -3629,7 +3645,6 @@ export class ProviderPool {
       forgetMovedArrivalPage(documentPath);
       this.pendingDocumentSync?.forgetDocument(documentPath);
     }
-    const beingSaved = this.copiesOfPagesBeingSaved.get(documentPath);
     this.copiesOfPagesBeingSaved.delete(documentPath);
 
     this.destroyEntry(
@@ -5034,7 +5049,6 @@ export class ProviderPool {
     this.pagesAwaitingCreate.set(documentPath, {
       holdId,
       create: 'sending',
-      tabClosed: false,
       createKey: null,
       copies: newHeldPageCopies(`${HELD_PAGE_COPY_LOCK_PREFIX}${holdId}`),
     });
@@ -5056,11 +5070,15 @@ export class ProviderPool {
     };
   }
 
+  heldPageTabClosed(documentPath: string): boolean {
+    return this.pagesAwaitingCreate.get(documentPath)?.copies.tabClosed === true;
+  }
+
   noteCreateRefused(documentPath: string, recovery?: { committed: boolean }): 'kept' | 'abandoned' {
     const held = this.pagesAwaitingCreate.get(documentPath);
     if (held === undefined) return 'abandoned';
     if (recovery?.committed) held.copies.answered = true;
-    if (held.tabClosed) {
+    if (held.copies.tabClosed) {
       this.abandonAwaitingCreate(documentPath, 'refused-after-tab-closed');
       return 'abandoned';
     }
@@ -5090,10 +5108,11 @@ export class ProviderPool {
     });
   }
 
-  beginCreateRetry(documentPath: string): boolean {
+  beginCreateRetry(documentPath: string, key: NewPageCreateKey['kind']): boolean {
     const held = this.pagesAwaitingCreate.get(documentPath);
     if (held?.create !== 'refused') return false;
-    held.create = 'sending';
+    held.create = key === 'answered' ? 'answered' : 'sending';
+    if (key === 'new') held.createKey = null;
     this.scheduleHeldPageCopy(held.copies);
     return true;
   }
@@ -5180,7 +5199,7 @@ export class ProviderPool {
     )
       return false;
     this.pagesAwaitingCreate.delete(fromDocumentPath);
-    this.pagesAwaitingCreate.set(toDocumentPath, { ...held });
+    this.pagesAwaitingCreate.set(toDocumentPath, { ...held, createKey: null });
     const from = this._entries.get(fromDocumentPath);
     if (from?.kind === 'active') {
       const moved = this.open(toDocumentPath);
@@ -5261,7 +5280,7 @@ export class ProviderPool {
           errorName: err instanceof Error ? err.name : 'non-error-throw',
           errorMessage: err instanceof Error ? err.message : String(err),
         });
-        if (copies.final === null && copies.released === null)
+        if (copies.final === null && (copies.released === null || copies.tabClosed))
           showRecoveryFailure(copies.lock, whileShown, async () => {
             await this.keepHoldTextOrReport(copies, whileShown);
           });
@@ -5474,7 +5493,9 @@ export class ProviderPool {
     const nameFree =
       !this.isAwaitingOrMovedPage(recordedPath) && !this.copiesOfPagesBeingSaved.has(recordedPath);
     const createKey =
-      nameFree && resume.idempotencyKey !== null && host.keyStillRemembered(resume.keyFirstSentAt)
+      nameFree &&
+      resume.idempotencyKey !== null &&
+      (resume.create === 'sending' || host.keyStillRemembered(resume.keyFirstSentAt))
         ? { key: resume.idempotencyKey, firstSentAt: resume.keyFirstSentAt, durable: true }
         : null;
     if ((resume.create === 'answered' || resume.idempotencyKey !== null) && createKey === null) {
@@ -5485,11 +5506,11 @@ export class ProviderPool {
     const documentPath = nameFree ? storedDocumentPath(recordedPath) : host.freeName(recordedPath);
     const shown = this.isShownInEditor(documentPath);
     const wasActive = this.activePath === documentPath;
+    copies.tabClosed = !shown;
     this.close(documentPath);
     this.pagesAwaitingCreate.set(documentPath, {
       holdId: copies.lock.slice(HELD_PAGE_COPY_LOCK_PREFIX.length),
       create: 'sending',
-      tabClosed: !shown,
       createKey,
       copies,
     });
@@ -5851,6 +5872,12 @@ export class ProviderPool {
       const persistence = entry.persistence;
       const pageDoc = entry.provider.document;
       if (persistence === null) {
+        const saving = this.copiesOfPagesBeingSaved.get(entry.documentPath);
+        if (saving !== undefined && resumeAfterCreate(entry, saving) !== undefined) {
+          checkedDeviceEntries.set(entry, saving);
+          await saveHeldPage(entry, saving);
+          return;
+        }
         if (this.hasPendingNavigationEdits(entry, originalHold)) {
           throw new Error('Pending edits do not have local persistence');
         }
@@ -5937,7 +5964,8 @@ export class ProviderPool {
           if (
             hold !== undefined &&
             (this.pagesAwaitingCreate.get(path)?.copies === hold ||
-              (homeDeparture === undefined && this.copiesOfPagesBeingSaved.get(path) === hold))
+              ((homeDeparture === undefined || resumeAfterCreate(entry, hold) !== undefined) &&
+                this.copiesOfPagesBeingSaved.get(path) === hold))
           ) {
             if (!hold.queued && waitedWrites.get(hold) === hold.writing) continue;
             if (equalFlat(beforeSave, Y.encodeStateAsUpdate(entry.provider.document))) continue;
@@ -5974,7 +6002,7 @@ export class ProviderPool {
         if (!this.hasPendingNavigationEdits(entry, hold)) continue;
         if (hold !== undefined && !this.pagesAwaitingCreate.has(entry.documentPath)) {
           if (
-            homeDeparture !== undefined ||
+            (homeDeparture !== undefined && resumeAfterCreate(entry, hold) === undefined) ||
             this.copiesOfPagesBeingSaved.get(entry.documentPath) !== hold
           )
             throw new Error('Page changed during navigation save');
@@ -6369,6 +6397,7 @@ export class ProviderPool {
     const beingSaved = new Map(this.copiesOfPagesBeingSaved);
     this.copiesOfPagesBeingSaved.clear();
     const holds = new Map(this.pagesAwaitingCreate);
+    for (const held of holds.values()) held.copies.released = heldPageResume(held) ?? null;
     this.pagesAwaitingCreate.clear();
     const movedAway = new Set(this.pagesMovedAway.keys());
     for (const { stopSharing } of this.pagesMovedAway.values()) stopSharing();
@@ -6388,7 +6417,12 @@ export class ProviderPool {
         held !== undefined
           ? { copies: held.copies, resume: heldPageResume(held) }
           : saving !== undefined
-            ? { copies: saving, resume: undefined }
+            ? {
+                copies: saving,
+                resume: resumableHeldPages(saving.kept).has(saving.lock)
+                  ? resumeAfterCreate(entry, saving)
+                  : undefined,
+              }
             : undefined,
         leftForHome,
       );
@@ -6588,7 +6622,11 @@ export class ProviderPool {
     const keep = (): Promise<void> => {
       if (keeping) return Promise.resolve();
       keeping = true;
-      return keepBeforeClosing().then(
+      const saved =
+        held?.resume === undefined
+          ? keepBeforeClosing()
+          : held.copies.writing.then(keepBeforeClosing, keepBeforeClosing);
+      return saved.then(
         (kept) => {
           keeping = false;
           finish();

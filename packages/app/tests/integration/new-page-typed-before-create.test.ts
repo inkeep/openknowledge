@@ -494,6 +494,32 @@ describe('a new page typed into before the server has created it', () => {
   );
 
   test(
+    'closing the tab just after creation still saves the text to disk',
+    async () => {
+      const server = await bootLocal();
+      const pool = await openPool(server);
+      const documentPath = `untitled-${randomUUID()}.md`;
+      pool.holdUntilCreated(documentPath);
+      pool.open(documentPath);
+      pool.setActive(documentPath);
+      typeKeystrokes(heldDocument(pool, documentPath).getXmlFragment('default'), 'Field notes');
+
+      const key = randomUUID();
+      await pool.noteCreateKey(documentPath, key);
+      const created = await createPageRequest(server.port, {
+        path: documentPath,
+        idempotencyKey: key,
+      });
+      expect(created.status).toBe(201);
+      pool.releaseCreated(documentPath);
+      pool.closeTab(documentPath);
+
+      expect(await diskContent(server, documentPath, ['Field notes'])).toBe('Field notes\n');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     'a page refused after its tab was closed is kept as a recovery copy and leaves the pending lists',
     async () => {
       const server = await bootLocal();
@@ -513,7 +539,7 @@ describe('a new page typed into before the server has created it', () => {
       expect(pool.has(documentPath)).toBe(false);
       expect(pool.documentPathsAwaitingCreate()).toEqual([]);
       expect(pool.documentPathsUncommitted()).not.toContain(documentPath);
-      expect(pool.beginCreateRetry(documentPath)).toBe(false);
+      expect(pool.beginCreateRetry(documentPath, 'new')).toBe(false);
       let kept: Awaited<ReturnType<typeof recoveryCopiesOf>> = [];
       await pollUntil(
         async () => {
@@ -1234,8 +1260,8 @@ describe('a new page typed into before the server has created it', () => {
     expect(pool.noteCreateRefused(documentPath)).toBe('kept');
 
     expect(pool.documentPathsAwaitingCreate()).toEqual([documentPath]);
-    expect(pool.beginCreateRetry(documentPath)).toBe(true);
-    expect(pool.beginCreateRetry(documentPath)).toBe(false);
+    expect(pool.beginCreateRetry(documentPath, 'new')).toBe(true);
+    expect(pool.beginCreateRetry(documentPath, 'new')).toBe(false);
   });
 
   test('a name a page is already open under cannot be held for a new page', async () => {
@@ -1319,14 +1345,15 @@ describe('a new page typed into before the server has created it', () => {
   );
 
   test.each(['the key expired', 'the name is held here'])(
-    'a sent create offers the draft after a crash without sending again when %s',
+    'a sent create keeps the draft after a crash when %s',
     async (reason) => {
       const server = await bootLocal();
       const crashed = await openPoolThatCrashes(server);
       const documentPath = `untitled-${randomUUID()}.md`;
       crashed.holdUntilCreated(documentPath);
       crashed.open(documentPath);
-      crashed.noteCreateKey(documentPath, randomUUID());
+      const key = randomUUID();
+      crashed.noteCreateKey(documentPath, key);
       typeKeystrokes(heldDocument(crashed, documentPath).getXmlFragment('default'), 'Old key');
       await pollUntil(
         async () => (await resumableCopiesOf(documentPath)).length === 1,
@@ -1353,6 +1380,22 @@ describe('a new page typed into before the server has created it', () => {
           resumed,
         }),
       );
+      if (reason === 'the key expired') {
+        await pollUntil(
+          () => resumed.mock.calls.length > 0,
+          10_000,
+          25,
+          'the unanswered page to resume',
+        );
+        expect(resumed).toHaveBeenCalledExactlyOnceWith({
+          documentPath,
+          createKey: { kind: 'resumed', idempotencyKey: key, firstSentAt: expect.any(Number) },
+        });
+        expect(
+          serializeFragment(heldDocument(next, documentPath).getXmlFragment('default')).trim(),
+        ).toBe('Old key');
+        return;
+      }
       await pollUntil(
         () => offered.copies.some((copy) => copy.documentPath === documentPath),
         10_000,
@@ -1364,11 +1407,9 @@ describe('a new page typed into before the server has created it', () => {
         markdown: 'Old key\n',
         reason: 'page-not-created',
       });
-      if (reason === 'the name is held here')
-        expect(
-          serializeFragment(heldDocument(next, documentPath).getXmlFragment('default')).trim(),
-        ).toBe('Typed here first');
-      else expect(next.documentPathsAwaitingCreate()).toEqual([]);
+      expect(
+        serializeFragment(heldDocument(next, documentPath).getXmlFragment('default')).trim(),
+      ).toBe('Typed here first');
     },
   );
 

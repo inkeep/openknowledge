@@ -66,6 +66,8 @@ export function newPageCreateAnswer(result: CreatePageResult): NewPageCreateAnsw
 
 export interface NewPageCreateHost {
   readonly signal: AbortSignal;
+  readonly offline: () => boolean;
+  readonly tabClosed: (path: DocumentPath) => boolean;
   readonly send: (
     path: DocumentPath,
     idempotencyKey: string,
@@ -81,7 +83,7 @@ export interface NewPageCreateHost {
   readonly refused: (
     path: DocumentPath,
     error: NewPageCreateRefusal,
-    retry?: () => Promise<boolean>,
+    retry?: { readonly key: NewPageCreateKey['kind']; readonly run: () => Promise<boolean> },
   ) => void;
   readonly waitToResend: (
     backoff: ConnectivityBackoff,
@@ -110,7 +112,7 @@ export async function createNewPage(
 ): Promise<boolean> {
   let sending = path;
   let key = startKey.kind === 'new' ? crypto.randomUUID() : startKey.idempotencyKey;
-  let mayHaveCreated = startKey.kind !== 'new';
+  let status = startKey.kind;
   let unconfirmedSends = 0;
   let sendsOfName = 0;
   const startedAt = Date.now();
@@ -129,10 +131,12 @@ export async function createNewPage(
   };
   const refuse = (error: NewPageCreateRefusal): false => {
     const refusedName = sending;
-    const retryKey: NewPageCreateKey = mayHaveCreated
-      ? { kind: 'resumed', idempotencyKey: key, firstSentAt }
-      : { kind: 'new' };
-    host.refused(refusedName, error, () => createNewPage(refusedName, host, retryKey));
+    const retryKey: NewPageCreateKey =
+      status === 'new' ? { kind: 'new' } : { kind: status, idempotencyKey: key, firstSentAt };
+    host.refused(refusedName, error, {
+      key: retryKey.kind,
+      run: () => createNewPage(refusedName, host, retryKey),
+    });
     return false;
   };
   const recover = (committed: boolean): false => {
@@ -154,20 +158,29 @@ export async function createNewPage(
     return false;
   };
   while (!host.signal.aborted) {
-    if (mayHaveCreated && !createKeyStillRemembered(firstSentAt))
-      return recover(startKey.kind === 'answered');
+    const remembered = createKeyStillRemembered(firstSentAt);
+    if (!remembered && status === 'answered') return recover(true);
+    if (host.offline()) {
+      await host.waitToResend(backoff, host.signal, 0);
+      continue;
+    }
+    if (!remembered) key = crypto.randomUUID();
+    if (!remembered || (sendsOfName === 0 && status === 'new')) firstSentAt = Date.now();
     sendsOfName += 1;
-    const answer = newPageCreateAnswer(await host.send(sending, key, mayHaveCreated));
+    const answer = newPageCreateAnswer(
+      await host.send(sending, key, remembered && status !== 'new'),
+    );
     if (host.signal.aborted) return stopped(answer.kind);
     switch (answer.kind) {
       case 'committed':
         return recover(true);
       case 'created':
         if (host.created(sending, answer.path, answer.documentId)) return true;
-        mayHaveCreated = true;
+        status = 'answered';
         return refuse({ kind: 'http', status: 409 });
       case 'unanswered': {
-        if (answer.cause === 'network' || answer.cause === 'unconfirmed') mayHaveCreated = true;
+        if (status === 'new' && (answer.cause === 'network' || answer.cause === 'unconfirmed'))
+          status = 'resumed';
         if (answer.cause === 'unconfirmed') {
           unconfirmedSends += 1;
           if (unconfirmedSends >= UNCONFIRMED_SENDS_BEFORE_PAUSING)
@@ -183,13 +196,20 @@ export async function createNewPage(
         break;
       }
       case 'name-taken': {
-        if (mayHaveCreated) {
-          if (startKey.kind === 'answered') return recover(true);
-          host.refused(sending, { kind: 'unconfirmed' }, async () => {
-            if (host.signal.aborted) return stopped(null);
-            if (!createKeyStillRemembered(firstSentAt) || !moveToFreeName()) return recover(false);
-            return createNewPage(sending, host);
-          });
+        if (status === 'answered') return recover(true);
+        if (status === 'resumed' && !host.tabClosed(sending)) {
+          host.refused(
+            sending,
+            { kind: 'unconfirmed' },
+            {
+              key: 'new',
+              run: async () => {
+                if (host.signal.aborted) return stopped(null);
+                if (!moveToFreeName()) return recover(false);
+                return createNewPage(sending, host);
+              },
+            },
+          );
           return false;
         }
         const takenName = sending;
@@ -200,8 +220,8 @@ export async function createNewPage(
           sends: sendsOfName,
           elapsedMs: Date.now() - startedAt,
         });
+        status = 'new';
         key = crypto.randomUUID();
-        firstSentAt = Date.now();
         sendsOfName = 0;
         backoff = newConnectivityBackoff();
         break;

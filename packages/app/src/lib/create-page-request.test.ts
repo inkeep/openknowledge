@@ -433,6 +433,8 @@ describe('a create sent again after its answer was lost', () => {
 
     const result = await createNewPage(storedDocumentPath('old.md'), {
       signal: new AbortController().signal,
+      offline: () => false,
+      tabClosed: () => false,
       send: (path, callerManagedKey, recovering) =>
         createPageRequest({ path }, undefined, { callerManagedKey, recovering }),
       freeName: () => expect.unreachable(),

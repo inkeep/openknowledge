@@ -31,6 +31,7 @@ import {
 import { notePageCreateRefused, notePageCreateSettled } from '@/lib/page-create-refusals';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
+import { offlineWithoutServer } from '@/lib/server-reachability';
 import { storageLimitRefusing } from '@/lib/workspace-storage-refusal';
 
 export function documentPathDir(documentPath: string): string {
@@ -60,7 +61,8 @@ export function poolForHeldPage(pool: ProviderPool | null | undefined): Provider
 }
 
 export function useHeldPageCreate() {
-  const { providerPool, remapTabIds } = useDocumentContext();
+  const { providerPool, remapTabIds, dropListedTabKey, retireOtherListedKey } =
+    useDocumentContext();
   const { pages, addPage } = usePageList();
   const pagesRef = useRef(pages);
   useEffect(() => {
@@ -88,6 +90,7 @@ export function useHeldPageCreate() {
     createKey: NewPageCreateKey,
     options: HeldPageCreateOptions = {},
   ): Promise<void> => {
+    dropListedTabKey(documentPath);
     const brainPath = getBrainScope().brainPath;
     const dir = documentPathDir(documentPath);
     const holdRow = (name: string) => holdPendingTreeCreate('file', name, { awaitingCreate: true });
@@ -137,9 +140,9 @@ export function useHeldPageCreate() {
       notePageCreateRefused(
         refusedPath,
         () => {
-          if (!pool.beginCreateRetry(refusedPath)) return Promise.resolve(false);
+          if (!pool.beginCreateRetry(refusedPath, retry.key)) return Promise.resolve(false);
           row = holdRow(refusedPath);
-          const attempt = retry();
+          const attempt = retry.run();
           options.retrying?.(attempt);
           return attempt;
         },
@@ -151,6 +154,8 @@ export function useHeldPageCreate() {
     const signal = AbortSignal.any([requestScope.signal, poolDisposed.signal]);
     const host: NewPageCreateHost = {
       signal,
+      offline: offlineWithoutServer,
+      tabClosed: (name) => pool.heldPageTabClosed(name),
       send: async (name, key, recovering) => {
         await pool.noteCreateKey(name, key);
         if (signal.aborted) return { ok: false, error: { kind: 'network', notSent: true } };
@@ -166,6 +171,7 @@ export function useHeldPageCreate() {
       created: (sentPath, createdPath, documentId) => {
         if (createdPath !== sentPath && !moveHeldPage(sentPath, createdPath)) return false;
         notePageCreateSettled(createdPath);
+        retireOtherListedKey(createdPath, documentId);
         pool.releaseCreated(createdPath, documentId);
         registerCreatedPage(createdPath, addPage);
         if (options.showCreated === undefined) {

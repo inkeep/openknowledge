@@ -77,6 +77,8 @@ function host(
     retries,
     host: {
       signal,
+      offline: () => false,
+      tabClosed: () => false,
       send: async (documentPath, key) => {
         events.push({ kind: 'sent', documentPath });
         keys.push(key);
@@ -101,7 +103,7 @@ function host(
           documentPath,
           status: error.kind === 'http' ? error.status : error.kind,
         });
-        if (retry) retries.push(retry);
+        if (retry) retries.push(retry.run);
       },
       waitToResend: async (_backoff, _signal, atLeastMs) => {
         events.push({ kind: 'waited', resends: waits++, atLeastMs });
@@ -124,8 +126,10 @@ describe('creating a new page whose tab is already open', () => {
   });
 
   test('a retry after a lost response and a real collision moves the draft to a free name', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const run = host([OFFLINE, TAKEN, created('untitled-2.md')]);
     expect(await createNewPage(UNTITLED, run.host)).toBe(false);
+    clock.mockReturnValue(601_000);
     expect(await run.retries[0]?.()).toBe(true);
     expect(run.events.slice(-3)).toEqual([
       { kind: 'renamed', from: 'untitled.md', to: 'untitled-2.md' },
@@ -135,13 +139,13 @@ describe('creating a new page whose tab is already open', () => {
     expect(run.keys[2]).not.toBe(run.keys[0]);
   });
 
-  test('a long outage cannot replay an expired create, even after a crash', async () => {
+  test('an unanswered create survives two expired keys after a crash', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(500_000);
-    const run = host([OFFLINE, created('untitled.md')]);
+    const run = host([OFFLINE, OFFLINE, BUSY, created('untitled.md')]);
     const delayed = {
       ...run.host,
       waitToResend: async () => {
-        clock.mockReturnValue(550_000);
+        clock.mockReturnValue(run.keys.length === 1 ? 550_000 : 1_090_000);
       },
     };
     expect(
@@ -150,18 +154,113 @@ describe('creating a new page whose tab is already open', () => {
         idempotencyKey: 'original',
         firstSentAt: 10_000,
       }),
-    ).toBe(false);
-    expect(run.keys).toEqual(['original']);
+    ).toBe(true);
+    const [original, second, third, repeated] = run.keys;
+    expect(original).toBe('original');
+    expect(second).not.toBe(original);
+    expect(third).not.toBe(second);
+    expect(repeated).toBe(third);
     expect(run.retries).toHaveLength(0);
   });
 
-  test('a manual retry cannot renew an expired key', async () => {
+  test('an hour without a connection sends nothing, and the first send after it can still be repeated', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const run = host([OFFLINE, created('untitled.md')]);
+    let waits = 0;
+    const travelling: NewPageCreateHost = {
+      ...run.host,
+      offline: () => waits < 3,
+      waitToResend: async () => {
+        waits += 1;
+        if (waits <= 3) clock.mockReturnValue(1_000 + waits * 1_200_000);
+      },
+    };
+
+    expect(await createNewPage(UNTITLED, travelling)).toBe(true);
+    expect(waits).toBe(4);
+
+    expect(run.events).toEqual([
+      { kind: 'sent', documentPath: 'untitled.md' },
+      { kind: 'sent', documentPath: 'untitled.md' },
+      { kind: 'created', sent: 'untitled.md', created: 'untitled.md' },
+    ]);
+    expect(run.keys[1]).toBe(run.keys[0]);
+  });
+
+  test.each([
+    ['a rate limit', RATE_LIMITED],
+    ['a busy server', BUSY],
+    ['an unsent request', NOT_SENT],
+  ] as const)('replaces the key after %s and a long gap', async (_, first) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const run = host([first, first, created('untitled.md')]);
+    const delayed = {
+      ...run.host,
+      waitToResend: async () => {
+        clock.mockReturnValue(Date.now() + 300_000);
+      },
+    };
+    expect(await createNewPage(UNTITLED, delayed)).toBe(true);
+    expect(run.keys[1]).toBe(run.keys[0]);
+    expect(run.keys[2]).not.toBe(run.keys[0]);
+  });
+
+  test('the first request with a fresh key cannot replay an earlier answer', async () => {
+    const run = host([created('untitled.md')]);
+    const send = vi.fn(run.host.send);
+    await createNewPage(
+      UNTITLED,
+      { ...run.host, send },
+      {
+        kind: 'resumed',
+        idempotencyKey: 'old',
+        firstSentAt: Date.now() - 600_000,
+      },
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith(UNTITLED, expect.any(String), false);
+  });
+
+  test('after a lost reply a closed tab saves under a free name without waiting for a click', async () => {
+    const run = host([TAKEN, created('untitled-2.md')]);
+    const closed = { ...run.host, tabClosed: () => true };
+    expect(
+      await createNewPage(UNTITLED, closed, {
+        kind: 'resumed',
+        idempotencyKey: 'old',
+        firstSentAt: Date.now() - 600_000,
+      }),
+    ).toBe(true);
+    expect(run.events.at(-1)).toEqual({
+      kind: 'created',
+      sent: 'untitled-2.md',
+      created: 'untitled-2.md',
+    });
+  });
+
+  test('after a lost reply an open tab asks before it takes a free name, also under a replaced key', async () => {
+    const run = host([TAKEN]);
+    expect(
+      await createNewPage(UNTITLED, run.host, {
+        kind: 'resumed',
+        idempotencyKey: 'old',
+        firstSentAt: Date.now() - 600_000,
+      }),
+    ).toBe(false);
+    expect(run.keys).not.toContain('old');
+    expect(run.events).toEqual([
+      { kind: 'sent', documentPath: 'untitled.md' },
+      { kind: 'refused', documentPath: 'untitled.md', status: 'unconfirmed' },
+    ]);
+    expect(run.retries).toHaveLength(1);
+  });
+
+  test('a manual retry after a long outage uses a new key', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const run = host([...Array<CreatePageResult>(5).fill(UNCONFIRMED), created('untitled.md')]);
     expect(await createNewPage(UNTITLED, run.host)).toBe(false);
     clock.mockReturnValue(601_000);
-    expect(await run.retries[0]?.()).toBe(false);
-    expect(run.keys).toHaveLength(5);
+    expect(await run.retries[0]?.()).toBe(true);
+    expect(run.keys[5]).not.toBe(run.keys[0]);
   });
 
   test.each([
@@ -321,6 +420,7 @@ describe('creating a new page whose tab is already open', () => {
   });
 
   test('retrying a created page the tab could not adopt asks for that same page', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const run = host(
       [created('elsewhere'), created('elsewhere')],
       undefined,
@@ -336,6 +436,9 @@ describe('creating a new page whose tab is already open', () => {
     ]);
     expect(await run.retries[0]?.()).toBe(false);
     expect(new Set(run.keys).size).toBe(1);
+    clock.mockReturnValue(601_000);
+    expect(await run.retries[1]?.()).toBe(false);
+    expect(run.keys).toHaveLength(2);
   });
 });
 

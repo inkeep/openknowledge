@@ -183,6 +183,21 @@ test('a save finishes when the first answer about a created page arrives while i
   expect((await copies())[0]?.heldState).toEqual(Y.encodeStateAsUpdate(entry.provider.document));
 });
 
+test('Home keeps an answered page before its local copy attaches', async () => {
+  const { pool, documentPath, source, copies } = newPage();
+  const home = homeNavigation(TEST_LOCAL_BRAIN_ID, { pool, leave: () => pool.dispose() });
+  source.insert(0, TYPED);
+  const key = randomUUID();
+  await pool.noteCreateKey(documentPath, key);
+  pool.releaseCreated(documentPath);
+
+  expect(await home.goHome()).toBe('Home');
+  await editsBeingKeptSettled();
+  expect(await copies()).toMatchObject([
+    { markdown: TYPED, resume: { create: 'answered', idempotencyKey: key } },
+  ]);
+});
+
 test('Home stores words typed after its save, in a new page that gets its copy on this device only then', async () => {
   const { pool, documentPath, entry, source, storedHere } = newPage();
   const home = homeNavigation(TEST_LOCAL_BRAIN_ID, { pool, leave: () => pool.dispose() });

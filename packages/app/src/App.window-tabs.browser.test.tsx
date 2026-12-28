@@ -1,6 +1,7 @@
 import { STORAGE_LIMIT_REACHED_MESSAGES } from '@inkeep/openknowledge-core/cloud-constants';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { FILE_TREE_TAG_NAME } from '@pierre/trees';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
@@ -16,6 +17,9 @@ import {
   assetTabId,
   docTabId,
   editorTabSessionItem,
+  listedTabItems,
+  readEditorTabSession,
+  tabItemKey,
   writeEditorTabSession,
 } from '@/editor/editor-tabs';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
@@ -35,13 +39,14 @@ import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { hashFromAssetPath, hashFromDocPath, hashFromThreadId } from '@/lib/doc-hash';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { rememberNewDocumentIntent, takeNewDocumentIntent } from '@/lib/new-doc-intent';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import { documentItem } from '@/test-utils/file-items.test-helper';
+import { documentItem, filePage } from '@/test-utils/file-items.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
 
@@ -124,6 +129,24 @@ function listingOf(
 
 let listing = listingOf([OPEN_PAGE]);
 const listingSubscribers = new Set<() => void>();
+
+function showListedDocuments(ids: Readonly<Record<string, string>>): void {
+  const pages = Object.keys(ids);
+  const items = listedTabItems(
+    pages.map((path) => ({ kind: 'document', path, documentPath: path, docId: ids[path] })),
+  );
+  act(() =>
+    showListing({
+      ...listingOf(pages),
+      documentIndex: documentIndexOf(new Set(pages.map(storedDocumentPath)), true, items),
+    }),
+  );
+  settingsApi?.replaceEveryAnswer(
+    'brains.files.list',
+    filePage(pages.map((path) => documentItem(path, { id: ids[path] }))),
+  );
+  emitDocumentsChanged(['files']);
+}
 
 function listPage(documentPath: string): void {
   if (listing.pages.has(documentPath)) return;
@@ -213,6 +236,7 @@ type ShownWindow = ReturnType<typeof useDocumentContext> & {
   readonly pendingRows: readonly string[];
 };
 let rendered: ShownWindow | null = null;
+let sidebarShown = false;
 
 function WindowUnderTest() {
   rendered = {
@@ -220,7 +244,7 @@ function WindowUnderTest() {
     unresolvedAddress: useUnresolvedPageAddress(),
     pendingRows: usePendingTreeCreates().map((row) => row.treePath),
   };
-  return null;
+  return sidebarShown ? <FileTree /> : null;
 }
 
 vi.doMock('@/components/EditorPane', async (importOriginal) => {
@@ -229,11 +253,27 @@ vi.doMock('@/components/EditorPane', async (importOriginal) => {
 });
 
 const { App } = await import('./App');
+const { FileTree } = await import('@/components/FileTree');
+await import('@/components/file-tree-listing-sources');
 const { installSettingsApi } = await import('@/lib/data/settings-api.test-helper');
 
 function shown(): ShownWindow {
   if (rendered === null) throw new Error('the window has not rendered');
   return rendered;
+}
+
+function sidebarRow(path: string): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const rows = document
+        .querySelector(FILE_TREE_TAG_NAME)
+        ?.shadowRoot?.querySelectorAll<HTMLElement>('[role="treeitem"]');
+      const found = [...(rows ?? [])].find((row) => row.dataset.itemPath === path);
+      if (found === undefined) throw new Error(`the sidebar shows no row for ${path}`);
+      return found;
+    },
+    { timeout: 10_000 },
+  );
 }
 
 function hasTab(documentPath: string): boolean {
@@ -312,19 +352,26 @@ function createdPaths(): string[] {
 }
 
 function heldCreate(index: number): Promise<HeldCreate> {
-  return waitFor(() => {
-    const held = creates[index];
-    if (held === undefined) throw new Error(`no create request number ${index + 1} was sent`);
-    return held;
-  });
+  return waitFor(
+    () => {
+      const held = creates[index];
+      if (held === undefined) throw new Error(`no create request number ${index + 1} was sent`);
+      return held;
+    },
+    { timeout: 10_000 },
+  );
 }
 
-function createdAs(path: string): Response {
-  return Response.json({ document: documentItem(path) }, { status: 201 });
+function createdAs(path: string, id = documentItem(path).id): Response {
+  return Response.json({ document: documentItem(path, { id }) }, { status: 201 });
 }
 
 function nameTaken(): Response {
   return publicApiError(409, 'CONFLICT', 'File already exists.', { reason: 'already_exists' });
+}
+
+function answerLost(): Response {
+  return publicApiError(504, 'GATEWAY_TIMEOUT', 'The server did not answer in time.');
 }
 
 function refused(): Response {
@@ -343,6 +390,7 @@ beforeEach(async () => {
   for (const edit of await readRecoveredEdits(RECOVERY_SCOPE))
     await removeRecoveredEdit(RECOVERY_SCOPE, edit.id);
   creates = [];
+  sidebarShown = false;
   answerEveryCreate = null;
   settingsApi = installSettingsApi({ brainSettings: { local: {} } });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -678,6 +726,88 @@ describe('a new page', () => {
     expect(shownText()).toContain('Typed while the list loads');
   });
 
+  test.each([
+    { person: 'stays in the draft', sidebar: false },
+    { person: 'comes back by its row in the sidebar to try again', sidebar: true },
+  ])(
+    'a draft keeps its numbered tab and the words typed next when the list shows who took its first name and the person $person',
+    async ({ sidebar }) => {
+      const open = 'page-a.md';
+      const taken = 'untitled.md';
+      const numbered = 'untitled-2.md';
+      const before = { [open]: documentItem(open).id };
+      const theirs = { ...before, [taken]: documentItem(taken).id };
+      sidebarShown = sidebar;
+      showListedDocuments(before);
+      goTo(`#/${open}`);
+      renderApp();
+      await shows(open);
+      if (sidebar) await sidebarRow(open);
+      pressNewFileShortcut();
+      await shows(taken);
+      writeText('Draft before the reply');
+      showListedDocuments(theirs);
+      let answered = 0;
+      if (sidebar) {
+        (await heldCreate(answered++)).answer(answerLost());
+        (await heldCreate(answered++)).answer(nameTaken());
+        await screen.findAllByRole('heading', { name: CREATE_FAILED }, { timeout: 10_000 });
+        window.location.hash = `#/${open}`;
+        await shows(open);
+        fireEvent.click(await sidebarRow(taken));
+        await shows(taken);
+        expect(shownText()).toContain('Draft before the reply');
+        await userEvent.click(
+          screen.getAllByRole('button', { name: 'Try again' })[0] as HTMLElement,
+        );
+      } else (await heldCreate(answered++)).answer(nameTaken());
+      await shows(numbered);
+      (await heldCreate(answered)).answer(createdAs(numbered));
+      await waitFor(() => expect(listing.pages.has(numbered)).toBe(true));
+      showListedDocuments({ ...theirs, [numbered]: documentItem(numbered).id });
+      expect(shown().activeTabId).toBe(docTabId(numbered));
+
+      writeText('Typed next');
+      const saved = shown().providerPool?.peek(numbered)?.provider?.document;
+      expect(shownDocument()).toBe(saved);
+      expect(shownText()).toMatch(/Draft before the reply.*Typed next/);
+    },
+  );
+
+  test('a draft keeps its tab when a page open in another tab is renamed to its name', async () => {
+    const theirPage = 'plan.md';
+    const taken = 'untitled.md';
+    const numbered = 'untitled-2.md';
+    const theirs = documentItem(theirPage).id;
+    const open = { 'page-a.md': documentItem('page-a.md').id };
+    const lastTab = docTabId(theirPage);
+    writeEditorTabSession(editorTabSessionItem(localBrainScope()), {
+      updatedAt: null,
+      focusedPaneId: 'pane-main',
+      panes: [
+        { id: 'pane-main', openTabs: [lastTab], pinnedTabIds: [], activeTabId: null, size: 100 },
+      ],
+    });
+    goTo('#/page-a.md');
+    showListedDocuments({ ...open, [theirPage]: theirs });
+    renderApp();
+    await shows('page-a.md');
+    expect(shown().openTabs).toContain(lastTab);
+    pressNewFileShortcut();
+    await shows(taken);
+    writeText('Draft before the reply');
+
+    showListedDocuments({ ...open, [taken]: theirs });
+    await waitFor(() => expect(hasTab(theirPage)).toBe(false));
+    (await heldCreate(0)).answer(nameTaken());
+    await shows(numbered);
+    (await heldCreate(1)).answer(createdAs(numbered));
+    await waitFor(() => expect(listing.pages.has(numbered)).toBe(true));
+    showListedDocuments({ ...open, [taken]: theirs, [numbered]: documentItem(numbered).id });
+    expect(shown().activeTabId).toBe(docTabId(numbered));
+    expect(shownText()).toContain('Draft before the reply');
+  });
+
   test('a name taken after the person left the new page leaves them where they went, and its pending row goes when the brain connection is rebuilt', async () => {
     renderApp();
     await shows(OPEN_PAGE);
@@ -869,20 +999,94 @@ describe('new pages a window was still creating when it crashed', () => {
   async function keepCopyOfCrashedWindow(
     documentPath: string,
     resume: RecoveredEdit['resume'],
-  ): Promise<void> {
+  ): Promise<string> {
+    const lock = `ok-held-page-copy:${crypto.randomUUID()}`;
     await saveRecoveredEdit(RECOVERY_SCOPE, {
       documentPath,
       branch: '_unknown_',
       markdown: `Kept text of ${documentPath}\n`,
       reason: 'page-not-created',
       editorKind: undefined,
-      heldBy: `ok-held-page-copy:${crypto.randomUUID()}`,
+      heldBy: lock,
       heldState: heldPageState(`Kept text of ${documentPath}`),
       ...(resume === undefined ? {} : { resume }),
     });
+    return lock;
   }
 
-  test('are created again while their key still holds, keeping their name when it is taken, and the expired and refused ones are offered as recovery copies', async () => {
+  test.each([
+    { colleague: 'keeps it', later: 'kept', listed: 'before the draft is created' },
+    { colleague: 'renames it', later: 'renamed', listed: 'before the draft is created' },
+    { colleague: 'renames it', later: 'renamed', listed: 'with the draft, before the answer' },
+    { colleague: 'renames it', later: 'renamed', listed: 'after the draft is created' },
+    { colleague: 'deletes it', later: 'deleted', listed: 'before the draft is created' },
+    { colleague: 'deletes it', later: 'deleted', listed: 'after the draft is created' },
+  ] as const)(
+    'a draft that comes back to a tab already tied to the page of a colleague stays in it when the colleague $colleague and the list shows that $listed',
+    async ({ later: fate, listed }) => {
+      const crash = crypto.randomUUID();
+      const openPage = 'page-a.md';
+      const first = `${crash}.md`;
+      const last = fate === 'kept' ? `${crash}-2.md` : first;
+      const theirs = documentItem(first).id;
+      const own = documentItem(`own ${last}`).id;
+      const open = { [openPage]: documentItem(openPage).id };
+      const later = { kept: first, renamed: 'plan.md', deleted: null }[fate];
+      const savedKeys = () =>
+        Object.keys(
+          readEditorTabSession(editorTabSessionItem(localBrainScope())).tabAddresses ?? {},
+        );
+      sidebarShown = true;
+      const theirPage = later === null ? {} : { [later]: theirs };
+      const lock = await keepCopyOfCrashedWindow(first, {
+        create: 'sending',
+        idempotencyKey: null,
+        keyFirstSentAt: null,
+      });
+      const granted = Promise.withResolvers<void>();
+      const tabTied = Promise.withResolvers<void>();
+      onTestFinished(() => tabTied.resolve());
+      void navigator.locks.request(lock, () => {
+        granted.resolve();
+        return tabTied.promise;
+      });
+      await granted.promise;
+      goTo(hashFromDocPath(storedDocumentPath(first)));
+      showListedDocuments({ ...open, [first]: theirs });
+      renderApp();
+      await shows(first);
+      await waitFor(() => expect(savedKeys()).toContain(tabItemKey(docTabId(first), theirs)));
+      window.location.hash = `#/${openPage}`;
+      await shows(openPage);
+      tabTied.resolve();
+      const create = await heldCreate(0);
+      expect(create.path).toBe(first);
+      await waitFor(() => expect(savedKeys()).not.toContain(tabItemKey(docTabId(first), theirs)));
+
+      fireEvent.click(await sidebarRow(first));
+      await shows(first);
+      if (listed === 'before the draft is created') showListedDocuments({ ...open, ...theirPage });
+      if (listed === 'with the draft, before the answer')
+        showListedDocuments({ ...open, ...theirPage, [last]: own });
+      expect(shown().openTabs).toEqual([docTabId(first), docTabId(openPage)]);
+      if (fate === 'kept') {
+        create.answer(nameTaken());
+        (await heldCreate(1)).answer(createdAs(last, own));
+      } else create.answer(createdAs(last, own));
+      await waitFor(() => expect(shown().providerPool?.documentPathsAwaitingCreate()).toEqual([]));
+      window.location.hash = `#/${openPage}`;
+      await shows(openPage);
+      showListedDocuments({ ...open, ...theirPage, [last]: own });
+
+      expect(shown().openTabs).toEqual([docTabId(last), docTabId(openPage)]);
+      await waitFor(() => expect(savedKeys()).toContain(tabItemKey(docTabId(last), own)));
+      window.location.hash = hashFromDocPath(storedDocumentPath(last));
+      await shows(last);
+      expect(shownText()).toContain(`Kept text of ${first}`);
+    },
+  );
+
+  test('resume with fresh keys for expired requests and offer only refused pages for recovery', async () => {
     const crash = crypto.randomUUID();
     const EXPIRED = `notes/${crash} a expired.md`;
     const NAMED = `notes/${crash} b named.md`;
@@ -911,9 +1115,10 @@ describe('new pages a window was still creating when it crashed', () => {
       idempotencyKey: null,
       keyFirstSentAt: null,
     });
+    const expiredKey = crypto.randomUUID();
     await keepCopyOfCrashedWindow(EXPIRED, {
       create: 'sending',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: expiredKey,
       keyFirstSentAt: Date.now() - 20 * 60_000,
     });
     await keepCopyOfCrashedWindow(REFUSED, undefined);
@@ -921,13 +1126,13 @@ describe('new pages a window was still creating when it crashed', () => {
 
     const app = renderApp();
 
-    await waitFor(() => expect(createdPaths().toSorted()).toEqual([NAMED, SENT]), {
+    await waitFor(() => expect(createdPaths().toSorted()).toEqual([EXPIRED, NAMED, SENT]), {
       timeout: 10_000,
     });
-    await waitFor(() => expect(offered()).toEqual([EXPIRED, REFUSED]));
+    await waitFor(() => expect(offered()).toEqual([REFUSED]));
     await waitFor(() => expect(shown().activeTabId).toBe(docTabId(SENT)));
     await waitFor(() => expect(shownText()).toContain(`Kept text of ${SENT}`));
-    expect(shown().pendingRows.toSorted()).toEqual([NAMED, SENT]);
+    expect(shown().pendingRows.toSorted()).toEqual([EXPIRED, NAMED, SENT]);
 
     const resumed = (path: string) => {
       const create = creates.find((sent) => sent.path === path);
@@ -936,17 +1141,22 @@ describe('new pages a window was still creating when it crashed', () => {
     };
     expect(resumed(SENT).key).toBe(key);
     resumed(SENT).answer(Response.json({ document: sentDocument }, { status: 201 }));
+    expect(resumed(EXPIRED).key).toEqual(expect.any(String));
+    expect(resumed(EXPIRED).key).not.toBe(expiredKey);
+    resumed(EXPIRED).answer(nameTaken());
+    const numbered = await heldCreate(3);
+    expect(numbered.path).toBe(`notes/${crash} a expired-2.md`);
+    numbered.answer(createdAs(numbered.path));
     resumed(NAMED).answer(nameTaken());
-    expect((await heldCreate(2)).path).toBe(`notes/${crash} b named-2.md`);
+    expect((await heldCreate(4)).path).toBe(`notes/${crash} b named-2.md`);
     await waitFor(() => expect(shown().pendingRows).toEqual([`notes/${crash} b named-2.md`]));
     expect(shownText()).toContain(`Kept text of ${SENT}`);
-    expect(creates).toHaveLength(3);
-    expect(offered()).toEqual([EXPIRED, REFUSED]);
+    expect(creates).toHaveLength(5);
+    expect(offered()).toEqual([REFUSED]);
     const kept = await readRecoveredEdits(RECOVERY_SCOPE);
-    for (const documentPath of [EXPIRED, REFUSED])
-      expect(kept).toContainEqual(
-        expect.objectContaining({ documentPath, markdown: `Kept text of ${documentPath}\n` }),
-      );
+    expect(kept).toContainEqual(
+      expect.objectContaining({ documentPath: REFUSED, markdown: `Kept text of ${REFUSED}\n` }),
+    );
 
     app.unmount();
     await waitFor(() =>

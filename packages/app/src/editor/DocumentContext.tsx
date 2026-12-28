@@ -312,6 +312,8 @@ export interface DocumentContextValue {
   reopenClosedTab: () => void;
   closeTabs: (tabIds: readonly string[], options?: CloseTabsOptions) => void;
   remapTabIds: (remap: (tabId: string) => string | null, options?: RemapTabOptions) => void;
+  dropListedTabKey: (documentPath: string) => void;
+  retireOtherListedKey: (documentPath: string, createdDocumentId: string) => void;
   getCommittedWorkspace: () => EditorWorkspaceState;
   getFocusedRoute: () => string;
   documentViewOf: (documentPath: string) => DocumentView;
@@ -1138,14 +1140,26 @@ export function DocumentProvider({
     studioPathsRef.current = carried;
   }
 
+  function awaitsCreate(address: string): boolean {
+    return brainPoolRef.current?.documentPathsAwaitingCreate().includes(address) === true;
+  }
+
   function listedTabKey(address: string) {
     const key = listingRef.current?.byAddress.get(address);
-    return key === retiredListingKeysRef.current.get(address) ? undefined : key;
+    if (key === undefined || key === retiredListingKeysRef.current.get(address)) return undefined;
+    return awaitsCreate(address) ? undefined : key;
   }
 
   function retireListedKey(address: string, key: string) {
     if (listingRef.current?.byAddress.get(address) === key)
       retiredListingKeysRef.current.set(address, key);
+  }
+
+  function retireOtherListedKey(documentPath: string, createdDocumentId: string) {
+    const address = docTabId(documentPath);
+    const key = listingRef.current?.byAddress.get(address);
+    if (key !== undefined && key !== tabItemKey(address, createdDocumentId))
+      retireListedKey(address, key);
   }
 
   function commitWorkspace(
@@ -1212,6 +1226,13 @@ export function DocumentProvider({
       fileTreeOpenFocus: nextFileTreeOpenFocus,
     }));
     syncPoolToWorkspace(normalized, updateHash, hashWrite);
+  }
+
+  function dropListedTabKey(documentPath: string) {
+    const keys = new Map(keysRef.current);
+    if (!keys.delete(docTabId(documentPath))) return;
+    keysRef.current = keys;
+    commitWorkspace(workspaceRef.current);
   }
 
   function updatePaneState(
@@ -1585,7 +1606,11 @@ export function DocumentProvider({
     for (const [address, key] of keysRef.current) {
       const next = remap(address);
       if (next !== address) retireListedKey(address, key);
-      if (next !== null && parseEditorTabId(next).kind === parseEditorTabId(address).kind)
+      if (
+        next !== null &&
+        parseEditorTabId(next).kind === parseEditorTabId(address).kind &&
+        !awaitsCreate(next)
+      )
         movedKeys.set(next, key);
     }
     for (const [address, key] of movedKeys)
@@ -2227,7 +2252,9 @@ export function DocumentProvider({
     const nextTabId = tabIdForNavigationTarget(target);
     if (!nextTabId) return;
     const selectedKey =
-      options.itemId === undefined ? undefined : tabItemKey(nextTabId, options.itemId);
+      options.itemId === undefined || awaitsCreate(nextTabId)
+        ? undefined
+        : tabItemKey(nextTabId, options.itemId);
     const currentKey = keysRef.current.get(nextTabId);
     if (
       selectedKey !== undefined &&
@@ -2747,6 +2774,8 @@ export function DocumentProvider({
     },
     closeTabs: closeTabsAcrossPanes,
     remapTabIds,
+    dropListedTabKey,
+    retireOtherListedKey,
     getCommittedWorkspace: () => workspaceRef.current,
     getFocusedRoute: () => paneRoute(focusedVisiblePane(), studioPathsRef.current),
     documentViewOf: (documentPath: string) =>
