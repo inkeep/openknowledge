@@ -6578,10 +6578,30 @@ export class SyncCoordinator {
     return { entities, excluded };
   }
 
+  #withVanishedPages(dirty: DirtySet): DirtySet {
+    if (dirty.kind !== 'hints') return dirty;
+    const hints = [...dirty.hints];
+    for (const key of this.#custody.listPublicationAbsenceKeys(this.#workspaceId)) {
+      const mapping = this.#custody.readMapping(key);
+      if (mapping !== null && this.#fileGone(mapping.relPath))
+        hints.push({ scope: 'path', relPath: mapping.relPath });
+    }
+    return { kind: 'hints', hints };
+  }
+
+  #fileGone(relPath: string): boolean {
+    try {
+      lstatSync(join(this.#boundFolder, relPath));
+      return false;
+    } catch (error) {
+      return isMissingEntry(error);
+    }
+  }
+
   #changesDecidedElsewhere(key: DocKey, documentPath: string): boolean {
     return (
       this.#custody.readPublication(key) !== null ||
-      this.#custody.hasPublicationAbsence(key) ||
+      (this.#custody.hasPublicationAbsence(key) && !this.#fileGone(documentPath)) ||
       this.#custody.readConflicts(key).length > 0 ||
       this.#conflictOpen(key.docId, documentPath)
     );
@@ -6596,7 +6616,7 @@ export class SyncCoordinator {
   }
 
   async #observeSettled(dirty: DirtySet): Promise<SettledObservation> {
-    const observation = await this.#observeFolder(dirty);
+    const observation = await this.#observeFolder(this.#withVanishedPages(dirty));
     if (!this.#gate.replacementRestorePending) return observation;
     const missing = observation.local.filter((entry) => entry.kind === 'absent');
     return {
@@ -7044,10 +7064,7 @@ export class SyncCoordinator {
     const mapping = this.#custody.findMappingByPath(this.#workspaceId, restore.path);
     if (mapping === null) return false;
     const key: DocKey = { workspaceId: this.#workspaceId, docId: mapping.docId };
-    return (
-      this.#custody.readRecoveryEpisode(key)?.outcome === 'identity-uncertain' ||
-      this.#custody.readPublicationAbsence(key) !== null
-    );
+    return this.#custody.readRecoveryEpisode(key)?.outcome === 'identity-uncertain';
   }
 
   #captureRejected(removal: RevertRemoval, bytes: Uint8Array): void {
