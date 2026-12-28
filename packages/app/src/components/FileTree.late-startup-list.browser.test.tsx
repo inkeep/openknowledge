@@ -73,12 +73,13 @@ async function focusClosedFolder() {
   return folder;
 }
 
-test('the folder in use keeps the arrow keys when the late file list moves the window from its saved tab to the page it was opened for', async () => {
+test('the saved page stays unselected and the folder keeps the arrow keys as the linked page opens', async () => {
   restoreTab('saved.md');
   const arrive = await openBeforeTheWholeListArrives('start.md');
-  await expect.element(shownPage('saved.md')).toBeVisible();
-  await expect.element(row('saved.md')).toHaveAttribute('aria-selected', 'true');
   const folder = await focusClosedFolder();
+  await expect.element(row('saved.md')).toHaveAttribute('aria-selected', 'false');
+  await expect.element(page.getByRole('status', { name: 'Loading document' })).toBeVisible();
+  await expect.element(shownPage('saved.md')).not.toBeInTheDocument();
   await expect.element(row('start.md')).toHaveAttribute('aria-selected', 'false');
 
   arrive();

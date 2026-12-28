@@ -22,7 +22,7 @@ import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
-import { hashFromAssetPath, hashFromFolderPath } from '@/lib/doc-hash';
+import { hashFromAssetPath, hashFromFolderPath, hashFromThreadId } from '@/lib/doc-hash';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
@@ -818,6 +818,7 @@ describe('DocumentContext tab close force contract', () => {
     'desktop close-active-tab-or-window closes a %s window, which shows one page and no tabs, instead of emptying it',
     async (windowKind) => {
       seedActiveOtherTabSession();
+      window.location.hash = '#/First.md';
       const stub = makeEditorBridgeStub(
         persistedTabSession(
           [OTHER_TAB_ID],
@@ -2362,6 +2363,90 @@ describe('DocumentContext tab restore', () => {
       expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
     });
   });
+
+  test.each([
+    { hash: '#/photos/logo.png', tabId: assetTabId('photos/logo.png'), restore: 'initially' },
+    { hash: '#/Project%20notes', tabId: folderTabId('Project notes'), restore: 'initially' },
+    { hash: '#/photos/logo.png', tabId: assetTabId('photos/logo.png'), restore: 'on connection' },
+    { hash: '#/Project%20notes', tabId: folderTabId('Project notes'), restore: 'on connection' },
+  ])(
+    'opening $hash keeps the matching tab restored $restore selected before the list arrives',
+    async ({ hash, tabId, restore }) => {
+      function saveTab() {
+        window.localStorage.setItem(
+          TAB_SESSION_NAME,
+          JSON.stringify(persistedTabSession([tabId], [], tabId, null)),
+        );
+      }
+      if (restore === 'initially') saveTab();
+      window.location.hash = hash;
+      const { result, rerender } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+      if (restore === 'on connection') {
+        saveTab();
+        mockCollabUrl = 'ws://localhost:1/collab';
+        rerender();
+        await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+      }
+      expect(result.current.activeTabId).toBe(tabId);
+    },
+  );
+
+  test.each([
+    {
+      hash: '#/First.md#heading',
+      target: { kind: 'doc', target: 'First.md', documentPath: 'First.md' },
+      tabId: docTabId('First.md'),
+    },
+    {
+      hash: hashFromFolderPath('Project notes'),
+      target: { kind: 'folder', target: 'Project notes', folderPath: 'Project notes' },
+      tabId: folderTabId('Project notes'),
+    },
+    {
+      hash: hashFromThreadId('thread-1'),
+      target: { kind: 'doc', target: 'First.md', documentPath: 'First.md' },
+      tabId: docTabId('First.md'),
+    },
+    {
+      hash: '#/Slow.md',
+      target: { kind: 'doc', target: 'First.md', documentPath: 'First.md' },
+      tabId: docTabId('First.md'),
+    },
+  ] as const)(
+    'opening $hash leaves the saved page unselected and unopened until $target.target opens, and Close Tab leaves the saved tabs',
+    async ({ hash, target, tabId }) => {
+      seedActiveOtherTabSession();
+      window.location.hash = hash;
+      const { result, rerender } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+      const selection = () => result.current.panes.map((pane) => pane.activeTabId);
+      const initial = selection();
+
+      mockCollabUrl = 'ws://localhost:1/collab';
+      rerender();
+      await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+      const restored = selection();
+      const opened = result.current.poolEntries.map((entry) => entry.documentPath);
+      act(() => emitLocalMenuAction('close-active-tab-or-window'));
+      const { openTabs } = result.current;
+      const address = window.location.hash;
+
+      listDocuments([PINNED_TAB_ID, OTHER_TAB_ID, 'First.md']);
+      act(() =>
+        result.current.openTargetTransition(target, {
+          deliberate: false,
+          preserveActiveTarget: true,
+        }),
+      );
+      expect({ initial, restored, opened, openTabs, address, selected: selection() }).toEqual({
+        initial: [null],
+        restored: [null],
+        opened: [],
+        openTabs: [PINNED_TAB_ID, OTHER_TAB_ID],
+        address: hash,
+        selected: [tabId],
+      });
+    },
+  );
 
   test('the page an address opens as the window starts joins the saved tabs as a preview, in front', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';

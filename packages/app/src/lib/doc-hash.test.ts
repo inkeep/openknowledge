@@ -117,6 +117,7 @@ describe('hashNamesDocumentOrFolder', () => {
     '#/notes/',
     '#/__skill__/global/run-tests',
     '#/__skills__/.claude/skills/triage/SKILL.md',
+    '#/?thread=thread-1',
   ])('%s names a document or a folder', (hash) => {
     expect(hashNamesDocumentOrFolder(hash)).toBe(true);
   });

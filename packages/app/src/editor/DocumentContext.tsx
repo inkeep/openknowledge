@@ -36,7 +36,7 @@ import {
   machineSkillOpen,
   skillFileNavigationTarget,
 } from '@/components/navigation-targets';
-import { newPagePathAt } from '@/components/page-address';
+import { newPagePathAt, pageNameAtAddress } from '@/components/page-address';
 import { consumePrewarmClick } from '@/components/prewarm-correlation';
 import { readCloudConflict, subscribeCloudConflicts } from '@/hooks/use-conflicts';
 import { currentRoute, settingsAddressShown } from '@/lib/app-route';
@@ -73,6 +73,7 @@ import {
   replaceHashWithoutNavigation,
   skillFileFromHash,
   skillPreviewFromHash,
+  threadIdFromHash,
 } from '@/lib/doc-hash';
 import { emitDocumentsChanged, isSkillRelocating } from '@/lib/documents-events';
 import { deepActiveElement, focusIsDropped, focusShownPage } from '@/lib/focus-return';
@@ -101,6 +102,7 @@ import {
   shouldSuppressTabSessionRestore,
 } from '@/lib/tab-session-restore-suppression';
 import { toast, toastId } from '@/lib/toast';
+import { useUnresolvedPageAddress } from '@/lib/unresolved-page-address';
 import { type CollabUrlError, useCollabUrl } from '@/lib/use-collab-url';
 import { editorMenuWithheld } from '@/lib/view-menu-state-store';
 import { noteWorkspaceHashWrite } from '@/lib/workspace-hash-writes';
@@ -596,6 +598,27 @@ function readInitialEditorWorkspace(): KeyedWorkspace {
   return keyWorkspace(hydrateRestoredWorkspace(addressedSession(session)), keys);
 }
 
+function matchesOpeningTab(pane: EditorPaneState, tabId: string | null): boolean {
+  if (tabId === null || pane.activeTabId === tabId) return true;
+  const target = pane.activeTarget;
+  return (
+    (target?.kind === 'asset' && target.assetPath === tabId) ||
+    (target?.kind === 'folder' && target.folderPath === tabId)
+  );
+}
+
+function whileOpeningTab(
+  workspace: EditorWorkspaceState,
+  tabId: string | null,
+): EditorWorkspaceState {
+  if (matchesOpeningTab(focusedPane(workspace), tabId)) return workspace;
+  return updateEditorPane(workspace, workspace.focusedPaneId, (pane) => ({
+    ...pane,
+    activeTabId: null,
+    activeTarget: null,
+  }));
+}
+
 function providerPathForPane(pane: EditorPaneState): string | null {
   if (!pane.activeTarget || pane.activeTarget.kind === 'large-file') return null;
   return documentPathForNavigationTarget(pane.activeTarget);
@@ -783,6 +806,16 @@ export function DocumentProvider({
     fileTreeOpenFocus: null,
   }));
   const workspace = addressedWorkspace(keyed);
+  const [openingTabId, setOpeningTabId] = useState(() => {
+    if (readOnlyDocument !== undefined) return null;
+    const route = currentRoute();
+    if (threadIdFromHash(route) !== null) return route;
+    const index = currentDocumentIndex();
+    const path = docPathFromHash(route);
+    if (path === null) return tabIdFromHash(route, index);
+    return index.authoritative ? pageNameAtAddress(route, index) : docTabId(path);
+  });
+  const openingTabIdRef = useRef(openingTabId);
   const keyedRef = useRef(keyed);
   const savedKeysRef = useRef(keyed.items.byAddress);
   const keysRef = useRef(keyed.items.byAddress);
@@ -962,10 +995,19 @@ export function DocumentProvider({
     return paneId;
   }
 
+  function finishOpeningTab() {
+    if (openingTabIdRef.current === null) return;
+    openingTabIdRef.current = null;
+    setOpeningTabId(null);
+  }
+
   function focusedVisiblePane() {
     return focusedPane(
       workspaceWithResolvedTargets(
-        projectVisibleEditorWorkspace(workspaceRef.current, visibleTabIdsByPaneRef.current),
+        whileOpeningTab(
+          projectVisibleEditorWorkspace(workspaceRef.current, visibleTabIdsByPaneRef.current),
+          openingTabIdRef.current,
+        ),
         studioPathsRef.current,
       ),
     );
@@ -976,10 +1018,11 @@ export function DocumentProvider({
     updateHash = false,
     hashWrite: RenamedTabRouteWrite = 'push',
   ) {
-    const focused = focusedPane(nextWorkspace);
+    const visible = whileOpeningTab(nextWorkspace, openingTabIdRef.current);
+    const focused = focusedPane(visible);
     if (collabUrl !== null) {
       const p = currentPool();
-      const visiblePaths = visibleProviderPaths(nextWorkspace);
+      const visiblePaths = visibleProviderPaths(visible);
       p.setVisiblePaths(visiblePaths);
       for (const documentPath of visiblePaths) p.open(documentPath);
 
@@ -1098,6 +1141,8 @@ export function DocumentProvider({
     const normalizedTabs = normalizeEditorWorkspace(nextWorkspace);
     pruneStudioViews(normalizedTabs);
     const normalized = workspaceWithResolvedTargets(normalizedTabs, studioPathsRef.current);
+    const nextPane = focusedPane(normalized);
+    if (updateHash || matchesOpeningTab(nextPane, openingTabIdRef.current)) finishOpeningTab();
     refreshPersistedTextTabIds(normalized);
     if (
       keysRef.current === keyedRef.current.items.byAddress &&
@@ -1107,7 +1152,6 @@ export function DocumentProvider({
       return;
     }
     const previousPane = focusedPane(workspaceRef.current);
-    const nextPane = focusedPane(normalized);
     const activeTabChanged =
       previousPane.id !== nextPane.id ||
       previousPane.activeTabId !== nextPane.activeTabId ||
@@ -1168,8 +1212,18 @@ export function DocumentProvider({
     commitWorkspace(next, options.updateHash, 'push', options.sidebarActivation);
   }
 
+  const unresolvedAddress = useUnresolvedPageAddress();
+  const showSavedTabsAgain = useEffectEvent(() => {
+    if (openingTabIdRef.current === null) return;
+    finishOpeningTab();
+    syncPoolToWorkspace(workspaceRef.current);
+  });
+  useEffect(() => {
+    if (unresolvedAddress !== null) showSavedTabsAgain();
+  }, [unresolvedAddress]);
+
   const surfaceWorkspace = workspaceWithResolvedTargets(
-    projectVisibleEditorWorkspace(workspace, visibleTabIdsByPane),
+    whileOpeningTab(projectVisibleEditorWorkspace(workspace, visibleTabIdsByPane), openingTabId),
     persistedStudioTabIds,
   );
   const surfacePane = focusedPane(surfaceWorkspace);
@@ -2133,6 +2187,7 @@ export function DocumentProvider({
       if (!entry) return;
       consumePrewarmClick(documentPath, entry.poolEventId);
     }
+    finishOpeningTab();
     recordDocumentView(target);
     if (selectedKey !== undefined && currentKey !== selectedKey) {
       keysRef.current = new Map(keysRef.current).set(nextTabId, selectedKey);
@@ -2484,6 +2539,7 @@ export function DocumentProvider({
   useEffect(() => {
     return subscribeLocalMenuAction(['close-active-tab-or-window'], () => {
       if (editorMenuWithheld()) return;
+      if (openingTabIdRef.current !== null && !showsOneDocument()) return;
       guardCommentDraftNavigation(() => {
         revealEditorBeforeActing();
         let closedTab = false;

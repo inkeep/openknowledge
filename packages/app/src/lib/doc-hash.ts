@@ -70,6 +70,7 @@ export function hashNamesDocumentOrFolder(hash: string): boolean {
     route?.kind === 'doc' ||
     route?.kind === 'artifact' ||
     route?.kind === 'folder' ||
+    (route?.kind === 'root' && route.thread !== null) ||
     (route?.kind === 'skills' && route.documentPath !== undefined)
   );
 }

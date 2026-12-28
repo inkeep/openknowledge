@@ -12,7 +12,12 @@ import { type PageList, pageListDouble } from '@/components/page-list-double.tes
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
-import { assetTabId, docTabId } from '@/editor/editor-tabs';
+import {
+  assetTabId,
+  docTabId,
+  editorTabSessionItem,
+  writeEditorTabSession,
+} from '@/editor/editor-tabs';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
   type RecoveredEdit,
@@ -29,7 +34,8 @@ import { clearDocRefusedForStorage, markDocRefusedForStorage } from '@/lib/brain
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
-import { hashFromAssetPath, hashFromDocPath } from '@/lib/doc-hash';
+import { hashFromAssetPath, hashFromDocPath, hashFromThreadId } from '@/lib/doc-hash';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { rememberNewDocumentIntent, takeNewDocumentIntent } from '@/lib/new-doc-intent';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { setBrainRuntime } from '@/lib/runtime-profile';
@@ -169,6 +175,13 @@ vi.doMock('@/lib/api-config', async (importOriginal) => {
         config: { collabUrl: null, previewUrl: null, port: 0, singleFile: false },
       }),
   };
+});
+
+const readCommentThread = vi.fn();
+
+vi.doMock('@/comments/v1-client', async (importOriginal) => {
+  const actual = await importOriginal<object>();
+  return { ...actual, readCommentThread };
 });
 
 vi.doMock('@/lib/use-server-keepalive', async (importOriginal) => {
@@ -358,6 +371,17 @@ afterEach(() => {
   return () => vi.unstubAllGlobals();
 });
 
+function saveOpenPageOfLastVisit(): void {
+  const lastTab = docTabId(OPEN_PAGE);
+  writeEditorTabSession(editorTabSessionItem(localBrainScope()), {
+    updatedAt: null,
+    focusedPaneId: 'pane-main',
+    panes: [
+      { id: 'pane-main', openTabs: [lastTab], pinnedTabIds: [], activeTabId: lastTab, size: 100 },
+    ],
+  });
+}
+
 describe('the address of a page', () => {
   const PLAN = 'notes/plan.md';
   const PLAN_MDX = 'notes/plan.mdx';
@@ -379,6 +403,68 @@ describe('the address of a page', () => {
     await shows('guides/intro.mdx');
     expect(shown().unresolvedAddress).toBeNull();
   });
+
+  test.each([
+    {
+      comment: 'is found',
+      answer: { ok: true, value: { path: PLAN, messages: [] } },
+      address: `#/${PLAN}`,
+      opened: PLAN,
+    },
+    {
+      comment: 'is gone',
+      answer: { ok: false, reason: 'not-found' },
+      address: '#/',
+      opened: '',
+    },
+  ])(
+    'of a comment keeps the page of the last visit away until the comment $comment',
+    async ({ answer, address, opened }) => {
+      saveOpenPageOfLastVisit();
+      const lookup = Promise.withResolvers<unknown>();
+      onTestFinished(() => lookup.resolve(answer));
+      readCommentThread.mockReturnValueOnce(lookup.promise);
+      showListing(listingOf([OPEN_PAGE, PLAN]));
+      goTo(hashFromThreadId('thread-1'));
+      renderApp();
+      await waitFor(() => expect(readCommentThread).toHaveBeenCalledWith('thread-1'));
+      expect(shown().openTabs).toEqual([docTabId(OPEN_PAGE)]);
+      expect(shown().activeTabId).toBeNull();
+
+      lookup.resolve(answer);
+
+      await waitFor(() => expect(shown().activeTarget?.target).toBe(opened));
+      expect(window.location.hash).toBe(address);
+    },
+  );
+
+  test.each([
+    {
+      person: 'goes back to it',
+      does: () => {
+        window.location.hash = `#/${OPEN_PAGE}`;
+      },
+      sees: () => expect(shownDocument()).toBeInstanceOf(Y.Doc),
+    },
+    {
+      person: 'closes it',
+      does: () => act(() => emitLocalMenuAction('close-active-tab-or-window')),
+      sees: () => expect(shown().openTabs).toEqual([]),
+    },
+  ])(
+    'that leads nowhere gives back the page of the last visit: a person $person',
+    async ({ does, sees }) => {
+      saveOpenPageOfLastVisit();
+      goTo('#/deleted/');
+      renderApp();
+      await waitFor(() => expect(shown().unresolvedAddress).toBe('not-found'));
+      await waitFor(() => expect(shown().activeTabId).toBe(docTabId(OPEN_PAGE)));
+
+      does();
+
+      await waitFor(sees);
+    },
+  );
 
   test('keeps its anchor when the same document moves from .md to .mdx', async () => {
     showListing(listingOf([PLAN], { docId: 'doc-plan' }));
