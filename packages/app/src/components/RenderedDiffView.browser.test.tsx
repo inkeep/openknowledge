@@ -1,6 +1,16 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
   __resetScrollRestoreCoordination,
@@ -11,6 +21,7 @@ import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { RENDERED_DIFF_CHANGE_SELECTOR } from '@/lib/rendered-diff/diff-decorations';
 import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
 import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
+import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { RenderedDiffView } from './RenderedDiffView';
 
@@ -381,6 +392,11 @@ describe('RenderedDiffView', () => {
 describe('a footnote in a comparison over the open page', () => {
   const PAGE_TEXT = Array.from({ length: 40 }, (_, line) => `Paragraph ${line}.`).join('\n\n');
   const FOOTNOTED = `Claim[^1].\n\n${PAGE_TEXT}\n\n[^1]: The note.`;
+
+  beforeEach(async () => {
+    layOutEveryBlock();
+    await preferMotion('reduce');
+  });
 
   afterEach(() => __resetScrollRestoreCoordination());
 
