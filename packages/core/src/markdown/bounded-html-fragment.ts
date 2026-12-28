@@ -129,7 +129,7 @@ function splitGrowth(value: string): number {
 
 const TAGS_WITHOUT_TABLE_ROWS: ReadonlySet<string> = new Set(['math', 'svg']);
 
-function isLeftOutOfTables(node: Element): boolean {
+export function isLeftOutOfTables(node: Element): boolean {
   return (
     TAGS_WITHOUT_TABLE_ROWS.has(node.tagName) ||
     node.properties.dataMdast === 'ignore' ||
