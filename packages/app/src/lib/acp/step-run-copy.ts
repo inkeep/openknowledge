@@ -2,14 +2,20 @@ import { identifyOpenKnowledgeToolCall } from '@inkeep/openknowledge-core/acp/to
 import { plural, t } from '@lingui/core/macro';
 import { formatDuration } from '../time-display';
 import { formatToolList } from '../tool-list-format';
-import type { EndedTurn, RenderedToolCall, TurnOutcome } from './thread-event-model';
+import {
+  type EndedTurn,
+  type RenderedPermission,
+  type RenderedToolCall,
+  resolvePermissionOutcome,
+  type TurnOutcome,
+} from './thread-event-model';
 import {
   describeToolCall,
   reportedPaths,
   type ToolCallGlyph,
   targetPaths,
 } from './tool-call-display';
-import type { StepRunSummary, StepTally } from './transcript-segments';
+import type { SegmentRow, StepRunSummary, StepTally } from './transcript-segments';
 
 export type StepKind =
   | 'command'
@@ -89,21 +95,13 @@ const TRIED: Record<StepKind, (count: number) => string> = {
 };
 
 function stepRunPhrases(summary: StepRunSummary<StepKind>): string[] {
-  if (summary.unfinished > 0) {
-    const running = summary.kinds.flatMap(({ kind, count, failed }) =>
-      count > failed ? [RUNNING[kind](count - failed)] : [],
-    );
-    const failedPhrases = summary.kinds.flatMap(({ kind, failed }) =>
-      failed > 0 ? [TRIED[kind](failed)] : [],
-    );
-    return [...running, ...failedPhrases];
-  }
-  const done = summary.kinds.flatMap(({ kind, completed }) =>
-    completed > 0 ? [FINISHED[kind](completed)] : [],
-  );
-  const tried = summary.kinds.flatMap(({ kind, count, completed }) =>
-    count > completed ? [TRIED[kind](count - completed)] : [],
-  );
+  const active = summary.unfinished > 0;
+  const phrases = active ? RUNNING : FINISHED;
+  const done = summary.kinds.flatMap(({ kind, count, completed, tried }) => {
+    const shown = active ? count - tried : completed;
+    return shown > 0 ? [phrases[kind](shown)] : [];
+  });
+  const tried = summary.kinds.flatMap(({ kind, tried }) => (tried > 0 ? [TRIED[kind](tried)] : []));
   return [...done, ...tried];
 }
 
@@ -114,6 +112,24 @@ export function stepRunLabel(summary: StepRunSummary<StepKind>, locale: string):
 
 export function stepRunFailures(failed: number): string {
   return plural(failed, { one: '# failed', other: '# failed' });
+}
+
+export function unapprovedCommands(
+  rows: readonly SegmentRow<StepKind>[],
+  permissions: Record<string, RenderedPermission>,
+): string | null {
+  let count = 0;
+  for (const row of rows) {
+    if (row.kind !== 'steps') continue;
+    for (const { item } of row.run.steps) {
+      if (item.kind !== 'tool_call' || item.status !== 'stopped') continue;
+      const permission = permissions[item.toolCallId];
+      if (permission === undefined || resolvePermissionOutcome(permission)?.kind === 'approved')
+        continue;
+      if (stepTallyOf(item).kind === 'command') count++;
+    }
+  }
+  return count === 0 ? null : TRIED.command(count);
 }
 
 export function turnFailures(failed: number): string {

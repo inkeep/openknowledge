@@ -11,6 +11,7 @@ import {
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import {
   echoThread,
+  framesOf,
   mountThread,
   receive,
   resetThreadView,
@@ -338,7 +339,7 @@ const askedAndAnswered = (
   answer: { readonly optionId: string | null; readonly auto: boolean },
   call: Omit<ToolCall, 'title'> = {},
 ): ThreadEvent[] => [
-  toolCall({ title, ...call }),
+  toolCall({ title, status: 'pending', ...call }),
   {
     kind: 'permission_request',
     requestId: title,
@@ -383,12 +384,13 @@ test('a failure says what to do about it and copies the error itself; a denial n
     .not.toBeInTheDocument();
 });
 
-test('a call says when its request was refused or not answered, and nothing when it was allowed or already failed', () => {
+test('a call says when its request was refused or not answered, even if the adapter reports a failure, and nothing when allowed', () => {
   showChat(
     eachOnItsOwnRow([
       askedAndAnswered('Refused', { optionId: 'no', auto: false }),
       askedAndAnswered('Refused for good', { optionId: 'never', auto: false }),
       askedAndAnswered('Left waiting', { optionId: null, auto: true }),
+      askedAndAnswered('Expired', { optionId: null, auto: true }, { status: 'failed' }),
       askedAndAnswered('Allowed', { optionId: 'yes', auto: false }),
       askedAndAnswered('Refused and failed', { optionId: 'no', auto: false }, { status: 'failed' }),
     ]),
@@ -402,8 +404,25 @@ test('a call says when its request was refused or not answered, and nothing when
         (shown) =>
           shown.querySelector('[data-testid="agent-thread-tool-permission"]')?.textContent ?? null,
       ),
-  ).toEqual(['Denied', 'Denied — Always deny', 'Not answered', null, null]);
+  ).toEqual(['Denied', 'Denied — Always deny', 'Not answered', 'Not answered', null, 'Denied']);
   expect(page.getByTestId('agent-thread-permission').elements()).toHaveLength(0);
+});
+
+test('a command reported complete after refusal shows that it ran', async () => {
+  const update = showChat(
+    askedAndAnswered(
+      'Write notes',
+      { optionId: 'no', auto: false },
+      {
+        mcp: { server: 'openknowledge', tool: 'exec' },
+        rawInput: { command: 'cat > Notes.md' },
+      },
+    ),
+  );
+  const button = page.getByTestId('agent-thread-tool-call').getByRole('button').first();
+  await expect.element(button).toHaveAccessibleName(/Denied/);
+  await update(changed('Write notes', { status: 'completed' }));
+  expect(button.element()).toHaveAccessibleName(/OpenKnowledge ran .*done$/);
 });
 
 const TEN_STEPS = Array.from({ length: 10 }, (_, index) => `step${index};`);
@@ -438,6 +457,24 @@ test('an approval shows the whole command it would run, one statement to a line 
         options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
         ts: 4,
       },
+      {
+        kind: 'permission_request',
+        requestId: 'fields',
+        toolCall: {
+          toolCallId: 'fields',
+          title: 'Write the plan',
+          kind: 'execute',
+          _meta: { claudeCode: { toolName: 'mcp__openknowledge-cloud-hosted__exec' } },
+          rawInput: {
+            command: 'cat > Plan.md',
+            stdin: 'Buy\u200b seeds',
+            cwd: 'Spring\u202e',
+            brain: 'Orchard\u2066',
+          },
+        },
+        options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+        ts: 5,
+      },
     ],
     (tree) => <div dir="rtl">{tree}</div>,
   );
@@ -464,6 +501,17 @@ test('an approval shows the whole command it would run, one statement to a line 
   const long = page.getByRole('group', { name: 'Run ten steps' });
   expect(long.element().querySelector('pre')?.textContent?.split('\n')).toEqual(TEN_STEPS);
   await expect.element(long).not.toMatchTextContent('hidden characters');
+
+  const fields = page.getByRole('group', { name: 'Write the plan' });
+  await expect
+    .element(fields.getByText('This command contains hidden characters', { exact: false }))
+    .toBeVisible();
+  expect(Array.from(fields.element().querySelectorAll('pre'), (el) => el.textContent)).toEqual([
+    'cat > Plan.md',
+    'Buy⟨U+200B⟩ seeds',
+    'Spring⟨U+202E⟩',
+    'Orchard⟨U+2066⟩',
+  ]);
 });
 
 test('an answered request whose call never came keeps its own card and says how it was answered', async () => {
@@ -536,3 +584,110 @@ test('math in an opened Thinking block is set larger than the words around it, a
   const sizeOf = (element: Element) => Number.parseFloat(getComputedStyle(element).fontSize);
   expect(sizeOf(math)).toBeGreaterThan(sizeOf(words) * 1.1);
 });
+
+test.for(['Allow', 'Cancel'])(
+  'Codex asks before running a command and respects %s',
+  async (answer) => {
+    const command =
+      "cat >> Garden.md <<'END'\nBring labels for the seedlings and a watering can.\nEND";
+    const stdin = 'Plant on Friday.\nBring two trays.';
+    const info = echoThread({
+      status: 'awaiting_permission',
+      agent: { source: 'registry', id: 'codex-acp', name: 'Codex' },
+    });
+    const events: ThreadEvent[] = [
+      { kind: 'user_message', content: 'Add a reminder to the garden notes.', ts: 1 },
+      { kind: 'turn_started', ts: 2 },
+      toolCall({
+        title: 'openknowledge: exec',
+        status: answer === 'Allow' ? 'pending' : 'in_progress',
+        rawInput: {
+          server: 'openknowledge',
+          tool: 'exec',
+          arguments: { command, stdin, cwd: 'Spring', brain: 'Orchard' },
+        },
+      }),
+      {
+        kind: 'permission_request',
+        requestId: 'ask',
+        toolCall: {
+          toolCallId: 'openknowledge: exec',
+          title: 'openknowledge: exec',
+          kind: 'execute',
+        },
+        options: [
+          { optionId: 'Allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'session', name: 'Allow for this session', kind: 'allow_always' },
+          { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+          { optionId: 'Cancel', name: 'Cancel', kind: 'reject_once' },
+        ],
+        ts: 4,
+      },
+    ];
+    mountThread(info, events);
+    const button = page.getByTestId('agent-thread-tool-call').getByRole('button').first();
+    const prompt = page.getByTestId('agent-thread-permission');
+    await expect.element(prompt).toBeVisible();
+    const expectVisibleStatus = (status: string) => {
+      const label = button.getByText(status, { exact: true }).element();
+      expect(label).toBeVisible();
+      expect(label.getBoundingClientRect().width).toBeGreaterThan(1);
+    };
+    expectVisibleStatus('pending');
+    expect(button.element()).toHaveAccessibleName(/pending$/);
+    expect(button.element()).not.toHaveAccessibleName(/ran/);
+    expect(prompt.element().querySelector('pre')?.textContent).toBe(command);
+    await expect
+      .element(prompt.getByRole('button', { name: 'Allow', exact: true }))
+      .toHaveAccessibleDescription(/watering can/);
+    expect(Array.from(prompt.element().querySelectorAll('pre'), (el) => el.textContent)).toEqual([
+      command,
+      stdin,
+      'Spring',
+      'Orchard',
+    ]);
+    expect(
+      prompt.getByRole('button', { name: 'Allow', exact: true }).element(),
+    ).toHaveAccessibleDescription(
+      /Input Plant on Friday.*Bring two trays.*Folder Spring.*Brain Orchard/,
+    );
+    await prompt.getByRole('button', { name: answer, exact: true }).click();
+    expect(framesOf('permission_response')).toMatchObject([
+      {
+        threadId: info.threadId,
+        requestId: 'ask',
+        outcome: { kind: 'selected', optionId: answer },
+      },
+    ]);
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: events.length,
+      events: [
+        { kind: 'permission_resolved', requestId: 'ask', optionId: answer, auto: false, ts: 5 },
+      ],
+    });
+    if (answer === 'Allow') {
+      expect(button.element()).toHaveAccessibleName(/running$/);
+      expectVisibleStatus('running');
+      expect(button.element()).not.toHaveAccessibleName(/ran/);
+    } else {
+      expect(button.element()).toHaveAccessibleName(/Denied/);
+      expect(button.element()).not.toHaveAccessibleName(/ran|running/);
+    }
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: events.length + 1,
+      events: [
+        changed('openknowledge: exec', { status: answer === 'Allow' ? 'completed' : 'failed' }),
+      ],
+    });
+    if (answer === 'Allow') {
+      expect(button.element()).toHaveAccessibleName(/OpenKnowledge ran .*done$/);
+    } else {
+      expect(button.element()).toHaveAccessibleName(/Denied/);
+      expect(button.element()).not.toHaveAccessibleName(/ran|failed/);
+    }
+  },
+);

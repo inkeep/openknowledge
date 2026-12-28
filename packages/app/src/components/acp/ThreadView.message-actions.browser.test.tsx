@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser';
 import { PageListContextBridge } from '@/components/PageListContext';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { commentPassageAttachment } from '@/lib/acp/passage-attachment';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { toast } from '@/lib/toast';
 import {
@@ -74,6 +75,7 @@ function mountAnswered(extra?: Partial<Extract<ThreadEvent, { kind: 'user_messag
 
 async function revise(text: string): Promise<void> {
   await editButton.click();
+  await expect.element(field).toHaveFocus();
   await field.fill(text);
 }
 
@@ -105,6 +107,7 @@ test('Cancel leaves the message as it was and hands focus back to Edit, and an e
 
   await editButton.click();
   await expect.element(field).toHaveTextContent('explain this to me');
+  await expect.element(field).toHaveFocus();
   await field.fill('');
   await expect.element(send).toBeDisabled();
   await editor.getByRole('button', { name: 'Cancel' }).click();
@@ -115,6 +118,162 @@ test('Cancel leaves the message as it was and hands focus back to Edit, and an e
     .element(page.getByTestId('agent-thread-user-message'))
     .toMatchTextContent('explain this to me');
   expect(framesOf('prompt')).toEqual([]);
+});
+
+const garden = commentPassageAttachment('Garden.md', 'Plant the bulbs in October.');
+const schedule = {
+  ...garden,
+  note: 'Which bulbs?',
+};
+const supplies = {
+  ...commentPassageAttachment('Supplies.md', 'Order two trays.'),
+  note: 'Which size?',
+};
+
+test.for(['', 'Compare the dates.'])(
+  'Copy message includes only the questions after "%s"',
+  async (content) => {
+    const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    onTestFinished(() => copied.mockRestore());
+    mountAnswered({
+      content,
+      attachments: [
+        schedule,
+        {
+          ...supplies,
+          data: 'Order two trays.\nUse **large** ones.',
+          note: 'Ask <@usr_7km2xp9qa4ls> about [[Plan.md]].',
+          noteMentions: [{ userId: 'usr_7km2xp9qa4ls', displayName: 'Sam' }],
+        },
+      ],
+    });
+    await actions.getByRole('button', { name: 'Copy message' }).click();
+    expect(copied.mock.calls).toEqual([
+      [[content, 'Which bulbs?', 'Ask Sam about Plan.'].filter(Boolean).join('\n\n')],
+    ]);
+  },
+);
+
+test.for([SHOT, garden])(
+  'Copy message leaves the clipboard alone for a $kind with no words',
+  (attachment) => {
+    mountAnswered({ content: '', attachments: [attachment] });
+    expect(actions.getByRole('button', { name: 'Copy message' }).element()).toBeDisabled();
+  },
+);
+
+test('editing a passage question replaces it once and keeps the other question on its passage', async () => {
+  mountAnswered({ content: '', attachments: [schedule, supplies] });
+  await editButton.click();
+  expect(field.element().textContent).toBe('Which bulbs?');
+  await expect.element(field).toHaveFocus();
+  await field.fill('Which varieties?');
+  await send.click();
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.content).toBe('Which varieties?');
+  expect(framesOf('prompt')[0]?.attachments).toEqual([garden, supplies]);
+  await receive({ op: 'message_accepted', reqId });
+  await expect.element(page.getByText('Which bulbs?')).toBeVisible();
+});
+
+test('editing a passage question keeps literal brackets as typed', async () => {
+  mountAnswered({ content: '', attachments: [{ ...schedule, note: 'What is \\[[Plan.md]]?' }] });
+  await editButton.click();
+  expect(field.element().textContent).toBe('What is [[Plan.md]]?');
+  await expect.element(field).toHaveFocus();
+  await field.fill('What is [[Guide.md]]?');
+  await send.click();
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')).toMatchObject([
+    { content: 'What is [[Guide.md]]?', attachments: [garden] },
+  ]);
+  await receive({ op: 'message_accepted', reqId });
+});
+
+test('a passage question sent to a new chat changes only on the new copy', async () => {
+  mountAnswered({
+    content: '',
+    attachments: [
+      {
+        ...schedule,
+        note: 'Ask <@usr_7km2xp9qa4ls> about [Plan](/notes/plan.md).',
+        noteMentions: [{ userId: 'usr_7km2xp9qa4ls', displayName: 'Sam' }],
+      },
+    ],
+  });
+  await editButton.click();
+  await expect.element(field).toHaveFocus();
+  expect(field.element().textContent).toBe('Ask Sam about @notes/plan.md.');
+  await userEvent.keyboard(' How deep?');
+  await sendTo('Codex');
+  const reqId = await nextFrame('create', 1);
+  expect(framesOf('create')).toMatchObject([{ prompt: 'Ask Sam about @notes/plan.md. How deep?' }]);
+  expect(framesOf('create')[0]?.attachments).toEqual([garden]);
+  await receive({ op: 'created', reqId, info: echoThread({ status: 'spawning' }) });
+  await expect.element(page.getByText('Sam', { exact: true })).toBeVisible();
+});
+
+test.for(['queued', 'failed'])(
+  'a %s revision of a passage question can be edited again',
+  async (outcome) => {
+    const events = answered('', { attachments: [schedule] });
+    if (outcome === 'queued') events.push({ kind: 'turn_started', ts: 3 });
+    const info = echoThread({
+      status: outcome === 'queued' ? 'running' : 'ready',
+      lastSeq: events.length - 1,
+    });
+    mountThread(info, events);
+    await revise('How many?');
+    await send.click();
+    const reqId = await nextFrame('prompt', 1);
+    const [prompt] = framesOf('prompt');
+    if (prompt?.content === undefined) throw new Error('no prompt text');
+    const message = { content: prompt.content, attachments: prompt.attachments, ts: 4 };
+    await receive({ op: 'message_accepted', reqId });
+    if (outcome === 'queued') {
+      await receive({ op: 'info', info: { ...info, queue: [{ ...message, id: 'q' }] } });
+      await expect.element(page.getByTestId('agent-thread-queued')).toHaveTextContent('How many?');
+      await page.getByTestId('agent-thread-queued-edit').click();
+      const input = page.getByTestId('agent-thread-queued-input');
+      await expect.element(input).toHaveValue('How many?');
+      await input.fill('How many per tray?');
+      await page.getByTestId('agent-thread-queued-save').click();
+      await nextFrame('queue_edit', 1);
+      expect(framesOf('queue_edit')).toMatchObject([{ content: 'How many per tray?' }]);
+    } else {
+      await receive({
+        op: 'events',
+        threadId: info.threadId,
+        fromSeq: events.length,
+        events: [
+          { kind: 'user_message', ...message },
+          {
+            kind: 'status',
+            status: 'error',
+            failure: { reason: 'prompt', agentMessage: 'The agent stopped' },
+            ts: 5,
+          },
+        ],
+      });
+      await page.getByTestId('agent-thread-restore').click();
+      await expect
+        .element(page.getByTestId('agent-thread-composer'))
+        .toHaveTextContent('How many?');
+    }
+  },
+);
+
+test('editing separate text leaves each passage question with its passage', async () => {
+  const attachments = [schedule, supplies];
+  mountAnswered({ attachments });
+  await editButton.click();
+  expect(field.element().textContent).toBe('explain this to me');
+  await expect.element(field).toHaveFocus();
+  await field.fill('Make a checklist.');
+  await send.click();
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')).toMatchObject([{ content: 'Make a checklist.', attachments }]);
+  await receive({ op: 'message_accepted', reqId });
 });
 
 test('a revision goes to the same chat with the attachments of its message, which stays as it was', async () => {
@@ -328,4 +487,16 @@ test('a file sent with a message links to the page listed at exactly its path, a
       .toHaveAccessibleDescription('Plans start at $10. Ask Dana Scully about Plan');
     resetThreadView();
   }
+});
+
+test('Undo after the first keystroke keeps the original passage question', async () => {
+  mountAnswered({ content: '', attachments: [schedule] });
+  await editButton.click();
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('!');
+  expect(field.element().textContent).toBe('Which bulbs?!');
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(field.element().textContent).toBe('Which bulbs?');
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(field.element().textContent).toBe('Which bulbs?!');
 });

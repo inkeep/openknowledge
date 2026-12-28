@@ -138,7 +138,7 @@ describe('runningToolDisplay', () => {
           mcpCall('open-knowledge', 'write', { document: { path: 'meetings/standup.md' } }),
         ]),
       ),
-    ).toEqual({ text: 'OpenKnowledge wrote to meetings/standup' });
+    ).toEqual({ text: 'OpenKnowledge · write', preview: 'meetings/standup', verbatim: true });
     expect(runningToolDisplay(oneTurn([mcpCall('linear-server', 'list_issues', {})]))).toEqual({
       text: 'linear-server · list_issues',
       verbatim: true,

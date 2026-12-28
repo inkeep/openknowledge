@@ -20,8 +20,15 @@ import {
 import {
   type AcpToolIdentity,
   acpReportedToolIdentity,
+  CODEX_AGENT_ID,
+  identifyOpenKnowledgeToolCall,
   shellCommandFromRawInput,
 } from '@inkeep/openknowledge-core/acp/tool-call-input';
+import {
+  HOSTED_CLOUD_MCP_SERVER_NAME,
+  LOCAL_MCP_SERVER_NAME_IN_CLOUD_CHATS,
+} from '@inkeep/openknowledge-core/constants/mcp';
+import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
@@ -58,6 +65,7 @@ export interface RenderedToolCall {
   title: string;
   toolKind: string;
   status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'stopped';
+  deniedFailure?: true;
   diffs: Array<{ path: string; oldText: string | null; newText: string }>;
   terminalIds: string[];
   content: string[];
@@ -73,6 +81,10 @@ export interface RenderedPermission {
   title: string;
   toolKind: string;
   command: string | null;
+  identity?: AcpToolIdentity | null;
+  stdin?: string;
+  cwd?: string;
+  brain?: string;
   options: PermissionOption[];
   resolved: { optionId: string | null; auto: boolean } | null;
   toolCallId: string | null;
@@ -323,8 +335,28 @@ function textFromContent(content: unknown): string | null {
   return c.type === 'text' && typeof c.text === 'string' ? c.text : null;
 }
 
-function shellCommandOf(toolKind: string, rawInput: unknown): string | null {
-  return toolKind === 'execute' ? shellCommandFromRawInput(rawInput) : null;
+const chatServers = [
+  ...Object.values(DESKTOP_PRODUCTS).map((product) => product.mcpServerName),
+  LOCAL_MCP_SERVER_NAME_IN_CLOUD_CHATS,
+  HOSTED_CLOUD_MCP_SERVER_NAME,
+];
+
+function shellCommandOf(
+  toolKind: string,
+  rawInput: unknown,
+  identity: AcpToolIdentity | null,
+): Pick<RenderedPermission, 'command' | 'stdin' | 'cwd' | 'brain'> | null {
+  const tool = identifyOpenKnowledgeToolCall(identity, rawInput);
+  if (tool !== null ? tool.tool !== 'exec' : toolKind !== 'execute') return null;
+  const args = tool?.args;
+  const command = shellCommandFromRawInput(args ?? rawInput);
+  if (command === null) return null;
+  return {
+    command,
+    ...(typeof args?.stdin === 'string' && { stdin: args.stdin }),
+    ...(typeof args?.cwd === 'string' && { cwd: args.cwd }),
+    ...(typeof args?.brain === 'string' && { brain: args.brain }),
+  };
 }
 
 function isSupersededByReady(failure: ThreadFailureDetail | null): boolean {
@@ -370,6 +402,7 @@ export class ThreadRenderModelBuilder {
   private lastReply: ThreadReply | undefined;
   private tokenUsage: ThreadRenderModel['tokenUsage'] = null;
   private terminals: Record<string, RenderedTerminal> = {};
+  private readonly displayedCalls = new WeakMap<RenderedToolCall, RenderedToolCall>();
   private toolCallIndex = new Map<string, number>();
   private permissionIndex = new Map<string, number>();
   private permissionByToolCall = new Map<string, number>();
@@ -410,7 +443,33 @@ export class ThreadRenderModelBuilder {
       const currentTurn =
         this.currentTurn === null ? null : renderCurrentTurn(this.currentTurn, this.items.length);
       this.snapshot = {
-        items: [...this.items],
+        items: this.items.map((item) => {
+          if (item.kind !== 'tool_call' || item.status === 'completed' || item.status === 'stopped')
+            return item;
+          const permission = this.permissionsByToolCall[item.toolCallId];
+          if (permission === undefined) return item;
+          const outcome = resolvePermissionOutcome(permission);
+          let status: RenderedToolCall['status'] = item.status;
+          if (outcome === null && item.status === 'in_progress') status = 'pending';
+          if (outcome?.kind === 'approved' && item.status === 'pending') status = 'in_progress';
+          if (
+            outcome?.kind === 'denied' ||
+            (outcome?.kind === 'dismissed' && permission.resolved?.optionId === null)
+          )
+            status = 'stopped';
+          if (status === item.status) return item;
+          const deniedFailure = item.status === 'failed' && outcome?.kind === 'denied';
+          const previous = this.displayedCalls.get(item);
+          if (previous?.status === status && !!previous.deniedFailure === deniedFailure)
+            return previous;
+          const shown: RenderedToolCall = {
+            ...item,
+            status,
+            ...(deniedFailure ? { deniedFailure: true } : {}),
+          };
+          this.displayedCalls.set(item, shown);
+          return shown;
+        }),
         plan: this.plan,
         turnActive: this.currentTurn?.phase === 'running',
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
@@ -735,16 +794,19 @@ export class ThreadRenderModelBuilder {
         const toolCallId = event.toolCall.toolCallId ?? null;
         const callIndex = toolCallId === null ? undefined : this.toolCallIndex.get(toolCallId);
         const call = callIndex === undefined ? undefined : this.items[callIndex];
-        const linkedKind = call?.kind === 'tool_call' ? call.toolKind : undefined;
-        const toolKind = event.toolCall.kind ?? linkedKind ?? 'other';
+        const linked = call?.kind === 'tool_call' ? call : undefined;
+        const toolKind = event.toolCall.kind ?? linked?.toolKind ?? 'other';
+        const identity =
+          acpReportedToolIdentity(this.agent?.id ?? null, event.toolCall) ??
+          linked?.identity ??
+          null;
         const permission: RenderedPermission = {
           kind: 'permission',
           requestId: event.requestId,
           title: event.toolCall.title ?? t`Permission required`,
           toolKind,
-          command:
-            shellCommandOf(toolKind, event.toolCall.rawInput) ??
-            shellCommandOf(toolKind, call?.kind === 'tool_call' ? call.rawInput : undefined),
+          identity,
+          ...(shellCommandOf(toolKind, event.toolCall.rawInput, identity) ?? { command: null }),
           options: event.options,
           resolved: null,
           toolCallId,
@@ -757,6 +819,7 @@ export class ThreadRenderModelBuilder {
           this.permissionsByToolCall[toolCallId] = permission;
         }
         this.items.push(permission);
+        if (linked) this.fillPermissionCommand(linked);
         break;
       }
       case 'permission_resolved': {
@@ -985,14 +1048,24 @@ export class ThreadRenderModelBuilder {
     this.permissionsByToolCall[toolCallId] = merged;
   }
 
-  private fillPermissionCommand(toolCallId: string, kind: string, rawInput: unknown): void {
+  private fillPermissionCommand({
+    toolCallId,
+    toolKind,
+    rawInput,
+    identity,
+  }: RenderedToolCall): void {
     const index = this.permissionByToolCall.get(toolCallId);
     if (index === undefined) return;
     const target = this.items[index];
-    if (target?.kind !== 'permission' || target.command !== null) return;
-    const command = shellCommandOf(target.toolKind === 'other' ? kind : target.toolKind, rawInput);
+    if (target?.kind !== 'permission' || target.resolved !== null || target.command !== null)
+      return;
+    const command = shellCommandOf(
+      target.toolKind === 'other' ? toolKind : target.toolKind,
+      rawInput,
+      target.identity ?? identity,
+    );
     if (command === null) return;
-    const filled: RenderedPermission = { ...target, command };
+    const filled: RenderedPermission = { ...target, ...command };
     this.items[index] = filled;
     this.permissionsByToolCall[toolCallId] = filled;
   }
@@ -1155,10 +1228,24 @@ export class ThreadRenderModelBuilder {
           identity: acpReportedToolIdentity(this.agent?.id ?? null, update),
         };
         mergeToolContent(call, update.content);
+        if (
+          this.agent?.source === 'registry' &&
+          this.agent.id === CODEX_AGENT_ID &&
+          call.status === 'failed' &&
+          call.content.length === 1 &&
+          chatServers.some(
+            (server) =>
+              call.toolCallId.startsWith(`mcp_startup.${server}.`) &&
+              call.title === `mcp__${server}__startup` &&
+              call.content[0] ===
+                `[codex-acp] MCP server \`${server}\` was not started, because the Codex config already defines an MCP server with this name. Codex uses its own entry, or no server if that entry is disabled.`,
+          )
+        )
+          break;
         this.toolCallIndex.set(update.toolCallId, this.items.length);
         this.items.push(call);
         this.mergePermissionInto(update.toolCallId);
-        this.fillPermissionCommand(update.toolCallId, call.toolKind, call.rawInput);
+        this.fillPermissionCommand(call);
         break;
       }
       case 'tool_call_update': {
@@ -1177,7 +1264,6 @@ export class ThreadRenderModelBuilder {
         const rawInput = update.rawInput;
         if (rawInput !== undefined) {
           call.rawInput = rawInput;
-          this.fillPermissionCommand(update.toolCallId, call.toolKind, rawInput);
         }
         call.identity =
           acpReportedToolIdentity(this.agent?.id ?? null, {
@@ -1185,6 +1271,7 @@ export class ThreadRenderModelBuilder {
             rawInput: call.rawInput,
           }) ?? call.identity;
         mergeToolContent(call, update.content);
+        this.fillPermissionCommand(call);
         this.items[index] = call;
         break;
       }

@@ -2,7 +2,6 @@ import {
   type AcpToolIdentity,
   asRecord,
   identifyOpenKnowledgeToolCall,
-  openKnowledgeToolName,
   stringField,
   unwrapMcpInput,
 } from '@inkeep/openknowledge-core/acp/tool-call-input';
@@ -116,23 +115,26 @@ function deadLinkSources(op: Record<string, unknown>): readonly unknown[] | unde
   return Array.isArray(op.sourcePaths) ? op.sourcePaths : undefined;
 }
 
-function deadLinksText(op: Record<string, unknown>): string | null {
+function linkSubject(op: Record<string, unknown>): string | null {
+  if (op.kind !== 'list_dead') return linkedPageLabel(op.path);
+  const sources = deadLinkSources(op);
+  return sources?.length === 1 ? linkedPageLabel(sources[0]) : null;
+}
+
+function deadLinksText(op: Record<string, unknown>, page: string | null): string | null {
   const sources = deadLinkSources(op);
   if (sources === undefined) return t`OpenKnowledge looked for broken links in the brain`;
-  if (sources.length === 0) return null;
-  const page = sources.length === 1 ? linkedPageLabel(sources[0]) : null;
   return page === null ? null : t`OpenKnowledge looked for broken links in ${page}`;
 }
 
-function brainLinksText(op: Record<string, unknown>): string | null {
-  const page = linkedPageLabel(op.path);
+function brainLinksText(op: Record<string, unknown>, page: string | null): string | null {
   switch (stringField(op, 'kind')) {
     case 'list_backlinks':
       return page === null ? null : t`OpenKnowledge looked up backlinks to ${page}`;
     case 'list_forward':
       return page === null ? null : t`OpenKnowledge looked up the links in ${page}`;
     case 'list_dead':
-      return deadLinksText(op);
+      return deadLinksText(op, page);
     case 'list_orphans':
       return t`OpenKnowledge looked for orphan pages`;
     case 'list_hubs':
@@ -142,7 +144,11 @@ function brainLinksText(op: Record<string, unknown>): string | null {
   }
 }
 
-function openKnowledgeDisplay(tool: string, args: Record<string, unknown>): ToolCallDisplay {
+function openKnowledgeDisplay(
+  tool: string,
+  args: Record<string, unknown>,
+  finished: boolean,
+): ToolCallDisplay {
   const found = targetPaths(args);
   const first = found[0];
   const subject: string | null =
@@ -152,105 +158,113 @@ function openKnowledgeDisplay(tool: string, args: Record<string, unknown>): Tool
         ? null
         : escapeNameForDisplay(fileNameTitle(first));
 
+  function display(glyph: ToolCallGlyph, text: string, preview = subject): ToolCallDisplay {
+    if (finished) return { glyph, text };
+    return {
+      glyph,
+      text: `OpenKnowledge · ${tool}`,
+      verbatim: true,
+      ...(preview === null ? {} : { preview }),
+    };
+  }
+
   switch (tool) {
     case 'write':
-      return {
-        glyph: 'edit',
-        text:
-          subject === null
-            ? t`OpenKnowledge wrote a document`
-            : t`OpenKnowledge wrote to ${subject}`,
-      };
+      return display(
+        'edit',
+        subject === null ? t`OpenKnowledge wrote a document` : t`OpenKnowledge wrote to ${subject}`,
+      );
     case 'edit':
-      return {
-        glyph: 'edit',
-        text:
-          subject === null
-            ? t`OpenKnowledge edited a document`
-            : t`OpenKnowledge edited ${subject}`,
-      };
+      return display(
+        'edit',
+        subject === null ? t`OpenKnowledge edited a document` : t`OpenKnowledge edited ${subject}`,
+      );
     case 'delete':
-      return {
-        glyph: 'delete',
-        text:
-          subject === null
-            ? t`OpenKnowledge deleted a document`
-            : t`OpenKnowledge deleted ${subject}`,
-      };
+      return display(
+        'delete',
+        subject === null
+          ? t`OpenKnowledge deleted a document`
+          : t`OpenKnowledge deleted ${subject}`,
+      );
     case 'move': {
       const to = pathsOf(args.to)[0];
       if (subject === null || to === undefined) {
-        return { glyph: 'move', text: t`OpenKnowledge moved a document` };
+        return display('move', t`OpenKnowledge moved a document`);
       }
       const destination = escapeNameForDisplay(fileNameTitle(to));
-      return { glyph: 'move', text: t`OpenKnowledge moved ${subject} to ${destination}` };
+      return display(
+        'move',
+        t`OpenKnowledge moved ${subject} to ${destination}`,
+        `${subject} → ${destination}`,
+      );
     }
     case 'search': {
       const query = inlineText(args.query);
-      return {
-        glyph: 'search',
-        text:
-          query === null
-            ? t`OpenKnowledge searched the knowledge base`
-            : t`OpenKnowledge searched for ${query}`,
-      };
+      return display(
+        'search',
+        query === null
+          ? t`OpenKnowledge searched the knowledge base`
+          : t`OpenKnowledge searched for ${query}`,
+        query,
+      );
     }
     case 'exec': {
       const command = inlineText(args.command);
-      return {
-        glyph: 'execute',
-        text: command === null ? t`OpenKnowledge ran a command` : t`OpenKnowledge ran ${command}`,
-      };
+      return display(
+        'execute',
+        command === null ? t`OpenKnowledge ran a command` : t`OpenKnowledge ran ${command}`,
+        command,
+      );
     }
-    case 'links':
-      return {
-        glyph: 'link',
-        text:
-          brainLinksText(asRecord(args.op)) ??
+    case 'links': {
+      const op = asRecord(args.op);
+      const page = linkSubject(op);
+      return display(
+        'link',
+        brainLinksText(op, page) ??
           (subject === null
             ? t`OpenKnowledge looked at the link graph`
             : t`OpenKnowledge looked up links for ${subject}`),
-      };
+        page ?? subject,
+      );
+    }
     case 'history':
-      return {
-        glyph: 'history',
-        text:
-          subject === null
-            ? t`OpenKnowledge read the edit history`
-            : t`OpenKnowledge read the history of ${subject}`,
-      };
+      return display(
+        'history',
+        subject === null
+          ? t`OpenKnowledge read the edit history`
+          : t`OpenKnowledge read the history of ${subject}`,
+      );
     case 'skills':
-      return { glyph: 'read', text: t`OpenKnowledge listed the installed skills` };
+      return display('read', t`OpenKnowledge listed the installed skills`);
     case 'install':
-      return {
-        glyph: 'install',
-        text:
-          subject === null
-            ? t`OpenKnowledge installed a skill`
-            : t`OpenKnowledge installed ${subject}`,
-      };
+      return display(
+        'install',
+        subject === null
+          ? t`OpenKnowledge installed a skill`
+          : t`OpenKnowledge installed ${subject}`,
+      );
     case 'import': {
       const source = inlineText(args.skill) ?? inlineText(args.source);
-      return {
-        glyph: 'install',
-        text:
-          source === null ? t`OpenKnowledge imported a skill` : t`OpenKnowledge imported ${source}`,
-      };
+      return display(
+        'install',
+        source === null ? t`OpenKnowledge imported a skill` : t`OpenKnowledge imported ${source}`,
+        source,
+      );
     }
     case 'palette':
-      return { glyph: 'read', text: t`OpenKnowledge looked up the authoring palette` };
+      return display('read', t`OpenKnowledge looked up the authoring palette`);
     case 'preview_url':
-      return { glyph: 'fetch', text: t`OpenKnowledge opened the live preview` };
+      return display('fetch', t`OpenKnowledge opened the live preview`);
     case 'restore_version':
-      return {
-        glyph: 'restore',
-        text:
-          subject === null
-            ? t`OpenKnowledge restored an earlier version`
-            : t`OpenKnowledge restored an earlier version of ${subject}`,
-      };
+      return display(
+        'restore',
+        subject === null
+          ? t`OpenKnowledge restored an earlier version`
+          : t`OpenKnowledge restored an earlier version of ${subject}`,
+      );
     default:
-      return { glyph: 'other', text: t`OpenKnowledge ran ${tool}` };
+      return display('other', t`OpenKnowledge ran ${tool}`);
   }
 }
 
@@ -326,9 +340,18 @@ function kindPurpose(toolKind: string): string | null {
   }
 }
 
+function openKnowledgeCall({
+  identity,
+  rawInput,
+}: ToolCallFacts): ReturnType<typeof identifyOpenKnowledgeToolCall> {
+  const call = identifyOpenKnowledgeToolCall(identity, rawInput);
+  const op = asRecord(call?.args.op);
+  return call?.tool === 'skills' && op.kind === 'import' ? { tool: 'import', args: op } : call;
+}
+
 export function describeToolPurpose(call: ToolCallFacts): string | null {
-  const tool = openKnowledgeToolName(call.identity);
-  if (tool !== null) return openKnowledgePurpose(tool);
+  const openKnowledge = openKnowledgeCall(call);
+  if (openKnowledge !== null) return openKnowledgePurpose(openKnowledge.tool);
   const mcp = mcpServerTool(call.identity);
   if (mcp !== null) {
     const { server, tool: mcpTool } = mcp;
@@ -381,8 +404,11 @@ function editedFilesText(paths: readonly string[]): string {
 export function describeToolCall(
   call: ToolCallFacts & Pick<RenderedToolCall, 'status' | 'locations' | 'diffs'>,
 ): ToolCallDisplay {
-  const openKnowledge = identifyOpenKnowledgeToolCall(call.identity, call.rawInput);
-  if (openKnowledge !== null) return openKnowledgeDisplay(openKnowledge.tool, openKnowledge.args);
+  const openKnowledge = openKnowledgeCall(call);
+  if (openKnowledge !== null) {
+    const finished = call.status === 'completed' || call.status === 'failed';
+    return openKnowledgeDisplay(openKnowledge.tool, openKnowledge.args, finished);
+  }
   const isCompletedGenericEdit =
     call.status === 'completed' &&
     call.toolKind === 'edit' &&

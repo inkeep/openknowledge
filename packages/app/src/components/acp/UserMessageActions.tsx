@@ -1,4 +1,9 @@
-import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  type AttachmentPart,
+  passageNoteText,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { passageNoteParts } from '@inkeep/openknowledge-core/comments-api';
+import { t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
 import { ChevronDown, Pencil } from 'lucide-react';
@@ -23,9 +28,12 @@ import {
   ComposerMentionInput,
   type ComposerMentionInputHandle,
 } from '@/editor/ComposerMentionInput';
+import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import { enabledThreadAgents } from '@/lib/acp/launcher-selection';
+import type { PassageAttachment } from '@/lib/acp/passage-attachment';
 import { type RegisteredAgent, useRegisteredAgents } from '@/lib/acp/registered-agents';
+import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { cn } from '@/lib/utils';
 import { MentionRecencyContext } from './mention-recency-context';
 
@@ -33,20 +41,39 @@ export type ResendTarget =
   | { kind: 'this-thread' }
   | { kind: 'new-thread'; agent: Pick<RegisteredAgent, 'source' | 'id' | 'name'> };
 
+export function passageQuestion(passage: PassageAttachment, action: 'edit' | 'copy'): string {
+  const note = passageNoteText(passage.note);
+  if (note === undefined) return '';
+  return passageNoteParts(note, passage.noteMentions)
+    .map((part) => {
+      if (part.kind === 'text') return part.text;
+      if (part.kind === 'file') return action === 'edit' ? `@${part.path}` : part.label;
+      return part.displayName ?? t(unnamedMentionMessage());
+    })
+    .join('');
+}
+
 export function UserMessageActions({
   text,
+  passages,
   sentAt,
   alwaysVisible = false,
   restoreFocus = false,
   onEdit,
 }: {
   text: string;
+  passages: readonly PassageAttachment[];
   sentAt?: number;
   alwaysVisible?: boolean;
   restoreFocus?: boolean;
   onEdit: () => void;
 }): ReactNode {
   const { t } = useLingui();
+  const questions = passages.filter((passage) => passageNoteText(passage.note) !== undefined);
+  const copyText = () =>
+    [text, ...questions.map((passage) => passageQuestion(passage, 'copy'))]
+      .filter((block) => block.trim() !== '')
+      .join('\n\n');
   const editRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -66,7 +93,11 @@ export function UserMessageActions({
       {sentAt !== undefined ? (
         <SentAtTime sentAt={sentAt} testId="agent-thread-user-message-sent-at" />
       ) : null}
-      <CopyButton text={text} label={t`Copy message`} />
+      <CopyButton
+        text={copyText}
+        disabled={questions.length === 0 && text.trim() === ''}
+        label={t`Copy message`}
+      />
       <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
@@ -119,13 +150,11 @@ export function UserMessageEditor({
 
   const [draft] = useState(draftSlot);
 
+  const [initialDoc] = useState(() => draft?.drafts.get(draft.key) ?? composerDocOf(initialText));
+
   useEffect(() => {
-    const saved = draft?.drafts.get(draft.key);
-    if (saved === undefined || fieldRef.current?.setDoc(saved) !== true) {
-      fieldRef.current?.setText(initialText);
-    }
     fieldRef.current?.focusEnd();
-  }, [initialText, draft]);
+  }, []);
 
   const send = (target: ResendTarget): void => {
     if (sending) return;
@@ -145,6 +174,7 @@ export function UserMessageEditor({
     <div className="flex flex-col gap-2" data-testid="agent-thread-user-message-editor">
       <ComposerMentionInput
         ref={fieldRef}
+        initialDoc={initialDoc}
         ariaLabel={t`Edit and send again`}
         placeholder={t`Edit and send again`}
         attachmentDrop={{ kind: 'host' }}

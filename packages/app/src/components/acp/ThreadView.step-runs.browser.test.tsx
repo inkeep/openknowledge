@@ -833,7 +833,7 @@ test('a waiting call that holds focus when its approval expires hands focus to t
   });
 
   expect(waiting?.isConnected).toBe(false);
-  expect(runLabels()).toEqual(['Running 2 commands and reading 1 file']);
+  expect(runLabels()).toEqual(['Ran 1 command, read 1 file, and tried to run 1 command']);
   expect(document.activeElement).toBe(runToggle());
 });
 

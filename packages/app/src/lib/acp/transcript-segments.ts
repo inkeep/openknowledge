@@ -20,7 +20,7 @@ interface StepKindCount<Kind extends string> {
   readonly kind: Kind;
   readonly count: number;
   readonly completed: number;
-  readonly failed: number;
+  readonly tried: number;
 }
 
 export interface StepTally<Kind extends string> {
@@ -200,7 +200,6 @@ function turnEndMarkers(
 interface UnitTally {
   readonly units: Set<string>;
   readonly completed: Set<string>;
-  readonly failed: Set<string>;
   readonly unfinished: Set<string>;
 }
 
@@ -225,14 +224,12 @@ function stepRun<Kind extends string>(
     const tally = kinds.get(kind) ?? {
       units: new Set<string>(),
       completed: new Set<string>(),
-      failed: new Set<string>(),
       unfinished: new Set<string>(),
     };
     kinds.set(kind, tally);
     for (const unit of unitsOf(item, targets)) {
       tally.units.add(unit);
       if (item.status === 'completed') tally.completed.add(unit);
-      if (item.status === 'failed') tally.failed.add(unit);
       if (isUnfinishedToolStatus(item.status)) tally.unfinished.add(unit);
     }
     if (item.status === 'failed') failed += 1;
@@ -248,7 +245,7 @@ function stepRun<Kind extends string>(
         kind,
         count: tally.units.size,
         completed: tally.completed.size,
-        failed: [...tally.failed].filter(
+        tried: [...tally.units].filter(
           (unit) => !tally.completed.has(unit) && !tally.unfinished.has(unit),
         ).length,
       })),

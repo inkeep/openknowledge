@@ -252,6 +252,15 @@ describe('an OpenKnowledge call says what OpenKnowledge did', () => {
     expect(purposes).not.toContain(null);
     expect(new Set(purposes).size).toBe(OPEN_KNOWLEDGE_MCP_TOOLS.length);
   });
+
+  test('an import made through skills has the purpose of an import, and a listing keeps its own', () => {
+    const purpose = (tool: string, rawInput?: unknown) =>
+      describeToolPurpose(reported(ok(tool, rawInput)));
+    expect(purpose('skills', { op: { kind: 'import', source: 'team/routes' } })).toBe(
+      purpose('import'),
+    );
+    expect(purpose('skills', { op: { kind: 'list' } })).toBe(purpose('skills'));
+  });
 });
 
 const LONG_COMMAND = `echo ${'a'.repeat(80)}`;
@@ -462,4 +471,19 @@ test('a compact command keeps the selected argument from an envelope', () => {
   });
 
   expect(display.preview).toBe('printf gold');
+});
+
+test.for([
+  {
+    call: ok('write', { documents: [{ path: 'Map.md' }, { path: 'Route.md' }] }),
+    preview: '2 documents',
+  },
+  { call: ok('move', { from: 'Plan.md', to: 'Archive/Plan.md' }), preview: 'Plan → Archive/Plan' },
+  { call: ok('import', { source: 'team/maps' }), preview: 'team/maps' },
+  { call: ok('skills', { op: { kind: 'import', source: 'team/routes' } }), preview: 'team/routes' },
+  { call: cloudLinks({ kind: 'list_backlinks', path: 'Route.md' }), preview: 'Route' },
+])('a waiting or running tool shows its subject $preview', ({ call, preview }) => {
+  for (const status of ['pending', 'in_progress'] as const) {
+    expect(describeToolCall({ ...reported(call), status }).preview).toBe(preview);
+  }
 });

@@ -3,6 +3,8 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { MIN_SPLIT_PANE_WIDTH } from '@/components/agents-split-layout';
+import { getComposerDraft, setComposerDraftDoc } from '@/components/composer-draft-store';
+import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
@@ -885,3 +887,58 @@ test('an unsent edit of a message sent mid-turn keeps its draft when the turn fo
 
   expect(field().textContent).toBe('Also check the notes and the readme');
 });
+
+test('moving a blank edit into a finished turn leaves the new chat draft alone', async () => {
+  const original = getComposerDraft().doc;
+  onTestFinished(() => setComposerDraftDoc(original));
+  const saved = composerDocOf('Keep my other question');
+  setComposerDraftDoc(saved);
+  const info = echoThread({ status: 'running' });
+  const events: ThreadEvent[] = [
+    ...turnStarted('Build the site', NOW - 60_000),
+    toolCall('build', 'execute', 'pnpm build', 'completed', NOW - 59_000),
+    { kind: 'user_message', content: 'Also check the notes', ts: NOW - 58_500 },
+  ];
+  mountThread(info, events);
+  await page.getByRole('button', { name: 'Edit and send again' }).last().click();
+  const field = page.getByRole('textbox', { name: 'Edit and send again' });
+  await expect.element(field).toHaveFocus();
+  await field.fill(' ');
+  expect(getComposerDraft().doc).toEqual(saved);
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [reply('final', 'Done', NOW - 51_000), ...turnEnded('end_turn', NOW - 50_000)],
+  });
+  expect(field.element().textContent).toBe(' ');
+  expect(getComposerDraft().doc).toEqual(saved);
+});
+
+test.for([false, true])(
+  'the folded turn counts a command that was never approved (expired: %s)',
+  (expired) => {
+    mountThread(echoThread({ status: 'ready' }), [
+      ...turnStarted('Check notes', NOW - 10000),
+      toolCall('check', 'execute', 'cat Notes.md', 'pending', NOW - 9000),
+      {
+        kind: 'permission_request',
+        requestId: 'ask',
+        toolCall: { toolCallId: 'check' },
+        options: [{ optionId: 'no', name: 'Cancel', kind: 'reject_once' }],
+        ts: NOW - 8000,
+      },
+      {
+        kind: 'permission_resolved',
+        requestId: 'ask',
+        optionId: expired ? null : 'no',
+        auto: expired,
+        ts: NOW - 6000,
+      },
+      reply('final', 'No changes.', NOW - 1000),
+      ...turnEnded('end_turn', NOW),
+    ]);
+    expect(endLine()).toHaveAttribute('aria-expanded', 'false');
+    expect(endLine()).toHaveTextContent('Worked for 10s · tried to run 1 command');
+  },
+);

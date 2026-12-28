@@ -429,6 +429,41 @@ describe('buildThreadRenderModel', () => {
     );
   });
 
+  test.for([
+    'openknowledge',
+    'openknowledge-beta',
+    'openknowledge-oss',
+    'openknowledge-dev',
+    'openknowledge-cloud',
+    'openknowledge-local',
+    'openknowledge-cloud-hosted',
+  ])('Codex skips a duplicate %s server without hiding startup errors', (server) => {
+    const startup = (text: string): ThreadEvent => ({
+      kind: 'session_update',
+      ts: 1,
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: `mcp_startup.${server}.1`,
+        kind: 'other',
+        title: `mcp__${server}__startup`,
+        status: 'failed',
+        content: [{ type: 'content', content: { type: 'text', text } }],
+      },
+    });
+    const skipped = startup(
+      `[codex-acp] MCP server \`${server}\` was not started, because the Codex config already defines an MCP server with this name. Codex uses its own entry, or no server if that entry is disabled.`,
+    );
+    const error = `[codex-acp forwarded startup error] MCP server \`${server}\` failed to start: offline`;
+    const model = buildThreadRenderModel([skipped, startup(error)], {
+      source: 'registry',
+      id: 'codex-acp',
+    });
+    expect(model.items).toMatchObject([{ kind: 'tool_call', status: 'failed', content: [error] }]);
+    expect(
+      buildThreadRenderModel([skipped], { source: 'custom', id: 'codex-acp' }).items,
+    ).toHaveLength(1);
+  });
+
   test('a tool call carries the identity its agent reports, never one read from its title', () => {
     const toolCall = (toolCallId: string, fields: Record<string, unknown>): ThreadEvent =>
       ev({
@@ -788,6 +823,45 @@ describe('buildThreadRenderModel', () => {
       if (permission?.kind !== 'permission') throw new Error('unreachable');
       return { shown: permission.command, linked: model.permissionsByToolCall.c1?.command };
     };
+
+    test('an OpenKnowledge exec command can arrive on the request or a later call update', () => {
+      const command = 'ls garden';
+      const rawInput = { arguments: JSON.stringify({ command }) };
+      const _meta = { claudeCode: { toolName: 'mcp__openknowledge-cloud-hosted__exec' } };
+      expect(gate([request({ kind: 'other', _meta, rawInput })]).shown).toBe(command);
+      const late = ev({
+        kind: 'session_update',
+        update: { sessionUpdate: 'tool_call_update', toolCallId: 'c1', _meta, rawInput },
+        ts: 3,
+      });
+      expect(gate([request({}), call(undefined), late])).toEqual({
+        shown: command,
+        linked: command,
+      });
+      expect(gate([request({ rawInput })]).shown).toBeNull();
+    });
+
+    test('the exec details come whole from the request, or from the call when it brings no command', () => {
+      const _meta = { claudeCode: { toolName: 'mcp__openknowledge-cloud-hosted__exec' } };
+      const command = 'cat > Notes.md';
+      const own = request({ _meta, rawInput: { command, brain: 'Team' } });
+      const bare = request({ _meta });
+      const reported = { command, stdin: '', cwd: 'Plans', brain: 'Personal' };
+      const linked = call({ arguments: JSON.stringify(reported) });
+      const details = (events: ThreadEvent[]) => {
+        const permission = buildThreadRenderModel(events, null).permissionsByToolCall.c1;
+        return {
+          command: permission?.command,
+          stdin: permission?.stdin,
+          cwd: permission?.cwd,
+          brain: permission?.brain,
+        };
+      };
+      expect(details([linked, own])).toEqual({ command, brain: 'Team' });
+      expect(details([own, linked])).toEqual({ command, brain: 'Team' });
+      expect(details([linked, bare])).toEqual(reported);
+      expect(details([bare, linked])).toEqual(reported);
+    });
 
     test('a request that arrives before any call carries the command it asks about', () => {
       expect(gate([request({ rawInput: { command: 'ls -la' } })]).shown).toBe('ls -la');
@@ -1631,6 +1705,67 @@ describe('tool calls a turn leaves unfinished', () => {
     });
   const statuses = (items: readonly RenderedItem[]) =>
     items.flatMap((item) => (item.kind === 'tool_call' ? [[item.toolCallId, item.status]] : []));
+
+  const waiting: ThreadEvent[] = [
+    { kind: 'turn_started', ts: 1 },
+    toolCall('copy', 'in_progress', 2),
+    {
+      kind: 'permission_request',
+      requestId: 'ask',
+      toolCall: { toolCallId: 'copy' },
+      options: [{ optionId: 'no', name: 'Cancel', kind: 'reject_once' }],
+      ts: 3,
+    },
+  ];
+
+  test('a prompt failure cannot leave the stopped call waiting for permission', () => {
+    const builder = new ThreadRenderModelBuilder(null);
+    expect(statuses(builder.sync(waiting).items)).toEqual([['copy', 'pending']]);
+    const ended = [...waiting, ev({ kind: 'turn_ended', stopReason: 'cancelled', ts: 4 })];
+    expect(statuses(builder.sync(ended).items)).toEqual([['copy', 'stopped']]);
+    expect(
+      statuses(
+        builder.sync([
+          ...ended,
+          ev({
+            kind: 'status',
+            status: 'error',
+            failure: { reason: 'prompt', agentMessage: 'Disconnected' },
+            ts: 5,
+          }),
+        ]).items,
+      ),
+    ).toEqual([['copy', 'stopped']]);
+  });
+
+  test.for(['waiting', 'refused', 'expired'])(
+    'a %s call keeps its identity as the reply streams',
+    (state) => {
+      const builder = new ThreadRenderModelBuilder(null);
+      const events = [...waiting];
+      if (state !== 'waiting')
+        events.push({
+          kind: 'permission_resolved',
+          requestId: 'ask',
+          optionId: state === 'refused' ? 'no' : null,
+          auto: state === 'expired',
+          ts: 4,
+        });
+      const before = builder.sync(events);
+      expect(statuses(before.items)).toEqual([
+        ['copy', state === 'waiting' ? 'pending' : 'stopped'],
+      ]);
+      const after = builder.sync([
+        ...events,
+        {
+          kind: 'session_update',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Next' } },
+          ts: 5,
+        },
+      ]);
+      expect(after.items[0]).toBe(before.items[0]);
+    },
+  );
 
   test('stay running until their turn ends, then read as stopped', () => {
     const builder = new ThreadRenderModelBuilder(null);

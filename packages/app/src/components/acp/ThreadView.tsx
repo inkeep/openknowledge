@@ -3,6 +3,7 @@ import { deriveAgentPosture } from '@inkeep/openknowledge-core/acp/agent-posture
 import {
   type AttachmentPart,
   exitStderrWindow,
+  passageNoteText,
   type QueuedMessage,
   type SessionConfigOption,
   type SteerMode,
@@ -167,7 +168,13 @@ import {
 } from '@/lib/acp/restage-attachments';
 import { formatShellCommand, revealHiddenCharacters } from '@/lib/acp/shell-command-format';
 import { parseSignInOutput, shortenUrl } from '@/lib/acp/sign-in-output';
-import { type StepKind, stepRunFailures, stepRunLabel, stepTallyOf } from '@/lib/acp/step-run-copy';
+import {
+  type StepKind,
+  stepRunFailures,
+  stepRunLabel,
+  stepTallyOf,
+  unapprovedCommands,
+} from '@/lib/acp/step-run-copy';
 import { renderTerminalText } from '@/lib/acp/terminal-text';
 import { thoughtPreview } from '@/lib/acp/thought-preview';
 import { threadAttachmentPaths } from '@/lib/acp/thread-attachment-paths';
@@ -376,6 +383,7 @@ import { transcriptItemId, turnEndItemId } from './transcript-item-id';
 import { UnsentFirstMessageBar } from './UnsentFirstMessageBar';
 import {
   type EditDraft,
+  passageQuestion,
   type ResendTarget,
   UserMessageActions,
   UserMessageEditor,
@@ -2557,6 +2565,10 @@ export function ThreadView({
                                 key="turn-end"
                                 turn={turn}
                                 failed={segment.failed}
+                                attempted={unapprovedCommands(
+                                  foldedRows(segment),
+                                  model.permissionsByToolCall,
+                                )}
                                 open={!foldedTurns.has(turnIndex)}
                                 onToggle={() => toggleTurn(turnIndex)}
                                 triggerRef={(node) => {
@@ -4155,6 +4167,11 @@ function MessageBubble({
     );
   }
   const attachments = item.attachments;
+  const passages = attachments?.filter(isPassageAttachment) ?? [];
+  const question =
+    editing && item.text.trim() === ''
+      ? passages.find((part) => passageNoteText(part.note) !== undefined)
+      : undefined;
   return (
     <div
       className={cn(
@@ -4171,14 +4188,20 @@ function MessageBubble({
       >
         {editing ? (
           <UserMessageEditor
-            initialText={item.text}
+            initialText={question === undefined ? item.text : passageQuestion(question, 'edit')}
             draft={editDraft}
             currentAgent={agent}
             canSendHere={canSendHere}
             onCancel={() => closeEditor(true)}
             onSend={async (text, target, chips) => {
               const session = editSession.current;
-              if (!(await onResend(text, target, [...(attachments ?? []), ...chips]))) return;
+              const parts = (attachments ?? []).map((part) => {
+                if (part !== question) return part;
+                const { note: _note, noteMentions: _mentions, ...passage } = question;
+                return passage;
+              });
+              const message = outgoingMessage(text, [...parts, ...chips]);
+              if (!(await onResend(message.text, target, message.attachments))) return;
               if (editSession.current !== session) return;
               closeEditor(target.kind === 'this-thread');
             }}
@@ -4195,6 +4218,7 @@ function MessageBubble({
       {editing ? null : (
         <UserMessageActions
           text={item.text}
+          passages={passages}
           sentAt={item.sentAt}
           alwaysVisible={isLatestUserTurn}
           restoreFocus={restoreFocus}
@@ -4723,7 +4747,8 @@ function ToolCallCard({
 }): ReactNode {
   const { t, i18n } = useLingui();
   const chosen = disclosure('body');
-  const open = chosen.open ?? (call.status === 'failed' && !inToolRun);
+  const failed = call.status === 'failed' || call.deniedFailure === true;
+  const open = chosen.open ?? (failed && !inToolRun);
   const prevStatusRef = useRef(call.status);
   const rowButtonRef = useRef<HTMLButtonElement>(null);
   const focusedInBodyRef = useRef<Element | null>(null);
@@ -4789,7 +4814,10 @@ function ToolCallCard({
   const rawInput = formatRawInput(call.rawInput);
   const printed = callTerminals.length > 0 ? '' : shownPrintedOutput(call);
   const failureText = call.status === 'failed' ? (call.content.join('\n') || printed).trim() : '';
-  const failureHint = toolFailureHint(call, permission);
+  const failureHint = toolFailureHint(
+    call.deniedFailure ? { ...call, status: 'failed' } : call,
+    permission,
+  );
   const hasBody =
     call.diffs.length > 0 ||
     call.content.length > 0 ||
@@ -4831,8 +4859,8 @@ function ToolCallCard({
             {formatSpanDuration(span.endedAt - span.startedAt, i18n.locale)}
           </span>
         )}
-        <PermissionRefusalMark permission={permission} status={call.status} />
         <ToolStatusIndicator
+          permission={permission}
           status={call.status}
           completedLive={completedLive}
           checkVisible={checkVisible}
@@ -4962,35 +4990,30 @@ function usePermissionOutcomeLabel(): (outcome: PermissionOutcome) => string | n
   };
 }
 
-function PermissionRefusalMark({
-  permission,
-  status,
-}: {
-  permission?: RenderedPermission;
-  status: RenderedToolCall['status'];
-}): ReactNode {
-  const outcomeLabel = usePermissionOutcomeLabel();
-  if (permission === undefined || !permission.mergedIntoToolCall) return null;
-  const outcome = resolvePermissionOutcome(permission);
-  if (outcome === null || outcome.kind === 'approved') return null;
-  if (status === 'failed') return null;
-  return (
-    <span className="shrink-0 text-muted-foreground" data-testid="agent-thread-tool-permission">
-      {outcomeLabel(outcome)}
-    </span>
-  );
-}
-
 function ToolStatusIndicator({
+  permission,
   status,
   completedLive,
   checkVisible,
 }: {
+  permission?: RenderedPermission;
   status: RenderedToolCall['status'];
   completedLive: boolean;
   checkVisible: boolean;
 }): ReactNode {
   const { t } = useLingui();
+  const outcomeLabel = usePermissionOutcomeLabel();
+  const outcome = permission === undefined ? null : resolvePermissionOutcome(permission);
+  if (
+    status !== 'completed' &&
+    (outcome?.kind === 'denied' || (outcome?.kind === 'dismissed' && status !== 'failed'))
+  ) {
+    return (
+      <span className="shrink-0 text-muted-foreground" data-testid="agent-thread-tool-permission">
+        {outcomeLabel(outcome)}
+      </span>
+    );
+  }
   const labels: Record<RenderedToolCall['status'], string> = {
     pending: t`pending`,
     in_progress: t`running`,
@@ -5001,7 +5024,15 @@ function ToolStatusIndicator({
   const label = labels[status];
   return (
     <span className="flex shrink-0 items-center">
-      <span className="sr-only">{label}</span>
+      <span
+        className={
+          permission !== undefined && isUnfinishedToolStatus(status)
+            ? 'me-1.5 text-muted-foreground'
+            : 'sr-only'
+        }
+      >
+        {label}
+      </span>
       <ToolStatusMark
         status={status}
         label={label}
@@ -5203,22 +5234,39 @@ function RawInputBlock({ text, chosen }: { text: string; chosen: ChosenOpen }): 
   );
 }
 
-function ShellCommandBlock({ id, command }: { id: string; command: string }): ReactNode {
+function ShellCommandBlock({
+  id,
+  command,
+  stdin,
+  cwd,
+  brain,
+}: { id: string; command: string } & Pick<
+  RenderedPermission,
+  'stdin' | 'cwd' | 'brain'
+>): ReactNode {
   const { t } = useLingui();
   const lines = formatShellCommand(command).map((line) => ({
     ...line,
     shown: revealHiddenCharacters(line.text),
   }));
-  const concealed = lines.some((line) => line.shown !== line.text);
+  const details = [
+    { label: t`Input`, value: stdin },
+    { label: t`Folder`, value: cwd },
+    { label: t`Brain`, value: brain },
+  ].flatMap(({ label, value }) =>
+    value === undefined ? [] : [{ label, value, shown: revealHiddenCharacters(value) }],
+  );
+  const concealed =
+    lines.some((line) => line.shown !== line.text) ||
+    details.some(({ value, shown }) => value !== shown);
   return (
-    <div className="mb-1.5" data-testid="agent-thread-permission-command">
+    <div id={id} className="mb-1.5" data-testid="agent-thread-permission-command">
       <pre
-        id={id}
         dir="ltr"
         translate="no"
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard-focusable scroll container — a long command scrolls inside this bounded box, and Safari leaves overflow:auto elements out of the tab order.
         tabIndex={0}
-        className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 text-start font-mono text-[11px] leading-relaxed"
+        className="subtle-scrollbar max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 text-start font-mono text-[11px] leading-relaxed"
       >
         <code>
           {lines.map((line, index) => (
@@ -5230,6 +5278,18 @@ function ShellCommandBlock({ id, command }: { id: string; command: string }): Re
           ))}
         </code>
       </pre>
+      {details.map(({ label, shown }) => (
+        <div key={label} className="mt-1 text-xs">
+          <div className="text-muted-foreground">{label}</div>
+          <pre
+            translate="no"
+            dir="ltr"
+            className="whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 text-start font-mono text-[11px] leading-relaxed"
+          >
+            {shown || '""'}
+          </pre>
+        </div>
+      ))}
       {concealed ? (
         <p className="mt-1 text-warning text-xs">
           {t`This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩.`}
@@ -5295,7 +5355,15 @@ function PermissionPrompt({
       <div id={titleId} className="mb-1.5 font-medium">
         {item.title}
       </div>
-      {item.command !== null ? <ShellCommandBlock id={commandId} command={item.command} /> : null}
+      {item.command !== null ? (
+        <ShellCommandBlock
+          id={commandId}
+          command={item.command}
+          stdin={item.stdin}
+          cwd={item.cwd}
+          brain={item.brain}
+        />
+      ) : null}
       {!pending ? (
         <div
           className="text-muted-foreground text-xs"

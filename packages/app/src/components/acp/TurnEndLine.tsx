@@ -40,6 +40,7 @@ export function TurnEndLine({ turn }: { turn: EndedTurn }) {
 export function TurnFold({
   turn,
   failed,
+  attempted,
   open,
   onToggle,
   triggerRef,
@@ -47,13 +48,14 @@ export function TurnFold({
 }: {
   turn: EndedTurn;
   failed: number;
+  attempted: string | null;
   open: boolean;
   onToggle: () => void;
   triggerRef: Ref<HTMLButtonElement>;
   children: ReactNode;
 }) {
   const text = useTurnEndText(turn);
-  const wraps = turn.unwatchedMs !== undefined;
+  const wraps = turn.unwatchedMs !== undefined || attempted !== null;
   return (
     <Trace>
       <TraceCollapsible open={open} onOpenChange={onToggle}>
@@ -63,7 +65,9 @@ export function TurnFold({
           data-testid="agent-thread-turn-end"
         >
           <TraceLine className={cn('text-xs', !wraps && 'shrink-0')}>
-            <TraceTitle className={cn(wraps && 'whitespace-normal')}>{text}</TraceTitle>
+            <TraceTitle className={cn(wraps && 'whitespace-normal')}>
+              {attempted === null ? text : `${text} · ${attempted}`}
+            </TraceTitle>
           </TraceLine>
           {failed > 0 ? (
             <Badge

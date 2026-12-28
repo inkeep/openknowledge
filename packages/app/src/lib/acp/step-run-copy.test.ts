@@ -56,6 +56,15 @@ function runLabel(calls: readonly RenderedToolCall[]): string {
 }
 
 describe('step run label', () => {
+  test('a stopped command is not running alongside another command', () => {
+    expect(
+      runLabel([
+        openKnowledge('a', 'exec', {}, { status: 'stopped' }),
+        openKnowledge('b', 'exec', {}, { status: 'in_progress' }),
+      ]),
+    ).toBe('Running 1 command and tried to run 1 command');
+  });
+
   test('two edits to the same file count as one edited file', () => {
     expect(
       runLabel([

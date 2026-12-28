@@ -4,7 +4,7 @@ import { isHistoryTransaction, redoDepth, undoDepth } from '@tiptap/pm/history';
 import type { Transaction } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { type DragEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { clearComposerDraft } from '@/components/composer-draft-store';
+import { clearComposerDraft, getComposerDraft } from '@/components/composer-draft-store';
 import { isExternalFileDrag } from '@/components/file-tree-adapter';
 import {
   type ComposerAttachmentPart,
@@ -278,7 +278,11 @@ export function ComposerMentionInput({
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-once seed-integrity check; initialDoc is the one-time draft seed and must not re-trigger this effect.
   useEffect(() => {
     if (!editor) return;
-    if (isComposerEmpty(editor) && composerDocHasContent(initialDoc)) {
+    if (
+      isComposerEmpty(editor) &&
+      composerDocHasContent(initialDoc) &&
+      getComposerDraft().doc === initialDoc
+    ) {
       console.warn('composer draft was incompatible with the current schema — clearing it');
       clearComposerDraft();
     }

@@ -650,7 +650,7 @@ describe('transcriptSegments', () => {
       return row.run;
     }
 
-    test('a run of mixed tools counts its calls, completed calls and failed calls per kind in the order each kind first ran', () => {
+    test('a run of mixed tools counts its calls, completed and attempted work per kind in the order each kind first ran', () => {
       const run = onlyRun([
         toolCall('a', 'execute'),
         toolCall('b', 'edit', 'failed'),
@@ -663,9 +663,9 @@ describe('transcriptSegments', () => {
       expect(run.summary).toEqual({
         toolCalls: 6,
         kinds: [
-          { kind: 'execute', count: 3, completed: 2, failed: 1 },
-          { kind: 'edit', count: 2, completed: 0, failed: 1 },
-          { kind: 'read', count: 1, completed: 1, failed: 0 },
+          { kind: 'execute', count: 3, completed: 2, tried: 1 },
+          { kind: 'edit', count: 2, completed: 0, tried: 2 },
+          { kind: 'read', count: 1, completed: 1, tried: 0 },
         ],
         failed: 2,
         unfinished: 0,
@@ -691,8 +691,8 @@ describe('transcriptSegments', () => {
       expect(run.summary).toEqual({
         toolCalls: 2,
         kinds: [
-          { kind: 'read', count: 1, completed: 1, failed: 0 },
-          { kind: 'edit', count: 1, completed: 1, failed: 0 },
+          { kind: 'read', count: 1, completed: 1, tried: 0 },
+          { kind: 'edit', count: 1, completed: 1, tried: 0 },
         ],
         failed: 0,
         unfinished: 0,
