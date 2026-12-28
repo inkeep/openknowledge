@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, type ViteUserConfig } from 'vitest/config';
 import { testsTheReadCheckMayCheck } from './read-declarations-lookup.ts';
@@ -93,20 +93,26 @@ function sourceFiles(root: string): string[] {
   return found;
 }
 
-export function filesNeedingOwnWorker(root: string, files: readonly string[]): string[] {
+export function filesNeedingOwnWorker(
+  root: string,
+  files: readonly string[],
+  freshModules = false,
+): string[] {
+  const needsOwnWorker = (text: string) =>
+    NEEDS_OWN_WORKER.test(text) || (freshModules && /\b(?:createRequire|require)\s*\(/.test(text));
   const contents = new Map<string, string>();
   for (const file of files) {
     const text = readFileSync(join(root, file), 'utf8');
-    if (TEST_FILE.test(file) || NEEDS_OWN_WORKER.test(text)) contents.set(file, text);
+    if (TEST_FILE.test(file) || needsOwnWorker(text)) contents.set(file, text);
   }
   const helperSpecifiers = [...contents]
-    .filter(([file, text]) => !TEST_FILE.test(file) && NEEDS_OWN_WORKER.test(text))
+    .filter(([file, text]) => !TEST_FILE.test(file) && needsOwnWorker(text))
     .map(([file]) => `/${basename(file).replace(SOURCE_FILE, '')}`);
   return [...contents]
     .filter(
       ([file, text]) =>
         TEST_FILE.test(file) &&
-        (NEEDS_OWN_WORKER.test(text) ||
+        (needsOwnWorker(text) ||
           helperSpecifiers.some((specifier) =>
             SPECIFIER_ENDINGS.some((ending) => text.includes(`${specifier}${ending}`)),
           )),
@@ -116,7 +122,9 @@ export function filesNeedingOwnWorker(root: string, files: readonly string[]): s
 }
 
 export function withSharedWorkers<
-  Config extends { test: { exclude: string[]; setupFiles?: readonly string[] } },
+  Config extends {
+    test: { exclude: string[]; include?: readonly string[]; setupFiles?: readonly string[] };
+  },
 >(
   config: Config,
   options: {
@@ -124,6 +132,7 @@ export function withSharedWorkers<
     pool: SharedWorkerPool;
     isolated: readonly string[];
     integration?: readonly string[];
+    freshModules?: boolean;
   },
 ) {
   const root = fileURLToPath(options.root);
@@ -141,15 +150,20 @@ export function withSharedWorkers<
     );
   }
   const files = sourceFiles(root);
-  const readChecked = testsTheReadCheckMayCheck(
-    root,
-    files,
-    files.filter((file) => TEST_FILE.test(file)),
-    integrationFiles,
-  );
+  const { freshModules } = options;
+  const readChecked = freshModules
+    ? { named: [], scopeGlobs: [] }
+    : testsTheReadCheckMayCheck(
+        root,
+        files,
+        files.filter((file) => TEST_FILE.test(file)),
+        integrationFiles,
+      );
   const ownWorker = new Set([
     ...options.isolated,
-    ...filesNeedingOwnWorker(root, files),
+    ...filesNeedingOwnWorker(root, files, freshModules).filter(
+      (file) => config.test.include?.some((glob) => matchesGlob(file, glob)) ?? true,
+    ),
     ...readChecked.named,
   ]);
   const integrationSet = new Set(integrationFiles);
@@ -162,8 +176,10 @@ export function withSharedWorkers<
   // UPSTREAM(vitest-dev/vitest#12055, vitest-dev/vitest#11779): Remove when the adopted runner delivers daemon timeouts, delivers and cancels avatar frames through stale references, uninstalls a file's fake clock before the next file in a reused fork, and restores the bindings a file replaced directly or through vi.stubGlobal, without this setup.
   const sharedSetupFiles = [
     fileURLToPath(new URL('./shared-worker-timer-entry.setup.ts', import.meta.url)),
+    ...(freshModules ? [fileURLToPath(new URL('./fresh-modules.setup.ts', import.meta.url))] : []),
     ...(config.test.setupFiles ?? []),
     fileURLToPath(new URL('./shared-worker-timer-baseline.setup.ts', import.meta.url)),
+    ...(freshModules ? [fileURLToPath(new URL('./fresh-globals.setup.ts', import.meta.url))] : []),
   ];
   const shared = project('shared', {
     setupFiles: sharedSetupFiles,

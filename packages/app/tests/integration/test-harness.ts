@@ -73,6 +73,7 @@ import type {
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { getSchema } from '@tiptap/core';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
+import { TestRunner } from 'vitest';
 import * as Y from 'yjs';
 import { testAuthorityRegistryPath } from '../../../../test-support/server-authority-registry.test-helper.ts';
 import { SHUTDOWN_TIMEOUT_MS } from '../../../node-sqlite-host/src/shutdown.ts';
@@ -176,13 +177,18 @@ function isSingleFileSessionDocument(base: BrainApiBase | TestServer, path: stri
 }
 
 function registered(server: TestServer): TestServer {
-  if (server.singleFileDoc === undefined) return server;
-  singleFileDocsByPort.set(server.port, {
-    owner: server,
-    path: server.singleFileDoc,
-  });
+  if (server.singleFileDoc !== undefined)
+    singleFileDocsByPort.set(server.port, {
+      owner: server,
+      path: server.singleFileDoc,
+    });
   const { cleanup } = server;
+  let pending = true;
+  TestRunner.getCurrentTest()?.context.onTestFailed(async () => {
+    if (pending) await server.cleanup();
+  });
   server.cleanup = async () => {
+    pending = false;
     try {
       await cleanup();
     } finally {

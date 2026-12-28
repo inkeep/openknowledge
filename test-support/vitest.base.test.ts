@@ -1,13 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
-import { withSharedWorkers } from './vitest.base';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { ViteUserConfig } from 'vitest/config';
+import { createVitest } from 'vitest/node';
+import { okVitestBase, withSharedWorkers } from './vitest.base';
 
 describe('withSharedWorkers', () => {
   const roots: string[] = [];
   afterEach(() => {
+    vi.unstubAllEnvs();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
 
@@ -20,6 +23,59 @@ describe('withSharedWorkers', () => {
   }
 
   const config = { test: { exclude: [] as string[] } };
+
+  test('fresh modules reset each file and run its exit handlers once in a shared fork', async () => {
+    vi.stubEnv('VITEST_MAX_WORKERS', undefined);
+    const root = packageRoot();
+    writeFileSync(new URL('src/state.ts', root), 'export const state = {};');
+    for (const name of ['listed', 'other']) {
+      writeFileSync(
+        new URL(`src/${name}.test.ts`, root),
+        `import { appendFileSync, existsSync } from 'node:fs';
+         import { state } from './state';
+         const trace = new URL('../trace', import.meta.url);
+         test('worker ' + process.pid, () => {
+           const first = !existsSync(trace);
+           appendFileSync(trace, 'start ');
+           const key = Symbol.for('shared-worker-probe');
+           expect(state.dirty).toBeUndefined();
+           expect(globalThis.workerProbe).toBeUndefined();
+           expect(process.env.OK_TEST_WORKER_PROBE).toBeUndefined();
+           expect(process[key]).toBeUndefined();
+           expect(process.listenerCount(key)).toBe(0);
+           expect(process.listeners('exit').some(fn => fn.name === 'recordExit')).toBe(false);
+           state.dirty = globalThis.workerProbe = process[key] = true;
+           process.env.OK_TEST_WORKER_PROBE = '1';
+           process.on(key, () => {});
+           if (first) process.on('exit', function recordExit() { appendFileSync(trace, 'exit ' + process.env.OK_TEST_WORKER_PROBE + ' '); });
+         });`,
+      );
+    }
+    const dir = fileURLToPath(root);
+    const project: ViteUserConfig = withSharedWorkers(
+      { root: dir, test: { ...okVitestBase.test, globals: true, include: ['src/*.test.ts'] } },
+      { root, pool: 'forks', isolated: [], freshModules: true },
+    );
+    const runner = await createVitest(
+      { root: dir, config: false, watch: false, maxWorkers: 1, reporters: [] },
+      project,
+    );
+    try {
+      const { testModules, unhandledErrors } = await runner.start();
+      expect(unhandledErrors).toEqual([]);
+      expect(testModules.flatMap((file) => file.errors())).toEqual([]);
+      const cases = testModules.flatMap((file) => [...file.children.allTests()]);
+      expect(cases).toHaveLength(2);
+      expect(new Set(cases.map((entry) => entry.name)).size).toBe(1);
+      for (const entry of cases) {
+        expect(entry.result().errors ?? []).toEqual([]);
+        expect(entry.result().state).toBe('passed');
+      }
+    } finally {
+      await runner.close();
+    }
+    expect(readFileSync(new URL('trace', root), 'utf8')).toBe('start exit 1 start ');
+  });
 
   test('routes a hand-listed file that exists to the isolated project only', () => {
     const result = withSharedWorkers(config, {
@@ -92,6 +148,28 @@ describe('withSharedWorkers', () => {
     const ownWorker = ['src/debugger.test.ts', 'src/watchdog.test.ts'];
     expect(byName.isolated).toMatchObject({ include: ownWorker });
     expect(byName.shared).toMatchObject({ exclude: ownWorker });
+  });
+
+  test('with fresh modules, routes a test that loads files through Node to its own worker', () => {
+    const root = packageRoot();
+    writeFileSync(
+      new URL('src/native.test.ts', root),
+      "const load = createRequire(import.meta.url);\ntest('x', () => {});\n",
+    );
+    writeFileSync(
+      new URL('src/settings.test-helper.ts', root),
+      "export const settings = require('./settings.cjs');\n",
+    );
+    writeFileSync(
+      new URL('src/uses-settings.test.ts', root),
+      "import { settings } from './settings.test-helper.ts';\ntest('x', () => {});\n",
+    );
+    const inTheirOwn = (freshModules: boolean) =>
+      withSharedWorkers(config, { root, pool: 'forks', isolated: [], freshModules }).test.projects
+        .filter((project) => project.test.isolate)
+        .flatMap((project) => project.test.include);
+    expect(inTheirOwn(true)).toEqual(['src/native.test.ts', 'src/uses-settings.test.ts']);
+    expect(inTheirOwn(false)).toEqual([]);
   });
 
   test('routes .mjs tests by the same rules as TypeScript ones', () => {

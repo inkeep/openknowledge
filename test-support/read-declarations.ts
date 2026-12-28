@@ -194,7 +194,8 @@ if (testPath !== undefined && checked !== null) {
   process.env[READ_LOG_ENV] = logDir;
   process.env.NODE_OPTIONS = observerNodeOptions(process.env.NODE_OPTIONS);
   installReadObserver(logDir);
-  process.once('exit', () => rmSync(logDir, { recursive: true, force: true }));
+  const removeLog = () => rmSync(logDir, { recursive: true, force: true });
+  process.once('exit', removeLog);
 
   aroundAll(async (runSuite) => {
     try {
@@ -215,7 +216,8 @@ if (testPath !== undefined && checked !== null) {
         throw unaccountedFailure(declared, scopes, testPath, unaccounted);
       }
     } finally {
-      rmSync(logDir, { recursive: true, force: true });
+      removeLog();
+      process.off('exit', removeLog);
     }
   });
 }

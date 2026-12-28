@@ -1,5 +1,6 @@
 import { availableParallelism } from 'node:os';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
+import { withSharedWorkers } from '../../test-support/vitest.base.ts';
 import { appVitestConfig } from './vitest.config.ts';
 
 export const appIntegrationVitestConfig = {
@@ -14,4 +15,18 @@ export const appIntegrationVitestConfig = {
   },
 } satisfies ViteUserConfig;
 
-export default defineConfig(appIntegrationVitestConfig);
+export default defineConfig(
+  withSharedWorkers(appIntegrationVitestConfig, {
+    root: new URL('./', import.meta.url),
+    pool: 'forks',
+    isolated: [
+      'tests/integration/activity-log.test.ts',
+      'tests/integration/asset-move-rerenders-embeds.test.ts',
+      'tests/integration/loss-capture-ring.test.ts',
+      'tests/integration/server-authority-registry.test.ts',
+      'tests/integration/test-script-invariants.test.ts',
+      'tests/integration/vite-worker-cachedir-isolation.test.ts',
+    ],
+    freshModules: true,
+  }),
+);
