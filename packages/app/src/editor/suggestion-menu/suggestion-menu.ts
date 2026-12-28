@@ -5,6 +5,7 @@ import type { Plugin } from '@tiptap/pm/state';
 import { ReactRenderer } from '@tiptap/react';
 import type { SuggestionProps } from '@tiptap/suggestion';
 import type { ComponentType } from 'react';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
 import {
   deriveEditorClipOptions,
@@ -58,6 +59,7 @@ interface SuggestionMenuOptions<Item>
   readonly itemKey: (item: Item) => string;
   readonly open: (lookAgain: () => void) => SuggestionSource<Item>;
   readonly insideEditorPane?: boolean;
+  readonly shouldCommitOnSpace?: (props: SuggestionProps<Item>) => boolean;
   readonly commitQuery?: (props: SuggestionProps<Item>) => boolean;
 }
 
@@ -132,6 +134,7 @@ export function suggestionMenu<Item>({
   open,
   insideEditorPane = false,
   command,
+  shouldCommitOnSpace,
   commitQuery,
   ...trigger
 }: SuggestionMenuOptions<Item>): Plugin[] {
@@ -158,6 +161,7 @@ export function suggestionMenu<Item>({
       let source: SuggestionSource<Item> | null = null;
       let unmount = () => {};
       let current: SuggestionProps<Item> | null = null;
+      let startedEmpty = false;
       let found: SuggestionLookup<Item> = LOOKING;
       let activeKey: string | null = null;
       let latestLookup = 0;
@@ -232,6 +236,7 @@ export function suggestionMenu<Item>({
       return {
         onStart(props) {
           current = props;
+          startedEmpty = props.query === '';
           openedMenus += 1;
           listId = `suggestion-menu-${openedMenus}`;
           renderer = new ReactRenderer(menu, {
@@ -277,6 +282,11 @@ export function suggestionMenu<Item>({
               highlight(itemKey(next));
               return true;
             }
+            case ' ':
+              if (isNativeImeCompositionKey(event)) return false;
+              if (event.altKey || event.ctrlKey || event.metaKey) return false;
+              if (!startedEmpty || !commitQuery || !shouldCommitOnSpace?.(props)) return false;
+              return asOwnUndoStep(() => commitQuery(props));
             case 'Enter':
             case 'Tab':
               if (event.shiftKey) return false;

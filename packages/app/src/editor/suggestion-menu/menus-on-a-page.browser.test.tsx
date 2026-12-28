@@ -1,5 +1,5 @@
 import type { HeadingEntry } from '@inkeep/openknowledge-core';
-import { cleanup } from '@testing-library/react';
+import { cleanup, fireEvent } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -483,6 +483,87 @@ test('moving within a typed name keeps suggestions, moving to another waits for 
   expect(popup()).toBeNull();
   await userEvent.keyboard('p');
   await expect.element(page.getByRole('option', { selected: true })).toMatchTextContent('Alpha');
+});
+
+test('Space makes the typed tag even when a longer tag is highlighted', async () => {
+  __resetServerCapabilitiesStoreForTests();
+  stubApiRoutes({
+    '/v1/brains/local/tags': () =>
+      Response.json({ items: [{ name: 'cedar', count: 3, isLeaf: true }], nextCursor: null }),
+  });
+  const { editor, note } = await openPage('Plant\n', 'Plant');
+  await userEvent.keyboard(' #ced');
+  await expect
+    .element(page.getByRole('option', { selected: true }).getByText('cedar', { exact: true }))
+    .toBeVisible();
+  await userEvent.keyboard(' today');
+
+  expect(savedMarkdown(editor)).toBe('Plant #ced today\n');
+  expect(note.querySelectorAll('[data-tag="ced"]')).toHaveLength(1);
+});
+
+test.each([
+  [
+    'bold',
+    'Plant',
+    'Plant',
+    ' {ControlOrMeta>}b{/ControlOrMeta}#garden',
+    'Plant **#garden today**',
+  ],
+  [
+    'italic',
+    'Plant',
+    'Plant',
+    ' {ControlOrMeta>}i{/ControlOrMeta}#garden',
+    'Plant *#garden today*',
+  ],
+  ['continued bold', '**Plant**', 'Plant', ' #garden', '**Plant \\#garden today**'],
+  [
+    'link',
+    '[team tail](https://example.org)',
+    'team',
+    ' #garden',
+    '[team \\#garden today tail](https://example.org)',
+  ],
+  ['escaped hash', 'Plant \\#garden', 'garden', '', 'Plant \\#garden today'],
+])('Space keeps the text and its formatting in %s', async (_, markdown, caret, keys, saved) => {
+  const { editor } = await openPage(`${markdown}\n`, caret);
+  await userEvent.keyboard(`${keys} today`);
+  expect(savedMarkdown(editor)).toBe(`${saved}\n`);
+});
+
+test('a Space that an input method uses to pick a word (key code 229) makes no tag', async () => {
+  const { editor, note } = await openPage('Plant\n', 'Plant');
+  await userEvent.keyboard(' #cedar');
+  await expect.poll(popup).not.toBeNull();
+  expect(fireEvent.keyDown(note, { key: ' ', keyCode: 229 })).toBe(true);
+  expect(savedMarkdown(editor)).toBe('Plant \\#cedar\n');
+
+  await userEvent.keyboard(' today');
+  expect(savedMarkdown(editor)).toBe('Plant #cedar today\n');
+});
+
+test('Undo takes back the tag and its space together and leaves the typed letters', async () => {
+  const { editor, note } = await openPage('Start.\n', 'Start.');
+  await userEvent.keyboard('{Enter}#trees/oak ');
+  await expect.poll(() => note.querySelectorAll('[data-tag="trees/oak"]').length).toBe(1);
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(editor.state.doc.lastChild?.textContent).toBe('#trees/oak');
+  await userEvent.keyboard(' today');
+  expect(savedMarkdown(editor)).toBe('Start.\n\n\\#trees/oak today\n');
+});
+
+test('Escape keeps a typed tag as text when a space follows, even after revisiting it', async () => {
+  const { editor, putCaretAfter } = await openPage('Plant\n', 'Plant');
+  await userEvent.keyboard(' #cedar');
+  await expect.poll(popup).not.toBeNull();
+  await userEvent.keyboard('{Escape} and #maple today');
+  expect(savedMarkdown(editor)).toBe('Plant \\#cedar and #maple today\n');
+  await putCaretAfter('Plant');
+  await putCaretAfter('cedar');
+  await userEvent.keyboard('s tree');
+  expect(savedMarkdown(editor)).toBe('Plant \\#cedars tree and #maple today\n');
 });
 
 const MENUS = [

@@ -617,6 +617,59 @@ describe('a property field that you change', () => {
     expect(commits).toEqual([]);
   });
 
+  test.each([
+    { locale: 'fr', shown: '5 janv. 2026', typed: '3/12/2026' },
+    { locale: 'fr', shown: '5 janv. 2026', typed: '3 déc. 2026' },
+    { locale: 'fr', shown: '5 janv. 2026', typed: 'Dec 3, 2026' },
+    { locale: 'fr', shown: '5 janv. 2026', typed: '03/12/26' },
+    { locale: 'pl', shown: '5 sty 2026', typed: '03.12.26' },
+    { locale: 'pl', shown: '5 sty 2026', typed: '3/12/2026' },
+    { locale: 'zh-Hans', shown: '2026-01-05', typed: '26/12/3' },
+    { locale: 'zh-Hans', shown: '2026-01-05', typed: '2026/12/3' },
+    { locale: 'ur', shown: '5/1/2026', typed: '3/12/2026' },
+    { locale: 'hi', shown: '05/01/2026', typed: '3/12/2026' },
+    { locale: 'bn', shown: '5/1/2026', typed: '3/12/2026' },
+    { locale: 'bn', shown: '5/1/2026', typed: '৩/১২/২০২৬' },
+    { locale: 'ko', shown: '2026.01.05', typed: '2026. 12. 3.' },
+    { locale: 'ko', shown: '2026.01.05', typed: '2026-12-03' },
+  ] as const)(
+    'in $locale the date field shows $shown and reads $typed',
+    async ({ locale, shown, typed }) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 3, 1) });
+      onTestFinished(() => {
+        vi.useRealTimers();
+        return act(() => dynamicActivate('en'));
+      });
+      await act(() => dynamicActivate(locale));
+      const commits: string[] = [];
+      renderWithI18n(
+        <DateWidget keyName="due" value="2026-01-05" onCommit={(next) => commits.push(next)} />,
+      );
+      const input = page.getByTestId('date-widget').getByRole('textbox');
+      expect.soft(input.element()).toHaveValue(shown);
+      await userEvent.fill(input, typed);
+      await userEvent.keyboard('{Enter}');
+      expect(commits).toEqual(['2026-12-03']);
+    },
+  );
+
+  test('a new date property in French saves the day before the month', async () => {
+    onTestFinished(() => act(() => dynamicActivate('en')));
+    await act(() => dynamicActivate('fr'));
+    const submitted: unknown[] = [];
+    renderWithI18n(
+      <DateWidget
+        keyName="due"
+        value=""
+        onCommit={() => undefined}
+        onSubmit={(next) => submitted.push(next)}
+      />,
+    );
+    await userEvent.fill(page.getByTestId('date-widget').getByRole('textbox'), '3/12/2026');
+    await userEvent.keyboard('{Enter}');
+    expect(submitted).toEqual(['2026-12-03']);
+  });
+
   test('Enter with key code 229 in an edited date field keeps the field open', async () => {
     const commits: string[] = [];
     renderWithI18n(

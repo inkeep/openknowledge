@@ -15,6 +15,13 @@ const METADATA = '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n';
 
 const firstItemRemove = page.getByRole('button', { name: 'Remove item 1', exact: true });
 
+test('converting tags to a list keeps each name in its own entry', async () => {
+  const { properties } = openProperties('---\ntags: "#project, meeting notes"\n---\n');
+  await button(page, 'tags type: Text. Click to change.').click();
+  await page.getByRole('menuitemradio', { name: 'List' }).click();
+  await expect.poll(() => properties().tags).toEqual(['project', 'meeting', 'notes']);
+});
+
 test('Remove takes a property off the page, whether it holds a value or other properties', async () => {
   const { properties } = openProperties(
     '---\ntitle: A\nstatus: draft\nmetadata:\n  author: Inkeep\n---\n',

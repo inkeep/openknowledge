@@ -125,7 +125,7 @@ describe('typing in Markdown source keeps every other line ending of the file', 
 
     await userEvent.keyboard('{Enter}');
 
-    await expectSource('\uFEFFstart\r\nA\nB\r\nC\nD\r\n', me, peer);
+    await expectSource('\uFEFFstart\r\nA\r\nB\r\nC\r\nD\r\n', me, peer);
   });
 });
 
@@ -156,6 +156,15 @@ describe('a carriage return and a line feed that come together are one line brea
     await expectSource('a\r\nb', me, peer);
   });
 
+  test('but Enter behind a lone carriage return adds a line in a page with Windows line endings', async () => {
+    const { me, peer } = openForTwo('p\r\nq\r\na\rb');
+    await placeCaret(me, 4);
+
+    await userEvent.keyboard('{Enter}');
+
+    await expectSource('p\r\nq\r\na\r\r\nb', me, peer);
+  });
+
   test('after someone else adds the line feed, for the keys at the start of the joined line', async () => {
     const { me, peer } = openForTwo('a\rb');
     await placeCaret(me, 2);
@@ -164,9 +173,9 @@ describe('a carriage return and a line feed that come together are one line brea
     await expectSource('a\r\nb', me, peer);
 
     await userEvent.keyboard('{Enter}');
-    await expectSource('a\r\n\nb', me, peer);
+    await expectSource('a\r\n\r\nb', me, peer);
     await userEvent.keyboard('X');
-    await expectSource('a\r\n\nXb', me, peer);
+    await expectSource('a\r\n\r\nXb', me, peer);
   });
 });
 

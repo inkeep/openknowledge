@@ -1414,3 +1414,21 @@ test('a store built at link index version 3 re-derives the title, icon, tags and
   expect(await rows('SELECT tag FROM lg_tag')).toEqual([{ tag: 'alpha' }]);
   expect(await rows('SELECT key FROM lg_dep')).toEqual([{ key: 'r:a' }]);
 });
+
+test('a version 14.8 brain finds tags written on one line without editing the page', async () => {
+  await createPage(storedDocumentPath('trees.md'), '---\ntags: cedar, maple\n---\n# Trees\n');
+  await mirror();
+  await backfillToEnd();
+  await db.transaction((tx) => {
+    tx.query("UPDATE lg_doc SET tags_lit = '[]'");
+    tx.query('DELETE FROM lg_tag');
+    tx.query("UPDATE lg_state SET value = '14.8' WHERE key = 'built_version'");
+  });
+
+  await backfillToEnd();
+
+  expect(await rows('SELECT tag FROM lg_tag ORDER BY tag')).toEqual([
+    { tag: 'cedar' },
+    { tag: 'maple' },
+  ]);
+});

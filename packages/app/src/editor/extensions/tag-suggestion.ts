@@ -154,6 +154,14 @@ export function configureTagSuggestion(editor: Editor): Plugin[] {
       };
     },
     command: ({ range, props: { value } }) => insertTag(editor, range, value),
+    shouldCommitOnSpace({ range, query }) {
+      const { doc, storedMarks } = editor.state;
+      if (!query || storedMarks?.length) return false;
+      const { nodeBefore: before, nodeAfter: typed } = doc.resolve(range.from);
+      if (!typed?.text?.startsWith(`#${query}`) || typed.marks.length) return false;
+      if (before?.marks.length) return false;
+      return !before || before.type.name === 'hardBreak' || /\s$/u.test(before.text ?? '');
+    },
     commitQuery: ({ range, query }) => query !== '' && insertTag(editor, range, query),
   });
 }

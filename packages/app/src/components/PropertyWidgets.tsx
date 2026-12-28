@@ -15,7 +15,8 @@ import { localIsoDate } from '@inkeep/openknowledge-core/utils/local-iso-date';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { format, parse, parseISO, setYear } from 'date-fns';
+import { format, type Locale, parse, parseISO, setYear } from 'date-fns';
+import { ar, bn, enUS, es, fr, hi, id, ko, pl, ptBR, ru, zhCN, zhTW } from 'date-fns/locale';
 import {
   Braces,
   Calendar as CalendarIcon,
@@ -391,6 +392,8 @@ export function DateWidget({
   describedBy,
 }: CommonWidgetProps<string> & ClearableWidgetProps) {
   const { t, i18n } = useLingui();
+  const language = SUPPORTED_LOCALES.find((known) => known === i18n.locale) ?? 'en';
+  const readDate = (text: string) => parseFromInput(text, language);
   const date = parseDate(value);
   const [month, setMonth] = useState<Date | undefined>(date);
   const [open, setOpen] = useState(false);
@@ -414,11 +417,11 @@ export function DateWidget({
   }
 
   const { field, dropRefused, isRefused, save } = usePropertyDraft(
-    formatDateForInput(date),
-    (text, place) => (text.trim() === '' ? onClear?.() : commitDate(parseFromInput(text), place)),
+    formatDateForInput(date, language),
+    (text, place) => (text.trim() === '' ? onClear?.() : commitDate(readDate(text), place)),
     onSubmit &&
       ((text) => {
-        const typed = parseFromInput(text);
+        const typed = readDate(text);
         if (typed) {
           commitDate(typed);
           onSubmit(format(typed, 'yyyy-MM-dd'));
@@ -426,7 +429,7 @@ export function DateWidget({
       }),
   );
 
-  const draftRejected = isRefused && !parseFromInput(field.value);
+  const draftRejected = isRefused && !readDate(field.value);
 
   if (value !== lastValue) {
     setLastValue(value);
@@ -457,7 +460,7 @@ export function DateWidget({
         onChange={(e) => {
           field.onChange(e);
           if (e.target.value.trim() === '') priorDate.current = undefined;
-          const parsed = parseFromInput(e.target.value);
+          const parsed = readDate(e.target.value);
           if (parsed) setMonth(parsed);
         }}
         onBlur={() => {
@@ -469,7 +472,7 @@ export function DateWidget({
           if (e.key === 'ArrowDown' && !readOnly) {
             e.preventDefault();
             changeOpen(true);
-          } else if (e.key === 'Enter' && field.value.trim() && !parseFromInput(field.value)) {
+          } else if (e.key === 'Enter' && field.value.trim() && !readDate(field.value)) {
             e.preventDefault();
             save();
           } else field.onKeyDown(e);
@@ -517,7 +520,7 @@ export function DateWidget({
                   labelMonthDropdown: () => t`Month`,
                   labelYearDropdown: () => t`Year`,
                 }}
-                weekStartsOn={firstWeekday(i18n.locale)}
+                weekStartsOn={FIRST_WEEKDAY[language]}
                 {...calendarRange(month)}
                 selected={date}
                 month={month}
@@ -531,7 +534,7 @@ export function DateWidget({
       )}
       {draftRejected && (
         <span id={hintId} role="alert" className="w-full px-2 pt-0.5 text-xs text-destructive">
-          {t`Write a date like ${{ example: formatDateForInput(parseDate(localIsoDate())) }}.`}
+          {t`Write a date like ${{ example: formatDateForInput(parseDate(localIsoDate()), language) }}.`}
         </span>
       )}
     </div>
@@ -564,11 +567,6 @@ const FIRST_WEEKDAY: Readonly<Record<SupportedLocale, 0 | 1 | 6>> = {
   'zh-Hant': 0,
 };
 
-function firstWeekday(locale: string): 0 | 1 | 6 | undefined {
-  const supported = SUPPORTED_LOCALES.find((known) => known === locale);
-  return supported && FIRST_WEEKDAY[supported];
-}
-
 const CALENDAR_YEARS_EACH_WAY = 100;
 const FIRST_FOUR_DIGIT_YEAR = 1;
 const LAST_FOUR_DIGIT_YEAR = 9999;
@@ -584,7 +582,22 @@ function calendarRange(shown: Date | undefined): { startMonth: Date; endMonth: D
   };
 }
 
-const INPUT_DATE_FORMAT = 'MMM d, yyyy';
+const DATE_LOCALES: Record<SupportedLocale, Locale | undefined> = {
+  ar,
+  bn,
+  en: enUS,
+  es,
+  fr,
+  hi,
+  id,
+  ko,
+  pl,
+  'pt-BR': ptBR,
+  ru,
+  ur: undefined,
+  'zh-Hans': zhCN,
+  'zh-Hant': zhTW,
+};
 
 function parseDate(value: string): Date | undefined {
   if (!value) return undefined;
@@ -592,31 +605,66 @@ function parseDate(value: string): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-function formatDateForInput(date: Date | undefined): string {
-  return date ? format(date, INPUT_DATE_FORMAT) : '';
+function formatDateForInput(date: Date | undefined, language: SupportedLocale): string {
+  if (!date) return '';
+  const locale = DATE_LOCALES[language];
+  if (!locale || language === 'bn') return format(date, 'd/M/yyyy');
+  if (language === 'hi') return format(date, 'P', { locale });
+  const form = locale.formatLong.date({ width: 'medium' }).replace(/y+/, 'yyyy');
+  return format(date, form, { locale });
 }
 
-const INPUT_DATE_FORMS = [
-  [/^\d{4}-\d{1,2}-\d{1,2}$/, 'yyyy-MM-dd'],
-  [/^\d{1,2}\/\d{1,2}\/(\d{2}|\d{4})$/, 'M/d/'],
-  [/^\d{1,2}-\d{1,2}-(\d{2}|\d{4})$/, 'M-d-'],
+const LOCAL_DIGITS = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹०१२३४५६७८९০১২৩৪৫৬৭৮৯';
+
+const ENGLISH_MONTH_FORMS = [
   [/^[a-z]{3,} \d{1,2},? (\d{2}|\d{4})$/i, 'MMMM d '],
   [/^\d{1,2} [a-z]{3,},? (\d{2}|\d{4})$/i, 'd MMMM '],
 ] as const;
 
-export function parseFromInput(input: string): Date | undefined {
-  const trimmed = input
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/(?<=[a-z]{3})\.(?=[ ,])/i, '')
-    .replace(/\bsept\b/i, 'Sep');
+export function parseFromInput(input: string, language: SupportedLocale = 'en'): Date | undefined {
+  const trimmed = input.trim().replace(/\s+/g, ' ');
   if (!trimmed) return undefined;
+  const text = trimmed
+    .replace(/[\u061c\u200e\u200f]/g, '')
+    .replaceAll('\u09af\u09bc', '\u09df')
+    .replace(/[٠-٩۰-۹०-९০-৯]/g, (digit) => String(LOCAL_DIGITS.indexOf(digit) % 10));
   const reference = new Date();
-  for (const [shape, form] of INPUT_DATE_FORMS) {
-    const match = shape.exec(trimmed);
+  const locale = DATE_LOCALES[language];
+  const short =
+    !locale || language === 'bn' ? 'd/M/yyyy' : locale.formatLong.date({ width: 'short' });
+  const yearFirst = short.startsWith('y');
+  const year = (yearFirst ? /^\d{2}(?:\d{2})?\b/ : /\b\d{2}(?:\d{2})?(?=\D*$)/).exec(text);
+  const forms = new Set<string>();
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(text)) forms.add('yyyy-MM-dd');
+  if (year) {
+    const token = 'y'.repeat(year[0].length);
+    const local = short.replace(/y+/, token);
+    forms.add(local);
+    forms.add(local.replace(/[.-]/g, '/'));
+    forms.add(local.replace(/[./]/g, '-'));
+    if (language === 'ko') forms.add(`${token}. M. d.`);
+    const namesMonth = /\p{L}[\p{L}\p{M}]/u.test(text.replaceAll(' de ', ' '));
+    if (locale && language !== 'en' && (yearFirst || namesMonth)) {
+      for (const width of ['medium', 'long'] as const) {
+        const form = locale.formatLong.date({ width }).replace(/y+/, token);
+        forms.add(form);
+        forms.add(form.replace('do', 'd').replace(" 'г.'", ''));
+      }
+      if (language === 'hi' || language === 'bn') {
+        forms.add(`d MMMM ${token}`);
+        forms.add(`d MMMM, ${token}`);
+      }
+    }
+  }
+  for (const form of forms) {
+    const d = parse(text, form, reference, { locale });
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const english = text.replace(/(?<=[a-z]{3})\.(?=[ ,])/i, '').replace(/\bsept\b/i, 'Sep');
+  for (const [shape, form] of ENGLISH_MONTH_FORMS) {
+    const match = shape.exec(english);
     if (!match) continue;
-    const year = 'y'.repeat(match[1]?.length ?? 0);
-    const d = parse(trimmed.replace(',', ''), form + year, reference);
+    const d = parse(english.replace(',', ''), form + 'y'.repeat(match[1]?.length ?? 0), reference);
     if (!Number.isNaN(d.getTime())) return d;
   }
   return undefined;

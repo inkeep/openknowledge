@@ -4,6 +4,7 @@ import {
   normalizeFrontmatterScalar,
   splitFrontmatterLines,
 } from '@inkeep/openknowledge-core/extensions/frontmatter';
+import { splitFrontmatterTagNames } from '@inkeep/openknowledge-core/frontmatter/tags';
 import { extractPageTitle } from '@inkeep/openknowledge-core/page-title';
 import { isScalar, isSeq, parseDocument, type Scalar } from 'yaml';
 
@@ -196,9 +197,12 @@ function extractTags(lines: readonly string[]): string[] | undefined {
   const found = lastFrontmatterEntry(lines, 'tags');
   if (!found) return undefined;
 
-  const parsed = isSeq(found.node) ? found.node.items : [found.scalar];
-  if (parsed.every((item) => isScalar(item))) {
-    const tags = parsed.map(writtenText).filter((tag) => tag !== '');
+  if (found.scalar) {
+    const tags = splitFrontmatterTagNames(writtenText(found.scalar));
+    return tags.length > 0 ? tags : undefined;
+  }
+  if (isSeq(found.node) && found.node.items.every((item) => isScalar(item))) {
+    const tags = found.node.items.map(writtenText).filter((tag) => tag !== '');
     return tags.length > 0 ? tags : undefined;
   }
 

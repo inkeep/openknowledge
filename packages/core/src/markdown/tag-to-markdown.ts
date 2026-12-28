@@ -18,7 +18,12 @@ export const tagToMarkdown: {
 } = {
   handlers: { tag: tagHandler },
   unsafe: [
-    { character: '#', inConstruct: ['phrasing'], before: '\\s', after: '[A-Za-z]|[^\\x00-\\x7F]' },
+    {
+      character: '#',
+      inConstruct: ['phrasing', 'okAtxHeading', 'okSetextHeading'],
+      before: '\\s',
+      after: '[A-Za-z]|[^\\x00-\\x7F]',
+    },
   ],
 };
 

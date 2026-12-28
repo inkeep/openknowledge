@@ -159,11 +159,12 @@ test('a large paste into Markdown keeps the line endings around it, for the next
   );
   await page.keyboard.press('ControlOrMeta+v');
 
-  await expect.poll(() => sourceText(page, documentPath)).toContain(`${pasteEnd}\n`);
+  await expect.poll(() => sourceText(page, documentPath)).toContain(`${pasteEnd}\r\n`);
   const written = await sourceText(page, documentPath);
-  expect(written === `${before}start\n\n${body}\n${after}`, 'the paste as it was written').toBe(
-    true,
-  );
+  expect(
+    written === `${before}start\r\n\r\n${body}\r\n${after}`,
+    'the paste as it was written',
+  ).toBe(true);
   await expect
     .poll(async () => (await sourceText(peer, documentPath)) === written, {
       message: 'the page of the next person',

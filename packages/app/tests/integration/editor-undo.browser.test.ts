@@ -225,7 +225,7 @@ test('A very large formatted paste into the Markdown editor is one change to the
     new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
   );
   const pasted = opened.read();
-  expect(pasted).toEqual({ shown: markdown, shared: markdown });
+  expect(pasted).toEqual({ shown: markdown, shared: markdown.replaceAll('\n', '\r\n') });
   expect(changes).toBe(1);
 
   await userEvent.keyboard(UNDO);

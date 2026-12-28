@@ -20,10 +20,17 @@ function stripLeadingHash(value: string): string {
   return value.startsWith('#') ? value.slice(1) : value;
 }
 
+export function splitFrontmatterTagNames(value: string): string[] {
+  return value
+    .split(/[, \t]+/)
+    .map(stripLeadingHash)
+    .filter(Boolean);
+}
+
 function coerceCandidates(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
+  if (typeof value === 'string') return splitFrontmatterTagNames(value);
   if (!Array.isArray(value)) return [];
-  return value.filter((entry): entry is string => typeof entry === 'string');
+  return value.filter((entry): entry is string => typeof entry === 'string').map(stripLeadingHash);
 }
 
 export function extractFrontmatterTags(yaml: string): string[] {
@@ -33,9 +40,8 @@ export function extractFrontmatterTags(yaml: string): string[] {
   const candidates = coerceCandidates(map.tags);
   const out: string[] = [];
   for (const candidate of candidates) {
-    const stripped = stripLeadingHash(candidate);
-    if (FRONTMATTER_TAG_VALUE_RE.test(stripped)) {
-      out.push(stripped);
+    if (FRONTMATTER_TAG_VALUE_RE.test(candidate)) {
+      out.push(candidate);
     }
   }
   return out;

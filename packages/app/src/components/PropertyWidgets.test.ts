@@ -75,6 +75,45 @@ describe('PropertyWidgets — parseFromInput', () => {
     expect(parseFromInput(input)).toBeUndefined();
   });
 
+  test.each([
+    ['3 J 2026', 'fr'],
+    ['3 de j de 2026', 'es'],
+    ['3 de j de 2026', 'pt-BR'],
+    ['3 д 2026 г.', 'ru'],
+    ['3/12/2026', 'ko'],
+  ] as const)('does not guess what %s means in %s', (input, language) => {
+    expect(parseFromInput(input, language)).toBeUndefined();
+  });
+
+  test.each([
+    ['3 декабря 2026', 'ru'],
+    ['3 дек. 2026', 'ru'],
+    ['3 дек. 2026 г.', 'ru'],
+    ['3 de diciembre de 2026', 'es'],
+    ['3 de dezembro de 2026', 'pt-BR'],
+    ['३/१२/२०२६', 'hi'],
+    ['३ दिसंबर, २०२६', 'hi'],
+    ['3 दिसंबर, 2026', 'hi'],
+    ['3 दिसंबर 2026', 'hi'],
+    ['৩ ডিসেম্বর, ২০২৬', 'bn'],
+    ['৩ ডিসেম্বর ২০২৬', 'bn'],
+    ['٣/١٢/٢٠٢٦', 'ar'],
+    ['٣ ديسمبر ٢٠٢٦', 'ar'],
+    ['3\u200f/12\u200f/2026', 'ar'],
+    ['۳/۱۲/۲۰۲۶', 'ur'],
+  ] as const)('reads %s in %s as December 3', (input, language) => {
+    const parsed = parseFromInput(input, language);
+    expect(parsed && format(parsed, 'yyyy-MM-dd')).toBe('2026-12-03');
+  });
+
+  test.each([
+    ['one character', '\u09df'],
+    ['a letter and a dot', '\u09af\u09bc'],
+  ])('reads January in Bengali with its yya written as %s', (_, yya) => {
+    const parsed = parseFromInput(`3 জানু${yya}ারি, 2026`, 'bn');
+    expect(parsed && format(parsed, 'yyyy-MM-dd')).toBe('2026-01-03');
+  });
+
   test('returns undefined on empty / whitespace input', () => {
     expect(parseFromInput('')).toBeUndefined();
     expect(parseFromInput('   ')).toBeUndefined();

@@ -43,6 +43,15 @@ describe('extractFrontmatterTags', () => {
     expect(extractFrontmatterTags('tags: showcase\n')).toEqual(['showcase']);
   });
 
+  test('splits a scalar on commas and spaces before checking each tag', () => {
+    expect(extractFrontmatterTags('tags: "cedar, maple  #trees/oak,birch, !bad, ##elm"')).toEqual([
+      'cedar',
+      'maple',
+      'trees/oak',
+      'birch',
+    ]);
+  });
+
   test('strips a leading # tolerated on Obsidian-emit imports', () => {
     expect(extractFrontmatterTags('tags: ["#showcase", "#demo"]\n')).toEqual(['showcase', 'demo']);
   });

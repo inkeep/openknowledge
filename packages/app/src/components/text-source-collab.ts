@@ -24,7 +24,11 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
-import { type DiffChange, diffLinesFast } from '@inkeep/openknowledge-core/bridge';
+import {
+  type DiffChange,
+  diffLinesFast,
+  documentBodyLineEnding,
+} from '@inkeep/openknowledge-core/bridge';
 import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
 import { diffWordsWithSpace } from 'diff';
 import { yRemoteSelectionsTheme } from 'y-codemirror.next';
@@ -97,7 +101,7 @@ class SourceText {
         dominantCount = count;
       }
     }
-    this.lineEnding = dominant;
+    this.lineEnding = format === 'markdown' ? documentBodyLineEnding(text) : dominant;
   }
 
   sourceIndex(editorPosition: number): number {
@@ -463,7 +467,10 @@ function editedMarkdown(source: SourceText, changes: ChangeSet): SourceText {
   const parts: string[] = [];
   let end = 0;
   changes.iterChanges((from, to, _fromB, _toB, inserted) => {
-    parts.push(source.text.slice(end, source.sourceIndex(from)), inserted.toString());
+    parts.push(
+      source.text.slice(end, source.sourceIndex(from)),
+      inserted.sliceString(0, inserted.length, source.lineEnding),
+    );
     end = source.sourceIndex(to);
   });
   parts.push(source.text.slice(end));
@@ -491,7 +498,7 @@ function markdownProjection(binding: TextSourceBinding): Extension {
         transaction.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
           const left = source.text.charAt(source.sourceIndex(fromA) - 1);
           const right = source.text.charAt(source.sourceIndex(toA));
-          const first = inserted.length ? inserted.sliceString(0, 1) : right;
+          const first = inserted.length ? inserted.sliceString(0, 1, source.lineEnding) : right;
           if (left === '\r' && first === '\n') joins.push({ from: fromB, to: fromB + 1 });
         });
         if (!joins.length) return transaction;

@@ -185,6 +185,15 @@ test.for<(text: Y.Text) => unknown>([
   },
 );
 
+test('new Markdown lines follow the body even when the frontmatter uses other endings', () => {
+  const page = '---\ntitle: Trees\n---\nCedar\r\nMaple\r\n';
+  const { view, sourceText } = mountTextEditor(page, 'markdown');
+  const from = view.state.doc.line(4).to;
+  view.dispatch({ changes: { from, insert: '\nOak' } });
+  expect(sourceText()).toBe(page.replace('Cedar', 'Cedar\r\nOak'));
+  expect(view.state.doc.line(5).text).toBe('Oak');
+});
+
 test.for(['text', 'markdown'] as const)(
   'a peer rewriting the page above and below the caret keeps it and the drawn line it is in (%s)',
   (format) => {

@@ -231,6 +231,7 @@ describe('parseFrontmatterMetadata', () => {
     ['a comment behind a value', 'category: survey # note', { category: 'survey' }],
     ['a quoted value that holds #', 'category: "survey # 2" # note', { category: 'survey # 2' }],
     ['a comment behind a list', 'tags: [a, b] # x', { tags: ['a', 'b'] }],
+    ['several tags on one line', 'tags: a, b c,d # note', { tags: ['a', 'b', 'c', 'd'] }],
     ['a comment behind one tag', 'tags: a # x', { tags: ['a'] }],
     ['only a comment', 'category: # note\ntags: # x', {}],
     ['comments in a list of lines', 'tags: # x\n  - a # y\n  - b', { tags: ['a', 'b'] }],

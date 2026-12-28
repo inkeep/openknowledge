@@ -1,5 +1,7 @@
-import { describe, expect, test, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { button, openProperties } from './property-panel.test-helper';
 
 const SOURCE = '---\ntitle: Page\nmeta:\n  version: 1\n---\n';
@@ -86,6 +88,17 @@ describe('a new property whose value you clear', () => {
       expect(fileMap()).toEqual(before);
     },
   );
+});
+
+test.each(['3', '23'])('a Bengali date saves day %s before the month', async (day) => {
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('bn'));
+  const { properties } = openProperties('---\ndue: 2026-01-05\n---\n');
+  const input = page.getByTestId('date-widget').getByRole('textbox');
+  await userEvent.fill(input, `${day}/12/2026`);
+  await userEvent.keyboard('{Enter}');
+  expect(properties().due).toBe(`2026-12-${day.padStart(2, '0')}`);
+  expect(input.element()).toHaveValue(`${day}/12/2026`);
 });
 
 test.each(['panel', 'nested'] as const)(

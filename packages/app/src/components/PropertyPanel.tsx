@@ -32,6 +32,7 @@ import {
   inferType,
   isFrontmatterValueEmpty,
 } from '@inkeep/openknowledge-core/frontmatter/schema';
+import { splitFrontmatterTagNames } from '@inkeep/openknowledge-core/frontmatter/tags';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -315,7 +316,10 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
   function setType(key: string, nextType: FrontmatterType, begunAt?: FrontmatterPlace) {
     const current = map[key];
     if (current === undefined) return;
-    const coerced = coerceValue(current, nextType);
+    const coerced =
+      key === 'tags' && nextType === 'list' && typeof current === 'string'
+        ? splitFrontmatterTagNames(current)
+        : coerceValue(current, nextType);
     const changes = !Object.hasOwn(map, key) || !frontmatterValuesEqual(current, coerced);
     if (changes && commitProperty(key, coerced, begunAt) === 'refused') return;
     setOverrides((prev) => ({ ...prev, [key]: nextType }));

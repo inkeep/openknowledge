@@ -798,10 +798,19 @@ test('a paste with Shift held keeps the text and ignores the Markdown and the fo
 
 test.each([
   {
+    where: 'at a caret after a Unix line ending',
+    source: 'a\nb',
+    anchor: 2,
+    before: 'a\n',
+    inserted: 'red\n\nblue\n',
+    after: 'b',
+  },
+  {
     where: 'at a caret after a Windows line ending',
     source: 'a\r\nb',
     anchor: 2,
     before: 'a\r\n',
+    inserted: 'red\r\n\r\nblue\r\n',
     after: 'b',
   },
   {
@@ -810,16 +819,17 @@ test.each([
     anchor: 4,
     head: 5,
     before: 'p\r\na\r',
+    inserted: 'red\r\n\r\nblue\r\n',
     after: '\nb\r\n',
   },
 ])(
   'a formatted paste $where keeps the line endings around it',
-  ({ source, anchor, head, before, after }) => {
+  ({ source, anchor, head, before, inserted, after }) => {
     const { view, ytext } = openMarkdown(source, { anchor, head });
 
     send(view, 'paste', clipboardWith({ 'text/html': '<p>red</p><p>blue</p>' }));
 
-    const page = `${before}red\n\nblue\n${after}`;
+    const page = `${before}${inserted}${after}`;
     expect(ytext.toString()).toBe(page);
     expect(view.state.doc.toString()).toBe(page.replace(/\r\n?/g, '\n'));
   },
