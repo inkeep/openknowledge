@@ -7491,9 +7491,6 @@ msgstr "Сначала закончите открытый отчёт об ош�
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Завершите операцию Git в этой папке, прежде чем удалять мозг."
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "Открытие завершается. Редактировать можно будет через несколько секунд."
-
 msgid "Finishing up"
 msgstr "Завершение"
 
@@ -7869,6 +7866,9 @@ msgstr "Получает ссылку, которая открывает это�
 
 msgid "Getting the latest version…"
 msgstr "Получение последней версии…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "Подготовка этого мозга к редактированию…"
 
 msgid "Git & PRs"
 msgstr "Git и пул-реквесты"
@@ -19432,8 +19432,11 @@ msgstr "Вы можете вернуться, войдя с адресом {emai
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "Вы можете вернуться, войдя с адресом {email}. До {deleteOn} это также восстановит ваши личные рабочие пространства."
 
-msgid "You can comment in a few seconds."
-msgstr "Комментировать можно будет через несколько секунд."
+msgid "You can comment once this brain has opened."
+msgstr "Когда этот мозг откроется, вы сможете оставлять комментарии."
+
+msgid "You can edit once this brain has opened."
+msgstr "Когда этот мозг откроется, вы сможете вносить изменения."
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "Вы можете приглашать коллег с адресом электронной почты <0>@{ownDomain}</0>. Они присоединятся как участники."

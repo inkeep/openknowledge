@@ -7489,9 +7489,6 @@ msgstr "Termine primeiro o relatório de erro que está aberto."
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Conclua a operação do Git nesta pasta antes de excluir o cérebro."
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "Concluindo a abertura. Você poderá editar em alguns segundos."
-
 msgid "Finishing up"
 msgstr "Finalizando"
 
@@ -7867,6 +7864,9 @@ msgstr "Obtém o link que abre este cérebro ou um documento no app"
 
 msgid "Getting the latest version…"
 msgstr "Obtendo a versão mais recente…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "Preparando este cérebro para edição…"
 
 msgid "Git & PRs"
 msgstr "Git e PRs"
@@ -19430,8 +19430,11 @@ msgstr "Você pode voltar entrando com {email}. Antes de {deleteOn}, isso també
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "Você pode voltar entrando com {email}. Antes de {deleteOn}, isso também traz de volta seus espaços de trabalho pessoais."
 
-msgid "You can comment in a few seconds."
-msgstr "Você poderá comentar em alguns segundos."
+msgid "You can comment once this brain has opened."
+msgstr "Você poderá comentar assim que este cérebro terminar de abrir."
+
+msgid "You can edit once this brain has opened."
+msgstr "Você poderá editar assim que este cérebro terminar de abrir."
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "Você pode convidar colegas com um endereço de e-mail <0>@{ownDomain}</0>. Eles entram como membros."

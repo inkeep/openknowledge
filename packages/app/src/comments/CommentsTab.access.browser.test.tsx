@@ -456,7 +456,7 @@ test('a jump to a commented passage of the open document reports the editor as w
 const HELD: ReadonlyArray<{ readonly state: BrainOpenState; readonly reason: string }> = [
   {
     state: { phase: 'checking', done: 1, total: 10 },
-    reason: 'You can comment in a few seconds.',
+    reason: 'You can comment once this brain has opened.',
   },
   {
     state: {

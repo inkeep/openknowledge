@@ -293,7 +293,7 @@ export function refusedWhileOpening(error: unknown): boolean {
 }
 
 export function openingWriteGuidance(): string {
-  return t`Finishing opening. You can edit in a few seconds.`;
+  return t`You can edit once this brain has opened.`;
 }
 
 export function refusedAfterFailedOpen(error: unknown): boolean {

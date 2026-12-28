@@ -78,7 +78,7 @@ test('an unavailable page action explains its hold and a drag from it leaves the
   await expect.element(properties).toHaveFocus();
   await expect
     .element(properties)
-    .toHaveAccessibleDescription('Finishing opening. You can edit in a few seconds.');
+    .toHaveAccessibleDescription('You can edit once this brain has opened.');
   await userEvent.keyboard('{Enter}');
   const input = page.getByRole('textbox', { name: 'New property name' });
   expect(input.query()).toBeNull();

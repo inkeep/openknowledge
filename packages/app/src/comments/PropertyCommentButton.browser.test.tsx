@@ -295,7 +295,7 @@ test('while the project opens, and after it failed to, Add Comment is held with 
     expect(await queuedOperations()).toEqual([]);
     expect(input.value).toBe('title needs a date');
   };
-  await heldBecause('You can comment in a few seconds.');
+  await heldBecause('You can comment once this brain has opened.');
 
   act(() =>
     setBrainOpenState({

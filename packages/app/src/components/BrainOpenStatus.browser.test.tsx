@@ -127,15 +127,27 @@ describe('the brain opening status', () => {
   test('the check shows its progress, then says the brain is ready', async () => {
     render();
 
-    act(() => setBrainOpenState({ phase: 'checking', done: 1, total: 1 }));
-    expect(screen.getByTestId('project-open-status').textContent).toContain('Checking 1 of 1 page');
+    act(() => setBrainOpenState({ phase: 'checking', done: 0, total: 1 }));
+    expect(screen.getByTestId('project-open-status').textContent).toContain('Checking 0 of 1 page');
+    const live = announcer();
+    const announcements = new MutationObserver(() => undefined);
+    announcements.observe(live, { characterData: true, childList: true, subtree: true });
     act(() => setBrainOpenState({ phase: 'checking', done: 3_200, total: 10_000 }));
 
     const status = screen.getByTestId('project-open-status');
-    expect(status.textContent).toContain('Finishing opening. You can edit in a few seconds.');
+    expect(status.textContent).toContain('You can edit once this brain has opened.');
     expect(status.textContent).toContain('Checking 3,200 of 10,000 pages');
-    expect(status.querySelector('[role="status"]:not([aria-hidden="true"])')).toBeNull();
-    expect(announcer().textContent).toBe('Finishing opening. You can edit in a few seconds.');
+    const isLive = '[role="status"]:not([aria-hidden="true"]), [role="alert"], [aria-live]';
+    expect(status.closest(isLive)).toBeNull();
+    expect(status.querySelector(isLive)).toBeNull();
+    expect(announcer()).toBe(live);
+    expect(announcements.takeRecords()).toHaveLength(0);
+    announcements.disconnect();
+    expect(live.textContent).toBe('You can edit once this brain has opened.');
+
+    act(() => setBrainOpenState({ phase: 'checking', done: 10_000, total: 10_000 }));
+    expect(status.textContent).toBe('Getting this brain ready for editing…');
+    expect(live.textContent).toBe(status.textContent);
 
     act(() => setBrainOpenState(BRAIN_OPEN));
 
@@ -148,7 +160,7 @@ describe('the brain opening status', () => {
 
     act(() => setBrainOpenState({ phase: 'checking', done: 0, total: 0 }));
     const status = screen.getByTestId('project-open-status');
-    expect(status.textContent).toBe('Finishing opening. You can edit in a few seconds.');
+    expect(status.textContent).toBe('You can edit once this brain has opened.');
 
     act(() => setBrainOpenState({ phase: 'checking', done: 0, total: 10_000 }));
     expect(screen.getByTestId('project-open-status').textContent).toContain(

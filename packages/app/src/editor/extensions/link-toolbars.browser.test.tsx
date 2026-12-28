@@ -977,10 +977,7 @@ test('while a brain is not open, a toolbar holds Create page, Edit and Remove an
     `See ${markdownLink('./launch-plan.md')} and ${wikiLink('launch-plan')} today`,
   );
   const states = [
-    [
-      { phase: 'checking', done: 1, total: 10 },
-      'Finishing opening. You can edit in a few seconds.',
-    ],
+    [{ phase: 'checking', done: 1, total: 10 }, 'You can edit once this brain has opened.'],
     [
       {
         phase: 'failed',

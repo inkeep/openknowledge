@@ -7489,9 +7489,6 @@ msgstr "पहले अपनी खुली हुई बग रिपोर�
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "ब्रेन हटाने से पहले इस फ़ोल्डर में जारी Git कार्रवाई पूरी करें।"
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "खोलना पूरा हो रहा है। कुछ ही सेकंड में आप संपादित कर सकेंगे।"
-
 msgid "Finishing up"
 msgstr "अंतिम चरण पूरा हो रहा है"
 
@@ -7867,6 +7864,9 @@ msgstr "वह लिंक लाता है जो इस ब्रेन �
 
 msgid "Getting the latest version…"
 msgstr "नवीनतम संस्करण प्राप्त किया जा रहा है…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "इस ब्रेन को संपादन के लिए तैयार किया जा रहा है…"
 
 msgid "Git & PRs"
 msgstr "Git और PR"
@@ -19430,8 +19430,11 @@ msgstr "आप {email} से साइन इन करके वापस आ 
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "आप {email} से साइन इन करके वापस आ सकते हैं। {deleteOn} से पहले ऐसा करने पर आपके निजी कार्यक्षेत्र भी वापस आ जाते हैं।"
 
-msgid "You can comment in a few seconds."
-msgstr "कुछ ही सेकंड में आप टिप्पणी कर सकेंगे।"
+msgid "You can comment once this brain has opened."
+msgstr "यह ब्रेन खुलने के बाद आप टिप्पणी कर सकेंगे।"
+
+msgid "You can edit once this brain has opened."
+msgstr "यह ब्रेन खुलने के बाद आप संपादन कर सकेंगे।"
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "आप <0>@{ownDomain}</0> ईमेल पते वाले सहकर्मियों को आमंत्रित कर सकते हैं। वे सदस्य के रूप में जुड़ते हैं।"

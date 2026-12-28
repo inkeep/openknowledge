@@ -20,7 +20,7 @@ describe.each([
   [
     'while the project finishes opening',
     { phase: 'checking', done: 1, total: 10 },
-    'Finishing opening. You can edit in a few seconds.',
+    'You can edit once this brain has opened.',
   ],
   [
     'after the project failed to finish opening',
@@ -54,7 +54,7 @@ describe.each([
 
 test('the overflow menu item is held with the reason shown in the menu, and the menu stays open', async () => {
   act(() => setBrainOpenState({ phase: 'checking', done: 1, total: 10 }));
-  const reason = 'Finishing opening. You can edit in a few seconds.';
+  const reason = 'You can edit once this brain has opened.';
   const onAddProperty = vi.fn();
   renderWithI18n(
     <DropdownMenu>

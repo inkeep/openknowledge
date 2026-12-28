@@ -529,7 +529,7 @@ function renderWritableCard() {
   return writes;
 }
 
-const HOLD_REASON = 'You can comment in a few seconds.';
+const HOLD_REASON = 'You can comment once this brain has opened.';
 
 test('a thread while the project finishes opening shows its messages, holds resolve, delete, edit and reply with the reason, then takes them at the open', async () => {
   act(() => setBrainOpenState(CHECKING));

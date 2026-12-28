@@ -115,14 +115,14 @@ describe('uploadProblemMessage', () => {
     expect(message).toBe("This brain couldn't finish opening, so editing is off.");
   });
 
-  test('a busy refusal while the brain is still opening says editing starts in a few seconds', () => {
+  test('a busy refusal while the brain is still opening explains why editing is off', () => {
     setBrainOpenState({ phase: 'checking', done: 1, total: 10 });
     onTestFinished(() => setBrainOpenState(BRAIN_OPEN));
     const message = uploadProblemMessage(
       problemBody('urn:openknowledge:error:brain-busy', 'The project is still opening.', 503),
     );
 
-    expect(message).toBe('Finishing opening. You can edit in a few seconds.');
+    expect(message).toBe('You can edit once this brain has opened.');
   });
 
   test('a busy refusal once the brain is open names no one, since the account or the server can be at its limit too', () => {

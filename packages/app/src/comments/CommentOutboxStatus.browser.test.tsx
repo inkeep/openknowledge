@@ -647,7 +647,7 @@ test('Try again waits, and says why, while the brain is not open yet', async () 
   renderWithI18n(<Panel />);
   const retry = button(await cardOf('kept text'), 'Try again');
   expect(retry.getAttribute('aria-disabled')).toBe('true');
-  expect(retry).toHaveAccessibleDescription('You can comment in a few seconds.');
+  expect(retry).toHaveAccessibleDescription('You can comment once this brain has opened.');
   act(() =>
     setBrainOpenState({
       phase: 'failed',

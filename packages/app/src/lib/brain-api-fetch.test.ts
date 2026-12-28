@@ -1624,7 +1624,7 @@ describe('brain API operations', () => {
     [
       'still opening',
       { phase: 'checking', done: 1, total: 10 },
-      'Finishing opening. You can edit in a few seconds.',
+      'You can edit once this brain has opened.',
     ],
     ['open', { phase: 'open' }, 'The project is still opening.'],
   ] as const)(

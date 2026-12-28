@@ -7489,9 +7489,6 @@ msgstr "Selesaikan dulu laporan bug yang sedang Anda buka."
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Selesaikan operasi Git di folder ini sebelum menghapus otak."
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "Menyelesaikan pembukaan. Anda bisa mengedit dalam beberapa detik."
-
 msgid "Finishing up"
 msgstr "Menyelesaikan"
 
@@ -7867,6 +7864,9 @@ msgstr "Mengambil tautan yang membuka otak ini atau sebuah dokumen di aplikasi"
 
 msgid "Getting the latest version…"
 msgstr "Mendapatkan versi terbaru…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "Menyiapkan otak ini untuk diedit…"
 
 msgid "Git & PRs"
 msgstr "Git & PR"
@@ -19430,8 +19430,11 @@ msgstr "Anda dapat kembali dengan masuk menggunakan {email}. Sebelum {deleteOn},
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "Anda dapat kembali dengan masuk menggunakan {email}. Sebelum {deleteOn}, itu juga memulihkan ruang kerja pribadi Anda."
 
-msgid "You can comment in a few seconds."
-msgstr "Anda bisa berkomentar dalam beberapa detik."
+msgid "You can comment once this brain has opened."
+msgstr "Anda bisa berkomentar setelah otak ini terbuka."
+
+msgid "You can edit once this brain has opened."
+msgstr "Anda bisa mengedit setelah otak ini terbuka."
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "Anda dapat mengundang rekan kerja dengan alamat email <0>@{ownDomain}</0>. Mereka bergabung sebagai anggota."

@@ -7489,9 +7489,6 @@ msgstr "پہلے اپنی کھلی ہوئی بگ رپورٹ مکمل کریں۔"
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "دماغ حذف کرنے سے پہلے اس فولڈر میں Git کی کارروائی مکمل کریں۔"
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "کھولنا مکمل ہو رہا ہے۔ آپ چند سیکنڈ میں ترمیم کر سکیں گے۔"
-
 msgid "Finishing up"
 msgstr "مکمل کیا جا رہا ہے"
 
@@ -7867,6 +7864,9 @@ msgstr "وہ لنک لاتا ہے جو اس دماغ یا کسی دستاویز 
 
 msgid "Getting the latest version…"
 msgstr "تازہ ترین ورژن حاصل کیا جا رہا ہے…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "اس دماغ کو ترمیم کے لیے تیار کیا جا رہا ہے…"
 
 msgid "Git & PRs"
 msgstr "Git اور PRs"
@@ -19430,8 +19430,11 @@ msgstr "آپ {email} سے سائن ان کر کے واپس آ سکتے ہیں۔ 
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "آپ {email} سے سائن ان کر کے واپس آ سکتے ہیں۔ {deleteOn} سے پہلے ایسا کرنے سے آپ کی ذاتی ورک اسپیسز بھی واپس آ جاتی ہیں۔"
 
-msgid "You can comment in a few seconds."
-msgstr "آپ چند سیکنڈ میں تبصرہ کر سکیں گے۔"
+msgid "You can comment once this brain has opened."
+msgstr "یہ دماغ کھلنے کے بعد آپ تبصرہ کر سکیں گے۔"
+
+msgid "You can edit once this brain has opened."
+msgstr "یہ دماغ کھلنے کے بعد آپ ترمیم کر سکیں گے۔"
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "آپ <0>@{ownDomain}</0> ای میل پتے والے ساتھیوں کو مدعو کر سکتے ہیں۔ وہ اراکین کے طور پر شامل ہوتے ہیں۔"

@@ -7489,9 +7489,6 @@ msgstr "請先完成你已開啟的錯誤回報。"
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "請先完成此資料夾中的 Git 操作，再刪除大腦。"
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "正在完成開啟。幾秒後即可編輯。"
-
 msgid "Finishing up"
 msgstr "即將完成"
 
@@ -7867,6 +7864,9 @@ msgstr "取得在應用程式中開啟此大腦或文件的連結"
 
 msgid "Getting the latest version…"
 msgstr "正在取得最新版本…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "正在準備此大腦以供編輯…"
 
 msgid "Git & PRs"
 msgstr "Git 與 PR"
@@ -19430,8 +19430,11 @@ msgstr "使用 {email} 登入即可回來。在 {deleteOn} 之前，這樣做也
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "使用 {email} 登入即可回來。在 {deleteOn} 之前，這樣做也會還原你的所有個人工作區。"
 
-msgid "You can comment in a few seconds."
-msgstr "幾秒後即可新增註解。"
+msgid "You can comment once this brain has opened."
+msgstr "此大腦開啟後，你就可以新增註解了。"
+
+msgid "You can edit once this brain has opened."
+msgstr "此大腦開啟後，你就可以編輯了。"
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "你可以邀請使用 <0>@{ownDomain}</0> 電子郵件地址的同事。他們會以成員身分加入。"

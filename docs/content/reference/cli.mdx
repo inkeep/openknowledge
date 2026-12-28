@@ -115,7 +115,7 @@ Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or s
 
 In a terminal, `openknowledge start` opens the nearest enclosing brain in your browser. The editor, API and MCP endpoint share one port. If the editor is already running, the command prints its address, opens it in your browser and exits. If the running server can't apply your options, the command tells you how to stop it first.
 
-On a new import, pages stay read-only while the editor shows **Finishing opening. You can edit in a few seconds.** If the import check fails, follow [the import recovery steps](/docs/reference/local-host-upgrade#when-the-import-check-fails).
+On a new import, pages stay read-only until the brain has opened, and a line above the page says so. With thousands of pages that can take minutes. If the import check fails, follow [the import recovery steps](/docs/reference/local-host-upgrade#when-the-import-check-fails).
 
 | Option | What it changes |
 | --- | --- |

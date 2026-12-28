@@ -98,7 +98,7 @@ const FAILED: BrainOpenState = {
   failures: [{ file: 'handbook/notes.md', mismatch: 'stored-copy' }],
   failureCount: 1,
 };
-const CHECKING_COMMENT_REASON = 'You can comment in a few seconds.';
+const CHECKING_COMMENT_REASON = 'You can comment once this brain has opened.';
 const FAILED_REASON = "This brain couldn't finish opening, so commenting is off.";
 
 function commentedThread(): CommentThread {

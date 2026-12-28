@@ -59,7 +59,7 @@ const HELD_ITEMS = [
   },
   {
     name: 'Add properties',
-    reason: 'Finishing opening. You can edit in a few seconds.',
+    reason: 'You can edit once this brain has opened.',
     hold: () => setBrainOpenState({ phase: 'checking', done: 1, total: 10 }),
     menu: inMenu(<AddPropertiesButton menu onAddProperty={() => {}} />),
     open: async () => {

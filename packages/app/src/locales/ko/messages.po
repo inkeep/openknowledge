@@ -7489,9 +7489,6 @@ msgstr "먼저 열려 있는 버그 보고서를 마무리하세요."
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "이 폴더에서 진행 중인 Git 작업을 마친 후 브레인을 삭제하세요."
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "여는 작업을 마무리하는 중입니다. 몇 초 후 편집할 수 있습니다."
-
 msgid "Finishing up"
 msgstr "마무리하는 중"
 
@@ -7867,6 +7864,9 @@ msgstr "이 브레인이나 문서를 앱에서 여는 링크를 가져옵니다
 
 msgid "Getting the latest version…"
 msgstr "최신 버전을 가져오는 중…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "이 브레인을 편집할 수 있도록 준비 중…"
 
 msgid "Git & PRs"
 msgstr "Git 및 PR"
@@ -19430,8 +19430,11 @@ msgstr "{email}(으)로 로그인하면 돌아올 수 있습니다. {deleteOn} �
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "{email}(으)로 로그인하면 돌아올 수 있습니다. {deleteOn} 전에 로그인하면 개인 워크스페이스도 모두 복구됩니다."
 
-msgid "You can comment in a few seconds."
-msgstr "몇 초 후 댓글을 남길 수 있습니다."
+msgid "You can comment once this brain has opened."
+msgstr "이 브레인이 열리면 댓글을 달 수 있습니다."
+
+msgid "You can edit once this brain has opened."
+msgstr "이 브레인이 열리면 편집할 수 있습니다."
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "<0>@{ownDomain}</0> 이메일 주소를 사용하는 동료를 초대할 수 있습니다. 초대받은 사람은 멤버로 참여합니다."

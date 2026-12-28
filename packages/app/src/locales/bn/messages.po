@@ -7489,9 +7489,6 @@ msgstr "আগে আপনার খোলা বাগ রিপোর্ট�
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "ব্রেইনটি মুছে ফেলার আগে এই ফোল্ডারে চলমান Git অপারেশনটি শেষ করুন।"
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "খোলা শেষ করা হচ্ছে। কয়েক সেকেন্ডের মধ্যে আপনি সম্পাদনা করতে পারবেন।"
-
 msgid "Finishing up"
 msgstr "শেষ করা হচ্ছে"
 
@@ -7867,6 +7864,9 @@ msgstr "অ্যাপে এই ব্রেইন বা একটি নথ�
 
 msgid "Getting the latest version…"
 msgstr "সর্বশেষ সংস্করণ আনা হচ্ছে…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "এই ব্রেইনটি সম্পাদনার জন্য প্রস্তুত করা হচ্ছে…"
 
 msgid "Git & PRs"
 msgstr "Git ও PR"
@@ -19430,8 +19430,11 @@ msgstr "{email} দিয়ে সাইন ইন করে আপনি ফ�
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "{email} দিয়ে সাইন ইন করে আপনি ফিরে আসতে পারেন। {deleteOn}-এর আগে এতে আপনার ব্যক্তিগত ওয়ার্কস্পেসগুলোও ফিরে আসে।"
 
-msgid "You can comment in a few seconds."
-msgstr "কয়েক সেকেন্ডের মধ্যে আপনি মন্তব্য করতে পারবেন।"
+msgid "You can comment once this brain has opened."
+msgstr "এই ব্রেইনটি খোলা শেষ হলে আপনি মন্তব্য করতে পারবেন।"
+
+msgid "You can edit once this brain has opened."
+msgstr "এই ব্রেইনটি খোলা শেষ হলে আপনি সম্পাদনা করতে পারবেন।"
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "আপনি <0>@{ownDomain}</0> ইমেল ঠিকানা থাকা সহকর্মীদের আমন্ত্রণ জানাতে পারেন। তাঁরা সদস্য হিসেবে যোগ দেন।"

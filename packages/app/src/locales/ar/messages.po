@@ -7489,9 +7489,6 @@ msgstr "أكمِل أولًا تقرير العلة المفتوح لديك."
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "أنه عملية Git في هذا المجلد قبل حذف الدماغ."
 
-msgid "Finishing opening. You can edit in a few seconds."
-msgstr "جارٍ إنهاء الفتح. يمكنك التحرير خلال بضع ثوانٍ."
-
 msgid "Finishing up"
 msgstr "جارٍ الإنهاء"
 
@@ -7867,6 +7864,9 @@ msgstr "يحصل على الرابط الذي يفتح هذا الدماغ أو 
 
 msgid "Getting the latest version…"
 msgstr "جارٍ الحصول على أحدث إصدار…"
+
+msgid "Getting this brain ready for editing…"
+msgstr "جارٍ تجهيز هذا الدماغ للتحرير…"
 
 msgid "Git & PRs"
 msgstr "Git وطلبات السحب"
@@ -19430,8 +19430,11 @@ msgstr "يمكنك العودة بتسجيل الدخول باستخدام {emai
 msgid "You can come back by signing in with {email}. Before {deleteOn}, that also brings back your Personal workspaces."
 msgstr "يمكنك العودة بتسجيل الدخول باستخدام {email}. قبل {deleteOn}، يعيد ذلك أيضًا مساحات عملك الشخصية."
 
-msgid "You can comment in a few seconds."
-msgstr "يمكنك التعليق خلال بضع ثوانٍ."
+msgid "You can comment once this brain has opened."
+msgstr "يمكنك التعليق بعد اكتمال فتح هذا الدماغ."
+
+msgid "You can edit once this brain has opened."
+msgstr "يمكنك التحرير بعد اكتمال فتح هذا الدماغ."
 
 msgid "You can invite colleagues with an <0>@{ownDomain}</0> email address. They join as members."
 msgstr "يمكنك دعوة زملاء لديهم عنوان بريد إلكتروني <0>@{ownDomain}</0>. ينضمون بصفة أعضاء."

@@ -60,7 +60,7 @@ describe('parseServerResponse', () => {
       refusal: 'a busy refusal while the brain is still opening',
       opening: { phase: 'checking', done: 1, total: 10 },
       body: BUSY,
-      title: 'Finishing opening. You can edit in a few seconds.',
+      title: 'You can edit once this brain has opened.',
     },
     {
       refusal: 'a busy refusal once the brain is open',

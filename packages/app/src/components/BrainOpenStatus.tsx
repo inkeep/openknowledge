@@ -30,7 +30,9 @@ export function BrainOpenStatus() {
 
   const announcement =
     state.phase === 'checking'
-      ? t`Finishing opening. You can edit in a few seconds.`
+      ? state.total > 0 && state.done >= state.total
+        ? t`Getting this brain ready for editing…`
+        : t`You can edit once this brain has opened.`
       : state.phase === 'open' && heldEarlier
         ? t`Ready for editing.`
         : '';
@@ -41,7 +43,7 @@ export function BrainOpenStatus() {
         {announcement}
       </p>
       {state.phase === 'checking' ? (
-        <BrainOpenCheckingLine done={state.done} total={state.total} />
+        <BrainOpenCheckingLine done={state.done} total={state.total} message={announcement} />
       ) : state.phase === 'failed' ? (
         <BrainOpenFailedBanner state={state} />
       ) : null}
@@ -49,7 +51,15 @@ export function BrainOpenStatus() {
   );
 }
 
-function BrainOpenCheckingLine({ done, total }: { done: number; total: number }) {
+function BrainOpenCheckingLine({
+  done,
+  total,
+  message,
+}: {
+  done: number;
+  total: number;
+  message: string;
+}) {
   const { i18n, t } = useLingui();
   const checked = new Intl.NumberFormat(i18n.locale).format(done);
   return (
@@ -58,8 +68,8 @@ function BrainOpenCheckingLine({ done, total }: { done: number; total: number })
       className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/35 px-3 py-2 text-muted-foreground text-sm"
     >
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
-      <p className="min-w-0 break-words">{t`Finishing opening. You can edit in a few seconds.`}</p>
-      {total > 0 && (
+      <p className="min-w-0 break-words">{message}</p>
+      {done < total && (
         <p className="ms-auto shrink-0 text-xs tabular-nums">
           {t`Checking ${checked} of ${plural(total, { one: '# page', other: '# pages' })}`}
         </p>
@@ -222,8 +232,8 @@ export function useWriteHoldNotice(write: HeldWrite): WriteHoldNotice | null {
     case 'checking':
       return {
         reason: commenting
-          ? t`You can comment in a few seconds.`
-          : t`Finishing opening. You can edit in a few seconds.`,
+          ? t`You can comment once this brain has opened.`
+          : t`You can edit once this brain has opened.`,
         reasonId,
       };
     case 'failed':
