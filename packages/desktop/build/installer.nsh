@@ -1,8 +1,8 @@
 ; OpenKnowledge NSIS customizations (wired via nsis.include in
 ; electron-builder.yml).
 ;
-;   1. CLI-on-PATH (D10): append "$INSTDIR\resources\cli\bin" (openknowledge.cmd /
-;      openknowledge.ps1 wrappers) to the USER Path value (HKCU\Environment) at
+;   1. CLI-on-PATH (D10): append "$INSTDIR\resources\cli\bin" (openknowledge,
+;      openknowledge.cmd and openknowledge.ps1) to the USER Path (HKCU\Environment) at
 ;      install, remove it at uninstall. Idempotent — silent update
 ;      re-installs run customInstall again and must not accumulate
 ;      duplicates. WM_SETTINGCHANGE broadcast so new shells pick it up

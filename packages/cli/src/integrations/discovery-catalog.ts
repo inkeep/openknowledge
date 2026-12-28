@@ -1,5 +1,5 @@
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, join, win32 } from 'node:path';
 import {
   currentDesktopProduct,
   type DesktopProduct,
@@ -143,11 +143,17 @@ export function readSyncedFolders(
 export function cloudCliOnPath(
   path: string | undefined,
   product: DesktopProduct = currentDesktopProduct(),
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
   return (path ?? '')
     .split(delimiter)
     .filter((dir) => isAbsolute(dir))
     .some((dir) => {
+      if (
+        platform === 'win32' &&
+        win32.resolve(dir).toLowerCase().endsWith('\\resources\\cli\\bin')
+      )
+        return false;
       try {
         accessSync(join(dir, product.cliCommandName), constants.X_OK);
         return true;

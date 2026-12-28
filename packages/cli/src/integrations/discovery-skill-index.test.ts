@@ -467,6 +467,21 @@ describe('refreshDiscoverySkillIndex', () => {
     expect(cloudCliInstalled(home, 'beta')).toBe(installed);
   });
 
+  it('keeps Windows MCP advice tool-first for the app and command-first with npm on PATH', () => {
+    const { home } = homeWith('.claude/skills');
+    const product = DESKTOP_PRODUCTS.stable;
+    const bin = join(installApp(home, product, 'win32'), 'resources', 'cli', 'bin');
+    const npm = join(home, 'npm');
+    for (const dir of [bin, npm]) {
+      mkdirSync(dir);
+      for (const suffix of ['', '.cmd', '.ps1'])
+        writeFileSync(join(dir, product.cliCommandName + suffix), '', { mode: 0o755 });
+    }
+    expect(cloudCliOnPath(bin, product, 'win32')).toBe(false);
+    expect(cloudCliOnPath(npm, product, 'win32')).toBe(true);
+    expect(cloudCliOnPath(`${bin}${delimiter}${npm}`, product, 'win32')).toBe(true);
+  });
+
   it('finds the running product command only as an executable on the given PATH', () => {
     const { home } = homeWith('.claude/skills');
     const bin = join(home, 'bin');

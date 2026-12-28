@@ -201,6 +201,10 @@ export function createVariantBuilderConfig(
       ...wrapperEntries,
     ];
   }
+  for (const entry of config.win.extraResources) {
+    if (entry.from === 'resources/cli/bin/ok-win.sh')
+      entry.to = `cli/bin/${variant.cliCommandName}`;
+  }
   return config;
 }
 

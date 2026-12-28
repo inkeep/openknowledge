@@ -106,11 +106,8 @@ extraResources:
       - "!**/*.d.mts.map"
       - "!**/*.d.ts"
       - "!**/*.d.ts.map"
-  # The `openknowledge` CLI wrapper ships per-platform (each platform block's
-  # extraResources below): the darwin/.app-layout bash wrapper under `mac`,
-  # the linux-layout bash wrapper under `linux`, and the `.cmd`/`.ps1` pair
-  # under `win`. All land in `<resources>/cli/bin/` so path-install + the
-  # NSIS include agree on one location.
+  # WARN: Keep the Windows shell, .cmd and .ps1 wrappers in cli/bin.
+  #   build/installer.nsh adds that directory to PATH.
   # `@inkeep/openknowledge-server`'s `version-constants.ts` reads its
   # neighbouring `package.json` at module load to populate `RUNTIME_VERSION`
   # (the value written into `server.lock`'s `runtimeVersion`). The CLI bundles
@@ -465,6 +462,8 @@ win:
     - from: "resources/tray-menu"
       to: "tray-menu"
       filter: ["*.png"]
+    - from: "resources/cli/bin/ok-win.sh"
+      to: "cli/bin/openknowledge"
     # Both arch binaries ship in each per-arch installer: extraResources
     # rules are static across arches, and the napi wrapper picks the
     # matching binary at runtime. ~1 MB of dead weight on the wrong arch,

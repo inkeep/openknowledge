@@ -10,8 +10,10 @@ import { applyColorFlags } from './main-root-options.ts';
 import { FULL_MCP_COMMAND, relaySession } from './mcp/brain/relay/full-mcp-command.ts';
 import { enablePrivateCompileCache } from './private-compile-cache.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
+import { restoreGitBashEnv } from './utils/git-bash-env.ts';
 import { enterWorkingDirectory } from './working-directory.ts';
 
+restoreGitBashEnv(process.env);
 outliveUnwritableLog(process.argv.slice(2));
 excludeWorkingDirectoryFromProgramLookup();
 enablePrivateCompileCache();
