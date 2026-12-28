@@ -199,10 +199,15 @@ function localPathUnavailableOnThisConnection(): string {
   return `\`path\` names a file on the agent's computer, and only the local OpenKnowledge MCP on a computer where ${productName} is signed in reads it. This connection reads no files from that computer, so nothing ran. From a shell there, \`${cliCommandName} upload FILE --brain SCOPE/NAME\` sends the file; any other shell can use \`op.kind: "create"\` up to ${formatFileSize(CLOUD_UPLOAD_LIMITS.singlePartMaxSize)}; for a larger file or without the file's bytes, \`op.kind: "request"\` returns a page where the user adds it.`;
 }
 
-function localPathUnavailable(client: string | undefined): string {
-  return client === CLAUDE_AI_CLIENT_NAME
-    ? `\`path\` names a file on a computer, and this connection reads no files, so nothing ran. ${largeFileDoorFor(client)}`
-    : localPathUnavailableOnThisConnection();
+function localPathUnavailable(
+  client: string | undefined,
+  profile: BrainUploadProfile | undefined,
+): string {
+  if (client === CLAUDE_AI_CLIENT_NAME)
+    return `\`path\` names a file on a computer, and this connection reads no files, so nothing ran. ${largeFileDoorFor(client)}`;
+  if (profile)
+    return `A brain kept on this computer can't upload by \`path\`. Nothing ran. For up to ${formatFileSize(INLINE_UPLOAD_MAX_BYTES)}, omit \`path\` and \`op\`. Send \`name\`, base64 \`content\`, byte \`size\` and hex \`sha256\`. Compute both before encoding. ${profile.largeFileDoor}`;
+  return localPathUnavailableOnThisConnection();
 }
 
 function problemToolError(problem: BrainProblem): ToolError {
@@ -443,7 +448,10 @@ async function runDoor(
   const { actor, session, onBehalfOf, writer } = caller(context);
   switch (call.kind) {
     case 'local-path':
-      return refused('local-path-unavailable', localPathUnavailable(clientName(context)));
+      return refused(
+        'local-path-unavailable',
+        localPathUnavailable(clientName(context), uploads.profile),
+      );
     case 'inline':
       await uploads.actionAccess?.require();
       return runInline(

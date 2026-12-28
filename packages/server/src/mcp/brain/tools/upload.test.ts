@@ -1357,11 +1357,27 @@ describe('a host explains a refusal in its own terms', () => {
 });
 
 describe('a folder-host profile governs the refusals its agent can reach', () => {
+  const profile = {
+    largeFileDoor: 'Copy it into the brain folder.',
+    unsupportedType: 'Copy a file of this type into the brain folder.',
+  };
+
+  test('a refused path gives the folder host’s upload instructions', async () => {
+    const result = await callUpload(
+      { ...recordingUploads(UPLOADED).uploads, profile },
+      { path: '/tmp/diagram.png' },
+    );
+    expect(result.error).toMatchObject({
+      code: 'local-path-unavailable',
+      retryable: false,
+      message: expect.stringMatching(
+        /`name`.*`content`.*`size`.*`sha256`.*Copy it into the brain folder\.$/,
+      ),
+    });
+    expect(JSON.stringify(result)).not.toContain('upload FILE');
+  });
+
   test('an oversize inline upload points at the folder path, not the Cloud CLI', async () => {
-    const profile = {
-      largeFileDoor: 'Copy it into the brain folder.',
-      unsupportedType: 'Copy a file of this type into the brain folder.',
-    };
     const bytes = new Uint8Array(8);
     const result = await callUpload(
       { ...recordingUploads(UPLOADED).uploads, profile },

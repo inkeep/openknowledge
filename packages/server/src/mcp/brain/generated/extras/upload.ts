@@ -141,7 +141,7 @@ export const uploadDoorFields = {
     .min(1)
     .optional()
     .describe(
-      `Optional, instead of \`content\` and \`op\`. Absolute path of a file on this computer. Only the local OpenKnowledge MCP on a computer where ${APP} is signed in reads it, and only from the folders synced with the brain or the uploads folder of ${APP}, \`${APP_UPLOADS_FOLDER}\`, which also holds the files the user attached in its agent chat. Keys, credentials, environment files and files in a git folder are never uploaded. For any other file outside those folders, first copy it into the uploads folder with your own tools, then pass the copy's path. The bytes never pass through you. \`name\` renames the file; \`folder\`, \`parentDocumentPath\` and \`placement\` place it. An \`uploadStatus\` of \`uploading\` means the upload is still running: check it with \`op.kind: "get"\` and its \`uploadId\`.`,
+      `Cloud brains only. Absolute file path on this computer. Omit \`content\` and \`op\`. Only the local OpenKnowledge MCP on a computer where ${APP} is signed in reads it, and only from the folders synced with the brain or the uploads folder of ${APP}, \`${APP_UPLOADS_FOLDER}\`, which also holds the files the user attached in its agent chat. Keys, credentials, environment files and files in a git folder are never uploaded. For any other file outside those folders, first copy it into the uploads folder with your own tools, then pass the copy's path. The bytes never pass through you. \`name\` renames the file; \`folder\`, \`parentDocumentPath\` and \`placement\` place it. An \`uploadStatus\` of \`uploading\` means the upload is still running: check it with \`op.kind: "get"\` and its \`uploadId\`.`,
     ),
 };
 

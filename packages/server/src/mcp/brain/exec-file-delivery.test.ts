@@ -1,10 +1,11 @@
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { memoryStore, type StoredAsset } from '../../bash/crdt-fs.test-helper.ts';
 import type { ExecAssetLinks } from '../../bash/exec-call.ts';
 import { clientValidator } from '../strict-client.test-helper.ts';
 import { execToolConfig } from './definitions/exec.ts';
 import { registeredExec } from './exec-tool.test-helper.ts';
+import { requiredGeneratedTool } from './generated/tools/assemble.ts';
 
 const KIB = 1024;
 
@@ -28,6 +29,24 @@ const signedLinks: ExecAssetLinks = {
   link: async (path, stored) =>
     `https://content.example.com/v1/${stored.leaf}?name=${encodeURIComponent(path)}`,
 };
+
+test('the command that search gives for a full list passes over a picture', async () => {
+  const command = requiredGeneratedTool('search')
+    .config.description.split('`')
+    .find((example) => example.startsWith('grep '));
+  assert.isDefined(command);
+  const exec = registeredExec(
+    memoryStore({ 'a.md': 'a word', 'notes/b.md': 'Word for word', 'c.md': 'other' }, [], {
+      assets: { 'photo.png': image(256, 1) },
+    }),
+  );
+  const result = await exec.handler({ command });
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 0,
+    stdout: 'a.md\nnotes/b.md\n',
+    stderr: '',
+  });
+});
 
 describe('a read-only cat of a small image returns the picture', () => {
   test('one named png comes back as an image block after a line naming it', async () => {

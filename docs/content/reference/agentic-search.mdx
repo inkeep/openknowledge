@@ -56,14 +56,14 @@ status: canonical
 
 </Tabs>
 
-Use `ls` to list names in a folder, then `cat` to read selected pages. `grep` returns matching lines. The `exec` result can also include metadata for files the command read, even those with no matches.
+Use `ls` to list names in a folder, then `cat` to read selected pages. `grep` returns matching lines, and with `-I` it skips pictures and other binary files. An older server refuses `-I`: leave it out there. The `exec` result can also include metadata for files the command read, even those with no matches.
 
 <Tabs groupId="exec-grep" aria-label="Search files" items={['OpenKnowledge · exec', 'Raw disk · grep']}>
 
 <Tab>
 
 ```txt
-exec("grep -rn 'token refresh' architecture/")
+exec("grep -rIn 'token refresh' architecture/")
 architecture/auth.md:42:  the token refresh flow re-issues a short-lived token
 architecture/sessions.md:88:  a token refresh extends the session silently
 ```

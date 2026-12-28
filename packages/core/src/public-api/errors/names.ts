@@ -67,7 +67,7 @@ export const ERROR_NAMES = {
   'brain-authentication-required': 'The brain requires the caller to sign in.',
   'brain-busy':
     'The brain is still opening, or it, your account or the server is busy; try again shortly.',
-  'brain-changed': 'The brain changed while the command ran.',
+  'brain-changed': 'The brain changed. Read again.',
   'brain-create-failed': 'Cloud could not create the brain.',
   'brain-creation-failed': 'The brain could not finish setting up.',
   'brain-error': 'The brain failed while handling the call.',

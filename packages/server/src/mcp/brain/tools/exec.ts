@@ -217,7 +217,7 @@ const REFUSAL_MESSAGES: Readonly<
     `Refused: ${base === undefined ? `the earlier version of ${path} that this command builds on can no longer be read` : `the base version you passed for ${path} (\`${escapeNameForDisplay(base)}\`) can't be read`}. Read ${path} again and pass the \`version\` from that read as its \`base\`.`,
   'output-too-large': (path) =>
     path === ''
-      ? `Output exceeded 512 KiB, or more than 8 MiB passed through the command's pipes and redirects or was built by one command, such as \`printf -v\` into a variable. Pipe a long final output through \`head\`. A \`head\` stops a streaming \`grep\`, \`egrep\` or \`fgrep\` early, but \`rg\` and buffering stages such as \`sort\` still count the whole output: narrow the path or use \`grep -l\` for recursive searches, \`grep -m\` for matches within one file, or the search tool when offered. Split a large write into several commands.`
+      ? `Output exceeded 512 KiB, or more than 8 MiB passed through the command's pipes and redirects or was built by one command, such as \`printf -v\` into a variable. Pipe a long final output through \`head\`. A \`head\` stops a streaming \`grep\`, \`egrep\` or \`fgrep\` early, but \`rg\` and buffering stages such as \`sort\` still count the whole output: narrow the path or use \`grep -rIl\` for recursive searches, \`grep -m\` for matches within one file, or the search tool when offered. Split a large write into several commands.`
       : `Refused: writing ${path} took more than 8 MiB through this command's pipes and redirects, the limit for one command. Add a file this large by uploading it. Otherwise write ${path} in parts under 8 MiB, one command each.`,
   'exec-budget-exceeded': (_path, limit, _relPath, op) =>
     op === 'html-to-markdown'
@@ -237,7 +237,7 @@ const REFUSAL_MESSAGES: Readonly<
     `Refused: ${path} differs from ${detail === undefined ? 'a name already in its folder' : escapeNameForDisplay(brainPath(detail))} only in letter case or Unicode form, so the two can't share a folder. Choose another name, or rename the existing one.`,
   'page-extension': (path) => `Refused: ${path} ${STORED_FILE_DOCUMENT_NAME_REASON}`,
   'brain-changed': (path) =>
-    `Refused: ${path} was changed by someone else while this command ran; run the command again.`,
+    `Refused: ${path} changed. Retry from a fresh read. Redo stale edits with the new \`base\`.`,
   'document-busy': (path) =>
     `Refused: a page this command changes, at or under ${path}, is held by other work or is recovering a change that was not proven saved; run the command again shortly.`,
   'cwd-not-found': (path) =>
