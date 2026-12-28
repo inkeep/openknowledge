@@ -247,6 +247,8 @@ describe('shell commands behave as bash does', () => {
     ["sed -i '#normalize titles\ns/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
     ["sed -i 's/./X/2g' b.md", 'aXXXXX'],
     ["sed '-i*' 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -i.bak 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -Ein '/^(one|two)$/p' a.md", 'one\ntwo\n'],
     ["sed -i '2,3c\\' a.md", 'one\nfour\n'],
     ["sed -i '2,3c middle' a.md", 'one\nmiddle\nfour\n'],
     ["sed -i '/two/,/missing/c unfinished' a.md", 'one\n'],
@@ -259,7 +261,9 @@ describe('shell commands behave as bash does', () => {
     const store = memoryStore({ 'a.md': 'one\ntwo\nthree\nfour\n', 'b.md': 'abcdef' });
     const result = await runBrainCommand({ store, command, refuseUnreadOverwrites: true });
     expect(result.exitCode).toBe(0);
-    const [document] = result.changes?.documents ?? [];
+    const documents = result.changes?.documents ?? [];
+    expect(documents).toHaveLength(1);
+    const [document] = documents;
     expect(store.applyToHead(document.path, await store.stagedUpdateOf(document))).toBe(expected);
   });
 
@@ -314,6 +318,15 @@ describe('shell commands behave as bash does', () => {
     });
   });
 
+  test('sed refuses a backup suffix on its long option before editing', async () => {
+    const result = await run("sed --in-place=.old 's/one/first/' a.md");
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: in-place backup suffixes are not supported\n',
+      changes: { wrote: [] },
+    });
+  });
+
   test('sed leaves earlier pages alone when a later input is missing', async () => {
     const result = await run("sed -i 's/one/first/' a.md missing.md b.md");
     expect(result).toMatchObject({
@@ -322,22 +335,6 @@ describe('shell commands behave as bash does', () => {
       changes: { wrote: [] },
     });
   });
-
-  test.each(['-i.bak', '-Ein', '--in-place=.old'])(
-    'sed %s refuses backups before editing',
-    async (flag) => {
-      const result = await run(`sed ${flag} 's/./X/g' a.md b.md`);
-      expect({
-        status: result.exitCode,
-        error: result.stderr,
-        writes: result.changes?.wrote,
-      }).toEqual({
-        status: 1,
-        error: 'sed: in-place backup suffixes are not supported\n',
-        writes: [],
-      });
-    },
-  );
 
   test.each([
     ['grep -r two', 'a.md:two\n'],
@@ -424,6 +421,7 @@ describe('shell commands behave as bash does', () => {
     ["sed '2d;1,2c section' a.md", 'three\nfour\n'],
     ["sed '!c section' a.md", 'one\ntwo\nthree\nfour\n'],
     ["printf '#N\\n1i title\\n' > edit.txt; sed -f edit.txt b.md", 'title\nabcdef'],
+    ["printf 's/(bc|x)/<&>/' > edit.txt; sed -Eif edit.txt b.md; cat b.md", 'a<bc>def'],
     ["sed ':a N;$!ba;s/\\n/ /g' a.md", 'one two three four\n'],
     ["sed -e '1R plain.md' -e '1n' a.md", 'one\nneedle\ntwo\nthree\nfour\n'],
     ["sed -e '1r plain.md' -e '1a tail' a.md", 'one\nneedle\ntail\ntwo\nthree\nfour\n'],

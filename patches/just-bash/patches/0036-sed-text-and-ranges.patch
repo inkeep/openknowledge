@@ -1777,7 +1777,7 @@ index 66f3f80f..c9d3e009 100644
    });
  
 diff --git a/packages/just-bash/src/commands/sed/sed.ts b/packages/just-bash/src/commands/sed/sed.ts
-index 46e854ff..2fe3a37e 100644
+index 46e854ff..2b73b600 100644
 --- a/packages/just-bash/src/commands/sed/sed.ts
 +++ b/packages/just-bash/src/commands/sed/sed.ts
 @@ -1,20 +1,16 @@
@@ -2063,6 +2063,25 @@ index 46e854ff..2fe3a37e 100644
 -    for (const item of state.appendBuffer) {
 -      if (item.startsWith("__INSERT__")) {
 -        inserts.push(item.slice(10));
+-      } else {
+-        appends.push(item);
+-      }
+-    }
+-
+-    // Output inserts before the line
+-    for (const text of inserts) {
+-      appendOutput(`${text}\n`);
+-    }
+-
+-    // Handle output - Q (quitSilent) suppresses the final print
+-    // Track whether output came from auto-print or explicit print (for trailing newline handling)
+-    let hadPatternSpaceOutput = false;
+-    if (!state.deleted && !state.quitSilent) {
+-      if (silent) {
+-        if (state.printed) {
+-          appendOutput(`${state.patternSpace}\n`);
+-          hadPatternSpaceOutput = true; // Explicit print in silent mode
+-        }
 +    run.lastPattern = state.lastPattern;
 +
 +    if (!state.deleted && !state.quitSilent && (!silent || state.printed))
@@ -2079,37 +2098,18 @@ index 46e854ff..2fe3a37e 100644
 +          state.lastPatternPrint === index + 1 &&
 +          (state.exitCode === undefined || state.quitSilent);
        } else {
--        appends.push(item);
+-        appendOutput(`${state.patternSpace}\n`);
+-        hadPatternSpaceOutput = true; // Auto-print in non-silent mode
 +        const appended = await appendRead(item);
 +        if (typeof appended !== "boolean") return appended;
 +        if (appended) omitFinalNewline = false;
        }
-     }
- 
--    // Output inserts before the line
--    for (const text of inserts) {
--      appendOutput(`${text}\n`);
--    }
--
--    // Handle output - Q (quitSilent) suppresses the final print
--    // Track whether output came from auto-print or explicit print (for trailing newline handling)
--    let hadPatternSpaceOutput = false;
--    if (!state.deleted && !state.quitSilent) {
--      if (silent) {
--        if (state.printed) {
--          appendOutput(`${state.patternSpace}\n`);
--          hadPatternSpaceOutput = true; // Explicit print in silent mode
--        }
--      } else {
--        appendOutput(`${state.patternSpace}\n`);
--        hadPatternSpaceOutput = true; // Auto-print in non-silent mode
--      }
 -    } else if (state.changedText !== undefined) {
 -      // c command: output changed text in place of pattern space
 -      appendOutput(`${state.changedText}\n`);
 -      hadPatternSpaceOutput = true;
--    }
--
+     }
+ 
 -    // Output appends after the line
 -    for (const text of appends) {
 -      appendOutput(`${text}\n`);
@@ -2169,24 +2169,24 @@ index 46e854ff..2fe3a37e 100644
      let silent = false;
      let inPlace = false;
      let extendedRegex = false;
-@@ -403,13 +327,21 @@ export const sedCommand: RuntimeCommand = {
+@@ -403,13 +327,23 @@ export const sedCommand: RuntimeCommand = {
  
      // Parse arguments
      for (let i = 0; i < args.length; i++) {
 -      const arg = args[i];
-+      const arg = /^-[nEr]*i\*$/.test(args[i]) ? args[i].slice(0, -1) : args[i];
++      const arg = /^-[nEr]+i\*$/.test(args[i]) ? args[i].slice(0, -1) : args[i];
        if (arg === "-n" || arg === "--quiet" || arg === "--silent") {
          silent = true;
 -      } else if (arg === "-i" || arg === "--in-place") {
--        inPlace = true;
--      } else if (arg.startsWith("-i")) {
 +      } else if (
 +        arg === "-i" ||
 +        arg === "--in-place" ||
 +        arg === "--in-place=*"
 +      ) {
          inPlace = true;
-+      } else if (arg.startsWith("--in-place=") || /^-[nEr]*i./s.test(arg)) {
+       } else if (arg.startsWith("-i")) {
+         inPlace = true;
++      } else if (arg.startsWith("--in-place=")) {
 +        return {
 +          stdout: "",
 +          stderr: "sed: in-place backup suffixes are not supported\n",
@@ -2195,7 +2195,7 @@ index 46e854ff..2fe3a37e 100644
        } else if (arg === "-E" || arg === "-r" || arg === "--regexp-extended") {
          extendedRegex = true;
        } else if (arg === "-e") {
-@@ -418,7 +350,8 @@ export const sedCommand: RuntimeCommand = {
+@@ -418,7 +352,8 @@ export const sedCommand: RuntimeCommand = {
          }
        } else if (arg === "-f") {
          if (i + 1 < args.length) {
@@ -2205,7 +2205,7 @@ index 46e854ff..2fe3a37e 100644
          }
        } else if (arg.startsWith("--")) {
          return unknownOption("sed", arg);
-@@ -448,14 +381,11 @@ export const sedCommand: RuntimeCommand = {
+@@ -448,14 +383,11 @@ export const sedCommand: RuntimeCommand = {
          }
          if (arg.includes("f") && !arg.includes("e")) {
            if (i + 1 < args.length) {
@@ -2223,7 +2223,7 @@ index 46e854ff..2fe3a37e 100644
          scripts.push(arg);
        } else if (!arg.startsWith("-")) {
          files.push(arg);
-@@ -463,19 +393,13 @@ export const sedCommand: RuntimeCommand = {
+@@ -463,19 +395,13 @@ export const sedCommand: RuntimeCommand = {
      }
  
      // Read scripts from -f files
@@ -2245,7 +2245,7 @@ index 46e854ff..2fe3a37e 100644
        } catch (e) {
          rethrowFatalExecutionError(e);
          return {
-@@ -494,12 +418,22 @@ export const sedCommand: RuntimeCommand = {
+@@ -494,12 +420,22 @@ export const sedCommand: RuntimeCommand = {
        };
      }
  
@@ -2274,7 +2274,7 @@ index 46e854ff..2fe3a37e 100644
      if (error) {
        return {
          stdout: "",
-@@ -513,199 +447,118 @@ export const sedCommand: RuntimeCommand = {
+@@ -513,199 +449,118 @@ export const sedCommand: RuntimeCommand = {
      // Enable silent mode from -n flag or #n comment
      const effectiveSilent = !!(silent || silentMode);
  
