@@ -22,6 +22,7 @@ import {
   type Platform,
   rendererSnapshot,
 } from '../../tests/foundation/native-menu-window.test-helper';
+import { reduceMotionInThisFile } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AppMenubar } from './AppMenubar';
@@ -64,6 +65,8 @@ async function openMenu(name: string) {
     return screen.getByRole('menu', { name });
   });
 }
+
+reduceMotionInThisFile();
 
 beforeEach(() => {
   serveLocalBrainBootstrap();

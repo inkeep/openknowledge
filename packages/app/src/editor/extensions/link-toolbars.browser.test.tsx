@@ -1044,7 +1044,9 @@ async function linkWordsInTextToolbar(typed: string): Promise<string> {
   act(() => void editor.chain().focus().setTextSelection({ from: 5, to: 10 }).run());
   const formatting = page.getByTestId('bubble-menu-bar');
   await formatting.getByRole('button', { name: 'Insert link' }).click();
-  await formatting.getByRole('combobox').fill(typed);
+  const address = formatting.getByRole('combobox');
+  await expect.element(address).toHaveFocus();
+  await address.fill(typed);
   await userEvent.tab();
   await formatting.getByRole('button', { name: 'Apply link' }).click();
   return savedText(editor);
