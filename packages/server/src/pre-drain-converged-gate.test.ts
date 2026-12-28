@@ -53,9 +53,7 @@ describe('pre-drain already-converged gate', () => {
       rig.settle(1);
 
       rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing note.\n'));
-      rig.echoFragmentEdit(rig.ytext.toString(), 'Step one bod', 'Step one body.', {
-        advanceFreshness: false,
-      });
+      rig.typeWhileSerializerFails('Step one bod', 'Step one body.');
       expect(rig.ytext.toString()).not.toContain('Step one body.');
 
       const verdict = getPreDrainController(rig.doc)?.preDrain({

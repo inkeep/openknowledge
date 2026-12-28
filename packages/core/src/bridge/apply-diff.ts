@@ -39,42 +39,55 @@ export function applyDiff(
 }
 
 function replaceInlineEdits(ytext: TextEdits, offset: number, before: string, after: string): void {
-  const endsInBreak = before.endsWith('\n') && after.endsWith('\n');
-  const oldLine = endsInBreak ? before.slice(0, -1) : before;
-  const newLine = endsInBreak ? after.slice(0, -1) : after;
-  if (!oldLine.includes('\n') && !newLine.includes('\n')) {
-    const changes = diffWordsWithSpace(oldLine, newLine, {
-      maxEditLength: Math.ceil(1_000_000 / Math.max(1, oldLine.length + newLine.length)),
-    });
-    if (changes !== undefined) {
-      let oldStart = 0;
-      let newStart = 0;
-      let oldPos = 0;
-      let newPos = 0;
-      const applyThrough = (oldEnd: number, newEnd: number) => {
-        if (oldEnd !== oldStart || newEnd !== newStart) {
-          replaceKeepingCommonEdges(
-            ytext,
-            offset + newStart,
-            before.slice(oldStart, oldEnd),
-            after.slice(newStart, newEnd),
-          );
-        }
-      };
-      for (const change of changes) {
-        if (!change.added && !change.removed && /[\p{L}\p{N}\p{S}]/u.test(change.value)) {
-          applyThrough(oldPos, newPos);
-          oldStart = oldPos + change.value.length;
-          newStart = newPos + change.value.length;
-        }
-        if (!change.added) oldPos += change.value.length;
-        if (!change.removed) newPos += change.value.length;
-      }
-      applyThrough(before.length, after.length);
+  const crossesLines = (text: string) => text.slice(0, -1).includes('\n');
+  const replace =
+    crossesLines(before) || crossesLines(after) ? replaceKeepingCommonEdges : replaceChangedWords;
+  replace(ytext, offset, before, after);
+}
+
+export function replaceChangedWords(
+  ytext: TextEdits,
+  offset: number,
+  before: string,
+  after: string,
+): void {
+  const changes = diffWordsWithSpace(before, after, {
+    maxEditLength: Math.ceil(1_000_000 / Math.max(1, before.length + after.length)),
+  });
+  if (changes === undefined) {
+    replaceKeepingCommonEdges(ytext, offset, before, after);
+    return;
+  }
+  let oldStart = 0;
+  let newStart = 0;
+  let oldPos = 0;
+  let newPos = 0;
+  const applyThrough = (oldEnd: number, newEnd: number) => {
+    if (oldEnd === oldStart && newEnd === newStart) return;
+    const removed = before.slice(oldStart, oldEnd);
+    const added = after.slice(newStart, newEnd);
+    if (newStart === 0 || removed.includes('\n')) {
+      replaceKeepingCommonEdges(ytext, offset + newStart, removed, added);
       return;
     }
+    const { prefixLen, suffixLen } = commonEdges(removed, added);
+    insertThenDelete(
+      ytext,
+      offset + newStart + prefixLen,
+      added.slice(prefixLen, added.length - suffixLen),
+      removed.length - prefixLen - suffixLen,
+    );
+  };
+  for (const change of changes) {
+    if (!change.added && !change.removed && /[\p{L}\p{N}\p{S}\n]/u.test(change.value)) {
+      applyThrough(oldPos, newPos);
+      oldStart = oldPos + change.value.length;
+      newStart = newPos + change.value.length;
+    }
+    if (!change.added) oldPos += change.value.length;
+    if (!change.removed) newPos += change.value.length;
   }
-  replaceKeepingCommonEdges(ytext, offset, before, after);
+  applyThrough(before.length, after.length);
 }
 
 function applyLineHunks(
@@ -154,12 +167,7 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-export function replaceKeepingCommonEdges(
-  ytext: TextEdits,
-  offset: number,
-  removed: string,
-  added: string,
-): void {
+function commonEdges(removed: string, added: string): { prefixLen: number; suffixLen: number } {
   const shared = Math.min(removed.length, added.length);
   let prefixLen = 0;
   while (prefixLen < shared && removed.charCodeAt(prefixLen) === added.charCodeAt(prefixLen)) {
@@ -176,7 +184,26 @@ export function replaceKeepingCommonEdges(
     suffixLen++;
   }
   if (suffixLen > 0 && isLowSurrogate(removed.charCodeAt(removed.length - suffixLen))) suffixLen--;
+  return { prefixLen, suffixLen };
+}
 
+function insertThenDelete(
+  ytext: TextEdits,
+  offset: number,
+  inserted: string,
+  deleteLen: number,
+): void {
+  if (inserted.length > 0) ytext.insert(offset, inserted);
+  if (deleteLen > 0) ytext.delete(offset + inserted.length, deleteLen);
+}
+
+export function replaceKeepingCommonEdges(
+  ytext: TextEdits,
+  offset: number,
+  removed: string,
+  added: string,
+): void {
+  let { prefixLen, suffixLen } = commonEdges(removed, added);
   const deleteEnd = removed.length - suffixLen;
   const anchorsMidLine =
     deleteEnd > 0 &&
@@ -191,8 +218,7 @@ export function replaceKeepingCommonEdges(
   const insertStr = added.slice(prefixLen, added.length - suffixLen);
   const middleStart = offset + prefixLen;
   if (prefixLen > 0) {
-    if (insertStr.length > 0) ytext.insert(middleStart, insertStr);
-    if (deleteLen > 0) ytext.delete(middleStart + insertStr.length, deleteLen);
+    insertThenDelete(ytext, middleStart, insertStr, deleteLen);
     return;
   }
   if (deleteLen > 0) ytext.delete(middleStart, deleteLen);

@@ -14,9 +14,7 @@ function stageUnpropagatedKeystroke(rig: BridgeRaceRig): void {
   rig.editFragment(GEN1);
   rig.settle(1);
   rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
-  rig.echoFragmentEdit(rig.ytext.toString(), STALE_LINE, PENDING_LINE, {
-    advanceFreshness: false,
-  });
+  rig.typeWhileSerializerFails(STALE_LINE, PENDING_LINE);
 }
 
 function sourceWrite(rig: BridgeRaceRig, text: string): void {
@@ -73,23 +71,21 @@ describe('derive-timing defer exhaustion (H2 exhaustion arm)', () => {
     }
   });
 
-  test('a deferring doc reaches the bound through pure drains under a frozen clock', () => {
-    const rig = createBridgeRaceRig({ documentPath: 'exhaustion-quiescent.md' });
+  test('a held keystroke reaches the text with the next change of the page, right after a source edit too', () => {
+    const rig = createBridgeRaceRig({ documentPath: 'held-keystroke-saved.md' });
     const before = getMetrics().deriveTimingDeferForceResolved;
     try {
       stageUnpropagatedKeystroke(rig);
       sourceWrite(rig, 'kick');
       expect(rig.serializeFragment()).toContain(PENDING_LINE);
+      expect(rig.ytext.toString()).not.toContain(PENDING_LINE);
 
-      let forced = false;
-      for (let i = 0; i < MAX_DRAINS && !forced; i++) {
-        rig.forceARound({ advanceFreshness: false });
-        forced = getMetrics().deriveTimingDeferForceResolved > before;
-      }
+      for (let i = 0; i < 2; i++) rig.forceARound({ advanceFreshness: false });
 
-      expect(forced).toBe(true);
-      expect(rig.serializeFragment()).not.toContain(PENDING_LINE);
-      expect(getMetrics().deriveTimingDeferForceResolved).toBe(before + 1);
+      expect(rig.ytext.toString()).toContain(PENDING_LINE);
+      expect(rig.ytext.toString()).toContain('kick');
+      expect(rig.serializeFragment()).toBe(rig.ytext.toString());
+      expect(getMetrics().deriveTimingDeferForceResolved).toBe(before);
     } finally {
       rig.cleanup();
     }

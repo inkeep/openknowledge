@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { DocumentSchema, readFmMap } from '@inkeep/openknowledge-core';
+import { DocumentSchema, MarkdownManager, readFmMap } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
@@ -382,11 +382,11 @@ describe('two peers on the store-backed folder host', () => {
       .toMatchObject({ ok: true, content: expected });
   });
 
-  test('undoing an MCP exec write keeps pending editor input and a later source edit', async () => {
+  test('undoing an MCP exec write keeps editor input typed right after a source edit, and a later source edit', async () => {
     const a = await connectPeer('notes.md');
     const b = await connectPeer('notes.md');
     const base = '# Notes\n\nAlpha.\n\nOmega.\n';
-    const steps = '\n<Tabs>\n\n<Tab>\n\nStep one bod\n\n</Tab>\n\n</Tabs>\n';
+    const steps = '\n<Tabs>\n  <Tab>\n    Step one bod\n  </Tab>\n</Tabs>\n';
     await host.opening;
     await writeAt('notes.md', { mode: 'replace', content: base + steps });
     await expectConverged('notes.md', base + steps, [a, b]);
@@ -399,10 +399,7 @@ describe('two peers on the store-backed folder host', () => {
     onTestFinished(() => freshnessClock.mockRestore());
     a.insertAfter('Alpha.', ' Keep\tthese bytes   ');
     leaf.insert(leaf.length, 'y.');
-    await expect
-      .poll(() => b.document.getXmlFragment('default').toString(), POLL)
-      .toContain('Step one body.');
-    expect(b.text()).not.toContain('Step one body.');
+    await expect.poll(() => b.text(), POLL).toContain('Step one body.');
     b.insertAfter('Omega.', ' Before the shell.');
     await expect.poll(() => a.text(), POLL).toContain('Before the shell.');
 
@@ -479,6 +476,12 @@ describe('two peers on the store-backed folder host', () => {
           await expect.poll(() => b.text(), POLL).toBe(withRaw);
           const editor = a.document.getXmlFragment('default');
           const leaves = Array.from(editor.createTreeWalker((node) => node instanceof Y.XmlText));
+          const failing = vi
+            .spyOn(MarkdownManager.prototype, 'serialize')
+            .mockImplementation(() => {
+              throw new Error('The serializer failed once.');
+            });
+          onTestFinished(() => failing.mockRestore());
           a.document.transact(() => {
             for (const [anchor, addition] of [
               ['First draft.', ' A'],
@@ -494,6 +497,7 @@ describe('two peers on the store-backed folder host', () => {
           await expect
             .poll(() => b.document.getXmlFragment('default').toString(), POLL)
             .toContain('Last draft. B');
+          failing.mockRestore();
           const resident = host.runtime.hocuspocus.documents.get('notes.md');
           if (!resident) throw new Error('notes must be resident');
           witness = {

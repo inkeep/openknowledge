@@ -132,11 +132,9 @@ export async function createWiredPreDrainRig(
       ).undone,
     stageUnpropagatedKeystroke: () => {
       rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing note.\n'));
-      rig.echoFragmentEdit(
-        rig.ytext.toString(),
+      rig.typeWhileSerializerFails(
         opts.staleLine ?? WIRED_STALE_LINE,
         opts.pendingLine ?? WIRED_PENDING_LINE,
-        { advanceFreshness: false },
       );
     },
     cleanup: async () => {

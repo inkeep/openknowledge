@@ -157,9 +157,7 @@ describe('re-derive fixed-point backstop (H4)', () => {
       );
       rig.settle(1);
       rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
-      rig.echoFragmentEdit(rig.ytext.toString(), 'Step one bod', 'Step one body.', {
-        advanceFreshness: false,
-      });
+      rig.typeWhileSerializerFails('Step one bod', 'Step one body.');
       for (let i = 0; i < 30; i++) {
         rig.externalYtextEdit('src', (yt) => yt.insert(yt.length, `\nt-${i}\n`), {
           advanceFreshness: false,

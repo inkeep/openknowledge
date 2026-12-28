@@ -5,9 +5,15 @@ import {
 } from '@inkeep/openknowledge-core';
 import type { JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
-import { updateYFragment } from '@tiptap/y-tiptap';
-import { describe, expect, test, vi } from 'vitest';
+import { Transform } from '@tiptap/pm/transform';
+import {
+  updateYFragment,
+  ySyncPluginKey,
+  yXmlFragmentToProseMirrorRootNode,
+} from '@tiptap/y-tiptap';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { createBridgeRaceRig } from './bridge-race-rig.test-helper.ts';
 import { type SetupServerObserversOpts, setupServerObservers } from './server-observers.ts';
 
 const schema = getSchema(sharedExtensions);
@@ -55,7 +61,9 @@ function makeRecordingManager(): {
 }
 
 describe('Observer A — freshness suppression on diverged-baseline drains', () => {
-  test('settled drain serializes WITH freshness; diverged drain suppresses it; bytes converge to truth', () => {
+  test.each(['Step', 'Tab'])('only a diverged drain suppresses freshness (%s)', (component) => {
+    const before = GEN1.replace(/Step(?=s?>)/g, component);
+    const after = GEN2.replace(/Step(?=s?>)/g, component);
     const { manager, serializeOpts } = makeRecordingManager();
     const doc = new Y.Doc();
     const xmlFragment = doc.getXmlFragment('default');
@@ -69,7 +77,7 @@ describe('Observer A — freshness suppression on diverged-baseline drains', () 
       documentPath: 'respell-suppression.md',
     } as SetupServerObserversOpts);
     try {
-      const gen1Node = schema.nodeFromJSON(manager.parse(GEN1));
+      const gen1Node = schema.nodeFromJSON(manager.parse(before));
       doc.transact(() => {
         updateYFragment(doc, xmlFragment, gen1Node, { mapping: new Map(), isOMark: new Map() });
       }, null);
@@ -77,29 +85,29 @@ describe('Observer A — freshness suppression on diverged-baseline drains', () 
       expect(serializeOpts.some((o) => o?.skipFreshnessDerive === false)).toBe(true);
       expect(serializeOpts.some((o) => o?.skipFreshnessDerive === true)).toBe(false);
 
-      const echoTree = manager.parse(GEN1) as J;
+      const echoTree = manager.parse(before) as J;
       if (!mutateFirstText(echoTree, 'Step one bod', 'Step one body.')) {
         throw new Error('staging failed: interior leaf not found');
       }
       const echoNode = schema.nodeFromJSON(echoTree as JSONContent);
 
-      const before = serializeOpts.length;
+      const settledCalls = serializeOpts.length;
       doc.transact(() => {
         updateYFragment(doc, xmlFragment, echoNode, { mapping: new Map(), isOMark: new Map() });
         ytext.delete(0, ytext.length);
-        ytext.insert(0, GEN2);
+        ytext.insert(0, after);
       }, null);
 
-      const divergedCalls = serializeOpts.slice(before);
+      const divergedCalls = serializeOpts.slice(settledCalls);
       expect(divergedCalls.length).toBeGreaterThan(0);
       expect(divergedCalls.some((o) => o?.skipFreshnessDerive === true)).toBe(true);
 
       const finalText = ytext.toString();
       expect((finalText.match(/Step one body\./g) ?? []).length).toBe(1);
-      expect((finalText.match(/<Steps>/g) ?? []).length).toBe(1);
-      expect((finalText.match(/<Step>/g) ?? []).length).toBe(1);
+      expect(finalText.split(`<${component}s>`)).toHaveLength(2);
+      expect(finalText.split(`<${component}>`)).toHaveLength(2);
       expect(finalText).not.toContain('body.y');
-      expect(/\n[ \t]+<Step\b/.test(finalText)).toBe(false);
+      expect(finalText).toContain(`\n<${component}>`);
     } finally {
       cleanup();
     }
@@ -166,4 +174,134 @@ describe('Observer A — freshness suppression on diverged-baseline drains', () 
       cleanup();
     }
   });
+});
+
+function openMarkdownWithPeer(source: string) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const rig = createBridgeRaceRig();
+  onTestFinished(rig.cleanup);
+  rig.seedSource(source);
+  const peer = new Y.Doc();
+  onTestFinished(() => peer.destroy());
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(rig.doc));
+  return { rig, peer };
+}
+
+test('redo saves an unmarked table in a callout just read from Markdown', () => {
+  const source = '> [!TIP]\n> Weekend schedule\n';
+  const { rig, peer } = openMarkdownWithPeer(source);
+  const fragment = peer.getXmlFragment('default');
+  const history = new Y.UndoManager(fragment, { trackedOrigins: new Set([ySyncPluginKey]) });
+  const page = yXmlFragmentToProseMirrorRootNode(fragment, schema);
+  const table = schema.nodeFromJSON(
+    rig.mdManager.parse('| Shift | Start |\n| --- | --- |\n| Early | 09:00 |'),
+  );
+  const pasted = new Transform(page).insert(page.child(0).nodeSize - 1, table.content);
+  updateYFragment(peer, fragment, pasted.doc, { mapping: new Map(), isOMark: new Map() });
+  const send = () =>
+    Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(rig.doc)));
+  send();
+  expect(rig.ytext.toString()).toContain('> | Early | 09:00 |');
+
+  history.undo();
+  send();
+  expect(rig.ytext.toString()).toBe(source);
+
+  history.redo();
+  send();
+  expect(rig.ytext.toString()).toContain('> | Early | 09:00 |');
+});
+
+test('a pending Markdown edit stays inside the callout while a visual edit saves', () => {
+  const source = '<Callout type="tip">\n\nMorning shift\n\n</Callout>\n';
+  const { rig, peer } = openMarkdownWithPeer(source);
+  peer.getText('source').insert(source.indexOf('shift'), 'team ');
+  rig.echoFragmentEdit(source, 'Morning shift', 'Morning shift!', { advanceFreshness: false });
+  Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer));
+  expect(rig.ytext.toString()).toContain('Morning team shift!');
+  expect(yXmlFragmentToProseMirrorRootNode(rig.xmlFragment, schema).textContent).toBe(
+    'Morning team shift!',
+  );
+});
+
+test.each([
+  {
+    component: 'a tab',
+    source: '<Tabs>\n\n<Tab label="Week">\n\nWeekend plans\n\n</Tab>\n\n</Tabs>\n',
+  },
+  {
+    component: 'an accordion',
+    source: '<Accordion title="Agenda">\n\nWeekend plans\n\n</Accordion>\n',
+  },
+  { component: 'a callout', source: '> [!TIP]\n> Weekend plans\n' },
+])(
+  'a space typed in $component stays in front of the next word when somebody edits the Markdown between them',
+  ({ source }) => {
+    const { rig } = openMarkdownWithPeer(`${source}\nMinutes today\n`);
+    const colleagueTypes = (letter: string) =>
+      rig.externalYtextEdit('colleague', (text) => text.insert(text.length - 1, letter), {
+        advanceFreshness: false,
+      });
+    const paragraph = () => {
+      const [text] = rig.xmlFragment.createTreeWalker(
+        (node) => node instanceof Y.XmlText && node.toString().startsWith('Weekend plans'),
+      );
+      if (!(text instanceof Y.XmlText)) throw new Error('The page has no such paragraph.');
+      return text;
+    };
+
+    colleagueTypes('a');
+    paragraph().insert(paragraph().length, ' ');
+    colleagueTypes('b');
+    rig.doc.transact(() => {
+      const text = paragraph();
+      text.insert(text.length, 'start');
+      const component = text.parent?.parent;
+      if (!(component instanceof Y.XmlElement)) throw new Error('The text has no component.');
+      component.setAttribute('sourceDirty', true);
+    });
+
+    expect(yXmlFragmentToProseMirrorRootNode(rig.xmlFragment, schema).textContent).toContain(
+      'Weekend plans startMinutes todayab',
+    );
+    expect(rig.ytext.toString()).toContain('Weekend plans start\n');
+  },
+);
+
+test('a line in a callout stays whole when one person types at its front and another at its end in Markdown', () => {
+  const { rig, peer } = openMarkdownWithPeer('> [!TIP]\n> plan Friday\n');
+  const [line] = peer
+    .getXmlFragment('default')
+    .createTreeWalker((node) => node instanceof Y.XmlText && node.toString() === 'plan Friday');
+  if (!(line instanceof Y.XmlText)) throw new Error('The page has no such line.');
+  let cursor = Y.createRelativePositionFromTypeIndex(line, 0, -1);
+  const typeInFront = (letter: string) => {
+    const at = Y.createAbsolutePositionFromRelativePosition(cursor, peer);
+    if (!(at?.type instanceof Y.XmlText)) throw new Error('The cursor has left the line.');
+    const { type: text, index } = at;
+    peer.transact(() => {
+      text.insert(index, letter);
+      const callout = text.parent?.parent;
+      if (!(callout instanceof Y.XmlElement)) throw new Error('The text has no callout.');
+      callout.setAttribute('sourceDirty', true);
+    });
+    cursor = Y.createRelativePositionFromTypeIndex(text, index + 1, -1);
+    Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(rig.doc)));
+  };
+  const typeAtEnd = (letter: string) => {
+    rig.externalYtextEdit('colleague', (text) => text.insert(text.length - 1, letter), {
+      advanceFreshness: false,
+    });
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(rig.doc, Y.encodeStateVector(peer)));
+  };
+
+  typeAtEnd('s');
+  typeInFront('R');
+  typeAtEnd('?');
+  typeInFront('e');
+
+  expect(rig.ytext.toString()).toBe('> [!TIP]\n> Replan Fridays?\n');
 });

@@ -50,8 +50,12 @@ import {
   stripFrontmatter,
   structuralDivergence,
 } from '@inkeep/openknowledge-core';
-import { applySourceEdits } from '@inkeep/openknowledge-core/bridge/apply-diff';
+import {
+  applySourceEdits,
+  replaceChangedWords,
+} from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { composesAmbiguously } from '@inkeep/openknowledge-core/bridge/compose';
+import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
@@ -212,6 +216,16 @@ const MAX_DERIVE_TIMING_DEFERS = 8;
 const MAX_REDERIVE_ROUNDS = 8;
 
 const MERGE_BOUNDARY_SITE = 'merge-boundary';
+
+const componentRegistry = createRegistry();
+
+function hasRegisteredComponent(node: PmStructuralNode): boolean {
+  if (node.type === 'jsxComponent') {
+    const name = node.attrs?.componentName;
+    return typeof name === 'string' && componentRegistry.has(name);
+  }
+  return node.content?.some(hasRegisteredComponent) ?? false;
+}
 
 function fragmentContainsDangerSpace(node: PmStructuralNode): boolean {
   if (node.type && PRODUCER_GUARD_DANGER_TYPES.has(node.type)) return true;
@@ -443,6 +457,7 @@ function applyMapDrivenSplice(
   ytext: Y.Text,
   currentText: string,
   splice: YTextMapDrivenSplice,
+  keepsWords = false,
 ): void {
   const removed = currentText.slice(splice.spliceStart, splice.spliceEnd);
   if (
@@ -453,6 +468,10 @@ function applyMapDrivenSplice(
     /\S/.test(removed)
   ) {
     ytext.insert(splice.spliceEnd, splice.newSlice.slice(removed.length));
+    return;
+  }
+  if (keepsWords) {
+    replaceChangedWords(ytext, splice.spliceStart, removed, splice.newSlice);
     return;
   }
   replaceKeepingCommonEdges(ytext, splice.spliceStart, removed, splice.newSlice);
@@ -1018,9 +1037,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     }
   };
 
-  const runProducerGuard = (json: PmStructuralNode, body: string): void => {
+  const runProducerGuard = (json: PmStructuralNode, body: string, settled: boolean): void => {
     if (body === lastGuardedBody) return;
-    lastGuardedBody = body;
+    if (settled) lastGuardedBody = body;
     const escapedText = escapedTextBesideFormatting(json);
     const dangerSpace = fragmentContainsDangerSpace(json);
     if (!dangerSpace && escapedText.size === 0) return;
@@ -1046,11 +1065,15 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     reportProducerGuardViolation(verdict, dangerSpaceLocator(json));
   };
 
-  const recordPublicationBaselines = (canonical: string): void => {
-    recordSettledBaselines(canonical);
+  const recordConvergedFragment = (canonical: string): void => {
     lastConvergedFragmentMd = canonical;
     fragmentMutatedSinceConverge = false;
     consecutiveDeriveTimingDefers = 0;
+  };
+
+  const recordPublicationBaselines = (canonical: string): void => {
+    recordSettledBaselines(canonical);
+    recordConvergedFragment(canonical);
   };
 
   const forgetLastWritten = (): void => {
@@ -1072,6 +1095,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const rawWitnessCoherent = ytext.toString() === lastSyncedYTextBytes;
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
+      const comparesComponents =
+        rawWitnessCoherent && (ytextQuiescent || hasRegisteredComponent(json));
       const isTextAsOpened = textsBesideStandingPage.includes(ytext.toString());
       const serializedNewPm = serializeEditorBody(
         mdManager,
@@ -1079,11 +1104,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         beforePublication
           ? undefined
           : {
-              skipFreshnessDerive: !freshnessSafe && !isTextAsOpened,
+              skipFreshnessDerive: !comparesComponents && !isTextAsOpened,
               blockMemo: serializeBlockMemo,
             },
       );
-      if (freshnessSafe) runProducerGuard(json as PmStructuralNode, serializedNewPm.body);
+      if (comparesComponents)
+        runProducerGuard(json as PmStructuralNode, serializedNewPm.body, freshnessSafe);
       const frontmatter = readCurrentFm();
       const currentText = ytext.toString();
       const canonical = composeDerivedBodyMd(frontmatter, serializedNewPm.body);
@@ -1205,11 +1231,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       const deriveDeferPending = consecutiveDeriveTimingDefers > 0;
       const previousFragmentMd = lastConvergedFragmentMd;
-      if (freshnessSafe && !beforePublication) {
-        lastConvergedFragmentMd = canonical.md;
-        fragmentMutatedSinceConverge = false;
-        consecutiveDeriveTimingDefers = 0;
-      }
+      if (freshnessSafe && !beforePublication) recordConvergedFragment(canonical.md);
 
       if (canonicalWitnessCoherent && lastSyncedCanonicalMd === md && !changedHeadSpelling) {
         if (settlesSplitBrainChecked(ytext.toString(), md)) {
@@ -1484,7 +1506,15 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               currentText.slice(0, spliceStart) + newSlice + currentText.slice(spliceEnd);
             if (!applyTarget(target, applyFastDiff)) return;
           } else {
-            applyMapDrivenSplice(ytext, currentText, mapDrivenSplice);
+            const insideComponent =
+              comparesComponents &&
+              !ytextQuiescent &&
+              transactions?.some((tx) =>
+                [...tx.changedParentTypes.keys()].some(
+                  (type) => type instanceof Y.XmlElement && type.nodeName === 'jsxComponent',
+                ),
+              );
+            applyMapDrivenSplice(ytext, currentText, mapDrivenSplice, insideComponent);
           }
         } else if (ytextInSync && !residualMergeEligible) {
           if (!applyTarget(printFragment(), applyIncrementalDiff)) return;
@@ -1614,6 +1644,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         recordSplitBrainRederive('post-merge');
         return true;
       }
+      if (comparesComponents) recordConvergedFragment(canonical.md);
       if (mapDrivenSplice?.keepsOtherBlockSpelling) {
         refreshYTextWitness();
         refreshCanonicalWitnessOnly(canonical.md);
@@ -1684,9 +1715,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         const frontmatter = readCurrentFm();
         refreshYTextWitness();
         refreshCanonicalWitnessOnly('');
-        lastConvergedFragmentMd = lastSyncedYTextBytes;
-        fragmentMutatedSinceConverge = false;
-        consecutiveDeriveTimingDefers = 0;
+        recordConvergedFragment(lastSyncedYTextBytes);
         priorFmForTelemetry = frontmatter;
       } catch (err) {
         telemetry.effect(() => incrementServerObserverError('a'));
@@ -1844,9 +1873,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           readRespelledMarkup,
         });
         recordSettledBaselines(shownYText);
-        lastConvergedFragmentMd = shownYText;
-        fragmentMutatedSinceConverge = false;
-        consecutiveDeriveTimingDefers = 0;
+        recordConvergedFragment(shownYText);
       } catch (reserializeErr) {
         if (reserializeErr instanceof BridgeInvariantViolationError) {
           throw reserializeErr;
@@ -2095,9 +2122,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         }, OBSERVER_SYNC_ORIGIN);
         const canonicalMd = flushComposition.md;
         recordSettledBaselines(canonicalMd);
-        lastConvergedFragmentMd = canonicalMd;
-        fragmentMutatedSinceConverge = false;
-        consecutiveDeriveTimingDefers = 0;
+        recordConvergedFragment(canonicalMd);
         return verdict;
       } catch (err) {
         telemetry.effect(() => incrementServerObserverError('a'));

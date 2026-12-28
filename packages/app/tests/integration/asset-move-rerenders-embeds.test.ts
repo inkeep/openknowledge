@@ -339,12 +339,16 @@ describe('asset-move embed re-resolution — head-watcher-independent fallback',
       for (const child of node.content ?? []) keepResolvedSrc(child);
     };
     keepResolvedSrc(echo);
+    const failing = vi.spyOn(MarkdownManager.prototype, 'serialize').mockImplementation(() => {
+      throw new Error('The serializer failed once.');
+    });
     doc.transact(() => {
       updateYFragment(doc, state.fragment, schema.nodeFromJSON(echo), {
         mapping: new Map(),
         isOMark: new Map(),
       });
     }, 'wysiwyg-echo');
+    failing.mockRestore();
     doc.transact(() => {
       state.ytext.insert(state.ytext.length, '\nAnother source line.\n');
     }, 'external-peer');

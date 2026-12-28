@@ -22,7 +22,7 @@ function stageUnpropagatedKeystroke(rig: BridgeRaceRig): void {
   rig.editFragment(GEN1);
   rig.settle(1);
   rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
-  rig.echoFragmentEdit(rig.ytext.toString(), STALE_LINE, PENDING_LINE, { advanceFreshness: false });
+  rig.typeWhileSerializerFails(STALE_LINE, PENDING_LINE);
 }
 function sourceWrite(rig: BridgeRaceRig, text: string): void {
   rig.externalYtextEdit('source-write', (yt) => yt.insert(yt.length, `\n${text}\n`), {

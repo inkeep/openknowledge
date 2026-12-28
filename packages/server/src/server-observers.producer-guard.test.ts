@@ -120,6 +120,48 @@ describe('Producer guard (FR6) — dev/test posture throws (M2)', () => {
     }
   });
 
+  test('content lost from a callout throws right after a Markdown edit too', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { doc, xmlFragment, ytext } = createDoc();
+    const losing = makeContentLosingManager(LOSS_SENTINEL);
+    const cleanup = setupServerObservers(
+      baseOpts({ doc, xmlFragment, ytext, mdManager: losing, documentPath: 'callout-loss.md' }),
+    );
+    const callout = (text: string) => `<Callout type="info">\n\n${text}\n\n</Callout>\n`;
+    try {
+      ytext.insert(0, callout('keep'));
+      expect(() => seedFragment(doc, xmlFragment, callout('keep this too'))).not.toThrow();
+      expect(() => seedFragment(doc, xmlFragment, callout(`${LOSS_SENTINEL} keep`))).toThrow(
+        ProducerGuardViolationError,
+      );
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  test('an edit lost whole throws after the two seconds when an edit inside them saved the same text', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { doc, xmlFragment, ytext } = createDoc();
+    const losing = makeContentLosingManager(LOSS_SENTINEL);
+    const cleanup = setupServerObservers(
+      baseOpts({ doc, xmlFragment, ytext, mdManager: losing, documentPath: 'whole-loss.md' }),
+    );
+    const callout = (text: string) => `<Callout type="info">\n\n${text}\n\n</Callout>\n`;
+    try {
+      ytext.insert(0, callout('keep'));
+      seedFragment(doc, xmlFragment, callout('keep this too'));
+      expect(ytext.toString()).toContain('keep this too');
+      vi.setSystemTime(Date.now() + 10_000);
+      expect(() =>
+        seedFragment(doc, xmlFragment, callout(`${LOSS_SENTINEL}keep this too`)),
+      ).toThrow(ProducerGuardViolationError);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   test('faithful serialize on the same danger space does NOT fire (non-vacuity control)', () => {
     const { doc, xmlFragment, ytext } = createDoc();
     const cleanup = setupServerObservers(

@@ -823,9 +823,7 @@ describe('document admission over real bridge observers', () => {
 
       await owned(() => {
         rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
-        rig.echoFragmentEdit(rig.ytext.toString(), 'Step one bod', 'Step one body.', {
-          advanceFreshness: false,
-        });
+        rig.typeWhileSerializerFails('Step one bod', 'Step one body.');
         rig.externalYtextEdit(
           'source-write',
           (yt) => yt.insert(yt.length, '\nAnother source line.\n'),

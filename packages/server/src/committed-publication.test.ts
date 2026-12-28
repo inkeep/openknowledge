@@ -480,9 +480,7 @@ describe('a staged write over a pending keystroke', () => {
       );
       rig.settle(1);
       rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing note.\n'));
-      rig.echoFragmentEdit(rig.ytext.toString(), 'Step one bod', 'Step one body.', {
-        advanceFreshness: false,
-      });
+      rig.typeWhileSerializerFails('Step one bod', 'Step one body.');
       expect(rig.ytext.toString()).not.toContain('Step one body.');
 
       expect(pairedStagedWritePublisher(undefined)(rig.doc, 'pending')).toBeUndefined();
@@ -524,16 +522,13 @@ describe('a staged write over a pending keystroke', () => {
       (node): node is Y.XmlText => node instanceof Y.XmlText && node.toString() === line,
     );
     if (!leaf) throw new Error('missing text inside the step');
-    rig.stimulus(
-      'format both ends',
-      () =>
-        rig.doc.transact(() => {
-          leaf.format(0, 'First draft.'.length, { strong: { marker: '**' } });
-          leaf.format(line.indexOf('Last draft.'), 'Last draft.'.length, {
-            strong: { marker: '**' },
-          });
-        }),
-      { advanceFreshness: false },
+    rig.whileSerializerFails('format both ends', () =>
+      rig.doc.transact(() => {
+        leaf.format(0, 'First draft.'.length, { strong: { marker: '**' } });
+        leaf.format(line.indexOf('Last draft.'), 'Last draft.'.length, {
+          strong: { marker: '**' },
+        });
+      }),
     );
     const marked = '**First draft.** Old target. **Last draft.**';
     expect(rig.serializeFragment()).toContain(marked);
@@ -565,7 +560,7 @@ describe('a staged write over a pending keystroke', () => {
     const tail = inWindows('\nTail.\n');
     rig.externalYtextEdit('recent source write', (source) => source.insert(source.length, tail));
     const before = base + tail;
-    rig.echoFragmentEdit(before, 'Say this', 'Say that', { advanceFreshness: false });
+    rig.typeWhileSerializerFails('Say this', 'Say that');
     expect(rig.ytext.toString()).toBe(before);
 
     expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
@@ -606,7 +601,7 @@ describe('a staged write over a pending keystroke', () => {
       source.insert(source.length, '\nTail.\n'),
     );
     const before = `${base}\nTail.\n`;
-    rig.echoFragmentEdit(before, 'Draft', 'Draft typed.', { advanceFreshness: false });
+    rig.typeWhileSerializerFails('Draft', 'Draft typed.');
     expect(rig.ytext.toString()).toBe(before);
     expect(rig.xmlFragment.toString()).toContain('Draft typed.');
     expect(rig.serializeFragment()).toContain('Draft typed.');
@@ -663,22 +658,19 @@ describe('a staged write over a pending keystroke', () => {
     const leaves = Array.from(
       rig.xmlFragment.createTreeWalker((node) => node instanceof Y.XmlText),
     );
-    rig.stimulus(
-      'editor reorder',
-      () =>
-        rig.doc.transact(() => {
-          for (const [from, to] of [
-            ['First.', 'Second.'],
-            ['Second.', 'First.'],
-          ] as const) {
-            const leaf = leaves.find((node) => node.toString() === from);
-            if (!(leaf instanceof Y.XmlText)) throw new Error(`missing editor text: ${from}`);
-            leaf.delete(0, leaf.length);
-            leaf.insert(0, to);
-            leaves.splice(leaves.indexOf(leaf), 1);
-          }
-        }),
-      { advanceFreshness: false },
+    rig.whileSerializerFails('editor reorder', () =>
+      rig.doc.transact(() => {
+        for (const [from, to] of [
+          ['First.', 'Second.'],
+          ['Second.', 'First.'],
+        ] as const) {
+          const leaf = leaves.find((node) => node.toString() === from);
+          if (!(leaf instanceof Y.XmlText)) throw new Error(`missing editor text: ${from}`);
+          leaf.delete(0, leaf.length);
+          leaf.insert(0, to);
+          leaves.splice(leaves.indexOf(leaf), 1);
+        }
+      }),
     );
     expect(rig.ytext.toString()).toBe(before);
     expect(rig.xmlFragment.toString()).toMatch(/Second\.[\s\S]*First\./);

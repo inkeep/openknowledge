@@ -54,6 +54,8 @@ export interface BridgeRaceRig {
   editFragment(md: string, opts?: StimulusOpts): DrainTraceEntry;
   churnedFragmentEdit(md: string, opts?: StimulusOpts): DrainTraceEntry;
   echoFragmentEdit(baseMd: string, from: string, to: string, opts?: StimulusOpts): DrainTraceEntry;
+  whileSerializerFails(label: string, mutate: () => void): DrainTraceEntry;
+  typeWhileSerializerFails(from: string, to: string): DrainTraceEntry;
   dualMutation(
     md: string,
     ytextEdit: (ytext: Y.Text) => void,
@@ -167,6 +169,14 @@ export function createBridgeRaceRig(opts: CreateRigOpts = {}): BridgeRaceRig {
     updateYFragment(doc, xmlFragment, parseNode(md, churn), EMPTY_UPDATE_META());
   };
 
+  const typeIntoFragment = (baseMd: string, from: string, to: string): void => {
+    const json = mdManager.parse(baseMd);
+    if (!mutateFirstText(json, from, to)) {
+      throw new Error(`typeIntoFragment: text leaf '${from}' not found in parse(baseMd)`);
+    }
+    updateYFragment(doc, xmlFragment, schema.nodeFromJSON(json), EMPTY_UPDATE_META());
+  };
+
   const rig: BridgeRaceRig = {
     doc,
     xmlFragment,
@@ -200,16 +210,25 @@ export function createBridgeRaceRig(opts: CreateRigOpts = {}): BridgeRaceRig {
     churnedFragmentEdit: (md, sopts) =>
       stimulus('churned-fragment', () => populateFragment(md, true), sopts),
     echoFragmentEdit: (baseMd, from, to, sopts) =>
+      stimulus('echo-fragment', () => typeIntoFragment(baseMd, from, to), sopts),
+    whileSerializerFails: (label, mutate) =>
       stimulus(
-        'echo-fragment',
+        label,
         () => {
-          const json = mdManager.parse(baseMd);
-          if (!mutateFirstText(json, from, to)) {
-            throw new Error(`echoFragmentEdit: text leaf '${from}' not found in parse(baseMd)`);
+          const failing = vi.spyOn(mdManager, 'serialize').mockImplementation(() => {
+            throw new Error('The serializer failed once.');
+          });
+          try {
+            mutate();
+          } finally {
+            failing.mockRestore();
           }
-          updateYFragment(doc, xmlFragment, schema.nodeFromJSON(json), EMPTY_UPDATE_META());
         },
-        sopts,
+        { advanceFreshness: false },
+      ),
+    typeWhileSerializerFails: (from, to) =>
+      rig.whileSerializerFails('typed-while-serializer-fails', () =>
+        typeIntoFragment(ytext.toString(), from, to),
       ),
     dualMutation: (md, ytextEdit, sopts) =>
       stimulus(

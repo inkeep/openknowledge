@@ -1,3 +1,4 @@
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type BridgeRaceRig, createBridgeRaceRig } from './bridge-race-rig.test-helper.ts';
 import type { LossCaptureEventInput } from './loss-capture.ts';
@@ -11,9 +12,7 @@ function stageUnpropagatedKeystroke(rig: BridgeRaceRig): void {
   rig.editFragment(GEN1);
   rig.settle(1);
   rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
-  rig.echoFragmentEdit(rig.ytext.toString(), STALE_LINE, PENDING_LINE, {
-    advanceFreshness: false,
-  });
+  rig.typeWhileSerializerFails(STALE_LINE, PENDING_LINE);
 }
 
 function sourceWrite(rig: BridgeRaceRig, text: string): void {
@@ -141,16 +140,23 @@ describe('derive-timing defer guard (H2)', () => {
     const rig = createBridgeRaceRig({
       documentPath: 'defer-atomicity.md',
       setupOverrides: {
+        mdManager: new MarkdownManager({
+          extensions: sharedExtensions,
+          deriveStructuralFreshness: true,
+        }),
         onDeriveTimingDefer: (s) => snapshots.push(s),
       },
     });
     try {
-      stageUnpropagatedKeystroke(rig);
+      rig.editFragment(GEN1.replaceAll('Tab', 'Step'));
+      rig.settle(1);
+      rig.externalYtextEdit('poke', (yt) => yt.insert(yt.length, '\nTrailing.\n'));
+      const settled = rig.ytext.toString();
+      rig.echoFragmentEdit(settled, STALE_LINE, PENDING_LINE, { advanceFreshness: false });
       sourceWrite(rig, 'First trailing.');
       sourceWrite(rig, 'Second trailing.');
-      expect(snapshots.length).toBeGreaterThanOrEqual(2);
-      expect(snapshots[1]?.canonicalWitness).toBe(snapshots[0]?.canonicalWitness);
-      expect(snapshots[1]?.rawWitness).toBe(snapshots[0]?.rawWitness);
+      const beforeTyping = { canonicalWitness: settled, rawWitness: settled };
+      expect(snapshots).toEqual([beforeTyping, beforeTyping]);
     } finally {
       rig.cleanup();
     }
