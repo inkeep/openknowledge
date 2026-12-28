@@ -661,9 +661,15 @@ function composerInstruction(handle: ComposerMentionInputHandle | null): string 
   return handle?.getContent().instruction.trim() ?? '';
 }
 
-type StagedSend =
-  | { readonly kind: 'draft'; readonly parts: readonly AttachmentPart[] }
-  | { readonly kind: 'parts'; readonly parts: readonly AttachmentPart[] };
+interface ChatVisit {
+  readonly placeIsLive: boolean;
+}
+
+interface StagedSend {
+  readonly kind: 'draft' | 'parts';
+  readonly parts: readonly AttachmentPart[];
+  readonly visit: ChatVisit | null;
+}
 
 type DraftRecoveryProblem =
   | RestagedAttachmentsFailure
@@ -853,15 +859,17 @@ export function ThreadView({
     snapshot: currentComposerSend,
   } = useThreadMachine(COMPOSER_SEND_MACHINE, machineTelemetry);
   const [stagedSends, setStagedSends] = useState<readonly StagedSend[]>([]);
+  const activeVisit = useRef<ChatVisit | null>(null);
   const sendingParts = useRef<readonly AttachmentPart[] | null>(null);
   const heldSend = useRef<StagedSend | null>(null);
-  const stageSend = useEffectEvent(() => {
+  const stageSend = useEffectEvent((followOnAccept: boolean) => {
+    const visit = followOnAccept ? activeVisit.current : null;
     const sending = sendingParts.current;
     const held = heldSend.current;
     const current = attachments.getAttachments();
     setStagedSends((queue) => {
       if (sending === null && held === null && queue.length === 0)
-        return [{ kind: 'draft', parts: current }];
+        return [{ kind: 'draft', parts: current, visit }];
       const assigned = new Set(
         [sending ?? [], held?.parts ?? [], ...queue.map((entry) => entry.parts)]
           .flat()
@@ -871,6 +879,7 @@ export function ThreadView({
         ...queue,
         {
           kind: 'parts',
+          visit,
           parts: current.filter((part) => !assigned.has(attachments.selectionOf(part))),
         },
       ];
@@ -879,8 +888,12 @@ export function ThreadView({
   const holdsDetachedDraft = useEffectEvent(
     () => client.getThread(info.threadId)?.detachedDraft === true,
   );
-  const holdDetachedSend = useEffectEvent(() => {
-    heldSend.current = { kind: 'draft', parts: attachments.getAttachments() };
+  const holdDetachedSend = useEffectEvent((followOnAccept: boolean) => {
+    heldSend.current = {
+      kind: 'draft',
+      parts: attachments.getAttachments(),
+      visit: followOnAccept ? activeVisit.current : null,
+    };
     sendComposer({ kind: 'send-held' });
     recordAgentSend({
       composer: 'thread',
@@ -950,9 +963,9 @@ export function ThreadView({
         composerRef.current?.focus();
       return accepted;
     });
-    const stopSending = subscribeThreadDraftSend(info.threadId, () => {
-      if (!holdsDetachedDraft()) stageSend();
-      else if (detachedDraftCanReopen()) holdDetachedSend();
+    const stopSending = subscribeThreadDraftSend(info.threadId, (followOnAccept) => {
+      if (!holdsDetachedDraft()) stageSend(followOnAccept);
+      else if (detachedDraftCanReopen()) holdDetachedSend(followOnAccept);
     });
     return () => {
       stopSending();
@@ -1110,8 +1123,11 @@ export function ThreadView({
           refused: attachments.getRefused(),
         });
         moveUnsentFirstMessage(threadId, created.threadId, parts.slice(0, first.length));
+        const visit = heldSend.current?.visit;
+        const followOnAccept = visit?.placeIsLive === true && visit === activeVisit.current;
         client.replaceDraftTab(info, created);
-        if (currentComposerSend().heldUntilReady) requestThreadDraftSend(created.threadId);
+        if (currentComposerSend().heldUntilReady)
+          requestThreadDraftSend(created.threadId, followOnAccept);
         return;
       }
       const extra = await restageAttachments(added, bridge, separator, {
@@ -1165,10 +1181,11 @@ export function ThreadView({
   const turnActive = model?.turnActive === true && !archived;
   const lastTurn = model?.turns.at(-1);
   const thinkingLine = useThinkingLine(turnActive);
-  const { state: recovery, send: sendRecovery } = useThreadMachine(
-    THREAD_RECOVERY_MACHINE,
-    machineTelemetry,
-  );
+  const {
+    state: recovery,
+    send: sendRecovery,
+    snapshot: currentRecovery,
+  } = useThreadMachine(THREAD_RECOVERY_MACHINE, machineTelemetry);
   const displayedStartStatus = useDelayedInstallStatus(status);
   const [startState, setStartState] = useState(() => threadStartState(status));
   const nextStartState = transitionThreadStart(startState, status);
@@ -1207,6 +1224,13 @@ export function ThreadView({
   const canQueue = !archived && turnActive;
   const pageList = useOptionalPageList();
   const placeIsLive = usePlaceIsLive();
+  useLayoutEffect(() => {
+    if (!active) return;
+    activeVisit.current = { placeIsLive };
+    return () => {
+      activeVisit.current = null;
+    };
+  }, [active, placeIsLive]);
   const shownBrain = useShownBrain();
   const listedPageFilenames = use(ListedPageFilenamesContext);
   const heldPlacePages = use(HeldPlacePagesContext);
@@ -1318,6 +1342,7 @@ export function ThreadView({
 
   const requestSteer = async (): Promise<void> => {
     if (uploadsPending) return;
+    const visit = activeVisit.current;
     const doc = JSON.stringify(composerRef.current?.getDoc());
     const draftKey = JSON.stringify([
       doc,
@@ -1367,7 +1392,7 @@ export function ThreadView({
       )
         clearSentDraft();
       sendComposer({ kind: 'message-accepted' });
-      followAgentOnSend();
+      followAgentOnSend(visit);
       scrollApiRef.current?.scrollToEnd();
     };
     await operation().finally(() => sendComposer({ kind: 'draft-settled', draftKey }));
@@ -1440,12 +1465,8 @@ export function ThreadView({
       pushPreviewHash(hashFromDocOrArtifactName(decision.navigateTo));
   }, [active, placeIsLive, followingAgent, followTarget, turnActive, lastSeq, followDocumentIndex]);
 
-  const placeIsLiveRef = useRef(placeIsLive);
-  useEffect(() => {
-    placeIsLiveRef.current = placeIsLive;
-  }, [placeIsLive]);
-  const followAgentOnSend = (): void => {
-    if (!placeIsLiveRef.current || !loadFollowFilePref()) return;
+  const followAgentOnSend = (visit: ChatVisit | null): void => {
+    if (!visit?.placeIsLive || visit !== activeVisit.current || !loadFollowFilePref()) return;
     followAgentForMessage({
       agentId: threadAgentSessionId(info.threadId),
       name: agentDisplayName(info.agent.name),
@@ -1500,6 +1521,7 @@ export function ThreadView({
   };
 
   const sendText = (
+    visit: ChatVisit | null,
     text: string,
     failureText: string | null = text,
     attachments: readonly AttachmentPart[] = [],
@@ -1531,13 +1553,13 @@ export function ThreadView({
           return false;
         }
         sendComposer({ kind: 'message-accepted' });
-        followAgentOnSend();
+        followAgentOnSend(visit);
         scrollApiRef.current?.scrollToEnd();
         return true;
       });
     }
     return resumeThreadNow(text, failureText, parts).then((resumed) => {
-      if (resumed) followAgentOnSend();
+      if (resumed) followAgentOnSend(visit);
       return resumed;
     });
   };
@@ -1545,7 +1567,7 @@ export function ThreadView({
   const firstMessageRegionRef = useRef<HTMLDivElement>(null);
   const firstMessageFocusedRef = useRef(false);
   const focusStillWithFirstMessage = (): boolean => {
-    if (!firstMessageFocusedRef.current) return false;
+    if (!firstMessageFocusedRef.current || activeVisit.current === null) return false;
     const focused = document.activeElement;
     return (
       focused === null ||
@@ -1602,15 +1624,17 @@ export function ThreadView({
   );
   const unsentFirstMessage = firstMessage.unsent;
 
-  const sendFirstMessage = (): void =>
+  const sendFirstMessage = (): void => {
+    const visit = activeVisit.current;
     sendHeldFirstMessage(info.threadId, client, state?.events.length ?? 0, (settle) => {
-      const refocus = focusStillWithFirstMessage();
+      const refocus = visit === activeVisit.current && focusStillWithFirstMessage();
       settle();
       recordOnboardingUsedAgents();
-      followAgentOnSend();
+      followAgentOnSend(visit);
       scrollApiRef.current?.scrollToEnd();
       if (refocus) focusAfterFirstMessage();
     });
+  };
 
   const keepRemovedPageOutOf = ({ threadId }: ThreadInfo): void =>
     saveRemovedOpenFile(threadDraftPlace(threadId, draftBrain), removedOpenFilePath);
@@ -1640,7 +1664,7 @@ export function ThreadView({
     attachments: readonly AttachmentPart[],
   ): Promise<boolean> => {
     if (target.kind === 'this-thread') {
-      return sendText(text, null, attachments);
+      return sendText(activeVisit.current, text, null, attachments);
     }
     const launched = await launchChat({
       owner: { brain: draftBrain, client },
@@ -1654,6 +1678,7 @@ export function ThreadView({
   };
 
   const submitDraft = async (
+    visit: ChatVisit | null,
     holdUntilReady: boolean,
     only?: readonly AttachmentPart[],
     exclude?: readonly AttachmentPart[],
@@ -1673,10 +1698,7 @@ export function ThreadView({
     if (!(canPrompt || canQueue) && holdUntilReady) {
       const hasDraft = text !== '' || (content?.attachments.length ?? 0) > 0 || selected.length > 0;
       if (hasDraft) {
-        heldSend.current =
-          only === undefined
-            ? { kind: 'draft', parts: selected }
-            : { kind: 'parts', parts: selected };
+        heldSend.current = { kind: only === undefined ? 'draft' : 'parts', parts: selected, visit };
         sendComposer({ kind: 'send-held' });
       }
       return record(hasDraft ? 'held' : 'empty');
@@ -1711,9 +1733,15 @@ export function ThreadView({
       sendComposer({ kind: 'draft-dispatched', draftKey });
       const message = outgoingMessage(text, parts);
       if (
-        !(await sendText(message.text, message.text, withOpenFile(message.attachments, openFile), {
-          payloadKey: sentPayloadKey(message.text, message.attachments),
-        }))
+        !(await sendText(
+          visit,
+          message.text,
+          message.text,
+          withOpenFile(message.attachments, openFile),
+          {
+            payloadKey: sentPayloadKey(message.text, message.attachments),
+          },
+        ))
       )
         return 'not-sent';
       recordOnboardingUsedAgents();
@@ -1740,17 +1768,23 @@ export function ThreadView({
       });
   };
 
-  const submit = (): Promise<void> => submitDraft(agentStarting);
+  const submit = (): Promise<void> => submitDraft(activeVisit.current, agentStarting);
   const sendHeldDraft = useEffectEvent((held: StagedSend | null) => {
     if (held?.kind === 'parts') {
-      void submitDraft(agentStarting, held.parts);
+      void submitDraft(held.visit, agentStarting, held.parts);
       return;
     }
     const reserved = stagedSends.flatMap((entry) => entry.parts);
-    void submitDraft(agentStarting, undefined, reserved.length > 0 ? reserved : undefined);
+    void submitDraft(
+      held?.visit ?? null,
+      agentStarting,
+      undefined,
+      reserved.length > 0 ? reserved : undefined,
+    );
   });
   const sendRequestedDraft = useEffectEvent((request: StagedSend) => {
     void submitDraft(
+      request.visit,
       agentStarting || awaitingSignIn,
       request.kind === 'parts' ? request.parts : undefined,
     );
@@ -1797,12 +1831,14 @@ export function ThreadView({
     const retrying = sendRecovery({ kind: 'retry-requested' });
     if (retrying?.kind !== 'retrying') return;
     const { attempt } = retrying;
+    const visit = activeVisit.current;
     const scope = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
     const stranded =
       awaitingSignIn && model !== null ? strandedMessageBeforeSignIn(model.items) : null;
     void client.retryThread(info.threadId).then(
       (next) => {
+        if (currentRecovery().attempt !== attempt) return;
         sendRecovery({ kind: 'retry-settled', attempt });
         if (
           stranded === null ||
@@ -1813,10 +1849,16 @@ export function ThreadView({
           brainScopeLeaving()
         )
           return;
-        void sendText(stranded.sentText ?? stranded.text, stranded.text, stranded.attachments, {
-          ...(stranded.sentText === undefined ? {} : { shownAs: stranded.text }),
-          resendOfSeq: stranded.seq,
-        });
+        void sendText(
+          visit,
+          stranded.sentText ?? stranded.text,
+          stranded.text,
+          stranded.attachments,
+          {
+            ...(stranded.sentText === undefined ? {} : { shownAs: stranded.text }),
+            resendOfSeq: stranded.seq,
+          },
+        );
       },
       (err: unknown) => {
         sendRecovery(
@@ -1876,7 +1918,7 @@ export function ThreadView({
     !stagedSends.some((send) => send.kind === 'draft');
   const answerPlan = (answer: PlanAnswer, text: string): void => {
     if (sendTurnRequest({ kind: 'plan-answered', answer, turn: currentTurn }) === null) return;
-    void sendText(text).then((accepted) => {
+    void sendText(activeVisit.current, text).then((accepted) => {
       if (!accepted) sendTurnRequest({ kind: 'plan-answer-not-sent' });
     });
   };

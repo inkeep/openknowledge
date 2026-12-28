@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import {
   parseThreadClientFrame,
   type ThreadClientFrame,
@@ -1955,6 +1956,240 @@ function sentReqId(socket: FakeSocket, op: ThreadClientFrame['op']): string {
   }
   return frame.reqId;
 }
+
+describe('confirming messages across chats', () => {
+  const threads = [readyThread, { ...readyThread, threadId: 't2' }];
+  const modern = { sendAcknowledgements: true } as const;
+  const legacyRoster = { op: 'threads', threads } as const;
+
+  test('a roster after an ambiguous bad frame cannot accept a legacy draft', async () => {
+    const { client, socket } = connectedClient(undefined, threads);
+    const restart = client.retryThread('t1');
+    await setImmediate();
+    const other = client.promptAndConfirm('t2', 'keep');
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([{ op: 'prompt', threadId: 't2' }, { op: 'list' }]);
+    socket.receive({ op: 'error', code: 'bad-frame', message: 'unrecognized frame' });
+    socket.receive(legacyRoster);
+    expect(await other).toEqual({ kind: 'unconfirmed' });
+    socket.receive({ op: 'retried', reqId: sentReqId(socket, 'retry'), info: readyThread });
+    await restart;
+  });
+
+  test('a draft refused locally cannot make an earlier send ambiguous', async () => {
+    const { client, socket } = connectedClient({ ...modern, maxFrameBytes: 5000 }, threads);
+    const first = client.promptAndConfirm('t1', 'first');
+    await setImmediate();
+    expect(await client.promptAndConfirm('t2', 'x'.repeat(2000))).toMatchObject({
+      kind: 'refused',
+      tooLarge: true,
+    });
+    expect(socket.sent.filter((frame) => frame.op === 'prompt')).toHaveLength(1);
+    socket.receive({ op: 'error', code: 'bad-frame', message: 'invalid draft' });
+    expect(await first).toMatchObject({ kind: 'refused', message: 'invalid draft' });
+  });
+
+  test('messages submitted during the handshake need separate roster barriers on a legacy host', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const first = client.promptAndConfirm('t1', 'first');
+    const other = client.steerAndConfirm('t2', 'second');
+    await setImmediate();
+    expect(socket.sent).toEqual([{ op: 'list' }]);
+    socket.receive(legacyRoster);
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([{ op: 'prompt', threadId: 't1' }, { op: 'list' }]);
+    socket.receive(legacyRoster);
+    expect(await first).toEqual({ kind: 'accepted' });
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([{ op: 'steer', threadId: 't2' }, { op: 'list' }]);
+    socket.receive(legacyRoster);
+    expect(await other).toEqual({ kind: 'accepted' });
+  });
+
+  test('a retry started before connection holds back only its own chat after the handshake', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    const retry = client.retryThread('t1');
+    socket.open();
+    socket.receive({
+      op: 'threads',
+      threads,
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...modern },
+    });
+    const same = client.promptAndConfirm('t1', 'after restart');
+    const other = client.steerAndConfirm('t2', 'independent');
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([
+      { op: 'retry', threadId: 't1' },
+      { op: 'steer', threadId: 't2' },
+    ]);
+    socket.receive({ op: 'message_accepted', reqId: sentReqId(socket, 'steer') });
+    expect(await other).toEqual({ kind: 'accepted' });
+    expect(socket.sent.some((frame) => frame.op === 'prompt')).toBe(false);
+    socket.receive({ op: 'retried', reqId: sentReqId(socket, 'retry'), info: readyThread });
+    await retry;
+    await setImmediate();
+    socket.receive({ op: 'message_accepted', reqId: sentReqId(socket, 'prompt') });
+    expect(await same).toEqual({ kind: 'accepted' });
+  });
+
+  test('a cold message behind a restart lets a ready chat pass and drains it before a downgrade', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    const retry = client.retryThread('t1');
+    const same = client.promptAndConfirm('t1', 'after restart');
+    socket.open();
+    socket.receive({
+      op: 'threads',
+      threads,
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...modern },
+    });
+    const other = client.steerAndConfirm('t2', 'independent');
+    await setImmediate();
+    const reqId = sentReqId(socket, 'steer');
+    socket.receive(legacyRoster);
+    socket.receive({ op: 'retried', reqId: sentReqId(socket, 'retry'), info: readyThread });
+    await retry;
+    await setImmediate();
+    expect(socket.sent.some((frame) => frame.op === 'prompt')).toBe(false);
+    socket.receive({ op: 'message_accepted', reqId });
+    expect(await other).toEqual({ kind: 'accepted' });
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([{ op: 'prompt', threadId: 't1' }, { op: 'list' }]);
+    socket.receive(legacyRoster);
+    expect(await same).toEqual({ kind: 'accepted' });
+  });
+
+  test('a steer can be refused before another chat answers, without overtaking a retry in its own chat', async () => {
+    const { client, socket } = connectedClient(modern, threads);
+    const first = client.promptAndConfirm('t1', 'first');
+    const retry = track(client.retryThread('t1'));
+    const next = client.promptAndConfirm('t1', 'repeat', undefined, undefined, 7);
+    const other = client.steerAndConfirm('t2', 'instead');
+    await setImmediate();
+    expect(socket.sent.slice(-2).map((frame) => frame.op)).toEqual(['prompt', 'steer']);
+    const reqId = sentReqId(socket, 'prompt');
+    socket.receive({
+      op: 'error',
+      reqId: sentReqId(socket, 'steer'),
+      code: 'not-ready',
+      message: 'busy',
+    });
+    expect(await other).toMatchObject({ kind: 'refused', message: 'busy' });
+    expect(socket.sent.some((frame) => frame.op === 'retry')).toBe(false);
+    socket.receive({ op: 'message_accepted', reqId });
+    expect(await first).toEqual({ kind: 'accepted' });
+    await setImmediate();
+    expect(socket.sent.at(-1)?.op).toBe('retry');
+    socket.receive({
+      op: 'error',
+      reqId: sentReqId(socket, 'retry'),
+      code: 'not-ready',
+      message: 'offline',
+    });
+    await setImmediate();
+    expect(retry().kind).toBe('rejected');
+    const last = socket.sent.at(-1);
+    expect(last).toMatchObject({ op: 'prompt', threadId: 't1', resendOfSeq: 7 });
+    if (last?.op !== 'prompt') throw new Error('missing resend');
+    socket.receive({ op: 'message_accepted', reqId: last.reqId });
+    expect(await next).toEqual({ kind: 'accepted' });
+  });
+
+  test('a downgrade drains all named requests before the first serial roster barrier', async () => {
+    const { client, socket } = connectedClient(modern, threads);
+    const first = client.promptAndConfirm('t1', 'first');
+    const second = client.steerAndConfirm('t2', 'second');
+    const queued = client.steerAndConfirm('t1', 'already queued');
+    await setImmediate();
+    socket.receive(legacyRoster);
+    const legacy = client.promptAndConfirm('t2', 'third');
+    const last = client.steerAndConfirm('t1', 'fourth');
+    socket.receive({ op: 'message_accepted', reqId: sentReqId(socket, 'steer') });
+    expect(await second).toEqual({ kind: 'accepted' });
+    await setImmediate();
+    expect(socket.sent.at(-1)?.op).toBe('steer');
+    socket.receive({ op: 'message_accepted', reqId: sentReqId(socket, 'prompt') });
+    expect(await first).toEqual({ kind: 'accepted' });
+    expect(await queued).toEqual({ kind: 'not-sent' });
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([
+      { op: 'prompt', content: 'third' },
+      { op: 'list' },
+    ]);
+    socket.receive(legacyRoster);
+    expect(await legacy).toEqual({ kind: 'accepted' });
+    await setImmediate();
+    expect(socket.sent.slice(-2)).toMatchObject([
+      { op: 'steer', content: 'fourth' },
+      { op: 'list' },
+    ]);
+    socket.receive(legacyRoster);
+    expect(await last).toEqual({ kind: 'accepted' });
+  });
+
+  test('a timeout releases only its chat and a late receipt cannot accept the next draft', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { client, socket } = connectedClient(modern, threads);
+    const first = client.promptAndConfirm('t1', 'first');
+    const next = track(client.steerAndConfirm('t1', 'next'));
+    const second = client.promptAndConfirm('t2', 'second');
+    await setImmediate();
+    const prompts = socket.sent.filter((frame) => frame.op === 'prompt');
+    expect(prompts.map((frame) => frame.threadId)).toEqual(['t1', 't2']);
+    const [a, b] = prompts;
+    if (!a || !b) throw new Error('missing prompts');
+    socket.receive({ op: 'message_accepted', reqId: b.reqId });
+    expect(await second).toEqual({ kind: 'accepted' });
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(await first).toEqual({ kind: 'unconfirmed' });
+    const reqId = sentReqId(socket, 'steer');
+    socket.receive({ op: 'message_accepted', reqId: a.reqId });
+    await setImmediate();
+    expect(next().kind).toBe('pending');
+    socket.receive({ op: 'message_accepted', reqId });
+    await setImmediate();
+    expect(next()).toEqual({ kind: 'resolved', value: { kind: 'accepted' } });
+  });
+
+  test.each([true, false])(
+    'unkeyed errors cannot pick a draft after overlap (first answered: %s)',
+    async (answered) => {
+      const { client, socket } = connectedClient(modern, threads);
+      const first = client.promptAndConfirm('t1', 'first');
+      const second = client.steerAndConfirm('t2', 'second');
+      const other = track(second);
+      const queued = answered ? null : client.steerAndConfirm('t1', 'queued');
+      await setImmediate();
+      expect(socket.sent.at(-1)?.op).toBe('steer');
+      if (answered) socket.receive({ op: 'message_accepted', reqId: sentReqId(socket, 'prompt') });
+      socket.receive({ op: 'error', code: 'bad-frame', message: 'unrecognized frame' });
+      await setImmediate();
+      expect(other().kind).toBe('pending');
+      socket.drop(1009);
+      expect(await first).toEqual({ kind: answered ? 'accepted' : 'unconfirmed' });
+      if (queued !== null) expect(await queued).toEqual({ kind: 'not-sent' });
+      expect(await second).toEqual({ kind: 'unconfirmed' });
+      const fresh = client.promptAndConfirm('t2', 'new');
+      await setImmediate();
+      const back = latestSocket();
+      back.open();
+      back.receive(legacyRoster);
+      await setImmediate();
+      expect(back.sent.slice(-2)).toMatchObject([{ op: 'prompt', content: 'new' }, { op: 'list' }]);
+      back.receive(legacyRoster);
+      expect(await fresh).toEqual({ kind: 'accepted' });
+    },
+  );
+});
 
 const TURN_REQUESTS = [
   {

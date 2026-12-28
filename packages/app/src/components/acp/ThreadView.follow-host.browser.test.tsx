@@ -3,7 +3,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { threadAgentSessionId } from '@inkeep/openknowledge-core/types/awareness';
 import { act, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { subscribeRoute } from '@/lib/app-route';
@@ -16,12 +16,17 @@ import {
   subscribeToAgentFollowRequests,
 } from '@/presence/follow-target-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { ThreadView } from './ThreadView';
 import {
+  connectThreads,
+  dropThreadSocket,
   echoThread,
+  framesOf,
   mountThread,
   nextFrame,
   receive,
   resetThreadView,
+  showThread,
   typeDraft,
 } from './thread-view-socket.test-helper';
 
@@ -143,6 +148,106 @@ test.each(['mouse', 'keyboard'])(
     expect(isFollowingAgent(agent)).toBe(true);
   },
 );
+
+async function sendAcrossTabs() {
+  const a = echoThread({ title: 'First' });
+  const b = echoThread({ title: 'Second' });
+  const threads = [a, b];
+  connectThreads(threads);
+  await receive({
+    op: 'threads',
+    threads,
+    attachmentCapabilities: {
+      pathOnly: true,
+      maxFrameBytes: 1024 * 1024,
+      sendAcknowledgements: true,
+    },
+  });
+  const tabs = (shown: ThreadInfo) => (
+    <>
+      <AgentFollowHost />
+      {threads.map((info) => (
+        <div key={info.threadId} hidden={info !== shown}>
+          <ThreadView info={info} active={info === shown} />
+        </div>
+      ))}
+    </>
+  );
+  const { rerender } = renderWithI18n(tabs(a));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const composer = page.getByRole('textbox', { name: 'Message Echo' });
+  composer.element().focus();
+  await userEvent.keyboard('First question{Enter}');
+  await expect.poll(() => framesOf('prompt')).toHaveLength(1);
+  rerender(tabs(b));
+  composer.element().focus();
+  await userEvent.keyboard('Second question{Enter}');
+  await expect.poll(() => framesOf('prompt')).toHaveLength(2);
+  const [first, second] = framesOf('prompt');
+  if (!first?.reqId || !second?.reqId) throw new Error('Missing prompt request ID');
+  expect(framesOf('prompt').map((frame) => frame.threadId)).toEqual([a.threadId, b.threadId]);
+  return {
+    first: first.reqId,
+    second: second.reqId,
+    composer,
+    showFirst: () => rerender(tabs(a)),
+    agent: threadAgentSessionId(b.threadId),
+  };
+}
+
+test('a late acceptance in another tab cannot take follow, focus or the new draft', async () => {
+  const { first, second, composer, showFirst, agent } = await sendAcrossTabs();
+  await receive({ op: 'message_accepted', reqId: second });
+  expect(isFollowingAgent(agent)).toBe(true);
+  composer.element().focus();
+  await userEvent.keyboard('Next draft');
+  await receive({ op: 'message_accepted', reqId: first });
+  expect(isFollowingAgent(agent)).toBe(true);
+  await expect.element(composer).toHaveFocus();
+  await expect.element(composer).toHaveTextContent('Next draft');
+  showFirst();
+  await expect.element(composer).toHaveTextContent('');
+  expect(framesOf('prompt')).toHaveLength(2);
+});
+
+test('returning to the first tab does not revive a stale request to follow its agent', async () => {
+  const { first, second, showFirst, agent, composer } = await sendAcrossTabs();
+  await receive({ op: 'message_accepted', reqId: second });
+  showFirst();
+  await receive({ op: 'message_accepted', reqId: first });
+  await expect.element(composer).toHaveTextContent('');
+  expect(isFollowingAgent(agent)).toBe(true);
+});
+
+test('an ambiguous disconnect keeps both drafts and warns before sending again', async () => {
+  const { composer, showFirst } = await sendAcrossTabs();
+  await dropThreadSocket(1009);
+  const alert = page.getByRole('alert');
+  const warning =
+    'Your message may already have been sent. Check the chat before you send it again.';
+  await expect.element(alert).toHaveTextContent(warning);
+  await expect.element(composer).toHaveTextContent('Second question');
+  showFirst();
+  await expect.element(alert).toHaveTextContent(warning);
+  await expect.element(composer).toHaveTextContent('First question');
+  expect(framesOf('prompt')).toHaveLength(2);
+});
+
+test('a message held while the agent starts cannot follow on a later visit', async () => {
+  const info = echoThread({ status: 'spawning' });
+  const follow = vi.fn();
+  onTestFinished(subscribeToAgentFollowRequests(follow));
+  mountThread(info);
+  await typeDraft(info.threadId, 'Go');
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  await screen.findByTestId('agent-thread-send-held');
+  showThread(info.threadId, false);
+  showThread(info.threadId, true);
+  await receive({ op: 'info', info: { ...info, status: 'ready' } });
+  await receive({ op: 'message_accepted', reqId: await nextFrame('prompt', 1) });
+  await expect.element(page.getByRole('textbox', { name: 'Message Echo' })).toHaveTextContent('');
+  expect(follow).not.toHaveBeenCalled();
+});
 
 test('a message sent to an archived chat follows its agent once the chat resumes', async () => {
   const requests: AgentFollowRequest[] = [];

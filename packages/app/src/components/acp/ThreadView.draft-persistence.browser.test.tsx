@@ -32,6 +32,7 @@ import { enterBrain, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
+import { subscribeToAgentFollowRequests } from '@/presence/follow-target-store';
 import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -48,6 +49,7 @@ import {
   receive,
   renderThread,
   resetThreadView,
+  showThread,
   threadRoot,
 } from './thread-view-socket.test-helper';
 
@@ -391,6 +393,29 @@ async function sendFromAskAiWhileReopening(info: ThreadInfo): Promise<string> {
   );
   return reqId;
 }
+
+test.each([false, true])(
+  'a reopened chat inherits follow permission only from the same visit (switched: %s)',
+  async (switched) => {
+    showBrain('Atlas');
+    const info = echoThread({});
+    const follow = vi.fn();
+    onTestFinished(subscribeToAgentFollowRequests(follow));
+    mountThread(info);
+    await typeInComposer('Draft first.');
+    const reqId = await sendFromAskAiWhileReopening(info);
+    if (switched) {
+      showThread(info.threadId, false);
+      showThread(info.threadId, true);
+    }
+    const fresh = echoThread({});
+    await receive({ op: 'created', reqId, info: fresh });
+    renderThread(fresh.threadId);
+    await receive({ op: 'message_accepted', reqId: await nextFrame('prompt', 1) });
+    expect(follow).toHaveBeenCalledTimes(switched ? 0 : 1);
+    expect(framesOf('prompt')).toMatchObject([{ threadId: fresh.threadId }]);
+  },
+);
 
 test('a Send from Ask AI whose chat fails to reopen is dropped, so Try again keeps later additions as a draft', async () => {
   showBrain('Atlas');

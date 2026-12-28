@@ -320,6 +320,26 @@ test('a retry still in flight stays busy when an earlier retry answers late', as
   expect(framesOf('retry')).toHaveLength(2);
 });
 
+test('only the latest retry can resend the message stranded at sign-in', async () => {
+  const info = echoThread({ status: 'auth_required', lastSeq: 1 });
+  mountThread(info, [
+    { kind: 'user_message', content: 'Continue', ts: 1 },
+    { kind: 'status', status: 'auth_required', failure: { reason: 'auth-required' }, ts: 2 },
+  ]);
+  await userEvent.click(await screen.findByTestId('agent-thread-retry'));
+  const first = await nextFrame('retry', 1);
+  await receive({ op: 'info', info: { ...info, status: 'spawning' } });
+  await receive({ op: 'info', info });
+  await userEvent.click(await screen.findByTestId('agent-thread-retry'));
+  const second = await nextFrame('retry', 2);
+  const ready = { ...info, status: 'ready' };
+  await receive({ op: 'retried', reqId: second, info: ready });
+  const resend = await nextFrame('prompt', 1);
+  await receive({ op: 'message_accepted', reqId: resend });
+  await receive({ op: 'retried', reqId: first, info: ready });
+  expect(framesOf('prompt')).toMatchObject([{ content: 'Continue', resendOfSeq: 0 }]);
+});
+
 test('a message sent to a saved chat that cannot resume stays in the chat, which says so and takes no other message while a new chat starts', async () => {
   const info = echoThread({ status: 'exited', archived: true, resumable: true, lastSeq: 2 });
   mountThread(info, [

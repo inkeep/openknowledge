@@ -1,8 +1,9 @@
 import type { AttachmentPart, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
+import { subscribeToAgentFollowRequests } from '@/presence/follow-target-store';
 import {
   echoThread,
   framesOf,
@@ -10,6 +11,7 @@ import {
   nextFrame,
   receive,
   resetThreadView,
+  showThread,
   threadRoot,
 } from './thread-view-socket.test-helper';
 
@@ -173,6 +175,24 @@ test.for([
     await expect.element(composer).toHaveTextContent('');
   },
 );
+
+test('switching away and back during a file check cancels automatic follow, not the send', async () => {
+  const checks = fileChecks();
+  const info = await openRunningThread();
+  const follow = vi.fn();
+  onTestFinished(subscribeToAgentFollowRequests(follow));
+  await draft(info, REVIEW, [NOTES]);
+  checks.hold();
+  await page.getByTestId('agent-thread-send').click();
+  await expect.poll(() => checks.waiting()).toBe(1);
+  showThread(info.threadId, false);
+  showThread(info.threadId, true);
+  await act(async () => checks.answer('exists'));
+  await accept(await nextFrame('prompt', 1));
+  await settled();
+  expect(follow).not.toHaveBeenCalled();
+  await expect.element(composer).toHaveTextContent('');
+});
 
 test('a message left with nothing to send, because its only file is gone, does not block the next one', async () => {
   const checks = fileChecks();

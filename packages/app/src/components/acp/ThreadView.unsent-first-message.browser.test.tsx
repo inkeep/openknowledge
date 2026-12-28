@@ -34,6 +34,7 @@ import {
 import { dynamicActivate } from '@/lib/activate-locale';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
+import { PinnedPlaceContext } from '@/lib/pinned-place';
 import { toast } from '@/lib/toast';
 import {
   connectThreads,
@@ -577,6 +578,26 @@ test('discarding in a chat whose agent exited moves focus to starting a new chat
   await userEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
 
   await waitFor(() => expect(unsentBar()).toBeNull());
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('data-auth-offer-kind')).toBe('new-chat'),
+  );
+});
+
+test('discarding a first message in a visible chat from another brain keeps keyboard focus in that chat', async () => {
+  connectToCurrentHost();
+  const info = await launchChat({
+    prompt: notePrompt,
+    titleHint: noteWording,
+    attachments: [notePassage],
+  });
+  renderThread(info.threadId, true, (tree) => (
+    <PinnedPlaceContext value={{ live: false, shown: null, view: null, brain: null }}>
+      {tree}
+    </PinnedPlaceContext>
+  ));
+  await deliver(info, exitStop);
+  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
+  await userEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
   await waitFor(() =>
     expect(document.activeElement?.getAttribute('data-auth-offer-kind')).toBe('new-chat'),
   );

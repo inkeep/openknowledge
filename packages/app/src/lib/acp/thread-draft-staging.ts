@@ -32,16 +32,16 @@ const contentListeners = new Map<string, (content: ThreadDraftContent) => boolea
 
 const readers = new Map<string, () => ThreadDraftSnapshot>();
 
-const pendingSends = new Set<string>();
+const pendingSends = new Map<string, boolean>();
 
 // precedent #project-scope-as-one-unit app-wide: each listener belongs to a mounted chat view, which removes it on unmount.
-const sendListeners = new Map<string, () => void>();
+const sendListeners = new Map<string, (followOnAccept: boolean) => void>();
 
 function dropSendsOf(released: (threadId: string) => boolean): void {
   for (const threadId of pendingContent.keys()) {
     if (released(threadId)) pendingContent.delete(threadId);
   }
-  for (const threadId of pendingSends) if (released(threadId)) pendingSends.delete(threadId);
+  for (const threadId of pendingSends.keys()) if (released(threadId)) pendingSends.delete(threadId);
 }
 
 registerBrainScopeReset(() => dropSendsOf((threadId) => !isChatHeldAcrossBrains(threadId)));
@@ -117,20 +117,24 @@ export function subscribeStagedThreadDraftContent(
   };
 }
 
-export function requestThreadDraftSend(threadId: string): void {
-  pendingSends.add(threadId);
+export function requestThreadDraftSend(threadId: string, followOnAccept = true): void {
+  pendingSends.set(threadId, followOnAccept);
   flushThreadDraftSend(threadId);
 }
 
 function flushThreadDraftSend(threadId: string): void {
-  if (!pendingSends.has(threadId) || pending.has(threadId) || pendingContent.has(threadId)) return;
+  const followOnAccept = pendingSends.get(threadId);
+  if (followOnAccept === undefined || pending.has(threadId) || pendingContent.has(threadId)) return;
   const listener = sendListeners.get(threadId);
   if (listener === undefined) return;
   pendingSends.delete(threadId);
-  listener();
+  listener(followOnAccept);
 }
 
-export function subscribeThreadDraftSend(threadId: string, onSend: () => void): () => void {
+export function subscribeThreadDraftSend(
+  threadId: string,
+  onSend: (followOnAccept: boolean) => void,
+): () => void {
   sendListeners.set(threadId, onSend);
   flushThreadDraftSend(threadId);
   return () => {

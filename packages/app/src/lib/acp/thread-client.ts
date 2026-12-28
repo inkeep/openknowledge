@@ -487,6 +487,8 @@ export class AgentThreadClient {
   private readonly pending = new PendingRequests({
     onEnded: (record) => {
       this.channelTelemetry.requestEnded(record);
+      if (record.ending === 'timeout' && TURN_REQUESTS.includes(record.request))
+        this.draftRepliesAmbiguous = true;
       if (
         record.ending === 'timeout' &&
         this.background &&
@@ -524,7 +526,11 @@ export class AgentThreadClient {
   private returning = false;
   private rosterCount = 0;
   private latestSendId: string | undefined;
-  private confirmationTail: Promise<void> = Promise.resolve();
+  private draftRepliesAmbiguous = false;
+  private unkeyedErrors = 0;
+  private readonly namedReceipts = new Set<Promise<PromptReceipt>>();
+  private readonly messagesByThread = new Map<string, Promise<void>>();
+  private readonly retriesByThread = new Map<string, Promise<void>>();
   private renameTail: Promise<void> = Promise.resolve();
   private sentRename: {
     readonly threadId: string;
@@ -646,7 +652,6 @@ export class AgentThreadClient {
     this.teardownSocket();
     this.url = url;
     this.initialRosterIds = null;
-    this.latestSendId = undefined;
     this.threads.clear();
     this.modelBuilders.clear();
     this.signalTrackers.clear();
@@ -1134,7 +1139,9 @@ export class AgentThreadClient {
     }
   }
 
-  private forgetSubscriptionsOfSocket(): void {
+  private forgetSocketState(): void {
+    this.latestSendId = undefined;
+    this.draftRepliesAmbiguous = false;
     this.sentRename?.lost();
     this.subscribedOnSocket.clear();
     this.unansweredSubscribes.clear();
@@ -1235,31 +1242,53 @@ export class AgentThreadClient {
     shownAs?: string,
     resendOfSeq?: number,
   ): Promise<PromptReceipt> {
+    return this.queueTurn<PromptReceipt>(
+      'message',
+      threadId,
+      (stillHere) =>
+        this.messageAndConfirm(op, threadId, content, stillHere, attachments, shownAs, resendOfSeq),
+      () => ({ kind: 'not-sent' }),
+    );
+  }
+
+  private queueTurn<Result>(
+    kind: 'message' | 'retry',
+    threadId: string,
+    dispatch: (stillHere: () => boolean) => Promise<Result>,
+    cancelled: () => Result | Promise<Result>,
+  ): Promise<Result> {
     const followsShownBrain = !heldClients.has(this);
-    if (followsShownBrain && brainScopeLeaving()) return Promise.resolve({ kind: 'not-sent' });
+    if (followsShownBrain && brainScopeLeaving()) return Promise.resolve(cancelled());
     const scope = this.url;
     const departures = this.departures;
     const brainSignal = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
+    const generation =
+      this.attachmentCapabilities()?.sendAcknowledgements === true
+        ? this.getConnectionGeneration()
+        : null;
     const stillHere = (): boolean =>
       scope === this.url &&
       departures === this.departures &&
+      (generation === null ||
+        (generation === this.getConnectionGeneration() &&
+          this.attachmentCapabilities()?.sendAcknowledgements === true)) &&
       (!followsShownBrain ||
         (!brainSignal.aborted && leaves === getBrainScopeLeaveCount() && !brainScopeLeaving()));
-    const pending = this.confirmationTail.then(() =>
-      stillHere()
-        ? this.messageAndConfirm(
-            op,
-            threadId,
-            content,
-            stillHere,
-            attachments,
-            shownAs,
-            resendOfSeq,
-          )
-        : ({ kind: 'not-sent' } as const),
-    );
-    this.confirmationTail = pending.then(() => {});
+    const queue = kind === 'message' ? this.messagesByThread : this.retriesByThread;
+    const serial = kind === 'message' && generation === null;
+    let before: Promise<unknown> = this.messagesByThread.get(threadId) ?? Promise.resolve();
+    if (kind === 'message') {
+      const retry = this.retriesByThread.get(threadId);
+      if (serial) before = Promise.all([...this.messagesByThread.values(), retry]);
+      else if (retry !== undefined) before = Promise.all([before, retry]);
+    }
+    const pending = before.then(() => (stillHere() ? dispatch(stillHere) : cancelled()));
+    const release = (): void => {
+      if (queue.get(threadId) === settled) queue.delete(threadId);
+    };
+    const settled = pending.then(release, release);
+    queue.set(threadId, settled);
     return pending;
   }
 
@@ -1279,16 +1308,26 @@ export class AgentThreadClient {
     } catch {
       return { kind: 'not-sent' };
     }
-    if (!stillHere()) return { kind: 'not-sent' };
+    const generation = this.getConnectionGeneration();
+    while (
+      this.attachmentCapabilities()?.sendAcknowledgements !== true &&
+      this.namedReceipts.size > 0
+    ) {
+      await Promise.all(this.namedReceipts);
+    }
+    if (!stillHere() || generation !== this.getConnectionGeneration() || !this.handshakeReady())
+      return { kind: 'not-sent' };
     this.reqCounter += 1;
     const reqId = `${op}-${this.reqCounter}`;
     const hasAttachments = attachments !== undefined && attachments.length > 0;
+    const overlaps = this.pending.hasWaiting(TURN_REQUESTS);
     const receipt = new Promise<PromptReceipt>((resolve) => {
       this.pending.open('message', { reqId, threadId, timeoutMs: CHANNEL_WAIT_MS }, (ending) =>
         resolve(messageReceipt(ending)),
       );
     });
     const acknowledgements = this.attachmentCapabilities()?.sendAcknowledgements === true;
+    const unkeyedErrors = this.unkeyedErrors;
     const sent = this.send({
       op,
       threadId,
@@ -1298,11 +1337,19 @@ export class AgentThreadClient {
       ...(hasAttachments ? { attachments } : {}),
       ...(resendOfSeq === undefined ? {} : { resendOfSeq }),
     });
+    if (sent && overlaps) this.draftRepliesAmbiguous = true;
+    if (sent && acknowledgements) {
+      this.namedReceipts.add(receipt);
+      void receipt.then(() => this.namedReceipts.delete(receipt));
+    }
     if (sent && !acknowledgements) {
       const before = this.rosterCount;
       this.send({ op: 'list' });
       this.waitUntil(() => this.rosterCount > before, CHANNEL_WAIT_MS).then(
-        () => this.pending.answer('message', reqId, null),
+        () => {
+          if (unkeyedErrors === this.unkeyedErrors) this.pending.answer('message', reqId, null);
+          else this.pending.reject('message', reqId, 'unidentified refusal before roster');
+        },
         () => {},
       );
     }
@@ -1731,9 +1778,19 @@ export class AgentThreadClient {
     return promise;
   }
 
-  async retryThread(threadId: string): Promise<ThreadInfo> {
+  retryThread(threadId: string): Promise<ThreadInfo> {
+    return this.queueTurn(
+      'retry',
+      threadId,
+      (stillHere) => this.sendRetry(threadId, stillHere),
+      () => Promise.reject(new ThreadChannelUnavailableError()),
+    );
+  }
+
+  private async sendRetry(threadId: string, stillHere: () => boolean): Promise<ThreadInfo> {
     this.connectNow();
     await this.waitForOpen(CHANNEL_WAIT_MS);
+    if (!stillHere()) throw new ThreadChannelUnavailableError();
     this.reqCounter += 1;
     const reqId = `retry-${this.reqCounter}`;
     const promise = new Promise<ThreadInfo>((resolve, reject) => {
@@ -1874,8 +1931,7 @@ export class AgentThreadClient {
     ws.onclose = (event) => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.forgetSubscriptionsOfSocket();
-      if (event?.code === 1009)
+      if (event?.code === 1009 && !this.draftRepliesAmbiguous)
         this.pending.refuseAll(
           {
             code: 'bad-frame',
@@ -1886,6 +1942,7 @@ export class AgentThreadClient {
           },
           DRAFT_REQUESTS,
         );
+      this.forgetSocketState();
       this.pending.closeAll('channel-dropped');
       this.channelEvent({ kind: 'socket-closed' });
       this.scheduleReconnect();
@@ -1901,7 +1958,7 @@ export class AgentThreadClient {
     this.pending.closeAll('channel-stopped');
     const ws = this.ws;
     this.ws = null;
-    this.forgetSubscriptionsOfSocket();
+    this.forgetSocketState();
     if (ws !== null) {
       try {
         ws.close();
@@ -2001,6 +2058,11 @@ export class AgentThreadClient {
         : false;
     }
     try {
+      if (
+        (frame.op === 'create' || frame.op === 'resume' || frame.op === 'retry') &&
+        this.pending.hasWaiting(['message'])
+      )
+        this.draftRepliesAmbiguous = true;
       if (carriesDraft) this.latestSendId = reqId;
       ws.send(raw);
       if (frame.op === 'subscribe' || frame.op === 'unsubscribe' || frame.op === 'close')
@@ -2252,14 +2314,13 @@ export class AgentThreadClient {
         return;
       }
       case 'error': {
-        if (
-          frame.code === 'bad-frame' &&
-          frame.reqId === undefined &&
-          this.latestSendId !== undefined
-        ) {
-          this.handleFrame({ ...frame, reqId: this.latestSendId }, 'guessed');
-          this.bump();
-          return;
+        if (frame.code === 'bad-frame' && frame.reqId === undefined) {
+          this.unkeyedErrors += 1;
+          if (!this.draftRepliesAmbiguous && this.latestSendId !== undefined) {
+            this.handleFrame({ ...frame, reqId: this.latestSendId }, 'guessed');
+            this.bump();
+            return;
+          }
         }
         if (frame.reqId !== undefined) {
           const refusal: RequestRefusal = {
